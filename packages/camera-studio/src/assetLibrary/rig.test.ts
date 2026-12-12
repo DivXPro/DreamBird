@@ -1,4 +1,7 @@
+import {readFileSync} from 'fs'
+import {resolve} from 'path'
 import {Bone, BoxGeometry, Group, Mesh, MeshBasicMaterial} from 'three'
+import {seedAssetsManifest} from './seedAssetsManifest'
 import {hashBytes, hashString} from './hash'
 import {collectBoneNames, meshStats, rigIdOf} from './rig'
 
@@ -29,6 +32,26 @@ describe('hashBytes', () => {
 })
 
 describe('rigIdOf', () => {
+  it('标准 Mixamo GLB 骨架匹配内置动作与 Male，缺失骨骼时保持独立', () => {
+    const walk = seedAssetsManifest.animations.find(
+      (clip) => clip.name === 'Mixamo Locomotion - Walking',
+    )!
+    const file = readFileSync(
+      resolve(__dirname, '../../assets/animations', walk.file),
+    )
+    const {nodes} = JSON.parse(
+      file.subarray(20, 20 + file.readUInt32LE(12)).toString(),
+    ) as {nodes: {name: string}[]}
+    const names = nodes
+      .map((node) => node.name)
+      .filter((name) => name.startsWith('mixamorig'))
+    expect(names).toHaveLength(65)
+    expect(rigIdOf(makeRig(...names))).toBe(walk.rig)
+    expect(walk.rig).toBe(
+      seedAssetsManifest.models.find((model) => model.name === 'Male')?.rig,
+    )
+    expect(rigIdOf(makeRig(...names.slice(1)))).not.toBe(walk.rig)
+  })
   it('同一套骨骼名(顺序不同)得到同一个骨架族 id', () => {
     expect(rigIdOf(makeRig('Hips', 'Spine', 'Head'))).toBe(
       rigIdOf(makeRig('Head', 'Hips', 'Spine')),

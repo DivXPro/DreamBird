@@ -20,7 +20,7 @@ import type {PoseEntry} from './assetLibrary/types'
 
 export {applyPose, captureBindPose, capturePose}
 
-/** 内置姿势所属骨架族(内置 Y Bot 的 rig id) */
+/** 内置姿势所属骨架族(内置 Male 的 rig id) */
 export const BUILTIN_POSE_RIG = builtinPoseRig()
 
 /** 内置姿势数据来源,用于署名/展示;不影响运行时行为 */

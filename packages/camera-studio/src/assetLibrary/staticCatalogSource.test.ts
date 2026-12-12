@@ -6,11 +6,10 @@
  * - blobId 全部带 catalog: 前缀,聚合器按前缀路由回本源;
  * - 静态文件(models/animations/poseThumbs)纯拼接 baseUrl 不探测;
  * - 运行时缩略图(模型/身体姿势)走注入渲染器,内存缓存,缺注入抛 not-found;
- * - 清单 rig 与运行时 FBX 解析同一判定(parity 兜底)。
  */
 import fs from 'fs'
 import path from 'path'
-import {FBXLoader, GLTFLoader} from 'three-stdlib'
+import {GLTFLoader} from 'three-stdlib'
 import {AnimationMixer, LoopOnce, Vector3} from 'three'
 import {WebIO} from '@gltf-transform/core'
 import {ALL_EXTENSIONS} from '@gltf-transform/extensions'
@@ -133,7 +132,7 @@ describe('StaticCatalogSource', () => {
     const walk = animations.find((a) => a.name === 'Mixamo Walk In Place')!
     expect(walk).toMatchObject({
       id: `seed-animation-${walk.contentHash}`,
-      rig: seedAssetsManifest.models.find((m) => m.name === 'Y Bot')!.rig,
+      rig: seedAssetsManifest.models.find((m) => m.name === 'Male')!.rig,
     })
     expect(await src.getBlobUrl(walk.blobId)).toBe(
       `${BASE}animations/Mixamo%20Walk%20In%20Place.glb`,
@@ -198,7 +197,7 @@ describe('StaticCatalogSource', () => {
     }
   })
 
-  test('Mixamo 起身动作在 X Bot 和 Y Bot 上保留相同的髋部位移', async () => {
+  test('Mixamo 起身动作在 Female 和 Male 上保留相同的髋部位移', async () => {
     const src = new StaticCatalogSource({baseUrl: BASE})
     const animations = await src.listEntries('animation')
     const standUp = animations.find(
@@ -220,11 +219,15 @@ describe('StaticCatalogSource', () => {
     )
     const models = await src.listEntries('model')
     const heights = await Promise.all(
-      ['X Bot', 'Y Bot'].map(async (name) => {
+      ['Female', 'Male'].map(async (name) => {
         const entry = models.find((model) => model.name === name)
         expect(entry).toMatchObject({rig: (standUp as AnimationEntry).rig})
         const bytes = fs.readFileSync(
-          path.resolve(__dirname, `../../assets/models/${name}.glb`),
+          path.resolve(
+            __dirname,
+            '../../assets/models',
+            seedAssetsManifest.models.find((m) => m.name === name)!.file,
+          ),
         )
         const json = JSON.parse(
           bytes.toString('utf8', 20, 20 + bytes.readUInt32LE(12)),
@@ -307,47 +310,50 @@ describe('StaticCatalogSource', () => {
     })
   })
 
-  test('清单 rig 与运行时解析一致(FBXLoader + rigIdOf 同一函数)', async () => {
-    // 清单 rig 来自生成脚本对 FBX 的 rigIdOf;这里独立重算一遍兜底
-    const fbxPath = path.resolve(
-      __dirname,
-      '../../scripts/pose-pipeline/models/Y Bot.fbx',
+  test.each([
+    ['Female', 'seed-model-a61fa9b1cc08f6d6', 'X Bot.glb'],
+    ['Male', 'seed-model-fc55d96ed9b27445', 'Y Bot.glb'],
+  ])('%s 的旧场景引用可加载无动画的 Mixamo 模型', async (name, id, file) => {
+    const catalog = new StaticCatalogSource({baseUrl: BASE})
+    const entry = await catalog.getEntry(id)
+    expect(entry).toMatchObject({kind: 'model', name, boneCount: 65})
+    if (entry?.kind !== 'model') throw new Error(id)
+    expect(await catalog.getBlobUrl(entry.blobId)).toBe(
+      BASE + 'models/' + encodeURIComponent(file),
     )
-    const buf = fs.readFileSync(fbxPath)
-    const root = new FBXLoader().parse(
-      buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
+    const source = fs.readFileSync(
+      path.resolve(__dirname, '../../scripts/pose-pipeline/models', file),
+    )
+    const {scene, animations} = await new GLTFLoader().parseAsync(
+      Uint8Array.from(source).buffer,
       '',
     )
-    const manifestModel = seedAssetsManifest.models.find(
-      (m) => m.name === 'Y Bot',
-    )!
-    expect(manifestModel.rig).toBe(rigIdOf(root))
-    expect(manifestModel.boneCount).toBe(collectBoneNames(root).length)
+    expect(animations).toHaveLength(0)
+    expect(rigIdOf(scene)).toBe(entry.rig)
+    const names = collectBoneNames(scene)
+    expect(names).toHaveLength(65)
 
-    // GLB 产物完整性:skins joints 名是 FBX 骨名子集(转换丢骨/改名回归)。
-    // WebIO.readBinary 在 jest 可用(draco.test.ts 先例);NodeIO 的
-    // 动态 import fs 会被 jest 拦,不用
     const glb = fs.readFileSync(
-      path.resolve(__dirname, '../../assets/models', manifestModel.file),
+      path.resolve(__dirname, '../../assets/models', file),
     )
+    expect(hashBytes(new Uint8Array(glb))).toBe(entry.contentHash)
     const io = new WebIO()
       .registerExtensions(ALL_EXTENSIONS)
       .registerDependencies({
         'draco3d.decoder': await draco3dgltf.createDecoderModule(),
       })
     const doc = await io.readBinary(new Uint8Array(glb))
-    const fbxNames = new Set(collectBoneNames(root))
-    const joints = new Set<string>()
-    for (const skin of doc.getRoot().listSkins()) {
-      for (const j of skin.listJoints()) joints.add(j.getName())
-    }
-    expect(joints.size).toBeGreaterThan(0)
-    expect([...joints].every((n) => fbxNames.has(n))).toBe(true)
+    const root = doc.getRoot()
+    expect(root.listAnimations()).toHaveLength(0)
+    const joints = root
+      .listSkins()
+      .flatMap((skin) => skin.listJoints().map((joint) => joint.getName()))
+    expect([...new Set(joints)].sort()).toEqual(names)
   })
 
   test('姿势条目 rig 与清单族代表模型一致(用户导入同款模型才能匹配)', async () => {
     const src = new StaticCatalogSource({baseUrl: BASE})
-    const rig = seedAssetsManifest.models.find((m) => m.name === 'Y Bot')!.rig
+    const rig = seedAssetsManifest.models.find((m) => m.name === 'Male')!.rig
     const poses = await src.listEntries('pose')
     expect(poses.every((p) => p.rig === rig)).toBe(true)
   })

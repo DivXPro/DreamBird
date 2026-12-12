@@ -13,13 +13,13 @@ let ioPromise: Promise<WebIO> | undefined
 async function initIO(): Promise<WebIO> {
   // 浏览器里胶水按页面 URL 相对路径取 wasm 会 404,指到 vite 服务的 /draco/;
   // node(jest)里胶水走 fs 直读,不能给它 locateFile
-  const wasmOpts =
+  const wasmOpts = () =>
     typeof window === 'undefined'
       ? undefined
       : {locateFile: (file: string) => `/draco/${file}`}
   const [decoder, encoder] = await Promise.all([
-    draco3dgltf.createDecoderModule(wasmOpts),
-    draco3dgltf.createEncoderModule(wasmOpts),
+    draco3dgltf.createDecoderModule(wasmOpts()),
+    draco3dgltf.createEncoderModule(wasmOpts()),
   ])
   return new WebIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({
     'draco3d.decoder': decoder,

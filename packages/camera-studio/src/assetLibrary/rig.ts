@@ -2,6 +2,10 @@ import type {Bone, Mesh} from 'three'
 import type {Object3D} from 'three'
 import {hashString} from './hash'
 
+// 内置 Y Bot 的 FBX 重复记录了 52 根关节，标准 GLB 每根骨骼仅出现一次。
+const MIXAMO_GLTF_RIG = 'rig-7efd81adec023711'
+const MIXAMO_CATALOG_RIG = 'rig-16a71e249f45355b'
+
 /** 收集整棵树的骨骼名,排序后返回(排序保证同名集合同结果) */
 export function collectBoneNames(root: Object3D): string[] {
   const names: string[] = []
@@ -18,7 +22,8 @@ export function collectBoneNames(root: Object3D): string[] {
 export function rigIdOf(root: Object3D): string {
   const names = collectBoneNames(root)
   if (names.length === 0) return 'static'
-  return 'rig-' + hashString(names.join(''))
+  const rig = 'rig-' + hashString(names.join(''))
+  return rig === MIXAMO_GLTF_RIG ? MIXAMO_CATALOG_RIG : rig
 }
 
 /** 网格数量与顶点总数:导入分类和"高度相似"去重比对用 */

@@ -58,8 +58,8 @@ function stubFetch(ok = true) {
 }
 
 describe('seedBuiltinPosesInto', () => {
-  it('Y Bot 在库:按稳定 id 播种全部内置姿势(程序化+DPL+QBX 手势),rig 绑 Y Bot 骨架族', async () => {
-    const {lib, put} = fakeLib([[{name: 'Y Bot', rig: 'rig-ybot'}]])
+  it('Male 在库:按稳定 id 播种全部内置姿势(程序化+DPL+QBX 手势),rig 绑 Male 骨架族', async () => {
+    const {lib, put} = fakeLib([[{name: 'Male', rig: 'rig-ybot'}]])
     const count = await seedBuiltinPosesInto(lib as never, noSleep)
     expect(count).toBe(TOTAL)
     expect(put).toHaveLength(TOTAL)
@@ -91,22 +91,22 @@ describe('seedBuiltinPosesInto', () => {
     expect(again).toBe(TOTAL)
   })
 
-  it('Y Bot 迟迟未播种:轮询等到出现后播种', async () => {
-    const {lib, put} = fakeLib([[], [], [{name: 'Y Bot', rig: 'rig-ybot'}]])
+  it('Male 迟迟未播种:轮询等到出现后播种', async () => {
+    const {lib, put} = fakeLib([[], [], [{name: 'Male', rig: 'rig-ybot'}]])
     const count = await seedBuiltinPosesInto(lib as never, noSleep)
     expect(count).toBe(TOTAL)
     expect(put.length).toBe(TOTAL)
   })
 
-  it('Y Bot 始终不在:返回 0 不写库', async () => {
-    const {lib, put} = fakeLib([[{name: 'X Bot', rig: 'rig-x'}]])
+  it('Male 始终不在:返回 0 不写库', async () => {
+    const {lib, put} = fakeLib([[{name: 'Female', rig: 'rig-x'}]])
     const count = await seedBuiltinPosesInto(lib as never, noSleep)
     expect(count).toBe(0)
     expect(put).toHaveLength(0)
   })
 
   it('thumbs 传入且条目无图:拉取 PNG 存 blob 并挂 thumbnailId', async () => {
-    const {lib, put, blobs} = fakeLib([[{name: 'Y Bot', rig: 'rig-ybot'}]])
+    const {lib, put, blobs} = fakeLib([[{name: 'Male', rig: 'rig-ybot'}]])
     const fetchStub = stubFetch()
     try {
       const count = await seedBuiltinPosesInto(lib as never, {
@@ -137,7 +137,7 @@ describe('seedBuiltinPosesInto', () => {
       createdAt: 1,
     }
     const {lib, put, blobs} = fakeLib(
-      [[{name: 'Y Bot', rig: 'rig-ybot'}]],
+      [[{name: 'Male', rig: 'rig-ybot'}]],
       [existing],
       ['blob-old'], // blob 真实存在才算有效引用
     )
@@ -164,7 +164,7 @@ describe('seedBuiltinPosesInto', () => {
       createdAt: 1,
     }
     const {lib, put, blobs} = fakeLib(
-      [[{name: 'Y Bot', rig: 'rig-ybot'}]],
+      [[{name: 'Male', rig: 'rig-ybot'}]],
       [existing],
       [], // blob-gone 不存在
     )
@@ -181,7 +181,7 @@ describe('seedBuiltinPosesInto', () => {
   })
 
   it('预览图拉取失败:只告警,姿势本体照播不带 thumbnailId', async () => {
-    const {lib, put, blobs} = fakeLib([[{name: 'Y Bot', rig: 'rig-ybot'}]])
+    const {lib, put, blobs} = fakeLib([[{name: 'Male', rig: 'rig-ybot'}]])
     const fetchStub = stubFetch(false)
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {})
     try {

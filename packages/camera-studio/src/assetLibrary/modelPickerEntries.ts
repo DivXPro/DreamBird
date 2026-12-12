@@ -25,8 +25,10 @@ export function modelCatalogName(
 }
 
 const legacyBotNames = new Map([
-  ['d1b47880a8a72b81', 'y bot'],
-  ['95cbcdd2192dbe68', 'y bot'],
+  ['d1b47880a8a72b81', 'Male'],
+  ['95cbcdd2192dbe68', 'Male'],
+  ['fc55d96ed9b27445', 'Male'],
+  ['a61fa9b1cc08f6d6', 'Female'],
 ])
 
 const retiredCharacterHashes = new Set([
@@ -64,12 +66,12 @@ function normalizedModelName(name: string): string {
 }
 
 function botName(entry: ModelEntry): string | undefined {
-  const name = normalizedModelName(
-    modelCatalogName(entry) ??
-      legacyBotNames.get(entry.contentHash) ??
-      entry.name,
-  )
-  return name === 'x bot' || name === 'y bot' ? name : undefined
+  const name = modelCatalogName(entry) ?? legacyBotNames.get(entry.contentHash)
+  if (name === 'Female' || name === 'Male') return name
+  const legacy = normalizedModelName(entry.name)
+  if (legacy === 'x bot') return 'Female'
+  if (legacy === 'y bot') return 'Male'
+  return undefined
 }
 
 export function modelPickerEntries(

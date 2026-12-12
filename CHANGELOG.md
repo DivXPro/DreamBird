@@ -1,5 +1,11 @@
 # Theatre.js changelog
 
+## 1.9.9
+
+- 内置 X Bot 和 Y Bot 替换为采用 Mixamo 骨架的 Female 与 Male 人体模型，保留旧场景中的模型引用。
+- 模型保持标准 T 姿势，不含预设动画，可使用内置姿势和 Mixamo 动作库。
+- 修复浏览器 Draco 模型压缩初始化及 GLB Mixamo 骨架匹配。
+
 ## 1.9.8
 
 - Camera Studio 左右面板可分别收起为对称的标题栏，按 `Alt + Shift + \` 可隐藏两侧面板，再按一次恢复原来的布局。

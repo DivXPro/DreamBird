@@ -3,13 +3,13 @@
  * QBX 手势种子数据的不变量(2026-10-05 拇指偏差根治):
  * 手势方向必须是「手腕相对」的——源包(QBX)的模型手臂下垂,若按世界方向
  * 提取,会把手臂姿态烤进手势,应用到 T 姿势骨架上时手指相对手腕错位
- * (拇指最显眼)。本测试把 seedPosesQbx 应用到 Y Bot rest,量每根手指骨
+ * (拇指最显眼)。本测试把 seedPosesQbx 应用到 Male rest,量每根手指骨
  * 方向(用手腕世界四元数换算回手腕系),与管线 JSON 逐骨比对。
  * JSON 必须是 v2(space='wrist');v1(世界方向)数据会在这里红。
  */
 import fs from 'fs'
 import path from 'path'
-import {FBXLoader} from 'three-stdlib'
+import {GLTFLoader} from 'three-stdlib'
 import {Quaternion, Vector3} from 'three'
 import {seedPosesQbx} from './seedPosesQbx'
 
@@ -18,17 +18,17 @@ const DOC_PATH = path.join(
   pkgRoot,
   'scripts/pose-pipeline/poses_directions_qbx.json',
 )
-const FBX_PATH = path.join(pkgRoot, 'scripts/pose-pipeline/models/Y Bot.fbx')
+const GLB_PATH = path.join(pkgRoot, 'scripts/pose-pipeline/models/Y Bot.glb')
 
 type RestInfo = {
   parent: string | null
   localQuat: [number, number, number, number]
 }
 
-function loadRest(): Map<string, RestInfo> {
-  const buf = fs.readFileSync(FBX_PATH)
-  const root = new FBXLoader().parse(
-    buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
+async function loadRest(): Promise<Map<string, RestInfo>> {
+  const buf = fs.readFileSync(GLB_PATH)
+  const {scene: root} = await new GLTFLoader().parseAsync(
+    Uint8Array.from(buf).buffer,
     '',
   )
   const rest = new Map<string, RestInfo>()
@@ -141,8 +141,8 @@ test('左右成对手势的手指弯曲度互为镜像(源包漏帧/左右搞混
   expect(pairs).toBe(55)
 })
 
-test('手势应用后与源姿势解剖关系一致(平掌≈T 手,握拳蜷曲)', () => {
-  const rest = loadRest()
+test('手势应用后与源姿势解剖关系一致(平掌≈T 手,握拳蜷曲)', async () => {
+  const rest = await loadRest()
   // rest 世界四元数(插入序即先序,父先于子)
   const restWorldQ = new Map<string, Quaternion>()
   for (const [name, info] of rest) {

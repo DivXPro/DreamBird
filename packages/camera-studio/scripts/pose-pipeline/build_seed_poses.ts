@@ -14,28 +14,21 @@
  * 输入:
  *   - packages/camera-studio/scripts/pose-pipeline/*.json(blender_dump*.py 产物,
  *     每姿势映射骨的世界 Y 目标方向,three 系)
- *   - packages/camera-studio/scripts/pose-pipeline/models/Y Bot.fbx(族代表骨架,
- *     提 rest 基准:主套骨层级 + rest local/world 四元数)
  * 输出:
  *   - packages/camera-studio/src/assetLibrary/seedPoses*.ts(内嵌姿势的
  *     PoseBones,随包播种;运行时不做换算)
- *
- * 重名骨处理:Y Bot.fbx 有两套同名骨骼(蒙皮分两层),traverse 先序
- * 每名取首次=主套(副套是主骨的子叶,应用时随父同步,见 spike 验证)。
- * rest 基准含主套全部骨(含 GLB 转换会被剥的 13 根末端骨)——产物写入
- * 无害,applyPose 对缺失骨记 missed 不报错。
  */
 import fs from 'fs'
 import path from 'path'
 import {fileURLToPath} from 'url'
-import {FBXLoader} from 'three-stdlib'
-import {Quaternion, Vector3} from 'three'
+import {GLTFLoader} from 'three-stdlib'
+import {Quaternion, Vector3, type Bone} from 'three'
 import {retargetPose} from '../../src/poseMode/poseRetarget'
 import type {RestBone} from '../../src/poseMode/poseRetarget'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const pkgRoot = path.resolve(here, '../..')
-const fbxPath = path.join(here, 'models/Y Bot.fbx')
+const modelPath = path.join(here, 'models/Y Bot.glb')
 // 可选参数:输入 JSON / 输出 ts / 导出名 / --only-dirs(只保留 dirs 覆盖骨)
 const argv = process.argv.slice(2)
 const onlyDirs = argv.includes('--only-dirs')
@@ -47,34 +40,26 @@ const [
 const dirsPath = path.join(here, inName)
 const outPath = path.join(pkgRoot, 'src/assetLibrary', outName)
 
-// ---------- 1. rest 基准(主套,每骨名取首次) ----------
-const buf = fs.readFileSync(fbxPath)
-const root = new FBXLoader().parse(
-  buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
-  '',
-)
-root.updateMatrixWorld(true)
-const restBones: RestBone[] = []
-const seen = new Set<string>()
-root.traverse((o) => {
-  if (!(o as {isBone?: boolean}).isBone) return
-  if (seen.has(o.name)) return // 副套同名子叶,跳过
-  seen.add(o.name)
-  const parentBone =
-    o.parent &&
-    (o.parent as {isBone?: boolean}).isBone &&
-    seen.has(o.parent.name)
-      ? o.parent.name
-      : null
-  const w = o.getWorldQuaternion(new (o.quaternion.constructor as any)())
-  restBones.push({
-    name: o.name,
-    parent: parentBone,
-    localQuat: [o.quaternion.x, o.quaternion.y, o.quaternion.z, o.quaternion.w],
-    worldQuat: [w.x, w.y, w.z, w.w],
+async function loadRestBones(): Promise<RestBone[]> {
+  const bytes = fs.readFileSync(modelPath)
+  const {scene} = await new GLTFLoader().parseAsync(
+    Uint8Array.from(bytes).buffer,
+    '',
+  )
+  scene.updateMatrixWorld(true)
+  const bones: RestBone[] = []
+  scene.traverse((node) => {
+    if (!(node as Bone).isBone) return
+    const parent = node.parent as Bone | null
+    bones.push({
+      name: node.name,
+      parent: parent?.isBone ? parent.name : null,
+      localQuat: node.quaternion.toArray(),
+      worldQuat: node.getWorldQuaternion(new Quaternion()).toArray(),
+    })
   })
-})
-console.log(`rest 基准: ${restBones.length} 根主套骨`)
+  return bones
+}
 
 // ---------- 2. 逐姿势换算 ----------
 const dirsDoc = JSON.parse(fs.readFileSync(dirsPath, 'utf-8')) as {
@@ -181,6 +166,7 @@ function kabschQuaternion(pairs: [Vector3, Vector3][]): Quaternion {
   return residual(q) <= residual(q.clone().invert()) ? q : q.invert()
 }
 function wristSpaceToWorld(
+  restBones: RestBone[],
   p: (typeof dirsDoc.poses)[number],
 ): Record<string, [number, number, number]> {
   if (!sideRot) {
@@ -250,26 +236,31 @@ const roundBones = (
       },
     ]),
   )
-const seedPoses = dirsDoc.poses.map((p) => {
-  const dirs = dirsDoc.space === 'wrist' ? wristSpaceToWorld(p) : p.dirs
-  const bones = retargetPose(restBones, dirs)
-  return {
-    key: p.key,
-    name: p.name,
-    bones: roundBones(
-      onlyDirs
-        ? Object.fromEntries(Object.entries(bones).filter(([k]) => k in p.dirs))
-        : bones,
-    ),
-  }
-})
-console.log(`换算姿势: ${seedPoses.map((p) => p.key).join(', ')}`)
+async function main() {
+  const restBones = await loadRestBones()
+  const seedPoses = dirsDoc.poses.map((p) => {
+    const dirs =
+      dirsDoc.space === 'wrist' ? wristSpaceToWorld(restBones, p) : p.dirs
+    const bones = retargetPose(restBones, dirs)
+    return {
+      key: p.key,
+      name: p.name,
+      bones: roundBones(
+        onlyDirs
+          ? Object.fromEntries(
+              Object.entries(bones).filter(([k]) => k in p.dirs),
+            )
+          : bones,
+      ),
+    }
+  })
+  console.log(`换算姿势: ${seedPoses.map((p) => p.key).join(', ')}`)
 
-// ---------- 3. 写产物 ts ----------
-const body = `// 本文件由 packages/camera-studio/scripts/pose-pipeline/build_seed_poses.ts 生成,勿手改。
+  // ---------- 3. 写产物 ts ----------
+  const body = `// 本文件由 packages/camera-studio/scripts/pose-pipeline/build_seed_poses.ts 生成,勿手改。
 // 重新生成:npx tsx packages/camera-studio/scripts/pose-pipeline/build_seed_poses.ts ${inName} ${outName} ${exportName}${
-  onlyDirs ? ' --only-dirs' : ''
-}
+    onlyDirs ? ' --only-dirs' : ''
+  }
 // 骨向来源:${dirsDoc.source ?? inName}
 import type {PoseBones} from '../poseMode/poseOverride'
 
@@ -277,5 +268,11 @@ export type SeedPose = {key: string; name: string; bones: PoseBones}
 
 export const ${exportName}: SeedPose[] = ${JSON.stringify(seedPoses, null, 1)}
 `
-fs.writeFileSync(outPath, body)
-console.log(`已写出 ${path.relative(pkgRoot, outPath)}(${exportName})`)
+  fs.writeFileSync(outPath, body)
+  console.log(`已写出 ${path.relative(pkgRoot, outPath)}(${exportName})`)
+}
+
+main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

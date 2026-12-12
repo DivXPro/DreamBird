@@ -14,7 +14,6 @@ export type SeedModelAsset = {
   /** 生成器使用的尺寸校准，供重建判断 */
   calibration?: {scale: number | [number, number, number]}
   name: string
-  /** 运行时 FBX 解析同一判定(rigIdOf);勿用 GLB joints 重算(剥骨/双套差异) */
   rig: string
   boneCount: number
   vertexCount: number
@@ -2045,20 +2044,22 @@ export const seedAssetsManifest: SeedAssetsManifest = {
     {
       key: 'x-bot',
       file: 'X Bot.glb',
-      contentHash: 'a61fa9b1cc08f6d6',
-      name: 'X Bot',
+      contentHash: '8622d1d89be0fd38',
+      entryId: 'seed-model-a61fa9b1cc08f6d6',
+      name: 'Female',
       rig: 'rig-16a71e249f45355b',
       boneCount: 65,
-      vertexCount: 28372,
+      vertexCount: 25636,
     },
     {
       key: 'y-bot',
       file: 'Y Bot.glb',
-      contentHash: 'fc55d96ed9b27445',
-      name: 'Y Bot',
+      contentHash: '81b117e31338f180',
+      entryId: 'seed-model-fc55d96ed9b27445',
+      name: 'Male',
       rig: 'rig-16a71e249f45355b',
-      boneCount: 117,
-      vertexCount: 165960,
+      boneCount: 65,
+      vertexCount: 8546,
     },
   ],
   animations: [

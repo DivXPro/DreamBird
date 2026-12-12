@@ -9,9 +9,7 @@
  *
  * 去播种后,这些条目不再写入用户库,而是由 StaticCatalogSource 以
  * 只读目录形式提供;条目 id 保持 seed-pose-<key> 不变(旧场景按 id 引用,
- * 硬约束)。姿势的 rig 绑清单里族代表模型(Y Bot)的 rig——该值由生成
- * 脚本用运行时同一 rigIdOf(FBX 解析)算出,用户导入同款 Mixamo 模型
- * 得到的 rig 与之相等,姿势族匹配不断。
+ * 硬约束)。内置姿势和导入模型使用相同的 rigIdOf 判定骨架族。
  *
  * seedBuiltinPosesInto 保留为测试夹具:把内置姿势写进传入的库(含
  * 预览图拉取入库逻辑),生产代码不再调用。
@@ -24,11 +22,11 @@ import type {SeedAssetsManifest} from './seedAssetsManifest'
 import type {Library} from './library'
 import type {ModelEntry, PoseEntry} from './types'
 
-const SEED_RIG_MODEL_NAME = 'Y Bot'
+const SEED_RIG_MODEL_NAME = 'Male'
 const MAX_WAIT_MS = 15000
 const RETRY_MS = 500
 
-/** 内置姿势所属骨架族:清单里族代表模型(Y Bot)的 rig */
+/** 内置姿势所属骨架族:清单里族代表模型(Male)的 rig */
 export function builtinPoseRig(
   manifest: SeedAssetsManifest = seedAssetsManifest,
 ): string {

@@ -13,19 +13,16 @@
  *   的同构内容,只是改为随包静态文件;GLB 是构建产物,照常提交入库。
  * - contentHash = GLB 字节的 FNV-1a(src/assetLibrary/hash.ts 同一实现,
  *   与浏览器逐字节一致,有测试钉算法);同文件更新时沿用原条目 id。
- * - rig 用运行时同一判定:FBXLoader 解析出的骨骼树喂 rig.ts 的 rigIdOf
- *   (importPipeline 判定骨架族用的就是它),禁止另写一套。注意不能用
- *   转换后 GLB 的 joints 算:GLB 转换会剥 13 根末端骨且双套同名骨按
- *   节点计,与用户导入同款 FBX 算出的 rig 不一致,姿势族匹配会断。
+ * - 骨架族直接由源模型的 rigIdOf 决定，与资产导入保持一致。
  * - 生成后自动校验:GLB 经 gltf-transform 读回,skins joints 名必须是
- *   FBX 骨名子集(转换丢骨/改名的回归兜底)。
+ *   源模型骨名子集(转换丢骨/改名的回归兜底)。
  * - 已有 GLB(清单里有同 key、文件存在且哈希对得上)默认原样沿用,
  *   只转换新增或缺少有效产物的模型。确需全量重建加 --force。
  */
 import fs from 'fs'
 import path from 'path'
 import {execSync} from 'child_process'
-import {createHash} from 'node:crypto'
+import {createHash} from 'crypto'
 import {fileURLToPath} from 'url'
 import {Texture, TextureLoader} from 'three'
 import {FBXLoader, GLTFLoader} from 'three-stdlib'
@@ -236,14 +233,6 @@ function animationSourceModel(file: string): string | undefined {
   return prefix ? ANIMATION_SOURCE_MODEL_BY_PREFIX[prefix] : undefined
 }
 
-/**
- * 同一套 Mixamo 骨架的源文件可能带重复骨架节点(Y Bot 的 FBX 就是双套),
- * 唯一骨名集合相同就归为同一骨架族，让 X Bot 共享 Y Bot 的姿势/动作。
- */
-const MODEL_RIG_ALIASES: Record<string, string> = {
-  'X Bot': 'Y Bot',
-}
-
 type ModelRow = {
   key: string
   file: string
@@ -327,11 +316,17 @@ function keyOf(name: string): string {
     .replace(/^-+|-+$/g, '')
 }
 
+const catalogNames = new Map([
+  ['X Bot', 'Female'],
+  ['Y Bot', 'Male'],
+])
+
 async function buildModel(file: string): Promise<ModelRow> {
-  const name = file.replace(/\.[^.]+$/, '')
-  const key = keyOf(name)
-  const calibration = MODEL_CALIBRATIONS.get(name)
-  const outFile = `${name}.glb`
+  const stem = file.replace(/\.[^.]+$/, '')
+  const name = catalogNames.get(stem) ?? stem
+  const key = keyOf(stem)
+  const calibration = MODEL_CALIBRATIONS.get(stem)
+  const outFile = `${stem}.glb`
   const outPath = path.join(MODELS_OUT, outFile)
   const previous = previousManifest.models.find(
     (model) => model.key === key && model.file === outFile,
@@ -342,10 +337,10 @@ async function buildModel(file: string): Promise<ModelRow> {
     previous &&
     sameScale(previous.calibration?.scale, calibration?.scale) &&
     fs.existsSync(outPath) &&
-    hashBytes(fs.readFileSync(outPath)) === previous.contentHash
+    hashBytes(new Uint8Array(fs.readFileSync(outPath))) === previous.contentHash
   ) {
     reusedOutputs.add(outFile)
-    return previous
+    return {...previous, name}
   }
 
   const buf = fs.readFileSync(path.join(MODELS_SRC, file))
@@ -371,7 +366,7 @@ async function buildModel(file: string): Promise<ModelRow> {
   fs.mkdirSync(MODELS_OUT, {recursive: true})
   fs.writeFileSync(outPath, new Uint8Array(glb))
 
-  // 校验:有蒙皮的模型,GLB skins joints 名必须是 FBX 骨名子集
+  // 校验:有蒙皮的模型,GLB skins joints 名必须是源模型骨名子集
   // (转换丢骨/改名回归兜底)。静态道具没有 skin,跳过。
   const io = new NodeIO()
     .registerExtensions(ALL_EXTENSIONS)
@@ -379,17 +374,17 @@ async function buildModel(file: string): Promise<ModelRow> {
       'draco3d.decoder': await draco3dgltf.createDecoderModule(),
     })
   const doc = await io.readBinary(new Uint8Array(glb))
-  const fbxNameSet = new Set(boneNames)
+  const sourceNames = new Set(boneNames)
   const joints = new Set<string>()
   for (const skin of doc.getRoot().listSkins()) {
     for (const j of skin.listJoints()) joints.add(j.getName())
   }
-  const unknown = [...joints].filter((n) => !fbxNameSet.has(n))
+  const unknown = [...joints].filter((n) => !sourceNames.has(n))
   if (skinnedMeshCount > 0 && (joints.size === 0 || unknown.length > 0)) {
     throw new Error(
       `${file} 转换后骨名异常:joints=${
         joints.size
-      },FBX 中不存在:[${unknown.join(', ')}]`,
+      },源模型中不存在:[${unknown.join(', ')}]`,
     )
   }
 
@@ -433,15 +428,6 @@ async function main() {
     const action = reusedOutputs.has(row.file) ? '沿用' : '转换'
     console.log(`${action} ${f} → assets/models/${row.file}(rig=${row.rig})`)
   }
-  for (const [modelName, aliasName] of Object.entries(MODEL_RIG_ALIASES)) {
-    const model = models.find((m) => m.name === modelName)
-    const alias = models.find((m) => m.name === aliasName)
-    if (!model || !alias) {
-      throw new Error(`骨架族别名无效:${modelName} → ${aliasName}(模型缺失)`)
-    }
-    model.rig = alias.rig
-  }
-
   const io = new NodeIO()
     .registerExtensions(ALL_EXTENSIONS)
     .registerDependencies({
@@ -466,7 +452,7 @@ async function main() {
   }> = []
   for (const f of animationFiles) {
     const sourceModelName = animationSourceModel(f)
-    const sourceModel = models.find((m) => m.name === sourceModelName)
+    const sourceModel = models.find((m) => m.file === `${sourceModelName}.glb`)
     if (!sourceModel) {
       throw new Error(
         `${f} 未配置有效的 ANIMATION_SOURCE_MODEL(当前:${
@@ -540,7 +526,6 @@ async function main() {
     '  /** 生成器使用的尺寸校准，供重建判断 */',
     '  calibration?: {scale: number | [number, number, number]}',
     '  name: string',
-    '  /** 运行时 FBX 解析同一判定(rigIdOf);勿用 GLB joints 重算(剥骨/双套差异) */',
     '  rig: string',
     '  boneCount: number',
     '  vertexCount: number',
