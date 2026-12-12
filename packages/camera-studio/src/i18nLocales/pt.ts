@@ -24,6 +24,7 @@ export const camera = {
   'pg.toolbar.pip.show': 'Mostrar a prévia do plano no canto inferior direito',
   'pg.toolbar.pip.hide': 'Ocultar a prévia do plano',
   'pg.toolbar.pip.disabled': 'Adicione uma câmera primeiro',
+  'pg.toolbar.exportMenu': 'Exportar',
   'pg.toolbar.export': 'Exportar vídeo',
   'pg.toolbar.exportImage': 'Exportar imagem',
   'pg.toolbar.exportImage.hint': 'Salvar o quadro atual da câmera como PNG',

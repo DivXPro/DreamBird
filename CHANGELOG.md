@@ -1,5 +1,10 @@
 # Theatre.js changelog
 
+## 1.9.10
+
+- Camera Studio 将图片和视频导出合并到工具栏菜单，宿主可决定文件保存方式。
+- 修复模型库测试对内置人体模型名称的检查。
+
 ## 1.9.9
 
 - 内置 X Bot 和 Y Bot 替换为采用 Mixamo 骨架的 Female 与 Male 人体模型，保留旧场景中的模型引用。

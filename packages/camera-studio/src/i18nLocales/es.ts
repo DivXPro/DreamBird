@@ -25,6 +25,7 @@ export const camera = {
     'Mostrar la vista previa del plano en la esquina inferior derecha',
   'pg.toolbar.pip.hide': 'Ocultar la vista previa del plano',
   'pg.toolbar.pip.disabled': 'Añade primero una cámara',
+  'pg.toolbar.exportMenu': 'Exportar',
   'pg.toolbar.export': 'Exportar video',
   'pg.toolbar.exportImage': 'Exportar imagen',
   'pg.toolbar.exportImage.hint':

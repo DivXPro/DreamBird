@@ -24,6 +24,7 @@ export const camera = {
   'pg.toolbar.pip.show': '右下にショットのプレビューを表示',
   'pg.toolbar.pip.hide': 'ショットのプレビューを非表示',
   'pg.toolbar.pip.disabled': '先にカメラを追加してください',
+  'pg.toolbar.exportMenu': '書き出す',
   'pg.toolbar.export': '動画を書き出す',
   'pg.toolbar.exportImage': '画像を書き出す',
   'pg.toolbar.exportImage.hint': 'カメラの現在のフレームを PNG で保存します',

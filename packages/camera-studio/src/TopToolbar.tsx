@@ -11,7 +11,7 @@
  *
  * 图标使用 Phosphor，样式见 styles/chrome.css。
  */
-import React, {useCallback, useEffect, useRef, useState} from 'react'
+import React, {useEffect, useRef, useState} from 'react'
 import {
   ArrowClockwise,
   ArrowsOut,
@@ -22,6 +22,7 @@ import {
   Cursor,
   Export,
   Image,
+  VideoCamera,
   IdentificationBadge,
   Path,
   PersonSimple,
@@ -29,10 +30,7 @@ import {
   Stop,
   SignOut,
 } from '@phosphor-icons/react'
-import {useMenu} from '@dreamerbird/studio/camera-studio'
 import {useT} from '@dreamerbird/studio/i18n'
-import {buildExportMenuItems} from './menuModel'
-import type {ExportSink} from './videoExport/sinks'
 import type {GizmoMode} from './PlacementManager'
 import type {ViewportRenderMode} from './mangaViewport'
 import {
@@ -121,12 +119,10 @@ export function TopToolbar({
   onTogglePathLibrary,
   onAddCamera,
   onAddAnchor,
-  exportSinks,
   exporting,
   exportDisabled,
   onExportImage,
   onExportVideo,
-  onPickExportSink,
   onStopExport,
   pipVisible,
   onTogglePip,
@@ -147,12 +143,10 @@ export function TopToolbar({
   onTogglePathLibrary: () => void
   onAddCamera: () => void
   onAddAnchor: () => void
-  exportSinks: readonly ExportSink[]
   exporting: boolean
   exportDisabled: boolean
   onExportImage: () => void
-  onExportVideo?: () => void
-  onPickExportSink: (sink: ExportSink) => void
+  onExportVideo: () => void
   onStopExport: () => void
   /** 画中画开关:开时按钮带高亮(和小窗边框同色) */
   pipVisible: boolean
@@ -166,11 +160,65 @@ export function TopToolbar({
 }) {
   const exportButtonRef = useRef<HTMLButtonElement>(null)
   const t = useT()
-  const exportMenuItems = useCallback(
-    () => buildExportMenuItems(exportSinks, (sink) => onPickExportSink(sink)),
-    [exportSinks, onPickExportSink],
+  const exportContainerRef = useRef<HTMLDivElement>(null)
+  const [exportMenuOpen, setExportMenuOpen] = useState(false)
+  useEffect(() => {
+    if (!exportMenuOpen) return
+    const closeOnOutside = (event: MouseEvent) => {
+      if (!exportContainerRef.current?.contains(event.target as Node))
+        setExportMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOnOutside)
+    return () => document.removeEventListener('pointerdown', closeOnOutside)
+  }, [exportMenuOpen])
+  const exportMenu = (
+    <div
+      className="cs-export-menu"
+      role="menu"
+      aria-label={t('pg.toolbar.exportMenu')}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          setExportMenuOpen(false)
+          exportButtonRef.current?.focus()
+          return
+        }
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+        event.preventDefault()
+        const buttons = Array.from(
+          event.currentTarget.querySelectorAll<HTMLButtonElement>(
+            '[role="menuitem"]',
+          ),
+        )
+        const index = buttons.indexOf(event.target as HTMLButtonElement)
+        const direction = event.key === 'ArrowDown' ? 1 : -1
+        buttons[(index + direction + buttons.length) % buttons.length]?.focus()
+      }}
+    >
+      <ToolbarBtn
+        role="menuitem"
+        autoFocus
+        tip={t('pg.toolbar.exportImage')}
+        onClick={() => {
+          setExportMenuOpen(false)
+          onExportImage()
+        }}
+      >
+        <Image size={18} />
+      </ToolbarBtn>
+      <ToolbarBtn
+        role="menuitem"
+        tip={t('pg.toolbar.export')}
+        onClick={() => {
+          setExportMenuOpen(false)
+          onExportVideo()
+        }}
+      >
+        <VideoCamera size={18} />
+      </ToolbarBtn>
+    </div>
   )
-  const [exportMenuNode, openExportMenu] = useMenu({items: exportMenuItems})
   const mangaEnabled = renderMode !== 'original'
   const characterNamesLabel = t('pg.toolbar.characterNames')
   const poseSessionKey = usePoseSessionKey()
@@ -375,51 +423,37 @@ export function TopToolbar({
             >
               <PictureInPicture size={18} />
             </ToolbarBtn>
-            <ToolbarBtn
-              onClick={onExportImage}
-              disabled={exportDisabled || exporting}
-              tip={t('pg.toolbar.exportImage')}
-              hint={
-                pipDisabled
-                  ? t('pg.toolbar.pip.disabled')
-                  : t('pg.toolbar.exportImage.hint')
-              }
-            >
-              <Image size={18} />
-            </ToolbarBtn>
-            <ToolbarBtn
-              ref={exportButtonRef}
-              disabled={exportDisabled && !exporting}
-              className={exporting ? 'danger' : undefined}
-              onClick={() => {
-                if (exporting) {
-                  onStopExport()
-                  return
+            <div className="cs-export-container" ref={exportContainerRef}>
+              <ToolbarBtn
+                ref={exportButtonRef}
+                disabled={exportDisabled && !exporting}
+                className={exporting ? 'danger' : undefined}
+                aria-haspopup="menu"
+                aria-expanded={exportMenuOpen}
+                onClick={() => {
+                  if (exporting) {
+                    onStopExport()
+                    return
+                  }
+                  setExportMenuOpen((open) => !open)
+                }}
+                tip={
+                  exporting
+                    ? t('pg.toolbar.stopExport')
+                    : t('pg.toolbar.exportMenu')
                 }
-                if (onExportVideo) {
-                  onExportVideo()
-                  return
+                hint={
+                  exporting
+                    ? t('pg.toolbar.export.esc')
+                    : pipDisabled
+                      ? t('pg.toolbar.pip.disabled')
+                      : undefined
                 }
-                const rect = exportButtonRef.current?.getBoundingClientRect()
-                openExportMenu(
-                  rect
-                    ? {clientX: rect.left, clientY: rect.bottom + 4}
-                    : undefined,
-                )
-              }}
-              tip={
-                exporting ? t('pg.toolbar.stopExport') : t('pg.toolbar.export')
-              }
-              hint={
-                exporting
-                  ? t('pg.toolbar.export.esc')
-                  : pipDisabled
-                    ? t('pg.toolbar.pip.disabled')
-                    : t('pg.toolbar.export.hint')
-              }
-            >
-              {exporting ? <Stop size={18} /> : <Export size={18} />}
-            </ToolbarBtn>
+              >
+                {exporting ? <Stop size={18} /> : <Export size={18} />}
+              </ToolbarBtn>
+              {exportMenuOpen && !exportDisabled && !exporting && exportMenu}
+            </div>
           </div>
           {onCloseScene && (
             <div className="cs-toolbar-group">
@@ -436,7 +470,6 @@ export function TopToolbar({
           )}
         </div>
       </div>
-      {exportMenuNode}
     </div>
   )
 }

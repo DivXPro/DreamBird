@@ -24,6 +24,7 @@ export const camera = {
   'pg.toolbar.pip.show': 'Afficher l’aperçu du plan en bas à droite',
   'pg.toolbar.pip.hide': 'Masquer l’aperçu du plan',
   'pg.toolbar.pip.disabled': 'Ajoutez d’abord une caméra',
+  'pg.toolbar.exportMenu': 'Exporter',
   'pg.toolbar.export': 'Exporter la vidéo',
   'pg.toolbar.exportImage': 'Exporter l’image',
   'pg.toolbar.exportImage.hint':

@@ -24,6 +24,7 @@ export const camera = {
   'pg.toolbar.pip.show': 'Einstellungsvorschau unten rechts anzeigen',
   'pg.toolbar.pip.hide': 'Einstellungsvorschau ausblenden',
   'pg.toolbar.pip.disabled': 'Füge zuerst eine Kamera hinzu',
+  'pg.toolbar.exportMenu': 'Exportieren',
   'pg.toolbar.export': 'Video exportieren',
   'pg.toolbar.exportImage': 'Bild exportieren',
   'pg.toolbar.exportImage.hint': 'Aktuelles Kamerabild als PNG speichern',

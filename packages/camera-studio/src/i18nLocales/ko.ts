@@ -24,6 +24,7 @@ export const camera = {
   'pg.toolbar.pip.show': '오른쪽 아래에 샷 미리보기 표시',
   'pg.toolbar.pip.hide': '샷 미리보기 숨기기',
   'pg.toolbar.pip.disabled': '먼저 카메라를 추가하세요',
+  'pg.toolbar.exportMenu': '내보내기',
   'pg.toolbar.export': '동영상 내보내기',
   'pg.toolbar.exportImage': '이미지 내보내기',
   'pg.toolbar.exportImage.hint': '현재 카메라 프레임을 PNG로 저장합니다.',

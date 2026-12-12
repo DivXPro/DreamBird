@@ -25,6 +25,50 @@ async function openHost(page: Page, captureOnly = false) {
   await expect(page.locator('.cs-first-screen')).toHaveCount(0)
 }
 
+test('export menu groups image and video actions', async ({page}) => {
+  test.setTimeout(120_000)
+  await openHost(page)
+  await page.evaluate(() =>
+    window.takeoverHost.api.cameras.create({fromCurrentView: true}),
+  )
+  const button = page.getByRole('button', {name: 'Export', exact: true})
+  await expect(button).toBeEnabled()
+  await button.click()
+  await expect(button).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('menuitem', {name: 'Export image'})).toBeVisible()
+  await expect(
+    page.getByRole('menuitem', {name: /Export video/}).first(),
+  ).toBeVisible()
+  await expect(page.getByRole('menuitem')).toHaveCount(2)
+  await expect
+    .poll(async () => {
+      const menu = await page.getByRole('menu', {name: 'Export'}).boundingBox()
+      const trigger = await button.boundingBox()
+      return menu && trigger && menu.y >= trigger.y + trigger.height
+    })
+    .toBe(true)
+  const triggerBox = (await button.boundingBox())!
+  for (const item of await page.getByRole('menuitem').all()) {
+    const itemBox = (await item.boundingBox())!
+    expect(
+      Math.abs(
+        itemBox.x + itemBox.width / 2 - triggerBox.x - triggerBox.width / 2,
+      ),
+    ).toBeLessThan(1)
+  }
+  await page.keyboard.press('Escape')
+  await expect(button).toHaveAttribute('aria-expanded', 'false')
+  await button.click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('menuitem', {name: 'Export image'}).click()
+  expect((await download).suggestedFilename()).toMatch(/\.png$/)
+  await expect(button).toBeEnabled()
+  await button.click()
+  const videoDownload = page.waitForEvent('download', {timeout: 90_000})
+  await page.getByRole('menuitem', {name: 'Export video'}).click()
+  expect((await videoDownload).suggestedFilename()).toMatch(/\.(mp4|webm)$/)
+})
+
 function outlineRow(page: Page, name: string) {
   return page.locator('[data-header]').filter({
     has: page.getByText(name, {exact: true}),

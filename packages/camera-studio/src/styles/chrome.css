@@ -60,6 +60,29 @@
 .cs-toolbar-button.danger {
   color: var(--theatre-ui-danger, #ff7a7a);
 }
+.cs-export-container {
+  position: relative;
+}
+.cs-export-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: var(--theatre-camera-tool-tray-padding);
+  border: 1px solid var(--cs-theme-border, #303334);
+  border-radius: var(--cs-theme-radius, 10px);
+  background: var(--cs-theme-surface, #181a1d);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 24%);
+}
+.cs-export-menu .cs-tooltip-trigger > .tip {
+  top: 50%;
+  left: calc(100% + 8px);
+  transform: translateY(-50%);
+}
 .cs-tooltip-trigger > .tip {
   @apply invisible absolute left-1/2 whitespace-nowrap text-left pointer-events-none opacity-0;
   top: calc(100% + 8px);
@@ -104,6 +127,9 @@
   }
 }
 @media (max-width: 640px) {
+  .cs-toolbar-bar:has(.cs-export-menu) {
+    overflow: visible;
+  }
   .cs-toolbar-bar {
     @apply overflow-x-auto;
     scrollbar-width: none;

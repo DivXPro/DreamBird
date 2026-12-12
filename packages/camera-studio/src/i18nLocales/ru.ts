@@ -24,6 +24,7 @@ export const camera = {
   'pg.toolbar.pip.show': 'Показать предпросмотр плана в правом нижнем углу',
   'pg.toolbar.pip.hide': 'Скрыть предпросмотр плана',
   'pg.toolbar.pip.disabled': 'Сначала добавьте камеру',
+  'pg.toolbar.exportMenu': 'Экспорт',
   'pg.toolbar.export': 'Экспортировать видео',
   'pg.toolbar.exportImage': 'Экспортировать изображение',
   'pg.toolbar.exportImage.hint': 'Сохранить текущий кадр камеры в PNG',
