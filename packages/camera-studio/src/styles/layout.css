@@ -1,4 +1,30 @@
 .cs-editor,
+[data-camera-workspace],
+:host([data-camera-workspace]),
+.cs-asset-panel,
+.cs-picker-popover,
+.cs-strip-dialog {
+  -webkit-user-select: none;
+  user-select: none;
+
+  input:not([type]),
+  input:is(
+      [type='text'],
+      [type='search'],
+      [type='number'],
+      [type='email'],
+      [type='url'],
+      [type='tel'],
+      [type='password']
+    ),
+  textarea,
+  [contenteditable]:not([contenteditable='false']) {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+}
+
+.cs-editor,
 [data-camera-workspace] {
   --theatre-camera-panel-inset: 12px;
   --theatre-camera-project-row-height: 44px;

@@ -574,6 +574,43 @@ async function captureFrame(page: Page, camera: CaptureCamera, timeMs: number) {
   }, jobId)
 }
 
+async function expectUnselectableLabel(page: Page, label: Locator) {
+  await expect(label).toBeVisible()
+  const {x, y, width, height} = (await label.boundingBox())!
+  await page.mouse.move(x + 2, y + height / 2)
+  await page.mouse.down()
+  await page.mouse.move(x + width - 2, y + height / 2, {steps: 6})
+  await page.mouse.up()
+  expect(await page.evaluate(() => window.getSelection()?.toString())).toBe('')
+}
+
+test('editor labels resist drag selection while editable text stays selectable', async ({
+  page,
+}) => {
+  await openHost(page)
+  const add = page.getByRole('button', {name: 'Add path', exact: true})
+  await expect(add).toHaveCSS('user-select', 'none')
+  await add.click()
+  await expectUnselectableLabel(page, page.locator('.cs-asset-head-title'))
+  await page
+    .locator('.cs-asset-head')
+    .getByTitle('Close', {exact: true})
+    .click()
+  await addAnchor(page)
+  await expect(positionInput(page)).toHaveCSS('user-select', 'text')
+  await outlineRow(page, anchorName).click({button: 'right'})
+  const rename = page.getByRole('menuitem', {name: 'Rename', exact: true})
+  await expect(rename).toHaveCSS('user-select', 'none')
+  await rename.click()
+  const input = page
+    .locator('[data-header][data-renaming]')
+    .getByRole('textbox')
+  await expect(input).toHaveCSS('user-select', 'text')
+  await input.selectText()
+  await page.keyboard.type('New name')
+  await expect(input).toHaveValue('New name')
+})
+
 test('takeover cancels focused property, duration and rename drafts', async ({
   page,
 }) => {
