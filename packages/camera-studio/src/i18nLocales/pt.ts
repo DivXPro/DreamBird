@@ -29,6 +29,7 @@ export const camera = {
   'pg.toolbar.cameraView.show': 'Ver pela câmera ativa · Num 0',
   'pg.toolbar.cameraView.hide': 'Voltar à vista anterior · Num 0 / Esc',
   'pg.toolbar.cameraView.disabled': 'Adicione uma câmera primeiro',
+  'pg.toolbar.exportMenu': 'Exportar',
   'pg.toolbar.export': 'Exportar vídeo',
   'pg.toolbar.exportImage': 'Exportar imagem',
   'pg.toolbar.exportImage.hint': 'Salvar o quadro atual da câmera como PNG',

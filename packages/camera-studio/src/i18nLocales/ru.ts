@@ -29,6 +29,7 @@ export const camera = {
   'pg.toolbar.cameraView.show': 'Перейти к активной камере · Num 0',
   'pg.toolbar.cameraView.hide': 'Вернуться к предыдущему виду · Num 0 / Esc',
   'pg.toolbar.cameraView.disabled': 'Сначала добавьте камеру',
+  'pg.toolbar.exportMenu': 'Экспорт',
   'pg.toolbar.export': 'Экспортировать видео',
   'pg.toolbar.exportImage': 'Экспортировать изображение',
   'pg.toolbar.exportImage.hint': 'Сохранить текущий кадр камеры в PNG',

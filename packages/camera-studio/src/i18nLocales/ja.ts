@@ -29,6 +29,7 @@ export const camera = {
   'pg.toolbar.cameraView.show': 'アクティブカメラに切り替え · テンキー 0',
   'pg.toolbar.cameraView.hide': '元の視点に戻る · テンキー 0 / Esc',
   'pg.toolbar.cameraView.disabled': '先にカメラを追加してください',
+  'pg.toolbar.exportMenu': '書き出す',
   'pg.toolbar.export': '動画を書き出す',
   'pg.toolbar.exportImage': '画像を書き出す',
   'pg.toolbar.exportImage.hint': 'カメラの現在のフレームを PNG で保存します',

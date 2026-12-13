@@ -29,6 +29,7 @@ export const camera = {
   'pg.toolbar.cameraView.show': '활성 카메라로 전환 · 숫자 키패드 0',
   'pg.toolbar.cameraView.hide': '이전 뷰로 돌아가기 · 숫자 키패드 0 / Esc',
   'pg.toolbar.cameraView.disabled': '먼저 카메라를 추가하세요',
+  'pg.toolbar.exportMenu': '내보내기',
   'pg.toolbar.export': '동영상 내보내기',
   'pg.toolbar.exportImage': '이미지 내보내기',
   'pg.toolbar.exportImage.hint': '현재 카메라 프레임을 PNG로 저장합니다.',

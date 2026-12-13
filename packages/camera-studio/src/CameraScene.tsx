@@ -172,8 +172,7 @@ import type {DirectorViewController} from './agent/runtime/directorView'
 import {presetPlacement} from './pathPresets'
 import type {PathPreset} from './pathPresets'
 import {PathPresetDropRig} from './PathPresetDropRig'
-import {downloadExportBlob, listSinks} from './videoExport/sinks'
-import type {ExportSink} from './videoExport/sinks'
+import {downloadExportBlob} from './videoExport/sinks'
 import type {PrevisExportHandle} from './videoExport/previsExporter'
 import {
   registerExportRenderContext,
@@ -1345,10 +1344,6 @@ export function CameraScene({
     [sheet, afterSceneObjectDeleted, userCanEdit],
   )
 
-  const exportSinks = useMemo(
-    () => (onSaveExport ? [] : listSinks()),
-    [onSaveExport],
-  )
   const [outputBusy, setOutputBusy] = useState(false)
   // 导出错误提示通道:有宿主 onError 走宿主,否则 alert(既有行为)
   const reportExportError = useCallback(
@@ -1380,27 +1375,22 @@ export function CameraScene({
       setOutputBusy(false)
     }
   }, [exportController, onSaveExport, reportExportError, userCanEdit])
-  const handlePickExportSink = useCallback(
-    async (sink?: ExportSink) => {
-      if (!userCanEdit()) return
+  const handleExportVideo = useCallback(async () => {
+    if (!userCanEdit()) return
+    try {
+      const result = await exportController.startVideo({aspectRatio: '16:9'})
+      if (!result) return
+      setOutputBusy(true)
       try {
-        const result = await exportController.startVideo({
-          sink,
-          aspectRatio: '16:9',
-        })
-        if (!result || !onSaveExport) return
-        setOutputBusy(true)
-        try {
-          await onSaveExport({kind: 'video', ...result})
-        } finally {
-          setOutputBusy(false)
-        }
-      } catch (error) {
-        reportExportError(error)
+        if (onSaveExport) await onSaveExport({kind: 'video', ...result})
+        else downloadExportBlob(result.blob, result.fileName)
+      } finally {
+        setOutputBusy(false)
       }
-    },
-    [exportController, onSaveExport, reportExportError, userCanEdit],
-  )
+    } catch (error) {
+      reportExportError(error)
+    }
+  }, [exportController, onSaveExport, reportExportError, userCanEdit])
   const handleStopExport = useCallback(
     () => exportHandleRef.current?.finishEarly(),
     [],
@@ -2248,11 +2238,9 @@ export function CameraScene({
               onTogglePathLibrary={handleTogglePath}
               onAddCamera={addCamera}
               onAddAnchor={addAnchor}
-              exportSinks={exportSinks}
               exporting={exporting && !outputBusy}
               onExportImage={handleExportImage}
-              onExportVideo={onSaveExport ? handlePickExportSink : undefined}
-              onPickExportSink={handlePickExportSink}
+              onExportVideo={handleExportVideo}
               onStopExport={handleStopExport}
               exportDisabled={readOnly || !activeCamera || outputBusy}
               onCloseScene={onCloseScene}

@@ -307,8 +307,8 @@ test('模型库先展示目录，进入后只展示该目录的模型', async ()
     )
 
     openFolder('Characters')
-    expect(hasCard('X Bot')).toBe(true)
-    expect(hasCard('Y Bot')).toBe(true)
+    expect(hasCard('Female')).toBe(true)
+    expect(hasCard('Male')).toBe(true)
     for (const entry of legacy) {
       expect(hasCard(entry.name)).toBe(false)
       expect(await library.getEntry(entry.id)).toEqual(entry)

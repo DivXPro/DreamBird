@@ -83,11 +83,10 @@ function renderToolbar(overrides: {
       onTogglePathLibrary: () => {},
       onAddCamera: () => {},
       onAddAnchor: () => {},
-      exportSinks: [],
       exporting: false,
       exportDisabled: false,
       onExportImage: () => {},
-      onPickExportSink: () => {},
+      onExportVideo: () => {},
       onStopExport: () => {},
       shotView: false,
       onToggleShotView: () => {},
@@ -132,7 +131,7 @@ describe('TopToolbar 分组', () => {
       '[role="toolbar"][aria-label="Viewport actions"]',
     )!
     expect(actions).not.toBeNull()
-    expect(actions.querySelectorAll('button')).toHaveLength(13)
+    expect(actions.querySelectorAll('button')).toHaveLength(12)
     expect(actions.contains(modeButton(el, 'Rotate'))).toBe(true)
     unmount()
   })
@@ -148,7 +147,7 @@ describe('TopToolbar 分组', () => {
     const output = toolbar.querySelector('[role="group"][aria-label="Output"]')!
     expect(editing?.nextElementSibling).toBe(output)
     expect(editing?.contains(modeButton(el, 'Rotate'))).toBe(true)
-    expect(output?.contains(modeButton(el, 'Export video'))).toBe(true)
+    expect(output?.contains(modeButton(el, 'Export'))).toBe(true)
     expect(output?.querySelector('a[href="/projects"]')).toBeInstanceOf(
       HTMLElement,
     )
