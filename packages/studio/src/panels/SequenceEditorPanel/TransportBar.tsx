@@ -1,7 +1,8 @@
 import {usePrism} from '@dreamerbird/react'
 import type {Pointer} from '@dreamerbird/dataverse'
 import type {SequenceEditorPanelLayout} from './layout/layout'
-import useMenu from '@dreamerbird/studio/uiComponents/simpleContextMenu/useMenu'
+import TimelineMenus from './TimelineMenus'
+import {timelineFormatter, timelineView} from './timelineView'
 import {val} from '@dreamerbird/dataverse'
 import React, {useState} from 'react'
 import styled from 'styled-components'
@@ -42,12 +43,23 @@ const Bar = styled.div`
   font-weight: 500;
   overflow: hidden;
   white-space: nowrap;
+  @media (max-width: 480px) {
+    gap: 1px;
+    padding-left: calc(3px + ${timelineSafeArea.left});
+    padding-right: calc(3px + ${timelineSafeArea.right});
+  }
 `
 
 const ButtonGroup = styled.div`
   display: flex;
   align-items: center;
   gap: 4px;
+  @media (max-width: 480px) {
+    gap: 0;
+    > button {
+      width: 23px;
+    }
+  }
 `
 
 const TimelineTitle = styled.span`
@@ -57,38 +69,6 @@ const TimelineTitle = styled.span`
   color: var(--theatre-text-primary);
   @media (max-width: 660px) {
     display: none;
-  }
-`
-
-const MenuButton = styled.button`
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  padding: 4px 6px;
-  border: 0;
-  border-radius: 3px;
-  cursor: pointer;
-  &:hover,
-  &[aria-expanded='true'] {
-    background: var(--theatre-ui-hover, #ffffff14);
-  }
-  @media (max-width: 520px) {
-    display: none;
-  }
-`
-
-const Playback = styled(ButtonGroup)`
-  gap: 1px;
-  border-radius: 4px;
-  padding: 1px;
-  background: var(--theatre-panel-border);
-  button {
-    background: var(--theatre-ui-input, var(--theatre-panel-bg));
-    height: 28px;
-  }
-  button[aria-pressed='true'] {
-    background: var(--theatre-selected-bg);
-    color: var(--theatre-accent);
   }
 `
 
@@ -125,7 +105,6 @@ const PlayButton = styled(TransportButton)`
   width: 32px;
   height: 28px;
   color: var(--theatre-accent);
-  background: var(--theatre-ui-selected, var(--theatre-selected-bg));
 
   svg {
     width: 16px;
@@ -158,6 +137,9 @@ const LengthValue = styled.span`
   cursor: text;
   border-radius: 3px;
   padding: 4px 8px;
+  @media (max-width: 480px) {
+    padding-inline: 2px;
+  }
   background: var(--theatre-ui-input, #222);
 
   &:hover {
@@ -197,7 +179,13 @@ const TransportBar: React.FC<{
   const t = useT()
   const [draft, setDraft] = useState<string | null>(null)
   const [lengthEdit, renderedEdit] = useRefAndState<
-    {sheet: Sheet; canEdit: () => boolean} | undefined
+    | {
+        sheet: Sheet
+        canEdit: () => boolean
+        frameRate: number | undefined
+        initial: string
+      }
+    | undefined
   >(undefined)
   const projectId = sheet?.address.projectId
   const editing =
@@ -209,29 +197,38 @@ const TransportBar: React.FC<{
   }
   useProjectUserEditingCancel(projectId, () => setDraft(null))
 
-  const {playing, positionText, lengthText, lengthSec, hasSeq, fps} =
-    usePrism(() => {
-      const seq = sheet?.getSequence()
-      if (!seq)
-        return {
-          playing: false,
-          positionText: '',
-          lengthText: '',
-          lengthSec: 0,
-          hasSeq: false,
-          fps: 0,
-        }
-      const fmt = seq.positionFormatter
-      const lengthSec = val(seq.pointer.length)
+  const {
+    playing,
+    positionText,
+    lengthText,
+    lengthSec,
+    hasSeq,
+    fps,
+    useTimecode,
+  } = usePrism(() => {
+    if (!sheet)
       return {
-        playing: seq.playing,
-        positionText: fmt.formatForPlayhead(val(seq.pointer.position)),
-        lengthText: fmt.formatBasic(lengthSec),
-        lengthSec,
-        hasSeq: true,
-        fps: seq.subUnitsPerUnit,
+        playing: false,
+        positionText: '',
+        lengthText: '',
+        lengthSec: 0,
+        hasSeq: false,
+        fps: 0,
+        useTimecode: true,
       }
-    }, [sheet])
+    const seq = sheet.getSequence()
+    const fmt = timelineFormatter(sheet)
+    const lengthSec = val(seq.pointer.length)
+    return {
+      playing: seq.playing,
+      positionText: fmt.formatForPlayhead(val(seq.pointer.position)),
+      lengthText: fmt.formatBasic(lengthSec),
+      lengthSec,
+      hasSeq: true,
+      fps: seq.subUnitsPerUnit,
+      useTimecode: val(timelineView(sheet).pointer.useTimecode),
+    }
+  }, [sheet])
 
   const stepFrame = (delta: number) => {
     const seq = sheet?.getSequence()
@@ -242,45 +239,6 @@ const TransportBar: React.FC<{
       Math.min(seq.length, seq.closestGridPosition(frame / fps)),
     )
   }
-  const [viewMenu, openView, , viewOpen] = useMenu({
-    displayName: t('workspace.timeline.view'),
-    items: () => {
-      if (!layoutP || !sheet) return []
-      const {range, setRange} = val(layoutP.clippedSpace)
-      const span = range[1] - range[0]
-      const position = sheet.getSequence().position
-      return [
-        {
-          type: 'normal',
-          label: t('workspace.timeline.frameAll'),
-          callback: () => setRange([0, sheet.getSequence().length * 1.03]),
-        },
-        {
-          type: 'normal',
-          label: t('workspace.timeline.center'),
-          callback: () => setRange([position - span / 2, position + span / 2]),
-        },
-        ...(val(layoutP.graphEditorDims.isAvailable)
-          ? [
-              {
-                type: 'normal' as const,
-                label: t(
-                  val(layoutP.graphEditorDims.isOpen)
-                    ? 'workspace.curves.remove'
-                    : 'workspace.curves.add',
-                ),
-                callback: () =>
-                  getStudio().transaction(({stateEditors}) =>
-                    stateEditors.studio.historic.panels.sequenceEditor.graphEditor.setIsOpen(
-                      {isOpen: !val(layoutP.graphEditorDims.isOpen)},
-                    ),
-                  ),
-              },
-            ]
-          : []),
-      ]
-    },
-  })
   const togglePlay = () => {
     const seq = sheet?.getSequence()
     if (!seq) return
@@ -312,9 +270,14 @@ const TransportBar: React.FC<{
     ) {
       return
     }
-    const parsed = parseFloat(draft.trim().replace(/s$/i, ''))
+    const {frameRate, initial} = renderedEdit
+    if (draft.trim() === initial) return
+    const parsed = Number(frameRate ? draft : draft.trim().replace(/s$/i, ''))
     if (!Number.isFinite(parsed) || parsed <= 0) return
-    const length = Math.round(parsed * 100) / 100
+    if (frameRate && !Number.isSafeInteger(parsed)) return
+    const length = frameRate
+      ? parsed / frameRate
+      : Math.round(parsed * 100) / 100
     if (Math.abs(length - lengthSec) < 1e-9) return
     getStudio().transaction(({stateEditors}) => {
       stateEditors.coreByProject.historic.sheetsById.sequence.setLength({
@@ -339,24 +302,14 @@ const TransportBar: React.FC<{
             style={collapsed ? {transform: 'rotate(180deg)'} : undefined}
           />
         </TransportButton>
-        <TimelineTitle>{t('workspace.timeline')}</TimelineTitle>
-        {layoutP && (
-          <MenuButton
-            type="button"
-            aria-haspopup="menu"
-            aria-expanded={viewOpen}
-            onClick={(event) => {
-              const rect = event.currentTarget.getBoundingClientRect()
-              openView({clientX: rect.left, clientY: rect.bottom})
-            }}
-          >
-            {t('workspace.timeline.view')}
-          </MenuButton>
+        {layoutP ? (
+          <TimelineMenus layoutP={layoutP} />
+        ) : (
+          <TimelineTitle>{t('workspace.timeline')}</TimelineTitle>
         )}
-        {viewMenu}
         {tools}
       </ButtonGroup>
-      <Playback>
+      <ButtonGroup>
         <TransportButton
           onClick={goToStart}
           disabled={!hasSeq}
@@ -399,7 +352,7 @@ const TransportBar: React.FC<{
         >
           <DoubleChevronRight />
         </TransportButton>
-      </Playback>
+      </ButtonGroup>
       <TimeReadout>
         {positionText}
         {' / '}
@@ -407,7 +360,7 @@ const TransportBar: React.FC<{
           <LengthInput
             autoFocus
             readOnly={readOnly}
-            value={draft ?? lengthSec.toFixed(2)}
+            value={draft ?? renderedEdit.initial}
             onChange={(e) => {
               if (!editing || lengthEdit.current !== renderedEdit) return
               if (!renderedEdit.canEdit()) {
@@ -432,14 +385,24 @@ const TransportBar: React.FC<{
           />
         ) : (
           <LengthValue
-            title={t('workspace.editPlaybackDuration')}
+            title={t(
+              useTimecode
+                ? 'workspace.editPlaybackDuration'
+                : 'workspace.timeline.editFrames',
+            )}
             aria-disabled={readOnly}
             onClick={() => {
               if (!sheet || !editing) return
               const canEdit = editing.guard()
               if (!canEdit()) return
-              lengthEdit.current = {sheet, canEdit}
-              setDraft(lengthSec.toFixed(2))
+              const initial = useTimecode ? lengthSec.toFixed(2) : lengthText
+              lengthEdit.current = {
+                sheet,
+                canEdit,
+                initial,
+                frameRate: useTimecode ? undefined : fps,
+              }
+              setDraft(initial)
             }}
           >
             {lengthText}

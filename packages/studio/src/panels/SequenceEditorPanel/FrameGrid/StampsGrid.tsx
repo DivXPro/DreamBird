@@ -5,6 +5,7 @@ import {prism, val} from '@dreamerbird/dataverse'
 import React, {useLayoutEffect, useRef, useState} from 'react'
 import styled from 'styled-components'
 import createGrid from './createGrid'
+import {timelineFormatter} from '@dreamerbird/studio/panels/SequenceEditorPanel/timelineView'
 import getStudio from '@dreamerbird/studio/getStudio'
 
 const Container = styled.div`
@@ -86,7 +87,7 @@ const StampsGrid: React.FC<{
         unitSpaceToClippedSpace: val(layoutP.clippedSpace.fromUnitSpace),
         leftPadding: val(layoutP.scaledSpace.leftPadding),
         fps: sequence.subUnitsPerUnit,
-        sequencePositionFormatter: sequence.positionFormatter,
+        sequencePositionFormatter: timelineFormatter(val(layoutP.sheet)),
         snapToGrid: (n: number) => sequence.closestGridPosition(n),
       }
     }).onChange(getStudio().ticker, drawStamps, true)

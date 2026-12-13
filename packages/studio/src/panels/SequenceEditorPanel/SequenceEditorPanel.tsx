@@ -17,6 +17,7 @@ import type {PanelPosition} from '@dreamerbird/core/types/private'
 import PanelWrapper from '@dreamerbird/studio/panels/BasePanel/PanelWrapper'
 import FrameStampPositionProvider from './FrameStampPositionProvider'
 import TransportBar, {transportBarHeight} from './TransportBar'
+import {timelineView} from './timelineView'
 import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
 import type Sheet from '@dreamerbird/core/sheets/Sheet'
 import GraphEditorToggle from './GraphEditorToggle'
@@ -183,6 +184,7 @@ function useHasAnyTracks(sheet: Sheet | undefined): boolean {
 }
 
 function selectedRows(sheet: Sheet) {
+  if (val(timelineView(sheet).pointer.keyframesOnly)) return []
   const selected = outlineSelection
     .getValue()
     .find(
@@ -202,11 +204,16 @@ const SequenceEditorPanel: React.FC<{
   const [collapsedOverride, setCollapsedOverride] = useState<boolean | null>(
     null,
   )
-  useEffect(
-    () => onRevealAdditionalSequenceRows(() => setCollapsedOverride(false)),
-    [],
-  )
   const sheet = useVal(timelineSheet)
+  useEffect(
+    () =>
+      onRevealAdditionalSequenceRows(() => {
+        if (sheet)
+          timelineView(sheet).setByPointer((p) => p.keyframesOnly, false)
+        setCollapsedOverride(false)
+      }),
+    [sheet],
+  )
   const hasAnyTracks = useHasAnyTracks(sheet)
   const editorView = usePrism(
     () =>

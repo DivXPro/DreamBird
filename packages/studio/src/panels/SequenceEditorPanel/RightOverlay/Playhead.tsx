@@ -5,6 +5,7 @@ import {usePrism, useVal} from '@dreamerbird/react'
 import type {$IntentionalAny} from '@dreamerbird/core/types/public'
 import type {Pointer} from '@dreamerbird/dataverse'
 import {val} from '@dreamerbird/dataverse'
+import {timelineFormatter} from '@dreamerbird/studio/panels/SequenceEditorPanel/timelineView'
 import clamp from 'lodash-es/clamp'
 import React, {useState} from 'react'
 import styled from 'styled-components'
@@ -214,7 +215,7 @@ const Playhead: React.FC<{layoutP: Pointer<SequenceEditorPanelLayout>}> = ({
 
   const c = useChordial(() => {
     return {
-      title: sequence.positionFormatter.formatForPlayhead(
+      title: timelineFormatter(val(layoutP.sheet)).formatForPlayhead(
         sequence.closestGridPosition(posInUnitSpace),
       ),
       menuTitle: 'Playhead',

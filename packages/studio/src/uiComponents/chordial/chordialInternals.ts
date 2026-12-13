@@ -47,6 +47,7 @@ export type ContextMenuItem =
       callback?: (e: React.MouseEvent) => void
       focus?: () => void
       enabled?: boolean
+      selection?: {type: 'radio' | 'checkbox'; checked: boolean}
       key?: string
     }
   | {type: 'separator'}

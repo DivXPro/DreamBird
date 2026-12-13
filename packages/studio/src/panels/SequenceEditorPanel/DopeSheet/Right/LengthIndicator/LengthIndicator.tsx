@@ -1,6 +1,7 @@
 import {usePrism, useVal} from '@dreamerbird/react'
 import type {Pointer} from '@dreamerbird/dataverse'
 import {val} from '@dreamerbird/dataverse'
+import {timelineFormatter} from '@dreamerbird/studio/panels/SequenceEditorPanel/timelineView'
 import React, {useMemo, useRef} from 'react'
 import styled from 'styled-components'
 import type {SequenceEditorPanelLayout} from '@dreamerbird/studio/panels/SequenceEditorPanel/layout/layout'
@@ -205,7 +206,7 @@ const LengthIndicator: React.FC<IProps> = ({layoutP}) => {
             </Tumb>
             <Tooltip>
               Sequence length:{' '}
-              {sequence.positionFormatter.formatBasic(sequenceLength)}
+              {timelineFormatter(sheet).formatBasic(sequenceLength)}
             </Tooltip>
           </ThumbContainer>
         </Strip>

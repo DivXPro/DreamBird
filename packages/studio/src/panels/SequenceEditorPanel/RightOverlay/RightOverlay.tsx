@@ -12,6 +12,7 @@ import Playhead from './Playhead'
 import TopStrip from './TopStrip'
 import FocusRangeCurtains from '@dreamerbird/studio/panels/SequenceEditorPanel/DopeSheet/Right/FocusRangeCurtains'
 import Markers from './Markers/Markers'
+import {timelineView} from '@dreamerbird/studio/panels/SequenceEditorPanel/timelineView'
 
 const Container = styled.div`
   position: absolute;
@@ -35,7 +36,9 @@ const RightOverlay: React.FC<{
         <HorizontalScrollbar layoutP={layoutP} />
         <FrameStamp layoutP={layoutP} />
         <TopStrip layoutP={layoutP} />
-        <Markers layoutP={layoutP} />
+        {val(timelineView(val(layoutP.sheet)).pointer.showMarkers) && (
+          <Markers layoutP={layoutP} />
+        )}
         <LengthIndicator layoutP={layoutP} />
         <FocusRangeCurtains layoutP={layoutP} />
       </Container>

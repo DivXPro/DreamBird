@@ -22,6 +22,10 @@ const ContextMenuContent = styled(ContextMenuPrimitive.Content)`
   font-family: var(--theatre-font-family, system-ui, sans-serif);
   font-size: var(--theatre-font-size, 11px);
   ${pointerEventsAutoInNormalMode};
+
+  &:has([aria-checked]) > [role^='menuitem'] {
+    box-sizing: border-box;
+  }
 `
 
 const ContextMenuLabel = styled(ContextMenuPrimitive.Label)`
@@ -47,6 +51,12 @@ const ContextMenuItem = styled(ContextMenuPrimitive.Item)`
   &[data-disabled] {
     color: var(--theatre-text-muted, #888888);
     pointer-events: none;
+  }
+
+  &[aria-checked='true'] > span {
+    margin-left: auto;
+    padding-left: 16px;
+    color: var(--theatre-accent);
   }
 `
 
@@ -150,12 +160,17 @@ export default function ContextMenu({
             ) : (
               <ContextMenuItem
                 key={item.key ?? index}
+                role={
+                  item.selection ? `menuitem${item.selection.type}` : 'menuitem'
+                }
+                aria-checked={item.selection?.checked}
                 disabled={item.enabled === false}
                 onClick={(event) => {
                   if (!canSelect || canSelect()) item.callback?.(event)
                 }}
               >
                 <>{item.label}</>
+                {item.selection?.checked && <span aria-hidden="true">✓</span>}
               </ContextMenuItem>
             ),
           )}

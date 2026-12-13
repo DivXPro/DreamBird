@@ -14,6 +14,7 @@ import type {$FixMe, $IntentionalAny} from '@dreamerbird/core/types/public'
 import {prism, val, pointerToPrism} from '@dreamerbird/dataverse'
 import logger from '@dreamerbird/utils/logger'
 import {titleBarHeight} from '@dreamerbird/studio/panels/BasePanel/common'
+import {timelineView} from '@dreamerbird/studio/panels/SequenceEditorPanel/timelineView'
 import type {Studio} from '@dreamerbird/studio/Studio'
 import type {SequenceTrackId} from '@dreamerbird/core/types/public'
 import {
@@ -104,6 +105,13 @@ export type SequenceEditorTree_AllRowTypes =
 
 const HEIGHT_OF_ANY_TITLE = 32
 
+export function propertyTracks(
+  row: SequenceEditorTree_AllRowTypes,
+): SequenceEditorTree_PrimitiveProp[] {
+  if (row.type === 'primitiveProp') return [row]
+  return row.children.flatMap(propertyTracks)
+}
+
 /**
  * Must run inside prism()
  */
@@ -113,6 +121,9 @@ export const calculateSequenceEditorTree = (
 ): SequenceEditorTree => {
   prism.ensurePrism()
   const rootShouldRender = true
+  const view = timelineView(sheet).pointer
+  const onlySelected = val(view.onlySelected)
+  const keyframesOnly = val(view.keyframesOnly)
   let topSoFar = titleBarHeight + (rootShouldRender ? HEIGHT_OF_ANY_TITLE : 0)
   let nSoFar = 0
 
@@ -174,7 +185,9 @@ export const calculateSequenceEditorTree = (
     )
     const objectConfig = val(sheetObject.template.configPointer)
 
-    const additionalRows = getAdditionalSequenceRows(sheetObject.publicApi)
+    const additionalRows = keyframesOnly
+      ? []
+      : getAdditionalSequenceRows(sheetObject.publicApi)
     const hasPropTracks = Object.keys(trackSetups).length > 0
     const hasAdditionalTracks = additionalRows.some(
       additionalRowProvidesTimelineContent,
@@ -182,6 +195,7 @@ export const calculateSequenceEditorTree = (
     const isSelected = selectedObjectKeys.has(
       `${sheetObject.address.projectId}/${sheetObject.address.sheetId}/${sheetObject.address.objectKey}`,
     )
+    if (onlySelected && !isSelected) return
     const canAddFromRow = additionalRows.some((row) =>
       Boolean(row.renderObjectHeader),
     )

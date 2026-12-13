@@ -11,8 +11,10 @@ import type {
 import {valToAtom} from '@dreamerbird/utils/valToAtom'
 import type {Prism, Pointer} from '@dreamerbird/dataverse'
 import {Atom, prism, val} from '@dreamerbird/dataverse'
-import type {SequenceEditorTree} from './tree'
-import {calculateSequenceEditorTree} from './tree'
+import type {SequenceEditorTree, SequenceEditorTree_PrimitiveProp} from './tree'
+import {calculateSequenceEditorTree, propertyTracks} from './tree'
+import type {GraphEditorColors} from '@dreamerbird/core/types/private'
+import {encodePathToProp} from '@dreamerbird/utils/pathToProp'
 import {clamp} from 'lodash-es'
 import type {
   KeyframeId,
@@ -120,6 +122,10 @@ export type DopeSheetSelection = {
 export type SequenceEditorPanelLayout = {
   sheet: Sheet
   tree: SequenceEditorTree
+  graphTracks: Array<{
+    track: SequenceEditorTree_PrimitiveProp
+    color: keyof GraphEditorColors
+  }>
   panelDims: PanelDims
   leftDims: DimsOfPanelPart
   rightDims: DimsOfPanelPart
@@ -203,8 +209,19 @@ export function sequenceEditorPanelLayout(
       historicStateP.sequenceEditor.selectedPropsByObject,
     )
 
-    const graphEditorAvailable =
-      !!selectedPropsByObject && Object.keys(selectedPropsByObject).length > 0
+    const graphTracks = prism.memo(
+      'graphTracks',
+      () =>
+        propertyTracks(tree).flatMap((track) => {
+          const color =
+            selectedPropsByObject?.[track.sheetObject.address.objectKey]?.[
+              encodePathToProp(track.pathToProp)
+            ]
+          return color ? [{track, color}] : []
+        }),
+      [tree, selectedPropsByObject],
+    )
+    const graphEditorAvailable = graphTracks.length > 0
 
     const {
       leftDims,
@@ -397,12 +414,17 @@ export function sequenceEditorPanelLayout(
       (): SequenceEditorPanelLayout['selectionAtom'] => {
         return new Atom({})
       },
-      [],
+      [
+        JSON.stringify(
+          tree.children.map((row) => row.sheetObject.address.objectKey),
+        ),
+      ],
     )
 
     const finalAtom = valToAtom<SequenceEditorPanelLayout>('finalAtom', {
       sheet,
       tree,
+      graphTracks,
       panelDims,
       leftDims,
       rightDims,

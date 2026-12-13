@@ -2,6 +2,7 @@ import type {SequenceEditorPanelLayout} from '@dreamerbird/studio/panels/Sequenc
 import {usePrism, useVal} from '@dreamerbird/react'
 import type {Pointer} from '@dreamerbird/dataverse'
 import {val} from '@dreamerbird/dataverse'
+import {timelineFormatter} from '@dreamerbird/studio/panels/SequenceEditorPanel/timelineView'
 import React from 'react'
 import styled from 'styled-components'
 import {stampsGridTheme} from '@dreamerbird/studio/panels/SequenceEditorPanel/FrameGrid/StampsGrid'
@@ -49,9 +50,10 @@ const FrameStamp: React.FC<{
   const [posInUnitSpace, posType] = useVal(useFrameStampPositionD())
   const unitSpaceToClippedSpace = useVal(layoutP.clippedSpace.fromUnitSpace)
   const {sequence, formatter, clippedSpaceWidth} = usePrism(() => {
-    const sequence = val(layoutP.sheet).getSequence()
+    const sheet = val(layoutP.sheet)
+    const sequence = sheet.getSequence()
     const clippedSpaceWidth = val(layoutP.clippedSpace.width)
-    return {sequence, formatter: sequence.positionFormatter, clippedSpaceWidth}
+    return {sequence, formatter: timelineFormatter(sheet), clippedSpaceWidth}
   }, [layoutP])
 
   if (posInUnitSpace == -1) {

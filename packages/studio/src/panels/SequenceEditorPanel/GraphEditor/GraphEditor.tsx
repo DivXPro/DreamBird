@@ -1,7 +1,3 @@
-import getStudio from '@dreamerbird/studio/getStudio'
-import {decodePathToProp} from '@dreamerbird/utils/pathToProp'
-import getDeep from '@dreamerbird/utils/getDeep'
-import type {SequenceTrackId} from '@dreamerbird/core/types/public'
 import {usePrism} from '@dreamerbird/react'
 import type {Pointer} from '@dreamerbird/dataverse'
 import {val} from '@dreamerbird/dataverse'
@@ -32,53 +28,22 @@ const GraphEditor: React.FC<{
   layoutP: Pointer<SequenceEditorPanelLayout>
 }> = ({layoutP}) => {
   return usePrism(() => {
-    const sheet = val(layoutP.sheet)
-
-    const selectedPropsByObject = val(
-      getStudio()!.atomP.historic.projects.stateByProjectId[
-        sheet.address.projectId
-      ].stateBySheetId[sheet.address.sheetId].sequenceEditor
-        .selectedPropsByObject,
-    )
-
     const height = val(layoutP.graphEditorDims.height)
 
     const unitSpaceToScaledSpaceMultiplier = val(
       layoutP.scaledSpace.fromUnitSpace,
     )(1)
 
-    const graphs: Array<React.ReactElement> = []
-
-    if (selectedPropsByObject) {
-      for (const [objectKey, props] of Object.entries(selectedPropsByObject)) {
-        const sheetObject = sheet.getObject(objectKey)
-        if (!sheetObject) continue
-        const validSequenceTracks = val(
-          sheetObject.template.getMapOfValidSequenceTracks_forStudio(),
-        )
-        for (const [encodedPathToProp, graphEditorColor] of Object.entries(
-          props!,
-        )) {
-          const pathToProp = decodePathToProp(encodedPathToProp)
-          const possibleSequenceTrackId = getDeep(
-            validSequenceTracks,
-            pathToProp,
-          ) as undefined | SequenceTrackId
-          if (!possibleSequenceTrackId) continue
-
-          graphs.push(
-            <PrimitivePropGraph
-              key={`graph-${objectKey}-${encodedPathToProp}`}
-              sheetObject={sheetObject}
-              pathToProp={pathToProp}
-              layoutP={layoutP}
-              trackId={possibleSequenceTrackId}
-              color={graphEditorColor!}
-            />,
-          )
-        }
-      }
-    }
+    const graphs = val(layoutP.graphTracks).map(({track, color}) => (
+      <PrimitivePropGraph
+        key={track.sheetItemKey}
+        sheetObject={track.sheetObject}
+        pathToProp={track.pathToProp}
+        layoutP={layoutP}
+        trackId={track.trackId}
+        color={color}
+      />
+    ))
 
     const width = val(layoutP.rightDims.width)
     return (
