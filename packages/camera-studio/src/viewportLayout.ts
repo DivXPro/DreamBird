@@ -17,6 +17,7 @@ function findGizmoLayout(
   left: DOMRect | undefined,
   right: DOMRect | undefined,
   timeline: DOMRect | undefined,
+  toolbar: DOMRect | undefined,
   inspectorCollapsed: boolean,
 ): GizmoLayout | null {
   function visible(rect: DOMRect | undefined) {
@@ -33,13 +34,14 @@ function findGizmoLayout(
 
   const leftPanel = visible(left)
   const rightPanel = visible(right)
+  const topBar = visible(toolbar)
   const bottom = visible(timeline)?.top ?? viewport.bottom
   const initialTop =
     inspectorCollapsed && rightPanel
       ? rightPanel.bottom + GIZMO_INSET
       : viewport.top + GIZMO_TOP
   const tops = [initialTop]
-  for (const panel of [leftPanel, rightPanel]) {
+  for (const panel of [leftPanel, rightPanel, topBar]) {
     if (panel) tops.push(Math.max(initialTop, panel.bottom + GIZMO_INSET))
   }
 
@@ -47,18 +49,25 @@ function findGizmoLayout(
     return rect.top < top + GIZMO_INSET && rect.bottom > top - GIZMO_INSET
   }
 
-  // Try the top row first, then the space below either sidebar.
   for (const top of tops.sort((a, b) => a - b)) {
     if (top + GIZMO_INSET > bottom) continue
     const leftEdge =
       leftPanel && overlaps(leftPanel, top) ? leftPanel.right : viewport.left
     const rightEdge =
       rightPanel && overlaps(rightPanel, top) ? rightPanel.left : viewport.right
-    if (rightEdge - leftEdge >= 2 * GIZMO_INSET) {
-      return {
-        right: viewport.right - rightEdge + GIZMO_INSET,
-        top: top - viewport.top,
-      }
+    const gizmoLeft = rightEdge - 2 * GIZMO_INSET
+    if (gizmoLeft < leftEdge) continue
+    if (
+      topBar &&
+      overlaps(topBar, top) &&
+      topBar.right > gizmoLeft &&
+      topBar.left < rightEdge
+    ) {
+      continue
+    }
+    return {
+      right: viewport.right - rightEdge + GIZMO_INSET,
+      top: top - viewport.top,
     }
   }
 
@@ -143,6 +152,7 @@ export function useViewportLayout(
     let timeline: HTMLElement | null = null
     let details: HTMLElement | null = null
     let outline: HTMLElement | null = null
+    let toolbar: HTMLElement | null = null
     const scene = sceneRef.current
     const resize = new ResizeObserver(compute)
     const panelMutations = new MutationObserver(compute)
@@ -187,6 +197,14 @@ export function useViewportLayout(
         if (outline) resize.observe(outline)
       }
 
+      const nextToolbar =
+        scene?.querySelector<HTMLElement>('.cs-toolbar-bar') ?? null
+      if (toolbar !== nextToolbar) {
+        if (toolbar) resize.unobserve(toolbar)
+        toolbar = nextToolbar
+        if (toolbar) resize.observe(toolbar)
+      }
+
       const viewport = scene?.getBoundingClientRect()
       if (viewport && studioHost) {
         const offset = Math.max(
@@ -228,6 +246,7 @@ export function useViewportLayout(
             outlineRect,
             detailRect,
             timelineRect,
+            toolbar?.getBoundingClientRect(),
             inspectorCollapsed,
           )
         : DEFAULT_GIZMO_LAYOUT
@@ -243,7 +262,10 @@ export function useViewportLayout(
       )
     }
 
-    if (scene) resize.observe(scene)
+    if (scene) {
+      resize.observe(scene)
+      panelMutations.observe(scene, {childList: true})
+    }
     hostMutations.observe(document.body, {subtree: true, childList: true})
     connect()
     compute()

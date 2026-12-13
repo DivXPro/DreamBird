@@ -40,9 +40,9 @@ export const sequenceRowLabelCSS = css`
   min-width: 0;
   overflow: hidden;
   color: var(--theatre-text-secondary);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 400;
-  line-height: 28px;
+  line-height: 1.4;
   white-space: nowrap;
   text-overflow: ellipsis;
   text-shadow: none;
@@ -61,7 +61,7 @@ export const SequenceRowButton = styled.button`
   flex: 0 0 auto;
   gap: 4px;
   min-width: 0;
-  height: 22px;
+  height: 26px;
   margin: 0;
   padding: 0 7px;
   overflow: hidden;
@@ -71,7 +71,7 @@ export const SequenceRowButton = styled.button`
   border-radius: 4px;
   outline: none;
   font: inherit;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -95,14 +95,14 @@ export const SequenceRowButton = styled.button`
 `
 
 export const SequenceRowIconButton = styled(SequenceRowButton)`
-  width: 22px;
+  width: 26px;
   padding: 0;
   border-color: transparent;
   font-size: 0;
 
   svg {
-    width: 14px;
-    height: 14px;
+    width: 16px;
+    height: 16px;
   }
 
   &:hover:not(:disabled) {

@@ -20,7 +20,7 @@
     var(--theatre-panel-bg-99, #24262a)
   );
   color: var(--cs-theme-text, var(--theatre-panel-text, #e6e8ed));
-  font-size: 12px;
+  font-size: 13px;
   @apply box-border;
   align-content: start;
 
@@ -29,7 +29,7 @@
     @apply m-0;
   }
   h2 {
-    font-size: 13px;
+    font-size: 14px;
     overflow-wrap: anywhere;
   }
   > header,
@@ -154,9 +154,10 @@
     @apply grid;
     gap: 6px;
     @apply m-0 min-w-0;
-    border: 1px solid var(--cs-theme-border, #565b65);
-    border-radius: var(--cs-theme-radius, 4px);
-    padding: 6px;
+    border: 0;
+    background: var(--cs-theme-surface, var(--theatre-panel-bg));
+    border-radius: var(--cs-theme-radius, 6px);
+    padding: 8px;
   }
   .ae-group legend {
     padding-inline: 4px;
@@ -196,7 +197,6 @@
       --cs-theme-recessed-surface,
       var(--theatre-panel-bg-99, #24262a)
     );
-    border-top: 1px solid var(--cs-theme-border, #565b65);
   }
   select {
     @apply min-w-0;

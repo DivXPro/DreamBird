@@ -57,7 +57,7 @@ test('camera side panels collapse independently to matching headers', async ({
   await expect(empty).toBeVisible()
   await inspector
     .getByRole('button', {
-      name: /强度 · 添加到时间轴|intensity · Add to timeline/i,
+      name: /强度 · 为属性创建动画通道|intensity · Add to timeline/i,
     })
     .click()
   await expect(empty).toBeHidden()

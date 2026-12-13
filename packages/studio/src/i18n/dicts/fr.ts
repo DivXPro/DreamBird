@@ -35,6 +35,11 @@ export const messages = {
   'workspace.storageUnavailable':
     'Le stockage local est indisponible. Les modifications ne seront pas enregistrées.',
   'workspace.timeline': 'Chronologie',
+  'workspace.timeline.view': 'Vue',
+  'workspace.timeline.frameAll': 'Tout afficher',
+  'workspace.timeline.center': 'Centrer sur la tête de lecture',
+  'workspace.timeline.previousFrame': 'Image précédente',
+  'workspace.timeline.nextFrame': 'Image suivante',
   'workspace.timeline.expand': 'Déployer la timeline',
   'workspace.timeline.collapse': 'Replier la timeline',
   'workspace.timeline.removeProp': 'Retirer de la timeline',

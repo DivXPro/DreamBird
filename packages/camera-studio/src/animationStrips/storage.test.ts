@@ -10,6 +10,7 @@ import {
   commitAnimationStripEdit,
   commitAnimationStripTiming,
   insertAnimationStrip,
+  insertObjectAnimationStrip,
   removeAnimationTrack,
 } from './storage'
 import {parseAnimationTracks} from './model'
@@ -161,4 +162,48 @@ test('adding and trimming are one undo each and saved strips reopen with their I
   expect(val(reopenedActor.props.animationTracks)).toBe(withBothClips)
   stopReopened()
   stop()
+})
+
+test('自动选择空闲轨道，跨通道冲突不留下空轨，创建片段与轨道可一次撤销', async () => {
+  const project = getProject('automatic-animation-tracks')
+  await project.ready
+  const actor = project
+    .sheet('Scene')
+    .object('Actor', {animationTracks: animationTracksProp})
+  const read = () => val(actor.props.animationTracks)
+  const timing = {startMs: 0, sourceInMs: 0, sourceOutMs: 1000}
+  const position = insertObjectAnimationStrip(actor, undefined, timing, [
+    'position',
+  ])
+  const first = read()
+  const rotation = insertObjectAnimationStrip(actor, undefined, timing, [
+    'quaternion',
+  ])
+  const both = read()
+  getStudio().undo()
+  getCoreTicker().tick()
+  expect(read()).toEqual(first)
+  getStudio().redo()
+  getCoreTicker().tick()
+  expect(read()).toEqual(both)
+  expect(() =>
+    insertObjectAnimationStrip(actor, undefined, timing, ['position']),
+  ).toThrow()
+  expect(read()).toEqual(both)
+  const second = insertObjectAnimationStrip(
+    actor,
+    undefined,
+    {...timing, startMs: 1000},
+    ['position'],
+  )
+  const walk = appendAnimationStrip(actor, 'walk', 1000, 0)
+  expect(parseAnimationTracks(read())).toMatchObject({
+    document: {
+      tracks: [
+        {kind: 'object', strips: [{id: position}, {id: second}]},
+        {kind: 'object', strips: [{id: rotation}]},
+        {kind: 'bone', strips: [{id: walk}]},
+      ],
+    },
+  })
 })

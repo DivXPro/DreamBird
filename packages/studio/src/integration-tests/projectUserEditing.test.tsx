@@ -284,6 +284,16 @@ test('locking clears a duration draft while preserving focus and timeline seekin
         <TransportBar sheet={sheet} collapsed={false} onToggle={() => {}} />,
       )
     })
+    const nextFrame = container.querySelector<HTMLButtonElement>(
+      '[data-timeline-next-frame]',
+    )!
+    await act(async () => {
+      nextFrame.click()
+      nextFrame.click()
+    })
+    expect(sequence.position).toBe(
+      sequence.closestGridPosition(2 / sequence.subUnitsPerUnit),
+    )
     const lengthValue = container.querySelector<HTMLElement>('span[title]')!
     await act(async () => lengthValue.click())
     const input = container.querySelector('input')!
@@ -317,7 +327,9 @@ test('locking clears a duration draft while preserving focus and timeline seekin
     await act(async () => {
       studio.publicApi.ui.setProjectReadOnly(projectId, true)
       container.querySelector<HTMLElement>('span[title]')!.click()
-      const goToEnd = container.querySelectorAll('button')[3]
+      const goToEnd = container.querySelector<HTMLButtonElement>(
+        '[data-timeline-end]',
+      )!
       goToEnd.click()
     })
     expect(container.querySelector('input')).toBeNull()

@@ -101,7 +101,7 @@ test('right-clicking a property row removes it from the timeline and keeps its c
 
     const item = Array.from(
       document.querySelectorAll<HTMLElement>('[role="menuitem"]'),
-    ).find((menuItem) => menuItem.textContent === 'Remove from timeline')
+    ).find((menuItem) => menuItem.textContent === 'Clear property animation')
     expect(item).toBeDefined()
 
     await act(async () => item!.click())

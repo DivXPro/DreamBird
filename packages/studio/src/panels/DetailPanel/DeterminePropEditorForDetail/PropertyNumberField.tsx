@@ -4,18 +4,19 @@ import styled from 'styled-components'
 const Field = styled.div`
   display: flex;
   align-items: center;
-  gap: 2px;
+  box-sizing: border-box;
+  gap: 3px;
   flex: 1;
   min-width: 0;
-  min-height: 23px;
-  padding: 1px 2px;
+  min-height: 30px;
+  padding: 1px 4px;
   border: 1px solid transparent;
   border-radius: 5px;
-  background: var(--theatre-input-bg);
-
-  &:hover {
-    border-color: var(--theatre-selected-border);
-  }
+  background: color-mix(
+    in srgb,
+    var(--theatre-input-bg),
+    var(--theatre-text-primary) 5%
+  );
 
   &:focus-within {
     border-color: var(--theatre-accent);
@@ -37,7 +38,7 @@ const Axis = styled.span`
   min-width: 13px;
   text-align: center;
   color: var(--theatre-text-muted);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
 
   &[data-axis='x'] {

@@ -41,7 +41,7 @@
     gap: 4px;
   }
 
-  input,
+  input:not(:where(.cs-strip-timing-number input)),
   select,
   button {
     color: inherit;

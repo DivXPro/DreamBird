@@ -5,6 +5,7 @@ import {useT} from '@dreamerbird/studio/i18n'
 import {
   type SequenceEditorPanelLayout,
   PortalContext,
+  revealAdditionalSequenceRows,
   SequenceRowIconButton,
   useContextMenu,
   useDrag,
@@ -18,6 +19,7 @@ import React, {
   useState,
 } from 'react'
 import {createPortal} from 'react-dom'
+import {animationAssetLabel} from '../assetLibrary/AnimationAssetBrowser'
 import {useAnimationEntriesById} from '../assetLibrary/library'
 import {CharacterPathClipDialog} from '../characterPaths/CharacterPathTrackRow'
 import type {CharacterPathTrackObject} from '../characterPaths/storage'
@@ -92,6 +94,7 @@ function TrackAddMenuContents({
   style,
   close,
   addTrack,
+  addClip,
   addPath,
 }: {
   canAddBone: boolean
@@ -100,6 +103,7 @@ function TrackAddMenuContents({
   menuRef: React.RefObject<HTMLDivElement | null>
   style: React.CSSProperties
   close: (restoreFocus?: boolean) => void
+  addClip: (kind: AnimationTrackKind) => void
   addTrack: (kind: AnimationTrackKind) => void
   addPath: () => void
 }) {
@@ -138,31 +142,45 @@ function TrackAddMenuContents({
       ref={menuRef}
       style={style}
       role="menu"
-      aria-label={t('pg.strips.addTrack')}
+      aria-label={t('pg.strips.addMenu')}
       onKeyDown={moveFocus}
     >
-      {canAddPath && (
-        <>
-          <button
-            className="cs-picker-item"
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            onClick={addPath}
-          >
-            <span className="cs-picker-label">
-              {t('pg.characterPath.addClip')}
-            </span>
-          </button>
-          {!unreadable && (
-            <div
-              className="cs-picker-separator"
-              role="separator"
-              aria-hidden="true"
-            />
-          )}
-        </>
+      {canAddBone && (
+        <button
+          className="cs-picker-item"
+          type="button"
+          role="menuitem"
+          tabIndex={-1}
+          disabled={unreadable}
+          onClick={() => addClip('bone')}
+        >
+          <span className="cs-picker-label">{t('pg.strips.addClip')}</span>
+        </button>
       )}
+      {canAddPath && (
+        <button
+          className="cs-picker-item"
+          type="button"
+          role="menuitem"
+          tabIndex={-1}
+          onClick={addPath}
+        >
+          <span className="cs-picker-label">
+            {t('pg.characterPath.addClip')}
+          </span>
+        </button>
+      )}
+      <button
+        className="cs-picker-item"
+        type="button"
+        role="menuitem"
+        tabIndex={-1}
+        disabled={unreadable}
+        onClick={() => addClip('object')}
+      >
+        <span className="cs-picker-label">{t('pg.strips.addObjectClip')}</span>
+      </button>
+      <div className="cs-picker-separator" role="separator" />
       {canAddBone && (
         <button
           className="cs-picker-item"
@@ -189,7 +207,9 @@ function TrackAddMenuContents({
   )
 }
 
-function AddAnimationTrackControl({
+export function AddAnimationTrackControl({
+  rig,
+  toolbar,
   object,
   canAddBone,
   canAddPath,
@@ -199,6 +219,8 @@ function AddAnimationTrackControl({
   canAddBone: boolean
   canAddPath: boolean
   supportsOrientation: boolean
+  rig: string | null
+  toolbar?: boolean
 }) {
   const t = useT()
   const portalLayer = useContext(PortalContext)
@@ -209,7 +231,11 @@ function AddAnimationTrackControl({
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const menuGuard = useRef<(() => boolean) | null>(null)
-  const [pathDialogOpen, setPathDialogOpen] = useState(false)
+  const [dialog, setDialog] = useState<AnimationTrackKind | 'path' | null>(null)
+  useCancelUserEdit(
+    editing,
+    useCallback(() => setDialog(null), []),
+  )
   const [position, setPosition] = useState<{top: number; left: number} | null>(
     null,
   )
@@ -230,9 +256,8 @@ function AddAnimationTrackControl({
     const rect = trigger.getBoundingClientRect()
     if (!rect) return
     const menuWidth = 188
-    const itemCount = Number(canAddPath) + Number(canAddBone) + 1
-    const separators = canAddPath && unreadable ? 0 : canAddPath ? 9 : 0
-    const menuHeight = 8 + itemCount * 28 + separators
+    const itemCount = Number(canAddPath) + 2 * Number(canAddBone) + 2
+    const menuHeight = 10 + itemCount * 28 + 9
     const left = Math.max(
       6,
       Math.min(rect.left, window.innerWidth - menuWidth - 6),
@@ -285,13 +310,14 @@ function AddAnimationTrackControl({
   return (
     <>
       <SequenceRowIconButton
+        className={toolbar ? 'cs-timeline-add' : undefined}
         ref={triggerRef}
         type="button"
-        aria-label={t('pg.strips.addTrack')}
-        title={t('pg.strips.addTrack')}
+        aria-label={t('pg.strips.addMenu')}
+        title={t('pg.strips.addMenu')}
         aria-haspopup="menu"
         aria-expanded={open}
-        disabled={unreadable || readOnly}
+        disabled={(unreadable && !canAddPath) || readOnly}
         onClick={(event) => {
           event.stopPropagation()
           if (open) closeMenu()
@@ -299,6 +325,7 @@ function AddAnimationTrackControl({
         }}
       >
         <PlusIcon />
+        {toolbar && t('pg.strips.addMenu')}
       </SequenceRowIconButton>
       {open &&
         createPortal(
@@ -314,20 +341,32 @@ function AddAnimationTrackControl({
               zIndex: getUiConfig().zIndexBase + 1000,
             }}
             close={closeMenu}
+            addClip={(kind) => runGuarded(() => setDialog(kind))}
             addTrack={(kind) => {
               if (!unreadable) {
-                runGuarded(() => addAnimationTrack(object, kind))
+                runGuarded(() => {
+                  addAnimationTrack(object, kind)
+                  revealAdditionalSequenceRows(object)
+                })
               }
             }}
-            addPath={() => runGuarded(() => setPathDialogOpen(true))}
+            addPath={() => runGuarded(() => setDialog('path'))}
           />,
           portalLayer ?? getUiConfig().portalContainer ?? document.body,
         )}
-      {canAddPath && pathDialogOpen && !readOnly && (
+      {dialog && dialog !== 'path' && !readOnly && (
+        <AddAnimationStripDialog
+          object={object}
+          rig={rig}
+          trackKind={dialog}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {canAddPath && dialog === 'path' && !readOnly && (
         <CharacterPathClipDialog
           object={object as unknown as CharacterPathTrackObject}
           supportsOrientation={supportsOrientation}
-          onClose={() => setPathDialogOpen(false)}
+          onClose={() => setDialog(null)}
         />
       )}
     </>
@@ -337,11 +376,13 @@ function AddAnimationTrackControl({
 export function AnimationStripObjectActions({
   object,
   canAddBone,
+  rig = null,
   canAddPath = false,
   supportsOrientation = false,
 }: {
   object: AnimationTracksObject
   canAddBone: boolean
+  rig?: string | null
   canAddPath?: boolean
   supportsOrientation?: boolean
 }) {
@@ -352,6 +393,7 @@ export function AnimationStripObjectActions({
       onDoubleClick={(event) => event.stopPropagation()}
     >
       <AddAnimationTrackControl
+        rig={rig}
         object={object}
         canAddBone={canAddBone}
         canAddPath={canAddPath}
@@ -430,8 +472,16 @@ export function AnimationStripHeader({
       </span>
       <SequenceRowIconButton
         type="button"
-        aria-label={t('pg.strips.addClip')}
-        title={t('pg.strips.addClip')}
+        aria-label={t(
+          trackKind === 'object'
+            ? 'pg.strips.addObjectClip'
+            : 'pg.strips.addClip',
+        )}
+        title={t(
+          trackKind === 'object'
+            ? 'pg.strips.addObjectClip'
+            : 'pg.strips.addClip',
+        )}
         disabled={readOnly}
         onClick={addDialog.show}
       >
@@ -484,7 +534,10 @@ export function AnimationStripTrack({
   const selection = useVal(animationStripSelectionB.prism)
   const selectionKey = animationObjectAddressKey(object.address)
   const selected =
-    selection?.objectAddressKey === selectionKey ? selection.stripId : null
+    selection?.kind === 'animation' &&
+    selection.objectAddressKey === selectionKey
+      ? selection.stripId
+      : null
   const tracks = state.kind === 'tracks' ? state.document.tracks : []
   const track = tracks.find(
     (entry) => entry.id === trackId && (entry.kind ?? 'bone') === trackKind,
@@ -526,7 +579,9 @@ export function AnimationStripTrack({
             name={
               isObjectAction
                 ? t('pg.strips.objectAction')
-                : asset?.name ?? strip.assetId
+                : asset?.kind === 'animation'
+                  ? animationAssetLabel(asset)
+                  : strip.assetId
             }
             assetDurationMs={
               asset?.kind === 'animation' && asset.duration > 0
@@ -604,6 +659,17 @@ function Strip({
     {
       displayName: name,
       items: () => [
+        {type: 'normal', label: t('pg.strips.properties'), callback: onSelect},
+        ...(editAction
+          ? [
+              {
+                type: 'normal' as const,
+                label: t('pg.strips.editAction'),
+                callback: editAction,
+              },
+            ]
+          : []),
+        {type: 'separator'},
         {
           type: 'normal',
           label: t('pg.strips.remove'),

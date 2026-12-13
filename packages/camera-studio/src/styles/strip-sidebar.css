@@ -1,103 +1,202 @@
-/* Camera Studio strip-sidebar */
 .cs-strip-properties.cs-strip-sidebar {
   @apply w-full p-0;
   border: 0;
   border-radius: 0;
   box-shadow: none;
-  @apply bg-transparent;
-  font-size: 11px;
+  background: transparent;
+  font-size: 13px;
+  --cs-strip-panel: var(--cs-theme-surface, var(--theatre-panel-bg, #383838));
 
   form[data-camera-strip-properties] {
-    @apply grid;
-    gap: 12px;
-    padding: 10px 10px 12px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+    padding: 0 8px;
   }
 
-  form[data-camera-strip-properties] header {
-    gap: 6px;
-    @apply items-start;
+  header,
+  footer {
+    gap: 7px;
+    min-width: 0;
+    padding: 4px;
+    background: var(--theatre-panel-bg-99, #2c2c2c);
+  }
+
+  header strong,
+  .track > span:last-child {
+    display: block;
+    min-width: 0;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
   }
 
   .title {
-    @apply grid min-w-0;
-    gap: 2px;
+    min-width: 0;
   }
-
-  .eyebrow,
-  .track {
-    color: var(--cs-theme-muted-text, #919191);
-    font-size: 10px;
-    line-height: 1.2;
-  }
-
-  .eyebrow {
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-  }
-
-  .track {
-    @apply overflow-hidden text-ellipsis whitespace-nowrap;
-  }
-
   .close {
-    @apply flex-none;
-    width: 22px;
-    height: 22px;
-    @apply p-0;
-    color: var(--cs-theme-muted-text, #919191);
-    @apply bg-transparent;
+    flex: none;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    font-size: 16px;
+    color: var(--theatre-text-secondary);
+    background: transparent;
     border: 0;
   }
 
-  .hint {
-    color: var(--cs-theme-muted-text, #919191);
-    font-size: 10px;
-    line-height: 1.35;
+  details,
+  .cs-path-clip-fields {
+    background: var(--cs-strip-panel);
+    border-radius: 6px;
+    padding: 0 10px 8px;
+    min-width: 0;
   }
 
-  fieldset {
-    @apply grid;
+  details:not([open]) {
+    padding-bottom: 0;
+  }
+  summary {
+    cursor: pointer;
+    line-height: 32px;
+    font-weight: 500;
+    user-select: none;
+  }
+  summary {
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  summary::before {
+    content: '';
+    display: inline-block;
+    width: 5px;
+    height: 5px;
+    margin: 0 9px 1px 2px;
+    transform: rotate(-45deg);
+    border-right: 1px solid;
+    border-bottom: 1px solid;
+    color: var(--theatre-text-secondary);
+  }
+  details[open] summary::before {
+    transform: translateY(-2px) rotate(45deg);
+  }
+  summary:hover {
+    color: var(--theatre-accent);
+  }
+
+  fieldset,
+  .cs-path-clip-timing {
+    display: grid;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    gap: 5px;
+  }
+
+  fieldset.cs-path-clip-fields {
+    padding: 8px;
     gap: 6px;
-    @apply m-0 p-0;
-    border: 0;
   }
 
-  legend {
-    margin-bottom: 3px;
-    @apply p-0;
-    color: var(--cs-theme-secondary-text, #b8b8b8);
-    font-size: 10px;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
-
-  label {
-    @apply grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
-    @apply items-center;
-    gap: 8px;
+  label,
+  .track,
+  .cs-path-picker-field {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: center;
+    text-align: right;
+    column-gap: 9px;
     overflow-wrap: anywhere;
+    color: var(--theatre-text-secondary, #ccc);
   }
 
-  input,
-  select {
-    @apply box-border w-full min-w-0;
+  .track > span:last-child,
+  .cs-picker-trigger,
+  select,
+  input {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    height: 29px;
+    padding: 2px 6px;
+    border-radius: 3px;
+    border: 1px solid transparent;
+    background: var(--theatre-ui-input, #262626);
+    color: var(--theatre-text-primary, #eee);
+    line-height: 20px;
+    text-align: left;
+  }
+
+  input[type='number'] {
+    text-align: center;
+    background: var(--theatre-ui-hover, #ffffff14);
+    font-variant-numeric: tabular-nums;
+    appearance: textfield;
+    &::-webkit-inner-spin-button,
+    &::-webkit-outer-spin-button {
+      appearance: none;
+    }
+  }
+
+  input:focus,
+  select:focus {
+    outline: 1px solid var(--theatre-accent);
+    background: var(--theatre-ui-input, #222);
+  }
+
+  .cs-path-picker-field small,
+  .hint {
+    grid-column: 1 / -1;
+    text-align: right;
+    color: var(--theatre-text-muted, #aaa);
+    font-size: 12px;
+    margin-top: 4px;
+    line-height: 1.4;
   }
 
   footer {
-    gap: 6px;
-    @apply flex-wrap;
-    padding-top: 8px;
-    border-top: 1px solid
-      var(--cs-theme-border, var(--theatre-panel-border, #555));
+    position: sticky;
+    bottom: 0;
+    justify-content: flex-end;
+    flex-wrap: wrap;
   }
-
   footer output {
-    @apply flex-1;
-    color: var(--cs-theme-muted-text, #919191);
+    flex: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--theatre-text-secondary);
   }
-
   footer button {
-    @apply whitespace-nowrap;
+    min-height: 29px;
+    padding-inline: 10px;
+    white-space: nowrap;
+  }
+  button:hover:not(:disabled) {
+    background: var(--theatre-ui-hover, #ffffff14);
+  }
+  button[type='submit']:not(:disabled) {
+    background: var(--theatre-accent, #5389c4);
+    color: var(--theatre-ui-on-accent, #161616);
+  }
+}
+
+button.cs-timeline-add.cs-timeline-add {
+  width: auto;
+  height: 28px;
+  padding: 0 6px;
+  gap: 3px;
+  font: inherit;
+  color: inherit;
+  border: 0;
+  border-radius: 3px;
+  opacity: 1;
+  &:hover,
+  &[aria-expanded='true'] {
+    background: var(--theatre-ui-hover, #ffffff14);
+  }
+  &:disabled {
+    opacity: 0.4;
   }
 }

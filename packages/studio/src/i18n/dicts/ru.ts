@@ -33,6 +33,11 @@ export const messages = {
   'workspace.storageUnavailable':
     'Локальное хранилище недоступно. Изменения не будут сохранены.',
   'workspace.timeline': 'Шкала времени',
+  'workspace.timeline.view': 'Вид',
+  'workspace.timeline.frameAll': 'Показать всё',
+  'workspace.timeline.center': 'Центрировать на курсоре',
+  'workspace.timeline.previousFrame': 'Предыдущий кадр',
+  'workspace.timeline.nextFrame': 'Следующий кадр',
   'workspace.timeline.expand': 'Развернуть шкалу времени',
   'workspace.timeline.collapse': 'Свернуть шкалу времени',
   'workspace.timeline.removeProp': 'Удалить со шкалы времени',

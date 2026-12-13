@@ -57,6 +57,8 @@ const PropNameContainer = styled.div<{
   }
 
   ${propNameTextCSS};
+  font-size: inherit;
+  font-weight: 400;
   text-shadow: none;
 
   &:hover {

@@ -947,3 +947,109 @@ test('explicit capture and external Agent updates coexist with a read-only playh
   expect(await readCommitted(page)).toEqual(updatedScene)
   expect(await viewerState()).toEqual(moved)
 })
+
+test('timeline creates an action strip at the playhead and edits it in the sidebar', async ({
+  page,
+}) => {
+  await openHost(page)
+  const actor = await page.evaluate(async () => {
+    const {api} = window.takeoverHost
+    const models = await api.assets.list({kind: 'model'})
+    const model = models.find((entry) => entry.name === 'Male')
+    if (!model) throw new Error('Missing catalog character')
+    await api.models.create({assetId: model.id, position: {x: 0, y: 0, z: 0}})
+    return model.name
+  })
+  await outlineRow(page, actor).click()
+  await page.getByTitle('Expand timeline').click()
+  const toolbar = page.getByRole('toolbar', {name: 'Timeline'})
+  await toolbar.getByTitle('Next frame').click()
+  await toolbar.getByTitle('Next frame').click()
+  await toolbar.getByRole('button', {name: 'Add', exact: true}).click()
+  await page.getByRole('menuitem', {name: 'Add action strip'}).click()
+  const picker = page.getByRole('dialog')
+  await picker.locator('input[type=search]').fill('Walking')
+  await picker
+    .getByRole('button', {name: 'Mixamo Locomotion - Walking', exact: true})
+    .click()
+  const sidebar = page.locator('[data-camera-strip-properties]')
+  const selected = page.locator('.cs-strip-row-span[aria-pressed=true]')
+  await expect(selected).toHaveCount(1)
+  await expect(sidebar.locator('input[name=start]')).toHaveValue('0.067')
+  await sidebar.locator('input[name=repeat]').fill('3')
+  await sidebar.getByRole('button', {name: 'Apply'}).click()
+  await expect(selected).toContainText('×3')
+  await selected.click({button: 'right'})
+  await expect(page.getByRole('menuitem', {name: 'Edit action'})).toBeVisible()
+  await page.getByRole('menuitem', {name: 'Strip properties'}).click()
+  await sidebar.getByRole('button', {name: 'Close strip properties'}).click()
+  await expect(sidebar).toHaveCount(0)
+  await page.locator('.cs-strip-row-span').click()
+  await expect(sidebar.locator('input[name=repeat]')).toHaveValue('3')
+})
+
+test('timeline shares selection and editable properties between transform and path strips', async ({
+  page,
+}) => {
+  await openHost(page)
+  const name = await page.evaluate(async () => {
+    const {api} = window.takeoverHost
+    await api.paths.createPreset({preset: 'circle'})
+    const model = (await api.assets.list({kind: 'model'})).find(
+      (entry) => entry.name === 'Male',
+    )
+    if (!model) throw new Error('Missing catalog character')
+    await api.models.create({assetId: model.id, position: {x: 0, y: 0, z: 0}})
+    return model.name
+  })
+  await outlineRow(page, name).click()
+  await expect(page.getByTitle('Expand timeline')).toBeVisible()
+  const toolbar = page.getByRole('toolbar', {name: 'Timeline'})
+  const add = toolbar.getByRole('button', {name: 'Add', exact: true})
+  const dialog = page.getByRole('dialog')
+  const sidebar = page.locator('[data-camera-strip-properties]')
+  await add.click()
+  await page.getByRole('menuitem', {name: 'Add transform strip'}).click()
+  await dialog.getByRole('checkbox', {name: 'Scale'}).check()
+  const timing = dialog.locator('.cs-strip-timing-number').last()
+  const transparent = 'rgba(0, 0, 0, 0)'
+  await timing.locator('input').hover()
+  await expect(timing).toHaveCSS('border-top-color', transparent)
+  expect(
+    await timing
+      .locator('.noFocus')
+      .evaluate((node) => getComputedStyle(node, '::after').borderTopColor),
+  ).toBe(transparent)
+  await timing.locator('input').focus()
+  await expect(timing).not.toHaveCSS('border-top-color', transparent)
+  await dialog.getByRole('button', {name: 'Add transform strip'}).click()
+  await expect(sidebar.locator('[name=repeat]')).toHaveValue('1')
+  await sidebar.locator('[name=repeat]').hover()
+  await expect(sidebar.locator('[name=repeat]')).toHaveCSS(
+    'border-top-color',
+    transparent,
+  )
+  await add.click()
+  await page.getByRole('menuitem', {name: 'Add path clip'}).click()
+  const pathDuration = dialog.getByRole('spinbutton', {name: 'Duration (s)'})
+  await pathDuration.hover()
+  await expect(pathDuration).toHaveCSS('border-top-color', transparent)
+  await dialog.getByRole('button', {name: 'Add path clip'}).click()
+  const selection = page.locator('.cs-strip-row-span[aria-pressed=true]')
+  await expect(selection).toHaveCount(1)
+  const duration = sidebar.getByRole('spinbutton', {name: 'Duration (s)'})
+  await duration.fill('5')
+  await setReadOnly(page, true)
+  await expect(duration).toBeDisabled()
+  await setReadOnly(page, false)
+  await expect(duration).toHaveValue('1')
+  await duration.fill('2')
+  await sidebar.getByRole('button', {name: 'Apply'}).click()
+  await expect(selection).toHaveAttribute('title', /2.00s/)
+  await page
+    .locator('.cs-strip-row-span')
+    .filter({hasText: 'Transform clip'})
+    .click()
+  await expect(selection).toHaveCount(1)
+  await expect(sidebar.locator('[name=repeat]')).toHaveValue('1')
+})

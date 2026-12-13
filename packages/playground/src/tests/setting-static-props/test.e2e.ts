@@ -22,9 +22,17 @@ test.describe('setting-static-props', () => {
     await expect(leafKeyframes).toHaveCount(0)
     await expect(expandPosition).toHaveAttribute('aria-expanded', 'false')
     await expect(detailPanel.getByRole('textbox')).toHaveCount(2)
-    await expect(
-      detailPanel.getByRole('textbox', {name: 'position X', exact: true}),
-    ).toHaveCSS('font-variant-numeric', 'tabular-nums')
+    const positionX = detailPanel.getByRole('textbox', {
+      name: 'position X',
+      exact: true,
+    })
+    await expect(positionX).toHaveCSS('font-variant-numeric', 'tabular-nums')
+    const field = detailPanel.locator('[data-axis="x"]').locator('..')
+    await positionX.hover()
+    await expect(field).toHaveCSS('border-color', 'rgba(0, 0, 0, 0)')
+    await positionX.focus()
+    await expect(field).not.toHaveCSS('border-color', 'rgba(0, 0, 0, 0)')
+    await positionX.blur()
     await expect(
       detailPanel.getByRole('textbox', {name: 'position Y', exact: true}),
     ).toBeVisible()
@@ -74,14 +82,14 @@ test.describe('setting-static-props', () => {
     await page.keyboard.press('Enter')
 
     const addKeyframe = detailPanel.getByRole('button', {
-      name: 'position X · Add keyframe',
+      name: 'position X · Insert keyframe',
     })
     await expect(addKeyframe).toHaveAttribute('data-keyframe-state', 'off')
     await expect(addKeyframe).toBeFocused()
     await page.keyboard.press('Space')
 
     const removeKeyframe = detailPanel.getByRole('button', {
-      name: 'position X · Remove keyframe',
+      name: 'position X · Delete keyframe',
     })
     await expect(removeKeyframe).toHaveAttribute('data-keyframe-state', 'on')
     await expect(removeKeyframe).toBeFocused()

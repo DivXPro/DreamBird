@@ -46,7 +46,7 @@ export function renderAnimationStripSidebar(
 ) {
   const selection = val(animationStripSelectionB.prism)
   if (
-    !selection ||
+    selection?.kind !== 'animation' ||
     selection.objectAddressKey !== animationObjectAddressKey(object.address) ||
     state.kind !== 'tracks'
   ) {

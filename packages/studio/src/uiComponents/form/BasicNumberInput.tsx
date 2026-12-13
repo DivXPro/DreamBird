@@ -35,13 +35,15 @@ const Container = styled.div`
     border-radius: 1px;
   }
 
-  &:hover,
-  &.dragging,
-  &.editingViaKeyboard {
-    &:after {
-      background-color: var(--theatre-ui-input, #10101042);
-      border-color: var(--theatre-ui-border, #00000059);
-    }
+  &:hover:after,
+  &.dragging:after,
+  &.editingViaKeyboard:after {
+    background-color: var(--theatre-ui-input, #10101042);
+  }
+
+  &.dragging:after,
+  &.editingViaKeyboard:after {
+    border-color: var(--theatre-ui-border, #00000059);
   }
 `
 
@@ -117,6 +119,8 @@ const BasicNumberInput: React.FC<{
   range?: [min: number, max: number]
   isValid?: (v: number) => boolean
   inputRef?: MutableRefObject<HTMLInputElement | null>
+  id?: string
+  name?: string
   inputMode?: 'decimal' | 'numeric'
   'aria-label'?: string
   dragSnapSteps?: readonly [normal: number, precise: number]
@@ -373,6 +377,8 @@ const BasicNumberInput: React.FC<{
     <Input
       key="input"
       type="text"
+      id={propsA.id}
+      name={propsA.name}
       inputMode={propsA.inputMode}
       aria-label={propsA['aria-label']}
       onChange={callbacks.inputChange}

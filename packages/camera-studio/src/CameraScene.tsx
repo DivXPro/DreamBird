@@ -54,6 +54,7 @@ import {
   appendAnimationStrip,
 } from './animationStrips/storage'
 import {resolveAnimationDuration} from './animationStrips/assetDuration'
+import {selectAnimationStrip} from './animationStrips/stripSelection'
 import {animationStripErrorMessage} from './animationStrips/AnimationStripProperties'
 import {parseAnimationTracks} from './animationStrips/model'
 import {registerCharacterPathEditor} from './characterPaths/CharacterPathEditor'
@@ -1861,12 +1862,13 @@ export function CameraScene({
         return
       }
       try {
-        appendAnimationStrip(
+        const stripId = appendAnimationStrip(
           selectedPlacement,
           animEntry.id,
           duration * 1000,
           startMs,
         )
+        selectAnimationStrip(selectedPlacement.address, stripId)
       } catch (error) {
         reportError(animationStripErrorMessage(t, error), error)
         return

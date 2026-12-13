@@ -96,10 +96,6 @@
   height: var(--theatre-camera-project-row-height);
   padding-inline-start: 6px;
   gap: 6px;
-
-  &[data-cs-inspector-collapsed] {
-    border-bottom: 0;
-  }
 }
 
 :host([data-camera-workspace]) .cs-studio-global-toolbar {

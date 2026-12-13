@@ -1,9 +1,20 @@
+import {getStudioSync} from '@dreamerbird/core'
+import {revealAdditionalSequenceRows} from '@dreamerbird/studio/camera-studio'
+import {selectAnimationStrip} from './stripSelection'
 import {useT} from '@dreamerbird/studio/i18n'
 import React, {useEffect, useRef, useState} from 'react'
-import {useLibraryEntries} from '../assetLibrary/library'
+import {
+  AnimationAssetBrowser,
+  AnimationAssetCard,
+  animationAssetLabel,
+} from '../assetLibrary/AnimationAssetBrowser'
+import {useLibraryEntries, useRigAliases} from '../assetLibrary/library'
+import type {AnimationEntry} from '../assetLibrary/types'
 import {useProjectUserEditing} from '../projectUserEditing'
+import {Button} from '../ui/controls'
 import {resolveAnimationDuration} from './assetDuration'
 import {animationStripErrorMessage} from './AnimationStripProperties'
+import {StudioNumberField} from './StudioNumberField'
 import {insertAnimationStrip, insertObjectAnimationStrip} from './storage'
 import {objectAnimationChannels} from './model'
 import type {AnimationTrackKind, ObjectAnimationChannel} from './model'
@@ -84,8 +95,8 @@ export function AddAnimationStripDialog({
   onClose,
 }: {
   object: AnimationTracksObject
-  trackId: string
-  trackName: string
+  trackId?: string
+  trackName?: string
   rig: string | null
   trackKind?: AnimationTrackKind
   onClose: () => void
@@ -96,40 +107,79 @@ export function AddAnimationStripDialog({
   const isObjectTrack = trackKind === 'object'
   const entries = useLibraryEntries('animation')
   const compatible = entries.filter(
-    (entry) => entry.kind === 'animation' && entry.rig === rig,
+    (entry): entry is AnimationEntry =>
+      entry.kind === 'animation' && entry.rig === rig,
   )
+  const rigAliases = useRigAliases()
+  const searchRef = useRef<HTMLInputElement>(null)
+  const startRef = useRef<HTMLInputElement>(null)
   const [assetId, setAssetId] = useState('')
   const [start, setStart] = useState(() => {
     const sequence = object.sheet.sequence
-    return String(
-      Number(sequence.closestGridPosition(sequence.position).toFixed(9)),
-    )
+    return Number(sequence.closestGridPosition(sequence.position).toFixed(9))
   })
-  const [duration, setDuration] = useState(isObjectTrack ? '1' : '')
-  const [repeat, setRepeat] = useState('1')
+  const [duration, setDuration] = useState(isObjectTrack ? 1 : 0)
+  const [repeat, setRepeat] = useState(1)
   const [channels, setChannels] = useState<ObjectAnimationChannel[]>([])
   const [error, setError] = useState('')
   const [resolvingDuration, setResolvingDuration] = useState(false)
+  const [resolvedDuration, setResolvedDuration] = useState(0)
   const asset = compatible.find((entry) => entry.id === assetId)
-  const validDuration =
-    Number.isFinite(Number(duration)) && Number(duration) > 0
-  const canAdd = isObjectTrack
-    ? channels.length > 0
-    : asset?.kind === 'animation' && validDuration
-  const label = t('pg.strips.addClip')
+  const choosingAction = !isObjectTrack && !asset
+  const assetDuration = asset?.duration || resolvedDuration
+  const canAdd =
+    Number.isFinite(duration) &&
+    duration > 0 &&
+    (isObjectTrack ? channels.length > 0 : Boolean(asset && assetDuration > 0))
+  const label = t(
+    isObjectTrack ? 'pg.strips.addObjectClip' : 'pg.strips.addClip',
+  )
+  const finish = (id: string) => {
+    getStudioSync()?.setSelection([object])
+    selectAnimationStrip(object.address, id)
+    revealAdditionalSequenceRows(object)
+    onClose()
+  }
+  const insertAction = (entry: AnimationEntry, seconds: number) => {
+    if (!canCommit()) return
+    try {
+      const id = insertAnimationStrip(
+        object,
+        trackId,
+        entry.id,
+        seconds * 1000,
+        {
+          startMs: start * 1000,
+          sourceInMs: 0,
+          sourceOutMs: seconds * 1000,
+        },
+      )
+      finish(id)
+    } catch (cause) {
+      setError(animationStripErrorMessage(t, cause))
+    }
+  }
+  useEffect(() => {
+    if (!isObjectTrack) {
+      const field = choosingAction ? searchRef : startRef
+      field.current?.focus()
+    }
+  }, [choosingAction, isObjectTrack])
   useEffect(() => {
     if (!asset || asset.kind !== 'animation' || asset.duration > 0) {
       setResolvingDuration(false)
       return
     }
     let cancelled = false
-    setDuration('')
+    setDuration(0)
     setResolvingDuration(true)
     setError('')
     void resolveAnimationDuration(asset).then(
       (resolved) => {
         if (cancelled || !canCommit()) return
-        setDuration(String(Number(resolved.toFixed(9))))
+        setResolvedDuration(resolved)
+        setDuration(Number(resolved.toFixed(9)))
+        if (!trackId) insertAction(asset, resolved)
         setResolvingDuration(false)
       },
       () => {
@@ -143,47 +193,100 @@ export function AddAnimationStripDialog({
     }
   }, [asset, canCommit, t])
   return (
-    <AnimationStripDialog label={label} onClose={onClose}>
-      <form
-        onChange={() => setError('')}
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (!canAdd || !canCommit()) return
-          const timing = {
-            startMs: Number(start) * 1000,
-            sourceInMs: 0,
-            sourceOutMs: Number(duration) * 1000,
-            ...(repeat !== '1' ? {repeat: Number(repeat)} : {}),
-          }
-          try {
-            if (isObjectTrack) {
-              insertObjectAnimationStrip(object, trackId, timing, channels)
-            } else if (asset?.kind === 'animation') {
-              insertAnimationStrip(
-                object,
-                trackId,
-                asset.id,
-                asset.duration * 1000,
-                timing,
-              )
+    <AnimationStripDialog
+      label={label}
+      onClose={onClose}
+      className={
+        choosingAction
+          ? 'cs-strip-add-dialog cs-strip-asset-dialog'
+          : 'cs-strip-add-dialog'
+      }
+    >
+      <header>
+        <strong>{label}</strong>
+        <span>
+          {object.address.objectKey}
+          {trackName && ' · ' + trackName}
+        </span>
+      </header>
+      {!isObjectTrack && (
+        <div hidden={!choosingAction}>
+          {compatible.length === 0 ? (
+            <p className="cs-strip-empty-actions" role="status">
+              {t('pg.strips.noActionsHint')}
+            </p>
+          ) : (
+            <AnimationAssetBrowser
+              entries={compatible}
+              searchRef={searchRef}
+              renderCard={(entry) => (
+                <AnimationAssetCard
+                  key={entry.id}
+                  entry={entry}
+                  rigLabel={rigAliases[entry.rig]}
+                  onPick={() => {
+                    if (!canCommit()) return
+                    setAssetId(entry.id)
+                    setResolvedDuration(0)
+                    setDuration(entry.duration > 0 ? entry.duration : 0)
+                    setError('')
+                    if (!trackId && entry.duration > 0)
+                      insertAction(entry, entry.duration)
+                  }}
+                />
+              )}
+            />
+          )}
+          <footer>
+            <Button type="button" onClick={onClose}>
+              {t('pg.strips.cancel')}
+            </Button>
+          </footer>
+        </div>
+      )}
+      {!choosingAction && (
+        <form
+          onChange={() => setError('')}
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (!canAdd || resolvingDuration || !canCommit()) return
+            const timing = {
+              startMs: start * 1000,
+              sourceInMs: 0,
+              sourceOutMs: duration * 1000,
+              ...(repeat !== 1 ? {repeat} : {}),
             }
-          } catch (error) {
-            setError(animationStripErrorMessage(t, error))
-            return
-          }
-          onClose()
-        }}
-      >
-        <header>
-          <strong>{label}</strong>
-        </header>
-        <p>
-          {object.address.objectKey} · {trackName}
-        </p>
-        {!isObjectTrack && !compatible.length ? (
-          <p role="status">{t('pg.strips.noActionsHint')}</p>
-        ) : (
-          <>
+            try {
+              if (isObjectTrack) {
+                finish(
+                  insertObjectAnimationStrip(object, trackId, timing, channels),
+                )
+              } else if (asset) {
+                finish(
+                  insertAnimationStrip(
+                    object,
+                    trackId,
+                    asset.id,
+                    assetDuration * 1000,
+                    timing,
+                  ),
+                )
+              }
+            } catch (error) {
+              setError(animationStripErrorMessage(t, error))
+              return
+            }
+          }}
+        >
+          <div className="cs-strip-add-fields">
+            {asset && (
+              <div className="cs-strip-selected-asset">
+                <span title={asset.name}>{animationAssetLabel(asset)}</span>
+                <Button type="button" onClick={() => setAssetId('')}>
+                  {t('pg.strips.pickAsset')}
+                </Button>
+              </div>
+            )}
             {isObjectTrack ? (
               <fieldset>
                 <legend>{t('pg.strips.channels')}</legend>
@@ -206,83 +309,47 @@ export function AddAnimationStripDialog({
                   </label>
                 ))}
               </fieldset>
-            ) : (
-              <label>
-                {t('pg.strips.asset')}
-                <select
-                  required
-                  value={assetId}
-                  onChange={(event) => {
-                    const id = event.currentTarget.value
-                    const entry = compatible.find((item) => item.id === id)
-                    setAssetId(id)
-                    setDuration(
-                      entry?.kind === 'animation' ? String(entry.duration) : '',
-                    )
-                  }}
-                >
-                  <option value="">{t('pg.strips.pickAsset')}</option>
-                  {compatible.map((entry) => (
-                    <option key={entry.id} value={entry.id}>
-                      {entry.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <section>
-              <label>
-                {t('pg.strips.timelineStart')}
-                <input
-                  required
-                  type="number"
+            ) : null}
+            {(!resolvingDuration || trackId) && (
+              <section>
+                <StudioNumberField
                   name="start"
-                  min="0"
-                  step="any"
+                  label={t('pg.strips.timelineStart')}
                   value={start}
-                  onChange={(event) => setStart(event.currentTarget.value)}
+                  projectId={object.address?.projectId}
+                  inputRef={startRef}
+                  onCommit={setStart}
                 />
-              </label>
-              <label>
-                {t('pg.strips.clipLength')}
-                <input
-                  required
-                  type="number"
+                <StudioNumberField
                   name="duration"
-                  min="0"
-                  step="any"
+                  label={t('pg.strips.clipLength')}
                   value={duration}
-                  onChange={(event) => setDuration(event.currentTarget.value)}
+                  projectId={object.address?.projectId}
+                  readOnly={resolvingDuration}
+                  onCommit={setDuration}
                 />
-              </label>
-              <label>
-                {t('pg.strips.repeat')}
-                <input
-                  required
-                  type="number"
+                <StudioNumberField
                   name="repeat"
-                  min="1"
-                  step="1"
+                  label={t('pg.strips.repeat')}
                   value={repeat}
-                  onChange={(event) => setRepeat(event.currentTarget.value)}
+                  projectId={object.address?.projectId}
+                  onCommit={setRepeat}
                 />
-              </label>
-            </section>
+              </section>
+            )}
             {resolvingDuration && <p role="status">{t('pg.strips.loading')}</p>}
-          </>
-        )}
-        {error && <p role="alert">{error}</p>}
-        <footer>
-          <button type="button" onClick={onClose}>
-            {t('pg.strips.cancel')}
-          </button>
-          {(isObjectTrack || compatible.length > 0) && (
-            <button type="submit" disabled={!canAdd}>
+            {error && <p role="alert">{error}</p>}
+          </div>
+          <footer>
+            <Button type="button" onClick={onClose}>
+              {t('pg.strips.cancel')}
+            </Button>
+            <Button type="submit" disabled={!canAdd}>
               {label}
-            </button>
-          )}
-        </footer>
-      </form>
+            </Button>
+          </footer>
+        </form>
+      )}
     </AnimationStripDialog>
   )
 }

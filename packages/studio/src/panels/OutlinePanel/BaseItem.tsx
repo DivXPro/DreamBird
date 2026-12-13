@@ -26,7 +26,7 @@ const Header = styled(BaseHeader)`
   padding-left: calc(4px + var(--depth) * 16px);
   padding-right: 8px;
   gap: 4px;
-  height: 26px;
+  height: 30px;
   line-height: 0;
   box-sizing: border-box;
   display: flex;
@@ -67,7 +67,7 @@ const Header = styled(BaseHeader)`
 
 export const outlineItemFont = css`
   font-weight: 500;
-  font-size: 12px;
+  font-size: 13px;
   line-height: 18px;
 `
 

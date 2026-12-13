@@ -32,6 +32,11 @@ export const messages = {
   'workspace.storageUnavailable':
     '로컬 저장소를 사용할 수 없어 변경 사항이 저장되지 않습니다.',
   'workspace.timeline': '타임라인',
+  'workspace.timeline.view': '보기',
+  'workspace.timeline.frameAll': '전체 보기',
+  'workspace.timeline.center': '재생 헤드 중앙 정렬',
+  'workspace.timeline.previousFrame': '이전 프레임',
+  'workspace.timeline.nextFrame': '다음 프레임',
   'workspace.timeline.expand': '타임라인 펼치기',
   'workspace.timeline.collapse': '타임라인 접기',
   'workspace.timeline.removeProp': '타임라인에서 제거',

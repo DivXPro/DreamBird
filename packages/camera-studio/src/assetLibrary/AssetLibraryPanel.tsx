@@ -36,6 +36,10 @@ import {
   modelPickerEntries,
 } from './modelPickerEntries'
 import {modelDisplayName, modelSourceName} from './modelNames'
+import {
+  AnimationAssetBrowser,
+  AnimationAssetCard,
+} from './AnimationAssetBrowser'
 import {getUiConfig} from '../uiConfig'
 
 export type AssetKind = 'model' | 'pose' | 'animation' | 'path'
@@ -405,16 +409,11 @@ export function AssetLibraryPanel({
   const plan = draft?.plan
   const [choices, setChoices] = useState<Array<'reuse' | 'keep'>>([])
   const [busy, setBusy] = useState(false)
-  const [animationQuery, setAnimationQuery] = useState('')
-  const [animationPack, setAnimationPack] = useState('')
   const [modelGroup, setModelGroup] = useState<ModelGroup | null>(null)
   const [directoryQuery, setDirectoryQuery] = useState('')
   const [modelQuery, setModelQuery] = useState('')
   const [poseQuery, setPoseQuery] = useState('')
   const [importError, setImportError] = useState(false)
-  const [collapsedPacks, setCollapsedPacks] = useState<Set<string>>(
-    () => new Set(),
-  )
   const [menu, setMenu] = useState<{x: number; y: number; id: string} | null>(
     null,
   )
@@ -614,17 +613,12 @@ export function AssetLibraryPanel({
     })
   }
 
-  const renderApplyCard = <T extends AnimationEntry | PoseEntry>(
-    entry: T,
-    icon: string,
-    onApply: ((entry: T) => void) | undefined,
-    extra?: React.ReactNode,
-    label = entry.name,
-  ) => {
+  const renderPoseCard = (entry: PoseEntry) => {
     const rigMismatch = filterRig ? entry.rig !== filterRig : false
     const cardDisabled =
-      readOnly || disabled || applyDisabled || !onApply || rigMismatch
-    const url = entry.kind === 'pose' ? thumbUrl(entry) : undefined
+      readOnly || disabled || applyDisabled || !onApplyPose || rigMismatch
+    const url = thumbUrl(entry)
+    const label = poseEntryName(entry, t)
     return (
       <div
         className="cs-asset-card"
@@ -634,22 +628,18 @@ export function AssetLibraryPanel({
           cardDisabled
             ? undefined
             : () => {
-                if (!editing.readOnly) onApply!(entry)
+                if (!editing.readOnly) onApplyPose!(entry)
               }
         }
         onContextMenu={canWrite ? openEntryMenu(entry.id) : undefined}
       >
-        {entry.kind === 'pose' ? (
-          <div className="cs-picker-preview">
-            {url ? (
-              <img src={url} alt="" draggable={false} />
-            ) : (
-              <KindIcon kind="pose" />
-            )}
-          </div>
-        ) : (
-          <div className="cs-asset-thumb">{icon}</div>
-        )}
+        <div className="cs-picker-preview">
+          {url ? (
+            <img src={url} alt="" draggable={false} />
+          ) : (
+            <KindIcon kind="pose" />
+          )}
+        </div>
         {/* 纯查看器模式隐藏改名入口(与导入/删除同套 canWrite 判别,
             终审 M-6):标签仍是纯展示,点击不再弹 prompt */}
         <div
@@ -661,52 +651,37 @@ export function AssetLibraryPanel({
           {rigLabel(entry.rig)}
           {rigMismatch && t('pg.lib.rigMismatch')}
         </div>
-        <div
-          className="cs-asset-label"
-          title={entry.kind === 'pose' ? label : entry.name}
-        >
+        <div className="cs-asset-label" title={label}>
           {label}
         </div>
-        {extra}
       </div>
     )
   }
 
   const renderAnimationCard = (entry: AnimationEntry) => {
-    const pack = entry.packs?.[0]
-    const prefix = `Mixamo ${pack} - `
-    const label =
-      pack && entry.name.startsWith(prefix)
-        ? entry.name.slice(prefix.length)
-        : entry.name
-    return renderApplyCard(
-      entry,
-      '🎬',
-      onApplyAnimation,
-      <div
-        style={{
-          position: 'absolute',
-          bottom: 24,
-          left: 6,
-          fontSize: 10,
-          color:
-            'var(--cs-theme-muted-text, var(--theatre-text-muted, #888888))',
+    const rigMismatch = Boolean(filterRig && entry.rig !== filterRig)
+    return (
+      <AnimationAssetCard
+        key={entry.id}
+        entry={entry}
+        rigLabel={
+          rigLabel(entry.rig) + (rigMismatch ? t('pg.lib.rigMismatch') : '')
+        }
+        disabled={
+          readOnly ||
+          disabled ||
+          applyDisabled ||
+          !onApplyAnimation ||
+          rigMismatch
+        }
+        onPick={() => {
+          if (!editing.readOnly) onApplyAnimation?.(entry)
         }}
-      >
-        {entry.duration.toFixed(2)}s
-      </div>,
-      label,
+        onContextMenu={canWrite ? openEntryMenu(entry.id) : undefined}
+        onRenameRig={canWrite ? renameRig(entry.rig) : undefined}
+      />
     )
   }
-
-  const renderPoseCard = (entry: PoseEntry) =>
-    renderApplyCard(
-      entry,
-      '🧍',
-      onApplyPose,
-      undefined,
-      poseEntryName(entry, t),
-    )
 
   // 预设卡片:内置不可删改,无右键菜单、无骨架标签;动画缩略图即运镜轨迹
   const renderPresetCard = (preset: PathPreset) => (
@@ -756,36 +731,6 @@ export function AssetLibraryPanel({
   const visibleModels = groupEntries.filter((entry) =>
     modelMatches(entry, modelQuery.trim().toLowerCase()),
   )
-  const animationPacks =
-    kind === 'animation'
-      ? [...new Set(animations.flatMap((entry) => entry.packs ?? []))].sort(
-          (left, right) => left.localeCompare(right),
-        )
-      : []
-  const selectedPack = animationPacks.includes(animationPack)
-    ? animationPack
-    : ''
-  const query = animationQuery.trim().toLowerCase()
-  const animationGroups = new Map<string, AnimationEntry[]>()
-  if (kind === 'animation') {
-    for (const entry of sortBySelectedRig(animations)) {
-      if (selectedPack && !entry.packs?.includes(selectedPack)) continue
-      if (
-        query &&
-        ![
-          entry.name,
-          ...(entry.packs ?? []),
-          ...(entry.aliases?.map((alias) => alias.name) ?? []),
-        ].some((name) => name.toLowerCase().includes(query))
-      ) {
-        continue
-      }
-      const groupName = selectedPack || entry.packs?.[0] || ''
-      const group = animationGroups.get(groupName)
-      if (group) group.push(entry)
-      else animationGroups.set(groupName, [entry])
-    }
-  }
   const visiblePoses = sortBySelectedRig(poses).filter((entry) => {
     const search = poseQuery.trim().toLowerCase()
     if (!search) return true
@@ -798,9 +743,9 @@ export function AssetLibraryPanel({
   const modelResultsEmpty =
     kind === 'model' &&
     (modelGroup ? visibleModels.length === 0 : visibleGroups.length === 0)
-  const pickerQuery =
+  const query =
     kind === 'pose' ? poseQuery : modelGroup ? modelQuery : directoryQuery
-  const setPickerQuery =
+  const setQuery =
     kind === 'pose'
       ? setPoseQuery
       : modelGroup
@@ -920,8 +865,8 @@ export function AssetLibraryPanel({
             type="search"
             aria-label={searchLabel}
             placeholder={searchLabel}
-            value={pickerQuery}
-            onChange={(event) => setPickerQuery(event.currentTarget.value)}
+            value={query}
+            onChange={(event) => setQuery(event.currentTarget.value)}
             onKeyDown={(event) => {
               if (event.key !== 'Escape') event.stopPropagation()
             }}
@@ -932,33 +877,6 @@ export function AssetLibraryPanel({
       {/* filterRig 提示条:姿势/动作共用 */}
       {(kind === 'animation' || kind === 'pose') && filterRig && (
         <div className="cs-asset-hint-bar">{t('pg.lib.filterHint')}</div>
-      )}
-
-      {kind === 'animation' && (
-        <div className="cs-asset-animation-filters">
-          <input
-            type="search"
-            aria-label={t('pg.lib.animationSearch')}
-            placeholder={t('pg.lib.animationSearch')}
-            value={animationQuery}
-            onChange={(event) => setAnimationQuery(event.currentTarget.value)}
-            onKeyDown={(event) => event.stopPropagation()}
-          />
-          {animationPacks.length > 0 && (
-            <select
-              aria-label={t('pg.lib.animationPack')}
-              value={selectedPack}
-              onChange={(event) => setAnimationPack(event.currentTarget.value)}
-            >
-              <option value="">{t('pg.lib.animationAllPacks')}</option>
-              {animationPacks.map((pack) => (
-                <option key={pack} value={pack}>
-                  {pack}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
       )}
 
       {/* 姿势框体顶部工具行:抽帧存姿势(纯查看器模式隐藏) */}
@@ -1010,99 +928,64 @@ export function AssetLibraryPanel({
       )}
 
       {/* 卡片网格 */}
-      <div className="cs-asset-grid" key={modelGroup ?? kind}>
-        {kind === 'model'
-          ? modelGroup
-            ? visibleModels.map(renderModelCard)
-            : visibleGroups.map((group) => {
-                const name = t(`pg.lib.modelGroup.${group}`)
-                return (
-                  <button
-                    key={group}
-                    type="button"
-                    className="cs-model-folder"
-                    title={name}
-                    onClick={() => {
-                      setModelGroup(group)
-                      setModelQuery('')
-                    }}
-                  >
-                    <span className="cs-picker-icon" aria-hidden="true">
-                      <ModelGroupIcon group={group} />
-                    </span>
-                    <span className="cs-model-folder-label">
-                      <strong>{name}</strong>
-                      <small>
-                        {t('pg.picker.modelCount', {
-                          count: modelGroups.get(group)?.length ?? 0,
-                        })}
-                      </small>
-                    </span>
-                    <ChevronRightIcon />
-                  </button>
-                )
-              })
-          : kind === 'pose'
-            ? visiblePoses.map(renderPoseCard)
-            : kind === 'path'
-              ? PATH_PRESETS.map(renderPresetCard)
-              : [...animationGroups].map(([pack, entries]) => {
-                  const expanded = Boolean(
-                    selectedPack || query || !collapsedPacks.has(pack),
-                  )
-                  const label = pack || t('pg.lib.animationUngrouped')
+      {kind === 'animation' ? (
+        <AnimationAssetBrowser
+          entries={sortBySelectedRig(animations)}
+          renderCard={renderAnimationCard}
+        />
+      ) : (
+        <div className="cs-asset-grid" key={modelGroup ?? kind}>
+          {kind === 'model'
+            ? modelGroup
+              ? visibleModels.map(renderModelCard)
+              : visibleGroups.map((group) => {
+                  const name = t(`pg.lib.modelGroup.${group}`)
                   return (
-                    <React.Fragment key={pack}>
-                      {!selectedPack && (
-                        <h3 className="cs-asset-pack-heading">
-                          {query ? (
-                            label
-                          ) : (
-                            <button
-                              className="cs-asset-pack-toggle"
-                              type="button"
-                              aria-expanded={expanded}
-                              onClick={() =>
-                                setCollapsedPacks((previous) => {
-                                  const next = new Set(previous)
-                                  if (next.has(pack)) next.delete(pack)
-                                  else next.add(pack)
-                                  return next
-                                })
-                              }
-                            >
-                              {label}
-                            </button>
-                          )}
-                        </h3>
-                      )}
-                      {expanded && entries.map(renderAnimationCard)}
-                    </React.Fragment>
+                    <button
+                      key={group}
+                      type="button"
+                      className="cs-model-folder"
+                      title={name}
+                      onClick={() => {
+                        setModelGroup(group)
+                        setModelQuery('')
+                      }}
+                    >
+                      <span className="cs-picker-icon" aria-hidden="true">
+                        <ModelGroupIcon group={group} />
+                      </span>
+                      <span className="cs-model-folder-label">
+                        <strong>{name}</strong>
+                        <small>
+                          {t('pg.picker.modelCount', {
+                            count: modelGroups.get(group)?.length ?? 0,
+                          })}
+                        </small>
+                      </span>
+                      <ChevronRightIcon />
+                    </button>
                   )
-                })}
-        {kind === 'animation' && query && animationGroups.size === 0 && (
-          <p className="cs-asset-pack-heading" role="status">
-            {t('pg.lib.animationNoResults')}
-          </p>
-        )}
-        {(modelResultsEmpty ||
-          (kind === 'pose' && visiblePoses.length === 0)) && (
-          <p className="cs-picker-empty" role="status">
-            {t('pg.picker.noResults')}
-          </p>
-        )}
-        {modelResultsEmpty && (pickerQuery || modelGroup) && (
-          <button
-            type="button"
-            className="cs-picker-reset"
-            onClick={() =>
-              pickerQuery ? setPickerQuery('') : setModelGroup(null)
-            }
-          >
-            {t(pickerQuery ? 'pg.picker.clearSearch' : 'pg.picker.back')}
-          </button>
-        )}
-      </div>
+                })
+            : kind === 'pose'
+              ? visiblePoses.map(renderPoseCard)
+              : PATH_PRESETS.map(renderPresetCard)}
+          {(modelResultsEmpty ||
+            (kind === 'pose' && visiblePoses.length === 0)) && (
+            <p className="cs-picker-empty" role="status">
+              {t('pg.picker.noResults')}
+            </p>
+          )}
+          {modelResultsEmpty && (query || modelGroup) && (
+            <button
+              type="button"
+              className="cs-picker-reset"
+              onClick={() => (query ? setQuery('') : setModelGroup(null))}
+            >
+              {t(query ? 'pg.picker.clearSearch' : 'pg.picker.back')}
+            </button>
+          )}
+        </div>
+      )}
       {kind === 'model' && modelGroup && !modelResultsEmpty && (
         <div className="cs-picker-footer">{t('pg.lib.modelCardTitle')}</div>
       )}

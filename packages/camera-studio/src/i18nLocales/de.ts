@@ -117,6 +117,9 @@ export const camera = {
   'pg.props.trackTarget': 'Speichern in',
 
   'pg.strips.track': 'Aktionsspur',
+  'pg.strips.addMenu': 'Hinzufügen',
+  'pg.strips.addObjectClip': 'Transformationsclip hinzufügen',
+  'pg.strips.time': 'Zeit',
   'pg.strips.addTrack': 'Spur hinzufügen',
   'pg.strips.addClip': 'Clip hinzufügen',
   'pg.strips.asset': 'Aktion',

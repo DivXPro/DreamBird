@@ -35,6 +35,11 @@ export const messages = {
   'workspace.storageUnavailable':
     'Lokaler Speicher nicht verfügbar. Änderungen werden nicht gespeichert.',
   'workspace.timeline': 'Zeitleiste',
+  'workspace.timeline.view': 'Ansicht',
+  'workspace.timeline.frameAll': 'Alles anzeigen',
+  'workspace.timeline.center': 'Abspielkopf zentrieren',
+  'workspace.timeline.previousFrame': 'Vorheriges Bild',
+  'workspace.timeline.nextFrame': 'Nächstes Bild',
   'workspace.timeline.expand': 'Zeitleiste ausklappen',
   'workspace.timeline.collapse': 'Zeitleiste einklappen',
   'workspace.timeline.removeProp': 'Aus der Zeitleiste entfernen',

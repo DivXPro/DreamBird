@@ -61,8 +61,8 @@ const CurButton = styled.button<{
   ${pointerEventsAutoInNormalMode};
   display: grid;
   place-items: center;
-  width: ${({$compact}) => ($compact ? 22 : cursorWidth)}px;
-  height: 20px;
+  width: ${({$compact}) => ($compact ? 26 : cursorWidth)}px;
+  height: ${({$compact}) => ($compact ? 26 : 20)}px;
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -81,8 +81,8 @@ const CurButton = styled.button<{
   &::before {
     content: '';
     box-sizing: border-box;
-    width: 7px;
-    height: 7px;
+    width: ${({$compact}) => ($compact ? 8 : 7)}px;
+    height: ${({$compact}) => ($compact ? 8 : 7)}px;
     transform: rotate(45deg);
     border: 1px solid currentColor;
     border-radius: 1px;

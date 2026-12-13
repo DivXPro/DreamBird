@@ -43,6 +43,7 @@ import {
 } from './actionSampling'
 import {
   AnimationStripHeader,
+  AddAnimationTrackControl,
   AnimationStripObjectActions,
   AnimationStripToolbar,
   AnimationStripTrack,
@@ -536,8 +537,20 @@ export function useAnimationStrips(
           id: 'animation-track-tools',
           countsAsTrack: latest.kind === 'invalid',
           isHeaderVisible: () => latest.kind === 'invalid' || Boolean(status),
+          renderToolbar: () => (
+            <AddAnimationTrackControl
+              key={animationObjectAddressKey(object.address)}
+              toolbar
+              object={object}
+              rig={rig}
+              canAddBone={rig !== null}
+              canAddPath
+              supportsOrientation={supportsPathOrientation}
+            />
+          ),
           renderObjectHeader: () => (
             <AnimationStripObjectActions
+              rig={rig}
               object={object}
               canAddBone={rig !== null}
               canAddPath

@@ -129,11 +129,12 @@ const PrimitivePropRow: React.FC<{
   ) as Pointer<$IntentionalAny>
 
   const obj = leaf.sheetObject
-  const {controlIndicators} = useEditingToolsForSimplePropInDetailsPanel(
-    pointerToProp,
-    obj,
-    leaf.propConf,
-  )
+  const {controlIndicators, keyframeControls} =
+    useEditingToolsForSimplePropInDetailsPanel(
+      pointerToProp,
+      obj,
+      leaf.propConf,
+    )
 
   const possibleColor = usePrism(() => {
     const c = leaf.sheetObject.address
@@ -187,6 +188,21 @@ const PrimitivePropRow: React.FC<{
   const [contextMenu] = useContextMenu(headNode, {
     projectId: leaf.sheetObject.address.projectId,
     items: () => [
+      ...(keyframeControls
+        ? [
+            {
+              type: 'normal' as const,
+              label: t(
+                keyframeControls.cur.type === 'on'
+                  ? 'keyframes.remove'
+                  : 'keyframes.add',
+              ),
+              callback: keyframeControls.cur.toggle,
+            },
+          ]
+        : []),
+      {type: 'normal', label: curveAction, callback: toggleSelect},
+      {type: 'separator'},
       {
         type: 'normal',
         label: removeFromTimeline,

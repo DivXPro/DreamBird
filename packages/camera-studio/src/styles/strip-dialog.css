@@ -44,11 +44,95 @@
   }
 }
 
+.cs-strip-dialog.cs-strip-asset-dialog {
+  width: min(460px, calc(100vw - 24px));
+
+  .cs-asset-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-height: min(52vh, 460px);
+    margin-bottom: 8px;
+  }
+
+  .cs-asset-pack-toggle {
+    padding: 4px 0;
+    border: 0;
+    background: none;
+  }
+
+  .cs-asset-animation-filters,
+  .cs-asset-grid {
+    padding-inline: 18px;
+  }
+}
+
+.cs-strip-dialog.cs-strip-add-dialog {
+  .cs-strip-add-fields {
+    padding: 14px 18px;
+    display: grid;
+    gap: 14px;
+  }
+
+  .cs-strip-add-fields section {
+    margin: 0;
+    gap: 12px;
+  }
+
+  .cs-strip-empty-actions {
+    margin: 14px 18px;
+  }
+
+  .cs-strip-timing-field {
+    display: grid;
+    min-width: 0;
+    gap: 5px;
+  }
+
+  .cs-strip-timing-number {
+    @apply box-border min-w-0;
+    height: 34px;
+    overflow: hidden;
+    border: 1px solid transparent;
+    border-radius: var(--cs-theme-radius, 4px);
+    background: var(
+      --cs-theme-input-background,
+      var(--theatre-input-bg, #202224)
+    );
+
+    &:focus-within {
+      border-color: var(--cs-theme-accent, var(--theatre-accent, #b7e0d0));
+    }
+
+    input {
+      @apply min-w-0;
+      box-sizing: border-box;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+}
+
+.cs-strip-selected-asset {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+
+  span {
+    @apply min-w-0 truncate;
+  }
+
+  button {
+    flex-shrink: 0;
+  }
+}
+
 .cs-strip-dialog.cs-path-clip-dialog {
   width: min(420px, calc(100vw - 24px));
+}
+
+.cs-strip-dialog:is(.cs-path-clip-dialog, .cs-strip-add-dialog) {
   padding: 0;
   line-height: 1.4;
-  --cs-path-clip-border: var(
+  --cs-clip-dialog-border: var(
     --cs-theme-border,
     var(--theatre-panel-border, #555)
   );
@@ -63,7 +147,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 3px;
-    border-bottom: 1px solid var(--cs-path-clip-border);
+    border-bottom: 1px solid var(--cs-clip-dialog-border);
 
     strong {
       font-size: 15px;
@@ -82,6 +166,8 @@
   }
 
   .cs-path-clip-fields {
+    min-width: 0;
+    border: 0;
     display: grid;
     gap: 14px;
   }
@@ -91,6 +177,10 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: end;
     gap: 12px;
+
+    input[type='number'] {
+      border-color: transparent;
+    }
   }
 
   .cs-path-picker-field,
@@ -102,7 +192,7 @@
     font-size: 12px;
   }
 
-  input,
+  input:not(:where([type='checkbox'], .cs-strip-timing-number input)),
   .cs-picker-trigger {
     box-sizing: border-box;
     min-height: 34px;
@@ -115,11 +205,8 @@
     margin: 0;
   }
 
-  footer {
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    border-top: 1px solid var(--cs-path-clip-border);
-
+  footer,
+  .cs-strip-selected-asset {
     button {
       min-height: 32px;
       padding: 4px 12px;
@@ -131,6 +218,12 @@
         );
       }
     }
+  }
+
+  footer {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    border-top: 1px solid var(--cs-clip-dialog-border);
 
     button[type='submit'] {
       border-color: var(

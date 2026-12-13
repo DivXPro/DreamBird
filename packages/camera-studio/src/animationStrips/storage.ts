@@ -4,6 +4,7 @@ import {isActionEditorChannels} from '../actionEditor/keys'
 import type {ActionEditorCommit} from '../actionEditor/session'
 import {
   addStrip,
+  availableTrack,
   editStrip,
   editableActionFor,
   findAnimationStrip,
@@ -51,23 +52,12 @@ export function appendAnimationStrip(
   assetId: string,
   durationMs: number,
   startMs: number,
-): void {
-  const state = parseAnimationTracks(val(object.props.animationTracks))
-  const track =
-    state.kind === 'tracks'
-      ? state.document.tracks.find((candidate) => candidate.kind !== 'object')
-      : undefined
-  const trackId = track?.id ?? createId()
-  saveStrip(
-    object,
-    state.kind === 'tracks' && !track
-      ? {kind: 'tracks', document: withTrack(state.document, trackId, 'bone')}
-      : state,
-    trackId,
-    assetId,
-    durationMs,
-    {startMs, sourceInMs: 0, sourceOutMs: durationMs},
-  )
+): string {
+  return insertAnimationStrip(object, undefined, assetId, durationMs, {
+    startMs,
+    sourceInMs: 0,
+    sourceOutMs: durationMs,
+  })
 }
 
 function withTrack(
@@ -103,62 +93,30 @@ export function addAnimationTrack(
 
 export function insertAnimationStrip(
   object: AnimationTracksObject,
-  trackId: string,
+  trackId: string | undefined,
   assetId: string,
   durationMs: number,
   timing: AnimationStripTiming,
 ): string {
-  const document = readDocument(object)
-  if (
-    !document.tracks.some(
-      (track) => track.id === trackId && track.kind !== 'object',
-    )
-  ) {
-    throw new Error('Animation track is unavailable')
-  }
-  return saveStrip(
-    object,
-    {kind: 'tracks', document},
-    trackId,
-    assetId,
-    durationMs,
-    timing,
-  )
+  return saveStrip(object, trackId, assetId, durationMs, timing)
 }
 
 export function insertObjectAnimationStrip(
   object: AnimationTracksObject,
-  trackId: string,
+  trackId: string | undefined,
   timing: AnimationStripTiming,
   objectChannels: ObjectAnimationChannel[],
 ): string {
-  const document = readDocument(object)
-  if (
-    !document.tracks.some(
-      (track) => track.id === trackId && track.kind === 'object',
-    )
-  ) {
-    throw new Error('Animation track is unavailable')
-  }
   const durationMs = timing.sourceOutMs
-  return saveStrip(
-    object,
-    {kind: 'tracks', document},
-    trackId,
-    inlineObjectActionId,
-    durationMs,
-    timing,
-    {
-      objectChannels,
-      sourceDurationMs: durationMs,
-    },
-  )
+  return saveStrip(object, trackId, inlineObjectActionId, durationMs, timing, {
+    objectChannels,
+    sourceDurationMs: durationMs,
+  })
 }
 
 function saveStrip(
   object: AnimationTracksObject,
-  state: ReturnType<typeof parseAnimationTracks>,
-  trackId: string,
+  trackId: string | undefined,
   assetId: string,
   durationMs: number,
   timing: AnimationStripTiming,
@@ -170,12 +128,27 @@ function saveStrip(
     ...timing,
     ...extra,
   }
+  const state = parseAnimationTracks(val(object.props.animationTracks))
+  if (state.kind === 'invalid') throw new Error('Unreadable animation tracks')
+  let document: AnimationTracks =
+    state.kind === 'tracks' ? state.document : {version: 2, tracks: []}
+  const kind = extra?.objectChannels ? 'object' : 'bone'
+  const target =
+    trackId === undefined
+      ? availableTrack(document.tracks, kind, strip)
+      : document.tracks.find(
+          (track) => track.id === trackId && (track.kind ?? 'bone') === kind,
+        )
+  if (!target && trackId !== undefined)
+    throw new Error('Animation track is unavailable')
+  const id = target?.id ?? createId()
+  if (!target) document = withTrack(document, id, kind)
   save(
     object,
     addStrip(
-      state,
+      {kind: 'tracks', document},
       strip,
-      trackId,
+      id,
       durationMs,
       val(object.sheet.sequence.pointer.length) * 1000,
     ),

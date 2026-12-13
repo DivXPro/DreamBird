@@ -115,10 +115,10 @@ test('lays out ordered management and track rows reactively and cleans up the cu
       objectRow.additionalRows.map(({content, top, n}) => [content.id, top, n]),
     ).toEqual([
       ['toolbar', firstRowTop, objectRow.n + 1],
-      ['second', firstRowTop + 28, objectRow.n + 2],
-      ['first', firstRowTop + 56, objectRow.n + 3],
+      ['second', firstRowTop + objectRow.nodeHeight, objectRow.n + 2],
+      ['first', firstRowTop + 2 * objectRow.nodeHeight, objectRow.n + 3],
     ])
-    expect(objectRow.heightIncludingChildren).toBe(objectRow.nodeHeight + 84)
+    expect(objectRow.heightIncludingChildren).toBe(4 * objectRow.nodeHeight)
   } finally {
     unregister()
   }
@@ -309,7 +309,9 @@ test('keeps saved legacy animation without showing a timeline picker row', async
   }
 })
 
-test('binds the selected action asset to a new bone clip', async () => {
+test('filters action cards before setting the timing of a new bone clip', async () => {
+  const scrollIntoView = HTMLElement.prototype.scrollIntoView
+  HTMLElement.prototype.scrollIntoView = () => {}
   const project = getProject('animation-strip-bind-asset')
   await project.ready
   const actor = project.sheet('Scene').object('Actor', {
@@ -320,7 +322,9 @@ test('binds the selected action asset to a new bone clip', async () => {
   const catalog = new StaticCatalogSource({baseUrl: 'https://example.test/'})
   const assetId = 'seed-animation-596a643bff763552'
   const entry = await catalog.getEntry(assetId)
-  if (entry?.kind !== 'animation') throw new Error('Missing test animation')
+  const actionPack = entry?.kind === 'animation' ? entry.packs?.[0] : undefined
+  if (entry?.kind !== 'animation' || !actionPack)
+    throw new Error('Missing test animation pack')
   const previousLibrary = getLibrary()
   configureLibrary({sources: [catalog]})
   const container = document.body.appendChild(document.createElement('div'))
@@ -338,24 +342,123 @@ test('binds the selected action asset to a new bone clip', async () => {
       ),
     )
     await act(async () => container.querySelector('button')!.click())
-    const picker = container.querySelector<HTMLSelectElement>('dialog select')!
-    await act(async () => {
-      picker.value = assetId
-      picker.dispatchEvent(new Event('change', {bubbles: true}))
+    const dialog = container.querySelector('dialog')!
+    expect(dialog.querySelector('[name="start"]')).toBeNull()
+    const pack = dialog.querySelector<HTMLButtonElement>(
+      'button[role="combobox"]',
+    )!
+    const search = dialog.querySelector<HTMLInputElement>('input[type=search]')!
+    const assetCard = () =>
+      [...dialog.querySelectorAll('button')].find(
+        (button) => button.getAttribute('aria-label') === entry.name,
+      )
+    const setInput = (input: HTMLInputElement, value: string) => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(input, value)
+      input.dispatchEvent(new Event('input', {bubbles: true}))
+    }
+    const openPack = async () => {
+      await act(async () => {
+        pack.focus()
+        pack.dispatchEvent(
+          new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}),
+        )
+      })
+    }
+    await openPack()
+    const otherPack = [
+      ...dialog.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((option) => {
+      const text = option.querySelector('span')?.textContent
+      return (
+        text &&
+        text !== translate('pg.lib.animationAllPacks') &&
+        !entry.packs?.includes(text)
+      )
     })
+    expect(otherPack).toBeDefined()
+    await act(async () =>
+      otherPack!.dispatchEvent(
+        new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}),
+      ),
+    )
+    expect(assetCard()).toBeUndefined()
+    await openPack()
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('dialog [type="submit"]')!
-        .click()
+      const option = [
+        ...dialog.querySelectorAll<HTMLElement>('[role="option"]'),
+      ].find(
+        (candidate) =>
+          candidate.querySelector('span')?.textContent === actionPack,
+      )
+      option!.dispatchEvent(
+        new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}),
+      )
+      setInput(search, 'no such animation')
     })
+    expect(assetCard()).toBeUndefined()
+    await act(async () => setInput(search, entry.name))
+    await act(async () => assetCard()!.click())
+    expect(
+      parseAnimationTracks(val(actor.props.animationTracks)),
+    ).toMatchObject({
+      document: {tracks: [{strips: []}]},
+    })
+    const selectedName = dialog.querySelector(
+      '.cs-strip-selected-asset > span',
+    )!
+    const shortName = entry.name.startsWith(`Mixamo ${actionPack} - `)
+      ? entry.name.slice(`Mixamo ${actionPack} - `.length)
+      : entry.name
+    expect(selectedName.textContent).toBe(shortName)
+    expect(selectedName.getAttribute('title')).toBe(entry.name)
+    const start = dialog.querySelector<HTMLInputElement>('[name="start"]')!
+    const duration =
+      dialog.querySelector<HTMLInputElement>('[name="duration"]')!
+    const repeat = dialog.querySelector<HTMLInputElement>('[name="repeat"]')!
+    expect(start.type).toBe('text')
+    expect(Number(duration.value)).toBe(Number(entry.duration.toFixed(3)))
+    const editNumber = (
+      input: HTMLInputElement,
+      value: string,
+      key: string,
+    ) => {
+      input.focus()
+      setInput(input, value)
+      input.dispatchEvent(
+        new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}),
+      )
+    }
+    const clipLength = Math.min(0.25, entry.duration)
+    await act(async () => editNumber(start, '1.5', 'Enter'))
+    await act(async () => editNumber(start, '4', 'Escape'))
+    await act(async () => editNumber(duration, String(clipLength), 'Tab'))
+    await act(async () => editNumber(repeat, '1.5', 'Enter'))
+    expect(start.value).toBe('1.5')
+    expect(Number(repeat.value)).toBe(1)
+    expect(dialog.isConnected).toBe(true)
+    await act(async () =>
+      dialog.querySelector<HTMLButtonElement>('[type="submit"]')!.click(),
+    )
     expect(
       parseAnimationTracks(val(actor.props.animationTracks)),
     ).toMatchObject({
       kind: 'tracks',
-      document: {tracks: [{id: trackId, kind: 'bone', strips: [{assetId}]}]},
+      document: {
+        tracks: [
+          {
+            id: trackId,
+            kind: 'bone',
+            strips: [{assetId, startMs: 1500, sourceOutMs: clipLength * 1000}],
+          },
+        ],
+      },
     })
     expect(val(actor.props.animation)).toBe('saved-action')
   } finally {
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
     await act(async () => root.unmount())
     container.remove()
     configureLibrary({
@@ -480,7 +583,9 @@ test('adds both track kinds and inserts a repeated object clip with only the cho
     )!
     await act(async () => position.click())
     const repeat = form.querySelector<HTMLInputElement>('[name="repeat"]')!
+    await act(async () => repeat.focus())
     await setNumber(repeat, '3')
+    await act(async () => repeat.blur())
     await act(async () => {
       form.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}))
       getCoreTicker().tick()
@@ -656,17 +761,17 @@ test('edits repeats and moves a clip from the requested track, then opens the ac
     expect(container.querySelector('dialog')).toBeNull()
     expect(
       Array.from(
-        form.querySelectorAll('legend'),
-        (legend) => legend.textContent,
+        form.querySelectorAll('summary'),
+        (summary) => summary.textContent,
       ),
-    ).toEqual(['Clip', 'Action'])
+    ).toEqual(['Clip', 'Time', 'Action'])
     const [clipFields, actionFields] = form.querySelectorAll('fieldset')
     expect(
       Array.from(clipFields.querySelectorAll('input'), ({name}) => name),
-    ).toEqual(['start', 'end', 'repeat'])
+    ).toEqual(['start', 'end'])
     expect(
       Array.from(actionFields.querySelectorAll('input'), ({name}) => name),
-    ).toEqual(['sourceIn', 'sourceOut'])
+    ).toEqual(['sourceIn', 'sourceOut', 'repeat'])
     await setNumber(
       form.querySelector<HTMLInputElement>('[name="repeat"]')!,
       '3',

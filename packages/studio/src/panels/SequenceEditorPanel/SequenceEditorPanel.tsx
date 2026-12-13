@@ -182,6 +182,16 @@ function useHasAnyTracks(sheet: Sheet | undefined): boolean {
   }, [sheet])
 }
 
+function selectedRows(sheet: Sheet) {
+  const selected = outlineSelection
+    .getValue()
+    .find(
+      (item): item is SheetObject =>
+        isSheetObject(item) && item.sheet === sheet,
+    )
+  return selected ? getAdditionalSequenceRows(selected.publicApi) : []
+}
+
 const SequenceEditorPanel: React.FC<{
   onDockTopChange?: (top: number | undefined) => void
 }> = ({onDockTopChange}) => {
@@ -205,11 +215,22 @@ const SequenceEditorPanel: React.FC<{
   )
   const collapsed = !editorView && (collapsedOverride ?? !hasAnyTracks)
 
+  const collapsedTools = usePrism(
+    () =>
+      collapsed && sheet
+        ? selectedRows(sheet)
+            .find((row) => row.renderToolbar)
+            ?.renderToolbar?.()
+        : null,
+    [collapsed, sheet],
+  )
+
   if (collapsed) {
     return (
       <CollapsedDock data-panel-id="sequenceEditor">
         <TransportBar
           sheet={sheet}
+          tools={collapsedTools}
           collapsed
           onToggle={() => setCollapsedOverride(false)}
         />
@@ -223,7 +244,7 @@ const SequenceEditorPanel: React.FC<{
       defaultPosition={defaultPosition}
       minDims={minDims}
       docked="bottom"
-      defaultDockHeight={210}
+      defaultDockHeight={240}
     >
       <Content
         sheet={sheet}
@@ -290,19 +311,11 @@ const Content: React.FC<{
       )
     }
 
-    const selectedObject = outlineSelection
-      .getValue()
-      .find(
-        (item): item is SheetObject =>
-          isSheetObject(item) && item.sheet === sheet,
-      )
-    const sidebar = selectedObject
-      ? getAdditionalSequenceRows(selectedObject.publicApi)
-          .map((row) => row.renderSidebar?.())
-          .find(Boolean)
-      : null
+    const rows = selectedRows(sheet)
+    const sidebar = rows.map((row) => row.renderSidebar?.()).find(Boolean)
+    const tools = rows.find((row) => row.renderToolbar)?.renderToolbar?.()
     const sidebarWidth = sidebar
-      ? Math.min(280, Math.floor(contentWidth * 0.45))
+      ? Math.min(312, Math.floor(contentWidth * 0.45))
       : 0
     const panelSize = prism.memo(
       'panelSize',
@@ -365,7 +378,13 @@ const Content: React.FC<{
           }
         }}
       >
-        <TransportBar sheet={sheet} collapsed={false} onToggle={onCollapse} />
+        <TransportBar
+          sheet={sheet}
+          tools={tools}
+          layoutP={layoutP}
+          collapsed={false}
+          onToggle={onCollapse}
+        />
         <ContentBody $sidebarWidth={sidebarWidth} $offset={transportBarHeight}>
           <TimelineArea data-sequence-editor-tracks="">
             <LeftBackground style={{width: leftWidth}} />

@@ -102,7 +102,7 @@ export type SequenceEditorTree_AllRowTypes =
   | SequenceEditorTree_PropWithChildren
   | SequenceEditorTree_PrimitiveProp
 
-const HEIGHT_OF_ANY_TITLE = 28
+const HEIGHT_OF_ANY_TITLE = 32
 
 /**
  * Must run inside prism()

@@ -33,6 +33,11 @@ export const messages = {
   'workspace.storageUnavailable':
     'O armazenamento local está indisponível. As alterações não serão salvas.',
   'workspace.timeline': 'Linha do tempo',
+  'workspace.timeline.view': 'Vista',
+  'workspace.timeline.frameAll': 'Mostrar tudo',
+  'workspace.timeline.center': 'Centralizar no cursor',
+  'workspace.timeline.previousFrame': 'Quadro anterior',
+  'workspace.timeline.nextFrame': 'Próximo quadro',
   'workspace.timeline.expand': 'Expandir a linha do tempo',
   'workspace.timeline.collapse': 'Recolher a linha do tempo',
   'workspace.timeline.removeProp': 'Remover da linha do tempo',

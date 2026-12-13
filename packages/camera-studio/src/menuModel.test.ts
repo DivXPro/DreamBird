@@ -98,7 +98,7 @@ test('对象右键菜单:提供姿势/动作回调时多出两项,位于手柄�
     'normal',
   ])
   expect(String((items[0] as any).label)).toContain('改变姿势')
-  expect(String((items[1] as any).label)).toContain('添加片段')
+  expect(String((items[1] as any).label)).toContain('添加动作片段')
   expect(String((items[8] as any).label)).toContain('删除')
   ;(items[0] as any).callback?.({} as any)
   expect(onChangePose).toHaveBeenCalled()

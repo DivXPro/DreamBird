@@ -65,13 +65,12 @@ const InspectorToggle = styled.button`
 `
 
 const Header = styled.div`
-  min-height: 32px;
+  min-height: 38px;
   flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
   padding-inline: 12px;
-  border-bottom: 1px solid var(--theatre-panel-border);
   user-select: none;
 
   > span {
@@ -85,7 +84,7 @@ const Header = styled.div`
 const Heading = styled.span`
   flex: 1;
   color: var(--theatre-text-primary);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 600;
 `
 
@@ -96,17 +95,24 @@ const SheetPath = styled.span`
 
 const Body = styled.div`
   ${pointerEventsAutoInNormalMode};
-  --detail-row-height: 28px;
+  --detail-row-height: 36px;
+  --detail-group-bg: color-mix(
+    in srgb,
+    var(--theatre-panel-bg),
+    var(--theatre-text-primary) 4%
+  );
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--theatre-panel-border) transparent;
-  padding: 0 8px 5px;
+  padding: 0 8px 8px;
   user-select: none;
+  font-size: 13px;
 
-  /* Set the font-size for input values in the detail panel */
-  font-size: 12px;
+  @media (max-height: 780px) {
+    --detail-row-height: 33px;
+  }
 `
 
 export const contextMenuShownContext = createContext<

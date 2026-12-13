@@ -224,6 +224,22 @@ export function objectChannelsFor(
   return strip.objectChannels ?? objectAnimationChannels
 }
 
+export function availableTrack(
+  tracks: readonly AnimationTrack[],
+  kind: AnimationTrackKind,
+  strip: AnimationStrip,
+) {
+  return tracks.find(
+    (track) =>
+      (track.kind ?? 'bone') === kind &&
+      !track.strips.some(
+        (other) =>
+          before(other.startMs, stripEndMs(strip)) &&
+          before(strip.startMs, stripEndMs(other)),
+      ),
+  )
+}
+
 function findConflict(
   tracks: readonly AnimationTrack[],
   target: AnimationTrack,

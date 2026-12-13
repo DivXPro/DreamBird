@@ -15,6 +15,7 @@ export type AdditionalSequenceRow = {
    * taking an extra row of their own.
    */
   renderObjectHeader?(): ReactNode
+  renderToolbar?(): ReactNode
   /** When false, keep the registration but do not reserve a timeline row. */
   isHeaderVisible?(): boolean
   renderHeader(): ReactNode
@@ -123,7 +124,7 @@ export function onRevealAdditionalSequenceRows(
   }
 }
 
-export function revealAdditionalSequenceRows(object: ISheetObject): void {
+export function revealAdditionalSequenceRows(object: TimelineObject): void {
   setCollapsedSheetItem(false, {
     sheetAddress: object.address,
     sheetItemKey: createStudioSheetItemKey.forSheet(),

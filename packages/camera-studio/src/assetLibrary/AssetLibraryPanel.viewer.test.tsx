@@ -368,6 +368,8 @@ test('模型库先展示目录，进入后只展示该目录的模型', async ()
 })
 
 test('动作库按包筛选共享动作，并支持动作名搜索', async () => {
+  const scrollIntoView = HTMLElement.prototype.scrollIntoView
+  HTMLElement.prototype.scrollIntoView = () => {}
   const animate = (
     id: string,
     name: string,
@@ -395,7 +397,9 @@ test('动作库按包筛选共享动作，并支持动作名搜索', async () =>
     'Gestures Basic',
   ])
   configureLibrary({sources: [makeSource(false, [walk, idle, wave])]})
-  const container = document.body.appendChild(document.createElement('div'))
+  const host = document.body.appendChild(document.createElement('div'))
+  const shadow = host.attachShadow({mode: 'open'})
+  const container = shadow.appendChild(document.createElement('div'))
   const root = ReactDOM.createRoot(container)
   try {
     await act(async () => {
@@ -408,7 +412,9 @@ test('动作库按包筛选共享动作，并支持动作名搜索', async () =>
       ),
     ).toEqual(expect.arrayContaining(['Locomotion', 'Gestures Basic']))
 
-    const pack = container.querySelector('select')!
+    const pack = container.querySelector<HTMLButtonElement>(
+      'button[role="combobox"]',
+    )!
     const search = container.querySelector<HTMLInputElement>(
       'input[type="search"]',
     )!
@@ -426,9 +432,23 @@ test('动作库按包筛选共享动作，并支持动作名搜索', async () =>
     expect(cards()).toEqual([wave])
 
     await act(async () => {
-      pack.value = 'Basic Locomotion'
-      pack.dispatchEvent(new Event('change', {bubbles: true}))
+      pack.focus()
+      pack.dispatchEvent(
+        new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}),
+      )
     })
+    const option = [
+      ...shadow.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find(
+      (candidate) =>
+        candidate.querySelector('span')?.textContent === 'Basic Locomotion',
+    )
+    expect(option).toBeDefined()
+    await act(async () =>
+      option!.dispatchEvent(
+        new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}),
+      ),
+    )
     expect(cards()).toEqual([walk, idle])
     await act(async () => {
       Object.getOwnPropertyDescriptor(
@@ -439,8 +459,9 @@ test('动作库按包筛选共享动作，并支持动作名搜索', async () =>
     })
     expect(cards()).toEqual([walk])
   } finally {
+    HTMLElement.prototype.scrollIntoView = scrollIntoView
     await act(async () => root.unmount())
-    container.remove()
+    host.remove()
   }
 })
 

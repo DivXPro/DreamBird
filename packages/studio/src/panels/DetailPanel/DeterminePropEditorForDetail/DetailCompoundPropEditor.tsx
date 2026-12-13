@@ -8,7 +8,7 @@ import {Atom, getPointerParts} from '@dreamerbird/dataverse'
 import type {Pointer} from '@dreamerbird/dataverse'
 import last from 'lodash-es/last'
 import React, {useMemo} from 'react'
-import styled from 'styled-components'
+import styled, {css} from 'styled-components'
 import {rowIndentationFormulaCSS} from '@dreamerbird/studio/panels/DetailPanel/DeterminePropEditorForDetail/rowIndentationFormulaCSS'
 import {propNameTextCSS} from '@dreamerbird/studio/propEditors/utils/propNameTextCSS'
 import {pointerEventsAutoInNormalMode} from '@dreamerbird/studio/css'
@@ -34,21 +34,30 @@ import {PropertyNumberField} from './PropertyNumberField'
 
 const {isPropConfigComposite} = __private.propTypeUtils
 
+const sectionStyle = css`
+  margin-top: 8px;
+  padding-inline: 4px;
+  background: var(--detail-group-bg);
+  border-radius: 6px;
+`
+
 const Container = styled.div`
   --step: 8px;
   --left-pad: 4px;
   ${pointerEventsAutoInNormalMode};
 
   &[data-section='true'] {
-    margin-top: 4px;
-    border-top: 1px solid var(--theatre-panel-border);
+    ${sectionStyle};
+
+    &:has(> [data-root]) {
+      padding-bottom: 6px;
+    }
   }
 `
 
 const PropertyList = styled.div`
   &[data-root='true'] > :first-child {
     margin-top: 0;
-    border-top: 0;
   }
 `
 
@@ -77,6 +86,7 @@ const PropName = deriver(styled.div<{$isHighlighted: PropHighlighted}>`
   }
 
   ${propNameTextCSS};
+  font-size: inherit;
   font-weight: 500;
   text-shadow: none;
 
@@ -86,8 +96,8 @@ const PropName = deriver(styled.div<{$isHighlighted: PropHighlighted}>`
 `)
 
 const CollapseIcon = styled.button<{$isCollapsed: boolean}>`
-  width: 25px;
-  height: 25px;
+  width: 28px;
+  height: 28px;
   margin-inline-end: 2px;
   padding: 0;
   flex: none;
@@ -112,15 +122,18 @@ const CollapseIcon = styled.button<{$isCollapsed: boolean}>`
 `
 
 const PropertySection = styled.details`
-  margin-top: 4px;
-  border-top: 1px solid var(--theatre-panel-border);
+  ${sectionStyle};
+
+  &[open] {
+    padding-bottom: 6px;
+  }
 
   > summary {
     display: flex;
     align-items: center;
     justify-content: space-between;
     min-height: var(--detail-row-height);
-    padding-inline: 4px 8px;
+    padding-inline: 7px 9px;
     color: var(--theatre-text-primary);
     font-weight: 600;
     cursor: pointer;
@@ -199,8 +212,8 @@ function VectorComponentEditor<TPropTypeConfig extends PropTypeConfig_Number>({
 const InputContainer = styled.div`
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 0 6px 2px;
+  gap: 6px;
+  padding: 0 6px 4px;
 `
 
 export type ICompoundPropDetailEditorProps<
@@ -346,7 +359,8 @@ function DetailCompoundPropEditor<
   const hasCameraSensor =
     isRoot && nonCompositeSubs.some(([key]) => key === 'sensorFit')
   const sensorFit = usePrism(
-    () => hasCameraSensor ? val((pointerToProp as $FixMe).sensorFit) : undefined,
+    () =>
+      hasCameraSensor ? val((pointerToProp as $FixMe).sensorFit) : undefined,
     [pointerToProp, hasCameraSensor],
   )
   const selectOrdered = (keys: string[]) =>
@@ -359,9 +373,10 @@ function DetailCompoundPropEditor<
   const constraints = hasCameraSensor ? selectOrdered(cameraConstraintKeys) : []
   const grouped = new Set([...transform, ...lens, ...sensor, ...constraints])
   const other = ordered.filter((entry) => !grouped.has(entry))
-  const visibleLens = hasCameraSensor && sensorFit !== 'FOV'
-    ? lens.filter(([key]) => key !== 'fov')
-    : lens
+  const visibleLens =
+    hasCameraSensor && sensorFit !== 'FOV'
+      ? lens.filter(([key]) => key !== 'fov')
+      : lens
 
   return (
     <Container data-section={visualIndentation === 2 && !isVector}>

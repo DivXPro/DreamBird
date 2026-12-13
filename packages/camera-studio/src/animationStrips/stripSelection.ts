@@ -5,6 +5,7 @@ import type {AnimationStrip} from './model'
 export type AnimationStripSelection = {
   objectAddressKey: string
   stripId: string
+  kind: 'animation' | 'path'
 }
 
 export const animationStripSelectionB =
@@ -22,10 +23,12 @@ export function animationObjectAddressKey(address: SheetObjectAddress): string {
 export function selectAnimationStrip(
   address: SheetObjectAddress,
   stripId: string,
+  kind: AnimationStripSelection['kind'] = 'animation',
 ): void {
   animationStripSelectionB.set({
     objectAddressKey: animationObjectAddressKey(address),
     stripId,
+    kind,
   })
 }
 

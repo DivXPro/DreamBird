@@ -33,6 +33,11 @@ export const messages = {
   'workspace.storageUnavailable':
     'ローカルストレージが使用できないため、変更は保存されません。',
   'workspace.timeline': 'タイムライン',
+  'workspace.timeline.view': 'ビュー',
+  'workspace.timeline.frameAll': '全体を表示',
+  'workspace.timeline.center': '再生ヘッドを中央に',
+  'workspace.timeline.previousFrame': '前のフレーム',
+  'workspace.timeline.nextFrame': '次のフレーム',
   'workspace.timeline.expand': 'タイムラインを展開',
   'workspace.timeline.collapse': 'タイムラインを折りたたむ',
   'workspace.timeline.removeProp': 'タイムラインから削除',

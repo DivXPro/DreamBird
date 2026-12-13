@@ -89,7 +89,7 @@ export const pathMessages = {
       '路径接管位置和朝向。解除绑定后恢复原有关键帧。',
     'pg.characterPath.property': '角色路径',
     'pg.characterPath.progress': '路径进度 (%)',
-    'pg.characterPath.track': '路径轨',
+    'pg.characterPath.track': '路径动画',
     'pg.characterPath.addClip': '添加路径片段',
     'pg.characterPath.editClip': '编辑路径片段',
     'pg.characterPath.removeClip': '删除路径片段',
