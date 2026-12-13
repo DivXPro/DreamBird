@@ -345,6 +345,7 @@ export function createCameraStudioApi(
     cameras: {
       create: (args) => invoke('cameras.create', args),
       setActive: (args) => invoke('cameras.setActive', args),
+      navigate: (args) => invoke('cameras.navigate', args),
       setAimTarget: (args) => invoke('cameras.setAimTarget', args),
       bindPath: (args) => invoke('cameras.bindPath', args),
       unbindPath: (args) => invoke('cameras.unbindPath', args),
@@ -390,6 +391,7 @@ export function createCameraStudioApi(
       getRendering: () => invoke('view.getRendering', undefined),
       setRendering: (args) => invoke('view.setRendering', args),
       setShotView: (args) => invoke('view.setShotView', args),
+      setCameraLock: (args) => invoke('view.setCameraLock', args),
       setPipVisible: (args) => invoke('view.setPipVisible', args),
       orbit: (args) => invoke('view.orbit', args),
       pan: (args) => invoke('view.pan', args),

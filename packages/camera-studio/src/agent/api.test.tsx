@@ -37,7 +37,7 @@ import {AgentApiError} from './errors'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 ;(URL as any).createObjectURL = jest.fn(() => 'blob:mock-url')
 ;(URL as any).revokeObjectURL = jest.fn()
-// pipLayout 的 effect 用 ResizeObserver(jsdom 无此 API),补空实现
+// viewportLayout 的 effect 用 ResizeObserver(jsdom 无此 API),补空实现
 ;(globalThis as any).ResizeObserver = class {
   observe() {}
   unobserve() {}
@@ -529,6 +529,11 @@ const FACADE_COMMANDS: ReadonlyArray<{
     args: {objectId: 'camera:C'},
   },
   {
+    path: 'cameras.navigate',
+    command: 'cameras.navigate',
+    args: {objectId: 'camera:C', motion: 'dolly', delta: 1},
+  },
+  {
     path: 'cameras.setAimTarget',
     command: 'cameras.setAimTarget',
     args: {objectId: 'camera:C', target: ''},
@@ -624,6 +629,7 @@ const FACADE_COMMANDS: ReadonlyArray<{
   {path: 'history.undo', command: 'history.undo'},
   {path: 'history.redo', command: 'history.redo'},
   {path: 'view.getState', command: 'view.getState'},
+  {path: 'view.setCameraLock', command: 'view.setCameraLock', args: {on: true}},
   {path: 'view.setShotView', command: 'view.setShotView', args: {on: true}},
   {
     path: 'view.setPipVisible',
@@ -706,6 +712,8 @@ const HANDLER_KEYS = [
   'closePanel',
   'setGizmoMode',
   'getViewState',
+  'navigateCamera',
+  'setCameraLock',
   'setShotView',
   'setPipVisible',
   'startPathEditing',

@@ -29,6 +29,7 @@
  * anchor:<key> + bone:<placement>#<part>;其余类型 ID 拒绝
  * (INVALID_ARGUMENT),无前缀/坏骨骼部位 INVALID_ID_KIND。
  */
+import type {CameraMotion} from '../../cameraViewNavigation'
 import {AgentApiError} from '../errors'
 import type {AgentCommandRegistry} from '../registry'
 import type {AgentRuntime} from '../runtime'
@@ -73,6 +74,7 @@ declare module '../runtime' {
      * 会话态,不进项目历史;key 的存在性由命令侧先校验。
      */
     setActiveCamera(args: {cameraKey: string}): void
+    navigateCamera(cameraKey: string, motion: CameraMotion): void
   }
 }
 
@@ -84,6 +86,9 @@ export type CamerasApi = {
     expectedRevision?: number
   }): Promise<{objectId: SceneObjectId; revision: number}>
   setActive(args: {objectId: SceneObjectId}): Promise<void>
+  navigate(
+    args: CameraMotion & {objectId: SceneObjectId; expectedRevision?: number},
+  ): Promise<{revision: number}>
   setAimTarget(args: {
     objectId: SceneObjectId
     target: string
@@ -503,6 +508,95 @@ export function registerCameraCommands(
       }
       const {key} = parseSceneObjectId(args.objectId)
       setActiveCamera({cameraKey: key})
+    },
+  })
+
+  registry.register<
+    CameraMotion & {objectId: string; expectedRevision?: number},
+    {revision: number}
+  >({
+    name: 'cameras.navigate',
+    kind: 'mutation',
+    stateDomain: 'project',
+    undoable: 'single-step',
+    completion: 'committed',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        objectId: objectIdProperty,
+        motion: {
+          type: 'string',
+          enum: ['orbit', 'pan', 'dolly'],
+          description:
+            '对锁定到视图的活动相机运镜。orbit 需要 deltaTheta 和 deltaPhi，pan 需要 deltaX 和 deltaY，dolly 需要 delta',
+        },
+        deltaTheta: {type: 'number', description: '绕世界 Y 轴旋转的弧度'},
+        deltaPhi: {type: 'number', description: '绕相机局部 X 轴旋转的弧度'},
+        deltaX: {type: 'number', description: '沿相机右方平移的场景单位'},
+        deltaY: {type: 'number', description: '沿相机上方平移的场景单位'},
+        delta: {type: 'number', description: '沿视线推进的场景单位，负值拉远'},
+        expectedRevision: expectedRevisionProperty,
+      },
+      required: ['objectId', 'motion'],
+      additionalProperties: false,
+    },
+    outputSchema: revisionOutput,
+    errorCodes: [
+      'API_DISPOSED',
+      'INVALID_ARGUMENT',
+      'INVALID_ID_KIND',
+      'OBJECT_NOT_FOUND',
+      'INVALID_STATE',
+      'REVISION_CONFLICT',
+      'SCENE_UNAVAILABLE',
+    ],
+    validate: (value) => {
+      const args = requireObject(value)
+      const objectId = requireString(args, 'objectId')
+      const expectedRevision = optionalExpectedRevision(args.expectedRevision)
+      const motion = requireString(args, 'motion')
+      const fields =
+        motion === 'orbit'
+          ? ['deltaTheta', 'deltaPhi']
+          : motion === 'pan'
+            ? ['deltaX', 'deltaY']
+            : ['delta']
+      const allowed = ['objectId', 'motion', 'expectedRevision', ...fields]
+      if (Object.keys(args).some((key) => !allowed.includes(key))) {
+        throw new AgentApiError('INVALID_ARGUMENT', '运镜参数与 motion 不匹配')
+      }
+      const number = (name: string) => requireFiniteNumber(args[name], name)
+      const base = {objectId, expectedRevision}
+      if (motion === 'orbit')
+        return {
+          ...base,
+          motion,
+          deltaTheta: number('deltaTheta'),
+          deltaPhi: number('deltaPhi'),
+        }
+      if (motion === 'pan')
+        return {
+          ...base,
+          motion,
+          deltaX: number('deltaX'),
+          deltaY: number('deltaY'),
+        }
+      if (motion === 'dolly') return {...base, motion, delta: number('delta')}
+      throw new AgentApiError(
+        'INVALID_ARGUMENT',
+        'motion 需为 orbit、pan 或 dolly',
+      )
+    },
+    execute: async (args) => {
+      runtime.assertActive()
+      resolveMountedCamera(runtime, args.objectId)
+      if (args.expectedRevision !== undefined)
+        runtime.assertRevision(args.expectedRevision)
+      const navigate = runtime.handlers.navigateCamera
+      if (!navigate)
+        throw new AgentApiError('SCENE_UNAVAILABLE', '相机运镜控制器未绑定')
+      navigate(parseSceneObjectId(args.objectId).key, args)
+      return {revision: await runtime.nextRevision()}
     },
   })
 

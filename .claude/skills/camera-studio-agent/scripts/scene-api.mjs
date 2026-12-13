@@ -415,7 +415,7 @@ async function main() {
     default:
       throw usage(`unknown command: ${command} (see --help)`)
   }
-  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`)
+  process.stdout.write(`${JSON.stringify(result ?? null, null, 2)}\n`)
 }
 
 function toEnvelope(err) {

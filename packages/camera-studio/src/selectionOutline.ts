@@ -64,8 +64,7 @@ export type OutlineSize = {width: number; height: number}
 
 export type SelectionOutlineRenderer = {
   /**
-   * 在当前帧的渲染结果上叠加选中描边。调用时机:主视角场景画完之后、
-   * 画中画之前(调用方的 useFrame 优先级管这件事)。
+   * 在当前帧的渲染结果上叠加选中描边。在主视角场景绘制完成后调用。
    */
   render: (
     gl: WebGLRenderer,
@@ -114,7 +113,11 @@ const OUTLINE_FRAG = /* glsl */ `
       vec2 off = vec2(cos(a), sin(a)) * radius;
       acc += step(0.5, texture2D(tMask, vUv + off).r);
     }
-    float alpha = acc / float(TAPS);
+    #ifdef CAMERA_VIEW
+      float alpha = min(1.0, acc / 3.0);
+    #else
+      float alpha = acc / float(TAPS);
+    #endif
     if (alpha <= 0.0) discard;
     gl_FragColor = vec4(uColor, alpha);
   }
@@ -132,7 +135,9 @@ const OUTLINE_VERT = /* glsl */ `
  * 持有蒙版 RT 与合成着色器的描边渲染器。一个选中态一个实例,
  * 卸载时 dispose(跟随 SelectionOutlineHighlight 的生命周期)。
  */
-export function createSelectionOutlineRenderer(): SelectionOutlineRenderer {
+export function createSelectionOutlineRenderer(
+  cameraView: boolean,
+): SelectionOutlineRenderer {
   // 蒙版 RT:只要 r 通道够不够,RGBA8 最省;深度必须开(遮挡裁剪靠它)
   const maskRT = new WebGLRenderTarget(1, 1, {depthBuffer: true})
 
@@ -145,6 +150,7 @@ export function createSelectionOutlineRenderer(): SelectionOutlineRenderer {
   whiteMat.toneMapped = false
 
   const outlineMat = new ShaderMaterial({
+    defines: cameraView ? {CAMERA_VIEW: 1} : {},
     transparent: true,
     depthTest: false,
     depthWrite: false,
@@ -174,7 +180,7 @@ export function createSelectionOutlineRenderer(): SelectionOutlineRenderer {
     nodes: readonly Object3D[],
     size: OutlineSize,
     dpr: number,
-    thicknessPx: number = DEFAULT_THICKNESS_PX,
+    thicknessPx: number = cameraView ? 2 : DEFAULT_THICKNESS_PX,
   ) {
     const w = Math.max(1, Math.round(size.width * dpr))
     const h = Math.max(1, Math.round(size.height * dpr))

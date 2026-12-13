@@ -11,7 +11,13 @@ export const camera = {
   'pg.toolbar.addAnchor': 'Ajouter une ancre',
   'pg.toolbar.addAnchor.hint':
     'Place une ancre vide devant la vue actuelle. Elle peut servir de cible de visée ou de parent.',
-  'pg.toolbar.pip': 'Image dans l’image',
+  'pg.toolbar.cameraView': 'Vue caméra',
+  'pg.camera.perspective': 'Perspective caméra',
+  'pg.camera.lock': 'Verrouiller la caméra sur la vue',
+  'pg.camera.unlock': 'Déverrouiller la caméra',
+  'pg.camera.pathDriven':
+    'La position de la caméra est contrôlée par une trajectoire',
+  'pg.camera.active': 'Caméra active',
   'pg.toolbar.characterNames': 'Noms des personnages',
   'pg.toolbar.actions': 'Actions de la vue 3D',
   'pg.toolbar.editing': 'Édition',
@@ -21,9 +27,10 @@ export const camera = {
   'pg.toolbar.render.manga.hint':
     'Désactivé, le mode affiche le rendu d’origine. Activé, il affiche un dessin au trait.',
   'pg.toolbar.render.original': 'Original',
-  'pg.toolbar.pip.show': 'Afficher l’aperçu du plan en bas à droite',
-  'pg.toolbar.pip.hide': 'Masquer l’aperçu du plan',
-  'pg.toolbar.pip.disabled': 'Ajoutez d’abord une caméra',
+  'pg.toolbar.cameraView.show': 'Voir depuis la caméra active · Pavé num. 0',
+  'pg.toolbar.cameraView.hide':
+    'Revenir à la vue précédente · Pavé num. 0 / Échap',
+  'pg.toolbar.cameraView.disabled': 'Ajoutez d’abord une caméra',
   'pg.toolbar.export': 'Exporter la vidéo',
   'pg.toolbar.exportImage': 'Exporter l’image',
   'pg.toolbar.exportImage.hint':
@@ -97,6 +104,13 @@ export const camera = {
   'pg.props.anchorParent': 'Parent',
   'pg.props.parentNone': 'Aucun',
   'pg.props.pathKey': 'Trajectoire liée',
+  'pg.props.sensorFit': 'Ajustement du capteur',
+  'pg.props.sensorFit.auto': 'Automatique',
+  'pg.props.sensorFit.horizontal': 'Horizontal',
+  'pg.props.sensorFit.vertical': 'Vertical',
+  'pg.props.focalLength': 'Distance focale',
+  'pg.props.sensorWidth': 'Largeur du capteur',
+  'pg.props.sensorHeight': 'Hauteur du capteur',
   'pg.props.pathManual': 'Aucune',
   'pg.props.animation': 'Animation',
   'pg.props.defaultPose': 'Pose par défaut',

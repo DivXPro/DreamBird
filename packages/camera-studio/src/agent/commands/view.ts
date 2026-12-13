@@ -1,9 +1,9 @@
 /**
- * view 命令(2026-10-17,Task 12):getState / setShotView / setPipVisible /
+ * view 命令(2026-10-17,Task 12):getState / setShotView / setCameraLock / setPipVisible /
  * orbit / pan / dolly / reset。
  *
  * 全部 session 域、undoable:none(spec 9 view 行 + 8.6.4:视图/UI 会话
- * 操作不进撤销历史)。视图会话态(活动相机、镜头视角、PIP、路径编辑、
+ * 操作不进撤销历史)。视图会话态(活动相机、镜头视角、路径编辑、
  * gizmo 模式)经 Scene Runtime handler 读写 CameraScene 会话状态(生产
  * 绑定属 Task 15;未绑定 SCENE_UNAVAILABLE),studio 显隐读公开
  * studio.ui.isHidden。orbit/pan/dolly/reset 转发到 directorView 模块
@@ -23,19 +23,21 @@ declare module '../runtime' {
   interface AgentSceneRuntimeHandlers {
     /**
      * 读取视图会话态(CameraScene 绑定):活动相机 key(无则 null)、
-     * 镜头视角开关、PIP 可见性、正在编辑的路径 key(无则 null)、
+     * 镜头视角开关及其兼容字段、正在编辑的路径 key(无则 null)、
      * gizmo 模式。只读会话状态,不碰 Theatre 对象。
      */
     getViewState(): {
       activeCameraKey: string | null
       shotView: boolean
+      cameraLocked: boolean
       pipVisible: boolean
       editingPath: string | null
       gizmoMode: GizmoMode
     }
     /** 开关镜头视角(CameraScene 绑定,转发 setShotView) */
     setShotView(args: {on: boolean}): void
-    /** 开关画中画(CameraScene 绑定,转发 setPipVisible) */
+    setCameraLock(args: {on: boolean}): Promise<void>
+    /** 兼容旧版调用，转发到镜头视角开关 */
     setPipVisible(args: {visible: boolean}): void
   }
 }
@@ -44,6 +46,7 @@ declare module '../runtime' {
 export type ViewState = {
   activeCameraKey: string | null
   shotView: boolean
+  cameraLocked: boolean
   pipVisible: boolean
   editingPath: string | null
   gizmoMode: GizmoMode
@@ -55,6 +58,7 @@ export type ViewState = {
 export type ViewApi = {
   getState(): Promise<ViewState>
   setShotView(args: {on: boolean}): Promise<void>
+  setCameraLock(args: {on: boolean}): Promise<void>
   setPipVisible(args: {visible: boolean}): Promise<void>
   orbit(args: {deltaTheta: number; deltaPhi: number}): Promise<void>
   pan(args: {deltaX: number; deltaY: number}): Promise<void>
@@ -73,6 +77,7 @@ const getStateOutput: JsonSchema = {
       description: '活动相机 key;无活动相机为 null',
     },
     shotView: {type: 'boolean'},
+    cameraLocked: {type: 'boolean', description: '活动相机锁定到视图'},
     pipVisible: {type: 'boolean'},
     editingPath: {
       type: 'string',
@@ -87,6 +92,7 @@ const getStateOutput: JsonSchema = {
   required: [
     'activeCameraKey',
     'shotView',
+    'cameraLocked',
     'pipVisible',
     'editingPath',
     'gizmoMode',
@@ -182,6 +188,40 @@ export function registerViewCommands(
     },
   })
 
+  registry.register<{on: boolean}, void>({
+    name: 'view.setCameraLock',
+    kind: 'mutation',
+    stateDomain: 'session',
+    undoable: 'none',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        on: {
+          type: 'boolean',
+          description: '进入相机视图后锁定活动相机，关闭时保留当前机位',
+        },
+      },
+      required: ['on'],
+      additionalProperties: false,
+    },
+    outputSchema: voidOutput,
+    errorCodes: [
+      'API_DISPOSED',
+      'INVALID_ARGUMENT',
+      'SCENE_UNAVAILABLE',
+      'INVALID_STATE',
+      'API_NOT_READY',
+    ],
+    validate: (value) => ({on: requireBoolean(requireObject(value), 'on')}),
+    execute: async (args) => {
+      runtime.assertActive()
+      const setLock = runtime.handlers.setCameraLock
+      if (!setLock)
+        throw new AgentApiError('SCENE_UNAVAILABLE', '相机锁定控制器未绑定')
+      await setLock(args)
+    },
+  })
+
   registry.register<{visible: boolean}, void>({
     name: 'view.setPipVisible',
     kind: 'mutation',
@@ -190,7 +230,10 @@ export function registerViewCommands(
     inputSchema: {
       type: 'object',
       properties: {
-        visible: {type: 'boolean', description: '画中画是否可见'},
+        visible: {
+          type: 'boolean',
+          description: '是否进入相机视图（兼容旧版命令）',
+        },
       },
       required: ['visible'],
       additionalProperties: false,

@@ -113,6 +113,7 @@ test('exportState 结果只含 projectId/content,不夹带会话或任务状态'
   const serialized = JSON.stringify(result)
   for (const sessionKey of [
     'activeCamera',
+    'cameraLocked',
     'pipVisible',
     'shotView',
     'library',

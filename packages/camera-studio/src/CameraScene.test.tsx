@@ -38,7 +38,7 @@ import type {CameraSceneProps} from './config'
 ;(globalThis as any).indexedDB = new IDBFactory()
 ;(URL as any).createObjectURL = jest.fn(() => 'blob:mock-url')
 ;(URL as any).revokeObjectURL = jest.fn()
-// pipLayout 的 effect 用 ResizeObserver(jsdom 无此 API),补空实现
+// viewportLayout 的 effect 用 ResizeObserver(jsdom 无此 API),补空实现
 ;(globalThis as any).ResizeObserver = class {
   observe() {}
   unobserve() {}
@@ -361,7 +361,9 @@ test('宿主可在挂载后切换语言且保留用户语言偏好', async () =>
   setLanguage('en')
   const el = document.createElement('div')
   const root = ReactDOM.createRoot(el)
-  const Label = () => <span>{useI18n().t('pg.toolbar.pip.disabled')}</span>
+  const Label = () => (
+    <span>{useI18n().t('pg.toolbar.cameraView.disabled')}</span>
+  )
   await act(async () =>
     root.render(
       <SceneI18nRoot>

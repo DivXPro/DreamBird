@@ -25,6 +25,388 @@ async function openHost(page: Page, captureOnly = false) {
   await expect(page.locator('.cs-first-screen')).toHaveCount(0)
 }
 
+test('camera view switches the viewport and restores the director perspective', async ({
+  page,
+}) => {
+  await openHost(page)
+  const toggle = page.getByRole('button', {name: 'Camera view'})
+  const frame = page.locator('.cs-camera-frame')
+  await expect(toggle).toBeDisabled()
+  await page.evaluate(() =>
+    window.takeoverHost.api.primitives.create({
+      kind: 'box',
+      position: {x: 0, y: 0, z: 0},
+    }),
+  )
+  const {objectId} = await page.evaluate(() =>
+    window.takeoverHost.api.cameras.create({
+      transform: {
+        position: {x: 2, y: 2.1, z: 2},
+        rotation: {
+          x: -Math.atan2(1.6, 2),
+          y: Math.atan2(2, Math.hypot(1.6, 2)),
+          z: Math.atan2(1.6, Math.hypot(2, 1.6, 2)),
+        },
+      },
+    }),
+  )
+  await expect(toggle).toBeEnabled()
+  await outlineRow(page, 'box').click()
+  await page.evaluate(() =>
+    window.takeoverHost.api.view.orbit({deltaTheta: 0.5, deltaPhi: 0.1}),
+  )
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  )
+  const director = await viewportFrame(page)
+  await page.keyboard.press('Numpad0')
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await expect(frame).toBeVisible()
+  await expect
+    .poll(async () => (await viewportFrame(page)) !== director)
+    .toBe(true)
+  const canvas = (await page.locator('.cs-editor canvas').boundingBox())!
+  const bounds = (await frame.boundingBox())!
+  expect(bounds.width / bounds.height).toBeCloseTo(16 / 9, 3)
+  expect(bounds.width).toBeLessThan(canvas.width * 0.6)
+  expect(bounds.width).toBeGreaterThan(canvas.width * 0.4)
+  await page.mouse.move(
+    bounds.x + bounds.width / 2,
+    bounds.y + bounds.height / 2,
+  )
+  await page.mouse.wheel(0, -120)
+  await expect
+    .poll(async () => (await frame.boundingBox())!.width)
+    .toBeGreaterThan(bounds.width)
+  await page.mouse.wheel(0, 120)
+  await expect
+    .poll(async () => (await frame.boundingBox())!.width)
+    .toBeCloseTo(bounds.width, 1)
+  const shot = await viewportFrame(page)
+  const firstKey = (
+    await page.evaluate(() => window.takeoverHost.api.view.getState())
+  ).activeCameraKey!
+  const second = await page.evaluate(() =>
+    window.takeoverHost.api.cameras.create({
+      transform: {position: {x: 0, y: 0, z: -5}, rotation: {x: 0, y: 0, z: 0}},
+    }),
+  )
+  const selector = page.getByRole('combobox', {name: 'Active camera'})
+  await expect(selector.locator('option')).toHaveCount(2)
+  await selector.selectOption({index: 1})
+  await expect.poll(async () => (await viewportFrame(page)) !== shot).toBe(true)
+  await page.evaluate(
+    (objectId) => window.takeoverHost.api.objects.delete({objectId}),
+    second.objectId,
+  )
+  await expect(selector).toHaveValue(firstKey)
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Numpad0')
+  await expect(frame).toHaveCount(0)
+  await expect
+    .poll(async () => (await viewportFrame(page)) === director)
+    .toBe(true)
+  await toggle.click()
+  await expect(frame).toBeVisible()
+  await toggle.click()
+  await expect(frame).toHaveCount(0)
+  await page.evaluate(() =>
+    window.takeoverHost.api.view.setPipVisible({visible: true}),
+  )
+  await expect(frame).toBeVisible()
+  await expect
+    .poll(() => page.evaluate(() => window.takeoverHost.api.view.getState()))
+    .toMatchObject({shotView: true, pipVisible: true})
+  await page.evaluate(
+    (objectId) => window.takeoverHost.api.objects.delete({objectId}),
+    objectId,
+  )
+  await expect(toggle).toBeDisabled()
+  await expect(frame).toHaveCount(0)
+  await expect
+    .poll(() => page.evaluate(() => window.takeoverHost.api.view.getState()))
+    .toMatchObject({activeCameraKey: null, shotView: false, pipVisible: false})
+})
+
+test('camera lock edits the active camera with grouped undo, pan and dolly', async ({
+  page,
+}) => {
+  await openHost(page)
+  const {objectId} = await page.evaluate(async () => {
+    const {api} = window.takeoverHost
+    await api.primitives.create({kind: 'box', position: {x: 0, y: 0, z: 0}})
+    return api.cameras.create({
+      transform: {
+        position: {x: 0, y: 0.9, z: 5},
+        rotation: {x: 0, y: 0, z: 0},
+      },
+    })
+  })
+  const read = () =>
+    page.evaluate(async (objectId) => {
+      const {props} = await window.takeoverHost.api.objects.get({objectId})
+      return {
+        position: props.position,
+        rotation: props.rotation,
+        focalLength: props.focalLength,
+      }
+    }, objectId)
+  const initial = await read()
+  await page.keyboard.press('Numpad0')
+  const lock = page.getByRole('button', {name: 'Lock Camera to View'})
+  const frame = page.locator('.cs-camera-frame')
+  await expect(lock).toHaveAttribute('aria-pressed', 'false')
+  await lock.click()
+  await expect(frame).toHaveAttribute('data-locked', 'true')
+  expect(await read()).toEqual(initial)
+  const bounds = (await frame.boundingBox())!
+  const {x, y} = await center(frame)
+  const drag = async (dx: number, dy: number) => {
+    await page.mouse.move(x, y)
+    await page.mouse.down({button: 'middle'})
+    await page.mouse.move(x + dx, y + dy, {steps: 8})
+    await page.mouse.up({button: 'middle'})
+  }
+  await drag(68, -24)
+  const orbited = await read()
+  expect(orbited.position).not.toEqual(initial.position)
+  expect(orbited.rotation).not.toEqual(initial.rotation)
+  expect(orbited.focalLength).toEqual(initial.focalLength)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(read).toEqual(initial)
+  await page.evaluate(() => window.takeoverHost.api.history.redo())
+  await expect.poll(read).toEqual(orbited)
+  await page.keyboard.down('Shift')
+  await drag(36, 20)
+  await page.keyboard.up('Shift')
+  const panned = await read()
+  expect(panned.position).not.toEqual(orbited.position)
+  expect(panned.rotation).toEqual(orbited.rotation)
+  await page.mouse.wheel(0, -120)
+  await page.mouse.wheel(0, -120)
+  await expect.poll(read).not.toEqual(panned)
+  await expect
+    .poll(() => page.evaluate(() => window.takeoverHost.hasTemporaryChanges()))
+    .toBe(false)
+  const closer = await read()
+  expect(closer.rotation).toEqual(panned.rotation)
+  expect(closer.focalLength).toEqual(initial.focalLength)
+  expect((await frame.boundingBox())!.width).toBe(bounds.width)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(read).toEqual(panned)
+  await lock.click()
+  await page.mouse.move(x, y)
+  await page.mouse.wheel(0, -120)
+  await expect
+    .poll(async () => (await frame.boundingBox())!.width)
+    .toBeGreaterThan(bounds.width)
+  expect(await read()).toEqual(panned)
+  await lock.click()
+  await page.keyboard.press('Escape')
+  await expect(frame).toHaveCount(0)
+  expect(await read()).toEqual(panned)
+  await page.keyboard.press('Numpad0')
+  await expect(lock).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('camera lock respects keyframes, read-only takeover and camera constraints', async ({
+  page,
+}) => {
+  await openHost(page)
+  const target = await page.evaluate(async () => {
+    const {api} = window.takeoverHost
+    const {objectId} = await api.cameras.create({fromCurrentView: true})
+    const target = {objectId, propPath: ['position', 'x']}
+    await api.keyframes.set({...target, at: 0, value: 0})
+    await api.sequence.seek({position: 1})
+    return target
+  })
+  const keys = () =>
+    page.evaluate(
+      (target) => window.takeoverHost.api.keyframes.list(target),
+      target,
+    )
+  await page.keyboard.press('Numpad0')
+  const lock = page.getByRole('button', {name: 'Lock Camera to View'})
+  await lock.click()
+  const {x, y} = await center(page.locator('.cs-camera-frame'))
+  const startPan = async () => {
+    await page.keyboard.down('Shift')
+    await page.mouse.move(x, y)
+    await page.mouse.down({button: 'middle'})
+    await page.mouse.move(x + 48, y, {steps: 4})
+  }
+  const endPan = async () => {
+    await page.mouse.up({button: 'middle'})
+    await page.keyboard.up('Shift')
+  }
+  await startPan()
+  await endPan()
+  const edited = await keys()
+  expect(edited.map((key) => key.position)).toEqual([0, 1])
+  await startPan()
+  await page.keyboard.press('Escape')
+  await endPan()
+  await expect.poll(keys).toEqual(edited)
+  await expect(lock).toHaveAttribute('aria-pressed', 'true')
+  await startPan()
+  await expect.poll(keys).not.toEqual(edited)
+  await setReadOnly(page, true)
+  await endPan()
+  await expect(lock).toBeDisabled()
+  await expect.poll(keys).toEqual(edited)
+  await page.evaluate(async ({objectId}) => {
+    const {api} = window.takeoverHost
+    await api.view.setCameraLock({on: true})
+    await api.cameras.navigate({objectId, motion: 'pan', deltaX: 1, deltaY: 0})
+  }, target)
+  await expect(lock).toHaveAttribute('aria-pressed', 'true')
+  const agentKeys = await keys()
+  expect(agentKeys).not.toEqual(edited)
+  await startPan()
+  await endPan()
+  expect(await keys()).toEqual(agentKeys)
+  await setReadOnly(page, false)
+  await expect(lock).toHaveAttribute('aria-pressed', 'false')
+  await lock.click()
+  await page.evaluate(async ({objectId}) => {
+    const {api} = window.takeoverHost
+    const {pathId} = await api.paths.createPreset({preset: 'circle'})
+    await api.cameras.bindPath({objectId, pathId})
+  }, target)
+  await expect(lock).toBeDisabled()
+  await expect(lock).toHaveAttribute('aria-pressed', 'false')
+  await page.evaluate(
+    ({objectId}) => window.takeoverHost.api.cameras.unbindPath({objectId}),
+    target,
+  )
+  await expect(lock).toBeEnabled()
+  await lock.click()
+  await page.evaluate(async () => {
+    const {api} = window.takeoverHost
+    const other = await api.cameras.create({fromCurrentView: true})
+    await api.cameras.setActive({objectId: other.objectId})
+  })
+  await expect(lock).toHaveAttribute('aria-pressed', 'false')
+})
+
+test('camera lock follows the aim target and keeps tracked rotation untouched', async ({
+  page,
+}) => {
+  await openHost(page)
+  const {objectId, target} = await page.evaluate(async () => {
+    const {api} = window.takeoverHost
+    const {objectId} = await api.cameras.create({
+      transform: {position: {x: 0, y: 1, z: 5}, rotation: {x: 0, y: 0, z: 0}},
+    })
+    const {objectId: target} = await api.anchors.create({
+      position: {x: 0, y: 1, z: 0},
+    })
+    await api.cameras.setAimTarget({objectId, target})
+    return {objectId, target}
+  })
+  const read = () =>
+    page.evaluate(
+      async (objectId) =>
+        (await window.takeoverHost.api.objects.get({objectId})).props,
+      objectId,
+    )
+  const original = await read()
+  await page.keyboard.press('Numpad0')
+  await page.getByRole('button', {name: 'Lock Camera to View'}).click()
+  const {x, y} = await center(page.locator('.cs-camera-frame'))
+  await page.mouse.move(x, y)
+  await page.mouse.down({button: 'middle'})
+  await page.mouse.move(x + 85, y - 25, {steps: 6})
+  await page.mouse.up({button: 'middle'})
+  const result = await read()
+  expect(result.aimTarget).toEqual(target)
+  expect(result.rotation).toEqual(original.rotation)
+  expect(result.position).not.toEqual(original.position)
+  const p = result.position as {x: number; y: number; z: number}
+  expect(Math.hypot(p.x, p.y - 1, p.z)).toBeCloseTo(5, 4)
+})
+
+test('camera lock supports sequential Agent navigation and checks the target and revision', async ({
+  page,
+}) => {
+  await openHost(page)
+  const state = await page.evaluate(async () => {
+    const {api} = window.takeoverHost
+    const {objectId} = await api.cameras.create({
+      transform: {position: {x: 0, y: 1, z: 5}, rotation: {x: 0, y: 0, z: 0}},
+    })
+    const other = await api.cameras.create({fromCurrentView: true})
+    const code = (promise: Promise<unknown>) =>
+      promise.then(
+        () => 'success',
+        (error) => error.code,
+      )
+    await api.cameras.setActive({objectId})
+    const outside = await code(api.view.setCameraLock({on: true}))
+    await api.view.setShotView({on: true})
+    const dolly = {objectId, motion: 'dolly' as const, delta: 1}
+    const unlocked = await code(api.cameras.navigate(dolly))
+    await api.view.setCameraLock({on: true})
+    const locked = await api.view.getState()
+    const wrongCamera = await code(
+      api.cameras.navigate({...dolly, objectId: other.objectId}),
+    )
+    const {revision} = await api.cameras.navigate(dolly)
+    const conflict = await code(
+      api.cameras.navigate({...dolly, expectedRevision: revision - 1}),
+    )
+    const read = async () => (await api.objects.get({objectId})).props
+    const pushed = await read()
+    await api.cameras.navigate({
+      objectId,
+      motion: 'pan',
+      deltaX: 2,
+      deltaY: 1,
+      expectedRevision: revision,
+    })
+    const panned = await read()
+    await api.cameras.navigate({
+      objectId,
+      motion: 'orbit',
+      deltaTheta: 0.2,
+      deltaPhi: 0.1,
+    })
+    const rotated = await read()
+    await api.history.undo()
+    const restored = await read()
+    await api.cameras.setActive({objectId: other.objectId})
+    const switched = await api.view.getState()
+    return {
+      outside,
+      unlocked,
+      wrongCamera,
+      conflict,
+      locked,
+      pushed,
+      panned,
+      rotated,
+      restored,
+      switched,
+    }
+  })
+  expect(state).toMatchObject({
+    outside: 'INVALID_STATE',
+    unlocked: 'INVALID_STATE',
+    wrongCamera: 'INVALID_STATE',
+    conflict: 'REVISION_CONFLICT',
+    locked: {cameraLocked: true, shotView: true},
+    pushed: {position: {x: 0, y: 1, z: 4}},
+    panned: {position: {x: 2, y: 2, z: 4}},
+    switched: {cameraLocked: false, shotView: true},
+  })
+  expect(state.rotated.rotation).not.toEqual(state.panned.rotation)
+  expect(state.restored).toEqual(state.panned)
+})
+
 function outlineRow(page: Page, name: string) {
   return page.locator('[data-header]').filter({
     has: page.getByText(name, {exact: true}),
@@ -374,7 +756,9 @@ test('Agent commits update the shared viewport while user browsing stays local',
   expect(await readCommitted(page)).toEqual(committed)
   await page.keyboard.press(`${modifier}+Shift+z`)
   await expect(positionInput(page)).toHaveValue('-1.5')
-  await expect(page.getByTitle('Add keyframe').first()).toBeDisabled()
+  await expect(
+    page.locator('button[data-keyframe-state]').first(),
+  ).toBeDisabled()
 
   const beforeOrbit = await viewportFrame(page)
   const viewport = page.locator('.cs-editor canvas')
@@ -389,13 +773,12 @@ test('Agent commits update the shared viewport while user browsing stays local',
   await page.mouse.wheel(0, 100)
   await page.keyboard.up('Shift')
 
-  await page.getByRole('button', {name: 'Picture in picture'}).click()
-  const pip = page.locator('.cs-preview-frame')
-  const preview = await center(pip)
-  await page.mouse.move(preview.x, preview.y)
-  await pip.getByRole('button').click()
-  await expect(pip.getByRole('listitem')).toHaveCount(2)
-  await pip.getByRole('listitem').last().click()
+  const toggle = page.getByRole('button', {name: 'Camera view'})
+  const selector = page.getByRole('combobox', {name: 'Active camera'})
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await expect(selector.locator('option')).toHaveCount(2)
+  await selector.selectOption(camera)
   await expect
     .poll(() =>
       page.evaluate(
@@ -405,6 +788,8 @@ test('Agent commits update the shared viewport while user browsing stays local',
     )
     .toBe(camera)
 
+  await page.keyboard.press('Escape')
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
   const sequence = () =>
     page.evaluate(() => window.takeoverHost.api.sequence.getState())
   const start = (await sequence()).position

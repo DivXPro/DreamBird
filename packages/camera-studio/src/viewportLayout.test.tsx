@@ -2,7 +2,7 @@
 
 import React, {act, useRef} from 'react'
 import {createRoot} from 'react-dom/client'
-import {usePreviewLayout} from './pipLayout'
+import {useViewportLayout} from './viewportLayout'
 
 const actGlobal = globalThis as typeof globalThis & {
   IS_REACT_ACT_ENVIRONMENT?: boolean
@@ -48,7 +48,7 @@ test('positions the navigation gizmo below a short inspector in a narrow viewpor
 
   function Probe() {
     const scene = useRef<HTMLDivElement>(null)
-    const {gizmo} = usePreviewLayout(scene)
+    const {gizmo, frame} = useViewportLayout(scene, true)
     return (
       <div
         ref={(element) => {
@@ -59,6 +59,7 @@ test('positions the navigation gizmo below a short inspector in a narrow viewpor
         }}
         data-gizmo-right={gizmo?.right}
         data-gizmo-top={gizmo?.top}
+        data-frame={JSON.stringify(frame)}
       />
     )
   }
@@ -72,6 +73,14 @@ test('positions the navigation gizmo below a short inspector in a narrow viewpor
     expect(container.firstElementChild?.getAttribute('data-gizmo-top')).toBe(
       '248',
     )
+    const frame = JSON.parse(
+      container.firstElementChild!.getAttribute('data-frame')!,
+    )
+    expect(frame.left + frame.width / 2).toBeCloseTo(260)
+    expect(frame.top).toBeGreaterThan(184)
+    expect(frame.width / frame.height).toBeCloseTo(16 / 9)
+    expect(frame.left + frame.width).toBeLessThan(520)
+    expect(frame.top + frame.height).toBeLessThan(560)
   } finally {
     act(() => root.unmount())
     actGlobal.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment

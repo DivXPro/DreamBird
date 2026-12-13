@@ -110,32 +110,67 @@
   }
 }
 
-.cs-preview-frame {
-  @apply absolute z-[5] aspect-video pointer-events-none bg-transparent;
-  width: min(20%, 232px);
-  border: 1px solid var(--cs-theme-border, rgba(255, 255, 255, 0.14));
-  border-radius: var(--cs-theme-radius, 8px);
+.cs-camera-view {
+  @apply absolute inset-0 z-[5] overflow-hidden pointer-events-none;
 }
-.cs-preview-frame[data-manga] {
-  border-color: var(--cs-theme-border, rgba(35, 38, 43, 0.35));
+.cs-camera-frame {
+  @apply absolute;
+  outline: 1px dashed rgb(0 0 0 / 85%);
+  box-shadow: 0 0 0 100vmax rgb(0 0 0 / 32%);
 }
-.cs-placement-status,
-.cs-shot-view-status {
+.cs-camera-frame[data-locked="true"] {
+  outline: 2px dashed #f05b61;
+}
+.cs-camera-controls {
+  @apply absolute flex flex-col items-start gap-1;
+  top: 66px;
+  left: var(--cs-camera-label-left, 12px);
+  font-family: var(--cs-theme-font-family, system-ui, sans-serif);
+  font-size: var(--cs-theme-font-size, 12px);
+  color: #fff;
+  text-shadow: 0 1px 3px #000;
+}
+.cs-camera-actions {
+  @apply flex items-center gap-1;
+}
+.cs-camera-lock {
+  @apply pointer-events-auto flex items-center justify-center p-0 border-0 bg-transparent cursor-pointer;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  color: inherit;
+}
+.cs-camera-lock[aria-pressed='true'] {
+  color: #ff7378;
+  background: rgb(80 12 20 / 65%);
+}
+.cs-camera-lock:hover:not(:disabled) {
+  background: rgb(0 0 0 / 45%);
+}
+.cs-camera-lock:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.cs-camera-controls select {
+  @apply max-w-[192px] cursor-pointer pointer-events-auto bg-transparent border-0 p-0;
+  font: inherit;
+  color: inherit;
+  text-shadow: inherit;
+  color-scheme: dark;
+}
+.cs-camera-lock:focus-visible,
+.cs-camera-controls select:focus-visible {
+  outline: 1px solid var(--cs-theme-accent, #a8dcc8);
+}
+.cs-placement-status {
   @apply absolute z-10 left-1/2 pointer-events-none;
   transform: translateX(-50%);
   border-radius: var(--cs-theme-radius, 5px);
   font-size: var(--cs-theme-font-size, 12px);
-}
-.cs-placement-status {
   @apply bottom-6 py-1.5 px-3;
   background: var(--cs-theme-raised-surface, rgba(24, 24, 28, 0.9));
   border: 1px solid var(--cs-theme-border, rgba(255, 255, 255, 0.15));
   color: var(--cs-theme-text, #eee);
-}
-.cs-shot-view-status {
-  @apply top-12 py-1 px-2.5 select-none;
-  background: var(--cs-theme-raised-surface, rgba(0, 0, 0, 0.55));
-  color: var(--cs-theme-text, rgba(255, 255, 255, 0.85));
 }
 .cs-first-screen {
   @apply absolute inset-0 flex items-center justify-center;
@@ -155,57 +190,4 @@
   to {
     transform: rotate(360deg);
   }
-}
-
-.cs-preview-selector {
-  @apply absolute top-1 left-1.5 opacity-0 pointer-events-none;
-  font-family: var(
-    --cs-theme-font-family,
-    -apple-system,
-    BlinkMacSystemFont,
-    'Segoe WPC',
-    'Segoe Editor',
-    HelveticaNeue-Light,
-    Ubuntu,
-    'Droid Sans',
-    sans-serif
-  );
-  transition: opacity 0.15s ease-out;
-}
-.cs-preview-selector[data-visible] {
-  @apply opacity-100 pointer-events-auto;
-}
-.cs-preview-selector > button {
-  @apply flex items-center gap-1 cursor-pointer;
-  padding: 1px 6px;
-  border: 1px solid var(--cs-theme-border, rgba(255, 255, 255, 0.14));
-  border-radius: var(--cs-theme-radius, 3px);
-  background: var(--cs-theme-raised-surface, rgba(24, 24, 28, 0.6));
-  color: var(--cs-theme-secondary-text, #ccc);
-  font-family: inherit;
-  font-size: var(--cs-theme-font-size, 11px);
-  line-height: 16px;
-}
-.cs-preview-chevron {
-  font-size: 8px;
-  opacity: 0.7;
-}
-.cs-preview-camera-menu {
-  @apply absolute z-10 left-0 m-0 p-1 list-none;
-  top: calc(100% + 2px);
-  min-width: 120px;
-  border-radius: var(--cs-theme-radius, 4px);
-  background: var(--cs-theme-raised-surface, rgba(30, 32, 35, 0.95));
-  border: 1px solid var(--cs-theme-border, rgba(255, 255, 255, 0.12));
-  box-shadow: 0 8px 16px -4px rgba(0, 0, 0, 0.48);
-}
-.cs-preview-camera-menu li {
-  @apply px-2 cursor-pointer whitespace-nowrap;
-  padding-block: 3px;
-  border-radius: var(--cs-theme-radius, 2px);
-  font-size: var(--cs-theme-font-size, 11px);
-  color: var(--cs-theme-secondary-text, #ccc);
-}
-.cs-preview-camera-menu li:hover {
-  background: var(--cs-theme-hover-background, rgba(59, 63, 69, 0.9));
 }

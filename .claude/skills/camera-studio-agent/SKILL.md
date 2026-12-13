@@ -1,6 +1,6 @@
 ---
 name: camera-studio-agent
-description: Use when an agent needs to inspect or operate a camera-studio scene through its HTTP API, including models, procedural low/mid-poly models, assets, poses, gestures, animation strips, character paths, Fullbody IK, manga viewport, cameras, sequence keyframes, and exports.
+description: Use when an agent needs to inspect or operate a camera-studio scene through its HTTP API, including models, procedural low/mid-poly models, assets, poses, gestures, animation strips, character paths, Fullbody IK, manga viewport, camera view, locking a camera to the view, camera navigation, sequence keyframes, and exports.
 ---
 
 # Camera Studio Agent
@@ -27,6 +27,7 @@ Require `CAMERA_STUDIO_API_URL` and `CAMERA_STUDIO_TOKEN` from the deployer. The
 - Match body poses and hand gestures to the humanoid model's rig. Studio exposes default pose and gesture controls on humanoid models.
 - Check a seated character with `geometry.measureSeatContact` using `characterId` and `seatId` from the snapshot. The signed world-Y distance is in scene units; negative means sampled penetration, positive means a gap. `no_surface` is inconclusive. The tool estimates the seat from the most widely supported upward-facing height on the chair and samples hips-weighted skinned vertices. Unusual shapes or broad bases may select another surface; inspect the returned points, verify visually, and recheck after each pose or timeline change.
 - Edit Fullbody IK: start a pose session, list its control points, set a world-space target, then commit or cancel.
+- Preview a shot with `cameras.setActive` and `view.setShotView`. To move the camera, follow [Lock camera to view](references/workflows.md#11-lock-camera-to-view). Check `view.getState`, use `view.setCameraLock` and `cameras.navigate`, then verify the transform. The `view.orbit`, `view.pan`, and `view.dolly` commands control the director view only.
 - Set manga mode, shadows, halftone, or name labels: use `view.setRendering`, then read back `view.getRendering`.
 - Import an asset: upload, `assets.importModel`, then `wait`.
 - Create a new low/mid-poly stylized model: write a recipe for [references/modeling.md](references/modeling.md), run `scripts/build-model.mjs`, then `assets.saveModel`.

@@ -1,7 +1,15 @@
-import {previewWidth} from './pipLayout'
+import {CAMERA_FRAME_ASPECT, type CameraFrame} from './viewportLayout'
+import {
+  bindCameraViewNavigation,
+  type CameraNavigation,
+} from './cameraViewNavigation'
 import {registerCameraLens, updateCameraLens} from './cameraLens'
 import type {CameraLens} from './cameraLens'
-import {FOCAL_LENGTH_EDITOR, SENSOR_HEIGHT_EDITOR, SENSOR_WIDTH_EDITOR} from './CameraLensPropEditor'
+import {
+  FOCAL_LENGTH_EDITOR,
+  SENSOR_HEIGHT_EDITOR,
+  SENSOR_WIDTH_EDITOR,
+} from './CameraLensPropEditor'
 import {PerspectiveCamera, useCurrentSheet} from '@dreamerbird/r3f'
 import {useProjectUserEditing} from './projectUserEditing'
 import {getStudioSync, types as t, val} from '@dreamerbird/core'
@@ -17,7 +25,7 @@ import React, {
 import type {MutableRefObject} from 'react'
 import {invalidate, useFrame, useThree} from '@react-three/fiber'
 import type {ThreeEvent} from '@react-three/fiber'
-import {Billboard} from '@react-three/drei'
+import {Billboard, PerspectiveCamera as ViewCamera} from '@react-three/drei'
 import {
   BufferAttribute,
   BufferGeometry,
@@ -37,7 +45,7 @@ import {translate} from '@dreamerbird/studio/i18n'
 // 副作用导入:本模块在模块加载时就 translate 属性标签,必须先注册词条,
 // 否则入口文件 import 顺序不保险时会把原始 key 烘焙进配置
 import './i18n'
-import {registerEditorOnly, withEditorOnlyHidden} from './editorOnly'
+import {registerEditorOnly} from './editorOnly'
 import {useMangaViewport} from './MangaViewportFrame'
 import type {MangaViewportOptions, ViewportRenderMode} from './mangaViewport'
 import {useSelectionGizmoTarget} from './PlacementManager'
@@ -67,7 +75,7 @@ import {
 
 /**
  * 场景摄像机(shot camera):独立于编辑主视角的"镜头",取景画面用于
- * 画中画预览和之后的视频导出,对标 Blender 的场景 Camera 对象。
+ * 镜头预览和视频导出,对标 Blender 的场景 Camera 对象。
  *
  * - theatre 对象 Shot Camera(位置/旋转/fov 可上时间轴)。朝向不再自带
  *   Target 对象:由面板上的「瞄准目标」下拉(aimTarget 属性)选目标,
@@ -82,9 +90,6 @@ import {
  *   圆点、线条和取景框内的透明拾取面都可选中摄像机,挂三轴箭头拖动摆机位;
  *   机位被路径接管时相机箭头不出现
  *   (对齐 Blender 的约束:驱动期间物体拖不动,要挪就挪路径/进度)
- * - 画中画:右下角小窗实时渲染镜头取景;切到"镜头视角"时全屏取景
- * - 视锥线/手柄都登记进 editorOnly,画中画与镜头视角渲染时
- *   隐藏,取景画面始终干净
  */
 
 const FRUSTUM_COLOR = 0x6fb7ff
@@ -153,15 +158,31 @@ function pathBindingOptions(): {[key: string]: string} {
  * moveMode 已 hidden(双属性时代遗留),不再显示,硬编码留着无碍。
  */
 const shotCameraAdditionalProps = {
-  sensorFit: t.stringLiteral('FOV', () => ({
-    FOV: 'FOV',
-    AUTO: translate('pg.props.sensorFit.auto'),
-    HORIZONTAL: translate('pg.props.sensorFit.horizontal'),
-    VERTICAL: translate('pg.props.sensorFit.vertical'),
-  }), {label: () => translate('pg.props.sensorFit'), as: 'menu'}),
-  focalLength: t.number(50, {range: [1, Infinity], editor: FOCAL_LENGTH_EDITOR, label: () => translate('pg.props.focalLength')}),
-  sensorWidth: t.number(36, {range: [1, Infinity], editor: SENSOR_WIDTH_EDITOR, label: () => translate('pg.props.sensorWidth')}),
-  sensorHeight: t.number(24, {range: [1, Infinity], editor: SENSOR_HEIGHT_EDITOR, label: () => translate('pg.props.sensorHeight')}),
+  sensorFit: t.stringLiteral(
+    'FOV',
+    () => ({
+      FOV: 'FOV',
+      AUTO: translate('pg.props.sensorFit.auto'),
+      HORIZONTAL: translate('pg.props.sensorFit.horizontal'),
+      VERTICAL: translate('pg.props.sensorFit.vertical'),
+    }),
+    {label: () => translate('pg.props.sensorFit'), as: 'menu'},
+  ),
+  focalLength: t.number(50, {
+    range: [1, Infinity],
+    editor: FOCAL_LENGTH_EDITOR,
+    label: () => translate('pg.props.focalLength'),
+  }),
+  sensorWidth: t.number(36, {
+    range: [1, Infinity],
+    editor: SENSOR_WIDTH_EDITOR,
+    label: () => translate('pg.props.sensorWidth'),
+  }),
+  sensorHeight: t.number(24, {
+    range: [1, Infinity],
+    editor: SENSOR_HEIGHT_EDITOR,
+    label: () => translate('pg.props.sensorHeight'),
+  }),
   // 旧「朝向绑定」开关已并入 aimTarget 下拉(选「无」= 解绑):
   // 属性隐藏保留只为兼容已持久化的状态值,不再显示也不再读写
   trackTarget: t.boolean(true, {
@@ -317,24 +338,25 @@ export function ShotCamera({
   cameraKey,
   isActive,
   shotView,
-  pipVisible,
-  pipBottom,
-  pipRight,
+  lockToView,
+  navigationRef,
+  onDrivenCameraChange,
+  orbitTarget,
+  frame,
   renderMode,
   mangaOptions,
   cameraObjRef,
   onCameraContextMenu,
 }: {
   cameraKey: string
-  /** 活动相机:画中画/镜头视角全屏/导出都只对它生效 */
   isActive: boolean
   /** 镜头视角全屏中(此时非活动相机的视锥也全部隐藏) */
   shotView: boolean
-  /** 画中画开关(顶栏按钮);只影响编辑视角的右下角小窗,镜头全屏视角不受它管 */
-  pipVisible: boolean
-  /** 画中画底部留白(px,DOM 边框层同源):悬在时间轴面板上方 */
-  pipBottom: number
-  pipRight: number
+  lockToView: boolean
+  navigationRef: MutableRefObject<CameraNavigation | null>
+  onDrivenCameraChange: (key: string | null) => void
+  orbitTarget: Vector3
+  frame: CameraFrame | null
   renderMode: ViewportRenderMode
   mangaOptions?: MangaViewportOptions
   cameraObjRef: MutableRefObject<ISheetObject<any> | undefined>
@@ -343,13 +365,14 @@ export function ShotCamera({
 }) {
   const sheet = useCurrentSheet()!
   const userEditing = useProjectUserEditing(sheet.address?.projectId)
-  // true = 镜头视角全屏(主相机让位);false = 编辑视角,右下角画中画
-  const makeDefault = shotView && isActive
   const camRef = useRef<PerspectiveCameraImpl>(null!)
   useEffect(() => {
     const camera = camRef.current
     if (!camera) return
-    return registerCameraLens(camera, () => cameraObjRef.current?.value as CameraLens | undefined)
+    return registerCameraLens(
+      camera,
+      () => cameraObjRef.current?.value as CameraLens | undefined,
+    )
   }, [cameraObjRef])
   // 登记 three 相机对象,供锚点父级绑定的 camera: 解析
   useEffect(() => {
@@ -491,6 +514,48 @@ export function ShotCamera({
   const aimTargetId = useObjPropScalar<string>(cameraObjRef, 'aimTarget', '')
   const aimObj = aimTargetId ? resolveAimTarget(aimTargetId) : null
   const tracking = aimObj !== null
+  const canvas = useThree((state) => state.gl.domElement)
+  const invalidateView = useThree((state) => state.invalidate)
+  const frameHeight = frame?.height
+  useLayoutEffect(() => {
+    if (isActive) onDrivenCameraChange(camDriveLocked ? cameraKey : null)
+  }, [isActive, onDrivenCameraChange, camDriveLocked, cameraKey])
+  useLayoutEffect(() => {
+    const object = cameraObjRef.current
+    if (!isActive || !lockToView || camDriveLocked || !object || !frameHeight)
+      return
+    const {navigate, dispose} = bindCameraViewNavigation({
+      canvas,
+      camera: camRef.current,
+      object,
+      sheet,
+      editing: userEditing,
+      target: orbitTarget,
+      aim: aimObj,
+      frameHeight,
+      invalidate: invalidateView,
+    })
+    navigationRef.current = {cameraKey, navigate}
+    return () => {
+      if (navigationRef.current?.navigate === navigate)
+        navigationRef.current = null
+      dispose()
+    }
+  }, [
+    cameraKey,
+    navigationRef,
+    isActive,
+    lockToView,
+    camDriveLocked,
+    cameraObjRef,
+    canvas,
+    sheet,
+    userEditing,
+    orbitTarget,
+    aimObj,
+    frameHeight,
+    invalidateView,
+  ])
   // 目标登记表变更订阅:四条登记路径——独立锚点(registerAnchorObject)、
   // 拍摄相机(registerShotCameraObject)、骨骼锚点(registerBoneAnchors/
   // unregisterBoneAnchors)、放置实例(registerPlacedInstance/
@@ -598,10 +663,11 @@ export function ShotCamera({
   }, [color, frustum, upTriangle])
 
   useFrame(() => {
-    if (camRef.current && !shotView) {
-      updateCameraLens(camRef.current)
-      updateFrustum(frustum, frustumPickPlane, upTriangle, camRef.current)
-    }
+    const camera = camRef.current
+    if (!camera) return
+    camera.aspect = CAMERA_FRAME_ASPECT
+    updateCameraLens(camera)
+    if (!shotView) updateFrustum(frustum, frustumPickPlane, upTriangle, camera)
   })
 
   // 调试/自动化验证挂钩:浏览器里直接读 three 相机本体(只写活动相机的)
@@ -640,7 +706,6 @@ export function ShotCamera({
         theatreKey={cameraKey}
         objRef={setCameraObjRef}
         ref={camRef}
-        makeDefault={makeDefault}
         manual
         position={[8, 3, 8]}
         fov={50}
@@ -673,13 +738,10 @@ export function ShotCamera({
           </Billboard>
         </group>
       </PerspectiveCamera>
-      {isActive && (
+      {isActive && shotView && (
         <ShotCameraRenderer
           camRef={camRef}
-          pip={!makeDefault}
-          pipVisible={pipVisible}
-          pipBottom={pipBottom}
-          pipRight={pipRight}
+          frame={frame}
           renderMode={renderMode}
           mangaOptions={mangaOptions}
         />
@@ -688,113 +750,56 @@ export function ShotCamera({
   )
 }
 
-/**
- * 渲染镜头取景:编辑视角时叠到右下角画中画,镜头视角时全屏。
- * useFrame 优先级 2,必须高于 drei Hud(GizmoNav 导航块)的 1——
- * Hud 每帧先全屏重画默认场景,同优先级或更低的内容都会被它盖掉;
- * 主视角因此交给 Hud 画,这里只画小窗/全屏取景,互不覆盖。
- * frameloop="demand" 的按需语义不变(本组件不额外要帧)。
- */
 function ShotCameraRenderer({
   camRef,
-  pip,
-  pipVisible,
-  pipBottom,
-  pipRight,
+  frame,
   renderMode,
   mangaOptions,
 }: {
   camRef: MutableRefObject<PerspectiveCameraImpl>
-  pip: boolean
-  pipVisible: boolean
-  pipBottom: number
-  pipRight: number
+  frame: CameraFrame | null
   renderMode: ViewportRenderMode
   mangaOptions?: MangaViewportOptions
 }) {
   const manga = useMangaViewport(renderMode, mangaOptions)
-  // frameloop="demand":切换镜头视角/画中画只是 React 状态变化,
-  // 不触发新帧的话画布上会留着上一帧(全屏取景的右下角)当"画中画"
+  const viewRef = useRef<PerspectiveCameraImpl>(null!)
   const invalidate = useThree((s) => s.invalidate)
-  useEffect(() => {
-    // 开关切换也要 invalidate:关掉时触发一帧重画,把残留在画面角落的
-    // 最后一帧小窗清掉(demand 模式下不会自动重画)
+  useLayoutEffect(() => {
     invalidate()
-  }, [pip, pipVisible, pipBottom, pipRight, invalidate])
+    return () => invalidate()
+  }, [frame, invalidate])
 
-  // 渲染分工(踩过的坑,别改回自己画主视角):
-  // drei Hud(GizmoNav 的导航块)的 useFrame 以优先级 1 每帧先全屏画
-  // 默认场景再叠导航块——它会把同优先级先画的任何内容整个覆盖掉,
-  // 画中画就是这么被冲成主视角画面的。所以这里:
-  //   编辑视角:主视角交给 Hud 画,本回调只以优先级 2 把镜头取景
-  //           叠到右下角小窗(剪刀限定,不碰导航块);
-  //   镜头视角:GizmoNav 已卸载,没有 Hud,本回调全屏画镜头取景。
   useFrame(({gl, scene, size}) => {
-    const shotCam = camRef.current
-    if (!shotCam) return
-    const w = size.width
-    const h = size.height
-
-    if (!pip) {
-      // 镜头视角:全屏取景(wrapper 传了 manual,aspect 归这里管)
-      shotCam.aspect = w / h
-      shotCam.updateProjectionMatrix()
-      updateCameraLens(shotCam)
-      if (manga.current) {
-        manga.current.render(
-          gl,
-          scene,
-          shotCam,
-          size,
-          renderMode,
-          mangaOptions,
-          true,
-        )
-      } else {
-        gl.render(scene, shotCam)
-      }
-      return
+    const shot = camRef.current
+    const view = viewRef.current
+    if (!shot || !view || !size.width || !size.height) return
+    const {left, top, width, height} = frame ?? {
+      left: 0,
+      top: 0,
+      width: size.width,
+      height: size.height,
     }
-
-    // 画中画被顶栏开关关掉了:这一帧不叠小窗(镜头全屏视角不受开关管)
-    if (!pipVisible) return
-
-    const pipW = previewWidth(w)
-    const pipH = Math.round((pipW * 9) / 16)
-    const x = w - pipW - pipRight
-    // gl viewport 原点在左下角;底部留白与 DOM 边框层同源(悬在时间轴上方)
-    const y = pipBottom
-
-    if (pipW < 1 || pipH < 1) return
-    shotCam.aspect = pipW / pipH
-    shotCam.updateProjectionMatrix()
-    updateCameraLens(shotCam)
-    try {
-      // setViewport/setScissor 接收 CSS 像素,three 内部会自己乘 pixelRatio,
-      // 这里再乘一遍 dpr 矩形会被推到画布外(踩过这个坑)
-      gl.setViewport(x, y, pipW, pipH)
-      gl.setScissor(x, y, pipW, pipH)
-      gl.setScissorTest(true)
-      // autoClear 保持 true:剪刀会把清屏裁到小窗内,颜色和深度都清。
-      // 不关 autoClear 的话,主视角的深度值留在小窗区域,
-      // 会把小窗里的片元深度测试杀掉(踩过:画面只剩零星碎屑)
-      if (manga.current) {
-        manga.current.render(
-          gl,
-          scene,
-          shotCam,
-          {width: pipW, height: pipH},
-          renderMode,
-          mangaOptions,
-          false,
-        )
-      } else {
-        withEditorOnlyHidden(() => gl.render(scene, shotCam))
-      }
-    } finally {
-      gl.setScissorTest(false)
-      gl.setViewport(0, 0, w, h)
+    // 取景框外的扩展视野只用于编辑器，避免改变导出相机的投影。
+    shot.getWorldPosition(view.position)
+    shot.getWorldQuaternion(view.quaternion)
+    view.fov = shot.fov
+    view.near = shot.near
+    view.far = shot.far
+    view.zoom = shot.zoom
+    view.setViewOffset(width, height, -left, -top, size.width, size.height)
+    if (manga.current) {
+      manga.current.render(
+        gl,
+        scene,
+        view,
+        size,
+        renderMode,
+        mangaOptions,
+        true,
+      )
+    } else {
+      gl.render(scene, view)
     }
-  }, 2)
-  return null
+  }, 1)
+  return <ViewCamera ref={viewRef} manual makeDefault />
 }

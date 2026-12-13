@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react'
+import {useEffect, useMemo, useState} from 'react'
 import type {RefObject} from 'react'
 
 const STUDIO_HOST_ID = 'theatrejs-studio-root'
@@ -6,8 +6,6 @@ const SEQUENCE_PANEL_SELECTOR = '[data-panel-id="sequenceEditor"]'
 const DETAIL_PANEL_SELECTOR = '[data-testid="DetailPanel-Object"]'
 const OUTLINE_PANEL_SELECTOR = '.cs-studio-outline'
 const GAP_PX = 12
-const MIN_PREVIEW_BOTTOM = 60
-const DEFAULT_RIGHT = 16
 // The navigation gizmo can extend 52px from its center on hover.
 const GIZMO_INSET = 52 + GAP_PX
 const GIZMO_TOP = 70
@@ -67,15 +65,75 @@ function findGizmoLayout(
   return null
 }
 
-export function previewWidth(viewportWidth: number): number {
-  return Math.round(Math.min(viewportWidth * 0.2, 232))
+export const CAMERA_FRAME_ASPECT = 16 / 9
+
+export type CameraFrame = {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+function fitCameraFrame(
+  viewport: DOMRect,
+  outline: DOMRect | undefined,
+  inspector: DOMRect | undefined,
+  timeline: DOMRect | undefined,
+): CameraFrame | null {
+  const {width, height} = viewport
+  if (width <= 0 || height <= 0) return null
+  const top = Math.min(56, height / 4)
+  const bottom = timeline?.height
+    ? Math.min(height, timeline.top - viewport.top)
+    : height
+  const centerY = (top + bottom) / 2
+  const left = outline?.height ? Math.max(0, outline.right - viewport.left) : 0
+  const right = inspector?.height
+    ? Math.min(width, inspector.left - viewport.left)
+    : width
+  const span = right - left
+  const narrow = span < Math.min(220, width / 2)
+  const centerX = narrow ? width / 2 : (left + right) / 2
+  const frameWidth = Math.max(
+    1,
+    Math.min(
+      width * 0.46,
+      Math.max(1, bottom - top) * 0.64 * CAMERA_FRAME_ASPECT,
+      (narrow ? width : span) * 0.86,
+    ),
+  )
+  const frameHeight = frameWidth / CAMERA_FRAME_ASPECT
+  return {
+    left: centerX - frameWidth / 2,
+    top: centerY - frameHeight / 2,
+    width: frameWidth,
+    height: frameHeight,
+  }
 }
 
 /** Measure Studio panels relative to the camera viewport, including embedded hosts. */
-export function usePreviewLayout(sceneRef: RefObject<HTMLDivElement | null>) {
+export function useViewportLayout(
+  sceneRef: RefObject<HTMLDivElement | null>,
+  cameraView: boolean,
+) {
+  const [zoom, setZoom] = useState(1)
+  useEffect(() => {
+    const scene = sceneRef.current
+    if (!cameraView || !scene) return
+    const onWheel = (event: WheelEvent) => {
+      if (!(event.target instanceof HTMLCanvasElement) || !event.deltaY) return
+      event.preventDefault()
+      const delta = event.deltaMode === 0 ? event.deltaY : event.deltaY * 32
+      setZoom((value) =>
+        Math.min(2, Math.max(0.4, value * Math.exp(-delta / 800))),
+      )
+    }
+    scene.addEventListener('wheel', onWheel, {passive: false})
+    return () => scene.removeEventListener('wheel', onWheel)
+  }, [sceneRef, cameraView])
+
   const [layout, setLayout] = useState({
-    bottom: MIN_PREVIEW_BOTTOM,
-    right: DEFAULT_RIGHT,
+    frame: null as CameraFrame | null,
     gizmo: DEFAULT_GIZMO_LAYOUT as GizmoLayout | null,
   })
 
@@ -155,50 +213,33 @@ export function usePreviewLayout(sceneRef: RefObject<HTMLDivElement | null>) {
           viewport.top + 64,
           compact ? (outlineRect?.bottom ?? 0) + GAP_PX : 0,
         )
+        const labelLeft = outlineRect?.height
+          ? Math.max(GAP_PX, outlineRect.right - viewport.left + GAP_PX)
+          : GAP_PX
+        scene.style.setProperty('--cs-camera-label-left', `${labelLeft}px`)
         scene.style.setProperty('--cs-model-picker-top', `${pickerTop}px`)
       }
-      const bottomClearance = timelineRect?.height
-        ? Math.max(
-            MIN_PREVIEW_BOTTOM,
-            window.innerHeight - timelineRect.top + GAP_PX,
-          )
-        : MIN_PREVIEW_BOTTOM
-      const width = previewWidth(viewport?.width ?? window.innerWidth)
-      const canStackPreview =
-        inspectorCollapsed &&
-        detailRect &&
-        detailRect.bottom + 2 * GIZMO_INSET + (width * 9) / 16 <=
-          window.innerHeight - bottomClearance
-      const inspectorInset =
-        viewport && detailRect?.width && !canStackPreview
-          ? viewport.right - detailRect.left + GAP_PX
-          : DEFAULT_RIGHT
-      const right =
-        viewport && viewport.width - inspectorInset >= width + GAP_PX
-          ? Math.max(DEFAULT_RIGHT, inspectorInset)
-          : DEFAULT_RIGHT
-      const bottom = Math.max(
-        GAP_PX,
-        bottomClearance +
-          (viewport?.bottom ?? window.innerHeight) -
-          window.innerHeight,
-      )
+      const frame = viewport
+        ? fitCameraFrame(viewport, outlineRect, detailRect, timelineRect)
+        : null
       const gizmo = viewport
         ? findGizmoLayout(
             viewport,
             outlineRect,
             detailRect,
             timelineRect,
-            !!canStackPreview,
+            inspectorCollapsed,
           )
         : DEFAULT_GIZMO_LAYOUT
       setLayout((prev) =>
-        prev.bottom === bottom &&
-        prev.right === right &&
+        prev.frame?.left === frame?.left &&
+        prev.frame?.top === frame?.top &&
+        prev.frame?.width === frame?.width &&
+        prev.frame?.height === frame?.height &&
         prev.gizmo?.right === gizmo?.right &&
         prev.gizmo?.top === gizmo?.top
           ? prev
-          : {bottom, right, gizmo},
+          : {frame, gizmo},
       )
     }
 
@@ -214,11 +255,22 @@ export function usePreviewLayout(sceneRef: RefObject<HTMLDivElement | null>) {
       hostMutations.disconnect()
       studioHost?.style.removeProperty('--theatre-camera-top')
       scene?.removeAttribute('data-outline-compact')
+      scene?.style.removeProperty('--cs-camera-label-left')
       scene?.style.removeProperty('--cs-model-picker-top')
       window.removeEventListener('resize', compute)
       window.removeEventListener('scroll', compute, true)
     }
   }, [sceneRef])
 
-  return layout
+  const frame = useMemo(() => {
+    const rect = layout.frame
+    if (!rect || zoom === 1) return rect
+    return {
+      left: rect.left + (rect.width * (1 - zoom)) / 2,
+      top: rect.top + (rect.height * (1 - zoom)) / 2,
+      width: rect.width * zoom,
+      height: rect.height * zoom,
+    }
+  }, [layout.frame, zoom])
+  return {frame, gizmo: layout.gizmo}
 }

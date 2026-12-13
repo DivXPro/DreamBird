@@ -1,7 +1,11 @@
+import {LockSimple, LockSimpleOpen} from '@phosphor-icons/react'
+import {flushSync} from 'react-dom'
+import {isMouseWheel, type CameraNavigation} from './cameraViewNavigation'
 import {installCameraStyles} from './styles/theme'
 import {editable as e, SheetProvider} from '@dreamerbird/r3f'
 import {
   Grid,
+  Line,
   OrbitControls,
   GizmoHelper,
   GizmoViewport,
@@ -65,7 +69,7 @@ import {
   Vector3,
 } from 'three'
 import {RoomEnvironment} from 'three/examples/jsm/environments/RoomEnvironment.js'
-import type {Mesh, Object3D} from 'three'
+import type {Group, Mesh, Object3D} from 'three'
 import {
   PlacementRig,
   PlacedModels,
@@ -107,15 +111,19 @@ import {
   useAnchorsList,
 } from './anchorsRegistry'
 import type {AnchorSeed} from './anchorsRegistry'
-import {PipCameraSelector} from './PipCameraSelector'
-import {previewWidth, usePreviewLayout, type GizmoLayout} from './pipLayout'
-import {bindUndoShortcuts, isInsideStudioUi} from './undoShortcuts'
+import {useViewportLayout, type GizmoLayout} from './viewportLayout'
+import {
+  bindUndoShortcuts,
+  isEditableTarget,
+  isInsideStudioUi,
+} from './undoShortcuts'
 import {AssetLibraryPanel} from './assetLibrary/AssetLibraryPanel'
 import {ModelPickerSlot} from './assetLibrary/ModelPickerSlot'
 import {getLibrary, useLibraryEntries} from './assetLibrary/library'
 import {ShotCamera} from './ShotCamera'
 import {
   addCameraToRegistry,
+  cameraDisplayName,
   getCamerasRegistry,
   getShotCameraObjects,
   nextCameraEntry,
@@ -406,10 +414,6 @@ export function MainOrbitControls({
     const offset = new Vector3()
     const panOffset = new Vector3()
     const EPS = 0.000001
-
-    const isMouseWheel = (e: WheelEvent) =>
-      e.deltaMode !== WheelEvent.DOM_DELTA_PIXEL ||
-      (Number.isInteger(e.deltaY) && Math.abs(e.deltaY) >= 50)
 
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || isMouseWheel(e)) return
@@ -736,31 +740,46 @@ const BACKGROUND = new Color().setRGB(
   LinearSRGBColorSpace,
 )
 
-/**
- * Blender 式地面网格:布局参考线,编辑辅助对象(登记 editorOnly,
- * 画中画/镜头视角取景不画它)。微抬 0.01 避免与放置面 z-fighting;
- * 不参与射线检测,不挡点选/放置。
- * 颜色注意:linear 模式下材质色同样被压暗 ^2.2,hex 要按目标显示色
- * 反推(目标 #55555b → hex #9b9ba1)。
- */
-function GroundGrid() {
-  const ref = useRef<Mesh>(null!)
+function GroundGrid({shotView}: {shotView: boolean}) {
+  const ref = useRef<Group>(null!)
   useEffect(() => registerEditorOnly(ref.current), [])
-  // 场景单位 = 米:小格 1 米、粗线 5 米
   return (
-    <Grid
-      ref={ref}
-      position={[0, 0.01, 0]}
-      args={[100, 100]}
-      cellSize={1}
-      cellColor="#9b9ba1"
-      sectionSize={5}
-      sectionColor="#aeaeb6"
-      fadeDistance={80}
-      fadeStrength={1}
-      infiniteGrid
-      raycast={() => null}
-    />
+    <group ref={ref} position={[0, 0.01, 0]}>
+      <Grid
+        args={[100, 100]}
+        cellSize={1}
+        cellColor={shotView ? '#a2a2a2' : '#9b9ba1'}
+        cellThickness={shotView ? 1 : 0.5}
+        sectionSize={5}
+        sectionColor={shotView ? '#a7a7a7' : '#aeaeb6'}
+        fadeDistance={80}
+        fadeStrength={1}
+        infiniteGrid
+        raycast={() => null}
+      />
+      {shotView && (
+        <>
+          <Line
+            points={[
+              [-80, 0, 0],
+              [80, 0, 0],
+            ]}
+            color="#f16b84"
+            lineWidth={1.35}
+            raycast={() => null}
+          />
+          <Line
+            points={[
+              [0, 0, -80],
+              [0, 0, 80],
+            ]}
+            color="#a4cd5c"
+            lineWidth={1.35}
+            raycast={() => null}
+          />
+        </>
+      )}
+    </group>
   )
 }
 
@@ -828,7 +847,7 @@ export function CameraScene({
     useState<PerspectiveCameraImpl | null>(null)
   const directorCameraRef = useRef(directorCamera)
   directorCameraRef.current = directorCamera
-  // 场景摄像机(镜头):独立于编辑主视角,取景用于画中画/镜头视角。
+  // 场景摄像机(镜头):独立于编辑主视角,取景用于镜头视角。
   // 每台相机一对 objRef,按 cameraKey 取(单对 ref 会被多实例互相覆盖)
   const shotRefsMapRef = useRef(new Map<string, ShotObjRefs>())
   const getShotRefs = (cameraKey: string): ShotObjRefs => {
@@ -889,8 +908,6 @@ export function CameraScene({
     [viewportRendering, mangaShadows, mangaShadingPreset],
   )
   const isManga = renderMode !== 'original'
-  // 画中画开关(顶栏按钮):只管编辑视角右下角的小窗,不影响镜头全屏视角
-  const [pipVisible, setPipVisible] = useState(false)
   const boxSelectOverlayRef = useRef<HTMLDivElement>(null)
   const showBoxSelectRect = useCallback((rect: BoxSelectRect | null) => {
     const overlay = boxSelectOverlayRef.current
@@ -907,28 +924,6 @@ export function CameraScene({
     const head = sceneRef.current?.ownerDocument.head
     if (head) installCameraStyles(head)
   }, [])
-  const {bottom: pipBottom, right: pipRight, gizmo} = usePreviewLayout(sceneRef)
-  // 画中画边框层是 pointerEvents:none,收不到 hover——用窗口 mousemove
-  // 按画中画的几何位置(与边框层/ShotCamera 同源)判定光标是否在它上面
-  const [pipHovered, setPipHovered] = useState(false)
-  useEffect(() => {
-    const onMove = (e: MouseEvent) => {
-      const viewport = sceneRef.current?.getBoundingClientRect()
-      if (!viewport) return
-      const pipW = previewWidth(viewport.width)
-      const pipH = (pipW * 9) / 16
-      const left = viewport.right - pipRight - pipW
-      const top = viewport.bottom - pipBottom - pipH
-      setPipHovered(
-        e.clientX >= left &&
-          e.clientX <= left + pipW &&
-          e.clientY >= top &&
-          e.clientY <= top + pipH,
-      )
-    }
-    window.addEventListener('mousemove', onMove)
-    return () => window.removeEventListener('mousemove', onMove)
-  }, [pipBottom, pipRight])
   // 视频导出:进行中的导出句柄由场景导出控制器(agent/runtime/exportRuntime)
   // 同步进来(Esc 取消/相机被删中止/停止按钮共用);导出前的视角由控制器恢复
   const [exporting, setExporting] = useState(false)
@@ -977,11 +972,31 @@ export function CameraScene({
 
   const cameras = useCamerasList(sheet)
   const anchors = useAnchorsList(sheet)
-  // 活动相机:画中画/镜头视角/导出只对它生效(右键「查看此镜头」= 设活动)。
+  // 活动相机:镜头视角/导出只对它生效(右键「查看此镜头」= 设活动)。
   // 持久化没必要(session 态);key 失效(被删)时顺位回退清单第一台
   // (resolveActiveCamera,Task 14 抽纯函数,Agent 侧共用同一规则)
   const [activeCameraKey, setActiveCameraKey] = useState<string | null>(null)
   const activeCamera = resolveActiveCamera(cameras, activeCameraKey)
+
+  const navigationRef = useRef<CameraNavigation | null>(null)
+  const [cameraLock, setCameraLock] = useState<{
+    key: string
+    readOnly: boolean
+  } | null>(null)
+  const [drivenCameraKey, setDrivenCameraKey] = useState<string | null>(null)
+  const pathDriven = drivenCameraKey === activeCamera?.cameraKey
+  const cameraLocked =
+    shotView &&
+    cameraLock?.readOnly === readOnly &&
+    !pathDriven &&
+    cameraLock.key === activeCamera?.cameraKey
+  useEffect(() => {
+    if (!cameraLocked) setCameraLock(null)
+  }, [cameraLocked])
+  const {frame, gizmo} = useViewportLayout(
+    sceneRef,
+    shotView && !cameraLocked && !exporting && !captureOnly,
+  )
 
   // 相机被删(含对端同步):清掉它的 ref slot,不留失效引用
   useEffect(() => {
@@ -1355,7 +1370,7 @@ export function CameraScene({
     if (!userCanEdit()) return
     setOutputBusy(true)
     try {
-      const result = await exportController.captureStill()
+      const result = await exportController.captureStill({aspectRatio: '16:9'})
       if (onSaveExport) await onSaveExport({kind: 'image', ...result})
       else downloadExportBlob(result.blob, result.fileName)
     } catch (error) {
@@ -1368,7 +1383,10 @@ export function CameraScene({
     async (sink?: ExportSink) => {
       if (!userCanEdit()) return
       try {
-        const result = await exportController.startVideo({sink})
+        const result = await exportController.startVideo({
+          sink,
+          aspectRatio: '16:9',
+        })
         if (!result || !onSaveExport) return
         setOutputBusy(true)
         try {
@@ -1708,16 +1726,32 @@ export function CameraScene({
     return () => window.removeEventListener('keydown', onKey)
   }, [exporting])
 
-  // 镜头视角下 Esc 返回导演视角(导出中 Esc 是取消导出,见上面的导出 effect;
-  // 两个 effect 不共存:导出中 exporting=true 时本 effect 不挂)
+  const toggleShotView = useCallback(() => setShotView((on) => !on), [])
   useEffect(() => {
-    if (!shotView || exporting) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setShotView(false)
+    if (captureOnly || exporting || !activeCamera) return
+    const onKey = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.repeat ||
+        event.isComposing ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.shiftKey ||
+        event.composedPath().some(isEditableTarget)
+      )
+        return
+      if (event.code === 'Numpad0') {
+        event.preventDefault()
+        toggleShotView()
+      } else if (shotView && event.key === 'Escape') {
+        event.preventDefault()
+        setShotView(false)
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [shotView, exporting])
+  }, [captureOnly, exporting, activeCamera, shotView, toggleShotView])
 
   // 窗口级撤销/重做(spec §8.3):画布焦点下 Ctrl+Z 也能撤,直达 studio 历史
   useEffect(() => {
@@ -1980,7 +2014,9 @@ export function CameraScene({
     anchors: string[]
     activeCameraKey: string | null
     shotView: boolean
-    pipVisible: boolean
+    cameraLocked: boolean
+    readOnly: boolean
+    canLock: boolean
     gizmoMode: GizmoMode
     selectedPathPoint: {metaKey: string; key: string} | null
     placeLibraryEntryAt: (
@@ -2002,7 +2038,10 @@ export function CameraScene({
     anchors,
     activeCameraKey: activeCamera?.cameraKey ?? null,
     shotView,
-    pipVisible,
+    cameraLocked,
+    readOnly,
+    canLock:
+      shotView && !pathDriven && !exporting && !captureOnly && !outputBusy,
     gizmoMode,
     selectedPathPoint,
     placeLibraryEntryAt,
@@ -2035,7 +2074,24 @@ export function CameraScene({
         )
         return {key: entry.cameraKey}
       },
-      setActiveCamera: ({cameraKey}) => setActiveCameraKey(cameraKey),
+      setActiveCamera: ({cameraKey}) =>
+        flushSync(() => setActiveCameraKey(cameraKey)),
+      navigateCamera: (cameraKey, motion) => {
+        const state = deps()
+        const controller = navigationRef.current
+        if (
+          !state.cameraLocked ||
+          !state.canLock ||
+          state.activeCameraKey !== cameraKey ||
+          controller?.cameraKey !== cameraKey ||
+          !controller.navigate(motion)
+        ) {
+          throw new AgentApiError(
+            'INVALID_STATE',
+            '请锁定指定的活动相机并结束当前手势后再运镜',
+          )
+        }
+      },
       createAnchor: ({position}) => {
         const key = nextAnchorKey(deps().anchors)
         addAnchorToRegistry(
@@ -2057,14 +2113,49 @@ export function CameraScene({
       getViewState: () => ({
         activeCameraKey: deps().activeCameraKey,
         shotView: deps().shotView,
-        pipVisible: deps().pipVisible,
+        cameraLocked: deps().cameraLocked,
+        pipVisible: deps().shotView,
         editingPath: editingPathRef.current,
         gizmoMode: deps().gizmoMode,
       }),
       getRendering: () => ({...renderingRef.current}),
       setRendering: (patch) => ({...updateRendering(patch)}),
-      setShotView: ({on}) => setShotView(on),
-      setPipVisible: ({visible}) => setPipVisible(visible),
+      setShotView: ({on}) => flushSync(() => setShotView(on)),
+      setPipVisible: ({visible}) => flushSync(() => setShotView(visible)),
+      setCameraLock: async ({on}) => {
+        const {canLock, activeCameraKey} = deps()
+        if (on && (!canLock || !activeCameraKey)) {
+          throw new AgentApiError(
+            'INVALID_STATE',
+            '锁定需要进入交互式相机视图，且活动相机未受路径驱动',
+          )
+        }
+        flushSync(() =>
+          setCameraLock(
+            on && activeCameraKey
+              ? {key: activeCameraKey, readOnly: deps().readOnly}
+              : null,
+          ),
+        )
+        if (!on) return
+        // Canvas 使用独立的 React 根，等待相机控制器挂载后再允许连续调用运镜命令。
+        const deadline = performance.now() + 1000
+        while (navigationRef.current?.cameraKey !== activeCameraKey) {
+          if (
+            !deps().cameraLocked ||
+            deps().activeCameraKey !== activeCameraKey
+          ) {
+            throw new AgentApiError('INVALID_STATE', '相机锁定已解除')
+          }
+          if (performance.now() >= deadline) {
+            flushSync(() => setCameraLock(null))
+            throw new AgentApiError('API_NOT_READY', '相机控制器尚未挂载', {
+              retryable: true,
+            })
+          }
+          await new Promise((resolve) => setTimeout(resolve, 16))
+        }
+      },
       startPathEditing: ({pathKey}) => deps().enterPathEdit(pathKey),
       // 失焦式退出:清编辑态,不回头重选路径本体(与 handler 声明一致)
       exitPathEditing: () => deps().exitPathEditOnBlur(),
@@ -2105,8 +2196,6 @@ export function CameraScene({
     },
     [toggleFrame, userCanEdit],
   )
-  // 稳定引用:行为不变(setPipVisible 取反),与 handleToggleModel/Path 同模式
-  const handleTogglePip = useCallback(() => setPipVisible((v) => !v), [])
 
   // 首屏闸门(firstScreenGate 机制):创建即安装——子树 effect 先于父 effect
   // 运行,useState 初始化器(渲染期)是子树 effect 能拿到闸门的最早时机;
@@ -2165,24 +2254,64 @@ export function CameraScene({
               onStopExport={handleStopExport}
               exportDisabled={readOnly || !activeCamera || outputBusy}
               onCloseScene={onCloseScene}
-              pipVisible={pipVisible}
-              onTogglePip={handleTogglePip}
-              pipDisabled={!activeCamera}
+              shotView={shotView}
+              onToggleShotView={toggleShotView}
+              hasCamera={!!activeCamera}
+              viewLocked={exporting}
               libraryDisabled={!!placing || presetDrag !== null}
             />
-            {!shotView && activeCamera && pipVisible && (
-              <div
-                className="cs-preview-frame"
-                data-manga={isManga ? '' : undefined}
-                style={{right: pipRight, bottom: pipBottom}}
-              >
-                {/* 左上角:相机选择器(hover 到画中画才显示,点选 = 设为活动相机) */}
-                <PipCameraSelector
-                  cameras={cameras}
-                  activeKey={activeCamera.cameraKey}
-                  onSelect={setActiveCameraKey}
-                  visible={pipHovered}
+            {shotView && activeCamera && frame && !exporting && (
+              <div className="cs-camera-view">
+                <div
+                  className="cs-camera-frame"
+                  data-locked={cameraLocked}
+                  style={frame}
                 />
+                <div className="cs-camera-controls">
+                  <span>{t('pg.camera.perspective')}</span>
+                  <div className="cs-camera-actions">
+                    <select
+                      aria-label={t('pg.camera.active')}
+                      value={activeCamera.cameraKey}
+                      onChange={(event) =>
+                        setActiveCameraKey(event.target.value)
+                      }
+                    >
+                      {cameras.map(({cameraKey}) => (
+                        <option key={cameraKey} value={cameraKey}>
+                          {cameraDisplayName(cameraKey)}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="cs-camera-lock"
+                      disabled={readOnly || pathDriven}
+                      aria-label={t('pg.camera.lock')}
+                      aria-pressed={cameraLocked}
+                      title={
+                        pathDriven
+                          ? t('pg.camera.pathDriven')
+                          : cameraLocked
+                            ? t('pg.camera.unlock')
+                            : t('pg.camera.lock')
+                      }
+                      onClick={() =>
+                        setCameraLock(
+                          cameraLocked
+                            ? null
+                            : {key: activeCamera.cameraKey, readOnly},
+                        )
+                      }
+                    >
+                      {cameraLocked ? (
+                        <LockSimple size={16} weight="fill" />
+                      ) : (
+                        <LockSimpleOpen size={16} />
+                      )}
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
             {(modelPlacement || presetDrag) && (
@@ -2192,11 +2321,6 @@ export function CameraScene({
                   : modelPlacement?.mode === 'click'
                     ? t('pg.placement.click', {name: modelPlacement.label})
                     : t('pg.placement.drag')}
-              </div>
-            )}
-            {shotView && (
-              <div className="cs-shot-view-status">
-                镜头视角 · Esc 返回导演视角
               </div>
             )}
             {!readOnly && frameOpen.model && (
@@ -2496,9 +2620,11 @@ export function CameraScene({
                   !captureOnly && entry.cameraKey === activeCamera?.cameraKey
                 }
                 shotView={shotView}
-                pipVisible={pipVisible}
-                pipBottom={pipBottom}
-                pipRight={pipRight}
+                navigationRef={navigationRef}
+                lockToView={cameraLocked && !exporting && !outputBusy}
+                onDrivenCameraChange={setDrivenCameraKey}
+                orbitTarget={director.target}
+                frame={frame}
                 renderMode={renderMode}
                 mangaOptions={mangaOptions}
                 cameraObjRef={getShotRefs(entry.cameraKey).camera}
@@ -2595,7 +2721,8 @@ export function CameraScene({
               onObjectMenu={(key, x, y) => setObjectMenu({key, x, y})}
             />
             <SelectionGizmo
-              hidden={readOnly || !!placing || shotView}
+              hidden={readOnly || !!placing || exporting}
+              outlineOnly={shotView}
               mode={gizmoMode}
             />
             {!readOnly && presetDrag && (
@@ -2608,7 +2735,7 @@ export function CameraScene({
                 onCancel={() => setPresetDrag(null)}
               />
             )}
-            {!captureOnly && <GroundGrid />}
+            {!captureOnly && <GroundGrid shotView={shotView} />}
           </SheetProvider>
         </Canvas>
         {!captureOnly && (

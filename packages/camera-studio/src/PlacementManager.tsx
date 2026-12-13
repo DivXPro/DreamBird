@@ -2427,9 +2427,11 @@ function ensureUniformScaleHandle(controls: any) {
  */
 export function SelectionGizmo({
   hidden,
+  outlineOnly,
   mode,
 }: {
-  hidden?: boolean
+  hidden: boolean
+  outlineOnly: boolean
   mode: GizmoMode
 }) {
   const [target, setTarget] = useState<{
@@ -2534,7 +2536,7 @@ export function SelectionGizmo({
   // G:对当前选中对象起模态抓取(写回 position;旋转/缩放的模态版暂无,
   // R/S 只切模式)。抓取平面/写回都是世界坐标,落属性时换算回节点本地
   useEffect(() => {
-    if (hidden || !target) return
+    if (hidden || outlineOnly || !target) return
     const onKey = (ev: KeyboardEvent) => {
       if (ev.code !== 'KeyG') return
       if (getPoseSession()) return
@@ -2576,7 +2578,7 @@ export function SelectionGizmo({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [hidden, target, targets, startGrab, scrubRef])
+  }, [hidden, outlineOnly, target, targets, startGrab, scrubRef])
 
   // 附着节点被移出场景(对象被删/卸载)时立刻摘掉手柄:否则 React
   // 重渲染前的空窗期里,helper 每帧更新都会撞 three 的
@@ -2600,6 +2602,7 @@ export function SelectionGizmo({
   // 选择模式(W)只点选不挂手柄(Blender 的 Select 工具)
   const showControls =
     !hidden &&
+    !outlineOnly &&
     !readOnly &&
     !!target &&
     !!target.node.parent &&
@@ -2609,13 +2612,16 @@ export function SelectionGizmo({
   return (
     <>
       {!hidden && outlineNodes.length > 0 && (
-        <SelectionOutlineHighlight nodes={outlineNodes} />
+        <SelectionOutlineHighlight
+          nodes={outlineNodes}
+          cameraView={outlineOnly}
+        />
       )}
       {showControls && (
         <TransformControls
           ref={(controls: any) => {
             controlsRef.current = controls
-            // 箭头本体登记为"仅编辑视角":画中画/镜头视角渲染时不入画。
+            // 箭头本体登记为"仅编辑视角":镜头视角渲染时不入画。
             // three 0.185 的 TransformControls 不是 Object3D,可视部分在 getHelper()
             if (!controls) return
             ensureUniformScaleHandle(controls)
@@ -2729,31 +2735,29 @@ export function SelectionGizmo({
   )
 }
 
-/**
- * 选中对象的轮廓描边(Blender 式,蒙版+边缘检测):没有自带选中高亮的
- * 对象(放置的模型等)选中后由它提示选中态——模式无关,选择模式下它是
- * 唯一的选中反馈。屏幕空间描边,不往场景挂任何网格;画中画/镜头取景/
- * 导出不入画(镜头视角下 SelectionGizmo 整体不挂,这里随之缺席)。
- * useFrame 优先级 1.5:在 drei Hud(优先级 1,主视角画面)之后、画中画
- * (优先级 2)之前画,描边只叠在编辑主视角上。
- */
-function SelectionOutlineHighlight({nodes}: {nodes: readonly Object3D[]}) {
+function SelectionOutlineHighlight({
+  nodes,
+  cameraView,
+}: {
+  nodes: readonly Object3D[]
+  cameraView: boolean
+}) {
   const invalidate = useThree((s) => s.invalidate)
   const rendererRef = useRef<SelectionOutlineRenderer | null>(null)
   useEffect(() => {
-    const renderer = createSelectionOutlineRenderer()
+    const renderer = createSelectionOutlineRenderer(cameraView)
     rendererRef.current = renderer
     return () => {
       renderer.dispose()
       rendererRef.current = null
     }
-  }, [])
+  }, [cameraView])
   // 选中切换/卸载都要触发重画:demand 模式下不 invalidate,
   // 画面上会留着上一帧的描边残影
   useEffect(() => {
     invalidate()
     return () => invalidate()
-  }, [nodes, invalidate])
+  }, [nodes, cameraView, invalidate])
   useFrame(({gl, scene, camera, size, viewport}) => {
     rendererRef.current?.render(gl, scene, camera, nodes, size, viewport.dpr)
   }, 1.5)

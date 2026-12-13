@@ -5,7 +5,7 @@
  *     无选中对象时也可先设好模式)
  *   [添加模型|添加路径|添加相机|添加锚点] 各弹各的框体
  *   [漫画模式开关|人物名称] 视口显示
- *   [画中画|导出视频] 输出
+ *   [相机视图|导出视频] 输出
  * 姿势/动作绑定具体物体,入口在右键模型的菜单里;物体的属性设置在各自
  * 面板(见 docs/superpowers/specs/2026-09-12-asset-library-split-design.md)。
  *
@@ -25,7 +25,7 @@ import {
   IdentificationBadge,
   Path,
   PersonSimple,
-  PictureInPicture,
+  FrameCorners,
   Stop,
   SignOut,
 } from '@phosphor-icons/react'
@@ -128,9 +128,10 @@ export function TopToolbar({
   onExportVideo,
   onPickExportSink,
   onStopExport,
-  pipVisible,
-  onTogglePip,
-  pipDisabled = false,
+  shotView,
+  onToggleShotView,
+  hasCamera,
+  viewLocked,
   libraryDisabled = false,
   headerActions,
   onCloseScene,
@@ -154,11 +155,10 @@ export function TopToolbar({
   onExportVideo?: () => void
   onPickExportSink: (sink: ExportSink) => void
   onStopExport: () => void
-  /** 画中画开关:开时按钮带高亮(和小窗边框同色) */
-  pipVisible: boolean
-  onTogglePip: () => void
-  /** 没有活动相机时置灰(小窗本来也不存在) */
-  pipDisabled?: boolean
+  shotView: boolean
+  onToggleShotView: () => void
+  hasCamera: boolean
+  viewLocked: boolean
   /** 放置中/拖拽中禁用添加入口,避免再开一次放置流程 */
   libraryDisabled?: boolean
   headerActions?: React.ReactNode
@@ -360,28 +360,29 @@ export function TopToolbar({
         >
           <div className="cs-toolbar-group">
             <ToolbarBtn
-              onClick={onTogglePip}
-              disabled={pipDisabled}
-              aria-pressed={pipVisible && !pipDisabled}
-              className={pipVisible && !pipDisabled ? 'selected' : undefined}
-              tip={t('pg.toolbar.pip')}
+              onClick={onToggleShotView}
+              disabled={!hasCamera || viewLocked}
+              aria-keyshortcuts="Numpad0"
+              aria-pressed={shotView && hasCamera}
+              className={shotView && hasCamera ? 'selected' : undefined}
+              tip={t('pg.toolbar.cameraView')}
               hint={
-                pipDisabled
-                  ? t('pg.toolbar.pip.disabled')
-                  : pipVisible
-                    ? t('pg.toolbar.pip.hide')
-                    : t('pg.toolbar.pip.show')
+                !hasCamera
+                  ? t('pg.toolbar.cameraView.disabled')
+                  : shotView
+                    ? t('pg.toolbar.cameraView.hide')
+                    : t('pg.toolbar.cameraView.show')
               }
             >
-              <PictureInPicture size={18} />
+              <FrameCorners size={18} />
             </ToolbarBtn>
             <ToolbarBtn
               onClick={onExportImage}
               disabled={exportDisabled || exporting}
               tip={t('pg.toolbar.exportImage')}
               hint={
-                pipDisabled
-                  ? t('pg.toolbar.pip.disabled')
+                !hasCamera
+                  ? t('pg.toolbar.cameraView.disabled')
                   : t('pg.toolbar.exportImage.hint')
               }
             >
@@ -413,8 +414,8 @@ export function TopToolbar({
               hint={
                 exporting
                   ? t('pg.toolbar.export.esc')
-                  : pipDisabled
-                    ? t('pg.toolbar.pip.disabled')
+                  : !hasCamera
+                    ? t('pg.toolbar.cameraView.disabled')
                     : t('pg.toolbar.export.hint')
               }
             >

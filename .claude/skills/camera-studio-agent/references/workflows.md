@@ -333,3 +333,30 @@ Call `poses.session.start` with the model ID, then `poses.session.listIkPoints` 
 ## 10. Manga viewport
 
 Call `view.setRendering` with any settings to change, for example `{"mode":"line","castShadow":true,"shadingPreset":"medium","characterNamesVisible":true}`. Verify the complete state with `view.getRendering`. Use `mode: "original"` to restore standard rendering. These are viewport session settings. Use `exports.captureStill` or `exports.startVideo` for a separate export with its own parameters.
+
+## 11. Lock camera to view
+
+Run `scene.getSnapshot` and set `CAMERA_ID` to the requested camera's typed object ID. Read `view.getState` first so you can restore the previous view. For preview only, stop after `view.setShotView`. The legacy `view.setPipVisible` controls the same view.
+
+```sh
+scene() { node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call "$@"; }
+scene view.getState '{}'
+camera=$(node -p 'JSON.stringify({objectId:process.argv[1]})' "$CAMERA_ID")
+scene cameras.setActive "$camera"
+scene view.setShotView '{"on":true}'
+scene view.setCameraLock '{"on":true}'
+scene view.getState '{}'
+```
+
+Continue only when `shotView` and `cameraLocked` are true and `activeCameraKey` matches the key after `camera:`. Use an interactive viewport with a camera free of path control. Switching cameras, leaving camera view, or starting or ending Agent takeover releases the lock. During takeover, lock again through the API. User gestures remain disabled.
+
+```sh
+scene objects.get "$camera"
+move=$(node -p 'JSON.stringify({objectId:process.argv[1],motion:"dolly",delta:0.5})' "$CAMERA_ID")
+scene cameras.navigate "$move"
+scene objects.get "$camera"
+scene view.setCameraLock '{"on":false}'
+scene view.setShotView '{"on":false}'
+```
+
+Each `cameras.navigate` call pauses playback and commits one undoable edit at the playhead. Animated channels receive keys there. Supply `expectedRevision` for guarded writes. Use `dolly` with signed `delta` in scene units (positive moves forward), `pan` with `deltaX` and `deltaY` in scene units (right and up), or `orbit` with `deltaTheta` and `deltaPhi` in radians (world Y and local X). An aim target keeps control of the camera's orientation. Unlocking preserves the edit. Restore the prior view when requested.

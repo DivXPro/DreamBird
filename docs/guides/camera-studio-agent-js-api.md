@@ -172,7 +172,7 @@ await api.assets.delete({assetId: 'asset-1'})
 ```
 
 同理,`project.exportState()` 只导出 Theatre 项目存档,**不含**资产、活动相机、
-PIP、编辑会话或导出任务;需要完整工作区恢复时,项目存档与资产一致性要分别处理。
+相机视图、编辑会话或导出任务;需要完整工作区恢复时,项目存档与资产一致性要分别处理。
 
 ## 8. 长任务:jobs.get / jobs.cancel
 
@@ -355,18 +355,39 @@ Schema 子集,供客户端校验与工具发现。未激活时抛 `API_NOT_READY
 | `animations`  | `apply` / `clear` / `getStatus`                                                                | 旧场景的对象级动作及加载状态 |
 | `animationStrips` | `list` / `createTrack` / `removeTrack` / `insert` / `updateTiming` / `moveToTrack` / `remove` | 骨骼和对象动画轨道与片段 |
 | `characterPaths` | `get` / `bind` / `unbind` | 角色路径绑定与当前进度 |
-| `cameras`     | `create` / `setActive` / `setAimTarget` / `bindPath` / `unbindPath`                            | 相机创建、活动镜头、瞄准目标、路径绑定 |
+| `cameras`     | `create` / `setActive` / `navigate` / `setAimTarget` / `bindPath` / `unbindPath`                            | 相机创建、活动镜头、锁定运镜、瞄准目标、路径绑定 |
 | `anchors`     | `create` / `setParent` / `clearParent`                                                         | 锚点创建、父级/骨骼绑定及坐标换算 |
 | `paths`       | `listPresets` / `createPreset` / `addPoint` / `updatePoint` / `deletePoint` / `setPointTiming` / `sample` | 路径预设、控制点、手柄、自动/固定 u、运行时采样 |
 | `paths.session` | `startEditing` / `exitEditing` / `selectPoint`                                               | 路径编辑态与控制点选择 |
 | `sequence`    | `getState` / `play` / `pause` / `seek` / `setLength`                                           | 播放、暂停、定位(可选网格吸附)、时长 |
 | `keyframes`   | `list` / `set` / `move` / `delete`                                                             | 显式关键帧(§4) |
 | `history`     | `undo` / `redo`                                                                                | 只管 Theatre 项目历史(§7) |
-| `view`        | `getState` / `getRendering` / `setRendering` / `setShotView` / `setPipVisible` / `orbit` / `pan` / `dolly` / `reset`             | 活动镜头视图、PIP、导演视角 |
+| `view`        | `getState` / `getRendering` / `setRendering` / `setShotView` / `setCameraLock` / `setPipVisible` / `orbit` / `pan` / `dolly` / `reset`             | 相机视图和导演视角。旧版 `setPipVisible` 与 `setShotView` 控制同一视图，`pipVisible` 与 `shotView` 同步 |
 | `ui`          | `hide` / `restore` / `setLeftStripHidden` / `openPanel` / `closePanel` / `setGizmoMode`        | Studio 与 CameraScene UI 操作 |
 | `project`     | `exportState`                                                                                  | 导出 Theatre 项目存档(不含资产与会话,§7) |
 | `exports`     | `captureStill` / `startVideo`                                                                                   | 从指定或活动相机导出 PNG 或视频，返回任务 ID(§8) |
 | `jobs`        | `get` / `cancel`                                                                               | 查询或取消长任务(§8) |
+
+### 锁定摄像机到视图
+
+从场景快照获取相机的 `objectId`。预览只需执行前两步。锁定后，`cameras.navigate` 会在当前时间写入相机变换，每次调用可单独撤销。`view.orbit`、`view.pan` 和 `view.dolly` 始终控制导演视角。
+
+```ts
+await api.cameras.setActive({objectId})
+await api.view.setShotView({on: true})
+await api.view.setCameraLock({on: true})
+try {
+  const view = await api.view.getState()
+  if (view.cameraLocked && objectId === `camera:${view.activeCameraKey}`) {
+    await api.cameras.navigate({objectId, motion: 'dolly', delta: 0.5})
+    await api.objects.get({objectId})
+  }
+} finally {
+  await api.view.setCameraLock({on: false})
+}
+```
+
+`orbit` 使用弧度参数 `deltaTheta`、`deltaPhi`。`pan` 使用向右、向上的场景距离 `deltaX`、`deltaY`。`dolly` 的 `delta` 为正时推进，为负时拉远。切换相机或退出相机视图会自动解锁。接管开始和结束时也会解锁。接管期间 Agent 可重新锁定并运镜，用户手势仍禁用。后台取帧实例和路径驱动的相机无法锁定。
 
 ## 14. 动画条
 

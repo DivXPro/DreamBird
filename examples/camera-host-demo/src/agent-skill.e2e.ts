@@ -150,6 +150,8 @@ test.describe('agent skill e2e', () => {
       'objects.get',
       'keyframes.set',
       'cameras.create',
+      'view.setCameraLock',
+      'cameras.navigate',
       'paths.listPresets',
       'paths.createPreset',
       'cameras.bindPath',
@@ -249,6 +251,30 @@ test.describe('agent skill e2e', () => {
       JSON.stringify({fromCurrentView: true}),
     ])
     expect((camera.objectId as string).startsWith('camera:')).toBe(true)
+    const cameraId = JSON.stringify({objectId: camera.objectId})
+    await skillJson(['call', 'cameras.setActive', cameraId])
+    await skillJson(['call', 'view.setShotView', '{"on":true}'])
+    await skillJson(['call', 'view.setCameraLock', '{"on":true}'])
+    expect(await skillJson(['call', 'view.getState', '{}'])).toMatchObject({
+      shotView: true,
+      cameraLocked: true,
+      activeCameraKey: camera.objectId.slice('camera:'.length),
+    })
+    const before = await skillJson(['call', 'objects.get', cameraId])
+    const navigation = await skillJson([
+      'call',
+      'cameras.navigate',
+      JSON.stringify({objectId: camera.objectId, motion: 'dolly', delta: -1}),
+    ])
+    expect(navigation.revision).toBeGreaterThan(camera.revision)
+    const after = await skillJson(['call', 'objects.get', cameraId])
+    expect(after.props.position).not.toEqual(before.props.position)
+    await skillJson(['call', 'view.setCameraLock', '{"on":false}'])
+    await skillJson(['call', 'view.setShotView', '{"on":false}'])
+    expect(await skillJson(['call', 'view.getState', '{}'])).toMatchObject({
+      shotView: false,
+      cameraLocked: false,
+    })
     const presets = await skillJson(['call', 'paths.listPresets', '{}'])
     const preset =
       presets.find((entry: {id: string}) => entry.id === 'circle') ?? presets[0]

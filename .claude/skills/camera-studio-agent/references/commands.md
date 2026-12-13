@@ -527,6 +527,30 @@ This asset job returns a `jobId`. Wait for `succeeded`, then pass the model entr
 
 `API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `INTERNAL_ERROR`
 
+## `cameras.navigate`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,camera:<key>"},"motion":{"type":"string","enum":["orbit","pan","dolly"],"description":"对锁定到视图的活动相机运镜。orbit 需要 deltaTheta 和 deltaPhi，pan 需要 deltaX 和 deltaY，dolly 需要 delta"},"deltaTheta":{"type":"number","description":"绕世界 Y 轴旋转的弧度"},"deltaPhi":{"type":"number","description":"绕相机局部 X 轴旋转的弧度"},"deltaX":{"type":"number","description":"沿相机右方平移的场景单位"},"deltaY":{"type":"number","description":"沿相机上方平移的场景单位"},"delta":{"type":"number","description":"沿视线推进的场景单位，负值拉远"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId","motion"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
 ## `cameras.setActive`
 
 - Kind: `mutation`
@@ -2090,7 +2114,7 @@ The query estimates the seat height by sampling upward-facing chair surfaces acr
 ### Output
 
 ```json
-{"type":"object","properties":{"activeCameraKey":{"type":"string","description":"活动相机 key;无活动相机为 null"},"shotView":{"type":"boolean"},"pipVisible":{"type":"boolean"},"editingPath":{"type":"string","description":"正在编辑的路径 key;未编辑为 null"},"gizmoMode":{"type":"string","enum":["select","translate","rotate","scale"]},"studioHidden":{"type":"boolean"}},"required":["activeCameraKey","shotView","pipVisible","editingPath","gizmoMode","studioHidden"]}
+{"type":"object","properties":{"activeCameraKey":{"type":"string","description":"活动相机 key;无活动相机为 null"},"shotView":{"type":"boolean"},"cameraLocked":{"type":"boolean","description":"活动相机锁定到视图"},"pipVisible":{"type":"boolean"},"editingPath":{"type":"string","description":"正在编辑的路径 key;未编辑为 null"},"gizmoMode":{"type":"string","enum":["select","translate","rotate","scale"]},"studioHidden":{"type":"boolean"}},"required":["activeCameraKey","shotView","cameraLocked","pipVisible","editingPath","gizmoMode","studioHidden"]}
 ```
 
 ### Errors
@@ -2166,6 +2190,29 @@ The query estimates the seat height by sampling upward-facing chair surfaces acr
 
 `API_DISPOSED`, `INVALID_ARGUMENT`, `API_NOT_READY`
 
+## `view.setCameraLock`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"on":{"type":"boolean","description":"进入相机视图后锁定活动相机，关闭时保留当前机位"}},"required":["on"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`, `INVALID_STATE`, `API_NOT_READY`
+
 ## `view.setPipVisible`
 
 - Kind: `mutation`
@@ -2176,7 +2223,7 @@ The query estimates the seat height by sampling upward-facing chair surfaces acr
 ### Input
 
 ```json
-{"type":"object","properties":{"visible":{"type":"boolean","description":"画中画是否可见"}},"required":["visible"],"additionalProperties":false}
+{"type":"object","properties":{"visible":{"type":"boolean","description":"是否进入相机视图（兼容旧版命令）"}},"required":["visible"],"additionalProperties":false}
 ```
 
 ### Output

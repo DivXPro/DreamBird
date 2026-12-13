@@ -67,6 +67,7 @@ function bindViewHandlers(
   state: {
     activeCameraKey: string | null
     shotView: boolean
+    cameraLocked: boolean
     pipVisible: boolean
     editingPath: string | null
     gizmoMode: 'select' | 'translate' | 'rotate' | 'scale'
@@ -104,7 +105,8 @@ test('view.getState 返回活动相机/镜头视角/PIP/路径编辑/gizmo/studi
   bindViewHandlers(runtime, {
     activeCameraKey: 'Cam 1',
     shotView: true,
-    pipVisible: false,
+    cameraLocked: true,
+    pipVisible: true,
     editingPath: 'Fly Around',
     gizmoMode: 'rotate',
   })
@@ -112,7 +114,8 @@ test('view.getState 返回活动相机/镜头视角/PIP/路径编辑/gizmo/studi
   expect(state).toEqual({
     activeCameraKey: 'Cam 1',
     shotView: true,
-    pipVisible: false,
+    cameraLocked: true,
+    pipVisible: true,
     editingPath: 'Fly Around',
     gizmoMode: 'rotate',
     studioHidden: true,
@@ -124,7 +127,8 @@ test('view.getState 无活动相机/未编辑路径时回 null 字段', async ()
   bindViewHandlers(runtime, {
     activeCameraKey: null,
     shotView: false,
-    pipVisible: true,
+    cameraLocked: false,
+    pipVisible: false,
     editingPath: null,
     gizmoMode: 'select',
   })
@@ -132,7 +136,8 @@ test('view.getState 无活动相机/未编辑路径时回 null 字段', async ()
   expect(state).toEqual({
     activeCameraKey: null,
     shotView: false,
-    pipVisible: true,
+    cameraLocked: false,
+    pipVisible: false,
     editingPath: null,
     gizmoMode: 'select',
     studioHidden: false,
@@ -153,7 +158,8 @@ test('view.getState Studio 不可用返回 SCENE_UNAVAILABLE', async () => {
   bindViewHandlers(runtime, {
     activeCameraKey: null,
     shotView: false,
-    pipVisible: true,
+    cameraLocked: false,
+    pipVisible: false,
     editingPath: null,
     gizmoMode: 'select',
   })
@@ -171,7 +177,8 @@ test('view.setShotView 转发到 Scene Runtime handler', async () => {
   const {setShotView} = bindViewHandlers(runtime, {
     activeCameraKey: null,
     shotView: false,
-    pipVisible: true,
+    cameraLocked: false,
+    pipVisible: false,
     editingPath: null,
     gizmoMode: 'select',
   })
@@ -184,7 +191,8 @@ test('view.setPipVisible 转发到 Scene Runtime handler', async () => {
   const {setPipVisible} = bindViewHandlers(runtime, {
     activeCameraKey: null,
     shotView: false,
-    pipVisible: true,
+    cameraLocked: false,
+    pipVisible: false,
     editingPath: null,
     gizmoMode: 'select',
   })
@@ -197,7 +205,8 @@ test('view.setShotView 非布尔参数返回 INVALID_ARGUMENT,不触达 handler'
   const {setShotView} = bindViewHandlers(runtime, {
     activeCameraKey: null,
     shotView: false,
-    pipVisible: true,
+    cameraLocked: false,
+    pipVisible: false,
     editingPath: null,
     gizmoMode: 'select',
   })
