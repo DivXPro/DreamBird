@@ -4,6 +4,7 @@ import {
   AnimationStripRangeError,
   findAnimationStrip,
   parseAnimationTracks,
+  stripEndMs,
 } from '../../animationStrips/model'
 import type {
   AnimationStrip,
@@ -29,7 +30,12 @@ import {resolveSceneSheetObject} from '../objectResolver'
 import type {AgentCommandRegistry} from '../registry'
 import type {AgentRuntime} from '../runtime'
 import type {JsonSchema} from '../types'
-import {requireFiniteNumber, requireObject, requireString} from '../validation'
+import {
+  requireKnownFields,
+  requireFiniteNumber,
+  requireObject,
+  requireString,
+} from '../validation'
 import {resolveModelRig} from './animations'
 
 export type AnimationStripsApi = {
@@ -45,15 +51,28 @@ export type AnimationStripsApi = {
     expectedRevision?: number
   }): Promise<{revision: number}>
   insert(
-    args: AnimationStripTiming & {
+    args: {
       objectId: string
-      trackId: string
+      trackId?: string
+      startMs: number
+      sourceInMs?: number
+      repeat?: number
       expectedRevision?: number
     } & (
-        | {assetId: string; objectChannels?: never}
-        | {assetId?: never; objectChannels: ObjectAnimationChannel[]}
-      ),
-  ): Promise<{revision: number; stripId: string}>
+      | {assetId: string; objectChannels?: never; sourceOutMs?: number}
+      | {
+          assetId?: never
+          objectChannels: ObjectAnimationChannel[]
+          sourceOutMs: number
+        }
+    ),
+  ): Promise<{
+    revision: number
+    trackId: string
+    stripId: string
+    startMs: number
+    endMs: number
+  }>
   updateTiming(
     args: AnimationStripTiming & {
       objectId: string
@@ -78,12 +97,21 @@ const string = {type: 'string'}
 const number = {type: 'number'}
 const kinds = ['bone', 'object'] as const
 const channels = ['position', 'quaternion', 'scale'] as const
-const channelSchema = {type: 'array', items: {type: 'string', enum: channels}}
+const channelSchema = {
+  type: 'array',
+  minItems: 1,
+  uniqueItems: true,
+  items: {type: 'string', enum: channels},
+}
 const timingProperties = {
   startMs: {type: 'number', description: '场景时间，毫秒'},
   sourceInMs: {type: 'number', description: '素材入点，毫秒'},
   sourceOutMs: {type: 'number', description: '素材出点，毫秒'},
-  repeat: {type: 'number', description: '正整数，默认为 1'},
+  repeat: {
+    type: 'integer',
+    exclusiveMinimum: 0,
+    description: '插入时默认为 1，修改时省略则保留原值',
+  },
 }
 const timingRequired = ['startMs', 'sourceInMs', 'sourceOutMs']
 const kind = {type: 'string', enum: kinds}
@@ -123,8 +151,11 @@ function tracks(object: AnimationTracksObject): AnimationTrack[] {
   return state.kind === 'tracks' ? state.document.tracks : []
 }
 
-function readTiming(args: Record<string, unknown>): AnimationStripTiming {
-  const {repeat = 1} = args
+function readTiming(
+  args: Record<string, unknown>,
+  fallbackRepeat: number,
+): AnimationStripTiming {
+  const {repeat = fallbackRepeat} = args
   const startMs = requireFiniteNumber(args.startMs, 'startMs')
   const sourceInMs = requireFiniteNumber(args.sourceInMs, 'sourceInMs')
   const sourceOutMs = requireFiniteNumber(args.sourceOutMs, 'sourceOutMs')
@@ -146,6 +177,23 @@ function findTrack(object: AnimationTracksObject, trackId: string) {
   if (!track)
     throw new AgentApiError('INVALID_ARGUMENT', `动画轨道不存在: ${trackId}`)
   return track
+}
+
+function assertInsertTrack(
+  object: AnimationTracksObject,
+  trackId: string | undefined,
+  kind: AnimationTrackKind,
+) {
+  if (trackId === undefined) {
+    tracks(object)
+    return
+  }
+  if ((findTrack(object, trackId).kind ?? 'bone') !== kind) {
+    throw new AgentApiError(
+      'INVALID_ARGUMENT',
+      `请选择有效的 ${kind} 轨道: ${trackId}`,
+    )
+  }
 }
 
 function findStrip(object: AnimationTracksObject, stripId: string) {
@@ -195,6 +243,16 @@ function currentStrip(object: AnimationTracksObject, original: AnimationStrip) {
     throw new AgentApiError('INVALID_STATE', '动画条在编辑期间发生了变化')
   }
   return found
+}
+
+function insertedStrip(object: AnimationTracksObject, stripId: string) {
+  const {track, strip} = findStrip(object, stripId)
+  return {
+    stripId,
+    trackId: track.id,
+    startMs: strip.startMs,
+    endMs: stripEndMs(strip),
+  }
 }
 
 function editTimeline<T>(edit: () => T): T {
@@ -262,7 +320,9 @@ export function registerAnimationStripCommands(
     execute: async (objectId) => ({tracks: tracks(model(runtime, objectId))}),
   })
 
-  type Apply = (object: AnimationTracksObject) => Record<string, string> | void
+  type Apply = (
+    object: AnimationTracksObject,
+  ) => Record<string, string | number> | void
   function registerEdit(
     name: string,
     properties: Record<string, JsonSchema>,
@@ -272,8 +332,14 @@ export function registerAnimationStripCommands(
       objectId: string,
       object: AnimationTracksObject,
     ) => Apply | Promise<Apply>,
-    resultKey?: 'trackId' | 'stripId',
+    result?: Record<string, JsonSchema>,
+    oneOf?: JsonSchema[],
   ) {
+    const inputProperties = {
+      objectId: string,
+      expectedRevision: number,
+      ...properties,
+    }
     registry.register({
       name: `animationStrips.${name}`,
       kind: 'mutation',
@@ -282,20 +348,21 @@ export function registerAnimationStripCommands(
       completion: 'committed',
       inputSchema: {
         type: 'object',
-        properties: {objectId: string, expectedRevision: number, ...properties},
+        properties: inputProperties,
         required: ['objectId', ...required],
         additionalProperties: false,
+        ...(oneOf && {oneOf}),
       },
-      outputSchema: resultKey
+      outputSchema: result
         ? {
             type: 'object',
-            properties: {revision: number, [resultKey]: string},
-            required: ['revision', resultKey],
+            properties: {revision: number, ...result},
+            required: ['revision', ...Object.keys(result)],
           }
         : revisionOutput,
       errorCodes: errors,
       validate: (value) => {
-        const args = requireObject(value)
+        const args = requireKnownFields(value, inputProperties)
         return {
           args,
           objectId: requireString(args, 'objectId'),
@@ -338,7 +405,7 @@ export function registerAnimationStripCommands(
         return {trackId: addAnimationTrack(object, trackKind)!}
       }
     },
-    'trackId',
+    {trackId: string},
   )
 
   registerEdit('removeTrack', {trackId: string}, ['trackId'], (args) => {
@@ -352,15 +419,25 @@ export function registerAnimationStripCommands(
   registerEdit(
     'insert',
     {
-      trackId: string,
+      trackId: {
+        ...string,
+        description: '省略时复用同类空闲轨道，无可用轨道时自动创建',
+      },
       assetId: string,
       objectChannels: channelSchema,
       ...timingProperties,
+      sourceInMs: {...number, description: '素材入点（毫秒），默认为 0'},
+      sourceOutMs: {
+        ...number,
+        description:
+          '素材出点（毫秒），骨骼动画默认到素材末尾，物体变换必须指定',
+      },
     },
-    ['trackId', ...timingRequired],
+    ['startMs'],
     async (args, objectId) => {
-      const trackId = requireString(args, 'trackId')
-      const timing = readTiming(args)
+      const trackId =
+        args.trackId === undefined ? undefined : requireString(args, 'trackId')
+      const {sourceInMs = 0} = args
       if (args.assetId !== undefined) {
         const assetId = requireString(args, 'assetId')
         if (args.objectChannels !== undefined) {
@@ -378,22 +455,18 @@ export function registerAnimationStripCommands(
           )
         }
         const duration = await durationMs(runtime, asset)
+        const {sourceOutMs = duration} = args
+        const timing = readTiming({...args, sourceInMs, sourceOutMs}, 1)
         return (object) => {
-          if (findTrack(object, trackId).kind === 'object') {
-            throw new AgentApiError(
-              'INVALID_ARGUMENT',
-              '动画资产需要 bone 轨道',
-            )
-          }
-          return {
-            stripId: insertAnimationStrip(
-              object,
-              trackId,
-              assetId,
-              duration,
-              timing,
-            ),
-          }
+          assertInsertTrack(object, trackId, 'bone')
+          const stripId = insertAnimationStrip(
+            object,
+            trackId,
+            assetId,
+            duration,
+            timing,
+          )
+          return insertedStrip(object, stripId)
         }
       }
       const selected = args.objectChannels
@@ -410,24 +483,26 @@ export function registerAnimationStripCommands(
           'objectChannels 必须包含互不重复的对象通道',
         )
       }
+      const timing = readTiming({...args, sourceInMs}, 1)
       return (object) => {
-        if (findTrack(object, trackId).kind !== 'object') {
-          throw new AgentApiError(
-            'INVALID_ARGUMENT',
-            '对象通道需要 object 轨道',
-          )
-        }
-        return {
-          stripId: insertObjectAnimationStrip(
-            object,
-            trackId,
-            timing,
-            selected,
-          ),
-        }
+        assertInsertTrack(object, trackId, 'object')
+        const stripId = insertObjectAnimationStrip(
+          object,
+          trackId,
+          timing,
+          selected,
+        )
+        return insertedStrip(object, stripId)
       }
     },
-    'stripId',
+    {trackId: string, stripId: string, startMs: number, endMs: number},
+    [
+      {required: ['assetId'], not: {required: ['objectChannels']}},
+      {
+        required: ['objectChannels', 'sourceOutMs'],
+        not: {required: ['assetId']},
+      },
+    ],
   )
 
   registerEdit(
@@ -436,8 +511,8 @@ export function registerAnimationStripCommands(
     ['stripId', ...timingRequired],
     async (args, _objectId, object) => {
       const stripId = requireString(args, 'stripId')
-      const timing = readTiming(args)
       const {strip} = findStrip(object, stripId)
+      const timing = readTiming(args, strip.repeat ?? 1)
       const duration = await stripDuration(runtime, strip)
       return (object) => {
         currentStrip(object, strip)

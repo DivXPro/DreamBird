@@ -12,6 +12,18 @@ export function requireObject(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
+export function requireKnownFields(
+  value: unknown,
+  properties: Record<string, unknown>,
+) {
+  const args = requireObject(value)
+  for (const key of Object.keys(args)) {
+    if (!Object.prototype.hasOwnProperty.call(properties, key))
+      throw new AgentApiError('INVALID_ARGUMENT', `未知参数: ${key}`)
+  }
+  return args
+}
+
 export function requireString(
   object: Record<string, unknown>,
   key: string,

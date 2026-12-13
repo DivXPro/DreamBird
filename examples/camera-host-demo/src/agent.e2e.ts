@@ -117,10 +117,10 @@ function buildAnimatedGlb(source: Buffer): Buffer {
   json.scenes[0].nodes.push(markerIndex)
   json.buffers[0].byteLength = outputOffset + output.byteLength
 
-  const newBin = Buffer.alloc(pad4(json.buffers[0].byteLength))
-  bin.copy(newBin, 0)
-  Buffer.from(times.buffer).copy(newBin, timesOffset)
-  Buffer.from(output.buffer).copy(newBin, outputOffset)
+  const newBin = new Uint8Array(pad4(json.buffers[0].byteLength))
+  newBin.set(bin)
+  newBin.set(new Uint8Array(times.buffer), timesOffset)
+  newBin.set(new Uint8Array(output.buffer), outputOffset)
 
   let jsonText = JSON.stringify(json)
   while (Buffer.byteLength(jsonText) % 4 !== 0) jsonText += ' '
@@ -136,7 +136,10 @@ function buildAnimatedGlb(source: Buffer): Buffer {
   const binHeader = Buffer.alloc(8)
   binHeader.writeUInt32LE(newBin.length, 0)
   binHeader.writeUInt32LE(0x004e4942, 4) // 'BIN\0'
-  return Buffer.concat([header, jsonHeader, jsonBuf, binHeader, newBin])
+  const headers = [header, jsonHeader, jsonBuf, binHeader].map(
+    (part) => new Uint8Array(part.buffer, part.byteOffset, part.byteLength),
+  )
+  return Buffer.concat([...headers, newBin])
 }
 
 let requestCounter = 0
@@ -287,21 +290,51 @@ test.describe('agent http bridge e2e', () => {
 
   test('camera lens parameters control the rendered view', async ({page}) => {
     await bootScene(page)
-    const camera = (await mustCommand('cameras.create', {fromCurrentView: true})).result
+    const camera = (
+      await mustCommand('cameras.create', {fromCurrentView: true})
+    ).result
     await mustCommand('objects.update', {
       objectId: camera.objectId,
-      props: {sensorFit: 'HORIZONTAL', focalLength: 35, sensorWidth: 36, sensorHeight: 24},
+      props: {
+        sensorFit: 'HORIZONTAL',
+        focalLength: 35,
+        sensorWidth: 36,
+        sensorHeight: 24,
+      },
     })
-    const saved = (await mustCommand('objects.get', {objectId: camera.objectId})).result
-    expect(saved.props).toMatchObject({sensorFit: 'HORIZONTAL', focalLength: 35, sensorWidth: 36, sensorHeight: 24})
-    await expect.poll(() => page.evaluate(() => {
-      const camera = (window as any).__shotCam3
-      return camera && {fov: camera.fov, aspect: camera.aspect}
-    })).toEqual(expect.objectContaining({fov: expect.any(Number), aspect: expect.any(Number)}))
-    await expect.poll(() => page.evaluate(() => {
-      const camera = (window as any).__shotCam3
-      return Math.abs(camera.fov - 2 * Math.atan(36 / (70 * camera.aspect)) * 180 / Math.PI)
-    })).toBeLessThan(0.01)
+    const saved = (
+      await mustCommand('objects.get', {objectId: camera.objectId})
+    ).result
+    expect(saved.props).toMatchObject({
+      sensorFit: 'HORIZONTAL',
+      focalLength: 35,
+      sensorWidth: 36,
+      sensorHeight: 24,
+    })
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const camera = (window as any).__shotCam3
+          return camera && {fov: camera.fov, aspect: camera.aspect}
+        }),
+      )
+      .toEqual(
+        expect.objectContaining({
+          fov: expect.any(Number),
+          aspect: expect.any(Number),
+        }),
+      )
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const camera = (window as any).__shotCam3
+          return Math.abs(
+            camera.fov -
+              (2 * Math.atan(36 / (70 * camera.aspect)) * 180) / Math.PI,
+          )
+        }),
+      )
+      .toBeLessThan(0.01)
     await page.getByText('Shot Camera', {exact: true}).first().click()
     await expect(page.getByText('摄像机', {exact: true})).toBeVisible()
     await expect(page.getByText('约束', {exact: true})).toBeVisible()
@@ -321,7 +354,9 @@ test.describe('agent http bridge e2e', () => {
     await height.fill('30')
     await height.press('Enter')
     await expect(height).toHaveValue('30 mm')
-    const updated = (await mustCommand('objects.get', {objectId: camera.objectId})).result
+    const updated = (
+      await mustCommand('objects.get', {objectId: camera.objectId})
+    ).result
     expect(updated.props).toMatchObject({sensorWidth: 36, sensorHeight: 30})
     await mustCommand('objects.update', {
       objectId: camera.objectId,
@@ -367,6 +402,11 @@ test.describe('agent http bridge e2e', () => {
       'sequence.setLength',
       'keyframes.set',
       'sequence.seek',
+      'sequence.seekFrame',
+      'characterPathClips.list',
+      'characterPathClips.insert',
+      'characterPathClips.update',
+      'characterPathClips.remove',
       'cameras.create',
       'paths.createPreset',
       'cameras.bindPath',
@@ -537,6 +577,12 @@ test.describe('agent http bridge e2e', () => {
     )
     expect(clipEntry, '导入管线应从注入剪辑的 GLB 提取出动画条目').toBeTruthy()
 
+    expect(clipEntry).toMatchObject({duration: 0.5})
+    const assetInfo = (
+      await mustCommand('assets.get', {assetId: clipEntry!.id})
+    ).result
+    expect(assetInfo.duration).toBe(0.5)
+
     const animApplied = (
       await mustCommand('animations.apply', {
         objectId: modelId,
@@ -579,6 +625,71 @@ test.describe('agent http bridge e2e', () => {
       await mustCommand('sequence.setLength', {length: 4})
       const listed = async () =>
         (await mustCommand('animationStrips.list', {objectId})).result.tracks
+      expect(await listed()).toEqual([])
+      const misspelled = await callCommand('animationStrips.insert', {
+        objectId,
+        assetId: clipEntry!.id,
+        startMs: 0,
+        sourceOutMS: 100,
+      })
+      expect(misspelled.body.error.code).toBe('INVALID_ARGUMENT')
+      expect(await listed()).toEqual([])
+      const automatic = (
+        await mustCommand('animationStrips.insert', {
+          objectId,
+          assetId: clipEntry!.id,
+          startMs: 0,
+          repeat: 2,
+        })
+      ).result
+      expect(automatic).toEqual({
+        revision: expect.any(Number),
+        trackId: expect.any(String),
+        stripId: expect.any(String),
+        startMs: 0,
+        endMs: 1000,
+      })
+      const beforeConflict = await listed()
+      await mustCommand('history.undo', {})
+      expect(await listed()).toEqual([])
+      await mustCommand('history.redo', {})
+      expect(await listed()).toEqual(beforeConflict)
+      const autoOverlap = await callCommand('animationStrips.insert', {
+        objectId,
+        assetId: clipEntry!.id,
+        startMs: 500,
+      })
+      expect(autoOverlap.body.error.code).toBe('INVALID_STATE')
+      expect(await listed()).toEqual(beforeConflict)
+      const reused = (
+        await mustCommand('animationStrips.insert', {
+          objectId,
+          assetId: clipEntry!.id,
+          startMs: 1000,
+        })
+      ).result
+      expect(reused).toMatchObject({
+        trackId: automatic.trackId,
+        startMs: 1000,
+        endMs: 1500,
+      })
+      await mustCommand('animationStrips.updateTiming', {
+        objectId,
+        stripId: automatic.stripId,
+        startMs: 0,
+        sourceInMs: 0,
+        sourceOutMs: 400,
+      })
+      expect((await listed())[0].strips[0]).toMatchObject({
+        id: automatic.stripId,
+        sourceInMs: 0,
+        sourceOutMs: 400,
+        repeat: 2,
+      })
+      await mustCommand('animationStrips.removeTrack', {
+        objectId,
+        trackId: automatic.trackId,
+      })
       expect(await listed()).toEqual([])
       const first = (
         await mustCommand('animationStrips.createTrack', {
@@ -679,6 +790,35 @@ test.describe('agent http bridge e2e', () => {
         objectChannels: ['position'],
       })
       await mustCommand('animationStrips.removeTrack', {objectId, trackId})
+      const transform = {objectId, objectChannels: ['scale'], startMs: 250}
+      const missingEnd = await callCommand('animationStrips.insert', transform)
+      expect(missingEnd.body.error.code).toBe('INVALID_ARGUMENT')
+      expect(await listed()).toEqual([])
+      const autoTransform = (
+        await mustCommand('animationStrips.insert', {
+          ...transform,
+          sourceOutMs: 500,
+        })
+      ).result
+      expect(autoTransform).toMatchObject({startMs: 250, endMs: 750})
+      expect(await listed()).toMatchObject([
+        {
+          kind: 'object',
+          id: autoTransform.trackId,
+          strips: [
+            {
+              id: autoTransform.stripId,
+              sourceInMs: 0,
+              sourceOutMs: 500,
+              objectChannels: ['scale'],
+            },
+          ],
+        },
+      ])
+      await mustCommand('animationStrips.removeTrack', {
+        objectId,
+        trackId: autoTransform.trackId,
+      })
       expect(await listed()).toEqual([])
     })
 
@@ -752,6 +892,34 @@ test.describe('agent http bridge e2e', () => {
     expect(seeked.length).toBe(4)
     expect(seeked.position).toBeCloseTo(1, 6)
     expect(seeked.playing).toBe(false)
+    const sequence = (await mustCommand('sequence.getState', {})).result
+    expect(sequence.fps).toBeGreaterThan(0)
+    expect(sequence.currentFrame).toBe(
+      Math.round(sequence.position * sequence.fps),
+    )
+    expect(sequence.totalFrames).toBe(
+      Math.round(sequence.length * sequence.fps),
+    )
+    const frameZero = (await mustCommand('sequence.seekFrame', {frame: 0}))
+      .result
+    expect(frameZero.currentFrame).toBe(0)
+    expect(frameZero.position).toBe(0)
+    const firstFrame = (await mustCommand('sequence.seekFrame', {frame: 1}))
+      .result
+    expect(firstFrame.currentFrame).toBe(1)
+    expect(firstFrame.position * 1000).toBeCloseTo(1000 / sequence.fps, 9)
+    const frameEnd = (
+      await mustCommand('sequence.seekFrame', {
+        frame: sequence.totalFrames + 100,
+      })
+    ).result
+    expect(frameEnd.currentFrame).toBe(sequence.totalFrames)
+    expect(frameEnd.position).toBeCloseTo(sequence.length, 6)
+    for (const frame of [-1, 1.5]) {
+      const invalid = await callCommand('sequence.seekFrame', {frame})
+      expect(invalid.body.error.code).toBe('INVALID_ARGUMENT')
+    }
+    await mustCommand('sequence.seek', {position: 1})
 
     // ── 8. cameras.create / paths.createPreset / cameras.bindPath ──
     const camera = (
@@ -804,6 +972,178 @@ test.describe('agent http bridge e2e', () => {
         progress: 35,
       })
       await mustCommand('characterPaths.unbind', {objectId})
+    })
+
+    await test.step('edit character path clips through HTTP', async () => {
+      const objectId = modelId
+      const pathId = pathResult.pathId
+      const line = (await mustCommand('paths.createPreset', {preset: 'line'}))
+        .result
+      const listClips = async () =>
+        (await mustCommand('characterPathClips.list', {objectId})).result.clips
+      expect(await listClips()).toEqual([])
+      const first = (
+        await mustCommand('characterPathClips.insert', {
+          objectId,
+          pathId,
+          startMs: 0,
+          durationMs: 1000,
+          orient: false,
+        })
+      ).result
+      expect(first).toEqual({
+        revision: expect.any(Number),
+        clipId: expect.any(String),
+      })
+      const second = (
+        await mustCommand('characterPathClips.insert', {
+          objectId,
+          pathId,
+          startMs: 1000,
+          durationMs: 1000,
+          expectedRevision: first.revision,
+        })
+      ).result
+      expect(second).toEqual({
+        revision: expect.any(Number),
+        clipId: expect.any(String),
+      })
+      const clips = [
+        {
+          clipId: first.clipId,
+          pathId,
+          startMs: 0,
+          durationMs: 1000,
+          orient: false,
+        },
+        {
+          clipId: second.clipId,
+          pathId,
+          startMs: 1000,
+          durationMs: 1000,
+          orient: null,
+        },
+      ]
+      expect(await listClips()).toEqual(clips)
+      const typo = await callCommand('characterPathClips.update', {
+        objectId,
+        clipId: first.clipId,
+        orientation: true,
+      })
+      expect(typo.body.error.code).toBe('INVALID_ARGUMENT')
+      const overlap = await callCommand('characterPathClips.insert', {
+        objectId,
+        pathId,
+        startMs: 999,
+        durationMs: 2,
+      })
+      expect(overlap.body.error.code).toBe('INVALID_STATE')
+      for (const timing of [
+        {startMs: -1, durationMs: 100},
+        {startMs: 2000, durationMs: 0},
+        {startMs: 3900, durationMs: 200},
+      ]) {
+        const invalid = await callCommand('characterPathClips.insert', {
+          objectId,
+          pathId,
+          ...timing,
+        })
+        expect(invalid.body.error.code).toBe('INVALID_ARGUMENT')
+      }
+      for (const [name, args] of [
+        ['insert', {objectId, pathId, startMs: 2000, durationMs: 100}],
+        ['update', {objectId, clipId: first.clipId, orient: true}],
+        ['remove', {objectId, clipId: first.clipId}],
+      ] as const) {
+        const stale = await callCommand(`characterPathClips.${name}`, {
+          ...args,
+          expectedRevision: first.revision,
+        })
+        expect(stale.body.error.code).toBe('REVISION_CONFLICT')
+      }
+      expect(await listClips()).toEqual(clips)
+      const updated = (
+        await mustCommand('characterPathClips.update', {
+          objectId,
+          clipId: second.clipId,
+          startMs: 2000,
+          durationMs: 2000,
+          pathId: line.pathId,
+          orient: true,
+          expectedRevision: second.revision,
+        })
+      ).result
+      expect(updated).toEqual({revision: expect.any(Number)})
+      expect(await listClips()).toEqual([
+        clips[0],
+        {
+          ...clips[1],
+          pathId: line.pathId,
+          startMs: 2000,
+          durationMs: 2000,
+          orient: true,
+        },
+      ])
+      const inherited = (
+        await mustCommand('characterPathClips.update', {
+          objectId,
+          clipId: second.clipId,
+          orient: null,
+          expectedRevision: updated.revision,
+        })
+      ).result
+      const changed = [
+        clips[0],
+        {...clips[1], pathId: line.pathId, startMs: 2000, durationMs: 2000},
+      ]
+      expect(await listClips()).toEqual(changed)
+      const collision = await callCommand('characterPathClips.update', {
+        objectId,
+        clipId: second.clipId,
+        startMs: 500,
+      })
+      expect(collision.body.error.code).toBe('INVALID_STATE')
+      expect(await listClips()).toEqual(changed)
+      const removed = (
+        await mustCommand('characterPathClips.remove', {
+          objectId,
+          clipId: second.clipId,
+          expectedRevision: inherited.revision,
+        })
+      ).result
+      expect(removed).toEqual({revision: expect.any(Number)})
+      await mustCommand('history.undo', {})
+      expect(await listClips()).toEqual(changed)
+      await mustCommand('history.redo', {})
+      expect(await listClips()).toEqual([clips[0]])
+      const target = {objectId, clipId: first.clipId}
+      await mustCommand('characterPathClips.update', {
+        ...target,
+        pathId: line.pathId,
+      })
+      await mustCommand('objects.delete', {objectId: line.pathId})
+      const replacement = (
+        await mustCommand('paths.createPreset', {preset: 'line'})
+      ).result
+      expect(replacement.pathId).toBe(line.pathId)
+      expect(await listClips()).toEqual([{...clips[0], pathId: null}])
+      const orphan = await callCommand('characterPathClips.update', {
+        ...target,
+        orient: null,
+      })
+      expect(orphan.body.error.code).toBe('INVALID_STATE')
+      await mustCommand('characterPathClips.update', {
+        ...target,
+        pathId: replacement.pathId,
+      })
+      expect(await listClips()).toEqual([
+        {...clips[0], pathId: replacement.pathId},
+      ])
+      await mustCommand('characterPathClips.remove', {
+        objectId,
+        clipId: first.clipId,
+      })
+      expect(await listClips()).toEqual([])
     })
 
     await test.step('change manga viewport settings through HTTP', async () => {

@@ -172,3 +172,23 @@ export function resolveSceneSheetObject(
   }
   return getSceneSheetObject(formatSceneObjectId(kind, key))
 }
+
+export function resolveRegisteredPathKey(
+  sheet: ISheet,
+  pathId: string,
+): string {
+  const {kind, key} = parseSceneObjectId(pathId)
+  if (kind !== 'path') {
+    throw new AgentApiError(
+      'INVALID_ID_KIND',
+      `对象 ${pathId} 的类型是 ${kind},此处需要 path`,
+      {details: {objectId: pathId, kind, expectedKind: 'path'}},
+    )
+  }
+  if (!listSceneObjectKeys(sheet, 'path').includes(key)) {
+    throw new AgentApiError('OBJECT_NOT_FOUND', `路径不存在: ${pathId}`, {
+      details: {objectId: pathId, kind: 'path'},
+    })
+  }
+  return key
+}

@@ -16,7 +16,8 @@
  */
 import {expect, test} from '@playwright/test'
 import type {Page} from '@playwright/test'
-import {execFile} from 'child_process'
+import {execFile, execFileSync} from 'child_process'
+import {readFile} from 'fs/promises'
 import path from 'path'
 
 const BRIDGE_HTTP = process.env.CAMERA_STUDIO_E2E_BRIDGE_HTTP
@@ -138,6 +139,16 @@ test.describe('agent skill e2e', () => {
     expect(health.scene).toBe('connected')
 
     const schema = await skillJson(['schema'])
+    const reference = execFileSync(
+      process.execPath,
+      [path.join(path.dirname(SKILL_SCRIPT), 'schema-to-markdown.mjs')],
+      {input: JSON.stringify(schema), encoding: 'utf8'},
+    )
+    const referencePath = path.resolve(
+      path.dirname(SKILL_SCRIPT),
+      '../references/commands.md',
+    )
+    expect(await readFile(referencePath, 'utf8')).toBe(reference)
     const commandNames = schema.commands.map(
       (command: {name: string}) => command.name,
     )
@@ -149,6 +160,12 @@ test.describe('agent skill e2e', () => {
       'objects.update',
       'objects.get',
       'keyframes.set',
+      'sequence.seekFrame',
+      'animationStrips.insert',
+      'characterPathClips.list',
+      'characterPathClips.insert',
+      'characterPathClips.update',
+      'characterPathClips.remove',
       'cameras.create',
       'view.setCameraLock',
       'cameras.navigate',
@@ -252,6 +269,23 @@ test.describe('agent skill e2e', () => {
     ])
     expect((camera.objectId as string).startsWith('camera:')).toBe(true)
     const cameraId = JSON.stringify({objectId: camera.objectId})
+    const lens = {
+      sensorFit: 'HORIZONTAL',
+      focalLength: 50,
+      sensorWidth: 36,
+      sensorHeight: 24,
+      near: 0.1,
+      far: 100,
+      zoom: 1,
+    }
+    await skillJson([
+      'call',
+      'objects.update',
+      JSON.stringify({objectId: camera.objectId, props: lens}),
+    ])
+    expect(
+      (await skillJson(['call', 'objects.get', cameraId])).props,
+    ).toMatchObject(lens)
     await skillJson(['call', 'cameras.setActive', cameraId])
     await skillJson(['call', 'view.setShotView', '{"on":true}'])
     await skillJson(['call', 'view.setCameraLock', '{"on":true}'])
@@ -327,6 +361,46 @@ test.describe('agent skill e2e', () => {
     ])
     expect(seeked.length).toBe(4)
     expect(seeked.position).toBeCloseTo(1, 6)
+    const frame = await skillJson([
+      'call',
+      'sequence.seekFrame',
+      JSON.stringify({frame: 2 * seeked.fps}),
+    ])
+    expect(frame).toMatchObject({
+      position: 2,
+      currentFrame: 2 * seeked.fps,
+      totalFrames: 4 * seeked.fps,
+    })
+    const timedPath = {
+      objectId: modelId,
+      pathId: pathResult.pathId,
+      startMs: 0,
+      durationMs: 1000,
+    }
+    const {clipId} = await skillJson([
+      'call',
+      'characterPathClips.insert',
+      JSON.stringify(timedPath),
+    ])
+    const clips = await skillJson([
+      'call',
+      'characterPathClips.list',
+      JSON.stringify({objectId: modelId}),
+    ])
+    expect(clips.clips).toEqual([
+      {
+        clipId,
+        pathId: pathResult.pathId,
+        startMs: 0,
+        durationMs: 1000,
+        orient: null,
+      },
+    ])
+    await skillJson([
+      'call',
+      'characterPathClips.remove',
+      JSON.stringify({objectId: modelId, clipId}),
+    ])
 
     // ── 9. project.exportState ──────────────────────────
     const exported = await skillJson(['call', 'project.exportState', '{}'])

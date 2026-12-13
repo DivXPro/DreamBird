@@ -1,18 +1,4 @@
-/**
- * sequence 命令(2026-10-17,Task 6):getState/play/pause/seek/setLength。
- *
- * 播放/定位是会话命令(mutation/session、undoable:none):play 先等
- * `project.ready` 再调用并等待 `sequence.play()`(core 的 promise 播完
- * 才 resolve);pause 直通 core pause;seek 只写 `sequence.position` —
- * 先 pause 与负数/超长的 clamp 都是 core 现有语义,不额外包装;
- * snap:true 先 `closestGridPosition` 吸附再写。三者都返回读回的
- * SequenceState(playing/position/length 经 `sequence.pointer` 取实时值)。
- *
- * setLength 是项目命令(mutation/project、undoable:single-step、
- * completion:committed),接受 expectedRevision 乐观并发;时长写入经
- * sequenceLength 适配走与 TransportBar 相同的 stateEditors 路径,
- * 返回当前 historic 驱动的 revision,不手工加一。
- */
+import {privateAPI} from '@dreamerbird/core/camera-studio'
 import type {ISequence} from '@dreamerbird/core'
 import {val} from '@dreamerbird/dataverse'
 import {AgentApiError} from '../errors'
@@ -20,12 +6,19 @@ import type {AgentCommandRegistry} from '../registry'
 import type {AgentRuntime} from '../runtime'
 import {setSequenceLength} from '../sequenceLength'
 import type {JsonSchema} from '../types'
-import {requireFiniteNumber, requireObject} from '../validation'
+import {
+  requireFiniteNumber,
+  requireKnownFields,
+  requireObject,
+} from '../validation'
 
 export type SequenceState = {
   playing: boolean
   position: number
   length: number
+  fps: number
+  currentFrame: number
+  totalFrames: number
 }
 
 /** 播放门面(Task 15 由同名命令转发实现) */
@@ -33,6 +26,7 @@ export type SequenceApi = {
   getState(): Promise<SequenceState>
   play(): Promise<SequenceState>
   pause(): Promise<SequenceState>
+  seekFrame(args: {frame: number}): Promise<SequenceState>
   seek(args: {position: number; snap?: boolean}): Promise<SequenceState>
   setLength(args: {
     length: number
@@ -42,14 +36,32 @@ export type SequenceApi = {
 
 const emptyInput: JsonSchema = {type: 'object', additionalProperties: false}
 
+const frameProperties = {
+  frame: {
+    type: 'integer',
+    minimum: 0,
+    description: '非负帧号，从 0 开始，超过时长时停在序列终点',
+  },
+}
+
 const sequenceStateOutput: JsonSchema = {
   type: 'object',
   properties: {
     playing: {type: 'boolean'},
     position: {type: 'number'},
     length: {type: 'number'},
+    fps: {type: 'number', description: '时间轴每秒帧数'},
+    currentFrame: {type: 'integer', description: '播放头最接近的帧，起点为 0'},
+    totalFrames: {type: 'integer', description: '序列时长乘以帧率，取最近整数'},
   },
-  required: ['playing', 'position', 'length'],
+  required: [
+    'playing',
+    'position',
+    'length',
+    'fps',
+    'currentFrame',
+    'totalFrames',
+  ],
 }
 
 const revisionOutput: JsonSchema = {
@@ -66,10 +78,16 @@ function noArgs(value: unknown): Record<string, unknown> {
 
 /** 从 sequence.pointer 读实时状态,不做缓存 */
 function readSequenceState(sequence: ISequence): SequenceState {
+  const fps = privateAPI(sequence).subUnitsPerUnit
+  const position = val(sequence.pointer.position)
+  const length = val(sequence.pointer.length)
   return {
     playing: val(sequence.pointer.playing),
-    position: val(sequence.pointer.position),
-    length: val(sequence.pointer.length),
+    position,
+    length,
+    fps,
+    currentFrame: Math.round(position * fps),
+    totalFrames: Math.round(length * fps),
   }
 }
 
@@ -201,6 +219,40 @@ export function registerSequenceCommands(
       sequence.position = args.snap
         ? sequence.closestGridPosition(args.position)
         : args.position
+      return readSequenceState(sequence)
+    },
+  })
+
+  registry.register<number, SequenceState>({
+    name: 'sequence.seekFrame',
+    kind: 'mutation',
+    stateDomain: 'session',
+    undoable: 'none',
+    inputSchema: {
+      type: 'object',
+      properties: frameProperties,
+      required: ['frame'],
+      additionalProperties: false,
+    },
+    outputSchema: sequenceStateOutput,
+    errorCodes: ['API_DISPOSED', 'INVALID_ARGUMENT'],
+    validate: (value) => {
+      const frame = requireFiniteNumber(
+        requireKnownFields(value, frameProperties).frame,
+        'frame',
+      )
+      if (!Number.isSafeInteger(frame) || frame < 0)
+        throw new AgentApiError('INVALID_ARGUMENT', 'frame 必须为非负安全整数')
+      return frame
+    },
+    execute: async (frame) => {
+      runtime.assertActive()
+      const sequence = runtime.sheet.sequence
+      const fps = privateAPI(sequence).subUnitsPerUnit
+      sequence.position = Math.min(
+        val(sequence.pointer.length),
+        (frame * 1000) / fps / 1000,
+      )
       return readSequenceState(sequence)
     },
   })

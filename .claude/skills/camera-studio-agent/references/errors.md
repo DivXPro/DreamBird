@@ -49,6 +49,9 @@ Exit code 2 means a local usage problem (`USAGE`, invalid flag, missing env var)
 
 - A precondition failed (pose session in progress, property already sequenced, path editing state, and so on). Read the relevant state — `objects.get`, `animations.getStatus`, `sequence.getState` — to learn which precondition, then either satisfy it or stop. Retrying the identical call cannot help.
 
+- For timeline conflicts, read `animationStrips.list` or `characterPathClips.list`, then compare the occupied ranges in milliseconds. Moving to a different track cannot resolve two strips writing the same channel at the same time. When a path clip returns `pathId: null`, find the intended replacement in `scene.getSnapshot` before explicitly rebinding it.
+- If the requested end exceeds the sequence, check `sequence.getState` and convert its length from seconds to milliseconds. Adjust the clip to the requested shot range or extend the sequence when the requested shot requires it.
+
 ## Jobs
 
 `JOB_NOT_CANCELABLE`, `JOB_CANCELLED`

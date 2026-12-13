@@ -21,10 +21,9 @@
 import {AgentApiError} from '../errors'
 import type {AgentCommandRegistry} from '../registry'
 import type {AgentRuntime} from '../runtime'
-import type {ISheet} from '@dreamerbird/core'
 import {Vector3} from 'three'
-import {formatSceneObjectId, parseSceneObjectId} from '../objectIds'
-import {listSceneObjectKeys} from '../objectResolver'
+import {formatSceneObjectId} from '../objectIds'
+import {resolveRegisteredPathKey} from '../objectResolver'
 import type {JsonSchema, SceneObjectId, Vec3} from '../types'
 import {
   requireFiniteNumber,
@@ -178,27 +177,6 @@ function optionalExpectedRevision(value: unknown): number | undefined {
   return value === undefined
     ? undefined
     : requireFiniteNumber(value, 'expectedRevision')
-}
-
-/**
- * 解析带类型路径 ID 到已登记 pathKey:类型不符 INVALID_ID_KIND,
- * 注册表没有 OBJECT_NOT_FOUND(只探测,不创建)。
- */
-function resolveRegisteredPathKey(sheet: ISheet, pathId: string): string {
-  const {kind, key} = parseSceneObjectId(pathId)
-  if (kind !== 'path') {
-    throw new AgentApiError(
-      'INVALID_ID_KIND',
-      `对象 ${pathId} 的类型是 ${kind},此处需要 path`,
-      {details: {objectId: pathId, kind, expectedKind: 'path'}},
-    )
-  }
-  if (!listSceneObjectKeys(sheet, 'path').includes(key)) {
-    throw new AgentApiError('OBJECT_NOT_FOUND', `路径不存在: ${pathId}`, {
-      details: {objectId: pathId, kind: 'path'},
-    })
-  }
-  return key
 }
 
 /** 未绑定 Scene Runtime handler = SCENE_UNAVAILABLE(不静默成功) */

@@ -3,8 +3,11 @@ import {
   setCharacterPathBinding,
 } from '../../characterPaths'
 import {AgentApiError} from '../errors'
-import {formatSceneObjectId, parseSceneObjectId} from '../objectIds'
-import {resolveSceneSheetObject} from '../objectResolver'
+import {formatSceneObjectId} from '../objectIds'
+import {
+  resolveRegisteredPathKey,
+  resolveSceneSheetObject,
+} from '../objectResolver'
 import type {AgentCommandRegistry} from '../registry'
 import type {AgentRuntime} from '../runtime'
 import type {SceneObjectId} from '../types'
@@ -144,32 +147,22 @@ export function registerCharacterPathCommands(
           args.expectedRevision === undefined
             ? undefined
             : requireFiniteNumber(args.expectedRevision, 'expectedRevision')
-        if (!bind) return {id, revision, pathKey: '', orient: true}
-        const pathId = requireString(args, 'pathId')
-        const {kind, key} = parseSceneObjectId(pathId)
-        if (kind !== 'path')
-          throw new AgentApiError('INVALID_ID_KIND', `需要路径 ID: ${pathId}`)
         return {
           id,
           revision,
-          pathKey: key,
+          pathId: bind ? requireString(args, 'pathId') : undefined,
           orient:
-            args.orient === undefined ? true : requireBoolean(args, 'orient'),
+            !bind || args.orient === undefined
+              ? true
+              : requireBoolean(args, 'orient'),
         }
       },
-      execute: async ({id, revision, pathKey, orient}) => {
+      execute: async ({id, revision, pathId, orient}) => {
         const model = resolveCharacter(runtime, id)
         if (revision !== undefined) runtime.assertRevision(revision)
-        if (
-          pathKey &&
-          !resolveSceneSheetObject(
-            runtime.sheet,
-            formatSceneObjectId('path', pathKey),
-            'path',
-          )
-        ) {
-          throw new AgentApiError('INVALID_STATE', `角色路径未挂载: ${pathKey}`)
-        }
+        const pathKey = pathId
+          ? resolveRegisteredPathKey(runtime.sheet, pathId)
+          : ''
         if (!pathKey && !model.value.characterPathId)
           return {revision: runtime.revision}
         const result = setCharacterPathBinding(model, {pathKey, orient})

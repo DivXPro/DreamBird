@@ -357,6 +357,26 @@ const FACADE_COMMANDS: ReadonlyArray<{
     command: 'characterPaths.unbind',
     args: {objectId: 'model:M'},
   },
+  {
+    path: 'characterPathClips.list',
+    command: 'characterPathClips.list',
+    args: {objectId: 'model:M'},
+  },
+  {
+    path: 'characterPathClips.insert',
+    command: 'characterPathClips.insert',
+    args: {objectId: 'model:M', pathId: 'path:P', startMs: 0, durationMs: 1000},
+  },
+  {
+    path: 'characterPathClips.update',
+    command: 'characterPathClips.update',
+    args: {objectId: 'model:M', clipId: 'clip', orient: null},
+  },
+  {
+    path: 'characterPathClips.remove',
+    command: 'characterPathClips.remove',
+    args: {objectId: 'model:M', clipId: 'clip'},
+  },
   {path: 'poses.session.listIkPoints', command: 'poses.session.listIkPoints'},
   {
     path: 'poses.session.setIkTarget',
@@ -600,6 +620,11 @@ const FACADE_COMMANDS: ReadonlyArray<{
   {path: 'sequence.getState', command: 'sequence.getState'},
   {path: 'sequence.play', command: 'sequence.play'},
   {path: 'sequence.pause', command: 'sequence.pause'},
+  {
+    path: 'sequence.seekFrame',
+    command: 'sequence.seekFrame',
+    args: {frame: 45},
+  },
   {path: 'sequence.seek', command: 'sequence.seek', args: {position: 1.5}},
   {
     path: 'sequence.setLength',

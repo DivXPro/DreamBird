@@ -38,6 +38,7 @@ import {registerCameraCommands} from './commands/cameras'
 import {registerAnchorCommands} from './commands/anchors'
 // Task 11:路径预设/控制点/编辑会话
 import {registerPathCommands} from './commands/paths'
+import {registerCharacterPathClipCommands} from './commands/characterPathClips'
 import {registerCharacterPathCommands} from './commands/characterPaths'
 // Task 12:视图 + UI + 项目导出
 import {registerViewCommands} from './commands/view'
@@ -85,6 +86,7 @@ export function registerAllAgentCommands(
   // Task 11
   registerPathCommands(registry, runtime)
   registerCharacterPathCommands(registry, runtime)
+  registerCharacterPathClipCommands(registry, runtime)
   // Task 12
   registerViewCommands(registry, runtime)
   registerViewRenderingCommands(registry, runtime)

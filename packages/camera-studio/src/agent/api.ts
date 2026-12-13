@@ -38,6 +38,7 @@ import type {AssetsApi} from './commands/assets'
 import type {PosesApi, PosesSessionApi} from './commands/poses'
 import type {AnimationsApi} from './commands/animations'
 import type {AnimationStripsApi} from './commands/animationStrips'
+import type {CharacterPathClipsApi} from './commands/characterPathClips'
 import type {CharacterPathsApi} from './commands/characterPaths'
 import type {PoseIkApi} from './commands/poseIk'
 import type {ViewRenderingApi} from './commands/viewRendering'
@@ -76,6 +77,7 @@ export type CameraStudioApi = {
   readonly poses: PosesApi & {readonly session: PosesSessionApi & PoseIkApi}
   readonly animations: AnimationsApi
   readonly animationStrips: AnimationStripsApi
+  readonly characterPathClips: CharacterPathClipsApi
   readonly characterPaths: CharacterPathsApi
   readonly cameras: CamerasApi
   readonly anchors: AnchorsApi
@@ -337,6 +339,12 @@ export function createCameraStudioApi(
       moveToTrack: (args) => invoke('animationStrips.moveToTrack', args),
       remove: (args) => invoke('animationStrips.remove', args),
     },
+    characterPathClips: {
+      list: (args) => invoke('characterPathClips.list', args),
+      insert: (args) => invoke('characterPathClips.insert', args),
+      update: (args) => invoke('characterPathClips.update', args),
+      remove: (args) => invoke('characterPathClips.remove', args),
+    },
     characterPaths: {
       get: (args) => invoke('characterPaths.get', args),
       bind: (args) => invoke('characterPaths.bind', args),
@@ -374,6 +382,7 @@ export function createCameraStudioApi(
       play: () => invoke('sequence.play', undefined),
       pause: () => invoke('sequence.pause', undefined),
       seek: (args) => invoke('sequence.seek', args),
+      seekFrame: (args) => invoke('sequence.seekFrame', args),
       setLength: (args) => invoke('sequence.setLength', args),
     },
     keyframes: {

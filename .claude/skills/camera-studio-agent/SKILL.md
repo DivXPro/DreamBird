@@ -1,6 +1,6 @@
 ---
 name: camera-studio-agent
-description: Use when an agent needs to inspect or operate a camera-studio scene through its HTTP API, including models, procedural low/mid-poly models, assets, poses, gestures, animation strips, character paths, Fullbody IK, manga viewport, camera view, locking a camera to the view, camera navigation, sequence keyframes, and exports.
+description: Use when an agent needs to inspect or operate a camera-studio scene through its HTTP API, including models, procedural low/mid-poly models, assets, poses, gestures, animation strips, timed character path clips, camera lenses, frame-accurate storyboard timing, Fullbody IK, manga viewport, camera view, locking a camera to the view, camera navigation, sequence keyframes, and exports.
 ---
 
 # Camera Studio Agent
@@ -21,9 +21,10 @@ Require `CAMERA_STUDIO_API_URL` and `CAMERA_STUDIO_TOKEN` from the deployer. The
 
 - Change a static object: `objects.update`.
 - Animate a property over time: `keyframes.set`.
-- Schedule an action on the timeline with `animationStrips.*`. Create a `bone` or `object` track, insert a clip at the requested time, and verify it with `animationStrips.list`. Use `animations.apply` for legacy object-level actions.
-- Drive a single path over HTTP with `characterPaths.bind` and keyframe `characterPathProgress` from 0 to 100.
-- For several timed paths or clip-specific orientation, give the operator the [Studio path track steps](references/workflows.md#8-character-paths). The HTTP path commands cover single-path bindings.
+- Read `sequence.getState` for the timeline fps and length. Use `sequence.seekFrame` for zero-based frames. Sequence positions and keyframes use seconds. Strip and path clip times use milliseconds.
+- Schedule a skeletal action with `animationStrips.insert` using a compatible `assetId` and `startMs`. Omit `trackId` for automatic placement. For an object transform strip use `objectChannels` and `sourceOutMs`. Check `animationStrips.list`. Reserve `animations.apply` for legacy object-level actions. See [Animation strips](references/workflows.md#7-animation-strips).
+- For timed movement, multiple paths or per-clip orientation use `characterPathClips.insert`, `update`, `list` and `remove`. For one path with keyframed progress use `characterPaths.bind` and `characterPathProgress` from 0 to 100. Check for existing clips first because they take playback precedence. See [Character paths](references/workflows.md#8-character-paths).
+- For a DreamLoom shot, set the project camera lens through `objects.update` with numeric millimetres and an explicit `sensorFit`. Follow [Storyboard timing and lenses](references/workflows.md#8a-storyboard-timing-and-lenses).
 - Match body poses and hand gestures to the humanoid model's rig. Studio exposes default pose and gesture controls on humanoid models.
 - Check a seated character with `geometry.measureSeatContact` using `characterId` and `seatId` from the snapshot. The signed world-Y distance is in scene units; negative means sampled penetration, positive means a gap. `no_surface` is inconclusive. The tool estimates the seat from the most widely supported upward-facing height on the chair and samples hips-weighted skinned vertices. Unusual shapes or broad bases may select another surface; inspect the returned points, verify visually, and recheck after each pose or timeline change.
 - Edit Fullbody IK: start a pose session, list its control points, set a world-space target, then commit or cancel.

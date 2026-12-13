@@ -65,6 +65,10 @@ const libraryEntrySchema: JsonSchema = {
     kind: {enum: ENTRY_KINDS},
     name: {type: 'string'},
     rig: {type: 'string'},
+    duration: {
+      type: 'number',
+      description: '动画素材时长（秒），为 0 时插入片段会解析实际时长',
+    },
     createdAt: {type: 'number'},
   },
   required: ['id', 'kind', 'name'],

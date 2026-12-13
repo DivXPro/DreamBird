@@ -131,11 +131,12 @@ const COMMAND_NAMES = [
   'sequence.play',
   'sequence.pause',
   'sequence.seek',
+  'sequence.seekFrame',
   'sequence.setLength',
 ] as const
 
 describe('sequence 命令注册', () => {
-  test('五个命令全部注册', () => {
+  test('时间轴命令全部注册', () => {
     const {registry} = setup()
     for (const name of COMMAND_NAMES) {
       expect(registry.has(name)).toBe(true)
@@ -152,7 +153,12 @@ describe('sequence 命令注册', () => {
       stateDomain: 'session',
       undoable: 'none',
     })
-    for (const name of ['sequence.play', 'sequence.pause', 'sequence.seek']) {
+    for (const name of [
+      'sequence.play',
+      'sequence.pause',
+      'sequence.seek',
+      'sequence.seekFrame',
+    ]) {
       expect(described.get(name)).toMatchObject({
         kind: 'mutation',
         stateDomain: 'session',
@@ -176,7 +182,14 @@ describe('sequence.getState', () => {
 
     const result = await registry.execute('sequence.getState', {}, ctx())
 
-    expect(result).toEqual({playing: false, position: 2.5, length: 10})
+    expect(result).toEqual({
+      playing: false,
+      position: 2.5,
+      length: 10,
+      fps: 30,
+      currentFrame: 75,
+      totalFrames: 300,
+    })
   })
 })
 
@@ -217,7 +230,14 @@ describe('sequence.play', () => {
     resolvePlay(true)
     const result = await pending
 
-    expect(result).toEqual({playing: false, position: 0, length: 10})
+    expect(result).toEqual({
+      playing: false,
+      position: 0,
+      length: 10,
+      fps: 30,
+      currentFrame: 0,
+      totalFrames: 300,
+    })
   })
 })
 
@@ -229,7 +249,14 @@ describe('sequence.pause', () => {
     const result = await registry.execute('sequence.pause', {}, ctx())
 
     expect(pauseSpy).toHaveBeenCalledTimes(1)
-    expect(result).toEqual({playing: false, position: 0, length: 10})
+    expect(result).toEqual({
+      playing: false,
+      position: 0,
+      length: 10,
+      fps: 30,
+      currentFrame: 0,
+      totalFrames: 300,
+    })
   })
 })
 
@@ -245,7 +272,14 @@ describe('sequence.seek', () => {
     )
 
     expect(snapSpy).not.toHaveBeenCalled()
-    expect(result).toEqual({playing: false, position: 1.234, length: 10})
+    expect(result).toEqual({
+      playing: false,
+      position: 1.234,
+      length: 10,
+      fps: 30,
+      currentFrame: 37,
+      totalFrames: 300,
+    })
   })
 
   test('snap:true 先 closestGridPosition 吸附再写 position', async () => {

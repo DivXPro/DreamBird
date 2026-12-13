@@ -307,24 +307,50 @@ The bridge deduplicates by requestId: the retry returns the original result inst
 
 ## 7. Animation strips
 
-Use `animationStrips.createTrack` with the model ID and `kind: "bone"` or `"object"`. For `animationStrips.insert`, use the returned track ID and a same-rig animation `assetId` on a bone track. On an object track, supply an `objectChannels` array of transform channels instead. Send `startMs`, `sourceInMs`, `sourceOutMs`, and optional `repeat`. Resolve strip IDs and verify effects with `animationStrips.list`. Use `updateTiming` for trim or scene-time moves and `moveToTrack` for moves between tracks of the same kind. Removing a track removes its strips.
+Read `sequence.getState`, `animationStrips.list` for the model, and `assets.list` with `{"kind":"animation"}`. Match the model rig. Asset `duration` is in seconds. A missing or zero duration is resolved from the asset on insertion. Replace placeholders below with IDs from those reads. Use the current `expectedRevision` on project writes when coordinating with another editor.
 
-In Studio, select a model and choose **Add clip** from its context menu. Choosing an action in the library inserts a clip at the playhead, snapped to the timeline grid. To choose a track and customize timing, use **Add track → Add bone action track**, then click the track's **Add clip** button. The dialog defaults to the playhead. Select the resulting clip to inspect its timing, and scrub inside the clip to verify playback.
+```bash
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call animationStrips.insert '{"objectId":"<model:...>","assetId":"<animation asset ID>","startMs":0,"repeat":2}'
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call animationStrips.insert '{"objectId":"<model:...>","objectChannels":["quaternion"],"startMs":0,"sourceOutMs":1000}'
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call animationStrips.list '{"objectId":"<model:...>"}'
+```
 
-The model row's **Add track** menu also includes the available animation track types and **Add path clip**. In the property timeline, right-click a folder row and choose **Remove from timeline** to remove its child property tracks while keeping their values at the current playhead.
+- For a bone strip supply `assetId`. The source range defaults to the full action. For an object strip supply a nonempty subset of `position`, `quaternion` and `scale` in `objectChannels`, plus `sourceOutMs`. Its source starts at zero by default. Selecting channels creates the strip. To animate an object's own properties over time use [keyframes](#4-sequence-length-and-keyframes).
+- Omit `trackId` to reuse the first available track of the same kind or create one in the same undo step. To choose a track explicitly, use an ID from `list` or `createTrack` with kind `bone` or `object`. Verify the returned `trackId`, `stripId`, `startMs` and `endMs`.
+- The end is `startMs + (sourceOutMs - sourceInMs) * repeat`. Repeat is a positive integer and defaults to one on insert. For `updateTiming` pass the model ID, strip ID and all three time fields. Omit `repeat` to preserve it. `moveToTrack` retains timing and requires the same track kind. `removeTrack` deletes every strip on that track.
+- Adjacent ranges may touch. Overlaps within a track or on the same channel across tracks are rejected. All bone strips share one channel. On conflict read the tracks again and adjust the timing or channels. Keep the end inside the sequence.
+- Studio's **Add** menu offers **Add action strip**, **Add transform strip** and **Add path clip**. Selecting an action from the library places it at the snapped playhead. The bone track's **Add action strip** button opens a searchable picker with animation pack filters and a timing form. Selecting a strip displays its properties in the sidebar. **Clear property animation** on a property group removes its child tracks and retains the evaluated values at the playhead. Use the API commands above for automation.
 
 ## 8. Character paths
 
-**Single path over HTTP.** Find the typed model and path IDs in the scene snapshot. Call `characterPaths.bind` with `{objectId, pathId}` and verify `characterPaths.get` reports `active`. The optional `orient` flag controls path-facing on humanoid models. Use `keyframes.set` on `["characterPathProgress"]` with time in seconds and a value from 0 to 100. Use `characterPaths.unbind` to detach while retaining the progress keyframes.
+For one continuous binding with a custom speed curve, call `characterPaths.bind` with `{objectId, pathId, orient}`, then keyframe `["characterPathProgress"]` in percent from 0 to 100 using seconds. Check `characterPaths.get`. Unbinding retains the progress keyframes.
 
-**Timed path clips in Studio.** Give the operator these steps when a model needs to travel along several paths.
+For timed segments use typed model and path IDs from `scene.getSnapshot` or `paths.createPreset`. The following four-second example holds the first endpoint for two seconds. Choose paths that join spatially if the movement must be continuous.
 
-1. Select the model, then choose **Add track → Add path clip** from its timeline row. For later clips, use **Add path clip** on the path track.
-2. In the modal, choose **Scene path** and enter **Start (s)** and **Duration (s)**. Keep each clip within the sequence and schedule clips without overlaps. During a gap, the model holds the previous clip's endpoint until the next clip begins.
-3. For humanoid models, set **Path orientation** on the model and choose the clip's **Orientation** in the modal. **Inherit model setting** displays the current default and uses it at playback. **Orient along path** makes that clip face along its path. **Use model rotation** uses the model's own rotation for that clip. For example, set clip A to follow its path and clip B to use model rotation.
-4. Scrub inside both clips and across the gap to verify the motion. Double-click a clip to reopen its settings.
+```bash
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call characterPathClips.insert '{"objectId":"<model:...>","pathId":"<path:A>","startMs":0,"durationMs":1000,"orient":true}'
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call characterPathClips.insert '{"objectId":"<model:...>","pathId":"<path:B>","startMs":3000,"durationMs":1000,"orient":false}'
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call characterPathClips.list '{"objectId":"<model:...>"}'
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call characterPathClips.update '{"objectId":"<model:...>","clipId":"<second clip ID>","orient":null}'
+```
 
-Path clips take precedence over the single-path binding during playback. The HTTP schema exposes `characterPaths.get`, `characterPaths.bind`, and `characterPaths.unbind` for the single-path binding. `characterPathClips` is owned by the Studio path track editor. Use the path clip modal for edits, including orientation overrides.
+Use `true` for tangent orientation on a supported humanoid, `false` to use the model rotation, and `null` to inherit its setting. On update omitted fields keep their values. A change to `startMs` alone keeps the duration. A deleted path returns `pathId: null` even if its name is reused. Select a replacement with `update` and an explicit `pathId`, or call `characterPathClips.remove` with the model and clip IDs.
+
+Clips take precedence over a single binding. Keep durations positive and intervals disjoint and within the sequence. Read back `characterPathClips.list` and check the start, gap and final movement. Use the dedicated commands for both kinds of clips. The underlying serialized fields are protected.
+
+## 8a. Storyboard timing and lenses
+
+1. Read `sequence.getState` for `fps`, `currentFrame`, `totalFrames`, `position` and `length`. Frame numbers start at zero. For a source frame index N use `N / sourceFps` seconds or `N * 1000 / sourceFps` milliseconds. Convert one-based storyboard frames to zero-based indices first. Compute adjacent boundaries from absolute frame indices to avoid accumulated rounding. Extend the sequence with `sequence.setLength` if the requested shot needs it.
+2. Resolve the camera ID and inspect `objects.get`. Convert a storyboard lens such as `50 mm` to the number `50`. Set the static camera parameters together.
+
+```bash
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call objects.update '{"objectId":"<camera:...>","props":{"sensorFit":"HORIZONTAL","focalLength":50,"sensorWidth":36,"sensorHeight":24,"near":0.1,"far":100,"zoom":1}}'
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call objects.get '{"objectId":"<camera:...>"}'
+```
+
+   Focal length and sensor dimensions use millimetres with a minimum of 1. `HORIZONTAL` uses sensor width and `VERTICAL` uses height. `AUTO` fits the width value to the longer image dimension. `FOV` uses the vertical `fov` in degrees and ignores physical lens settings. Keep `0 < near < far` in scene units. Zoom above 1 narrows the view. For an animated focal length insert `keyframes.set` values at `["focalLength"]` in a physical fit mode.
+3. Place compatible actions and timed paths as in sections 7 and 8. Use `keyframes.set` for individual animated properties. Read the tracks and clips back before previewing.
+4. Use `sequence.seekFrame` with a nonnegative integer `frame` on the project grid, or `sequence.seek` with `position` in seconds for source times between project frames. Both pause playback. The sequence endpoint is reachable and later times clamp to it. For a 30 fps, four-second shot, inspect frames 0, 30, 90 and 119. Verify the returned position, camera properties and a still from the chosen camera at the same time using `exports.captureStill` with `cameraId` and `timeMs`. Wait for the job before inspecting the result.
 
 ## 9. Fullbody IK
 

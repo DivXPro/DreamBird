@@ -112,6 +112,7 @@ export type {SequenceApi, SequenceState} from './agent/commands/sequence'
 export type {KeyframesApi, KeyframeInfo} from './agent/commands/keyframes'
 export type {HistoryApi} from './agent/commands/history'
 export type {ViewApi, ViewState} from './agent/commands/view'
+export type {CharacterPathClipsApi} from './agent/commands/characterPathClips'
 export type {AnimationStripsApi} from './agent/commands/animationStrips'
 export type {
   AnimationTrack,
