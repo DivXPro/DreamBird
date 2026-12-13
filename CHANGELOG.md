@@ -1,5 +1,9 @@
 # Theatre.js changelog
 
+## 1.9.13
+
+- Camera Studio 接入 threeIK 0.3.0，使用 Rust 编译的 WebAssembly 加速全身和局部 IK 求解。WebAssembly 不可用或骨架存在非均匀缩放时，自动切换到 TypeScript 求解器。
+
 ## 1.9.12
 
 - Camera Studio 支持从空白路径开始绘制，也可继续使用运镜预设。控制点支持直接拖动、右键细分路径段，在右侧属性面板可调整手柄、倾斜角和时间绑定。缩放视图时，路径线宽、控制点和方向标记保持固定的屏幕尺寸。
