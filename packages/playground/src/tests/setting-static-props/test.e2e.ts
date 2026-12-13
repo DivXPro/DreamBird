@@ -29,9 +29,9 @@ test.describe('setting-static-props', () => {
     await expect(positionX).toHaveCSS('font-variant-numeric', 'tabular-nums')
     const field = detailPanel.locator('[data-axis="x"]').locator('..')
     await positionX.hover()
-    await expect(field).toHaveCSS('border-color', 'rgba(0, 0, 0, 0)')
+    await expect(field).toHaveCSS('outline-style', 'none')
     await positionX.focus()
-    await expect(field).not.toHaveCSS('border-color', 'rgba(0, 0, 0, 0)')
+    await expect(field).toHaveCSS('outline-style', 'solid')
     await positionX.blur()
     await expect(
       detailPanel.getByRole('textbox', {name: 'position Y', exact: true}),
@@ -55,6 +55,33 @@ test.describe('setting-static-props', () => {
     await expect(detailPanel.getByText('X', {exact: true})).toBeVisible()
     await expect(detailPanel.getByRole('textbox')).toHaveCount(2)
     await expect(leafKeyframes).toHaveCount(2)
+  })
+
+  test('drags a number from the axis label, field edge and value', async ({
+    page,
+  }) => {
+    await page.goto('./tests/setting-static-props/?selectObject')
+    const panel = page.getByTestId('DetailPanel-Object')
+    const axis = panel.locator('[data-axis="x"]')
+    const field = axis.locator('..')
+    const input = field.getByRole('textbox')
+    await expect(input).toBeVisible()
+    const label = await axis.boundingBox()
+    const box = await field.boundingBox()
+    if (!label || !box) throw new Error('Missing position X field')
+
+    for (const [x, y] of [
+      [label.x + label.width / 2, label.y + label.height / 2],
+      [box.x + box.width / 2, Math.ceil(box.y)],
+      [box.x + box.width - 12, box.y + box.height / 2],
+    ]) {
+      const before = await input.inputValue()
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x - 24, y, {steps: 5})
+      await page.mouse.up()
+      await expect(input).not.toHaveValue(before)
+    }
   })
 
   test('adds a property track and toggles its keyframe with the keyboard', async ({

@@ -25,7 +25,7 @@ const Container = styled.div`
 
   &:after {
     position: absolute;
-    inset: 1px 0 2px;
+    inset: 0;
     display: block;
     content: ' ';
     background-color: transparent;
@@ -38,7 +38,7 @@ const Container = styled.div`
   &:hover:after,
   &.dragging:after,
   &.editingViaKeyboard:after {
-    background-color: var(--theatre-ui-input, #10101042);
+    background-color: var(--theatre-ui-hover, #ffffff14);
   }
 
   &.dragging:after,
@@ -48,17 +48,18 @@ const Container = styled.div`
 `
 
 const Input = styled.input`
+  box-sizing: border-box;
   background: transparent;
   border: 1px solid transparent;
   color: var(--theatre-ui-text, rgba(255, 255, 255, 0.9));
-  padding: 1px 6px;
+  padding: 0 6px;
   font: inherit;
   font-variant-numeric: tabular-nums;
   outline: none;
   cursor: ew-resize;
   text-align: left;
   width: 100%;
-  height: calc(100% - 4px);
+  height: 100%;
   border-radius: 2px;
 
   &:focus,
@@ -69,7 +70,7 @@ const Input = styled.input`
 
 const FillIndicator = styled.div`
   position: absolute;
-  inset: 3px 2px 4px;
+  inset: 0;
   transform: scale(var(--percentage), 1);
   transform-origin: top left;
   background-color: var(--theatre-ui-selected, #2d5561);
@@ -80,10 +81,6 @@ const FillIndicator = styled.div`
   ${Container}.dragging &, ${Container}.noFocus:hover & {
     background-color: var(--theatre-ui-selected-border, #338198);
   }
-`
-
-const DragWrap = styled.div`
-  display: contents;
 `
 
 type IState_NoFocus = {
@@ -424,8 +421,11 @@ const BasicNumberInput: React.FC<{
   })
 
   return (
-    <Container className={propsA.className + ' ' + stateRef.current.mode}>
-      <DragWrap ref={setDragNode}>{theInput}</DragWrap>
+    <Container
+      ref={setDragNode}
+      className={propsA.className + ' ' + stateRef.current.mode}
+    >
+      {theInput}
       {fillIndicator}
     </Container>
   )

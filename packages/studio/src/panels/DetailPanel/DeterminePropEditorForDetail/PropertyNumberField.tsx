@@ -2,39 +2,54 @@ import React from 'react'
 import styled from 'styled-components'
 
 const Field = styled.div`
+  position: relative;
   display: flex;
   align-items: center;
   box-sizing: border-box;
-  gap: 3px;
   flex: 1;
   min-width: 0;
-  min-height: 30px;
-  padding: 1px 4px;
-  border: 1px solid transparent;
+  height: 30px;
+  overflow: hidden;
   border-radius: 5px;
   background: color-mix(
     in srgb,
     var(--theatre-input-bg),
-    var(--theatre-text-primary) 5%
+    var(--theatre-text-primary) var(--field-tint, 5%)
   );
 
+  &:hover:not(:has(input:disabled)),
+  &:focus-within,
+  &:has(.dragging) {
+    --field-tint: 12%;
+  }
+
   &:focus-within {
-    border-color: var(--theatre-accent);
+    outline: 1px solid var(--theatre-accent);
+    outline-offset: -1px;
   }
 
   > div {
     min-width: 0;
   }
+  > div::after {
+    content: none;
+  }
   input {
     font-variant-numeric: tabular-nums;
     min-width: 0;
-    padding-inline: 3px;
+    padding-inline: 8px;
     text-align: right;
+  }
+  &:has([data-axis]) input {
+    padding-inline-start: 24px;
   }
 `
 
 const Axis = styled.span`
-  flex: none;
+  position: absolute;
+  left: 5px;
+  z-index: 1;
+  pointer-events: none;
   min-width: 13px;
   text-align: center;
   color: var(--theatre-text-muted);
