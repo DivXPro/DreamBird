@@ -1,5 +1,10 @@
 # Theatre.js changelog
 
+## 1.9.14
+
+- Camera Studio 使用 BVH 加速静态网格拾取，大型网格在 Web Worker 中构建索引。构建期间仍可选取模型。蒙皮网格复用拾取边界，减少重复计算。
+- 场景变换更新跳过未变化的模型子树。对象和骨骼动画共享同一帧的轨道数据，使用索引加速关键帧、动画片段和角色路径查找。
+
 ## 1.9.13
 
 - Camera Studio 接入 threeIK 0.3.0，使用 Rust 编译的 WebAssembly 加速全身和局部 IK 求解。WebAssembly 不可用或骨架存在非均匀缩放时，自动切换到 TypeScript 求解器。
