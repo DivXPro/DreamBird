@@ -1,0 +1,145 @@
+import type {JsonSchema} from '../types'
+import {requireKnownFields, requireString} from '../validation'
+import {AgentApiError} from '../errors'
+import type {ActionEditorChannelRef} from '../../actionEditor/keys'
+import {
+  isQuaternion,
+  isXYZ,
+  copyQuaternion,
+  copyXYZ,
+} from '../../actionEditor/keys'
+
+const string = {type: 'string', minLength: 1}
+const number = {type: 'number'}
+const time = {
+  type: 'number',
+  minimum: 0,
+  description: '源动作局部时间（毫秒），上限为 durationMs，所有循环共用',
+}
+const xyz = {x: number, y: number, z: number}
+const quaternion = {...xyz, w: number}
+function shape(
+  properties: Record<string, JsonSchema>,
+  required = Object.keys(properties),
+): JsonSchema {
+  return {type: 'object', properties, required, additionalProperties: false}
+}
+const bone = {
+  position: shape(xyz),
+  quaternion: shape(quaternion),
+  scale: shape(xyz),
+}
+const boneRef = {kind: {enum: ['bone']}, boneName: string}
+const objectRef = {kind: {enum: ['position', 'quaternion', 'scale']}}
+const channel = {oneOf: [shape(objectRef), shape(boneRef)]}
+const value = {oneOf: [shape(xyz), shape(quaternion), shape(bone)]}
+const target = {objectId: string, stripId: string}
+const identity = {stripId: string, actionId: {oneOf: [string, {type: 'null'}]}}
+const assignments = [
+  {channel: {kind: {enum: ['position', 'scale']}}, value: shape(xyz)},
+  {channel: {kind: {enum: ['quaternion']}}, value: shape(quaternion)},
+  {channel: boneRef, value: shape(bone)},
+]
+export const getInput: JsonSchema = {
+  ...shape({...target, channel, timeMs: time}, Object.keys(target)),
+  not: {required: ['timeMs'], not: {required: ['channel']}},
+}
+export const getOutput = shape(
+  {
+    ...identity,
+    durationMs: number,
+    sourceInMs: number,
+    sourceOutMs: number,
+    referenceCount: {type: 'integer'},
+    canApplyToAll: {type: 'boolean'},
+    availableChannels: {type: 'array', items: channel},
+    channels: {
+      type: 'array',
+      description: '省略 channel 时仅列出已编辑通道，指定骨骼时包含源关键帧',
+      items: {
+        oneOf: assignments.map(({channel, value}) =>
+          shape({
+            ...channel,
+            keys: {type: 'array', items: shape({timeMs: time, value})},
+          }),
+        ),
+      },
+    },
+    sample: value,
+  },
+  [
+    ...Object.keys(identity),
+    'durationMs',
+    'sourceInMs',
+    'sourceOutMs',
+    'referenceCount',
+    'canApplyToAll',
+    'availableChannels',
+    'channels',
+  ],
+)
+export const editOutput = shape({...identity, revision: number})
+const editFields = {
+  ...target,
+  channel,
+  timeMs: time,
+  scope: {
+    enum: ['strip', 'all'],
+    description: '默认 strip，仅编辑当前片段。all 更新引用同一动作的全部片段',
+  },
+  expectedRevision: number,
+}
+const required = [...Object.keys(target), 'channel', 'timeMs']
+export const edits = {
+  setKeyframe: {
+    ...shape(
+      {...editFields, channel: {type: 'object'}, value: {type: 'object'}},
+      [...required, 'value'],
+    ),
+    oneOf: assignments.map(({channel, value}) => ({
+      properties: {channel: shape(channel), value},
+    })),
+  },
+  moveKeyframe: shape({...editFields, toTimeMs: time}, [
+    ...required,
+    'toTimeMs',
+  ]),
+  deleteKeyframe: shape(editFields, required),
+}
+export function readChannel(input: unknown): ActionEditorChannelRef {
+  const args = requireKnownFields(input, boneRef)
+  const {kind} = args
+  if (kind === 'bone') return {kind, boneName: requireString(args, 'boneName')}
+  requireKnownFields(args, objectRef)
+  if (kind === 'position' || kind === 'scale' || kind === 'quaternion')
+    return {kind}
+  throw new AgentApiError('INVALID_ARGUMENT', '动作通道无效')
+}
+function readXYZ(input: unknown) {
+  const vector = requireKnownFields(input, xyz)
+  if (!isXYZ(vector))
+    throw new AgentApiError(
+      'INVALID_ARGUMENT',
+      '位置和缩放须包含有限数值 x、y、z',
+    )
+  return copyXYZ(vector)
+}
+function readQuaternion(input: unknown) {
+  const vector = requireKnownFields(input, quaternion)
+  if (!isQuaternion(vector))
+    throw new AgentApiError(
+      'INVALID_ARGUMENT',
+      '四元数须包含有限数值 x、y、z、w，且长度大于零',
+    )
+  return copyQuaternion(vector)
+}
+export function readValue(channel: ActionEditorChannelRef, input: unknown) {
+  if (channel.kind === 'quaternion') return readQuaternion(input)
+  if (channel.kind !== 'bone') return readXYZ(input)
+  const transform = requireKnownFields(input, bone)
+  return {
+    position: readXYZ(transform.position),
+    quaternion: readQuaternion(transform.quaternion),
+    scale: readXYZ(transform.scale),
+  }
+}

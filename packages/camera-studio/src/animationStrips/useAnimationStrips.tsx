@@ -1,6 +1,5 @@
 import {getStudioSync, onChange, val} from '@dreamerbird/core'
 import type {ISheetObject} from '@dreamerbird/core'
-import {privateAPI} from '@dreamerbird/core/camera-studio'
 import {useVal} from '@dreamerbird/react'
 import {
   getSequenceEditorView,
@@ -9,16 +8,21 @@ import {
   type AdditionalSequenceRow,
 } from '@dreamerbird/studio/camera-studio'
 import {translate} from '@dreamerbird/studio/i18n'
-import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type {Group, AnimationClip} from 'three'
 import {
   ActionEditorInspector,
   ActionEditorTimeline,
   type ActionEditorProps,
 } from '../actionEditor/ActionEditor'
-import {createActionEditorSession} from '../actionEditor/session'
 import type {ActionEditorSession} from '../actionEditor/session'
-import type {ActionEditorValues} from '../actionEditor/keys'
 import {useCancelUserEdit, useProjectUserEditing} from '../projectUserEditing'
 import {AgentApiError} from '../agent/errors'
 import {animationClipForModel} from '../assetLibrary/animationClipForModel'
@@ -34,13 +38,12 @@ import {
   usePoseSession,
 } from '../poseMode/poseSession'
 import {resolveControlSpec} from '../poseMode/controlSpec'
+import {sampleObjectActions, toBonePose} from './actionSampling'
 import {
-  readBoneTransform,
-  readRootTransform,
-  sampleObjectActions,
-  sourceBoneKeyTimes,
-  toBonePose,
-} from './actionSampling'
+  createStripActionSession,
+  readActionStrip,
+  registerActionSessionSource,
+} from './actionSession'
 import {
   AnimationStripHeader,
   AddAnimationTrackControl,
@@ -48,7 +51,6 @@ import {
   AnimationStripToolbar,
   AnimationStripTrack,
 } from './AnimationStripRow'
-import {composePose} from './composer'
 import {beginActionDraftPose} from './actionPose'
 import {
   getAnimationStripSnapshot,
@@ -56,20 +58,17 @@ import {
 } from './exportSession'
 import type {AnimationStripSnapshot} from './exportSession'
 import {
-  editableActionFor,
   findAnimationStrip,
   hasSkeletalStripLayer,
   inlineObjectActionId,
   objectChannelsFor,
   parseAnimationTracks,
-  sourceTimeAt,
   stripEndMs,
   stripsInRange,
 } from './model'
 import type {AnimationStrip} from './model'
 import {hasRootTravel} from './rootTravel'
 import {applyAnimationStripFrame, createStripSampler} from './sampler'
-import {commitAnimationAction} from './storage'
 import type {AnimationTracksObject} from './storage'
 import {
   animationObjectAddressKey,
@@ -170,9 +169,12 @@ export function useAnimationStrips(
   }, [object, followsPlayhead, invalidate])
   const previousSampler = useRef<typeof sampler | null>(null)
   const [editorError, setEditorError] = useState('')
-  const editorRef = useRef<ActionEditorSession | null>(null)
+  const editorRef = useRef<{
+    strip: AnimationStrip
+    session: ActionEditorSession
+  } | null>(null)
   const cancelEditor = useCallback(() => {
-    editorRef.current?.cancel()
+    editorRef.current?.session.cancel()
     setEditorError('')
   }, [])
   useCancelUserEdit(editing, cancelEditor)
@@ -266,13 +268,32 @@ export function useAnimationStrips(
     }
   }, [invalidate, instance, modelRig, resources, sampler])
 
+  useLayoutEffect(() => {
+    if (!object) return
+    return registerActionSessionSource(object, {
+      sampler,
+      load,
+      getClip: (assetId) => {
+        const resource = resources.get(assetId)
+        if (resource?.status === 'ready') return resource
+      },
+      isEditing: (stripId, sharedActionId) => {
+        const current = editorRef.current?.strip
+        return (
+          current?.id === stripId ||
+          (sharedActionId !== undefined && current?.actionId === sharedActionId)
+        )
+      },
+    })
+  }, [object, load, resources, sampler])
+
   useEffect(() => () => sampler.dispose(), [sampler])
   useEffect(() => () => resources.clear(), [resources])
   useEffect(
     () => () => {
       const editor = editorRef.current
       editorRef.current = null
-      editor?.cancel()
+      editor?.session.cancel()
     },
     [object],
   )
@@ -310,14 +331,12 @@ export function useAnimationStrips(
     const canApply = editing.guard()
     const sequence = object.sheet.sequence
     if (getSequenceEditorView(sequence)) return
-    const latest = readState()
-    if (latest.kind !== 'tracks') return
-    const found = findAnimationStrip(latest.document, strip.id)
+    const found = readActionStrip(object, strip.id)
     if (!found) return
     const isObject = found.track.kind === 'object'
-    const resource = resources.get(strip.assetId)
-    const clip = resource?.status === 'ready' ? resource.clip : undefined
-    if (!isObject && !clip) {
+    const resource = isObject ? undefined : resources.get(found.strip.assetId)
+    const ready = resource?.status === 'ready' ? resource : undefined
+    if (!isObject && !ready) {
       setEditorError(
         translate(
           resource?.status === 'error'
@@ -328,86 +347,18 @@ export function useAnimationStrips(
       return
     }
     setEditorError('')
-    const sceneTimeMs = sequence.position * 1000
-    const fps = privateAPI(sequence).subUnitsPerUnit
-    const current = editableActionFor(latest.document, found.strip)
-    const durationMs = clip
-      ? clip.duration * 1000
-      : strip.sourceDurationMs ?? strip.sourceOutMs
-    const values = object.value as ISheetObject<any>['value']
-    const root = readRootTransform(values)
-    const onFrameGrid = (timeMs: number) => {
-      const frameMs = (Math.round((timeMs * fps) / 1000) * 1000) / fps
-      return Math.abs(frameMs - timeMs) < 0.001
-        ? Math.min(durationMs, frameMs)
-        : timeMs
-    }
-    const sample = (localTimeMs: number): ActionEditorValues => {
-      if (!clip) return {object: root, bones: {}}
-      const sampled = composePose(sampler.bindPose, [
-        {pose: sampler.sample(clip, localTimeMs / 1000), weight: 1},
-      ])
-      return {
-        object: {},
-        bones: Object.fromEntries(
-          [...sampled].map(([name, transform]) => [
-            name,
-            readBoneTransform(transform),
-          ]),
-        ),
-      }
-    }
-    const poseEditing = Boolean(clip && resolveControlSpec(instance))
-    const session = createActionEditorSession({
-      strip: found.strip,
-      durationMs,
-      sceneTimeMs,
-      sourceTimeAt: (timeMs) => {
-        const source = sourceTimeAt(found.strip, timeMs)
-        return source == null ? source : onFrameGrid(source)
-      },
-      channels: current?.channels ?? [],
-      objectChannels: isObject ? objectChannelsFor(found.strip) : [],
-      boneNames: isObject ? [] : [...sampler.bindPose.keys()],
-      sample,
-      seedBoneKeys: clip
-        ? (boneName) =>
-            sourceBoneKeyTimes(clip, boneName)
-              .filter((timeMs) => timeMs <= durationMs)
-              .map((timeMs) => ({
-                timeMs: onFrameGrid(timeMs),
-                value: sample(timeMs).bones[boneName]!,
-              }))
-        : undefined,
-      name: isObject
-        ? translate('pg.strips.objectAction')
-        : resource?.status === 'ready'
-          ? resource.name || resource.clip.name
-          : undefined,
-      framesPerSecond: fps,
-      sourcePoseKeyTimes: clip?.tracks.flatMap((track) =>
-        Array.from(track.times, (seconds) => onFrameGrid(seconds * 1000)),
-      ),
-      referenceCount: current
-        ? latest.document.tracks.reduce(
-            (count, track) =>
-              count +
-              track.strips.filter(
-                (candidate) => candidate.actionId === current.id,
-              ).length,
-            0,
-          )
-        : 1,
-      onApply: (commit) => {
-        if (canApply())
-          commitAnimationAction(object, found.strip, commit, durationMs)
-      },
+    const poseEditing = Boolean(ready && resolveControlSpec(instance))
+    const session = createStripActionSession({
+      object,
+      found,
+      skeletalSource: ready && {...ready, sampler},
+      canApply,
       onClose: () => {
         const pose = getPoseSession()
         if (pose?.key === placementKey && pose.target === 'draft')
           requestPoseCancel()
-        sequence.position = sceneTimeMs / 1000
-        if (editorRef.current === session && !editing.readOnly) {
+        sequence.position = session.getSnapshot().entry.sceneTimeMs / 1000
+        if (editorRef.current?.session === session && !editing.readOnly) {
           const current = readState()
           if (
             current.kind === 'tracks' &&
@@ -455,7 +406,7 @@ export function useAnimationStrips(
     })
     if (!closeView) return
     sequence.pause()
-    editorRef.current = session
+    editorRef.current = {strip: found.strip, session}
     const unsubscribe = session.subscribe(invalidate)
     invalidate()
   }
@@ -684,13 +635,13 @@ export function useAnimationStrips(
     state,
     pathConflict: readPathConflict,
     enterActionPose() {
-      const action = editorRef.current
+      const action = editorRef.current?.session
       if (editing.readOnly || !action?.boneNames.length) return false
       return beginActionDraftPose(placementKey, action, sampler, invalidate)
     },
     sampleObjectAt(timeMs: number, exporting: boolean) {
-      if (!exporting && editorRef.current?.objectChannels.length) {
-        const editor = editorRef.current
+      const editor = editorRef.current?.session
+      if (!exporting && editor?.objectChannels.length) {
         const values = editor.getSnapshot().values.object
         return {
           position: editor.objectChannels.includes('position')
@@ -709,7 +660,7 @@ export function useAnimationStrips(
       return sampleObjectActions(snapshot?.state ?? readState(), timeMs)
     },
     previewBones() {
-      const action = editorRef.current
+      const action = editorRef.current?.session
       if (!action?.boneNames.length) return false
       sampler.applyPose(toBonePose(action.getSnapshot().values.bones))
       return true

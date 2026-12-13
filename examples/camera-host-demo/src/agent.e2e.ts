@@ -654,6 +654,73 @@ test.describe('agent http bridge e2e', () => {
       expect(await listed()).toEqual([])
       await mustCommand('history.redo', {})
       expect(await listed()).toEqual(beforeConflict)
+      const boneChannel = {kind: 'bone', boneName: 'mixamorigHips'}
+      const boneAction = (
+        await mustCommand('actions.get', {
+          objectId,
+          stripId: automatic.stripId,
+          channel: boneChannel,
+        })
+      ).result
+      expect(boneAction).toMatchObject({
+        stripId: automatic.stripId,
+        durationMs: 500,
+        availableChannels: expect.arrayContaining([boneChannel]),
+        channels: [
+          expect.objectContaining({
+            ...boneChannel,
+            keys: [
+              expect.objectContaining({timeMs: 0}),
+              expect.objectContaining({timeMs: 500}),
+            ],
+          }),
+        ],
+      })
+      const missingBone = await callCommand('actions.get', {
+        objectId,
+        stripId: automatic.stripId,
+        channel: {kind: 'bone', boneName: 'unknown-bone'},
+      })
+      expect(missingBone.body.error.code).toBe('INVALID_ARGUMENT')
+      const boneKeys = boneAction.channels[0].keys
+      expect(boneKeys[0].value.position.y).toBeCloseTo(0)
+      expect(boneKeys[1].value.position.y).toBeCloseTo(0.25)
+      const boneEdit = (
+        await mustCommand('actions.setKeyframe', {
+          objectId,
+          stripId: automatic.stripId,
+          channel: boneChannel,
+          timeMs: 250,
+          value: boneKeys[0].value,
+        })
+      ).result
+      expect(boneEdit).toMatchObject({
+        revision: expect.any(Number),
+        actionId: expect.any(String),
+        stripId: automatic.stripId,
+      })
+      const editedBone = (
+        await mustCommand('actions.get', {
+          objectId,
+          stripId: automatic.stripId,
+          channel: boneChannel,
+        })
+      ).result
+      expect(
+        editedBone.channels[0].keys.map((key: {timeMs: number}) => key.timeMs),
+      ).toEqual([0, 250, 500])
+      expect(editedBone.channels[0].keys[0]).toEqual(boneKeys[0])
+      expect(editedBone.channels[0].keys[2]).toEqual(boneKeys[1])
+      await mustCommand('history.undo', {})
+      expect(
+        (
+          await mustCommand('actions.get', {
+            objectId,
+            stripId: automatic.stripId,
+            channel: boneChannel,
+          })
+        ).result.channels[0].keys,
+      ).toEqual(boneKeys)
       const autoOverlap = await callCommand('animationStrips.insert', {
         objectId,
         assetId: clipEntry!.id,
@@ -781,14 +848,50 @@ test.describe('agent http bridge e2e', () => {
         await mustCommand('animationStrips.insert', {
           objectId,
           trackId,
-          objectChannels: ['position'],
+          objectChannels: ['position', 'quaternion'],
           ...timing,
         })
       ).result
       expect((await listed())[0].strips[0]).toMatchObject({
         id: objectStrip.stripId,
-        objectChannels: ['position'],
+        objectChannels: ['position', 'quaternion'],
       })
+      const rotationKey = {
+        objectId,
+        stripId: objectStrip.stripId,
+        channel: {kind: 'quaternion'},
+        timeMs: 100,
+      }
+      const badRotation = await callCommand('actions.setKeyframe', {
+        ...rotationKey,
+        value: {x: 0, y: 0, z: 0, w: 0},
+      })
+      expect(badRotation.body.error.code).toBe('INVALID_ARGUMENT')
+      await mustCommand('actions.setKeyframe', {
+        ...rotationKey,
+        value: {x: 0, y: 0, z: 0, w: 2},
+      })
+      expect(
+        (await mustCommand('actions.get', rotationKey)).result.sample,
+      ).toEqual({x: 0, y: 0, z: 0, w: 1})
+      await mustCommand('actions.setKeyframe', {
+        ...rotationKey,
+        channel: {kind: 'position'},
+        value: {x: 2, y: 0, z: 1},
+      })
+      const saved = await mustCommand('actions.get', {
+        objectId,
+        stripId: objectStrip.stripId,
+      })
+      expect(saved.result.channels).toEqual(
+        expect.arrayContaining([
+          {
+            kind: 'quaternion',
+            keys: [{timeMs: 100, value: {x: 0, y: 0, z: 0, w: 1}}],
+          },
+          {kind: 'position', keys: [{timeMs: 100, value: {x: 2, y: 0, z: 1}}]},
+        ]),
+      )
       await mustCommand('animationStrips.removeTrack', {objectId, trackId})
       const transform = {objectId, objectChannels: ['scale'], startMs: 250}
       const missingEnd = await callCommand('animationStrips.insert', transform)
@@ -814,6 +917,118 @@ test.describe('agent http bridge e2e', () => {
             },
           ],
         },
+      ])
+      const scaleChannel = {kind: 'scale'}
+      const actionArgs = {
+        objectId,
+        stripId: autoTransform.stripId,
+        channel: scaleChannel,
+      }
+      const readScale = async (timeMs?: number) =>
+        (
+          await mustCommand('actions.get', {
+            ...actionArgs,
+            ...(timeMs === undefined ? {} : {timeMs}),
+          })
+        ).result
+      expect(await readScale()).toMatchObject({
+        actionId: null,
+        referenceCount: 1,
+        canApplyToAll: false,
+        channels: [{kind: 'scale', keys: []}],
+      })
+      const firstScale = {x: 1, y: 1, z: 1}
+      const lastScale = {x: 3, y: 5, z: 7}
+      const firstEdit = (
+        await mustCommand('actions.setKeyframe', {
+          ...actionArgs,
+          timeMs: 0,
+          value: firstScale,
+        })
+      ).result
+      expect(firstEdit).toMatchObject({
+        revision: expect.any(Number),
+        actionId: expect.any(String),
+        stripId: autoTransform.stripId,
+      })
+      await mustCommand('actions.setKeyframe', {
+        ...actionArgs,
+        timeMs: 500,
+        value: lastScale,
+      })
+      expect((await readScale()).channels[0].keys).toEqual([
+        {timeMs: 0, value: firstScale},
+        {timeMs: 500, value: lastScale},
+      ])
+      expect((await readScale(250)).sample).toEqual({x: 2, y: 3, z: 4})
+      const conflict = await callCommand('actions.setKeyframe', {
+        ...actionArgs,
+        timeMs: 250,
+        value: firstScale,
+        expectedRevision: firstEdit.revision,
+      })
+      expect(conflict.body.error.code).toBe('REVISION_CONFLICT')
+      const invalid = await callCommand('actions.setKeyframe', {
+        ...actionArgs,
+        timeMs: -1,
+        value: firstScale,
+      })
+      expect(invalid.body.error.code).toBe('INVALID_ARGUMENT')
+      const changedScale = {x: 2, y: 2, z: 2}
+      await mustCommand('actions.setKeyframe', {
+        ...actionArgs,
+        timeMs: 0,
+        value: changedScale,
+      })
+      expect((await readScale()).channels[0].keys[0].value).toEqual(
+        changedScale,
+      )
+      await mustCommand('history.undo', {})
+      expect((await readScale()).channels[0].keys[0].value).toEqual(firstScale)
+      await mustCommand('actions.moveKeyframe', {
+        ...actionArgs,
+        timeMs: 500,
+        toTimeMs: 400,
+      })
+      expect((await readScale()).channels[0].keys[1]).toEqual({
+        timeMs: 400,
+        value: lastScale,
+      })
+      const occupied = await callCommand('actions.moveKeyframe', {
+        ...actionArgs,
+        timeMs: 400,
+        toTimeMs: 0,
+      })
+      expect(occupied.body.error.code).toBe('INVALID_STATE')
+      await mustCommand('actions.deleteKeyframe', {...actionArgs, timeMs: 400})
+      for (const [timeMs, code] of [
+        [400, 'KEYFRAME_NOT_FOUND'],
+        [0, 'INVALID_STATE'],
+      ]) {
+        const failure = await callCommand('actions.deleteKeyframe', {
+          ...actionArgs,
+          timeMs,
+        })
+        expect(failure.body.error.code).toBe(code)
+      }
+      for (const overrides of [
+        {scope: 'all'},
+        {timeMs: 501},
+        {channel: {kind: 'position'}},
+        {value: {...firstScale, w: 1}},
+      ]) {
+        const failure = await callCommand('actions.setKeyframe', {
+          ...actionArgs,
+          timeMs: 50,
+          value: lastScale,
+          ...overrides,
+        })
+        expect(failure.body.error.code).toBe(
+          'scope' in overrides ? 'INVALID_STATE' : 'INVALID_ARGUMENT',
+        )
+      }
+      expect((await readScale()).channels[0].keys).toEqual([
+        {timeMs: 0, value: firstScale},
       ])
       await mustCommand('animationStrips.removeTrack', {
         objectId,

@@ -54,14 +54,21 @@ import {
   animationTracksProp,
   appendAnimationStrip,
   insertAnimationStrip,
+  insertObjectAnimationStrip,
 } from './storage'
 import type {AnimationTracksObject} from './storage'
 import {
   animationObjectAddressKey,
   clearAnimationStripSelection,
   registerAnimationStripActionOpener,
+  openAnimationStripAction,
   selectAnimationStrip,
 } from './stripSelection'
+import {
+  prepareActionSession,
+  readActionStrip,
+  ActionSessionConflictError,
+} from './actionSession'
 import {useAnimationStrips} from './useAnimationStrips'
 
 Object.assign(globalThis, {
@@ -303,6 +310,45 @@ test('keeps saved legacy animation without showing a timeline picker row', async
     expect(toolbar?.isHeaderVisible?.()).toBe(false)
     expect(toolbar?.countsAsTrack).toBe(false)
     expect(val(actor.props.animation)).toBe('saved-action')
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
+  }
+})
+
+test('protects an open action editor from Agent edits before the first local change', async () => {
+  const project = getProject('animation-strip-action-conflict')
+  await project.ready
+  const actor = project.sheet('Scene').object('Actor', {
+    animationTracks: animationTracksProp,
+    ...characterPathPropConfig,
+  })
+  const stripId = insertObjectAnimationStrip(
+    actor,
+    undefined,
+    {startMs: 0, sourceInMs: 0, sourceOutMs: 500},
+    ['scale'],
+  )
+  const {strip} = readActionStrip(actor, stripId)!
+  const instance = new Group()
+  const invalidate = () => {}
+  function RegisterRows() {
+    useAnimationStrips(actor, instance, undefined, invalidate, 'Actor', false)
+    return null
+  }
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  try {
+    await act(async () => root.render(<RegisterRows />))
+    await act(async () =>
+      openAnimationStripAction(animationObjectAddressKey(actor.address), strip),
+    )
+    const create = await prepareActionSession(actor, stripId)
+    const session = create()
+    expect(session.setObjectPreview('scale', {x: 2, y: 2, z: 2})).toBe(true)
+    expect(session.recordKey({kind: 'scale'})).toBe(true)
+    expect(() => session.apply('strip')).toThrow(ActionSessionConflictError)
+    expect(readActionStrip(actor, stripId)!.strip.actionId).toBeUndefined()
   } finally {
     await act(async () => root.unmount())
     container.remove()

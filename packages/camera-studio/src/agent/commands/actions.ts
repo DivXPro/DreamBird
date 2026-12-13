@@ -1,0 +1,333 @@
+import {val} from '@dreamerbird/core'
+import type {
+  ActionEditorBoneTransform,
+  ActionEditorChannelRef,
+  ActionEditorQuaternion,
+  ActionEditorXYZ,
+  ActionEditorKey,
+} from '../../actionEditor/keys'
+import {copyBone, sameKeyTime} from '../../actionEditor/keys'
+import type {
+  ActionEditorSession,
+  ActionEditorScope,
+} from '../../actionEditor/session'
+import {
+  prepareActionSession,
+  ActionSessionConflictError,
+  ActionSessionResourceError,
+} from '../../animationStrips/actionSession'
+import {AgentApiError} from '../errors'
+import type {AgentCommandRegistry} from '../registry'
+import type {AgentRuntime} from '../runtime'
+import {
+  requireFiniteNumber,
+  requireKnownFields,
+  requireString,
+} from '../validation'
+import {findStrip, resolveAnimationModel} from './animationStrips'
+import {
+  getInput,
+  getOutput,
+  edits,
+  editOutput,
+  readChannel,
+  readValue,
+} from './actionSchema'
+
+export type ActionChannel = ActionEditorChannelRef
+export type ActionValue = ActionEditorKey['value']
+type Target = {objectId: string; stripId: string}
+type Query = Target &
+  (
+    | {channel?: undefined; timeMs?: never}
+    | {channel: ActionChannel; timeMs?: number}
+  )
+type Write = Target & {
+  timeMs: number
+  scope?: ActionEditorScope
+  expectedRevision?: number
+}
+type Key = Write & {channel: ActionChannel}
+type Assignment =
+  | {channel: {kind: 'position' | 'scale'}; value: ActionEditorXYZ}
+  | {channel: {kind: 'quaternion'}; value: ActionEditorQuaternion}
+  | {
+      channel: {kind: 'bone'; boneName: string}
+      value: ActionEditorBoneTransform
+    }
+type Identity = {stripId: string; actionId: string | null}
+type Result = Identity & {revision: number}
+export type ActionDetails = Identity & {
+  durationMs: number
+  sourceInMs: number
+  sourceOutMs: number
+  referenceCount: number
+  canApplyToAll: boolean
+  availableChannels: ActionChannel[]
+  channels: (ActionChannel & {keys: Omit<ActionEditorKey, 'id'>[]})[]
+  sample?: ActionValue
+}
+export type ActionsApi = {
+  get(args: Query): Promise<ActionDetails>
+  setKeyframe(args: Write & Assignment): Promise<Result>
+  moveKeyframe(args: Key & {toTimeMs: number}): Promise<Result>
+  deleteKeyframe(args: Key): Promise<Result>
+}
+
+const errors = [
+  'API_DISPOSED',
+  'API_NOT_READY',
+  'INVALID_ARGUMENT',
+  'INVALID_ID_KIND',
+  'INVALID_STATE',
+  'OBJECT_NOT_FOUND',
+  'SCENE_UNAVAILABLE',
+  'RESOURCE_LOAD_FAILED',
+] as const
+function target(args: Record<string, unknown>): Target {
+  return {
+    objectId: requireString(args, 'objectId'),
+    stripId: requireString(args, 'stripId'),
+  }
+}
+function checkTime(session: ActionEditorSession, timeMs: number) {
+  if (timeMs < 0 || timeMs > session.durationMs)
+    throw new AgentApiError(
+      'INVALID_ARGUMENT',
+      `动作时间须在 0 至 ${session.durationMs} 毫秒之间`,
+    )
+}
+
+async function withSession<T>(
+  runtime: AgentRuntime,
+  args: Target & {
+    channel?: ActionChannel
+    timeMs?: number
+    expectedRevision?: number
+  },
+  run: (session: ActionEditorSession, identity: Identity) => T | Promise<T>,
+) {
+  const {objectId, stripId, channel, timeMs, expectedRevision} = args
+  const object = resolveAnimationModel(runtime, objectId)
+  if (expectedRevision !== undefined) runtime.assertRevision(expectedRevision)
+  const {strip} = findStrip(object, stripId)
+  const before = val(object.props.animationTracks)
+  try {
+    const create = await prepareActionSession(object, stripId)
+    if (expectedRevision !== undefined) runtime.assertRevision(expectedRevision)
+    if (
+      resolveAnimationModel(runtime, objectId) !== object ||
+      val(object.props.animationTracks) !== before
+    )
+      throw new AgentApiError('INVALID_STATE', '加载动作期间模型或轨道已变化')
+    const session = create()
+    if (
+      channel &&
+      !(channel.kind === 'bone'
+        ? session.boneNames.includes(channel.boneName)
+        : session.objectChannels.includes(channel.kind))
+    )
+      throw new AgentApiError(
+        'INVALID_ARGUMENT',
+        '片段中没有指定的动作通道或骨骼',
+      )
+    if (timeMs !== undefined) checkTime(session, timeMs)
+    return await run(session, {stripId, actionId: strip.actionId ?? null})
+  } catch (error) {
+    if (error instanceof ActionSessionResourceError)
+      throw new AgentApiError('RESOURCE_LOAD_FAILED', '无法加载骨骼动画', {
+        details: {assetId: error.assetId},
+      })
+    if (
+      error instanceof ActionSessionConflictError ||
+      error instanceof RangeError
+    )
+      throw new AgentApiError('INVALID_STATE', error.message)
+    throw error
+  }
+}
+
+function describe(
+  session: ActionEditorSession,
+  identity: Identity,
+  channel: ActionChannel | undefined,
+  timeMs: number | undefined,
+): ActionDetails {
+  const {durationMs, sourceInMs, sourceOutMs, referenceCount, canApplyToAll} =
+    session
+  const availableChannels: ActionChannel[] = [
+    ...session.objectChannels.map((kind) => ({kind})),
+    ...session.boneNames.map((boneName) => ({kind: 'bone' as const, boneName})),
+  ]
+  const channels = channel
+    ? [session.getChannel(channel) ?? {...channel, keys: []}]
+    : session.getSnapshot().channels
+  const details: ActionDetails = {
+    ...identity,
+    durationMs,
+    sourceInMs,
+    sourceOutMs,
+    referenceCount,
+    canApplyToAll,
+    availableChannels,
+    channels: channels.map(({keys, ...ref}) => ({
+      ...ref,
+      keys: keys.map(({timeMs, value}) => ({timeMs, value})),
+    })),
+  }
+  if (channel && timeMs !== undefined) {
+    session.seek(timeMs)
+    const {object, bones} = session.getSnapshot().values
+    const sample =
+      channel.kind === 'bone' ? bones[channel.boneName] : object[channel.kind]
+    if (!sample)
+      throw new AgentApiError('INVALID_STATE', '无法在指定时间采样该通道')
+    details.sample = 'position' in sample ? copyBone(sample) : {...sample}
+  }
+  return details
+}
+
+type Edit =
+  | {kind: 'setKeyframe'; value: ActionValue}
+  | {kind: 'moveKeyframe'; toTimeMs: number}
+  | {kind: 'deleteKeyframe'}
+function editKey(
+  session: ActionEditorSession,
+  {channel, timeMs, scope}: Key,
+  edit: Edit,
+) {
+  if (scope === 'all' && !session.canApplyToAll)
+    throw new AgentApiError('INVALID_STATE', '当前动作没有可同步编辑的共享片段')
+  if (edit.kind === 'setKeyframe') {
+    session.seek(timeMs)
+    const changed =
+      'position' in edit.value
+        ? channel.kind === 'bone' &&
+          session.setBonePreview(channel.boneName, edit.value)
+        : channel.kind !== 'bone' &&
+          session.setObjectPreview(channel.kind, edit.value)
+    if (!changed || !session.recordKey(channel))
+      throw new AgentApiError('INVALID_STATE', '无法写入动作关键帧')
+    return
+  }
+  if (edit.kind === 'moveKeyframe') checkTime(session, edit.toTimeMs)
+  const key = session
+    .getChannel(channel)
+    ?.keys.find((item) => sameKeyTime(item.timeMs, timeMs))
+  if (!key)
+    throw new AgentApiError('KEYFRAME_NOT_FOUND', '指定时间没有动作关键帧')
+  const ref = {...channel, keyId: key.id}
+  if (edit.kind === 'moveKeyframe') {
+    if (!session.moveKey(ref, edit.toTimeMs))
+      throw new AgentApiError('INVALID_STATE', '目标时间已有关键帧')
+  } else if (!session.deleteKey(ref))
+    throw new AgentApiError('INVALID_STATE', '无法删除通道的最后一个关键帧')
+}
+
+function parseEdit(
+  kind: keyof typeof edits,
+  input: unknown,
+): {key: Key; edit: Edit} {
+  const args = requireKnownFields(input, edits[kind].properties!)
+  const {scope = 'strip'} = args
+  if (scope !== 'strip' && scope !== 'all')
+    throw new AgentApiError('INVALID_ARGUMENT', 'scope 须为 strip 或 all')
+  const channel = readChannel(args.channel)
+  const key: Key = {
+    ...target(args),
+    scope,
+    channel,
+    timeMs: requireFiniteNumber(args.timeMs, 'timeMs'),
+    expectedRevision:
+      args.expectedRevision === undefined
+        ? undefined
+        : requireFiniteNumber(args.expectedRevision, 'expectedRevision'),
+  }
+  if (kind === 'setKeyframe')
+    return {key, edit: {kind, value: readValue(channel, args.value)}}
+  if (kind === 'moveKeyframe')
+    return {
+      key,
+      edit: {kind, toTimeMs: requireFiniteNumber(args.toTimeMs, 'toTimeMs')},
+    }
+  return {key, edit: {kind}}
+}
+
+export function registerActionCommands(
+  registry: AgentCommandRegistry,
+  runtime: AgentRuntime,
+) {
+  registry.register({
+    name: 'actions.get',
+    kind: 'query',
+    stateDomain: 'project',
+    undoable: 'none',
+    inputSchema: getInput,
+    outputSchema: getOutput,
+    errorCodes: errors,
+    validate(input): Query {
+      const args = requireKnownFields(input, getInput.properties!)
+      if (args.channel === undefined && args.timeMs === undefined)
+        return target(args)
+      return {
+        ...target(args),
+        channel: readChannel(args.channel),
+        timeMs:
+          args.timeMs === undefined
+            ? undefined
+            : requireFiniteNumber(args.timeMs, 'timeMs'),
+      }
+    },
+    execute: (args) =>
+      withSession(runtime, args, (session, identity) =>
+        describe(session, identity, args.channel, args.timeMs),
+      ),
+  })
+  let pending = Promise.resolve()
+  for (const kind of [
+    'setKeyframe',
+    'moveKeyframe',
+    'deleteKeyframe',
+  ] as const) {
+    registry.register({
+      name: `actions.${kind}`,
+      kind: 'mutation',
+      stateDomain: 'project',
+      undoable: 'single-step',
+      completion: 'committed',
+      inputSchema: edits[kind],
+      outputSchema: editOutput,
+      errorCodes: [
+        ...errors,
+        'REVISION_CONFLICT',
+        ...(kind === 'setKeyframe' ? [] : ['KEYFRAME_NOT_FOUND' as const]),
+      ],
+      validate: (input) => parseEdit(kind, input),
+      execute: ({key, edit}) => {
+        const operation = pending.then(() =>
+          withSession(runtime, key, async (session, identity) => {
+            editKey(session, key, edit)
+            if (!session.getSnapshot().isDirty)
+              return {...identity, revision: runtime.revision}
+            if (!session.apply(key.scope))
+              throw new AgentApiError('INVALID_STATE', '无法保存动作')
+            const {strip} = findStrip(
+              resolveAnimationModel(runtime, key.objectId),
+              key.stripId,
+            )
+            return {
+              stripId: key.stripId,
+              actionId: strip.actionId ?? null,
+              revision: await runtime.nextRevision(),
+            }
+          }),
+        )
+        pending = operation.then(
+          () => undefined,
+          () => undefined,
+        )
+        return operation
+      },
+    })
+  }
+}

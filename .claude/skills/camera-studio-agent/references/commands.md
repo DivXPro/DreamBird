@@ -11,6 +11,101 @@ node .claude/skills/camera-studio-agent/scripts/scene-api.mjs schema \
 ```
 
 ---
+## `actions.deleteKeyframe`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1},"stripId":{"type":"string","minLength":1},"channel":{"oneOf":[{"type":"object","properties":{"kind":{"enum":["position","quaternion","scale"]}},"required":["kind"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["bone"]},"boneName":{"type":"string","minLength":1}},"required":["kind","boneName"],"additionalProperties":false}]},"timeMs":{"type":"number","minimum":0,"description":"源动作局部时间（毫秒），上限为 durationMs，所有循环共用"},"scope":{"enum":["strip","all"],"description":"默认 strip，仅编辑当前片段。all 更新引用同一动作的全部片段"},"expectedRevision":{"type":"number"}},"required":["objectId","stripId","channel","timeMs"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"stripId":{"type":"string","minLength":1},"actionId":{"oneOf":[{"type":"string","minLength":1},{"type":"null"}]},"revision":{"type":"number"}},"required":["stripId","actionId","revision"],"additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`, `REVISION_CONFLICT`, `KEYFRAME_NOT_FOUND`
+
+## `actions.get`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1},"stripId":{"type":"string","minLength":1},"channel":{"oneOf":[{"type":"object","properties":{"kind":{"enum":["position","quaternion","scale"]}},"required":["kind"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["bone"]},"boneName":{"type":"string","minLength":1}},"required":["kind","boneName"],"additionalProperties":false}]},"timeMs":{"type":"number","minimum":0,"description":"源动作局部时间（毫秒），上限为 durationMs，所有循环共用"}},"required":["objectId","stripId"],"additionalProperties":false,"not":{"required":["timeMs"],"not":{"required":["channel"]}}}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"stripId":{"type":"string","minLength":1},"actionId":{"oneOf":[{"type":"string","minLength":1},{"type":"null"}]},"durationMs":{"type":"number"},"sourceInMs":{"type":"number"},"sourceOutMs":{"type":"number"},"referenceCount":{"type":"integer"},"canApplyToAll":{"type":"boolean"},"availableChannels":{"type":"array","items":{"oneOf":[{"type":"object","properties":{"kind":{"enum":["position","quaternion","scale"]}},"required":["kind"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["bone"]},"boneName":{"type":"string","minLength":1}},"required":["kind","boneName"],"additionalProperties":false}]}},"channels":{"type":"array","description":"省略 channel 时仅列出已编辑通道，指定骨骼时包含源关键帧","items":{"oneOf":[{"type":"object","properties":{"kind":{"enum":["position","scale"]},"keys":{"type":"array","items":{"type":"object","properties":{"timeMs":{"type":"number","minimum":0,"description":"源动作局部时间（毫秒），上限为 durationMs，所有循环共用"},"value":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false}},"required":["timeMs","value"],"additionalProperties":false}}},"required":["kind","keys"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["quaternion"]},"keys":{"type":"array","items":{"type":"object","properties":{"timeMs":{"type":"number","minimum":0,"description":"源动作局部时间（毫秒），上限为 durationMs，所有循环共用"},"value":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"w":{"type":"number"}},"required":["x","y","z","w"],"additionalProperties":false}},"required":["timeMs","value"],"additionalProperties":false}}},"required":["kind","keys"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["bone"]},"boneName":{"type":"string","minLength":1},"keys":{"type":"array","items":{"type":"object","properties":{"timeMs":{"type":"number","minimum":0,"description":"源动作局部时间（毫秒），上限为 durationMs，所有循环共用"},"value":{"type":"object","properties":{"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"quaternion":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"w":{"type":"number"}},"required":["x","y","z","w"],"additionalProperties":false},"scale":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false}},"required":["position","quaternion","scale"],"additionalProperties":false}},"required":["timeMs","value"],"additionalProperties":false}}},"required":["kind","boneName","keys"],"additionalProperties":false}]}},"sample":{"oneOf":[{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"w":{"type":"number"}},"required":["x","y","z","w"],"additionalProperties":false},{"type":"object","properties":{"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"quaternion":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"w":{"type":"number"}},"required":["x","y","z","w"],"additionalProperties":false},"scale":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false}},"required":["position","quaternion","scale"],"additionalProperties":false}]}},"required":["stripId","actionId","durationMs","sourceInMs","sourceOutMs","referenceCount","canApplyToAll","availableChannels","channels"],"additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`
+
+## `actions.moveKeyframe`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1},"stripId":{"type":"string","minLength":1},"channel":{"oneOf":[{"type":"object","properties":{"kind":{"enum":["position","quaternion","scale"]}},"required":["kind"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["bone"]},"boneName":{"type":"string","minLength":1}},"required":["kind","boneName"],"additionalProperties":false}]},"timeMs":{"type":"number","minimum":0,"description":"源动作局部时间（毫秒），上限为 durationMs，所有循环共用"},"scope":{"enum":["strip","all"],"description":"默认 strip，仅编辑当前片段。all 更新引用同一动作的全部片段"},"expectedRevision":{"type":"number"},"toTimeMs":{"type":"number","minimum":0,"description":"源动作局部时间（毫秒），上限为 durationMs，所有循环共用"}},"required":["objectId","stripId","channel","timeMs","toTimeMs"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"stripId":{"type":"string","minLength":1},"actionId":{"oneOf":[{"type":"string","minLength":1},{"type":"null"}]},"revision":{"type":"number"}},"required":["stripId","actionId","revision"],"additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`, `REVISION_CONFLICT`, `KEYFRAME_NOT_FOUND`
+
+## `actions.setKeyframe`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1},"stripId":{"type":"string","minLength":1},"channel":{"type":"object"},"timeMs":{"type":"number","minimum":0,"description":"源动作局部时间（毫秒），上限为 durationMs，所有循环共用"},"scope":{"enum":["strip","all"],"description":"默认 strip，仅编辑当前片段。all 更新引用同一动作的全部片段"},"expectedRevision":{"type":"number"},"value":{"type":"object"}},"required":["objectId","stripId","channel","timeMs","value"],"additionalProperties":false,"oneOf":[{"properties":{"channel":{"type":"object","properties":{"kind":{"enum":["position","scale"]}},"required":["kind"],"additionalProperties":false},"value":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false}}},{"properties":{"channel":{"type":"object","properties":{"kind":{"enum":["quaternion"]}},"required":["kind"],"additionalProperties":false},"value":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"w":{"type":"number"}},"required":["x","y","z","w"],"additionalProperties":false}}},{"properties":{"channel":{"type":"object","properties":{"kind":{"enum":["bone"]},"boneName":{"type":"string","minLength":1}},"required":["kind","boneName"],"additionalProperties":false},"value":{"type":"object","properties":{"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"quaternion":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"w":{"type":"number"}},"required":["x","y","z","w"],"additionalProperties":false},"scale":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false}},"required":["position","quaternion","scale"],"additionalProperties":false}}}]}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"stripId":{"type":"string","minLength":1},"actionId":{"oneOf":[{"type":"string","minLength":1},{"type":"null"}]},"revision":{"type":"number"}},"required":["stripId","actionId","revision"],"additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`, `REVISION_CONFLICT`
+
 ## `anchors.clearParent`
 
 - Kind: `mutation`

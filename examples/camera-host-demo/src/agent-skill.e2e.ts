@@ -162,6 +162,10 @@ test.describe('agent skill e2e', () => {
       'keyframes.set',
       'sequence.seekFrame',
       'animationStrips.insert',
+      'actions.get',
+      'actions.setKeyframe',
+      'actions.moveKeyframe',
+      'actions.deleteKeyframe',
       'characterPathClips.list',
       'characterPathClips.insert',
       'characterPathClips.update',
@@ -333,6 +337,54 @@ test.describe('agent skill e2e', () => {
 
     // ── 8. sequence.setLength / keyframes.set / sequence.seek ──
     await skillJson(['call', 'sequence.setLength', JSON.stringify({length: 4})])
+    const {trackId, stripId} = await skillJson([
+      'call',
+      'animationStrips.insert',
+      JSON.stringify({
+        objectId: modelId,
+        objectChannels: ['scale'],
+        startMs: 2000,
+        sourceInMs: 100,
+        sourceOutMs: 1000,
+        repeat: 2,
+      }),
+    ])
+    const target = {objectId: modelId, stripId}
+    const action = await skillJson([
+      'call',
+      'actions.get',
+      JSON.stringify(target),
+    ])
+    expect(action).toMatchObject({
+      actionId: null,
+      availableChannels: [{kind: 'scale'}],
+      channels: [],
+      sourceInMs: 100,
+      sourceOutMs: 1000,
+    })
+    const scale = {...target, channel: {kind: 'scale'}}
+    for (const [timeMs, size] of [
+      [0, 1],
+      [1000, 2],
+    ]) {
+      await skillJson([
+        'call',
+        'actions.setKeyframe',
+        JSON.stringify({...scale, timeMs, value: {x: size, y: size, z: size}}),
+      ])
+    }
+    const sampled = await skillJson([
+      'call',
+      'actions.get',
+      JSON.stringify({...scale, timeMs: 500}),
+    ])
+    expect(sampled.sample).toEqual({x: 1.5, y: 1.5, z: 1.5})
+    await skillJson([
+      'call',
+      'animationStrips.removeTrack',
+      JSON.stringify({objectId: modelId, trackId}),
+    ])
+
     await skillJson([
       'call',
       'keyframes.set',

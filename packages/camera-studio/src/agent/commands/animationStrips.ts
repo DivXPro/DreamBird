@@ -133,7 +133,10 @@ const errors = [
   'RESOURCE_LOAD_FAILED',
 ] as const
 
-function model(runtime: AgentRuntime, objectId: string): AnimationTracksObject {
+export function resolveAnimationModel(
+  runtime: AgentRuntime,
+  objectId: string,
+): AnimationTracksObject {
   runtime.assertCurrent()
   const object = resolveSceneSheetObject(runtime.sheet, objectId, 'model')
   if (!object)
@@ -196,7 +199,7 @@ function assertInsertTrack(
   }
 }
 
-function findStrip(object: AnimationTracksObject, stripId: string) {
+export function findStrip(object: AnimationTracksObject, stripId: string) {
   const found = findAnimationStrip(
     {version: 2, tracks: tracks(object)},
     stripId,
@@ -317,7 +320,9 @@ export function registerAnimationStripCommands(
     },
     errorCodes: errors,
     validate: (value) => requireString(requireObject(value), 'objectId'),
-    execute: async (objectId) => ({tracks: tracks(model(runtime, objectId))}),
+    execute: async (objectId) => ({
+      tracks: tracks(resolveAnimationModel(runtime, objectId)),
+    }),
   })
 
   type Apply = (
@@ -373,11 +378,11 @@ export function registerAnimationStripCommands(
         }
       },
       execute: async ({args, objectId, expectedRevision}) => {
-        const object = model(runtime, objectId)
+        const object = resolveAnimationModel(runtime, objectId)
         if (expectedRevision !== undefined)
           runtime.assertRevision(expectedRevision)
         const apply = await prepare(args, objectId, object)
-        if (model(runtime, objectId) !== object) {
+        if (resolveAnimationModel(runtime, objectId) !== object) {
           throw new AgentApiError('INVALID_STATE', '模型在编辑期间发生了变化')
         }
         if (expectedRevision !== undefined)

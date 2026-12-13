@@ -343,6 +343,48 @@ const FACADE_COMMANDS: ReadonlyArray<{
     args: {objectId: 'model:M', stripId: 'strip'},
   },
   {
+    path: 'actions.get',
+    command: 'actions.get',
+    args: {
+      objectId: 'model:M',
+      stripId: 'strip',
+      channel: {kind: 'scale'},
+      timeMs: 0,
+    },
+  },
+  {
+    path: 'actions.setKeyframe',
+    command: 'actions.setKeyframe',
+    args: {
+      objectId: 'model:M',
+      stripId: 'strip',
+      channel: {kind: 'scale'},
+      timeMs: 0,
+      value: {x: 1, y: 1, z: 1},
+    },
+  },
+  {
+    path: 'actions.moveKeyframe',
+    command: 'actions.moveKeyframe',
+    args: {
+      objectId: 'model:M',
+      stripId: 'strip',
+      channel: {kind: 'scale'},
+      timeMs: 0,
+      toTimeMs: 10,
+    },
+  },
+  {
+    path: 'actions.deleteKeyframe',
+    command: 'actions.deleteKeyframe',
+    args: {
+      objectId: 'model:M',
+      stripId: 'strip',
+      channel: {kind: 'scale'},
+      timeMs: 0,
+    },
+  },
+  {
     path: 'characterPaths.get',
     command: 'characterPaths.get',
     args: {objectId: 'model:M'},

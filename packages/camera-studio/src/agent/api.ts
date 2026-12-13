@@ -37,6 +37,7 @@ import type {MaterialsApi} from './commands/materials'
 import type {AssetsApi} from './commands/assets'
 import type {PosesApi, PosesSessionApi} from './commands/poses'
 import type {AnimationsApi} from './commands/animations'
+import type {ActionsApi} from './commands/actions'
 import type {AnimationStripsApi} from './commands/animationStrips'
 import type {CharacterPathClipsApi} from './commands/characterPathClips'
 import type {CharacterPathsApi} from './commands/characterPaths'
@@ -76,6 +77,7 @@ export type CameraStudioApi = {
   readonly assets: AssetsApi
   readonly poses: PosesApi & {readonly session: PosesSessionApi & PoseIkApi}
   readonly animations: AnimationsApi
+  readonly actions: ActionsApi
   readonly animationStrips: AnimationStripsApi
   readonly characterPathClips: CharacterPathClipsApi
   readonly characterPaths: CharacterPathsApi
@@ -329,6 +331,12 @@ export function createCameraStudioApi(
       apply: (args) => invoke('animations.apply', args),
       clear: (args) => invoke('animations.clear', args),
       getStatus: (args) => invoke('animations.getStatus', args),
+    },
+    actions: {
+      get: (args) => invoke('actions.get', args),
+      setKeyframe: (args) => invoke('actions.setKeyframe', args),
+      moveKeyframe: (args) => invoke('actions.moveKeyframe', args),
+      deleteKeyframe: (args) => invoke('actions.deleteKeyframe', args),
     },
     animationStrips: {
       list: (args) => invoke('animationStrips.list', args),

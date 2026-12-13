@@ -321,6 +321,27 @@ node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call animationStri
 - Adjacent ranges may touch. Overlaps within a track or on the same channel across tracks are rejected. All bone strips share one channel. On conflict read the tracks again and adjust the timing or channels. Keep the end inside the sequence.
 - Studio's **Add** menu offers **Add action strip**, **Add transform strip** and **Add path clip**. Selecting an action from the library places it at the snapped playhead. The bone track's **Add action strip** button opens a searchable picker with animation pack filters and a timing form. Selecting a strip displays its properties in the sidebar. **Clear property animation** on a property group removes its child tracks and retains the evaluated values at the playhead. Use the API commands above for automation.
 
+## 7a. Action keyframes
+
+Use the model ID and strip ID from `animationStrips.list`. Call `actions.get` without a channel to discover `availableChannels`, saved channels, the source duration and shared references. Request one channel to read its keys, including the original keys for an unedited bone. Add `timeMs` to sample the transform without moving the scene playhead.
+
+Times are local source milliseconds from 0 through `durationMs`. A strip starting at 2000 ms with `sourceInMs: 100` displays source time 350 ms at scene time 2250 ms on its first pass. Each repeat uses the same keys. Only the range between the strip's in and out points plays.
+
+For a strip with a scale channel and at least 1000 ms of source duration, run the following commands with the actual IDs.
+
+```bash
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call actions.get '{"objectId":"<model:...>","stripId":"<strip ID>"}'
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call actions.setKeyframe '{"objectId":"<model:...>","stripId":"<strip ID>","channel":{"kind":"scale"},"timeMs":0,"value":{"x":1,"y":1,"z":1}}'
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call actions.setKeyframe '{"objectId":"<model:...>","stripId":"<strip ID>","channel":{"kind":"scale"},"timeMs":1000,"value":{"x":2,"y":2,"z":2}}'
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call actions.get '{"objectId":"<model:...>","stripId":"<strip ID>","channel":{"kind":"scale"},"timeMs":500}'
+```
+
+The midpoint sample should be 1.5 on each axis. Position and scale take `{x,y,z}`. Supply a nonzero `{x,y,z,w}` quaternion for rotation. For `{"kind":"bone","boneName":"<name from availableChannels>"}`, read the sample, adjust it and send the full `{position,quaternion,scale}` transform. Quaternions are normalized on write.
+
+Setting an existing time replaces that key. To move a key, pass its `timeMs` and an unoccupied `toTimeMs` to `actions.moveKeyframe`. To delete it, pass its `timeMs` to `actions.deleteKeyframe`. Both require the same model, strip and channel. Keep at least one key in the channel. Check the result with `actions.get` after each edit. Each change supports `expectedRevision` and a single `history.undo`.
+
+Edits preserve the library asset. By default a changed strip gets its own action when multiple strips reference the same `actionId` on this model. Check `referenceCount` and `canApplyToAll` before using `"scope":"all"` to change all those references. Strips using the same asset may have independent actions.
+
 ## 8. Character paths
 
 For one continuous binding with a custom speed curve, call `characterPaths.bind` with `{objectId, pathId, orient}`, then keyframe `["characterPathProgress"]` in percent from 0 to 100 using seconds. Check `characterPaths.get`. Unbinding retains the progress keyframes.

@@ -9,6 +9,7 @@ import {
   editableActionFor,
   findAnimationStrip,
   inlineObjectActionId,
+  objectChannelsFor,
   parseAnimationTracks,
   updateStripTiming,
   validateAnimationStripUpdate,
@@ -295,7 +296,7 @@ export function commitAnimationAction(
     commit.channels.some((channel) =>
       found.track.kind === 'object'
         ? channel.kind === 'bone' ||
-          !found.strip.objectChannels?.includes(channel.kind)
+          !objectChannelsFor(found.strip).includes(channel.kind)
         : channel.kind !== 'bone',
     )
   )

@@ -32,6 +32,7 @@ import {registerJobCommands} from './commands/jobs'
 import {registerPoseCommands} from './commands/poses'
 import {registerPoseIkCommands} from './commands/poseIk'
 import {registerAnimationCommands} from './commands/animations'
+import {registerActionCommands} from './commands/actions'
 import {registerAnimationStripCommands} from './commands/animationStrips'
 // Task 10:相机 + 锚点
 import {registerCameraCommands} from './commands/cameras'
@@ -80,6 +81,7 @@ export function registerAllAgentCommands(
   registerPoseIkCommands(registry, runtime)
   registerAnimationCommands(registry, runtime)
   registerAnimationStripCommands(registry, runtime)
+  registerActionCommands(registry, runtime)
   // Task 10
   registerCameraCommands(registry, runtime)
   registerAnchorCommands(registry, runtime)
