@@ -10,6 +10,7 @@ import type {ITransactionPrivateApi} from './StudioStore/StudioStore'
 import StudioDetailPanelButton from './uiComponents/DetailPanelButton'
 import StudioToolbarIconButton from './uiComponents/toolbar/ToolbarIconButton'
 import StudioToolbarSwitchSelectContainer from './uiComponents/toolbar/ToolbarSwitchSelectContainer'
+export {timelineControls} from './panels/SequenceEditorPanel/timelineControls'
 export {
   getProjectUserEditing,
   type ProjectUserEditing,
@@ -49,6 +50,7 @@ export const ToolbarSwitchSelectContainer: ComponentType<
   ComponentPropsWithRef<'div'>
 > = StudioToolbarSwitchSelectContainer
 
+export {DetailPanelPortal} from './panels/DetailPanel/DetailPanelPortal'
 export {pruneObjectFromOutlineCollections} from './panels/OutlinePanel/outlineOps/stateOps'
 export {
   getSequenceEditorView,

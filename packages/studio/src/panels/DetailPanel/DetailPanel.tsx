@@ -12,6 +12,7 @@ import styled from 'styled-components'
 import {panelZIndexes} from '@dreamerbird/studio/panels/BasePanel/common'
 import {pointerEventsAutoInNormalMode} from '@dreamerbird/studio/css'
 import ObjectDetails from './ObjectDetails'
+import {detailPanelView} from './DetailPanelPortal'
 import getStudio from '@dreamerbird/studio/getStudio'
 import useHotspot from '@dreamerbird/studio/uiComponents/useHotspot'
 import {Atom, prism, val} from '@dreamerbird/dataverse'
@@ -124,7 +125,11 @@ const DetailPanel: React.FC<{sequenceDockTop?: number}> = ({
 }) => {
   const pin = useVal(getStudio().atomP.ahistoric.pinDetails) !== false
   const hidden = useVal(getStudio().ephemeralAtom.pointer.hiddenPanels.details)
+  const view = useVal(detailPanelView.prism)
   const [collapsed, setCollapsed] = useState(false)
+  useLayoutEffect(() => {
+    if (view) setCollapsed(false)
+  }, [view])
   const t = useT()
   const toggleLabel = t(
     collapsed ? 'workspace.inspector.expand' : 'workspace.inspector.collapse',
@@ -154,24 +159,33 @@ const DetailPanel: React.FC<{sequenceDockTop?: number}> = ({
   return usePrism(() => {
     if (hidden) return null
 
-    const selection = outlineSelection.getValue()
-
-    const obj = selection.find(isSheetObject)
-
-    if (obj) {
-      // 显示名与大纲行同一来源(覆盖名 ?? objectKey),保证两处一致
-      const address = obj.address
-      const namesByAddress = val(
-        getStudio().atomP.historic.projects.stateByProjectId[address.projectId]
-          .outlineNamesByObjectAddress,
-      )
-      const shownName = objectDisplayNameOf(namesByAddress, address)
-      const sheetPath = `${obj.sheet.address.sheetId}: ${obj.sheet.address.sheetInstanceId}`
+    const obj = view
+      ? undefined
+      : outlineSelection.getValue().find(isSheetObject)
+    const panel =
+      view ??
+      (obj && {
+        title: obj,
+        subtitle: `${obj.sheet.address.sheetId}: ${obj.sheet.address.sheetInstanceId}`,
+      })
+    if (panel) {
+      const {title, subtitle} = panel
+      const shownName =
+        typeof title === 'string'
+          ? title
+          : objectDisplayNameOf(
+              val(
+                getStudio().atomP.historic.projects.stateByProjectId[
+                  title.address.projectId
+                ].outlineNamesByObjectAddress,
+              ),
+              title.address,
+            )
       return (
         <Container
           className="cs-studio-inspector"
           data-testid="DetailPanel-Object"
-          $pin={showDetailsPanel}
+          $pin={!!view || showDetailsPanel}
           $dockTop={sequenceDockTop}
           ref={setContainerElt}
           onMouseEnter={() => {
@@ -197,10 +211,10 @@ const DetailPanel: React.FC<{sequenceDockTop?: number}> = ({
               <ChevronDown />
             </InspectorToggle>
             <Heading title={shownName}>{shownName}</Heading>
-            <SheetPath title={sheetPath}>{sheetPath}</SheetPath>
+            <SheetPath title={subtitle}>{subtitle}</SheetPath>
           </Header>
-          <Body id={inspectorContentId} hidden={collapsed}>
-            <ObjectDetails objects={[obj]} />
+          <Body id={inspectorContentId} hidden={collapsed} ref={view?.mount}>
+            {obj && <ObjectDetails objects={[obj]} />}
           </Body>
         </Container>
       )
@@ -208,7 +222,7 @@ const DetailPanel: React.FC<{sequenceDockTop?: number}> = ({
     // 无选中物体时不显示面板(项目行选中也不再弹 ProjectDetails 空面板,
     // 2026-10-16 用户定夺:整块去掉,Export to JSON 入口随之移除)
     return null
-  }, [showDetailsPanel, hidden, sequenceDockTop, collapsed, toggleLabel])
+  }, [view, showDetailsPanel, hidden, sequenceDockTop, collapsed, toggleLabel])
 }
 
 export default function DetailPanelWithContext(props: {

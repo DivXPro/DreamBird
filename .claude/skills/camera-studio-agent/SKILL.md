@@ -1,6 +1,6 @@
 ---
 name: camera-studio-agent
-description: Use when an agent needs to inspect or operate a camera-studio scene through its HTTP API, including models, procedural low/mid-poly models, assets, poses, gestures, animation strips, timed character path clips, camera lenses, frame-accurate storyboard timing, Fullbody IK, manga viewport, camera view, locking a camera to the view, camera navigation, sequence keyframes, and exports.
+description: Use when an agent needs to inspect or operate a camera-studio scene through its HTTP API, including models, procedural low/mid-poly models, assets, poses, gestures, animation strips, timed character path clips, custom Bézier paths, camera Follow Path constraints, timeline views, camera lenses, frame-accurate storyboard timing, Fullbody IK, manga viewport, camera view, locking a camera to the view, camera navigation, sequence keyframes, and exports.
 ---
 
 # Camera Studio Agent
@@ -24,6 +24,8 @@ Require `CAMERA_STUDIO_API_URL` and `CAMERA_STUDIO_TOKEN` from the deployer. The
 - Read `sequence.getState` for the timeline fps and length. Use `sequence.seekFrame` for zero-based frames. Sequence positions and keyframes use seconds. Strip and path clip times use milliseconds.
 - Schedule a skeletal action with `animationStrips.insert` using a compatible `assetId` and `startMs`. Omit `trackId` for automatic placement. For an object transform strip use `objectChannels` and `sourceOutMs`. Check `animationStrips.list`. Reserve `animations.apply` for legacy object-level actions. See [Animation strips](references/workflows.md#7-animation-strips).
 - For keyframes inside a strip, use `actions.get` to discover channels, then `actions.setKeyframe`, `actions.moveKeyframe` or `actions.deleteKeyframe`. Use local source milliseconds. Default edits affect one strip. Use `scope: "all"` only when the user requests editing every shared reference and `canApplyToAll` is true. See [Action keyframes](references/workflows.md#7a-action-keyframes).
+- For camera motion use `paths.create` for a custom curve or `paths.createPreset` for a library move. Read `paths.get` before editing control points. Configure `cameras.bindPath` and verify `cameras.getPath`. Use [Follow Path and point timing](references/workflows.md#3a-follow-path-and-point-timing) to key shared or independent progress.
+- To change the timeline display, use `sequence.getView`, `sequence.setView` and `sequence.frameView`. See [Timeline view](references/workflows.md#4a-timeline-view).
 - For timed movement, multiple paths or per-clip orientation use `characterPathClips.insert`, `update`, `list` and `remove`. For one path with keyframed progress use `characterPaths.bind` and `characterPathProgress` from 0 to 100. Check for existing clips first because they take playback precedence. See [Character paths](references/workflows.md#8-character-paths).
 - For a DreamLoom shot, set the project camera lens through `objects.update` with numeric millimetres and an explicit `sensorFit`. Follow [Storyboard timing and lenses](references/workflows.md#8a-storyboard-timing-and-lenses).
 - Match body poses and hand gestures to the humanoid model's rig. Studio exposes default pose and gesture controls on humanoid models.

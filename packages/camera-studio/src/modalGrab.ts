@@ -40,6 +40,7 @@ export function useModalGrab(editing: ProjectUserEditing): {
   start: (opts: ModalGrabStart) => boolean
   /** 是否有抓取进行中(用来藏三轴箭头,避免两套拖动撞车) */
   active: boolean
+  cancel: () => void
 } {
   const camera = useThree((s) => s.camera)
   const gl = useThree((s) => s.gl)
@@ -95,6 +96,7 @@ export function useModalGrab(editing: ProjectUserEditing): {
         window.removeEventListener('pointerdown', onDown, true)
         window.removeEventListener('pointerup', onUp, true)
         window.removeEventListener('pointercancel', onPointerCancel, true)
+        window.removeEventListener('blur', onPointerCancel)
         window.removeEventListener('keydown', onKey, true)
         window.removeEventListener('contextmenu', onCtxMenu, true)
         activeSession = null
@@ -129,17 +131,35 @@ export function useModalGrab(editing: ProjectUserEditing): {
         invalidate()
       }
 
-      const onMove = (ev: PointerEvent) => updateFromPointer(ev)
+      const onMove = (ev: PointerEvent) => {
+        const start = opts.initialPointer
+        if (
+          opts.dragging &&
+          !moved &&
+          start &&
+          Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 3
+        )
+          return
+        updateFromPointer(ev)
+      }
       // 键盘起手的确认/取消键;captured 阶段拦下,不让画布的点击/选中逻辑吃到
       const onDown = (ev: PointerEvent) => {
-        if (opts.dragging) return
-        if (ev.button === 0) {
+        if (!opts.dragging && ev.button === 0) {
           ev.stopPropagation()
           end(true)
         } else if (ev.button === 2) {
           ev.stopPropagation()
           ev.preventDefault()
           end(false)
+          // 浏览器会在取消后继续派发同一次右击的 contextmenu。
+          const controller = new AbortController()
+          const options = {capture: true, once: true, signal: controller.signal}
+          window.addEventListener('contextmenu', onCtxMenu, options)
+          window.addEventListener(
+            'pointerdown',
+            () => controller.abort(),
+            options,
+          )
         }
       }
       // 鼠标起手:松左键确认
@@ -170,7 +190,11 @@ export function useModalGrab(editing: ProjectUserEditing): {
         if (next) axis = axis === next ? null : next
       }
       // 抓取期间屏蔽浏览器右键菜单(右键 = 取消,不是菜单)
-      const onCtxMenu = (ev: Event) => ev.preventDefault()
+      const onCtxMenu = (ev: Event) => {
+        end(false)
+        ev.preventDefault()
+        ev.stopPropagation()
+      }
 
       const offCancel = editing.onCancel(() => end(false))
       activeSession = {end}
@@ -180,6 +204,7 @@ export function useModalGrab(editing: ProjectUserEditing): {
       window.addEventListener('pointerdown', onDown, true)
       window.addEventListener('pointerup', onUp, true)
       window.addEventListener('pointercancel', onPointerCancel, true)
+      window.addEventListener('blur', onPointerCancel)
       window.addEventListener('keydown', onKey, true)
       window.addEventListener('contextmenu', onCtxMenu, true)
       return true
@@ -187,5 +212,6 @@ export function useModalGrab(editing: ProjectUserEditing): {
     [camera, editing, gl, invalidate],
   )
 
-  return {start, active}
+  const cancel = useCallback(() => endRef.current?.(false), [])
+  return {start, active, cancel}
 }

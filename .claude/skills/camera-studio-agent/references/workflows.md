@@ -192,9 +192,46 @@ node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call paths.sample 
   '{"pathId":"<path:...>","u":0.5}'
 ```
 
-Verify: `paths.sample` returns a finite `position`; `objects.get` on the camera shows the binding in its props.
+Verify that `paths.sample` returns a finite world-space `position`. Check the typed `pathId` and current settings with `cameras.getPath`.
 
 Stop when: `paths.createPreset` returns `INVALID_ARGUMENT` (the preset id is unknown — re-run `paths.listPresets`); any `REVISION_CONFLICT` (re-read and retry with the fresh revision); `OBJECT_NOT_FOUND` on bind (re-list objects — the camera or path id is stale).
+
+## 3a. Follow Path and point timing
+
+Read `scene.getSnapshot` and `sequence.getState`. Reuse the requested camera or create one with `cameras.create`. Substitute the returned IDs and use the latest `revision` for each guarded write. The examples below use a scene at least one second long.
+
+```bash
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call paths.create '{"at":{"x":10,"y":0,"z":0},"points":[{"x":0,"y":0,"z":0},{"x":4,"y":0,"z":0}]}'
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call paths.insertPoint '{"pathId":"<path:...>","pointKey":"<first pointKey>"}'
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call paths.updatePoint '{"pathId":"<path:...>","pointKey":"<inserted pointKey>","handleType":"free","handles":{"side":"right","offset":{"x":0.5,"y":0,"z":0}},"tilt":15}'
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call paths.setClosed '{"pathId":"<path:...>","closed":true}'
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call paths.setPointTiming '{"pathId":"<path:...>","pointKey":"<inserted pointKey>","u":0.4}'
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call paths.get '{"pathId":"<path:...>"}'
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call paths.sample '{"pathId":"<path:...>","u":0.4}'
+```
+
+- `at` is the path origin in world space. Point positions are local. Handle offsets are relative to the point. `paths.sample` returns a world position. The example reaches x = 12 at the inserted point.
+- For a blank path, call `paths.create` with `{}`. Supply a local `position` on the first `paths.addPoint`. Use `paths.insertPoint` to subdivide the segment after a point. On a closed path the final segment returns to the first point. Deleting the last remaining point deletes the path.
+- Use the order and `pointKey` values from `paths.get`. The handle modes are `auto`, `aligned`, `free` and `vector`. Check the resulting offsets and tilt in degrees. To show a point in the inspector, call `paths.session.startEditing` and `paths.session.selectPoint` with the same `pathId`, then `paths.session.exitEditing` when finished. `ui.setGizmoMode` supports `select` for direct dragging and `translate` for axes.
+- `timing` is `fixed` at the start and at an open path's end. Editable points use `auto` for arc length or `explicit` for a specified progress. Pass `u: null` to restore automatic timing. Read back the effective `u` after edits because neighboring points constrain it.
+
+For independent camera movement, set `progressMode` to `independent`. Progress and influence range from 0 to 1. Offset ranges from −1 to 1. The example samples 0.3 + 0.1 at full weight.
+
+```bash
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call cameras.bindPath '{"objectId":"<camera:...>","pathId":"<path:...>","progressMode":"independent","progress":0.3,"offset":0.1,"influence":1,"orient":true,"tilt":false,"roll":10}'
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call cameras.getPath '{"objectId":"<camera:...>"}'
+```
+
+For shared movement, set `progressMode` to `shared` and key the path's `["progress"]`. To pin a control point at the playhead, use `sequence.getState.position` in seconds as `at` and the point's effective `u` as `value`. The example pins the inserted point at one second. For an independent camera, key `["pathProgress"]` on the camera instead. Subtract its offset when targeting a specific point. Inspect existing keys with `keyframes.list` first.
+
+```bash
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call cameras.bindPath '{"objectId":"<camera:...>","pathId":"<path:...>","progressMode":"shared","offset":0}'
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call keyframes.set '{"objectId":"<path:...>","propPath":["progress"],"at":1,"value":0.4}'
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call sequence.seek '{"position":1}'
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call cameras.getPath '{"objectId":"<camera:...>"}'
+```
+
+Omitted binding options keep their values. `cameras.getPath.progress` reports the independent value. Read `paths.get.progress` for the shared value. Open paths clamp progress and closed paths wrap after the offset. `orient` follows the tangent, `tilt` follows path tilt, and `roll` adds degrees. An aim target takes priority over the tangent. Check `status` and `position` after seeking. A bound empty path or zero influence leaves the manual camera in control and omits the driven position. To release the camera, call `cameras.unbindPath` with its `objectId`.
 
 ## 4. Sequence length and keyframes
 
@@ -236,6 +273,18 @@ node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call objects.get '
 `keyframes.list` shows both frames at positions 2 and 6; after the seek, `objects.get` shows the evaluated `position.x` at the playhead.
 
 Stop when: `keyframes.set` returns `INVALID_ARGUMENT` (the propPath is not a simple leaf — check the object's props and address one scalar leaf per call); `OBJECT_NOT_FOUND` (re-list); `REVISION_CONFLICT` (re-read, retry).
+
+## 4a. Timeline view
+
+Read `sequence.getView` before changing the display. `mode` accepts `timeline`, `keyframes` or `curves`. Curve mode needs an expanded timeline with a numeric track. Use `onlySelected` to filter tracks, `showMarkers` to toggle markers, and `useTimecode: false` for frame numbers. These settings leave the playhead and key times unchanged.
+
+```bash
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call sequence.getView '{}'
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call sequence.setView '{"mode":"keyframes","useTimecode":false,"showMarkers":false,"onlySelected":false}'
+node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call sequence.frameView '{"target":"all"}'
+```
+
+When `expanded` is true, frame visible keys with `all`, the full sequence with `scene`, or center the playhead with `playhead`. Check the returned `start` and `end` in seconds. Restore the original mode and flags after temporary inspection.
 
 ## 5. Export video and download the result
 
@@ -346,7 +395,9 @@ Edits preserve the library asset. By default a changed strip gets its own action
 
 For one continuous binding with a custom speed curve, call `characterPaths.bind` with `{objectId, pathId, orient}`, then keyframe `["characterPathProgress"]` in percent from 0 to 100 using seconds. Check `characterPaths.get`. Unbinding retains the progress keyframes.
 
-For timed segments use typed model and path IDs from `scene.getSnapshot` or `paths.createPreset`. The following four-second example holds the first endpoint for two seconds. Choose paths that join spatially if the movement must be continuous.
+`characterPaths.bind` also accepts `offset` in percentage points from −100 to 100, `influence` from 0 to 1, and boolean `tilt`. Omitted options preserve existing settings. Check them with `characterPaths.get`.
+
+For timed segments use typed model and path IDs from `scene.getSnapshot`, `paths.create` or `paths.createPreset`. The following four-second example holds the first endpoint for two seconds. Choose paths that join spatially if the movement must be continuous.
 
 ```bash
 node .claude/skills/camera-studio-agent/scripts/scene-api.mjs call characterPathClips.insert '{"objectId":"<model:...>","pathId":"<path:A>","startMs":0,"durationMs":1000,"orient":true}'

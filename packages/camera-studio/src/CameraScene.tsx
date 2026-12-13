@@ -63,6 +63,7 @@ import {
   Color,
   LinearSRGBColorSpace,
   MOUSE,
+  Matrix4,
   PMREMGenerator,
   Raycaster,
   Spherical,
@@ -134,24 +135,21 @@ import {
   useCamerasList,
 } from './cameraRegistry'
 import type {CameraEntry, CameraSeed} from './cameraRegistry'
+import type {PathMenuRequest} from './CameraPath'
+import {PATH_COLOR} from './pathStyle'
 import type {GizmoMode} from './PlacementManager'
 import type {PrimitiveKind} from './primitives'
 import {
-  addPathPoint,
   CameraPath,
   deletePathPoint,
   getPathMeta,
-  PathEditBar,
-  PathPointEditor,
   pathExists,
   POS_PATH_KEY,
   readPathPoints,
-  samplePathPoint,
+  readPathTransform,
   usePathExists,
 } from './CameraPath'
 import {
-  addPathToRegistry,
-  nextPathEntry,
   readPathEntries,
   getPathsRegistry,
   removePathFromRegistry,
@@ -159,7 +157,15 @@ import {
 } from './pathRegistry'
 import type {BoundCameraReset} from './pathRegistry'
 import {resolveBoundPathKey} from './pathBinding'
-import {deletePathDomain} from './agent/pathCommands'
+import {
+  addPathPointDomain,
+  insertPathPointDomain,
+  setPathClosedDomain,
+  createPath,
+  createPresetPath,
+  deletePathDomain,
+  sampleCameraPositionOnPath,
+} from './agent/pathCommands'
 import {formatSceneObjectId} from './agent/objectIds'
 import {AgentApiError} from './agent/errors'
 import {getSceneSheetObject} from './agent/runtime/objectRuntime'
@@ -169,8 +175,9 @@ import type {ViewRenderingState} from './agent/commands/viewRendering'
 import type {AgentSceneRuntimeHandlers} from './agent/runtime'
 import {registerDirectorView} from './agent/runtime/directorView'
 import type {DirectorViewController} from './agent/runtime/directorView'
-import {PATH_COLOR} from './pathStyle'
-import {presetPlacement} from './pathPresets'
+import {PathInspector} from './PathInspector'
+import {PathDrawRig} from './PathDrawRig'
+import {composePathMatrix} from './pathModel'
 import type {PathPreset} from './pathPresets'
 import {PathPresetDropRig} from './PathPresetDropRig'
 import {downloadExportBlob} from './videoExport/sinks'
@@ -685,20 +692,17 @@ function collectBoundCameraResets(
   const registeredKeys = readPathEntries(getPathsRegistry(sheet)).map(
     (e) => e.pathKey,
   )
-  let freeze: {x: number; y: number; z: number} | null = null
-  if (pathExists(sheet, metaKey) && readPathPoints(sheet, metaKey).length > 0) {
-    const meta = getPathMeta(sheet, metaKey)
-    const tmp = new Vector3()
-    if (samplePathPoint(metaKey, val(meta.props.progress) as number, tmp)) {
-      freeze = {x: tmp.x, y: tmp.y, z: tmp.z}
-    }
-  }
+  const shared = pathExists(sheet, metaKey)
+    ? (val(getPathMeta(sheet, metaKey).props.progress) as number)
+    : 0
   const resets: BoundCameraReset[] = []
   for (const entry of readCameraEntries(getCamerasRegistry(sheet))) {
     const obj = shotRefs.get(entry.cameraKey)?.camera.current
     if (!obj) continue
     const pathKey = (val(obj.props.pathKey) as string | undefined) ?? ''
     if (resolveBoundPathKey(pathKey, registeredKeys) !== metaKey) continue
+    const frozen = sampleCameraPositionOnPath(metaKey, shared, obj.value)
+    const freeze = frozen ? {x: frozen.x, y: frozen.y, z: frozen.z} : null
     resets.push({obj, freeze})
   }
   return resets
@@ -1165,12 +1169,7 @@ export function CameraScene({
     metaKey: string
     key: string
   } | null>(null)
-  // 右键路径线弹出的菜单:记录路径和光标位置
-  const [pathMenu, setPathMenu] = useState<{
-    metaKey: string
-    x: number
-    y: number
-  } | null>(null)
+  const [pathMenu, setPathMenu] = useState<PathMenuRequest | null>(null)
   // 右键场景摄像机弹出的菜单:记录是哪台相机和光标位置
   const [cameraMenu, setCameraMenu] = useState<{
     cameraKey: string
@@ -1254,6 +1253,7 @@ export function CameraScene({
     [],
   )
 
+  const [drawing, setDrawing] = useState(false)
   const [presetDrag, setPresetDrag] = useState<PathPreset | null>(null)
   const modelPlacement = placing && 'mode' in placing ? placing : null
   const startModelPlacement = useCallback(
@@ -1284,6 +1284,7 @@ export function CameraScene({
         exportController.cancel()
         requestPoseCancel()
         setPresetDrag(null)
+        setDrawing(false)
         setEditingPath(null)
         setSelectedPathPoint(null)
         setObjectMenu(null)
@@ -1316,6 +1317,7 @@ export function CameraScene({
       }
       if (kind === 'path') {
         if (editingPathRef.current === key) {
+          setDrawing(false)
           setEditingPath(null)
           setSelectedPathPoint(null)
         }
@@ -1426,6 +1428,7 @@ export function CameraScene({
         studio.selection.length > 0 &&
         !(studio.selection as unknown[]).includes(getPathMeta(sheet, editing))
       ) {
+        setDrawing(false)
         setEditingPath(null)
       }
     }
@@ -1438,11 +1441,14 @@ export function CameraScene({
 
   // 进入/退出路径编辑模式(右键菜单和 Tab 共用)
   const enterPathEdit = useCallback((metaKey: string) => {
+    setPathMenu(null)
     setEditingPath(metaKey)
+    setSelectedPathPoint(null)
     // 编辑路径时清掉对象选中:对象 gizmo 和控制点 gizmo 不同时出现
     getStudioSync()?.setSelection([])
   }, [])
   const exitPathEdit = useCallback(() => {
+    setPathMenu(null)
     const editing = editingPathRef.current
     setEditingPath(null)
     setSelectedPathPoint(null)
@@ -1452,6 +1458,8 @@ export function CameraScene({
   }, [sheet])
   // 失焦式退出(点空白/选中切走):尊重现场,不回头重选路径
   const exitPathEditOnBlur = useCallback(() => {
+    setPathMenu(null)
+    setDrawing(false)
     setEditingPath(null)
     setSelectedPathPoint(null)
   }, [])
@@ -1497,7 +1505,10 @@ export function CameraScene({
 
   // 切镜头视角自动退出编辑模式(路径在镜头视角本就全部隐藏)
   useEffect(() => {
-    if (shotView) exitPathEdit()
+    if (shotView) {
+      setDrawing(false)
+      exitPathEdit()
+    }
   }, [shotView, exitPathEdit])
 
   // 调试/自动化验证挂钩:读当前编辑态、直接进出编辑模式、选中控制点
@@ -1537,27 +1548,40 @@ export function CameraScene({
         y: at?.y ?? pathPresetHeight(),
         z: at?.z ?? 0,
       }
-      const entry = nextPathEntry(readPathEntries(getPathsRegistry(sheet)))
-      // 注册表说 key 空着,但同名路径可能带着旧点:撤销只退登记没退播种、
-      // 或同步中断的部分持久化,都会留这种孤儿(启动自检只查 legacy 的
-      // "Pos Path" 一个 key;且跨会话孤儿的值在持久态里,对象表探测
-      // 根本看不到)。不真删就播种,addPathPoint 会把旧点当既有路径
-      // 延伸,新路径落在旧位置(中点偏差)——注册表是唯一事实源,
-      // 取回对象看实际点数,有点就是孤儿,真删再播种
-      if (readPathPoints(sheet, entry.pathKey).length > 0) {
-        removePathFromRegistry(sheet, entry)
-      }
-      // 落点 = 路径原点:控制点存相对落点的局部坐标,落点本身在同一次
-      // 提交里写进位置变换——原点标记/整体移动箭头锚在落点(所见即所得),
-      // 世界位置与直接世界坐标播种等价
-      const {points, position} = presetPlacement(preset, center)
-      addPathPoint(sheet, entry.pathKey, points, (set) => {
-        set(getPathMeta(sheet, entry.pathKey).props.position, position)
-      })
-      addPathToRegistry(sheet, entry)
-      enterPathEdit(entry.pathKey)
+      const {pathKey} = createPresetPath(sheet, preset, center)
+      setDrawing(false)
+      setShotView(false)
+      enterPathEdit(pathKey)
     },
     [sheet, pathPresetHeight, enterPathEdit, userCanEdit],
+  )
+
+  const finishDrawing = useCallback(() => setDrawing(false), [])
+  const drawPoint = useCallback(
+    (point: Vector3) => {
+      if (!userCanEdit()) return
+      const key = editingPathRef.current
+      if (!key) {
+        const {pathKey, pointKeys} = createPath(
+          sheet,
+          [{x: 0, y: 0, z: 0}],
+          point,
+          false,
+        )
+        enterPathEdit(pathKey)
+        setSelectedPathPoint({metaKey: pathKey, key: pointKeys[0]!})
+        return
+      }
+      const matrix = composePathMatrix(
+        readPathTransform(getPathMeta(sheet, key)),
+        new Matrix4(),
+      )
+      if (matrix.determinant() === 0) return
+      const {x, y, z} = point.applyMatrix4(matrix.invert())
+      const {pointKey} = addPathPointDomain(sheet, key, {x, y, z})
+      setSelectedPathPoint({metaKey: key, key: pointKey})
+    },
+    [sheet, userCanEdit, enterPathEdit],
   )
 
   // 删除整条路径:领域函数在 agent/pathCommands(deletePathDomain,
@@ -1578,6 +1602,33 @@ export function CameraScene({
     },
     [sheet, afterSceneObjectDeleted, userCanEdit],
   )
+
+  const appendPathPoint = (metaKey: string) => {
+    if (!userCanEdit()) return
+    const seed = readPathPoints(sheet, metaKey).length
+      ? undefined
+      : {x: 0, y: 0, z: 0}
+    const {pointKey} = addPathPointDomain(sheet, metaKey, seed)
+    setSelectedPathPoint({metaKey, key: pointKey})
+  }
+
+  const segmentActions = (
+    menu: Extract<PathMenuRequest, {target: 'segment'}>,
+  ) => {
+    const {metaKey, closed, afterKey} = menu
+    return {
+      closed,
+      onAppend: () => appendPathPoint(metaKey),
+      onToggleClosed: () => {
+        if (userCanEdit()) setPathClosedDomain(sheet, metaKey, !closed)
+      },
+      onInsert: () => {
+        if (!userCanEdit()) return
+        const {pointKey} = insertPathPointDomain(sheet, metaKey, afterKey)
+        setSelectedPathPoint({metaKey, key: pointKey})
+      },
+    }
+  }
 
   const deleteSelectedPathPoint = useCallback(() => {
     if (!selectedPathPoint || !userCanEdit()) return
@@ -1609,13 +1660,14 @@ export function CameraScene({
     }
   }, [sheet])
   // 路径被移除(含对端同步删除)时,它的编辑态/选中点一并清掉。
-  // 判定加"对象也没了":添加路径时对象先于注册表行出现(播种在登记
-  // 之前),只看清单会在那个瞬间误退刚进入的编辑态
+  // 注册表的订阅可能滞后一帧，创建刚提交时重读一次。
   useEffect(() => {
     if (
       editingPath &&
       !paths.some((e) => e.pathKey === editingPath) &&
-      !pathExists(sheet, editingPath)
+      !readPathEntries(getPathsRegistry(sheet)).some(
+        (e) => e.pathKey === editingPath,
+      )
     ) {
       exitPathEditOnBlur()
     }
@@ -1630,7 +1682,7 @@ export function CameraScene({
   )
 
   // 每条路径的进度读取(进度标记用):按 key 读对应路径对象,
-  // 对象不存在时报 0(共享进度:进度只在路径对象上)
+  // 标记显示路径共享进度，独立进度由各相机读取。
   const pathProgressOf = useCallback(
     (pathKey: string) => () =>
       pathExists(sheet, pathKey)
@@ -2251,7 +2303,7 @@ export function CameraScene({
               onToggleShotView={toggleShotView}
               hasCamera={!!activeCamera}
               viewLocked={exporting}
-              libraryDisabled={!!placing || presetDrag !== null}
+              libraryDisabled={drawing || !!placing || presetDrag !== null}
             />
             {shotView && activeCamera && frame && !exporting && (
               <div className="cs-camera-view">
@@ -2331,6 +2383,14 @@ export function CameraScene({
               <AssetLibraryPanel
                 projectId={sheet.address.projectId}
                 kind="path"
+                onNewPath={() => {
+                  if (!userCanEdit()) return
+                  closeFrame('path')
+                  setShotView(false)
+                  exitPathEditOnBlur()
+                  getStudioSync()?.setSelection([])
+                  setDrawing(true)
+                }}
                 onPlacePreset={(preset: PathPreset) => placePresetPath(preset)}
                 onDragStartPreset={(preset: PathPreset) => {
                   if (userCanEdit()) setPresetDrag(preset)
@@ -2443,40 +2503,47 @@ export function CameraScene({
                 onClose={closeObjectMenu}
               />
             )}
-            {!readOnly && pathMenu && (
-              <CanvasContextMenu
-                position={{x: pathMenu.x, y: pathMenu.y}}
-                extensionItems={getObjectMenuItems('path', pathMenu.metaKey)}
-                items={buildPathMenuItems(
-                  {
-                    metaKey: pathMenu.metaKey,
-                    editing: editingPath === pathMenu.metaKey,
-                    onToggleEdit: () => {
-                      if (!userCanEdit()) return
-                      if (editingPath === pathMenu.metaKey) {
-                        exitPathEdit()
-                      } else {
-                        enterPathEdit(pathMenu.metaKey)
-                      }
+            {!readOnly &&
+              !drawing &&
+              pathMenu &&
+              pathMenu.target !== 'point' && (
+                <CanvasContextMenu
+                  position={{x: pathMenu.x, y: pathMenu.y}}
+                  extensionItems={getObjectMenuItems('path', pathMenu.metaKey)}
+                  items={buildPathMenuItems(
+                    {
+                      metaKey: pathMenu.metaKey,
+                      editing: editingPath === pathMenu.metaKey,
+                      segment:
+                        pathMenu.target === 'segment'
+                          ? segmentActions(pathMenu)
+                          : undefined,
+                      onToggleEdit: () => {
+                        if (!userCanEdit()) return
+                        if (editingPath === pathMenu.metaKey) {
+                          exitPathEdit()
+                        } else {
+                          enterPathEdit(pathMenu.metaKey)
+                        }
+                      },
+                      // 有活动相机且它没绑这条时才出「绑定到活动相机」
+                      onBindToActiveCamera: (() => {
+                        const cam = activeCamera
+                          ? shotRefsMapRef.current.get(activeCamera.cameraKey)
+                              ?.camera.current
+                          : undefined
+                        if (!cam) return undefined
+                        if (val(cam.props.pathKey) === pathMenu.metaKey)
+                          return undefined
+                        return () => bindPathToActiveCamera(pathMenu.metaKey)
+                      })(),
+                      onDelete: () => removePath(pathMenu.metaKey),
                     },
-                    // 有活动相机且它没绑这条时才出「绑定到活动相机」
-                    onBindToActiveCamera: (() => {
-                      const cam = activeCamera
-                        ? shotRefsMapRef.current.get(activeCamera.cameraKey)
-                            ?.camera.current
-                        : undefined
-                      if (!cam) return undefined
-                      if (val(cam.props.pathKey) === pathMenu.metaKey)
-                        return undefined
-                      return () => bindPathToActiveCamera(pathMenu.metaKey)
-                    })(),
-                    onDelete: () => removePath(pathMenu.metaKey),
-                  },
-                  t,
-                )}
-                onClose={closePathMenu}
-              />
-            )}
+                    t,
+                  )}
+                  onClose={closePathMenu}
+                />
+              )}
             {cameraMenu && (
               <CanvasContextMenu
                 position={cameraMenu}
@@ -2526,32 +2593,35 @@ export function CameraScene({
                 onClose={closeAnchorMenu}
               />
             )}
-            {!readOnly && editingPath && !shotView && (
-              <PathEditBar
-                hasSelection={
-                  !!selectedPathPoint &&
-                  selectedPathPoint.metaKey === editingPath
-                }
-                onAddPoint={() => {
-                  if (editingPath && userCanEdit())
-                    addPathPoint(sheet, editingPath, undefined)
-                }}
+            {!readOnly && !shotView && (drawing || editingPathMeta) && (
+              <PathInspector
+                key={editingPath ?? 'drawing'}
+                sheet={sheet}
+                path={editingPathMeta}
+                drawing={drawing}
+                onDraw={() => setDrawing(true)}
+                onFinish={drawing ? finishDrawing : exitPathEdit}
+                onAddPoint={() => editingPath && appendPathPoint(editingPath)}
                 onDeleteSelected={deleteSelectedPathPoint}
+                pointKey={
+                  selectedPathPoint?.metaKey === editingPath
+                    ? selectedPathPoint.key
+                    : null
+                }
+                onSelectPoint={(key) => {
+                  if (editingPath)
+                    setSelectedPathPoint({metaKey: editingPath, key})
+                }}
+                menu={
+                  pathMenu?.target === 'point' &&
+                  pathMenu.metaKey === editingPath
+                    ? {...pathMenu, onClose: closePathMenu}
+                    : undefined
+                }
+                onPinAtPlayhead={pinPathPointAtPlayhead}
+                progressKeyframes={progressKeyframes}
               />
             )}
-            {!readOnly &&
-              editingPath &&
-              selectedPathPoint &&
-              selectedPathPoint.metaKey === editingPath &&
-              !shotView && (
-                <PathPointEditor
-                  sheet={sheet}
-                  metaKey={editingPath}
-                  pointKey={selectedPathPoint.key}
-                  onPinAtPlayhead={pinPathPointAtPlayhead}
-                  progressKeyframes={progressKeyframes}
-                />
-              )}
           </>
         )}
         <Canvas
@@ -2580,6 +2650,7 @@ export function CameraScene({
                 enabled={
                   !readOnly &&
                   !placing &&
+                  !drawing &&
                   !poseSessionKey &&
                   !shotView &&
                   editingPath === null
@@ -2592,7 +2663,7 @@ export function CameraScene({
               <MainOrbitControls
                 camera={directorCamera}
                 target={director.target}
-                enabled={!shotView}
+                enabled={!shotView && !drawing}
               />
             )}
             {!captureOnly && !shotView && isManga && (
@@ -2601,10 +2672,14 @@ export function CameraScene({
             {!captureOnly && !shotView && (
               <GizmoNav renderPriority={isManga ? 1.25 : 1} layout={gizmo} />
             )}
-            <ExitPathEditOnEmptyClick
-              isEditing={isPathEditing}
-              onExit={exitPathEditOnBlur}
-            />
+            {drawing && !readOnly && !shotView ? (
+              <PathDrawRig onPoint={drawPoint} onFinish={finishDrawing} />
+            ) : (
+              <ExitPathEditOnEmptyClick
+                isEditing={isPathEditing}
+                onExit={exitPathEditOnBlur}
+              />
+            )}
             {cameras.map((entry) => (
               <ShotCamera
                 key={entry.cameraKey}
@@ -2638,8 +2713,9 @@ export function CameraScene({
                 color={PATH_LINE_COLOR}
                 hidden={shotView}
                 editing={editingPath === entry.pathKey}
+                gizmoMode={gizmoMode}
                 selectedKey={
-                  selectedPathPoint?.metaKey === entry.pathKey
+                  !drawing && selectedPathPoint?.metaKey === entry.pathKey
                     ? selectedPathPoint.key
                     : null
                 }
@@ -2648,7 +2724,9 @@ export function CameraScene({
                     key ? {metaKey: entry.pathKey, key} : null,
                   )
                 }
-                onContextMenu={(metaKey, x, y) => setPathMenu({metaKey, x, y})}
+                onContextMenu={(menu) => {
+                  if (!drawing) setPathMenu(menu)
+                }}
                 progressOf={pathProgressOf(entry.pathKey)}
               />
             ))}

@@ -1,3 +1,4 @@
+import {timelineControls} from '@dreamerbird/studio/camera-studio'
 import {privateAPI} from '@dreamerbird/core/camera-studio'
 import type {ISequence} from '@dreamerbird/core'
 import {val} from '@dreamerbird/dataverse'
@@ -7,6 +8,7 @@ import type {AgentRuntime} from '../runtime'
 import {setSequenceLength} from '../sequenceLength'
 import type {JsonSchema} from '../types'
 import {
+  requireBoolean,
   requireFiniteNumber,
   requireKnownFields,
   requireObject,
@@ -23,6 +25,9 @@ export type SequenceState = {
 
 /** 播放门面(Task 15 由同名命令转发实现) */
 export type SequenceApi = {
+  getView(): Promise<TimelineState>
+  setView(args: TimelinePatch): Promise<TimelineState>
+  frameView(args: {target: FrameTarget}): Promise<TimelineState>
   getState(): Promise<SequenceState>
   play(): Promise<SequenceState>
   pause(): Promise<SequenceState>
@@ -32,6 +37,39 @@ export type SequenceApi = {
     length: number
     expectedRevision?: number
   }): Promise<{revision: number}>
+}
+
+type TimelineState = ReturnType<ReturnType<typeof timelineControls>['get']>
+type TimelinePatch = Partial<
+  Pick<TimelineState, 'mode' | 'showMarkers' | 'onlySelected' | 'useTimecode'>
+>
+type FrameTarget = 'all' | 'scene' | 'playhead'
+const viewProperties = {
+  mode: {
+    type: 'string',
+    enum: ['timeline', 'keyframes', 'curves'],
+    description: '曲线模式需要已展开的时间轴和数值轨道',
+  },
+  showMarkers: {type: 'boolean', description: '显示时间轴标记'},
+  onlySelected: {type: 'boolean', description: '仅显示选中对象'},
+  useTimecode: {type: 'boolean', description: '显示时间码，关闭时显示帧号'},
+}
+const viewOutput: JsonSchema = {
+  type: 'object',
+  properties: {
+    ...viewProperties,
+    expanded: {type: 'boolean', description: '标准时间轴已展开'},
+    start: {type: 'number', description: '视图起点，秒'},
+    end: {type: 'number', description: '视图终点，秒'},
+  },
+  required: [...Object.keys(viewProperties), 'expanded'],
+}
+const framePropertiesByTarget = {
+  target: {
+    type: 'string',
+    enum: ['all', 'scene', 'playhead'],
+    description: '显示所有可见关键帧、完整序列或居中播放头',
+  },
 }
 
 const emptyInput: JsonSchema = {type: 'object', additionalProperties: false}
@@ -151,6 +189,102 @@ export function registerSequenceCommands(
   registry: AgentCommandRegistry,
   runtime: AgentRuntime,
 ): void {
+  const controls = () => timelineControls(privateAPI(runtime.sheet))
+  registry.register<Record<string, unknown>, TimelineState>({
+    name: 'sequence.getView',
+    kind: 'query',
+    stateDomain: 'session',
+    undoable: 'none',
+    inputSchema: emptyInput,
+    outputSchema: viewOutput,
+    errorCodes: ['API_DISPOSED', 'INVALID_ARGUMENT'],
+    validate: noArgs,
+    execute: async () => {
+      runtime.assertActive()
+      return controls().get()
+    },
+  })
+  registry.register<TimelinePatch, TimelineState>({
+    name: 'sequence.setView',
+    kind: 'mutation',
+    stateDomain: 'session',
+    undoable: 'none',
+    inputSchema: {
+      type: 'object',
+      properties: viewProperties,
+      additionalProperties: false,
+    },
+    outputSchema: viewOutput,
+    errorCodes: ['API_DISPOSED', 'INVALID_ARGUMENT', 'INVALID_STATE'],
+    validate: (input) => {
+      const args = requireKnownFields(input, viewProperties)
+      const patch: TimelinePatch = {}
+      if (args.mode !== undefined) {
+        if (
+          args.mode !== 'timeline' &&
+          args.mode !== 'keyframes' &&
+          args.mode !== 'curves'
+        )
+          throw new AgentApiError('INVALID_ARGUMENT', '未知时间轴模式')
+        patch.mode = args.mode
+      }
+      for (const key of [
+        'onlySelected',
+        'showMarkers',
+        'useTimecode',
+      ] as const) {
+        if (args[key] !== undefined) patch[key] = requireBoolean(args, key)
+      }
+      if (!Object.keys(patch).length)
+        throw new AgentApiError(
+          'INVALID_ARGUMENT',
+          '至少指定一个时间轴视图选项',
+        )
+      return patch
+    },
+    execute: async ({mode, ...flags}) => {
+      runtime.assertActive()
+      const view = controls()
+      if (mode && !view.setMode(mode))
+        throw new AgentApiError(
+          'INVALID_STATE',
+          '曲线模式需要展开时间轴并显示数值轨道',
+        )
+      if (Object.keys(flags).length) view.setFlags(flags)
+      return view.get()
+    },
+  })
+  registry.register<{target: FrameTarget}, TimelineState>({
+    name: 'sequence.frameView',
+    kind: 'mutation',
+    stateDomain: 'session',
+    undoable: 'none',
+    inputSchema: {
+      type: 'object',
+      properties: framePropertiesByTarget,
+      required: ['target'],
+      additionalProperties: false,
+    },
+    outputSchema: viewOutput,
+    errorCodes: ['API_DISPOSED', 'INVALID_ARGUMENT', 'INVALID_STATE'],
+    validate: (input) => {
+      const {target} = requireKnownFields(input, framePropertiesByTarget)
+      if (target !== 'all' && target !== 'scene' && target !== 'playhead')
+        throw new AgentApiError('INVALID_ARGUMENT', '未知时间轴取景范围')
+      return {target}
+    },
+    execute: async ({target}) => {
+      runtime.assertActive()
+      const view = controls()
+      if (!view.frame(target))
+        throw new AgentApiError(
+          'INVALID_STATE',
+          '需要展开时间轴，显示全部关键帧还需要可见的关键帧',
+        )
+      return view.get()
+    },
+  })
+
   registry.register<Record<string, unknown>, SequenceState>({
     name: 'sequence.getState',
     kind: 'query',

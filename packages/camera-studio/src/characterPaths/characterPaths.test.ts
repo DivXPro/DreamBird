@@ -5,10 +5,15 @@ import {globals} from '@dreamerbird/core/globals'
 import {privateAPI} from '@dreamerbird/core/privateAPIs'
 import {getPathMeta} from '../CameraPath'
 import {getPathsRegistry, removePathFromRegistry} from '../pathRegistry'
-import {IDENTITY_PATH_TRANSFORM} from '../pathModel'
+import {
+  buildPathSampler,
+  IDENTITY_PATH_TRANSFORM,
+  withClosed,
+} from '../pathModel'
 import type {PathPointEntry} from '../pathModel'
 import {
   CHARACTER_PATH_EDITOR,
+  characterPathModelOrientProp,
   characterPathOrientationProp,
   characterPathPropConfig,
   evaluateCharacterPath,
@@ -22,12 +27,14 @@ import {buildCharacterPathSampler} from './sampler'
 import {addCharacterPathClip, updateCharacterPathClip} from './storage'
 import {CharacterPathClipOverlapError} from './timeline'
 
-test('detail panel exposes the path binding row and hides path progress', () => {
+test('detail panel exposes the path binding and keyframe controls', () => {
   expect(characterPathPropConfig.characterPathId.editor).toBe(
     CHARACTER_PATH_EDITOR,
   )
-  expect(characterPathPropConfig.characterPathProgress.hidden).toBe(true)
+  expect(characterPathPropConfig.characterPathProgress.hidden).toBeFalsy()
   expect(characterPathPropConfig.characterPathProgress.editor).toBeUndefined()
+  expect(characterPathPropConfig.characterPathInfluence.hidden).toBeFalsy()
+  expect(characterPathPropConfig.characterPathOffset.hidden).toBeFalsy()
   expect(characterPathOrientationProp(true).hidden).toBe(false)
   expect(characterPathOrientationProp(false).hidden).toBe(true)
 })
@@ -48,20 +55,43 @@ const straight: PathPointEntry[] = [
   {key: 'B', position: {x: 10, y: 0, z: 0}},
 ]
 
-test('samples normalized world distance even with local pacing anchors and nonuniform scale', () => {
-  const sampler = buildCharacterPathSampler(corner, {
+test('samples world distance with explicit pacing anchors and nonuniform scale', () => {
+  const transform = {
     ...IDENTITY_PATH_TRANSFORM,
     position: {x: 5, y: 1, z: 1},
     scale: {x: 4, y: 1, z: 1},
-  })!
-  const sample = sampler.sample(50)
+  }
+  const sampler = buildCharacterPathSampler(corner, transform)!
+  const sample = sampler.sample(90)
   expect(sample.totalLength).toBeCloseTo(12)
-  expect(sample.distance).toBeCloseTo(6)
-  expect(sample.position.x).toBeCloseTo(11, 3)
-  expect(sample.position.y).toBeCloseTo(1)
-  expect(sample.position.z).toBeCloseTo(1)
+  expect(sample.distance).toBeCloseTo(8)
+  expect(sample.position.toArray()).toEqual([13, 1, 1])
+  expect(sampler.sample(45).position.x).toBeCloseTo(9, 3)
   expect(sampler.sample(-1).position.toArray()).toEqual([5, 1, 1])
   expect(sampler.sample(101).position.toArray()).toEqual([13, 1, 5])
+  const automatic = buildCharacterPathSampler(
+    corner.map((entry) => ({...entry, u: undefined})),
+    transform,
+  )!
+  expect(automatic.sample(50).position.x).toBeCloseTo(11, 3)
+})
+
+test('uses the shared sampler for closed-path position, tangent, tilt and distance', () => {
+  const points = withClosed(
+    corner.map((entry) => ({...entry, tilt: entry.key === 'B' ? 0.5 : 0})),
+    true,
+  )
+  const transform = {...IDENTITY_PATH_TRANSFORM, scale: {x: 1, y: 2, z: 3}}
+  const shared = buildPathSampler(points, transform)!
+  const character = buildCharacterPathSampler(points, transform)!
+  for (const progress of [-5, 15, 90, 100, 205]) {
+    const sample = character.sample(progress)
+    expect(sample).toEqual({
+      ...shared.sample(progress / 100),
+      yaw: undefined,
+      totalLength: shared.totalLength,
+    })
+  }
 })
 
 test('measures a quarter circle and aligns a model facing negative Z to the tangent', () => {
@@ -155,6 +185,45 @@ function progressTrack(
     .template.getMapOfValidSequenceTracks_forStudio()
     .getValue().characterPathProgress
 }
+
+test('ordinary models opt into orientation independently of legacy orientation values', async () => {
+  const {sheet, studio} = await setup()
+  const model = sheet.object('Ordinary model', {
+    ...characterPathPropConfig,
+    characterPathModelOrient: characterPathModelOrientProp,
+  })
+  expect(setCharacterPathBinding(model, {pathKey: 'Pos Path'})).toEqual({
+    ok: true,
+  })
+  studio.transaction(({set}) => {
+    set(model.props.characterPathOrient, true)
+    set(model.props.characterPathProgress, 25)
+  })
+  expect(evaluateCharacterPath(sheet, model.value)).toMatchObject({
+    status: 'active',
+    orient: false,
+    distance: 2.5,
+  })
+  expect(
+    setCharacterPathBinding(model, {
+      pathKey: 'Pos Path',
+      orient: true,
+      offset: 25,
+      influence: 0.25,
+      tilt: true,
+    }),
+  ).toEqual({ok: true})
+  expect(model.value).toMatchObject({
+    characterPathModelOrient: true,
+    characterPathInfluence: 0.25,
+    characterPathTilt: true,
+  })
+  expect(evaluateCharacterPath(sheet, model.value)).toMatchObject({
+    status: 'active',
+    orient: true,
+    distance: 5,
+  })
+})
 
 test('shares geometry across characters with independent progress and channel ownership', async () => {
   const {sheet, studio, character, second} = await setup()

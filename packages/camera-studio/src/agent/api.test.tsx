@@ -236,8 +236,6 @@ jest.doMock('../CameraPath', () => ({
   CameraPath: noopComponent,
   deletePathPoint: () => false,
   getPathMeta: () => null,
-  PathEditBar: noopComponent,
-  PathPointEditor: noopComponent,
   pathExists: () => false,
   POS_PATH_KEY: 'Pos Path',
   readPathPoints: () => [],
@@ -601,6 +599,11 @@ const FACADE_COMMANDS: ReadonlyArray<{
     args: {objectId: 'camera:C', target: ''},
   },
   {
+    path: 'cameras.getPath',
+    command: 'cameras.getPath',
+    args: {objectId: 'camera:C'},
+  },
+  {
     path: 'cameras.bindPath',
     command: 'cameras.bindPath',
     args: {objectId: 'camera:C', pathId: 'path:P'},
@@ -621,7 +624,9 @@ const FACADE_COMMANDS: ReadonlyArray<{
     command: 'anchors.clearParent',
     args: {objectId: 'anchor:A'},
   },
+  {path: 'paths.get', command: 'paths.get', args: {pathId: 'path:P'}},
   {path: 'paths.listPresets', command: 'paths.listPresets'},
+  {path: 'paths.create', command: 'paths.create', args: {}},
   {
     path: 'paths.createPreset',
     command: 'paths.createPreset',
@@ -629,9 +634,19 @@ const FACADE_COMMANDS: ReadonlyArray<{
   },
   {path: 'paths.addPoint', command: 'paths.addPoint', args: {pathId: 'path:P'}},
   {
+    path: 'paths.insertPoint',
+    command: 'paths.insertPoint',
+    args: {pathId: 'path:P', pointKey: 'k1'},
+  },
+  {
     path: 'paths.updatePoint',
     command: 'paths.updatePoint',
     args: {pathId: 'path:P', pointKey: 'k1'},
+  },
+  {
+    path: 'paths.setClosed',
+    command: 'paths.setClosed',
+    args: {pathId: 'path:P', closed: true},
   },
   {
     path: 'paths.deletePoint',
@@ -658,6 +673,17 @@ const FACADE_COMMANDS: ReadonlyArray<{
     path: 'paths.session.selectPoint',
     command: 'paths.session.selectPoint',
     args: {pathId: 'path:P', pointKey: 'k1'},
+  },
+  {path: 'sequence.getView', command: 'sequence.getView'},
+  {
+    path: 'sequence.setView',
+    command: 'sequence.setView',
+    args: {useTimecode: false},
+  },
+  {
+    path: 'sequence.frameView',
+    command: 'sequence.frameView',
+    args: {target: 'scene'},
   },
   {path: 'sequence.getState', command: 'sequence.getState'},
   {path: 'sequence.play', command: 'sequence.play'},

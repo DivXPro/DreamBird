@@ -3,6 +3,7 @@ import type {ISheet, ISheetObject} from '@dreamerbird/core'
 import {translate} from '@dreamerbird/studio/i18n'
 import '../i18n'
 import {getPathMeta} from '../CameraPath'
+import {resolveFollowPathProgress} from '../followPath'
 import {parsePathPoints} from '../pathModel'
 import type {PathTransform, Vec3Like} from '../pathModel'
 import {getPathsRegistry, parsePathEntries} from '../pathRegistry'
@@ -24,6 +25,10 @@ export function characterPathOrientationProp(supportsOrientation: boolean) {
   })
 }
 
+export const characterPathModelOrientProp = types.boolean(false, {
+  label: () => translate('pg.followPath.orient'),
+})
+
 export const characterPathPropConfig = {
   characterPathId: types.string('', {
     label: () => translate('pg.characterPath.property'),
@@ -33,7 +38,18 @@ export const characterPathPropConfig = {
   characterPathProgress: types.number(0, {
     range: [0, 100],
     label: () => translate('pg.characterPath.progress'),
-    hidden: true,
+  }),
+  characterPathOffset: types.number(0, {
+    range: [-100, 100],
+    label: () => translate('pg.followPath.percentOffset'),
+  }),
+  characterPathInfluence: types.number(1, {
+    range: [0, 1],
+    nudgeMultiplier: 0.01,
+    label: () => translate('pg.followPath.influence'),
+  }),
+  characterPathTilt: types.boolean(false, {
+    label: () => translate('pg.followPath.tilt'),
   }),
   characterPathClips: types.string('', {hidden: true}),
 }
@@ -42,7 +58,11 @@ export type CharacterPathValues = {
   [prop: string]: unknown
   characterPathId?: string
   characterPathOrient?: boolean
+  characterPathModelOrient?: boolean
   characterPathProgress?: number
+  characterPathOffset?: number
+  characterPathInfluence?: number
+  characterPathTilt?: boolean
   characterPathClips?: string
 }
 
@@ -123,22 +143,42 @@ export function readCharacterPathChoices(sheet: ISheet): PathEntry[] {
   )
 }
 
+function resolveCharacterPathOrientation(
+  values: CharacterPathValues,
+  supportsOrientation: boolean,
+  clipOrientation: boolean | null | undefined,
+): boolean {
+  return (
+    values.characterPathModelOrient ??
+    (supportsOrientation &&
+      (clipOrientation ?? values.characterPathOrient ?? true))
+  )
+}
+
 export function getCharacterPathChannels(
   values: CharacterPathValues,
   supportsOrientation = true,
 ): CharacterPathChannels {
-  const orient = supportsOrientation && (values.characterPathOrient ?? true)
   const timeline = parseCharacterPathTimeline(values.characterPathClips)
   if (timeline.kind === 'clips') {
     return {
       position: true,
-      rotation:
-        supportsOrientation &&
-        timeline.document.clips.some((clip) => clip.orient ?? orient),
+      rotation: timeline.document.clips.some((clip) =>
+        resolveCharacterPathOrientation(
+          values,
+          supportsOrientation,
+          clip.orient,
+        ),
+      ),
     }
   }
   const position = Boolean(values.characterPathId)
-  return {position, rotation: position && orient}
+  return {
+    position,
+    rotation:
+      position &&
+      resolveCharacterPathOrientation(values, supportsOrientation, undefined),
+  }
 }
 
 export function evaluateCharacterPath(
@@ -163,7 +203,11 @@ export function evaluateCharacterPath(
   }
   const sampler = readSampler(sheet, pathKey)
   if (!sampler) return {status: 'missing', pathId, pathKey}
-  const orient = supportsOrientation && (values.characterPathOrient ?? true)
+  const orient = resolveCharacterPathOrientation(
+    values,
+    supportsOrientation,
+    undefined,
+  )
   return {
     status: 'active',
     pathId,
@@ -171,7 +215,10 @@ export function evaluateCharacterPath(
     orient,
     holding: false,
     ...sampler.sample(
-      values.characterPathProgress ?? 0,
+      resolveFollowPathProgress(
+        values.characterPathProgress ?? 0,
+        values.characterPathOffset,
+      ),
       orient ? modelForward : undefined,
     ),
   }
@@ -184,6 +231,7 @@ function evaluatePathClip(
   modelForward: CharacterPathForward,
   holding: boolean,
   orient: boolean,
+  offset: number | undefined,
 ): CharacterPathEvaluation {
   const path = readScenePaths(sheet).find(
     (entry) => entry.characterPathId === clip.pathId,
@@ -214,7 +262,10 @@ function evaluatePathClip(
     holding,
     clip,
     ...sampler.sample(
-      holding ? clip.endProgress : characterPathClipProgress(clip, timeMs),
+      resolveFollowPathProgress(
+        holding ? clip.endProgress : characterPathClipProgress(clip, timeMs),
+        offset,
+      ),
       orient ? modelForward : undefined,
     ),
   }
@@ -250,8 +301,12 @@ export function evaluateCharacterPathAt(
         timeMs,
         modelForward,
         timeMs >= clip.endMs,
-        supportsOrientation &&
-          (clip.orient ?? values.characterPathOrient ?? true),
+        resolveCharacterPathOrientation(
+          values,
+          supportsOrientation,
+          clip.orient,
+        ),
+        values.characterPathOffset,
       )
     }
   }
@@ -290,6 +345,7 @@ export function validateCharacterPathForExport(
         defaultForward,
         false,
         false,
+        values.characterPathOffset,
       )
       if (evaluation.status !== 'missing') continue
       const start = (clip.startMs / 1000).toFixed(2)
@@ -330,7 +386,19 @@ export function registerCharacterPathBindingValidator(
 
 export function setCharacterPathBinding(
   obj: ISheetObject<any>,
-  {pathKey, orient}: {pathKey: string; orient?: boolean},
+  {
+    pathKey,
+    orient,
+    offset,
+    influence,
+    tilt,
+  }: {
+    pathKey: string
+    orient?: boolean
+    offset?: number
+    influence?: number
+    tilt?: boolean
+  },
 ): BindingResult {
   const studio = getStudioSync()
   if (!studio) return {ok: false, message: 'Studio is unavailable.'}
@@ -349,7 +417,9 @@ export function setCharacterPathBinding(
       message: 'The selected path is missing or has no usable curve.',
     }
   }
-  const heading = orient ?? character.value.characterPathOrient
+  const modelOrient = (obj.value as CharacterPathValues)
+    .characterPathModelOrient
+  const heading = orient ?? modelOrient ?? character.value.characterPathOrient
   const message = validators.get(obj)?.({
     pathKey,
     orient: heading,
@@ -371,7 +441,17 @@ export function setCharacterPathBinding(
       )
     }
     set(character.props.characterPathId, pathId)
-    if (orient !== undefined) set(character.props.characterPathOrient, orient)
+    if (orient !== undefined) {
+      const orientation =
+        modelOrient === undefined
+          ? character.props.characterPathOrient
+          : obj.props.characterPathModelOrient
+      set(orientation, orient)
+    }
+    if (offset !== undefined) set(character.props.characterPathOffset, offset)
+    if (influence !== undefined)
+      set(character.props.characterPathInfluence, influence)
+    if (tilt !== undefined) set(character.props.characterPathTilt, tilt)
     // 绑定时就建立空的进度轨道:时间轴会立即出现「路径进度 (%)」行,
     // 用户可以在播放头的 ◇ 上直接打第一颗关键帧。空轨道不写值,
     // 当前静态进度仍按 Theatre 的默认回退规则生效。

@@ -28,8 +28,7 @@ export const en: Messages = {
   'pg.toolbar.addModel.hint':
     'Open the model library; click or drag to place a model',
   'pg.toolbar.addPath': 'Add path',
-  'pg.toolbar.addPath.hint':
-    'Open the path preset library; click or drag to create a camera track',
+  'pg.toolbar.addPath.hint': 'Draw a new path or place a camera path preset',
   'pg.toolbar.addCamera': 'Add camera',
   'pg.toolbar.addCamera.hint':
     'Create a camera from the current director view (becomes the active camera)',
@@ -320,7 +319,7 @@ export const zhCN: Messages = {
   'pg.toolbar.addModel': '添加模型',
   'pg.toolbar.addModel.hint': '打开模型库,点击或拖拽把模型放进场景',
   'pg.toolbar.addPath': '添加路径',
-  'pg.toolbar.addPath.hint': '打开路径预设库,点击或拖拽生成相机轨迹',
+  'pg.toolbar.addPath.hint': '在视口绘制新路径，或选择运镜预设',
   'pg.toolbar.addCamera': '添加相机',
   'pg.toolbar.addCamera.hint': '从当前导演视角创建一台相机(落地即活动相机)',
   'pg.toolbar.addAnchor': '添加锚点',

@@ -49,6 +49,7 @@ export type JsonSchema = {
   oneOf?: JsonSchema[]
   not?: JsonSchema
   minimum?: number
+  maximum?: number
   enum?: readonly (string | number | boolean | null)[]
   additionalProperties?: boolean | JsonSchema
 }

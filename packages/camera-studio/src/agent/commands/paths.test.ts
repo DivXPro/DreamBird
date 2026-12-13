@@ -26,8 +26,13 @@ import {AgentCommandRegistry} from '../registry'
 import {createAgentRuntime} from '../runtime'
 import * as objectRuntime from '../runtime/objectRuntime'
 import * as pathRuntime from '../runtime/pathRuntime'
+import {registerCharacterPathCommands} from './characterPaths'
 import {registerPathCommands} from './paths'
-import {getPathMeta, pathExists} from '../../CameraPath'
+import {getPathMeta, pathExists, readPathTransform} from '../../CameraPath'
+import {
+  characterPathModelOrientProp,
+  characterPathPropConfig,
+} from '../../characterPaths'
 import {
   getPathsRegistry,
   PATHS_REGISTRY_KEY,
@@ -35,6 +40,8 @@ import {
 } from '../../pathRegistry'
 import {
   parsePathPoints,
+  buildPathSampler,
+  isPathClosed,
   sampleEntries,
   withDraggedHandle,
 } from '../../pathModel'
@@ -219,13 +226,16 @@ async function setup(options: SetupOptions = {}) {
 }
 
 describe('paths 注册与元数据', () => {
-  test('十条命令全部注册;写命令单步可撤销,查询/会话不进历史', async () => {
+  test('路径命令均已注册，项目写入可单步撤销', async () => {
     const {registry} = await setup()
     for (const name of [
       'paths.listPresets',
+      'paths.create',
       'paths.createPreset',
       'paths.addPoint',
+      'paths.insertPoint',
       'paths.updatePoint',
+      'paths.setClosed',
       'paths.deletePoint',
       'paths.setPointTiming',
       'paths.sample',
@@ -248,9 +258,12 @@ describe('paths 注册与元数据', () => {
       acceptsExpectedRevision: false,
     })
     for (const name of [
+      'paths.create',
       'paths.createPreset',
       'paths.addPoint',
+      'paths.insertPoint',
       'paths.updatePoint',
+      'paths.setClosed',
       'paths.deletePoint',
       'paths.setPointTiming',
     ]) {
@@ -378,6 +391,7 @@ describe('paths.createPreset', () => {
       z: 0,
     })
     expect(pointsOf('Pos Path 2')).toHaveLength(8)
+    expect(isPathClosed(pointsOf('Pos Path 2'))).toBe(true)
   })
 
   test('未知预设 → INVALID_ARGUMENT,无任何写入(注册表对象都不创建)', async () => {
@@ -425,6 +439,166 @@ describe('paths.createPreset', () => {
       {key: 'P1', position: {x: -5, y: 0, z: 0}},
       {key: 'P2', position: {x: 5, y: 0, z: 0}},
     ])
+  })
+})
+
+describe('自定义路径', () => {
+  test('创建空路径并指定局部坐标添加首点', async () => {
+    const {registry, sheet, pointsOf, registeredPaths} = await setup()
+    const at = {x: 4, y: 1, z: 2}
+    const position = {x: 1, y: 2, z: 3}
+    const pathId = `path:${PATH_KEY}`
+    await expect(
+      registry.execute('paths.create', {at}, ctx()),
+    ).resolves.toEqual({
+      pathId,
+      pointKeys: [],
+      revision: 1,
+    })
+    expect(registeredPaths()).toEqual([PATH_KEY])
+    expect(getPathMeta(sheet, PATH_KEY).value.position).toEqual(at)
+    expect(pointsOf(PATH_KEY)).toEqual([])
+
+    await expect(
+      registry.execute('paths.addPoint', {pathId, position}, ctx()),
+    ).resolves.toMatchObject({pointKey: 'P1'})
+    expect(pointsOf(PATH_KEY)).toEqual([{key: 'P1', position}])
+    studio.undo()
+    expect(pointsOf(PATH_KEY)).toEqual([])
+  })
+
+  test('闭合末段允许插点，插点后路径端点与形状保持一致', async () => {
+    const {registry, sheet, pointsOf} = await setup()
+    const pathId = `path:${PATH_KEY}`
+    const points = [
+      {x: 0, y: 0, z: 0},
+      {x: 4, y: 0, z: 0},
+      {x: 4, y: 3, z: 0},
+    ]
+    await expect(
+      registry.execute('paths.create', {points}, ctx()),
+    ).resolves.toMatchObject({pathId, pointKeys: ['P1', 'P2', 'P3']})
+    await expect(
+      registry.execute('paths.insertPoint', {pathId, pointKey: 'P3'}, ctx()),
+    ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+    await registry.execute('paths.setClosed', {pathId, closed: true}, ctx())
+    expect(isPathClosed(pointsOf(PATH_KEY))).toBe(true)
+    const transform = readPathTransform(getPathMeta(sheet, PATH_KEY))
+    const before = buildPathSampler(pointsOf(PATH_KEY), transform)!
+    await expect(
+      registry.execute('paths.insertPoint', {pathId, pointKey: 'P3'}, ctx()),
+    ).resolves.toMatchObject({pointKey: 'P4'})
+    const after = buildPathSampler(pointsOf(PATH_KEY), transform)!
+    expect(pointsOf(PATH_KEY).map(({key}) => key)).toEqual([
+      'P1',
+      'P2',
+      'P3',
+      'P4',
+    ])
+    expect(
+      after.sample(0).position.distanceTo(after.sample(1).position),
+    ).toBeLessThan(1e-8)
+    expect(after.totalLength).toBeCloseTo(before.totalLength, 3)
+    for (const u of [0.1, 0.25, 0.5, 0.75, 0.9]) {
+      expect(
+        after.sample(u).position.distanceTo(before.sample(u).position),
+      ).toBeLessThan(0.002)
+    }
+
+    await registry.execute(
+      'paths.setPointTiming',
+      {pathId, pointKey: 'P4', u: 0.8},
+      ctx(),
+    )
+    expect(pointsOf(PATH_KEY).at(-1)?.u).toBeCloseTo(0.8)
+    await registry.execute('paths.setClosed', {pathId, closed: false}, ctx())
+    expect(isPathClosed(pointsOf(PATH_KEY))).toBe(false)
+  })
+
+  test('保存手柄类型和倾斜角，拒绝无效值', async () => {
+    const {registry, pointsOf} = await setup()
+    const pathId = `path:${PATH_KEY}`
+    const points = [
+      {x: 0, y: 0, z: 0},
+      {x: 4, y: 0, z: 0},
+    ]
+    await registry.execute('paths.create', {points, closed: true}, ctx())
+    const point = {pathId, pointKey: 'P1'}
+    const tilt = Math.PI / 4
+    const offset = {x: 1, y: 2, z: 3}
+    await registry.execute(
+      'paths.updatePoint',
+      {...point, handleType: 'free', tilt, handles: {side: 'right', offset}},
+      ctx(),
+    )
+    expect(pointsOf(PATH_KEY)[0]).toMatchObject({
+      closed: true,
+      handleType: 'free',
+      tilt,
+      handles: {right: offset},
+    })
+    await expect(
+      registry.execute(
+        'paths.updatePoint',
+        {...point, handleType: 'invalid'},
+        ctx(),
+      ),
+    ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+    await expect(
+      registry.execute('paths.updatePoint', {...point, tilt: Infinity}, ctx()),
+    ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+  })
+
+  test('普通模型绑定路径时保存朝向、偏移、权重和倾斜设置', async () => {
+    const {registry, runtime, sheet, seedPlacementAt} = await setup()
+    registerCharacterPathCommands(registry, runtime)
+    seedPlacementAt({x: 0, y: 0, z: 0})
+    const model = sheet.object('Y Bot', {
+      ...characterPathPropConfig,
+      characterPathModelOrient: characterPathModelOrientProp,
+    })
+    const objectId = 'model:Y Bot'
+    objectRuntime.registerSceneSheetObject(objectId, model)
+    cleanups.push(() =>
+      objectRuntime.unregisterSceneSheetObject(objectId, model),
+    )
+    const pathId = `path:${PATH_KEY}`
+    await registry.execute('paths.createPreset', {preset: 'line'}, ctx())
+    await expect(
+      registry.execute('characterPaths.get', {objectId}, ctx()),
+    ).resolves.toMatchObject({
+      status: 'unbound',
+      orient: false,
+      offset: 0,
+      influence: 1,
+      tilt: false,
+    })
+
+    await expect(
+      registry.execute(
+        'characterPaths.bind',
+        {objectId, pathId, influence: 2},
+        ctx(),
+      ),
+    ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+    await registry.execute(
+      'characterPaths.bind',
+      {objectId, pathId, orient: true, offset: 25, influence: 0.5, tilt: true},
+      ctx(),
+    )
+    await expect(
+      registry.execute('characterPaths.get', {objectId}, ctx()),
+    ).resolves.toMatchObject({
+      status: 'active',
+      pathId,
+      orient: true,
+      offset: 25,
+      influence: 0.5,
+      tilt: true,
+    })
+    studio.undo()
+    expect(model.value.characterPathId).toBe('')
+    expect(model.value.characterPathModelOrient).toBe(false)
   })
 })
 

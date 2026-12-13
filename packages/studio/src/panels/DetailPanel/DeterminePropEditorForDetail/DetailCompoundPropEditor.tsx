@@ -156,7 +156,17 @@ const PropertySection = styled.details`
 const transformKeys = ['position', 'rotation', 'scale']
 const lensKeys = ['focalLength', 'fov', 'near', 'far', 'zoom']
 const sensorKeys = ['sensorFit', 'sensorWidth', 'sensorHeight']
-const cameraConstraintKeys = ['aimTarget', 'pathKey']
+const cameraConstraintKeys = [
+  'aimTarget',
+  'pathKey',
+  'pathProgressMode',
+  'pathProgress',
+  'pathOffset',
+  'pathInfluence',
+  'pathOrient',
+  'pathTilt',
+  'pathRoll',
+]
 
 const isVectorProp = memoizeFn((propConfig: PropTypeConfig_Compound<any>) => {
   const props = Object.entries(propConfig.props)
@@ -371,6 +381,20 @@ function DetailCompoundPropEditor<
       : []
   const sensor = hasCameraSensor ? selectOrdered(sensorKeys) : []
   const constraints = hasCameraSensor ? selectOrdered(cameraConstraintKeys) : []
+  const hasPathControls =
+    hasCameraSensor && constraints.some(([key]) => key === 'pathProgressMode')
+  const visibleConstraints = usePrism(() => {
+    if (!hasPathControls) return cameraConstraintKeys
+    const camera = pointerToProp as $FixMe
+    if (!val(camera.pathKey)) return ['aimTarget', 'pathKey']
+    const independent = val(camera.pathProgressMode) === 'independent'
+    const followsTangent = val(camera.pathOrient) && !val(camera.aimTarget)
+    return cameraConstraintKeys.filter((key) => {
+      if (key === 'pathProgress') return independent
+      if (key === 'pathTilt') return followsTangent
+      return true
+    })
+  }, [pointerToProp, hasPathControls])
   const grouped = new Set([...transform, ...lens, ...sensor, ...constraints])
   const other = ordered.filter((entry) => !grouped.has(entry))
   const visibleLens =
@@ -420,7 +444,10 @@ function DetailCompoundPropEditor<
           {renderSection(t('workspace.transform'), transform)}
           {renderSection(t('workspace.lens'), visibleLens)}
           {renderSection(t('workspace.cameraSensor'), sensor)}
-          {renderSection(t('workspace.cameraConstraints'), constraints)}
+          {renderSection(
+            t('workspace.cameraConstraints'),
+            constraints.filter(([key]) => visibleConstraints.includes(key)),
+          )}
           {other.map(renderSub)}
         </PropertyList>
       )}

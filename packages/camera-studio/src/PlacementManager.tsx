@@ -62,11 +62,13 @@ import type {AnimationTracksObject} from './animationStrips/storage'
 import {parseAnimationTracks} from './animationStrips/model'
 import {useAnimationStrips} from './animationStrips/useAnimationStrips'
 import {
+  characterPathModelOrientProp,
   characterPathPropConfig,
   characterPathOrientationProp,
   evaluateCharacterPathAt,
   registerCharacterPathBindingValidator,
 } from './characterPaths'
+import {applyCharacterFollowPath, readFollowPathInfluence} from './followPath'
 import {computeDropPoint} from './dropPoint'
 import {registerEditorOnly} from './editorOnly'
 import {getExportAnimationTime} from './videoExport/exportAnimationClock'
@@ -1527,6 +1529,8 @@ function PlacedModelCore({
       }),
       materialOverrides,
     }
+    if (!humanoidPoseProps)
+      props.characterPathModelOrient = characterPathModelOrientProp
     if (sourceType === 'local' && entry.assetId) {
       props.source = fileConfigFor(entry.assetId)
     }
@@ -1881,9 +1885,9 @@ function PlacedModelCore({
   useEffect(() => {
     if (!sheetObject) return
     return registerCharacterPathBindingValidator(sheetObject, ({orient}) =>
-      strips.pathConflict(humanoidPoseProps && orient, clip),
+      strips.pathConflict(orient, clip),
     )
-  }, [sheetObject, strips, clip, humanoidPoseProps])
+  }, [sheetObject, strips, clip])
 
   // 动画片段切换:0.2s 淡入淡出
   useEffect(() => {
@@ -2012,25 +2016,24 @@ function PlacedModelCore({
       group.rotation.set(baseRotation.x, baseRotation.y, baseRotation.z)
       group.scale.set(baseScale.x, baseScale.y, baseScale.z)
       const objectValues = strips.sampleObjectAt(timeMs, exportTime !== null)
-      const baseForward = new Vector3(0, 0, 1).applyQuaternion(group.quaternion)
+      const influence = readFollowPathInfluence(values.characterPathInfluence)
       const path = evaluateCharacterPathAt(
         sheetObject.sheet,
         values,
         timeMs,
-        Math.hypot(baseForward.x, baseForward.z) > 1e-6
-          ? {x: baseForward.x, z: baseForward.z}
-          : undefined,
+        undefined,
         humanoidPoseProps,
       )
       const missingLegacyPath =
         path.status === 'missing' && path.clipId === undefined
-      const pathBound = path.status === 'active' || missingLegacyPath
+      const pathBound =
+        influence > 0 && (path.status === 'active' || missingLegacyPath)
       const pathOwnsRotation =
-        path.status === 'active'
+        pathBound &&
+        (path.status === 'active'
           ? path.orient
-          : missingLegacyPath &&
-            humanoidPoseProps &&
-            (values.characterPathOrient ?? true)
+          : values.characterPathModelOrient ??
+            (humanoidPoseProps && (values.characterPathOrient ?? true)))
       if (objectValues?.position && !pathBound) {
         group.position.set(
           objectValues.position.x,
@@ -2053,11 +2056,13 @@ function PlacedModelCore({
           objectValues.scale.z,
         )
       }
-      if (path.status === 'active') {
-        group.position.copy(path.position)
-        if (path.yaw !== undefined) {
-          group.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), path.yaw)
-        }
+      if (path.status === 'active' && influence > 0) {
+        applyCharacterFollowPath(
+          group,
+          path,
+          influence,
+          values.characterPathTilt ?? false,
+        )
       }
       // 同帧的跟随机位和取景读取的是世界矩阵，必须在这里刷新。
       group.updateMatrixWorld(true)

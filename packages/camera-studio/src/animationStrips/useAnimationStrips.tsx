@@ -147,6 +147,9 @@ export function useAnimationStrips(
   const orient = useVal(pathObject?.props.characterPathOrient) as
     | boolean
     | undefined
+  const modelOrient = useVal(pathObject?.props.characterPathModelOrient) as
+    | boolean
+    | undefined
   const pathClips = useVal(pathObject?.props.characterPathClips) as
     | string
     | undefined
@@ -154,13 +157,21 @@ export function useAnimationStrips(
     {
       characterPathId: pathId,
       characterPathOrient: orient,
+      characterPathModelOrient: modelOrient,
       characterPathClips: pathClips,
     },
     supportsPathOrientation,
   )
   useEffect(() => {
     if (object) invalidate()
-  }, [object, invalidate, pathClips, orient, supportsPathOrientation])
+  }, [
+    object,
+    invalidate,
+    pathClips,
+    orient,
+    modelOrient,
+    supportsPathOrientation,
+  ])
   const followsPlayhead = state.kind !== 'legacy' || Boolean(pathClips)
   useEffect(() => {
     if (!object || !followsPlayhead) return

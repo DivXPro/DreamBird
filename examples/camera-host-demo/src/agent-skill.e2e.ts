@@ -130,6 +130,200 @@ async function bootScene(page: Page): Promise<void> {
 test.describe('agent skill e2e', () => {
   test.describe.configure({mode: 'serial'})
 
+  test('agent skill 通过命令行编辑路径、设置相机跟随并检查时间轴视图', async ({
+    page,
+  }) => {
+    await bootScene(page)
+    const call = (name: string, input: Record<string, unknown>) =>
+      skillJson(['call', name, JSON.stringify(input)])
+    const blank = await call('paths.create', {})
+    expect(await call('paths.get', {pathId: blank.pathId})).toMatchObject({
+      closed: false,
+      points: [],
+    })
+    const first = await call('paths.addPoint', {
+      pathId: blank.pathId,
+      position: {x: 0, y: 0, z: 0},
+    })
+    expect(
+      await call('paths.deletePoint', {
+        pathId: blank.pathId,
+        pointKey: first.pointKey,
+      }),
+    ).toMatchObject({pathDeleted: true})
+    const snapshot = await call('scene.getSnapshot', {})
+    const path = await call('paths.create', {
+      at: {x: 10, y: 0, z: 0},
+      points: [
+        {x: 0, y: 0, z: 0},
+        {x: 4, y: 0, z: 0},
+      ],
+      expectedRevision: snapshot.revision,
+    })
+    const {pathId} = path
+    const {pointKey} = await call('paths.insertPoint', {
+      pathId,
+      pointKey: path.pointKeys[0],
+    })
+    await call('paths.updatePoint', {
+      pathId,
+      pointKey,
+      handleType: 'free',
+      handles: {side: 'right', offset: {x: 0.5, y: 0, z: 0}},
+      tilt: 15,
+    })
+    await call('paths.setClosed', {pathId, closed: true})
+    await call('paths.setPointTiming', {pathId, pointKey, u: 0.4})
+    const state = await call('paths.get', {pathId})
+    expect(state.closed).toBe(true)
+    expect(
+      state.points.map((point: {pointKey: string}) => point.pointKey),
+    ).toEqual([path.pointKeys[0], pointKey, path.pointKeys[1]])
+    expect(state.points[1]).toMatchObject({
+      handleType: 'free',
+      handles: {right: {x: 0.5, y: 0, z: 0}},
+      tilt: 15,
+      timing: 'explicit',
+      u: 0.4,
+    })
+    expect(
+      (
+        await skillError([
+          'call',
+          'paths.setClosed',
+          JSON.stringify({
+            pathId,
+            closed: false,
+            expectedRevision: snapshot.revision,
+          }),
+        ])
+      ).code,
+    ).toBe('REVISION_CONFLICT')
+    await call('paths.session.startEditing', {pathId})
+    await call('paths.session.selectPoint', {pathId, pointKey})
+    await call('ui.setGizmoMode', {mode: 'translate'})
+    expect(await call('view.getState', {})).toMatchObject({
+      editingPath: pathId.slice('path:'.length),
+      gizmoMode: 'translate',
+    })
+    await call('paths.session.exitEditing', {})
+    const {position} = await call('paths.sample', {
+      pathId,
+      u: state.points[1].u,
+    })
+    expect(position.x).toBeCloseTo(12, 3)
+    const {objectId} = await call('cameras.create', {fromCurrentView: true})
+    const binding = {
+      objectId,
+      pathId,
+      progressMode: 'independent',
+      progress: 0.3,
+      offset: 0.1,
+      influence: 1,
+      orient: true,
+      tilt: false,
+      roll: 10,
+    }
+    await call('cameras.bindPath', binding)
+    const follow = await call('cameras.getPath', {objectId})
+    expect(follow).toMatchObject({
+      status: 'bound',
+      pathId,
+      progressMode: 'independent',
+      progress: 0.3,
+      offset: 0.1,
+      influence: 1,
+      orient: true,
+      tilt: false,
+      roll: 10,
+    })
+    expect(follow.position.x).toBeCloseTo(position.x, 3)
+    for (const patch of [
+      {progress: 2},
+      {influence: -1},
+      {offset: 5},
+      {roll: '10'},
+      {orient: 1},
+      {progressMode: 'bad'},
+      {tilt: null},
+      {unknown: true},
+    ]) {
+      const error = await skillError([
+        'call',
+        'cameras.bindPath',
+        JSON.stringify({objectId, pathId, roll: 25, ...patch}),
+      ])
+      expect(error.code).toBe('INVALID_ARGUMENT')
+    }
+    expect(await call('cameras.getPath', {objectId})).toMatchObject({
+      roll: 10,
+      progress: 0.3,
+    })
+    await call('cameras.bindPath', {
+      objectId,
+      pathId,
+      progressMode: 'shared',
+      offset: 0,
+    })
+    await call('keyframes.set', {
+      objectId: pathId,
+      propPath: ['progress'],
+      at: 1,
+      value: state.points[1].u,
+    })
+    await call('sequence.seek', {position: 1})
+    expect((await call('paths.get', {pathId})).progress).toBeCloseTo(0.4)
+    const shared = await call('cameras.getPath', {objectId})
+    expect(shared).toMatchObject({progressMode: 'shared', offset: 0, roll: 10})
+    expect(shared.position.x).toBeCloseTo(12, 3)
+    await call('cameras.bindPath', {objectId, pathId, influence: 0})
+    expect(await call('cameras.getPath', {objectId})).not.toHaveProperty(
+      'position',
+    )
+    await call('cameras.bindPath', {objectId, pathId, influence: 1})
+    const flags = {
+      mode: 'keyframes',
+      useTimecode: false,
+      showMarkers: false,
+      onlySelected: false,
+    }
+    expect(await call('sequence.setView', flags)).toMatchObject(flags)
+    expect(await call('sequence.getView', {})).toMatchObject({
+      ...flags,
+      expanded: true,
+    })
+    for (const target of ['all', 'playhead', 'scene']) {
+      const frame = await call('sequence.frameView', {target})
+      expect(frame.end).toBeGreaterThan(frame.start)
+    }
+    const beforeInvalid = await call('sequence.getView', {})
+    expect(
+      (
+        await skillError([
+          'call',
+          'sequence.setView',
+          JSON.stringify({useTimecode: true, onlySelected: 'yes'}),
+        ])
+      ).code,
+    ).toBe('INVALID_ARGUMENT')
+    expect(await call('sequence.getView', {})).toMatchObject({
+      useTimecode: beforeInvalid.useTimecode,
+      onlySelected: beforeInvalid.onlySelected,
+    })
+    await call('sequence.setView', {mode: 'curves'})
+    expect((await call('sequence.getView', {})).mode).toBe('curves')
+    await call('sequence.setView', {
+      mode: 'timeline',
+      useTimecode: true,
+      showMarkers: true,
+    })
+    expect((await call('sequence.getState', {})).position).toBeCloseTo(1)
+    await call('cameras.unbindPath', {objectId})
+    expect(await call('cameras.getPath', {objectId})).toMatchObject({
+      status: 'unbound',
+    })
+  })
+
   test('agent skill: 冒烟——SKILL 示例命令逐条真实执行', async ({page}) => {
     await bootScene(page)
 
@@ -173,7 +367,15 @@ test.describe('agent skill e2e', () => {
       'cameras.create',
       'view.setCameraLock',
       'cameras.navigate',
+      'sequence.getView',
+      'sequence.setView',
+      'sequence.frameView',
+      'paths.get',
+      'paths.create',
+      'paths.insertPoint',
+      'paths.setClosed',
       'paths.listPresets',
+      'cameras.getPath',
       'paths.createPreset',
       'cameras.bindPath',
       'project.exportState',

@@ -17,6 +17,7 @@ export type PerspectiveCameraProps = Omit<
     | [number, number, number]
     | Vector3
     | MutableRefObject<Object3D | null | undefined>
+    | ((camera: PerspectiveCameraImpl) => boolean)
   makeDefault?: boolean
   manual?: boolean
   children?: React.ReactNode
@@ -54,22 +55,27 @@ export const PerspectiveCamera: React.ForwardRefExoticComponent<
       }, [cameraRef, makeDefault, set])
 
       useFrame(() => {
-        if (lookAt && cameraRef.current) {
-          cameraRef.current.lookAt(
-            Array.isArray(lookAt)
-              ? new Vector3(...lookAt)
-              : (lookAt as MutableRefObject<Object3D>).current
-                ? (lookAt as MutableRefObject<Object3D>).current.position
-                : (lookAt as Vector3),
-          )
+        const camera = cameraRef.current
+        if (lookAt && camera) {
+          if (typeof lookAt === 'function') {
+            if (!lookAt(camera)) return
+          } else {
+            camera.lookAt(
+              Array.isArray(lookAt)
+                ? new Vector3(...lookAt)
+                : (lookAt as MutableRefObject<Object3D>).current
+                  ? (lookAt as MutableRefObject<Object3D>).current.position
+                  : (lookAt as Vector3),
+            )
+          }
 
           // how could we make it possible for users to do something like this too?
           const snapshot = editorStore.getState().editablesSnapshot
           if (snapshot) {
             // 快照之后动态挂载的 editable 不在快照里,没有代理可同步,跳过
-            snapshot[
-              cameraRef.current.userData.__storeKey
-            ]?.proxyObject?.rotation.copy(cameraRef.current.rotation)
+            snapshot[camera.userData.__storeKey]?.proxyObject?.rotation.copy(
+              camera.rotation,
+            )
           }
         }
       })

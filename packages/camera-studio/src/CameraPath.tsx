@@ -1,7 +1,7 @@
 import {useCurrentSheet} from '@dreamerbird/r3f'
 import {getStudioSync, onChange, types as t, val} from '@dreamerbird/core'
 import {privateAPI} from '@dreamerbird/core/camera-studio'
-import type {ISheet, ISheetObject, ProjectId} from '@dreamerbird/core'
+import type {ISheet, ISheetObject} from '@dreamerbird/core'
 import React, {
   useCallback,
   useEffect,
@@ -10,12 +10,7 @@ import React, {
   useRef,
   useState,
 } from 'react'
-import {
-  type ProjectUserEditing,
-  useCancelUserEdit,
-  useProjectReadOnly,
-  useProjectUserEditing,
-} from './projectUserEditing'
+import {useProjectReadOnly, useProjectUserEditing} from './projectUserEditing'
 import {useTransformScrub} from './useTransformScrub'
 import {useFrame, useThree} from '@react-three/fiber'
 import type {ThreeEvent} from '@react-three/fiber'
@@ -23,6 +18,7 @@ import {TransformControls} from '@react-three/drei'
 import {
   BufferAttribute,
   BufferGeometry,
+  CircleGeometry,
   Color,
   DoubleSide,
   Group,
@@ -31,18 +27,17 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
-  OctahedronGeometry,
-  Quaternion,
-  SphereGeometry,
   Vector3,
 } from 'three'
-import type {ColorRepresentation, CurvePath, Object3D} from 'three'
+import type {ColorRepresentation, Object3D} from 'three'
 import {createPathArrows, MAX_PATH_ARROWS} from './pathArrows'
+import {createPathMarkerSizer, PATH_MARKER_SIZE_PX} from './pathMarker'
 import {createPathStroke} from './pathStroke'
 import {PATH_WIDTH_PX} from './pathStyle'
 import {registerEditorOnly} from './editorOnly'
 import {useModalGrab} from './modalGrab'
-import {translate, useT} from '@dreamerbird/studio/i18n'
+import type {GizmoMode} from './PlacementManager'
+import {translate} from '@dreamerbird/studio/i18n'
 // 模块顶层 label 用 translate:自带副作用导入,保证词条先注册(同 ShotCamera)
 import './i18n'
 import {
@@ -56,17 +51,14 @@ import {
   composePathMatrix,
   directionArrowMatrices,
   effectiveHandles,
-  effectiveUs,
-  extendPathPoint,
+  buildPathSampler,
+  isPathClosed,
+  withoutPoint,
   IDENTITY_PATH_TRANSFORM,
-  nextPointKey,
   parsePathPoints,
-  sampleCurve,
   serializePathPoints,
   withDraggedHandle,
   withMovedPoint,
-  withMovedU,
-  withResetU,
 } from './pathModel'
 import type {PathPointEntry, PathTransform, Vec3Like} from './pathModel'
 import {formatSceneObjectId} from './agent/objectIds'
@@ -88,18 +80,15 @@ import {useKeepPointsPropStatic} from './useKeepPointsPropStatic'
  * - 控制点是纯数据,存在 `${metaKey}` 对象的 points 文本属性里(JSON 底账,
  *   勿手改),坐标是相对路径原点的局部坐标——不是 theatre 对象,不进大纲、
  *   不上时间轴,编辑全部在视口里;世界位置 = 变换矩阵 × 局部坐标
- * - 平时(对象模式)显示路径线(实线,普通蓝色);方向箭头(沿线小圆锥,
+ * - 平时(对象模式)显示路径线(实线,普通蓝色);方向箭头(沿线细线箭头,
  *   指向行进进度 0→1 的方向,Blender 曲线方向刻度的对应物)只在编辑
  *   模式出现。选中路径(点线/大纲)线变黄、路径原点出现小黄标,挂整体
  *   移动箭头、G 整体抓取(改的是路径的变换属性,点数据不动);右键路径线
- *   或按 Tab 进入编辑模式:线变亮黄、控制点圆点出现,可点选、挂三轴箭头
- *   沿轴精拖,
+ *   或按 Tab 进入编辑模式:线变亮黄、控制点圆点出现,选择工具可直接拖动，移动工具显示三轴箭头，
  *   或按 G 进入 Blender 式模态抓取:点跟随鼠标(视图平面),X/Y/Z 锁轴,
  *   左键/回车确认,右键/Esc 取消
  * - 选中的控制点显示贝塞尔手柄(小圆点+连线):按住小圆点直接拖;
  *   默认自动(平滑穿过),拖动后转手动,两手柄方向共线(Blender 的"对齐");
- *   App 层另有数值浮条(显示的是局部坐标);点级增删在编辑浮条
- *   (PathEditBar:加点/删除选中点),不进全局菜单。
  *   控制点/手柄都是屏幕恒定大小的实心标记(深度测试关掉、画在最上层),
  *   对齐 Blender 的屏幕空间编辑 UI:任何缩放级别下同样清晰、同样好点
  * - 拖动/增删都是一次 scrub 提交 = 一步撤销;镜头视角下整体隐藏
@@ -107,9 +96,8 @@ import {useKeepPointsPropStatic} from './useKeepPointsPropStatic'
 
 export const POS_PATH_KEY = 'Pos Path'
 
-/** 路径的显示名(目前只有机位路径一条;菜单/浮条里展示用) */
 export function pathLabel(metaKey: string): string {
-  return '机位路径'
+  return pathObjectName(metaKey)
 }
 
 /** 路径对象自己的名字(大纲里显示的那个,如 "Pos Path"):取名单键
@@ -158,7 +146,7 @@ export function getPathMeta(sheet: ISheet, metaKey: string) {
       progress: t.number(0, {
         range: [0, 1],
         label: () => translate('pg.props.pathProgress'),
-        hidden: true,
+        nudgeMultiplier: 0.01,
       }),
       position: t.compound(
         {
@@ -197,23 +185,15 @@ export function getPathMeta(sheet: ISheet, metaKey: string) {
 }
 
 /** 响应式读名单:meta 为 null(对象不存在)时按空名单算 */
-function usePathPointEntries(
+export function usePathPointEntries(
   meta: ISheetObject<{points: string}> | null,
 ): PathPointEntry[] {
-  const [entries, setEntries] = useState<PathPointEntry[]>(() =>
-    meta ? parsePathPoints(meta.value.points) : [],
-  )
+  const [raw, setRaw] = useState(() => meta?.value.points ?? '[]')
   useEffect(() => {
-    if (!meta) {
-      setEntries([])
-      return
-    }
-    setEntries(parsePathPoints(meta.value.points))
-    return meta.onValuesChange(() =>
-      setEntries(parsePathPoints(meta.value.points)),
-    )
+    setRaw(meta?.value.points ?? '[]')
+    if (meta) return onChange(meta.props.points, setRaw)
   }, [meta])
-  return entries
+  return useMemo(() => parsePathPoints(raw), [raw])
 }
 
 /**
@@ -253,33 +233,16 @@ export function usePathHasPoints(sheet: ISheet, metaKey: string): boolean {
   return usePathPointEntries(meta).length > 0
 }
 
-/**
- * 自愈:points 必须是静态纯数据。属性面板上每个属性都有打关键帧的菱形,
- * 误点一下(或撤销把它变回去)就会把 points 变成序列轨道——之后读写全部
- * 随播放头漂移,增删/拖动写进去的都是关键帧,表现为"改了又回来/删不掉"。
- * 这里监听轨道表,发现 points 被上帧就立刻摊平回静态(取当前播放头的值,
- * 同 studio 右键菜单的 Make static;不可撤销的只是不进撤销栈,照常落盘)。
- *
- * 必须等 studio.initialized(持久态恢复完成)再开始监听:恢复过程中历史
- * 状态是半成品(轨道可能已在、后面的静态覆盖还没回放到),这时摊平会把
- * 过期值重新固化成最新静态值,名单"清空又复活"就是这么来的。
- */
-// ---------------------------------------------------------------------------
-// 采样登记表:metaKey → 最新名单 + 曲线 + 进度锚点 + 整体变换矩阵(名单
-// 变化时重建曲线,弧长缓存随曲线失效;矩阵随变换属性值变化原地更新)
-
 type RegisteredPath = {
   entries: PathPointEntry[]
-  curve: CurvePath<Vector3> | null
-  us: number[]
-  /** 局部→世界矩阵(路径对象的位置/旋转/缩放组合;变换上时间轴也走这里) */
+  sampler: ReturnType<typeof buildPathSampler>
   matrix: Matrix4
 }
 
 const pathRegistry = new Map<string, RegisteredPath>()
 
 /** 读路径对象当前的变换属性(默认值兜底:对象还没持久化过时也是单位阵) */
-function readPathTransform(meta: ISheetObject<any>): PathTransform {
+export function readPathTransform(meta: ISheetObject<any>): PathTransform {
   return {
     position: (val(meta.props.position) as Vec3Like | undefined) ?? {
       ...IDENTITY_PATH_TRANSFORM.position,
@@ -293,78 +256,30 @@ function readPathTransform(meta: ISheetObject<any>): PathTransform {
   }
 }
 
-/**
- * 按进度在路径上取点(世界坐标):锚点分段取局部点(进度落在哪两个点的
- * 锚点之间,就在那段贝塞尔里按弧长取点;锚点全自动时 = 全程弧长等比),
- * 再乘路径的整体变换矩阵。路径为空返回 false,调用方回退到手动驱动;
- * 单点路径任何进度都取那个点。
- */
+export function samplePathFrame(metaKey: string, progress: number) {
+  const reg = pathRegistry.get(metaKey)
+  if (!reg || !reg.entries.length) return null
+  if (reg.sampler) {
+    return {...reg.sampler.sample(progress), closed: isPathClosed(reg.entries)}
+  }
+  const {position, tilt} = reg.entries[0]!
+  return {
+    position: new Vector3().copy(position).applyMatrix4(reg.matrix),
+    tangent: new Vector3(),
+    tilt: tilt ?? 0,
+    closed: false,
+  }
+}
+
 export function samplePathPoint(
   metaKey: string,
   u: number,
   out: Vector3,
 ): boolean {
-  const reg = pathRegistry.get(metaKey)
-  if (!reg || reg.entries.length === 0) return false
-  if (!reg.curve) {
-    const p = reg.entries[0]!.position
-    out.set(p.x, p.y, p.z)
-  } else {
-    sampleCurve(reg.curve, reg.us, u, out)
-  }
-  out.applyMatrix4(reg.matrix)
+  const frame = samplePathFrame(metaKey, u)
+  if (!frame) return false
+  out.copy(frame.position)
   return true
-}
-
-// ---------------------------------------------------------------------------
-// 加点/删点(工具栏按钮调;一次 scrub 提交 = 一步撤销)
-
-/**
- * 加一个控制点:路径为空时用 seed 播种(机位路径=绕目标的弧),
- * 否则沿最后一段方向延伸。seed 为空且名单为空时不动作。
- *
- * seed 给的是世界坐标(从相机/目标的当前位置算出来),控制点存的是
- * 局部坐标——按路径当前变换的逆矩阵换算;变换是单位阵时两者相等。
- *
- * onSeeded:路径从无到有(播种)时,在同一次提交里顺带写入(比如
- * 自动把驱动切到"沿路径"——Blender 的约束加上即生效,不存在
- * "路径建好了却还停在手动"的中间态)。撤销一次 = 点和模式一起回退
- */
-export function addPathPoint(
-  sheet: ISheet,
-  metaKey: string,
-  seed: Vec3Like[] | undefined,
-  onSeeded?: (set: (prop: any, value: any) => void) => void,
-) {
-  const studio = getStudioSync()
-  if (!studio) return
-  const meta = getPathMeta(sheet, metaKey)
-  const list = parsePathPoints(meta.value.points)
-  const seeded = list.length === 0
-  let next: PathPointEntry[]
-  if (seeded) {
-    if (!seed || seed.length === 0) return
-    const inv = pathRegistry.get(metaKey)?.matrix.clone().invert()
-    next = seed.map((world, i) => {
-      const local = inv
-        ? new Vector3(world.x, world.y, world.z).applyMatrix4(inv)
-        : null
-      return {
-        key: `P${i + 1}`,
-        position: local
-          ? {x: local.x, y: local.y, z: local.z}
-          : {x: world.x, y: world.y, z: world.z},
-      }
-    })
-  } else {
-    next = [...list, {key: nextPointKey(list), position: extendPathPoint(list)}]
-  }
-  const scrub = studio.scrub()
-  scrub.capture(({set}) => {
-    set(meta.props.points, serializePathPoints(next))
-    if (seeded) onSeeded?.(set)
-  })
-  scrub.commit()
 }
 
 /** 删掉指定控制点。点不在名单里返回 false,调用方提示 */
@@ -377,7 +292,7 @@ export function deletePathPoint(
   if (!studio) return false
   const meta = getPathMeta(sheet, metaKey)
   const list = parsePathPoints(meta.value.points)
-  const next = list.filter((e) => e.key !== pointKey)
+  const next = withoutPoint(list, pointKey)
   if (next.length === list.length) return false
   const scrub = studio.scrub()
   scrub.capture(({set}) => set(meta.props.points, serializePathPoints(next)))
@@ -414,7 +329,7 @@ function makePathLine(): Line<BufferGeometry, LineBasicMaterial> {
 
 function makeProgressMarker(): Mesh {
   return new Mesh(
-    new SphereGeometry(0.12, 16, 12),
+    new CircleGeometry(0.5, 24),
     new MeshBasicMaterial({color: 0xffffff, toneMapped: false}),
   )
 }
@@ -446,7 +361,7 @@ const EDITING_LINE_COLOR = new Color(0xffcc33).lerp(new Color(0xffffff), 0.45)
  *  和整体移动箭头同位置——不然箭头悬在空白处不知道是啥的 */
 function makeOriginMarker(): Mesh {
   const mesh = new Mesh(
-    new OctahedronGeometry(0.12),
+    new CircleGeometry(0.5, 4),
     new MeshBasicMaterial({color: 0xffffff, toneMapped: false}),
   )
   mesh.visible = false
@@ -454,11 +369,26 @@ function makeOriginMarker(): Mesh {
   return mesh
 }
 
+export type PathMenuRequest = {
+  metaKey: string
+  x: number
+  y: number
+} & (
+  | {target: 'path'}
+  | {target: 'segment'; afterKey: string; closed: boolean}
+  | {
+      target: 'point'
+      pointKey: string
+      onMove: (event: React.MouseEvent) => void
+    }
+)
+
 export function CameraPath({
   metaKey,
   color,
   hidden,
   editing,
+  gizmoMode,
   selectedKey,
   onSelectPoint,
   onContextMenu,
@@ -470,11 +400,11 @@ export function CameraPath({
   hidden: boolean
   /** true = 编辑模式:控制点/手柄出现,可点可拖 */
   editing: boolean
+  gizmoMode: GizmoMode
   /** App 管的选中控制点(跨两条路径全局唯一) */
   selectedKey: string | null
   onSelectPoint: (key: string | null) => void
-  /** 右键路径线:弹编辑模式菜单 */
-  onContextMenu: (metaKey: string, x: number, y: number) => void
+  onContextMenu: (menu: PathMenuRequest) => void
   /** 读当前进度(0~1),给进度标记用;来源是 Shot Camera 的进度属性 */
   progressOf: () => number
 }) {
@@ -495,8 +425,7 @@ export function CameraPath({
   const entries = usePathPointEntries(meta)
   useKeepPointsPropStatic(meta)
   const curve = useMemo(() => buildCurve(entries), [entries])
-  // 每个点的生效进度锚点(名单/曲线变化时重算,见 pathModel.effectiveUs)
-  const us = useMemo(() => effectiveUs(entries, curve), [entries, curve])
+
   const line = useMemo(makePathLine, [])
   const marker = useMemo(makeProgressMarker, [])
   const handleLineL = useMemo(makeHandleLine, [])
@@ -532,39 +461,44 @@ export function CameraPath({
   const transform = useTransformScrub(userEditing, invalidate)
   const {controlsRef: pointGizmoRef, scrubRef, cancel: cancelDrag} = transform
   // Blender 式模态抓取:G 键抓控制点 / 按住手柄圆点直接拖,共用一套
-  const {start: startGrab, active: grabActive} = useModalGrab(userEditing)
+  const {
+    start: startGrab,
+    active: grabActive,
+    cancel: cancelGrab,
+  } = useModalGrab(userEditing)
+  useEffect(() => {
+    if (!editing || hidden || !selectedKey) cancelGrab()
+  }, [editing, hidden, selectedKey, cancelGrab])
 
   // 路径整体变换(Blender 物体模式):线/控制点/手柄/进度标记全挂在
   // 这个分组下,组内一律用局部坐标;世界位置由分组的变换算。分组本体
   // 同时是"选中路径 → 整体移动箭头"的附着目标(箭头在路径原点)
   const pathRoot = useMemo(() => new Group(), [])
 
-  // 变换属性(面板数字/时间轴/撤销/整体拖拽)→ 分组 + 采样登记表的矩阵。
-  // 走 onValuesChange 主动应用 + invalidate:frameloop="demand" 下光改
-  // 属性不会自己出新帧(本组件只订阅了 points,变换变了不会重渲染)
+  const inverse = useMemo(() => new Matrix4(), [])
   useEffect(() => {
+    const reg: RegisteredPath = {entries, sampler: null, matrix: new Matrix4()}
     const apply = () => {
       const tr = readPathTransform(meta)
-      pathRoot.position.set(tr.position.x, tr.position.y, tr.position.z)
+      pathRoot.position.copy(tr.position)
       pathRoot.rotation.set(tr.rotation.x, tr.rotation.y, tr.rotation.z)
-      pathRoot.scale.set(tr.scale.x, tr.scale.y, tr.scale.z)
+      pathRoot.scale.copy(tr.scale)
       pathRoot.updateMatrixWorld(true)
-      const reg = pathRegistry.get(metaKey)
-      if (reg) composePathMatrix(tr, reg.matrix)
+      if (!reg.sampler || !reg.matrix.equals(pathRoot.matrix)) {
+        composePathMatrix(tr, reg.matrix)
+        inverse.copy(reg.matrix).invert()
+        reg.sampler = buildPathSampler(entries, tr)
+      }
       invalidate()
     }
     apply()
-    return meta.onValuesChange(apply)
-  }, [meta, metaKey, pathRoot, invalidate])
-
-  // 名单/曲线/锚点/矩阵登记给 ShotCamera 每帧采样
-  useEffect(() => {
-    const matrix = composePathMatrix(readPathTransform(meta), new Matrix4())
-    pathRegistry.set(metaKey, {entries, curve, us, matrix})
+    pathRegistry.set(metaKey, reg)
+    const unsubscribe = meta.onValuesChange(apply)
     return () => {
-      pathRegistry.delete(metaKey)
+      unsubscribe()
+      if (pathRegistry.get(metaKey) === reg) pathRegistry.delete(metaKey)
     }
-  }, [metaKey, meta, entries, curve, us])
+  }, [meta, metaKey, entries, pathRoot, inverse, invalidate])
 
   // Agent 运行时登记(2026-10-17,Task 11):meta 句柄填充即登记
   // path:<key> 的 SheetObject(objectRuntime;scene/objects 查询与领域
@@ -625,7 +559,6 @@ export function CameraPath({
     }
   }, [line, pathRoot, metaKey])
 
-  // 名单变化 → 重写路径线顶点 + 重铺方向箭头(不用每帧:纯数据,变了才重建)
   useEffect(() => {
     const attr = line.geometry.getAttribute('position') as BufferAttribute
     const count = buildLinePositions(entries, attr.array as Float32Array)
@@ -677,10 +610,14 @@ export function CameraPath({
 
   // 选中的点被删/撤销掉了 → 通知 App 清选中
   useEffect(() => {
-    if (selectedKey && !selectedEntry) {
+    if (
+      selectedKey &&
+      !selectedEntry &&
+      !parsePathPoints(meta.value.points).some(({key}) => key === selectedKey)
+    ) {
       onSelectPoint(null)
     }
-  }, [selectedKey, selectedEntry, onSelectPoint])
+  }, [meta, selectedKey, selectedEntry, onSelectPoint])
 
   // Esc:只取消进行中的拖拽(scrub 废弃即回滚),不退出编辑模式——同 Blender
   useEffect(() => {
@@ -702,7 +639,8 @@ export function CameraPath({
       !hidden && (curve ? true : entries.length > 0 && !editing)
     marker.visible = showMarker
     if (showMarker && curve) {
-      sampleCurve(curve, us, progressOf(), marker.position)
+      if (samplePathPoint(metaKey, progressOf(), marker.position))
+        marker.position.applyMatrix4(inverse)
     } else if (showMarker) {
       const p = entries[0]!.position
       marker.position.set(p.x, p.y, p.z)
@@ -738,53 +676,26 @@ export function CameraPath({
     }
   })
 
-  // 控制点/手柄 = 屏幕恒定大小的编辑标记(Blender 同款:编辑 UI 叠加在
-  // 画面上,不随视图缩放):每帧按到主相机的距离反推世界缩放,控制点圆片
-  // 再广告牌化正对相机;路径自身的整体旋转/缩放也一并抵消,屏幕上永远
-  // 同样大、同样正。深度测试已关(材质上),画在场景最上层
-  const markerTmp = useRef({
-    pos: new Vector3(),
-    rootQuat: new Quaternion(),
-    rootScale: new Vector3(),
-    q: new Quaternion(),
-  })
-  useFrame((state) => {
-    if (!editing || hidden) return
+  const prepareMarkers = useMemo(createPathMarkerSizer, [])
+  useFrame(({camera, size}) => {
+    if (hidden) return
+    const resize = prepareMarkers(pathRoot, camera, size.height)
+    resize(marker, PATH_MARKER_SIZE_PX)
+    resize(originMarker, PATH_MARKER_SIZE_PX)
+    if (!editing) return
     arrows.update(
       arrowAnchors,
       pointNodesRef.current.values(),
-      state.camera,
-      state.size.width,
-      state.size.height,
+      camera,
+      size.width,
+      size.height,
     )
     strokes.arrows.sync()
-    const fov = (state.camera as {fov?: number}).fov
-    if (typeof fov !== 'number') return
-    const tan = Math.tan((fov * Math.PI) / 360)
-    const hPx = state.size.height
-    const {pos, rootQuat, rootScale, q} = markerTmp.current
-    pathRoot.getWorldQuaternion(rootQuat)
-    pathRoot.getWorldScale(rootScale)
-    const applyScreenSize = (
-      node: Object3D | null | undefined,
-      px: number,
-      billboard: boolean,
-    ) => {
-      if (!node) return
-      const dist = node.getWorldPosition(pos).distanceTo(state.camera.position)
-      const s = (2 * dist * tan * px) / hPx
-      node.scale.set(s / rootScale.x, s / rootScale.y, s / rootScale.z)
-      if (billboard) {
-        node.quaternion.copy(
-          q.copy(rootQuat).invert().multiply(state.camera.quaternion),
-        )
-      }
-    }
     for (const node of pointNodesRef.current.values()) {
-      applyScreenSize(node, POINT_SIZE_PX, true)
+      resize(node, POINT_SIZE_PX)
     }
-    applyScreenSize(handleNodesRef.current.left, HANDLE_SIZE_PX, false)
-    applyScreenSize(handleNodesRef.current.right, HANDLE_SIZE_PX, false)
+    resize(handleNodesRef.current.left, HANDLE_SIZE_PX)
+    resize(handleNodesRef.current.right, HANDLE_SIZE_PX)
   })
 
   const selectPointByKey = (key: string) => {
@@ -792,68 +703,97 @@ export function CameraPath({
     getStudioSync()?.setSelection([])
     onSelectPoint(key)
   }
-  const selectPoint = (key: string) => (event: ThreeEvent<MouseEvent>) => {
-    if (isSelectSuppressed()) return
-    event.stopPropagation()
-    selectPointByKey(key)
-  }
-
-  // G:Blender 式模态抓取——选中的控制点跟随鼠标(过起点、正对相机的
-  // 平面),X/Y/Z 锁轴,左键/回车确认,右键/Esc 整个废弃弹回原位
+  const lastPointer = useRef<{x: number; y: number} | undefined>(undefined)
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code !== 'KeyG' || !editing || hidden || !selectedEntry) return
-      const target = e.target as HTMLElement | null
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.isContentEditable)
-      )
-        return
-      // 箭头拖动中途不抢(scrub 一次只能开一个语义)
-      if (scrubRef.current) return
-      // 基线名单在起手时定格:整个抓取期间反复以它为底改写同一个点,
-      // 一次确认 = 一步撤销(手柄镜像长度也取基线,拖多远超几度不累积)
-      const baseline = entries
-      const key = selectedEntry.key
-      const p = selectedEntry.position
-      // 抓取平面/捕获位置是世界坐标;起点和写回都要过一遍路径变换
-      // (点存的是相对路径原点的局部坐标)
+    if (!editing || hidden) return
+    const remember = (event: PointerEvent) => {
+      lastPointer.current = {x: event.clientX, y: event.clientY}
+    }
+    window.addEventListener('pointermove', remember)
+    return () => window.removeEventListener('pointermove', remember)
+  }, [editing, hidden])
+
+  const movePoint = useCallback(
+    (
+      key: string,
+      dragging: boolean,
+      pointer: {x: number; y: number} | undefined,
+    ) => {
+      if (!editing || hidden || userEditing.readOnly || scrubRef.current) return
+      const baseline = readPathPoints(sheet, metaKey)
+      const point = baseline.find((entry) => entry.key === key)
+      if (!point) return
+      const p = point.position
       startGrab({
         startPos: pathRoot.localToWorld(new Vector3(p.x, p.y, p.z)),
-        dragging: false,
+        dragging,
+        initialPointer: pointer,
         capture: (scrub, worldPos) => {
-          const local = pathRoot.worldToLocal(worldPos.clone())
+          suppressSelectBriefly()
+          const {x, y, z} = pathRoot.worldToLocal(worldPos.clone())
           scrub.capture(({set}) =>
             set(
               meta.props.points,
-              serializePathPoints(
-                withMovedPoint(baseline, key, {
-                  x: local.x,
-                  y: local.y,
-                  z: local.z,
-                }),
-              ),
+              serializePathPoints(withMovedPoint(baseline, key, {x, y, z})),
             ),
           )
         },
       })
+    },
+    [
+      editing,
+      hidden,
+      userEditing,
+      scrubRef,
+      sheet,
+      metaKey,
+      pathRoot,
+      startGrab,
+      meta,
+    ],
+  )
+
+  const onPointDown = (key: string) => (event: ThreeEvent<PointerEvent>) => {
+    if (
+      userEditing.readOnly ||
+      event.button !== 0 ||
+      grabActive ||
+      scrubRef.current
+    )
+      return
+    event.stopPropagation()
+    selectPointByKey(key)
+    if (gizmoMode === 'select')
+      movePoint(key, true, {x: event.clientX, y: event.clientY})
+  }
+
+  useEffect(() => {
+    if (!editing || hidden || !selectedKey) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'KeyG' || e.repeat || e.metaKey || e.ctrlKey || e.altKey)
+        return
+      const target = e.target as HTMLElement | null
+      if (
+        target?.matches('input, textarea, select') ||
+        target?.isContentEditable
+      )
+        return
+      movePoint(selectedKey, false, lastPointer.current)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [editing, hidden, selectedEntry, entries, meta, pathRoot, startGrab])
+  }, [editing, hidden, selectedKey, movePoint])
 
-  // 拖动写回:按下开 scrub,拖动逐帧 capture,松手一次 commit = 一步撤销
-  const gizmoTarget: Object3D | undefined = selectedKey
-    ? pointNodesRef.current.get(selectedKey)
-    : undefined
+  // 新增点与选中点可能在同一轮更新，挂载后才能取到新网格。
+  const [gizmoTarget, setGizmoTarget] = useState<Object3D>()
+  const moveKey =
+    editing && !hidden && gizmoMode === 'translate'
+      ? selectedEntry?.key
+      : undefined
+  useLayoutEffect(() => {
+    setGizmoTarget(moveKey ? pointNodesRef.current.get(moveKey) : undefined)
+  }, [moveKey])
 
-  // 点手柄的 controls 实例(ref 回调里填),给"节点被移除即摘手柄"用
-  // 手柄附着的点网格被移出场景(删点/撤销/整条路径卸载)时立刻摘手柄:
-  // gizmoTarget 是渲染期读 ref 算出来的,删除点的那次渲染还会拿到已死的
-  // 网格,React 下一次渲染才摘掉——空窗期 helper 每帧更新会撞 three 的
-  // "must be a part of the scene graph" 报错。'removed' 事件同步于移除
   useEffect(() => {
     if (!gizmoTarget) return
     const detach = () => {
@@ -917,6 +857,7 @@ export function CameraPath({
           new Vector3(p.x + h.x, p.y + h.y, p.z + h.z),
         ),
         dragging: true,
+        initialPointer: {x: event.clientX, y: event.clientY},
         capture: (scrub, worldPos) => {
           suppressSelectBriefly()
           const local = pathRoot.worldToLocal(worldPos.clone())
@@ -936,36 +877,71 @@ export function CameraPath({
       })
     }
 
-  // 点线(或单点落点标记)= 选中这条路径;右键 = 路径菜单。
-  // 线和标记共用一套,行为不分载体
+  // 线的拾取半径比控制点大，命中两者时优先操作控制点。
+  const hitPoint = (event: ThreeEvent<MouseEvent>) => {
+    for (const {object} of event.intersections) {
+      for (const [key, node] of pointNodesRef.current) {
+        if (object === node) return key
+      }
+      if (
+        object === handleNodesRef.current.left ||
+        object === handleNodesRef.current.right
+      )
+        return selectedKey
+    }
+    return null
+  }
   const handlePathClick = (event: ThreeEvent<MouseEvent>) => {
-    // 镜头视角下路径不可见,不响应(线还在原地,只是没画)
     if (hidden || isSelectSuppressed()) return
     event.stopPropagation()
-    if (editing) {
-      // 编辑模式:点标记正好坐在曲线上,线 1 个世界单位的命中
-      // 半径总会先吃到瞄准标记的点击——从同一次射线的全部命中
-      // 里找到点标记并转发;其余点击就地吞掉,不穿透选中后面
-      // 的东西(Blender 编辑模式:其他物体不响应视口点击)
-      for (const hit of event.intersections) {
-        for (const [key, node] of pointNodesRef.current) {
-          if (hit.object === node) {
-            selectPointByKey(key)
-            return
-          }
-        }
-      }
+    if (!editing) {
+      getStudioSync()?.setSelection([meta])
       return
     }
-    // 点线 = 选中这条路径(名单对象):大纲高亮、Tab/右键随之作用到它
-    getStudioSync()?.setSelection([meta])
+    const key = hitPoint(event)
+    if (key) selectPointByKey(key)
   }
   const handlePathContextMenu = (event: ThreeEvent<MouseEvent>) => {
-    // 镜头视角下路径不可见,右键不响应(线还在原地,只是没画)
-    if (hidden || userEditing.readOnly) return
+    if (hidden || userEditing.readOnly || grabActive || scrubRef.current) return
     event.stopPropagation()
     event.nativeEvent.preventDefault()
-    onContextMenu(metaKey, event.nativeEvent.clientX, event.nativeEvent.clientY)
+    const position = {metaKey, x: event.clientX, y: event.clientY}
+    if (!editing) return onContextMenu({...position, target: 'path'})
+    const key = hitPoint(event)
+    if (key) {
+      selectPointByKey(key)
+      return onContextMenu({
+        ...position,
+        target: 'point',
+        pointKey: key,
+        onMove: (e) => movePoint(key, false, {x: e.clientX, y: e.clientY}),
+      })
+    }
+    if (!curve) return
+    // 路径线的拾取半径可能覆盖多段，按射线与实际曲线的距离确定目标。
+    let closest = Infinity
+    let afterKey: string | undefined
+    const a = new Vector3()
+    const b = new Vector3()
+    for (const [i, segment] of curve.curves.entries()) {
+      segment.getPoint(0, a).applyMatrix4(pathRoot.matrixWorld)
+      for (let step = 1; step <= 32; step++) {
+        segment.getPoint(step / 32, b).applyMatrix4(pathRoot.matrixWorld)
+        const distance = event.ray.distanceSqToSegment(a, b)
+        if (distance < closest) {
+          closest = distance
+          afterKey = entries[i]?.key
+        }
+        a.copy(b)
+      }
+    }
+    if (afterKey)
+      onContextMenu({
+        ...position,
+        target: 'segment',
+        afterKey,
+        closed: isPathClosed(entries),
+      })
   }
 
   return (
@@ -1000,7 +976,9 @@ export function CameraPath({
                 }
               }}
               position={[entry.position.x, entry.position.y, entry.position.z]}
-              onClick={selectPoint(entry.key)}
+              onPointerDown={onPointDown(entry.key)}
+              onContextMenu={handlePathContextMenu}
+              onClick={handlePathClick}
               renderOrder={20}
             >
               {/* 单位圆片:每帧广告牌化 + 缩放到屏幕恒定大小(见上 useFrame) */}
@@ -1030,11 +1008,10 @@ export function CameraPath({
                   }}
                   position={[p.x + h.x, p.y + h.y, p.z + h.z]}
                   onPointerDown={startHandleDrag(side)}
+                  onContextMenu={handlePathContextMenu}
                   renderOrder={20}
                 >
-                  {/* 单位球:每帧缩放到屏幕恒定大小(球从哪个方向看都是圆,
-                      不用广告牌化) */}
-                  <sphereGeometry args={[0.5, 16, 12]} />
+                  <circleGeometry args={[0.5, 24]} />
                   <meshBasicMaterial
                     color={color}
                     toneMapped={false}
@@ -1047,7 +1024,7 @@ export function CameraPath({
           </>
         )}
       </primitive>
-      {editing && !hidden && !readOnly && !grabActive && gizmoTarget && (
+      {moveKey && !readOnly && !grabActive && gizmoTarget && (
         <TransformControls
           ref={(controls: any) => {
             pointGizmoRef.current = controls
@@ -1068,366 +1045,5 @@ export function CameraPath({
         />
       )}
     </>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// 路径编辑模式的工具浮条:加点/删点。点级操作的家——全局菜单不出现
-// 这些(见菜单设计文档)。选中点的数值/锚点编辑在它下面的 PathPointEditor。
-
-export function PathEditBar({
-  projectId,
-  hasSelection,
-  onAddPoint,
-  onDeleteSelected,
-}: {
-  projectId?: ProjectId
-  hasSelection: boolean
-  onAddPoint: () => void
-  onDeleteSelected: () => void
-}) {
-  const t = useT()
-  const editing = useProjectUserEditing(projectId)
-  const readOnly = useProjectReadOnly(editing)
-  const btn = (disabled: boolean): React.CSSProperties => ({
-    padding: '3px 10px',
-    borderRadius: 4,
-    border: '1px solid var(--cs-theme-border, #555)',
-    background: 'transparent',
-    color: disabled ? 'var(--cs-theme-muted-text, #777)' : 'inherit',
-    cursor: disabled ? 'default' : 'pointer',
-    fontSize: 12,
-  })
-  return (
-    <div
-      style={{
-        position: 'absolute',
-        top: 56,
-        left: '50%',
-        transform: 'translateX(-50%)',
-        zIndex: 11,
-        display: 'flex',
-        alignItems: 'center',
-        gap: 8,
-        padding: '6px 12px',
-        background: 'var(--cs-theme-raised-surface, #272730)',
-        border: '1px solid var(--cs-theme-border, #444)',
-        borderRadius: 6,
-        fontSize: 12,
-        color: 'var(--cs-theme-text, #eee)',
-      }}
-    >
-      <button
-        style={btn(readOnly)}
-        disabled={readOnly}
-        onClick={() => {
-          if (!editing.readOnly) onAddPoint()
-        }}
-        title={t('pg.pathEdit.appendHint')}
-      >
-        {t('pg.pathEdit.add')}
-      </button>
-      <button
-        style={btn(readOnly || !hasSelection)}
-        disabled={readOnly || !hasSelection}
-        onClick={() => {
-          if (!editing.readOnly) onDeleteSelected()
-        }}
-        title={t(
-          hasSelection ? 'pg.pathEdit.deleteHint' : 'pg.pathEdit.selectHint',
-        )}
-      >
-        {t('pg.pathEdit.delete')}
-      </button>
-    </div>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// 数值浮条:编辑模式下选中控制点时的 X/Y/Z 数字输入(Blender N 面板的对应物),
-// 外加进度锚点 u 的微调(不改路径形状、只改这个点在全程进度中的位置 =
-// 局部变速)和"钉到播放头"(抵达时间变成时间轴上的标准关键帧)
-
-/** 关键帧值和锚点判定"对得上"的容差(钉的时候写的就是锚点值,浮点直比即可) */
-const PIN_MATCH_EPS = 5e-4
-
-/** 一次输入提交 = 一步撤销;非法输入直接丢弃回显当前值 */
-export function PathPointEditor({
-  sheet,
-  metaKey,
-  pointKey,
-  onPinAtPlayhead,
-  progressKeyframes,
-}: {
-  sheet: ISheet
-  metaKey: string
-  pointKey: string
-  /** 钉到播放头:给行进进度打一个值=锚点的关键帧(抵达时间上时间轴) */
-  onPinAtPlayhead?: (u: number) => void
-  /** 行进进度轨道的关键帧(时刻秒 + 进度值),列出"这个点钉在了哪些时间"用 */
-  progressKeyframes?: readonly {position: number; value: number}[]
-}) {
-  const t = useT()
-  const editing = useProjectUserEditing(sheet.address?.projectId)
-  const readOnly = useProjectReadOnly(editing)
-  const meta = useMemo(() => getPathMeta(sheet, metaKey), [sheet, metaKey])
-  const entries = usePathPointEntries(meta)
-  const curve = useMemo(() => buildCurve(entries), [entries])
-  const us = useMemo(() => effectiveUs(entries, curve), [entries, curve])
-  const idx = entries.findIndex((e) => e.key === pointKey)
-  const entry = idx >= 0 ? entries[idx] : undefined
-
-  if (!entry) return null
-  // 端点锚点恒为 0/1(路径首尾的语义),只有中间点开放微调
-  const isMiddle = idx > 0 && idx < entries.length - 1
-  const uEffective = us[idx] ?? 0
-  const pinnedTimes = (progressKeyframes ?? [])
-    .filter((k) => Math.abs(k.value - uEffective) < PIN_MATCH_EPS)
-    .map((k) => k.position)
-
-  const commitU = (v: number) => {
-    if (editing.readOnly) return
-    const studio = getStudioSync()
-    if (!studio) return
-    const scrub = studio.scrub()
-    scrub.capture(({set}) =>
-      set(
-        meta.props.points,
-        serializePathPoints(withMovedU(entries, pointKey, v, curve)),
-      ),
-    )
-    scrub.commit()
-  }
-  const resetU = () => {
-    if (editing.readOnly) return
-    const studio = getStudioSync()
-    if (!studio) return
-    const scrub = studio.scrub()
-    scrub.capture(({set}) =>
-      set(
-        meta.props.points,
-        serializePathPoints(withResetU(entries, pointKey)),
-      ),
-    )
-    scrub.commit()
-  }
-
-  return (
-    <div
-      style={{
-        position: 'absolute',
-        top: 96,
-        left: '50%',
-        transform: 'translateX(-50%)',
-        zIndex: 11,
-        display: 'flex',
-        alignItems: 'center',
-        gap: 8,
-        padding: '6px 12px',
-        background: 'var(--cs-theme-raised-surface, #272730)',
-        border: '1px solid var(--cs-theme-border, #444)',
-        borderRadius: 6,
-        fontSize: 12,
-        color: 'var(--cs-theme-text, #eee)',
-      }}
-    >
-      <span style={{color: 'var(--cs-theme-muted-text, #999)'}}>
-        {pathLabel(metaKey)} · {pointKey}
-      </span>
-      {(['x', 'y', 'z'] as const).map((axis) => (
-        <AxisInput
-          key={axis}
-          editing={editing}
-          readOnly={readOnly}
-          axis={axis}
-          value={entry.position[axis]}
-          onCommit={(v) => {
-            if (editing.readOnly) return
-            const studio = getStudioSync()
-            if (!studio) return
-            const scrub = studio.scrub()
-            scrub.capture(({set}) =>
-              set(
-                meta.props.points,
-                serializePathPoints(
-                  withMovedPoint(entries, pointKey, {
-                    ...entry.position,
-                    [axis]: v,
-                  }),
-                ),
-              ),
-            )
-            scrub.commit()
-          }}
-        />
-      ))}
-      {isMiddle && (
-        <NumberInput
-          editing={editing}
-          readOnly={readOnly}
-          label={t('pg.pathEdit.progress')}
-          title={t('pg.pathEdit.progressHint')}
-          value={Math.round(uEffective * 1000) / 1000}
-          step={0.01}
-          width={56}
-          onCommit={commitU}
-        />
-      )}
-      {isMiddle && entry.u !== undefined && (
-        <button
-          disabled={readOnly}
-          onClick={resetU}
-          title={t('pg.pathEdit.autoHint')}
-          style={{
-            background: 'transparent',
-            border: '1px solid var(--cs-theme-border, #555)',
-            borderRadius: 4,
-            color: 'var(--cs-theme-secondary-text, #bbb)',
-            cursor: 'pointer',
-            fontSize: 11,
-            padding: '2px 6px',
-          }}
-        >
-          {t('pg.pathEdit.auto')}
-        </button>
-      )}
-      {onPinAtPlayhead && (
-        <button
-          disabled={readOnly}
-          onClick={() => {
-            if (!editing.readOnly) onPinAtPlayhead(uEffective)
-          }}
-          title={t('pg.pathEdit.pinHint')}
-          style={{
-            background: 'var(--cs-theme-selected-background, #3a4a66)',
-            border: '1px solid var(--cs-theme-selected-border, #557)',
-            borderRadius: 4,
-            color: 'var(--cs-theme-accent, #cfe1ff)',
-            cursor: 'pointer',
-            fontSize: 11,
-            padding: '2px 8px',
-          }}
-        >
-          {t('pg.pathEdit.pin')}
-        </button>
-      )}
-      {pinnedTimes.length > 0 && (
-        <span style={{color: 'var(--cs-theme-accent, #9fb8dd)'}}>
-          {t('pg.pathEdit.pinned', {
-            times: pinnedTimes
-              .map((time) => `t=${time.toFixed(2)}s`)
-              .join(', '),
-          })}
-        </span>
-      )}
-    </div>
-  )
-}
-
-function AxisInput({
-  editing,
-  readOnly,
-  axis,
-  value,
-  onCommit,
-}: {
-  editing: ProjectUserEditing
-  readOnly: boolean
-  axis: 'x' | 'y' | 'z'
-  value: number
-  onCommit: (v: number) => void
-}) {
-  const t = useT()
-  return (
-    <NumberInput
-      editing={editing}
-      readOnly={readOnly}
-      label={axis}
-      title={t('pg.pathEdit.pointCoordinates')}
-      value={value}
-      step={0.1}
-      width={72}
-      onCommit={onCommit}
-    />
-  )
-}
-
-/** 通用数值输入:未聚焦显示外部值(拖箭头/撤销实时反映),聚焦后是本地草稿,回车/失焦提交 */
-function NumberInput({
-  editing,
-  readOnly,
-  label,
-  title,
-  value,
-  step,
-  width,
-  onCommit,
-}: {
-  editing: ProjectUserEditing
-  readOnly: boolean
-  label: string
-  title?: string
-  value: number
-  step: number
-  width: number
-  onCommit: (v: number) => void
-}) {
-  const [draft, setDraft] = useState<string | null>(null)
-  const guard = useRef<(() => boolean) | null>(null)
-  const cancel = useCallback(() => {
-    guard.current = null
-    setDraft(null)
-  }, [])
-  useCancelUserEdit(editing, cancel)
-  const shown = draft ?? String(Math.round(value * 1000) / 1000)
-  const commit = () => {
-    if (guard.current?.() && draft !== null) {
-      const v = Number(draft)
-      if (Number.isFinite(v) && v !== value) onCommit(v)
-    }
-    cancel()
-  }
-  return (
-    <label
-      title={title}
-      style={{display: 'flex', alignItems: 'center', gap: 4}}
-    >
-      <span
-        style={{
-          color: 'var(--cs-theme-muted-text, #999)',
-          textTransform: 'uppercase',
-        }}
-      >
-        {label}
-      </span>
-      <input
-        type="number"
-        disabled={readOnly}
-        step={step}
-        value={shown}
-        onFocus={() => {
-          if (editing.readOnly) return
-          guard.current = editing.guard()
-          setDraft(shown)
-        }}
-        onChange={(e) => {
-          if (guard.current?.()) setDraft(e.target.value)
-        }}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
-        }}
-        style={{
-          width,
-          background: 'var(--cs-theme-input-background, #1b1b22)',
-          border: '1px solid var(--cs-theme-border, #444)',
-          borderRadius: 4,
-          color: 'var(--cs-theme-text, #eee)',
-          colorScheme: 'var(--cs-color-scheme, normal)',
-          fontSize: 12,
-          padding: '3px 6px',
-        }}
-      />
-    </label>
   )
 }

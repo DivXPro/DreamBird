@@ -38,6 +38,7 @@ import {registerPathSampler} from '../runtime/pathRuntime'
 import type {CommandContext} from '../types'
 import {registerAnchorCommands} from './anchors'
 import {registerCameraCommands} from './cameras'
+import {registerObjectCommands} from './objects'
 
 const studio = getStudio()!
 void theatre.init({studio: true, usePersistentStorage: false})
@@ -102,6 +103,7 @@ function setup() {
   const registry = new AgentCommandRegistry()
   registerAnchorCommands(registry, runtime)
   registerCameraCommands(registry, runtime)
+  registerObjectCommands(registry, runtime)
 
   const anchorKeys: string[] = []
   const cameraEntries: Array<{cameraKey: string}> = []
@@ -158,6 +160,13 @@ function setup() {
       rotation: t.compound({x: t.number(0), y: t.number(0), z: t.number(0)}),
       aimTarget: t.string(''),
       pathKey: t.string(''),
+      pathProgressMode: t.stringLiteral('shared', {
+        shared: '共享进度',
+        independent: '独立进度',
+      }),
+      pathProgress: t.number(0),
+      pathOffset: t.number(0),
+      pathInfluence: t.number(1),
     }) as ISheetObject<any>
     obj.initialValue = initial
     cameraEntries.push({cameraKey: key})
@@ -278,17 +287,17 @@ test('cameras.unbindPath:pathKey 与驱动机位定格一步撤销;undo 同时�
   await project.ready
   // 相机绑定 Path 1,持久机位是过期手动值;驱动机位 = 路径当前进度采样
   const cam = new Object3D()
-  cam.position.set(7, 8, 9) // 帧驱动镜像:此刻相机本体就在采样点上
+  cam.position.set(4.5, 5, 6)
   const camObj = mountCamera('Shot Camera', cam, {
     position: {x: 1, y: 2, z: 3},
     pathKey: 'Path 1',
   })
   const pathObj = sheet.object('Path 1', {
-    progress: t.number(0.5),
+    progress: t.number(0.2),
   }) as ISheetObject<any>
   objectRuntime.registerSceneSheetObject('path:Path 1', pathObj)
-  const unbindSampler = registerPathSampler('Path 1', (_u, out) => {
-    out.set(7, 8, 9)
+  const unbindSampler = registerPathSampler('Path 1', (u, out) => {
+    out.set(u * 10, 8, 9)
     return true
   })
   cleanups.push(() => {
@@ -296,6 +305,19 @@ test('cameras.unbindPath:pathKey 与驱动机位定格一步撤销;undo 同时�
     objectRuntime.unregisterSceneSheetObject('path:Path 1', pathObj)
   })
   flushRegistries()
+  await registry.execute(
+    'objects.update',
+    {
+      objectId: 'camera:Shot Camera',
+      props: {
+        pathProgressMode: 'independent',
+        pathProgress: 0.5,
+        pathOffset: 0.3,
+        pathInfluence: 0.5,
+      },
+    },
+    ctx(),
+  )
 
   const stackBefore = undoStackOf().length
   await registry.execute(
@@ -307,7 +329,7 @@ test('cameras.unbindPath:pathKey 与驱动机位定格一步撤销;undo 同时�
   expect(undoStackOf().length).toBe(stackBefore + 1)
   expect(val(camObj.props.pathKey)).toBe('')
   // 定格 = 驱动机位(与看护读 drivenPosRef 同源同值)
-  expectVec3Close(vec3(val(camObj.props.position)), {x: 7, y: 8, z: 9})
+  expectVec3Close(vec3(val(camObj.props.position)), {x: 4.5, y: 5, z: 6})
 
   studio.undo()
   expect(val(camObj.props.pathKey)).toBe('Path 1')

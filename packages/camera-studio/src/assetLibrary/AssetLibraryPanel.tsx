@@ -8,7 +8,7 @@
  * 自动接管(同 TopToolbar 的策略)。
  */
 import React, {useCallback, useEffect, useRef, useState} from 'react'
-import {Cube} from '@phosphor-icons/react'
+import {Cube, Plus} from '@phosphor-icons/react'
 import type {ProjectId} from '@dreamerbird/core'
 import {DetailPanelButton} from '@dreamerbird/studio/camera-studio'
 import {useT} from '@dreamerbird/studio/i18n'
@@ -354,6 +354,7 @@ export function AssetLibraryPanel({
   onPlaceModel,
   onDragStartModel,
   activeModelId,
+  onNewPath,
   onPlacePreset,
   onDragStartPreset,
   filterRig,
@@ -375,6 +376,7 @@ export function AssetLibraryPanel({
   onPlaceModel?: (entry: ModelEntry) => void
   onDragStartModel?: (entry: ModelEntry) => void
   activeModelId?: string
+  onNewPath?: () => void
   onPlacePreset?: (preset: PathPreset) => void
   onDragStartPreset?: (preset: PathPreset) => void
   filterRig?: string
@@ -935,6 +937,24 @@ export function AssetLibraryPanel({
         />
       ) : (
         <div className="cs-asset-grid" key={modelGroup ?? kind}>
+          {kind === 'path' && onNewPath && (
+            <button
+              type="button"
+              className="cs-asset-card"
+              onClick={onNewPath}
+              style={{color: 'inherit', font: 'inherit', padding: 0}}
+              disabled={disabled || readOnly}
+              title={t('pg.pathEdit.drawHint')}
+            >
+              <span
+                className="cs-asset-thumb"
+                style={{display: 'grid', placeItems: 'center'}}
+              >
+                <Plus size={26} />
+              </span>
+              <span className="cs-asset-label">{t('pg.pathEdit.new')}</span>
+            </button>
+          )}
           {kind === 'model'
             ? modelGroup
               ? visibleModels.map(renderModelCard)

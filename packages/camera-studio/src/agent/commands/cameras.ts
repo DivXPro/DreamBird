@@ -48,9 +48,11 @@ import {
 } from '../propAccess'
 import {createCameraWaiter} from '../runtime/cameraLifecycle'
 import {getSceneSheetObject} from '../runtime/objectRuntime'
-import {getPathSampler} from '../runtime/pathRuntime'
+import {sampleCameraPositionOnPath} from '../pathCommands'
 import type {JsonSchema, SceneObjectId, Vec3} from '../types'
 import {
+  requireBoolean,
+  requireKnownFields,
   requireFiniteNumber,
   requireObject,
   requireString,
@@ -94,11 +96,14 @@ export type CamerasApi = {
     target: string
     expectedRevision?: number
   }): Promise<{revision: number}>
-  bindPath(args: {
-    objectId: SceneObjectId
-    pathId: SceneObjectId
-    expectedRevision?: number
-  }): Promise<{revision: number}>
+  getPath(args: {objectId: SceneObjectId}): Promise<CameraPathState>
+  bindPath(
+    args: Partial<CameraPathSettings> & {
+      objectId: SceneObjectId
+      pathId: SceneObjectId
+      expectedRevision?: number
+    },
+  ): Promise<{revision: number}>
   unbindPath(args: {
     objectId: SceneObjectId
     expectedRevision?: number
@@ -116,7 +121,22 @@ type SetAimTargetArgs = {
   target: string
   expectedRevision?: number
 }
-type BindPathArgs = {
+type CameraPathSettings = {
+  progressMode: 'shared' | 'independent'
+  progress: number
+  offset: number
+  influence: number
+  orient: boolean
+  tilt: boolean
+  roll: number
+}
+type CameraPathState = CameraPathSettings & {
+  status: 'unbound' | 'missing' | 'bound'
+  pathId?: SceneObjectId
+  position?: Vec3
+  revision: number
+}
+type BindPathArgs = Partial<CameraPathSettings> & {
   objectId: string
   pathId: string
   expectedRevision?: number
@@ -142,6 +162,75 @@ const expectedRevisionProperty: JsonSchema = {
 const objectIdProperty: JsonSchema = {
   type: 'string',
   description: '带类型场景对象 ID,camera:<key>',
+}
+
+const pathSettings = {
+  progressMode: {
+    type: 'string',
+    enum: ['shared', 'independent'],
+    description: '共享路径进度或使用相机独立进度',
+  },
+  progress: {
+    type: 'number',
+    minimum: 0,
+    maximum: 1,
+    description: '独立进度，仅 independent 模式生效',
+  },
+  offset: {
+    type: 'number',
+    minimum: -1,
+    maximum: 1,
+    description: '进度偏移，1 表示整条路径',
+  },
+  influence: {
+    type: 'number',
+    minimum: 0,
+    maximum: 1,
+    description: '跟随权重，0 保留手动机位',
+  },
+  orient: {type: 'boolean', description: '沿切线朝向，瞄准目标优先'},
+  tilt: {type: 'boolean', description: '跟随路径倾斜'},
+  roll: {type: 'number', description: '附加滚转角，单位为度'},
+}
+const bindProperties = {
+  objectId: objectIdProperty,
+  pathId: {type: 'string', description: '带类型路径 ID,path:<key>'},
+  ...pathSettings,
+  expectedRevision: expectedRevisionProperty,
+}
+
+function validateBinding(value: unknown): BindPathArgs {
+  const args = requireKnownFields(value, bindProperties)
+  const result: BindPathArgs = {
+    objectId: requireString(args, 'objectId'),
+    pathId: requireString(args, 'pathId'),
+    expectedRevision: optionalExpectedRevision(args.expectedRevision),
+  }
+  if (args.progressMode !== undefined) {
+    if (args.progressMode !== 'shared' && args.progressMode !== 'independent')
+      throw new AgentApiError(
+        'INVALID_ARGUMENT',
+        'progressMode 仅支持 shared 或 independent',
+      )
+    result.progressMode = args.progressMode
+  }
+  for (const key of ['progress', 'offset', 'influence'] as const) {
+    if (args[key] === undefined) continue
+    const number = requireFiniteNumber(args[key], key)
+    const {minimum, maximum} = pathSettings[key]
+    if (number < minimum || number > maximum)
+      throw new AgentApiError(
+        'INVALID_ARGUMENT',
+        `${key} 必须在 ${minimum} 到 ${maximum} 之间`,
+      )
+    result[key] = number
+  }
+  if (args.roll !== undefined)
+    result.roll = requireFiniteNumber(args.roll, 'roll')
+  for (const key of ['orient', 'tilt'] as const) {
+    if (args[key] !== undefined) result[key] = requireBoolean(args, key)
+  }
+  return result
 }
 
 const createInput: JsonSchema = {
@@ -313,14 +402,8 @@ async function writeCameraStaticProp(
  * 看护的 alreadyFrozen 守卫看到 persisted==当前机位即跳过。
  */
 function planUnbindFreeze(sheetObject: ISheetObject<any>): Vec3 | undefined {
-  const pathKey = (val(sheetObject.props.pathKey) as string | undefined) ?? ''
-  if (!pathKey) return undefined
-  const sampler = getPathSampler(pathKey)
-  const pathObj = getSceneSheetObject(formatSceneObjectId('path', pathKey))
-  if (!sampler || !pathObj) return undefined
-  const progress = (val(pathObj.props.progress) as number | undefined) ?? 0
-  const out = new Vector3()
-  return sampler(progress, out) ? {x: out.x, y: out.y, z: out.z} : undefined
+  const position = sampleBoundPathPosition(sheetObject)
+  return position ? {x: position.x, y: position.y, z: position.z} : undefined
 }
 
 /**
@@ -338,8 +421,9 @@ function planAimReleaseFreeze(
   if (!aimObj) return undefined
   const {objectKey: cameraKey} = sheetObject.address
   const cam = getShotCameraObjects().get(cameraKey)
-  const from = new Vector3()
-  if (!sampleBoundPathPosition(sheetObject, from)) {
+  const pathPosition = sampleBoundPathPosition(sheetObject)
+  const from = pathPosition ?? new Vector3()
+  if (!pathPosition) {
     if (cam) {
       from.copy(cam.position)
     } else {
@@ -364,18 +448,15 @@ function planAimReleaseFreeze(
   return {x: e.x, y: e.y, z: e.z}
 }
 
-/** 机位被在册路径接管时采样当前进度处的世界机位;不可采样返回 false */
 function sampleBoundPathPosition(
   sheetObject: ISheetObject<any>,
-  out: Vector3,
-): boolean {
+): Vector3 | undefined {
   const pathKey = (val(sheetObject.props.pathKey) as string | undefined) ?? ''
-  if (!pathKey) return false
-  const sampler = getPathSampler(pathKey)
+  if (!pathKey) return undefined
   const pathObj = getSceneSheetObject(formatSceneObjectId('path', pathKey))
-  if (!sampler || !pathObj) return false
+  if (!pathObj) return undefined
   const progress = (val(pathObj.props.progress) as number | undefined) ?? 0
-  return sampler(progress, out)
+  return sampleCameraPositionOnPath(pathKey, progress, sheetObject.value)
 }
 
 /** 挂载等待兑现后的双可见复核(与 models.create 同一不变量) */
@@ -664,6 +745,74 @@ export function registerCameraCommands(
     },
   })
 
+  registry.register<{objectId: string}, CameraPathState>({
+    name: 'cameras.getPath',
+    kind: 'query',
+    stateDomain: 'project',
+    undoable: 'none',
+    inputSchema: {
+      type: 'object',
+      properties: {objectId: objectIdProperty},
+      required: ['objectId'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        status: {
+          type: 'string',
+          enum: ['unbound', 'missing', 'bound'],
+          description: '绑定状态，已绑定的路径可以为空',
+        },
+        pathId: bindProperties.pathId,
+        ...pathSettings,
+        position: {
+          ...vec3Schema,
+          description: '路径实际驱动时，按当前进度和权重计算的世界机位',
+        },
+        revision: {type: 'number'},
+      },
+      required: ['status', ...Object.keys(pathSettings), 'revision'],
+    },
+    errorCodes: [
+      'API_DISPOSED',
+      'INVALID_ARGUMENT',
+      'INVALID_ID_KIND',
+      'OBJECT_NOT_FOUND',
+      'INVALID_STATE',
+    ],
+    validate: (input) => ({
+      objectId: requireString(
+        requireKnownFields(input, {objectId: objectIdProperty}),
+        'objectId',
+      ),
+    }),
+    execute: async ({objectId}) => {
+      runtime.assertActive()
+      const camera = resolveMountedCamera(runtime, objectId)
+      const values = camera.value
+      const key = values.pathKey
+      const bound =
+        key && listSceneObjectKeys(runtime.sheet, 'path').includes(key)
+      const position = bound ? sampleBoundPathPosition(camera) : undefined
+      return {
+        status: !key ? 'unbound' : bound ? 'bound' : 'missing',
+        ...(key ? {pathId: formatSceneObjectId('path', key)} : {}),
+        ...(position
+          ? {position: {x: position.x, y: position.y, z: position.z}}
+          : {}),
+        progressMode: values.pathProgressMode ?? 'shared',
+        progress: values.pathProgress ?? 0,
+        offset: values.pathOffset ?? 0,
+        influence: values.pathInfluence ?? 1,
+        orient: values.pathOrient ?? false,
+        tilt: values.pathTilt ?? true,
+        roll: values.pathRoll ?? 0,
+        revision: runtime.revision,
+      }
+    },
+  })
+
   registry.register<BindPathArgs, {revision: number}>({
     name: 'cameras.bindPath',
     kind: 'mutation',
@@ -672,11 +821,7 @@ export function registerCameraCommands(
     completion: 'committed',
     inputSchema: {
       type: 'object',
-      properties: {
-        objectId: objectIdProperty,
-        pathId: {type: 'string', description: '带类型路径 ID,path:<key>'},
-        expectedRevision: expectedRevisionProperty,
-      },
+      properties: bindProperties,
       required: ['objectId', 'pathId'],
       additionalProperties: false,
     },
@@ -690,14 +835,7 @@ export function registerCameraCommands(
       'REVISION_CONFLICT',
       'SCENE_UNAVAILABLE',
     ],
-    validate: (value) => {
-      const args = requireObject(value)
-      return {
-        objectId: requireString(args, 'objectId'),
-        pathId: requireString(args, 'pathId'),
-        expectedRevision: optionalExpectedRevision(args.expectedRevision),
-      }
-    },
+    validate: validateBinding,
     execute: async (args) => {
       runtime.assertActive()
       const sheetObject = resolveMountedCamera(runtime, args.objectId)
@@ -714,7 +852,18 @@ export function registerCameraCommands(
       return writeCameraStaticProp(
         runtime,
         sheetObject,
-        {pathKey: key},
+        {
+          pathKey: key,
+          ...(args.progressMode !== undefined && {
+            pathProgressMode: args.progressMode,
+          }),
+          ...(args.progress !== undefined && {pathProgress: args.progress}),
+          ...(args.offset !== undefined && {pathOffset: args.offset}),
+          ...(args.influence !== undefined && {pathInfluence: args.influence}),
+          ...(args.orient !== undefined && {pathOrient: args.orient}),
+          ...(args.tilt !== undefined && {pathTilt: args.tilt}),
+          ...(args.roll !== undefined && {pathRoll: args.roll}),
+        },
         args.expectedRevision,
       )
     },

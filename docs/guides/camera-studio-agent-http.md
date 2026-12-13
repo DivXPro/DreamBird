@@ -405,7 +405,7 @@ test:e2e --grep "agent skill"`)。
 | 工作流 | HTTP 命令和参数 |
 | --- | --- |
 | 动画条 | 用 `animationStrips.createTrack` 创建 `bone` 或 `object` 轨道。将结果中的 `trackId` 传给 `animationStrips.insert`，并提供动画 `assetId` 或对象 `objectChannels`。用 `animationStrips.list` 核对，或用 `updateTiming`、`moveToTrack`、`remove` 和 `removeTrack` 继续编辑。 |
-| 角色沿路径移动 | 用 `characterPaths.bind` 传入 `objectId`、`pathId` 和可选的 `orient`。用 `keyframes.set` 编辑 `["characterPathProgress"]`，数值为 0–100。用 `characterPaths.get` 回读，用 `characterPaths.unbind` 解除绑定。 |
+| 角色沿路径移动 | 用 `characterPaths.bind` 传入 `objectId`、`pathId` 和可选的 `orient`、`offset`（百分点）、`influence`、`tilt`。用 `keyframes.set` 编辑 `["characterPathProgress"]`，数值为 0–100。用 `characterPaths.get` 回读，用 `characterPaths.unbind` 解除绑定。 |
 | Fullbody IK 编辑 | 用 `poses.session.start` 传入模型 `objectId`，再用 `poses.session.listIkPoints` 发现控制点 ID。用 `poses.session.setIkTarget` 提交 `pointId` 及世界空间 `position` 和/或 `quaternion`，最后调用 `commit` 保存或 `cancel` 放弃。 |
 | 漫画视口 | `view.setRendering` 可局部更新 `mode`、`castShadow`、`shadingPreset`、`characterNamesVisible`。`view.getRendering` 返回完整状态。 |
 | 静帧导出 | `exports.captureStill` 接受可选的 `cameraId`、`timeMs`、尺寸和渲染参数。收到任务 ID 后轮询 `GET /v1/jobs/:id`，成功后用 `GET /v1/files/:id` 下载 PNG。 |
@@ -413,3 +413,18 @@ test:e2e --grep "agent skill"`)。
 动画条和角色路径绑定修改可用 `expectedRevision` 防止覆盖并发编辑。IK 预览和漫画视口设置是会话状态，Agent 可在写入后直接回读。参数语义和 JS 示例见 [Agent JS API 指南](camera-studio-agent-js-api.md#14-动画条)。
 
 在 Studio 中，选中角色后从动作库选择素材，会在播放头吸附到时间轴网格的位置插入片段。轨道上的「添加片段」对话框允许指定起点和时长。`animations.apply` 用于旧场景的对象级动作。
+
+
+## 14. 路径与时间轴视图
+
+通过 `GET /v1/schema` 确认命令可用。以下命令均通过 `POST /v1/commands` 调用。按上文的请求格式传入 `name` 和 `args`，写入时使用唯一的 `requestId`，需要并发保护时在项目修改命令中传入最新的 `expectedRevision`。
+
+| 操作 | 命令与参数 |
+| --- | --- |
+| 新建路径 | `paths.create` 的 `args` 为 `{}` 时创建空路径，也可传世界原点 `at`、局部坐标数组 `points` 与 `closed`。预设继续使用 `paths.createPreset`。 |
+| 编辑曲线 | `paths.get` 返回按曲线顺序排列的控制点及有效进度。`paths.addPoint` 追加控制点，`paths.insertPoint` 细分指定点之后的路径段。`paths.updatePoint` 可更新 `position`、`handleType`、`handles`、`tilt`。`paths.setClosed` 切换闭合状态。 |
+| 绑定时间 | `paths.setPointTiming` 设置进度 `u`，传 `null` 恢复自动进度。读取 `paths.get` 返回的 `u`，再用 `keyframes.set` 将该值写入路径的 `["progress"]`，`at` 为时间轴秒数。 |
+| 相机跟随 | `cameras.bindPath` 接受 `objectId`、`pathId`、`progressMode`、`progress`、`offset`、`influence`、`orient`、`tilt` 和 `roll`。`cameras.getPath` 回读绑定与生效机位。相机独立进度为 0 到 1，角色进度为 0 到 100。 |
+| 时间轴视图 | `sequence.getView` 查询状态，`sequence.setView` 切换模式、标记、时间码和选中对象筛选。标准时间轴展开时，`sequence.frameView` 可传 `target` 为 `all`、`scene` 或 `playhead`。 |
+
+具体示例见 [Agent JS API 指南](camera-studio-agent-js-api.md#18-自定义路径与相机跟随)和 [Agent 操作流程](../../.claude/skills/camera-studio-agent/references/workflows.md#3a-follow-path-and-point-timing)。

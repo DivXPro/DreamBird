@@ -183,8 +183,6 @@ jest.doMock('./CameraPath', () => ({
   CameraPath: noopComponent,
   deletePathPoint: () => false,
   getPathMeta: () => null,
-  PathEditBar: noopComponent,
-  PathPointEditor: noopComponent,
   pathExists: () => false,
   POS_PATH_KEY: 'Pos Path',
   readPathPoints: () => [],

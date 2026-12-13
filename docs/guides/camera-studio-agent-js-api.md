@@ -355,11 +355,11 @@ Schema 子集,供客户端校验与工具发现。未激活时抛 `API_NOT_READY
 | `animations`  | `apply` / `clear` / `getStatus`                                                                | 旧场景的对象级动作及加载状态 |
 | `animationStrips` | `list` / `createTrack` / `removeTrack` / `insert` / `updateTiming` / `moveToTrack` / `remove` | 骨骼和对象动画轨道与片段 |
 | `characterPaths` | `get` / `bind` / `unbind` | 角色路径绑定与当前进度 |
-| `cameras`     | `create` / `setActive` / `navigate` / `setAimTarget` / `bindPath` / `unbindPath`                            | 相机创建、活动镜头、锁定运镜、瞄准目标、路径绑定 |
+| `cameras`     | `create` / `setActive` / `navigate` / `setAimTarget` / `getPath` / `bindPath` / `unbindPath`                            | 相机创建、活动镜头、锁定运镜、瞄准目标、路径绑定 |
 | `anchors`     | `create` / `setParent` / `clearParent`                                                         | 锚点创建、父级/骨骼绑定及坐标换算 |
-| `paths`       | `listPresets` / `createPreset` / `addPoint` / `updatePoint` / `deletePoint` / `setPointTiming` / `sample` | 路径预设、控制点、手柄、自动/固定 u、运行时采样 |
+| `paths`       | `get` / `create` / `listPresets` / `createPreset` / `addPoint` / `insertPoint` / `updatePoint` / `setClosed` / `deletePoint` / `setPointTiming` / `sample` | 路径预设、控制点、手柄、自动/固定 u、运行时采样 |
 | `paths.session` | `startEditing` / `exitEditing` / `selectPoint`                                               | 路径编辑态与控制点选择 |
-| `sequence`    | `getState` / `play` / `pause` / `seek` / `setLength`                                           | 播放、暂停、定位(可选网格吸附)、时长 |
+| `sequence`    | `getState` / `play` / `pause` / `seek` / `seekFrame` / `setLength` / `getView` / `setView` / `frameView`                                           | 播放、暂停、定位(可选网格吸附)、时长 |
 | `keyframes`   | `list` / `set` / `move` / `delete`                                                             | 显式关键帧(§4) |
 | `history`     | `undo` / `redo`                                                                                | 只管 Theatre 项目历史(§7) |
 | `view`        | `getState` / `getRendering` / `setRendering` / `setShotView` / `setCameraLock` / `setPipVisible` / `orbit` / `pan` / `dolly` / `reset`             | 相机视图和导演视角。旧版 `setPipVisible` 与 `setShotView` 控制同一视图，`pipVisible` 与 `shotView` 同步 |
@@ -415,7 +415,7 @@ const binding = await api.characterPaths.get({objectId})
 await api.characterPaths.unbind({objectId})
 ```
 
-`objectId` 和 `pathId` 是场景快照中的带类型 ID。`orient` 默认开启，角色会沿曲线切向转身。绑定时初始化进度轨道。关键帧时间 `at` 用秒，进度值用百分比（0–100）。解除绑定保留进度关键帧。查询的 `status` 为 `unbound`、`missing` 或 `active`。
+`objectId` 和 `pathId` 是场景快照中的带类型 ID。`orient`、`offset`、`influence` 和 `tilt` 省略时沿用当前设置。`orient` 控制角色是否沿切线转身，`offset` 按百分点取值（−100 到 100），`influence` 为 0 到 1 的跟随权重，`tilt` 控制是否跟随路径倾斜。绑定时初始化进度轨道。关键帧时间 `at` 用秒，进度值用百分比（0–100）。解除绑定保留进度关键帧。查询的 `status` 为 `unbound`、`missing` 或 `active`。
 
 ## 16. Fullbody IK
 
@@ -446,3 +446,61 @@ const rendering = await api.view.getRendering()
 ```
 
 `mode` 支持 `original` 和 `line`。网点预设支持 `off`、`light`、`medium`、`dark`、`heavy` 和 `layered`。`setRendering` 可局部更新字段，返回完整视口设置。这些设置属于当前浏览器视口会话，独立于项目存档和导出渲染选项。角色名显示在导演视角。
+
+
+## 18. 自定义路径与相机跟随
+
+`paths.create({})` 新建空路径。调用 `paths.addPoint` 添加首点时需要提供局部坐标 `position`。已知控制点时可直接传 `points`，`at` 指定路径原点的世界坐标。预设运镜继续使用 `paths.listPresets` 和 `paths.createPreset`。
+
+```ts
+const {pathId, pointKeys} = await api.paths.create({
+  at: {x: 10, y: 0, z: 0},
+  points: [{x: 0, y: 0, z: 0}, {x: 4, y: 0, z: 0}],
+})
+const {pointKey} = await api.paths.insertPoint({pathId, pointKey: pointKeys[0]!})
+await api.paths.updatePoint({
+  pathId, pointKey, handleType: 'free', tilt: 15,
+  handles: {side: 'right', offset: {x: 0.5, y: 0, z: 0}},
+})
+await api.paths.setClosed({pathId, closed: true})
+await api.paths.setPointTiming({pathId, pointKey, u: 0.4})
+const path = await api.paths.get({pathId})
+const point = path.points.find((p) => p.pointKey === pointKey)!
+const {position} = await api.paths.sample({pathId, u: point.u})
+```
+
+`paths.get` 按路径顺序返回控制点。手柄类型包含 `auto`、`aligned`、`free`、`vector`。手柄偏移相对控制点，倾斜角单位为度。`timing` 为 `fixed` 时进度固定，`auto` 时按弧长计算，`explicit` 时采用手动进度。传 `u: null` 可恢复自动进度。修改后读取实际生效的 `u`。示例中插入点的世界坐标为 (12, 0, 0)。删除最后一个控制点会删除整条路径。
+
+```ts
+const {objectId} = await api.cameras.create({fromCurrentView: true})
+await api.cameras.bindPath({
+  objectId, pathId, progressMode: 'independent', progress: 0.3,
+  offset: 0.1, influence: 1, orient: true, tilt: false, roll: 10,
+})
+const camera = await api.cameras.getPath({objectId})
+```
+
+相机进度为 0 到 1，偏移为 −1 到 1，权重为 0 到 1。上述相机采样进度为 0.4。应用偏移后，开放路径在端点截断，闭合路径循环。瞄准目标优先于切线朝向，`roll` 是附加滚转角，单位为度。`status` 可为 `bound`、`unbound` 或 `missing`。路径实际驱动机位时返回混合后的世界坐标 `position`。再次绑定时省略的选项保持原值，已有关键帧的属性通过 `keyframes.set` 修改。
+
+将控制点绑定到当前播放头时，先读取控制点生效的 `u` 和 `sequence.getState()` 的 `position`。下例使用共享进度，影响所有共享该进度的对象。相机独立运镜则在相机的 `["pathProgress"]` 上打帧，并计入偏移。
+
+```ts
+await api.cameras.bindPath({objectId, pathId, progressMode: 'shared', offset: 0})
+const playhead = await api.sequence.getState()
+await api.keyframes.set({
+  objectId: pathId, propPath: ['progress'], at: playhead.position, value: point.u,
+})
+```
+
+## 19. 时间轴视图
+
+`sequence.getView()` 返回显示模式、筛选条件和展开状态。标准时间轴展开时，`start`、`end` 表示可见范围，单位为秒。`sequence.setView` 只更新传入选项。`mode` 支持 `timeline`、`keyframes`、`curves`。曲线模式需要已展开的时间轴和可用数值轨道。
+
+```ts
+const view = await api.sequence.setView({
+  mode: 'keyframes', onlySelected: false, useTimecode: false, showMarkers: true,
+})
+if (view.expanded) await api.sequence.frameView({target: 'scene'})
+```
+
+`frameView` 的 `scene` 显示完整序列，`all` 显示全部可见关键帧，`playhead` 将播放头居中。调整可见范围保留播放位置和关键帧时间。

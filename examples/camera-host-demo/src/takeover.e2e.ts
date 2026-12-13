@@ -649,15 +649,18 @@ test('takeover cancels focused property, duration and rename drafts', async ({
     const duration = page.getByTitle(
       'Click to edit the playback duration (seconds)',
     )
-    const original = await duration.innerText()
+    const {length} = await page.evaluate(() =>
+      window.takeoverHost.api.sequence.getState(),
+    )
     await duration.click()
     const input = page.locator('input:not([type])')
+    await expect(input).toHaveValue(length.toFixed(2))
     await input.fill('19')
     await expect(input).toHaveValue('19')
     await setReadOnly(page, true)
     await expect(input).toBeFocused()
     await expect(input).toHaveJSProperty('readOnly', true)
-    await expect(input).toHaveValue(Number.parseFloat(original).toFixed(2))
+    await expect(input).toHaveValue(length.toFixed(2))
     await input.press('Enter')
     await input.blur()
   })
@@ -1137,6 +1140,352 @@ test('timeline shares selection and editable properties between transform and pa
   await expect(sidebar.locator('[name=repeat]')).toHaveValue('1')
 })
 
+test('draw, close, subdivide and time a custom path in the viewport', async ({
+  page,
+}) => {
+  await openHost(page)
+  await page.getByRole('button', {name: 'Add path', exact: true}).click()
+  const create = page.getByRole('button', {name: 'New path', exact: true})
+  await expect(create).toHaveCSS('user-select', 'none')
+  await create.click()
+  const inspector = page.getByTestId('DetailPanel-Object')
+  await expect(
+    inspector.getByRole('status').filter({hasText: 'Click in the viewport'}),
+  ).toBeVisible()
+  const canvas = page.locator('.cs-editor canvas').first()
+  const box = (await canvas.boundingBox())!
+  for (const [x, y] of [
+    [0.4, 0.46],
+    [0.5, 0.55],
+    [0.6, 0.45],
+  ] as const) {
+    await canvas.click({position: {x: x * box.width, y: y * box.height}})
+  }
+  await page.keyboard.press('Enter')
+  await expectUnselectableLabel(
+    page,
+    inspector.getByText('Control point', {exact: true}),
+  )
+  await expectUnselectableLabel(
+    page,
+    inspector.getByText('Position', {exact: true}),
+  )
+  await expect(
+    inspector.getByRole('spinbutton', {name: 'X', exact: true}),
+  ).toHaveCSS('user-select', 'text')
+  const closed = inspector.getByRole('checkbox', {name: 'Closed', exact: true})
+  await expect(closed).toBeEnabled()
+  await closed.click()
+  await expect(closed).toBeChecked()
+  const visibleArrows = () =>
+    page.evaluate(() => {
+      const paths = (
+        window as typeof window & {
+          __cameraPathLines: Record<string, {pathRoot: import('three').Group}>
+        }
+      ).__cameraPathLines
+      const arrows = Object.values(paths)[0]?.pathRoot.children.find(
+        (node): node is import('three').LineSegments =>
+          node.type === 'LineSegments',
+      )
+      return arrows?.visible ? arrows.geometry.drawRange.count / 4 : 0
+    })
+  await expect.poll(visibleArrows).toBeGreaterThan(0)
+  const handles = inspector.getByRole('combobox', {name: 'Handle type'})
+  await handles.selectOption('free')
+  await expect(handles).toHaveValue('free')
+  const tilt = inspector.getByRole('spinbutton', {name: 'Tilt (°)'})
+  await tilt.fill('30')
+  await tilt.press('Enter')
+  await expect(tilt).toHaveValue('30')
+  await inspector.getByRole('button', {name: 'Subdivide segment'}).click()
+  await expect(handles).toHaveValue('aligned')
+  const timing = inspector.getByRole('spinbutton', {
+    name: 'Progress',
+    exact: true,
+  })
+  await timing.fill('0.95')
+  await timing.press('Enter')
+  await expect(timing).toHaveValue('0.95')
+  await page.getByRole('button', {name: 'Pin to playhead'}).click()
+  await expect(inspector.getByText(/Pinned:.*0\.00s/)).toBeInViewport()
+  const points = await page.evaluate(async () => {
+    const {api} = window.takeoverHost
+    const paths = (await api.scene.getSnapshot()).objects.filter(
+      (o) => o.kind === 'path',
+    )
+    if (paths.length !== 1) throw new Error('Expected exactly one custom path')
+    const pathId = paths[0]!.id
+    const read = async (u: number) =>
+      (await api.paths.sample({pathId, u})).position
+    return [await read(0), await read(0.5), await read(1)]
+  })
+  expect(points[0]).toEqual(points[2])
+  expect(points[0]).not.toEqual(points[1])
+  await page.getByRole('button', {name: 'Done', exact: true}).click()
+  await expect(closed).toBeHidden()
+  await expect.poll(visibleArrows).toBe(0)
+})
+
+test('independent camera progress, offsets and influence survive path removal', async ({
+  page,
+}) => {
+  await openHost(page)
+  const result = await page.evaluate(async () => {
+    const {api} = window.takeoverHost
+    const point = (x: number) => ({x, y: 0, z: 0})
+    const {pathId, pointKeys} = await api.paths.create({
+      at: point(0),
+      points: [point(0), point(5), point(10)],
+    })
+    await api.paths.setPointTiming({pathId, pointKey: pointKeys[1]!, u: 0.8})
+    const make = async () => {
+      const {objectId} = await api.cameras.create({
+        transform: {position: point(0), rotation: point(0)},
+      })
+      await api.cameras.bindPath({objectId, pathId})
+      return objectId
+    }
+    const first = await make()
+    const second = await make()
+    await api.objects.update({objectId: pathId, props: {progress: 0.8}})
+    await api.objects.update({
+      objectId: second,
+      props: {
+        pathProgressMode: 'independent',
+        pathOffset: 0.1,
+        pathInfluence: 0.25,
+        pathOrient: true,
+        pathRoll: 20,
+      },
+    })
+    await api.keyframes.set({
+      objectId: second,
+      propPath: ['pathProgress'],
+      at: 0,
+      value: 0.9,
+    })
+    await api.objects.delete({objectId: pathId})
+    return Promise.all(
+      [first, second].map(
+        async (objectId) => (await api.objects.get({objectId})).props,
+      ),
+    )
+  })
+  expect(result[0]).toMatchObject({pathKey: '', position: {x: 5}})
+  expect(result[1]).toMatchObject({pathKey: '', position: {x: 2.5}})
+})
+
+test('closed presets expose follow settings and zero influence preserves manual edits', async ({
+  page,
+}) => {
+  await openHost(page)
+  const {objectId, ends} = await page.evaluate(async () => {
+    const {api} = window.takeoverHost
+    const {pathId} = await api.paths.createPreset({preset: 'circle'})
+    const {objectId} = await api.cameras.create({fromCurrentView: true})
+    await api.cameras.bindPath({objectId, pathId})
+    await api.selection.selectObject({objectId})
+    const ends = await Promise.all(
+      [0, 1].map((u) => api.paths.sample({pathId, u})),
+    )
+    return {objectId, ends}
+  })
+  expect(ends[0]).toEqual(ends[1])
+  const inspector = page.getByTestId('DetailPanel-Object')
+  await expect(
+    inspector.getByText('Path influence', {exact: true}),
+  ).toBeVisible()
+  const progress = inspector.getByText('Path progress', {exact: true})
+  await expect(progress).toHaveCount(0)
+  await page.evaluate(async (objectId) => {
+    const {api} = window.takeoverHost
+    await api.objects.update({
+      objectId,
+      props: {
+        pathProgressMode: 'independent',
+        pathOrient: true,
+        pathInfluence: 0,
+      },
+    })
+  }, objectId)
+  await expect(progress).toBeVisible()
+  await expect(
+    inspector.getByText('Follow path tilt', {exact: true}),
+  ).toBeVisible()
+  const position = {x: 12, y: 3, z: 4}
+  await page.evaluate(
+    async ({objectId, position}) => {
+      const {api} = window.takeoverHost
+      await api.objects.update({objectId, props: {position}})
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      )
+      await api.cameras.unbindPath({objectId})
+    },
+    {objectId, position},
+  )
+  await expect(progress).toHaveCount(0)
+  const camera = await page.evaluate(
+    (objectId) => window.takeoverHost.api.objects.get({objectId}),
+    objectId,
+  )
+  expect(camera.props?.position).toEqual(position)
+})
+
+test('a blank path can be populated, saved and sampled after reopening', async ({
+  page,
+  context,
+}) => {
+  await openHost(page)
+  const pathId = await page.evaluate(async () => {
+    const {api} = window.takeoverHost
+    const {pathId, pointKeys} = await api.paths.create({at: {x: 1, y: 2, z: 3}})
+    if (pointKeys.length)
+      throw new Error('Blank paths should start without control points')
+    for (const x of [0, 5, 10])
+      await api.paths.addPoint({pathId, position: {x, y: 0, z: 0}})
+    await window.takeoverHost.flushState()
+    return pathId
+  })
+  const snapshot = await readCommitted(page)
+  const renderer = await context.newPage()
+  await openHost(renderer, true)
+  await renderer.evaluate(
+    (content) => window.takeoverHost.applySceneState(content),
+    snapshot.content,
+  )
+  await expect
+    .poll(() =>
+      renderer.evaluate(async (pathId) => {
+        const {api} = window.takeoverHost
+        const path = (await api.scene.getSnapshot()).objects.find(
+          (entry) => entry.id === pathId,
+        )
+        if (!path?.mounted) return null
+        return (await api.paths.sample({pathId, u: 0.5})).position
+      }, pathId),
+    )
+    .toEqual({x: 6, y: 2, z: 3})
+  await renderer.close()
+})
+
+test('path origin and progress stay eight CSS pixels across zoom and path scaling', async ({
+  page,
+}) => {
+  await openHost(page)
+  const {pathId} = await page.evaluate(() =>
+    window.takeoverHost.api.paths.create({
+      at: {x: 0, y: 0, z: 0},
+      points: [
+        {x: 1, y: 0, z: 0},
+        {x: 2, y: 1, z: 0},
+      ],
+    }),
+  )
+  await page.waitForFunction(
+    async (id) =>
+      (await window.takeoverHost.api.scene.getSnapshot()).objects.some(
+        (object) => object.id === id && object.mounted,
+      ),
+    pathId,
+  )
+  await page.evaluate(async (pathId) => {
+    const {api} = window.takeoverHost
+    await api.objects.update({
+      objectId: pathId,
+      props: {scale: {x: 2, y: 0.5, z: 1.5}},
+    })
+    await api.selection.selectObject({objectId: pathId})
+  }, pathId)
+  const measure = () =>
+    page.evaluate((pathId) => {
+      type PathRoot = import('three').Group & {
+        __r3f: {root: {getState(): import('@react-three/fiber').RootState}}
+      }
+      const paths = (
+        window as typeof window & {
+          __cameraPathLines?: Record<string, {pathRoot: PathRoot}>
+        }
+      ).__cameraPathLines
+      const root = paths?.[pathId.slice('path:'.length)]?.pathRoot
+      if (!root) return null
+      const {camera, size} = root.__r3f.root.getState()
+      const markers = root.children.filter(
+        (child): child is import('three').Mesh =>
+          child.visible && child.type === 'Mesh',
+      )
+      const sizes = markers.map((marker) => {
+        const attr = marker.geometry.getAttribute('position')
+        const points = Array.from({length: attr.count}, (_, i) =>
+          marker.position
+            .clone()
+            .fromBufferAttribute(attr, i)
+            .applyMatrix4(marker.matrixWorld)
+            .project(camera),
+        )
+        const extent = (axis: 'x' | 'y') => {
+          const values = points.map((p) => p[axis])
+          return Math.max(...values) - Math.min(...values)
+        }
+        return [
+          (extent('x') * size.width) / 2,
+          (extent('y') * size.height) / 2,
+        ].map((v) => Math.round(v * 10) / 10)
+      })
+      return {sizes, distance: camera.position.distanceTo(root.position)}
+    }, pathId)
+  const expected = [
+    [8, 8],
+    [8, 8],
+  ]
+  await expect.poll(async () => (await measure())?.sizes).toEqual(expected)
+  const initial = (await measure())!.distance
+  await page.evaluate(() => window.takeoverHost.api.view.dolly({delta: -20}))
+  await expect
+    .poll(async () => (await measure())!.distance)
+    .toBeGreaterThan(initial + 10)
+  await expect.poll(async () => (await measure())?.sizes).toEqual(expected)
+  await page.evaluate(
+    (delta) => window.takeoverHost.api.view.dolly({delta}),
+    20 + initial / 3,
+  )
+  await expect
+    .poll(async () => (await measure())!.distance)
+    .toBeLessThan(initial * 0.9)
+  await expect.poll(async () => (await measure())?.sizes).toEqual(expected)
+})
+
+async function drawStraightPath(page: Page) {
+  await openHost(page)
+  await page.getByRole('button', {name: 'Add path', exact: true}).click()
+  await page.getByRole('button', {name: 'New path', exact: true}).click()
+  await expect(
+    page.getByRole('status').filter({hasText: 'Click in the viewport'}),
+  ).toBeVisible()
+  const canvas = page.locator('.cs-editor canvas').first()
+  const box = (await canvas.boundingBox())!
+  const y = Math.round(box.y + box.height * 0.56)
+  const xs = [0.38, 0.5, 0.62].map((f) => Math.round(box.x + box.width * f))
+  for (const x of xs) await page.mouse.click(x, y)
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('combobox', {name: 'Handle type'})).toBeVisible()
+  const pathId = await page.evaluate(
+    async () =>
+      (await window.takeoverHost.api.scene.getSnapshot()).objects.find(
+        (o) => o.kind === 'path',
+      )!.id,
+  )
+  const start = () =>
+    page.evaluate(
+      async (id) =>
+        (await window.takeoverHost.api.paths.sample({pathId: id, u: 0}))
+          .position,
+      pathId,
+    )
+  return {first: xs[0]!, middle: xs[1]!, last: xs[2]!, y, start}
+}
+
 test.describe('path stroke on a high density display', () => {
   test.use({deviceScaleFactor: 2})
 
@@ -1213,4 +1562,206 @@ test.describe('path stroke on a high density display', () => {
     await page.evaluate(() => window.takeoverHost.api.selection.clear())
     await expect.poll(measure).toEqual({width: 1.5, blue: true})
   })
+})
+
+test('path tools allow direct drag, undo, move gizmo and modal G', async ({
+  page,
+}) => {
+  const {first, y, start} = await drawStraightPath(page)
+  const hasGizmo = () =>
+    page.evaluate(() => {
+      type Node = import('three').Object3D
+      const paths = (
+        window as typeof window & {
+          __cameraPathLines: Record<string, {pathRoot: Node}>
+        }
+      ).__cameraPathLines
+      const root = Object.values(paths)[0]!.pathRoot
+      let scene = root
+      while (scene.parent) scene = scene.parent
+      let attached = false
+      scene.traverse((node) => {
+        const controls = node as Node & {
+          object?: Node
+          controls?: {object?: Node}
+        }
+        if (
+          controls.object?.parent === root ||
+          controls.controls?.object?.parent === root
+        )
+          attached = true
+      })
+      return attached
+    })
+  const before = await start()
+  await page.mouse.click(first, y)
+  expect(await start()).toEqual(before)
+  await page.mouse.down()
+  await page.mouse.move(first + 29, y - 18, {steps: 3})
+  await expect.poll(start).not.toEqual(before)
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect.poll(start).toEqual(before)
+  await page.mouse.move(first, y)
+  await page.mouse.down()
+  await page.mouse.move(first + 35, y - 33, {steps: 6})
+  await page.mouse.up()
+  await expect.poll(start).not.toEqual(before)
+  expect(await hasGizmo()).toBe(false)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(start).toEqual(before)
+  await page.getByRole('button', {name: 'Move', exact: true}).click()
+  await expect.poll(hasGizmo).toBe(true)
+  await page.mouse.move(first + 66, y)
+  await page.mouse.down()
+  await page.mouse.move(first + 100, y, {steps: 5})
+  await page.mouse.up()
+  await expect.poll(start).not.toEqual(before)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(start).toEqual(before)
+  await page.getByRole('button', {name: 'Add point', exact: true}).click()
+  await expect.poll(hasGizmo).toBe(true)
+  await page.mouse.click(first, y, {button: 'right'})
+  await page.getByRole('menuitem', {name: 'Move (G)'}).click()
+  await page.mouse.move(first - 40, y - 40, {steps: 3})
+  await expect.poll(start).not.toEqual(before)
+  await page.keyboard.press('Escape')
+  await expect.poll(start).toEqual(before)
+  await expect.poll(hasGizmo).toBe(true)
+  await page.mouse.click(first, y, {button: 'right'})
+  await page.getByRole('menuitem', {name: 'Subdivide segment'}).click()
+  await expect.poll(hasGizmo).toBe(true)
+  await page.mouse.click(first, y)
+  await expect(
+    page.getByRole('spinbutton', {name: 'Progress', exact: true}),
+  ).toHaveCount(0)
+  for (const name of ['Rotate', 'Scale', 'Select']) {
+    await page.getByRole('button', {name, exact: true}).click()
+    await expect.poll(hasGizmo).toBe(false)
+  }
+  await page.mouse.move(first, y)
+  await page.keyboard.press('g')
+  await page.mouse.move(first + 48, y - 28, {steps: 3})
+  await expect.poll(start).not.toEqual(before)
+  await page.mouse.click(first + 48, y - 28, {button: 'right'})
+  await expect.poll(start).toEqual(before)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  await page.mouse.move(first, y)
+  await page.keyboard.press('g')
+  await page.keyboard.press('x')
+  await page.mouse.move(first + 60, y + 30, {steps: 3})
+  await page.keyboard.press('Enter')
+  await expect.poll(start).not.toEqual(before)
+  const moved = await start()
+  expect(moved.y).toBeCloseTo(before.y, 5)
+  expect(moved.z).toBeCloseTo(before.z, 5)
+})
+
+test('path context menu targets the clicked point or segment', async ({
+  page,
+}) => {
+  const {first, middle, last, y} = await drawStraightPath(page)
+  const item = (name: RegExp) => page.getByRole('menuitem', {name})
+  const free = page.getByRole('menuitemradio', {
+    name: 'Handle type · Free',
+    exact: true,
+  })
+  const closed = page.getByRole('menuitemcheckbox', {
+    name: 'Closed',
+    exact: true,
+  })
+  const expectRightCheck = async (row: Locator) => {
+    await expect(row).toBeChecked()
+    const check = row.getByText('✓', {exact: true})
+    await expect(check).toBeVisible()
+    const bounds = (await row.boundingBox())!
+    const mark = (await check.boundingBox())!
+    expect(mark.x).toBeGreaterThan(bounds.x + bounds.width / 2)
+    expect(bounds.x + bounds.width - mark.x - mark.width).toBeLessThanOrEqual(
+      12,
+    )
+  }
+  const rightClick = (x: number) => page.mouse.click(x, y, {button: 'right'})
+  await rightClick(middle)
+  await expect(item(/Delete path/)).toHaveCount(0)
+  await expect(free).not.toBeChecked()
+  await free.click()
+  await expect(page.getByRole('combobox', {name: 'Handle type'})).toHaveValue(
+    'free',
+  )
+  await expect(
+    page.getByRole('spinbutton', {name: 'Progress', exact: true}),
+  ).toBeVisible()
+  await rightClick(middle)
+  await expectRightCheck(free)
+  await expect(page.getByRole('menuitemradio', {checked: true})).toHaveCount(1)
+  await item(/Pin to playhead/).click()
+  await expect(page.getByText(/Pinned:.*0\.00s/)).toBeVisible()
+  await rightClick(last)
+  await expect(item(/Delete selected point/)).toBeVisible()
+  await expect(item(/Subdivide segment/)).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await rightClick((first + middle) / 2)
+  await expect(closed).not.toBeChecked()
+  await item(/Subdivide segment/).click()
+  const progress = page.getByRole('spinbutton', {name: 'Progress', exact: true})
+  await expect(progress).toBeVisible()
+  expect(Number(await progress.inputValue())).toBeLessThan(0.5)
+  await rightClick(middle)
+  await item(/Delete selected point/).click()
+  await expect(page.getByRole('combobox', {name: 'Handle type'})).toHaveCount(0)
+  await rightClick((first + middle) / 2 + 36)
+  await closed.click()
+  await expect(
+    page.getByRole('checkbox', {name: 'Closed', exact: true}),
+  ).toBeChecked()
+  await rightClick((first + middle) / 2 + 36)
+  await expectRightCheck(closed)
+})
+
+test('path inspector follows point selection, collapses and restores object properties', async ({
+  page,
+}) => {
+  const {first, middle, y, start} = await drawStraightPath(page)
+  const panel = page.getByTestId('DetailPanel-Object')
+  const editor = panel.locator('.cs-path-inspector')
+  await expect(editor).toHaveCount(1)
+  await expect(page.locator('.cs-editor .cs-path-inspector')).toHaveCount(0)
+  await page.mouse.click(first, y)
+  await expect(editor.getByText('P1', {exact: true})).toBeVisible()
+  const x = editor.getByRole('spinbutton', {name: 'X', exact: true})
+  const before = await start()
+  await x.fill('2')
+  await x.press('Escape')
+  expect(await start()).toEqual(before)
+  await x.fill('1.5')
+  await x.press('Enter')
+  await expect
+    .poll(async () => (await start()).x)
+    .toBeCloseTo(before.x + 1.5, 3)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(start).toEqual(before)
+  await page.mouse.click(middle, y)
+  await expect(editor.getByText('P2', {exact: true})).toBeVisible()
+  await panel.getByRole('button', {name: 'Collapse properties'}).click()
+  await expect(editor).toBeHidden()
+  await panel.getByRole('button', {name: 'Expand properties'}).click()
+  await expect(
+    editor.getByRole('spinbutton', {name: 'Progress', exact: true}),
+  ).toBeVisible()
+  await page.setViewportSize({width: 820, height: 610})
+  await expect
+    .poll(() => editor.evaluate((node) => node.scrollWidth <= node.clientWidth))
+    .toBe(true)
+  await expect(
+    editor.getByRole('button', {name: 'Pin to playhead'}),
+  ).toBeInViewport()
+  await editor.getByRole('button', {name: 'Done', exact: true}).click()
+  await expect(editor).toHaveCount(0)
+  await expect(panel.getByText('Travel Progress', {exact: true})).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(editor.getByRole('button', {name: 'Draw points'})).toBeVisible()
+  await expect(
+    editor.getByRole('spinbutton', {name: 'X', exact: true}),
+  ).toHaveCount(0)
 })

@@ -36,7 +36,6 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
-  Object3D,
   PlaneGeometry,
   Vector3,
 } from 'three'
@@ -51,11 +50,17 @@ import type {MangaViewportOptions, ViewportRenderMode} from './mangaViewport'
 import {useSelectionGizmoTarget} from './PlacementManager'
 import {
   getPathMeta,
-  samplePathPoint,
+  samplePathFrame,
   usePathExists,
   usePathHasPoints,
 } from './CameraPath'
 import {resolveBoundPathKey} from './pathBinding'
+import {
+  readFollowPathInfluence,
+  resolveShotCameraPathOrientation,
+  sampleShotCameraPath,
+} from './followPath'
+import type {ShotCameraPathValues} from './followPath'
 import {getPathsRegistry, readPathEntries, usePathsList} from './pathRegistry'
 import {registerShotCameraObject} from './cameraRegistry'
 import {
@@ -83,8 +88,7 @@ import {
  *   (约束的目标槽换成运行时登记表里的锚点/骨骼/模型/相机);
  *   解绑或目标消失时把当前朝向定格进 rotation 属性,画面不跳
  * - 运镜驱动:机位可以切到"沿路径"(相机面板的「绑定路径」下拉选一条
- *   路径,对齐 Blender 的约束跟随),由 CameraPath 的曲线 + 路径对象的
- *   行进进度(0~1,对齐曲线侧的 Evaluation Time)驱动,
+ *   路径,对齐 Blender 的约束跟随),由 CameraPath 的曲线与选定进度驱动,
  *   进度打关键帧 = 调运镜节奏;路径为空时回退手动,不产生异常画面
  * - 编辑器里的视锥示意:从相机原点的圆点拉 4 条线到固定距离的取景框。
  *   圆点、线条和取景框内的透明拾取面都可选中摄像机,挂三轴箭头拖动摆机位;
@@ -110,10 +114,8 @@ const frustumPickOrigin = new Vector3()
  * sheet.object 重复调用要求配置 deep-equal,函数按引用比,
  * 每次 render 新建会在热更新后炸"called twice with different config")。
  *
- * 分工对齐 Blender 的 Follow Path:**绑哪条路径归相机**(pathKey 属性,
- * 面板下拉选,选了即生效、清空即解绑,position 属性被忽略),**行进进度
- * 归路径**(绑定路径对象的 progress 属性,打关键帧 = 调运镜节奏;
- * 对齐曲线侧的 Evaluation Time)。路径被删回退手动(机位定格当前,
+ * 路径绑定与进度来源由相机选择,共享进度沿用路径对象的 progress 属性。
+ * 路径被删回退手动(机位定格当前,
  * 对齐 Blender 约束目标消失),不产生异常画面。
  * 朝向绑定归「瞄准目标」下拉(aimTarget 属性):选「无」或目标消失
  * = 解除朝向绑定(对齐 Blender 关掉 Track To 约束):解绑瞬间把当前
@@ -201,6 +203,38 @@ const shotCameraAdditionalProps = {
   pathKey: t.stringLiteral('', pathBindingOptions, {
     label: () => translate('pg.props.pathKey'),
     as: 'menu',
+  }),
+  pathProgressMode: t.stringLiteral(
+    'shared',
+    () => ({
+      shared: translate('pg.followPath.sharedProgress'),
+      independent: translate('pg.followPath.independentProgress'),
+    }),
+    {label: () => translate('pg.followPath.progressMode'), as: 'menu'},
+  ),
+  pathProgress: t.number(0, {
+    range: [0, 1],
+    nudgeMultiplier: 0.01,
+    label: () => translate('pg.followPath.progress'),
+  }),
+  pathOffset: t.number(0, {
+    range: [-1, 1],
+    nudgeMultiplier: 0.01,
+    label: () => translate('pg.followPath.offset'),
+  }),
+  pathInfluence: t.number(1, {
+    range: [0, 1],
+    nudgeMultiplier: 0.01,
+    label: () => translate('pg.followPath.influence'),
+  }),
+  pathOrient: t.boolean(false, {
+    label: () => translate('pg.followPath.orient'),
+  }),
+  pathTilt: t.boolean(true, {
+    label: () => translate('pg.followPath.tilt'),
+  }),
+  pathRoll: t.number(0, {
+    label: () => translate('pg.followPath.roll'),
   }),
 }
 
@@ -316,6 +350,7 @@ export function useObjPropScalar<T>(
   objRef: MutableRefObject<ISheetObject<any> | undefined>,
   prop: string,
   fallback: T,
+  select?: (raw: unknown) => T,
 ): T {
   const [value, setValue] = useState<T>(fallback)
   useEffect(() => {
@@ -324,14 +359,19 @@ export function useObjPropScalar<T>(
     // onValuesChange 任何值变都会来(播放中的进度属性每帧都变),
     // 值没变就返回原引用,不触发重渲染
     const update = () => {
-      const next = val(obj.props[prop]) as T
+      const raw = val(obj.props[prop])
+      const next = select ? select(raw) : (raw as T)
       setValue((prev) => (prev === next ? prev : next))
     }
     update()
     return obj.onValuesChange(update)
     // objRef 由下面的 wrapper 挂载时填充,效果跑时已就绪
-  }, [objRef, prop])
+  }, [objRef, prop, select])
   return value
+}
+
+function isPathInfluenceEnabled(raw: unknown) {
+  return readFollowPathInfluence(typeof raw === 'number' ? raw : undefined) > 0
 }
 
 export function ShotCamera({
@@ -379,10 +419,7 @@ export function ShotCamera({
     registerShotCameraObject(cameraKey, camRef.current)
     return () => registerShotCameraObject(cameraKey, null)
   }, [cameraKey])
-  // 瞄准代理:wrapper 的 lookAt 每帧读它的位置。瞄准目标(aimTarget)
-  // 解析出的运行时对象每帧先把世界位置写进代理,wrapper 优先级 0 的
-  // lookAt 读到的就是本帧的值,朝向不晚一帧
-  const aimRef = useRef<Object3D>(new Object3D())
+  const aimPositionRef = useRef(new Vector3())
   const frustumRoot = useRef<Group>(null!)
   const frustum = useMemo(makeFrustumLines, [])
   const frustumPickPlane = useMemo(makeFrustumPickPlane, [])
@@ -440,7 +477,7 @@ export function ShotCamera({
   useEffect(() => {
     dropdownSheet = sheet
   }, [sheet])
-  // 绑定解析:pathKey 非空且在册 = 绑定生效;进度仍在路径对象上(共享进度)
+  // 绑定解析:pathKey 非空且在册 = 绑定生效
   const paths = usePathsList(sheet)
   const registeredKeys = useMemo(() => paths.map((e) => e.pathKey), [paths])
   const camPathKey = useObjPropScalar<string>(cameraObjRef, 'pathKey', '')
@@ -453,7 +490,25 @@ export function ShotCamera({
     () => (boundKey && boundPathExists ? getPathMeta(sheet, boundKey) : null),
     [sheet, boundKey, boundPathExists],
   )
-  const camDriveLocked = boundKey !== null && boundHasPoints
+  const readPathSample = useCallback(
+    (values: ShotCameraPathValues) => {
+      if (!boundKey || !boundMeta || values.pathKey !== boundKey) return null
+      return sampleShotCameraPath(
+        (progress) => samplePathFrame(boundKey, progress),
+        boundMeta.value.progress,
+        values,
+      )
+    },
+    [boundKey, boundMeta],
+  )
+  const pathInfluenceEnabled = useObjPropScalar(
+    cameraObjRef,
+    'pathInfluence',
+    true,
+    isPathInfluenceEnabled,
+  )
+  const camDriveLocked =
+    boundKey !== null && boundHasPoints && pathInfluenceEnabled
 
   // 帧驱动的机位镜像:useFrame 每次把相机驱动到路径点时就同步一份到
   // 这里。看护/解绑的"定格当前机位"读它,而不是去读 THREE 相机本体
@@ -485,9 +540,13 @@ export function ShotCamera({
     const obj = cameraObjRef.current
     const studio = getStudioSync()
     if (!obj || !studio) return
-    const frozen = drivenPosValidRef.current
-      ? drivenPosRef.current
-      : camRef.current?.position
+    const influence = readFollowPathInfluence(obj.value.pathInfluence)
+    const frozen =
+      influence > 0
+        ? drivenPosValidRef.current
+          ? drivenPosRef.current
+          : camRef.current?.position
+        : undefined
     const cur = val(obj.props.position) as
       | {x: number; y: number; z: number}
       | undefined
@@ -498,7 +557,7 @@ export function ShotCamera({
       cur.x === frozen.x &&
       cur.y === frozen.y &&
       cur.z === frozen.z
-    if (alreadyFrozen && pathKey === '') return
+    if ((!frozen || alreadyFrozen) && pathKey === '') return
     const scrub = studio.scrub()
     scrub.capture(({set}) => {
       if (frozen && !alreadyFrozen)
@@ -569,7 +628,6 @@ export function ShotCamera({
     [],
   )
   const prevTrackingRef = useRef<boolean | null>(null)
-  const capturePosTmp = useRef(new Vector3())
   useEffect(() => {
     const prev = prevTrackingRef.current
     prevTrackingRef.current = tracking
@@ -579,17 +637,8 @@ export function ShotCamera({
     const obj = cameraObjRef.current
     const studio = getStudioSync()
     if (!cam || !obj || !studio) return
-    // 此刻包装器刚全量应用过属性、帧驱动还没跑:机位被路径接管时
-    // cam.position 是过期的 position 属性值,不是画面里的真实机位——
-    // 真实机位用路径采样重算;瞄准方向读 aimRef(每帧镜像目标位置,
-    // 此刻存的是最后画面里的目标位置)
-    const sampled = capturePosTmp.current
-    const from =
-      boundMeta &&
-      samplePathPoint(boundKey!, val(boundMeta.props.progress), sampled)
-        ? sampled
-        : cam.position
-    const m = new Matrix4().lookAt(from, aimRef.current.position, cam.up)
+    const from = readPathSample(obj.value)?.position ?? cam.position
+    const m = new Matrix4().lookAt(from, aimPositionRef.current, cam.up)
     const e = new Euler().setFromRotationMatrix(m, 'XYZ')
     // 同值守卫(与解绑定格的 alreadyFrozen 同款):cameras.setAimTarget
     // 命令解除瞄准时已把朝向定格折进写 aimTarget 的同一事务,持久值==
@@ -606,7 +655,7 @@ export function ShotCamera({
     const scrub = studio.scrub()
     scrub.capture(({set}) => set(obj.props.rotation, {x: e.x, y: e.y, z: e.z}))
     scrub.commit()
-  }, [tracking, cameraObjRef, boundKey, boundMeta, userEditing])
+  }, [tracking, cameraObjRef, readPathSample, userEditing])
 
   // 选中后挂三轴移动箭头:摄像机本体可拖(机位被路径接管时
   // 相机除外,见上)。视锥有自己的选中高亮(整套变橙),不再画包围盒
@@ -615,29 +664,58 @@ export function ShotCamera({
     transformable: !camDriveLocked,
   })
 
-  // 运镜驱动(优先级 -1,赶在 wrapper 的 lookAt 之前):
-  // 机位路径非空且 moveMode=path → 机位取路径上行进进度处。
-  // 瞄准目标可解析时每帧把它的世界位置写进代理;目标为空时
-  // 自动回退手动朝向(rotation 属性),不会出现"相机消失"
-  const pathSampleTmp = useRef(new Vector3())
+  const pathSampleRef = useRef<ReturnType<typeof sampleShotCameraPath>>(null)
   useFrame(() => {
     const cam = camRef.current
     const camObj = cameraObjRef.current
     if (!cam || !camObj) return
-    const tmp = pathSampleTmp.current
-    if (
-      boundMeta &&
-      samplePathPoint(boundKey!, val(boundMeta.props.progress), tmp)
-    ) {
-      cam.position.copy(tmp)
-      drivenPosRef.current.copy(tmp)
+    const previous = pathSampleRef.current
+    const values = camObj.value as ShotCameraPathValues
+    const sample = readPathSample(values)
+    pathSampleRef.current = sample
+    if (sample) {
+      cam.position.copy(sample.position)
+      drivenPosRef.current.copy(sample.position)
       drivenPosValidRef.current = true
+    } else {
+      if (values.pathKey === boundKey) {
+        drivenPosValidRef.current = false
+      }
+      if (previous && values.position) {
+        const {x, y, z} = values.position
+        cam.position.set(x, y, z)
+      }
     }
-    // useFrame 回调里读外层渲染作用域的 aimTargetId——它在帧间变化会
-    // 触发重渲染,闭包是新的,安全
-    const aimObj = aimTargetId ? resolveAimTarget(aimTargetId) : null
-    if (aimObj) aimObj.getWorldPosition(aimRef.current.position)
   }, -1)
+
+  const orientationAppliedRef = useRef(false)
+  const updateOrientation = useCallback(
+    (cam: PerspectiveCameraImpl) => {
+      const values = cameraObjRef.current?.value
+      if (!values) return false
+      const aim = values.aimTarget ? resolveAimTarget(values.aimTarget) : null
+      const aimPosition = aim?.getWorldPosition(aimPositionRef.current) ?? null
+      const orientation = resolveShotCameraPathOrientation(
+        values,
+        pathSampleRef.current,
+        cam.position,
+        cam.up,
+        aimPosition,
+      )
+      const previouslyApplied = orientationAppliedRef.current
+      orientationAppliedRef.current = orientation !== null
+      if (orientation) {
+        cam.quaternion.copy(orientation)
+      } else if (previouslyApplied && values.rotation) {
+        const {x, y, z} = values.rotation
+        cam.rotation.set(x, y, z)
+      } else {
+        return false
+      }
+      return true
+    },
+    [cameraObjRef],
+  )
 
   useLayoutEffect(() => registerEditorOnly(frustumRoot.current), [])
 
@@ -711,7 +789,7 @@ export function ShotCamera({
         fov={50}
         near={0.1}
         far={60}
-        lookAt={tracking ? aimRef : undefined}
+        lookAt={updateOrientation}
         additionalProps={shotCameraAdditionalProps}
       >
         <group

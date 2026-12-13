@@ -19,33 +19,33 @@ import type {Vector3 as Vector3Type} from 'three'
 
 export type Vec3Like = {x: number; y: number; z: number}
 
-/**
- * 贝塞尔手柄:相对本控制点的偏移(左=来向,右=去向)。
- * 缺省 = 自动:按相邻点算切线(等效 CatmullRom 的平滑效果);
- * 一旦拖动过就存成手动值,两个手柄方向保持共线(Blender 的"对齐")。
- */
 export type HandlePair = {left: Vec3Like; right: Vec3Like}
 export type PathHandleType = 'auto' | 'aligned' | 'free' | 'vector'
 
-/** 名单里的一条:position 是控制点,handles 缺省表示自动平滑 */
 export type PathPointEntry = {
   key: string
   position: Vec3Like
   handles?: HandlePair
+  handleType?: PathHandleType
+  tilt?: number
+  closed?: boolean
   /**
    * 全程进度锚点(0~1):这个点位于运镜进度的什么位置。
    * 缺省 = 自动(弧长等比);显式设置后,行进进度走到这个值时
    * 相机正好过这个点——"把点钉到时间轴"钉的就是它(在时间轴上
-   * 给行进进度打一个值=u 的关键帧)。端点恒为 0/1,不设。
+   * 给行进进度打一个值=u 的关键帧)。开放路径首尾固定为 0/1。
    */
   u?: number
 }
 
 const isVec3 = (v: unknown): v is Vec3Like =>
   !!v &&
-  typeof (v as Vec3Like).x === 'number' &&
-  typeof (v as Vec3Like).y === 'number' &&
-  typeof (v as Vec3Like).z === 'number'
+  Number.isFinite((v as Vec3Like).x) &&
+  Number.isFinite((v as Vec3Like).y) &&
+  Number.isFinite((v as Vec3Like).z)
+
+export const isPathHandleType = (type: unknown): type is PathHandleType =>
+  type === 'auto' || type === 'aligned' || type === 'free' || type === 'vector'
 
 /** 解析名单 JSON;坏数据一律当空名单,坏手柄丢弃(回到自动),不让面板里手滑输错的 JSON 崩掉画布 */
 export function parsePathPoints(json: string): PathPointEntry[] {
@@ -64,7 +64,20 @@ export function parsePathPoints(json: string): PathPointEntry[] {
         typeof e.u === 'number' && Number.isFinite(e.u)
           ? Math.min(1, Math.max(0, e.u))
           : undefined
-      entries.push({key: e.key, position: e.position, handles, u})
+      const entry: PathPointEntry = {
+        key: e.key,
+        position: e.position,
+        handles,
+        u,
+      }
+      if (isPathHandleType(e.handleType)) entry.handleType = e.handleType
+      if (typeof e.tilt === 'number' && Number.isFinite(e.tilt)) {
+        entry.tilt = e.tilt
+      }
+      if (entries.length === 0 && typeof e.closed === 'boolean') {
+        entry.closed = e.closed
+      }
+      entries.push(entry)
     }
     return entries
   } catch {
@@ -76,14 +89,39 @@ export function serializePathPoints(entries: PathPointEntry[]): string {
   return JSON.stringify(entries)
 }
 
-/** 新点命名:P<现有最大编号+1>。删过的号不复用,命名稳定好辨认 */
-export function nextPointKey(entries: PathPointEntry[]): string {
+export function nextPointKey(entries: readonly PathPointEntry[]): string {
   let max = 0
   for (const e of entries) {
     const m = /^P(\d+)$/.exec(e.key)
     if (m) max = Math.max(max, Number(m[1]))
   }
   return `P${max + 1}`
+}
+
+export function isPathClosed(entries: readonly PathPointEntry[]): boolean {
+  return entries[0]?.closed === true
+}
+
+export function withClosed(
+  entries: readonly PathPointEntry[],
+  closed: boolean,
+): PathPointEntry[] {
+  return entries.map((entry, index) => {
+    if (closed && index === 0) return {...entry, closed: true}
+    if (entry.closed === undefined) return entry
+    const {closed: _closed, ...point} = entry
+    return point
+  })
+}
+
+export function withoutPoint(
+  entries: readonly PathPointEntry[],
+  key: string,
+): PathPointEntry[] {
+  return withClosed(
+    entries.filter((entry) => entry.key !== key),
+    isPathClosed(entries),
+  )
 }
 
 /**
@@ -132,25 +170,26 @@ const fromVec = (v: Vector3): Vec3Like => ({x: nz(v.x), y: nz(v.y), z: nz(v.z)})
 export function autoHandles(
   positions: readonly Vec3Like[],
   i: number,
+  closed = false,
 ): HandlePair {
   const n = positions.length
+  const previous =
+    positions[i - 1] ?? (closed && n > 1 ? positions[n - 1] : undefined)
+  const next = positions[i + 1] ?? (closed && n > 1 ? positions[0] : undefined)
   const p = toVec(positions[i]!)
   let tangent: Vector3
-  if (n < 2) {
-    tangent = new Vector3(1, 0, 0)
-  } else if (i === 0) {
-    tangent = toVec(positions[1]!)
+  if (previous && next) {
+    tangent = toVec(next)
+      .sub(toVec(previous))
+      .multiplyScalar(1 / 6)
+  } else if (next) {
+    tangent = toVec(next)
       .sub(p)
       .multiplyScalar(1 / 3)
-  } else if (i === n - 1) {
-    tangent = p
-      .clone()
-      .sub(toVec(positions[n - 2]!))
-      .multiplyScalar(1 / 3)
+  } else if (previous) {
+    tangent = p.sub(toVec(previous)).multiplyScalar(1 / 3)
   } else {
-    tangent = toVec(positions[i + 1]!)
-      .sub(toVec(positions[i - 1]!))
-      .multiplyScalar(1 / 6)
+    tangent = new Vector3(1, 0, 0)
   }
   return {
     left: fromVec(tangent.clone().negate()),
@@ -158,17 +197,83 @@ export function autoHandles(
   }
 }
 
-/** 这个点当前生效的手柄:手动存了就用手动的,否则按邻居算自动的 */
+export function pathHandleType(entry: PathPointEntry): PathHandleType {
+  return entry.handleType ?? (entry.handles ? 'aligned' : 'auto')
+}
+
+export function pathHandles(entries: readonly PathPointEntry[]): HandlePair[] {
+  const positions = entries.map((entry) => entry.position)
+  return entries.map((_, index) => handlesAt(entries, positions, index))
+}
+
 export function effectiveHandles(
   entries: readonly PathPointEntry[],
   i: number,
 ): HandlePair {
-  const entry = entries[i]!
-  if (entry.handles) return entry.handles
-  return autoHandles(
-    entries.map((e) => e.position),
+  return handlesAt(
+    entries,
+    entries.map((entry) => entry.position),
     i,
   )
+}
+
+function handlesAt(
+  entries: readonly PathPointEntry[],
+  positions: readonly Vec3Like[],
+  i: number,
+): HandlePair {
+  const entry = entries[i]!
+  const type = pathHandleType(entry)
+  const closed = isPathClosed(entries)
+  if (type === 'vector' && positions.length > 1) {
+    const p = toVec(entry.position)
+    const previous =
+      positions[i - 1] ?? (closed ? positions[positions.length - 1] : undefined)
+    const next = positions[i + 1] ?? (closed ? positions[0] : undefined)
+    const left =
+      previous &&
+      toVec(previous)
+        .sub(p)
+        .multiplyScalar(1 / 3)
+    const right =
+      next &&
+      toVec(next)
+        .sub(p)
+        .multiplyScalar(1 / 3)
+    return {
+      left: fromVec(left ?? right!.clone().negate()),
+      right: fromVec(right ?? left!.clone().negate()),
+    }
+  }
+  if ((type === 'aligned' || type === 'free') && entry.handles)
+    return entry.handles
+  return autoHandles(positions, i, closed)
+}
+
+function alignedOffset(axis: Vec3Like, offset: Vec3Like): Vec3Like {
+  const direction = toVec(axis)
+  if (direction.lengthSq() === 0) return offset
+  return fromVec(direction.normalize().multiplyScalar(-toVec(offset).length()))
+}
+
+export function withHandleType(
+  entries: readonly PathPointEntry[],
+  key: string,
+  type: PathHandleType,
+): PathPointEntry[] {
+  return entries.map((entry, i) => {
+    if (entry.key !== key) return entry
+    if (type === 'auto' || type === 'vector') {
+      const {handles: _handles, ...point} = entry
+      return {...point, handleType: type}
+    }
+    const {left, right} = effectiveHandles(entries, i)
+    const handles = {
+      left: type === 'aligned' ? alignedOffset(right, left) : left,
+      right,
+    }
+    return {...entry, handles, handleType: type}
+  })
 }
 
 /** 移动控制点(手柄是相对偏移,天然跟着点走) */
@@ -180,11 +285,6 @@ export function withMovedPoint(
   return entries.map((e) => (e.key === key ? {...e, position} : e))
 }
 
-/**
- * 拖手柄(对齐规则,同 Blender 的 Aligned):被拖的一侧取新偏移;
- * 另一侧方向镜像到与被拖侧共线、长度保持原值。原来自动的点
- * "一拖变手动":另一侧的起点长度取自动值。
- */
 export function withDraggedHandle(
   entries: readonly PathPointEntry[],
   key: string,
@@ -194,21 +294,15 @@ export function withDraggedHandle(
   const idx = entries.findIndex((e) => e.key === key)
   if (idx < 0) return entries.slice()
   const current = effectiveHandles(entries, idx)
-  const dragged = new Vector3(newOffset.x, newOffset.y, newOffset.z)
-  const draggedLen = dragged.length()
+  const handleType =
+    pathHandleType(entries[idx]!) === 'free' ? 'free' : 'aligned'
   const otherSide = side === 'left' ? 'right' : 'left'
-  const otherCurrent = current[otherSide]
-  const otherLen = Math.hypot(otherCurrent.x, otherCurrent.y, otherCurrent.z)
-  // 拖到几乎重合时给不出方向,另一侧保持原样
-  const other =
-    draggedLen > 1e-6
-      ? fromVec(dragged.clone().multiplyScalar(-otherLen / draggedLen))
-      : otherCurrent
-  const handles: HandlePair =
-    side === 'left'
-      ? {left: fromVec(dragged), right: other}
-      : {left: other, right: fromVec(dragged)}
-  return entries.map((e, i) => (i === idx ? {...e, handles} : e))
+  const offset = fromVec(toVec(newOffset))
+  const handles: HandlePair = {...current, [side]: offset}
+  if (handleType === 'aligned' && toVec(offset).lengthSq() > 1e-12) {
+    handles[otherSide] = alignedOffset(offset, current[otherSide])
+  }
+  return entries.map((e, i) => (i === idx ? {...e, handles, handleType} : e))
 }
 
 // ---------------------------------------------------------------------------
@@ -224,16 +318,19 @@ export function buildCurve(
 ): CurvePath<Vector3> | null {
   if (entries.length < 2) return null
   const path = new CurvePath<Vector3>()
-  for (let i = 0; i < entries.length - 1; i++) {
+  const handles = pathHandles(entries)
+  const segmentCount = isPathClosed(entries)
+    ? entries.length
+    : entries.length - 1
+  for (let i = 0; i < segmentCount; i++) {
+    const next = (i + 1) % entries.length
     const p0 = toVec(entries[i]!.position)
-    const p1 = toVec(entries[i + 1]!.position)
-    const h0 = effectiveHandles(entries, i)
-    const h1 = effectiveHandles(entries, i + 1)
+    const p1 = toVec(entries[next]!.position)
     path.add(
       new CubicBezierCurve3(
         p0,
-        p0.clone().add(toVec(h0.right)),
-        p1.clone().add(toVec(h1.left)),
+        p0.clone().add(toVec(handles[i]!.right)),
+        p1.clone().add(toVec(handles[next]!.left)),
         p1,
       ),
     )
@@ -241,7 +338,73 @@ export function buildCurve(
   return path
 }
 
+export function insertPointAfter(
+  entries: readonly PathPointEntry[],
+  key: string,
+): PathPointEntry[] {
+  const index = entries.findIndex((entry) => entry.key === key)
+  const segment = buildCurve(entries)?.curves[index] as
+    | CubicBezierCurve3
+    | undefined
+  if (!segment) return entries.slice()
+
+  const {v0, v1, v2, v3} = segment
+  const q0 = v0.clone().lerp(v1, 0.5)
+  const q1 = v1.clone().lerp(v2, 0.5)
+  const q2 = v2.clone().lerp(v3, 0.5)
+  const r0 = q0.clone().lerp(q1, 0.5)
+  const r1 = q1.clone().lerp(q2, 0.5)
+  const midpoint = r0.clone().lerp(r1, 0.5)
+  const nextIndex = (index + 1) % entries.length
+  const next = entries.slice()
+  next[index] = withSplitHandle(entries, index, 'right', fromVec(q0.sub(v0)))
+  next[nextIndex] = withSplitHandle(
+    entries,
+    nextIndex,
+    'left',
+    fromVec(q2.sub(v3)),
+  )
+  const fromTilt = entries[index]!.tilt
+  const toTilt = entries[nextIndex]!.tilt
+  next.splice(index + 1, 0, {
+    key: nextPointKey(entries),
+    position: fromVec(midpoint),
+    handleType: 'aligned',
+    handles: {
+      left: fromVec(r0.sub(midpoint)),
+      right: fromVec(r1.sub(midpoint)),
+    },
+    ...(fromTilt === undefined && toTilt === undefined
+      ? {}
+      : {tilt: interpolateTilt(fromTilt, toTilt, 0.5)}),
+  })
+  return next
+}
+
+function withSplitHandle(
+  entries: readonly PathPointEntry[],
+  index: number,
+  side: 'left' | 'right',
+  offset: Vec3Like,
+): PathPointEntry {
+  const entry = entries[index]!
+  const type = pathHandleType(entry)
+  return {
+    ...entry,
+    handleType: type === 'vector' || type === 'free' ? 'free' : 'aligned',
+    handles: {...effectiveHandles(entries, index), [side]: offset},
+  }
+}
+
 const clamp01 = (u: number) => Math.min(1, Math.max(0, u))
+
+function interpolateTilt(
+  from: number | undefined,
+  to: number | undefined,
+  t: number,
+): number {
+  return (from ?? 0) * (1 - t) + (to ?? 0) * t
+}
 
 // ---------------------------------------------------------------------------
 // 路径整体变换(Blender 物体模式的对应物):路径对象带位置/旋转/缩放属性,
@@ -275,8 +438,24 @@ export function composePathMatrix(tr: PathTransform, out: Matrix4): Matrix4 {
   )
 }
 
+export function buildWorldPathCurve(
+  entries: readonly PathPointEntry[],
+  transform: PathTransform,
+): CurvePath<Vector3> | null {
+  const curve = buildCurve(entries)
+  if (!curve) return null
+  const matrix = composePathMatrix(transform, new Matrix4())
+  for (const segment of curve.curves as CubicBezierCurve3[]) {
+    segment.v0.applyMatrix4(matrix)
+    segment.v1.applyMatrix4(matrix)
+    segment.v2.applyMatrix4(matrix)
+    segment.v3.applyMatrix4(matrix)
+  }
+  return curve
+}
+
 /**
- * 每个控制点生效的全程进度锚点(0~1,单调不减,端点恒 0/1):
+ * 每个控制点生效的全程进度锚点(0~1,单调不减):
  * - 没有显式 u 的点 = 自动:按弧长在前后锚点之间等比插值
  *   (一个锚点都没有时 = 全程弧长等比,和老行为数学等价)
  * - 显式 u 违反单调(比前一个锚点小)时被夹到前锚点值
@@ -288,48 +467,51 @@ export function effectiveUs(
   const n = entries.length
   if (n === 0) return []
   if (n === 1) return [0]
+  const closed = isPathClosed(entries)
+  const end = closed ? n : n - 1
   const c = curve === undefined ? buildCurve(entries) : curve
-  // 各点的弧长分数(自动锚点的插值依据)
-  const fracs = new Array<number>(n).fill(0)
-  if (c) {
-    const lens = c.curves.map((seg) => seg.getLength())
-    const total = lens.reduce((a, b) => a + b, 0)
-    let acc = 0
-    for (let i = 1; i < n; i++) {
-      acc += lens[i - 1] ?? 0
-      fracs[i] = total > 1e-9 ? acc / total : i / (n - 1)
-    }
-  } else {
-    for (let i = 1; i < n; i++) fracs[i] = i / (n - 1)
-  }
-  const us = new Array<number>(n).fill(NaN)
+  const cumulativeLengths = c?.getCurveLengths() ?? []
+  const total = cumulativeLengths[end - 1] ?? 0
+  const fracs = Array.from({length: end + 1}, (_, i) => {
+    if (i === 0) return 0
+    return total > 0 && Number.isFinite(total)
+      ? cumulativeLengths[i - 1]! / total
+      : i / end
+  })
+  const us = new Array<number>(end + 1).fill(NaN)
   us[0] = 0
-  us[n - 1] = 1
+  us[end] = 1
   // 把 (a, b] 之间还没值的自动点按弧长分数插到 [ua, ub]
   const fillSpan = (a: number, b: number, ua: number, ub: number) => {
+    const span = fracs[b]! - fracs[a]!
     for (let i = a + 1; i < b; i++) {
-      if (!Number.isNaN(us[i]!)) continue
-      const span = fracs[b]! - fracs[a]!
-      const t = span > 1e-9 ? (fracs[i]! - fracs[a]!) / span : (i - a) / (b - a)
+      const t = span > 0 ? (fracs[i]! - fracs[a]!) / span : (i - a) / (b - a)
       us[i] = ua + (ub - ua) * t
     }
   }
   let anchorIdx = 0
   let anchorU = 0
-  for (let i = 1; i < n - 1; i++) {
+  for (let i = 1; i < end; i++) {
     const explicit = entries[i]!.u
-    if (explicit === undefined) continue
+    if (explicit === undefined || !Number.isFinite(explicit)) continue
     const u = Math.min(1, Math.max(anchorU, clamp01(explicit)))
     fillSpan(anchorIdx, i, anchorU, u)
     us[i] = u
     anchorIdx = i
     anchorU = u
   }
-  fillSpan(anchorIdx, n - 1, anchorU, 1)
+  fillSpan(anchorIdx, end, anchorU, 1)
+  if (closed) us.pop()
   return us
 }
 
-/** 调控制点的进度锚点(夹到相邻点锚点之间,保住单调);端点恒 0/1 不可调 */
+export function isPathPointTimingEditable(
+  entries: readonly PathPointEntry[],
+  index: number,
+): boolean {
+  return index > 0 && index < entries.length - (isPathClosed(entries) ? 0 : 1)
+}
+
 export function withMovedU(
   entries: readonly PathPointEntry[],
   key: string,
@@ -337,11 +519,14 @@ export function withMovedU(
   curve?: CurvePath<Vector3> | null,
 ): PathPointEntry[] {
   const idx = entries.findIndex((e) => e.key === key)
-  if (idx <= 0 || idx >= entries.length - 1) return entries.slice()
+  if (!isPathPointTimingEditable(entries, idx) || !Number.isFinite(u)) {
+    return entries.slice()
+  }
   const us = effectiveUs(entries, curve)
-  const lo = us[idx - 1]! + 0.001
-  const hi = us[idx + 1]! - 0.001
-  const clamped = Math.min(Math.max(u, lo), Math.max(lo, hi))
+  const previous = us[idx - 1]!
+  const next = us[idx + 1] ?? 1
+  const padding = Math.min(0.001, (next - previous) / 2)
+  const clamped = Math.min(Math.max(u, previous + padding), next - padding)
   return entries.map((e, i) => (i === idx ? {...e, u: clamped} : e))
 }
 
@@ -368,16 +553,188 @@ export function sampleCurve(
   p: number,
   out: Vector3Type,
 ): void {
-  const t = clamp01(p)
-  const n = us.length
-  if (n < 2) return
-  // t 所在段:边界恰好等于右锚点时留在左段(local=1,正好取到控制点)
+  if (us.length < 2) return
+  const t = normalizedPathProgress(p, curve.curves.length === us.length)
+  const i = segmentAtProgress(curve.curves.length, us, t)
+  const segment = curve.curves[i]!
+  const local = segmentProgress(us, i, t)
+  const parameter = segmentParameter(segment, local)
+  segment.getPoint(parameter, out)
+}
+
+function normalizedPathProgress(progress: number, closed: boolean): number {
+  if (!Number.isFinite(progress)) return 0
+  if (!closed) return clamp01(progress)
+  return progress - Math.floor(progress)
+}
+
+function segmentAtProgress(
+  segmentCount: number,
+  us: readonly number[],
+  progress: number,
+): number {
+  if (progress === 0) return 0
+  if (progress === 1) return segmentCount - 1
   let i = 0
-  while (i < n - 2 && t > us[i + 1]!) i++
+  while (i < segmentCount - 1 && progress >= us[i + 1]!) i++
+  return i
+}
+
+function segmentProgress(us: readonly number[], i: number, p: number): number {
+  if (p === 1) return 1
   const ua = us[i]!
-  const ub = us[i + 1]!
-  const local = ub - ua > 1e-9 ? clamp01((t - ua) / (ub - ua)) : 0
-  curve.curves[i]!.getPointAt(local, out as Vector3)
+  const ub = us[i + 1] ?? 1
+  return ub > ua ? clamp01((p - ua) / (ub - ua)) : 0
+}
+
+function segmentParameter(
+  segment: CurvePath<Vector3>['curves'][number],
+  progress: number,
+): number {
+  const length = segment.getLength()
+  if (progress === 0 || progress === 1 || length === 0) return progress
+  return segment.getUtoTmapping(progress, progress * length)
+}
+
+function segmentTangent(
+  segment: CubicBezierCurve3,
+  t: number,
+  scratch: Vector3,
+): Vector3 {
+  const {v0, v1, v2, v3} = segment
+  const tangent = new Vector3()
+  if (t === 0) {
+    if (
+      tangent.subVectors(v1, v0).lengthSq() === 0 &&
+      tangent.subVectors(v2, v0).lengthSq() === 0
+    ) {
+      tangent.subVectors(v3, v0)
+    }
+    return tangent.normalize()
+  }
+  if (t === 1) {
+    if (
+      tangent.subVectors(v3, v2).lengthSq() === 0 &&
+      tangent.subVectors(v3, v1).lengthSq() === 0
+    ) {
+      tangent.subVectors(v3, v0)
+    }
+    return tangent.normalize()
+  }
+  const remaining = 1 - t
+  tangent
+    .subVectors(v1, v0)
+    .multiplyScalar(remaining * remaining)
+    .addScaledVector(scratch.subVectors(v2, v1), 2 * remaining * t)
+    .addScaledVector(scratch.subVectors(v3, v2), t * t)
+  return tangent.lengthSq() > 0
+    ? tangent.normalize()
+    : segment.getTangent(t, tangent)
+}
+
+const FRAME_STEPS = 32
+
+type PathFrame = {tangent: Vector3; up: Vector3}
+
+function transportUp(
+  frame: PathFrame,
+  tangent: Vector3,
+  rotation: Quaternion,
+): Vector3 {
+  const up = frame.up.clone()
+  if (frame.tangent.dot(tangent) > -0.999999) {
+    return up.applyQuaternion(
+      rotation.setFromUnitVectors(frame.tangent, tangent),
+    )
+  }
+  return up.addScaledVector(tangent, -up.dot(tangent)).normalize()
+}
+
+function buildPathFrames(
+  segments: readonly CubicBezierCurve3[],
+  closed: boolean,
+  rotation: Quaternion,
+  scratch: Vector3,
+) {
+  const firstSegment = segments.find((segment) => segment.getLength() > 0)!
+  const tangent = segmentTangent(firstSegment, 0, scratch)
+  const up = new Vector3(0, 1, 0).addScaledVector(tangent, -tangent.y)
+  if (up.lengthSq() < 1e-12)
+    up.set(1, 0, 0).addScaledVector(tangent, -tangent.x)
+  let previous: PathFrame = {tangent, up: up.normalize()}
+
+  const frames = segments.map((segment) =>
+    Array.from({length: FRAME_STEPS + 1}, (_, step) => {
+      const direction = segmentTangent(segment, step / FRAME_STEPS, scratch)
+      if (direction.lengthSq() === 0) return previous
+      previous = {
+        tangent: direction,
+        up: transportUp(previous, direction, rotation),
+      }
+      return previous
+    }),
+  )
+  if (!closed) return {frames, twist: 0}
+
+  const start = frames[0]![0]!
+  const endUp = transportUp(previous, start.tangent, rotation)
+  const twist = Math.atan2(
+    start.tangent.dot(endUp.clone().cross(start.up)),
+    endUp.dot(start.up),
+  )
+  return {frames, twist}
+}
+
+export function buildPathSampler(
+  entries: readonly PathPointEntry[],
+  transform: PathTransform,
+) {
+  const curve = buildWorldPathCurve(entries, transform)
+  if (!curve) return null
+  const totalLength = curve.getLength()
+  if (!Number.isFinite(totalLength) || totalLength === 0) return null
+
+  const closed = isPathClosed(entries)
+  const pointUs = effectiveUs(entries, curve)
+  const segments = curve.curves as CubicBezierCurve3[]
+  const lengths = curve.getCurveLengths()
+  const rotation = new Quaternion()
+  const scratch = new Vector3()
+  const {frames, twist} = buildPathFrames(segments, closed, rotation, scratch)
+  return {
+    totalLength,
+    pointUs,
+    sample(progress01: number) {
+      const progress = normalizedPathProgress(progress01, closed)
+      const index = segmentAtProgress(segments.length, pointUs, progress)
+      const segment = segments[index]!
+      const localProgress = segmentProgress(pointUs, index, progress)
+      const parameter = segmentParameter(segment, localProgress)
+      const position = segment.getPoint(parameter)
+      const tangent = segmentTangent(segment, parameter, scratch)
+      const frame = frames[index]![Math.floor(parameter * FRAME_STEPS)]!
+      if (tangent.lengthSq() === 0) tangent.copy(frame.tangent)
+      const up = transportUp(frame, tangent, rotation)
+      const distance =
+        (lengths[index - 1] ?? 0) + segment.getLength() * localProgress
+      if (twist !== 0) {
+        up.applyQuaternion(
+          rotation.setFromAxisAngle(tangent, twist * (distance / totalLength)),
+        )
+      }
+      return {
+        position,
+        tangent,
+        up,
+        tilt: interpolateTilt(
+          entries[index]!.tilt,
+          entries[(index + 1) % entries.length]!.tilt,
+          parameter,
+        ),
+        distance,
+      }
+    },
+  }
 }
 
 /**
@@ -414,7 +771,7 @@ export function buildLinePositions(
   const curve = buildCurve(entries)
   if (!curve) return 0
   const maxVerts = Math.floor(out.length / 3)
-  const segments = entries.length - 1
+  const segments = curve.curves.length
   // CurvePath.getPoints 的 divisions 是"每段"的份数,接头处去重,
   // 总顶点 = 段数 × divisions + 1;下限取 2,取大了会撑爆缓冲把线尾截断
   const divisions = Math.max(
@@ -433,7 +790,7 @@ export function buildLinePositions(
 
 /**
  * 方向箭头的放置矩阵(局部坐标,Blender 曲线方向刻度的对应物):
- * 沿曲线按弧长间距撒小箭头,每个矩阵把单位圆锥(默认朝 +Y)转到
+ * 沿曲线按弧长间距撒小箭头,每个矩阵把局部 +Y 轴转到
  * 该处切线方向——箭头指向 = 行进进度 0→1 的方向。每段至少 1 个,
  * 段长按 ARROW_SPACING 加档,总数不超 maxCount(实例缓冲容量)。
  */

@@ -3,21 +3,29 @@ import {
   autoHandles,
   buildCurve,
   buildLinePositions,
+  buildPathSampler,
+  buildWorldPathCurve,
   composePathMatrix,
   directionArrowMatrices,
   effectiveHandles,
   effectiveUs,
   extendPathPoint,
   IDENTITY_PATH_TRANSFORM,
+  insertPointAfter,
+  isPathClosed,
+  isPathPointTimingEditable,
   nextPointKey,
   parsePathPoints,
   sampleEntries,
   seedArcPoints,
   serializePathPoints,
+  withClosed,
   withDraggedHandle,
+  withHandleType,
   withMovedPoint,
   withMovedU,
   withResetU,
+  withoutPoint,
 } from './pathModel'
 import type {PathPointEntry, PathTransform} from './pathModel'
 
@@ -27,6 +35,18 @@ const pt = (key: string, x: number, y = 0, z = 0): PathPointEntry => ({
 })
 
 describe('parsePathPoints / serializePathPoints', () => {
+  it('保留首点闭合标记、手柄类型与弧度倾斜', () => {
+    const entries: PathPointEntry[] = [
+      {...pt('P1', 0), handleType: 'vector', tilt: Math.PI / 4, closed: true},
+      {...pt('P2', 1), handleType: 'free', closed: true},
+    ]
+    const parsed = parsePathPoints(serializePathPoints(entries))
+    expect(parsed[0]).toEqual(entries[0])
+    expect(parsed[1]).toEqual({...entries[1], closed: undefined})
+    expect(isPathClosed(withoutPoint(parsed, 'P1'))).toBe(true)
+    expect(isPathClosed(withClosed(parsed, false))).toBe(false)
+  })
+
   it('往返一致(含手柄)', () => {
     const entries = [
       {key: 'P1', position: {x: 1, y: 2, z: 3}},
@@ -366,6 +386,158 @@ describe('buildCurve', () => {
   })
 })
 
+describe('路径手柄与细分', () => {
+  it('矢量手柄指向相邻控制点，自由手柄独立移动，对齐手柄保留另一侧长度', () => {
+    const entries = [pt('P1', 0), pt('P2', 3), pt('P3', 3, 6)]
+    const vector = withHandleType(entries, 'P2', 'vector')
+    const handles = effectiveHandles(vector, 1)
+    expect(handles).toEqual({
+      left: {x: -1, y: 0, z: 0},
+      right: {x: 0, y: 2, z: 0},
+    })
+    const free = withHandleType(vector, 'P2', 'free')
+    const dragged = withDraggedHandle(free, 'P2', 'left', {x: 0, y: 0, z: 3})
+    expect(effectiveHandles(dragged, 1)).toEqual({
+      left: {x: 0, y: 0, z: 3},
+      right: handles.right,
+    })
+    const aligned = withHandleType(dragged, 'P2', 'aligned')
+    expect(effectiveHandles(aligned, 1)).toEqual({
+      left: {x: 0, y: -3, z: 0},
+      right: handles.right,
+    })
+    expect(effectiveHandles(withHandleType(aligned, 'P2', 'auto'), 1)).toEqual(
+      effectiveHandles(entries, 1),
+    )
+  })
+
+  it.each([false, true])('按贝塞尔参数保形细分，闭合标记为 %s', (closed) => {
+    const entries = withClosed(
+      [pt('P1', 0), {...pt('P2', 3, 6), u: 0.37}, pt('P3', 6), pt('P4', 9, 2)],
+      closed,
+    )
+    const index = closed ? 3 : 1
+    const next = insertPointAfter(entries, entries[index]!.key)
+    const original = buildCurve(entries)!.curves
+    const subdivided = buildCurve(next)!.curves
+    const beforeUs = effectiveUs(entries)
+    const afterUs = effectiveUs(next)
+    expect(next[index + 1]!.key).toBe('P5')
+    expect(next.find((entry) => entry.key === 'P2')!.u).toBe(0.37)
+    for (let i = 0; i < entries.length; i++) {
+      expect(afterUs[i + (i > index ? 1 : 0)]).toBeCloseTo(beforeUs[i]!, 4)
+    }
+    for (let i = 0; i < original.length; i++) {
+      for (const t of [0, 0.2, 0.5, 0.8, 1]) {
+        const newSegment = i + (i > index || (i === index && t > 0.5) ? 1 : 0)
+        const newParameter = i === index ? (t > 0.5 ? 2 * t - 1 : 2 * t) : t
+        expect(
+          original[i]!.getPoint(t).distanceTo(
+            subdivided[newSegment]!.getPoint(newParameter),
+          ),
+        ).toBeLessThan(1e-10)
+      }
+    }
+    if (!closed) expect(insertPointAfter(entries, 'P4')).toEqual(entries)
+  })
+})
+
+describe('共享世界路径采样', () => {
+  it('垂直圆环在起点和对侧的竖直切线处保持上方向连续', () => {
+    const entries = withClosed(
+      [pt('P1', 1), pt('P2', 0, 0, 1), pt('P3', -1), pt('P4', 0, 0, -1)],
+      true,
+    )
+    const sampler = buildPathSampler(entries, {
+      ...IDENTITY_PATH_TRANSFORM,
+      rotation: {x: Math.PI / 2, y: 0, z: 0},
+    })!
+    for (const progress of [0, 0.5]) {
+      const sample = sampler.sample(progress)
+      expect(Math.abs(sample.tangent.y)).toBeCloseTo(1)
+      expect(sample.up.length()).toBeCloseTo(1)
+      expect(sample.up.dot(sample.tangent)).toBeCloseTo(0)
+      const before = sampler.sample(progress - 1e-5)
+      const after = sampler.sample(progress + 1e-5)
+      expect(before.up.distanceTo(after.up)).toBeLessThan(0.001)
+    }
+  })
+
+  it('闭合空间曲线沿世界弧长分配转角，使首尾标架连续', () => {
+    const entries = withClosed(
+      [
+        pt('P1', 1, 2),
+        pt('P2', -2, 3, 1),
+        pt('P3', -2, -3),
+        pt('P4', 1, 0, -5),
+        pt('P5', 3, -2, 1),
+      ],
+      true,
+    )
+    const sampler = buildPathSampler(entries, IDENTITY_PATH_TRANSFORM)!
+    const start = sampler.sample(0)
+    const end = sampler.sample(1 - 1e-6)
+    expect(start.up.distanceTo(end.up)).toBeLessThan(0.0001)
+    expect(start.up.dot(start.tangent)).toBeCloseTo(0)
+    expect(end.up.dot(end.tangent)).toBeCloseTo(0)
+    expect(start.up.length()).toBeCloseTo(1)
+    expect(end.up.length()).toBeCloseTo(1)
+    sampler.sample(0.75)
+    expect(sampler.sample(0)).toEqual(start)
+  })
+
+  it('使用世界弧长分配自动时间，在显式时间到达控制点', () => {
+    const entries = [
+      pt('P1', 0),
+      {...pt('P2', 1), u: 0.2},
+      pt('P3', 2),
+      pt('P4', 2, 0, 2),
+    ]
+    const vector = entries.map(
+      (entry): PathPointEntry => ({...entry, handleType: 'vector'}),
+    )
+    const transform = {...IDENTITY_PATH_TRANSFORM, scale: {x: 2, y: 1, z: 1}}
+    const sampler = buildPathSampler(vector, transform)!
+    expect(sampler.totalLength).toBeCloseTo(6)
+    expect(sampler.pointUs[2]).toBeCloseTo(0.6)
+    expect(sampler.sample(0.2).position.toArray()).toEqual([2, 0, 0])
+    expect(sampler.sample(-1).position.toArray()).toEqual([0, 0, 0])
+    expect(sampler.sample(2).position.toArray()).toEqual([4, 0, 2])
+    expect(sampler.sample(0.2).distance).toBeCloseTo(2)
+    expect(sampler.sample(0.2).tangent.toArray()).toEqual([1, 0, 0])
+  })
+
+  it('闭合路径的首尾位置、切线与倾斜连续，原末点时间可编辑', () => {
+    const entries = withClosed(
+      [
+        {...pt('P1', 0), tilt: 0.4},
+        pt('P2', 3),
+        {...pt('P3', 1, 2), tilt: -0.6},
+      ],
+      true,
+    )
+    const transform = {...IDENTITY_PATH_TRANSFORM, scale: {x: 2, y: 3, z: 1}}
+    const worldCurve = buildWorldPathCurve(entries, transform)!
+    expect(isPathPointTimingEditable(entries, 2)).toBe(true)
+    const adjusted = withMovedU(entries, 'P3', 0.83, worldCurve)
+    const sampler = buildPathSampler(adjusted, transform)!
+    expect(sampler.pointUs[2]).toBe(0.83)
+    const last = sampler.sample(0.83)
+    expect(last.position.toArray()).toEqual([2, 6, 0])
+    expect(last.tilt).toBe(-0.6)
+    const start = sampler.sample(0)
+    const before = sampler.sample(-1e-7)
+    expect(sampler.sample(1)).toEqual(start)
+    expect(sampler.sample(1.125)).toEqual(sampler.sample(0.125))
+    expect(start.position.distanceTo(before.position)).toBeLessThan(1e-5)
+    expect(start.tangent.distanceTo(before.tangent)).toBeLessThan(1e-5)
+    expect(start.tilt).toBeCloseTo(before.tilt, 5)
+    const buffer = new Float32Array(256 * 3)
+    const count = buildLinePositions(entries, buffer)
+    expect(buffer.slice((count - 1) * 3, count * 3)).toEqual(buffer.slice(0, 3))
+  })
+})
+
 describe('composePathMatrix(路径整体变换)', () => {
   const tr = (over: Partial<PathTransform>): PathTransform => ({
     position: {x: 0, y: 0, z: 0},
@@ -440,7 +612,7 @@ describe('directionArrowMatrices(方向箭头)', () => {
     expect(directionArrowMatrices(buildCurve([pt('P1', 0)]), 64)).toEqual([])
   })
 
-  it('直线沿 +x:箭头全在线上,朝向 +x(单位圆锥从 +Y 转过去)', () => {
+  it('直线沿 +x:箭头全在线上,朝向 +x', () => {
     const curve = buildCurve([pt('P1', 0), pt('P2', 10)])!
     const mats = directionArrowMatrices(curve, 64)
     // 长 10,间距 1.5 → 7 个

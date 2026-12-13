@@ -20,7 +20,14 @@
 import {getStudioSync, val} from '@dreamerbird/core'
 import type {ISheet, ISheetObject, IStudio} from '@dreamerbird/core'
 import {Vector3} from 'three'
-import {getPathMeta, pathExists} from '../CameraPath'
+import {
+  getPathMeta,
+  pathExists,
+  readPathTransform,
+  samplePathFrame,
+} from '../CameraPath'
+import {sampleShotCameraPath} from '../followPath'
+import type {ShotCameraPathValues} from '../followPath'
 import {
   getPathsRegistry,
   nextPathEntry,
@@ -31,15 +38,20 @@ import type {BoundCameraReset} from '../pathRegistry'
 import {getCamerasRegistry, readCameraEntries} from '../cameraRegistry'
 import {resolveBoundPathKey} from '../pathBinding'
 import {
-  buildCurve,
+  buildWorldPathCurve,
   extendPathPoint,
+  insertPointAfter,
+  isPathPointTimingEditable,
   nextPointKey,
   parsePathPoints,
   serializePathPoints,
+  withClosed,
   withDraggedHandle,
+  withHandleType,
   withMovedPoint,
   withMovedU,
   withResetU,
+  withoutPoint,
 } from '../pathModel'
 import type {PathPointEntry, Vec3Like} from '../pathModel'
 import {findFreeSpot, presetPlacement} from '../pathPresets'
@@ -48,6 +60,7 @@ import {readPlacementPositions} from '../PlacementManager'
 import {isPropSequenced} from './propAccess'
 import {AgentApiError} from './errors'
 import {formatSceneObjectId} from './objectIds'
+import {listSceneObjectKeys} from './objectResolver'
 import {getSceneSheetObject} from './runtime/objectRuntime'
 import {getPathSampler} from './runtime/pathRuntime'
 
@@ -92,45 +105,48 @@ function pointNotFound(pathKey: string, pointKey: string): AgentApiError {
   )
 }
 
-/**
- * 预设创建:注册表取下一个可用 key → 同名孤儿(对象带旧点/已建轨)
- * 先真删(同 UI placePresetPath 的教训:不删会被当既有路径延伸) →
- * 一个事务同时写 meta points(局部坐标,P1..Pn)、position(落点)和
- * Paths 注册表清单 = 一步撤销。
- *
- * center 由命令层算好(显式 at 或 findFreeSpot 避让结果)。
- */
-export function createPresetPath(
+export function createPath(
   sheet: ISheet,
-  preset: PathPreset,
-  center: Vec3Like,
+  points: readonly Vec3Like[],
+  position: Vec3Like,
+  closed: boolean,
   beforeWrite?: () => void,
 ): {pathKey: string; pointKeys: string[]} {
+  if (closed && points.length === 0) {
+    throw new AgentApiError('INVALID_ARGUMENT', '闭合路径需要控制点')
+  }
   const studio = requireStudio()
+  beforeWrite?.()
   const registry = getPathsRegistry(sheet)
   const entry = nextPathEntry(readPathEntries(registry))
   const orphanMeta = getPathMeta(sheet, entry.pathKey)
   const orphan =
     parsePathPoints(orphanMeta.value.points).length > 0 ||
     isPropSequenced(orphanMeta, 'points')
-  // 校验与探测完毕;revision 检查先于孤儿删除和播种这两个副作用
-  beforeWrite?.()
   if (orphan) {
     removePathFromRegistry(sheet, entry)
   }
   const meta = getPathMeta(sheet, entry.pathKey)
-  // 落点 = 路径原点:控制点存相对落点的局部坐标,位置变换在同一次提交里
-  const {points, position} = presetPlacement(preset, center)
-  const entries: PathPointEntry[] = points.map((p, i) => ({
-    key: `P${i + 1}`,
-    position: {x: p.x, y: p.y, z: p.z},
-  }))
+  const entries = withClosed(
+    points.map((point, i) => ({key: `P${i + 1}`, position: point})),
+    closed,
+  )
   const list = readPathEntries(registry)
   commitPoints(studio, meta, entries, (set) => {
     set(meta.props.position, {x: position.x, y: position.y, z: position.z})
     set(registry.props.list, JSON.stringify([...list, entry]))
   })
   return {pathKey: entry.pathKey, pointKeys: entries.map((e) => e.key)}
+}
+
+export function createPresetPath(
+  sheet: ISheet,
+  preset: PathPreset,
+  center: Vec3Like,
+  beforeWrite?: () => void,
+): {pathKey: string; pointKeys: string[]} {
+  const {points, position} = presetPlacement(preset, center)
+  return createPath(sheet, points, position, preset.closed, beforeWrite)
 }
 
 /**
@@ -140,45 +156,83 @@ export function createPresetPath(
  */
 export function defaultPresetSpot(sheet: ISheet): Vec3Like {
   const occupied: Vec3Like[] = [...readPlacementPositions(sheet)]
-  for (const entry of readPathEntries(getPathsRegistry(sheet))) {
-    if (!pathExists(sheet, entry.pathKey)) continue
-    const position = val(getPathMeta(sheet, entry.pathKey).props.position) as
-      | Vec3Like
-      | undefined
-    if (position) occupied.push(position)
+  for (const pathKey of listSceneObjectKeys(sheet, 'path')) {
+    if (!pathExists(sheet, pathKey)) continue
+    occupied.push(readPathTransform(getPathMeta(sheet, pathKey)).position)
   }
   return findFreeSpot(occupied)
 }
 
-/** 加点:沿最后一段方向延伸等长一段;空名单拒绝(没点就不出现) */
 export function addPathPointDomain(
   sheet: ISheet,
   pathKey: string,
+  position: Vec3Like | undefined,
   beforeWrite?: () => void,
 ): {pointKey: string} {
   const studio = requireStudio()
   const meta = getPathMeta(sheet, pathKey)
   const entries = parsePathPoints(meta.value.points)
-  if (entries.length === 0) {
+  if (entries.length === 0 && position === undefined) {
     throw new AgentApiError(
       'INVALID_STATE',
-      `路径 ${pathKey} 没有控制点,无法延伸;请用 paths.createPreset 播种`,
+      `空路径 ${pathKey} 添加首个控制点时需要 position`,
       {details: {pathKey}},
     )
   }
   assertPointsStatic(meta, pathKey)
   const pointKey = nextPointKey(entries)
-  const position = extendPathPoint(entries)
   beforeWrite?.()
-  commitPoints(studio, meta, [...entries, {key: pointKey, position}])
+  commitPoints(studio, meta, [
+    ...entries,
+    {key: pointKey, position: position ?? extendPathPoint(entries)},
+  ])
   return {pointKey}
 }
 
-/**
- * 改控制点:position 整体替换(局部坐标),handle 拖一侧
- * (withDraggedHandle 对齐规则:被拖侧取新偏移,另一侧共线镜像,
- * 与 UI 手柄拖动同一纯函数)。两者可同一次给出 = 一个事务。
- */
+export function setPathClosedDomain(
+  sheet: ISheet,
+  pathKey: string,
+  closed: boolean,
+  beforeWrite?: () => void,
+): void {
+  const studio = requireStudio()
+  const meta = getPathMeta(sheet, pathKey)
+  const entries = parsePathPoints(meta.value.points)
+  if (closed && entries.length === 0) {
+    throw new AgentApiError('INVALID_STATE', `空路径 ${pathKey} 无法闭合`, {
+      details: {pathKey},
+    })
+  }
+  assertPointsStatic(meta, pathKey)
+  beforeWrite?.()
+  commitPoints(studio, meta, withClosed(entries, closed))
+}
+
+export function insertPathPointDomain(
+  sheet: ISheet,
+  pathKey: string,
+  afterKey: string,
+  beforeWrite?: () => void,
+): {pointKey: string} {
+  const studio = requireStudio()
+  const meta = getPathMeta(sheet, pathKey)
+  const entries = parsePathPoints(meta.value.points)
+  const index = entries.findIndex((entry) => entry.key === afterKey)
+  if (index < 0) throw pointNotFound(pathKey, afterKey)
+  assertPointsStatic(meta, pathKey)
+  const next = insertPointAfter(entries, afterKey)
+  if (next.length === entries.length) {
+    throw new AgentApiError(
+      'INVALID_ARGUMENT',
+      `控制点 ${afterKey} 后没有可细分的路径段`,
+      {details: {pathKey, pointKey: afterKey}},
+    )
+  }
+  beforeWrite?.()
+  commitPoints(studio, meta, next)
+  return {pointKey: next[index + 1].key}
+}
+
 export function updatePathPointDomain(
   sheet: ISheet,
   pathKey: string,
@@ -186,6 +240,8 @@ export function updatePathPointDomain(
   patch: {
     position?: Vec3Like
     handle?: {side: 'left' | 'right'; offset: Vec3Like}
+    handleType?: NonNullable<PathPointEntry['handleType']>
+    tilt?: number
   },
   beforeWrite?: () => void,
 ): void {
@@ -198,6 +254,7 @@ export function updatePathPointDomain(
   assertPointsStatic(meta, pathKey)
   let next = entries
   if (patch.position) next = withMovedPoint(next, pointKey, patch.position)
+  if (patch.handleType) next = withHandleType(next, pointKey, patch.handleType)
   if (patch.handle) {
     next = withDraggedHandle(
       next,
@@ -206,15 +263,15 @@ export function updatePathPointDomain(
       patch.handle.offset,
     )
   }
+  if (patch.tilt !== undefined) {
+    next = next.map((entry) =>
+      entry.key === pointKey ? {...entry, tilt: patch.tilt} : entry,
+    )
+  }
   beforeWrite?.()
   commitPoints(studio, meta, next)
 }
 
-/**
- * 调进度锚点:内部点写显式 u(withMovedU 夹到相邻锚点之间,保住单调,
- * 与 UI 数值浮条同一纯函数);u:null = 清掉显式锚点恢复自动(弧长等比)。
- * 首尾点恒为 0/1,显式设置/恢复都拒绝。
- */
 export function setPathPointTimingDomain(
   sheet: ISheet,
   pathKey: string,
@@ -227,10 +284,10 @@ export function setPathPointTimingDomain(
   const entries = parsePathPoints(meta.value.points)
   const idx = entries.findIndex((e) => e.key === pointKey)
   if (idx < 0) throw pointNotFound(pathKey, pointKey)
-  if (idx === 0 || idx === entries.length - 1) {
+  if (!isPathPointTimingEditable(entries, idx)) {
     throw new AgentApiError(
       'INVALID_ARGUMENT',
-      `首尾控制点的进度锚点固定为 0/1,只有内部点可调: ${pointKey}`,
+      `控制点 ${pointKey} 的进度固定`,
       {details: {pathKey, pointKey}},
     )
   }
@@ -238,7 +295,12 @@ export function setPathPointTimingDomain(
   const next =
     u === null
       ? withResetU(entries, pointKey)
-      : withMovedU(entries, pointKey, u, buildCurve(entries))
+      : withMovedU(
+          entries,
+          pointKey,
+          u,
+          buildWorldPathCurve(entries, readPathTransform(meta)),
+        )
   beforeWrite?.()
   commitPoints(studio, meta, next)
 }
@@ -261,18 +323,8 @@ export function collectBoundCamerasForPath(
   const registeredKeys = readPathEntries(getPathsRegistry(sheet)).map(
     (e) => e.pathKey,
   )
-  let freeze: Vec3Like | null = null
-  const sampler = getPathSampler(pathKey)
-  if (sampler && pathExists(sheet, pathKey)) {
-    const meta = getPathMeta(sheet, pathKey)
-    if (parsePathPoints(meta.value.points).length > 0) {
-      const progress = (val(meta.props.progress) as number | undefined) ?? 0
-      const tmp = new Vector3()
-      if (sampler(progress, tmp)) {
-        freeze = {x: tmp.x, y: tmp.y, z: tmp.z}
-      }
-    }
-  }
+  const meta = pathExists(sheet, pathKey) ? getPathMeta(sheet, pathKey) : null
+  const progress = (meta && val(meta.props.progress)) ?? 0
   const resets: BoundCameraReset[] = []
   for (const entry of readCameraEntries(getCamerasRegistry(sheet))) {
     const obj = getSceneSheetObject(
@@ -281,9 +333,34 @@ export function collectBoundCamerasForPath(
     if (!obj) continue
     const bound = (val(obj.props.pathKey) as string | undefined) ?? ''
     if (resolveBoundPathKey(bound, registeredKeys) !== pathKey) continue
-    resets.push({obj, freeze})
+    const position = sampleCameraPositionOnPath(pathKey, progress, obj.value)
+    resets.push({
+      obj,
+      freeze: position ? {x: position.x, y: position.y, z: position.z} : null,
+    })
   }
   return resets
+}
+
+export function sampleCameraPositionOnPath(
+  pathKey: string,
+  progress: number,
+  values: ShotCameraPathValues,
+): Vector3 | undefined {
+  const samplePosition = getPathSampler(pathKey)
+  if (!samplePosition) return undefined
+
+  return sampleShotCameraPath(
+    (u) => {
+      const frame = samplePathFrame(pathKey, u)
+      if (frame) return frame
+      const position = new Vector3()
+      if (!samplePosition(u, position)) return null
+      return {position, tangent: new Vector3(), tilt: 0}
+    },
+    progress,
+    values,
+  )?.position
 }
 
 /**
@@ -331,10 +408,6 @@ export function deletePathPointDomain(
   }
   assertPointsStatic(meta, pathKey)
   beforeWrite?.()
-  commitPoints(
-    studio,
-    meta,
-    entries.filter((e) => e.key !== pointKey),
-  )
+  commitPoints(studio, meta, withoutPoint(entries, pointKey))
   return {pathDeleted: false}
 }

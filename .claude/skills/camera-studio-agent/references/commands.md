@@ -609,7 +609,7 @@ node .claude/skills/camera-studio-agent/scripts/scene-api.mjs schema \
 ### Input
 
 ```json
-{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,camera:<key>"},"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId","pathId"],"additionalProperties":false}
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,camera:<key>"},"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"progressMode":{"type":"string","enum":["shared","independent"],"description":"共享路径进度或使用相机独立进度"},"progress":{"type":"number","minimum":0,"maximum":1,"description":"独立进度，仅 independent 模式生效"},"offset":{"type":"number","minimum":-1,"maximum":1,"description":"进度偏移，1 表示整条路径"},"influence":{"type":"number","minimum":0,"maximum":1,"description":"跟随权重，0 保留手动机位"},"orient":{"type":"boolean","description":"沿切线朝向，瞄准目标优先"},"tilt":{"type":"boolean","description":"跟随路径倾斜"},"roll":{"type":"number","description":"附加滚转角，单位为度"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId","pathId"],"additionalProperties":false}
 ```
 
 ### Output
@@ -645,6 +645,29 @@ node .claude/skills/camera-studio-agent/scripts/scene-api.mjs schema \
 ### Errors
 
 `API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `INTERNAL_ERROR`
+
+## `cameras.getPath`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,camera:<key>"}},"required":["objectId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"status":{"type":"string","enum":["unbound","missing","bound"],"description":"绑定状态，已绑定的路径可以为空"},"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"progressMode":{"type":"string","enum":["shared","independent"],"description":"共享路径进度或使用相机独立进度"},"progress":{"type":"number","minimum":0,"maximum":1,"description":"独立进度，仅 independent 模式生效"},"offset":{"type":"number","minimum":-1,"maximum":1,"description":"进度偏移，1 表示整条路径"},"influence":{"type":"number","minimum":0,"maximum":1,"description":"跟随权重，0 保留手动机位"},"orient":{"type":"boolean","description":"沿切线朝向，瞄准目标优先"},"tilt":{"type":"boolean","description":"跟随路径倾斜"},"roll":{"type":"number","description":"附加滚转角，单位为度"},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"路径实际驱动时，按当前进度和权重计算的世界机位"},"revision":{"type":"number"}},"required":["status","progressMode","progress","offset","influence","orient","tilt","roll","revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`
 
 ## `cameras.navigate`
 
@@ -847,7 +870,7 @@ node .claude/skills/camera-studio-agent/scripts/scene-api.mjs schema \
 ### Input
 
 ```json
-{"type":"object","properties":{"objectId":{"type":"string","description":"带 model: 前缀的角色 ID"},"expectedRevision":{"type":"number"},"pathId":{"type":"string","description":"带 path: 前缀的路径对象 ID"},"orient":{"type":"boolean","description":"是否沿曲线切向转身，默认为 true"}},"required":["objectId","pathId"],"additionalProperties":false}
+{"type":"object","properties":{"objectId":{"type":"string","description":"带 model: 前缀的角色 ID"},"expectedRevision":{"type":"number"},"pathId":{"type":"string","description":"带 path: 前缀的路径对象 ID"},"orient":{"type":"boolean","description":"是否沿路径切向转身，省略时沿用当前设置"},"offset":{"type":"number","minimum":-100,"maximum":100,"description":"路径进度偏移，单位为百分点"},"influence":{"type":"number","minimum":0,"maximum":1,"description":"路径对位置和朝向的影响权重"},"tilt":{"type":"boolean","description":"跟随路径坡度与控制点倾斜"}},"required":["objectId","pathId"],"additionalProperties":false}
 ```
 
 ### Output
@@ -876,7 +899,7 @@ node .claude/skills/camera-studio-agent/scripts/scene-api.mjs schema \
 ### Output
 
 ```json
-{"type":"object","properties":{"status":{"type":"string","enum":["unbound","missing","active"]},"pathId":{"type":"string","description":"带 path: 前缀的路径对象 ID"},"orient":{"type":"boolean"},"progress":{"type":"number","description":"当前时间轴求值的路径进度（0–100）"}},"required":["status","orient","progress"]}
+{"type":"object","properties":{"status":{"type":"string","enum":["unbound","missing","active"]},"pathId":{"type":"string","description":"带 path: 前缀的路径对象 ID"},"orient":{"type":"boolean"},"offset":{"type":"number","minimum":-100,"maximum":100,"description":"路径进度偏移，单位为百分点"},"influence":{"type":"number","minimum":0,"maximum":1,"description":"路径对位置和朝向的影响权重"},"tilt":{"type":"boolean","description":"跟随路径坡度与控制点倾斜"},"progress":{"type":"number","description":"当前时间轴求值的路径进度（0–100）"}},"required":["status","orient","progress","offset","influence","tilt"]}
 ```
 
 ### Errors
@@ -1717,18 +1740,42 @@ node .claude/skills/camera-studio-agent/scripts/scene-api.mjs schema \
 ### Input
 
 ```json
-{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["pathId"],"additionalProperties":false}
+{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"局部坐标，空路径需要指定首点位置"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["pathId"],"additionalProperties":false}
 ```
 
 ### Output
 
 ```json
-{"type":"object","properties":{"pointKey":{"type":"string"},"revision":{"type":"number"}},"required":["pointKey","revision"]}
+{"type":"object","properties":{"pointKey":{"type":"string","description":"控制点标识，如 P2"},"revision":{"type":"number"}},"required":["pointKey","revision"]}
 ```
 
 ### Errors
 
 `API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `paths.create`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"at":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"路径原点的世界坐标，省略时自动避让"},"points":{"type":"array","items":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"description":"局部坐标的控制点，省略时创建空路径"},"closed":{"type":"boolean","description":"连接末点和首点"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"pointKeys":{"type":"array","items":{"type":"string"}},"revision":{"type":"number"}},"required":["pathId","pointKeys","revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
 
 ## `paths.createPreset`
 
@@ -1747,7 +1794,7 @@ node .claude/skills/camera-studio-agent/scripts/scene-api.mjs schema \
 ### Output
 
 ```json
-{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"pointKeys":{"type":"array","items":{"type":"string"},"description":"播下的控制点 key(P1..Pn)"},"revision":{"type":"number"}},"required":["pathId","pointKeys","revision"]}
+{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"pointKeys":{"type":"array","items":{"type":"string"}},"revision":{"type":"number"}},"required":["pathId","pointKeys","revision"]}
 ```
 
 ### Errors
@@ -1772,6 +1819,53 @@ node .claude/skills/camera-studio-agent/scripts/scene-api.mjs schema \
 
 ```json
 {"type":"object","properties":{"revision":{"type":"number"},"pathDeleted":{"type":"boolean","description":"删掉的是最后一点 → 整条路径已删除(含相机回退)"}},"required":["revision","pathDeleted"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `PATH_POINT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `paths.get`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"}},"required":["pathId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"revision":{"type":"number"},"closed":{"type":"boolean","description":"连接末点和首点"},"progress":{"type":"number","description":"当前共享进度，范围 0 到 1"},"transform":{"type":"object","properties":{"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"rotation":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"scale":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false}},"required":["position","rotation","scale"]},"points":{"type":"array","description":"按曲线顺序排列的控制点","items":{"type":"object","properties":{"pointKey":{"type":"string","description":"控制点标识，如 P2"},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"路径局部坐标"},"handleType":{"type":"string","enum":["auto","aligned","free","vector"]},"handles":{"type":"object","description":"生效的手柄偏移，相对控制点的局部坐标","properties":{"left":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"right":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false}},"required":["left","right"]},"tilt":{"type":"number","description":"倾斜角，单位为度"},"u":{"type":"number","description":"控制点生效的进度，范围 0 到 1"},"timing":{"type":"string","enum":["fixed","auto","explicit"],"description":"端点固定、按弧长计算或手动指定"}},"required":["pointKey","position","handleType","handles","tilt","u","timing"]}}},"required":["pathId","revision","closed","progress","transform","points"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`
+
+## `paths.insertPoint`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"pointKey":{"type":"string","description":"待细分路径段的起始控制点"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["pathId","pointKey"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"pointKey":{"type":"string","description":"控制点标识，如 P2"},"revision":{"type":"number"}},"required":["pointKey","revision"]}
 ```
 
 ### Errors
@@ -1893,6 +1987,30 @@ node .claude/skills/camera-studio-agent/scripts/scene-api.mjs schema \
 
 `API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `SCENE_UNAVAILABLE`
 
+## `paths.setClosed`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"closed":{"type":"boolean","description":"连接末点和首点"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["pathId","closed"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
 ## `paths.setPointTiming`
 
 - Kind: `mutation`
@@ -1904,7 +2022,7 @@ node .claude/skills/camera-studio-agent/scripts/scene-api.mjs schema \
 ### Input
 
 ```json
-{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"pointKey":{"type":"string","description":"控制点 key(限内部点)"},"u":{"type":"number","description":"全程进度锚点(0~1,夹到相邻锚点之间);null = 恢复自动(弧长等比);首尾点固定 0/1 不可调"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["pathId","pointKey","u"],"additionalProperties":false}
+{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"pointKey":{"type":"string","description":"开放路径可调整内部点，闭合路径可调整首点以外的控制点"},"u":{"type":"number","description":"全程进度锚点，限制在相邻锚点之间。传 null 恢复按世界弧长自动计算。"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["pathId","pointKey","u"],"additionalProperties":false}
 ```
 
 ### Output
@@ -1928,7 +2046,7 @@ node .claude/skills/camera-studio-agent/scripts/scene-api.mjs schema \
 ### Input
 
 ```json
-{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"pointKey":{"type":"string","description":"控制点 key,如 P2"},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"新位置(相对路径原点的局部坐标)"},"handles":{"type":"object","properties":{"side":{"type":"string","enum":["left","right"]},"offset":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"被拖侧手柄相对控制点的新偏移"}},"required":["side","offset"],"additionalProperties":false,"description":"拖手柄(对齐规则,同 UI):被拖侧取新偏移,另一侧共线镜像"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["pathId","pointKey"],"additionalProperties":false}
+{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"pointKey":{"type":"string","description":"控制点 key,如 P2"},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"新位置(相对路径原点的局部坐标)"},"handles":{"type":"object","properties":{"side":{"type":"string","enum":["left","right"]},"offset":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"被拖侧手柄相对控制点的新偏移"}},"required":["side","offset"],"additionalProperties":false,"description":"按当前手柄类型更新指定侧的偏移"},"handleType":{"type":"string","enum":["auto","aligned","free","vector"]},"tilt":{"type":"number","description":"控制点绕路径切线的倾斜角，单位为弧度"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["pathId","pointKey"],"additionalProperties":false}
 ```
 
 ### Output
@@ -2317,6 +2435,29 @@ node .claude/skills/camera-studio-agent/scripts/scene-api.mjs schema \
 
 `API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `SCENE_UNAVAILABLE`
 
+## `sequence.frameView`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"target":{"type":"string","enum":["all","scene","playhead"],"description":"显示所有可见关键帧、完整序列或居中播放头"}},"required":["target"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"mode":{"type":"string","enum":["timeline","keyframes","curves"],"description":"曲线模式需要已展开的时间轴和数值轨道"},"showMarkers":{"type":"boolean","description":"显示时间轴标记"},"onlySelected":{"type":"boolean","description":"仅显示选中对象"},"useTimecode":{"type":"boolean","description":"显示时间码，关闭时显示帧号"},"expanded":{"type":"boolean","description":"标准时间轴已展开"},"start":{"type":"number","description":"视图起点，秒"},"end":{"type":"number","description":"视图终点，秒"}},"required":["mode","showMarkers","onlySelected","useTimecode","expanded"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_STATE`
+
 ## `sequence.getState`
 
 - Kind: `query`
@@ -2334,6 +2475,29 @@ node .claude/skills/camera-studio-agent/scripts/scene-api.mjs schema \
 
 ```json
 {"type":"object","properties":{"playing":{"type":"boolean"},"position":{"type":"number"},"length":{"type":"number"},"fps":{"type":"number","description":"时间轴每秒帧数"},"currentFrame":{"type":"integer","description":"播放头最接近的帧，起点为 0"},"totalFrames":{"type":"integer","description":"序列时长乘以帧率，取最近整数"}},"required":["playing","position","length","fps","currentFrame","totalFrames"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`
+
+## `sequence.getView`
+
+- Kind: `query`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"mode":{"type":"string","enum":["timeline","keyframes","curves"],"description":"曲线模式需要已展开的时间轴和数值轨道"},"showMarkers":{"type":"boolean","description":"显示时间轴标记"},"onlySelected":{"type":"boolean","description":"仅显示选中对象"},"useTimecode":{"type":"boolean","description":"显示时间码，关闭时显示帧号"},"expanded":{"type":"boolean","description":"标准时间轴已展开"},"start":{"type":"number","description":"视图起点，秒"},"end":{"type":"number","description":"视图终点，秒"}},"required":["mode","showMarkers","onlySelected","useTimecode","expanded"]}
 ```
 
 ### Errors
@@ -2455,6 +2619,29 @@ node .claude/skills/camera-studio-agent/scripts/scene-api.mjs schema \
 ### Errors
 
 `API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `sequence.setView`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"mode":{"type":"string","enum":["timeline","keyframes","curves"],"description":"曲线模式需要已展开的时间轴和数值轨道"},"showMarkers":{"type":"boolean","description":"显示时间轴标记"},"onlySelected":{"type":"boolean","description":"仅显示选中对象"},"useTimecode":{"type":"boolean","description":"显示时间码，关闭时显示帧号"}},"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"mode":{"type":"string","enum":["timeline","keyframes","curves"],"description":"曲线模式需要已展开的时间轴和数值轨道"},"showMarkers":{"type":"boolean","description":"显示时间轴标记"},"onlySelected":{"type":"boolean","description":"仅显示选中对象"},"useTimecode":{"type":"boolean","description":"显示时间码，关闭时显示帧号"},"expanded":{"type":"boolean","description":"标准时间轴已展开"},"start":{"type":"number","description":"视图起点，秒"},"end":{"type":"number","description":"视图终点，秒"}},"required":["mode","showMarkers","onlySelected","useTimecode","expanded"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_STATE`
 
 ## `ui.closePanel`
 

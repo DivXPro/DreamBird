@@ -9,8 +9,9 @@ import {
   resolveSceneSheetObject,
 } from '../objectResolver'
 import type {AgentCommandRegistry} from '../registry'
+import {assertStaticPropsWritable} from '../propAccess'
 import type {AgentRuntime} from '../runtime'
-import type {SceneObjectId} from '../types'
+import type {JsonSchema, SceneObjectId} from '../types'
 import {
   requireBoolean,
   requireFiniteNumber,
@@ -23,6 +24,9 @@ export type CharacterPathState = {
   pathId?: SceneObjectId
   orient: boolean
   progress: number
+  offset: number
+  influence: number
+  tilt: boolean
 }
 
 export type CharacterPathsApi = {
@@ -31,6 +35,9 @@ export type CharacterPathsApi = {
     objectId: string
     pathId: string
     orient?: boolean
+    offset?: number
+    influence?: number
+    tilt?: boolean
     expectedRevision?: number
   }): Promise<{revision: number}>
   unbind(args: {
@@ -52,6 +59,40 @@ function resolveCharacter(runtime: AgentRuntime, objectId: string) {
 
 const objectId = {type: 'string', description: '带 model: 前缀的角色 ID'}
 const expectedRevision = {type: 'number'}
+const offset: JsonSchema = {
+  type: 'number',
+  minimum: -100,
+  maximum: 100,
+  description: '路径进度偏移，单位为百分点',
+}
+const influence: JsonSchema = {
+  type: 'number',
+  minimum: 0,
+  maximum: 1,
+  description: '路径对位置和朝向的影响权重',
+}
+const tilt: JsonSchema = {
+  type: 'boolean',
+  description: '跟随路径坡度与控制点倾斜',
+}
+
+function optionalBoundedNumber(
+  args: Record<string, unknown>,
+  key: string,
+  minimum: number,
+  maximum: number,
+): number | undefined {
+  if (args[key] === undefined) return undefined
+  const value = requireFiniteNumber(args[key], key)
+  if (value < minimum || value > maximum) {
+    throw new AgentApiError(
+      'INVALID_ARGUMENT',
+      `${key} 必须在 ${minimum} 到 ${maximum} 之间`,
+    )
+  }
+  return value
+}
+
 const errors = [
   'API_DISPOSED',
   'API_NOT_READY',
@@ -82,12 +123,15 @@ export function registerCharacterPathCommands(
         status: {type: 'string', enum: ['unbound', 'missing', 'active']},
         pathId: {type: 'string', description: '带 path: 前缀的路径对象 ID'},
         orient: {type: 'boolean'},
+        offset,
+        influence,
+        tilt,
         progress: {
           type: 'number',
           description: '当前时间轴求值的路径进度（0–100）',
         },
       },
-      required: ['status', 'orient', 'progress'],
+      required: ['status', 'orient', 'progress', 'offset', 'influence', 'tilt'],
     },
     errorCodes: errors,
     validate: (value) => requireString(requireObject(value), 'objectId'),
@@ -100,8 +144,12 @@ export function registerCharacterPathCommands(
         ...(evaluation.status !== 'unbound' && evaluation.pathKey
           ? {pathId: formatSceneObjectId('path', evaluation.pathKey)}
           : {}),
-        orient: values.characterPathOrient ?? true,
+        orient:
+          values.characterPathModelOrient ?? values.characterPathOrient ?? true,
         progress: values.characterPathProgress ?? 0,
+        offset: values.characterPathOffset ?? 0,
+        influence: values.characterPathInfluence ?? 1,
+        tilt: values.characterPathTilt ?? false,
       }
     },
   })
@@ -126,8 +174,11 @@ export function registerCharacterPathCommands(
                 },
                 orient: {
                   type: 'boolean',
-                  description: '是否沿曲线切向转身，默认为 true',
+                  description: '是否沿路径切向转身，省略时沿用当前设置',
                 },
+                offset,
+                influence,
+                tilt,
               }
             : {}),
         },
@@ -153,19 +204,46 @@ export function registerCharacterPathCommands(
           pathId: bind ? requireString(args, 'pathId') : undefined,
           orient:
             !bind || args.orient === undefined
-              ? true
+              ? undefined
               : requireBoolean(args, 'orient'),
+          options: bind
+            ? {
+                offset: optionalBoundedNumber(args, 'offset', -100, 100),
+                influence: optionalBoundedNumber(args, 'influence', 0, 1),
+                tilt:
+                  args.tilt === undefined
+                    ? undefined
+                    : requireBoolean(args, 'tilt'),
+              }
+            : {},
         }
       },
-      execute: async ({id, revision, pathId, orient}) => {
+      execute: async ({id, revision, pathId, orient, options}) => {
         const model = resolveCharacter(runtime, id)
+        const {offset, influence, tilt} = options
+        const orientProp =
+          model.value.characterPathModelOrient === undefined
+            ? 'characterPathOrient'
+            : 'characterPathModelOrient'
+        assertStaticPropsWritable(model, {
+          ...(orient === undefined ? {} : {[orientProp]: orient}),
+          ...(offset === undefined ? {} : {characterPathOffset: offset}),
+          ...(influence === undefined
+            ? {}
+            : {characterPathInfluence: influence}),
+          ...(tilt === undefined ? {} : {characterPathTilt: tilt}),
+        })
         if (revision !== undefined) runtime.assertRevision(revision)
         const pathKey = pathId
           ? resolveRegisteredPathKey(runtime.sheet, pathId)
           : ''
         if (!pathKey && !model.value.characterPathId)
           return {revision: runtime.revision}
-        const result = setCharacterPathBinding(model, {pathKey, orient})
+        const result = setCharacterPathBinding(model, {
+          pathKey,
+          orient,
+          ...options,
+        })
         if (!result.ok) throw new AgentApiError('INVALID_STATE', result.message)
         return {revision: await runtime.nextRevision()}
       },
