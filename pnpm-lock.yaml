@@ -566,8 +566,8 @@ importers:
         specifier: workspace:*
         version: link:../studio
       '@dreamerbird/threeik':
-        specifier: 0.2.2
-        version: 0.2.2(three@0.187.0)
+        specifier: 0.3.0
+        version: 0.3.0(three@0.187.0)
       '@gltf-transform/core':
         specifier: ^4.0.0
         version: 4.5.0
@@ -784,8 +784,8 @@ importers:
         specifier: workspace:*
         version: link:../camera-studio
       '@dreamerbird/threeik':
-        specifier: 0.2.2
-        version: 0.2.2(three@0.187.0)
+        specifier: 0.3.0
+        version: 0.3.0(three@0.187.0)
       '@phosphor-icons/react':
         specifier: ^2.1.10
         version: 2.1.10(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -2219,8 +2219,8 @@ packages:
   '@dimforge/rapier3d-compat@0.12.0':
     resolution: {integrity: sha512-uekIGetywIgopfD97oDL5PfeezkFpNhwlzlaEYNOA0N6ghdsOvh/HYjSMek5Q2O1PYvRSDFcqFVJl4r4ZBwOow==}
 
-  '@dreamerbird/threeik@0.2.2':
-    resolution: {integrity: sha512-6WZOnfNkfJ33OJY5geYzuT31egGIAYie4HckLcWIS1D1yOtsNdUmmLWpcoJM3ToCA/Au2qX4pibz1j94nAO9SA==}
+  '@dreamerbird/threeik@0.3.0':
+    resolution: {integrity: sha512-2fizEdP4OW2Wga4RxpzvZA1LWLKWGLsK9JwzD+J62VYjpMi6vndRtARuNHy/06A14swnfjS+h7qyiXeNRtn08A==}
     peerDependencies:
       three: '>=0.160.0'
 
@@ -16053,7 +16053,7 @@ snapshots:
 
   '@dimforge/rapier3d-compat@0.12.0': {}
 
-  '@dreamerbird/threeik@0.2.2(three@0.187.0)':
+  '@dreamerbird/threeik@0.3.0(three@0.187.0)':
     dependencies:
       three: 0.187.0
 

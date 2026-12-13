@@ -19,8 +19,8 @@ module.exports = {
     // ESM-only exports(只有 import 条件):直接指到 dist,靠 transformIgnorePatterns 例外转 CJS
     '^@dreamerbird/threeik$':
       '<rootDir>/node_modules/@dreamerbird/threeik/dist/index.js',
-    '^@dreamerbird/threeik/controls$':
-      '<rootDir>/node_modules/@dreamerbird/threeik/dist/controls/index.js',
+    '^@dreamerbird/threeik/(controls|fullbody)$':
+      '<rootDir>/node_modules/@dreamerbird/threeik/dist/$1/index.js',
     'react-icons/(.*)': 'identity-obj-proxy',
     'react-merge-refs': 'identity-obj-proxy',
     '@trpc/client': 'identity-obj-proxy',

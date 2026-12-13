@@ -1065,6 +1065,9 @@ test.describe('agent http bridge e2e', () => {
         expect(response.result.point.position.y).toBeGreaterThan(
           hand.position.y + 0.01,
         )
+        expect(
+          await page.evaluate(() => (window as any).__poseDebug.ctl.backend),
+        ).toBe('wasm')
         expect((await getObject()).props.pose ?? '').toBe(before)
       }
       await editHand()

@@ -13,8 +13,7 @@ import {
 } from 'three'
 import type {Camera} from 'three'
 import type {PoseEditMode, PoseManipulatorMode} from './poseSession'
-import {solveIK, solveLocalPoint} from './fullbodySolver'
-import type {IKConstraint} from './fullbodySolver'
+import {FullbodySolver, type IKConstraint} from '@dreamerbird/threeik/fullbody'
 import type {FullbodyPointSpec, resolveFullbodyRig} from './fullbodyPoints'
 
 const MARKER_RADII = {primary: 0.029, joint: 0.017, detail: 0.011}
@@ -72,6 +71,7 @@ export function createFullbodyControls({
   invalidate: () => void
   onEdit: () => void
 }) {
+  const solver = new FullbodySolver()
   const driver = new TransformControlsDriver(camera, scene, dom, dragControl)
   const points = rig.points.map((spec): Point => {
     const effector = spec.offset ? new Object3D() : spec.bone
@@ -276,7 +276,7 @@ export function createFullbodyControls({
       remainingFrames--
       pendingInput = false
       if (editMode === 'local' && activePoint && !agentInput) {
-        solveLocalPoint(
+        solver.solveLocalPoint(
           activePoint.spec,
           activePoint.target.position,
           activePoint.rotationEnabled
@@ -322,7 +322,9 @@ export function createFullbodyControls({
               : spec.bone.getWorldPosition(new Vector3())
           },
         )
-        solveIK(constraints, 6, 0.12, {
+        solver.solve(constraints, {
+          iterations: 6,
+          step: 0.12,
           scale,
           rootStep: 0.15 * (1 - 0.3 * stability),
           rootClamp: 0.06,
@@ -352,6 +354,9 @@ export function createFullbodyControls({
   }
 
   return {
+    get backend() {
+      return solver.backend
+    },
     listIkPoints: () => points.map(describePoint),
     setIkTarget({
       pointId,
@@ -414,6 +419,7 @@ export function createFullbodyControls({
       dom.removeEventListener('pointerdown', restorePicking)
       dom.removeEventListener('pointerup', onPointerUp)
       dom.removeEventListener('pointercancel', onPointerCancel)
+      solver.dispose()
       driver.dispose()
       for (const {spec, effector, target} of points) {
         if (spec.offset) effector.removeFromParent()

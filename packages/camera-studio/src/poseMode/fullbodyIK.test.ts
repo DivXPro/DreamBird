@@ -3,7 +3,7 @@ import {Bone, Group, PerspectiveCamera, Quaternion, Scene, Vector3} from 'three'
 import {applyPose, capturePose} from '../assetLibrary/pose'
 import {createFullbodyControls} from './fullbodyControls'
 import {resolveFullbodyRig} from './fullbodyPoints'
-import {solveIK, solveLocalPoint} from './fullbodySolver'
+import {FullbodySolver} from '@dreamerbird/threeik/fullbody'
 import {parsePoseValue, serializeCustomPose} from './poseValue'
 
 function humanoid(scale = 1) {
@@ -110,7 +110,14 @@ test('local wrist adjustment leaves the torso and opposite limb fixed, even for 
   const beforePosition = hips.position.clone()
   const beforeOther = other.getWorldPosition(new Vector3())
   const before = point.bone.getWorldPosition(new Vector3())
-  solveLocalPoint(point, before.clone().add(new Vector3(0, 5, 0)), undefined, 1)
+  const solver = new FullbodySolver()
+  solver.solveLocalPoint(
+    point,
+    before.clone().add(new Vector3(0, 5, 0)),
+    undefined,
+    1,
+  )
+  solver.dispose()
   expect(hips.quaternion.angleTo(beforeHips)).toBeLessThan(1e-7)
   expect(hips.position.distanceTo(beforePosition)).toBeLessThan(1e-7)
   expect(
@@ -142,6 +149,7 @@ test('switching modes preserves the current pose and aligns targets with the bon
       pointId: 'armL',
       position: {...wrist.position, y: wrist.position.y + 0.1},
     })
+    expect(controls.backend).toBe('wasm')
     const before = capturePose(model)
     controls.setEditMode('fullbody')
     controls.update()
@@ -314,12 +322,12 @@ test.each([0.5, 1, 4])(
     const targetRot = new Quaternion()
       .setFromAxisAngle(new Vector3(0, 0, 1), 0.35)
       .multiply(currentRotation)
-    solveIK(
+    const solver = new FullbodySolver()
+    solver.solve(
       [{effector: wrist, root: hips, target, targetRot, rotWeight: 1}],
-      24,
-      0.12,
-      {scale},
+      {iterations: 24, step: 0.12, scale},
     )
+    solver.dispose()
     expect(
       wrist.getWorldPosition(new Vector3()).distanceTo(target),
     ).toBeLessThan(0.03 * scale)
