@@ -169,6 +169,7 @@ import type {ViewRenderingState} from './agent/commands/viewRendering'
 import type {AgentSceneRuntimeHandlers} from './agent/runtime'
 import {registerDirectorView} from './agent/runtime/directorView'
 import type {DirectorViewController} from './agent/runtime/directorView'
+import {PATH_COLOR} from './pathStyle'
 import {presetPlacement} from './pathPresets'
 import type {PathPreset} from './pathPresets'
 import {PathPresetDropRig} from './PathPresetDropRig'
@@ -731,7 +732,7 @@ function EnvLighting() {
  * 注意:Canvas 是 linear 模式,scene.background 的 Color 会被原样写进
  * gl.clearColor 不做 sRGB 编码,而 hex 构造时又已按 sRGB→linear 转换
  * 过一次,直接写 hex 会暗两个数量级(看上去纯黑)。这里按 linear 原值
- * 构造,让屏幕显示值 = 目标 sRGB 值。材质颜色不受影响(走着色器输出链)。
+ * 构造,让屏幕显示值 = 目标 sRGB 值。
  */
 const BACKGROUND = new Color().setRGB(
   0x45 / 255,
@@ -739,6 +740,8 @@ const BACKGROUND = new Color().setRGB(
   0x45 / 255,
   LinearSRGBColorSpace,
 )
+
+const PATH_LINE_COLOR = new Color().setStyle(PATH_COLOR, LinearSRGBColorSpace)
 
 function GroundGrid({shotView}: {shotView: boolean}) {
   const ref = useRef<Group>(null!)
@@ -2632,8 +2635,7 @@ export function CameraScene({
               <CameraPath
                 key={entry.pathKey}
                 metaKey={entry.pathKey}
-                // 普通态亮紫(与预设卡片的动画轨迹同色);选中/编辑的黄色档位在 CameraPath 内部
-                color={0xa78bfa}
+                color={PATH_LINE_COLOR}
                 hidden={shotView}
                 editing={editingPath === entry.pathKey}
                 selectedKey={

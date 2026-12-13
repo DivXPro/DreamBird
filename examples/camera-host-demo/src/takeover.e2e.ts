@@ -1,4 +1,6 @@
 import {expect, test, type Locator, type Page} from '@playwright/test'
+import type {RootState} from '@react-three/fiber'
+import type {Line} from 'three'
 import type {
   CameraStudioExport,
   CameraStudioHandle,
@@ -1133,4 +1135,82 @@ test('timeline shares selection and editable properties between transform and pa
     .click()
   await expect(selection).toHaveCount(1)
   await expect(sidebar.locator('[name=repeat]')).toHaveValue('1')
+})
+
+test.describe('path stroke on a high density display', () => {
+  test.use({deviceScaleFactor: 2})
+
+  test('path width follows edit, selected and normal states', async ({
+    page,
+  }) => {
+    await openHost(page)
+    const {pathId} = await page.evaluate(() =>
+      window.takeoverHost.api.paths.createPreset({
+        preset: 'line',
+        at: {x: 0, y: 1.5, z: 0},
+      }),
+    )
+    await page.waitForFunction(
+      async (id) =>
+        (await window.takeoverHost.api.scene.getSnapshot()).objects.some(
+          (object) => object.id === id && object.mounted,
+        ),
+      pathId,
+    )
+    await page.evaluate(
+      (pathId) => window.takeoverHost.api.paths.session.startEditing({pathId}),
+      pathId,
+    )
+    const canvas = page.locator('.cs-editor canvas').first()
+    const measure = () =>
+      canvas.evaluate((element: HTMLCanvasElement, pathId) => {
+        type PathLine = Line & {
+          __r3f: {root: {getState(): RootState}}
+        }
+        const paths = (
+          window as typeof window & {
+            __cameraPathLines: Record<string, {line: PathLine}>
+          }
+        ).__cameraPathLines
+        const line = paths[pathId.slice('path:'.length)]!.line
+        const {camera} = line.__r3f.root.getState()
+        const point = line.position
+          .clone()
+          .fromBufferAttribute(
+            line.geometry.getAttribute('position'),
+            Math.floor(line.geometry.drawRange.count * 0.37),
+          )
+          .applyMatrix4(line.matrixWorld)
+          .project(camera)
+        const rect = element.getBoundingClientRect()
+        const ratio = element.width / rect.width
+        const column = document.createElement('canvas')
+        column.width = 1
+        column.height = 12
+        const ctx = column.getContext('2d')!
+        ctx.drawImage(
+          element,
+          -Math.round(((1 + point.x) * element.width) / 2),
+          6 - Math.round(((1 - point.y) * element.height) / 2),
+        )
+        const {data} = ctx.getImageData(0, 0, 1, 12)
+        // 灰色网格的红蓝通道相等，差值可计入抗锯齿边缘的部分覆盖。
+        let peak = 0
+        let blue = false
+        let total = 0
+        for (let i = 0; i < data.length; i += 4) {
+          const contrast = data[i + 2]! - data[i]!
+          total += contrast
+          if (Math.abs(contrast) <= Math.abs(peak)) continue
+          peak = contrast
+          blue = data[i + 2]! > data[i + 1]! && data[i + 1]! > data[i]!
+        }
+        return {width: Math.round(total / peak) / ratio, blue}
+      }, pathId)
+    await expect.poll(measure).toEqual({width: 2, blue: false})
+    await page.keyboard.press('Tab')
+    await expect.poll(measure).toEqual({width: 2, blue: false})
+    await page.evaluate(() => window.takeoverHost.api.selection.clear())
+    await expect.poll(measure).toEqual({width: 1.5, blue: true})
+  })
 })

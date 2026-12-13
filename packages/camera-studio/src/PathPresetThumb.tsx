@@ -1,14 +1,12 @@
 /**
  * 路径预设卡片的 SVG 动画缩略图:3/4 轴测投影 + 地面网格 +
  * 高度投影虚线,俯视摄像机图标沿路径运动、取景锥始终咬住主体。
- * 颜色与场景里的路径线(0xa78bfa)同色系,所见即所得。
  */
 import React, {useEffect, useMemo, useRef} from 'react'
 import type {PathPreset} from './pathPresets'
+import {PATH_COLOR} from './pathStyle'
 import {buildPresetThumb, THUMB_VH, THUMB_VW} from './presetThumbGeometry'
 
-// 与预览稿一致的三角色:轨迹紫 / 摄像机青 / 主体琥珀
-const COLOR_TRACK = '#a78bfa'
 const COLOR_CAM = '#22d3ee'
 const COLOR_CAM_CONE = 'rgba(34, 211, 238, 0.28)'
 const COLOR_SUBJECT = '#f59e0b'
@@ -100,7 +98,7 @@ export function PathPresetThumb({preset}: {preset: PathPreset}) {
         ref={trackRef}
         d={thumb.d}
         fill="none"
-        stroke={COLOR_TRACK}
+        stroke={PATH_COLOR}
         strokeWidth={0.8}
       />
       <g stroke={COLOR_SUBJECT} strokeWidth={1} opacity={0.9}>

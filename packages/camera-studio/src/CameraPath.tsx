@@ -2,7 +2,14 @@ import {useCurrentSheet} from '@dreamerbird/r3f'
 import {getStudioSync, onChange, types as t, val} from '@dreamerbird/core'
 import {privateAPI} from '@dreamerbird/core/camera-studio'
 import type {ISheet, ISheetObject, ProjectId} from '@dreamerbird/core'
-import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import {
   type ProjectUserEditing,
   useCancelUserEdit,
@@ -17,10 +24,8 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
-  ConeGeometry,
   DoubleSide,
   Group,
-  InstancedMesh,
   Line,
   LineBasicMaterial,
   Matrix4,
@@ -31,7 +36,10 @@ import {
   SphereGeometry,
   Vector3,
 } from 'three'
-import type {CurvePath, Object3D} from 'three'
+import type {ColorRepresentation, CurvePath, Object3D} from 'three'
+import {createPathArrows, MAX_PATH_ARROWS} from './pathArrows'
+import {createPathStroke} from './pathStroke'
+import {PATH_WIDTH_PX} from './pathStyle'
 import {registerEditorOnly} from './editorOnly'
 import {useModalGrab} from './modalGrab'
 import {translate, useT} from '@dreamerbird/studio/i18n'
@@ -388,7 +396,7 @@ export function readPathPoints(
 // ---------------------------------------------------------------------------
 // 场景组件
 
-function makePathLine(): Line {
+function makePathLine(): Line<BufferGeometry, LineBasicMaterial> {
   const geo = new BufferGeometry()
   geo.setAttribute(
     'position',
@@ -411,7 +419,7 @@ function makeProgressMarker(): Mesh {
   )
 }
 
-function makeHandleLine(): Line {
+function makeHandleLine(): Line<BufferGeometry, LineBasicMaterial> {
   const geo = new BufferGeometry()
   geo.setAttribute('position', new BufferAttribute(new Float32Array(2 * 3), 3))
   const line = new Line(
@@ -433,23 +441,6 @@ function makeHandleLine(): Line {
 const SELECTED_LINE_COLOR = new Color(0xffcc33)
 /** 编辑态的线色:比选中再亮一档的黄,一眼看出"我在编辑这条路径" */
 const EDITING_LINE_COLOR = new Color(0xffcc33).lerp(new Color(0xffffff), 0.45)
-
-/** 方向箭头(Blender 曲线方向刻度的对应物,仅编辑模式显示):小圆锥沿切线
- *  指向行进方向,实例化渲染,名单变化时重铺。比线暗一档(同色系 0.85) */
-const ARROW_MAX = 64
-const ARROW_RADIUS = 0.07
-const ARROW_HEIGHT = 0.22
-
-function makeDirectionArrows(): InstancedMesh {
-  const mesh = new InstancedMesh(
-    new ConeGeometry(ARROW_RADIUS, ARROW_HEIGHT, 10),
-    new MeshBasicMaterial({color: 0xffffff, toneMapped: false}),
-    ARROW_MAX,
-  )
-  mesh.count = 0
-  mesh.frustumCulled = false
-  return mesh
-}
 
 /** 路径原点标记(Blender 物体原点圆点的对应物):选中路径时显示,
  *  和整体移动箭头同位置——不然箭头悬在空白处不知道是啥的 */
@@ -474,7 +465,7 @@ export function CameraPath({
   progressOf,
 }: {
   metaKey: string
-  color: number
+  color: ColorRepresentation
   /** true = 镜头视角:路径是调度工具,入镜没意义 */
   hidden: boolean
   /** true = 编辑模式:控制点/手柄出现,可点可拖 */
@@ -510,7 +501,26 @@ export function CameraPath({
   const marker = useMemo(makeProgressMarker, [])
   const handleLineL = useMemo(makeHandleLine, [])
   const handleLineR = useMemo(makeHandleLine, [])
-  const arrows = useMemo(makeDirectionArrows, [])
+  const arrows = useMemo(() => createPathArrows(EDITING_LINE_COLOR), [])
+  const strokes = useMemo(
+    () => ({
+      path: createPathStroke(line, PATH_WIDTH_PX.normal),
+      left: createPathStroke(handleLineL, PATH_WIDTH_PX.handle),
+      right: createPathStroke(handleLineR, PATH_WIDTH_PX.handle),
+      arrows: createPathStroke(arrows.line, PATH_WIDTH_PX.arrow),
+    }),
+    [line, handleLineL, handleLineR, arrows],
+  )
+  useLayoutEffect(() => {
+    const detach = Object.values(strokes).map((stroke) => stroke.attach())
+    return () => {
+      for (const remove of detach) remove()
+    }
+  }, [strokes])
+  const arrowAnchors = useMemo(
+    () => (editing ? directionArrowMatrices(curve, MAX_PATH_ARROWS) : []),
+    [curve, editing],
+  )
   const originMarker = useMemo(makeOriginMarker, [])
   // 控制点/手柄的场景节点:控制点挂三轴箭头用(纯数据,不是 theatre 对象)
   const pointNodesRef = useRef(new Map<string, Mesh>())
@@ -602,7 +612,7 @@ export function CameraPath({
   useEffect(() => registerEditorOnly(marker), [marker])
   useEffect(() => registerEditorOnly(handleLineL), [handleLineL])
   useEffect(() => registerEditorOnly(handleLineR), [handleLineR])
-  useEffect(() => registerEditorOnly(arrows), [arrows])
+  useEffect(() => registerEditorOnly(arrows.line), [arrows])
   useEffect(() => registerEditorOnly(originMarker), [originMarker])
 
   // 调试/自动化验证挂钩:浏览器里直接摸线对象(射线/包围球排查用),
@@ -621,18 +631,14 @@ export function CameraPath({
     const count = buildLinePositions(entries, attr.array as Float32Array)
     line.geometry.setDrawRange(0, count)
     attr.needsUpdate = true
+    strokes.path.sync()
     // 顶点是固定长缓冲就地重写,Line raycast 缓存的包围球不会自己更新;
     // 不重算的话平移/加点后射线粗测还在旧位置,点选/右键间歇性漏判
     line.geometry.computeBoundingSphere()
     line.visible = !hidden && count > 0
-    // 方向箭头只在编辑模式出现(对齐 Blender:方向刻度是编辑态的叠加层),
-    // 跟着线走:线可见且编辑中才可见
-    const mats = directionArrowMatrices(curve, ARROW_MAX)
-    mats.forEach((m, i) => arrows.setMatrixAt(i, m))
-    arrows.count = mats.length
-    arrows.instanceMatrix.needsUpdate = true
-    arrows.visible = line.visible && editing
-  }, [entries, curve, line, arrows, hidden, editing])
+    arrows.line.visible = line.visible && editing
+    invalidate()
+  }, [entries, line, arrows, strokes, hidden, editing, invalidate])
 
   // 模式/选中态 → 颜色和可见性(普通=蓝 → 选中=黄 → 编辑=亮黄)
   useEffect(() => {
@@ -641,18 +647,30 @@ export function CameraPath({
       : isSelected
         ? SELECTED_LINE_COLOR
         : new Color(color)
-    ;(line.material as LineBasicMaterial).color.copy(lineColor)
+    line.material.color.copy(lineColor)
+    strokes.path.material.linewidth = editing
+      ? PATH_WIDTH_PX.editing
+      : isSelected
+        ? PATH_WIDTH_PX.selected
+        : PATH_WIDTH_PX.normal
     ;(marker.material as MeshBasicMaterial).color.set(color)
-    // 箭头比线暗一档,免得一串圆锥盖过线本体
-    ;(arrows.material as MeshBasicMaterial).color
-      .copy(lineColor)
-      .multiplyScalar(0.85)
     ;(originMarker.material as MeshBasicMaterial).color.copy(
       SELECTED_LINE_COLOR,
     )
     // 原点标记只在选中(对象模式)时出现;编辑模式选中态被清空,自然不出现
     originMarker.visible = isSelected && !hidden
-  }, [editing, isSelected, color, hidden, line, marker, arrows, originMarker])
+    invalidate()
+  }, [
+    editing,
+    isSelected,
+    color,
+    hidden,
+    line,
+    marker,
+    originMarker,
+    strokes,
+    invalidate,
+  ])
 
   const selectedIdx = entries.findIndex((e) => e.key === selectedKey)
   const selectedEntry = selectedIdx >= 0 ? entries[selectedIdx] : undefined
@@ -715,6 +733,8 @@ export function CameraPath({
       }
       writeLine(handleLineL, left)
       writeLine(handleLineR, right)
+      strokes.left.sync()
+      strokes.right.sync()
     }
   })
 
@@ -730,6 +750,14 @@ export function CameraPath({
   })
   useFrame((state) => {
     if (!editing || hidden) return
+    arrows.update(
+      arrowAnchors,
+      pointNodesRef.current.values(),
+      state.camera,
+      state.size.width,
+      state.size.height,
+    )
+    strokes.arrows.sync()
     const fov = (state.camera as {fov?: number}).fov
     if (typeof fov !== 'number') return
     const tan = Math.tan((fov * Math.PI) / 360)
@@ -956,7 +984,7 @@ export function CameraPath({
           onClick={handlePathClick}
           onContextMenu={handlePathContextMenu}
         />
-        <primitive object={arrows} />
+        <primitive object={arrows.line} />
         <primitive object={originMarker} />
         {editing &&
           !hidden &&
