@@ -22,6 +22,7 @@ import {
   ActionEditorTimeline,
   type ActionEditorProps,
 } from '../actionEditor/ActionEditor'
+import type {ActionEditorObjectValues} from '../actionEditor/keys'
 import type {ActionEditorSession} from '../actionEditor/session'
 import {useCancelUserEdit, useProjectUserEditing} from '../projectUserEditing'
 import {AgentApiError} from '../agent/errors'
@@ -82,6 +83,18 @@ import {
 } from '../characterPaths'
 import {characterPathSequenceRows} from '../characterPaths/CharacterPathTrackRow'
 import type {CharacterPathTrackObject} from '../characterPaths/storage'
+
+type AnimationStripFrame = {
+  hasLayer: boolean
+  sampleObject(): ActionEditorObjectValues | undefined
+  apply(applyBase: () => void, applyOverlays?: () => void): boolean
+}
+
+const emptyFrame: AnimationStripFrame = {
+  hasLayer: false,
+  sampleObject: () => undefined,
+  apply: () => false,
+}
 
 type ClipResource =
   | {status: 'loading'; promise: Promise<AnimationClip>}
@@ -218,10 +231,10 @@ export function useAnimationStrips(
     }
   }, [modelRig, sampler, instance])
 
-  const readState = () => {
-    const latest = object ? val(object.props.animationTracks) : ''
-    return latest === config ? state : parseAnimationTracks(latest)
-  }
+  const stateForConfig = (latest: string) =>
+    latest === config ? state : parseAnimationTracks(latest)
+  const readState = () =>
+    stateForConfig(object ? val(object.props.animationTracks) : '')
 
   const load = useMemo(() => {
     const report = () => {
@@ -644,31 +657,62 @@ export function useAnimationStrips(
 
   return {
     state,
+    hasBones: sampler.hasBones,
     pathConflict: readPathConflict,
     enterActionPose() {
       const action = editorRef.current?.session
       if (editing.readOnly || !action?.boneNames.length) return false
       return beginActionDraftPose(placementKey, action, sampler, invalidate)
     },
-    sampleObjectAt(timeMs: number, exporting: boolean) {
-      const editor = editorRef.current?.session
-      if (!exporting && editor?.objectChannels.length) {
-        const values = editor.getSnapshot().values.object
-        return {
-          position: editor.objectChannels.includes('position')
-            ? values.position
-            : undefined,
-          quaternion: editor.objectChannels.includes('quaternion')
-            ? values.quaternion
-            : undefined,
-          scale: editor.objectChannels.includes('scale')
-            ? values.scale
-            : undefined,
-        }
-      }
+    frameAt(
+      timeMs: number,
+      exporting: boolean,
+      latestConfig: string,
+    ): AnimationStripFrame {
       const snapshot =
         exporting && object ? getAnimationStripSnapshot(object) : undefined
-      return sampleObjectActions(snapshot?.state ?? readState(), timeMs)
+      const frameState = snapshot?.state ?? stateForConfig(latestConfig)
+      const editor = exporting ? undefined : editorRef.current?.session
+      if (frameState.kind === 'legacy' && !editor?.objectChannels.length) {
+        return emptyFrame
+      }
+      const hasLayer = hasSkeletalStripLayer(frameState)
+      return {
+        hasLayer,
+        sampleObject() {
+          if (!editor?.objectChannels.length) {
+            return sampleObjectActions(frameState, timeMs)
+          }
+          const values = editor.getSnapshot().values.object
+          return {
+            position: editor.objectChannels.includes('position')
+              ? values.position
+              : undefined,
+            quaternion: editor.objectChannels.includes('quaternion')
+              ? values.quaternion
+              : undefined,
+            scale: editor.objectChannels.includes('scale')
+              ? values.scale
+              : undefined,
+          }
+        },
+        apply(applyBase: () => void, applyOverlays?: () => void) {
+          if (!hasLayer) return false
+          applyAnimationStripFrame(
+            sampler,
+            frameState,
+            (assetId) => {
+              if (snapshot) return snapshot.clips.get(assetId)
+              const resource = resources.get(assetId)
+              return resource?.status === 'ready' ? resource.clip : undefined
+            },
+            timeMs,
+            applyBase,
+            applyOverlays,
+          )
+          return true
+        },
+      }
     },
     previewBones() {
       const action = editorRef.current?.session
@@ -678,30 +722,6 @@ export function useAnimationStrips(
     },
     hasLayer() {
       return hasSkeletalStripLayer(readState())
-    },
-    applyAt(
-      timeMs: number,
-      exporting: boolean,
-      applyBase: () => void,
-      applyOverlays?: () => void,
-    ) {
-      const snapshot =
-        exporting && object ? getAnimationStripSnapshot(object) : undefined
-      const frameState = snapshot?.state ?? readState()
-      if (!hasSkeletalStripLayer(frameState)) return false
-      applyAnimationStripFrame(
-        sampler,
-        frameState,
-        (assetId) => {
-          if (snapshot) return snapshot.clips.get(assetId)
-          const resource = resources.get(assetId)
-          return resource?.status === 'ready' ? resource.clip : undefined
-        },
-        timeMs,
-        applyBase,
-        applyOverlays,
-      )
-      return true
     },
   }
 }

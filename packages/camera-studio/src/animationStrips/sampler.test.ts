@@ -8,6 +8,7 @@ import {
   VectorKeyframeTrack,
 } from 'three'
 import type {AnimationTrackState} from './model'
+import {parseAnimationTracks} from './model'
 import {applyAnimationStripFrame, createStripSampler} from './sampler'
 import {hasRootTravel} from './rootTravel'
 
@@ -51,6 +52,12 @@ test('samples without writing the model and applies the returned pose explicitly
   model.add(hip)
   const movement = new AnimationClip('Walk', 4, [
     new VectorKeyframeTrack('Hip.position', [0, 4], [0, 0, 0, 4, 8, 12]),
+    new VectorKeyframeTrack('Hip.scale', [0, 4], [1, 1, 1, 5, 5, 5]),
+    new QuaternionKeyframeTrack(
+      'Hip.quaternion',
+      [0, 4],
+      [0, 0, 0, 1, 0, 1, 0, 0],
+    ),
   ])
   const sampler = createStripSampler(model)
 
@@ -58,6 +65,21 @@ test('samples without writing the model and applies the returned pose explicitly
   expect(hip.position.toArray()).toEqual([3, 3, 3])
 
   sampler.applyPose(pose)
+  const captured = sampler.capturePose()
+  const quaternion = hip.quaternion.toArray()
+  sampler.sample(movement, 3)
+  sampler.apply(movement, 1)
+
+  for (const snapshot of [pose, captured]) {
+    expect(snapshot.get('Hip')?.position?.toArray()).toEqual([2.5, 5, 7.5])
+    expect(snapshot.get('Hip')?.quaternion?.toArray()).toEqual(quaternion)
+    expect(snapshot.get('Hip')?.scale?.toArray()).toEqual([3.5, 3.5, 3.5])
+  }
+  pose.get('Hip')?.position?.setScalar(0)
+  expect(captured.get('Hip')?.position?.toArray()).toEqual([2.5, 5, 7.5])
+  expect(hip.position.toArray()).toEqual([1, 2, 3])
+
+  sampler.applyPose(captured)
   expect(hip.position.toArray()).toEqual([2.5, 5, 7.5])
   sampler.dispose()
 })
@@ -163,6 +185,109 @@ test('applies scene pose overlays after the bone action layer', () => {
   // 位置归动作片段，旋转归后执行的场景姿势覆盖层。
   expect(hip.position.toArray()).toEqual([2.5, 5, 7.5])
   expect(hip.quaternion.toArray()).toEqual(scenePose.toArray())
+  sampler.dispose()
+})
+
+test('combines repeated and offset samples of a shared clip with a sparse edit across seeks', () => {
+  const model = new Group()
+  const hip = new Bone()
+  hip.name = 'Hip'
+  hip.position.setScalar(7)
+  const hand = new Bone()
+  hand.name = 'Hand'
+  hip.add(hand)
+  model.add(hip)
+
+  const movement = new AnimationClip('Walk', 4, [
+    new VectorKeyframeTrack('Hip.position', [0, 4], [0, 0, 0, 4, 0, 0]),
+    new VectorKeyframeTrack('Hand.position', [0, 4], [0, 0, 0, 0, 4, 0]),
+  ])
+  const edited = {
+    id: 'edited',
+    assetId: 'walk-asset',
+    startMs: 0,
+    sourceInMs: 0,
+    sourceOutMs: 1000,
+    repeat: 3,
+    actionId: 'edit',
+  }
+  const offset = {
+    id: 'offset',
+    assetId: 'walk-asset',
+    startMs: 3000,
+    sourceInMs: 2000,
+    sourceOutMs: 3000,
+  }
+  const state = parseAnimationTracks(
+    JSON.stringify({
+      version: 2,
+      tracks: [
+        {id: 'edited-track', strips: [edited]},
+        {id: 'offset-track', strips: [offset]},
+        {
+          id: 'object-track',
+          kind: 'object',
+          strips: [
+            {...offset, id: 'object', sourceInMs: 3000, sourceOutMs: 4000},
+          ],
+        },
+      ],
+      actions: [
+        {
+          id: 'edit',
+          channels: [
+            {
+              kind: 'bone',
+              boneName: 'Hip',
+              keys: [
+                {
+                  id: 'start',
+                  timeMs: 0,
+                  value: {
+                    position: {x: 10, y: 0, z: 0},
+                    quaternion: {x: 0, y: 0, z: 0, w: 1},
+                    scale: {x: 1, y: 1, z: 1},
+                  },
+                },
+                {
+                  id: 'end',
+                  timeMs: 1000,
+                  value: {
+                    position: {x: 14, y: 0, z: 0},
+                    quaternion: {x: 0, y: 1, z: 0, w: 0},
+                    scale: {x: 3, y: 3, z: 3},
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }),
+  )
+  expect(state.kind).toBe('tracks')
+  const sampler = createStripSampler(model)
+  for (const [timeMs, hipX, handY, hipScale, hipRotation] of [
+    [3250, 2.25, 2.25, 1, 0],
+    [4000, 7, 0, 1, 0],
+    [2250, 11, 0.25, 1.5, Math.PI / 4],
+    [3000, 2, 2, 1, 0],
+    [1250, 11, 0.25, 1.5, Math.PI / 4],
+    [3250, 2.25, 2.25, 1, 0],
+  ]) {
+    applyAnimationStripFrame(
+      sampler,
+      state,
+      (assetId) => (assetId === 'walk-asset' ? movement : undefined),
+      timeMs,
+      () => hand.scale.setScalar(2),
+    )
+    expect(hip.position.x).toBe(hipX)
+    expect(hand.position.y).toBe(handY)
+    expect(hip.scale.toArray()).toEqual([hipScale, hipScale, hipScale])
+    expect(hip.quaternion.y).toBeCloseTo(Math.sin(hipRotation / 2))
+    expect(hand.scale.toArray()).toEqual([2, 2, 2])
+  }
   sampler.dispose()
 })
 

@@ -40,6 +40,30 @@ test('active strips use the source offset, with a half-open interval', () => {
   expect(evaluateStrips(adjacent, 7000)).toEqual([])
 })
 
+test('keeps the first active strip across tolerated joins and backward seeks after parsing', () => {
+  const first = {...walking, startMs: 0, sourceInMs: 0, sourceOutMs: 100}
+  const second = {...first, id: 'second', startMs: 100 - 0.75e-6}
+  const third = {...first, id: 'third', startMs: 250}
+  const state = parseAnimationTracks(
+    JSON.stringify({
+      version: 1,
+      tracks: [{id: 'track', strips: [first, second, third]}],
+    }),
+  )
+  if (state.kind !== 'tracks') throw new Error('Expected tracks')
+
+  for (const [time, id] of [
+    [275, 'third'],
+    [100 - 1.25e-6, first.id],
+    [225, undefined],
+    [100 - 0.5e-6, 'second'],
+    [350, undefined],
+    [25, first.id],
+  ] as const) {
+    expect(evaluateStrips(state.document, time)[0]?.stripId).toBe(id)
+  }
+})
+
 test('moving preserves length and trimming preserves the opposite edge', () => {
   const document = addStrip({kind: 'legacy'}, walking, 'track', 5000, 8000)
   const moved = editStrip(document, walking, 'move', 2000, 5000, 8000)

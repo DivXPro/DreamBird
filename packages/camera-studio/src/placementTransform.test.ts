@@ -1,0 +1,126 @@
+import {Bone, Euler, Group, Matrix4, Quaternion, Vector3} from 'three'
+import {createPoseWriter} from './assetLibrary/pose'
+import {createPlacementTransform} from './placementTransform'
+import {buildCharacterPathSampler} from './characterPaths/sampler'
+import {IDENTITY_PATH_TRANSFORM} from './pathModel'
+import type {CharacterPathEvaluation} from './characterPaths'
+
+class Model extends Group {
+  updates = 0
+  updateMatrixWorld(force?: boolean) {
+    this.updates++
+    super.updateMatrixWorld(force)
+  }
+}
+
+test('refreshes descendants only when the world transform or the pose changes', () => {
+  const parent = new Group()
+  const group = new Group()
+  const model = new Model()
+  const head = new Bone()
+  head.name = 'Head'
+  parent.add(group)
+  group.add(model)
+  model.add(head)
+  const update = createPlacementTransform()
+  const writePose = createPoseWriter(model)
+  const values = {position: {x: 1, y: 2, z: 3}}
+  const world = () =>
+    new Vector3().setFromMatrixPosition(head.matrixWorld).toArray()
+  const tick = (dirty: boolean) =>
+    update(group, values, undefined, undefined, 1, true, dirty)
+  tick(false)
+  tick(false)
+  expect(model.updates).toBe(1)
+  expect(world()).toEqual([1, 2, 3])
+  parent.position.x = 4
+  tick(false)
+  expect(world()).toEqual([5, 2, 3])
+  expect(model.updates).toBe(2)
+  values.position.z = 8
+  tick(false)
+  expect(world()).toEqual([5, 2, 8])
+  group.position.setScalar(100)
+  group.updateMatrixWorld(true)
+  tick(false)
+  expect(world()).toEqual([5, 2, 8])
+  const result = writePose({
+    Head: {position: [0, 3, 0]},
+    Nose: {position: [0, 0, 1]},
+  })
+  expect(result).toEqual({applied: 1, missed: ['Nose']})
+  tick(true)
+  expect(world()).toEqual([5, 5, 8])
+  const count = model.updates
+  tick(false)
+  expect(model.updates).toBe(count)
+  const next = new Group()
+  const child = new Model()
+  parent.add(next)
+  next.add(child)
+  update(next, values, undefined, undefined, 1, true, false)
+  expect(child.updates).toBe(1)
+})
+
+test('applies the resolved path, action and base channels without accumulating across seeks', () => {
+  const group = new Group()
+  const model = new Model()
+  group.add(model)
+  const update = createPlacementTransform()
+  const position = {x: 2, y: 0, z: 0}
+  const rotation = {x: 0, y: 0.1, z: 0}
+  const action = {
+    position: {x: 11, y: 1, z: 0},
+    quaternion: {x: 0, y: 1, z: 0, w: 0},
+    scale: {x: 2, y: 3, z: 4},
+  }
+  const sampler = buildCharacterPathSampler(
+    [
+      {key: 'start', position: {x: 0, y: 0, z: 0}},
+      {key: 'end', position: {x: 10, y: 0, z: 0}},
+    ],
+    IDENTITY_PATH_TRANSFORM,
+  )!
+  const path: CharacterPathEvaluation = {
+    status: 'active',
+    pathId: 'p',
+    pathKey: 'Path',
+    orient: true,
+    holding: false,
+    ...sampler.sample(100, {x: 0, z: 1}),
+  }
+  const tick = (
+    sample: CharacterPathEvaluation | undefined,
+    influence: number,
+  ) =>
+    update(group, {position, rotation}, action, sample, influence, true, false)
+  tick(path, 0.5)
+  expect(group.position.x).toBeCloseTo(6)
+  const angle = (0.1 + Math.PI / 2) / 2
+  const expected = new Matrix4().compose(
+    new Vector3(6, 0, 0),
+    new Quaternion().setFromEuler(new Euler(0, angle, 0)),
+    new Vector3(2, 3, 4),
+  )
+  const checkMatrix = () =>
+    model.matrixWorld.elements.forEach((v, i) =>
+      expect(v).toBeCloseTo(expected.elements[i]!, 10),
+    )
+  checkMatrix()
+  tick(path, 0.5)
+  expect(model.updates).toBe(1)
+  tick({...path, orient: false}, 1)
+  expect(group.quaternion.toArray()).toEqual([0, 1, 0, 0])
+  tick(path, 0)
+  expect(group.position.x).toBe(11)
+  const missing = {status: 'missing', pathId: 'gone'} as const
+  tick(missing, 1)
+  expect(group.position.x).toBe(2)
+  expect(group.rotation.y).toBeCloseTo(0.1)
+  tick({...missing, clipId: 'clip'}, 1)
+  expect(group.position.x).toBe(11)
+  tick(path, 0.5)
+  checkMatrix()
+  update(group, {}, undefined, undefined, 1, true, false)
+  expect(model.matrixWorld.equals(new Matrix4())).toBe(true)
+})

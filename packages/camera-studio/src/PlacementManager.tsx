@@ -68,7 +68,8 @@ import {
   evaluateCharacterPathAt,
   registerCharacterPathBindingValidator,
 } from './characterPaths'
-import {applyCharacterFollowPath, readFollowPathInfluence} from './followPath'
+import {readFollowPathInfluence} from './followPath'
+import {createPlacementTransform} from './placementTransform'
 import {computeDropPoint} from './dropPoint'
 import {registerEditorOnly} from './editorOnly'
 import {getExportAnimationTime} from './videoExport/exportAnimationClock'
@@ -80,7 +81,8 @@ import {useModalGrab} from './modalGrab'
 import {captureSelectionTranslation} from './selectionTranslation'
 import {disposeObjectTree} from './assetLibrary/dispose'
 import {enableSkinnedMeshPicking} from './skinnedMeshPicking'
-import {applyPose, captureBindPose} from './assetLibrary/pose'
+import {enableStaticMeshPicking} from './staticMeshPicking'
+import {createPoseWriter, captureBindPose} from './assetLibrary/pose'
 import {
   isPoseEntryUsed,
   posePropConfigShape,
@@ -100,8 +102,7 @@ import {resolveControlSpec} from './poseMode/controlSpec'
 import {prefetchLibPoses} from './poseMode/poseLibResolve'
 import {
   collectLibPoseIdsForProps,
-  getPoseTrackId,
-  getTrackIdForProp,
+  getPropTrackMap,
   resolveDefaultPose,
 } from './poseMode/poseTrack'
 import {gesturePropConfigShape, resolveGestureBones} from './gestureProps'
@@ -1471,6 +1472,7 @@ function PlacedModelCore({
   const instance = useMemo(() => {
     const cloned = SkeletonUtils.clone(group) as Group
     enableSkinnedMeshPicking(cloned)
+    enableStaticMeshPicking(cloned)
     cloneModelMaterials(cloned, {
       whiteManga: resolveControlSpec(cloned) !== null,
     })
@@ -1639,6 +1641,18 @@ function PlacedModelCore({
   }
 
   const mixer = useMemo(() => new AnimationMixer(instance), [instance])
+  const updateTransform = useMemo(createPlacementTransform, [
+    instance,
+    lift,
+    modelScale,
+  ])
+  const poseDirty = useRef(false)
+  const writePose = useMemo(() => {
+    const apply = createPoseWriter(instance)
+    return (bones: PoseEntry['bones']) => {
+      if (apply(bones).applied) poseDirty.current = true
+    }
+  }, [instance])
   // 登记进 placedInstances 表:锚点父级绑定的 model: 解析用
   usePlacedInstance(entry.key, instance)
   const bindPoseRef = useRef<PoseEntry['bones']>({})
@@ -1791,65 +1805,58 @@ function PlacedModelCore({
     () => resolveGestureBones(gestureRJson, 'right'),
     [gestureRJson, libResolveTick],
   )
-  // 骨骼层顺序：绑定姿势 → 默认姿势 → 骨骼动作片段 → 场景姿势 → 手势。
-  // 低层只铺没有被高层写到的通道，composePose 的 replace 语义保证这一点。
-  const applyBasePose = useCallback(() => {
-    applyPose(instance, bindPoseRef.current)
-    if (defaultPoseBones) applyPose(instance, defaultPoseBones)
-  }, [instance, defaultPoseBones])
-  const applyPoseOverlays = useCallback(() => {
-    if (!sheetObject) return
-    // 每帧重读求值值：摆姿势入口会先改播放头再预览，React useVal 可能
-    // 还没重渲染，用闭包值会把上一帧姿势烤进新关键帧。
-    const pose = poseProp.resolveBones(
-      parsePoseValue((val(sheetObject.props.pose) as string) ?? ''),
-    )
-    if (pose) applyPose(instance, pose)
-    const left = resolveGestureBones(
-      (val(sheetObject.props.gestureL) as string) ?? '',
-      'left',
-    )
-    if (left) applyPose(instance, left)
-    const right = resolveGestureBones(
-      (val(sheetObject.props.gestureR) as string) ?? '',
-      'right',
-    )
-    if (right) applyPose(instance, right)
-  }, [instance, sheetObject, poseProp])
-  const applyScenePose = useCallback(
-    (timeMs: number, exporting: boolean) => {
-      const sampled = strips.applyAt(
-        timeMs,
-        exporting,
-        applyBasePose,
-        applyPoseOverlays,
-      )
-      if (!sampled) {
-        applyBasePose()
-        applyPoseOverlays()
+  const applyDefaultPose = useCallback(() => {
+    if (defaultPoseBones) writePose(defaultPoseBones)
+  }, [writePose, defaultPoseBones])
+  const applyPoseOverlays = useCallback(
+    (
+      values: Record<string, any>,
+      tracks: Record<string, unknown> | undefined,
+    ) => {
+      const hasPose = !tracks || typeof tracks.pose === 'string'
+      const hasLeft = !tracks || typeof tracks.gestureL === 'string'
+      const hasRight = !tracks || typeof tracks.gestureR === 'string'
+      if (!shouldApplyPoseDuringPlayback(hasPose || hasLeft || hasRight)) return
+      if (hasPose) {
+        const pose = poseProp.resolveBones(parsePoseValue(values.pose ?? ''))
+        if (pose) writePose(pose)
+        else if (tracks) writePose(defaultPoseBones ?? bindPoseRef.current)
       }
-      return sampled
+      if (hasLeft) {
+        const left = resolveGestureBones(values.gestureL ?? '', 'left')
+        if (left) writePose(left)
+      }
+      if (hasRight) {
+        const right = resolveGestureBones(values.gestureR ?? '', 'right')
+        if (right) writePose(right)
+      }
     },
-    [strips, applyBasePose, applyPoseOverlays],
+    [writePose, poseProp, defaultPoseBones],
   )
   // 摆姿势会话的入口预览：静态姿势只看默认姿势；场景姿势看完整合成。
   const preparePose = useCallback(
     (target: 'static' | 'scene', position: number) => {
       if (target === 'static') {
-        applyPose(instance, bindPoseRef.current)
-        if (defaultPoseBones) applyPose(instance, defaultPoseBones)
+        writePose(bindPoseRef.current)
+        applyDefaultPose()
         return
       }
-      const scenePose =
-        sheetObject && ((val(sheetObject.props.pose) as string) ?? '').trim()
-      // 新场景帧从“当前画面”起手：有骨骼动作或已有场景姿势时按场景时间
-      // 重新求值；都没有时保留当前骨骼（例如旧版动画暂停住的那一帧），
-      // 不能先把画面重置成默认姿势再让用户摆。
-      if (strips.hasLayer() || scenePose) {
-        applyScenePose(position * 1000, getExportAnimationTime() !== null)
+      if (!sheetObject) return
+      // 播放头可能刚刚移动，预览必须使用当前求值值。
+      const values = sheetObject.value as Record<string, any>
+      const frame = strips.frameAt(
+        position * 1000,
+        getExportAnimationTime() !== null,
+        values.animationTracks ?? '',
+      )
+      if (!frame.hasLayer && !values.pose?.trim()) return
+      if (!frame.apply(applyDefaultPose)) {
+        writePose(bindPoseRef.current)
+        applyDefaultPose()
       }
+      applyPoseOverlays(values, undefined)
     },
-    [instance, sheetObject, defaultPoseBones, strips, applyScenePose],
+    [sheetObject, strips, writePose, applyDefaultPose, applyPoseOverlays],
   )
   // 库姿势引用预取(spec §5):当前值与轨道全部帧值里的 lib id 异步进缓存,
   // 到手 invalidate 触发重求值,阶跃变平滑
@@ -1949,20 +1956,17 @@ function PlacedModelCore({
       if (playing || hasSkeletalStripLayer) {
         invalidate()
       } else {
-        applyPose(
-          instance,
-          poseBones ?? defaultPoseBones ?? bindPoseRef.current,
-        )
+        writePose(poseBones ?? defaultPoseBones ?? bindPoseRef.current)
         // 手势叠加层:姿势层整写之后,只补本侧手指骨(顺序不能反)
-        if (gestureLBones) applyPose(instance, gestureLBones)
-        if (gestureRBones) applyPose(instance, gestureRBones)
+        if (gestureLBones) writePose(gestureLBones)
+        if (gestureRBones) writePose(gestureRBones)
         invalidate()
       }
     })
   }, [
     sheet,
     invalidate,
-    instance,
+    writePose,
     poseBones,
     defaultPoseBones,
     gestureLBones,
@@ -1982,13 +1986,13 @@ function PlacedModelCore({
       if (hasSkeletalStripLayer) invalidate()
       return
     }
-    applyPose(instance, poseBones ?? defaultPoseBones ?? bindPoseRef.current)
+    writePose(poseBones ?? defaultPoseBones ?? bindPoseRef.current)
     // 手势叠加层:姿势层整写之后,只补本侧手指骨(顺序不能反)
-    if (gestureLBones) applyPose(instance, gestureLBones)
-    if (gestureRBones) applyPose(instance, gestureRBones)
+    if (gestureLBones) writePose(gestureLBones)
+    if (gestureRBones) writePose(gestureRBones)
     invalidate()
   }, [
-    instance,
+    writePose,
     poseBones,
     defaultPoseBones,
     gestureLBones,
@@ -2005,120 +2009,50 @@ function PlacedModelCore({
     const timeMs = (exportTime ?? sheet.sequence.position) * 1000
     const group = groupRef.current
     const values = sheetObject.value as Record<string, any>
-    const basePosition = values.position ?? {x: 0, y: 0, z: 0}
-    const baseRotation = values.rotation ?? {x: 0, y: 0, z: 0}
-    const baseScale = values.scale ?? {x: 1, y: 1, z: 1}
+    const exporting = exportTime !== null
+    const frame = strips.frameAt(
+      timeMs,
+      exporting,
+      values.animationTracks ?? '',
+    )
+    const objectValues = group ? frame.sampleObject() : undefined
+    const bonesLocked = !exporting && poseModeActive && frame.hasLayer
+    const preview = !bonesLocked && !exporting && strips.previewBones()
+    const sampled = !bonesLocked && !preview && frame.apply(applyDefaultPose)
+    if (sampled) applyPoseOverlays(values, undefined)
 
-    // 场景变换的底层始终取 Theatre 当前求值值；对象动作只覆盖自己声明的
-    // 通道，路径生效后再接管世界位置和（可选）朝向。
-    if (group) {
-      group.position.set(basePosition.x, basePosition.y, basePosition.z)
-      group.rotation.set(baseRotation.x, baseRotation.y, baseRotation.z)
-      group.scale.set(baseScale.x, baseScale.y, baseScale.z)
-      const objectValues = strips.sampleObjectAt(timeMs, exportTime !== null)
-      const influence = readFollowPathInfluence(values.characterPathInfluence)
-      const path = evaluateCharacterPathAt(
-        sheetObject.sheet,
-        values,
-        timeMs,
-        undefined,
-        humanoidPoseProps,
-      )
-      const missingLegacyPath =
-        path.status === 'missing' && path.clipId === undefined
-      const pathBound =
-        influence > 0 && (path.status === 'active' || missingLegacyPath)
-      const pathOwnsRotation =
-        pathBound &&
-        (path.status === 'active'
-          ? path.orient
-          : values.characterPathModelOrient ??
-            (humanoidPoseProps && (values.characterPathOrient ?? true)))
-      if (objectValues?.position && !pathBound) {
-        group.position.set(
-          objectValues.position.x,
-          objectValues.position.y,
-          objectValues.position.z,
-        )
+    let childrenChanged = bonesLocked || preview || sampled
+    if (!childrenChanged && (exporting || playing)) {
+      if (mixer.stats.actions.inUse > 0) {
+        if (exporting) mixer.setTime(exportTime)
+        else mixer.update(delta)
+        childrenChanged = true
       }
-      if (objectValues?.quaternion && !pathOwnsRotation) {
-        group.quaternion.set(
-          objectValues.quaternion.x,
-          objectValues.quaternion.y,
-          objectValues.quaternion.z,
-          objectValues.quaternion.w,
-        )
-      }
-      if (objectValues?.scale) {
-        group.scale.set(
-          objectValues.scale.x,
-          objectValues.scale.y,
-          objectValues.scale.z,
-        )
-      }
-      if (path.status === 'active' && influence > 0) {
-        applyCharacterFollowPath(
-          group,
-          path,
-          influence,
-          values.characterPathTilt ?? false,
-        )
-      }
-      // 同帧的跟随机位和取景读取的是世界矩阵，必须在这里刷新。
-      group.updateMatrixWorld(true)
+      if (strips.hasBones)
+        applyPoseOverlays(values, getPropTrackMap(sheetObject))
     }
-
-    const bonesLocked =
-      exportTime === null && poseModeActive && strips.hasLayer()
-    if (!bonesLocked) {
-      const sampledStripLayer =
-        (exportTime === null && strips.previewBones()) ||
-        strips.applyAt(
-          timeMs,
-          exportTime !== null,
-          applyBasePose,
-          applyPoseOverlays,
-        )
-      if (!sampledStripLayer && (exportTime !== null || playing)) {
-        if (exportTime === null) mixer.update(delta)
-        else mixer.setTime(exportTime)
-        // 有姿势/手势轨道:求值姿势逐骨压过旧动作；每帧重读值，
-        // 兼容拖播放头和轨道求值不触发 React 重渲染的情况。
-        const hasPoseTrack = getPoseTrackId(sheetObject) !== undefined
-        const hasGestureLTrack =
-          getTrackIdForProp(sheetObject, 'gestureL') !== undefined
-        const hasGestureRTrack =
-          getTrackIdForProp(sheetObject, 'gestureR') !== undefined
-        if (
-          shouldApplyPoseDuringPlayback(
-            hasPoseTrack || hasGestureLTrack || hasGestureRTrack,
-          )
-        ) {
-          if (hasPoseTrack) {
-            const evaluated = (val(sheetObject.props.pose) as string) ?? ''
-            applyPose(
-              instance,
-              poseProp.resolveBones(parsePoseValue(evaluated)) ??
-                defaultPoseBones ??
-                bindPoseRef.current,
+    if (group) {
+      const influence = readFollowPathInfluence(values.characterPathInfluence)
+      const path =
+        influence > 0 && (values.characterPathId || values.characterPathClips)
+          ? evaluateCharacterPathAt(
+              sheetObject.sheet,
+              values,
+              timeMs,
+              undefined,
+              humanoidPoseProps,
             )
-          }
-          if (hasGestureLTrack) {
-            const g = resolveGestureBones(
-              (val(sheetObject.props.gestureL) as string) ?? '',
-              'left',
-            )
-            if (g) applyPose(instance, g)
-          }
-          if (hasGestureRTrack) {
-            const g = resolveGestureBones(
-              (val(sheetObject.props.gestureR) as string) ?? '',
-              'right',
-            )
-            if (g) applyPose(instance, g)
-          }
-        }
-      }
+          : undefined
+      updateTransform(
+        group,
+        values,
+        objectValues,
+        path,
+        influence,
+        humanoidPoseProps,
+        childrenChanged || poseDirty.current || poseModeActive,
+      )
+      poseDirty.current = false
     }
     // 导出时主循环已切到 never,由导出核心手动 advance;不额外请帧。
     if (exportTime === null && playing) invalidate()

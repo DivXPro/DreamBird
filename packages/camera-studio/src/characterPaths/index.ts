@@ -292,25 +292,24 @@ export function evaluateCharacterPathAt(
     )
   }
   const clips = timeline.document.clips
-  for (let index = clips.length - 1; index >= 0; index--) {
-    const clip = clips[index]!
-    if (timeMs >= clip.startMs) {
-      return evaluatePathClip(
-        sheet,
-        clip,
-        timeMs,
-        modelForward,
-        timeMs >= clip.endMs,
-        resolveCharacterPathOrientation(
-          values,
-          supportsOrientation,
-          clip.orient,
-        ),
-        values.characterPathOffset,
-      )
-    }
+  let low = 0
+  let high = clips.length
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2)
+    if (timeMs >= clips[middle]!.startMs) low = middle + 1
+    else high = middle
   }
-  return {status: 'unbound'}
+  if (low === 0) return {status: 'unbound'}
+  const clip = clips[low - 1]!
+  return evaluatePathClip(
+    sheet,
+    clip,
+    timeMs,
+    modelForward,
+    timeMs >= clip.endMs,
+    resolveCharacterPathOrientation(values, supportsOrientation, clip.orient),
+    values.characterPathOffset,
+  )
 }
 
 export function validateCharacterPathForExport(

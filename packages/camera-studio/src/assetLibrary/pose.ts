@@ -26,21 +26,27 @@ export function applyPose(
   root: Object3D,
   bones: PoseEntry['bones'],
 ): {applied: number; missed: string[]} {
+  return createPoseWriter(root)(bones)
+}
+
+export function createPoseWriter(root: Object3D) {
   const byName = new Map<string, Object3D>()
   root.traverse((o) => {
     if ((o as {isBone?: boolean}).isBone) byName.set(o.name, o)
   })
-  let applied = 0
-  const missed: string[] = []
-  for (const [name, v] of Object.entries(bones)) {
-    const bone = byName.get(name)
-    if (!bone) {
-      missed.push(name)
-      continue
+  return (bones: PoseEntry['bones']) => {
+    let applied = 0
+    const missed: string[] = []
+    for (const [name, v] of Object.entries(bones)) {
+      const bone = byName.get(name)
+      if (!bone) {
+        missed.push(name)
+        continue
+      }
+      if (v.rotation) bone.quaternion.fromArray(v.rotation)
+      if (v.position) bone.position.fromArray(v.position)
+      applied++
     }
-    if (v.rotation) bone.quaternion.fromArray(v.rotation)
-    if (v.position) bone.position.fromArray(v.position)
-    applied++
+    return {applied, missed}
   }
-  return {applied, missed}
 }

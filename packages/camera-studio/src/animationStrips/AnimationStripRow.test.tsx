@@ -34,7 +34,7 @@ import {IDBFactory} from 'fake-indexeddb'
 import React, {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {PortalContext} from 'reakit'
-import {Group} from 'three'
+import {AnimationClip, Bone, Group, VectorKeyframeTrack} from 'three'
 import {TextDecoder, TextEncoder} from 'util'
 import '../i18n'
 import {configureLibrary, getLibrary} from '../assetLibrary/library'
@@ -48,7 +48,12 @@ import {
   AnimationStripToolbar,
 } from './AnimationStripRow'
 import {renderAnimationStripSidebar} from './AnimationStripSidebar'
-import {parseAnimationTracks} from './model'
+import {
+  prepareAnimationStripExport,
+  registerAnimationStripExport,
+} from './exportSession'
+import {inlineObjectActionId, parseAnimationTracks} from './model'
+import type {AnimationTracks} from './model'
 import {
   addAnimationTrack,
   animationTracksProp,
@@ -310,6 +315,176 @@ test('keeps saved legacy animation without showing a timeline picker row', async
     expect(toolbar?.isHeaderVisible?.()).toBe(false)
     expect(toolbar?.countsAsTrack).toBe(false)
     expect(val(actor.props.animation)).toBe('saved-action')
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
+  }
+})
+
+test('uses current configuration and action preview live, and samples both layers from one export snapshot', async () => {
+  const project = getProject('animation-strip-frame-snapshot')
+  await project.ready
+  const sheet = project.sheet('Scene')
+  const actor = sheet.object('Actor', {
+    animationTracks: animationTracksProp,
+    ...characterPathPropConfig,
+  })
+  const timing = {startMs: 0, sourceInMs: 0, sourceOutMs: 1000, repeat: 2}
+  const documentState: AnimationTracks = {
+    version: 2,
+    tracks: [
+      {
+        id: 'object-track',
+        kind: 'object',
+        strips: [
+          {
+            ...timing,
+            id: 'object-strip',
+            assetId: inlineObjectActionId,
+            objectChannels: ['position'],
+            actionId: 'move',
+          },
+        ],
+      },
+    ],
+    actions: [
+      {
+        id: 'move',
+        channels: [
+          {
+            kind: 'position',
+            keys: [
+              {id: 'start', timeMs: 0, value: {x: 0, y: 0, z: 0}},
+              {id: 'end', timeMs: 1000, value: {x: 8, y: 0, z: 0}},
+            ],
+          },
+        ],
+      },
+    ],
+  }
+  const liveConfig = JSON.stringify(documentState)
+  const setConfig = (config: string) =>
+    getStudioSync()!.transaction(({set}) =>
+      set(actor.props.animationTracks, config),
+    )
+  const bone = new Bone()
+  bone.name = 'Hip'
+  bone.position.x = 7
+  const instance = new Group().add(bone)
+  const clip = new AnimationClip('Walk', 2, [
+    new VectorKeyframeTrack('Hip.position', [0, 2], [0, 0, 0, 2, 0, 0]),
+  ])
+  const snapshotState = parseAnimationTracks(
+    JSON.stringify({
+      ...documentState,
+      tracks: [
+        ...documentState.tracks,
+        {
+          id: 'bone-track',
+          strips: [
+            {
+              ...timing,
+              id: 'walk',
+              assetId: 'walk-asset',
+              sourceInMs: 500,
+              sourceOutMs: 1500,
+            },
+          ],
+        },
+      ],
+    }),
+  )
+  expect(snapshotState.kind).toBe('tracks')
+  const invalidate = () => {}
+  let strips!: ReturnType<typeof useAnimationStrips>
+  function RegisterRows() {
+    strips = useAnimationStrips(
+      actor,
+      instance,
+      undefined,
+      invalidate,
+      'Actor',
+      false,
+    )
+    return null
+  }
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  try {
+    await act(async () => root.render(<RegisterRows />))
+    await act(async () => {
+      const empty = strips.frameAt(250, false, actor.value.animationTracks)
+      expect(empty.hasLayer).toBe(false)
+      expect(empty).toBe(
+        strips.frameAt(500, false, actor.value.animationTracks),
+      )
+      setConfig(liveConfig)
+      const current = strips.frameAt(250, false, actor.value.animationTracks)
+      expect(current.sampleObject()?.position?.x).toBe(2)
+      expect(current.apply(() => bone.position.setScalar(9))).toBe(false)
+      expect(bone.position.toArray()).toEqual([7, 0, 0])
+    })
+    const {strip} = readActionStrip(actor, 'object-strip')!
+    await act(async () =>
+      openAnimationStripAction(animationObjectAddressKey(actor.address), strip),
+    )
+    expect(strips.hasBones).toBe(true)
+    expect(
+      strips.frameAt(250, false, liveConfig).sampleObject()?.position?.x,
+    ).toBe(0)
+
+    const unregister = registerAnimationStripExport(actor, async () => ({
+      state: snapshotState,
+      clips: new Map([['walk-asset', clip]]),
+    }))
+    try {
+      const begin = await prepareAnimationStripExport(
+        sheet.sequence,
+        0,
+        2500,
+        new AbortController().signal,
+      )
+      const end = begin()
+      try {
+        await act(async () => setConfig(''))
+        for (const [timeMs, boneX, objectX] of [
+          [1250, 0.75, 2],
+          [2500, 7, undefined],
+          [750, 1.25, 6],
+          [1000, 0.5, 0],
+          [250, 0.75, 2],
+        ] as const) {
+          const frame = strips.frameAt(
+            timeMs,
+            true,
+            actor.value.animationTracks,
+          )
+          expect(frame.hasLayer).toBe(true)
+          expect(frame.sampleObject()?.position?.x).toBe(objectX)
+          expect(
+            frame.apply(
+              () => bone.scale.setScalar(2),
+              () => {
+                bone.position.y = 9
+              },
+            ),
+          ).toBe(true)
+          expect(bone.position.toArray()).toEqual([boneX, 9, 0])
+          expect(bone.scale.toArray()).toEqual([2, 2, 2])
+        }
+      } finally {
+        end()
+      }
+    } finally {
+      unregister()
+    }
+    expect(
+      strips.frameAt(250, true, actor.value.animationTracks).sampleObject(),
+    ).toBeUndefined()
+    const invalid = strips.frameAt(250, false, 'malformed')
+    expect(invalid.hasLayer).toBe(true)
+    expect(invalid.apply(() => bone.position.setScalar(3))).toBe(true)
+    expect(bone.position.toArray()).toEqual([3, 3, 3])
   } finally {
     await act(async () => root.unmount())
     container.remove()

@@ -5,16 +5,22 @@ import {
   Group,
   LoopOnce,
   PropertyBinding,
+  Quaternion,
+  Vector3,
 } from 'three'
 import type {Object3D} from 'three'
 import {sampleActionEditorChannels} from '../actionEditor/keys'
-import {toBonePose} from './actionSampling'
-import {composePose} from './composer'
-import type {BonePose, BonePoseTransform, PoseSample} from './composer'
-import {editableActionFor, evaluateStrips, findAnimationStrip} from './model'
-import type {AnimationTrackState} from './model'
+import {replacePoseTransform} from './composer'
+import type {BonePose, BonePoseTransform} from './composer'
+import {editableActionFor, forEachStripContribution} from './model'
+import type {AnimationTracks, AnimationTrackState} from './model'
 
-type PoseChannel = 'position' | 'quaternion' | 'scale'
+type SampleBone = {
+  target: Bone
+  source: Bone
+  frame: Required<BonePoseTransform>
+  pending: BonePoseTransform
+}
 
 export function applyAnimationStripFrame(
   sampler: ReturnType<typeof createStripSampler>,
@@ -26,41 +32,15 @@ export function applyAnimationStripFrame(
 ): void {
   sampler.resetBase()
   applyBase()
-  if (state.kind !== 'tracks') {
-    applyOverlays?.()
-    return
+  if (state.kind === 'tracks') {
+    sampler.applyFrame(state.document, clipFor, timeMs)
   }
-  const base = sampler.capturePose()
-  const samples: PoseSample[] = []
-  for (const contribution of evaluateStrips(state.document, timeMs)) {
-    const found = findAnimationStrip(state.document, contribution.stripId)
-    if (!found || found.track.kind === 'object') continue
-    const clip = clipFor(contribution.assetId)
-    if (!clip) continue
-    samples.push({
-      pose: sampler.sample(clip, contribution.sourceTimeMs / 1000),
-      weight: contribution.weight,
-      blend: 'replace',
-    })
-    const action = editableActionFor(state.document, found.strip)
-    if (action?.channels.length) {
-      samples.push({
-        pose: toBonePose(
-          sampleActionEditorChannels(action.channels, contribution.sourceTimeMs)
-            .bones,
-        ),
-        weight: contribution.weight,
-        blend: 'replace',
-      })
-    }
-  }
-  sampler.applyPose(composePose(base, samples))
   applyOverlays?.()
 }
 
 export function createStripSampler(model: Object3D) {
   const samples = new Group()
-  const bones = new Map<string, {target: Bone; source: Bone}>()
+  const bones = new Map<string, SampleBone>()
   const bindPose = new Map<string, BonePoseTransform>()
   const base: Array<() => void> = []
   model.traverse((node) => {
@@ -76,7 +56,16 @@ export function createStripSampler(model: Object3D) {
     const quaternion = target.quaternion.clone()
     const scale = target.scale.clone()
     if (!bones.has(target.name)) {
-      bones.set(target.name, {target, source})
+      bones.set(target.name, {
+        target,
+        source,
+        frame: {
+          position: new Vector3(),
+          quaternion: new Quaternion(),
+          scale: new Vector3(),
+        },
+        pending: {},
+      })
       bindPose.set(target.name, {position, quaternion, scale})
     }
     base.push(() => {
@@ -87,32 +76,44 @@ export function createStripSampler(model: Object3D) {
   })
   const mixer = new AnimationMixer(samples)
   function bindClip(clip: AnimationClip) {
-    const channels: Array<{boneName: string; property: PoseChannel}> = []
+    const sampleBones = new Map<
+      string,
+      {name: string; bone: SampleBone; pose: BonePoseTransform}
+    >()
     const tracks = clip.tracks.filter((track) => {
       const path = PropertyBinding.parseTrackName(track.name)
       const bone = bones.get(path.nodeName)
-      if (!bone || path.objectName || path.propertyIndex !== undefined)
+      const property = path.propertyName
+      if (
+        !bone ||
+        path.objectName ||
+        path.propertyIndex !== undefined ||
+        (property !== 'position' &&
+          property !== 'quaternion' &&
+          property !== 'scale')
+      ) {
         return false
-      switch (path.propertyName) {
-        case 'position':
-        case 'quaternion':
-        case 'scale':
-          channels.push({boneName: path.nodeName, property: path.propertyName})
-          return true
-        default:
-          return false
       }
+      let sample = sampleBones.get(path.nodeName)
+      if (!sample) {
+        sample = {name: path.nodeName, bone, pose: {}}
+        sampleBones.set(path.nodeName, sample)
+      }
+      if (property === 'quaternion')
+        sample.pose.quaternion = bone.source.quaternion
+      else sample.pose[property] = bone.source[property]
+      return true
     })
     if (!tracks.length)
       throw new Error('Animation has no channels for this skeleton')
     const filtered = new AnimationClip(clip.name, clip.duration, tracks)
     const action = mixer.clipAction(filtered).setLoop(LoopOnce, 1)
-    return {action, channels}
+    return {action, sampleBones: [...sampleBones.values()]}
   }
   const bound = new Map<AnimationClip, ReturnType<typeof bindClip>>()
   let active: ReturnType<typeof bindClip> | undefined
 
-  function prepare(clip: AnimationClip): ReturnType<typeof bindClip> {
+  function boundClip(clip: AnimationClip): ReturnType<typeof bindClip> {
     const existing = bound.get(clip)
     if (existing) return existing
     const result = bindClip(clip)
@@ -128,31 +129,20 @@ export function createStripSampler(model: Object3D) {
     active = next
   }
 
-  function sample(clip: AnimationClip, sourceTime: number): BonePose {
-    const next = prepare(clip)
+  function evaluate(clip: AnimationClip, sourceTime: number) {
+    const next = boundClip(clip)
     activate(next)
     next.action.time = sourceTime
     mixer.update(0)
+    return next.sampleBones
+  }
+
+  function sample(clip: AnimationClip, sourceTime: number): BonePose {
     const pose = new Map<string, BonePoseTransform>()
-    for (const {boneName, property} of next.channels) {
-      const bone = bones.get(boneName)
-      if (!bone) continue
-      let transform = pose.get(boneName)
-      if (!transform) {
-        transform = {}
-        pose.set(boneName, transform)
-      }
-      switch (property) {
-        case 'position':
-          transform.position = bone.source.position.clone()
-          break
-        case 'quaternion':
-          transform.quaternion = bone.source.quaternion.clone()
-          break
-        case 'scale':
-          transform.scale = bone.source.scale.clone()
-          break
-      }
+    for (const {name, pose: sampled} of evaluate(clip, sourceTime)) {
+      const transform: BonePoseTransform = {}
+      replacePoseTransform(transform, sampled, 1)
+      pose.set(name, transform)
     }
     return pose
   }
@@ -172,27 +162,105 @@ export function createStripSampler(model: Object3D) {
   function applyPose(pose: BonePose): void {
     for (const [name, transform] of pose) {
       const bone = bones.get(name)
-      if (!bone) continue
-      if (transform.position) bone.target.position.copy(transform.position)
-      if (transform.quaternion) {
-        bone.target.quaternion.copy(transform.quaternion)
+      if (bone) replacePoseTransform(bone.target, transform, 1)
+    }
+  }
+
+  const pendingBones: SampleBone[] = []
+  const editedPose = {
+    position: new Vector3(),
+    quaternion: new Quaternion(),
+    scale: new Vector3(),
+  }
+
+  function stagePose(
+    bone: SampleBone,
+    pose: BonePoseTransform,
+    weight: number,
+  ) {
+    const {target, frame, pending} = bone
+    if (!pending.position && !pending.quaternion && !pending.scale) {
+      pendingBones.push(bone)
+    }
+    if (pose.position && !pending.position) {
+      pending.position = frame.position
+      if (weight < 1) frame.position.copy(target.position)
+    }
+    if (pose.quaternion && !pending.quaternion) {
+      pending.quaternion = frame.quaternion
+      if (weight < 1) frame.quaternion.copy(target.quaternion)
+    }
+    if (pose.scale && !pending.scale) {
+      pending.scale = frame.scale
+      if (weight < 1) frame.scale.copy(target.scale)
+    }
+    replacePoseTransform(pending, pose, weight)
+  }
+
+  function applyFrame(
+    document: AnimationTracks,
+    clipFor: (assetId: string) => AnimationClip | undefined,
+    timeMs: number,
+  ): void {
+    try {
+      forEachStripContribution(
+        document,
+        timeMs,
+        (_track, strip, sourceTimeMs, weight) => {
+          if (weight <= 0) return
+          const clip = clipFor(strip.assetId)
+          if (!clip) return
+          for (const {bone, pose} of evaluate(clip, sourceTimeMs / 1000)) {
+            stagePose(bone, pose, weight)
+          }
+          const action = strip.actionId && editableActionFor(document, strip)
+          if (!action || !action.channels.length) return
+          const {bones: edits} = sampleActionEditorChannels(
+            action.channels,
+            sourceTimeMs,
+          )
+          for (const name of Object.keys(edits)) {
+            const bone = bones.get(name)
+            const transform = edits[name]
+            if (!bone || !transform) continue
+            editedPose.position.copy(transform.position)
+            editedPose.quaternion.copy(transform.quaternion)
+            editedPose.scale.copy(transform.scale)
+            stagePose(bone, editedPose, weight)
+          }
+        },
+        'bone',
+      )
+      for (const {target, pending} of pendingBones) {
+        replacePoseTransform(target, pending, 1)
       }
-      if (transform.scale) bone.target.scale.copy(transform.scale)
+    } finally {
+      for (const {pending} of pendingBones) {
+        pending.position = undefined
+        pending.quaternion = undefined
+        pending.scale = undefined
+      }
+      pendingBones.length = 0
     }
   }
 
   return {
     hasBones: bones.size > 0,
     bindPose,
-    prepare,
+    prepare(clip: AnimationClip) {
+      boundClip(clip)
+    },
     sample,
     capturePose,
     applyPose,
+    applyFrame,
     resetBase() {
       for (const reset of base) reset()
     },
     apply(clip: AnimationClip, sourceTime: number) {
-      applyPose(sample(clip, sourceTime))
+      for (const {bone, pose} of evaluate(clip, sourceTime)) {
+        replacePoseTransform(bone.target, pose, 1)
+      }
     },
     dispose() {
       mixer.stopAllAction()

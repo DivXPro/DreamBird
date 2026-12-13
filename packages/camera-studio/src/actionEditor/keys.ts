@@ -209,6 +209,9 @@ function lerpXYZ(
   }
 }
 
+const startRotation = new Quaternion()
+const endRotation = new Quaternion()
+
 function slerpQuaternion(
   left: ActionEditorQuaternion,
   right: ActionEditorQuaternion,
@@ -216,11 +219,91 @@ function slerpQuaternion(
 ): ActionEditorQuaternion {
   const from = copyQuaternion(left)
   const to = copyQuaternion(right)
-  const result = new Quaternion(from.x, from.y, from.z, from.w).slerp(
-    new Quaternion(to.x, to.y, to.z, to.w),
-    weight,
+  startRotation.set(from.x, from.y, from.z, from.w)
+  endRotation.set(to.x, to.y, to.z, to.w)
+  return copyQuaternion(startRotation.slerp(endRotation, weight))
+}
+
+function interpolateBone(
+  left: ActionEditorBoneTransform,
+  right: ActionEditorBoneTransform,
+  weight: number,
+): ActionEditorBoneTransform {
+  return {
+    position: lerpXYZ(left.position, right.position, weight),
+    quaternion: slerpQuaternion(left.quaternion, right.quaternion, weight),
+    scale: lerpXYZ(left.scale, right.scale, weight),
+  }
+}
+
+type KeyIndex<Value> = {
+  keys: readonly ActionEditorKey<Value>[]
+  rightIndex: number
+}
+
+const keyIndexes = new WeakMap<
+  readonly ActionEditorKey<unknown>[],
+  KeyIndex<unknown>
+>()
+
+function getKeyIndex<Value>(
+  keys: readonly ActionEditorKey<Value>[],
+): KeyIndex<Value> {
+  const cached = keyIndexes.get(keys) as KeyIndex<Value> | undefined
+  if (cached) return cached
+
+  let orderedKeys = keys
+  if (
+    keys.some(
+      ({timeMs}, index) =>
+        Number.isNaN(timeMs) ||
+        (index > 0 && timeMs <= keys[index - 1]!.timeMs),
+    )
+  ) {
+    const sorted = keys
+      .filter(({timeMs}) => !Number.isNaN(timeMs))
+      .sort((left, right) => left.timeMs - right.timeMs)
+    let count = 0
+    for (const key of sorted) {
+      if (count === 0 || key.timeMs !== sorted[count - 1]!.timeMs) {
+        sorted[count] = key
+        count++
+      }
+    }
+    sorted.length = count
+    orderedKeys = sorted
+  }
+
+  const index = {keys: orderedKeys, rightIndex: 1}
+  keyIndexes.set(keys, index)
+  return index
+}
+
+function findRightKeyIndex(
+  keys: readonly ActionEditorKey<unknown>[],
+  timeMs: number,
+  previous: number,
+): number {
+  const before = timeMs < keys[previous - 1]!.timeMs
+  if (!before && timeMs <= keys[previous]!.timeMs) return previous
+
+  const adjacent = before ? previous - 1 : previous + 1
+  if (
+    adjacent > 0 &&
+    adjacent < keys.length &&
+    timeMs >= keys[adjacent - 1]!.timeMs &&
+    timeMs <= keys[adjacent]!.timeMs
   )
-  return copyQuaternion(result)
+    return adjacent
+
+  let low = 1
+  let high = keys.length - 1
+  while (low < high) {
+    const middle = low + Math.floor((high - low) / 2)
+    if (keys[middle]!.timeMs < timeMs) low = middle + 1
+    else high = middle
+  }
+  return low
 }
 
 function sampleKeys<Value>(
@@ -229,16 +312,26 @@ function sampleKeys<Value>(
   copy: (value: Value) => Value,
   interpolate: (left: Value, right: Value, weight: number) => Value,
 ): Value | undefined {
-  let left: ActionEditorKey<Value> | undefined
-  let right: ActionEditorKey<Value> | undefined
-  for (const key of keys) {
-    if (key.timeMs === timeMs) return copy(key.value)
-    if (key.timeMs <= timeMs && (!left || key.timeMs > left.timeMs)) left = key
-    if (key.timeMs >= timeMs && (!right || key.timeMs < right.timeMs))
-      right = key
+  if (!keys.length || Number.isNaN(timeMs)) return undefined
+  if (keys.length === 1) {
+    const key = keys[0]!
+    return Number.isNaN(key.timeMs) ? undefined : copy(key.value)
   }
-  if (!left) return right && copy(right.value)
-  if (!right) return copy(left.value)
+
+  const index = getKeyIndex(keys)
+  const ordered = index.keys
+  const first = ordered[0]
+  if (!first) return undefined
+  if (timeMs <= first.timeMs) return copy(first.value)
+  const last = ordered[ordered.length - 1]!
+  if (timeMs >= last.timeMs) return copy(last.value)
+
+  const rightIndex = findRightKeyIndex(ordered, timeMs, index.rightIndex)
+  index.rightIndex = rightIndex
+  const left = ordered[rightIndex - 1]!
+  const right = ordered[rightIndex]!
+  if (timeMs === left.timeMs) return copy(left.value)
+  if (timeMs === right.timeMs) return copy(right.value)
   return interpolate(
     left.value,
     right.value,
@@ -258,20 +351,7 @@ export function sampleActionEditorChannels(
   const bones = new Map<string, ActionEditorBoneTransform>()
   for (const channel of channels) {
     if (channel.kind === 'bone') {
-      const value = sampleKeys(
-        channel.keys,
-        timeMs,
-        copyBone,
-        (left, right, weight) => ({
-          position: lerpXYZ(left.position, right.position, weight),
-          quaternion: slerpQuaternion(
-            left.quaternion,
-            right.quaternion,
-            weight,
-          ),
-          scale: lerpXYZ(left.scale, right.scale, weight),
-        }),
-      )
+      const value = sampleKeys(channel.keys, timeMs, copyBone, interpolateBone)
       if (value) bones.set(channel.boneName, value)
     } else if (channel.kind === 'quaternion') {
       const value = sampleKeys(

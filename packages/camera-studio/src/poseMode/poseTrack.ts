@@ -61,14 +61,17 @@ function internalRoot(
   return root as InternalSheetObject
 }
 
+export function getPropTrackMap(sheetObject: ISheetObject<$IntentionalAny>) {
+  return internalRoot(sheetObject)
+    .template.getMapOfValidSequenceTracks_forStudio()
+    .getValue()
+}
+
 export function getTrackIdForProp(
   sheetObject: ISheetObject<$IntentionalAny>,
   propName: string,
 ): string | undefined {
-  const tree = internalRoot(sheetObject)
-    .template.getMapOfValidSequenceTracks_forStudio()
-    .getValue()
-  const trackId = (tree as Record<string, unknown>)[propName]
+  const trackId = getPropTrackMap(sheetObject)[propName]
   return typeof trackId === 'string' ? trackId : undefined
 }
 

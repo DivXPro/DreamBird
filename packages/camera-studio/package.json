@@ -57,6 +57,7 @@
     "@radix-ui/react-select": "^2.4.4",
     "@react-three/drei": "^10.7.8",
     "draco3dgltf": "^1.5.7",
+    "three-mesh-bvh": "^0.8.3",
     "three-stdlib": "^2.36.1"
   },
   "devDependencies": {

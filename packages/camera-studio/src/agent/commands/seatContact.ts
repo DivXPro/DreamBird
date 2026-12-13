@@ -1,5 +1,6 @@
 import {Box3, Matrix3, Raycaster, Vector3} from 'three'
-import type {Group, SkinnedMesh} from 'three'
+import type {Group, Intersection, SkinnedMesh} from 'three'
+import {prepareStaticMeshPicking} from '../../staticMeshPicking'
 import {AgentApiError} from '../errors'
 import {parseSceneObjectId} from '../objectIds'
 import {resolveSceneSheetObject} from '../objectResolver'
@@ -86,11 +87,14 @@ export function measureSeatContact(character: Group, seat: Group): SeatContact {
   }
   if (bounds.isEmpty()) return result
   const ray = new Raycaster()
+  ray.ray.direction.set(0, -1, 0)
+  const hits: Intersection[] = []
   const normalMatrix = new Matrix3()
   const normal = new Vector3()
   const upwardHits = (x: number, z: number) => {
-    ray.set(new Vector3(x, bounds.max.y + 0.01, z), new Vector3(0, -1, 0))
-    return ray.intersectObject(seat, true).filter((intersection) => {
+    ray.ray.origin.set(x, bounds.max.y + 0.01, z)
+    hits.length = 0
+    return ray.intersectObject(seat, true, hits).filter((intersection) => {
       if (!intersection.face) return false
       normalMatrix.getNormalMatrix(intersection.object.matrixWorld)
       return (
@@ -252,6 +256,8 @@ export function registerSeatContactCommands(
           )
         return placement.instance
       }
+      await prepareStaticMeshPicking(getModel(seatId))
+      runtime.assertActive()
       return measureSeatContact(getModel(characterId), getModel(seatId))
     },
   })

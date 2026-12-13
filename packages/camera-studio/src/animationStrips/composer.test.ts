@@ -70,4 +70,10 @@ test('composes samples in order and preserves channels a sample does not drive',
   expect(hip.position?.toArray()).toEqual([6, 6, 6])
   expect(hip.quaternion?.toArray()).toEqual([0, 0, 0, 1])
   expect(hip.scale?.toArray()).toEqual([1, 1, 1])
+
+  hip.position?.setScalar(0)
+  hip.scale?.setScalar(0)
+  expect(base.get('Hip')?.scale?.toArray()).toEqual([1, 1, 1])
+  expect(first.get('Hip')?.position?.toArray()).toEqual([4, 4, 4])
+  expect(second.get('Hip')?.position?.toArray()).toEqual([8, 8, 8])
 })

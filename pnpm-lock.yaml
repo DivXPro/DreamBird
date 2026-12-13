@@ -589,6 +589,9 @@ importers:
       draco3dgltf:
         specifier: ^1.5.7
         version: 1.5.7
+      three-mesh-bvh:
+        specifier: ^0.8.3
+        version: 0.8.3(three@0.187.0)
       three-stdlib:
         specifier: ^2.36.1
         version: 2.36.1(three@0.187.0)

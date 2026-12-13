@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Camera Studio mesh picking</title>
+  </head>
+  <body>
+    <script type="module">
+      import {Mesh, PlaneGeometry, Raycaster, Vector3} from 'three'
+      import {
+        meshIndex,
+        hasMeshIndex,
+      } from '@dreamerbird/camera-studio/staticMeshIndex'
+      import {
+        enableStaticMeshPicking,
+        prepareStaticMeshPicking,
+      } from '@dreamerbird/camera-studio/staticMeshPicking'
+
+      window.picking = {
+        Mesh,
+        PlaneGeometry,
+        Raycaster,
+        Vector3,
+        meshIndex,
+        hasMeshIndex,
+        enableStaticMeshPicking,
+        prepareStaticMeshPicking,
+      }
+    </script>
+  </body>
+</html>

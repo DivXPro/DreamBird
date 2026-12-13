@@ -12,6 +12,7 @@ import {
 } from 'three'
 import {getProject, types} from '@dreamerbird/core'
 import {PLACEMENTS_REGISTRY_KEY} from '../../PlacementManager'
+import {enableStaticMeshPicking} from '../../staticMeshPicking'
 import {AgentCommandRegistry} from '../registry'
 import {createAgentRuntime} from '../runtime'
 import {measureSeatContact, registerSeatContactCommands} from './seatContact'
@@ -43,6 +44,18 @@ function scene(gap: number) {
   seat.position.y = 0.9
   return {character, seat}
 }
+
+test('preserves contact measurements on a subdivided seat after picking acceleration', () => {
+  const {character, seat} = scene(0.2)
+  const surface = seat.children[0] as Mesh
+  surface.geometry = new BoxGeometry(1, 0.2, 1, 5, 5, 5)
+  const native = measureSeatContact(character, seat)
+  enableStaticMeshPicking(seat)
+  expect(surface.raycast).not.toBe(Mesh.prototype.raycast)
+  expect(measureSeatContact(character, seat)).toEqual(native)
+  seat.position.y += 0.2
+  expect(measureSeatContact(character, seat).status).toBe('contact')
+})
 
 test.each([
   [0.2, 'separated'],

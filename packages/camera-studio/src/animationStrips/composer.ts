@@ -22,52 +22,44 @@ function cloneTransform(transform: BonePoseTransform): BonePoseTransform {
   }
 }
 
-function replaceTransform(
-  current: BonePoseTransform | undefined,
-  sample: BonePoseTransform,
+function replaceVector(
+  current: Vector3,
+  sample: Vector3,
   weight: number,
-): BonePoseTransform {
-  const result = current ? cloneTransform(current) : {}
-  if (sample.position) {
-    if (!result.position) {
-      result.position = sample.position.clone()
-    } else {
-      result.position.lerp(sample.position, weight)
-    }
-  }
-  if (sample.quaternion) {
-    if (!result.quaternion) result.quaternion = sample.quaternion.clone()
-    else result.quaternion.slerp(sample.quaternion, weight)
-  }
-  if (sample.scale) {
-    if (!result.scale) result.scale = sample.scale.clone()
-    else result.scale.lerp(sample.scale, weight)
-  }
-  return result
+): void {
+  if (weight >= 1) current.copy(sample)
+  else current.lerp(sample, weight)
 }
 
-function replacePose(
-  current: BonePoseTransform | undefined,
+export function replacePoseTransform(
+  current: BonePoseTransform,
   sample: BonePoseTransform,
   weight: number,
-): BonePoseTransform {
-  if (weight >= 1) {
-    const result = current ? cloneTransform(current) : {}
-    if (sample.position) result.position = sample.position.clone()
-    if (sample.quaternion) result.quaternion = sample.quaternion.clone()
-    if (sample.scale) result.scale = sample.scale.clone()
-    return result
+): void {
+  if (sample.position) {
+    if (current.position)
+      replaceVector(current.position, sample.position, weight)
+    else current.position = sample.position.clone()
   }
-  return replaceTransform(current, sample, weight)
+  if (sample.quaternion) {
+    if (!current.quaternion) current.quaternion = sample.quaternion.clone()
+    else if (weight >= 1) current.quaternion.copy(sample.quaternion)
+    else current.quaternion.slerp(sample.quaternion, weight)
+  }
+  if (sample.scale) {
+    if (current.scale) replaceVector(current.scale, sample.scale, weight)
+    else current.scale = sample.scale.clone()
+  }
 }
 
 export function composePose(
   base: BonePose,
   samples: readonly PoseSample[],
 ): BonePose {
-  const result = new Map<string, BonePoseTransform>(
-    [...base].map(([name, transform]) => [name, cloneTransform(transform)]),
-  )
+  const result = new Map<string, BonePoseTransform>()
+  for (const [name, transform] of base) {
+    result.set(name, cloneTransform(transform))
+  }
   for (const sample of samples) {
     if (!Number.isFinite(sample.weight)) {
       throw new Error('Invalid animation sample weight')
@@ -78,7 +70,9 @@ export function composePose(
     }
     const weight = Math.min(1, sample.weight)
     for (const [name, transform] of sample.pose) {
-      result.set(name, replacePose(result.get(name), transform, weight))
+      let current = result.get(name)
+      if (!current) result.set(name, (current = {}))
+      replacePoseTransform(current, transform, weight)
     }
   }
   return result

@@ -47,6 +47,17 @@ type AnimationContribution = {
   weight: number
 }
 
+// 编辑器替换整个文档，按文档复用索引可让导出快照独立于后续编辑。
+const trackIndexes = new WeakMap<
+  AnimationTracks,
+  {
+    bone: AnimationTrack[]
+    object: AnimationTrack[]
+    ordered: Set<AnimationTrack>
+    actions: Map<string, EditableAction>
+  }
+>()
+
 const timeToleranceMs = 0.000001
 
 function before(left: number, right: number): boolean {
@@ -81,12 +92,12 @@ export const objectAnimationChannels = [
 export const inlineObjectActionId = 'local:object-transform'
 
 export function hasSkeletalStripLayer(state: AnimationTrackState): boolean {
-  return (
-    state.kind === 'invalid' ||
-    (state.kind === 'tracks' &&
-      state.document.tracks.some(
-        (track) => track.kind !== 'object' && track.strips.length > 0,
-      ))
+  if (state.kind !== 'tracks') return state.kind === 'invalid'
+  const {document} = state
+  const index = trackIndexes.get(document)
+  if (index) return index.bone.length > 0
+  return document.tracks.some(
+    (track) => track.kind !== 'object' && track.strips.length > 0,
   )
 }
 
@@ -200,6 +211,9 @@ export function editableActionFor(
   document: AnimationTracks,
   strip: AnimationStrip,
 ) {
+  if (!strip.actionId) return
+  const index = trackIndexes.get(document)
+  if (index) return index.actions.get(strip.actionId)
   return document.actions?.find((action) => action.id === strip.actionId)
 }
 
@@ -298,20 +312,46 @@ export function parseAnimationTracks(raw: string): AnimationTrackState {
               findConflict(tracks, track, strip),
           ),
         )
-      )
-        return {
-          kind: 'tracks',
-          document: {
-            version: value.version,
-            tracks,
-            ...(actions ? {actions} : {}),
-          },
+      ) {
+        const document: AnimationTracks = {
+          version: value.version,
+          tracks,
+          ...(actions ? {actions} : {}),
         }
+        indexTracks(document)
+        return {kind: 'tracks', document}
+      }
     }
   } catch {
     return {kind: 'invalid'}
   }
   return {kind: 'invalid'}
+}
+
+function indexTracks(document: AnimationTracks): void {
+  const bone: AnimationTrack[] = []
+  const object: AnimationTrack[] = []
+  const ordered = new Set<AnimationTrack>()
+  const actions = new Map<string, EditableAction>()
+  for (const track of document.tracks) {
+    if (!track.strips.length) continue
+    const tracks = track.kind === 'object' ? object : bone
+    tracks.push(track)
+    if (
+      track.strips.every((strip, index, strips) => {
+        const previous = strips[index - 1]
+        return (
+          !previous ||
+          (previous.startMs <= strip.startMs &&
+            stripEndMs(previous) <= stripEndMs(strip))
+        )
+      })
+    ) {
+      ordered.add(track)
+    }
+  }
+  for (const action of document.actions ?? []) actions.set(action.id, action)
+  trackIndexes.set(document, {bone, object, ordered, actions})
 }
 
 function byStart(left: AnimationStrip, right: AnimationStrip): number {
@@ -449,23 +489,69 @@ export function evaluateStrips(
   timeMs: number,
 ): AnimationContribution[] {
   const contributions: AnimationContribution[] = []
-  for (const track of document.tracks) {
-    const strip = track.strips.find(
-      (candidate) =>
-        !before(timeMs, candidate.startMs) &&
-        before(timeMs, stripEndMs(candidate)),
-    )
-    if (strip) {
+  forEachStripContribution(
+    document,
+    timeMs,
+    (track, strip, sourceTimeMs, weight) => {
       contributions.push({
         trackId: track.id,
         stripId: strip.id,
         assetId: strip.assetId,
-        sourceTimeMs: sourceTimeAt(strip, timeMs),
-        weight: 1,
+        sourceTimeMs,
+        weight,
       })
+    },
+  )
+  return contributions
+}
+
+export function forEachStripContribution(
+  document: AnimationTracks,
+  timeMs: number,
+  visit: (
+    track: AnimationTrack,
+    strip: AnimationStrip,
+    sourceTimeMs: number,
+    weight: number,
+  ) => void,
+  kind?: AnimationTrackKind,
+): void {
+  const index = trackIndexes.get(document)
+  const indexedTracks = kind && index?.[kind]
+  for (const track of indexedTracks ?? document.tracks) {
+    if (!indexedTracks && kind && (track.kind ?? 'bone') !== kind) continue
+    const strip = index?.ordered.has(track)
+      ? findOrderedStrip(track.strips, timeMs)
+      : findActiveStrip(track.strips, timeMs)
+    if (strip) visit(track, strip, sourceTimeAt(strip, timeMs), 1)
+  }
+}
+
+function findActiveStrip(
+  strips: readonly AnimationStrip[],
+  timeMs: number,
+): AnimationStrip | undefined {
+  for (const strip of strips) {
+    if (!before(timeMs, strip.startMs) && before(timeMs, stripEndMs(strip))) {
+      return strip
     }
   }
-  return contributions
+}
+
+function findOrderedStrip(
+  strips: readonly AnimationStrip[],
+  timeMs: number,
+): AnimationStrip | undefined {
+  let low = 0
+  let high = strips.length
+  // 容差范围内两个片段可能同时生效，按结束时间查找可保留首个命中。
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2)
+    if (before(timeMs, stripEndMs(strips[mid]!))) high = mid
+    else low = mid + 1
+  }
+  const strip = strips[low]
+  if (strip && !before(timeMs, strip.startMs)) return strip
 }
 
 export function stripsInRange(

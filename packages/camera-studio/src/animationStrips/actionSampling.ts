@@ -7,7 +7,7 @@ import type {
   ActionEditorXYZ,
 } from '../actionEditor/keys'
 import type {BonePose, BonePoseTransform} from './composer'
-import {editableActionFor, evaluateStrips, findAnimationStrip} from './model'
+import {editableActionFor, forEachStripContribution} from './model'
 import type {AnimationTrackState} from './model'
 
 const zero = {x: 0, y: 0, z: 0}
@@ -57,17 +57,17 @@ export function sampleObjectActions(
   if (state.kind !== 'tracks') return
   const {document} = state
   let result: ActionEditorObjectValues | undefined
-  for (const contribution of evaluateStrips(document, sceneTimeMs)) {
-    const found = findAnimationStrip(document, contribution.stripId)
-    if (found?.track.kind !== 'object') continue
-    const action = editableActionFor(document, found.strip)
-    if (!action?.channels.length) continue
-    result = {
-      ...result,
-      ...sampleActionEditorChannels(action.channels, contribution.sourceTimeMs)
-        .object,
-    }
-  }
+  forEachStripContribution(
+    document,
+    sceneTimeMs,
+    (_track, strip, sourceTimeMs) => {
+      const action = editableActionFor(document, strip)
+      if (!action?.channels.length) return
+      const {object} = sampleActionEditorChannels(action.channels, sourceTimeMs)
+      Object.assign((result ??= {}), object)
+    },
+    'object',
+  )
   return result
 }
 
