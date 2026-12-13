@@ -25,6 +25,7 @@ export type Vec3Like = {x: number; y: number; z: number}
  * 一旦拖动过就存成手动值,两个手柄方向保持共线(Blender 的"对齐")。
  */
 export type HandlePair = {left: Vec3Like; right: Vec3Like}
+export type PathHandleType = 'auto' | 'aligned' | 'free' | 'vector'
 
 /** 名单里的一条:position 是控制点,handles 缺省表示自动平滑 */
 export type PathPointEntry = {

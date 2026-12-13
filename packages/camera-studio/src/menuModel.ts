@@ -9,6 +9,7 @@
 import type {ContextMenuItem} from '@dreamerbird/studio/camera-studio'
 import type {TFunction} from '@dreamerbird/studio/i18n'
 import {translate} from '@dreamerbird/studio/i18n'
+import type {PathHandleType} from './pathModel'
 import type {GizmoMode} from './PlacementManager'
 
 type MenuT = TFunction
@@ -36,18 +37,106 @@ export function buildCameraMenuItems(
   ]
 }
 
+export function buildPathPointMenuItems(
+  opts: {
+    onMove: (event: React.MouseEvent) => void
+    onInsert?: () => void
+    handleType: PathHandleType
+    onHandle: (type: PathHandleType) => void
+    onPin?: () => void
+    onReset?: () => void
+    lastPoint: boolean
+    onDelete: () => void
+  },
+  t: MenuT,
+): ContextMenuItem[] {
+  const items: ContextMenuItem[] = [
+    {
+      type: 'normal',
+      label: t('pg.gizmo.translate') + ' (G)',
+      callback: opts.onMove,
+    },
+  ]
+  if (opts.onInsert)
+    items.push({
+      type: 'normal',
+      label: t('pg.pathEdit.insert'),
+      callback: opts.onInsert,
+    })
+  items.push({type: 'separator'})
+  for (const type of ['auto', 'aligned', 'free', 'vector'] as const) {
+    items.push({
+      type: 'normal',
+      label: `${t('pg.pathEdit.handle')} · ${t(`pg.pathEdit.handle.${type}`)}`,
+      selection: {type: 'radio', checked: type === opts.handleType},
+      callback: () => opts.onHandle(type),
+    })
+  }
+  if (opts.onPin || opts.onReset) items.push({type: 'separator'})
+  if (opts.onPin)
+    items.push({
+      type: 'normal',
+      label: t('pg.pathEdit.pin'),
+      callback: opts.onPin,
+    })
+  if (opts.onReset)
+    items.push({
+      type: 'normal',
+      label: t('pg.pathEdit.progress') + ' · ' + t('pg.pathEdit.auto'),
+      callback: opts.onReset,
+    })
+  items.push(
+    {type: 'separator'},
+    {
+      type: 'normal',
+      label: t(opts.lastPoint ? 'pg.menu.deletePath' : 'pg.pathEdit.delete'),
+      callback: opts.onDelete,
+    },
+  )
+  return items
+}
+
 export function buildPathMenuItems(
   opts: {
     metaKey: string
     editing: boolean
     onToggleEdit: () => void
+    segment?: {
+      onInsert: () => void
+      onAppend: () => void
+      closed: boolean
+      onToggleClosed: () => void
+    }
     onDelete: () => void
     /** 提供时出「绑定到活动相机」(无活动相机/已绑给活动相机时调用方不传) */
     onBindToActiveCamera?: () => void
   },
   t: MenuT = translate,
 ): ContextMenuItem[] {
+  const actions: ContextMenuItem[] = []
+  if (opts.editing && opts.segment) {
+    actions.push(
+      {
+        type: 'normal',
+        label: t('pg.pathEdit.insert'),
+        callback: opts.segment.onInsert,
+      },
+      {
+        type: 'normal',
+        label: t('pg.pathEdit.add'),
+        callback: opts.segment.onAppend,
+      },
+      {
+        type: 'normal',
+        label: t('pg.pathEdit.closed'),
+        selection: {type: 'checkbox', checked: opts.segment.closed},
+        callback: opts.segment.onToggleClosed,
+      },
+      {type: 'separator'},
+    )
+  }
   return [
+    ...actions,
     {
       type: 'normal',
       label: opts.editing ? t('pg.menu.exitEditPath') : t('pg.menu.editPath'),
@@ -146,8 +235,8 @@ export function buildObjectMenuItems(
     ...modes.map(
       (m): ContextMenuItem => ({
         type: 'normal',
-        // 无前导图标位,用全角空格对齐文字
-        label: `${m === opts.mode ? '✓' : '　'}${t(GIZMO_MODE_KEYS[m])}`,
+        label: t(GIZMO_MODE_KEYS[m]),
+        selection: {type: 'radio', checked: m === opts.mode},
         callback: () => opts.onSelectMode(m),
       }),
     ),

@@ -53,22 +53,24 @@ test('路径右键菜单:编辑(带 Tab 标注)与删除,编辑中显示退出�
   expect(String((editingItems[0] as any).label)).toContain('退出编辑')
 })
 
-test('模型右键菜单:四种 gizmo 模式,当前模式打勾,末尾删除', () => {
-  const onSelectMode = jest.fn()
-  const onDelete = jest.fn()
+test('模型右键菜单只勾选当前操作模式，末尾显示删除', () => {
+  const selected: string[] = []
   const items = buildObjectMenuItems(
     {
       mode: 'rotate',
-      onSelectMode,
-      onDelete,
+      onSelectMode: (mode) => selected.push(mode),
+      onDelete: () => selected.push('delete'),
     },
     t,
   )
-  // [select, translate, rotate, scale, separator, 删除]
-  expect(items).toHaveLength(6)
-  expect(String((items[0] as any).label)).not.toContain('✓')
-  expect(String((items[2] as any).label)).toContain('✓')
-  expect(String((items[5] as any).label)).toContain('删除')
+  expect(items).toMatchObject([
+    {label: '选择', selection: {type: 'radio', checked: false}},
+    {label: '移动', selection: {type: 'radio', checked: false}},
+    {label: '旋转', selection: {type: 'radio', checked: true}},
+    {label: '缩放', selection: {type: 'radio', checked: false}},
+    {type: 'separator'},
+    {label: '删除'},
+  ])
 })
 
 test('对象右键菜单:提供姿势/动作回调时多出两项,位于手柄模式上方', () => {
