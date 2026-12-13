@@ -4,6 +4,7 @@ import './i18n'
 export {setCameraStudioLocale} from './i18n'
 export {CameraScene} from './CameraScene'
 export {CAMERA_STUDIO_VERSION} from './version'
+export {parseStoryboardFocalLength} from './cameraLens'
 export {useCameraStudio} from './useCameraStudio'
 export {mountCameraStudioDesktop} from './desktop'
 export type {

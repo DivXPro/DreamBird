@@ -48,6 +48,8 @@ export const messages = {
   'workspace.goToEnd': 'Ir al final',
   'workspace.transform': 'Transformación',
   'workspace.lens': 'Lente',
+  'workspace.cameraSensor': 'Cámara',
+  'workspace.cameraConstraints': 'Restricciones',
   'keyframes.add': 'Añadir fotograma clave',
   'keyframes.remove': 'Eliminar fotograma clave',
   'outline.ctx.copy': 'Copiar',

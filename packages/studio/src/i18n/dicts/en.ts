@@ -54,6 +54,8 @@ export const en: Messages = {
   'workspace.goToEnd': 'Go to end',
   'workspace.transform': 'Transform',
   'workspace.lens': 'Lens',
+  'workspace.cameraSensor': 'Camera',
+  'workspace.cameraConstraints': 'Constraints',
   'keyframes.add': 'Add keyframe',
   'keyframes.remove': 'Remove keyframe',
   'outline.ctx.copy': 'Copy',

@@ -47,6 +47,8 @@ export const messages = {
   'workspace.goToEnd': '末尾へ移動',
   'workspace.transform': 'トランスフォーム',
   'workspace.lens': 'レンズ',
+  'workspace.cameraSensor': 'カメラ',
+  'workspace.cameraConstraints': 'コンストレイント',
   'keyframes.add': 'キーフレームを追加',
   'keyframes.remove': 'キーフレームを削除',
   'outline.ctx.copy': 'コピー',

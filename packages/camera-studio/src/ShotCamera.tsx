@@ -1,4 +1,7 @@
 import {previewWidth} from './pipLayout'
+import {registerCameraLens, updateCameraLens} from './cameraLens'
+import type {CameraLens} from './cameraLens'
+import {FOCAL_LENGTH_EDITOR, SENSOR_HEIGHT_EDITOR, SENSOR_WIDTH_EDITOR} from './CameraLensPropEditor'
 import {PerspectiveCamera, useCurrentSheet} from '@dreamerbird/r3f'
 import {useProjectUserEditing} from './projectUserEditing'
 import {getStudioSync, types as t, val} from '@dreamerbird/core'
@@ -150,6 +153,15 @@ function pathBindingOptions(): {[key: string]: string} {
  * moveMode 已 hidden(双属性时代遗留),不再显示,硬编码留着无碍。
  */
 const shotCameraAdditionalProps = {
+  sensorFit: t.stringLiteral('FOV', () => ({
+    FOV: 'FOV',
+    AUTO: translate('pg.props.sensorFit.auto'),
+    HORIZONTAL: translate('pg.props.sensorFit.horizontal'),
+    VERTICAL: translate('pg.props.sensorFit.vertical'),
+  }), {label: () => translate('pg.props.sensorFit'), as: 'menu'}),
+  focalLength: t.number(50, {range: [1, Infinity], editor: FOCAL_LENGTH_EDITOR, label: () => translate('pg.props.focalLength')}),
+  sensorWidth: t.number(36, {range: [1, Infinity], editor: SENSOR_WIDTH_EDITOR, label: () => translate('pg.props.sensorWidth')}),
+  sensorHeight: t.number(24, {range: [1, Infinity], editor: SENSOR_HEIGHT_EDITOR, label: () => translate('pg.props.sensorHeight')}),
   // 旧「朝向绑定」开关已并入 aimTarget 下拉(选「无」= 解绑):
   // 属性隐藏保留只为兼容已持久化的状态值,不再显示也不再读写
   trackTarget: t.boolean(true, {
@@ -334,6 +346,11 @@ export function ShotCamera({
   // true = 镜头视角全屏(主相机让位);false = 编辑视角,右下角画中画
   const makeDefault = shotView && isActive
   const camRef = useRef<PerspectiveCameraImpl>(null!)
+  useEffect(() => {
+    const camera = camRef.current
+    if (!camera) return
+    return registerCameraLens(camera, () => cameraObjRef.current?.value as CameraLens | undefined)
+  }, [cameraObjRef])
   // 登记 three 相机对象,供锚点父级绑定的 camera: 解析
   useEffect(() => {
     registerShotCameraObject(cameraKey, camRef.current)
@@ -582,6 +599,7 @@ export function ShotCamera({
 
   useFrame(() => {
     if (camRef.current && !shotView) {
+      updateCameraLens(camRef.current)
       updateFrustum(frustum, frustumPickPlane, upTriangle, camRef.current)
     }
   })
@@ -721,6 +739,7 @@ function ShotCameraRenderer({
       // 镜头视角:全屏取景(wrapper 传了 manual,aspect 归这里管)
       shotCam.aspect = w / h
       shotCam.updateProjectionMatrix()
+      updateCameraLens(shotCam)
       if (manga.current) {
         manga.current.render(
           gl,
@@ -749,6 +768,7 @@ function ShotCameraRenderer({
     if (pipW < 1 || pipH < 1) return
     shotCam.aspect = pipW / pipH
     shotCam.updateProjectionMatrix()
+    updateCameraLens(shotCam)
     try {
       // setViewport/setScissor 接收 CSS 像素,three 内部会自己乘 pixelRatio,
       // 这里再乘一遍 dpr 矩形会被推到画布外(踩过这个坑)

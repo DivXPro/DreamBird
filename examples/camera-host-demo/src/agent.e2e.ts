@@ -285,6 +285,52 @@ test.describe('agent http bridge e2e', () => {
     expect(model.result.mounted).toBe(true)
   })
 
+  test('camera lens parameters control the rendered view', async ({page}) => {
+    await bootScene(page)
+    const camera = (await mustCommand('cameras.create', {fromCurrentView: true})).result
+    await mustCommand('objects.update', {
+      objectId: camera.objectId,
+      props: {sensorFit: 'HORIZONTAL', focalLength: 35, sensorWidth: 36, sensorHeight: 24},
+    })
+    const saved = (await mustCommand('objects.get', {objectId: camera.objectId})).result
+    expect(saved.props).toMatchObject({sensorFit: 'HORIZONTAL', focalLength: 35, sensorWidth: 36, sensorHeight: 24})
+    await expect.poll(() => page.evaluate(() => {
+      const camera = (window as any).__shotCam3
+      return camera && {fov: camera.fov, aspect: camera.aspect}
+    })).toEqual(expect.objectContaining({fov: expect.any(Number), aspect: expect.any(Number)}))
+    await expect.poll(() => page.evaluate(() => {
+      const camera = (window as any).__shotCam3
+      return Math.abs(camera.fov - 2 * Math.atan(36 / (70 * camera.aspect)) * 180 / Math.PI)
+    })).toBeLessThan(0.01)
+    await page.getByText('Shot Camera', {exact: true}).first().click()
+    await expect(page.getByText('摄像机', {exact: true})).toBeVisible()
+    await expect(page.getByText('约束', {exact: true})).toBeVisible()
+    await expect(page.getByRole('textbox', {name: '视野'})).toHaveCount(0)
+    const width = page.getByRole('textbox', {name: '传感器宽度'})
+    const height = page.getByRole('textbox', {name: '传感器高度'})
+    await expect(width).toHaveValue('36 mm')
+    await expect(height).toHaveValue('24 mm')
+    await expect(width).toBeEnabled()
+    await expect(height).toBeDisabled()
+    await mustCommand('objects.update', {
+      objectId: camera.objectId,
+      props: {sensorFit: 'VERTICAL'},
+    })
+    await expect(width).toBeDisabled()
+    await expect(height).toBeEnabled()
+    await height.fill('30')
+    await height.press('Enter')
+    await expect(height).toHaveValue('30 mm')
+    const updated = (await mustCommand('objects.get', {objectId: camera.objectId})).result
+    expect(updated.props).toMatchObject({sensorWidth: 36, sensorHeight: 30})
+    await mustCommand('objects.update', {
+      objectId: camera.objectId,
+      props: {sensorFit: 'FOV'},
+    })
+    await expect(page.getByRole('textbox', {name: '视野'})).toBeVisible()
+    await expect(page.getByRole('textbox', {name: '焦距'})).toBeDisabled()
+  })
+
   test('agent api: 纯 HTTP 完整场景工作流', async ({page}, testInfo) => {
     await bootScene(page)
 

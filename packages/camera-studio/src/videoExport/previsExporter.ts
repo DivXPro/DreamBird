@@ -13,6 +13,7 @@ import {getCoreTicker} from '@dreamerbird/core/camera-studio'
 import {val} from '@dreamerbird/core'
 import type {ISequence} from '@dreamerbird/core'
 import type {PerspectiveCamera} from 'three'
+import {updateCameraLens} from '../cameraLens'
 import {AgentApiError} from '../agent/errors'
 import {prepareAnimationStripExport} from '../animationStrips/exportSession'
 import type {ExportSink} from './sinks'
@@ -232,6 +233,9 @@ export function startStillExport(
       args.onProgress?.(0)
       await seekFrame(args.context, args.sequence, timeMs, 0, combined.signal)
       assertNotAborted(combined.signal)
+      args.camera.aspect = args.options.width / args.options.height
+      args.camera.updateProjectionMatrix()
+      updateCameraLens(args.camera)
       const pixels = frameRenderer.render(args.context.scene, args.camera)
       args.onProgress?.(0.5)
       const blob = await encodePng(
@@ -397,6 +401,9 @@ export function startVideoExport(
           combined.signal,
         )
         assertNotAborted(combined.signal)
+        args.camera.aspect = args.options.width / args.options.height
+        args.camera.updateProjectionMatrix()
+        updateCameraLens(args.camera)
         const pixels = frameRenderer.render(args.context.scene, args.camera)
         if (activeWriter.kind === 'webcodecs') {
           await activeWriter.writer.addFrame(

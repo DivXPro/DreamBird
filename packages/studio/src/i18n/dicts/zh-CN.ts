@@ -48,6 +48,8 @@ export const zhCN: Messages = {
   'workspace.goToEnd': '跳到结尾',
   'workspace.transform': '对象变换',
   'workspace.lens': '镜头',
+  'workspace.cameraSensor': '摄像机',
+  'workspace.cameraConstraints': '约束',
   'keyframes.add': '添加关键帧',
   'keyframes.remove': '移除关键帧',
   'outline.ctx.copy': '复制',

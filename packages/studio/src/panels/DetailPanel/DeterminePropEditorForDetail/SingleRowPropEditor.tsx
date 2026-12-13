@@ -18,6 +18,14 @@ const Container = styled.div`
   grid-template-columns: minmax(0, 1fr) minmax(0, 54%);
   min-height: var(--detail-row-height);
   ${pointerEventsAutoInNormalMode};
+  &:has(input:disabled) > div:first-child {
+    opacity: 0.45;
+    pointer-events: none;
+  }
+  &:has(input:disabled) input {
+    opacity: 0.45;
+    cursor: default;
+  }
 `
 
 const Left = styled.div`

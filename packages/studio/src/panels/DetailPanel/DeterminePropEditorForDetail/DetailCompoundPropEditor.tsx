@@ -141,7 +141,9 @@ const PropertySection = styled.details`
 `
 
 const transformKeys = ['position', 'rotation', 'scale']
-const lensKeys = ['fov', 'zoom', 'near', 'far']
+const lensKeys = ['focalLength', 'fov', 'near', 'far', 'zoom']
+const sensorKeys = ['sensorFit', 'sensorWidth', 'sensorHeight']
+const cameraConstraintKeys = ['aimTarget', 'pathKey']
 
 const isVectorProp = memoizeFn((propConfig: PropTypeConfig_Compound<any>) => {
   const props = Object.entries(propConfig.props)
@@ -341,12 +343,25 @@ function DetailCompoundPropEditor<
           isVectorProp(config),
       )
     : []
+  const hasCameraSensor =
+    isRoot && nonCompositeSubs.some(([key]) => key === 'sensorFit')
+  const sensorFit = usePrism(
+    () => hasCameraSensor ? val((pointerToProp as $FixMe).sensorFit) : undefined,
+    [pointerToProp, hasCameraSensor],
+  )
+  const selectOrdered = (keys: string[]) =>
+    keys.flatMap((key) => nonCompositeSubs.filter(([name]) => name === key))
   const lens =
     isRoot && nonCompositeSubs.some(([key]) => key === 'fov')
-      ? nonCompositeSubs.filter(([key]) => lensKeys.includes(key))
+      ? selectOrdered(lensKeys)
       : []
-  const grouped = new Set([...transform, ...lens])
+  const sensor = hasCameraSensor ? selectOrdered(sensorKeys) : []
+  const constraints = hasCameraSensor ? selectOrdered(cameraConstraintKeys) : []
+  const grouped = new Set([...transform, ...lens, ...sensor, ...constraints])
   const other = ordered.filter((entry) => !grouped.has(entry))
+  const visibleLens = hasCameraSensor && sensorFit !== 'FOV'
+    ? lens.filter(([key]) => key !== 'fov')
+    : lens
 
   return (
     <Container data-section={visualIndentation === 2 && !isVector}>
@@ -388,7 +403,9 @@ function DetailCompoundPropEditor<
           style={{'--depth': visualIndentation} as React.CSSProperties}
         >
           {renderSection(t('workspace.transform'), transform)}
-          {renderSection(t('workspace.lens'), lens)}
+          {renderSection(t('workspace.lens'), visibleLens)}
+          {renderSection(t('workspace.cameraSensor'), sensor)}
+          {renderSection(t('workspace.cameraConstraints'), constraints)}
           {other.map(renderSub)}
         </PropertyList>
       )}

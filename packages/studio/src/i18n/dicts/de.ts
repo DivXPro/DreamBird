@@ -50,6 +50,8 @@ export const messages = {
   'workspace.goToEnd': 'Zum Ende springen',
   'workspace.transform': 'Transformation',
   'workspace.lens': 'Objektiv',
+  'workspace.cameraSensor': 'Kamera',
+  'workspace.cameraConstraints': 'Zwangsbedingungen',
 
   'keyframes.add': 'Keyframe hinzufügen',
   'keyframes.remove': 'Keyframe entfernen',

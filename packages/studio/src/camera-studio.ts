@@ -72,4 +72,5 @@ export {default as ContextMenu} from './uiComponents/simpleContextMenu/ContextMe
 export {default as useContextMenu} from './uiComponents/simpleContextMenu/useContextMenu'
 export {default as useMenu} from './uiComponents/simpleContextMenu/useMenu'
 export {default as useDrag} from './uiComponents/useDrag'
+export {default as BasicNumberInput} from './uiComponents/form/BasicNumberInput'
 export {default as useRefAndState} from './utils/useRefAndState'

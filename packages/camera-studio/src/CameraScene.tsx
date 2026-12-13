@@ -53,6 +53,7 @@ import {resolveAnimationDuration} from './animationStrips/assetDuration'
 import {animationStripErrorMessage} from './animationStrips/AnimationStripProperties'
 import {parseAnimationTracks} from './animationStrips/model'
 import {registerCharacterPathEditor} from './characterPaths/CharacterPathEditor'
+import {registerCameraLensPropEditors} from './CameraLensPropEditor'
 import {
   Color,
   LinearSRGBColorSpace,
@@ -968,6 +969,7 @@ export function CameraScene({
     [],
   )
   useLayoutEffect(registerCharacterPathEditor, [])
+  useLayoutEffect(registerCameraLensPropEditors, [])
   // 「瞄准目标」下拉的动态选项(aimTargetOptions)在 studio 面板渲染时
   // 调用,不在 React 上下文里——把当前 sheet 喂给模块级 optionsSheet,
   // 选项函数经它读 Anchors 注册表

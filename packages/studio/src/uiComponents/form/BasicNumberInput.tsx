@@ -128,6 +128,8 @@ const BasicNumberInput: React.FC<{
   nudge: BasicNumberInputNudgeFn
   autoFocus?: boolean
   readOnly?: boolean
+  disabled?: boolean
+  suffix?: string
   projectId?: ProjectId
 }> = (propsA) => {
   const [stateRef] = useRefAndState<IState>({mode: 'noFocus'})
@@ -360,7 +362,7 @@ const BasicNumberInput: React.FC<{
 
   let value =
     stateRef.current.mode !== 'editingViaKeyboard'
-      ? format(propsA.value)
+      ? `${format(propsA.value)}${propsA.suffix ? ` ${propsA.suffix}` : ''}`
       : stateRef.current.currentEditedValueInString
 
   if (typeof value === 'number' && isNaN(value)) {
@@ -389,6 +391,7 @@ const BasicNumberInput: React.FC<{
       }}
       autoFocus={propsA.autoFocus}
       readOnly={propsA.readOnly}
+      disabled={propsA.disabled}
     />
   )
 

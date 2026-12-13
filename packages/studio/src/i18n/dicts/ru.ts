@@ -48,6 +48,8 @@ export const messages = {
   'workspace.goToEnd': 'Перейти в конец',
   'workspace.transform': 'Трансформация',
   'workspace.lens': 'Объектив',
+  'workspace.cameraSensor': 'Камера',
+  'workspace.cameraConstraints': 'Ограничения',
   'keyframes.add': 'Добавить ключевой кадр',
   'keyframes.remove': 'Удалить ключевой кадр',
   'outline.ctx.copy': 'Копировать',

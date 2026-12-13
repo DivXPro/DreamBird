@@ -50,6 +50,8 @@ export const messages = {
   'workspace.goToEnd': 'Aller à la fin',
   'workspace.transform': 'Transformation',
   'workspace.lens': 'Objectif',
+  'workspace.cameraSensor': 'Caméra',
+  'workspace.cameraConstraints': 'Contraintes',
 
   'keyframes.add': 'Ajouter une image clé',
   'keyframes.remove': 'Retirer l’image clé',

@@ -46,6 +46,8 @@ export const messages = {
   'workspace.goToEnd': '끝으로 이동',
   'workspace.transform': '변환',
   'workspace.lens': '렌즈',
+  'workspace.cameraSensor': '카메라',
+  'workspace.cameraConstraints': '제약 조건',
   'keyframes.add': '키프레임 추가',
   'keyframes.remove': '키프레임 제거',
   'outline.ctx.copy': '복사',

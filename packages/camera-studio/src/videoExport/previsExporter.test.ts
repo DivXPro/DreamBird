@@ -81,7 +81,7 @@ const {startStillExport, startVideoExport} =
   require('./previsExporter') as typeof import('./previsExporter')
 
 import type {ExportRenderContext, FrameloopMode} from './exportRenderContext'
-import {AnimationClip, Bone, Group, VectorKeyframeTrack} from 'three'
+import {AnimationClip, Bone, Group, PerspectiveCamera, VectorKeyframeTrack} from 'three'
 import {Ticker, val as readPointer} from '@dreamerbird/dataverse'
 import DefaultPlaybackController from '@dreamerbird/core/sequences/playbackControllers/DefaultPlaybackController'
 import {
@@ -240,7 +240,7 @@ describe('startVideoExport', () => {
       await startVideoExport({
         context,
         sequence: sequence as never,
-        camera: {} as never,
+        camera: new PerspectiveCamera(),
         options: {
           width: 640,
           height: 360,
@@ -268,7 +268,7 @@ describe('startVideoExport', () => {
     const result = await startVideoExport({
       context,
       sequence: sequence as never,
-      camera: {} as never,
+      camera: new PerspectiveCamera(),
       options: {
         width: 640,
         height: 360,
@@ -304,7 +304,7 @@ describe('startVideoExport', () => {
     const task = startVideoExport({
       context,
       sequence: sequence as never,
-      camera: {} as never,
+      camera: new PerspectiveCamera(),
       options: {
         width: 640,
         height: 360,
@@ -345,7 +345,7 @@ describe('startVideoExport', () => {
     const task = startVideoExport({
       context,
       sequence: sequence as never,
-      camera: {} as never,
+      camera: new PerspectiveCamera(),
       options: {
         width: 640,
         height: 360,
@@ -375,7 +375,7 @@ describe('startVideoExport', () => {
     await startVideoExport({
       context,
       sequence: sequence as never,
-      camera: {} as never,
+      camera: new PerspectiveCamera(),
       options: {
         width: 640,
         height: 360,
@@ -403,7 +403,7 @@ describe('startVideoExport', () => {
       startVideoExport({
         context,
         sequence: sequence as never,
-        camera: {} as never,
+        camera: new PerspectiveCamera(),
         options: {
           width: 640,
           height: 360,
@@ -442,7 +442,7 @@ describe('startStillExport', () => {
     const result = await startStillExport({
       context: {...context, isolated: true},
       sequence: sequence as never,
-      camera: {} as never,
+      camera: new PerspectiveCamera(),
       options: {
         width: 320,
         height: 180,
@@ -469,7 +469,7 @@ describe('startStillExport', () => {
     const task = startStillExport({
       context,
       sequence: sequence as never,
-      camera: {} as never,
+      camera: new PerspectiveCamera(),
       options: {
         width: 320,
         height: 180,
@@ -492,7 +492,7 @@ describe('startStillExport', () => {
     const result = await startStillExport({
       context,
       sequence: sequence as never,
-      camera: {} as never,
+      camera: new PerspectiveCamera(),
       options: {
         width: 320,
         height: 180,

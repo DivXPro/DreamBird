@@ -32,6 +32,7 @@ import type {
 } from 'three'
 import {AgentApiError} from '../agent/errors'
 import {hideEditorOnlyObjects} from '../editorOnly'
+import {updateCameraLens} from '../cameraLens'
 import {
   DEFAULT_NEUTRAL_BACKGROUND,
   type ResolvedRenderOptions,
@@ -107,6 +108,7 @@ export function beginExportSceneState(
   const prevSize = renderer.getSize(new Vector2())
   const prevTarget = renderer.getRenderTarget()
   const prevAspect = camera.aspect
+  const prevFov = camera.fov
   const prevProjection = camera.projectionMatrix.clone()
   const prevProjectionInverse = camera.projectionMatrixInverse.clone()
 
@@ -129,6 +131,7 @@ export function beginExportSceneState(
     }
     clayMaterial?.dispose()
     camera.aspect = prevAspect
+    camera.fov = prevFov
     camera.projectionMatrix.copy(prevProjection)
     camera.projectionMatrixInverse.copy(prevProjectionInverse)
     renderer.setRenderTarget(prevTarget)
@@ -142,6 +145,7 @@ export function beginExportSceneState(
   try {
     camera.aspect = options.width / options.height
     camera.updateProjectionMatrix()
+    updateCameraLens(camera)
 
     if (options.background === 'transparent') {
       scene.background = null
