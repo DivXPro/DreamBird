@@ -1,6 +1,6 @@
 {
   "name": "@dreamerbird/camera-studio-bridge",
-  "version": "1.9.10",
+  "version": "1.9.11",
   "license": "Apache-2.0",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
