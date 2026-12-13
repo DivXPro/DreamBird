@@ -29,7 +29,7 @@ const Bar = styled.div`
   height: ${transportBarHeight}px;
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: 1fr auto 1fr;
   align-items: center;
   gap: 4px;
   padding: 0 10px;

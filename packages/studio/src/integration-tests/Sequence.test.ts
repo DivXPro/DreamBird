@@ -11,6 +11,34 @@ const {keyframeUtils} = __private
 const {asKeyframeId, asSequenceTrackId} = __private.ids
 
 describe(`Sequence`, () => {
+  test.each([
+    [24, 1.5, '00:01:12'],
+    [30, 1 + 1 / 30, '00:01:01'],
+    [30, 59.999, '01:00:00'],
+    [60, 3599 + 59 / 60, '59:59:59'],
+    [60, 3600, '01:00:00:00'],
+    [120, 0, '00:00:000'],
+    [120, 119 / 120, '00:00:119'],
+  ] as const)(
+    '时间码使用序列帧率 %i fps，时间 %f 秒',
+    async (fps, time, expected) => {
+      const {sheet} = await setupTestSheet({
+        staticOverrides: {byObject: {}},
+        sequence: {
+          type: 'PositionalSequence',
+          subUnitsPerUnit: fps,
+          length: 7200,
+          tracksByObject: {},
+        },
+      })
+      const formatter = sheet.getSequence().positionFormatter
+      expect(formatter.formatForPlayhead(time)).toBe(expected)
+      expect(formatter.formatBasic(time)).toBe(expected)
+      expect(formatter.formatFullUnitForGrid(time)).toBe(expected)
+      expect(formatter.formatSubUnitForGrid(time)).toBe(expected)
+    },
+  )
+
   test('sequence.getKeyframesOfSimpleProp()', async () => {
     const {objPublicAPI, sheet} = await setupTestSheet({
       staticOverrides: {

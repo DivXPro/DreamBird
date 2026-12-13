@@ -17,7 +17,6 @@ import {getPointerParts} from '@dreamerbird/dataverse'
 import {Atom} from '@dreamerbird/dataverse'
 import {pointer} from '@dreamerbird/dataverse'
 import {prism, val} from '@dreamerbird/dataverse'
-import {padStart} from 'lodash-es'
 import type {
   IPlaybackController,
   IPlaybackState,
@@ -407,98 +406,39 @@ export interface ISequencePositionFormatter {
 }
 
 class TimeBasedPositionFormatter implements ISequencePositionFormatter {
-  constructor(private readonly _fps: number) {}
-  formatSubUnitForGrid(posInUnitSpace: number): string {
-    const subSecondPos = posInUnitSpace % 1
-    const frame = 1 / this._fps
+  private readonly frameDigits: number
 
-    const frames = Math.round(subSecondPos / frame)
-    return frames + 'f'
-  }
-
-  formatFullUnitForGrid(posInUnitSpace: number): string {
-    let p = posInUnitSpace
-
-    let s = ''
-
-    if (p >= hour) {
-      const hours = Math.floor(p / hour)
-      s += hours + 'h'
-      p = p % hour
-    }
-
-    if (p >= minute) {
-      const minutes = Math.floor(p / minute)
-      s += minutes + 'm'
-      p = p % minute
-    }
-
-    if (p >= second) {
-      const seconds = Math.floor(p / second)
-      s += seconds + 's'
-      p = p % second
-    }
-
-    const frame = 1 / this._fps
-
-    if (p >= frame) {
-      const frames = Math.floor(p / frame)
-      s += frames + 'f'
-      p = p % frame
-    }
-
-    return s.length === 0 ? '0s' : s
+  constructor(private readonly _fps: number) {
+    this.frameDigits = Math.max(2, String(_fps - 1).length)
   }
 
   formatForPlayhead(posInUnitSpace: number): string {
-    let p = posInUnitSpace
+    const totalFrames = Math.max(0, Math.round(posInUnitSpace * this._fps))
+    const totalSeconds = Math.floor(totalFrames / this._fps)
+    const hours = Math.floor(totalSeconds / 3600)
+    const minutes = Math.floor(totalSeconds / 60) % 60
+    const seconds = totalSeconds % 60
+    const frames = String(totalFrames % this._fps).padStart(
+      this.frameDigits,
+      '0',
+    )
+    const time = `${twoDigits(minutes)}:${twoDigits(seconds)}:${frames}`
+    return hours > 0 ? `${twoDigits(hours)}:${time}` : time
+  }
 
-    let s = ''
+  formatSubUnitForGrid(posInUnitSpace: number): string {
+    return this.formatForPlayhead(posInUnitSpace)
+  }
 
-    if (p >= hour) {
-      const hours = Math.floor(p / hour)
-      s += padStart(hours.toString(), 2, '0') + 'h'
-      p = p % hour
-    }
-
-    if (p >= minute) {
-      const minutes = Math.floor(p / minute)
-      s += padStart(minutes.toString(), 2, '0') + 'm'
-      p = p % minute
-    } else if (s.length > 0) {
-      s += '00m'
-    }
-
-    if (p >= second) {
-      const seconds = Math.floor(p / second)
-      s += padStart(seconds.toString(), 2, '0') + 's'
-      p = p % second
-    } else {
-      s += '00s'
-    }
-
-    const frameLength = 1 / this._fps
-
-    if (p >= frameLength) {
-      const frames = Math.round(p / frameLength)
-      s += padStart(frames.toString(), 2, '0') + 'f'
-      p = p % frameLength
-    } else if (p / frameLength > 0.98) {
-      const frames = 1
-      s += padStart(frames.toString(), 2, '0') + 'f'
-      p = p % frameLength
-    } else {
-      s += '00f'
-    }
-
-    return s.length === 0 ? '00s00f' : s
+  formatFullUnitForGrid(posInUnitSpace: number): string {
+    return this.formatForPlayhead(posInUnitSpace)
   }
 
   formatBasic(posInUnitSpace: number): string {
-    return posInUnitSpace.toFixed(2) + 's'
+    return this.formatForPlayhead(posInUnitSpace)
   }
 }
 
-const second = 1
-const minute = second * 60
-const hour = minute * 60
+function twoDigits(value: number): string {
+  return String(value).padStart(2, '0')
+}

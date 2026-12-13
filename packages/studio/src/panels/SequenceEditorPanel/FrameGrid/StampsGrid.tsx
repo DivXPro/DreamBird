@@ -32,6 +32,9 @@ const TheStamps = styled.div`
   pointer-events: none;
 `
 
+const originOffset = 6
+const maxCharacterWidth = 7
+
 const FullSecondStampsContainer = styled.div`
   position: absolute;
   top: 0;
@@ -55,7 +58,7 @@ const FullSecondStampsContainer = styled.div`
     }
 
     &.origin {
-      transform: translate(6px, -50%);
+      transform: translate(${originOffset}px, -50%);
     }
   }
 
@@ -115,24 +118,22 @@ function drawStamps(
     unitSpaceToClippedSpace,
   } = opts
   let innerHTML = ''
+  let nextLabelStart = 0
 
   createGrid(opts, (_posInUnitSpace, isFullUnit) => {
     const posInUnitSpace = snapToGrid(_posInUnitSpace)
-    const posInClippedSpace = unitSpaceToClippedSpace(posInUnitSpace)
+    const x = unitSpaceToClippedSpace(posInUnitSpace)
+    const label = isFullUnit
+      ? sequencePositionFormatter.formatFullUnitForGrid(posInUnitSpace)
+      : sequencePositionFormatter.formatSubUnitForGrid(posInUnitSpace)
+    const width = label.length * maxCharacterWidth
+    const origin = posInUnitSpace === 0
+    const left = origin ? x + originOffset : x - width / 2
+    if (left < nextLabelStart || left + width > opts.clippedSpaceWidth) return
 
-    if (isFullUnit) {
-      innerHTML += createStampClass(
-        sequencePositionFormatter.formatFullUnitForGrid(posInUnitSpace),
-        posInClippedSpace,
-        posInUnitSpace === 0 ? 'full-unit origin' : 'full-unit',
-      )
-    } else {
-      innerHTML += createStampClass(
-        sequencePositionFormatter.formatSubUnitForGrid(posInUnitSpace),
-        posInClippedSpace,
-        'sub-unit',
-      )
-    }
+    nextLabelStart = left + width + 4
+    const type = isFullUnit ? 'full-unit' : 'sub-unit'
+    innerHTML += createStampClass(label, x, origin ? 'full-unit origin' : type)
   })
 
   fullSecondStampsContainer.innerHTML = innerHTML
