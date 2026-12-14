@@ -2903,9 +2903,7 @@ test('M16 proportional editing, GG slide and F9 subdivision use the same selecti
   expect(await saved(page)).toEqual(initial)
 })
 
-test('M16 box-select two solids and translate all vertices in one transaction', async ({
-  page,
-}) => {
+async function selectTwoSolids(page: Page) {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
   await page.evaluate(async () => {
@@ -2938,6 +2936,13 @@ test('M16 box-select two solids and translate all vertices in one transaction', 
   const press = (key: string) => page.keyboard.press(key)
   await expect(page.locator('[data-solid-tools]')).toBeVisible()
   await press('Tab')
+  return {press, initial}
+}
+
+test('M16 box-select two solids and translate all vertices in one transaction', async ({
+  page,
+}) => {
+  const {press, initial} = await selectTwoSolids(page)
   await press('1')
   await press('a')
   await expect(page.locator('.cs-selection-count')).toHaveText('16')
@@ -2957,4 +2962,115 @@ test('M16 box-select two solids and translate all vertices in one transaction', 
     .toBe(2)
   await page.evaluate(() => window.takeoverHost.api.history.undo())
   await expect.poll(() => saved(page)).toEqual(initial)
+})
+
+function solidModifiers(page: Page) {
+  return page.evaluate(() => {
+    const state = window.takeoverHost.getCommittedSceneState()
+    const objects = state.sheetsById.Scene.staticOverrides.byObject
+    return ['Left solid', 'Right solid'].map(
+      (name) => JSON.parse(String(objects[name].modelingDocument)).modifiers,
+    )
+  })
+}
+
+test('M17 multi-object subdivision, cancellation and F9 preserve one undo step per commit', async ({
+  page,
+}) => {
+  const {press, initial} = await selectTwoSolids(page)
+  const count = page.locator('.cs-selection-count')
+  const dialog = page.locator('dialog[data-mesh-edit=subdivideEdges]')
+  const openSubdivision = async () => {
+    await press('F3')
+    await page.locator('[data-command-menu] input').fill('mesh.subdivideEdges')
+    await press('Enter')
+    await expect(dialog).toHaveAttribute('data-mesh-targets', '2')
+    await expect(dialog).toHaveAttribute('data-status', 'ready')
+  }
+  await press('2')
+  await press('a')
+  await expect(count).toHaveText('24')
+  await press('g')
+  await expect(page.locator('dialog[data-gesture=G]')).toBeVisible()
+  await press('g')
+  await expect(
+    page.locator('dialog[data-mesh-edit=edgeSlide]'),
+  ).toHaveAttribute('data-mesh-targets', '2')
+  await press('Escape')
+  await expect(count).toHaveText('24')
+  await openSubdivision()
+  await press('Escape')
+  await expect(count).toHaveText('24')
+  expect(await saved(page)).toBe(initial)
+  await openSubdivision()
+  await press('2')
+  await press('Enter')
+  await expect(dialog).toHaveCount(0)
+  const effects = () => solidModifiers(page)
+  const pair = (amount: number) =>
+    Array.from({length: 2}, () => [
+      expect.objectContaining({id: 'op1', op: 'subdivideEdges', amount}),
+    ])
+  await expect.poll(effects).toEqual(pair(2))
+  const first = await saved(page)
+  await press('F9')
+  await expect(dialog).toHaveAttribute('data-adjust-last', 'op1')
+  await expect(dialog.locator('input')).toHaveValue('2')
+  await press('3')
+  await expect(dialog).toHaveAttribute('data-status', 'ready')
+  expect(await saved(page)).toBe(first)
+  await press('Enter')
+  await expect(dialog).toHaveCount(0)
+  await expect.poll(effects).toEqual(pair(3))
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toBe(first)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toBe(initial)
+})
+
+test('M17 rejected grouped deletion leaves both documents and the selection intact', async ({
+  page,
+}) => {
+  const {press, initial} = await selectTwoSolids(page)
+  await press('a')
+  const count = page.locator('.cs-selection-count')
+  await expect(count).toHaveText('12')
+  await press('Delete')
+  const dialog = page.locator('dialog[data-mesh-edit=deleteFaces]')
+  await expect(dialog).toHaveAttribute('data-mesh-targets', '2')
+  await expect(dialog).toHaveAttribute('data-status', 'invalid')
+  await press('Enter')
+  await expect(dialog).toBeVisible()
+  await press('Escape')
+  await expect(count).toHaveText('12')
+  expect(await saved(page)).toBe(initial)
+})
+
+test('M17 extrudes the visible faces of two solids with one depth and one undo', async ({
+  page,
+}) => {
+  const {press, initial} = await selectTwoSolids(page)
+  await page.mouse.click(590, 500)
+  await page.keyboard.down('Shift')
+  await page.mouse.click(850, 500)
+  await page.keyboard.up('Shift')
+  const count = page.locator('.cs-selection-count')
+  await expect(count).toHaveText('2')
+  await press('e')
+  const dialog = page.locator('dialog[data-gesture=E]')
+  await expect(dialog).toHaveAttribute('data-mesh-targets', '2')
+  for (const key of '0.2') await press(key)
+  await expect(dialog).toHaveAttribute('data-status', 'ready')
+  expect(await saved(page)).toBe(initial)
+  await press('Enter')
+  await expect(dialog).toHaveCount(0)
+  await expect
+    .poll(() => solidModifiers(page))
+    .toEqual(
+      Array.from({length: 2}, () => [
+        expect.objectContaining({kind: 'faceDetail', depth: 0.2}),
+      ]),
+    )
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toBe(initial)
 })

@@ -81,11 +81,15 @@ function authoredEdit(previous: Solid, next: Solid): LastEdit | undefined {
     return {kind: 'base', id: 'base'}
 }
 
+// Identity lives only for the current editing session. Matching operation
+// names or modifier ids do not prove that several edits were made together.
+type EditBatch = {count: number}
+
 type PreparedEdit = {
   current: () => boolean
   write: (api: ITransactionAPI) => void
   rollback: () => void
-  finish: () => void
+  finish: (batch?: EditBatch) => void
 }
 
 // No preview packet or history entry is published until every participant's
@@ -97,6 +101,8 @@ export async function changeTogether(
 ) {
   const studio = getStudioSync()
   if (!studio || !edits.length || !current()) return false
+  if (new Set(edits.map((e) => e.controller)).size !== edits.length)
+    return false
   const prepared: PreparedEdit[] = []
   let ok = false
   try {
@@ -122,7 +128,9 @@ export async function changeTogether(
       }
     }
     ok = true
-    prepared.forEach((p) => p.finish())
+    const batch =
+      exact && prepared.length > 1 ? {count: prepared.length} : undefined
+    prepared.forEach((p) => p.finish(batch))
     return true
   } finally {
     if (!ok && current())
@@ -148,7 +156,9 @@ export function bindSolid(
   let baselineDocument = ''
   let generation = 0
   let committed: Seed | undefined
-  let lastEdit: {edit: LastEdit; time: number; stamp: string} | undefined
+  let lastEdit:
+    | {edit: LastEdit; time: number; stamp: string; batch?: EditBatch}
+    | undefined
   let preview = false
   let beforeInspection: State | undefined
   // A linked tool may move without changing this object's document. Lock the
@@ -484,7 +494,7 @@ export function bindSolid(
       const rollback = () => {
         baseline = previous
       }
-      const finish = () => {
+      const finish = (batch?: EditBatch) => {
         if (exact) {
           baselineDocument = document
           committedMissing = !!links?.missing
@@ -492,7 +502,9 @@ export function bindSolid(
           rejectedStamp = undefined
           const edit =
             committed && !agentGuard && authoredEdit(committed, {shape, size})
-          lastEdit = edit ? {edit, time: at, stamp: resolvedStamp} : undefined
+          lastEdit = edit
+            ? {edit, time: at, stamp: resolvedStamp, batch}
+            : undefined
           committed = {mesh: packet, shape, size}
           beforeInspection = undefined
           previewSource = undefined
@@ -731,6 +743,7 @@ export function bindSolid(
     },
     read: () => state,
     revision: () => baseline,
+    lastBatch: () => lastEdit?.batch,
     lastEdit: () =>
       lastEdit &&
       lastEdit.time === obj.sheet.sequence.position &&

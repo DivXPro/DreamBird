@@ -55,7 +55,10 @@ export function useSolidTools(
   )
   const subscribe = useCallback(
     (notify: () => void) => {
-      const cleanups = mounts?.map((m) => m.controller.subscribe(notify))
+      const cleanups = mounts?.flatMap((m) => [
+        m.controller.subscribe(notify),
+        m.faces.subscribe(notify),
+      ])
       return () => cleanups?.forEach((fn) => fn())
     },
     [mounts],
@@ -65,10 +68,12 @@ export function useSolidTools(
     () =>
       !!mounts?.every(({controller}) => controller.read().status === 'ready'),
   )
-  const room = useSyncExternalStore(
-    subscribe,
-    () => !!mounts?.every(({controller}) => hasRoom(controller.read().shape)),
-  )
+  const selectionHasRoom = () =>
+    !!mounts?.every(
+      ({controller, faces}) =>
+        (group && !faces.read()?.pinned) || hasRoom(controller.read().shape),
+    )
+  const room = useSyncExternalStore(subscribe, selectionHasRoom)
   const faces = group?.faces ?? mount?.faces
   const mode = useSyncExternalStore(
     faces?.subscribe ?? idle,
@@ -164,6 +169,7 @@ export function useSolidTools(
   return {
     mode: gesture?.pick.mode ?? mode,
     multi: !!group,
+    members: group ? mounts : undefined,
     room,
     controller: mount!.controller,
     viewport: mount!.viewport,
@@ -176,7 +182,7 @@ export function useSolidTools(
     start,
     close: (slide?: 'vertexSlide' | 'edgeSlide') => {
       setSession(undefined)
-      if (slide && !group && faces.read()?.pinned)
+      if (slide && faces.read()?.pinned && selectionHasRoom())
         setModal({faces, request: {group: 'meshEdit', initialOp: slide}})
     },
   }

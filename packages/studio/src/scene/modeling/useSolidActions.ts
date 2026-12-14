@@ -4,11 +4,13 @@ import {patchSettings, useViewportSettings} from '../viewportSettings'
 import type {SolidTools} from './useSolidTools'
 import type {FaceSelection} from './selection'
 import type {SolidController} from './commands'
+import {lastMeshBatch} from './meshSession'
 import {addOpening} from './document'
 import {
   adjustment,
   gestureActions,
   openingActions,
+  meshEditActions,
   selectionActions,
   toolActions,
   type Action,
@@ -123,6 +125,8 @@ export function useSolidActions(tools?: SolidTools) {
         run: () =>
           patchSettings(canvas, {proportional: !settings.proportional}),
       })
+    const picks = tools.members?.map((m) => m.faces.read())
+    const participants = picks?.flatMap((p) => (p?.pinned ? [p] : []))
     actions.push(
       ...gestureActions(
         label,
@@ -130,10 +134,37 @@ export function useSolidActions(tools?: SolidTools) {
         settings.pivot === 'cursor',
         tools.room,
         tools.start,
-      ).filter(
-        (a) => !tools.multi || (!!a.gesture && 'GRS'.includes(a.gesture)),
+        participants,
       ),
     )
+    if (tools.members && picks && participants) {
+      const members = tools.members
+      const fresh = () =>
+        members.every(
+          ({controller, faces}, i) =>
+            controller.isExact() &&
+            !controller.inspecting() &&
+            faces.read() === picks[i],
+        )
+      if (tools.room) {
+        actions.push(
+          ...meshEditActions(label, participants, (request) => {
+            if (fresh()) tools.open(request)
+          }),
+        )
+      }
+      const last = lastMeshBatch(members)?.[0]
+      if (last)
+        actions.push({
+          id: 'operator.adjust',
+          chord: 'F9',
+          label: label('adjustLast'),
+          run: () => {
+            if (lastMeshBatch(members)?.[0] === last)
+              tools.open({group: 'meshEdit', initialOp: last.op, edit: last})
+          },
+        })
+    }
     if (tools.viewport && !tools.multi)
       actions.push(
         ...modelActions(label, controller, faces, tools.viewport, tools.open),

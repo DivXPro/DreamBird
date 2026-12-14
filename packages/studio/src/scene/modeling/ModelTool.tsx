@@ -14,22 +14,26 @@ import {Sketch} from './Sketch'
 import {hasRoom, type ToolRequest} from './operators'
 import {dimensions, validSize, type Shape, type Solid} from './document'
 import type {SolidController} from './commands'
+import type {Member} from './multiEdit'
 import type {FaceSelection} from './selection'
 
 export type ModelToolRequest = ToolRequest
 
 type Props = {
   request: ToolRequest
+  members?: Member[]
   viewport: Viewport
   controller: SolidController
   faces: FaceSelection
   close: () => void
 }
 
-export function ModelTool({request, faces, ...props}: Props) {
+export function ModelTool({request, faces, members, ...props}: Props) {
   switch (request.group) {
     case 'meshEdit':
-      return <MeshEdit {...props} faces={faces} {...request} />
+      return (
+        <MeshEdit {...props} members={members} faces={faces} {...request} />
+      )
     case 'knife':
       return <Knife {...props} faces={faces} />
     case 'profile':

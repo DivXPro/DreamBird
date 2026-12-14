@@ -11,6 +11,7 @@ import {
   constraintModes,
   creationActions,
   gestureActions,
+  meshEditActions,
   toolActions,
   type Action,
 } from './operators'
@@ -154,4 +155,39 @@ test('F9 stays available on a full stack and refuses a stale dialog invocation',
   revision = 'after'
   adjust.run()
   expect(open).toHaveBeenCalledTimes(1)
+})
+
+test('mesh commands check each local selection instead of adding counts across objects', () => {
+  const open = jest.fn()
+  const two = {...face, count: 2}
+  const single = meshEditActions(label, [face, two], open)
+  expect(ids(single)).toEqual(['mesh.deleteFaces'])
+  single[0].run()
+  expect(open).toHaveBeenCalledWith({
+    group: 'meshEdit',
+    initialOp: 'deleteFaces',
+  })
+  expect(ids(meshEditActions(label, [two, two], open))).toContain(
+    'mesh.dissolveFaces',
+  )
+  const vertex = {...face, mode: 'vertex' as const, anchors: [1, 2, 3]}
+  expect(ids(meshEditActions(label, [vertex, vertex], open))).not.toContain(
+    'mesh.mergeDistance',
+  )
+  expect(meshEditActions(label, [vertex, face], open)).toEqual([])
+  expect(meshEditActions(label, [], open)).toEqual([])
+  expect(meshEditActions(label, [face, {...face, count: 65}], open)).toEqual([])
+})
+
+test('group gestures intersect member choices and keep single-object tools out', () => {
+  const two = {...face, count: 2}
+  const choices = (members: (typeof face)[], room = true) =>
+    gestureActions(label, two, false, room, jest.fn(), members).map(
+      (a) => a.gesture,
+    )
+  expect(choices([face, two])).toEqual(['G', 'R', 'S', 'E', 'I'])
+  expect(choices([two, two])).toContain('F')
+  expect(choices([face, face])).toContain('H')
+  expect(choices([face, face])).not.toContain('F')
+  expect(choices([face, face], false)).toEqual([])
 })

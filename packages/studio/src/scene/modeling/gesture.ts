@@ -191,17 +191,19 @@ export function solveGesture(g: Gesture, input: GestureInput) {
     size,
     shape: appendEffect(shape, effect),
   })
-  const meshStep = (step: MeshStep): Solid => ({
+  const meshStep = (step: MeshStep) => ({
+    step,
     size,
     shape: applyMeshStep(shape, pick, refs, step),
   })
   const result = (
-    solid: Solid,
+    {step, ...solid}: Solid & {step?: MeshStep},
     value: string,
     target?: Vector2,
     statusValue = value,
   ) => ({
     solid,
+    step,
     value,
     statusValue,
     target,

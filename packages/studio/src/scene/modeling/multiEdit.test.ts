@@ -23,6 +23,7 @@ import {solveGesture} from './gesture'
 import {bindKernel, InvalidGeometry, type Packet} from './kernel'
 import {bindMesh} from './mesh'
 import {beginGroupGesture, groupEdits, groupSelection} from './multiEdit'
+import type * as MeshSession from './meshSession'
 import {ModelingRuntime} from './runtime'
 
 const picks = jest.fn()
@@ -43,6 +44,8 @@ const mockStudio = {
 const {bindSolid, changeTogether} =
   jest.requireActual<typeof Commands>('./commands')
 const {faceSelection} = jest.requireActual<typeof Selection>('./selection')
+const {meshEditSession, lastMeshBatch} =
+  jest.requireActual<typeof MeshSession>('./meshSession')
 const triangle: Packet = {
   positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]),
   normals: new Float32Array(9),
@@ -178,6 +181,16 @@ test.each(['G', 'R', 'S'] as const)(
   },
 )
 
+test('a duplicate controller cannot submit two writes for one document', async () => {
+  const {edits, evaluate} = setup()
+  evaluate.mockClear()
+  expect(await changeTogether([edits[0], edits[0]], true, () => true)).toBe(
+    false,
+  )
+  expect(evaluate).not.toHaveBeenCalled()
+  expect(mockStudio.transaction).not.toHaveBeenCalled()
+})
+
 test('all exact documents share a single undo transaction', async () => {
   const {members, edits} = setup()
   expect(await changeTogether(edits, false, () => true)).toBe(true)
@@ -302,5 +315,195 @@ test('a failed transaction restores the previous revisions and packets', async (
   members.forEach(({controller}, i) => {
     expect(controller.revision()).toBe(edits[i].revision)
     expect(controller.isExact()).toBe(true)
+  })
+})
+
+describe('M17 local topology in a shared preview session', () => {
+  const solve = bindKernel(
+    new WebAssembly.Instance(
+      new WebAssembly.Module(readFileSync(join(__dirname, 'kernel.wasm'))),
+    ),
+  )
+  const cube = solve(initialSize)
+  const frame = (fn: FrameRequestCallback) => {
+    queueMicrotask(() => fn(0))
+    return 1
+  }
+  beforeEach(() => {
+    Object.assign(globalThis, {
+      requestAnimationFrame: frame,
+      cancelAnimationFrame: jest.fn(),
+    })
+  })
+  const raf = globalThis.requestAnimationFrame
+  const caf = globalThis.cancelAnimationFrame
+  afterEach(() => {
+    Object.assign(globalThis, {
+      requestAnimationFrame: raf,
+      cancelAnimationFrame: caf,
+    })
+  })
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+  function pick(
+    mode: 'face' | 'vertex' | 'edge',
+    left: number[],
+    right: number[],
+  ) {
+    const result = setup(cube)
+    const {group, evaluate} = result
+    evaluate.mockImplementation(async (_, size, _draft, shape) =>
+      solve(size, shape),
+    )
+    group.faces.toggle(mode)
+    picks.mockReturnValueOnce(left).mockReturnValueOnce(right)
+    group.faces.pick(gl, scene, camera, rect, 'replace')
+    return result
+  }
+  test.each(['E', 'I', 'B', 'V', 'T', 'L', 'H'] as const)(
+    '%s reuses the numeric step with per-object topology in the Rust kernel',
+    (tool) => {
+      const face = 'EIH'.includes(tool)
+      const {members, group} = pick(face ? 'face' : 'edge', [1], [face ? 5 : 2])
+      const canvas = {
+        getBoundingClientRect: () => ({...rect, width: 800, height: 600}),
+      } as HTMLCanvasElement
+      const g = beginGroupGesture(tool, members, group, canvas, camera)!
+      const {solid, step} = solveGesture(g, {
+        digits: tool === 'L' ? '50' : '0.08',
+        cursor: new Vector2(),
+        snap: false,
+        fine: false,
+      })
+      const results = groupEdits(g, solid, step)
+      expect(results).toHaveLength(2)
+      expect(g.members![0].refs.anchors).not.toEqual(g.members![1].refs.anchors)
+      for (const [i, item] of results.entries()) {
+        const shape = decode(encode(item.solid.shape))!
+        expect(shape.effects![0]).toMatchObject(g.members![i].refs)
+        expect(solve(initialSize, shape).indices.length).toBeGreaterThan(0)
+      }
+    },
+  )
+  test('disjoint local face ids and origins survive serialization and kernel replay', async () => {
+    const {members, group} = pick('face', [1], [5])
+    const parts = members.map((m) => m.faces.read()!.parts!.flat())
+    expect(parts[0]).not.toEqual(parts[1])
+    const edit = meshEditSession(
+      members,
+      'deleteFaces',
+      undefined,
+      jest.fn(),
+      jest.fn(),
+    )
+    group.faces.stop()
+    edit.preview({})
+    edit.commit()
+    await settle()
+    expect(mockStudio.transaction).toHaveBeenCalledTimes(1)
+    members.forEach(({controller}, i) => {
+      const shape = decode(controller.object.value.modelingDocument)!
+      expect(shape.effects![0]).toMatchObject({
+        op: 'deleteFaces',
+        anchors: parts[i],
+        parts: [4],
+      })
+      expect(solve(initialSize, shape).indices).toHaveLength(30)
+    })
+  })
+  test('unpicked peers keep their packets, documents and history', async () => {
+    const {members} = pick('vertex', [], [2])
+    const edit = meshEditSession(
+      members,
+      'vertexSlide',
+      undefined,
+      jest.fn(),
+      jest.fn(),
+    )
+    expect(edit.count).toBe(1)
+    members[0].apply.mockClear()
+    edit.preview({amount: 0.25})
+    edit.commit()
+    await settle()
+    expect(mockStudio.transaction).toHaveBeenCalledTimes(1)
+    expect(members[0].controller.object.value.modelingDocument).toBe(
+      encode(box),
+    )
+    expect(members[0].apply).not.toHaveBeenCalled()
+    expect(members[1].controller.lastEdit()).toMatchObject({op: 'vertexSlide'})
+    expect(lastMeshBatch(members)).toBeUndefined()
+  })
+  test('one invalid mesh rolls back the entire preview', async () => {
+    const {members} = pick('face', [1], [1, 3, 5, 7, 9, 11])
+    members[1].faces.select('all')
+    const report = jest.fn()
+    const edit = meshEditSession(
+      members,
+      'deleteFaces',
+      undefined,
+      jest.fn(),
+      report,
+    )
+    edit.preview({})
+    edit.commit()
+    await settle()
+    expect(report).toHaveBeenLastCalledWith('invalid')
+    expect(mockStudio.transaction).not.toHaveBeenCalled()
+    expect(members.every((m) => m.controller.isExact())).toBe(true)
+  })
+  test('F9 only couples edits committed together, regardless of selection order', async () => {
+    const {members} = pick('edge', [1], [2])
+    const edit = meshEditSession(
+      members,
+      'subdivideEdges',
+      undefined,
+      jest.fn(),
+      jest.fn(),
+    )
+    edit.preview({amount: 2})
+    edit.commit()
+    await settle()
+    const previous = lastMeshBatch([...members].reverse())!
+    expect(previous.map((e) => e.amount)).toEqual([2, 2])
+    const another = pick('edge', [1], [2])
+    const otherEdit = meshEditSession(
+      another.members,
+      'subdivideEdges',
+      undefined,
+      jest.fn(),
+      jest.fn(),
+    )
+    otherEdit.preview({amount: 2})
+    otherEdit.commit()
+    await settle()
+    expect(lastMeshBatch([members[0], another.members[1]])).toBeUndefined()
+    expect(lastMeshBatch([members[0]])).toBeUndefined()
+  })
+  test('timeline changes during confirmation also release the still-current peers', async () => {
+    const {members, evaluate} = pick('edge', [1], [2])
+    const close = jest.fn()
+    const session = meshEditSession(
+      members,
+      'subdivideEdges',
+      undefined,
+      close,
+      jest.fn(),
+    )
+    session.preview({amount: 2})
+    await settle()
+    let finish!: (packet: Packet) => void
+    evaluate.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        }),
+    )
+    session.commit()
+    await settle()
+    members[0].controller.object.sheet.sequence.position = 1
+    finish(cube)
+    await settle()
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(mockStudio.transaction).not.toHaveBeenCalled()
+    expect(members.every((m) => m.controller.isExact())).toBe(true)
   })
 })

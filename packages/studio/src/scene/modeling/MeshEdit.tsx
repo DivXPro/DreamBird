@@ -3,23 +3,24 @@ import {createPortal} from 'react-dom'
 import {useT} from '@dreamerbird/studio/i18n'
 import {editNumber} from '../viewportKeymap'
 import {cancelOnRightClick} from './modalInput'
-import {appendEffect, edgeEdit, faceEdit, type MeshEditEffect} from './document'
+import type {Member} from './multiEdit'
 import type {ToolRequest} from './operators'
 import type {FaceSelection} from './selection'
 import type {Viewport} from './DirectEdit'
 import type {SolidController} from './commands'
-import {topologyOf} from './mesh'
-import {referenceSelection} from './references'
-import {useToolPreview} from './useToolPreview'
+import {meshEditSession} from './meshSession'
+import type {ToolStatus} from './useToolPreview'
 
 export function MeshEdit({
   controller,
+  members,
   faces,
   viewport,
   initialOp: op,
   edit,
   close,
 }: Extract<ToolRequest, {group: 'meshEdit'}> & {
+  members?: Member[]
   controller: SolidController
   faces: FaceSelection
   viewport: Viewport
@@ -27,8 +28,25 @@ export function MeshEdit({
 }) {
   const t = useT()
   const ref = useRef<HTMLDialogElement>(null)
-  const {preview, commit, cancel, status, initial, revision, frozen} =
-    useToolPreview(controller, close)
+  const closeRef = useRef(close)
+  closeRef.current = close
+  const [status, report] = useState<ToolStatus>('idle')
+  const [source] = useState(() => {
+    const group = members ?? [{controller, faces}]
+    return {
+      group,
+      mode: faces.read()?.mode,
+      restore: faces.snapshot(),
+      session: meshEditSession(
+        group,
+        op,
+        edit,
+        () => closeRef.current(),
+        report,
+      ),
+    }
+  })
+  const {preview, commit, cancel, frozen} = source.session
   const slide = op === 'vertexSlide' || op === 'edgeSlide'
   const cuts = op === 'subdivideEdges'
   const distance = op === 'mergeDistance'
@@ -36,55 +54,32 @@ export function MeshEdit({
     String(edit?.amount ?? (cuts ? 1 : distance ? 0.001 : slide ? 0.25 : '')),
   )
   const typed = useRef('')
-  const [source] = useState(() => {
-    const pick = faces.read()
-    const parts = pick?.parts ?? []
-    const anchors =
-      edgeEdit(op) || faceEdit(op) ? parts.flat() : pick?.anchors ?? []
-    const effect: MeshEditEffect = edit ?? {
-      kind: 'meshEdit',
-      op,
-      ...referenceSelection(topologyOf(viewport.mesh.geometry), anchors),
-      ...(faceEdit(op) ? {parts: parts.map((p) => p.length / 3)} : {}),
-    }
-    return {
-      effect,
-      restore: faces.snapshot(),
-      stamp: controller.linkStamp(),
-      time: controller.object.sheet.sequence.position,
-    }
-  })
   function update(next: string) {
     if (frozen()) return
     set(next)
-    const effect =
-      slide || cuts || distance
-        ? {...source.effect, amount: Number(next)}
-        : source.effect
-    const shape = edit
-      ? {
-          ...initial.shape,
-          effects: initial.shape.effects?.map((e) =>
-            e.id === edit.id ? {...edit, ...effect} : e,
-          ),
-        }
-      : appendEffect(initial.shape, effect)
-    preview({...initial, shape})
+    preview(slide || cuts || distance ? {amount: Number(next)} : {})
   }
   useLayoutEffect(() => {
     const el = ref.current!
+    const session = source.session
+    session.activate()
+    const unsubscribe = session.subscribe()
+    window.addEventListener('blur', cancel)
     el.showModal()
     el.focus()
     faces.stop()
     update(value)
     return () => {
+      window.removeEventListener('blur', cancel)
+      unsubscribe()
+      session.dispose()
       el.close()
       faces.stop()
-      const current =
-        controller.revision() === revision &&
-        controller.linkStamp() === source.stamp &&
-        controller.object.sheet.sequence.position === source.time
-      if (current && controller.isExact()) source.restore()
+      if (source.group.every((m) => m.controller.isExact())) {
+        if (session.current()) source.restore()
+        else if (members && source.mode && session.committed())
+          faces.toggle(source.mode)
+      }
     }
   }, [])
   useLayoutEffect(() => {
@@ -99,6 +94,7 @@ export function MeshEdit({
       ref={ref}
       className="cs-gesture cs-operator-menu cs-operator-adjust"
       data-mesh-edit={op}
+      data-mesh-targets={source.session.count}
       data-status={status}
       data-adjust-last={edit?.id}
       aria-label={label}
@@ -167,7 +163,10 @@ export function MeshEdit({
       }}
     >
       <div style={{display: 'grid', gap: 8, padding: 8, minWidth: 210}}>
-        <strong>{label}</strong>
+        <strong>
+          {label}
+          {members && ' × ' + source.session.count}
+        </strong>
         {(slide || distance || cuts) && (
           <label>
             {t(

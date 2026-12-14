@@ -4,9 +4,10 @@ import {appendEffect, type Solid} from './document'
 import {beginGesture, centroid, type Gesture} from './gesture'
 import type {FaceSelection} from './selection'
 import type {SolidController} from './commands'
-import type {Tool} from './operators'
+import {groupStepTools, type Tool} from './operators'
+import {applyMeshStep, type MeshStep} from './meshStep'
 
-type Member = {controller: SolidController; faces: FaceSelection}
+export type Member = {controller: SolidController; faces: FaceSelection}
 export type MeshGesture = Gesture & {members?: Gesture[]}
 
 // A shared picker owns mode and focus only. Each mesh keeps its own feature IDs,
@@ -97,14 +98,15 @@ export function beginGroupGesture(
   camera: Camera,
   mouse?: Vector2,
 ): MeshGesture | undefined {
-  if (!'GRS'.includes(tool)) return
+  const transform = 'GRS'.includes(tool)
+  if (!transform && !groupStepTools.some((t) => t === tool)) return
   const selected = members.filter((m) => m.faces.read()?.pinned)
   if (!selected.length) return
   const index = selected.findIndex((m) => m.faces === group.active())
   if (index > 0) selected.unshift(...selected.splice(index, 1))
   const {pivot, cursor} = readSettings(canvas)
   let shared: Vector3 | undefined
-  if (selected.length > 1) {
+  if (transform && selected.length > 1) {
     let weight = 0
     shared = new Vector3()
     for (const {faces} of selected) {
@@ -149,11 +151,20 @@ export function beginGroupGesture(
 
 // Solve the drag once (including snapping). Conjugate that same transform into
 // every other mesh's frozen local frame, retaining its own topology references.
-export function groupEdits(g: MeshGesture, primary: Solid) {
+export function groupEdits(g: MeshGesture, primary: Solid, step?: MeshStep) {
   const effect = primary.shape.effects!.at(-1)!
   return g.members!.map(
-    ({controller, revision, refs, shape, size, origin, basis}, i) => {
+    ({controller, revision, refs, shape, size, origin, basis, pick}, i) => {
       if (!i) return {controller, revision, solid: primary}
+      // Repeat the numeric operation, never the primary mesh's anchors,
+      // face partitions, effect id or active pivot.
+      if (step && step.tool !== 'G') {
+        return {
+          controller,
+          revision,
+          solid: {size, shape: applyMeshStep(shape, pick, refs, step)},
+        }
+      }
       if (
         effect.kind !== 'move' &&
         effect.kind !== 'rotate' &&

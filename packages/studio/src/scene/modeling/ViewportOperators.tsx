@@ -146,6 +146,7 @@ export function ViewportOperators({
       <ModelTool
         request={request}
         faces={tools.faces}
+        members={tools.members}
         controller={tools.controller}
         viewport={viewport}
         close={() => tools.open()}

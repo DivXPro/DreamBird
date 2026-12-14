@@ -6,7 +6,7 @@ export const required = [
   ...['modeling.e2e.ts', 'modeling-http.e2e.ts', 'modeling-frames.e2e.ts'].map(
     (file) => [file, 'M4 '],
   ),
-  ...['M5 ', 'M6 ', 'M13 ', 'M14 ', 'M15 ', 'M16 '].map((title) => [
+  ...['M5 ', 'M6 ', 'M13 ', 'M14 ', 'M15 ', 'M16 ', 'M17 '].map((title) => [
     'modeling.e2e.ts',
     title,
   ]),
@@ -25,7 +25,7 @@ export function check(report, listed = false) {
         ([f, title]) => f === file && spec.title.startsWith(title),
       )
       const milestone =
-        /^M(?:[4-9]|1[0-6]) /.test(spec.title) && file.startsWith('modeling')
+        /^M(?:[4-9]|1[0-7]) /.test(spec.title) && file.startsWith('modeling')
       if (index < 0 && !milestone) continue
       for (const test of spec.tests ?? []) {
         if (test.projectName !== 'chromium') continue

@@ -7,7 +7,6 @@ import {operator} from './operators'
 import {previewSession, toolSession, type ToolStatus} from './useToolPreview'
 import {changeTogether} from './commands'
 import {groupEdits, type MeshGesture} from './multiEdit'
-import type {Solid} from './document'
 import {useT} from '@dreamerbird/studio/i18n'
 import {
   axes,
@@ -115,14 +114,14 @@ export function GestureDialog({
       : toolSession(controller, finish, progress)
     const session =
       single ??
-      previewSession<Solid>(
+      previewSession<ReturnType<typeof solveGesture>>(
         current,
         () => {
           for (const m of members)
             if (m.controller.revision() === m.revision) m.controller.cancel()
         },
-        (solid, exact, active) =>
-          changeTogether(groupEdits(g, solid), exact, active),
+        ({solid, step}, exact, active) =>
+          changeTogether(groupEdits(g, solid, step), exact, active),
         finish,
         progress,
         true,
@@ -139,7 +138,8 @@ export function GestureDialog({
       const invalid =
         (next.digits && !Number.isFinite(Number(next.digits))) ||
         (tool === 'P' && solid.shape === g.shape)
-      session.preview(invalid ? undefined : solid)
+      if ('check' in session) session.preview(invalid ? undefined : solid)
+      else session.preview(invalid ? undefined : solved)
     }
     const fixed = 'TJF'.includes(tool)
     function adjust(step: number) {
@@ -210,7 +210,6 @@ export function GestureDialog({
       else if (
         name === 'G' &&
         tool === 'G' &&
-        !g.members &&
         !e.repeat &&
         !session.frozen() &&
         g.pick.mode !== 'face'
@@ -314,6 +313,7 @@ export function GestureDialog({
       className="cs-sketch cs-gesture"
       data-viewport
       data-gesture={tool}
+      data-mesh-targets={g.members?.length}
       data-status={status}
       aria-label={label}
       ref={dialog}

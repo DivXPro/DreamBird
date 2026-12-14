@@ -1,3 +1,4 @@
+import type {MeshStep} from './meshStep'
 import {transformOperators} from '../viewportKeymap'
 import type {FaceSelection} from './selection'
 import {bevelStart} from './kernel'
@@ -209,14 +210,41 @@ export function selectionActions(label: Label, faces: FaceSelection): Action[] {
   ]
 }
 
+// Exclude operations with a single object's construction plane or base
+// dimensions. A local mesh step can be applied once per selected mesh.
+export const groupStepTools: readonly Exclude<MeshStep['tool'], 'G'>[] = [
+  'E',
+  'I',
+  'B',
+  'V',
+  'T',
+  'L',
+  'H',
+  'F',
+  'J',
+]
+
 export function gestureActions(
   label: Label,
   pick: Pick | null,
   cursorPivot: boolean,
   room: boolean,
   start: (tool: Tool) => void,
+  members?: Pick[],
 ): Action[] {
-  return toolsFor(pick, cursorPivot, room).map((tool) => ({
+  let tools = toolsFor(pick, cursorPivot, room)
+  if (members) {
+    tools = tools.filter((t) => 'GRS'.includes(t))
+    if (members.length && room) {
+      const choices = members.map((p) => toolsFor(p))
+      tools.push(
+        ...groupStepTools.filter((t) =>
+          choices.every((list) => list.includes(t)),
+        ),
+      )
+    }
+  }
+  return tools.map((tool) => ({
     ...operator(tool),
     gesture: tool,
     label: label(operator(tool).label),
@@ -246,6 +274,52 @@ export function hasRoom(shape: Shape) {
   return (shape.effects?.length ?? 0) < maxEffects
 }
 
+// Each member must qualify on its own. Two isolated faces on different
+// meshes cannot be dissolved together, even though the toolbar count is two.
+export function meshEditActions(
+  label: Label,
+  picks: Pick[],
+  open: (request: Extract<ToolRequest, {group: 'meshEdit'}>) => void,
+): Action[] {
+  if (
+    !picks.length ||
+    !picks.every(
+      (p) => p.mode === picks[0].mode && p.pinned && p.anchors?.length,
+    )
+  )
+    return []
+  const actions: Action[] = []
+  const edit = (initialOp: MeshEditOp, chord?: string) =>
+    actions.push({
+      id: 'mesh.' + initialOp,
+      label: label(initialOp),
+      chord,
+      run: () => open({group: 'meshEdit', initialOp}),
+    })
+  const {mode} = picks[0]
+  if (mode === 'face') {
+    if (picks.every((p) => p.count! <= 64)) {
+      edit('deleteFaces', 'X')
+      if (picks.every((p) => p.count! >= 2)) edit('dissolveFaces', 'Ctrl+X')
+    }
+  } else {
+    if (mode === 'edge') {
+      edit('deleteEdges', 'X')
+      edit('dissolveEdges', 'Ctrl+X')
+      edit('subdivideEdges')
+      edit('edgeSlide')
+    } else {
+      edit('deleteVertices', 'X')
+      edit('dissolveVertices', 'Ctrl+X')
+      edit('vertexSlide', 'Shift+V')
+    }
+    edit('fill', 'F')
+    edit('gridFill')
+    if (picks.every((p) => p.anchors!.length >= 6)) edit('mergeDistance')
+  }
+  return actions
+}
+
 export function toolActions(
   label: Label,
   shape: Shape,
@@ -268,35 +342,7 @@ export function toolActions(
       chord: 'K',
       run: () => open({group: 'knife'}),
     })
-    const edit = (initialOp: MeshEditOp, chord?: string) =>
-      actions.push({
-        id: 'mesh.' + initialOp,
-        label: label(initialOp),
-        chord,
-        run: () => open({group: 'meshEdit', initialOp}),
-      })
-    if (pick.pinned && pick.anchors?.length) {
-      if (pick.mode === 'face') {
-        if (pick.count! <= 64) {
-          edit('deleteFaces', 'X')
-          if (pick.count! >= 2) edit('dissolveFaces', 'Ctrl+X')
-        }
-      } else {
-        if (pick.mode === 'edge') {
-          edit('deleteEdges', 'X')
-          edit('dissolveEdges', 'Ctrl+X')
-          edit('subdivideEdges')
-          edit('edgeSlide')
-        } else {
-          edit('deleteVertices', 'X')
-          edit('dissolveVertices', 'Ctrl+X')
-          edit('vertexSlide', 'Shift+V')
-        }
-        edit('fill', 'F')
-        edit('gridFill')
-        if (pick.anchors.length >= 6) edit('mergeDistance')
-      }
-    }
+    actions.push(...meshEditActions(label, [pick], open))
   }
   for (const group of groupTools)
     add('tools.' + group, label('recipeGroup.' + group), {group})
