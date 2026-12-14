@@ -1,0 +1,234 @@
+use super::{features::render_groups, normal, regions::id, Mesh, MAX_TRIANGLES, V};
+use std::collections::BTreeSet;
+
+pub(super) fn transform(input: &[V], labels: &[usize], tool: &[V], op: u32) -> Option<Mesh> {
+    let (&[axis, amount, 0.], anchors) = tool.split_last()? else {
+        return None;
+    };
+    let axis = id(axis)?;
+    if anchors.len() < 2
+        || !amount.is_finite()
+        || (op == 23 && (axis > 2 || amount.abs() > 360. || amount % 360. == 0.))
+        || (op == 24 && (axis > 3 || !(0.001..=10000.).contains(&amount) || amount == 1.))
+    {
+        return None;
+    }
+    let key = |p: &V| p.map(|x| (x + 0.).to_bits());
+    let selected: BTreeSet<_> = anchors.iter().map(key).collect();
+    if selected.len() != anchors.len() {
+        return None;
+    }
+    let mut missing = selected.clone();
+    let center: V =
+        std::array::from_fn(|k| anchors.iter().map(|p| p[k]).sum::<f64>() / anchors.len() as f64);
+    let (s, c) = amount.to_radians().sin_cos();
+    let mut output = input.to_vec();
+    let mut changed = false;
+    for (old, new) in input
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(output.as_chunks_mut::<3>().0.iter_mut())
+    {
+        let mut count = 0;
+        for p in new.iter_mut() {
+            let k = key(p);
+            if !selected.contains(&k) {
+                continue;
+            }
+            count += 1;
+            missing.remove(&k);
+            let original = *p;
+            if op == 23 {
+                let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+                let (x, y) = (p[u] - center[u], p[v] - center[v]);
+                p[u] = center[u] + (x * c - y * s);
+                p[v] = center[v] + (x * s + y * c);
+            } else {
+                for i in 0..3 {
+                    if axis == 3 || axis == i {
+                        p[i] = center[i] + (p[i] - center[i]) * amount;
+                    }
+                }
+            }
+            *p = p.map(|x| (x as f32) as f64);
+            changed |= *p != original;
+        }
+        // A complete face can rotate past 90 degrees. A partially constrained
+        // triangle must not fold over its stationary neighbours.
+        if count != 3 && normal(old).dot(normal(new)) <= 0. {
+            return None;
+        }
+    }
+    if !changed || !missing.is_empty() {
+        return None;
+    }
+    render_groups(&mut output, labels)
+}
+
+// Split triangles on both sides, keeping the solid closed. Compute each
+// shared intersection in increasing axis order so both triangles get the
+// same rounded point even when traversing their common edge in reverse.
+pub(super) fn cut(input: &[V], labels: &[usize], tool: &[V]) -> Option<Mesh> {
+    let &[[axis, distance, 0.]] = tool else {
+        return None;
+    };
+    let k = id(axis)?;
+    if k > 2 || !(-100000.0..=100000.).contains(&distance) {
+        return None;
+    }
+    let d = distance as f32 as f64;
+    let mut output = Vec::new();
+    let mut groups = Vec::new();
+    let mut crossed = false;
+    for (triangle, &label) in input.as_chunks::<3>().0.iter().zip(labels) {
+        let low = triangle.iter().any(|p| p[k] < d);
+        let high = triangle.iter().any(|p| p[k] > d);
+        if !low || !high {
+            output.extend_from_slice(triangle);
+            groups.push((label, high));
+            continue;
+        }
+        crossed = true;
+        for upper in [false, true] {
+            let mut polygon = Vec::with_capacity(4);
+            for j in 0..3 {
+                let a = triangle[j];
+                let b = triangle[(j + 1) % 3];
+                if a[k] == d || (a[k] > d) == upper {
+                    polygon.push(a)
+                }
+                let (l, h) = if a[k] < b[k] { (a, b) } else { (b, a) };
+                if l[k] < d && d < h[k] {
+                    let t = (d - l[k]) / (h[k] - l[k]);
+                    let mut p: V = std::array::from_fn(|i| l[i] + (h[i] - l[i]) * t);
+                    p[k] = d;
+                    polygon.push(p);
+                }
+            }
+            for i in 2..polygon.len() {
+                output.extend([polygon[0], polygon[i - 1], polygon[i]]);
+                groups.push((label, upper));
+            }
+        }
+        if groups.len() > MAX_TRIANGLES {
+            return None;
+        }
+    }
+    if !crossed || groups.len() > MAX_TRIANGLES {
+        return None;
+    }
+    // A cut cannot bend a patch. Flood by source and side across welded
+    // edges, independent of rounded normals. A concave patch may split
+    // into multiple disconnected islands on the same side of the plane.
+    let mut mesh = super::manifold(&mut output)?;
+    mesh.coplanar.fill(-1);
+    let mut stack = Vec::new();
+    for root in 0..mesh.nf {
+        if mesh.coplanar[root] >= 0 {
+            continue;
+        }
+        let group = groups[mesh.original_idx[root]];
+        mesh.coplanar[root] = root as i32;
+        stack.push(root);
+        while let Some(i) = stack.pop() {
+            for edge in &mesh.hs[3 * i..3 * i + 3] {
+                let j = edge.pair / 3;
+                if mesh.coplanar[j] < 0 && groups[mesh.original_idx[j]] == group {
+                    mesh.coplanar[j] = root as i32;
+                    stack.push(j);
+                }
+            }
+        }
+    }
+    super::render(mesh)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn cube() -> (Vec<V>, Vec<usize>) {
+        let m = crate::extrude_rectangle(1., 1., 1.).unwrap();
+        (
+            m.indices
+                .into_iter()
+                .flatten()
+                .map(|i| m.positions[i as usize].map(f64::from))
+                .collect(),
+            m.triangle_to_face.into_iter().map(|v| v as usize).collect(),
+        )
+    }
+    #[test]
+    fn transform_welds_and_rejects_stale_or_collapsed_selection() {
+        let (input, labels) = cube();
+        let mut tool = Vec::new();
+        for &p in &input {
+            if !tool.contains(&p) {
+                tool.push(p)
+            }
+        }
+        tool.push([1., 180., 0.]);
+        assert!(transform(&input, &labels, &tool, 23).is_some());
+        *tool.last_mut().unwrap() = [3., 2., 0.];
+        assert!(transform(&input, &labels, &tool, 24).is_some());
+        tool[0][0] = 123.;
+        assert!(transform(&input, &labels, &tool, 24).is_none());
+        assert!(transform(&input, &labels, &[[0., 0., 0.]], 23).is_none());
+    }
+    #[test]
+    fn cutting_a_u_separates_disconnected_arms_on_each_cap() {
+        let points = [
+            [-2., -2.],
+            [2., -2.],
+            [2., 2.],
+            [1., 2.],
+            [1., -1.],
+            [-1., -1.],
+            [-1., 2.],
+            [-2., 2.],
+        ];
+        let source = crate::solid::extrude_profile(&points, 1.).unwrap();
+        let input: Vec<_> = source
+            .indices
+            .iter()
+            .flatten()
+            .map(|&i| source.positions[i as usize].map(f64::from))
+            .collect();
+        let labels: Vec<_> = source.faces.iter().map(|&id| id as usize).collect();
+        let m = cut(&input, &labels, &[[2., 0., 0.]]).unwrap();
+        assert_eq!(m.faces.iter().collect::<BTreeSet<_>>().len(), 18);
+        for y in [0., 1.] {
+            let arms: BTreeSet<_> = m
+                .positions
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .zip(&m.faces)
+                .filter(|(tri, _)| tri.iter().all(|p| p[1] == y && p[2] >= 0.))
+                .map(|(_, face)| *face)
+                .collect();
+            assert_eq!(arms.len(), 2);
+        }
+    }
+    #[test]
+    fn cut_preserves_volume_and_authored_seams() {
+        let (input, labels) = cube();
+        for x in [-0.25, 0., 0.123] {
+            let m = cut(&input, &labels, &[[0., x, 0.]]).unwrap();
+            assert_eq!(m.faces.iter().collect::<BTreeSet<_>>().len(), 10);
+            let volume: f64 = m
+                .positions
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|t| {
+                    let tri: Vec<V> = t.iter().map(|p| p.map(f64::from)).collect();
+                    normal(&tri).dot(super::super::point(tri[0])) / 6.
+                })
+                .sum();
+            assert!((volume - 1.).abs() < 1e-6);
+        }
+        assert!(cut(&input, &labels, &[[1., 1., 0.]]).is_none());
+        assert!(cut(&input, &labels, &[[4., 0., 0.]]).is_none());
+    }
+}

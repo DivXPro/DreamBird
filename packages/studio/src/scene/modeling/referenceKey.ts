@@ -12,7 +12,13 @@ export function validReference(key: string, maxDepth: number): boolean {
     const [id, kind, ...args] = part.split(':')
     if (!/^op[1-9][0-9]{0,8}$/.test(id) || seen.has(id)) return false
     seen.add(id)
-    if (kind === 'move' || kind === 'split' || kind === 'mid')
+    if (
+      kind === 'rotate' ||
+      kind === 'scale' ||
+      kind === 'move' ||
+      kind === 'split' ||
+      kind === 'mid'
+    )
       return !args.length
     if (!args.every((x) => /^(0|[1-9][0-9]{0,3})$/.test(x))) return false
     const [index, levels, slot] = args.map(Number)

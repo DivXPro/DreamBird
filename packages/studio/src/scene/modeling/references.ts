@@ -107,17 +107,39 @@ function repeat(input: Vertices, step: Repeat) {
 
 function edit(
   input: Vertices,
-  step: Extract<Effect, {kind: 'move' | 'split'}>,
+  step: Extract<Effect, {kind: 'move' | 'rotate' | 'scale' | 'split'}>,
 ) {
   const vertices: Vertices = new Map()
   if (!step.refs || !step.refs.every((key) => input.has(key))) return vertices
   const selected = new Set(step.refs)
+  const center = [0, 1, 2].map(
+    (i) =>
+      step.refs!.reduce((n, key) => n + input.get(key)![i], 0) / selected.size,
+  )
   for (const [key, p] of input) {
-    const q =
-      step.kind === 'move' && selected.has(key)
-        ? p.map((x, i) => Math.fround(x + step.delta[i]))
-        : p
-    vertices.set(`${key}/${step.id}:${step.kind}`, q)
+    const q = [...p]
+    if (selected.has(key)) {
+      if (step.kind === 'move')
+        p.forEach((x, i) => {
+          q[i] = x + step.delta[i]
+        })
+      if (step.kind === 'scale')
+        p.forEach((x, i) => {
+          if (step.axis === 'XYZ' || step.axis === 'XYZ'[i])
+            q[i] = center[i] + (x - center[i]) * step.factor
+        })
+      if (step.kind === 'rotate') {
+        const axis = 'XYZ'.indexOf(step.axis)
+        const u = (axis + 1) % 3,
+          v = (axis + 2) % 3
+        const a = step.angle * (Math.PI / 180)
+        const x = p[u] - center[u],
+          y = p[v] - center[v]
+        q[u] = center[u] + (x * Math.cos(a) - y * Math.sin(a))
+        q[v] = center[v] + (x * Math.sin(a) + y * Math.cos(a))
+      }
+    }
+    vertices.set(`${key}/${step.id}:${step.kind}`, q.map(Math.fround))
   }
   if (step.kind === 'split' && selected.size === 2) {
     const [a, b] = [...selected].sort()
@@ -155,7 +177,12 @@ export function constructionVertices(
       step.kind === 'radialArray'
     )
       vertices = repeat(vertices, step)
-    else if (step.kind === 'move' || step.kind === 'split')
+    else if (
+      step.kind === 'rotate' ||
+      step.kind === 'scale' ||
+      step.kind === 'move' ||
+      step.kind === 'split'
+    )
       vertices = edit(vertices, step)
     else return new Map<string, number[]>()
   }

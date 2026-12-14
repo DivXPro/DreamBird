@@ -142,3 +142,62 @@
   flex: 1;
   min-width: 150px;
 }
+
+.cs-solid-actions {
+  color: var(--cs-theme-text, #e6e8eb);
+  background: var(--cs-theme-surface, #181a1d);
+  font: inherit;
+  border: 1px solid var(--cs-theme-border, #373b3d);
+  border-radius: 5px;
+  padding: 4px;
+  max-width: clamp(78px, 9vw, 136px);
+}
+.cs-gesture output {
+  color: var(--theatre-accent, #85dfc2);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.cs-gesture .cs-sketch-tools {
+  margin-bottom: 4px;
+}
+.cs-gesture svg {
+  cursor: crosshair;
+}
+.cs-gesture .cs-sketch-tools button {
+  appearance: none;
+  padding: 4px 9px;
+  font: inherit;
+  border-radius: 5px;
+  border: 1px solid var(--cs-theme-border, #485152);
+  cursor: pointer;
+  color: inherit;
+  background: var(--cs-theme-input-background, #272b2e);
+}
+.cs-gesture .cs-sketch-tools button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.cs-gesture .cs-sketch-tools button[aria-pressed='true'] {
+  border-color: var(--theatre-accent, #85dfc2);
+  color: var(--theatre-accent, #85dfc2);
+}
+.cs-gesture .cs-sketch-tools button[data-primary] {
+  margin-left: auto;
+  color: #142125;
+  background: var(--theatre-accent, #85dfc2);
+}
+.cs-gesture .cs-sketch-tools strong {
+  flex: none;
+}
+[data-modifier][data-current] {
+  background: color-mix(
+    in srgb,
+    var(--theatre-accent, #85dfc2) 12%,
+    transparent
+  );
+  border-inline-start: 2px solid var(--theatre-accent, #85dfc2);
+}
+[data-modifier][data-failed] {
+  color: var(--theatre-ui-danger, #ff9675);
+  border-inline-start: 2px solid currentColor;
+}

@@ -1,5 +1,6 @@
 //! Flat triangle streams at the ABI boundary. Weld UV/normal seams before
 //! building half-edges. All final checks run at render (f32) precision.
+mod edit;
 mod features;
 mod fillet;
 mod patterns;
@@ -108,6 +109,7 @@ fn render(m: Manifold) -> Option<Mesh> {
 /// 11–13 repeat a mesh. 14–20 generate from a footprint without a mesh:
 /// polyline sweep, loft, cubic sweep, circular sweep, revolve, NURBS and composite sweep.
 /// 21 hollows a solid through one face. 22 rounds selected edges.
+/// 23 rotates, 24 scales around selected vertices' mean, 25 cuts by local plane.
 pub fn modify(a: &mut [V], b: &mut [V], op: u32) -> Option<Mesh> {
     if op == 18 && a.is_empty() {
         return revolve::generate(b);
@@ -126,6 +128,8 @@ pub fn modify(a: &mut [V], b: &mut [V], op: u32) -> Option<Mesh> {
         .collect::<Option<_>>()?;
     let mut groups = Vec::new();
     let mut result = match op {
+        23 | 24 => return edit::transform(a, &labels, b, op),
+        25 => return edit::cut(a, &labels, b),
         21 => return shell::shell(&m, &labels, b),
         22 => return fillet::fillet(&m, &labels, b),
         7..=10 => return regions::modify(&m, &labels, b, op),

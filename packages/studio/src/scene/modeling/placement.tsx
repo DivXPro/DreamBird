@@ -75,7 +75,7 @@ export function useSolidBinding(
       if (status !== 'ready') faces.stop()
       if (
         status === 'unsupported' ||
-        (status === 'failed' && !mesh.geometry.getAttribute('position'))
+        (status === 'failed' && !controller.packet())
       ) {
         const size = obj.value.modelingParams
         const {

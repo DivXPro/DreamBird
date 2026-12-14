@@ -1739,3 +1739,284 @@ test('M5 box selects visible solid features and keeps the object active', async 
     'true',
   )
 })
+
+test('M5 gestures preview, cancel, transform, cut and replay with one undo each', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  const initial = await saved(page)
+  const op = page.locator('[data-modifier=op1]')
+  const modal = page.locator('dialog[data-gesture]')
+  const press = (key: string) => page.keyboard.press(key)
+  const pick = async () => {
+    await page.mouse.click(720, 500)
+    await press('Tab')
+    await page.mouse.click(720, 500)
+    await expect(page.locator('.cs-selection-count')).toHaveText('1')
+  }
+  const preview = async (key: string, value: string) => {
+    await press(key)
+    await expect(modal).toHaveAttribute('data-gesture', key.toUpperCase())
+    for (const ch of value) await press(ch)
+    await expect(modal).toHaveAttribute('data-status', 'ready')
+    expect(await saved(page)).toEqual(initial)
+  }
+  const undo = async () => {
+    await press('Enter')
+    await expect(modal).toHaveCount(0)
+    await expect(op.getByRole('checkbox')).toBeEnabled()
+    await expect.poll(() => saved(page)).not.toEqual(initial)
+    await page.evaluate(() => window.takeoverHost.api.history.undo())
+    await expect(op).toHaveCount(0)
+    await expect(action(page, 'Select face')).toBeEnabled()
+  }
+  await pick()
+  await press('g')
+  await expect(modal).toBeVisible()
+  await page.mouse.move(740, 495, {steps: 3})
+  await expect(modal).toHaveAttribute('data-status', 'ready')
+  await press('Escape')
+  await expect(page.locator('.cs-selection-count')).toHaveText('1')
+  expect(await saved(page)).toEqual(initial)
+  await preview('g', 'z0.2')
+  await undo()
+  await pick()
+  await preview('r', 'z15')
+  await test.info().attach('rotation-preview', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+  await undo()
+  await pick()
+  await preview('s', 'x0.8')
+  await undo()
+  await pick()
+  await preview('k', 'x0.1')
+  await press('Enter')
+  await expect(op).toContainText('Plane cut')
+  await expect(op.getByRole('checkbox')).toBeEnabled()
+  const savedCut = await saved(page)
+  await page.evaluate(
+    (data) => sessionStorage.setItem('takeover-modeling', data),
+    savedCut,
+  )
+  await open(page)
+  await select(page)
+  await expect(action(page, 'Edit parameters Plane cut #1')).toBeEnabled()
+  expect(await saved(page)).toEqual(savedCut)
+})
+
+test('M5 direct tools inspect and reselect the correct modifier input without committing the prefix', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  const initial = await saved(page)
+  const modal = page.locator('dialog[data-gesture]')
+  const op = page.locator('[data-modifier=op1]')
+  const press = (key: string) => page.keyboard.press(key)
+  const pick = async () => {
+    await page.mouse.click(720, 500)
+    await press('Tab')
+    await page.mouse.click(720, 500)
+    await expect(page.locator('.cs-selection-count')).toHaveText('1')
+  }
+  const tryTool = async (key: string, digits: string) => {
+    await press(key)
+    await expect(modal).toBeVisible()
+    for (const d of digits) await press(d)
+    await expect(modal).toHaveAttribute('data-status', 'ready')
+    expect(await saved(page)).toEqual(initial)
+  }
+  await pick()
+  await tryTool('p', '0.2')
+  await press('Escape')
+  await tryTool('e', '0.1')
+  await press('Escape')
+  await tryTool('i', '0.12')
+  for (let i = 0; i < 4; i++) await press('Backspace')
+  await press('9')
+  await expect(modal).toHaveAttribute('data-status', 'invalid')
+  await expect(modal.locator('[data-action=apply]')).toBeDisabled()
+  expect(await saved(page)).toEqual(initial)
+  await press('Escape')
+  await press('2')
+  await page.mouse.click(720, 448)
+  await tryTool('l', '60')
+  await press('Escape')
+  await tryTool('v', '0.04')
+  await press('Enter')
+  await expect(op).toContainText('Bevel edge')
+  await expect(op.getByRole('checkbox')).toBeEnabled()
+  const beveled = await saved(page)
+  await action(page, 'Preview step Bevel edge #1').click()
+  await expect(page.locator('[data-inspection=op1]')).toBeVisible()
+  await press('Escape')
+  await expect(op).toBeVisible()
+  expect(await saved(page)).toEqual(beveled)
+  await action(page, 'Reselect input Bevel edge #1').click()
+  const panel = page.locator('[data-inspection=op1]')
+  const apply = panel.getByRole('button', {name: 'Apply'})
+  await expect(apply).toBeDisabled()
+  await page.mouse.click(790, 507)
+  await expect(apply).toBeEnabled()
+  expect(await saved(page)).toEqual(beveled)
+  await apply.click()
+  await expect(op.getByRole('checkbox')).toBeEnabled()
+  await expect.poll(() => saved(page)).not.toEqual(beveled)
+  const repaired = await saved(page)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(beveled)
+  await page.evaluate(() => window.takeoverHost.api.history.redo())
+  await expect.poll(() => saved(page)).toEqual(repaired)
+  await page.evaluate(
+    (data) => sessionStorage.setItem('takeover-modeling', data),
+    repaired,
+  )
+  await open(page)
+  await select(page)
+  await expect(op.getByRole('checkbox')).toBeEnabled()
+  expect(await saved(page)).toEqual(repaired)
+})
+
+test('M5 narrow toolbar previews a 64-opening wall and cancels under load', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1024, height: 720})
+  await open(page)
+  const renderer = await page
+    .locator('.cs-editor canvas')
+    .evaluate((canvas) => {
+      const gl = (canvas as HTMLCanvasElement).getContext('webgl2')
+      const debug = gl?.getExtension('WEBGL_debug_renderer_info')
+      return gl && debug
+        ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL))
+        : 'unknown'
+    })
+  await test
+    .info()
+    .attach('webgl-renderer', {body: renderer, contentType: 'text/plain'})
+  if (process.env.MODELING_GPU === 'hardware')
+    expect(renderer).not.toMatch(
+      /unknown|swiftshader|llvmpipe|softpipe|software|lavapipe|basic render/i,
+    )
+
+  await page.evaluate(async () => {
+    const {modeling, selection} = window.takeoverHost.api
+    const wall = await modeling.create({
+      name: 'Facade',
+      base: {
+        id: 'box',
+        kind: 'box',
+        size: [8.1, 3, 0.25],
+        anchor: 'bottomCenter',
+      },
+    })
+    await modeling.apply({
+      objectId: wall.objectId,
+      expectedRevision: wall.revision,
+      expectedInputHash: wall.inputHash,
+      ops: Array.from({length: 64}, (_, i) => ({
+        op: 'append' as const,
+        modifier: {
+          kind: 'rectOpening' as const,
+          id: 'opening' + String(i + 1).padStart(2, '0'),
+          enabled: true,
+          face: {
+            owner: 'box' as const,
+            role: 'front' as const,
+            cardinality: 'one' as const,
+          },
+          centerX: (i - 31.5) * 0.125,
+          bottom: 0.2 + i * 0.01,
+          height: 1.4,
+          width: 0.1,
+        },
+      })),
+    })
+    await selection.selectObject({objectId: wall.objectId})
+  })
+  const tools = page.locator('[data-solid-tools]')
+  const mode = tools.locator('[aria-keyshortcuts="Tab"]')
+  await expect(mode).toBeEnabled()
+  const initial = await saved(page)
+  await mode.click({timeout: 10000})
+  const menu = tools.locator('select')
+  await expect(menu).toBeVisible()
+  await menu.evaluate((el) =>
+    el.parentElement!.style.setProperty('--cs-theme-surface', '#283440'),
+  )
+  await expect(menu).toHaveCSS('background-color', 'rgb(40, 52, 64)')
+  await menu.click({trial: true, timeout: 10000})
+  await menu.selectOption('K')
+  const dialog = page.locator('dialog[data-gesture="K"]')
+  await expect(dialog).toHaveAttribute('data-status', 'ready')
+  const rect = (await dialog.boundingBox())!
+  await page.mouse.move(
+    rect.x + rect.width / 2 + 50,
+    rect.y + rect.height / 2,
+    {steps: 12},
+  )
+  await page.keyboard.press('0')
+  await expect(dialog).toHaveAttribute('data-status', 'ready')
+  expect(await saved(page)).toEqual(initial)
+  await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2, {
+    button: 'right',
+  })
+  await expect(dialog).toHaveCount(0)
+  await expect(mode).toHaveAttribute('aria-label', 'Object mode')
+  expect(await saved(page)).toEqual(initial)
+})
+
+test('M5 mouse confirmation preserves the constrained move and a resize cancels the next gesture', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  await page.mouse.click(720, 500)
+  await page.keyboard.press('Tab')
+  await page.mouse.click(720, 500)
+  await expect(page.locator('.cs-selection-count')).toHaveText('1')
+  const initial = await saved(page)
+  const dialog = page.locator('dialog[data-gesture="G"]')
+  await page.keyboard.press('g')
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('x')
+  await page.keyboard.down('Control')
+  await page.mouse.move(746, 501, {steps: 3})
+  await expect(dialog).toHaveAttribute('data-status', 'ready')
+  await expect(dialog.locator('[data-action=X]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(dialog.locator('output')).toHaveText('0.2 / 0 / 0 m')
+  await page.mouse.click(746, 501)
+  await page.keyboard.up('Control')
+  await expect(dialog).toHaveCount(0)
+  await expect(
+    page.locator('[data-modifier=op1] input[type=checkbox]'),
+  ).toBeEnabled()
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(initial)
+  await expect(action(page, 'Select face')).toBeEnabled()
+  await page.mouse.click(720, 500)
+  await page.keyboard.press('Tab')
+  await page.mouse.click(720, 500)
+  await page.keyboard.press('g')
+  await expect(dialog).toBeVisible()
+  await page.keyboard.down('Shift')
+  await page.mouse.move(745, 501)
+  await expect(dialog).toHaveAttribute('data-status', 'ready')
+  await page.setViewportSize({width: 1400, height: 880})
+  await page.keyboard.up('Shift')
+  await expect(dialog).toHaveCount(0)
+  await expect(page.locator('.cs-selection-count')).toHaveText('1')
+  expect(await saved(page)).toEqual(initial)
+})

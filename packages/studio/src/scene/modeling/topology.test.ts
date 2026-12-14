@@ -1265,3 +1265,66 @@ test('GPU selections merge face triangles, support mixed picks and restore rende
     select.stop()
   }
 })
+
+test('M5 transform and cutting modifiers survive reload, dimension changes and downstream anchor references', () => {
+  const front = [-0.5, 0, 0.5, 0.5, 0, 0.5, 0.5, 1, 0.5, -0.5, 1, 0.5]
+  const base = referenceSelection(box, initialSize, front)
+  const rotated = appendEffect(box, {
+    kind: 'rotate',
+    ...base,
+    axis: 'Z',
+    angle: 15,
+  })
+  const turn = solve(initialSize, rotated)
+  const movedCorner = Array.from(turn.positions.slice(0, 3))
+  const binding = referenceSelection(rotated, initialSize, movedCorner)
+  expect(binding.refs).toHaveLength(1)
+  const stack = appendEffect(rotated, {
+    kind: 'move',
+    ...binding,
+    delta: [0, 0.05, 0],
+  })
+  expect(solve(initialSize, decode(encode(stack))!)).toEqual(
+    solve(initialSize, stack),
+  )
+  expect(volume(solve({...initialSize, width: 2}, stack))).toBeGreaterThan(1)
+  const scaled = appendEffect(box, {
+    kind: 'scale',
+    ...base,
+    axis: 'X',
+    factor: 0.8,
+  })
+  expect(volume(solve(initialSize, scaled))).toBeCloseTo(0.9)
+  const cut = appendEffect(scaled, {kind: 'planeCut', axis: 'Y', offset: 0.4})
+  const result = solve(initialSize, decode(encode(cut))!)
+  expect(volume(result)).toBeCloseTo(0.9)
+  expect(new Set(result.triangleToFace).size).toBe(10)
+  for (const effect of [
+    {kind: 'planeCut', axis: 'Y', offset: 2},
+    {kind: 'scale', ...base, axis: 'XYZ', factor: 0},
+    {kind: 'rotate', ...base, axis: 'Z', angle: 0},
+  ] as const)
+    expect(() => solve(initialSize, appendEffect(box, effect))).toThrow(
+      InvalidGeometry,
+    )
+})
+
+test('preview wires stay out of rendering and picking and release on replacement', () => {
+  const mesh = cube()
+  const faces = faceSelection(mesh, jest.fn())
+  faces.toggle('vertex')
+  const previous = mesh.children.slice()
+  faces.showPreviewEdges()
+  expect(faces.read()).toBeNull()
+  expect(previous.every((item) => !isEditorOnly(item))).toBe(true)
+  expect(mesh.children).toHaveLength(1)
+  const wire = mesh.children[0]
+  expect(isEditorOnly(wire)).toBe(true)
+  withEditorOnlyHidden(() => expect(wire.visible).toBe(false))
+  expect(wire.visible).toBe(true)
+  faces.showPreviewEdges()
+  expect(mesh.children).toHaveLength(1)
+  expect(isEditorOnly(wire)).toBe(false)
+  faces.stop()
+  expect(mesh.children).toHaveLength(0)
+})

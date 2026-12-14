@@ -37,6 +37,7 @@ import {
   SignOut,
 } from '@phosphor-icons/react'
 import {useT} from '@dreamerbird/studio/i18n'
+import {shortcuts, toolsFor, type Tool} from './modeling/gesture'
 import {
   selectionModes,
   selectMode,
@@ -123,10 +124,11 @@ const selectionIcons = {vertex: DotOutline, edge: LineSegment, face: Square}
 function SolidModeButtons({tools}: {tools: SolidTools}) {
   const t = useT()
   const {faces, mode} = tools
-  const count = useSyncExternalStore(
-    faces.subscribe,
-    () => faces.read()?.count ?? 0,
+  const pinned = useSyncExternalStore(faces.subscribe, () =>
+    faces.read()?.pinned ? faces.read() : null,
   )
+  const count = pinned?.count ?? 0
+  const operations = toolsFor(pinned ?? faces.read())
   return (
     <div className="cs-toolbar-group" data-solid-tools="">
       <ToolbarBtn
@@ -159,6 +161,23 @@ function SolidModeButtons({tools}: {tools: SolidTools}) {
             </ToolbarBtn>
           )
         })}
+      {mode && !tools.inspecting && operations.length > 0 && (
+        <select
+          className="cs-solid-actions"
+          aria-label={t('pg.modeling.editMode')}
+          value=""
+          onChange={(e) => tools.start(e.target.value as Tool)}
+        >
+          <option disabled value="">
+            {t('pg.modeling.editMode')}
+          </option>
+          {operations.map((key) => (
+            <option key={key} value={key}>
+              {key} · {t('pg.modeling.' + shortcuts[key])}
+            </option>
+          ))}
+        </select>
+      )}
     </div>
   )
 }

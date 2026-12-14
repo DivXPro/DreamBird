@@ -232,7 +232,85 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
       invalidate()
     }
   }
+  function showEdges(mode: Mode) {
+    const current = topologyOf(mesh.geometry)
+    if (!current) return
+    // Make flat loop cuts and insets visible in edit mode. Use only
+    // authored edges, never triangle diagonals or hidden back edges.
+    const attr = mesh.geometry.getAttribute('position')
+    const positions = new Float32Array(current.edgeEndpoints.length * 3)
+    current.edgeEndpoints.forEach((v, i) => {
+      positions[3 * i] = attr.getX(v)
+      positions[3 * i + 1] = attr.getY(v)
+      positions[3 * i + 2] = attr.getZ(v)
+    })
+    const lines = new LineSegments(
+      new BufferGeometry().setAttribute(
+        'position',
+        new Float32BufferAttribute(positions, 3),
+      ),
+      new LineBasicMaterial({
+        color: 0x203746,
+        transparent: true,
+        opacity: 0.82,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    )
+    lines.material.onBeforeCompile = biasEditDepth
+    lines.raycast = () => {}
+    const remove = registerEditorOnly(lines)
+    mesh.add(lines)
+    // The authored edge buffer already contains every selectable endpoint.
+    // Reuse it for the dots and release the shared geometry only once.
+    const dots =
+      mode === 'vertex'
+        ? new Points(
+            lines.geometry,
+            new PointsMaterial({
+              color: 0x122531,
+              size: 6,
+              sizeAttenuation: false,
+              depthWrite: false,
+              transparent: true,
+              toneMapped: false,
+            }),
+          )
+        : undefined
+    if (dots) {
+      dots.material.onBeforeCompile = lines.material.onBeforeCompile
+      dots.raycast = () => {}
+      mesh.add(dots)
+    }
+    const removeDots = dots && registerEditorOnly(dots)
+    clearEdges = () => {
+      if (dots) {
+        mesh.remove(dots)
+        removeDots?.()
+        dots.material.dispose()
+      }
+      mesh.remove(lines)
+      remove()
+      lines.geometry.dispose()
+      lines.material.dispose()
+      invalidate()
+    }
+    invalidate()
+    return current.epoch
+  }
   return {
+    mesh,
+    // Only restore on the same committed revision, after rolling back a preview.
+    snapshot() {
+      const saved = Array.from(items.values())
+      const mode = state?.mode
+      return () => {
+        if (!mode) return
+        stop()
+        this.toggle(mode)
+        apply(saved, 'replace')
+      }
+    },
     hit,
     pick,
     stop,
@@ -240,70 +318,12 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
       const active = state?.mode
       stop()
       if (active === mode) return
-      const current = topologyOf(mesh.geometry)
-      if (!current) return
-      // Make flat loop cuts and insets visible in edit mode. Use only
-      // authored edges, never triangle diagonals or hidden back edges.
-      const attr = mesh.geometry.getAttribute('position')
-      const positions = new Float32Array(current.edgeEndpoints.length * 3)
-      current.edgeEndpoints.forEach((v, i) => {
-        positions[3 * i] = attr.getX(v)
-        positions[3 * i + 1] = attr.getY(v)
-        positions[3 * i + 2] = attr.getZ(v)
-      })
-      const lines = new LineSegments(
-        new BufferGeometry().setAttribute(
-          'position',
-          new Float32BufferAttribute(positions, 3),
-        ),
-        new LineBasicMaterial({
-          color: 0x203746,
-          transparent: true,
-          opacity: 0.82,
-          depthWrite: false,
-          toneMapped: false,
-        }),
-      )
-      lines.material.onBeforeCompile = biasEditDepth
-      lines.raycast = () => {}
-      const remove = registerEditorOnly(lines)
-      mesh.add(lines)
-      // The authored edge buffer already contains every selectable endpoint.
-      // Reuse it for the dots and release the shared geometry only once.
-      const dots =
-        mode === 'vertex'
-          ? new Points(
-              lines.geometry,
-              new PointsMaterial({
-                color: 0x122531,
-                size: 6,
-                sizeAttenuation: false,
-                depthWrite: false,
-                transparent: true,
-                toneMapped: false,
-              }),
-            )
-          : undefined
-      if (dots) {
-        dots.material.onBeforeCompile = lines.material.onBeforeCompile
-        dots.raycast = () => {}
-        mesh.add(dots)
-      }
-      const removeDots = dots && registerEditorOnly(dots)
-      clearEdges = () => {
-        if (dots) {
-          mesh.remove(dots)
-          removeDots?.()
-          dots.material.dispose()
-        }
-        mesh.remove(lines)
-        remove()
-        lines.geometry.dispose()
-        lines.material.dispose()
-        invalidate()
-      }
-      invalidate()
-      set({mode, epoch: current.epoch, pinned: false})
+      const epoch = showEdges(mode)
+      if (epoch !== undefined) set({mode, epoch, pinned: false})
+    },
+    showPreviewEdges() {
+      stop()
+      showEdges('edge')
     },
     subscribe(listener: () => void) {
       subscribers.add(listener)

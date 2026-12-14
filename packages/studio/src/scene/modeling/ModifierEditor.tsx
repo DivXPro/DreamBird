@@ -218,6 +218,7 @@ export function ModifierEditor({
             value={draft.axis}
             onChange={(e) => set({...draft, axis: e.target.value as Axis})}
           >
+            {draft.kind === 'scale' && <option>XYZ</option>}
             {axisFields.map((k) => (
               <option key={k}>{k}</option>
             ))}
@@ -598,6 +599,32 @@ export function ModifierEditor({
           )}
         </>
       )}
+      {draft.kind === 'scale' &&
+        num(
+          'factor',
+          t('pg.gizmo.scale'),
+          draft.factor,
+          (factor) => set({...draft, factor}),
+          '×',
+          0.01,
+          0.001,
+          10000,
+        )}
+      {draft.kind === 'rotate' &&
+        num(
+          'angle',
+          label('angle'),
+          draft.angle,
+          (angle) => set({...draft, angle}),
+          '°',
+          1,
+          -359.999,
+          359.999,
+        )}
+      {draft.kind === 'planeCut' &&
+        num('offset', label('offset'), draft.offset, (offset) =>
+          set({...draft, offset}),
+        )}
       {draft.kind === 'move' && (
         <div style={line}>
           {triple(draft.delta, 0, (delta) => set({...draft, delta}))}m

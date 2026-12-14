@@ -109,6 +109,13 @@ export const camera = {
   'pg.props.animation': '애니메이션',
   'pg.modeling.edgeOn':
     '평면이 옆으로 보입니다. 오프셋을 조절하거나 시점을 회전한 후 그리세요.',
+  'pg.modeling.rotate': '선택 영역 회전',
+  'pg.modeling.scale': '선택 영역 크기 조절',
+  'pg.modeling.planeCut': '평면 자르기',
+  'pg.modeling.reselect': '입력 다시 선택',
+  'pg.modeling.previewStep': '단계 미리 보기',
+  'pg.modeling.snapVertex': '꼭짓점',
+  'pg.modeling.snapGrid': '격자',
   'pg.modeling.boxPick': '드래그로 영역 선택 · Shift를 누른 채 드래그하여 추가',
   'pg.modeling.multi': 'Shift를 누른 채 클릭하여 선택 전환',
   'pg.modeling.inset': '오프셋',

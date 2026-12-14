@@ -110,6 +110,13 @@ export const camera = {
   'pg.props.animation': 'Animação',
   'pg.modeling.edgeOn':
     'O plano está de perfil. Ajuste o deslocamento ou gire a vista antes de desenhar.',
+  'pg.modeling.rotate': 'Girar seleção',
+  'pg.modeling.scale': 'Redimensionar seleção',
+  'pg.modeling.planeCut': 'Corte por plano',
+  'pg.modeling.reselect': 'Selecionar entrada novamente',
+  'pg.modeling.previewStep': 'Prévia desta etapa',
+  'pg.modeling.snapVertex': 'Vértice',
+  'pg.modeling.snapGrid': 'Grade',
   'pg.modeling.boxPick':
     'Arraste para selecionar por caixa · Shift para adicionar',
   'pg.modeling.multi': 'Shift + clique para alternar a seleção',

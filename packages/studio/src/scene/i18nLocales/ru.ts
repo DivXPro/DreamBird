@@ -109,6 +109,13 @@ export const camera = {
   'pg.props.animation': 'Анимация',
   'pg.modeling.edgeOn':
     'Плоскость видна с ребра. Измените смещение или поверните вид перед рисованием.',
+  'pg.modeling.rotate': 'Повернуть выделение',
+  'pg.modeling.scale': 'Масштабировать выделение',
+  'pg.modeling.planeCut': 'Разрез плоскостью',
+  'pg.modeling.reselect': 'Выбрать заново',
+  'pg.modeling.previewStep': 'Просмотр шага',
+  'pg.modeling.snapVertex': 'Вершина',
+  'pg.modeling.snapGrid': 'Сетка',
   'pg.modeling.boxPick': 'Выделение рамкой · Shift для добавления',
   'pg.modeling.multi': 'Shift + щелчок меняет выделение',
   'pg.modeling.inset': 'Отступ',

@@ -15,7 +15,7 @@ import {
   type Offset,
 } from './document'
 // Worker messages and WASM opcodes are versioned together.
-export const modelingProtocol = 10
+export const modelingProtocol = 11
 export const patchStart = 65536
 export const bevelStart = 8192
 export const profileSideStart = 512
@@ -257,6 +257,20 @@ function applyEffect(
       op = booleanOps.indexOf(effect.operation)
       tool = effect.triangles
       break
+    case 'rotate':
+    case 'scale':
+      op = effect.kind === 'rotate' ? 23 : 24
+      tool = [
+        ...effect.anchors,
+        effect.axis === 'XYZ' ? 3 : 'XYZ'.indexOf(effect.axis),
+        effect.kind === 'rotate' ? effect.angle : effect.factor,
+        0,
+      ]
+      break
+    case 'planeCut':
+      op = 25
+      tool = ['XYZ'.indexOf(effect.axis), effect.offset, 0]
+      break
     case 'move':
       op = 3
       tool = [...effect.anchors, ...effect.delta]
@@ -460,6 +474,9 @@ export function bindKernel(
           if (
             (patternKinds.some((k) => k === effect.kind) ||
               effect.kind === 'shell' ||
+              effect.kind === 'planeCut' ||
+              effect.kind === 'rotate' ||
+              effect.kind === 'scale' ||
               effect.kind === 'fillet') &&
             !validEffect(effect)
           )

@@ -1,3 +1,4 @@
+import {useModifierInspection} from './ModifierInspection'
 import {Modifiers, TopologyEdit} from './Modifiers'
 import {DirectEdit, type Viewport, type EditTarget} from './DirectEdit'
 import {profileSideStart, bevelStart, patchStart} from './kernel'
@@ -123,11 +124,12 @@ export function SolidInspector({
               ? ['+Z', '−Z', '+X', '−X', '+Y', '−Y'][role]
               : ['+X', '−X', '−Y', '+Y'][(role - 6) % 4]
   const locked = useProjectReadOnly(useProjectUserEditing(controller.projectId))
+  const inspection = useModifierInspection(controller, faces, locked)
   const readOnly = locked || !controller.editable || status !== 'ready'
   const [draft, setDraft] = useState<{initial: Solid; revision: string}>()
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !controller.inspecting()) {
         if (faces.read()) {
           faces.stop()
           event.stopImmediatePropagation()
@@ -163,6 +165,7 @@ export function SolidInspector({
   useEffect(() => {
     if (selectedId) setActive(selectedId)
   }, [selectedId])
+  if (inspection.panel) return inspection.panel
   if (status === 'unsupported')
     return <div role="status">{t('pg.modeling.unsupported')}</div>
   function field(
@@ -510,6 +513,12 @@ export function SolidInspector({
         </>
       )}
       <Modifiers
+        inspect={inspection.inspect}
+        activeId={
+          selectedId ??
+          (direct && 'modifier' in direct ? direct.modifier : undefined)
+        }
+        failedStep={failedStep}
         drag={(modifier) => {
           faces.stop()
           setDirect({modifier})
@@ -553,6 +562,18 @@ export function SolidInspector({
           {failedStep && (
             <div>
               {t('pg.modeling.failedStep')} #{failedStep.slice(2)}
+              {!locked &&
+                controller.editable &&
+                shape.effects?.some(
+                  (e) => e.id === failedStep && 'anchors' in e,
+                ) && (
+                  <DetailPanelButton
+                    type="button"
+                    onClick={() => void inspection.inspect(failedStep, true)}
+                  >
+                    {t('pg.modeling.reselect')}
+                  </DetailPanelButton>
+                )}
             </div>
           )}
           {t(invalidEffect ? 'pg.modeling.rejected' : 'pg.modeling.invalid')}{' '}

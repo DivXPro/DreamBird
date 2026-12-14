@@ -102,6 +102,26 @@ const rounded = appendEffect(box, {
   segments: 8,
 })
 const operations = {
+  rotateSelection: measure(initialSize, (i) =>
+    appendEffect(box, {
+      kind: 'rotate',
+      axis: 'Z',
+      anchors: front,
+      angle: 10 + i * 0.1,
+    }),
+  ),
+  scaleSelection: measure(initialSize, (i) =>
+    appendEffect(box, {
+      kind: 'scale',
+      axis: 'XYZ',
+      anchors: front,
+      factor: 0.7 + i * 0.001,
+    }),
+  ),
+  planeCut: measure(initialSize, (i) =>
+    appendEffect(box, {kind: 'planeCut', axis: 'X', offset: -0.25 + i * 0.005}),
+  ),
+
   shell: measure(initialSize, (i) =>
     appendEffect(box, {
       kind: 'shell',

@@ -1,0 +1,182 @@
+import React, {useLayoutEffect, useState} from 'react'
+import {useT} from '@dreamerbird/studio/i18n'
+import {DetailPanelButton as Button} from '../../runtime'
+import {modifierStack, modifyStack, type Solid} from './document'
+import {applyEdits} from './edits'
+import type {SolidController} from './commands'
+import type {FaceSelection} from './selection'
+import type {Mode} from './topology'
+
+type Step = ReturnType<typeof modifierStack>[number]
+type Selection = NonNullable<ReturnType<FaceSelection['read']>>
+export function atStep(original: Solid, id: string, before: boolean): Solid {
+  const stack = modifierStack(original.shape)
+  const index = stack.findIndex((m) => m.id === id)
+  if (index < 0) throw new Error('Missing modifier')
+  const shape = stack
+    .slice(index + (before ? 0 : 1))
+    .reduce(
+      (shape, item) => modifyStack(shape, item.id, 'delete'),
+      original.shape,
+    )
+  return {shape, size: original.size}
+}
+function modeFor(step: Step): Mode {
+  switch (step.kind) {
+    case 'faceDetail':
+    case 'bridge':
+    case 'shell':
+      return 'face'
+    case 'move':
+    case 'scale':
+    case 'rotate':
+    case 'weld':
+      return 'vertex'
+    default:
+      return 'edge'
+  }
+}
+export function reselected(original: Solid, step: Step, pick: Selection) {
+  if (!('anchors' in step) || !pick.pinned || !pick.anchors || !pick.parts)
+    return
+  const free = ['move', 'scale', 'rotate'].includes(step.kind)
+  if (!free && pick.mode !== modeFor(step)) return
+  const parts = pick.parts
+  if (
+    (step.kind === 'bridge' && parts.length !== 2) ||
+    (step.kind === 'shell' && parts.length !== 1)
+  )
+    return
+  const op = {
+    op: 'reselect',
+    id: step.id,
+    anchors: free ? pick.anchors : parts.flat(),
+    ...(step.kind === 'bridge' ? {firstSize: parts[0].length / 3} : {}),
+    ...(step.kind === 'faceDetail' && parts.length > 1
+      ? {parts: parts.map((a) => a.length / 3)}
+      : {}),
+  }
+  try {
+    return applyEdits(original, [op])
+  } catch {
+    return
+  }
+}
+
+type Inspection = {
+  original: Solid
+  step: Step
+  revision: string
+  ready: boolean
+  repair: boolean
+}
+export function useModifierInspection(
+  controller: SolidController,
+  faces: FaceSelection,
+  locked: boolean,
+) {
+  const [view, set] = useState<Inspection>()
+  const t = useT()
+  const state = controller.read()
+  const current = controller.revision()
+  const inspect = async (id: string, repair: boolean) => {
+    const step = modifierStack(state.shape).find((item) => item.id === id)
+    if (!step || view || locked || (repair && !('anchors' in step))) return
+    faces.stop()
+    const request = {
+      step,
+      revision: current,
+      original: {shape: state.shape, size: state.size},
+      repair,
+      ready: false,
+    }
+    set(request)
+    const ok = await controller.inspect(
+      atStep(request.original, id, repair),
+      current,
+    )
+    if (!ok || !controller.inspecting() || controller.revision() !== current) {
+      set((prev) => (prev === request ? undefined : prev))
+      return
+    }
+    if (repair) faces.toggle(modeFor(step))
+    set((prev) => (prev === request ? {...request, ready: true} : prev))
+  }
+  const cancel = () => {
+    if (controller.inspecting()) controller.cancel()
+    faces.stop()
+    set(undefined)
+  }
+  useLayoutEffect(() => {
+    if (!view) return
+    if (
+      locked ||
+      view.revision !== current ||
+      (view.ready && !controller.inspecting())
+    ) {
+      set(undefined)
+      return
+    }
+    function key(e: KeyboardEvent) {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        cancel()
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [view, locked, current, controller, faces])
+  if (!view) return {inspect}
+  const pick = faces.read()
+  const next =
+    view.ready && pick && view.repair
+      ? reselected(view.original, view.step, pick)
+      : undefined
+  const submit = () => {
+    if (
+      !next ||
+      !controller.inspecting() ||
+      current !== view.revision ||
+      locked
+    )
+      return
+    set(undefined)
+    faces.stop()
+    void controller.change(next, true, current).then(
+      (ok) => {
+        if (!ok && controller.inspecting()) controller.cancel()
+      },
+      () => controller.cancel(),
+    )
+  }
+  const title = t(
+    view.repair ? 'pg.modeling.reselect' : 'pg.modeling.previewStep',
+  )
+  const panel = (
+    <div data-inspection={view.step.id} style={{padding: 8}}>
+      <strong>
+        {title} · {view.step.id}
+      </strong>
+      {!view.ready ? (
+        <p role="status">{t('pg.modeling.evaluating')}</p>
+      ) : (
+        view.repair && (
+          <>
+            <p>
+              {t('pg.modeling.' + modeFor(view.step))} · {pick?.count ?? 0}
+            </p>
+            <p>{t('pg.modeling.boxPick')}</p>
+            <Button type="button" disabled={!next} onClick={submit}>
+              {t('pg.modeling.apply')}
+            </Button>
+          </>
+        )
+      )}
+      <Button type="button" onClick={cancel}>
+        {t('pg.modeling.cancel')}
+      </Button>
+    </div>
+  )
+  return {inspect, panel}
+}

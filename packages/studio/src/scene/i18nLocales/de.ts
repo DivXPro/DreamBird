@@ -115,6 +115,13 @@ export const camera = {
   'pg.props.animation': 'Animation',
   'pg.modeling.edgeOn':
     'Die Ebene ist nur als Kante sichtbar. Ändere den Versatz oder drehe vor dem Zeichnen die Ansicht.',
+  'pg.modeling.rotate': 'Auswahl drehen',
+  'pg.modeling.scale': 'Auswahl skalieren',
+  'pg.modeling.planeCut': 'Ebenenschnitt',
+  'pg.modeling.reselect': 'Eingabe neu auswählen',
+  'pg.modeling.previewStep': 'Schrittvorschau',
+  'pg.modeling.snapVertex': 'Punkt',
+  'pg.modeling.snapGrid': 'Raster',
   'pg.modeling.boxPick': 'Ziehen für Rahmenauswahl · Umschalt zum Hinzufügen',
   'pg.modeling.multi': 'Umschalt + Klick ändert die Auswahl',
   'pg.modeling.inset': 'Versatz',

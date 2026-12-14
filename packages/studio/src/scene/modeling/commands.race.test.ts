@@ -1,6 +1,6 @@
 import type * as Commands from './commands'
 import {box, encode, initialSize} from './document'
-import {modelingProtocol, type Packet} from './kernel'
+import {modelingProtocol, InvalidGeometry, type Packet} from './kernel'
 import {ModelingRuntime} from './runtime'
 
 // The controller owns generation checks and history. Keep the runtime real
@@ -30,7 +30,11 @@ const solid = (width: number) => ({shape: box, size: {...initialSize, width}})
 const packet = (width: number) =>
   ({positions: new Float32Array([width, 0, 0])}) as Packet
 
-function mount(runtime: ModelingRuntime, seeded = true) {
+function mount(
+  runtime: ModelingRuntime,
+  seeded = true,
+  resolve?: Parameters<typeof bindSolid>[6],
+) {
   const value = {
     modelingDocument: encode(box),
     modelingParams: {...initialSize},
@@ -66,6 +70,7 @@ function mount(runtime: ModelingRuntime, seeded = true) {
     settle,
     true,
     seeded ? {...solid(1), mesh: seed} : undefined,
+    resolve,
   )
   function undo(width: number) {
     value.modelingParams = {...initialSize, width}
@@ -94,7 +99,7 @@ test('120 overlapping drags settle newest first, then stale replies leave the si
   const {controller, transaction, apply, value} = mount(runtime)
   try {
     const previews = Array.from({length: 120}, (_, i) =>
-      controller.change(solid(i + 2), false),
+      controller.previewEdit(solid(i + 2), controller.revision()),
     )
     expect(replies).toHaveLength(120)
     const latest = packet(121)
@@ -343,6 +348,127 @@ test('an offline first load settles without a mesh or a write, then retries the 
     await controller.awaitExact()
     expect(controller.isExact()).toBe(true)
     expect(apply.mock.calls).toEqual([[saved]])
+  } finally {
+    controller.dispose()
+    runtime.dispose()
+  }
+})
+
+test('retains the last valid gesture mesh after a rejected preview and cancels without a transaction', async () => {
+  const {runtime, replies} = deferredRuntime()
+  const {controller, apply, seed, transaction} = mount(runtime)
+  try {
+    const rev = controller.revision()
+    const first = controller.previewEdit(solid(2), rev)
+    const good = packet(2)
+    replies[0].resolve(good)
+    expect(await first).toBe(true)
+    const bad = controller.previewEdit(solid(3), rev)
+    replies[1].reject(new InvalidGeometry())
+    expect(await bad).toBe(false)
+    expect(await controller.previewEdit(solid(-1), rev)).toBe(false)
+    expect(apply).toHaveBeenLastCalledWith(good)
+    expect(controller.read().size.width).toBe(2)
+    expect(controller.isExact()).toBe(false)
+    controller.cancel()
+    expect(apply).toHaveBeenLastCalledWith(seed)
+    expect(controller.isExact()).toBe(true)
+    expect(transaction).not.toHaveBeenCalled()
+  } finally {
+    controller.dispose()
+    runtime.dispose()
+  }
+})
+
+test('modifier inspection isolates upstream geometry from history and drops a stale response', async () => {
+  const {runtime, replies} = deferredRuntime()
+  const {controller, apply, seed, transaction, undo} = mount(runtime)
+  try {
+    const rev = controller.revision()
+    const inspect = controller.inspect(solid(2), rev)
+    const prefix = packet(2)
+    replies[0].resolve(prefix)
+    expect(await inspect).toBe(true)
+    expect(controller.packet()).toBe(seed)
+    expect(controller.inspecting()).toBe(true)
+    expect(controller.isExact()).toBe(false)
+    expect(apply).toHaveBeenLastCalledWith(prefix)
+    controller.cancel()
+    expect(apply).toHaveBeenLastCalledWith(seed)
+    expect(controller.isExact()).toBe(true)
+    const stale = controller.inspect(solid(3), rev)
+    undo(4)
+    const fresh = packet(4)
+    replies[2].resolve(fresh)
+    replies[1].resolve(packet(3))
+    expect(await stale).toBe(false)
+    expect(controller.inspecting()).toBe(false)
+    expect(apply).toHaveBeenLastCalledWith(fresh)
+    expect(transaction).not.toHaveBeenCalled()
+  } finally {
+    controller.dispose()
+    runtime.dispose()
+  }
+})
+
+test('failed saved geometry can inspect upstream, cancel to the same failure and repair in one edit', async () => {
+  const {runtime, replies} = deferredRuntime()
+  const {controller, transaction, apply} = mount(runtime, false)
+  try {
+    replies[0].reject(new InvalidGeometry(undefined, 'op1'))
+    await controller.awaitExact()
+    const failed = controller.read()
+    expect(failed).toMatchObject({status: 'failed', failedStep: 'op1'})
+    const rev = controller.revision()
+    const inspect = controller.inspect(solid(2), rev)
+    replies[1].resolve(packet(2))
+    expect(await inspect).toBe(true)
+    controller.cancel()
+    expect(controller.read()).toEqual(failed)
+    expect(controller.packet()).toBeUndefined()
+    expect(transaction).not.toHaveBeenCalled()
+    const repair = controller.inspect(solid(2), rev)
+    replies[2].resolve(packet(2))
+    expect(await repair).toBe(true)
+    const submit = controller.change(solid(3), true, rev)
+    const fixed = packet(3)
+    replies[3].resolve(fixed)
+    expect(await submit).toBe(true)
+    expect(controller.isExact()).toBe(true)
+    expect(controller.inspecting()).toBe(false)
+    expect(apply).toHaveBeenLastCalledWith(fixed)
+    expect(transaction).toHaveBeenCalledTimes(1)
+  } finally {
+    controller.dispose()
+    runtime.dispose()
+  }
+})
+
+test('moving a linked cutter invalidates an in-flight inspection and an already visible edit before confirmation', async () => {
+  const {runtime, replies} = deferredRuntime()
+  let stamp = ''
+  const {controller, apply, seed, transaction} = mount(
+    runtime,
+    true,
+    (shape) => ({shape, stamp, missing: false}),
+  )
+  try {
+    const rev = controller.revision()
+    const inspect = controller.inspect(solid(2), rev)
+    stamp = 'moved'
+    replies[0].resolve(packet(2))
+    expect(await inspect).toBe(false)
+    expect(controller.inspecting()).toBe(false)
+    expect(apply).toHaveBeenLastCalledWith(seed)
+    stamp = ''
+    const preview = controller.previewEdit(solid(2), rev)
+    replies[1].resolve(packet(2))
+    expect(await preview).toBe(true)
+    stamp = 'another epoch'
+    expect(await controller.change(solid(2), true, rev)).toBe(false)
+    expect(replies).toHaveLength(2)
+    expect(apply).toHaveBeenLastCalledWith(seed)
+    expect(transaction).not.toHaveBeenCalled()
   } finally {
     controller.dispose()
     runtime.dispose()

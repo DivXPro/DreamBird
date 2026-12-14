@@ -81,6 +81,21 @@ export type Effect = Switch &
         radius: number
         segments: number
       }
+    | {
+        kind: 'rotate'
+        anchors: number[]
+        refs?: string[]
+        axis: Axis
+        angle: number
+      }
+    | {
+        kind: 'scale'
+        anchors: number[]
+        refs?: string[]
+        axis: Axis | 'XYZ'
+        factor: number
+      }
+    | {kind: 'planeCut'; axis: Axis; offset: number}
     | {kind: 'move'; anchors: number[]; refs?: string[]; delta: number[]}
     | {
         kind: 'faceDetail'
@@ -487,6 +502,24 @@ export function validEffect(effect: Effect) {
     case 'weld':
     case 'split':
       return keys === 4 && coords(effect.anchors) && effect.anchors.length === 6
+    case 'planeCut':
+      return keys === 5 && axis(effect.axis) && metric(effect.offset)
+    case 'rotate':
+    case 'scale':
+      return (
+        keys === 6 &&
+        coords(effect.anchors) &&
+        effect.anchors.length >= 6 &&
+        effect.anchors.length <= 16384 * 9 &&
+        (effect.kind === 'rotate'
+          ? axis(effect.axis) &&
+            metric(effect.angle) &&
+            Math.abs(effect.angle) < 360 &&
+            effect.angle !== 0
+          : (effect.axis === 'XYZ' || axis(effect.axis)) &&
+            validLength(effect.factor) &&
+            effect.factor !== 1)
+      )
     case 'move':
       return (
         keys === 5 &&
@@ -655,6 +688,9 @@ export function decode(document: string): Shape | undefined {
         ...patternKinds,
         'boolean',
         'move',
+        'rotate',
+        'scale',
+        'planeCut',
         'split',
         'shell',
         'fillet',

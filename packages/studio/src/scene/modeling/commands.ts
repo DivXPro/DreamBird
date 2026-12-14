@@ -53,6 +53,22 @@ export function bindSolid(
   let generation = 0
   let committed: Seed | undefined
   let preview = false
+  let beforeInspection: State | undefined
+  // A linked tool may move without changing this object's document. Lock the
+  // input transform and mesh epochs until the gesture or inspection ends.
+  let previewSource:
+    | {shape: Solid['shape']; stamp: string; time: number}
+    | undefined
+  function sourceCurrent() {
+    if (!previewSource) return true
+    const {shape, stamp, time} = previewSource
+    if (obj.sheet.sequence.position !== time) return false
+    try {
+      return (resolve?.(shape, false).stamp ?? '') === stamp
+    } catch {
+      return false
+    }
+  }
   let closed = false
   let resolvedStamp = ''
   let committedMissing = false
@@ -74,7 +90,22 @@ export function bindSolid(
     if (closed || (!preview && !invalid)) return
     generation++
     runtime.cancel(target)
-    if (committed) {
+    previewSource = undefined
+    if (beforeInspection) {
+      const original = beforeInspection
+      beforeInspection = undefined
+      if (committed) apply(committed.mesh)
+      publish(
+        invalid
+          ? {
+              ...original,
+              invalid,
+              invalidEffect,
+              failedStep: failedStep ?? original.failedStep,
+            }
+          : original,
+      )
+    } else if (committed) {
       if (preview) apply(committed.mesh)
       publish({
         shape: committed.shape,
@@ -167,11 +198,61 @@ export function bindSolid(
       )
     )
   }
+  // Evaluate the actual input of a modifier. The committed document and
+  // packet remain untouched, including when repairing a failed saved stack.
+  async function inspect(input: Solid, expected: string) {
+    if (
+      closed ||
+      preview ||
+      !runtime.config.enabled ||
+      editing.readOnly ||
+      (state.status !== 'ready' &&
+        !(state.status === 'failed' && state.failedStep)) ||
+      baseline !== expected ||
+      keyOf(obj.value) !== baseline
+    )
+      return false
+    const ticket = ++generation
+    const allowed = editing.guard()
+    const at = obj.sheet.sequence.position
+    beforeInspection = state
+    preview = true
+    try {
+      const links = resolve?.(input.shape, true)
+      const shape = links?.shape ?? input.shape
+      previewSource = {shape: input.shape, stamp: links?.stamp ?? '', time: at}
+      const mesh = await runtime.evaluate(target, input.size, true, shape)
+      if (ticket !== generation) return false
+      if (
+        !mesh ||
+        !sourceCurrent() ||
+        !allowed() ||
+        obj.sheet.sequence.position !== at ||
+        keyOf(obj.value) !== baseline ||
+        !getStudioSync()?.selection.includes(obj)
+      ) {
+        cancel()
+        return false
+      }
+      apply(mesh)
+      publish({...input, status: 'ready'})
+      return true
+    } catch (error) {
+      if (ticket === generation)
+        cancel(
+          true,
+          true,
+          error instanceof InvalidGeometry ? error.effectId : undefined,
+        )
+      return false
+    }
+  }
   async function change(
     {shape, size}: Solid,
     exact: boolean,
     expected?: string,
     agentGuard?: () => void,
+    retainValidPreview = false,
   ): Promise<boolean> {
     const studio = getStudioSync()
     if (
@@ -184,7 +265,11 @@ export function bindSolid(
     )
       return false
     const before = obj.value
-    if (keyOf(before) !== baseline || !writable(size, !!agentGuard)) {
+    if (
+      !sourceCurrent() ||
+      keyOf(before) !== baseline ||
+      !writable(size, !!agentGuard)
+    ) {
       cancel()
       return false
     }
@@ -194,6 +279,11 @@ export function bindSolid(
       !decode(document) ||
       (shape.kind === 'box' && !fits(size, shape.openings ?? []))
     ) {
+      if (retainValidPreview && !exact) {
+        generation++
+        runtime.cancel(target)
+        return false
+      }
       cancel(true, !!shape.effects?.length)
       return false
     }
@@ -205,8 +295,16 @@ export function bindSolid(
     const ticket = ++generation
     const allowed = editing.guard()
     const at = obj.sheet.sequence.position
+    if (retainValidPreview && committed && !previewSource) {
+      previewSource = {shape: committed.shape, stamp: resolvedStamp, time: at}
+      if (!sourceCurrent()) {
+        previewSource = undefined
+        return false
+      }
+    }
     preview = true
-    publish({size, shape, status: exact ? 'saving' : 'ready'})
+    if (exact || !retainValidPreview)
+      publish({size, shape, status: exact ? 'saving' : 'ready'})
     let evaluating = false
     try {
       const links = resolve?.(shape, true)
@@ -219,7 +317,7 @@ export function bindSolid(
       )
       evaluating = false
       if (ticket !== generation) return false
-      if (!packet) {
+      if (!packet || !sourceCurrent()) {
         cancel()
         return false
       }
@@ -263,13 +361,19 @@ export function bindSolid(
         resolvedStamp = links?.stamp ?? ''
         rejectedStamp = undefined
         committed = {mesh: packet, shape, size}
+        beforeInspection = undefined
+        previewSource = undefined
         preview = false
         publish({shape, size, status: 'ready', missingTool: links?.missing})
       }
+      if (!exact && retainValidPreview)
+        publish({shape, size, status: 'ready', missingTool: links?.missing})
       apply(packet)
       return true
     } catch (error) {
       if (ticket !== generation) return false
+      if (!exact && retainValidPreview && error instanceof InvalidGeometry)
+        return false
       cancel(
         error instanceof InvalidGeometry,
         !!shape.effects?.length || !!committed?.shape.effects?.length,
@@ -441,6 +545,10 @@ export function bindSolid(
     read: () => state,
     revision: () => baseline,
     change,
+    inspect,
+    inspecting: () => !!beforeInspection,
+    previewEdit: (solid: Solid, revision: string) =>
+      change(solid, false, revision, undefined, true),
     cancel: () => cancel(),
     retry: () => {
       baseline = ''

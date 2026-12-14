@@ -109,6 +109,13 @@ export const camera = {
   'pg.props.animation': 'アニメーション',
   'pg.modeling.edgeOn':
     '平面が真横を向いています。オフセットを変更するか、視点を回転してから描画してください。',
+  'pg.modeling.rotate': '選択範囲を回転',
+  'pg.modeling.scale': '選択範囲を拡縮',
+  'pg.modeling.planeCut': '平面カット',
+  'pg.modeling.reselect': '入力を再選択',
+  'pg.modeling.previewStep': 'この段階をプレビュー',
+  'pg.modeling.snapVertex': '頂点',
+  'pg.modeling.snapGrid': 'グリッド',
   'pg.modeling.boxPick': 'ドラッグで範囲選択 · Shift＋ドラッグで追加',
   'pg.modeling.multi': 'Shift＋クリックで選択を切り替え',
   'pg.modeling.inset': '差し込み',

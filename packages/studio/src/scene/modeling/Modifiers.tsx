@@ -353,6 +353,9 @@ export function TopologyEdit({
 }
 
 export function Modifiers({
+  inspect,
+  failedStep,
+  activeId,
   drag,
   revision,
   shape,
@@ -360,7 +363,14 @@ export function Modifiers({
   viewport,
   readOnly,
   apply,
-}: Props & {size: Dimensions; revision: string; drag: (id: string) => void}) {
+}: Props & {
+  inspect: (id: string, reselect: boolean) => void
+  failedStep?: string
+  activeId?: string
+  size: Dimensions
+  revision: string
+  drag: (id: string) => void
+}) {
   const [draft, setDraft] = useState<{revision: string; id: string}>()
   const editor = draft?.revision === revision ? draft.id : undefined
   const setEditor = (id?: string) => setDraft(id ? {id, revision} : undefined)
@@ -509,7 +519,20 @@ export function Modifiers({
             const conflict = (act: Parameters<typeof modifyStack>[2]) =>
               stackConflict(modifyStack(shape, m.id, act))
             return (
-              <div key={m.id} style={row} data-modifier={m.id}>
+              <div
+                key={m.id}
+                style={{...row, flexWrap: 'wrap'}}
+                data-modifier={m.id}
+                data-current={
+                  editor === m.id || activeId === m.id ? '' : undefined
+                }
+                data-failed={failedStep === m.id ? '' : undefined}
+              >
+                {failedStep === m.id && (
+                  <strong role="alert" style={{flexBasis: '100%'}}>
+                    {t('pg.modeling.failedStep')} · {label}
+                  </strong>
+                )}
                 <label
                   style={{
                     display: 'flex',
@@ -537,6 +560,28 @@ export function Modifiers({
                   />
                   {label}
                 </label>
+                <button
+                  type="button"
+                  style={{...field, flex: '0 0 26px'}}
+                  title={t('pg.modeling.previewStep')}
+                  aria-label={t('pg.modeling.previewStep') + ' ' + label}
+                  disabled={readOnly}
+                  onClick={() => inspect(m.id, false)}
+                >
+                  ◉
+                </button>
+                {'anchors' in m && (
+                  <button
+                    type="button"
+                    style={{...field, flex: '0 0 26px'}}
+                    title={t('pg.modeling.reselect')}
+                    aria-label={t('pg.modeling.reselect') + ' ' + label}
+                    disabled={readOnly}
+                    onClick={() => inspect(m.id, true)}
+                  >
+                    ◎
+                  </button>
+                )}
                 {patternKinds.some((k) => k === m.kind) && (
                   <button
                     type="button"
@@ -558,6 +603,9 @@ export function Modifiers({
                   'shell',
                   'fillet',
                   'move',
+                  'rotate',
+                  'scale',
+                  'planeCut',
                   'boolean',
                 ].includes(m.kind) && (
                   <button

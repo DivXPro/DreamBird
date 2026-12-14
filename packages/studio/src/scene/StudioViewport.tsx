@@ -99,6 +99,7 @@ import {
   buildObjectMenuItems,
   buildPathMenuItems,
 } from './menuModel'
+import {GestureDialog} from './modeling/GestureDialog'
 import {ModelingRuntime} from './modeling/runtime'
 import {
   useSolidTools,
@@ -1527,6 +1528,8 @@ export function StudioViewport({
       !drawing &&
       !poseSessionKey &&
       !editingPath,
+    directorCamera,
+    modelingCanvas,
   )
   const solidPicker = solidTools?.faces
   const editingSolid = !!solidTools?.mode
@@ -1576,6 +1579,7 @@ export function StudioViewport({
       )
         return
       if (solidPicker) {
+        if (solidTools?.inspecting && e.key === 'Escape') return
         solidShortcut(e, solidPicker, modelingCanvas.current)
         return
       }
@@ -1622,6 +1626,7 @@ export function StudioViewport({
     paths,
     userCanEdit,
     solidPicker,
+    solidTools?.inspecting,
   ])
 
   // 切镜头视角自动退出编辑模式(路径在镜头视角本就全部隐藏)
@@ -2397,6 +2402,12 @@ export function StudioViewport({
                 close={() => setSketch(false)}
               />
             )}
+            {solidTools?.gesture && (
+              <GestureDialog
+                gesture={solidTools.gesture}
+                close={solidTools.close}
+              />
+            )}
             <TopToolbar
               solidTools={solidTools}
               readOnly={readOnly}
@@ -2785,6 +2796,7 @@ export function StudioViewport({
               <BoxSelectController
                 solid={solidPicker}
                 enabled={
+                  !solidTools?.gesture &&
                   !readOnly &&
                   !placing &&
                   !drawing &&

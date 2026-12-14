@@ -64,8 +64,9 @@ const config: PlaywrightTestConfig = {
           executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
           args: [
             '--no-sandbox',
-            '--enable-unsafe-swiftshader',
-            '--use-angle=swiftshader',
+            ...(process.env.MODELING_GPU === 'hardware'
+              ? ['--enable-gpu', '--disable-software-rasterizer']
+              : ['--enable-unsafe-swiftshader', '--use-angle=swiftshader']),
           ],
         },
       },
