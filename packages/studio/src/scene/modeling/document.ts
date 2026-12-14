@@ -1,4 +1,6 @@
 import {hasFileAccess, validOperation, type Operation} from './recipes'
+import {isWires, type Wires} from './wires'
+import {validSources, type MeshSources} from './meshSources'
 import {validReference} from './referenceKey'
 
 export const dimensions = ['width', 'height', 'depth'] as const
@@ -198,6 +200,13 @@ export type Effect = Switch &
         delta: number[]
       }
     | {
+        kind: 'duplicateFaces'
+        anchors: number[]
+        refs?: string[]
+        parts: number[]
+        delta: number[]
+      }
+    | {
         kind: 'faceDetail'
         selector?: string
         parts?: number[]
@@ -273,6 +282,8 @@ export function validMesh(data: IndexedMesh) {
   )
 }
 export type Shape = {
+  wires?: Wires
+  sources?: MeshSources
   offset?: Offset
   bevel?: number
   bevelDisabled?: boolean
@@ -752,6 +763,21 @@ export function validEffect(effect: Effect) {
         effect.color.every((v) => Number.isFinite(v) && v >= 0 && v <= 1) &&
         typeof effect.material === 'boolean'
       )
+    case 'duplicateFaces':
+      return (
+        keys === 6 &&
+        coords(effect.anchors) &&
+        Array.isArray(effect.parts) &&
+        effect.parts.length >= 1 &&
+        effect.parts.length <= 64 &&
+        effect.parts.every((n) => Number.isInteger(n) && n >= 3) &&
+        effect.parts.reduce((sum, n) => sum + n, 0) * 3 ===
+          effect.anchors.length &&
+        Array.isArray(effect.delta) &&
+        effect.delta.length === 3 &&
+        effect.delta.every(metric) &&
+        effect.delta.some(Boolean)
+      )
     case 'faceDetail':
       if (effect.parts !== undefined) {
         if (
@@ -879,7 +905,7 @@ export function validEffect(effect: Effect) {
 export function encode(shape: Shape) {
   const base =
     shape.kind === 'mesh'
-      ? {kind: 'mesh', id: 'mesh', data: shape.data}
+      ? {kind: 'mesh', id: 'mesh', data: shape.data, sources: shape.sources}
       : shape.kind === 'box'
         ? {
             id: 'box',
@@ -896,7 +922,7 @@ export function encode(shape: Shape) {
           }
   return JSON.stringify({
     ...common,
-    base: {...base, offset: shape.offset},
+    base: {...base, offset: shape.offset, wires: shape.wires},
     modifiers: modifierStack(shape),
     slots,
   })
@@ -1041,6 +1067,7 @@ export function decode(document: string): Shape | undefined {
         'split',
         'shell',
         'fillet',
+        'duplicateFaces',
         'faceDetail',
         'facePaint',
         'edgeBevel',
@@ -1076,6 +1103,10 @@ export function decode(document: string): Shape | undefined {
     if (data.base.kind === 'mesh') {
       if (base.length || !validMesh(data.base.data)) return
       shape = {kind: 'mesh', data: data.base.data}
+      if (data.base.sources !== undefined) {
+        if (!validSources(data.base.sources, decode)) return
+        shape.sources = data.base.sources
+      }
     } else if (data.base.kind === 'profileExtrusion') {
       if (!validPoints(data.base.points)) return
       shape = {kind: 'profile', points: data.base.points}
@@ -1097,6 +1128,10 @@ export function decode(document: string): Shape | undefined {
       )
         return
       shape = openings.length ? {kind: 'box', openings} : box
+    }
+    if (data.base.wires !== undefined) {
+      if (!isWires(data.base.wires)) return
+      shape = {...shape, wires: data.base.wires}
     }
     if (offset) shape = {...shape, offset}
     if (bevel) shape = {...shape, bevel}

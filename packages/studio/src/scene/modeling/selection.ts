@@ -22,7 +22,7 @@ import {
   featureLayer,
   type Feature,
 } from './featurePicking'
-import {topologyOf} from './mesh'
+import {hideWireLayers, topologyOf} from './mesh'
 import type {EdgeSelection} from './edgeSelection'
 
 // A pick is valid only on this mesh and this topology epoch. Draw all triangles
@@ -377,6 +377,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     // authored edges, never triangle diagonals.
     const attr = mesh.geometry.getAttribute('position')
     const coords: number[] = []
+    const restoreWires = hideWireLayers(mesh)
     const isolated =
       mode === 'vertex' && originalIndex
         ? new Map<string, number[]>()
@@ -392,6 +393,12 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
       }
       if (!originalIndex || visible('edge', {anchors, point: [0, 0, 0]}))
         coords.push(...anchors)
+    }
+    const loose: number[] = []
+    for (const i of current.wires?.isolated ?? []) {
+      const anchors = [attr.getX(i), attr.getY(i), attr.getZ(i)]
+      if (!originalIndex || visible('vertex', {anchors, point: [0, 0, 0]}))
+        loose.push(...anchors)
     }
     const positions = new Float32Array(coords)
     const lines = new LineSegments(
@@ -413,14 +420,23 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     const remove = registerEditorOnly(lines)
     mesh.add(lines)
     // An isolated vertex may have no remaining visible incident edges.
-    const dotsGeometry = isolated
-      ? new BufferGeometry().setAttribute(
-          'position',
-          new Float32BufferAttribute(Array.from(isolated.values()).flat(), 3),
-        )
-      : lines.geometry
+    const dotsGeometry =
+      isolated || loose.length
+        ? new BufferGeometry().setAttribute(
+            'position',
+            new Float32BufferAttribute(
+              (isolated
+                ? Array.from(isolated.values()).flat()
+                : mode === 'vertex'
+                  ? coords
+                  : []
+              ).concat(loose),
+              3,
+            ),
+          )
+        : lines.geometry
     const dots =
-      mode === 'vertex'
+      mode === 'vertex' || loose.length
         ? new Points(
             dotsGeometry,
             new PointsMaterial({
@@ -441,6 +457,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     }
     const removeDots = dots && registerEditorOnly(dots)
     clearEdges = () => {
+      restoreWires?.()
       if (dots) {
         mesh.remove(dots)
         removeDots?.()
@@ -516,6 +533,17 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
       keys.forEach((key) => visibleVertices!.add(key))
       for (let j = 0; j < 3; j++)
         visibleEdges.add([keys[j], keys[(j + 1) % 3]].sort().join('|'))
+    }
+    // Hiding a polygon must not hide unrelated wire components.
+    if (hiddenFaces.size && topology.wires) {
+      const {vertices, edges} = topology.wires
+      const key = (v: number) =>
+        [attr.getX(v), attr.getY(v), attr.getZ(v)].join()
+      for (let i = attr.count - vertices; i < attr.count; i++)
+        visibleVertices.add(key(i))
+      const ends = topology.edgeEndpoints
+      for (let i = ends.length - edges * 2; i < ends.length; i += 2)
+        visibleEdges.add([key(ends[i]), key(ends[i + 1])].sort().join('|'))
     }
     // A lone isolated vertex/edge can remain selectable without a face.
     if (!hiddenFaces.size) {

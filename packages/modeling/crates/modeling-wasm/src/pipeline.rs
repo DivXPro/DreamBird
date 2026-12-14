@@ -130,6 +130,7 @@ impl Frame {
             }
             5 => self.detail(tool),
             28 => self.paint(tool),
+            46 => self.duplicate(tool, id),
             3 | 4 | 6..=10 | 21..=25 | 30..=45 => {
                 let mut input = triangles(&self.view);
                 let mut args = Vec::with_capacity(self.view.faces.len() + tool.len());
@@ -394,7 +395,7 @@ pub extern "C" fn modify(op: u32, asset: usize, format: usize, id: u32, bound: b
                     .ok_or("Invalid reference count")?
                     .copy_from_slice(&points);
             }
-            let track = bound || matches!(op, 11..=13 | 15);
+            let track = bound || matches!(op, 11..=13 | 15 | 46);
             f.apply(op, tool, asset, format, if track { id } else { 0 })
         })
     }))

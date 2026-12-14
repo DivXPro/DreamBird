@@ -138,7 +138,14 @@ export function useSolidActions(tools?: SolidTools) {
       if (!tools.multi) {
         meshCommand('separate', 'P')
         meshCommand('loose')
-        if (pinned?.mode === 'face') meshCommand('duplicate', 'Shift+D')
+        if (pinned?.mode === 'face') meshCommand('duplicate')
+        if (pinned)
+          actions.push({
+            id: 'mesh.duplicateMove',
+            label: label('mesh.duplicateMove'),
+            chord: 'Shift+D',
+            run: () => tools.start('G', true),
+          })
       }
       actions.push(
         {

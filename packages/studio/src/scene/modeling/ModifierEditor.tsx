@@ -659,7 +659,7 @@ export function ModifierEditor({
           0.001,
           10000,
         )}
-      {draft.kind === 'move' && (
+      {(draft.kind === 'move' || draft.kind === 'duplicateFaces') && (
         <div style={line}>
           {triple(draft.delta, 0, (delta) => set({...draft, delta}))}m
         </div>

@@ -1,4 +1,5 @@
 import {operationCode} from './recipes'
+import {appendWires, isWires} from './wires'
 import {
   box,
   meshEditOps,
@@ -18,7 +19,7 @@ import {
   type Offset,
 } from './document'
 // Worker messages and WASM opcodes are versioned together.
-export const modelingProtocol = 19
+export const modelingProtocol = 20
 export const patchStart = 65536
 export const bevelStart = 8192
 export const profileSideStart = 512
@@ -50,6 +51,7 @@ export type GeometryRequest = {
   peer?: number[]
 }
 export type Packet = {
+  wires?: {vertices: number; edges: number; isolated: Uint32Array}
   caps?: number[]
   remap?: [number, number][]
   origins?: Record<number, string>
@@ -157,7 +159,15 @@ function faceTool(
   api: Exports,
   effect: Extract<
     Effect,
-    {kind: 'faceDetail' | 'shell' | 'bridge' | 'facePaint' | 'meshEdit'}
+    {
+      kind:
+        | 'duplicateFaces'
+        | 'faceDetail'
+        | 'shell'
+        | 'bridge'
+        | 'facePaint'
+        | 'meshEdit'
+    }
   >,
   a: number,
   b = 0,
@@ -436,6 +446,10 @@ function applyEffect(
       ]
       break
     }
+    case 'duplicateFaces':
+      op = 46
+      tool = [...faceTool(api, effect, 0), ...effect.delta]
+      break
     case 'faceDetail':
       op = 5
       tool = faceTool(api, effect, effect.inset, effect.depth)
@@ -620,7 +634,7 @@ export function bindKernel(
     try {
       const conflict = stackConflict(shape)
       if (conflict) throw new InvalidGeometry(undefined, conflict)
-      const {effects, ...base} = shape
+      const {effects, wires, ...base} = shape
       if (base.bevelDisabled) base.bevel = undefined
       const active = effects?.filter((e) => e.enabled) ?? []
       const stage = replay(
@@ -680,8 +694,10 @@ export function bindKernel(
         }
       }
       const packet = read(base.kind === 'mesh' || active.length > 0)
+      if (wires !== undefined && !isWires(wires, packet.positions))
+        throw new InvalidGeometry()
       if (request) packet.artifact = artifact(api, request)
-      return packet
+      return wires ? appendWires(packet, wires) : packet
     } finally {
       api.release()
     }

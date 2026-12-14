@@ -108,6 +108,25 @@ impl Origins {
     // Sculta preserves vertex order within every rigid copy, even when it
     // reverses polygon winding. Transform uses the very same deformed source
     // as attribute transfer.
+    pub fn duplicate(
+        &self,
+        before: &[Vec3],
+        after: &[Vec3],
+        added: &BTreeMap<usize, usize>,
+        view: &Mesh,
+        id: u32,
+    ) -> Self {
+        let original = self
+            .0
+            .iter()
+            .map(|(&point, name)| (point, format!("{name}/op{id}:duplicate:0")));
+        let copy = added.iter().filter_map(|(&src, &dst)| {
+            let name = self.0.get(&local(before[src]))?;
+            Some((local(after[dst]), format!("{name}/op{id}:duplicate:1")))
+        });
+        Self::collect(original.chain(copy), view)
+    }
+
     pub fn copies(&self, before: &[Vec3], after: &[Vec3], view: &Mesh, id: u32, op: u32) -> Self {
         if self.0.is_empty() || before.is_empty() || !after.len().is_multiple_of(before.len()) {
             return Self::default();

@@ -95,7 +95,6 @@ test('reject invalid indices, overlapping triangles and empty selections', () =>
   shape.data[1][0][0] = 9999
   expect(decode(encode(shape))).toBeUndefined()
   expect(meshParts([{...source, roles: []}], 'selected')).toBeUndefined()
-  expect(meshParts([source], 'duplicate', [0, 0, 0])).toBeUndefined()
 })
 
 let count = 0
@@ -130,6 +129,9 @@ async function setup(n = 1) {
     position: {x: 0, y: 0, z: 0},
     rotation: {x: 0, y: 0, z: 0},
     scale: {x: 1, y: 1, z: 1},
+    materialOverrides: {body: {color: '#aaaaaa', roughness: 0.7}},
+    parent: '',
+    aimTarget: '',
   }
   const placements = Array.from({length: n}, (_, i) => ({
     key: 'Cube' + i,
@@ -150,7 +152,9 @@ async function setup(n = 1) {
     })
   })
   getStudioSync()!.setSelection(objects)
-  const members = objects.map((obj) => {
+  function mount(obj: (typeof objects)[number]) {
+    const shape = decode(obj.value.modelingDocument)!
+    const size = obj.value.modelingParams
     const mesh = new Mesh()
     const faces = faceSelection(mesh, () => {})
     const controller = bindSolid(
@@ -160,14 +164,22 @@ async function setup(n = 1) {
         faces.stop()
         bindMesh(mesh, packet)
         mesh.position.copy(obj.value.position)
+        mesh.scale.copy(obj.value.scale)
+        const {x, y, z} = obj.value.rotation
+        mesh.rotation.set(x, y, z)
       },
       () => {},
       true,
-      {shape: box, size: initialSize, mesh: cube},
+      {shape, size, mesh: solve(size, shape)},
     )
     return {controller, faces}
-  })
+  }
+  const members = objects.map(mount)
   return {
+    reload(index: number) {
+      members[index].controller.dispose()
+      members[index] = mount(objects[index])
+    },
     sheet,
     objects,
     members,
@@ -210,7 +222,11 @@ test('duplicate reselects the new patch, separate preserves the transform and ha
     const {faces} = members[0]
     faces.toggle('face')
     faces.selectRoles([0])
+    expect(await meshObjectCommand(members, 'duplicate', [0, 0, 0])).toBe(false)
     expect(await meshObjectCommand(members, 'duplicate', [0, 0, 1])).toBe(true)
+    expect(members[0].controller.read().shape.effects?.at(-1)?.kind).toBe(
+      'duplicateFaces',
+    )
     expect(faces.selectedRoles()).toEqual([patchStart + 6])
     const duplicate = objects[0].value.modelingDocument
     expect(await meshObjectCommand(members, 'selected')).toBe(true)
@@ -317,4 +333,186 @@ test('separation retains UVs, linear vertex colors, tags and the mesh offset', (
       data.subarray(i * 2, i * 2 + 2).join(),
     ).sort()
   expect(uv(result.uv)).toEqual(uv(cube.uv.slice(0, 8)))
+})
+
+test('loose parts restore source stacks, local transforms, color and selection across reload and translation', async () => {
+  const {members, objects, registry, sheet, props, stops, reload, dispose} =
+    await setup(2)
+  try {
+    const a = {...box, bevel: 0.06}
+    const b = appendEffect(box, {
+      kind: 'linearArray',
+      axis: 'X',
+      spacing: 4,
+      count: 2,
+    })
+    b.effects![0].enabled = false
+    const size = {...initialSize, height: 2.2}
+    const rotation = {x: 0, y: 0.4, z: 0}
+    const scale = {x: 1.2, y: 1, z: 1}
+    studio.transaction(({set}) => {
+      set(objects[0].props.materialOverrides.body.color, '#ff0000')
+      set(objects[1].props.materialOverrides.body.color, '#008000')
+      set(objects[1].props.rotation, rotation)
+      set(objects[1].props.scale, scale)
+    })
+    expect(
+      await members[0].controller.change({shape: a, size: initialSize}, true),
+    ).toBe(true)
+    expect(await members[1].controller.change({shape: b, size}, true)).toBe(
+      true,
+    )
+    members[0].faces.toggle('face')
+    members[0].faces.selectRoles([0])
+    expect(await meshObjectCommand(members, 'join')).toBe(true)
+    const joined = objects[0].value.modelingDocument
+    expect(decode(joined)?.sources?.parts.map((p) => p.document)).toEqual([
+      encode(a),
+      encode(b),
+    ])
+    const selection = members[0].faces.selectedRoles()
+    expect(selection).toHaveLength(1)
+    expect(objects[0].value.materialOverrides.body.color).toBe('#ffffff')
+    const colors = members[0].controller.packet()!.colors!
+    expect(colors).toContain(1)
+    expect(colors.some((v) => Math.abs(v - 0.21586) < 0.00001)).toBe(true)
+    studio.transaction(({set}) => set(objects[0].props.position.x, 4))
+    reload(0)
+    const [active] = members
+    active.faces.toggle('face')
+    active.faces.selectRoles(selection)
+    expect(await meshObjectCommand([active], 'loose')).toBe(true)
+    const [, entry] = readRegistry(registry)
+    const other = sheet.object(entry.key, props)
+    stops.push(other.onValuesChange(() => {}))
+    expect(objects[0].value.modelingDocument).toBe(encode(a))
+    expect(other.value.modelingDocument).toBe(encode(b))
+    expect(other.value.modelingParams).toEqual(size)
+    expect(other.value.rotation).toEqual(rotation)
+    expect(other.value.scale).toEqual(scale)
+    expect(other.value.position).toEqual({x: 7, y: 2, z: 0})
+    expect(other.value.materialOverrides.body.color).toBe('#008000')
+    expect(objects[0].value.materialOverrides.body.color).toBe('#ff0000')
+    expect(active.faces.selectedRoles()).toEqual([0])
+    studio.undo()
+    expect(readRegistry(registry)).toHaveLength(1)
+    expect(objects[0].value.modelingDocument).toBe(joined)
+    expect(objects[0].value.materialOverrides.body.color).toBe('#ffffff')
+  } finally {
+    dispose()
+  }
+})
+
+test('incompatible material channels, linked placement and stale registry reject joins atomically', async () => {
+  const {members, objects, registry, dispose} = await setup(2)
+  try {
+    studio.transaction(({set}) =>
+      set(objects[1].props.materialOverrides.body.roughness, 0.2),
+    )
+    expect(await meshObjectCommand(members, 'join')).toBe(false)
+    studio.transaction(({set}) => {
+      set(objects[1].props.materialOverrides.body.roughness, 0.7)
+      set(objects[1].props.parent, 'model:Cube0')
+    })
+    expect(await meshObjectCommand(members, 'join')).toBe(false)
+    studio.transaction(({set}) => set(objects[1].props.parent, ''))
+    const pending = meshObjectCommand(members, 'join')
+    const changed = JSON.stringify(readRegistry(registry).reverse())
+    studio.transaction(({set}) => set(registry.props.list, changed))
+    expect(await pending).toBe(false)
+    expect(registry.value.list).toBe(changed)
+    expect(objects.map((obj) => obj.value.modelingDocument)).toEqual([
+      encode(box),
+      encode(box),
+    ])
+  } finally {
+    dispose()
+  }
+})
+
+test('modified joined geometry remains authoritative and malformed provenance is rejected', async () => {
+  const {members, objects, registry, dispose} = await setup(2)
+  try {
+    expect(await meshObjectCommand(members, 'join')).toBe(true)
+    const document = objects[0].value.modelingDocument
+    const corrupt = JSON.parse(document)
+    const part = corrupt.base.sources.parts[1]
+    part.document = document
+    expect(decode(JSON.stringify(corrupt))).toBeUndefined()
+    part.document = encode(box)
+    part.rotation.extra = true
+    expect(decode(JSON.stringify(corrupt))).toBeUndefined()
+    const shape = decode(document)!
+    if (shape.kind !== 'mesh') throw Error()
+    for (const v of shape.data[0]) v[0] += 1
+    expect(
+      await members[0].controller.change({shape, size: initialSize}, true),
+    ).toBe(true)
+    expect(await meshObjectCommand([members[0]], 'loose')).toBe(true)
+    expect(readRegistry(registry)).toHaveLength(2)
+    expect(decode(objects[0].value.modelingDocument)?.kind).toBe('mesh')
+    expect(members[0].controller.packet()!.positions[0]).toBe(
+      cube.positions[0] + 1,
+    )
+  } finally {
+    dispose()
+  }
+})
+
+test.each([true, false])(
+  'separating a whole shell restores original documents (active selected %s)',
+  async (first) => {
+    const {members, objects, registry, props, sheet, stops, dispose} =
+      await setup(2)
+    try {
+      const shape = {...box, bevel: 0.03}
+      expect(
+        await members[1].controller.change({shape, size: initialSize}, true),
+      ).toBe(true)
+      expect(await meshObjectCommand(members, 'join')).toBe(true)
+      const active = members[0]
+      active.faces.toggle('face')
+      const roles = new Set(active.controller.packet()!.triangleToFace)
+      active.faces.selectRoles(
+        [...roles].filter((role) => role < patchStart + 6 === first),
+      )
+      expect(await meshObjectCommand([active], 'selected')).toBe(true)
+      const [, entry] = readRegistry(registry)
+      const other = sheet.object(entry.key, props)
+      stops.push(other.onValuesChange(() => {}))
+      expect(objects[0].value.modelingDocument).toBe(encode(box))
+      expect(other.value.modelingDocument).toBe(encode(shape))
+      expect(active.faces.read()?.mode).toBe('face')
+      expect(active.faces.selectedRoles()).toHaveLength(first ? 6 : 0)
+    } finally {
+      dispose()
+    }
+  },
+)
+
+test('join never discards loose wire vertices or live modifiers', async () => {
+  const {members, registry, dispose} = await setup(2)
+  try {
+    const shapes = [
+      {...box, wires: {vertices: [[2, 2, 2]], edges: []}},
+      appendEffect(box, {
+        kind: 'constraint',
+        source: JSON.stringify(['Peer', 'peer1']),
+        mode: 'above',
+        axis: 'Y',
+        gap: 0,
+        bounds: [0, 0, 0, 1, 1, 1],
+      }),
+    ]
+    for (const shape of shapes) {
+      expect(
+        await members[1].controller.change({shape, size: initialSize}, true),
+      ).toBe(true)
+      expect(await meshObjectCommand(members, 'join')).toBe(false)
+      expect(readRegistry(registry)).toHaveLength(2)
+      expect(members[1].controller.read().shape).toEqual(shape)
+    }
+  } finally {
+    dispose()
+  }
 })

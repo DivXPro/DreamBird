@@ -22,6 +22,9 @@ export function MeshObjectDialog({
   const [error, fail] = useState(false)
   const [busy, mark] = useState(false)
   const choice = initialOp === 'separate'
+  const hasWires =
+    initialOp !== 'duplicate' &&
+    members.some(({controller}) => !!controller.read().shape.wires)
   const canSeparate =
     members[0].faces.read()?.mode === 'face' && members[0].faces.read()?.pinned
   useLayoutEffect(() => {
@@ -31,7 +34,7 @@ export function MeshObjectDialog({
     return () => dialog.close()
   }, [])
   async function run(mode: MeshCommand) {
-    if (busy) return
+    if (busy || hasWires) return
     mark(true)
     const ok = await meshObjectCommand(members, mode, [
       Number(delta[0]),
@@ -68,7 +71,9 @@ export function MeshObjectDialog({
         <strong>
           {label(initialOp)} {members.length > 1 && ' × ' + members.length}
         </strong>
-        <span>{label('bakeNotice')}</span>
+        {initialOp !== 'duplicate' && (
+          <span>{label(hasWires ? 'looseWarning' : 'bakeNotice')}</span>
+        )}
         {initialOp === 'duplicate' &&
           delta.map((value, i) => (
             <label key={i}>
@@ -92,21 +97,21 @@ export function MeshObjectDialog({
             <>
               <button
                 type="button"
-                disabled={busy || !canSeparate}
+                disabled={busy || hasWires || !canSeparate}
                 onClick={() => void run('selected')}
               >
                 {label('selected')}
               </button>
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || hasWires}
                 onClick={() => void run('loose')}
               >
                 {label('loose')}
               </button>
             </>
           ) : (
-            <button data-primary disabled={busy}>
+            <button data-primary disabled={busy || hasWires}>
               {t('pg.modeling.apply')}
             </button>
           )}

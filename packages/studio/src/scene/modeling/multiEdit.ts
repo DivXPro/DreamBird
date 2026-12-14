@@ -9,7 +9,10 @@ import {groupStepTools, type Tool} from './operators'
 import {applyMeshStep, type MeshStep} from './meshStep'
 
 export type Member = {controller: SolidController; faces: FaceSelection}
-export type MeshGesture = Gesture & {members?: Gesture[]; resume?: () => void}
+export type MeshGesture = Gesture & {
+  members?: Gesture[]
+  resume?: (duplicateDelta?: number[]) => void
+}
 
 // A shared picker owns mode and focus only. Each mesh keeps its own feature IDs,
 // selection history, depth pass and topology epoch.

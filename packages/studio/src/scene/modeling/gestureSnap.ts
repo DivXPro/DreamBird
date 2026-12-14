@@ -38,12 +38,14 @@ export function gestureTargets(
     const point = (i: number) => new Vector3().fromArray(positions, 3 * i)
     const free = (i: number) => !skip.has(point(i).toArray().join())
     if (kind === 'vertex') {
-      for (const i of edgeEndpoints) {
+      const add = (i: number) => {
         const p = point(i)
         const key = p.toArray().join()
         if (!skip.has(key) && !targets.has(key))
           targets.set(key, {point: p, screen: project(p)})
       }
+      edgeEndpoints.forEach(add)
+      packet.wires?.isolated.forEach(add)
     } else {
       const edges: number[] = [],
         triangles: number[] = []
@@ -62,6 +64,8 @@ export function gestureTargets(
       const source = new Mesh()
       bindMesh(source, {
         ...packet,
+        // The frozen target has filtered edges and needs no draw layers.
+        wires: undefined,
         edgeEndpoints: new Uint32Array(edges),
         indices: new Uint32Array(triangles),
       })

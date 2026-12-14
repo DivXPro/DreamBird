@@ -1,9 +1,9 @@
-import {Matrix4, Vector3} from 'three'
+import {type Color, Matrix4, Vector3} from 'three'
 import {type IndexedMesh, type Shape} from './document'
 import {patchStart, type Packet} from './kernel'
 
 export type MeshCommand = 'join' | 'selected' | 'loose' | 'duplicate'
-type Source = {packet: Packet; world: Matrix4; roles: number[]}
+type Source = {packet: Packet; world: Matrix4; roles: number[]; tint?: Color}
 
 // UV and normal seams duplicate render vertices. Use the same f32 position
 // identity as the kernel for connectivity, including interior face vertices.
@@ -39,6 +39,7 @@ function append(
   packet: Packet,
   subset: number[],
   transform = new Matrix4(),
+  tint?: Color,
 ) {
   const reverse = transform.determinant() < 0
   const faces = new Map<number, number>()
@@ -55,9 +56,9 @@ function append(
       Math.fround(p.z),
       packet.uv[2 * v],
       packet.uv[2 * v + 1],
-      packet.colors?.[3 * v] ?? 1,
-      packet.colors?.[3 * v + 1] ?? 1,
-      packet.colors?.[3 * v + 2] ?? 1,
+      Math.fround((packet.colors?.[3 * v] ?? 1) * (tint?.r ?? 1)),
+      Math.fround((packet.colors?.[3 * v + 1] ?? 1) * (tint?.g ?? 1)),
+      Math.fround((packet.colors?.[3 * v + 2] ?? 1) * (tint?.b ?? 1)),
     ])
     corners.set(v, i)
     return i
@@ -73,13 +74,12 @@ function append(
     const c = vertex(packet.indices[3 * t + 2])
     triangles.push([a, reverse ? c : b, reverse ? b : c, faces.get(role)!])
   }
-  return Array.from(faces.values(), (id) => patchStart + id)
+  return faces
 }
 
 export function meshParts(
   sources: Source[],
-  mode: MeshCommand,
-  delta: [number, number, number] = [0.1, 0, 0],
+  mode: Exclude<MeshCommand, 'duplicate'>,
 ) {
   if (
     !sources.length ||
@@ -90,7 +90,15 @@ export function meshParts(
   const blank = (): IndexedMesh => [[], [], []]
   const base = blank()
   const parts = [base]
-  let selected: number[] = []
+  const selected: number[] = []
+  const originalRoles: number[][] = []
+  function remember(mapping: Map<number, number>, wanted: number[]) {
+    originalRoles.push(Array.from(mapping.keys()))
+    for (const role of wanted) {
+      const id = mapping.get(role)
+      if (id !== undefined) selected.push(patchStart + id)
+    }
+  }
   const all = (p: Packet) => Array.from(p.triangleToFace.keys())
   if (mode === 'join') {
     if (
@@ -102,16 +110,20 @@ export function meshParts(
         16384
     )
       return
-    append(base, packet, all(packet))
     const inverse = world.clone().invert()
-    for (const s of sources.slice(1))
-      append(base, s.packet, all(s.packet), inverse.clone().multiply(s.world))
+    sources.forEach((s, i) => {
+      const transform = i ? inverse.clone().multiply(s.world) : undefined
+      remember(
+        append(base, s.packet, all(s.packet), transform, s.tint),
+        s.roles,
+      )
+    })
   } else if (mode === 'loose') {
     const groups = islands(packet)
     if (groups.length < 2 || groups.length > 64) return
     groups.forEach((group, i) => {
       const data = i === 0 ? base : blank()
-      append(data, packet, group)
+      remember(append(data, packet, group), i ? [] : roles)
       if (i) parts.push(data)
     })
   } else {
@@ -121,23 +133,11 @@ export function meshParts(
     packet.triangleToFace.forEach((role, i) =>
       (wanted.has(role) ? target : rest).push(i),
     )
-    if (!target.length) return
-    if (mode === 'selected') {
-      if (!rest.length) return
-      append(base, packet, rest)
-      const part = blank()
-      append(part, packet, target)
-      parts.push(part)
-    } else {
-      if (!delta.every(Number.isFinite) || !delta.some(Boolean)) return
-      append(base, packet, all(packet))
-      selected = append(
-        base,
-        packet,
-        target,
-        new Matrix4().makeTranslation(...delta),
-      )
-    }
+    if (!target.length || !rest.length) return
+    remember(append(base, packet, rest), [])
+    const part = blank()
+    remember(append(part, packet, target), [])
+    parts.push(part)
   }
   return {
     shapes: parts.map(
@@ -148,5 +148,6 @@ export function meshParts(
       }),
     ),
     selected,
+    originalRoles,
   }
 }

@@ -3192,7 +3192,10 @@ test('M20 linked selection, hide and reveal, repeat extrusion and undo', async (
 test('M19 duplicate a face and separate the selected copy', async ({page}) => {
   const count = await editFront(page)
   const press = (key: string) => page.keyboard.press(key)
-  await press('Shift+d')
+  await press('F3')
+  const menu = page.locator('[data-command-menu]')
+  await menu.locator('input').fill('mesh.duplicate')
+  await menu.locator('[data-operator="mesh.duplicate"]').click()
   const dialog = page.locator('[data-mesh-objects=duplicate]')
   await dialog.locator('input').first().fill('2')
   await dialog.locator('[data-primary]').click()
@@ -3307,4 +3310,168 @@ test('M20 frame selected face changes the working view without changing the scen
   await page.mouse.click(860, 450)
   await expect(count).toHaveText('1')
   expect(await saved(page)).toBe(before)
+})
+
+test('M21 Shift+D drags a face, cancels, then keeps a movable copy and its modifier history', async ({
+  page,
+}) => {
+  const count = await editFront(page)
+  const press = (key: string) => page.keyboard.press(key)
+  const before = await saved(page)
+  const duplicate = page.locator('dialog[data-duplicate]')
+  await press('Shift+d')
+  await expect(duplicate).toBeVisible()
+  await page.mouse.move(898, 480, {steps: 3})
+  await expect(duplicate).toHaveAttribute('data-status', 'ready')
+  expect(await saved(page)).toBe(before)
+  await press('Escape')
+  await expect(duplicate).toHaveCount(0)
+  await expect(count).toHaveText('1')
+  expect(await saved(page)).toBe(before)
+  await press('Shift+d')
+  await expect(duplicate).toBeVisible()
+  await press('x')
+  await press('2')
+  await expect(duplicate).toHaveAttribute('data-status', 'ready')
+  await page.mouse.click(898, 480)
+  await expect(duplicate).toHaveCount(0)
+  await expect(count).toHaveText('1')
+  const copied = await saved(page)
+  expect(copied).toContain('duplicateFaces')
+  await press('F9')
+  const panel = page.locator('[data-adjust-last=op1]')
+  await expect(panel).toBeVisible()
+  await panel.locator('input[type=number]').first().fill('2.5')
+  await panel.getByRole('button', {name: 'Update modifier'}).click()
+  await expect(panel).toHaveCount(0)
+  await expect.poll(() => saved(page)).not.toBe(copied)
+  await expect(count).toHaveText('1')
+  const adjusted = await saved(page)
+  await press('Shift+r')
+  await expect(page.locator('[data-modifier=op2]')).toBeVisible()
+  await expect(count).toHaveText('1')
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toBe(adjusted)
+  await expect(count).toHaveText('1')
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toBe(copied)
+  await expect(count).toHaveText('1')
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toBe(before)
+  await expect(count).toHaveText('1')
+})
+
+for (const [mode, amount] of [
+  ['1', 8],
+  ['2', 12],
+] as const) {
+  test(
+    'M21 duplicate, move and delete loose ' +
+      (mode === '1' ? 'vertices' : 'edges'),
+    async ({page}) => {
+      const count = await editFront(page)
+      const press = (key: string) => page.keyboard.press(key)
+      await press(mode)
+      await press('a')
+      await expect(count).toHaveText(String(amount))
+      const gesture = page.locator('dialog[data-gesture=G]')
+      for (const [key, value] of [
+        ['Shift+d', 'x2'],
+        ['g', 'z1'],
+      ]) {
+        await press(key)
+        await expect(gesture).toBeVisible()
+        await page.keyboard.type(value)
+        await expect(gesture).toHaveAttribute('data-status', 'ready')
+        await press('Enter')
+        await expect(gesture).toHaveCount(0)
+        await expect(count).toHaveText(String(amount))
+      }
+      const moved = await saved(page)
+      expect(moved).toContain('wires')
+      await press('p')
+      const split = page.locator('[data-mesh-objects=separate]')
+      await expect(split).toContainText('loose vertices or edges')
+      await expect(
+        split.getByRole('button', {name: 'By loose parts'}),
+      ).toBeDisabled()
+      await press('Escape')
+      await expect(split).toHaveCount(0)
+      expect(await saved(page)).toBe(moved)
+      await press('x')
+      const remove = page.locator('dialog[data-mesh-edit]')
+      await expect(remove).toHaveAttribute('data-status', 'ready')
+      await press('Enter')
+      await expect(remove).toHaveCount(0)
+      await press('a')
+      await expect(count).toHaveText(String(amount))
+      await page.evaluate(() => window.takeoverHost.api.history.undo())
+      await expect.poll(() => saved(page)).toBe(moved)
+      await expect(count).toHaveText(String(amount))
+      await press('a')
+      await expect(count).toHaveText(String(2 * amount))
+    },
+  )
+}
+
+test('M22 join, reload and separate restore both original editable modifier stacks', async ({
+  page,
+}) => {
+  const {press} = await selectTwoSolids(page)
+  await page.mouse.click(590, 500)
+  await page.keyboard.down('Shift')
+  await page.mouse.click(850, 500)
+  await page.keyboard.up('Shift')
+  await expect(page.locator('.cs-selection-count')).toHaveText('2')
+  await press('e')
+  await page.keyboard.type('0.15')
+  const extrude = page.locator('dialog[data-gesture=E]')
+  await expect(extrude).toHaveAttribute('data-status', 'ready')
+  await press('Enter')
+  await expect(extrude).toHaveCount(0)
+  await expect(page.locator('.cs-selection-count')).toHaveText('2')
+  const documents = () =>
+    page.evaluate(() => {
+      const objects =
+        window.takeoverHost.getCommittedSceneState().sheetsById.Scene
+          .staticOverrides.byObject
+      return JSON.parse(String(objects.Placements.list))
+        .map(({key}: {key: string}) => String(objects[key].modelingDocument))
+        .sort()
+    })
+  const before = await documents()
+  expect(before).toHaveLength(2)
+  expect(
+    before.every(
+      (d: string) => JSON.parse(d).modifiers[0].kind === 'faceDetail',
+    ),
+  ).toBe(true)
+  await press('Tab')
+  await press('Control+j')
+  const join = page.locator('dialog[data-mesh-objects=join]')
+  await join.locator('[data-primary]').click()
+  await expect(join).toHaveCount(0)
+  await expect.poll(documents).toHaveLength(1)
+  const joined = await documents()
+  expect(JSON.parse(joined[0]).base.sources.parts).toHaveLength(2)
+  await page.evaluate(
+    (state) => sessionStorage.setItem('takeover-modeling', state),
+    await saved(page),
+  )
+  await open(page)
+  await page.mouse.click(590, 500)
+  await page.locator('[data-solid-tools] [aria-keyshortcuts="Tab"]').click()
+  await expect(
+    page.locator('[data-solid-tools] [aria-keyshortcuts="3"]'),
+  ).toHaveAttribute('aria-pressed', 'true')
+  await press('a')
+  await press('p')
+  const separate = page.locator('dialog[data-mesh-objects=separate]')
+  await separate.getByRole('button', {name: 'By loose parts'}).click()
+  await expect(separate).toHaveCount(0)
+  await expect.poll(documents).toEqual(before)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(documents).toEqual(joined)
+  await page.evaluate(() => window.takeoverHost.api.history.redo())
+  await expect.poll(documents).toEqual(before)
 })

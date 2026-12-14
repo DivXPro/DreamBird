@@ -1,3 +1,4 @@
+import {deleteWires, selectedWires} from './duplicate'
 import {changeTogether} from './commands'
 import {
   appendEffect,
@@ -68,7 +69,11 @@ export function meshEditSession(
         ...(faceEdit(op) ? {parts: parts.map((p) => p.length / 3)} : {}),
       }
     }
-    return {controller, revision, current, effect, prior, shape, size}
+    const indices =
+      !edit && shape.wires
+        ? selectedWires(controller.packet()!, faces.capture())
+        : undefined
+    return {controller, revision, current, effect, prior, shape, size, indices}
   })
   const targets = frames.filter((f) => f.effect !== undefined)
   const valid =
@@ -85,23 +90,40 @@ export function meshEditSession(
     current,
     cancelEdits,
     async (params, exact, active) => {
-      const edits = targets.map(
-        ({controller, revision, shape, size, effect, prior}) => {
-          const next = {...effect!, ...params}
-          const solid: Solid = {
-            size,
-            shape: prior
-              ? {
-                  ...shape,
-                  effects: shape.effects?.map((e) =>
-                    e.id === prior.id ? {...prior, ...next} : e,
-                  ),
-                }
-              : appendEffect(shape, next),
+      const edits = []
+      for (const {
+        controller,
+        revision,
+        shape,
+        size,
+        effect,
+        prior,
+        indices,
+      } of targets) {
+        if (indices) {
+          const next = deleteWires(shape, op, indices)
+          if (!next) {
+            cancelEdits()
+            return false
           }
-          return {controller, revision, solid}
-        },
-      )
+          edits.push({controller, revision, solid: {size, shape: next}})
+          continue
+        }
+
+        const next = {...effect!, ...params}
+        const solid: Solid = {
+          size,
+          shape: prior
+            ? {
+                ...shape,
+                effects: shape.effects?.map((e) =>
+                  e.id === prior.id ? {...prior, ...next} : e,
+                ),
+              }
+            : appendEffect(shape, next),
+        }
+        edits.push({controller, revision, solid})
+      }
       const ok = await changeTogether(edits, exact, () => active() && current())
       if (ok && exact) committed = true
       // A changed timeline or source invalidates this sample without making

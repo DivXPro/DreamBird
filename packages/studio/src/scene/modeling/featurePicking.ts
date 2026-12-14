@@ -42,7 +42,13 @@ export function featureLayer(
   const {geometry} = mesh
   const topology = topologyOf(geometry)!
   const position = geometry.getAttribute('position')
-  const indices = mode === 'face' ? topology.indices : topology.edgeEndpoints
+  let indices = mode === 'face' ? topology.indices : topology.edgeEndpoints
+  const isolated = topology.wires?.isolated
+  if (mode === 'vertex' && isolated?.length) {
+    indices = new Uint32Array(topology.edgeEndpoints.length + isolated.length)
+    indices.set(topology.edgeEndpoints)
+    indices.set(isolated, topology.edgeEndpoints.length)
+  }
   const stride = mode === 'vertex' ? 1 : mode === 'edge' ? 2 : 3
   if (indices.length / stride > 0xffffff) return
   const xyz = new Float32Array(indices.length * 3)

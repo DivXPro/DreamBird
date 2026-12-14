@@ -194,7 +194,9 @@ export function anchorsAt(mesh: Mesh, role: number, hit: Vector3, mode: Mode) {
     closest = distance
     anchors = b ? [...a.toArray(), ...b.toArray()] : a.toArray()
   }
-  for (let i = 0; i < edges.length; i += 2) {
+  // Wire edges never bound the hit surface, even when projected onto it.
+  const end = edges.length - 2 * (topology.wires?.edges ?? 0)
+  for (let i = 0; i < end; i += 2) {
     const a = vertex(edges[i]),
       b = vertex(edges[i + 1])
     if (!points.has(a.toArray().join()) || !points.has(b.toArray().join()))

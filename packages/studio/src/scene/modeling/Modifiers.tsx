@@ -448,9 +448,11 @@ export function Modifiers({
                           ? 'recipe'
                           : m.kind === 'meshEdit'
                             ? m.op
-                            : m.kind === 'move'
-                              ? 'translate'
-                              : m.kind),
+                            : m.kind === 'duplicateFaces'
+                              ? 'mesh.duplicate'
+                              : m.kind === 'move'
+                                ? 'translate'
+                                : m.kind),
               ) +
               (preset ? ' · ' + preset : '') +
               (m.kind === 'chamfer' ? '' : ' #' + m.id.replace(/^\D+/, ''))

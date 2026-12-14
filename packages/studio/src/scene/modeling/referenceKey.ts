@@ -35,7 +35,7 @@ export function validReference(key: string, maxDepth: number): boolean {
       )
     return (
       args.length === 1 &&
-      (kind === 'mirror'
+      (kind === 'mirror' || kind === 'duplicate'
         ? index <= 1
         : (kind === 'linearArray' || kind === 'radialArray') && index < 128)
     )

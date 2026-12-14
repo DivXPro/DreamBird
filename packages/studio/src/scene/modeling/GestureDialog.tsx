@@ -1,3 +1,4 @@
+import {transformWires} from './duplicate'
 import {patchSettings, setTransformStatus} from '../viewportSettings'
 import {editNumber} from '../viewportKeymap'
 import React, {useLayoutEffect, useRef, useState} from 'react'
@@ -29,7 +30,7 @@ export function GestureDialog({
   const t = useT()
   const {controller, tool, pivot, rect} = g
   const dialog = useRef<HTMLDialogElement>(null)
-  const proportional = g.transform && g.settings.proportional
+  const proportional = g.transform && !g.duplicate && g.settings.proportional
   const [input, set] = useState<GestureInput>({
     axis: g.axis,
     digits: '',
@@ -44,7 +45,10 @@ export function GestureDialog({
   const closeRef = useRef(close)
   closeRef.current = close
   const constrained = 'GRSK'.includes(tool)
-  const label = t('pg.modeling.' + operator(tool).label)
+  const label = t(
+    'pg.modeling.' +
+      (g.duplicate ? 'mesh.duplicateMove' : operator(tool).label),
+  )
   const [result, setResult] = useState(() => solveGesture(g, input))
   const local = input.local ?? g.settings.orientation === 'local'
   const inverse = gestureBasis(g, input).clone().invert()
@@ -97,11 +101,17 @@ export function GestureDialog({
           m.controller.object.sheet.sequence.position === m.time,
       )
     let committed = false
+    let resultStep: ReturnType<typeof solveGesture>['step']
     const finish = () => {
       g.faces.stop()
       if (members.every((m) => m.controller.isExact())) {
         if (current()) g.restore()
-        else if (committed) g.resume?.()
+        else if (committed)
+          g.resume?.(
+            g.duplicate && resultStep?.tool === 'G'
+              ? resultStep.delta
+              : undefined,
+          )
       }
       closeRef.current(slide)
     }
@@ -120,11 +130,24 @@ export function GestureDialog({
         const edits = g.members
           ? groupEdits(g, solid, step)
           : [{controller, solid, revision: g.revision}]
+        if (g.transform && !g.duplicate) {
+          for (const edit of edits) {
+            const member = members.find((m) => m.controller === edit.controller)
+            if (!member?.wirePick) continue
+            const shape = transformWires(member, edit.solid.shape)
+            if (!shape) {
+              edits.length = 0
+              break
+            }
+            edit.solid = {...edit.solid, shape}
+          }
+        }
         if (!edits.length)
           for (const m of members)
             if (m.controller.revision() === m.revision) m.controller.cancel()
         const ok = await changeTogether(edits, exact, active)
         committed = ok && exact
+        if (committed) resultStep = step
         return ok
       },
       finish,
@@ -142,7 +165,7 @@ export function GestureDialog({
       const {solid} = solved
       const invalid =
         (next.digits && !Number.isFinite(Number(next.digits))) ||
-        (tool === 'P' && solid.shape === g.shape)
+        ((tool === 'P' || g.duplicate) && solid.shape === g.shape)
       session.preview(invalid ? undefined : solved)
     }
     const fixed = 'TJF'.includes(tool)
@@ -214,6 +237,8 @@ export function GestureDialog({
       else if (
         name === 'G' &&
         tool === 'G' &&
+        !g.duplicate &&
+        !g.wirePick &&
         !e.repeat &&
         !session.frozen() &&
         g.pick.mode !== 'face'
@@ -316,6 +341,7 @@ export function GestureDialog({
       className="cs-sketch cs-gesture"
       data-viewport
       data-gesture={tool}
+      data-duplicate={g.duplicate || undefined}
       data-mesh-targets={g.members?.length}
       data-status={status}
       aria-label={label}
@@ -372,6 +398,7 @@ export function GestureDialog({
       <div className="cs-sketch-head">
         <div className="cs-sketch-tools">
           <strong>{label}</strong>
+          {g.duplicate && <span>{t('pg.modeling.mesh.duplicateHelp')}</span>}
           {constrained &&
             axes.map((a) => (
               <button

@@ -17,6 +17,8 @@ export const required = [
     'M18 ',
     'M19 ',
     'M20 ',
+    'M21 ',
+    'M22 ',
   ].map((title) => ['modeling.e2e.ts', title]),
   [
     'takeover.e2e.ts',
@@ -33,7 +35,8 @@ export function check(report, listed = false) {
         ([f, title]) => f === file && spec.title.startsWith(title),
       )
       const milestone =
-        /^M(?:[4-9]|1[0-9]|20) /.test(spec.title) && file.startsWith('modeling')
+        /^M(?:[4-9]|1[0-9]|2[0-2]) /.test(spec.title) &&
+        file.startsWith('modeling')
       if (index < 0 && !milestone) continue
       for (const test of spec.tests ?? []) {
         if (test.projectName !== 'chromium') continue

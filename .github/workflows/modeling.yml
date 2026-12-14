@@ -47,9 +47,9 @@ jobs:
       - name: Check discovery and run modeling regressions in Chromium
         working-directory: examples/studio-demo
         run: |
-          pnpm exec playwright test -c devEnv/playwright.config.ts --grep 'M(4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20) |path tools allow direct drag, undo, shared gizmos and modal G/R/S' --list --reporter=json > "$RUNNER_TEMP/modeling-list.json"
+          pnpm exec playwright test -c devEnv/playwright.config.ts --grep 'M(4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21|22) |path tools allow direct drag, undo, shared gizmos and modal G/R/S' --list --reporter=json > "$RUNNER_TEMP/modeling-list.json"
           node devEnv/check-modeling.mjs "$RUNNER_TEMP/modeling-list.json" --list
-          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/modeling-results.json" pnpm exec playwright test -c devEnv/playwright.config.ts --grep 'M(4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20) |path tools allow direct drag, undo, shared gizmos and modal G/R/S' --reporter=list,json
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/modeling-results.json" pnpm exec playwright test -c devEnv/playwright.config.ts --grep 'M(4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21|22) |path tools allow direct drag, undo, shared gizmos and modal G/R/S' --reporter=list,json
           node devEnv/check-modeling.mjs "$RUNNER_TEMP/modeling-results.json"
       - uses: actions/upload-artifact@v4
         if: failure()

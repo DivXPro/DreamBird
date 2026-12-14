@@ -4,14 +4,23 @@ import {
   type ObjectAddressKey,
   val,
 } from '@dreamerbird/core'
-import {MathUtils} from 'three'
+import {MathUtils, Color} from 'three'
 import {getStudio} from '../../runtime'
 import {
   getRegistry,
   readRegistry,
   uniquePlacedModelKey,
 } from '../PlacementManager'
-import {decode, encode} from './document'
+import {decode, encode, type Offset, type Solid} from './document'
+import {patchStart} from './kernel'
+import {
+  independent,
+  meshStamp,
+  translatedSources,
+  type MeshSource,
+} from './meshSources'
+import {continuation} from './continuation'
+import {duplicateFaces} from './duplicate'
 import {meshParts, type MeshCommand} from './meshParts'
 import type {Member} from './multiEdit'
 import type {PreparedEdit} from './commands'
@@ -27,6 +36,9 @@ function staticSource({controller}: Member) {
   const obj = controller.object
   const value: Record<string, unknown> = obj.value
   return (
+    !value.parent &&
+    !value.aimTarget &&
+    independent(controller.read().shape) &&
     !value.animationTracks &&
     !value.characterPathId &&
     !value.characterPathClips &&
@@ -36,6 +48,20 @@ function staticSource({controller}: Member) {
         .getValue(),
     ).length
   )
+}
+
+// The procedural renderer has one body material. Different base colors
+// can share it by multiplying the linear corner colors and using white tint.
+// Other material differences cannot be represented by a single draw call.
+function material(value: Record<string, unknown>) {
+  const overrides = value.materialOverrides as
+    | Record<string, {color: string}>
+    | undefined
+  const rows = Object.entries(overrides ?? {})
+  if (rows.length !== 1) return
+  const [slot, {color, ...rest}] = rows[0]
+  if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color)) return
+  return {slot, color, common: JSON.stringify([slot, rest])}
 }
 
 export async function meshObjectCommand(
@@ -51,16 +77,31 @@ export async function meshObjectCommand(
   const time = sheet.sequence.position
   const duplicate = mode === 'duplicate'
   const keys = members.map((m) => m.controller.object.address.objectKey)
-  if (new Set(keys).size !== members.length) return false
+  if (
+    new Set(keys).size !== members.length ||
+    (mode !== 'join' && members.length !== 1)
+  )
+    return false
+  const registry = getRegistry(sheet)
+  const beforeList = registry.value.list
   const snapshots = members.map((member) => ({
     packet: member.controller.packet()!,
     world: world(member),
     roles: member.faces.selectedRoles(),
     pick: member.faces.read(),
     values: JSON.stringify(member.controller.object.value),
+    value: member.controller.object.value as Record<string, unknown>,
+    material: material(member.controller.object.value),
   }))
-  const source: Record<string, unknown> = obj.value
+  const source = snapshots[0].value
+  const body = snapshots[0].material
+  const bakeTint = snapshots.some(
+    ({value}) =>
+      JSON.stringify(value.materialOverrides) !==
+      JSON.stringify(source.materialOverrides),
+  )
   const current = () =>
+    (duplicate || registry.value.list === beforeList) &&
     sheet.sequence.position === time &&
     studio.selection.length === members.length &&
     members.every((member, i) => {
@@ -76,9 +117,9 @@ export async function meshObjectCommand(
         faces.read() === before.pick &&
         world(member).equals(before.world) &&
         JSON.stringify(value) === before.values &&
-        JSON.stringify(value.materialOverrides) ===
-          JSON.stringify(source.materialOverrides) &&
-        (duplicate || staticSource(member))
+        (duplicate ||
+          (!controller.read().shape.wires?.vertices.length &&
+            staticSource(member)))
       )
     })
   let prepared: PreparedEdit | undefined
@@ -90,20 +131,95 @@ export async function meshObjectCommand(
       (faces.read()?.mode !== 'face' || !faces.read()?.pinned)
     )
       return false
-    const result = meshParts(snapshots, mode, delta)
-    if (!result) return false
-    const {shapes, selected} = result
-    const size = controller.read().size
-    const documents = shapes.map(encode)
+    if (
+      bakeTint &&
+      (!body || !snapshots.every((s) => s.material?.common === body.common))
+    )
+      return false
+    const {size, shape} = controller.read()
+    let solids: Solid[]
+    let restored: MeshSource[] | undefined
+    let selected: number[] = []
+    const resume = duplicate
+      ? continuation(members)
+      : continuation([members[0]], (_before, after, pick) => {
+          const ids: number[] = []
+          const wanted = new Set(selected)
+          if (pick.mode === 'face')
+            after.triangleToFace.forEach((role, index) => {
+              if (wanted.delete(role)) ids.push(index + 1)
+            })
+          return {...pick, ids}
+        })
+    if (duplicate) {
+      const next = duplicateFaces(
+        shape,
+        snapshots[0].pick!,
+        snapshots[0].packet,
+        delta ?? [0.1, 0, 0],
+      )
+      if (next === shape) return false
+      solids = [{shape: next, size}]
+    } else {
+      const result = meshParts(
+        snapshots.map((s) => ({
+          ...s,
+          tint: bakeTint ? new Color(s.material!.color) : undefined,
+        })),
+        mode,
+      )
+      if (!result) return false
+      selected = result.selected
+      if (mode === 'join') {
+        const joined = result.shapes[0]
+        const parts = members.map(({controller}, i): MeshSource => {
+          const {value, material} = snapshots[i]
+          const {shape, size} = controller.read()
+          return {
+            key: keys[i],
+            document: encode({...shape, sources: undefined}),
+            size,
+            position: value.position as Offset,
+            rotation: value.rotation as Offset,
+            scale: value.scale as Offset,
+            roles: result.originalRoles[i],
+            ...(bakeTint ? {color: material!.color} : {}),
+          }
+        })
+        joined.sources = {parts, stamp: meshStamp(joined, parts)}
+      } else {
+        restored = translatedSources(
+          shape,
+          source,
+          result.originalRoles,
+          patchStart,
+          body?.color,
+        )
+        if (restored) {
+          const roles = restored[0].roles
+          selected = snapshots[0].roles
+            .filter(
+              (role) => role >= patchStart && role < patchStart + roles.length,
+            )
+            .map((role) => roles[role - patchStart])
+        }
+      }
+      solids = restored
+        ? restored.map((part) => ({
+            shape: decode(part.document)!,
+            size: part.size,
+          }))
+        : result.shapes.map((shape) => ({shape, size}))
+    }
+    const documents = solids.map(({shape}) => encode(shape))
     if (!documents.every(decode)) return false
     // Check all detached surfaces before staging the active object's edit.
-    for (const shape of shapes.slice(1)) {
-      if (!(await controller.evaluatePart({shape, size})) || !current())
-        return false
+    for (const part of solids.slice(1)) {
+      if (!(await controller.evaluatePart(part)) || !current()) return false
     }
     if (
       !(await controller.change(
-        {shape: shapes[0], size},
+        solids[0],
         true,
         controller.revision(),
         undefined,
@@ -122,7 +238,6 @@ export async function meshObjectCommand(
     if (duplicate) {
       studio.transaction(edit.write)
     } else {
-      const registry = getRegistry(sheet)
       const entries = readRegistry(registry)
       const base = entries.find((entry) => entry.key === keys[0])!
       if (
@@ -168,18 +283,33 @@ export async function meshObjectCommand(
         }
       }
       const list = entries.filter((e) => !removed.some((key) => key === e.key))
-      const added = documents.slice(1).map((document) => {
+      const added = documents.slice(1).map((document, index) => {
+        const part = restored?.[index + 1]
+        const placement = part ?? source
+        const position = placement.position as Offset
         const key = uniquePlacedModelKey(
           sheet,
-          base.key,
+          part?.key ?? base.key,
           list.map((e) => e.key),
         )
         list.push({
           ...base,
+          position,
           key,
           procedural: {schema: 1, uid: MathUtils.generateUUID()},
         })
-        return {objectKey: key as ObjectAddressKey, document}
+        return {
+          objectKey: key as ObjectAddressKey,
+          document,
+          values: {
+            modelingParams: solids[index + 1].size,
+            position,
+            rotation: placement.rotation,
+            scale: placement.scale,
+            materialOverrides: source.materialOverrides,
+          },
+          color: part?.color,
+        }
       })
       // The new objects are not mounted yet. Write their static values by
       // address, together with the registry, the active edit and any removals.
@@ -194,21 +324,24 @@ export async function meshObjectCommand(
             address,
           )
         }
-        for (const {objectKey, document} of added) {
+        const tint = (objectKey: ObjectAddressKey, color?: string) => {
+          if (body && color)
+            overrides.setValueOfPrimitiveProp({
+              ...sheet.address,
+              objectKey,
+              pathToProp: ['materialOverrides', body.slot, 'color'],
+              value: color,
+            })
+        }
+        tint(keys[0], bakeTint ? '#ffffff' : restored?.[0].color)
+        for (const {objectKey, document, values, color} of added) {
           const address = {...sheet.address, objectKey}
           overrides.setValueOfPrimitiveProp({
             ...address,
             pathToProp: ['modelingDocument'],
             value: document,
           })
-          for (const field of [
-            'modelingParams',
-            'position',
-            'rotation',
-            'scale',
-            'materialOverrides',
-          ]) {
-            const value = source[field]
+          for (const [field, value] of Object.entries(values)) {
             if (value && typeof value === 'object')
               overrides.setValueOfCompoundProp({
                 ...address,
@@ -216,6 +349,7 @@ export async function meshObjectCommand(
                 value: JSON.parse(JSON.stringify(value)),
               })
           }
+          tint(objectKey, color)
         }
         api.set(registry.props.list, JSON.stringify(list))
       })
@@ -223,10 +357,7 @@ export async function meshObjectCommand(
     prepared = undefined
     edit.finish()
     if (mode === 'join') studio.setSelection([obj])
-    if (duplicate) {
-      if (!faces.read()) faces.toggle('face')
-      faces.selectRoles(selected)
-    }
+    resume()
     return true
   } catch {
     return false

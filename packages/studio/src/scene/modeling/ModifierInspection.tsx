@@ -34,6 +34,7 @@ function modeFor(step: Step): Mode {
   switch (step.kind) {
     case 'meshEdit':
       return faceEdit(step.op) ? 'face' : edgeEdit(step.op) ? 'edge' : 'vertex'
+    case 'duplicateFaces':
     case 'facePaint':
     case 'faceDetail':
     case 'bridge':
@@ -75,7 +76,8 @@ export function reselected(
     anchors,
     ...(selector ? {selector} : {}),
     ...(step.kind === 'bridge' ? {firstSize: parts[0].length / 3} : {}),
-    ...(step.kind === 'facePaint' ||
+    ...(step.kind === 'duplicateFaces' ||
+    step.kind === 'facePaint' ||
     (step.kind === 'meshEdit' && faceEdit(step.op)) ||
     (step.kind === 'faceDetail' && parts.length > 1)
       ? {parts: parts.map((a) => a.length / 3)}

@@ -1,3 +1,4 @@
+import {duplicateSelection, selectedWires} from './duplicate'
 import {meshReferences, applyMeshStep, type MeshStep} from './meshStep'
 import {Matrix3, Vector2, Vector3, type Camera} from 'three'
 import {readSettings} from '../viewportSettings'
@@ -91,6 +92,9 @@ export function beginGesture(
   return {
     matrix,
     packet,
+    wirePick: packet?.wires
+      ? selectedWires(packet, faces.capture())
+      : undefined,
     canvas,
     settings,
     transform,
@@ -125,7 +129,9 @@ export function beginGesture(
     },
   }
 }
-export type Gesture = NonNullable<ReturnType<typeof beginGesture>>
+export type Gesture = NonNullable<ReturnType<typeof beginGesture>> & {
+  duplicate?: boolean
+}
 export type GestureInput = {
   axis?: Axis
   local?: boolean
@@ -196,7 +202,10 @@ export function solveGesture(g: Gesture, input: GestureInput) {
   const meshStep = (step: MeshStep) => ({
     step,
     size,
-    shape: applyMeshStep(shape, pick, refs, step),
+    shape:
+      g.duplicate && step.tool === 'G'
+        ? duplicateSelection(g, step.delta)
+        : applyMeshStep(shape, pick, refs, step),
   })
   const result = (
     {step, ...solid}: Solid & {step?: MeshStep},

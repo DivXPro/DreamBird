@@ -1,3 +1,4 @@
+import {wireIds, wireIndices} from './wires'
 import type {SolidController} from './commands'
 import type {Effect} from './document'
 import type {Packet} from './kernel'
@@ -29,8 +30,37 @@ export function resultSelection(
     })
     return result
   }
+  if (
+    pick.mode !== 'face' &&
+    before.wires &&
+    after.wires &&
+    before.wires.vertices === after.wires.vertices &&
+    before.wires.edges === after.wires.edges
+  ) {
+    const indices = wireIndices(before, pick.mode, pick.ids)
+    if (indices.length && indices.every((i) => i >= 0))
+      return {...pick, ids: wireIds(after, pick.mode, indices)}
+    if (indices.some((i) => i >= 0)) {
+      const surface = resultSelection(
+        before,
+        after,
+        {...pick, ids: pick.ids.filter((_, i) => indices[i] < 0)},
+        edit,
+      )
+      if (surface.mode === pick.mode)
+        surface.ids.push(
+          ...wireIds(
+            after,
+            pick.mode,
+            indices.filter((i) => i >= 0),
+          ),
+        )
+      return surface
+    }
+  }
   if (!edit) return empty()
-  if (edit.kind === 'faceDetail') return faces(new Set(after.caps))
+  if (edit.kind === 'faceDetail' || edit.kind === 'duplicateFaces')
+    return faces(new Set(after.caps))
   const operation = edit.kind === 'meshEdit' ? edit.op : edit.kind
   const old = new Set<string>()
   const remember = () => {
@@ -133,7 +163,10 @@ const histories = new WeakMap<SolidController, Transition[]>()
 function restore(faces: FaceSelection, pick: Selection) {
   faces.resume(pick.mode, pick.ids, pick.xray)
 }
-export function continuation(members: Member[]) {
+export function continuation(
+  members: Member[],
+  custom?: (before: Packet, after: Packet, pick: Selection) => Selection,
+) {
   const frames = members.flatMap(({controller, faces}) => {
     const pick = faces.capture()
     const packet = controller.packet()
@@ -152,7 +185,7 @@ export function continuation(members: Member[]) {
       },
     ]
   })
-  return () => {
+  return (duplicateDelta?: number[]) => {
     if (
       !frames.length ||
       !frames.every(
@@ -165,6 +198,18 @@ export function continuation(members: Member[]) {
     const output = frames.map(({controller, packet, from}) => {
       const revision = controller.revision()
       if (revision === from.revision) return from.pick
+      const after = controller.packet()!
+      if (custom) return custom(packet, after, from.pick)
+      const {mode} = from.pick
+      if (duplicateDelta && mode !== 'face' && after.wires) {
+        const kind = mode === 'edge' ? 'edges' : 'vertices'
+        const start = packet.wires?.[kind] ?? 0
+        const indices = Array.from(
+          {length: after.wires[kind] - start},
+          (_, i) => start + i,
+        )
+        return {...from.pick, ids: wireIds(after, mode, indices)}
+      }
       const edit = controller.lastEdit()
       return resultSelection(
         packet,

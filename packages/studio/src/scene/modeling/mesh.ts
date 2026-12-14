@@ -2,6 +2,10 @@ import {
   BufferAttribute,
   BufferGeometry,
   Group,
+  LineBasicMaterial,
+  LineSegments,
+  Points,
+  PointsMaterial,
   Mesh,
   MeshStandardMaterial,
 } from 'three'
@@ -79,7 +83,9 @@ export function bindMesh(mesh: Mesh, packet: Packet) {
   }
   geometry.computeBoundingBox()
   geometry.computeBoundingSphere()
+  bindWires(mesh, packet)
   topology.set(geometry, {
+    wires: packet.wires,
     tags: packet.tags,
     origins: packet.origins,
     positions,
@@ -89,12 +95,93 @@ export function bindMesh(mesh: Mesh, packet: Packet) {
     epoch: (topology.get(geometry)?.epoch ?? 0) + 1,
   })
 }
+// Object mode draws the loose graph in two batches at most. Edit mode
+// replaces these with the selectable cage, respecting hidden elements.
+const wireLayers = new WeakMap<Mesh, ReturnType<typeof createLayers>>()
+function createLayers(mesh: Mesh) {
+  const lines = new LineSegments(
+    new BufferGeometry(),
+    new LineBasicMaterial({color: 0x446783, toneMapped: false}),
+  )
+  const points = new Points(
+    new BufferGeometry(),
+    new PointsMaterial({
+      color: 0x446783,
+      size: 6,
+      sizeAttenuation: false,
+      toneMapped: false,
+    }),
+  )
+  // Three's default line and point raycast threshold is a full world unit.
+  // The edit picking pass uses screen-space distances instead.
+  lines.raycast = points.raycast = () => {}
+  const geometry = mesh.geometry
+  function dispose() {
+    geometry.removeEventListener('dispose', dispose)
+    wireLayers.delete(mesh)
+    for (const layer of [lines, points]) {
+      layer.removeFromParent()
+      layer.geometry.dispose()
+      layer.material.dispose()
+    }
+  }
+  geometry.addEventListener('dispose', dispose)
+  return {lines, points, dispose}
+}
+
+export function hideWireLayers(mesh: Mesh) {
+  const layers = wireLayers.get(mesh)
+  if (!layers) return
+  layers.lines.visible = layers.points.visible = false
+  return () => {
+    layers.lines.visible = layers.points.visible = true
+  }
+}
+
+function bindWires(mesh: Mesh, {wires, positions, edgeEndpoints}: Packet) {
+  const previous = wireLayers.get(mesh)
+  if (!wires) return previous?.dispose()
+  const layers = previous ?? createLayers(mesh)
+  wireLayers.set(mesh, layers)
+  const bind = (layer: LineSegments | Points, indices: Uint32Array) => {
+    if (!indices.length) {
+      layer.removeFromParent()
+      return
+    }
+    if (!layer.parent) mesh.add(layer)
+    layer.layers.mask = mesh.layers.mask
+    const g = layer.geometry
+    let position = g.getAttribute('position')
+    if (!position || position.count !== indices.length) {
+      if (position) g.dispose()
+      position = new BufferAttribute(new Float32Array(3 * indices.length), 3)
+      g.setAttribute('position', position)
+    }
+    indices.forEach((v, i) => {
+      position.setXYZ(
+        i,
+        positions[3 * v],
+        positions[3 * v + 1],
+        positions[3 * v + 2],
+      )
+    })
+    position.needsUpdate = true
+    g.computeBoundingSphere()
+  }
+  bind(
+    layers.lines,
+    edgeEndpoints.subarray(edgeEndpoints.length - 2 * wires.edges),
+  )
+  bind(layers.points, wires.isolated)
+}
+
 const topology = new WeakMap<
   BufferGeometry,
   Pick<
     Packet,
     | 'triangleToFace'
     | 'edgeEndpoints'
+    | 'wires'
     | 'tags'
     | 'origins'
     | 'positions'

@@ -32,6 +32,7 @@ export const quickKinds: string[] = [
   'faceDetail',
   'shell',
   'fillet',
+  'duplicateFaces',
   'move',
   'rotate',
   'scale',

@@ -48,6 +48,7 @@ export const supportedModifiers = [
   'scale',
   'planeCut',
   'faceDetail',
+  'duplicateFaces',
   'facePaint',
   'meshEdit',
   'edgeBevel',
@@ -485,12 +486,14 @@ function applyOne(
       check(
         !('parts' in op) ||
           item.kind === 'faceDetail' ||
+          item.kind === 'duplicateFaces' ||
           item.kind === 'facePaint' ||
           (item.kind === 'meshEdit' && faceEdit(item.op)),
         'parts',
         id,
       )
       if (
+        item.kind === 'duplicateFaces' ||
         item.kind === 'facePaint' ||
         (item.kind === 'meshEdit' && faceEdit(item.op))
       )

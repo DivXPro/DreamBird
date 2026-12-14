@@ -1,3 +1,4 @@
+import {duplicateFaces} from './duplicate'
 import {Matrix3, Vector3} from 'three'
 import {readSettings} from '../viewportSettings'
 import {changeTogether} from './commands'
@@ -114,6 +115,10 @@ function eligible(members: Member[], edit: Effect, canvas: HTMLCanvasElement) {
   )
     return false
   const selected = picks.flatMap((p) => (p ? [p] : []))
+  if (edit.kind === 'duplicateFaces')
+    return selected.every(
+      (p) => p.mode === 'face' && !!p.count && p.count <= 64,
+    )
   if (edit.kind === 'meshEdit')
     return meshEditActions(
       (k) => k,
@@ -217,7 +222,9 @@ export function repeatSession(
     const pick = faces.read()
     let next = shape
     let basis: Matrix3 | undefined
-    if (repeat && pick) {
+    if (repeat && pick && original.kind === 'duplicateFaces') {
+      next = duplicateFaces(shape, pick, controller.packet()!, original.delta)
+    } else if (repeat && pick) {
       const gesture = gestures?.find((g) => g.controller === controller)
       if (
         gesture &&

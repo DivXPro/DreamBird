@@ -115,6 +115,60 @@ impl Frame {
         Ok(next)
     }
 
+    // Copy polygon corners directly so shared edges stay welded within the
+    // copy while authored UVs, paint, materials and face tags survive.
+    pub(super) fn duplicate(&self, tool: &[[f64; 3]], id: u32) -> Result<Self, String> {
+        let (&[dx, dy, dz], selection) = tool.split_last().ok_or("Missing displacement")?;
+        if [dx, dy, dz]
+            .iter()
+            .any(|x| !x.is_finite() || x.abs() > 10000.)
+            || [dx, dy, dz] == [0.; 3]
+        {
+            return Err("Invalid displacement".into());
+        }
+        let (selected, _, _) = self
+            .selection(selection)
+            .ok_or("Invalid duplicate selection")?;
+        let mut model = self.model.clone();
+        let mut roles = renumber(&self.roles);
+        let first = roles.iter().max().ok_or("Empty surface")? + 1;
+        let copies: BTreeMap<_, _> = selected
+            .iter()
+            .enumerate()
+            .map(|(i, &role)| (role, first + i as u32))
+            .collect();
+        let mut vertices = BTreeMap::new();
+        for (face, role) in self.model.faces.iter().zip(&self.roles) {
+            let Some(&new_role) = copies.get(role) else {
+                continue;
+            };
+            let mut copy = face.clone();
+            copy.surface = None;
+            for index in &mut copy.verts {
+                let original = *index;
+                *index = *vertices.entry(original).or_insert_with(|| {
+                    let new = model.verts.len();
+                    model.verts.push(
+                        self.model.verts[original] + sculta_core::math::Vec3::new(dx, -dz, dy),
+                    );
+                    new
+                });
+            }
+            model.faces.push(copy);
+            roles.push(new_role);
+        }
+        let mut next = Self::project_with_boundary(model, roles, true)?;
+        next.caps = selected.iter().map(|r| copies[r]).collect();
+        next.origins = self.origins.duplicate(
+            &self.model.verts,
+            &next.model.verts,
+            &vertices,
+            &next.view,
+            id,
+        );
+        Ok(next)
+    }
+
     pub(super) fn detail(&self, tool: &[[f64; 3]]) -> Result<Self, String> {
         let (roles, inset, depth) = self.selection(tool).ok_or("Missing or ambiguous face")?;
         if ![inset, depth]
@@ -250,6 +304,31 @@ pub(super) fn renumber(roles: &[u32]) -> Vec<u32> {
 mod tests {
     use super::*;
     use sculta_core::primitives::make_box;
+
+    #[test]
+    fn duplicate_keeps_the_source_and_returns_only_the_copy() {
+        let model = make_box(1., 1., 1., 0);
+        let roles = (0..model.faces.len()).map(|i| PATCH + i as u32).collect();
+        let frame = Frame::project(model, roles).unwrap();
+        let mut args: Vec<_> = frame.model.faces[0]
+            .verts
+            .iter()
+            .map(|&i| {
+                let v = frame.model.verts[i];
+                [v.x, v.z, -v.y]
+            })
+            .collect();
+        args.push([args.len() as f64, 0., 0.]);
+        args.push([1., 0., 0.]);
+        args.push([2., 0., 0.]);
+        let result = frame.duplicate(&args, 1).unwrap();
+        assert_eq!(result.caps, [PATCH + 6]);
+        assert_eq!(result.model.faces.len(), 7);
+        assert_eq!(result.model.verts.len(), 12);
+        assert_eq!(frame.model.verts.len(), 8);
+        *args.last_mut().unwrap() = [0.; 3];
+        assert!(frame.duplicate(&args, 1).is_err());
+    }
 
     #[test]
     fn paint_only_selected_patch_and_reject_stale_selection() {

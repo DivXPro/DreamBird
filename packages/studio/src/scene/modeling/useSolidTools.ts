@@ -107,7 +107,7 @@ export function useSolidTools(
   }, [enabled, ready, modal, faces])
   const gesture = session?.faces === faces ? session : undefined
   const start = useCallback(
-    (tool: Tool) => {
+    (tool: Tool, duplicate?: boolean) => {
       if (
         !ready ||
         !faces ||
@@ -138,7 +138,14 @@ export function useSolidTools(
       if (next) {
         const resume = continuation(mounts!)
         faces.stop()
-        setSession({...next, resume})
+        setSession({
+          ...next,
+          resume,
+          duplicate,
+          settings: duplicate
+            ? {...next.settings, proportional: false}
+            : next.settings,
+        })
       }
     },
     [
