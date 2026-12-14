@@ -1,0 +1,120 @@
+// Copied to an independent Vite project by check-modeling-package.mjs.
+import {
+  mountStudio,
+  STUDIO_VERSION,
+  type StudioApi,
+  type StudioDesktopOptions,
+  type ModelingConfig,
+} from '@dreamerbird/studio'
+
+const mode = location.search.slice(1)
+const host = {saveScene() {}, sceneClosed() {}, saveExport() {}}
+const config: ModelingConfig = {enabled: mode !== 'off'}
+const options: StudioDesktopOptions = {
+  scene: {includeDemoModel: false},
+  assets: {includeBuiltinPoses: false},
+  storage: {namespace: 'modeling-smoke'},
+}
+// An existing host omits the entire modeling option.
+if (mode !== 'legacy') options.modeling = config
+
+async function run() {
+  const desk = mountStudio(document.getElementById('root')!, host, options)
+  const saved = sessionStorage.getItem('scene')
+  await desk.openScene({
+    projectId: 'Consumer',
+    initialState: saved ? JSON.parse(saved) : undefined,
+  })
+  const api: StudioApi = desk.api!
+  await api.ready
+  const {modeling, jobs, assets} = api
+  const {version, readOnlyReason} = await modeling.capabilities()
+  const info = {version, readOnlyReason, studio: STUDIO_VERSION}
+  if (mode === 'legacy') return info
+  if (mode === 'create') {
+    const {objectId} = await modeling.create({
+      base: {
+        kind: 'box',
+        id: 'box',
+        anchor: 'bottomCenter',
+        size: [4, 3, 0.25],
+      },
+    })
+    const {stats, inputHash} = await modeling.inspect({objectId})
+    const ticket = await modeling.bakeAsset({
+      objectId,
+      frame: 0,
+      name: 'Wall backup',
+    })
+    let status = await jobs.get(ticket)
+    while (status.state === 'running') {
+      await new Promise((resolve) => setTimeout(resolve, 40))
+      status = await jobs.get(ticket)
+    }
+    if (status.state !== 'succeeded') throw Error(JSON.stringify(status))
+    const {assetId} = status.result as {assetId: string}
+    const entry = await assets.get({assetId})
+    sessionStorage.setItem('asset', assetId)
+    sessionStorage.setItem('id', objectId)
+    sessionStorage.setItem(
+      'scene',
+      JSON.stringify(await desk.getCommittedSceneState()),
+    )
+    return {...info, stats, inputHash, assetKind: entry.kind}
+  }
+  const objectId = sessionStorage.getItem('id') as `model:${string}`
+  const backup = await assets.get({assetId: sessionStorage.getItem('asset')!})
+  // The API is ready before saved placements finish mounting. Wait only
+  // for that transient state, keeping geometry failures observable.
+  const inspect = async () => {
+    const deadline = Date.now() + 20000
+    while (true) {
+      try {
+        return await modeling.inspect({objectId})
+      } catch (error) {
+        if (
+          (error as {code?: string}).code !== 'OBJECT_NOT_FOUND' ||
+          Date.now() >= deadline
+        )
+          throw error
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+    }
+  }
+  if (mode === 'failed') {
+    const code = await inspect().then(
+      () => 'unexpected',
+      (error) => error.code,
+    )
+    return {
+      ...info,
+      code,
+      assetKind: backup.kind,
+      retained: JSON.stringify(await desk.getCommittedSceneState()).includes(
+        'solid-v1',
+      ),
+    }
+  }
+  const {revision, inputHash, stats} = await inspect()
+  const edit = await modeling
+    .apply({
+      objectId,
+      expectedRevision: revision,
+      expectedInputHash: inputHash,
+      ops: [{op: 'setParam', id: 'box', field: 'height', value: 5}],
+    })
+    .then(
+      () => 'edited',
+      (error) => error.code,
+    )
+  const result = await modeling.inspect({objectId})
+  return {
+    ...info,
+    inputHash,
+    stats,
+    edit,
+    assetKind: backup.kind,
+    height: result.base.kind === 'box' && result.base.size[1],
+  }
+}
+Object.assign(window, {probe: run()})

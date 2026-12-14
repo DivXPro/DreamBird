@@ -38,7 +38,8 @@ const repoRoot = path.resolve(__dirname, '../../..')
 
 const config: PlaywrightTestConfig = {
   testDir: '../src',
-  testMatch: /(?:agent(?:-skill)?|takeover|modeling|meshPicking)\.e2e\.ts$/,
+  testMatch:
+    /(?:agent(?:-skill)?|takeover|modeling(?:-frames|-http)?|meshPicking)\.e2e\.ts$/,
   /* 真实浏览器 + GLB 导入 + 视频录制:单用例上限放宽到 5 分钟 */
   timeout: 300_000,
   expect: {timeout: 15_000},
@@ -52,14 +53,21 @@ const config: PlaywrightTestConfig = {
     /* 只在失败时保留排查材料 */
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
+    video: process.env.MODELING_RECORD === '1' ? 'on' : 'retain-on-failure',
   },
   projects: [
     {
       name: 'chromium',
       use: {
         ...devices['Desktop Chrome'],
-        launchOptions: {args: ['--no-sandbox']},
+        launchOptions: {
+          executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+          args: [
+            '--no-sandbox',
+            '--enable-unsafe-swiftshader',
+            '--use-angle=swiftshader',
+          ],
+        },
       },
     },
   ],
@@ -70,6 +78,7 @@ const config: PlaywrightTestConfig = {
       // VITE_CAMERA_STUDIO_AGENT_* 的旧服务器会让测试挂得莫名其妙
       command: `pnpm dev --port ${DEMO_PORT} --strictPort`,
       url: DEMO_ORIGIN,
+      env: {CAMERA_STUDIO_E2E: '1'},
       reuseExistingServer: false,
       timeout: 180_000,
     },

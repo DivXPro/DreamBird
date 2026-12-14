@@ -123,6 +123,8 @@ export function useSolidBinding(
       camera: () => get().camera,
     }
     const unregister = registerDetailSection(obj, {
+      canCopy: controller.isExact,
+      canPaste: controller.canPaste,
       title: () =>
         translate(
           controller.read().shape.kind === 'profile'

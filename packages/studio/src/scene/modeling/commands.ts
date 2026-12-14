@@ -71,7 +71,7 @@ export function bindSolid(
     listeners.forEach((fn) => fn())
   }
   function cancel(invalid = false, invalidEffect = false, failedStep?: string) {
-    if (!preview && !invalid) return
+    if (closed || (!preview && !invalid)) return
     generation++
     runtime.cancel(target)
     if (committed) {
@@ -207,15 +207,22 @@ export function bindSolid(
     const at = obj.sheet.sequence.position
     preview = true
     publish({size, shape, status: exact ? 'saving' : 'ready'})
+    let evaluating = false
     try {
       const links = resolve?.(shape, true)
+      evaluating = true
       const packet = await runtime.evaluate(
         target,
         size,
         !exact,
         links?.shape ?? shape,
       )
-      if (ticket !== generation || !packet) return false
+      evaluating = false
+      if (ticket !== generation) return false
+      if (!packet) {
+        cancel()
+        return false
+      }
       if (
         !allowed() ||
         keyOf(obj.value) !== baseline ||
@@ -268,6 +275,10 @@ export function bindSolid(
         !!shape.effects?.length || !!committed?.shape.effects?.length,
         error instanceof InvalidGeometry ? error.effectId : undefined,
       )
+      // Worker faults block editing for both callers until a successful retry.
+      // An Agent revision or permission conflict leaves the kernel usable.
+      if (!(error instanceof InvalidGeometry) && (evaluating || !agentGuard))
+        publish({...state, status: 'failed'})
       if (agentGuard) throw error
       // A sketch awaits its exact edit and displays edge diagnostics in the dialog.
       if (
@@ -277,8 +288,6 @@ export function bindSolid(
         error.crossing
       )
         throw error
-      if (!(error instanceof InvalidGeometry))
-        publish({...state, status: 'failed'})
       return false
     }
   }
@@ -417,6 +426,12 @@ export function bindSolid(
     available,
     syncLinks,
     editable: !!runtime.config.enabled,
+    canPaste: () =>
+      !!runtime.config.enabled &&
+      !editing.readOnly &&
+      isExact() &&
+      !isPropSequenced(obj, 'modelingDocument') &&
+      !isPropSequenced(obj, 'modelingParams'),
     subscribe: (fn: () => void) => {
       listeners.add(fn)
       return () => {

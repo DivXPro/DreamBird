@@ -1,3 +1,5 @@
+import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
+import {registerDetailSection} from '@dreamerbird/studio/propEditors/detailSections'
 import {Atom} from '@dreamerbird/dataverse'
 import {
   canPasteSnapshot,
@@ -31,7 +33,7 @@ function makeObject(values: {
   return {
     propsP: atom.pointer,
     template: {staticConfig},
-  } as unknown as import('@dreamerbird/core/sheetObjects/SheetObject').default
+  } as unknown as SheetObject
 }
 
 describe('对象剪贴板', () => {
@@ -77,4 +79,32 @@ describe('对象剪贴板', () => {
     expect(calls[0]![1]).toEqual(90)
     expect(calls[1]![1]).toEqual({x: 4, y: 5, z: 6})
   })
+})
+
+test('native paste rechecks the current controller and cannot overwrite an unmounted or locked target', () => {
+  const obj = Object.assign(makeObject({fov: 1, pos: {x: 0, y: 0, z: 0}}), {
+    publicApi: {},
+  })
+  const snap = snapshotSheetObject(obj)
+  snap.values.modelingDocument = '{}'
+  expect(canPasteSnapshot(obj, snap)).toBe(false)
+  let allowed = true
+  const unregister = registerDetailSection(obj.publicApi, {
+    title: () => '',
+    Editor: () => null,
+    canPaste: () => allowed,
+    canCopy: () => allowed,
+  })
+  try {
+    expect(canPasteSnapshot(obj, snap)).toBe(true)
+    copySheetObject(obj)
+    expect(readObjectClipboard()).toBeDefined()
+    allowed = false
+    expect(canPasteSnapshot(obj, snap)).toBe(false)
+    copySheetObject(obj)
+    expect(readObjectClipboard()).toBeUndefined()
+  } finally {
+    unregister()
+  }
+  expect(canPasteSnapshot(obj, snap)).toBe(false)
 })

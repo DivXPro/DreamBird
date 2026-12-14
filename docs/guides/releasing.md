@@ -4,13 +4,15 @@
 
 ## 发布范围
 
-`scripts/publishablePackages.mjs` 是唯一清单。当前包含 10 个包：dataverse、saaz、core、studio、react、r3f、theatric、browser-bundles、camera-studio、camera-studio-bridge。
+`scripts/publishablePackages.mjs` 是唯一清单。当前包含 9 个包：dataverse、saaz、core、studio、react、r3f、theatric、browser-bundles、camera-studio-bridge。
+
+场景编辑器和原生建模内核随 `@dreamerbird/studio` 分发。完成仓库构建后，运行 `node scripts/check-modeling-package.mjs`，在独立宿主中验证安装包、公开类型、Worker、WASM 和静态副本。具体环境和结果见[建模包验收](../verification/2026-12-14-m4-packaging.md)。
 
 标了 `private: true` 的包发布脚本会直接报错，不会静默跳过。
 
 ## 发版步骤
 
-1. 决定统一版本号。即使只有一个包有改动，也将清单中 10 个公开包的 `package.json` 同步更新到该版本。
+1. 决定统一版本号。即使只有一个包有改动，也将清单中 9 个公开包的 `package.json` 同步更新到该版本。
 2. 提交 bump，确认工作区干净。
 3. 本地演练（只读，不发布）：
 

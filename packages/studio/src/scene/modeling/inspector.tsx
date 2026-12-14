@@ -7,15 +7,13 @@ import React, {useEffect, useState, useSyncExternalStore} from 'react'
 import {privateAPI} from '@dreamerbird/core'
 import {usePrism} from '@dreamerbird/react'
 import {val} from '@dreamerbird/dataverse'
-import {
-  findPropertyKeyframeAtPosition,
-  togglePropertyKeyframe,
-} from '../../propEditors/propertyKeyframes'
 import {useT} from '@dreamerbird/studio/i18n'
 import {
   BasicNumberInput,
   PropertyNumberField,
   DetailPanelButton,
+  findPropertyKeyframeAtPosition,
+  togglePropertyKeyframe,
 } from '../../runtime'
 import {useProjectReadOnly, useProjectUserEditing} from '../projectUserEditing'
 import type {SolidController} from './commands'

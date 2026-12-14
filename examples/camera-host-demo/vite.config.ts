@@ -18,6 +18,8 @@ export default defineConfig(({mode}) => {
       resolve(homedir(), '.camera-host-demo', 'scene.json'),
   )
   return {
+    // A host reload invalidates the active Agent session during a test.
+    server: process.env.CAMERA_STUDIO_E2E ? {hmr: false} : undefined,
     build: {
       rollupOptions: {
         input: {

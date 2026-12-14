@@ -2,7 +2,12 @@ import {useSyncExternalStore, type ComponentType} from 'react'
 
 // Object-specific editors in the inspector live in a separate React root
 // from the scene. Keep the registration tied to the actual object instance.
-type Section = {title: () => string; Editor: ComponentType}
+type Section = {
+  title: () => string
+  Editor: ComponentType
+  canCopy?: () => boolean
+  canPaste?: () => boolean
+}
 const sections = new WeakMap<object, Section>()
 const listeners = new Set<() => void>()
 function subscribe(fn: () => void) {
@@ -10,6 +15,9 @@ function subscribe(fn: () => void) {
   return () => {
     listeners.delete(fn)
   }
+}
+export function getDetailSection(object: object) {
+  return sections.get(object)
 }
 export function useDetailSection(object: object) {
   return useSyncExternalStore(subscribe, () => sections.get(object))

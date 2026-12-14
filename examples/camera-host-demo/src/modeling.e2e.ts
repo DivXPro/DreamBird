@@ -1,4 +1,7 @@
 import {expect, test, type Page} from '@playwright/test'
+import {captureFailedModel} from '../devEnv/modeling-evidence'
+
+test.afterEach(captureFailedModel)
 
 const fixture = '/src/testFixtures/takeover.html'
 const box = 'Parametric box'
@@ -6,7 +9,9 @@ async function open(page: Page, enabled = true) {
   await page.goto(fixture + (enabled ? '?modeling' : ''))
   await page.waitForFunction(() => Boolean(window.takeoverHost))
   await page.evaluate(() => window.takeoverHost.api.ready)
-  await expect(page.locator('.cs-first-screen')).toHaveCount(0)
+  await expect(page.locator('.cs-first-screen')).toHaveCount(0, {
+    timeout: 60_000,
+  })
 }
 function add(page: Page) {
   return page.getByRole('button', {name: 'Add parametric box', exact: true})
@@ -1231,7 +1236,9 @@ test('modeling API commits a wall batch once, rejects stale edits and bakes an a
   await page.goto(fixture + '?modeling&bake')
   await page.waitForFunction(() => Boolean(window.takeoverHost))
   await page.evaluate(() => window.takeoverHost.api.ready)
-  await expect(page.locator('.cs-first-screen')).toHaveCount(0)
+  await expect(page.locator('.cs-first-screen')).toHaveCount(0, {
+    timeout: 60_000,
+  })
   const wall = await page.evaluate(async () => {
     const {modeling} = window.takeoverHost.api
     return modeling.create({
@@ -1394,4 +1401,158 @@ test('dimension keys from the inspector animate the evaluated size and honor rea
       .catch((error) => error.code),
   )
   expect(code).toEqual('FORBIDDEN')
+})
+
+test('M4 disabled rollout preserves rendered solids and rejects modeling writes', async ({
+  page,
+}) => {
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  const beforeEdit = await saved(page)
+  await width(page).fill('4')
+  await width(page).press('Enter')
+  await expect(width(page)).toHaveValue('4 m')
+  await expect.poll(() => saved(page)).not.toBe(beforeEdit)
+  const state = await saved(page)
+  await page.evaluate(
+    (s) => sessionStorage.setItem('takeover-modeling', s),
+    state,
+  )
+
+  await open(page, false)
+  await expect(add(page)).toHaveCount(0)
+  await select(page)
+  await expect(width(page)).toHaveValue('4 m')
+  await expect(width(page)).toHaveJSProperty('readOnly', true)
+  const result = await page.evaluate(async () => {
+    const {modeling} = window.takeoverHost.api
+    const capabilities = await modeling.capabilities()
+    const create = await modeling
+      .create({
+        name: 'Blocked',
+        base: {id: 'box', kind: 'box', size: [1, 1, 1], anchor: 'bottomCenter'},
+      })
+      .then(
+        () => 'allowed',
+        (error) => error.code,
+      )
+    return {capabilities, create}
+  })
+  expect(result.capabilities.readOnlyReason).toBe('MODELING_DISABLED')
+  expect(result.create).toBe('CAPABILITY_UNAVAILABLE')
+  const inspection = await page.evaluate(() =>
+    window.takeoverHost.api.modeling.inspect({
+      objectId: 'model:Parametric box',
+    }),
+  )
+  expect(inspection.stats.triangles).toBeGreaterThan(0)
+  const blocked = await page.evaluate(
+    (r) =>
+      window.takeoverHost.api.modeling
+        .apply({
+          objectId: r.objectId,
+          expectedRevision: r.revision,
+          expectedInputHash: r.inputHash,
+          ops: [{op: 'setParam', id: 'box', field: 'width', value: 8}],
+        })
+        .then(
+          () => 'allowed',
+          (error) => error.code,
+        ),
+    inspection,
+  )
+  expect(blocked).toBe('CAPABILITY_UNAVAILABLE')
+  expect(await saved(page)).toBe(state)
+
+  await open(page)
+  await select(page)
+  await expect(width(page)).toHaveValue('4 m')
+  await expect(width(page)).toHaveJSProperty('readOnly', false)
+  await width(page).fill('5')
+  await width(page).press('Enter')
+  await expect.poll(() => saved(page)).not.toBe(state)
+  const recovered = await saved(page)
+  await page.evaluate(
+    (s) => sessionStorage.setItem('takeover-modeling', s),
+    recovered,
+  )
+  await open(page)
+  await select(page)
+  await expect(width(page)).toHaveValue('5 m')
+})
+
+test('M4 failed kernel network request preserves scene and recovers after reconnect', async ({
+  page,
+}) => {
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  const state = await saved(page)
+  await page.evaluate(
+    (s) => sessionStorage.setItem('takeover-modeling', s),
+    state,
+  )
+  await page.route('**/kernel.wasm', (route) =>
+    route.abort('internetdisconnected'),
+  )
+  await open(page)
+  await select(page)
+  await expect(
+    page.getByRole('button', {name: 'Retry', exact: true}),
+  ).toBeVisible()
+  expect(await saved(page)).toBe(state)
+  await page.unroute('**/kernel.wasm')
+  await page.getByRole('button', {name: 'Retry', exact: true}).click()
+  await expect(width(page)).toHaveValue('1 m')
+  await width(page).fill('2')
+  await width(page).press('Enter')
+  await expect.poll(() => saved(page)).not.toBe(state)
+})
+
+test('M4 copied solid remains independent and editable after reload', async ({
+  page,
+}) => {
+  await open(page)
+  const source = await page.evaluate(() =>
+    window.takeoverHost.api.modeling.create({
+      name: 'Source solid',
+      base: {id: 'box', kind: 'box', size: [4, 2, 1], anchor: 'bottomCenter'},
+    }),
+  )
+  const target = await page.evaluate(() =>
+    window.takeoverHost.api.modeling.create({
+      name: 'Copy solid',
+      base: {id: 'box', kind: 'box', size: [1, 1, 1], anchor: 'bottomCenter'},
+    }),
+  )
+  const row = (name: string) =>
+    page
+      .locator('[data-header]')
+      .filter({has: page.getByText(name, {exact: true})})
+  await row('Source solid').click({button: 'right'})
+  await page.getByText('Copy', {exact: true}).click()
+  await row('Copy solid').click({button: 'right'})
+  await page.getByText('Paste', {exact: true}).click()
+  await row('Copy solid').click()
+  await expect(width(page)).toHaveValue('4 m')
+  const copied = await saved(page)
+  await width(page).fill('6')
+  await width(page).press('Enter')
+  await expect(width(page)).toHaveValue('6 m')
+  await expect.poll(() => saved(page)).not.toBe(copied)
+  await row('Source solid').click()
+  await expect(width(page)).toHaveValue('4 m')
+  const state = await saved(page)
+  await page.evaluate(
+    (s) => sessionStorage.setItem('takeover-modeling', s),
+    state,
+  )
+  await open(page)
+  await row('Source solid').click()
+  await expect(width(page)).toHaveValue('4 m')
+  await row('Copy solid').click()
+  await expect(width(page)).toHaveValue('6 m')
+  await expect(width(page)).toHaveJSProperty('readOnly', false)
+  expect(source.objectId).not.toEqual(target.objectId)
 })

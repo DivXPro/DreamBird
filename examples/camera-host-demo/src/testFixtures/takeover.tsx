@@ -2,6 +2,8 @@ import React, {useEffect} from 'react'
 import {createRoot} from 'react-dom/client'
 import {StudioViewport, useStudio, type StudioHandle} from '@dreamerbird/studio'
 
+import {bridgeConfigFromEnv} from '../agentBridge'
+
 declare global {
   interface Window {
     takeoverHost: StudioHandle & {commits: readonly unknown[]}
@@ -11,15 +13,16 @@ declare global {
 const commits: unknown[] = []
 const saved = sessionStorage.getItem('takeover-modeling')
 const initialState = saved ? JSON.parse(saved) : undefined
-const captureOnly = new URLSearchParams(location.search).has('capture')
+const options = new URLSearchParams(location.search)
+const captureOnly = options.has('capture')
+const bridge = options.has('bridge') ? bridgeConfigFromEnv() : undefined
 
 function TakeoverHost() {
   const handle = useStudio({
     project: 'Takeover',
-    storage: new URLSearchParams(location.search).has('bake')
-      ? {namespace: 'modeling-bake'}
-      : false,
-    modeling: {enabled: new URLSearchParams(location.search).has('modeling')},
+    ...(bridge ? {agent: {bridge}} : {}),
+    storage: options.has('bake') ? {namespace: 'modeling-bake'} : false,
+    modeling: {enabled: options.has('modeling')},
     scene: {captureOnly, includeDemoModel: false},
     state: {
       initialState,

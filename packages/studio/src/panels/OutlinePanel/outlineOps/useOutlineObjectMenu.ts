@@ -4,6 +4,7 @@ import {val} from '@dreamerbird/dataverse'
 import {nanoid as generateNonSecure} from 'nanoid/non-secure'
 import type {
   ISheetObject,
+  OutlineMenuItem,
   UnknownShorthandCompoundProps,
 } from '@dreamerbird/core/types/public'
 import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
@@ -14,6 +15,7 @@ import {translate} from '@dreamerbird/studio/i18n'
 import {objectAddressKey} from './addressKey'
 import {fingerprintOfConfig} from './fingerprint'
 import {
+  canPasteSnapshot,
   copySheetObject,
   pasteSheetObject,
   readObjectClipboard,
@@ -71,8 +73,7 @@ export function useOutlineObjectMenu(sheetObject: SheetObject) {
       c.members.includes(address.objectKey),
     )?.id
 
-    const extensionItems: import('@dreamerbird/core/types/public').OutlineMenuItem[] =
-      []
+    const extensionItems: OutlineMenuItem[] = []
     for (const extension of Object.values(extensionsById)) {
       const contribution = extension?.outlineObjectMenu?.(
         sheetObject.publicApi as ISheetObject<UnknownShorthandCompoundProps>,
@@ -82,7 +83,9 @@ export function useOutlineObjectMenu(sheetObject: SheetObject) {
 
     const allItems = collectOutlineMenuItems({
       t: translate,
-      clipboardSnapshot: readObjectClipboard(),
+      clipboardSnapshot: canPasteSnapshot(sheetObject)
+        ? readObjectClipboard()
+        : undefined,
       targetFingerprint: fingerprintOfConfig(sheetObject.template.staticConfig),
       collections,
       currentCollectionId,

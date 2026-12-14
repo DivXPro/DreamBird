@@ -1,0 +1,50 @@
+name: Studio modeling
+
+on:
+  push:
+    branches: ['2.0', main]
+  pull_request:
+    branches: ['2.0', main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  modeling:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - run:
+          pnpm --filter camera-host-demo exec playwright install --with-deps
+          chromium
+      - run: pnpm run build:ts
+      - run: pnpm exec tsc -p packages/modeling/tsconfig.json
+      - run: pnpm --filter @dreamerbird/studio build:scene
+      - run:
+          pnpm exec jest --runInBand --forceExit
+          packages/studio/src/scene/modeling
+          packages/studio/src/scene/videoExport
+          packages/studio/src/panels/OutlinePanel/outlineOps/clipboard.test.ts
+          packages/studio/src/scene/agent/commands/modeling.test.ts
+          packages/studio/src/scene/agent/commands/bakeAsset.test.ts
+      - name: Check discovery and run M4 in Chromium
+        working-directory: examples/camera-host-demo
+        run: |
+          pnpm exec playwright test -c devEnv/playwright.config.ts --grep 'M4 ' --list --reporter=json > "$RUNNER_TEMP/modeling-list.json"
+          node devEnv/check-modeling.mjs "$RUNNER_TEMP/modeling-list.json" --list
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/modeling-results.json" pnpm exec playwright test -c devEnv/playwright.config.ts --grep 'M4 ' --reporter=list,json
+          node devEnv/check-modeling.mjs "$RUNNER_TEMP/modeling-results.json"
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: modeling-diagnostics
+          path: |
+            examples/camera-host-demo/test-results
+            ${{ runner.temp }}/modeling-*.json

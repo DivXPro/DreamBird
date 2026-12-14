@@ -4,6 +4,7 @@ import type {$FixMe} from '@dreamerbird/core/types/public'
 import type {SerializableValue} from '@dreamerbird/core/types/public'
 import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
 import getStudio from '@dreamerbird/studio/getStudio'
+import {getDetailSection} from '@dreamerbird/studio/propEditors/detailSections'
 import {fingerprintOfConfig} from './fingerprint'
 
 /**
@@ -33,6 +34,15 @@ export function readObjectClipboard(): ObjectSnapshot | undefined {
 }
 
 export function copySheetObject(obj: SheetObject): void {
+  // Never propagate an unknown document or an invalid interpolated frame.
+  const allowed = getDetailSection(obj.publicApi)?.canCopy?.()
+  if (
+    allowed === false ||
+    ('modelingDocument' in obj.template.staticConfig.props && !allowed)
+  ) {
+    clipboard = undefined
+    return
+  }
   clipboard = snapshotSheetObject(obj)
 }
 
@@ -43,6 +53,11 @@ export function canPasteSnapshot(
   // 省略第二参才回落到模块剪贴板;显式传 undefined 表示"无快照",禁粘
   const effective = arguments.length < 2 ? clipboard : snap
   if (!effective) return false
+  // Check at menu open and again inside the paste handler. An unmounted
+  // modeling target no longer has a controller to authorize this write.
+  const allowed = getDetailSection(target.publicApi)?.canPaste?.()
+  if (allowed === false || ('modelingDocument' in effective.values && !allowed))
+    return false
   return (
     effective.fingerprint === fingerprintOfConfig(target.template.staticConfig)
   )
