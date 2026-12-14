@@ -1,5 +1,5 @@
 import type {Vector3} from 'three'
-import {buildPathSampler} from '../pathModel'
+import {buildPathSampler, isPathClosed} from '../pathModel'
 import type {PathPointEntry, PathTransform, Vec3Like} from '../pathModel'
 
 export type CharacterPathForward = Pick<Vec3Like, 'x' | 'z'>
@@ -31,7 +31,14 @@ export function buildCharacterPathSampler(
   const sampler = buildPathSampler(points, transform)
   if (!sampler) return null
 
+  const closed = isPathClosed(points)
   return {
+    /** Keep the lap count when sampling past the seam of a closed path. */
+    distanceAt(progress: number): number {
+      const fraction = progress / 100
+      const laps = closed ? Math.floor(fraction) : 0
+      return laps * sampler.totalLength + sampler.sample(fraction).distance
+    },
     sample(
       progress: number,
       forward?: CharacterPathForward,

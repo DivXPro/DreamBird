@@ -448,6 +448,8 @@ export type TrackPathWarning = {
     | 'pg.strips.pathRootConflict'
     | 'pg.strips.pathObjectConflict'
     | 'pg.strips.pathCheckSource'
+    | 'pg.rootMotion.unresolved'
+    | 'pg.rootMotion.speedMismatch'
   vars?: Record<string, string>
 }
 

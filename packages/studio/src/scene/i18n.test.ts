@@ -16,6 +16,7 @@ import type {Messages} from '@dreamerbird/studio/i18n'
 import {actionEditorEn} from './actionEditor/labels'
 import {en, setStudioLocale, zhCN} from './i18n'
 import {cameraLocales} from './i18nLocales'
+import {rootMotionMessages} from './i18nLocales/rootMotion'
 import {pathMessages} from './i18nLocales/paths'
 import {PATH_PRESETS} from './pathPresets'
 import {poseNameEn} from './poseNameMessages'
@@ -91,6 +92,22 @@ test.each(Object.keys(cameraLocales) as Array<keyof typeof cameraLocales>)(
     }
   },
 )
+
+test('root motion settings and warning placeholders are available in every scene locale', () => {
+  for (const locale of ['en', 'zh-CN', ...Object.keys(cameraLocales)]) {
+    const messages = rootMotionMessages[locale]
+    expect(Object.keys(messages).sort()).toEqual(
+      Object.keys(rootMotionMessages.en).sort(),
+    )
+    for (const [key, label] of Object.entries(messages)) {
+      expect(label.trim()).not.toBe('')
+      expect(placeholders(label)).toEqual(
+        placeholders(rootMotionMessages.en[key]),
+      )
+      expect(translate(key, undefined, locale)).toBe(label)
+    }
+  }
+})
 
 test('all built-in path presets have a label in every locale', () => {
   const keys = PATH_PRESETS.map(({id}) => `pg.pathPreset.${id}`).sort()

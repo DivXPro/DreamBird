@@ -1,3 +1,6 @@
+import {defaultRootMotion, isRootMotionSettings} from '../rootMotion/types'
+import type {RootMotionSettings} from '../rootMotion/types'
+
 export type AnimationTrackKind = 'bone' | 'object'
 export type ObjectAnimationChannel = 'position' | 'quaternion' | 'scale'
 
@@ -11,6 +14,8 @@ export type AnimationStrip = {
   objectChannels?: ObjectAnimationChannel[]
   sourceDurationMs?: number
   actionId?: string
+  /** Absent on saved strips predating root motion. Keep their original pose. */
+  rootMotion?: RootMotionSettings
 }
 
 export type AnimationTrack = {
@@ -173,6 +178,8 @@ function isStrip(value: unknown): value is AnimationStrip {
     (value.sourceDurationMs === undefined ||
       (isTime(value.sourceDurationMs) &&
         !before(value.sourceDurationMs, value.sourceOutMs))) &&
+    (value.rootMotion === undefined ||
+      isRootMotionSettings(value.rootMotion)) &&
     (value.actionId === undefined || isId(value.actionId)) &&
     Number.isFinite(stripEndMs(value as AnimationStrip))
   )
@@ -194,6 +201,8 @@ function isTrack(value: unknown): value is AnimationTrack {
   return (
     new Set(strips.map((strip) => strip.id)).size === strips.length &&
     strips.every((strip, index) => {
+      if (value.kind === 'object' && strip.rootMotion !== undefined)
+        return false
       const previous = strips[index - 1]
       return !previous || !before(strip.startMs, stripEndMs(previous))
     })
@@ -367,6 +376,7 @@ function validateStrip(
 ): void {
   if (
     !isStrip(strip) ||
+    (track.kind === 'object' && strip.rootMotion !== undefined) ||
     !isTime(assetDurationMs) ||
     !isTime(sequenceLengthMs) ||
     before(assetDurationMs, strip.sourceOutMs) ||
@@ -386,7 +396,7 @@ function validateStrip(
 
 export function addStrip(
   state: AnimationTrackState,
-  strip: AnimationStrip,
+  input: AnimationStrip,
   trackId: string,
   assetDurationMs: number,
   sequenceLengthMs: number,
@@ -398,6 +408,10 @@ export function addStrip(
       : [{id: trackId, strips: []}]
   const track = tracks.find((candidate) => candidate.id === trackId)
   if (!track) throw new Error('Animation track is unavailable')
+  const strip =
+    track.kind !== 'object' && input.rootMotion === undefined
+      ? {...input, rootMotion: {...defaultRootMotion}}
+      : input
   if (
     tracks.some((entry) => entry.strips.some((other) => other.id === strip.id))
   ) {

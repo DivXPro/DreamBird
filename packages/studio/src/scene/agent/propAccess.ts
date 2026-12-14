@@ -32,6 +32,7 @@ const domainOwnedProps = new Set([
   'gestureR',
   'animation',
   'animationTracks',
+  'animationRootMotion',
   'characterPathClips',
   'characterPathProgress',
   'characterPathId',

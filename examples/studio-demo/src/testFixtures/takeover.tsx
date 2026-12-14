@@ -7,6 +7,7 @@ import {bridgeConfigFromEnv} from '../agentBridge'
 declare global {
   interface Window {
     takeoverHost: StudioHandle & {commits: readonly unknown[]}
+    takeoverPlacement: (objectId: string) => Promise<number[] | null>
   }
 }
 
@@ -43,3 +44,21 @@ function TakeoverHost() {
 }
 
 createRoot(document.getElementById('root')!).render(<TakeoverHost />)
+
+// Test-only observation of the evaluated placement, without changing scene state.
+window.takeoverPlacement = async (objectId) => {
+  const [{getSceneSheetObject}, {getPlacementInstanceForObject}] =
+    await Promise.all([
+      import(
+        '../../../../packages/studio/src/scene/agent/runtime/objectRuntime'
+      ),
+      import('../../../../packages/studio/src/scene/PlacementManager'),
+    ])
+  const object = getSceneSheetObject(
+    objectId as Parameters<typeof getSceneSheetObject>[0],
+  )
+  const instance = object && getPlacementInstanceForObject(object)?.instance
+  if (!instance?.parent) return null
+  instance.parent.updateWorldMatrix(true, false)
+  return instance.parent.getWorldPosition(instance.position.clone()).toArray()
+}

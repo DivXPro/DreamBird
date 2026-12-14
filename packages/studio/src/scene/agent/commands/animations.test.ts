@@ -1,7 +1,7 @@
 /**
  * animations 命令(2026-10-17,Task 9):apply / clear / getStatus。
  *
- * apply/clear 只写 props.animation 静态值(已建轨 INVALID_STATE,打帧走
+ * apply/clear 写动画及根运动静态值(已建轨 INVALID_STATE,打帧走
  * keyframes.*);apply 先验证 AnimationEntry 存在且与模型骨架族兼容
  * (库模型条目 rig 优先,回退实例 rigIdOf;静态骨架拒绝)。
  *
@@ -14,6 +14,8 @@
  */
 import type {ISheetObject} from '@dreamerbird/core'
 import type {Group} from 'three'
+import type * as StripCommands from './animationStrips'
+import type * as MotionRegistry from '../../rootMotion/registry'
 import type {PlacementEntry} from '../../PlacementManager'
 import type {CommandContext} from '../types'
 
@@ -40,6 +42,7 @@ const ctx = (): CommandContext => ({
 type SetupOptions = {
   /** 预建轨:animation 一条轨 */
   tracks?: boolean
+  rootMotion?: boolean
 }
 
 function setup(options: SetupOptions = {}) {
@@ -213,6 +216,10 @@ function setup(options: SetupOptions = {}) {
       }),
       pose: t.string(''),
       animation: t.string(''),
+      animationTracks: t.string('', {hidden: true}),
+      ...(options.rootMotion && {
+        animationRootMotion: t.string('', {hidden: true}),
+      }),
     })
     registerMounted('model:Foo', obj as ISheetObject<any>)
     return obj
@@ -283,6 +290,79 @@ describe('animations 命令注册', () => {
   })
 })
 
+test('animation strips expose transient analysis, validate root motion and commit settings once', async () => {
+  const {registry, runtime, mountFoo, calls, fakeStudio} = setup()
+  const {registerAnimationStripCommands} =
+    require('./animationStrips') as typeof StripCommands
+  const {registerRootMotionInfo} =
+    require('../../rootMotion/registry') as typeof MotionRegistry
+  registerAnimationStripCommands(registry, runtime)
+  runtime.markReady()
+  const actor = mountFoo()
+  const strip = {
+    id: 'walk',
+    assetId: 'anim-1',
+    startMs: 0,
+    sourceInMs: 0,
+    sourceOutMs: 500,
+  }
+  const tracks = [
+    {id: 'a', kind: 'bone', strips: [strip]},
+    {
+      id: 'b',
+      kind: 'object',
+      strips: [{...strip, id: 'turn', objectChannels: ['quaternion']}],
+    },
+  ]
+  actor.initialValue = {
+    ...actor.value,
+    animationTracks: JSON.stringify({version: 2, tracks}),
+  }
+  const info = {boneName: 'Hips', distance: 1, speed: 2, kind: 'walk'}
+  const analyze = jest.fn(() => info)
+  cleanups.push(registerRootMotionInfo(actor, analyze))
+  const objectId = 'model:Foo'
+  const list = (options = {}) =>
+    registry.execute('animationStrips.list', {objectId, ...options}, ctx())
+  await expect(list()).resolves.toEqual({tracks})
+  expect(analyze).not.toHaveBeenCalled()
+  await expect(list({includeRootMotionInfo: true})).resolves.toMatchObject({
+    tracks: [{strips: [{rootMotionInfo: info}]}, tracks[1]],
+  })
+  expect(analyze).toHaveBeenCalledTimes(1)
+  const set = (stripId: string, rootMotion: unknown) =>
+    registry.execute(
+      'animationStrips.setRootMotion',
+      {objectId, stripId, rootMotion},
+      ctx(),
+    )
+  await expect(set('walk', {mode: 'wrong'})).rejects.toMatchObject({
+    code: 'INVALID_ARGUMENT',
+  })
+  await expect(set('turn', {mode: 'apply'})).rejects.toMatchObject({
+    code: 'INVALID_ARGUMENT',
+  })
+  await expect(
+    registry.execute(
+      'animationStrips.insert',
+      {
+        objectId,
+        startMs: 500,
+        sourceOutMs: 1000,
+        objectChannels: ['position'],
+        rootMotion: {mode: 'auto'},
+      },
+      ctx(),
+    ),
+  ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+  await set('walk', {mode: 'apply'})
+  expect(fakeStudio.transaction).toHaveBeenCalledTimes(1)
+  expect(JSON.parse(calls[0]!.value as string).tracks[0].strips[0]).toEqual({
+    ...strip,
+    rootMotion: {mode: 'apply'},
+  })
+})
+
 describe('animations.apply', () => {
   test('动画条目与模型兼容:单事务写 props.animation 静态值', async () => {
     const {
@@ -312,6 +392,47 @@ describe('animations.apply', () => {
     expect(fakeStudio.transaction).toHaveBeenCalledTimes(1)
     expect(calls).toEqual([{op: 'set', path: 'animation', value: 'anim-1'}])
     expect(result).toEqual({revision: 1})
+  })
+
+  test('应用和清除动画时同一步写入根运动配置', async () => {
+    const {
+      registry,
+      fakeStudio,
+      calls,
+      mountFoo,
+      boneInstance,
+      setPlacementForFoo,
+    } = setup({rootMotion: true})
+    mountFoo()
+    setPlacementForFoo({
+      entry: {
+        key: 'Foo',
+        libraryEntryId: 'model-1',
+        position: {x: 0, y: 0, z: 0},
+      },
+      instance: boneInstance(),
+    })
+    const args = {objectId: 'model:Foo', assetId: 'anim-1'}
+    await expect(
+      registry.execute(
+        'animations.apply',
+        {...args, rootMotion: {mode: 'wrong'}},
+        ctx(),
+      ),
+    ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+    await registry.execute('animations.apply', args, ctx())
+    await registry.execute(
+      'animations.apply',
+      {...args, rootMotion: {mode: 'inPlace'}},
+      ctx(),
+    )
+    await registry.execute('animations.clear', {objectId: args.objectId}, ctx())
+    expect(fakeStudio.transaction).toHaveBeenCalledTimes(3)
+    expect(
+      calls
+        .filter(({path}) => path === 'animationRootMotion')
+        .map(({value}) => value),
+    ).toEqual(['{"mode":"auto"}', '{"mode":"inPlace"}', ''])
   })
 
   test('资产不存在 ASSET_NOT_FOUND;非动画条目 INVALID_ARGUMENT', async () => {
@@ -520,7 +641,7 @@ describe('animations.getStatus', () => {
   test('已设置但未登记:加载中 {assetId, loaded:false}', async () => {
     const {registry, mountFoo} = setup()
     const obj = mountFoo()
-    obj.initialValue = {animation: 'anim-1'}
+    obj.initialValue = {...obj.value, animation: 'anim-1'}
 
     await expect(
       registry.execute('animations.getStatus', {objectId: 'model:Foo'}, ctx()),
@@ -530,7 +651,7 @@ describe('animations.getStatus', () => {
   test('运行时登记 loaded:true → 已加载;登记 error → 加载失败', async () => {
     const {registry, mountFoo, animationStatus} = setup()
     const obj = mountFoo()
-    obj.initialValue = {animation: 'anim-1'}
+    obj.initialValue = {...obj.value, animation: 'anim-1'}
 
     animationStatus.setAnimationLoadStatus('Foo', {
       assetId: 'anim-1',
@@ -566,7 +687,7 @@ describe('animations.getStatus', () => {
   test('登记的是旧 assetId(props 已换):按加载中报,不读陈旧 loaded', async () => {
     const {registry, mountFoo, animationStatus} = setup()
     const obj = mountFoo()
-    obj.initialValue = {animation: 'anim-2'}
+    obj.initialValue = {...obj.value, animation: 'anim-2'}
     animationStatus.setAnimationLoadStatus('Foo', {
       assetId: 'anim-1',
       loaded: true,

@@ -1,3 +1,4 @@
+import {RootMotionProperties} from './RootMotionProperties'
 import {useT} from '@dreamerbird/studio/i18n'
 import React, {useCallback, useRef, useState} from 'react'
 import {
@@ -56,6 +57,7 @@ export function AnimationStripProperties({
   trackName,
   tracks = [],
   onEditAction,
+  skeletal = false,
 }: {
   object: AnimationTracksObject
   strip: AnimationStrip
@@ -67,6 +69,7 @@ export function AnimationStripProperties({
   trackName?: string
   tracks?: readonly {id: string; name: string}[]
   onEditAction?: (strip: AnimationStrip) => void
+  skeletal?: boolean
 }) {
   const t = useT()
   const editing = useProjectUserEditing(object.address?.projectId)
@@ -228,6 +231,14 @@ export function AnimationStripProperties({
           ))}
         </fieldset>
       </details>
+      {skeletal && (
+        <RootMotionProperties
+          object={object}
+          strip={strip}
+          readOnly={readOnly || dirty}
+          canEdit={() => editing.guard()()}
+        />
+      )}
       {error && <div role="alert">{error}</div>}
       <footer>
         <output>{t('pg.strips.duration', {seconds: duration || '—'})}</output>

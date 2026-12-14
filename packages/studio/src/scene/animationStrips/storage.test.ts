@@ -10,6 +10,7 @@ import {
   appendAnimationStrip,
   commitAnimationStripEdit,
   commitAnimationStripTiming,
+  commitAnimationStripRootMotion,
   insertAnimationStrip,
   insertObjectAnimationStrip,
   removeAnimationTrack,
@@ -163,6 +164,54 @@ test('adding and trimming are one undo each and saved strips reopen with their I
   expect(val(reopenedActor.props.animationTracks)).toBe(withBothClips)
   stopReopened()
   stop()
+})
+
+test('root motion updates are atomic, undoable and reject stale or object strips', async () => {
+  const project = getProject('root-motion-storage')
+  await project.ready
+  const actor = project
+    .sheet('Scene')
+    .object('Actor', {animationTracks: animationTracksProp})
+  const timing = {startMs: 0, sourceInMs: 0, sourceOutMs: 1000}
+  insertAnimationStrip(actor, undefined, 'walk', 1000, timing, {
+    mode: 'inPlace',
+  })
+  insertObjectAnimationStrip(actor, undefined, timing, ['position'])
+  const read = () => val(actor.props.animationTracks)
+  const saved = read()
+  const state = parseAnimationTracks(saved)
+  if (state.kind !== 'tracks') throw new Error('Missing tracks')
+  const strip = state.document.tracks[0]!.strips[0]!
+  const transform = state.document.tracks[1]!.strips[0]!
+  expect(strip.rootMotion).toEqual({mode: 'inPlace'})
+  expect(transform.rootMotion).toBeUndefined()
+  const settings = {
+    mode: 'apply',
+    rootBone: 'Hips',
+    horizontal: 'smooth',
+    vertical: 'lock',
+    rotation: 'extract',
+    synchronization: 'speed',
+  } as const
+  expect(() =>
+    commitAnimationStripRootMotion(actor, transform, settings),
+  ).toThrow()
+  expect(read()).toEqual(saved)
+  commitAnimationStripRootMotion(actor, strip, settings)
+  const updated = read()
+  expect(JSON.parse(updated).tracks[0].strips[0]).toEqual({
+    ...strip,
+    rootMotion: settings,
+  })
+  expect(() =>
+    commitAnimationStripRootMotion(actor, strip, {mode: 'auto'}),
+  ).toThrow('changed during the edit')
+  getStudio().undo()
+  getCoreTicker().tick()
+  expect(read()).toEqual(saved)
+  getStudio().redo()
+  getCoreTicker().tick()
+  expect(read()).toEqual(updated)
 })
 
 test('自动选择空闲轨道，跨通道冲突不留下空轨，创建片段与轨道可一次撤销', async () => {

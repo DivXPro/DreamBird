@@ -3,7 +3,7 @@ import type {ISheet, ISheetObject} from '@dreamerbird/core'
 import {translate} from '@dreamerbird/studio/i18n'
 import '../i18n'
 import {getPathMeta} from '../CameraPath'
-import {resolveFollowPathProgress} from '../followPath'
+import {readFollowPathInfluence, resolveFollowPathProgress} from '../followPath'
 import {parsePathPoints} from '../pathModel'
 import type {PathTransform, Vec3Like} from '../pathModel'
 import {getPathsRegistry, parsePathEntries} from '../pathRegistry'
@@ -85,6 +85,12 @@ export type CharacterPathEvaluation =
       /** true = 空档保持上一段终点 */
       holding: boolean
       clip: CharacterPathClip
+      /** Signed travel within each path, excluding jumps between paths. */
+      motion?: {
+        firstStartMs: number
+        influence: number
+        distanceBetween: (startMs: number, endMs: number) => number
+      }
     } & CharacterPathSample)
 
 const validators = new WeakMap<object, CharacterPathBindingValidator>()
@@ -249,7 +255,7 @@ export function evaluateCharacterPathAt(
   }
   if (low === 0) return {status: 'unbound'}
   const clip = clips[low - 1]!
-  return evaluatePathClip(
+  const evaluation = evaluatePathClip(
     sheet,
     clip,
     timeMs,
@@ -258,6 +264,39 @@ export function evaluateCharacterPathAt(
     resolveCharacterPathOrientation(values, supportsOrientation, clip.orient),
     values.characterPathOffset,
   )
+  if (evaluation.status === 'active') {
+    // Resolve earlier path geometry lazily, only for synchronized strips.
+    const offset = values.characterPathOffset
+    evaluation.motion = {
+      firstStartMs: clips[0]!.startMs,
+      influence: readFollowPathInfluence(values.characterPathInfluence),
+      distanceBetween(startMs, endMs) {
+        const paths = readScenePaths(sheet)
+        let distance = 0
+        for (let index = low - 1; index >= 0; index--) {
+          const segment = clips[index]!
+          if (segment.endMs <= startMs) break
+          if (segment.startMs >= endMs) continue
+          const path = paths.find(
+            (entry) => entry.characterPathId === segment.pathId,
+          )
+          if (!path) continue
+          const sampler = readSampler(sheet, path.pathKey)
+          if (!sampler) continue
+          const at = (time: number) =>
+            sampler.distanceAt(
+              resolveFollowPathProgress(
+                characterPathClipProgress(segment, time),
+                offset,
+              ),
+            )
+          distance += at(endMs) - at(startMs)
+        }
+        return distance
+      },
+    }
+  }
+  return evaluation
 }
 
 export function validateCharacterPathForExport(

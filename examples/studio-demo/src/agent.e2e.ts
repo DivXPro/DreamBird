@@ -402,6 +402,7 @@ test.describe('agent http bridge e2e', () => {
       'animations.apply',
       'animations.clear',
       'animations.getStatus',
+      'animationStrips.setRootMotion',
       'sequence.setLength',
       'keyframes.set',
       'sequence.seek',
@@ -656,6 +657,16 @@ test.describe('agent http bridge e2e', () => {
       await mustCommand('history.undo', {})
       expect(await listed()).toEqual([])
       await mustCommand('history.redo', {})
+      expect(await listed()).toEqual(beforeConflict)
+      await mustCommand('animationStrips.setRootMotion', {
+        objectId,
+        stripId: automatic.stripId,
+        rootMotion: {mode: 'inPlace'},
+      })
+      expect((await listed())[0].strips[0].rootMotion).toEqual({
+        mode: 'inPlace',
+      })
+      await mustCommand('history.undo', {})
       expect(await listed()).toEqual(beforeConflict)
       const boneChannel = {kind: 'bone', boneName: 'mixamorigHips'}
       const boneAction = (
@@ -1449,6 +1460,36 @@ test.describe('agent http bridge e2e', () => {
       !recorderAvailable,
       '运行环境无 MediaRecorder 可用格式:视频导出路径未验证',
     )
+
+    // Exercise the same asset snapshot and motion extraction as interactive playback.
+    const asset = async (kind: string, name: string) => {
+      const entries = (await mustCommand('assets.list', {kind}))
+        .result as Array<{name: string; id: string}>
+      return entries.find((item) => item.name === name)!.id
+    }
+    // The bridge can accept queries before the first scene has hydrated.
+    await expect
+      .poll(
+        async () => {
+          const result = await callCommand('project.exportState', {})
+          return !!result.body.result?.content?.sheetsById
+        },
+        {timeout: 30000},
+      )
+      .toBe(true)
+    const {objectId} = (
+      await mustCommand('models.create', {
+        assetId: await asset('model', 'Male'),
+        position: {x: 0, y: 0, z: 0},
+      })
+    ).result
+    await mustCommand('animationStrips.insert', {
+      objectId,
+      assetId: await asset('animation', 'Mixamo Locomotion - Walking'),
+      startMs: 0,
+      sourceOutMs: 200,
+      rootMotion: {mode: 'apply'},
+    })
 
     const camera = (
       await mustCommand('cameras.create', {fromCurrentView: true})

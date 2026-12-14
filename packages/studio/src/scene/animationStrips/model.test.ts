@@ -203,6 +203,49 @@ test('reads old and empty projects, round trips stable IDs, and protects unknown
   expect(parseAnimationTracks('{').kind).toBe('invalid')
 })
 
+test('only a new skeletal strip defaults to automatic root motion', () => {
+  const saved = {version: 1, tracks: [{id: 'track', strips: [walking]}]}
+  const state = parseAnimationTracks(JSON.stringify(saved))
+  expect(state).toEqual({kind: 'tracks', document: saved})
+  const updated = addStrip(
+    state,
+    {...walking, id: 'next', startMs: 4000},
+    'track',
+    5000,
+    8000,
+  )
+  expect(updated.tracks[0]!.strips).toEqual([
+    walking,
+    expect.objectContaining({id: 'next', rootMotion: {mode: 'auto'}}),
+  ])
+})
+
+test.each([
+  null,
+  {},
+  {mode: 'future'},
+  {mode: 'auto', rootBone: ' '},
+  {mode: 'apply', vertical: 'smooth'},
+  {mode: 'auto', extra: true},
+  {mode: 'auto', synchronization: 'slow'},
+])('rejects invalid saved root motion %p', (rootMotion) => {
+  const track = {id: 'track', strips: [{...walking, rootMotion}]}
+  expect(
+    parseAnimationTracks(JSON.stringify({version: 2, tracks: [track]})),
+  ).toEqual({kind: 'invalid'})
+})
+
+test('object tracks reject saved root motion', () => {
+  const track = {
+    id: 'track',
+    kind: 'object',
+    strips: [{...walking, rootMotion: {mode: 'apply'}}],
+  }
+  expect(
+    parseAnimationTracks(JSON.stringify({version: 2, tracks: [track]})),
+  ).toEqual({kind: 'invalid'})
+})
+
 test('clamps strip edits to source and sequence boundaries', () => {
   expect(clampStripEditPosition(walking, 'move', -500, 5000, 8000)).toBe(0)
   expect(clampStripEditPosition(walking, 'move', 7000, 5000, 8000)).toBe(5000)

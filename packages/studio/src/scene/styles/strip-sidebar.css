@@ -200,3 +200,20 @@ button.cs-timeline-add.cs-timeline-add {
     opacity: 0.4;
   }
 }
+
+.cs-strip-sidebar .cs-root-motion-analysis > div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 9px;
+  text-align: right;
+  color: var(--theatre-text-secondary);
+}
+.cs-strip-sidebar .cs-root-motion-analysis output {
+  text-align: left;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.cs-strip-sidebar [data-slot='select-trigger'] {
+  width: 100%;
+  min-width: 0;
+}

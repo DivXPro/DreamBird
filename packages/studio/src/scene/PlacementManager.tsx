@@ -65,7 +65,6 @@ import {
   characterPathModelOrientProp,
   characterPathPropConfig,
   characterPathOrientationProp,
-  evaluateCharacterPathAt,
   registerCharacterPathBindingValidator,
 } from './characterPaths'
 import {readFollowPathInfluence} from './followPath'
@@ -1589,6 +1588,7 @@ function PlacedModelCore({
       ...(sourceType === 'procedural' ? modelingProps : {}),
       animation: literalConfigFor('animation', modelEntryId),
       animationTracks: animationTracksProp,
+      animationRootMotion: t.string('', {hidden: true}),
       // 默认姿势 = 角色的基础静态姿势；场景姿势仍是可打帧的 pose 属性。
       // 两者共用同一套姿态解析器，但保存目标和覆盖层不同。
       defaultPose: t.string('', {
@@ -1700,7 +1700,21 @@ function PlacedModelCore({
     invalidate,
     entry.key,
     humanoidPoseProps,
+    modelScale,
+    migratedTrack,
   )
+  const keyed = usePrism(() => {
+    if (!sheetObject) return
+    const {position, rotation} = sheetObject.props
+    const has = (pointer: any) =>
+      sheetObject.sheet.sequence.getKeyframes(pointer).length > 0
+    return {
+      x: has(position.x),
+      y: has(position.y),
+      z: has(position.z),
+      yaw: has(rotation.y),
+    }
+  }, [sheetObject])
   const hasSkeletalStripLayer = strips.hasLayer()
 
   // 主画面点选:和 App 里 Model 的 selectThingy 同款。放置模式下点击是
@@ -1776,6 +1790,8 @@ function PlacedModelCore({
   useLayoutEffect(() => {
     bindPoseRef.current = captureBindPose(instance)
   }, [instance])
+  const loadStrip = strips.load
+  const rootSettings = useVal(sheetObject?.props.animationRootMotion)
   const animationId = useVal(sheetObject?.props.animation) ?? ''
   const poseJson = (useVal(sheetObject?.props.pose) as string | undefined) ?? ''
   const defaultPoseJson =
@@ -1823,6 +1839,16 @@ function PlacedModelCore({
     let cancelled = false
     setAnimationLoadStatus(entry.key, {assetId: animationId, loaded: false})
     const load = async () => {
+      if (rootSettings) {
+        setClip(null)
+        await loadStrip(animationId)
+        if (!cancelled)
+          setAnimationLoadStatus(entry.key, {
+            assetId: animationId,
+            loaded: true,
+          })
+        return
+      }
       const animEntry = await getLibrary().getEntry(animationId)
       if (!animEntry || animEntry.kind !== 'animation') {
         if (!cancelled) {
@@ -1865,7 +1891,7 @@ function PlacedModelCore({
       cancelled = true
       clearAnimationLoadStatus(entry.key)
     }
-  }, [animationId, entry.key, instance])
+  }, [animationId, entry.key, instance, rootSettings, loadStrip])
 
   const [libResolveTick, setLibResolveTick] = useState(0)
   // 旧两字段 → 新 pose 值迁移(spec §9):一个事务(可撤销、经 saaz 同步),
@@ -2149,26 +2175,17 @@ function PlacedModelCore({
     }
     if (group) {
       const influence = readFollowPathInfluence(values.characterPathInfluence)
-      const path =
-        influence > 0 && (migratedTrack ?? values.characterPathClips)
-          ? evaluateCharacterPathAt(
-              sheetObject.sheet,
-              migratedTrack === undefined
-                ? values
-                : {...values, characterPathClips: migratedTrack},
-              timeMs,
-              undefined,
-              humanoidPoseProps,
-            )
-          : undefined
       updateTransform(
         group,
         values,
         objectValues,
-        path,
+        frame.path,
         influence,
         humanoidPoseProps,
         childrenChanged || poseDirty.current || poseModeActive,
+        frame.motion,
+        modelScale,
+        keyed,
       )
       poseDirty.current = false
     }

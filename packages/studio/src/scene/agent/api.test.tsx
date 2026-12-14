@@ -323,6 +323,11 @@ const FACADE_COMMANDS: ReadonlyArray<{
     },
   },
   {
+    path: 'animationStrips.setRootMotion',
+    command: 'animationStrips.setRootMotion',
+    args: {objectId: 'model:M', stripId: 'strip', rootMotion: {mode: 'apply'}},
+  },
+  {
     path: 'animationStrips.updateTiming',
     command: 'animationStrips.updateTiming',
     args: {

@@ -1,3 +1,4 @@
+import {rootMotionMessages} from './i18nLocales/rootMotion'
 /**
  * camera 场景的词条在模块加载时注入 studio
  * 的 i18n 单例(与宿主共享实例,宿主可后注册覆盖同名 key 做品牌定制)。
@@ -1086,6 +1087,8 @@ export const zhCN: Messages = {
  * 这里统一注册场景、内置姿势和动作编辑器的翻译。
  */
 export function registerSceneMessages(): void {
+  for (const [locale, messages] of Object.entries(rootMotionMessages))
+    registerMessages(locale, messages)
   registerMessages('en', {...en, ...poseNameEn, ...modelNameMessages.en})
   registerMessages('zh-CN', {
     ...zhCN,

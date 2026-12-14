@@ -207,7 +207,10 @@ function resolveSimpleLeaf(
       'Modeling properties require the modeling editor',
     )
   }
-  if (propPath[0] === 'animationTracks') {
+  if (
+    propPath[0] === 'animationTracks' ||
+    propPath[0] === 'animationRootMotion'
+  ) {
     throw new AgentApiError(
       'INVALID_ARGUMENT',
       'Action strips use the animation track editor',

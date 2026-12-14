@@ -110,6 +110,7 @@ function AnimationStripSidebar({
         }:${strip.repeat ?? 1}`}
         object={object}
         strip={strip}
+        skeletal={!isObjectTrack}
         name={name}
         hint={hint}
         assetDurationMs={assetDurationMs}

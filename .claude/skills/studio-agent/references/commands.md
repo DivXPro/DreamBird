@@ -213,7 +213,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Input
 
 ```json
-{"type":"object","properties":{"objectId":{"type":"string"},"expectedRevision":{"type":"number"},"trackId":{"type":"string","description":"省略时复用同类空闲轨道，无可用轨道时自动创建"},"assetId":{"type":"string"},"objectChannels":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","enum":["position","quaternion","scale"]}},"startMs":{"type":"number","description":"场景时间，毫秒"},"sourceInMs":{"type":"number","description":"素材入点（毫秒），默认为 0"},"sourceOutMs":{"type":"number","description":"素材出点（毫秒），骨骼动画默认到素材末尾，物体变换必须指定"},"repeat":{"type":"integer","exclusiveMinimum":0,"description":"插入时默认为 1，修改时省略则保留原值"}},"required":["objectId","startMs"],"additionalProperties":false,"oneOf":[{"required":["assetId"],"not":{"required":["objectChannels"]}},{"required":["objectChannels","sourceOutMs"],"not":{"required":["assetId"]}}]}
+{"type":"object","properties":{"objectId":{"type":"string"},"expectedRevision":{"type":"number"},"trackId":{"type":"string","description":"省略时复用同类空闲轨道，无可用轨道时自动创建"},"assetId":{"type":"string"},"objectChannels":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","enum":["position","quaternion","scale"]}},"rootMotion":{"type":"object","description":"骨骼动画根运动。新动画默认 auto，无设置的旧动画保留原始运动。","required":["mode"],"additionalProperties":false,"properties":{"mode":{"type":"string","enum":["auto","inPlace","apply","original"]},"rootBone":{"type":"string","minLength":1,"maxLength":512,"pattern":"\\S"},"horizontal":{"type":"string","enum":["auto","linear","smooth","lock","preserve"]},"vertical":{"type":"string","enum":["preserve","extract","lock"]},"rotation":{"type":"string","enum":["auto","extract","preserve"]},"synchronization":{"type":"string","enum":["manual","speed","distance"]}}},"startMs":{"type":"number","description":"场景时间，毫秒"},"sourceInMs":{"type":"number","description":"素材入点（毫秒），默认为 0"},"sourceOutMs":{"type":"number","description":"素材出点（毫秒），骨骼动画默认到素材末尾，物体变换必须指定"},"repeat":{"type":"integer","exclusiveMinimum":0,"description":"插入时默认为 1，修改时省略则保留原值"}},"required":["objectId","startMs"],"additionalProperties":false,"oneOf":[{"required":["assetId"],"not":{"required":["objectChannels"]}},{"required":["objectChannels","sourceOutMs"],"not":{"anyOf":[{"required":["assetId"]},{"required":["rootMotion"]}]}}]}
 ```
 
 ### Output
@@ -236,13 +236,13 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Input
 
 ```json
-{"type":"object","properties":{"objectId":{"type":"string"}},"required":["objectId"]}
+{"type":"object","properties":{"objectId":{"type":"string"},"includeRootMotionInfo":{"type":"boolean","description":"附带已完成的骨骼根运动分析"}},"required":["objectId"]}
 ```
 
 ### Output
 
 ```json
-{"type":"object","required":["tracks"],"properties":{"tracks":{"type":"array","items":{"type":"object","required":["id","strips"],"properties":{"id":{"type":"string"},"kind":{"type":"string","enum":["bone","object"]},"strips":{"type":"array","items":{"type":"object","required":["id","assetId","startMs","sourceInMs","sourceOutMs"],"properties":{"id":{"type":"string"},"assetId":{"type":"string"},"startMs":{"type":"number","description":"场景时间，毫秒"},"sourceInMs":{"type":"number","description":"素材入点，毫秒"},"sourceOutMs":{"type":"number","description":"素材出点，毫秒"},"repeat":{"type":"integer","exclusiveMinimum":0,"description":"插入时默认为 1，修改时省略则保留原值"},"objectChannels":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","enum":["position","quaternion","scale"]}},"sourceDurationMs":{"type":"number"},"actionId":{"type":"string"}}}}}}}}}
+{"type":"object","required":["tracks"],"properties":{"tracks":{"type":"array","items":{"type":"object","required":["id","strips"],"properties":{"id":{"type":"string"},"kind":{"type":"string","enum":["bone","object"]},"strips":{"type":"array","items":{"type":"object","required":["id","assetId","startMs","sourceInMs","sourceOutMs"],"properties":{"id":{"type":"string"},"assetId":{"type":"string"},"startMs":{"type":"number","description":"场景时间，毫秒"},"sourceInMs":{"type":"number","description":"素材入点，毫秒"},"sourceOutMs":{"type":"number","description":"素材出点，毫秒"},"repeat":{"type":"integer","exclusiveMinimum":0,"description":"插入时默认为 1，修改时省略则保留原值"},"objectChannels":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","enum":["position","quaternion","scale"]}},"sourceDurationMs":{"type":"number"},"actionId":{"type":"string"},"rootMotion":{"type":"object","description":"骨骼动画根运动。新动画默认 auto，无设置的旧动画保留原始运动。","required":["mode"],"additionalProperties":false,"properties":{"mode":{"type":"string","enum":["auto","inPlace","apply","original"]},"rootBone":{"type":"string","minLength":1,"maxLength":512,"pattern":"\\S"},"horizontal":{"type":"string","enum":["auto","linear","smooth","lock","preserve"]},"vertical":{"type":"string","enum":["preserve","extract","lock"]},"rotation":{"type":"string","enum":["auto","extract","preserve"]},"synchronization":{"type":"string","enum":["manual","speed","distance"]}}},"rootMotionInfo":{"type":"object","required":["boneName","distance","speed","kind"],"properties":{"boneName":{"type":"string"},"distance":{"type":"number"},"speed":{"type":"number"},"kind":{"type":"string"}}}}}}}}}}}
 ```
 
 ### Errors
@@ -321,6 +321,30 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 `API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `ASSET_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`
 
+## `animationStrips.setRootMotion`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string"},"expectedRevision":{"type":"number"},"stripId":{"type":"string"},"rootMotion":{"type":"object","description":"骨骼动画根运动。新动画默认 auto，无设置的旧动画保留原始运动。","required":["mode"],"additionalProperties":false,"properties":{"mode":{"type":"string","enum":["auto","inPlace","apply","original"]},"rootBone":{"type":"string","minLength":1,"maxLength":512,"pattern":"\\S"},"horizontal":{"type":"string","enum":["auto","linear","smooth","lock","preserve"]},"vertical":{"type":"string","enum":["preserve","extract","lock"]},"rotation":{"type":"string","enum":["auto","extract","preserve"]},"synchronization":{"type":"string","enum":["manual","speed","distance"]}}}},"required":["objectId","stripId","rootMotion"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `ASSET_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`
+
 ## `animationStrips.updateTiming`
 
 - Kind: `mutation`
@@ -356,7 +380,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Input
 
 ```json
-{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID(模型),如 model:Y Bot"},"assetId":{"type":"string","description":"动画资产条目 id"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId","assetId"],"additionalProperties":false}
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID(模型),如 model:Y Bot"},"assetId":{"type":"string","description":"动画资产条目 id"},"rootMotion":{"type":"object","description":"骨骼动画根运动。新动画默认 auto，无设置的旧动画保留原始运动。","required":["mode"],"additionalProperties":false,"properties":{"mode":{"type":"string","enum":["auto","inPlace","apply","original"]},"rootBone":{"type":"string","minLength":1,"maxLength":512,"pattern":"\\S"},"horizontal":{"type":"string","enum":["auto","linear","smooth","lock","preserve"]},"vertical":{"type":"string","enum":["preserve","extract","lock"]},"rotation":{"type":"string","enum":["auto","extract","preserve"]},"synchronization":{"type":"string","enum":["manual","speed","distance"]}}},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId","assetId"],"additionalProperties":false}
 ```
 
 ### Output

@@ -350,6 +350,7 @@ export function createStudioApi(
       removeTrack: (args) => invoke('animationStrips.removeTrack', args),
       insert: (args) => invoke('animationStrips.insert', args),
       updateTiming: (args) => invoke('animationStrips.updateTiming', args),
+      setRootMotion: (args) => invoke('animationStrips.setRootMotion', args),
       moveToTrack: (args) => invoke('animationStrips.moveToTrack', args),
       remove: (args) => invoke('animationStrips.remove', args),
     },

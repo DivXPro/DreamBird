@@ -12,6 +12,9 @@
  * 不符 = 陈旧登记,按加载中报。
  */
 import {val} from '@dreamerbird/core'
+import {defaultRootMotion} from '../../rootMotion/types'
+import type {RootMotionSettings} from '../../rootMotion/types'
+import {readRootMotion, rootMotionSchema} from './rootMotion'
 import type {Group} from 'three'
 import {AgentApiError} from '../errors'
 import {resolveSceneSheetObject} from '../objectResolver'
@@ -48,11 +51,7 @@ export type AnimationStatusDto = {
 
 /** 动画门面(Task 15 由同名命令转发实现) */
 export type AnimationsApi = {
-  apply(args: {
-    objectId: string
-    assetId: string
-    expectedRevision?: number
-  }): Promise<{revision: number}>
+  apply(args: ApplyArgs): Promise<{revision: number}>
   clear(args: {
     objectId: string
     expectedRevision?: number
@@ -63,6 +62,7 @@ export type AnimationsApi = {
 type ApplyArgs = {
   objectId: string
   assetId: string
+  rootMotion?: RootMotionSettings
   expectedRevision?: number
 }
 type ClearArgs = {objectId: string; expectedRevision?: number}
@@ -152,6 +152,24 @@ export async function resolveModelRig(
   return rig === 'static' ? null : rig
 }
 
+function animationProps(
+  object: ReturnType<typeof resolveMountedModel>,
+  animation: string,
+  rootMotion?: RootMotionSettings,
+) {
+  if (typeof object.value.animationRootMotion !== 'string') {
+    if (rootMotion)
+      throw new AgentApiError('INVALID_STATE', '模型不支持根运动设置')
+    return {animation}
+  }
+  return {
+    animation,
+    animationRootMotion: animation
+      ? JSON.stringify(rootMotion ?? defaultRootMotion)
+      : '',
+  }
+}
+
 export function registerAnimationCommands(
   registry: AgentCommandRegistry,
   runtime: AgentRuntime,
@@ -167,6 +185,7 @@ export function registerAnimationCommands(
       properties: {
         objectId: objectIdProperty,
         assetId: {type: 'string', description: '动画资产条目 id'},
+        rootMotion: rootMotionSchema,
         expectedRevision: expectedRevisionProperty,
       },
       required: ['objectId', 'assetId'],
@@ -188,6 +207,10 @@ export function registerAnimationCommands(
       return {
         objectId: requireString(args, 'objectId'),
         assetId: requireString(args, 'assetId'),
+        rootMotion:
+          args.rootMotion === undefined
+            ? undefined
+            : readRootMotion(args.rootMotion),
         expectedRevision: optionalExpectedRevision(args.expectedRevision),
       }
     },
@@ -236,11 +259,12 @@ export function registerAnimationCommands(
         )
       }
       // 建轨预检先于乐观并发与事务(同 objects.update)
-      assertStaticPropsWritable(sheetObject, {animation: args.assetId})
+      const props = animationProps(sheetObject, args.assetId, args.rootMotion)
+      assertStaticPropsWritable(sheetObject, props)
       if (args.expectedRevision !== undefined) {
         runtime.assertRevision(args.expectedRevision)
       }
-      setStaticProps(sheetObject, {animation: args.assetId})
+      setStaticProps(sheetObject, props)
       return {revision: await runtime.nextRevision()}
     },
   })
@@ -280,11 +304,12 @@ export function registerAnimationCommands(
     execute: async (args) => {
       runtime.assertActive()
       const sheetObject = resolveMountedModel(runtime, args.objectId)
-      assertStaticPropsWritable(sheetObject, {animation: ''})
+      const props = animationProps(sheetObject, '')
+      assertStaticPropsWritable(sheetObject, props)
       if (args.expectedRevision !== undefined) {
         runtime.assertRevision(args.expectedRevision)
       }
-      setStaticProps(sheetObject, {animation: ''})
+      setStaticProps(sheetObject, props)
       return {revision: await runtime.nextRevision()}
     },
   })

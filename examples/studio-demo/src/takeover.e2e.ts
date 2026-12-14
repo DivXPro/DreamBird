@@ -1087,6 +1087,151 @@ test('timeline creates an action strip at the playhead and edits it in the sideb
   await expect(sidebar.locator('input[name=repeat]')).toHaveValue('3')
 })
 
+test('root motion settings round trip between the Walking strip inspector and API', async ({
+  page,
+}) => {
+  await openHost(page)
+  const {objectId, name} = await page.evaluate(async () => {
+    const {api} = window.takeoverHost
+    const model = (await api.assets.list({kind: 'model'})).find(
+      (entry) => entry.name === 'Male',
+    )
+    if (!model) throw new Error('Missing catalog character')
+    const created = await api.models.create({
+      assetId: model.id,
+      position: {x: 0, y: 0, z: 0},
+    })
+    return {...created, name: model.name}
+  })
+  await outlineRow(page, name).click()
+  await page.getByTitle('Expand timeline').click()
+  await page
+    .getByRole('toolbar', {name: 'Timeline'})
+    .getByRole('button', {name: 'Add', exact: true})
+    .click()
+  await page.getByRole('menuitem', {name: 'Add action strip'}).click()
+  const picker = page.getByRole('dialog')
+  await picker.locator('input[type=search]').fill('Walking')
+  await picker
+    .getByRole('button', {name: 'Mixamo Locomotion - Walking', exact: true})
+    .click()
+  const sidebar = page.locator('[data-studio-strip-properties]')
+  const mode = sidebar.getByRole('combobox', {name: 'Mode', exact: true})
+  await expect(sidebar.getByText('Root motion', {exact: true})).toBeVisible()
+  const strips = () =>
+    page.evaluate(async (id) => {
+      const {tracks} = await window.takeoverHost.api.animationStrips.list({
+        objectId: id,
+      })
+      return tracks.flatMap((track) => track.strips)
+    }, objectId)
+  await expect.poll(strips).toHaveLength(1)
+  expect((await strips())[0]).toMatchObject({rootMotion: {mode: 'auto'}})
+  await mode.click()
+  await page.getByRole('option', {name: 'In place', exact: true}).click()
+  await expect.poll(strips).toMatchObject([{rootMotion: {mode: 'inPlace'}}])
+  await page.evaluate(
+    async ({objectId, stripId}) => {
+      await window.takeoverHost.api.animationStrips.setRootMotion({
+        objectId,
+        stripId,
+        rootMotion: {mode: 'auto'},
+      })
+    },
+    {objectId, stripId: (await strips())[0]!.id},
+  )
+  await expect(mode).toContainText('Auto')
+
+  // Seek in a repeated Walking strip: extracted travel accumulates between
+  // cycles, and seeking backwards reproduces the same evaluated position.
+  await mode.click()
+  await page
+    .getByRole('option', {name: 'Apply root motion', exact: true})
+    .click()
+  await sidebar.locator('input[name=repeat]').fill('2')
+  await sidebar.getByRole('button', {name: 'Apply', exact: true}).click()
+  const strip = (await strips())[0]!
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(async (objectId) => {
+          const {tracks} = await window.takeoverHost.api.animationStrips.list({
+            objectId,
+            includeRootMotionInfo: true,
+          })
+          return (
+            tracks.flatMap((track) => track.strips)[0]?.rootMotionInfo
+              ?.distance ?? 0
+          )
+        }, objectId),
+      {timeout: 30_000},
+    )
+    .toBeGreaterThan(0)
+  const cycleSeconds = (strip.sourceOutMs - strip.sourceInMs) / 1000
+  const seek = async (position: number) => {
+    await page.evaluate(
+      async ({position}) => {
+        await window.takeoverHost.api.sequence.seek({position})
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        )
+      },
+      {position},
+    )
+    return page.evaluate((id) => window.takeoverPlacement(id), objectId)
+  }
+  await expect
+    .poll(() => page.evaluate((id) => window.takeoverPlacement(id), objectId))
+    .not.toBeNull()
+  const start = (await seek(0))!
+  const first = (await seek(cycleSeconds * 0.5))!
+  const second = (await seek(cycleSeconds * 1.5))!
+  const distance = (a: number[], b: number[]) =>
+    Math.hypot(a[0]! - b[0]!, a[2]! - b[2]!)
+  expect(distance(first, start)).toBeGreaterThan(0.01)
+  expect(distance(second, start)).toBeGreaterThan(distance(first, start))
+  const rewound = (await seek(cycleSeconds * 0.5))!
+  expect(distance(rewound, first)).toBeLessThan(0.001)
+  const end = (await seek(cycleSeconds * 2))!
+  const held = (await seek(cycleSeconds * 2 + 0.1))!
+  expect(distance(held, end)).toBeLessThan(0.001)
+
+  const setMode = (mode: 'apply' | 'inPlace') =>
+    page.evaluate(
+      ({objectId, stripId, mode}) =>
+        window.takeoverHost.api.animationStrips.setRootMotion({
+          objectId,
+          stripId,
+          rootMotion: {mode},
+        }),
+      {objectId, stripId: strip.id, mode},
+    )
+  await setMode('inPlace')
+  const stationary = (await seek(cycleSeconds * 0.5))!
+  expect(distance(stationary, start)).toBeLessThan(0.001)
+
+  // The path owns placement while active, regardless of root-motion mode.
+  await page.evaluate(
+    async ({objectId, durationMs}) => {
+      const api = window.takeoverHost.api
+      const {pathId} = await api.paths.createPreset({preset: 'line'})
+      await api.characterPathClips.insert({
+        objectId,
+        pathId,
+        startMs: 0,
+        durationMs,
+      })
+    },
+    {objectId, durationMs: cycleSeconds * 2000},
+  )
+  const pathInPlace = (await seek(cycleSeconds * 0.5))!
+  await setMode('apply')
+  const pathApply = (await seek(cycleSeconds * 0.5))!
+  expect(distance(pathApply, pathInPlace)).toBeLessThan(0.001)
+  const pathEnd = (await seek(cycleSeconds * 2))!
+  expect(distance(pathEnd, pathApply)).toBeGreaterThan(0.01)
+})
+
 test('timeline shares selection and editable properties between transform and path strips', async ({
   page,
 }) => {

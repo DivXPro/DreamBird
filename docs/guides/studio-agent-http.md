@@ -401,6 +401,7 @@ test:e2e --grep "agent skill"`)。
 | 工作流 | HTTP 命令和参数 |
 | --- | --- |
 | 动画条 | 用 `animationStrips.createTrack` 创建 `bone` 或 `object` 轨道。将结果中的 `trackId` 传给 `animationStrips.insert`，并提供动画 `assetId` 或对象 `objectChannels`。用 `animationStrips.list` 核对，或用 `updateTiming`、`moveToTrack`、`remove` 和 `removeTrack` 继续编辑。 |
+| 根运动 | 插入骨骼片段时可传 `rootMotion`，默认 `{"mode":"auto"}`。用 `animationStrips.setRootMotion` 传入 `objectId`、`stripId` 和完整的 `rootMotion` 配置。用 `animationStrips.list` 传入 `objectId` 和 `includeRootMotionInfo: true` 查询片段的配置与已完成的分析。对象变换片段不支持根运动。 |
 | 角色沿路径移动 | 用 `characterPaths.bind` 传入 `objectId`、`pathId` 和可选的 `orient`、`offset`（百分点）、`influence`、`tilt`。用 `characterPathClips.list` 取得片段 ID，调用 `characterPathClips.update` 编辑 `progressCurve`，局部时间从 0 到 1，进度值为 0–100。多片段使用 `insert` 和 `remove`。用 `characterPaths.get` 回读，用 `characterPaths.unbind` 解除绑定。 |
 | Fullbody IK 编辑 | 用 `poses.session.start` 传入模型 `objectId`，再用 `poses.session.listIkPoints` 发现控制点 ID。用 `poses.session.setIkTarget` 提交 `pointId` 及世界空间 `position` 和/或 `quaternion`，最后调用 `commit` 保存或 `cancel` 放弃。 |
 | 漫画视口 | `view.setRendering` 可局部更新 `mode`、`castShadow`、`shadingPreset`、`characterNamesVisible`。`view.getRendering` 返回完整状态。 |
@@ -408,7 +409,21 @@ test:e2e --grep "agent skill"`)。
 
 动画条和角色路径绑定修改可用 `expectedRevision` 防止覆盖并发编辑。IK 预览和漫画视口设置是会话状态，Agent 可在写入后直接回读。参数语义和 JS 示例见 [Agent JS API 指南](studio-agent-js-api.md#14-动画条)。
 
-在 Studio 中，选中角色后从动作库选择素材，会在播放头吸附到时间轴网格的位置插入片段。轨道上的「添加片段」对话框允许指定起点和时长。`animations.apply` 用于旧场景的对象级动作。
+在 Studio 中，选中角色后从动作库选择素材，会在播放头吸附到时间轴网格的位置插入片段。轨道上的「添加片段」对话框允许指定起点和时长。`animations.apply` 用于旧场景的对象级动作，也支持 `rootMotion`。`animations.clear` 会一并清除该配置。
+
+下面的请求让骨骼片段按路径距离匹配步伐。将示例 ID 换为实际值。
+
+```json
+{
+  "requestId": "87d74bb5-f28c-42a8-a496-76169c4347e7",
+  "name": "animationStrips.setRootMotion",
+  "args": {
+    "objectId": "model:Actor",
+    "stripId": "walk",
+    "rootMotion": {"mode": "auto", "synchronization": "distance"}
+  }
+}
+```
 
 
 ## 14. 路径与时间轴视图

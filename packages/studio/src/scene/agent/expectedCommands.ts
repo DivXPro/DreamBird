@@ -56,6 +56,7 @@ export const EXPECTED_AGENT_COMMANDS = [
   'animationStrips.removeTrack',
   'animationStrips.insert',
   'animationStrips.updateTiming',
+  'animationStrips.setRootMotion',
   'animationStrips.moveToTrack',
   'animationStrips.remove',
   'actions.get',

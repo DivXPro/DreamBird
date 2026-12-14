@@ -44,9 +44,11 @@ export type JsonSchema = {
   minItems?: number
   maxItems?: number
   uniqueItems?: boolean
+  pattern?: string
   minLength?: number
   maxLength?: number
   exclusiveMinimum?: number
+  anyOf?: JsonSchema[]
   oneOf?: JsonSchema[]
   not?: JsonSchema
   minimum?: number

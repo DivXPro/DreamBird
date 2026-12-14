@@ -8,12 +8,17 @@ import type {
 } from './characterPaths'
 import {applyCharacterFollowPath} from './followPath'
 
+import type {RootMotionFrame} from './rootMotion/evaluate'
+const up = new Vector3(0, 1, 0)
 const zero = {x: 0, y: 0, z: 0}
 const one = {x: 1, y: 1, z: 1}
 
 export function createPlacementTransform() {
   const pathTransform = {position: new Vector3(), quaternion: new Quaternion()}
   const rotation = new Euler()
+  const heading = new Quaternion(),
+    turn = new Quaternion(),
+    offset = new Vector3()
   const lastWorld = new Matrix4()
   let previous: Group | undefined
 
@@ -25,6 +30,9 @@ export function createPlacementTransform() {
     influence: number,
     supportsOrientation: boolean,
     childrenChanged: boolean,
+    motion?: RootMotionFrame,
+    modelScale = 1,
+    keyed?: {x: boolean; y: boolean; z: boolean; yaw: boolean},
   ) {
     const active = path?.status === 'active' && influence > 0
     const missing =
@@ -42,6 +50,40 @@ export function createPlacementTransform() {
       zero
     let quaternion = ownsRotation ? undefined : object?.quaternion
 
+    if (motion) {
+      const {anchor, displacement: d} = motion
+      const authored =
+        object?.quaternion ?? (keyed?.yaw ? undefined : anchor?.quaternion)
+      if (authored) heading.copy(authored)
+      else
+        heading.setFromEuler(
+          rotation.set(
+            baseRotation.x,
+            baseRotation.y,
+            baseRotation.z,
+            group.rotation.order,
+          ),
+        )
+      const origin =
+        object?.position ?? anchor?.position ?? values.position ?? zero
+      offset
+        .set(d.x, d.y, d.z)
+        .multiply(scale)
+        .multiplyScalar(modelScale)
+        .applyQuaternion(heading)
+      if (keyed?.x || object?.position) offset.x = 0
+      if (keyed?.y || object?.position) offset.y = 0
+      if (keyed?.z || object?.position) offset.z = 0
+      position = offset.add(origin)
+      if (!object?.position && anchor?.position && values.position) {
+        if (keyed?.x) offset.x = values.position.x
+        if (keyed?.y) offset.y = values.position.y
+        if (keyed?.z) offset.z = values.position.z
+      }
+      if (!keyed?.yaw && !object?.quaternion && d.yaw)
+        heading.multiply(turn.setFromAxisAngle(up, d.yaw))
+      quaternion = heading
+    }
     if (active) {
       pathTransform.position.copy(position)
       if (path.orient) {
@@ -51,7 +93,8 @@ export function createPlacementTransform() {
           baseRotation.z,
           group.rotation.order,
         )
-        pathTransform.quaternion.setFromEuler(rotation)
+        if (motion) pathTransform.quaternion.copy(heading)
+        else pathTransform.quaternion.setFromEuler(rotation)
         quaternion = pathTransform.quaternion
       }
       applyCharacterFollowPath(

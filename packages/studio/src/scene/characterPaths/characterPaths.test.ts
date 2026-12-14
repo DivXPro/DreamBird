@@ -92,6 +92,9 @@ test('uses the shared sampler for closed-path position, tangent, tilt and distan
   const character = buildCharacterPathSampler(points, transform)!
   for (const progress of [-5, 15, 90, 100, 205]) {
     const sample = character.sample(progress)
+    expect(character.distanceAt(progress)).toBeCloseTo(
+      Math.floor(progress / 100) * shared.totalLength + sample.distance,
+    )
     expect(sample).toEqual({
       ...shared.sample(progress / 100),
       yaw: undefined,
@@ -498,7 +501,10 @@ test('plays paths in order and holds the last endpoint through gaps and after th
   ] as const) {
     const sample = evaluateCharacterPathAt(sheet, character.value, time)
     expect(sample).toMatchObject({status: 'active', holding, orient})
-    if (sample.status === 'active') expect(sample.position.x).toBeCloseTo(x)
+    if (sample.status === 'active') {
+      expect(sample.position.x).toBeCloseTo(x)
+      expect(sample.motion?.distanceBetween(1500, time)).toBeCloseTo(x - 2.5)
+    }
   }
   expect(() =>
     updateCharacterPathClip(character, second.id, {

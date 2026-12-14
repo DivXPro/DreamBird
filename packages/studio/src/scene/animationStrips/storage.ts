@@ -1,5 +1,7 @@
 import {getStudioSync, types as t, val} from '@dreamerbird/core'
 import type {ISheetObject} from '@dreamerbird/core'
+import {isRootMotionSettings} from '../rootMotion/types'
+import type {RootMotionSettings} from '../rootMotion/types'
 import {isActionEditorChannels} from '../actionEditor/keys'
 import type {ActionEditorCommit} from '../actionEditor/session'
 import {
@@ -98,8 +100,9 @@ export function insertAnimationStrip(
   assetId: string,
   durationMs: number,
   timing: AnimationStripTiming,
+  rootMotion?: RootMotionSettings,
 ): string {
-  return saveStrip(object, trackId, assetId, durationMs, timing)
+  return saveStrip(object, trackId, assetId, durationMs, timing, {rootMotion})
 }
 
 export function insertObjectAnimationStrip(
@@ -121,7 +124,10 @@ function saveStrip(
   assetId: string,
   durationMs: number,
   timing: AnimationStripTiming,
-  extra?: Pick<AnimationStrip, 'objectChannels' | 'sourceDurationMs'>,
+  extra?: Pick<
+    AnimationStrip,
+    'objectChannels' | 'sourceDurationMs' | 'rootMotion'
+  >,
 ): string {
   const strip = {
     id: createId(),
@@ -203,6 +209,22 @@ export function commitAnimationStripTiming(
   commitStripUpdate(object, original, (document, current, sequenceLengthMs) =>
     updateStripTiming(document, current, timing, durationMs, sequenceLengthMs),
   )
+}
+
+export function commitAnimationStripRootMotion(
+  object: AnimationTracksObject,
+  original: AnimationStrip,
+  rootMotion: RootMotionSettings,
+): void {
+  commitStripUpdate(object, original, (document, current) => {
+    if (
+      findAnimationStrip(document, current.id)?.track.kind === 'object' ||
+      !isRootMotionSettings(rootMotion)
+    ) {
+      throw new Error('Invalid skeletal root motion settings')
+    }
+    return {...current, rootMotion}
+  })
 }
 
 function commitStripUpdate(

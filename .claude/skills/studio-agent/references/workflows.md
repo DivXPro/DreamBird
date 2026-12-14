@@ -362,9 +362,12 @@ Read `sequence.getState`, `animationStrips.list` for the model, and `assets.list
 ```bash
 node .claude/skills/studio-agent/scripts/scene-api.mjs call animationStrips.insert '{"objectId":"<model:...>","assetId":"<animation asset ID>","startMs":0,"repeat":2}'
 node .claude/skills/studio-agent/scripts/scene-api.mjs call animationStrips.insert '{"objectId":"<model:...>","objectChannels":["quaternion"],"startMs":0,"sourceOutMs":1000}'
-node .claude/skills/studio-agent/scripts/scene-api.mjs call animationStrips.list '{"objectId":"<model:...>"}'
+node .claude/skills/studio-agent/scripts/scene-api.mjs call animationStrips.list '{"objectId":"<model:...>","includeRootMotionInfo":true}'
+node .claude/skills/studio-agent/scripts/scene-api.mjs call animationStrips.setRootMotion '{"objectId":"<model:...>","stripId":"<bone strip ID>","rootMotion":{"mode":"auto","synchronization":"distance"}}'
 ```
 
+- New skeletal strips default to `{"mode":"auto"}`. An older strip without `rootMotion` plays the original motion. Supply `rootMotion` on skeletal insert or replace the entire setting with `setRootMotion`. Use `inPlace` to remove travel, `apply` to move the character, or `original` to keep the source untouched. Object transform strips reject this setting.
+- Read `tracks[].strips[].rootMotionInfo` with `includeRootMotionInfo: true` to check the detected `boneName`, motion `kind`, single-cycle `distance` and average `speed`. Analysis may be absent until the asset loads or when no root can be identified. Set `rootBone` to override detection. For a path, choose `synchronization: "speed"` for average speed or `"distance"` for cumulative travel. The default `"manual"` follows strip timing.
 - For a bone strip supply `assetId`. The source range defaults to the full action. For an object strip supply a nonempty subset of `position`, `quaternion` and `scale` in `objectChannels`, plus `sourceOutMs`. Its source starts at zero by default. Selecting channels creates the strip. To animate an object's own properties over time use [keyframes](#4-sequence-length-and-keyframes).
 - Omit `trackId` to reuse the first available track of the same kind or create one in the same undo step. To choose a track explicitly, use an ID from `list` or `createTrack` with kind `bone` or `object`. Verify the returned `trackId`, `stripId`, `startMs` and `endMs`.
 - The end is `startMs + (sourceOutMs - sourceInMs) * repeat`. Repeat is a positive integer and defaults to one on insert. For `updateTiming` pass the model ID, strip ID and all three time fields. Omit `repeat` to preserve it. `moveToTrack` retains timing and requires the same track kind. `removeTrack` deletes every strip on that track.

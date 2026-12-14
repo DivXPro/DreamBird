@@ -352,7 +352,7 @@ Schema 子集,供客户端校验与工具发现。未激活时抛 `API_NOT_READY
 | `poses`       | `apply` / `applyCustom` / `clear` / `saveCurrent` / `setGesture`                               | 库姿势、自定义骨骼姿势、清除、保存、左右手势 |
 | `poses.session` | `start` / `listIkPoints` / `setIkTarget` / `commit` / `cancel`                                                                | 需要已挂载 Rig 的 IK 姿势会话 |
 | `animations`  | `apply` / `clear` / `getStatus`                                                                | 旧场景的对象级动作及加载状态 |
-| `animationStrips` | `list` / `createTrack` / `removeTrack` / `insert` / `updateTiming` / `moveToTrack` / `remove` | 骨骼和对象动画轨道与片段 |
+| `animationStrips` | `list` / `createTrack` / `removeTrack` / `insert` / `updateTiming` / `setRootMotion` / `moveToTrack` / `remove` | 骨骼和对象动画轨道与片段 |
 | `characterPaths` | `get` / `bind` / `unbind` | 角色路径绑定与当前进度 |
 | `cameras`     | `create` / `setActive` / `navigate` / `setAimTarget` / `getPath` / `bindPath` / `unbindPath`                            | 相机创建、活动镜头、锁定运镜、瞄准目标、路径绑定 |
 | `anchors`     | `create` / `setParent` / `clearParent`                                                         | 锚点创建、父级/骨骼绑定及坐标换算 |
@@ -398,10 +398,38 @@ const {stripId} = await api.animationStrips.insert({
 await api.animationStrips.updateTiming({
   objectId, stripId, startMs: 800, sourceInMs: 120, sourceOutMs: 450, repeat: 2,
 })
-const {tracks} = await api.animationStrips.list({objectId})
+await api.animationStrips.setRootMotion({
+  objectId, stripId, rootMotion: {mode: 'auto', synchronization: 'distance'},
+})
+const {tracks} = await api.animationStrips.list({objectId, includeRootMotionInfo: true})
+const strip = tracks.flatMap(track => track.strips).find(s => s.id === stripId)
+console.log(strip?.rootMotion, strip?.rootMotionInfo)
 ```
 
 时间单位是毫秒。`bone` 轨道使用同骨架族的动画资产。`object` 轨道用 `objectChannels` 指定 `position`、`quaternion` 或 `scale` 通道。片段的范围和重叠沿用时间轴规则。`moveToTrack` 保留片段时间并要求轨道类型一致。`removeTrack` 同时移除轨道内的片段。写命令接受可选的 `expectedRevision`。
+
+骨骼片段可在 `insert` 时指定 `rootMotion`，也可用 `setRootMotion` 一次替换完整配置。新片段默认 `{mode: 'auto'}`。旧片段缺少此字段时保持原始动作。对象变换片段不接受根运动配置。
+
+| 字段 | 可选值与作用 |
+| --- | --- |
+| `mode`（必填） | `auto` 自动处理根运动，`apply` 将提取的运动施加于角色，`inPlace` 保留原地动作，`original` 原样播放 |
+| `rootBone` | 根骨骼名称，省略时自动识别 |
+| `horizontal` | `auto`、`linear`、`smooth`、`lock`、`preserve` |
+| `vertical` | `preserve`、`extract`、`lock` |
+| `rotation` | `auto`、`extract`、`preserve` |
+| `synchronization` | `manual` 沿用片段时间，`speed` 按平均速度匹配路径，`distance` 按累计位移匹配路径 |
+
+`list` 总是返回已保存的配置。传入 `includeRootMotionInfo: true` 时，可分析的片段还会返回 `rootMotionInfo`，包含识别的骨骼 `boneName`、运动类型 `kind`、单次片段距离 `distance` 和平均速度 `speed`。资源仍在加载或无法识别根骨骼时可能缺少此字段。分析结果不写入项目。
+
+播放和导出使用相同的场景时间。水平位移按裁剪后的循环累计，片段结束后保留角色落点。新片段沿用上一个落点和朝向。建议按以下顺序选择参数。
+
+- 自由行走使用 `auto`。默认保留上下起伏和小幅摆动。对很短的挪步或折返动作，可以选择 `apply` 显式提取位移。需要固定站位时选择 `inPlace`。
+- 水平 `linear` 按首尾位移去除匀速趋势，`smooth` 跟随平滑后的轨迹，`lock` 锁定水平位置，`preserve` 保留原始水平运动。垂直 `extract` 将高度变化移交角色。旋转 `extract` 提取绕场景上轴的转向。
+- 路径从首个片段开始接管角色位置，片段间隙和末尾保持终点。跟随权重为 1 时根位移不会叠加到路径上，权重为 0 时按自由动作播放。打开路径朝向后，朝向也由路径控制。对象位置和旋转片段在各自通道生效，位置关键帧按轴覆盖根位移。
+- 路径有变速、暂停或折返时可用 `distance`，反向进度会反向采样动作。没有有效步幅时回退到片段时间。同步不改变片段长度，动作需通过重复覆盖要跟随的时段。同步只匹配步态相位，不自动锁脚。
+- 角色骨架未识别时，保留原始骨骼采样并在骨骼轨道名旁提示。可在片段属性的高级提取设置中指定根骨骼。对父骨骼也有动画的资产，应检查实际步幅。路径形状、跟随偏移、缩放或影响权重有动画时，历史路程按当前采样值估算。
+
+对于旧版对象级动作，`animations.apply` 也接受 `rootMotion`，支持该功能的模型默认为 `auto`。`animations.clear` 同时清除动作和设置。
 
 ## 15. 角色路径绑定
 

@@ -137,3 +137,50 @@ test('applies the resolved path, action and base channels without accumulating a
   update(group, {}, undefined, undefined, 1, true, false)
   expect(model.matrixWorld.equals(new Matrix4())).toBe(true)
 })
+
+test('scales and rotates root travel exactly once, respecting authored channels and path weights', () => {
+  const update = createPlacementTransform()
+  const group = new Group()
+  const values = {
+    position: {x: 1, y: 2, z: 3},
+    rotation: {x: 0, y: Math.PI / 2, z: 0},
+    scale: {x: 2, y: 2, z: 2},
+  }
+  const motion = {
+    samples: new Map(),
+    displacement: {x: 0, y: 1, z: 3, yaw: Math.PI / 4},
+  }
+  const path = {
+    status: 'active',
+    orient: false,
+    position: new Vector3(11, 4, 5),
+  } as CharacterPathEvaluation
+  const tick = (weight: number, keys = false) =>
+    update(group, values, undefined, path, weight, true, false, motion, 0.5, {
+      x: keys,
+      y: false,
+      z: false,
+      yaw: keys,
+    })
+  tick(0)
+  expect(group.position.x).toBeCloseTo(4)
+  expect(group.position.y).toBeCloseTo(3)
+  expect(
+    group.quaternion.angleTo(
+      new Quaternion().setFromAxisAngle(
+        new Vector3(0, 1, 0),
+        (3 * Math.PI) / 4,
+      ),
+    ),
+  ).toBeCloseTo(0)
+  tick(1)
+  expect(group.position.toArray()).toEqual([11, 4, 5])
+  tick(0.5)
+  expect(group.position.x).toBeCloseTo(7.5)
+  tick(0, true)
+  expect(group.position.x).toBeCloseTo(1)
+  expect(group.position.y).toBeCloseTo(3)
+  expect(group.rotation.y).toBeCloseTo(Math.PI / 2)
+  tick(0)
+  expect(group.position.x).toBeCloseTo(4)
+})

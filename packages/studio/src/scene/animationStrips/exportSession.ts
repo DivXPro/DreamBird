@@ -3,6 +3,7 @@ import type {AnimationClip} from 'three'
 import type {AnimationTrackState} from './model'
 
 export type AnimationStripSnapshot = {
+  characterPathClips?: string
   state: AnimationTrackState
   clips: ReadonlyMap<string, AnimationClip>
 }

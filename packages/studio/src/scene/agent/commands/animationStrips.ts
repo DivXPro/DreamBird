@@ -15,6 +15,7 @@ import type {
 } from '../../animationStrips/model'
 import {
   addAnimationTrack,
+  commitAnimationStripRootMotion,
   commitAnimationStripTiming,
   insertAnimationStrip,
   insertObjectAnimationStrip,
@@ -25,21 +26,33 @@ import {
 import type {AnimationTracksObject} from '../../animationStrips/storage'
 import {readAnimationDuration} from '../../animationStrips/assetDuration'
 import type {AnimationEntry} from '../../assetLibrary/types'
+import {getRootMotionInfo} from '../../rootMotion/registry'
+import type {RootMotionInfo} from '../../rootMotion/registry'
+import type {RootMotionSettings} from '../../rootMotion/types'
 import {AgentApiError} from '../errors'
 import {resolveSceneSheetObject} from '../objectResolver'
 import type {AgentCommandRegistry} from '../registry'
 import type {AgentRuntime} from '../runtime'
 import type {JsonSchema} from '../types'
 import {
+  requireBoolean,
   requireKnownFields,
   requireFiniteNumber,
   requireObject,
   requireString,
 } from '../validation'
 import {resolveModelRig} from './animations'
+import {readRootMotion, rootMotionSchema} from './rootMotion'
+
+type ListedTrack = Omit<AnimationTrack, 'strips'> & {
+  strips: (AnimationStrip & {rootMotionInfo?: RootMotionInfo})[]
+}
 
 export type AnimationStripsApi = {
-  list(args: {objectId: string}): Promise<{tracks: AnimationTrack[]}>
+  list(args: {
+    objectId: string
+    includeRootMotionInfo?: boolean
+  }): Promise<{tracks: ListedTrack[]}>
   createTrack(args: {
     objectId: string
     kind: AnimationTrackKind
@@ -59,9 +72,15 @@ export type AnimationStripsApi = {
       repeat?: number
       expectedRevision?: number
     } & (
-      | {assetId: string; objectChannels?: never; sourceOutMs?: number}
+      | {
+          assetId: string
+          objectChannels?: never
+          sourceOutMs?: number
+          rootMotion?: RootMotionSettings
+        }
       | {
           assetId?: never
+          rootMotion?: never
           objectChannels: ObjectAnimationChannel[]
           sourceOutMs: number
         }
@@ -80,6 +99,12 @@ export type AnimationStripsApi = {
       expectedRevision?: number
     },
   ): Promise<{revision: number}>
+  setRootMotion(args: {
+    objectId: string
+    stripId: string
+    rootMotion: RootMotionSettings
+    expectedRevision?: number
+  }): Promise<{revision: number}>
   moveToTrack(args: {
     objectId: string
     stripId: string
@@ -283,7 +308,13 @@ export function registerAnimationStripCommands(
     undoable: 'none',
     inputSchema: {
       type: 'object',
-      properties: {objectId: string},
+      properties: {
+        objectId: string,
+        includeRootMotionInfo: {
+          type: 'boolean',
+          description: '附带已完成的骨骼根运动分析',
+        },
+      },
       required: ['objectId'],
     },
     outputSchema: {
@@ -310,6 +341,17 @@ export function registerAnimationStripCommands(
                     objectChannels: channelSchema,
                     sourceDurationMs: number,
                     actionId: string,
+                    rootMotion: rootMotionSchema,
+                    rootMotionInfo: {
+                      type: 'object',
+                      required: ['boneName', 'distance', 'speed', 'kind'],
+                      properties: {
+                        boneName: string,
+                        distance: number,
+                        speed: number,
+                        kind: string,
+                      },
+                    },
                   },
                 },
               },
@@ -319,10 +361,30 @@ export function registerAnimationStripCommands(
       },
     },
     errorCodes: errors,
-    validate: (value) => requireString(requireObject(value), 'objectId'),
-    execute: async (objectId) => ({
-      tracks: tracks(resolveAnimationModel(runtime, objectId)),
-    }),
+    validate: (value) => {
+      const args = requireObject(value)
+      return {
+        objectId: requireString(args, 'objectId'),
+        includeRootMotionInfo:
+          args.includeRootMotionInfo !== undefined &&
+          requireBoolean(args, 'includeRootMotionInfo'),
+      }
+    },
+    execute: async ({objectId, includeRootMotionInfo}) => {
+      const object = resolveAnimationModel(runtime, objectId)
+      const result: ListedTrack[] = tracks(object)
+      // tracks() parses a fresh copy. Never persist transient analysis.
+      if (includeRootMotionInfo) {
+        for (const track of result) {
+          if (track.kind === 'object') continue
+          for (const strip of track.strips) {
+            const info = getRootMotionInfo(object, strip)
+            if (info) strip.rootMotionInfo = {...info}
+          }
+        }
+      }
+      return {tracks: result}
+    },
   })
 
   type Apply = (
@@ -430,6 +492,7 @@ export function registerAnimationStripCommands(
       },
       assetId: string,
       objectChannels: channelSchema,
+      rootMotion: rootMotionSchema,
       ...timingProperties,
       sourceInMs: {...number, description: '素材入点（毫秒），默认为 0'},
       sourceOutMs: {
@@ -451,6 +514,10 @@ export function registerAnimationStripCommands(
             'assetId 和 objectChannels 只可传入一项',
           )
         }
+        const rootMotion =
+          args.rootMotion === undefined
+            ? undefined
+            : readRootMotion(args.rootMotion)
         const asset = await animationAsset(runtime, assetId)
         const rig = await resolveModelRig(runtime, objectId)
         if (!rig || asset.rig !== rig) {
@@ -470,9 +537,13 @@ export function registerAnimationStripCommands(
             assetId,
             duration,
             timing,
+            rootMotion,
           )
           return insertedStrip(object, stripId)
         }
+      }
+      if (args.rootMotion !== undefined) {
+        throw new AgentApiError('INVALID_ARGUMENT', '只有骨骼动画条支持根运动')
       }
       const selected = args.objectChannels
       if (
@@ -505,7 +576,7 @@ export function registerAnimationStripCommands(
       {required: ['assetId'], not: {required: ['objectChannels']}},
       {
         required: ['objectChannels', 'sourceOutMs'],
-        not: {required: ['assetId']},
+        not: {anyOf: [{required: ['assetId']}, {required: ['rootMotion']}]},
       },
     ],
   )
@@ -522,6 +593,26 @@ export function registerAnimationStripCommands(
       return (object) => {
         currentStrip(object, strip)
         commitAnimationStripTiming(object, strip, timing, duration)
+      }
+    },
+  )
+
+  registerEdit(
+    'setRootMotion',
+    {stripId: string, rootMotion: rootMotionSchema},
+    ['stripId', 'rootMotion'],
+    (args) => {
+      const stripId = requireString(args, 'stripId')
+      const rootMotion = readRootMotion(args.rootMotion)
+      return (object) => {
+        const {track, strip} = findStrip(object, stripId)
+        if (track.kind === 'object') {
+          throw new AgentApiError(
+            'INVALID_ARGUMENT',
+            '只有骨骼动画条支持根运动',
+          )
+        }
+        commitAnimationStripRootMotion(object, strip, rootMotion)
       }
     },
   )
