@@ -94,14 +94,18 @@ test('camera view switches the viewport and restores the director perspective', 
     }),
   )
   const selector = page.getByRole('combobox', {name: 'Active camera'})
-  await expect(selector.locator('option')).toHaveCount(2)
-  await selector.selectOption({index: 1})
+  await selector.click()
+  const options = page
+    .locator('[data-slot=select-content][data-open]')
+    .getByRole('option')
+  await expect(options).toHaveCount(2)
+  await options.nth(1).click()
   await expect.poll(async () => (await viewportFrame(page)) !== shot).toBe(true)
   await page.evaluate(
     (objectId) => window.takeoverHost.api.objects.delete({objectId}),
     second.objectId,
   )
-  await expect(selector).toHaveValue(firstKey)
+  await expect(selector).toHaveAttribute('data-value', firstKey)
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
   await page.keyboard.press('Numpad0')
   await expect(frame).toHaveCount(0)
@@ -411,7 +415,10 @@ test('camera lock supports sequential Agent navigation and checks the target and
 })
 
 test('export menu groups image and video actions', async ({page}) => {
-  test.setTimeout(120_000)
+  // Keep the full ten-second clip. SwiftShader can take several minutes to
+  // render all 300 frames, so use the suite timeout on software renderers.
+  const hardware = process.env.MODELING_GPU === 'hardware'
+  if (hardware) test.setTimeout(120_000)
   await openHost(page)
   await page.evaluate(() =>
     window.takeoverHost.api.cameras.create({fromCurrentView: true}),
@@ -433,14 +440,12 @@ test('export menu groups image and video actions', async ({page}) => {
     })
     .toBe(true)
   const triggerBox = (await button.boundingBox())!
-  for (const item of await page.getByRole('menuitem').all()) {
-    const itemBox = (await item.boundingBox())!
-    expect(
-      Math.abs(
-        itemBox.x + itemBox.width / 2 - triggerBox.x - triggerBox.width / 2,
-      ),
-    ).toBeLessThan(1)
-  }
+  const menuBox = (await page
+    .getByRole('menu', {name: 'Export'})
+    .boundingBox())!
+  expect(
+    Math.abs(menuBox.x + menuBox.width - triggerBox.x - triggerBox.width),
+  ).toBeLessThan(1)
   await page.keyboard.press('Escape')
   await expect(button).toHaveAttribute('aria-expanded', 'false')
   await button.click()
@@ -449,7 +454,9 @@ test('export menu groups image and video actions', async ({page}) => {
   expect((await download).suggestedFilename()).toMatch(/\.png$/)
   await expect(button).toBeEnabled()
   await button.click()
-  const videoDownload = page.waitForEvent('download', {timeout: 90_000})
+  const videoDownload = page.waitForEvent('download', {
+    timeout: hardware ? 90_000 : 250_000,
+  })
   await page.getByRole('menuitem', {name: 'Export video'}).click()
   expect((await videoDownload).suggestedFilename()).toMatch(/\.(mp4|webm)$/)
 })
@@ -591,7 +598,8 @@ test('editor labels resist drag selection while editable text stays selectable',
   page,
 }) => {
   await openHost(page)
-  const add = page.getByRole('button', {name: 'Add path', exact: true})
+  await page.locator('[data-tool-menu=add]').click()
+  const add = page.getByRole('menuitem', {name: 'Add path', exact: true})
   await expect(add).toHaveCSS('user-select', 'none')
   await add.click()
   await expectUnselectableLabel(page, page.locator('.cs-asset-head-title'))
@@ -864,8 +872,12 @@ test('Agent commits update the shared viewport while user browsing stays local',
   const selector = page.getByRole('combobox', {name: 'Active camera'})
   await toggle.click()
   await expect(toggle).toHaveAttribute('aria-pressed', 'true')
-  await expect(selector.locator('option')).toHaveCount(2)
-  await selector.selectOption(camera)
+  await selector.click()
+  const options = page
+    .locator('[data-slot=select-content][data-open]')
+    .getByRole('option')
+  await expect(options).toHaveCount(2)
+  await page.locator(`[role=option][data-value="${camera}"]`).click()
   await expect
     .poll(() =>
       page.evaluate(
@@ -1145,7 +1157,8 @@ test('draw, close, subdivide and time a custom path in the viewport', async ({
   page,
 }) => {
   await openHost(page)
-  await page.getByRole('button', {name: 'Add path', exact: true}).click()
+  await page.locator('[data-tool-menu=add]').click()
+  await page.getByRole('menuitem', {name: 'Add path', exact: true}).click()
   const create = page.getByRole('button', {name: 'New path', exact: true})
   await expect(create).toHaveCSS('user-select', 'none')
   await create.click()
@@ -1457,7 +1470,8 @@ test('path origin and progress stay eight CSS pixels across zoom and path scalin
 
 async function drawStraightPath(page: Page) {
   await openHost(page)
-  await page.getByRole('button', {name: 'Add path', exact: true}).click()
+  await page.locator('[data-tool-menu=add]').click()
+  await page.getByRole('menuitem', {name: 'Add path', exact: true}).click()
   await page.getByRole('button', {name: 'New path', exact: true}).click()
   await expect(
     page.getByRole('status').filter({hasText: 'Click in the viewport'}),

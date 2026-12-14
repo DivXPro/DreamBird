@@ -1,6 +1,7 @@
 import {useT} from '@dreamerbird/studio/i18n'
 import React, {useState} from 'react'
-import {Input, Select} from '../ui/controls'
+import {Input} from '../ui/controls'
+import {Select, SelectItem} from '../ui/select'
 import type {AnimationEntry} from './types'
 
 export function AnimationAssetBrowser({
@@ -56,19 +57,19 @@ export function AnimationAssetBrowser({
         />
         {packs.length > 0 && (
           <Select
-            label={t('pg.lib.animationPack')}
+            aria-label={t('pg.lib.animationPack')}
             value={selectedPack ? `pack:${selectedPack}` : 'all'}
             onValueChange={(value) =>
               setPack(value === 'all' ? '' : value.slice(5))
             }
-            options={[
-              {value: 'all', label: t('pg.lib.animationAllPacks')},
-              ...packs.map((option) => ({
-                value: `pack:${option}`,
-                label: option,
-              })),
-            ]}
-          />
+          >
+            <SelectItem value="all">{t('pg.lib.animationAllPacks')}</SelectItem>
+            {packs.map((option) => (
+              <SelectItem key={option} value={`pack:${option}`}>
+                {option}
+              </SelectItem>
+            ))}
+          </Select>
         )}
       </div>
       <div className="cs-asset-grid">

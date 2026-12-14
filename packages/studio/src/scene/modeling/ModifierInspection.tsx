@@ -1,9 +1,9 @@
+import {Button} from '../ui/controls'
 import {topologyOf} from './mesh'
 import type {Mesh} from 'three'
 import {semanticSelection} from './semantics'
 import React, {useLayoutEffect, useState} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
-import {DetailPanelButton as Button} from '../../runtime'
 import {
   faceEdit,
   edgeEdit,

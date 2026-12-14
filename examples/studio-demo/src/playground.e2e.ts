@@ -7,9 +7,18 @@ test.use({actionTimeout: 60_000, navigationTimeout: 90_000})
 const expectScene = expect.configure({timeout: 60_000})
 const project = (page: Page) => page.getByTestId('playground-project')
 
+async function answerReplace(page: Page, accept: boolean) {
+  const popup = page.getByRole('alertdialog')
+  const cancel = popup.getByRole('button', {name: t.cancel})
+  await expect(cancel).toBeFocused()
+  if (accept) await popup.getByRole('button', {name: t.replace}).click()
+  else await page.keyboard.press('Escape')
+  await expect(popup).toBeHidden()
+}
+
 async function openMenu(page: Page) {
   await project(page).click()
-  const panel = page.getByRole('region', {name: t.project})
+  const panel = page.getByRole('dialog', {name: t.project})
   await expect(panel).toBeVisible()
   return panel
 }
@@ -45,11 +54,11 @@ test('Playground opens one editable project, saves, replaces and restores it', a
   )
 
   await openMenu(page)
-  page.once('dialog', (dialog) => dialog.dismiss())
   await menu.getByText(t.newProject).click()
+  await answerReplace(page, false)
   await expectScene(camera).toBeVisible()
-  page.once('dialog', (dialog) => dialog.accept())
   await menu.getByText(t.newProject).click()
+  await answerReplace(page, true)
   await expect(menu).toBeHidden()
   await expectScene(project(page)).toBeVisible()
   await expect(camera).toHaveCount(0)
@@ -72,12 +81,12 @@ test('Playground opens one editable project, saves, replaces and restores it', a
   })
   await expect(menu.getByRole('alert')).toHaveText(t.invalid)
   await expect(camera).toHaveCount(0)
-  page.once('dialog', (dialog) => dialog.accept())
   await load(path)
+  await answerReplace(page, true)
   await expectScene(camera).toBeVisible()
   await openMenu(page)
-  page.once('dialog', (dialog) => dialog.accept())
   await menu.getByText(t.reset).click()
+  await answerReplace(page, true)
   await expect(menu).toBeHidden()
   await expectScene(camera).toBeVisible()
   expect(errors).toEqual([])
@@ -139,13 +148,12 @@ test('Playground keeps a continuous modeling session editable after reload', asy
   await page.setViewportSize({width: 1440, height: 900})
   await page.goto('/')
   const menu = await openMenu(page)
-  page.once('dialog', (d) => d.accept())
   await menu.getByText(t.newProject).click()
+  await answerReplace(page, true)
   await expectScene(menu).toBeHidden()
   await expectScene(page.locator('.cs-first-screen')).toHaveCount(0)
-  await page
-    .getByRole('button', {name: /^(添加参数化长方体|Add parametric box)$/})
-    .click()
+  await page.locator('[data-tool-menu=add]').click()
+  await page.locator('[data-command="add.box"]').click()
   await expectScene(page.locator('input[name=width]')).toHaveValue('1 m')
   const mode = page.locator('[data-solid-tools] [aria-keyshortcuts="3"]')
   await page.locator('[data-solid-tools] [aria-keyshortcuts="Tab"]').click()
@@ -159,7 +167,7 @@ test('Playground keeps a continuous modeling session editable after reload', asy
     ['i', '0.06'],
   ]) {
     await page.keyboard.press(key)
-    const dialog = page.locator('dialog[data-gesture]')
+    const dialog = page.locator('[data-model-dialog][data-gesture]')
     await expect(dialog).toBeVisible()
     await page.keyboard.type(digits)
     await expectScene(dialog).toHaveAttribute('data-status', 'ready')

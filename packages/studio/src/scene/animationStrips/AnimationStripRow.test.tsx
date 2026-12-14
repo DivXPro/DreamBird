@@ -1,4 +1,4 @@
-/**
+/*
  * @jest-environment jsdom
  * @jest-environment-options {"customExportConditions":["node","node-addons"]}
  */
@@ -738,7 +738,7 @@ test('filters action cards before setting the timing of a new bone clip', async 
     const otherPack = [
       ...dialog.querySelectorAll<HTMLElement>('[role="option"]'),
     ].find((option) => {
-      const text = option.querySelector('span')?.textContent
+      const text = option.textContent
       return (
         text &&
         text !== translate('pg.lib.animationAllPacks') &&
@@ -746,23 +746,19 @@ test('filters action cards before setting the timing of a new bone clip', async 
       )
     })
     expect(otherPack).toBeDefined()
-    await act(async () =>
-      otherPack!.dispatchEvent(
-        new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}),
-      ),
-    )
+    // Base UI only accepts a pointer click that started on this item.
+    const choosePack = (item: HTMLElement) => {
+      item.dispatchEvent(new MouseEvent('pointerdown', {bubbles: true}))
+      item.click()
+    }
+    await act(async () => choosePack(otherPack!))
     expect(assetCard()).toBeUndefined()
     await openPack()
     await act(async () => {
       const option = [
         ...dialog.querySelectorAll<HTMLElement>('[role="option"]'),
-      ].find(
-        (candidate) =>
-          candidate.querySelector('span')?.textContent === actionPack,
-      )
-      option!.dispatchEvent(
-        new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}),
-      )
+      ].find((candidate) => candidate.textContent === actionPack)
+      choosePack(option!)
       setInput(search, 'no such animation')
     })
     expect(assetCard()).toBeUndefined()

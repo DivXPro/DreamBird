@@ -1,6 +1,7 @@
-import {cancelOnRightClick} from './modalInput'
+import {ModelDialog} from '../ui/dialog'
+import {Button, Input} from '../ui/controls'
+import {Select, SelectItem} from '../ui/select'
 import React, {useLayoutEffect, useRef, useState} from 'react'
-import {createPortal} from 'react-dom'
 import {Box3, Vector2, type Vector3} from 'three'
 import {useT} from '@dreamerbird/studio/i18n'
 import {useToolPreview} from './useToolPreview'
@@ -49,7 +50,6 @@ export function OperationEdit({
   const t = useT()
   const label = (key: string) => t('pg.modeling.' + key)
   const {canvas, mesh} = viewport
-  const dialog = useRef<HTMLDialogElement>(null)
   const drag = useRef<Drag | null>(null)
   const {initial, preview, commit, cancel, status} = useToolPreview(
     controller,
@@ -128,8 +128,6 @@ export function OperationEdit({
   const patch = (fields: Operation['params']) =>
     adjust(patchOperation(effect, fields))
   useLayoutEffect(() => {
-    const el = dialog.current!
-    el.showModal()
     if (!edit) preview(applyControl(initial, effect))
     const resize = () => {
       drag.current = null
@@ -142,7 +140,6 @@ export function OperationEdit({
     return () => {
       observer.disconnect()
       window.removeEventListener('scroll', resize, true)
-      el.close()
     }
   }, [canvas])
   const cursor = (e: React.PointerEvent) =>
@@ -216,23 +213,20 @@ export function OperationEdit({
       (h.index === undefined ? '' : ' ' + (h.index + 1))
     )
   }
-  return createPortal(
-    <dialog
+  return (
+    <ModelDialog
       className="cs-sketch cs-gesture cs-operation-edit"
       data-viewport
       data-operation={op}
       data-status={status}
       aria-label={label('dragModifier')}
-      ref={dialog}
       style={{
         top: rect.top,
         left: rect.left,
         width: rect.width,
         height: rect.height,
       }}
-      onContextMenu={cancelOnRightClick}
-      onCancel={(e) => {
-        e.preventDefault()
+      onDismiss={() => {
         cancel()
       }}
       onKeyDown={(e) => {
@@ -330,7 +324,7 @@ export function OperationEdit({
             </strong>
           ) : (
             choices.map((k) => (
-              <button
+              <Button
                 key={k}
                 data-tool={k}
                 aria-pressed={k === op}
@@ -341,58 +335,58 @@ export function OperationEdit({
                 }}
               >
                 {label(k)}
-              </button>
+              </Button>
             ))
           )}
-          <button
+          <Button
             data-primary
             disabled={busy || status === 'idle' || status === 'invalid'}
             onClick={commit}
           >
             {label('apply')} ↵
-          </button>
-          <button disabled={busy} onClick={cancel}>
+          </Button>
+          <Button disabled={busy} onClick={cancel}>
             {label('cancel')} Esc
-          </button>
+          </Button>
         </div>
         <div className="cs-sketch-tools">
           {params.axis !== undefined && (
             <label>
               {label('axis')}{' '}
-              <select
+              <Select
                 value={String(params.axis)}
-                onChange={(e) => patch({axis: e.target.value})}
+                onValueChange={(nextValue) => patch({axis: nextValue})}
               >
-                <option value="x">X</option>
-                <option value="z">Y</option>
-                <option value="y">−Z</option>
-              </select>
+                <SelectItem value="x">X</SelectItem>
+                <SelectItem value="z">Y</SelectItem>
+                <SelectItem value="y">−Z</SelectItem>
+              </Select>
             </label>
           )}
           {(points || op === 'lattice') &&
             axes.map((a) => (
-              <button
+              <Button
                 key={a}
                 aria-pressed={a === axis}
                 onClick={() => setAxis(a)}
               >
                 {a}
-              </button>
+              </Button>
             ))}
           {active && (
             <>
-              <select
+              <Select
                 aria-label={label('controlPoint')}
                 value={index}
-                onChange={(e) => select(Number(e.target.value))}
+                onValueChange={(nextValue) => select(Number(nextValue))}
               >
                 {handles.map((_, i) => (
-                  <option value={i} key={i}>
+                  <SelectItem value={i} key={i}>
                     {handleLabel(i)}
-                  </option>
+                  </SelectItem>
                 ))}
-              </select>
-              <input
+              </Select>
+              <Input
                 type="number"
                 aria-label={handleLabel(index)}
                 value={numeric?.raw ?? Number(active.value.toFixed(8))}
@@ -411,7 +405,7 @@ export function OperationEdit({
           {wheelField && (
             <label>
               {label('recipeField.' + wheelField)}{' '}
-              <input
+              <Input
                 type="number"
                 step="1"
                 min={minCount}
@@ -426,7 +420,7 @@ export function OperationEdit({
             </label>
           )}
           {op === 'text3d' && (
-            <input
+            <Input
               aria-label={label('recipeField.text')}
               maxLength={128}
               value={String(params.text)}
@@ -435,10 +429,10 @@ export function OperationEdit({
           )}
           {points && pointsKey && (
             <>
-              <button aria-pressed={adding} onClick={() => add(!adding)}>
+              <Button aria-pressed={adding} onClick={() => add(!adding)}>
                 {label('addPoint')}
-              </button>
-              <button
+              </Button>
+              <Button
                 disabled={
                   active?.index === undefined ||
                   points.length <= (op === 'cut' ? 1 : 2)
@@ -451,17 +445,17 @@ export function OperationEdit({
                 }}
               >
                 {label('remove')}
-              </button>
+              </Button>
             </>
           )}
           {op === 'bisect' && (
             <>
-              <button
+              <Button
                 aria-pressed={Boolean(params.clear)}
                 onClick={() => patch({clear: !params.clear})}
               >
                 {label('flipSide')}
-              </button>
+              </Button>
               <span>{label('drawCut')}</span>
             </>
           )}
@@ -472,7 +466,6 @@ export function OperationEdit({
           ) : null}
         </div>
       </div>
-    </dialog>,
-    document.body,
+    </ModelDialog>
   )
 }

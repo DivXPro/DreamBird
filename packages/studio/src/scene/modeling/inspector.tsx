@@ -1,5 +1,21 @@
+import {Button, Checkbox} from '../ui/controls'
+import {Select, SelectItem} from '../ui/select'
+import {
+  Diamond,
+  Door,
+  SquaresFour,
+  ArrowsOutLineVertical,
+  ArrowUp,
+  ArrowDown,
+} from '@phosphor-icons/react'
+import {selectionIcons} from './toolIcons'
 import {ModelTool, type ModelToolRequest} from './ModelTool'
-import {adjustment, groupTools, selectionActions, toolsFor} from './operators'
+import {
+  adjustment,
+  selectionActions,
+  selectionModes,
+  toolsFor,
+} from './operators'
 import {modelActions} from './useSolidActions'
 import {primitiveKinds} from './primitiveModel'
 import {primitiveNames} from './primitiveLabels'
@@ -17,7 +33,6 @@ import {useT} from '@dreamerbird/studio/i18n'
 import {
   BasicNumberInput,
   PropertyNumberField,
-  DetailPanelButton,
   findPropertyKeyframeAtPosition,
   togglePropertyKeyframe,
 } from '../../runtime'
@@ -68,7 +83,7 @@ function DimensionKeyframe({
     ' ' +
     label
   return (
-    <span style={{display: 'flex', alignItems: 'center', gap: 4}}>
+    <span className="cs-dimension-key">
       {interpolated && (
         <span
           title={t('pg.modeling.interpolated')}
@@ -77,7 +92,7 @@ function DimensionKeyframe({
           ≈
         </span>
       )}
-      <button
+      <Button
         type="button"
         aria-label={action}
         title={action}
@@ -85,8 +100,8 @@ function DimensionKeyframe({
         disabled={disabled}
         onClick={() => togglePropertyKeyframe(internal, pointer)}
       >
-        {onKey ? '◆' : '◇'}
-      </button>
+        <Diamond size={14} weight={onKey ? 'fill' : 'regular'} aria-hidden />
+      </Button>
     </span>
   )
 }
@@ -189,16 +204,7 @@ export function SolidInspector({
   ) {
     const label = t('pg.modeling.' + name)
     return (
-      <div
-        key={name}
-        style={{
-          display: 'grid',
-          gridTemplateColumns: dimension ? '42% 1fr auto' : '42% 1fr',
-          alignItems: 'center',
-          paddingInline: 8,
-          minHeight: 'var(--detail-row-height)',
-        }}
-      >
+      <div key={name} className="cs-model-dimension">
         <span>{label}</span>
         <PropertyNumberField>
           <BasicNumberInput
@@ -269,50 +275,44 @@ export function SolidInspector({
         primitiveKinds.some((k) => k === e.op),
     )
   const generated = shape.kind === 'mesh' || !!generator(shape) || !!primitive
-  const actions: React.CSSProperties = {
-    display: 'flex',
-    gap: 5,
-    padding: '5px 8px',
-  }
   return (
-    <>
-      <div style={{...actions, flexWrap: 'wrap'}}>
-        {(['vertex', 'edge'] as const).map((mode) => (
-          <DetailPanelButton
-            key={mode}
-            type="button"
-            disabled={readOnly}
-            aria-pressed={picking?.mode === mode}
-            style={{
-              borderColor:
-                picking?.mode === mode ? 'var(--theatre-accent)' : undefined,
-            }}
-            onClick={() => changeMode(mode)}
-          >
-            {t('pg.modeling.' + mode)}
-          </DetailPanelButton>
-        ))}
-        <DetailPanelButton
-          type="button"
-          disabled={readOnly}
-          aria-pressed={picking?.mode === 'face'}
-          onClick={() => changeMode('face')}
-          style={{
-            borderColor:
-              picking?.mode === 'face' ? 'var(--theatre-accent)' : undefined,
-          }}
-        >
-          {t('pg.modeling.face')}
-          {picking?.mode === 'face' && role !== undefined
-            ? ' · ' + faceLabel
-            : ''}
-        </DetailPanelButton>
-        {picking &&
-          toolsFor(picking).includes('P') &&
-          role !== undefined &&
-          picking.point &&
-          picking.normal && (
-            <DetailPanelButton
+    <div className="cs-model-inspector">
+      <div className="cs-model-modes">
+        {selectionModes.map((mode, i) => {
+          const Icon = selectionIcons[mode]
+          const active = picking?.mode === mode
+          const name = label(mode)
+          return (
+            <Button
+              key={mode}
+              type="button"
+              disabled={readOnly}
+              aria-pressed={active}
+              aria-label={
+                active && mode === 'face' && role !== undefined
+                  ? name + ' · ' + faceLabel
+                  : name
+              }
+              title={name + ' · ' + (i + 1)}
+              onClick={() => changeMode(mode)}
+            >
+              <Icon
+                size={16}
+                weight={active ? 'fill' : 'regular'}
+                aria-hidden
+              />
+              <span>{name}</span>
+            </Button>
+          )
+        })}
+      </div>
+      {picking &&
+        toolsFor(picking).includes('P') &&
+        role !== undefined &&
+        picking.point &&
+        picking.normal && (
+          <div className="cs-model-row">
+            <Button
               type="button"
               disabled={readOnly}
               onClick={() => {
@@ -322,27 +322,14 @@ export function SolidInspector({
                 faces.stop()
               }}
             >
-              {t('pg.modeling.push')}
-            </DetailPanelButton>
-          )}
-      </div>
-      <div
-        style={{...actions, flexWrap: 'wrap'}}
-        aria-label={t('pg.modeling.dragModifier')}
-      >
-        {groupTools.map((group) => (
-          <DetailPanelButton
-            key={group}
-            type="button"
-            data-tool-open={group}
-            title={t('pg.modeling.dragModifier')}
-            disabled={!command('tools.' + group)}
-            onClick={command('tools.' + group)?.run}
-          >
-            {t('pg.modeling.recipeGroup.' + group)}
-          </DetailPanelButton>
-        ))}
-      </div>
+              <ArrowsOutLineVertical size={16} aria-hidden />
+              {label('push')}
+              {picking.mode === 'face' && (
+                <span aria-hidden>· {faceLabel}</span>
+              )}
+            </Button>
+          </div>
+        )}
       {tool && !locked && (
         <ModelTool
           request={tool}
@@ -368,8 +355,8 @@ export function SolidInspector({
         />
       )}
       {primitive ? (
-        <div style={actions}>
-          <DetailPanelButton
+        <div className="cs-model-row">
+          <Button
             type="button"
             disabled={readOnly}
             onClick={() => {
@@ -383,7 +370,7 @@ export function SolidInspector({
               ]
             }{' '}
             · {t('pg.modeling.dragModifier')}
-          </DetailPanelButton>
+          </Button>
         </div>
       ) : (
         dimensions
@@ -413,8 +400,8 @@ export function SolidInspector({
           0,
         )}
       {primitive || shape.kind === 'mesh' ? null : shape.kind === 'profile' ? (
-        <div style={actions}>
-          <DetailPanelButton
+        <div className="cs-model-row">
+          <Button
             type="button"
             disabled={readOnly}
             onClick={() => {
@@ -426,78 +413,68 @@ export function SolidInspector({
             }}
           >
             {t('pg.modeling.edit')}
-          </DetailPanelButton>
+          </Button>
         </div>
       ) : (
         <>
-          <div style={actions}>
-            <DetailPanelButton
+          <div className="cs-model-row">
+            <Button
               type="button"
               disabled={!command('opening.door')}
               onClick={command('opening.door')?.run}
             >
-              {t('pg.modeling.door')}
-            </DetailPanelButton>
-            <DetailPanelButton
+              <Door size={16} aria-hidden />
+              {label('door')}
+            </Button>
+            <Button
               type="button"
               disabled={!command('opening.window')}
               onClick={command('opening.window')?.run}
             >
-              {t('pg.modeling.window')}
-            </DetailPanelButton>
+              <SquaresFour size={16} aria-hidden />
+              {label('window')}
+            </Button>
           </div>
           {cuts.length > 1 && (
-            <div
-              style={{
-                ...actions,
-                display: 'grid',
-                gridTemplateColumns: 'minmax(0,1fr) 34px 34px',
-              }}
-            >
-              <select
-                aria-label={t('pg.modeling.opening')}
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  background: 'var(--theatre-ui-hover,#343637)',
-                  color: 'inherit',
-                  borderRadius: 4,
-                }}
+            <div className="cs-model-row">
+              <Select
+                className="cs-ui-input"
+                aria-label={label('opening')}
                 disabled={status !== 'ready'}
                 value={cut.id}
-                onChange={(e) => {
+                onValueChange={(nextValue) => {
                   faces.stop()
-                  setActive(e.target.value)
+                  setActive(nextValue)
                 }}
               >
                 {cuts.map((c) => (
-                  <option key={c.id} value={c.id}>
+                  <SelectItem key={c.id} value={c.id}>
                     {c.enabled ? '✓' : '○'} {t('pg.modeling.opening')} #
                     {c.id.slice(7)}
-                  </option>
+                  </SelectItem>
                 ))}
-              </select>
-              <DetailPanelButton
+              </Select>
+              <Button
                 type="button"
                 disabled={readOnly || index === 0}
                 aria-label={t('pg.modeling.up')}
                 onClick={() => reorder(-1)}
               >
-                ↑
-              </DetailPanelButton>
-              <DetailPanelButton
+                <ArrowUp size={15} />
+              </Button>
+              <Button
                 type="button"
                 disabled={readOnly || index === cuts.length - 1}
                 aria-label={t('pg.modeling.down')}
                 onClick={() => reorder(1)}
               >
-                ↓
-              </DetailPanelButton>
+                <ArrowDown size={15} />
+              </Button>
             </div>
           )}
           {cut && (
             <React.Fragment key={cut.id}>
-              <div style={actions}>
+              <div className="cs-model-row">
                 <label
                   style={{
                     flex: 1,
@@ -506,17 +483,16 @@ export function SolidInspector({
                     gap: 5,
                   }}
                 >
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     disabled={readOnly}
                     checked={cut.enabled}
-                    onChange={() =>
+                    onCheckedChange={() =>
                       void apply(modifyStack(shape, cut.id, 'toggle'))
                     }
                   />
                   {t('pg.modeling.opening')}
                 </label>
-                <DetailPanelButton
+                <Button
                   type="button"
                   disabled={readOnly}
                   onClick={() =>
@@ -524,11 +500,11 @@ export function SolidInspector({
                   }
                 >
                   {t('pg.modeling.remove')}
-                </DetailPanelButton>
+                </Button>
               </div>
               {cut.enabled && (
-                <div style={actions}>
-                  <DetailPanelButton
+                <div className="cs-model-row">
+                  <Button
                     type="button"
                     disabled={readOnly}
                     onClick={() => {
@@ -537,7 +513,7 @@ export function SolidInspector({
                     }}
                   >
                     {t('pg.modeling.dragOpening')}
-                  </DetailPanelButton>
+                  </Button>
                 </div>
               )}
               {cut.enabled && (
@@ -633,12 +609,12 @@ export function SolidInspector({
                 shape.effects?.some(
                   (e) => e.id === failedStep && 'anchors' in e,
                 ) && (
-                  <DetailPanelButton
+                  <Button
                     type="button"
                     onClick={() => void inspection.inspect(failedStep, true)}
                   >
                     {t('pg.modeling.reselect')}
-                  </DetailPanelButton>
+                  </Button>
                 )}
             </div>
           )}
@@ -652,11 +628,11 @@ export function SolidInspector({
       {status === 'failed' && (
         <div role="alert">
           {t('pg.modeling.failed')}{' '}
-          <button type="button" onClick={controller.retry}>
+          <Button type="button" onClick={controller.retry}>
             {t('pg.modeling.retry')}
-          </button>
+          </Button>
         </div>
       )}
-    </>
+    </div>
   )
 }

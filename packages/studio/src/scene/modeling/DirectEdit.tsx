@@ -1,4 +1,5 @@
-import {cancelOnRightClick} from './modalInput'
+import {ModelDialog} from '../ui/dialog'
+import {Button, Input} from '../ui/controls'
 import type {FaceSelection} from './selection'
 import type {operands} from './topology'
 import React, {
@@ -7,7 +8,6 @@ import React, {
   useState,
   useSyncExternalStore,
 } from 'react'
-import {createPortal} from 'react-dom'
 import {localProjection} from './ground'
 import {Vector2, Vector3, type Camera, type Mesh} from 'three'
 import {useT} from '@dreamerbird/studio/i18n'
@@ -51,7 +51,6 @@ export function DirectEdit({
 }) {
   const t = useT()
   const {canvas, mesh} = viewport
-  const dialog = useRef<HTMLDialogElement>(null)
   const gesture = useRef<Gesture | null>(null)
   const [start] = useState(() => ({
     solid: controller.read(),
@@ -106,8 +105,6 @@ export function DirectEdit({
     controller.cancel()
   }
   useLayoutEffect(() => {
-    const el = dialog.current!
-    el.showModal()
     function resize() {
       if (gesture.current) cancel()
       setRect(canvas.getBoundingClientRect())
@@ -120,7 +117,6 @@ export function DirectEdit({
       observer.disconnect()
       window.removeEventListener('scroll', resize, true)
       window.removeEventListener('blur', cancel)
-      el.close()
       if (gesture.current) cancel()
     }
   }, [canvas, controller])
@@ -288,9 +284,8 @@ export function DirectEdit({
     )
   const top =
     current && project(current.centerX, current.bottom + current.height)
-  return createPortal(
-    <dialog
-      ref={dialog}
+  return (
+    <ModelDialog
       className="cs-sketch cs-direct"
       data-viewport
       aria-label={label}
@@ -304,9 +299,7 @@ export function DirectEdit({
         e.stopPropagation()
         if (e.key === 'Enter' && e.target instanceof HTMLInputElement) apply()
       }}
-      onContextMenu={cancelOnRightClick}
-      onCancel={(e) => {
-        e.preventDefault()
+      onDismiss={() => {
         if (!busy) {
           cancel()
           close()
@@ -394,7 +387,7 @@ export function DirectEdit({
                 ? t('pg.modeling.pushHint')
                 : t('pg.modeling.dragHint')}
           </span>
-          <button
+          <Button
             className="cs-ui-button"
             disabled={busy}
             onClick={() => {
@@ -403,7 +396,7 @@ export function DirectEdit({
             }}
           >
             {t('pg.modeling.cancel')}
-          </button>
+          </Button>
         </header>
         <div className="cs-sketch-tools">
           {modifier && model && active ? (
@@ -422,7 +415,7 @@ export function DirectEdit({
             />
           ) : face ? (
             <>
-              <input
+              <Input
                 className="cs-ui-input"
                 aria-label={label}
                 name="pushDistance"
@@ -433,14 +426,14 @@ export function DirectEdit({
                 onChange={(e) => setDistance(e.target.value)}
               />
               m
-              <button
+              <Button
                 className="cs-ui-button"
                 data-primary
                 disabled={busy}
                 onClick={apply}
               >
                 {t('pg.modeling.apply')}
-              </button>
+              </Button>
             </>
           ) : (
             current && (
@@ -469,7 +462,6 @@ export function DirectEdit({
           )}
         </div>
       </div>
-    </dialog>,
-    document.body,
+    </ModelDialog>
   )
 }

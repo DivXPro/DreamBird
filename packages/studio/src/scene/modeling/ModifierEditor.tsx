@@ -1,6 +1,7 @@
+import {Button, Input, Checkbox} from '../ui/controls'
+import {Select, SelectItem} from '../ui/select'
 import React, {useState} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
-import {DetailPanelButton as Button} from '../../runtime'
 import {
   appendEffect,
   booleanOps,
@@ -25,15 +26,6 @@ const line: React.CSSProperties = {
   gap: 5,
   paddingBlock: 3,
   flexWrap: 'wrap',
-}
-const input: React.CSSProperties = {
-  background: 'var(--theatre-ui-hover,#343637)',
-  border: '1px solid #8884',
-  borderRadius: 4,
-  color: 'inherit',
-  padding: 4,
-  minWidth: 0,
-  flex: 1,
 }
 
 function defaults(kind: Pattern['kind'], size: Dimensions): Pattern {
@@ -134,9 +126,9 @@ export function ModifierEditor({
       style={{...line, flex: '1 1 64px', minWidth: 0, flexWrap: 'nowrap'}}
     >
       {text}
-      <input
+      <Input
         name={key}
-        style={input}
+        className="cs-ui-input cs-model-field"
         type="number"
         step={step}
         min={min}
@@ -148,14 +140,14 @@ export function ModifierEditor({
     </label>
   )
   const remove = (fn: () => void) => (
-    <button
+    <Button
       type="button"
-      style={{...input, flex: '0 0 24px'}}
+      className="cs-modifier-action"
       onClick={fn}
       aria-label={label('remove')}
     >
       ×
-    </button>
+    </Button>
   )
   const axisFields = ['X', 'Y', 'Z'] as const
   const triple = (
@@ -185,7 +177,7 @@ export function ModifierEditor({
       disabled={disabled}
       style={{
         minWidth: 0,
-        border: '1px solid #8884',
+        border: '1px solid var(--cs-theme-border, #373b3d)',
         borderRadius: 4,
         padding: '4px 8px',
         margin: '4px 8px',
@@ -196,42 +188,48 @@ export function ModifierEditor({
           {label('parameters')} #{initial.id.slice(2)}
         </legend>
       ) : (
-        <select
+        <Select
           aria-label={label('generator')}
-          style={{...input, width: '100%'}}
+          className="cs-ui-input cs-model-field"
           value={draft.kind}
-          onChange={(event) =>
+          onValueChange={(nextValue) =>
             set({
               id: 'op1',
               enabled: true,
-              ...defaults(event.target.value as Pattern['kind'], size),
+              ...defaults(nextValue as Pattern['kind'], size),
             })
           }
         >
           {patternKinds.map((k) => (
-            <option key={k} value={k}>
+            <SelectItem key={k} value={k}>
               {label(k)}
-            </option>
+            </SelectItem>
           ))}
-        </select>
+        </Select>
       )}
       {'axis' in draft && (
         <label style={line}>
           {label('axis')}
-          <select
-            style={input}
+          <Select
+            className="cs-ui-input cs-model-field"
             aria-label={label('axis')}
             value={draft.axis}
-            onChange={(e) => set({...draft, axis: e.target.value as Axis})}
+            onValueChange={(nextValue) =>
+              set({...draft, axis: nextValue as Axis})
+            }
           >
             {draft.kind === 'scale' &&
               ['XYZ', 'XY', 'XZ', 'YZ'].map((a) => (
-                <option key={a}>{a}</option>
+                <SelectItem key={a} value={a}>
+                  {a}
+                </SelectItem>
               ))}
             {axisFields.map((k) => (
-              <option key={k}>{k}</option>
+              <SelectItem key={k} value={k}>
+                {k}
+              </SelectItem>
             ))}
-          </select>
+          </Select>
         </label>
       )}
       {(draft.kind === 'mirror' ||
@@ -258,10 +256,9 @@ export function ModifierEditor({
             set({...draft, offset}),
           )}
           <label style={line}>
-            <input
-              type="checkbox"
+            <Checkbox
               checked={draft.keep}
-              onChange={(e) => set({...draft, keep: e.target.checked})}
+              onCheckedChange={(isChecked) => set({...draft, keep: isChecked})}
             />
             {label('keep')}
           </label>
@@ -543,7 +540,10 @@ export function ModifierEditor({
             return (
               <div
                 key={i}
-                style={{borderBottom: '1px solid #8884', paddingBlock: 4}}
+                style={{
+                  borderBottom: '1px solid var(--cs-theme-border, #373b3d)',
+                  paddingBlock: 4,
+                }}
               >
                 <div style={line}>
                   <b>
@@ -567,11 +567,10 @@ export function ModifierEditor({
                   {num('scaleZ' + i, 'Z ×', l.sz, (sz) => update({sz}), '')}
                 </div>
                 <label style={line}>
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={!!l.points}
-                    onChange={(e) =>
-                      update({points: e.target.checked ? section : undefined})
+                    onCheckedChange={(isChecked) =>
+                      update({points: isChecked ? section : undefined})
                     }
                   />
                   {label('custom')}
@@ -665,20 +664,20 @@ export function ModifierEditor({
         </div>
       )}
       {draft.kind === 'boolean' && (
-        <select
+        <Select
           aria-label={label('boolean')}
-          style={{...input, width: '100%'}}
+          className="cs-ui-input cs-model-field"
           value={draft.operation}
-          onChange={(e) =>
-            set({...draft, operation: e.target.value as typeof draft.operation})
+          onValueChange={(nextValue) =>
+            set({...draft, operation: nextValue as typeof draft.operation})
           }
         >
           {booleanOps.map((k) => (
-            <option value={k} key={k}>
+            <SelectItem value={k} key={k}>
               {label(k)}
-            </option>
+            </SelectItem>
           ))}
-        </select>
+        </Select>
       )}
       {draft.kind === 'faceDetail' && (
         <>

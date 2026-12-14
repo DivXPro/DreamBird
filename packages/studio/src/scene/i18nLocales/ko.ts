@@ -1,4 +1,7 @@
 export const camera = {
+  'pg.toolbar.sceneObjects': '장면 오브젝트',
+  'pg.toolbar.modeling': '모델링',
+  'pg.toolbar.add': '추가',
   'pg.toolbar.addModel': '모델 추가',
   'pg.toolbar.addModel.hint':
     '모델 라이브러리를 엽니다. 클릭하거나 드래그하여 모델을 배치합니다.',

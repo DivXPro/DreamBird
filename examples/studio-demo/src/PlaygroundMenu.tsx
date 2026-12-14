@@ -1,5 +1,9 @@
 import React, {useEffect, useRef, useState, useSyncExternalStore} from 'react'
-import {createPortal} from 'react-dom'
+import {AlertDialog} from '@base-ui/react/alert-dialog'
+import {Collapsible} from '@base-ui/react/collapsible'
+import {Input} from '@base-ui/react/input'
+import {Popover} from '@base-ui/react/popover'
+import {Button} from './ui/button'
 import type {StudioHandle} from '@dreamerbird/studio'
 import {PlaygroundStats} from './PlaygroundStats'
 import {createPlaygroundScene} from './playgroundScene'
@@ -32,17 +36,15 @@ export function PlaygroundMenu({
     store?.getStatus ?? remote,
   )
   const saved = status === 'error' ? t.failed : status && t[status]
-  const trigger = useRef<HTMLButtonElement>(null)
-  const panel = useRef<HTMLDivElement>(null)
   const file = useRef<HTMLInputElement>(null)
-  const [anchor, setAnchor] = useState<DOMRect>()
+  const [open, setOpen] = useState(false)
+  const [pending, setPending] = useState<{content: unknown}>()
+  const cancel = useRef<HTMLButtonElement>(null)
   const [busy, setBusy] = useState(false)
-  const [stats, setStats] = useState(false)
   const [error, setError] = useState('')
-  const show = () => setAnchor(trigger.current?.getBoundingClientRect())
+  const show = () => setOpen(true)
   const dismiss = () => {
-    setAnchor(undefined)
-    setStats(false)
+    setOpen(false)
     setError('')
   }
 
@@ -67,11 +69,10 @@ export function PlaygroundMenu({
     }
   }
 
-  async function replace(source?: File | 'starter') {
+  async function requestReplace(source?: File | 'starter') {
     if (!store || busy) return
     setBusy(true)
     setError('')
-    let locked = false
     try {
       let content: unknown
       if (source === 'starter') content = createPlaygroundScene()
@@ -89,12 +90,31 @@ export function PlaygroundMenu({
         setError(t.pending)
         return
       }
-      if (!window.confirm(t.confirm)) return
+      show()
+      setPending({content})
+    } catch (reason) {
+      show()
+      setError(String(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function replace() {
+    if (!pending || !store || busy) return
+    setPending(undefined)
+    if (studio.hasTemporaryChanges()) {
+      setError(t.pending)
+      return
+    }
+    setBusy(true)
+    let locked = false
+    try {
       // Lock edits and drain queued writes before changing the local revision.
       // App tears down this session before booting the replacement.
       locked = true
       await studio.setReadOnly(true)
-      await store.replace(content)
+      await store.replace(pending.content)
       onReload()
     } catch (reason) {
       if (locked) await studio.setReadOnly(false)
@@ -107,13 +127,7 @@ export function PlaygroundMenu({
 
   useEffect(() => {
     function key(event: KeyboardEvent) {
-      if (busy || event.defaultPrevented || event.isComposing) return
-      if (anchor && event.key === 'Escape') {
-        event.stopPropagation()
-        dismiss()
-        trigger.current?.focus()
-        return
-      }
+      if (busy || pending || event.defaultPrevented || event.isComposing) return
       if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey)
         return
       if (
@@ -123,7 +137,9 @@ export function PlaygroundMenu({
             (el) =>
               el instanceof HTMLElement &&
               (el.isContentEditable ||
-                el.matches('input,textarea,select,[role="dialog"]')),
+                el.matches(
+                  'input,textarea,select,[role="dialog"]:not(.pg-panel)',
+                )),
           )
       )
         return
@@ -134,120 +150,132 @@ export function PlaygroundMenu({
       if (key === 's') saveCopy()
       else file.current?.click()
     }
-    function outside(event: PointerEvent) {
-      if (!anchor || busy) return
-      const path = event.composedPath()
-      if (!path.includes(panel.current!) && !path.includes(trigger.current!))
-        dismiss()
-    }
     window.addEventListener('keydown', key, true)
-    window.addEventListener('pointerdown', outside, true)
-    window.addEventListener('resize', dismiss)
-    return () => {
-      window.removeEventListener('keydown', key, true)
-      window.removeEventListener('pointerdown', outside, true)
-      window.removeEventListener('resize', dismiss)
-    }
+    return () => window.removeEventListener('keydown', key, true)
   })
 
   const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+'
   return (
     <>
-      <button
-        type="button"
-        ref={trigger}
-        data-testid="playground-project"
-        className={'cs-toolbar-button pg-project' + (anchor ? ' selected' : '')}
-        aria-label={t.project}
-        title={[t.project, saved].filter(Boolean).join(' · ')}
-        aria-expanded={!!anchor}
-        onClick={() => (anchor ? dismiss() : show())}
-      >
-        <svg
-          viewBox="0 0 24 24"
-          width="19"
-          height="19"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinejoin="round"
-          fill="none"
-          aria-hidden="true"
-        >
-          <path d="M3 18V5a1 1 0 0 1 1-1h5l3 3h7a1 1 0 0 1 1 1v3M3 18l3-7h16l-3 8H4z" />
-        </svg>
-        {status && <i data-save={status} />}
-      </button>
-      <input
-        type="file"
-        ref={file}
-        hidden
-        accept=".json,application/json"
-        onChange={(event) => {
-          const next = event.target.files?.[0]
-          event.target.value = ''
-          if (next) void replace(next)
+      <Popover.Root
+        open={open}
+        onOpenChange={(next) => {
+          if (!busy && !pending) next ? show() : dismiss()
         }}
-      />
-      {anchor &&
-        createPortal(
-          <div
-            className="pg-panel"
-            ref={panel}
-            role="region"
-            aria-label={t.project}
-            style={{
-              top: anchor.bottom + 10,
-              right: Math.max(
-                8,
-                Math.min(
-                  window.innerWidth - 316,
-                  window.innerWidth - anchor.right,
-                ),
-              ),
-            }}
+      >
+        <Popover.Trigger
+          data-slot="popover-trigger"
+          data-testid="playground-project"
+          className={'cs-toolbar-button pg-project' + (open ? ' selected' : '')}
+          aria-label={t.project}
+          aria-description={saved || undefined}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            width="19"
+            height="19"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinejoin="round"
+            fill="none"
+            aria-hidden="true"
           >
-            <header>
-              <strong>{t.webTitle}</strong>
-              {saved && (
-                <span role="status" data-save={status}>
-                  {saved}
-                </span>
-              )}
-            </header>
-            {store && (
-              <>
-                <button disabled={busy} onClick={() => void replace()}>
-                  {t.newProject}
-                </button>
-                <button disabled={busy} onClick={() => file.current?.click()}>
-                  {t.openLocal}
-                  <kbd>{mod}O</kbd>
-                </button>
-              </>
-            )}
-            <button disabled={busy} onClick={saveCopy}>
-              {t.download}
-              <kbd>{mod}S</kbd>
-            </button>
-            {store && (
-              <button disabled={busy} onClick={() => void replace('starter')}>
-                {t.reset}
-              </button>
-            )}
-            <small>{t.assets}</small>
-            {error && <div role="alert">{error}</div>}
-            <details
-              onToggle={(event) => {
-                const details = event.currentTarget
-                setStats(details.open)
-              }}
+            <path d="M3 18V5a1 1 0 0 1 1-1h5l3 3h7a1 1 0 0 1 1 1v3M3 18l3-7h16l-3 8H4z" />
+          </svg>
+          {status && <i data-save={status} />}
+        </Popover.Trigger>
+        <Input
+          type="file"
+          ref={file}
+          hidden
+          accept=".json,application/json"
+          onChange={(event) => {
+            const next = event.target.files?.[0]
+            event.target.value = ''
+            if (next) void requestReplace(next)
+          }}
+        />
+        <Popover.Portal>
+          <Popover.Positioner
+            className="cs-ui-positioner"
+            align="end"
+            sideOffset={8}
+            collisionPadding={8}
+          >
+            <Popover.Popup
+              className="pg-panel cs-ui-popup"
+              data-slot="popover-content"
+              aria-label={t.project}
             >
-              <summary>{t.stats}</summary>
-              {stats && <PlaygroundStats api={studio.api} locale={locale} />}
-            </details>
-          </div>,
-          document.body,
-        )}
+              <header>
+                <strong>{t.webTitle}</strong>
+                {saved && (
+                  <span role="status" data-save={status}>
+                    {saved}
+                  </span>
+                )}
+              </header>
+              {store && (
+                <>
+                  <Button disabled={busy} onClick={() => void requestReplace()}>
+                    {t.newProject}
+                  </Button>
+                  <Button disabled={busy} onClick={() => file.current?.click()}>
+                    {t.openLocal}
+                    <kbd>{mod}O</kbd>
+                  </Button>
+                </>
+              )}
+              <Button disabled={busy} onClick={saveCopy}>
+                {t.download}
+                <kbd>{mod}S</kbd>
+              </Button>
+              {store && (
+                <Button
+                  disabled={busy}
+                  onClick={() => void requestReplace('starter')}
+                >
+                  {t.reset}
+                </Button>
+              )}
+              <small>{t.assets}</small>
+              {error && <div role="alert">{error}</div>}
+              <Collapsible.Root data-slot="collapsible">
+                <Collapsible.Trigger>{t.stats}</Collapsible.Trigger>
+                <Collapsible.Panel>
+                  <PlaygroundStats api={studio.api} locale={locale} />
+                </Collapsible.Panel>
+              </Collapsible.Root>
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
+      <AlertDialog.Root
+        open={!!pending}
+        onOpenChange={(next) => {
+          if (!next) setPending(undefined)
+        }}
+      >
+        <AlertDialog.Portal>
+          <AlertDialog.Backdrop className="pg-confirm-backdrop" />
+          <AlertDialog.Popup
+            className="pg-confirm"
+            data-slot="alert-dialog-content"
+            initialFocus={cancel}
+          >
+            <AlertDialog.Title>{t.replace}</AlertDialog.Title>
+            <AlertDialog.Description>{t.confirm}</AlertDialog.Description>
+            <footer>
+              <AlertDialog.Close render={<Button ref={cancel} />}>
+                {t.cancel}
+              </AlertDialog.Close>
+              <Button data-confirm="" onClick={() => void replace()}>
+                {t.replace}
+              </Button>
+            </footer>
+          </AlertDialog.Popup>
+        </AlertDialog.Portal>
+      </AlertDialog.Root>
     </>
   )
 }

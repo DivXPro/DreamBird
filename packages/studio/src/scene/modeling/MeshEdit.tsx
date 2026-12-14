@@ -1,8 +1,8 @@
+import {ModelDialog} from '../ui/dialog'
+import {Button, Input} from '../ui/controls'
 import React, {useLayoutEffect, useRef, useState} from 'react'
-import {createPortal} from 'react-dom'
 import {useT} from '@dreamerbird/studio/i18n'
 import {editNumber} from '../viewportKeymap'
-import {cancelOnRightClick} from './modalInput'
 import type {Member} from './multiEdit'
 import type {ToolRequest} from './operators'
 import type {FaceSelection} from './selection'
@@ -28,7 +28,6 @@ export function MeshEdit({
   close: () => void
 }) {
   const t = useT()
-  const ref = useRef<HTMLDialogElement>(null)
   const closeRef = useRef(close)
   closeRef.current = close
   const [status, report] = useState<ToolStatus>('idle')
@@ -61,20 +60,16 @@ export function MeshEdit({
     preview(slide || cuts || distance ? {amount: Number(next)} : {})
   }
   useLayoutEffect(() => {
-    const el = ref.current!
     const session = source.session
     session.activate()
     const unsubscribe = session.subscribe()
     window.addEventListener('blur', cancel)
-    el.showModal()
-    el.focus()
     faces.stop()
     update(value)
     return () => {
       window.removeEventListener('blur', cancel)
       unsubscribe()
       session.dispose()
-      el.close()
       faces.stop()
       if (source.group.every((m) => m.controller.isExact())) {
         if (session.current()) source.restore()
@@ -89,9 +84,8 @@ export function MeshEdit({
   const mouse = useRef<number | undefined>(undefined)
   const rect = viewport.canvas.getBoundingClientRect()
   const label = t('pg.modeling.' + op)
-  return createPortal(
-    <dialog
-      ref={ref}
+  return (
+    <ModelDialog
       className="cs-gesture cs-operator-menu cs-operator-adjust"
       data-mesh-edit={op}
       data-mesh-targets={source.session.count}
@@ -105,11 +99,9 @@ export function MeshEdit({
         top: rect.top + 16,
         margin: 0,
       }}
-      onCancel={(e) => {
-        e.preventDefault()
+      onDismiss={() => {
         cancel()
       }}
-      onContextMenu={cancelOnRightClick}
       onKeyDown={(e) => {
         e.stopPropagation()
         if (e.nativeEvent.isComposing) return
@@ -177,7 +169,7 @@ export function MeshEdit({
                     ? 'mergeThreshold'
                     : 'slideFactor'),
             )}
-            <input
+            <Input
               aria-label={label}
               type="number"
               min={cuts ? 1 : distance ? 0.000001 : -0.999}
@@ -196,20 +188,19 @@ export function MeshEdit({
           <span role="alert">{t('pg.modeling.rejected')}</span>
         )}
         <div className="cs-sketch-tools" style={{display: 'flex', gap: 6}}>
-          <button
+          <Button
             type="button"
             data-primary
             disabled={status !== 'ready' && status !== 'pending'}
             onClick={commit}
           >
             {t('pg.modeling.apply')}
-          </button>
-          <button type="button" onClick={cancel}>
+          </Button>
+          <Button type="button" onClick={cancel}>
             {t('pg.modeling.cancel')}
-          </button>
+          </Button>
         </div>
       </div>
-    </dialog>,
-    document.body,
+    </ModelDialog>
   )
 }

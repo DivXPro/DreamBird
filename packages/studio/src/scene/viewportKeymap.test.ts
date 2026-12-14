@@ -67,3 +67,19 @@ test('signed numeric entry, decimal commas, partial values and correction', () =
   expect(editNumber(number, '-')).toBe('0.2')
   expect(editNumber(number, 'Enter')).toBeUndefined()
 })
+
+test('an open menu owns the keyboard, including when focus stays on its trigger', () => {
+  const popup = document.createElement('div')
+  popup.className = 'cs-ui-popup'
+  document.body.appendChild(popup)
+  try {
+    popup.setAttribute('data-open', '')
+    expect(viewportChord(stroke('KeyN'))).toBeUndefined()
+    expect(transformShortcut(stroke('KeyG'), 'object')).toBeUndefined()
+    popup.removeAttribute('data-open')
+    popup.setAttribute('data-closed', '')
+    expect(viewportChord(stroke('KeyN'))).toBe('N')
+  } finally {
+    popup.remove()
+  }
+})

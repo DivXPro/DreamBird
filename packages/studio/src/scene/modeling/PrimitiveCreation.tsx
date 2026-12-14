@@ -1,13 +1,8 @@
-import {cancelOnRightClick} from './modalInput'
-import React, {
-  useLayoutEffect,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import {ModelDialog} from '../ui/dialog'
+import {Button, Input} from '../ui/controls'
+import {Select, SelectItem} from '../ui/select'
+import React, {useEffect, useMemo, useRef, useState} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
-import {createPortal} from 'react-dom'
 import {primitiveLabels, primitiveNames} from './primitiveLabels'
 import {
   Euler,
@@ -87,7 +82,7 @@ export function PrimitiveCreation({
       alive.current = false
     }
   }, [])
-  const dialog = useRef<HTMLDialogElement>(null)
+  const dialog = useRef<HTMLDivElement>(null)
   const target = useRef({})
   const dragStart = useRef<{x: number; y: number} | null>(null)
   const cancel = () => {
@@ -147,17 +142,8 @@ export function PrimitiveCreation({
     }
   }, [canvas])
   useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        event.stopPropagation()
-        cancel()
-      }
-    }
-    window.addEventListener('keydown', key, true)
     window.addEventListener('blur', cancel)
     return () => {
-      window.removeEventListener('keydown', key, true)
       window.removeEventListener('blur', cancel)
     }
   }, [close])
@@ -231,13 +217,6 @@ export function PrimitiveCreation({
       setBusy(false)
     }
   }
-  const visible = !!(bounds && camera && projection)
-  useLayoutEffect(() => {
-    const el = dialog.current
-    if (!visible || !el) return
-    el.showModal()
-    return () => el.close()
-  }, [visible])
   if (!bounds || !camera || !projection || !frame) return null
   const locate = (e: React.PointerEvent) =>
     projection.locate(e.clientX - bounds.left, e.clientY - bounds.top)
@@ -275,16 +254,9 @@ export function PrimitiveCreation({
     }
     return result.join('')
   })()
-  const inputStyle: React.CSSProperties = {
-    width: 70,
-    background: 'var(--theatre-ui-hover,#343637)',
-    color: 'inherit',
-    border: '1px solid #8884',
-    borderRadius: 4,
-    padding: 4,
-  }
-  return createPortal(
-    <dialog
+
+  return (
+    <ModelDialog
       ref={dialog}
       className="cs-sketch cs-gesture"
       data-primitive-creation
@@ -296,9 +268,7 @@ export function PrimitiveCreation({
         width: bounds.width,
         height: bounds.height,
       }}
-      onContextMenu={cancelOnRightClick}
-      onCancel={(e) => {
-        e.preventDefault()
+      onDismiss={() => {
         cancel()
       }}
       onKeyDown={(e) => {
@@ -407,48 +377,48 @@ export function PrimitiveCreation({
         <strong>{t.title}</strong>
         <label>
           {t.kind}{' '}
-          <select
+          <Select
             data-primitive-kind
             value={kind}
-            onChange={(e) => {
-              const next = e.target.value as PrimitiveKind
+            onValueChange={(nextValue) => {
+              const next = nextValue as PrimitiveKind
               setKind(next)
               setSegments(defaultSegments(next))
             }}
-            style={inputStyle}
+            className="cs-ui-input cs-primitive-input"
           >
             {primitiveKinds.map((k, index) => (
-              <option key={k} value={k}>
+              <SelectItem key={k} value={k}>
                 {primitiveNames()[index]}
-              </option>
+              </SelectItem>
             ))}
-          </select>
+          </Select>
         </label>
         <label>
           {t.plane}{' '}
-          <select
+          <Select
             data-primitive-plane
             value={plane}
-            onChange={(e) => {
-              setPlane(e.target.value)
+            onValueChange={(nextValue) => {
+              setPlane(nextValue)
               setPicked(undefined)
               setCenter(undefined)
               setStage(0)
             }}
-            style={inputStyle}
+            className="cs-ui-input cs-primitive-input"
           >
             {['XZ', 'XY', 'YZ', 'custom', 'pick'].map((p) => (
-              <option key={p} value={p}>
+              <SelectItem key={p} value={p}>
                 {p === 'custom' ? t.custom : p === 'pick' ? t.pick : p}
-              </option>
+              </SelectItem>
             ))}
-          </select>
+          </Select>
         </label>
         {plane === 'custom' &&
           normal.map((value, i) => (
             <label key={i}>
               {['X', 'Y', 'Z'][i]}{' '}
-              <input
+              <Input
                 aria-label={`${t.plane} ${['X', 'Y', 'Z'][i]}`}
                 type="number"
                 value={value}
@@ -459,14 +429,14 @@ export function PrimitiveCreation({
                   setCenter(undefined)
                   setStage(0)
                 }}
-                style={inputStyle}
+                className="cs-ui-input cs-primitive-input"
               />
             </label>
           ))}
         {plane !== 'pick' && (
           <label>
             {t.plane} Δ{' '}
-            <input
+            <Input
               type="number"
               value={offset}
               onChange={(e) => {
@@ -474,38 +444,39 @@ export function PrimitiveCreation({
                 setCenter(undefined)
                 setStage(0)
               }}
-              style={inputStyle}
+              className="cs-ui-input cs-primitive-input"
             />
           </label>
         )}
         <label>
           {t.size}{' '}
-          <input
+          <Input
             type="number"
             min="0.01"
             step="0.1"
             value={size}
             onChange={(e) => setSize(Number(e.target.value))}
-            style={inputStyle}
+            className="cs-ui-input cs-primitive-input"
           />
         </label>
         <label>
           {t.height}{' '}
-          <input
+          <Input
             type="number"
             min="0.01"
             step="0.1"
             disabled={flatSize}
             value={height}
             onChange={(e) => setHeight(Number(e.target.value))}
-            style={inputStyle}
+            className="cs-ui-input cs-primitive-input"
           />
         </label>
         {kind === 'text3d' ? (
           <label>
             {translate('pg.modeling.recipeField.text')}{' '}
-            <input
-              style={{...inputStyle, width: 100}}
+            <Input
+              className="cs-ui-input cs-primitive-input"
+              style={{width: 100}}
               maxLength={128}
               value={text}
               onChange={(e) => setText(e.target.value)}
@@ -514,18 +485,18 @@ export function PrimitiveCreation({
         ) : (
           <label>
             {t.segments}{' '}
-            <input
+            <Input
               data-primitive-segments
               type="number"
               min={minSegments}
               max={maxSegments}
               value={segments}
               onChange={(e) => setSegments(Number(e.target.value))}
-              style={inputStyle}
+              className="cs-ui-input cs-primitive-input"
             />
           </label>
         )}
-        <button
+        <Button
           data-primary
           data-primitive-confirm
           disabled={
@@ -542,11 +513,10 @@ export function PrimitiveCreation({
           onClick={finish}
         >
           {t.apply}
-        </button>
-        <button onClick={cancel}>{t.cancel}</button>
+        </Button>
+        <Button onClick={cancel}>{t.cancel}</Button>
         <span style={{flexBasis: '100%'}}>{error || t.hint}</span>
       </div>
-    </dialog>,
-    document.body,
+    </ModelDialog>
   )
 }

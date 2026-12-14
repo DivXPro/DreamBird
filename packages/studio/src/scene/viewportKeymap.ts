@@ -6,15 +6,23 @@ export function viewportChord(event: KeyboardEvent) {
     event.isComposing ||
     (event.altKey && !['KeyZ', 'KeyA', 'KeyH'].includes(event.code)) ||
     event.metaKey ||
+    // A popup may still have focus on its trigger. Closed lists can stay mounted.
+    document.querySelector(
+      'dialog[open], [data-model-dialog], [role=alertdialog], .cs-ui-popup[data-open]',
+    ) ||
     event
       .composedPath()
       .some(
         (node) =>
           node instanceof HTMLElement &&
           (node.isContentEditable ||
-            node.matches(
+            (node.matches(
               'input, textarea, select, [role=textbox], [role=combobox], dialog, [role=dialog]',
-            )),
+            ) &&
+              !(
+                node.matches('.cs-camera-actions [data-slot=select-trigger]') &&
+                (event.code === 'Escape' || event.code === 'Numpad0')
+              ))),
       )
   )
     return

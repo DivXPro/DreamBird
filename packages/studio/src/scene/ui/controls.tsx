@@ -1,84 +1,98 @@
-import * as SelectPrimitive from '@radix-ui/react-select'
-import React, {useState} from 'react'
+// Studio's shadcn/ui base-nova controls use scoped styles instead of a global reset.
+import React from 'react'
+import {Tooltip} from './tooltip'
+import {useRender} from '@base-ui/react/use-render'
+import {Button as ButtonPrimitive} from '@base-ui/react/button'
+import {Input as InputPrimitive} from '@base-ui/react/input'
+import {Checkbox as Check} from '@base-ui/react/checkbox'
+import {Slider as Range} from '@base-ui/react/slider'
+import {Collapsible} from '@base-ui/react/collapsible'
+import {Check as Tick, CaretRight} from '@phosphor-icons/react'
 
-export const Input = React.forwardRef<
-  HTMLInputElement,
-  React.ComponentPropsWithoutRef<'input'>
->(({className, ...props}, ref) => (
-  <input
-    ref={ref}
-    className={['cs-ui-input', className].filter(Boolean).join(' ')}
-    {...props}
-  />
-))
-Input.displayName = 'Input'
-
-export const Button = React.forwardRef<
-  HTMLButtonElement,
-  React.ComponentPropsWithoutRef<'button'>
->(({className, ...props}, ref) => (
-  <button
-    ref={ref}
-    className={['cs-ui-button', className].filter(Boolean).join(' ')}
-    {...props}
-  />
-))
-Button.displayName = 'Button'
-
-export function Select({
-  label,
-  value,
-  onValueChange,
-  options,
-}: {
-  label: string
-  value: string
-  onValueChange: (value: string) => void
-  options: readonly {value: string; label: string}[]
-}) {
-  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null)
-  const root = trigger?.getRootNode()
-  const container =
-    trigger?.closest('dialog') ??
-    (typeof ShadowRoot !== 'undefined' && root instanceof ShadowRoot
-      ? root
-      : trigger?.ownerDocument.body)
+export function Button({
+  title,
+  ...props
+}: React.ComponentPropsWithRef<'button'>) {
   return (
-    <SelectPrimitive.Root value={value} onValueChange={onValueChange}>
-      <SelectPrimitive.Trigger
-        ref={setTrigger}
-        aria-label={label}
-        className="cs-ui-select-trigger"
-      >
-        <SelectPrimitive.Value />
-        <SelectPrimitive.Icon aria-hidden="true">⌄</SelectPrimitive.Icon>
-      </SelectPrimitive.Trigger>
-      {container && (
-        <SelectPrimitive.Portal container={container}>
-          <SelectPrimitive.Content
-            className="cs-ui-select-content"
-            position="popper"
-            sideOffset={4}
-          >
-            <SelectPrimitive.Viewport className="cs-ui-select-viewport">
-              {options.map((option) => (
-                <SelectPrimitive.Item
-                  key={option.value}
-                  value={option.value}
-                  className="cs-ui-select-item"
-                >
-                  <SelectPrimitive.ItemText>
-                    {option.label}
-                  </SelectPrimitive.ItemText>
-                  <SelectPrimitive.ItemIndicator>
-                    ✓
-                  </SelectPrimitive.ItemIndicator>
-                </SelectPrimitive.Item>
-              ))}
-            </SelectPrimitive.Viewport>
-          </SelectPrimitive.Content>
-        </SelectPrimitive.Portal>
-      )}
-    </SelectPrimitive.Root>
+    <Tooltip content={title} side="right">
+      <ButtonPrimitive
+        className="cs-ui-button"
+        data-slot="button"
+        type="button"
+        {...props}
+      />
+    </Tooltip>
+  )
+}
+export function Input(props: React.ComponentPropsWithRef<'input'>) {
+  return <InputPrimitive className="cs-ui-input" data-slot="input" {...props} />
+}
+export function Textarea({
+  ref,
+  ...props
+}: React.ComponentPropsWithRef<'textarea'>) {
+  return useRender({
+    defaultTagName: 'textarea',
+    ref,
+    props: {'data-slot': 'textarea', className: 'cs-ui-input', ...props},
+  })
+}
+export function Checkbox(props: Check.Root.Props) {
+  return (
+    <Check.Root data-slot="checkbox" className="cs-ui-check" {...props}>
+      <Check.Indicator>
+        <Tick size={12} weight="bold" aria-hidden />
+      </Check.Indicator>
+    </Check.Root>
+  )
+}
+export function Slider({
+  value,
+  min,
+  max,
+  step,
+  onValueChange,
+  'aria-label': label,
+}: {
+  value: number
+  min: number
+  max: number
+  step: number
+  onValueChange: (value: number) => void
+  'aria-label': string
+}) {
+  return (
+    <Range.Root
+      data-slot="slider"
+      className="cs-ui-slider"
+      value={value}
+      min={min}
+      max={max}
+      step={step}
+      onValueChange={onValueChange}
+    >
+      <Range.Control className="cs-slider-control">
+        <Range.Track className="cs-slider-track">
+          <Range.Indicator className="cs-slider-fill" />
+          <Range.Thumb className="cs-slider-thumb" aria-label={label} />
+        </Range.Track>
+      </Range.Control>
+    </Range.Root>
+  )
+}
+
+export function Disclosure({
+  label,
+  children,
+  ...props
+}: Collapsible.Root.Props & {label: React.ReactNode}) {
+  return (
+    <Collapsible.Root {...props} data-slot="collapsible">
+      <Collapsible.Trigger className="cs-model-heading">
+        {label}
+        <CaretRight size={13} aria-hidden />
+      </Collapsible.Trigger>
+      <Collapsible.Panel keepMounted>{children}</Collapsible.Panel>
+    </Collapsible.Root>
   )
 }

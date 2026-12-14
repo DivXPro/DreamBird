@@ -1,12 +1,14 @@
-import {cancelOnRightClick, confirmOnEnter} from './modalInput'
-import React, {useEffect, useLayoutEffect, useRef, useState} from 'react'
+import {ModelDialog} from '../ui/dialog'
+import {Button, Checkbox} from '../ui/controls'
+import {Select, SelectItem} from '../ui/select'
+import {confirmOnEnter} from './modalInput'
+import React, {useEffect, useLayoutEffect, useState} from 'react'
 import type {SolidController} from './commands'
 import {appendEffect, booleanOps, type BooleanOp} from './document'
 import {snapshot} from './topology'
 import {useToolPreview} from './useToolPreview'
 import {Raycaster, Vector2, type Object3D} from 'three'
 import {useT} from '@dreamerbird/studio/i18n'
-import {DetailPanelButton as Button} from '../../runtime'
 import type {Viewport} from './DirectEdit'
 
 /** Capture one viewport click without changing the scene selection. */
@@ -94,7 +96,6 @@ export function BooleanPreview({
   close: () => void
 }) {
   const t = useT()
-  const dialog = useRef<HTMLDialogElement>(null)
   const [operation, setOperation] = useState(initialOperation)
   const [linked, setLinked] = useState(initialLinked)
   const {initial, preview, commit, cancel, status} = useToolPreview(
@@ -103,13 +104,10 @@ export function BooleanPreview({
   )
   const [triangles] = useState(() => snapshot(viewport.mesh, operand.mesh))
   useLayoutEffect(() => {
-    const el = dialog.current!
-    el.showModal()
     const visible = operand.mesh.visible
     operand.mesh.visible = false
     return () => {
       operand.mesh.visible = visible
-      el.close()
     }
   }, [operand])
   useEffect(() => {
@@ -128,32 +126,31 @@ export function BooleanPreview({
     )
   }, [operation, linked, triangles])
   return (
-    <dialog
+    <ModelDialog
+      aria-label={t('pg.modeling.boolean')}
+      className="cs-model-preview"
       style={previewDialogStyle(viewport)}
-      ref={dialog}
-      onContextMenu={cancelOnRightClick}
       onKeyDown={confirmOnEnter(commit)}
-      onCancel={(event) => {
-        event.preventDefault()
+      onDismiss={() => {
         cancel()
       }}
     >
-      <select
+      <Select
+        className="cs-ui-input"
         value={operation}
         aria-label={t('pg.modeling.boolean')}
-        onChange={(event) => setOperation(event.target.value as BooleanOp)}
+        onValueChange={(nextValue) => setOperation(nextValue as BooleanOp)}
       >
         {booleanOps.map((op) => (
-          <option key={op} value={op}>
+          <SelectItem key={op} value={op}>
             {t('pg.modeling.' + op)}
-          </option>
+          </SelectItem>
         ))}
-      </select>
+      </Select>
       <label>
-        <input
-          type="checkbox"
+        <Checkbox
           checked={linked}
-          onChange={(event) => setLinked(event.target.checked)}
+          onCheckedChange={(isChecked) => setLinked(isChecked)}
         />
         {t('pg.modeling.live')}
       </label>
@@ -168,28 +165,19 @@ export function BooleanPreview({
         disabled={
           status === 'idle' || status === 'invalid' || status === 'saving'
         }
+        data-primary
         onClick={commit}
       >
         {t('pg.modeling.apply')}
       </Button>
-    </dialog>
+    </ModelDialog>
   )
 }
 
 export function previewDialogStyle(viewport: Viewport): React.CSSProperties {
   const rect = viewport.canvas.getBoundingClientRect()
   return {
-    position: 'fixed',
-    margin: 0,
     left: rect.left + 12,
     top: rect.top + 12,
-    right: 'auto',
-    bottom: 'auto',
-    padding: 10,
-    border: '1px solid #555',
-    borderRadius: 6,
-    color: '#eee',
-    background: '#292b2c',
-    zIndex: 10000,
   }
 }

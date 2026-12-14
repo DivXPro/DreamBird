@@ -21,8 +21,6 @@ afterEach(() => jest.restoreAllMocks())
 test.each(['Enter', 'Escape', 'contextmenu', 'multi-object Enter'])(
   'knife previews one polyline and finishes via %s',
   async (action) => {
-    HTMLDialogElement.prototype.showModal = jest.fn()
-    HTMLDialogElement.prototype.close = jest.fn()
     jest.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
       cb(0)
       return 1

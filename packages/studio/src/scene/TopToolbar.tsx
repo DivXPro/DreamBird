@@ -3,7 +3,7 @@
  *   [选择|移动|旋转|缩放] 变换模式(互斥单选,和 W 快捷键、对象
  *     右键菜单共用 useGizmoMode 的 state;选择模式下只点选不挂手柄;
  *     无选中对象时也可先设好模式)
- *   [添加模型|添加路径|添加相机|添加锚点] 各弹各的框体
+ *   [添加] 按场景对象、建模分组，复用视口创建命令
  *   [漫画模式开关|人物名称] 视口显示
  *   [相机视图|导出视频] 输出
  * 姿势/动作绑定具体物体,入口在右键模型的菜单里;物体的属性设置在各自
@@ -11,21 +11,31 @@
  *
  * 图标使用 Phosphor，样式见 styles/chrome.css。
  */
-import React, {useEffect, useRef, useState} from 'react'
+import {selectionIcons, groupIcons} from './modeling/toolIcons'
+import {ToolMenu, type MenuAction, type MenuSection} from './ui/dropdown-menu'
+import {Button} from './ui/controls'
+import {Tooltip} from './ui/tooltip'
+import React, {useEffect, useState} from 'react'
 import {
   ArrowClockwise,
   ArrowsOut,
   ArrowsOutCardinal,
   Camera,
+  Door,
+  SquaresFour,
+  UploadSimple,
+  CirclesThree,
+  Intersect,
+  Link,
+  Code,
+  ChartBar,
   Crosshair,
   Cube,
   CubeTransparent,
   Sphere,
   CubeFocus,
-  DotOutline,
-  LineSegment,
-  Square,
   Polygon,
+  Plus,
   Cursor,
   Export,
   Image,
@@ -39,7 +49,7 @@ import {
 } from '@phosphor-icons/react'
 import {useT} from '@dreamerbird/studio/i18n'
 import {primitiveLabels, primitiveNames} from './modeling/primitiveLabels'
-import {creationActions, selectionModes} from './modeling/operators'
+import {creationActions, selectionModes, groupTools} from './modeling/operators'
 import type {SolidTools} from './modeling/useSolidTools'
 import {useSolidActions} from './modeling/useSolidActions'
 import type {GizmoMode} from './PlacementManager'
@@ -69,20 +79,23 @@ function ToolbarBtn({
   children: React.ReactNode
 } & React.ComponentProps<'button'>) {
   return (
-    <button
-      type="button"
-      aria-label={tip}
-      className={['cs-toolbar-button cs-tooltip-trigger', className]
-        .filter(Boolean)
-        .join(' ')}
-      {...props}
+    <Tooltip
+      content={
+        <>
+          {tip}
+          {hint && <span>{hint}</span>}
+        </>
+      }
     >
-      {children}
-      <span className="tip">
-        {tip}
-        {hint ? <span className="hint">{hint}</span> : null}
-      </span>
-    </button>
+      <Button
+        type="button"
+        aria-label={tip}
+        className={['cs-toolbar-button', className].filter(Boolean).join(' ')}
+        {...props}
+      >
+        {children}
+      </Button>
+    </Tooltip>
   )
 }
 
@@ -118,15 +131,45 @@ const GIZMO_MODES: ReadonlyArray<{
   },
 ]
 
-const selectionIcons = {vertex: DotOutline, edge: LineSegment, face: Square}
-
-function SolidModeButtons({tools}: {tools: SolidTools}) {
+function SolidModeButtons({
+  tools,
+  actions,
+  count,
+}: {tools: SolidTools} & ReturnType<typeof useSolidActions>) {
   const t = useT()
   const {mode} = tools
-  const {actions, count} = useSolidActions(tools)
+  const groups = groupTools.flatMap((group) => {
+    const action = actions.find((item) => item.id === 'tools.' + group)
+    return action ? [{...action, icon: groupIcons[group]}] : []
+  })
+  // Detailed presets are available inside their editor and in F3. Only
+  // commands that operate on the selection belong in the edit menu.
+  const sections: MenuSection[] = []
+  for (const [group, key, icon] of [
+    ['pattern', 'generator', CirclesThree],
+    ['boolean', 'boolean', Intersect],
+    ['constraint', 'constraint', Link],
+  ] as const) {
+    const label = t('pg.modeling.' + key)
+    const items = actions
+      .filter((item) => item.toolGroup === group)
+      .map((item) => ({...item, label: item.label.replace(label + ' · ', '')}))
+    if (items.length) sections.push({id: group, label, icon, items})
+  }
+  const utilities = actions
+    .filter((a) => a.id === 'tools.geometry' || a.id === 'tools.recipe')
+    .map((a) => ({...a, icon: a.id === 'tools.geometry' ? ChartBar : Code}))
   const operations = actions.filter(
-    (item) => !item.id.startsWith('object.') && !item.id.startsWith('select.'),
+    (item) =>
+      !item.toolGroup &&
+      !item.id.startsWith('object.') &&
+      !item.id.startsWith('select.') &&
+      !item.id.startsWith('opening.'),
   )
+  const editGroups = [
+    operations.filter((item) => item.gesture || item.id === 'mesh.knife'),
+    operations.filter((item) => !item.gesture && item.id !== 'mesh.knife'),
+  ]
   const toggle = actions.find((item) => item.chord === 'Tab')
   return (
     <div className="cs-toolbar-group" data-solid-tools="">
@@ -162,25 +205,19 @@ function SolidModeButtons({tools}: {tools: SolidTools}) {
             </ToolbarBtn>
           )
         })}
+      {(groups.length > 0 || utilities.length > 0 || sections.length > 0) && (
+        <ToolMenu
+          name="modeling"
+          label={t('pg.toolbar.modeling')}
+          groups={[groups, sections, utilities]}
+        />
+      )}
       {mode && !tools.inspecting && operations.length > 0 && (
-        <select
-          className="cs-solid-actions"
-          aria-label={t('pg.modeling.editMode')}
-          value=""
-          onChange={(e) =>
-            operations.find((item) => item.id === e.target.value)?.run()
-          }
-        >
-          <option disabled value="">
-            {t('pg.modeling.editMode')}
-          </option>
-          {operations.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.chord ? item.chord + ' · ' : ''}
-              {item.label}
-            </option>
-          ))}
-        </select>
+        <ToolMenu
+          name="edit"
+          label={t('pg.modeling.editMode')}
+          groups={editGroups}
+        />
       )}
     </div>
   )
@@ -247,8 +284,8 @@ export function TopToolbar({
   headerActions?: React.ReactNode
   onCloseScene?: () => void
 }) {
-  const exportButtonRef = useRef<HTMLButtonElement>(null)
   const t = useT()
+  const solidActions = useSolidActions(solidTools)
   const createActions = creationActions(
     (key) => t('pg.modeling.' + key),
     primitiveLabels().title,
@@ -259,68 +296,80 @@ export function TopToolbar({
       else onCreatePrimitive?.()
     },
   )
-  const exportContainerRef = useRef<HTMLDivElement>(null)
-  const [exportMenuOpen, setExportMenuOpen] = useState(false)
-  useEffect(() => {
-    if (!exportMenuOpen) return
-    const closeOnOutside = (event: MouseEvent) => {
-      if (!exportContainerRef.current?.contains(event.target as Node))
-        setExportMenuOpen(false)
-    }
-    document.addEventListener('pointerdown', closeOnOutside)
-    return () => document.removeEventListener('pointerdown', closeOnOutside)
-  }, [exportMenuOpen])
-  const exportMenu = (
-    <div
-      className="cs-export-menu"
-      role="menu"
-      aria-label={t('pg.toolbar.exportMenu')}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') {
-          event.preventDefault()
-          event.stopPropagation()
-          setExportMenuOpen(false)
-          exportButtonRef.current?.focus()
-          return
-        }
-        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-        event.preventDefault()
-        const buttons = Array.from(
-          event.currentTarget.querySelectorAll<HTMLButtonElement>(
-            '[role="menuitem"]',
-          ),
-        )
-        const index = buttons.indexOf(event.target as HTMLButtonElement)
-        const direction = event.key === 'ArrowDown' ? 1 : -1
-        buttons[(index + direction + buttons.length) % buttons.length]?.focus()
-      }}
-    >
-      <ToolbarBtn
-        role="menuitem"
-        autoFocus
-        tip={t('pg.toolbar.exportImage')}
-        onClick={() => {
-          setExportMenuOpen(false)
-          onExportImage()
-        }}
-      >
-        <Image size={18} />
-      </ToolbarBtn>
-      <ToolbarBtn
-        role="menuitem"
-        tip={t('pg.toolbar.export')}
-        onClick={() => {
-          setExportMenuOpen(false)
-          onExportVideo()
-        }}
-      >
-        <VideoCamera size={18} />
-      </ToolbarBtn>
-    </div>
-  )
   const mangaEnabled = renderMode !== 'original'
   const characterNamesLabel = t('pg.toolbar.characterNames')
   const poseSessionKey = usePoseSessionKey()
+  const creationDisabled =
+    readOnly || libraryDisabled || boxBusy || !!poseSessionKey || exporting
+  const meshActions: MenuAction[] = []
+  for (const action of createActions) {
+    if (action.id === 'add.box' && onAddBox)
+      meshActions.push({
+        ...action,
+        icon: CubeTransparent,
+        disabled: creationDisabled,
+      })
+    if (action.id === 'add.primitive' && onCreatePrimitive)
+      meshActions.push({
+        ...action,
+        icon: Sphere,
+        disabled: creationDisabled || shotView,
+      })
+    if (action.id === 'add.sketch' && onSketch)
+      meshActions.push({
+        ...action,
+        icon: Polygon,
+        disabled: creationDisabled || shotView,
+      })
+  }
+  for (const action of solidActions.actions) {
+    const icon =
+      action.id === 'tools.import'
+        ? UploadSimple
+        : action.id === 'opening.door'
+          ? Door
+          : action.id === 'opening.window'
+            ? SquaresFour
+            : undefined
+    if (icon) meshActions.push({...action, icon, disabled: creationDisabled})
+  }
+  const sceneActions: MenuAction[] = [
+    {
+      id: 'add.model',
+      icon: Cube,
+      label: t('pg.toolbar.addModel'),
+      hint: t(
+        libraryDisabled ? 'pg.toolbar.placing' : 'pg.toolbar.addModel.hint',
+      ),
+      disabled: libraryDisabled,
+      run: onToggleModelLibrary,
+    },
+    {
+      id: 'add.path',
+      icon: Path,
+      label: t('pg.toolbar.addPath'),
+      hint: t(
+        libraryDisabled ? 'pg.toolbar.placing' : 'pg.toolbar.addPath.hint',
+      ),
+      disabled: libraryDisabled,
+      run: onTogglePathLibrary,
+    },
+    {
+      id: 'add.camera',
+      icon: Camera,
+      label: t('pg.toolbar.addCamera'),
+      hint: t('pg.toolbar.addCamera.hint'),
+      run: onAddCamera,
+    },
+    {
+      id: 'add.anchor',
+      icon: Crosshair,
+      label: t('pg.toolbar.addAnchor'),
+      hint: t('pg.toolbar.addAnchor.hint'),
+      run: onAddAnchor,
+    },
+  ]
+
   const poseModes = usePoseSelectionModes()
   const editMode = usePoseEditMode()
   const fullbodyAvailable = useFullbodyAvailable()
@@ -367,7 +416,9 @@ export function TopToolbar({
           role="group"
           aria-label={t('pg.toolbar.editing')}
         >
-          {solidTools && <SolidModeButtons tools={solidTools} />}
+          {solidTools && (
+            <SolidModeButtons tools={solidTools} {...solidActions} />
+          )}
           {!solidTools?.mode && (
             <div className="cs-toolbar-group">
               {GIZMO_MODES.map(({mode, tipKey, hintKey, Icon}) => (
@@ -418,100 +469,17 @@ export function TopToolbar({
             </div>
           )}
           <div className="cs-toolbar-group">
-            <ToolbarBtn
-              disabled={readOnly || libraryDisabled}
-              onClick={onToggleModelLibrary}
-              tip={t('pg.toolbar.addModel')}
-              hint={
-                libraryDisabled
-                  ? t('pg.toolbar.placing')
-                  : t('pg.toolbar.addModel.hint')
-              }
-            >
-              <Cube size={18} />
-            </ToolbarBtn>
-            {onSketch && (
-              <ToolbarBtn
-                disabled={
-                  readOnly ||
-                  libraryDisabled ||
-                  boxBusy ||
-                  !!poseSessionKey ||
-                  exporting ||
-                  shotView
-                }
-                onClick={
-                  createActions.find((item) => item.id === 'add.sketch')?.run
-                }
-                tip={t('pg.modeling.draw')}
-              >
-                <Polygon size={18} />
-              </ToolbarBtn>
-            )}
-            {onCreatePrimitive && (
-              <ToolbarBtn
-                data-primitive-create
-                disabled={
-                  readOnly ||
-                  libraryDisabled ||
-                  boxBusy ||
-                  !!poseSessionKey ||
-                  exporting ||
-                  shotView
-                }
-                onClick={
-                  createActions.find((item) => item.id === 'add.primitive')?.run
-                }
-                tip={primitiveLabels().title}
-              >
-                <Sphere size={18} />
-              </ToolbarBtn>
-            )}
-            {onAddBox && (
-              <ToolbarBtn
-                disabled={
-                  readOnly ||
-                  libraryDisabled ||
-                  boxBusy ||
-                  !!poseSessionKey ||
-                  exporting
-                }
-                onClick={
-                  createActions.find((item) => item.id === 'add.box')?.run
-                }
-                tip={t('pg.modeling.add')}
-              >
-                <CubeTransparent size={18} />
-              </ToolbarBtn>
-            )}
-            <ToolbarBtn
-              disabled={readOnly || libraryDisabled}
-              onClick={onTogglePathLibrary}
-              tip={t('pg.toolbar.addPath')}
-              hint={
-                libraryDisabled
-                  ? t('pg.toolbar.placing')
-                  : t('pg.toolbar.addPath.hint')
-              }
-            >
-              <Path size={18} />
-            </ToolbarBtn>
-            <ToolbarBtn
+            <ToolMenu
+              name="add"
+              label={t('pg.toolbar.add')}
+              icon={Plus}
               disabled={readOnly}
-              onClick={onAddCamera}
-              tip={t('pg.toolbar.addCamera')}
-              hint={t('pg.toolbar.addCamera.hint')}
-            >
-              <Camera size={18} />
-            </ToolbarBtn>
-            <ToolbarBtn
-              disabled={readOnly}
-              onClick={onAddAnchor}
-              tip={t('pg.toolbar.addAnchor')}
-              hint={t('pg.toolbar.addAnchor.hint')}
-            >
-              <Crosshair size={18} />
-            </ToolbarBtn>
+              groups={[sceneActions, meshActions]}
+              groupLabels={[
+                t('pg.toolbar.sceneObjects'),
+                t('pg.toolbar.modeling'),
+              ]}
+            />
           </div>
           <div
             className="cs-toolbar-group"
@@ -582,37 +550,43 @@ export function TopToolbar({
             >
               <FrameCorners size={18} />
             </ToolbarBtn>
-            <div className="cs-export-container" ref={exportContainerRef}>
+            {exporting ? (
               <ToolbarBtn
-                ref={exportButtonRef}
-                disabled={exportDisabled && !exporting}
-                className={exporting ? 'danger' : undefined}
-                aria-haspopup="menu"
-                aria-expanded={exportMenuOpen}
-                onClick={() => {
-                  if (exporting) {
-                    onStopExport()
-                    return
-                  }
-                  setExportMenuOpen((open) => !open)
-                }}
-                tip={
-                  exporting
-                    ? t('pg.toolbar.stopExport')
-                    : t('pg.toolbar.exportMenu')
-                }
-                hint={
-                  exporting
-                    ? t('pg.toolbar.export.esc')
-                    : !hasCamera
-                      ? t('pg.toolbar.cameraView.disabled')
-                      : undefined
-                }
+                className="danger"
+                onClick={onStopExport}
+                tip={t('pg.toolbar.stopExport')}
+                hint={t('pg.toolbar.export.esc')}
               >
-                {exporting ? <Stop size={18} /> : <Export size={18} />}
+                <Stop size={18} />
               </ToolbarBtn>
-              {exportMenuOpen && !exportDisabled && !exporting && exportMenu}
-            </div>
+            ) : (
+              <ToolMenu
+                name="export"
+                align="end"
+                icon={Export}
+                label={t('pg.toolbar.exportMenu')}
+                disabled={exportDisabled}
+                hint={
+                  !hasCamera ? t('pg.toolbar.cameraView.disabled') : undefined
+                }
+                groups={[
+                  [
+                    {
+                      id: 'export.image',
+                      icon: Image,
+                      label: t('pg.toolbar.exportImage'),
+                      run: onExportImage,
+                    },
+                    {
+                      id: 'export.video',
+                      icon: VideoCamera,
+                      label: t('pg.toolbar.export'),
+                      run: onExportVideo,
+                    },
+                  ],
+                ]}
+              />
+            )}
           </div>
           {onCloseScene && (
             <div className="cs-toolbar-group">

@@ -177,40 +177,6 @@
   outline-offset: 1px;
 }
 
-.cs-ui-select-content {
-  z-index: 1000;
-  min-width: var(--radix-select-trigger-width);
-  max-height: var(--radix-select-content-available-height);
-  overflow: hidden;
-  border: 1px solid var(--cs-theme-border, #555);
-  border-radius: var(--cs-theme-radius, 4px);
-  background: var(--cs-theme-surface, #282b2f);
-  color: var(--cs-theme-text, #eee);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 35%);
-  font: 13px sans-serif;
-}
-
-.cs-ui-select-viewport {
-  padding: 4px;
-}
-
-.cs-ui-select-item {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 5px 8px;
-  border-radius: 3px;
-  cursor: default;
-  outline: none;
-}
-
-.cs-ui-select-item[data-highlighted] {
-  background: var(
-    --cs-theme-hover-background,
-    var(--theatre-ui-hover, #303336)
-  );
-}
-
 .cs-asset-pack-heading {
   grid-column: 1 / -1;
   margin: 6px 0 0;

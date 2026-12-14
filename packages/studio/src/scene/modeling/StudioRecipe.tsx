@@ -1,6 +1,7 @@
+import {Button, Input, Textarea} from '../ui/controls'
+import {Select, SelectItem, SelectGroup} from '../ui/select'
 import React, {useState} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
-import {DetailPanelButton as Button} from '../../runtime'
 import {
   hasFileAccess,
   presetFields,
@@ -68,16 +69,7 @@ export function StudioRecipe({
       setCode(recipeCode(recipe, next))
     }
   }
-  const style: React.CSSProperties = {
-    display: 'block',
-    width: '100%',
-    boxSizing: 'border-box',
-    background: 'var(--theatre-ui-hover,#343637)',
-    color: 'inherit',
-    padding: 4,
-    borderRadius: 4,
-    border: '1px solid #8884',
-  }
+
   return (
     <div data-studio-recipe style={{display: 'grid', gap: 8, minWidth: 0}}>
       <fieldset
@@ -93,12 +85,12 @@ export function StudioRecipe({
       >
         <label>
           {t('pg.modeling.recipePreset')}
-          <select
+          <Select
             value={selected}
-            onChange={(e) => choose(Number(e.target.value))}
-            style={style}
+            onValueChange={(nextValue) => choose(Number(nextValue))}
+            className="cs-ui-input cs-model-field"
           >
-            <option value={-1}>{t('pg.modeling.recipeCustom')}</option>
+            <SelectItem value={-1}>{t('pg.modeling.recipeCustom')}</SelectItem>
             {[
               'primitive',
               'profile',
@@ -107,21 +99,21 @@ export function StudioRecipe({
               'surface',
               'selection',
             ].map((group) => (
-              <optgroup
+              <SelectGroup
                 key={group}
                 label={t('pg.modeling.recipeGroup.' + group)}
               >
                 {recipes.map(
                   (item, index) =>
                     item.group === group && (
-                      <option key={item.name} value={index}>
+                      <SelectItem key={item.name} value={index}>
                         {item.name}
-                      </option>
+                      </SelectItem>
                     ),
                 )}
-              </optgroup>
+              </SelectGroup>
             ))}
-          </select>
+          </Select>
         </label>
         {recipe && (
           <div
@@ -138,25 +130,25 @@ export function StudioRecipe({
                   ? t('pg.modeling.axis')
                   : t('pg.modeling.recipeField.' + key)}
                 {key === 'axis' ? (
-                  <select
-                    style={style}
+                  <Select
+                    className="cs-ui-input cs-model-field"
                     value={value.replace(/"/g, '')}
-                    onChange={(e) =>
-                      change(key, JSON.stringify(e.target.value))
+                    onValueChange={(nextValue) =>
+                      change(key, JSON.stringify(nextValue))
                     }
                   >
                     {['x', 'y', 'z'].map((v) => (
-                      <option key={v} value={v}>
+                      <SelectItem key={v} value={v}>
                         {v.toUpperCase()}
-                      </option>
+                      </SelectItem>
                     ))}
-                  </select>
+                  </Select>
                 ) : (
-                  <input
+                  <Input
                     aria-label={t('pg.modeling.recipeField.' + key)}
                     value={value}
                     onChange={(e) => change(key, e.target.value)}
-                    style={style}
+                    className="cs-ui-input cs-model-field"
                   />
                 )}
               </label>
@@ -165,7 +157,7 @@ export function StudioRecipe({
         )}
         <label>
           {t('pg.modeling.recipeScript')}
-          <textarea
+          <Textarea
             value={code}
             onChange={(e) => {
               setCode(e.target.value)
@@ -174,7 +166,8 @@ export function StudioRecipe({
             spellCheck={false}
             maxLength={8192}
             rows={6}
-            style={{...style, resize: 'vertical', fontFamily: 'monospace'}}
+            className="cs-ui-input cs-model-field"
+            style={{resize: 'vertical', fontFamily: 'monospace'}}
           />
         </label>
         <small>{t('pg.modeling.recipeHint')}</small>

@@ -13,8 +13,6 @@ import type {ModelingRuntime} from './runtime'
 }
 
 it('previews, places, and cancels the creation gesture', async () => {
-  HTMLDialogElement.prototype.showModal = jest.fn()
-  HTMLDialogElement.prototype.close = jest.fn()
   const host = document.createElement('div')
   document.body.appendChild(host)
   const canvas = document.createElement('canvas')
@@ -81,9 +79,11 @@ it('previews, places, and cancels the creation gesture', async () => {
   expect(submit.mock.calls[0][1]).toMatchObject({y: 1})
   expect(close).toHaveBeenCalledTimes(1)
   await act(async () => {
-    window.dispatchEvent(
-      new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}),
-    )
+    document
+      .querySelector('[data-model-dialog]')!
+      .dispatchEvent(
+        new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}),
+      )
   })
   expect(close).toHaveBeenCalledTimes(2)
   expect(submit.mock.calls[0][2]()).toBe(false)

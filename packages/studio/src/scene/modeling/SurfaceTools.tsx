@@ -1,11 +1,9 @@
-import {cancelOnRightClick, confirmOnEnter} from './modalInput'
-import React, {
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react'
-import {createPortal} from 'react-dom'
+import {ColorField} from '../ui/color-field'
+import {ModelDialog} from '../ui/dialog'
+import {Button, Input, Checkbox, Slider} from '../ui/controls'
+import {Select, SelectItem} from '../ui/select'
+import {confirmOnEnter} from './modalInput'
+import React, {useLayoutEffect, useState, useSyncExternalStore} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
 import type {Viewport} from './DirectEdit'
 import type {SolidController} from './commands'
@@ -25,15 +23,6 @@ const ranges: Record<string, [number, number, number]> = {
   angle: [0, 180, 1],
   margin: [0, 0.2, 0.001],
 }
-const field: React.CSSProperties = {
-  width: '100%',
-  boxSizing: 'border-box',
-  color: 'inherit',
-  background: 'var(--theatre-ui-hover,#343637)',
-  padding: 4,
-  border: '1px solid #8884',
-  borderRadius: 4,
-}
 
 export function SurfaceTools({
   viewport,
@@ -51,7 +40,6 @@ export function SurfaceTools({
   close: () => void
 }) {
   const t = useT()
-  const dialog = useRef<HTMLDialogElement>(null)
   const {preview, commit, cancel, status, initial, revision} = useToolPreview(
     controller,
     close,
@@ -150,13 +138,10 @@ export function SurfaceTools({
     }
   }
   useLayoutEffect(() => {
-    const el = dialog.current!
-    el.showModal()
     faces.stop()
     if (edit) preview(initial)
     else update(index, fields, color)
     return () => {
-      if (el.open) el.close()
       if (
         controller.revision() === revision &&
         controller.linkStamp() === context.stamp &&
@@ -180,75 +165,61 @@ export function SurfaceTools({
       lines.push('M' + points.join('L') + 'Z')
     }
   }
-  return createPortal(
-    <dialog
-      ref={dialog}
-      className="cs-gesture"
-      onContextMenu={cancelOnRightClick}
+  return (
+    <ModelDialog
+      aria-label={t('pg.modeling.recipeGroup.surface')}
+      className="cs-gesture cs-model-preview"
       onKeyDown={confirmOnEnter(commit)}
-      onCancel={(e) => {
-        e.preventDefault()
+      onDismiss={() => {
         cancel()
       }}
       style={{
-        position: 'fixed',
         left: viewport.canvas.getBoundingClientRect().left + 16,
         top: viewport.canvas.getBoundingClientRect().top + 16,
-        margin: 0,
-        color: 'var(--cs-theme-text,#e5e6e7)',
-        background: 'var(--cs-theme-surface,#181a1d)',
-        border: '1px solid #8886',
-        borderRadius: 6,
-        padding: 12,
-        minWidth: 220,
-        maxHeight: 'calc(100vh - 64px)',
-        overflow: 'auto',
       }}
     >
       <div data-surface-tools style={{display: 'grid', gap: 8}}>
-        <select
+        <Select
           aria-label={t('pg.modeling.recipeGroup.surface')}
-          style={field}
+          className="cs-ui-input cs-model-field"
           value={recipe.name}
           disabled={!!edit}
-          onChange={(e) => {
-            const i = recipes.findIndex((r) => r.name === e.target.value)
+          onValueChange={(nextValue) => {
+            const i = recipes.findIndex((r) => r.name === nextValue)
             update(i, {...recipes[i].fields}, color)
           }}
         >
           {names.map((name) => {
             return (
-              <option
+              <SelectItem
                 key={name}
                 value={name}
                 disabled={name === 'mat' && !picked}
               >
                 {t('pg.modeling.surface.' + name)}
-              </option>
+              </SelectItem>
             )
           })}
-        </select>
+        </Select>
         {recipe.name === 'mat' || recipe.name === 'vcolor' ? (
-          <input
-            type="color"
+          <ColorField
             aria-label={t('pg.modeling.recipeField.color')}
             value={color}
-            onChange={(e) => update(index, fields, e.target.value)}
+            onValueChange={(value) => update(index, fields, value)}
           />
         ) : (
           Object.entries(fields).map(([key, value]) => (
             <label key={key}>
               {t('pg.modeling.recipeField.' + key)}
               {(key === 'weighted' || key === 'crease') && (
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={value !== 'false'}
-                  onChange={(e) =>
+                  onCheckedChange={(isChecked) =>
                     update(
                       index,
                       {
                         ...fields,
-                        [key]: e.target.checked
+                        [key]: isChecked
                           ? key === 'crease'
                             ? '45'
                             : 'true'
@@ -261,8 +232,8 @@ export function SurfaceTools({
               )}
               {key !== 'weighted' &&
                 (key !== 'crease' || value !== 'false') && (
-                  <input
-                    style={field}
+                  <Input
+                    className="cs-ui-input cs-model-field"
                     value={value}
                     onChange={(e) =>
                       update(index, {...fields, [key]: e.target.value}, color)
@@ -270,15 +241,14 @@ export function SurfaceTools({
                   />
                 )}
               {ranges[key] && Number.isFinite(Number(value)) && (
-                <input
-                  type="range"
+                <Slider
                   aria-label={t('pg.modeling.recipeField.' + key)}
                   min={ranges[key][0]}
                   max={ranges[key][1]}
                   step={ranges[key][2]}
                   value={Number(value)}
-                  onChange={(e) =>
-                    update(index, {...fields, [key]: e.target.value}, color)
+                  onValueChange={(nextValue) =>
+                    update(index, {...fields, [key]: String(nextValue)}, color)
                   }
                 />
               )}
@@ -314,20 +284,19 @@ export function SurfaceTools({
           <span role="alert">{t('pg.modeling.rejected')}</span>
         )}
         <div className="cs-sketch-tools" style={{display: 'flex', gap: 6}}>
-          <button
+          <Button
             type="button"
             data-primary
             disabled={status !== 'ready' && status !== 'pending'}
             onClick={commit}
           >
             {t('pg.modeling.apply')}
-          </button>
-          <button type="button" onClick={cancel}>
+          </Button>
+          <Button type="button" onClick={cancel}>
             {t('pg.modeling.cancel')}
-          </button>
+          </Button>
         </div>
       </div>
-    </dialog>,
-    document.body,
+    </ModelDialog>
   )
 }

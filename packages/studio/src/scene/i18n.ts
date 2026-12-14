@@ -26,6 +26,9 @@ import {meshEditMessages} from './i18nLocales/meshEdit'
 import {viewportMessages} from './i18nLocales/viewport'
 
 export const en: Messages = {
+  'pg.toolbar.sceneObjects': 'Scene objects',
+  'pg.toolbar.modeling': 'Modeling',
+  'pg.toolbar.add': 'Add',
   'pg.toolbar.addModel': 'Add model',
   'pg.toolbar.addModel.hint':
     'Open the model library; click or drag to place a model',
@@ -563,6 +566,9 @@ export const en: Messages = {
 }
 
 export const zhCN: Messages = {
+  'pg.toolbar.sceneObjects': '场景对象',
+  'pg.toolbar.modeling': '建模',
+  'pg.toolbar.add': '添加',
   'pg.toolbar.addModel': '添加模型',
   'pg.toolbar.addModel.hint': '打开模型库,点击或拖拽把模型放进场景',
   'pg.toolbar.addPath': '添加路径',

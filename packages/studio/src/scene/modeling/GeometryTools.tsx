@@ -1,6 +1,8 @@
+import {Button, Input, Disclosure} from '../ui/controls'
+import {Select, SelectItem} from '../ui/select'
+import {UploadSimple} from '@phosphor-icons/react'
 import React, {useRef, useState} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
-import {DetailPanelButton as Button} from '../../runtime'
 import type {SolidController} from './commands'
 import type {Viewport} from './DirectEdit'
 import type {Effect} from './document'
@@ -10,16 +12,6 @@ import {snapshot} from './topology'
 export type RecipeAsset = NonNullable<
   Extract<Effect, {kind: 'recipe'}>['asset']
 >
-const control: React.CSSProperties = {
-  width: '100%',
-  minWidth: 0,
-  boxSizing: 'border-box',
-  color: 'inherit',
-  background: 'var(--theatre-ui-hover,#343637)',
-  padding: 4,
-  border: '1px solid #8884',
-  borderRadius: 4,
-}
 
 function download(format: GeometryRequest['format'], data: Uint8Array) {
   const url = URL.createObjectURL(
@@ -131,8 +123,8 @@ export function GeometryTools({
   }
   return (
     <>
-      <div style={{padding: '4px 8px'}}>
-        <input
+      <div className="cs-model-import">
+        <Input
           ref={input}
           hidden
           type="file"
@@ -148,19 +140,23 @@ export function GeometryTools({
           disabled={disabled || busy}
           onClick={() => input.current?.click()}
         >
+          <UploadSimple size={16} aria-hidden />
           {t('pg.modeling.recipeImport')}
         </Button>{' '}
         <small>{t('pg.modeling.recipeLimit')}</small>
       </div>
-      <details
+      <Disclosure
         data-geometry-tools
-        open={expanded || undefined}
-        onToggle={() => setTools(viewport.operands())}
-        style={{padding: '6px 8px'}}
+        defaultOpen={expanded}
+        onOpenChange={() => setTools(viewport.operands())}
+        className="cs-model-section"
+        label={
+          <>
+            {' '}
+            {t('pg.modeling.recipeReport')} · {t('pg.modeling.recipeOutput')}{' '}
+          </>
+        }
       >
-        <summary style={{cursor: 'pointer'}}>
-          {t('pg.modeling.recipeReport')} · {t('pg.modeling.recipeOutput')}
-        </summary>
         <div
           style={{
             display: 'grid',
@@ -171,8 +167,8 @@ export function GeometryTools({
         >
           <label>
             {t('pg.modeling.recipeSection')} (m)
-            <input
-              style={control}
+            <Input
+              className="cs-ui-input cs-model-field"
               type="number"
               step="any"
               value={height}
@@ -183,24 +179,24 @@ export function GeometryTools({
               }}
             />
           </label>
-          <select
-            style={control}
+          <Select
+            className="cs-ui-input cs-model-field"
             disabled={busy}
             aria-label={t('pg.modeling.recipePeer')}
             value={peer}
             onFocus={() => setTools(viewport.operands())}
-            onChange={(e) => {
-              setPeer(e.target.value)
+            onValueChange={(nextValue) => {
+              setPeer(nextValue)
               setReport(undefined)
             }}
           >
-            <option value="">{t('pg.modeling.recipePeer')}</option>
+            <SelectItem value="">{t('pg.modeling.recipePeer')}</SelectItem>
             {tools.map((o) => (
-              <option key={o.key} value={o.key}>
+              <SelectItem key={o.key} value={o.key}>
                 {o.key}
-              </option>
+              </SelectItem>
             ))}
-          </select>
+          </Select>
           <Button
             type="button"
             disabled={busy}
@@ -237,21 +233,21 @@ export function GeometryTools({
               </pre>
             </>
           )}
-          <select
-            style={control}
+          <Select
+            className="cs-ui-input cs-model-field"
             disabled={busy}
             value={format}
             aria-label={t('pg.modeling.recipeOutput')}
-            onChange={(e) =>
-              setFormat(e.target.value as GeometryRequest['format'])
+            onValueChange={(nextValue) =>
+              setFormat(nextValue as GeometryRequest['format'])
             }
           >
             {outputFormats.map((f) => (
-              <option key={f} value={f}>
+              <SelectItem key={f} value={f}>
                 {f.toUpperCase()}
-              </option>
+              </SelectItem>
             ))}
-          </select>
+          </Select>
           <Button
             type="button"
             disabled={busy}
@@ -260,7 +256,7 @@ export function GeometryTools({
             {t('pg.modeling.recipeOutput')}
           </Button>
         </div>
-      </details>
+      </Disclosure>
       {error && (
         <div role="alert" style={{padding: 8}}>
           {error}

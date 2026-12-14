@@ -1,11 +1,11 @@
+import {ModelDialog} from '../ui/dialog'
+import {Button, Input} from '../ui/controls'
 import React, {useLayoutEffect, useRef, useState} from 'react'
-import {createPortal} from 'react-dom'
 import {useT} from '@dreamerbird/studio/i18n'
 import type {Viewport} from './DirectEdit'
 import type {Member} from './multiEdit'
 import type {Effect} from './document'
 import type {ToolStatus} from './useToolPreview'
-import {cancelOnRightClick} from './modalInput'
 import {continuation} from './continuation'
 import {fields, repeatSession} from './repeat'
 
@@ -25,7 +25,6 @@ export function RepeatEdit({
   close: () => void
 }) {
   const t = useT()
-  const dialog = useRef<HTMLDialogElement>(null)
   const closeRef = useRef(close)
   closeRef.current = close
   const [status, report] = useState<ToolStatus>('idle')
@@ -71,12 +70,9 @@ export function RepeatEdit({
       closeRef.current()
       return
     }
-    const el = dialog.current!
     session.activate()
     const unsubscribe = session.subscribe()
     window.addEventListener('blur', session.cancel)
-    el.showModal()
-    el.focus()
     faces.stop()
     update(values)
     if (repeat) session.commit()
@@ -84,7 +80,6 @@ export function RepeatEdit({
       window.removeEventListener('blur', session.cancel)
       unsubscribe()
       session.dispose()
-      el.close()
       faces.stop()
       if (source.group.every((m) => m.controller.isExact())) {
         if (session.current()) source.restore()
@@ -99,9 +94,8 @@ export function RepeatEdit({
   if (!session) return null
   const rect = viewport.canvas.getBoundingClientRect()
   const title = t('pg.modeling.' + (repeat ? 'repeatLast' : 'adjustLast'))
-  return createPortal(
-    <dialog
-      ref={dialog}
+  return (
+    <ModelDialog
       className="cs-gesture cs-operator-menu cs-operator-adjust"
       aria-label={title}
       data-adjust-last={repeat ? undefined : edit.id}
@@ -114,11 +108,9 @@ export function RepeatEdit({
         top: rect.top + 16,
         margin: 0,
       }}
-      onCancel={(e) => {
-        e.preventDefault()
+      onDismiss={() => {
         session.cancel()
       }}
-      onContextMenu={cancelOnRightClick}
       onKeyDown={(e) => {
         e.stopPropagation()
         if (
@@ -149,7 +141,7 @@ export function RepeatEdit({
                           ? 'cutPosition'
                           : key),
                   )}
-              <input
+              <Input
                 type="number"
                 data-field={key}
                 step={key === 'segments' ? 1 : 0.01}
@@ -165,21 +157,20 @@ export function RepeatEdit({
         )}
         <div className="cs-sketch-tools" style={{display: 'flex', gap: 6}}>
           {!repeat && (
-            <button
+            <Button
               type="button"
               data-primary
               disabled={status !== 'ready' && status !== 'pending'}
               onClick={session.commit}
             >
               {t('pg.modeling.apply')}
-            </button>
+            </Button>
           )}
-          <button type="button" onClick={session.cancel}>
+          <Button type="button" onClick={session.cancel}>
             {t('pg.modeling.cancel')}
-          </button>
+          </Button>
         </div>
       </div>
-    </dialog>,
-    document.body,
+    </ModelDialog>
   )
 }

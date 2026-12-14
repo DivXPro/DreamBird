@@ -1,8 +1,9 @@
+import {ModelDialog} from '../ui/dialog'
+import {Button} from '../ui/controls'
 import {transformWires} from './duplicate'
 import {patchSettings, setTransformStatus} from '../viewportSettings'
 import {editNumber} from '../viewportKeymap'
 import React, {useLayoutEffect, useRef, useState} from 'react'
-import {createPortal} from 'react-dom'
 import {Vector2, Vector3} from 'three'
 import {operator} from './operators'
 import {previewSession, type ToolStatus} from './useToolPreview'
@@ -29,7 +30,7 @@ export function GestureDialog({
 }) {
   const t = useT()
   const {controller, tool, pivot, rect} = g
-  const dialog = useRef<HTMLDialogElement>(null)
+  const [popup, setPopup] = useState<HTMLDivElement | null>(null)
   const proportional = g.transform && !g.duplicate && g.settings.proportional
   const [input, set] = useState<GestureInput>({
     axis: g.axis,
@@ -89,7 +90,8 @@ export function GestureDialog({
         .multiplyScalar(rect.width + rect.height),
     }))
   useLayoutEffect(() => {
-    const el = dialog.current!
+    const el = popup
+    if (!el) return
     const view = el.ownerDocument.defaultView!
     const members = g.members ?? [g]
     let slide: 'edgeSlide' | 'vertexSlide' | undefined
@@ -308,7 +310,6 @@ export function GestureDialog({
           cancel()
       }),
     )
-    el.showModal()
     el.focus()
     view.addEventListener('keydown', key, true)
     view.addEventListener('keyup', release, true)
@@ -318,7 +319,6 @@ export function GestureDialog({
     el.addEventListener('pointermove', move)
     el.addEventListener('click', choose)
     el.addEventListener('contextmenu', context)
-    el.addEventListener('cancel', cancel)
     if (fixed || tool === 'K' || tool === 'L') update(inputRef.current)
     return () => {
       if (g.transform) setTransformStatus(g.canvas, null)
@@ -332,12 +332,10 @@ export function GestureDialog({
       el.removeEventListener('pointermove', move)
       el.removeEventListener('click', choose)
       el.removeEventListener('contextmenu', context)
-      el.removeEventListener('cancel', cancel)
-      el.close()
     }
-  }, [g, controller, rect, tool, constrained, proportional])
-  return createPortal(
-    <dialog
+  }, [popup, g, controller, rect, tool, constrained, proportional])
+  return (
+    <ModelDialog
       className="cs-sketch cs-gesture"
       data-viewport
       data-gesture={tool}
@@ -345,7 +343,7 @@ export function GestureDialog({
       data-mesh-targets={g.members?.length}
       data-status={status}
       aria-label={label}
-      ref={dialog}
+      ref={setPopup}
       style={{
         left: rect.left,
         top: rect.top,
@@ -401,13 +399,13 @@ export function GestureDialog({
           {g.duplicate && <span>{t('pg.modeling.mesh.duplicateHelp')}</span>}
           {constrained &&
             axes.map((a) => (
-              <button
+              <Button
                 key={a}
                 data-action={a}
                 aria-pressed={input.plane ? input.plane !== a : axis === a}
               >
                 {a}
-              </button>
+              </Button>
             ))}
           {input.plane && (
             <span data-plane={input.plane}>Shift+{input.plane}</span>
@@ -432,17 +430,17 @@ export function GestureDialog({
                           : 'raise'),
                 )}
               </span>
-              <button data-action="less" aria-label="− ↓">
+              <Button data-action="less" aria-label="− ↓">
                 −
-              </button>
+              </Button>
               <output>
                 {tool === 'B'
                   ? input.segments
                   : (input.radius ?? input.companion ?? 0) + ' m'}
               </output>
-              <button data-action="more" aria-label="+ ↑">
+              <Button data-action="more" aria-label="+ ↑">
                 +
-              </button>
+              </Button>
             </>
           )}
           {input.snap && (
@@ -455,14 +453,14 @@ export function GestureDialog({
               )}
             </span>
           )}
-          <button
+          <Button
             data-action="apply"
             data-primary
             disabled={status !== 'ready'}
           >
             {t('pg.modeling.apply')} ↵
-          </button>
-          <button data-action="cancel">{t('pg.modeling.cancel')} Esc</button>
+          </Button>
+          <Button data-action="cancel">{t('pg.modeling.cancel')} Esc</Button>
         </div>
         {status === 'invalid' ? (
           <div role="alert">{t('pg.modeling.rejected')}</div>
@@ -476,7 +474,6 @@ export function GestureDialog({
           </span>
         )}
       </div>
-    </dialog>,
-    document.body,
+    </ModelDialog>
   )
 }

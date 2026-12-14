@@ -1,4 +1,7 @@
 export const camera = {
+  'pg.toolbar.sceneObjects': 'Objetos da cena',
+  'pg.toolbar.modeling': 'Modelagem',
+  'pg.toolbar.add': 'Adicionar',
   'pg.toolbar.addModel': 'Adicionar modelo',
   'pg.toolbar.addModel.hint':
     'Abre a biblioteca de modelos. Clique ou arraste para posicionar um modelo.',

@@ -1,5 +1,6 @@
+import {ModelDialog} from '../ui/dialog'
+import {Button} from '../ui/controls'
 import React, {useLayoutEffect, useRef, useState} from 'react'
-import {createPortal} from 'react-dom'
 import {Vector2} from 'three'
 import {useT} from '@dreamerbird/studio/i18n'
 import type {SolidController} from './commands'
@@ -7,7 +8,6 @@ import type {Viewport} from './DirectEdit'
 import type {FaceSelection} from './selection'
 import type {Member} from './multiEdit'
 import {knifePaths, knifeScene, knifeSurface, type KnifeSpan} from './knifePath'
-import {cancelOnRightClick} from './modalInput'
 import type {ToolStatus} from './useToolPreview'
 import {knifeSession} from './knifeSession'
 import {continuation} from './continuation'
@@ -28,7 +28,7 @@ export function Knife({
   close: () => void
 }) {
   const t = useT()
-  const dialog = useRef<HTMLDialogElement>(null)
+  const dialog = useRef<HTMLDivElement>(null)
   const closeRef = useRef(close)
   closeRef.current = close
   const [status, report] = useState<ToolStatus>('idle')
@@ -71,17 +71,13 @@ export function Knife({
     if (!surface) return cancel()
     const unsubscribe = session.subscribe()
     window.addEventListener('blur', cancel)
-    const el = dialog.current!
     faces.showPreviewEdges()
-    el.showModal()
-    el.focus()
     window.addEventListener('resize', cancel)
     return () => {
       window.removeEventListener('resize', cancel)
       window.removeEventListener('blur', cancel)
       unsubscribe()
       session.dispose()
-      el.close()
       faces.stop()
       if (source.group.every((m) => m.controller.isExact())) {
         if (session.committed()) source.resume()
@@ -121,8 +117,8 @@ export function Knife({
     update([...steps, {point, spans}])
   }
 
-  return createPortal(
-    <dialog
+  return (
+    <ModelDialog
       ref={dialog}
       className="cs-sketch cs-gesture"
       data-viewport
@@ -135,9 +131,7 @@ export function Knife({
         width: rect.width,
         height: rect.height,
       }}
-      onContextMenu={cancelOnRightClick}
-      onCancel={(e) => {
-        e.preventDefault()
+      onDismiss={() => {
         cancel()
       }}
       onKeyDown={(e) => {
@@ -149,9 +143,6 @@ export function Knife({
         } else if (e.key === 'Backspace') {
           e.preventDefault()
           update(steps.slice(0, -1))
-        } else if (e.key === 'Escape') {
-          e.preventDefault()
-          cancel()
         }
       }}
     >
@@ -202,17 +193,17 @@ export function Knife({
         <div className="cs-sketch-tools">
           <strong>{t('pg.modeling.knife')}</strong>
           <output>{steps.length}</output>
-          <button
+          <Button
             data-action="apply"
             data-primary
             disabled={!accept}
             onClick={commit}
           >
             {t('pg.modeling.apply')} ↵
-          </button>
-          <button data-action="cancel" onClick={cancel}>
+          </Button>
+          <Button data-action="cancel" onClick={cancel}>
             {t('pg.modeling.cancel')} Esc
-          </button>
+          </Button>
         </div>
         {invalid ? (
           <div role="alert">{t('pg.modeling.rejected')}</div>
@@ -226,7 +217,6 @@ export function Knife({
           </span>
         )}
       </div>
-    </dialog>,
-    document.body,
+    </ModelDialog>
   )
 }

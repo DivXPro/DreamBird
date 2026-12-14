@@ -1,4 +1,4 @@
-import {expect, test, type Page} from '@playwright/test'
+import {expect, test, type Page, type Locator} from '@playwright/test'
 import {captureFailedModel} from '../devEnv/modeling-evidence'
 
 test.afterEach(captureFailedModel)
@@ -13,8 +13,49 @@ async function open(page: Page, enabled = true) {
     timeout: 60_000,
   })
 }
+async function command(page: Page, menu: string, id: string) {
+  await page.locator(`[data-tool-menu="${menu}"]`).click()
+  await page
+    .locator(`[data-tool-menu-content="${menu}"] [data-command="${id}"]`)
+    .click()
+}
 function add(page: Page) {
-  return page.getByRole('button', {name: 'Add parametric box', exact: true})
+  return command(page, 'add', 'add.box')
+}
+async function expectNoBox(page: Page) {
+  await page.locator('[data-tool-menu=add]').click()
+  await expect(page.locator('[data-tool-menu-content=add]')).toBeVisible()
+  await expect(page.locator('[data-command="add.box"]')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+}
+async function choose(
+  control: Locator,
+  value: string | {label: string} | {index: number},
+  count?: number,
+) {
+  await control.click()
+  const list = control.page().locator('[data-slot=select-content][data-open]')
+  const items = list.getByRole('option')
+  if (count !== undefined) await expect(items).toHaveCount(count)
+  const option =
+    typeof value === 'string'
+      ? list.locator(`[role=option][data-value="${value}"]`)
+      : 'label' in value
+        ? list.getByRole('option', {name: value.label, exact: true})
+        : items.nth(value.index)
+  await option.click()
+  await expect(list).toBeHidden()
+}
+async function checkOptions(control: Locator, expected: number | string) {
+  await control.click()
+  const page = control.page()
+  const options = page
+    .locator('[data-slot=select-content][data-open]')
+    .getByRole('option')
+  if (typeof expected === 'number') await expect(options).toHaveCount(expected)
+  else await expect(options.first()).toHaveAttribute('data-value', expected)
+  await page.keyboard.press('Escape')
+  await expect(options).toHaveCount(0)
 }
 function select(page: Page) {
   return page
@@ -40,7 +81,7 @@ test('native box edits, history, serialization, reload and read-only rendering',
   })
   await open(page)
   expect(loads).toBe(0)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   expect(loads).toBe(1)
   const initial = await saved(page)
@@ -105,7 +146,7 @@ test('native box edits, history, serialization, reload and read-only rendering',
     edited,
   )
   await open(page, false)
-  await expect(add(page)).toHaveCount(0)
+  await expectNoBox(page)
   await select(page)
   await expect(width(page)).toHaveValue('4 m')
   await expect(width(page)).toHaveJSProperty('readOnly', true)
@@ -132,12 +173,13 @@ test('a failed WASM fetch cannot commit a placement and retry starts a fresh wor
   await page.route('**/kernel.wasm', (route) => route.abort())
   await open(page)
   const before = await saved(page)
-  const failure = page.waitForEvent('dialog')
-  await add(page).click({noWaitAfter: true})
-  await (await failure).dismiss()
+  await add(page)
+  const failure = page.getByRole('alertdialog')
+  await failure.getByRole('button', {name: 'Close'}).click()
+  await expect(failure).toBeHidden()
   expect(await saved(page)).toBe(before)
   await page.unroute('**/kernel.wasm')
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   await page.evaluate(() => window.takeoverHost.api.history.undo())
   await expect(width(page)).toHaveCount(0)
@@ -150,7 +192,7 @@ test('a future solid is preserved as a read-only placeholder', async ({
   page,
 }) => {
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   const future = (await saved(page)).replace('solid-v1', 'solid-v2')
   await page.evaluate(
@@ -188,7 +230,7 @@ test('draw a wall, pick its front, edit the opening, undo, reload and disable it
   page,
 }) => {
   await open(page)
-  await action(page, 'Draw footprint').click()
+  await command(page, 'add', 'add.sketch')
   await draw(page, [
     [-2, 0],
     [2, 0.25],
@@ -259,7 +301,7 @@ test('reject a crossing without writing history and edit a concave footprint', a
 }) => {
   await open(page)
   const before = await saved(page)
-  await action(page, 'Draw footprint').click()
+  await command(page, 'add', 'add.sketch')
   await action(page, 'Polygon').click()
   await draw(page, [
     [-2, -1],
@@ -272,7 +314,7 @@ test('reject a crossing without writing history and edit a concave footprint', a
   await expect(page.locator('.cs-sketch [data-crossing]')).toHaveCount(2)
   expect(await saved(page)).toEqual(before)
   await action(page, 'Cancel').click()
-  await action(page, 'Draw footprint').click()
+  await command(page, 'add', 'add.sketch')
   await action(page, 'Polygon').click()
   await draw(page, [
     [-2, -1],
@@ -300,7 +342,7 @@ test('draw on the ground, reorder openings, reject an overlap and restore the wa
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
   const initial = await saved(page)
-  await action(page, 'Draw footprint').click()
+  await command(page, 'add', 'add.sketch')
   await action(page, 'Draw in viewport').click()
   const viewport = page.locator('.cs-sketch[data-viewport] svg')
   await expect(viewport).toBeVisible()
@@ -331,7 +373,7 @@ test('draw on the ground, reorder openings, reject an overlap and restore the wa
   await action(page, 'Add door').click()
   await action(page, 'Add window').click()
   const list = page.getByRole('combobox', {name: 'Opening'})
-  await expect(list).toHaveValue('opening02')
+  await expect(list).toHaveAttribute('data-value', 'opening02')
   const offset = page.locator('input[name=centerX]')
   await expect(offset).toHaveValue('1.1 m')
   const before = await saved(page)
@@ -343,24 +385,15 @@ test('draw on the ground, reorder openings, reject an overlap and restore the wa
   await expect(page.getByRole('alert')).toContainText('1 mm')
   expect(await saved(page)).toEqual(before)
   await action(page, 'Move opening up').click()
-  await expect(list.locator('option').first()).toHaveAttribute(
-    'value',
-    'opening02',
-  )
+  await checkOptions(list, 'opening02')
   await expect(list).toBeEnabled()
-  await expect(list).toHaveValue('opening02')
+  await expect(list).toHaveAttribute('data-value', 'opening02')
   await page.evaluate(() => window.takeoverHost.api.history.undo())
-  await expect(list.locator('option').first()).toHaveAttribute(
-    'value',
-    'opening01',
-  )
+  await checkOptions(list, 'opening01')
   await page.evaluate(() => window.takeoverHost.api.history.redo())
-  await expect(list.locator('option').first()).toHaveAttribute(
-    'value',
-    'opening02',
-  )
+  await checkOptions(list, 'opening02')
   await expect(list).toBeEnabled()
-  await list.selectOption('opening01')
+  await choose(list, 'opening01')
   await expect(offset).toHaveValue('0 m')
   const toggle = page.getByRole('checkbox', {name: 'Opening'})
   await toggle.click()
@@ -372,9 +405,9 @@ test('draw on the ground, reorder openings, reject an overlap and restore the wa
   )
   await open(page)
   await select(page)
-  await expect(list).toHaveValue('opening02')
+  await expect(list).toHaveAttribute('data-value', 'opening02')
   await expect(offset).toHaveValue('1.1 m')
-  await list.selectOption('opening01')
+  await choose(list, 'opening01')
   await expect(toggle).not.toBeChecked()
   await action(page, 'Remove').click()
   await expect(list).toHaveCount(0)
@@ -387,7 +420,7 @@ test('push a face, move a door in the viewport, cancel a drag and reopen the cha
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await action(page, 'Draw footprint').click()
+  await command(page, 'add', 'add.sketch')
   await draw(page, [
     [-2, 0],
     [2, 0.25],
@@ -484,17 +517,17 @@ test('pick an existing wall as a work plane and persist the normal as object rot
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await action(page, 'Draw footprint').click()
+  await command(page, 'add', 'add.sketch')
   await draw(page, [
     [-2, 0],
     [2, 0.25],
   ])
   await action(page, 'Extrude').click()
   await expect(width(page)).toHaveValue('4 m')
-  await action(page, 'Draw footprint').click()
+  await command(page, 'add', 'add.sketch')
   await action(page, 'Draw in viewport').click()
   const plane = page.getByRole('combobox', {name: 'Work plane'})
-  await plane.selectOption('pick')
+  await choose(plane, 'pick')
   await page.mouse.click(555, 385)
   await expect(action(page, 'Pick surface')).toBeVisible()
   await page.mouse.move(720, 155)
@@ -531,7 +564,7 @@ test('split a picked edge, displace a welded vertex and restore the stack', asyn
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await action(page, 'Draw footprint').click()
+  await command(page, 'add', 'add.sketch')
   await draw(page, [
     [-2, 0],
     [2, 0.25],
@@ -572,14 +605,13 @@ test('combine two native solids and undo a snapshot boolean', async ({
   page,
 }) => {
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
-  await add(page).click()
-  await page.locator('summary').filter({hasText: 'Boolean'}).click()
+  await add(page)
+  await page.locator('.cs-model-heading').filter({hasText: 'Boolean'}).click()
   const tools = page.getByRole('combobox', {name: 'Tool solid'})
-  await expect(tools.locator('option')).toHaveCount(2)
-  await tools.selectOption({index: 1})
-  await page.getByRole('combobox', {name: 'Boolean'}).selectOption('union')
+  await choose(tools, {index: 1}, 2)
+  await choose(page.getByRole('combobox', {name: 'Boolean'}), 'union')
   await action(page, 'Apply').click()
   const op = page.locator('[data-modifier="op1"]')
   await expect(op).toContainText('Union')
@@ -594,7 +626,7 @@ test('multi-pick two corners, bevel a crease and extrude a flat inset', async ({
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await action(page, 'Draw footprint').click()
+  await command(page, 'add', 'add.sketch')
   await draw(page, [
     [-2, 0],
     [2, 0.25],
@@ -649,13 +681,12 @@ test('linked boolean refreshes on tool movement and restores after undo without 
   page,
 }) => {
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
-  await add(page).click()
-  await page.locator('summary').filter({hasText: 'Boolean'}).click()
+  await add(page)
+  await page.locator('.cs-model-heading').filter({hasText: 'Boolean'}).click()
   const tools = page.getByRole('combobox', {name: 'Tool solid'})
-  await expect(tools.locator('option')).toHaveCount(2)
-  await tools.selectOption({index: 1})
+  await choose(tools, {index: 1}, 2)
   await page.getByRole('checkbox', {name: 'Link tool'}).check()
   await action(page, 'Apply').click()
   const freeze = action(page, 'Freeze current tool geometry')
@@ -712,7 +743,7 @@ test('weld two corners, bevel adjacent edges and reopen a loop cut', async ({
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await action(page, 'Draw footprint').click()
+  await command(page, 'add', 'add.sketch')
   await draw(page, [
     [-2, 0],
     [2, 0.25],
@@ -776,7 +807,7 @@ test('bridge the front and rear inset of a wall and undo the hole', async ({
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await action(page, 'Draw footprint').click()
+  await command(page, 'add', 'add.sketch')
   await draw(page, [
     [-2, 0],
     [2, 0.25],
@@ -827,14 +858,14 @@ test('bridge the front and rear inset of a wall and undo the hole', async ({
 
 async function startModifier(page: Page, kind: string) {
   await action(page, 'Shape modifiers').click()
-  await page.getByRole('combobox', {name: 'Shape modifiers'}).selectOption(kind)
+  await choose(page.getByRole('combobox', {name: 'Shape modifiers'}), kind)
 }
 
 test('parametric array edits roll back on failure and persist through history and reload', async ({
   page,
 }) => {
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   await startModifier(page, 'linearArray')
   await action(page, 'Add modifier').click()
@@ -872,7 +903,7 @@ test('sweep and loft consume the footprint before array and topology steps', asy
   page,
 }) => {
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   await startModifier(page, 'sweep')
   await action(page, 'Add modifier').click()
@@ -940,7 +971,7 @@ test('modifier handle previews, cancels and commits a single array spacing edit'
   page,
 }) => {
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   await startModifier(page, 'linearArray')
   await action(page, 'Add modifier').click()
@@ -964,13 +995,13 @@ test('section handles move only the selected loft level along the local axis', a
   page,
 }) => {
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   await startModifier(page, 'loft')
   await action(page, 'Add section').click()
   await action(page, 'Add modifier').click()
   await action(page, 'Drag in viewport Loft #1').click()
-  await page.getByRole('combobox', {name: 'Section'}).selectOption('1')
+  await choose(page.getByRole('combobox', {name: 'Section'}), '1')
   await action(page, 'X').click()
   await expect(page.locator('[data-control-value]')).toHaveText('X 0 m')
   await pullModifier(page, 32)
@@ -984,7 +1015,7 @@ test('viewport modifier edits survive reopening mirror, radius and path paramete
   page,
 }) => {
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   for (const [kind, label, field, initial] of [
     ['mirror', 'Mirror', 'mirrorOffset', 1],
@@ -995,9 +1026,7 @@ test('viewport modifier edits survive reopening mirror, radius and path paramete
     await action(page, 'Add modifier').click()
     await action(page, 'Drag in viewport ' + label + ' #1').click()
     if (kind === 'sweep')
-      await page
-        .getByRole('combobox', {name: 'Local path (m)'})
-        .selectOption('1')
+      await choose(page.getByRole('combobox', {name: 'Local path (m)'}), '1')
     await pullModifier(page, 40)
     await action(page, 'Edit parameters ' + label + ' #1').click()
     const input = page.locator('input[name=' + field + ']')
@@ -1013,7 +1042,7 @@ test('curved sweeps edit controls in the viewport and reject a collinear arc wit
   page,
 }) => {
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   await startModifier(page, 'bezierSweep')
   const count = page.locator('input[name=segments]')
@@ -1022,9 +1051,7 @@ test('curved sweeps edit controls in the viewport and reject a collinear arc wit
   await count.fill('24')
   await action(page, 'Add modifier').click()
   await action(page, 'Drag in viewport Bézier sweep #1').click()
-  await expect(
-    page.getByRole('combobox', {name: 'Local path (m)'}).locator('option'),
-  ).toHaveCount(3)
+  await checkOptions(page.getByRole('combobox', {name: 'Local path (m)'}), 3)
   await pullModifier(page, 25)
   await action(page, 'Edit parameters Bézier sweep #1').click()
   await expect(count).toHaveValue('24')
@@ -1056,7 +1083,7 @@ test('a revolved profile supports an axis contact, partial turn, radius drag and
   page,
 }) => {
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   await startModifier(page, 'revolve')
   const radius = page.locator('input[name=radius]')
@@ -1091,7 +1118,7 @@ test('shell a wall, reject a collapsed cavity, then fillet a picked edge and reo
   page,
 }) => {
   await open(page)
-  await action(page, 'Draw footprint').click()
+  await command(page, 'add', 'add.sketch')
   await draw(page, [
     [-2, 0],
     [2, 0.25],
@@ -1144,7 +1171,7 @@ test('edit a weighted NURBS sweep and extend a composite sweep in the viewport',
   page,
 }) => {
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   await startModifier(page, 'nurbsSweep')
   const weight = page.locator('input[name=weight1]')
@@ -1164,9 +1191,7 @@ test('edit a weighted NURBS sweep and extend a composite sweep in the viewport',
   await action(page, 'Add piece').click()
   await action(page, 'Add modifier').click()
   await action(page, 'Drag in viewport Composite sweep #1').click()
-  await expect(
-    page.getByRole('combobox', {name: 'Local path (m)'}).locator('option'),
-  ).toHaveCount(9)
+  await checkOptions(page.getByRole('combobox', {name: 'Local path (m)'}), 9)
   await pullModifier(page, 25)
   await action(page, 'Edit parameters Composite sweep #1').click()
   await expect(page.locator('input[name=X0]')).not.toHaveValue('0')
@@ -1180,7 +1205,7 @@ test.describe('sketch interaction isolation', () => {
   }) => {
     await open(page)
     const before = await saved(page)
-    await action(page, 'Draw footprint').click()
+    await command(page, 'add', 'add.sketch')
     await action(page, 'Polygon').click()
     const svg = page.locator('.cs-sketch svg')
     await expect(svg).toBeVisible()
@@ -1372,7 +1397,7 @@ test('dimension keys from the inspector animate the evaluated size and honor rea
   page,
 }) => {
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   const key = action(page, 'Add keyframe for Height')
   await key.click()
@@ -1407,7 +1432,7 @@ test('M4 disabled rollout preserves rendered solids and rejects modeling writes'
   page,
 }) => {
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   const beforeEdit = await saved(page)
   await width(page).fill('4')
@@ -1421,7 +1446,7 @@ test('M4 disabled rollout preserves rendered solids and rejects modeling writes'
   )
 
   await open(page, false)
-  await expect(add(page)).toHaveCount(0)
+  await expectNoBox(page)
   await select(page)
   await expect(width(page)).toHaveValue('4 m')
   await expect(width(page)).toHaveJSProperty('readOnly', true)
@@ -1486,7 +1511,7 @@ test('M4 failed kernel network request preserves scene and recovers after reconn
   page,
 }) => {
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   const state = await saved(page)
   await page.evaluate(
@@ -1564,7 +1589,7 @@ test('M5 solid toolbar and shortcuts share one transient selection with the insp
   await open(page)
   const tools = page.locator('[data-solid-tools]')
   await expect(tools).toHaveCount(0)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   const initial = await saved(page)
   const mode = (key: string) =>
@@ -1635,7 +1660,7 @@ test('M5 box selects visible solid features and keeps the object active', async 
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   const initial = await saved(page)
   const count = page.locator('[data-solid-tools] .cs-selection-count')
@@ -1745,11 +1770,11 @@ test('M5 gestures preview, cancel, transform, cut and replay with one undo each'
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   const initial = await saved(page)
   const op = page.locator('[data-modifier=op1]')
-  const modal = page.locator('dialog[data-gesture]')
+  const modal = page.locator('[data-model-dialog][data-gesture]')
   const press = (key: string) => page.keyboard.press(key)
   const pick = async () => {
     await page.mouse.click(720, 500)
@@ -1811,10 +1836,10 @@ test('M5 direct tools inspect and reselect the correct modifier input without co
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   const initial = await saved(page)
-  const modal = page.locator('dialog[data-gesture]')
+  const modal = page.locator('[data-model-dialog][data-gesture]')
   const op = page.locator('[data-modifier=op1]')
   const press = (key: string) => page.keyboard.press(key)
   const pick = async () => {
@@ -1955,15 +1980,15 @@ test('M5 narrow toolbar previews a 64-opening wall and cancels under load', asyn
   await expect(mode).toBeEnabled()
   const initial = await saved(page)
   await mode.click({timeout: 10000})
-  const menu = tools.locator('select')
+  const menu = tools.locator('[data-tool-menu=edit]')
   await expect(menu).toBeVisible()
   await menu.evaluate((el) =>
-    el.parentElement!.style.setProperty('--cs-theme-surface', '#283440'),
+    el.parentElement!.style.setProperty('--cs-theme-secondary-text', '#283440'),
   )
-  await expect(menu).toHaveCSS('background-color', 'rgb(40, 52, 64)')
+  await expect(menu).toHaveCSS('color', 'rgb(40, 52, 64)')
   await menu.click({trial: true, timeout: 10000})
-  await menu.selectOption('K')
-  const dialog = page.locator('dialog[data-gesture="K"]')
+  await command(page, 'edit', 'mesh.plane_cut')
+  const dialog = page.locator('[data-model-dialog][data-gesture="K"]')
   await expect(dialog).toHaveAttribute('data-status', 'ready')
   const rect = (await dialog.boundingBox())!
   await page.mouse.move(
@@ -1987,14 +2012,14 @@ test('M5 mouse confirmation preserves the constrained move and a resize cancels 
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   await page.mouse.click(720, 500)
   await page.keyboard.press('Tab')
   await page.mouse.click(720, 500)
   await expect(page.locator('.cs-selection-count')).toHaveText('1')
   const initial = await saved(page)
-  const dialog = page.locator('dialog[data-gesture="G"]')
+  const dialog = page.locator('[data-model-dialog][data-gesture="G"]')
   await page.keyboard.press('g')
   await expect(dialog).toBeVisible()
   await page.keyboard.press('x')
@@ -2010,7 +2035,7 @@ test('M5 mouse confirmation preserves the constrained move and a resize cancels 
   await page.keyboard.up('Control')
   await expect(dialog).toHaveCount(0)
   await expect(
-    page.locator('[data-modifier=op1] input[type=checkbox]'),
+    page.locator('[data-modifier=op1] [role=checkbox]'),
   ).toBeEnabled()
   await page.evaluate(() => window.takeoverHost.api.history.undo())
   await expect.poll(() => saved(page)).toEqual(initial)
@@ -2032,7 +2057,7 @@ test('M6 advanced modeling saves, rejects invalid scripts, inspects, exports and
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   const initial = await saved(page)
   await action(page, 'Advanced modeling').click()
@@ -2044,7 +2069,7 @@ test('M6 advanced modeling saves, rejects invalid scripts, inspects, exports and
     page.getByRole('alert').filter({hasText: 'nonexistent'}),
   ).toBeVisible()
   expect(await saved(page)).toBe(initial)
-  await editor.locator('select').selectOption({label: 'cyl'})
+  await choose(editor.locator('[data-slot=select-trigger]'), {label: 'cyl'})
   await editor.getByLabel('Radius', {exact: true}).fill('0.3')
   await apply.click()
   const first = page.locator('[data-modifier=op1]')
@@ -2084,10 +2109,10 @@ test('M6 advanced modeling saves, rejects invalid scripts, inspects, exports and
   )
   expect(features.analysis).toMatchObject({metrics: {watertight: true}})
   const tools = page.locator('[data-geometry-tools]')
-  await tools.locator('summary').click()
+  await tools.locator('.cs-model-heading').click()
   await action(page, 'Geometry report').click()
   await expect(tools.locator('pre')).toContainText('"volume"')
-  await tools.locator('select').last().selectOption('obj')
+  await choose(tools.locator('[data-slot=select-trigger]').last(), 'obj')
   const next = page.waitForEvent('download')
   await action(page, 'Export geometry').click()
   const result = await next
@@ -2222,11 +2247,12 @@ test('M13 constraints preserve the gap after resizing the referenced solid', asy
     .filter({has: page.getByText('Target', {exact: true})})
     .click()
   const tools = page.locator('[data-constraint-tools]')
-  await tools.locator('summary').click()
-  await tools
-    .getByRole('combobox', {name: 'Spatial constraint'})
-    .selectOption('op1')
-  await expect(tools.getByRole('combobox', {name: 'Axis'})).toHaveValue('X')
+  await tools.locator('.cs-model-heading').click()
+  await choose(tools.getByRole('combobox', {name: 'Spatial constraint'}), 'op1')
+  await expect(tools.getByRole('combobox', {name: 'Axis'})).toHaveAttribute(
+    'data-value',
+    'X',
+  )
   const gap = tools.getByRole('spinbutton')
   await expect(gap).toHaveValue('0.25')
   await gap.fill('0.5')
@@ -2252,17 +2278,17 @@ test('M14 array edits preserve count and tilt across drag, cancel and undo', asy
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   await startModifier(page, 'linearArray')
   await action(page, 'Add modifier').click()
   const edit = action(page, 'Drag in viewport Linear array #1')
   await expect(edit).toBeEnabled()
   const before = await saved(page)
-  const parameter = page.locator('select[name=patternParameter]')
+  const parameter = page.locator('[data-name=patternParameter]')
   const value = page.locator('input[name=patternValue]')
   await edit.click()
-  await parameter.selectOption('copies')
+  await choose(parameter, 'copies')
   await value.fill('4')
   await value.press('Enter')
   await expect(parameter).toHaveCount(0)
@@ -2270,7 +2296,7 @@ test('M14 array edits preserve count and tilt across drag, cancel and undo', asy
   expect(counted).not.toEqual(before)
   for (const cancel of [true, false]) {
     await edit.click()
-    await parameter.selectOption('tilt1')
+    await choose(parameter, 'tilt1')
     await pullModifier(page, 30, cancel)
   }
   await action(page, 'Edit parameters Linear array #1').click()
@@ -2289,13 +2315,15 @@ test('M14 draw an extrusion with a hole and undo a single committed profile', as
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   const before = await saved(page)
-  const draw = page.locator('[data-tool-open=profile]')
   const editor = page.locator('[data-profile-draw]')
-  await draw.click()
-  await expect(editor.locator('[name=drawTool]')).toHaveValue('extrude2d')
+  await command(page, 'modeling', 'tools.profile')
+  await expect(editor.locator('[data-name=drawTool]')).toHaveAttribute(
+    'data-value',
+    'extrude2d',
+  )
   // The projected line can be horizontal with zero bounding-box height.
   const edge = (await editor.locator('[data-edge="0"]').boundingBox())!
   await page.mouse.click(edge.x + edge.width / 2, edge.y + edge.height / 2)
@@ -2304,7 +2332,7 @@ test('M14 draw an extrusion with a hole and undo a single committed profile', as
   await expect(editor).toHaveCount(0)
   expect(await saved(page)).toEqual(before)
 
-  await draw.click()
+  await command(page, 'modeling', 'tools.profile')
   await expect(editor.locator('[data-draw-point]')).toHaveCount(4)
   await editor.locator('[name=drawHeight]').fill('2')
   await editor.locator('[data-add-section]').click()
@@ -2362,11 +2390,10 @@ test('M14 primitive placement previews a gear, cancels, then creates an editable
       (o) => o.id,
     ),
   )
-  const tool = page.locator('[data-primitive-create]')
   const overlay = page.locator('[data-primitive-overlay]')
   for (const cancel of [true, false]) {
-    await tool.click()
-    await page.locator('[data-primitive-kind]').selectOption('gear')
+    await command(page, 'add', 'add.primitive')
+    await choose(page.locator('[data-primitive-kind]'), 'gear')
     await page.locator('[data-primitive-segments]').fill('12')
     const rect = (await overlay.boundingBox())!
     const x = Math.round(rect.x + rect.width / 2)
@@ -2405,11 +2432,11 @@ test('M14 oblique plane, deformation cage and direct shell share cancel and sing
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   const before = await saved(page)
-  const dialog = page.locator('dialog[data-operation]')
-  await page.locator('[data-tool-open=modify]').click()
+  const dialog = page.locator('[data-model-dialog][data-operation]')
+  await command(page, 'modeling', 'tools.modify')
   await expect(dialog).toHaveAttribute('data-status', 'ready')
   await page.mouse.move(617, 425)
   await page.mouse.down()
@@ -2419,7 +2446,7 @@ test('M14 oblique plane, deformation cage and direct shell share cancel and sing
   expect(await saved(page)).toEqual(before)
   await page.keyboard.press('Escape')
   await expect(dialog).toHaveCount(0)
-  await page.locator('[data-tool-open=deform]').click()
+  await command(page, 'modeling', 'tools.deform')
   await dialog.locator('[data-tool=lattice]').click()
   await expect(dialog.locator('[data-handle]')).toHaveCount(8)
   const handle = dialog.locator('[data-handle="7"]')
@@ -2466,24 +2493,23 @@ test('M14 selected face material and UV viewport preview preserve the document u
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   const before = await saved(page)
   await page.mouse.click(720, 500)
   await page.keyboard.press('Tab')
   await page.mouse.click(720, 500)
   await expect(page.locator('.cs-selection-count')).toHaveText('1')
-  const openSurface = page.locator('[data-tool-open=surface]')
   const tools = page.locator('[data-surface-tools]')
-  await openSurface.click()
-  await tools.locator('select').selectOption('unwrap')
+  await command(page, 'modeling', 'tools.surface')
+  await choose(tools.locator('[data-slot=select-trigger]'), 'unwrap')
   await expect(tools.locator('[data-uv-preview] path').first()).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(tools).toHaveCount(0)
   await expect(page.locator('.cs-selection-count')).toHaveText('1')
-  await openSurface.click()
-  await tools.locator('select').selectOption('mat')
-  await tools.locator('input[type=color]').fill('#ed3010')
+  await command(page, 'modeling', 'tools.surface')
+  await choose(tools.locator('[data-slot=select-trigger]'), 'mat')
+  await tools.locator('[data-color-hex]').fill('#ed3010')
   expect(await saved(page)).toEqual(before)
   await tools.getByRole('button', {name: 'Apply'}).click()
   await expect(tools).toHaveCount(0)
@@ -2497,36 +2523,39 @@ test('M14 pick boolean operands in the viewport and preview a constraint gap', a
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
-  await add(page).click()
+  await add(page)
   // The first inspector stays enabled while the second kernel job runs.
   // Capture the baseline only once both solids are in the committed scene.
   await expect
     .poll(async () => (await saved(page)).match(/"modelingDocument":/g)?.length)
     .toBe(2)
-  await expect(page.locator('[data-tool-open=modify]')).toBeEnabled()
+  await expect(page.locator('[data-tool-menu=modeling]')).toBeEnabled()
   const before = await saved(page)
   const booleans = page
-    .locator('details')
-    .filter({has: page.locator('summary').filter({hasText: 'Boolean'})})
+    .locator('.cs-model-section')
+    .filter({
+      has: page.locator('.cs-model-heading').filter({hasText: 'Boolean'}),
+    })
     .last()
-  await booleans.locator('summary').click()
-  await booleans.getByRole('combobox', {name: 'Boolean'}).selectOption('union')
+  await booleans.locator('.cs-model-heading').click()
+  await choose(booleans.getByRole('combobox', {name: 'Boolean'}), 'union')
   await booleans.getByRole('button', {name: 'Pick in viewport'}).click()
   await page.mouse.click(720, 500)
-  const modal = page.locator('dialog[open]')
-  await expect(modal.getByRole('combobox', {name: 'Boolean'})).toHaveValue(
+  const modal = page.locator('[data-model-dialog]')
+  await expect(modal.getByRole('combobox', {name: 'Boolean'})).toHaveAttribute(
+    'data-value',
     'union',
   )
   await modal.getByRole('button', {name: 'Cancel'}).click()
   await expect(modal).toHaveCount(0)
   expect(await saved(page)).toEqual(before)
   const constraint = page.locator('[data-constraint-tools]')
-  await constraint.locator('summary').click()
-  await constraint
-    .getByRole('combobox', {name: 'Reference solid'})
-    .selectOption({index: 1})
+  await constraint.locator('.cs-model-heading').click()
+  await choose(constraint.getByRole('combobox', {name: 'Reference solid'}), {
+    index: 1,
+  })
   await constraint.getByRole('button', {name: 'Preview step'}).click()
   await modal.locator('input[type=number]').fill('0.25')
   expect(await saved(page)).toEqual(before)
@@ -2554,12 +2583,13 @@ test('M15 mode-aware commands, context menu, plane scale, F9 adjustment and undo
   await page.locator('[data-operator="search"]').click()
   await menu.locator('input').fill('mesh.bend')
   await press('Enter')
-  await expect(page.locator('dialog[data-operation=bend]')).toHaveAttribute(
-    'data-status',
-    'ready',
-  )
+  await expect(
+    page.locator('[data-model-dialog][data-operation=bend]'),
+  ).toHaveAttribute('data-status', 'ready')
   await page.mouse.click(740, 500, {button: 'right'})
-  await expect(page.locator('dialog[data-operation=bend]')).toHaveCount(0)
+  await expect(
+    page.locator('[data-model-dialog][data-operation=bend]'),
+  ).toHaveCount(0)
   expect(await saved(page)).toEqual(before)
   await width(page).focus()
   await press('t')
@@ -2590,13 +2620,16 @@ test('M15 mode-aware commands, context menu, plane scale, F9 adjustment and undo
   await press('Enter')
   await expect(dialog).toHaveCount(0)
   await expect(
-    page.locator('[data-modifier=op1] input[type=checkbox]').first(),
+    page.locator('[data-modifier=op1] [role=checkbox]').first(),
   ).toBeEnabled()
   const scaled = await saved(page)
   expect(scaled).not.toEqual(before)
   await press('F9')
   const panel = page.locator('[data-adjust-last=op1]')
-  await expect(panel.locator('select')).toHaveValue('XY')
+  await expect(panel.locator('[data-slot=select-trigger]')).toHaveAttribute(
+    'data-value',
+    'XY',
+  )
   await panel.locator('[name=factor]').fill('0.75')
   await panel.getByRole('button', {name: 'Update modifier'}).click()
   await expect(panel).toHaveCount(0)
@@ -2613,10 +2646,10 @@ test('M15 F9 reopens a committed deformation but never a cancelled draft or an u
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   const before = await saved(page)
-  const editor = page.locator('dialog[data-operation=bend]')
+  const editor = page.locator('[data-model-dialog][data-operation=bend]')
   await page.mouse.click(720, 500)
   await page.keyboard.press('F3')
   await page.locator('[data-command-menu] input').fill('mesh.bend')
@@ -2624,7 +2657,7 @@ test('M15 F9 reopens a committed deformation but never a cancelled draft or an u
   await expect(editor).toHaveAttribute('data-status', 'ready')
   await editor.locator('[data-primary]').click()
   await expect(
-    page.locator('[data-modifier=op1] input[type=checkbox]').first(),
+    page.locator('[data-modifier=op1] [role=checkbox]').first(),
   ).toBeEnabled()
   await expect(editor).toHaveCount(0)
   const bent = await saved(page)
@@ -2648,7 +2681,7 @@ test('M15 object transforms preview without committing, cancel and undo as singl
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   await page.mouse.click(720, 500)
   const before = await saved(page)
@@ -2710,9 +2743,9 @@ test('M15 viewport settings and 3D cursor are accessible without changing the sc
   await expect(snap).toBeChecked()
   await page.keyboard.press('Shift+Tab')
   await expect(snap).not.toBeChecked()
-  await panel.getByLabel('Orientation').selectOption('local')
+  await choose(panel.getByLabel('Orientation'), 'local')
   await expect(status).toContainText('Local')
-  await panel.getByLabel('Pivot').selectOption('cursor')
+  await choose(panel.getByLabel('Pivot'), 'cursor')
   await expect(status).toContainText('Cursor')
   const x = panel.getByLabel('Cursor (world) X')
   const z = panel.getByLabel('Cursor (world) Z')
@@ -2762,7 +2795,10 @@ test('M15 F9 edits the newly authored base and the command search starts a speci
   await menu.locator('[data-operator="add.gear"]').click()
   const tool = page.locator('[data-primitive-creation]')
   await expect(tool).toBeVisible()
-  await expect(tool.locator('[data-primitive-kind]')).toHaveValue('gear')
+  await expect(tool.locator('[data-primitive-kind]')).toHaveAttribute(
+    'data-value',
+    'gear',
+  )
   await page.keyboard.press('Escape')
   await expect(tool).toHaveCount(0)
   expect(await saved(page)).toEqual(original)
@@ -2773,7 +2809,7 @@ test('M16 X-ray, selection, delete preview rollback, open surface and undo', asy
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   const initial = await saved(page)
   const press = (key: string) => page.keyboard.press(key)
@@ -2798,7 +2834,7 @@ test('M16 X-ray, selection, delete preview rollback, open surface and undo', asy
   await press('Alt+a')
   await page.mouse.click(720, 500)
   await expect(count).toHaveText('1')
-  const dialog = page.locator('dialog[data-mesh-edit=deleteFaces]')
+  const dialog = page.locator('[data-model-dialog][data-mesh-edit=deleteFaces]')
   await press('x')
   await expect(dialog).toHaveAttribute('data-status', 'ready')
   expect(await saved(page)).toEqual(initial)
@@ -2818,13 +2854,13 @@ test('M16 X-ray, selection, delete preview rollback, open surface and undo', asy
 test('M16 Knife accepts a stroke and undoes just one step', async ({page}) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   const initial = await saved(page)
   await page.mouse.click(720, 500)
   await page.keyboard.press('Tab')
   await page.keyboard.press('k')
-  const knife = page.locator('dialog[data-operation=knife]')
+  const knife = page.locator('[data-model-dialog][data-operation=knife]')
   await expect(knife).toBeVisible()
   await page.mouse.click(705, 490)
   await page.mouse.click(735, 511)
@@ -2849,7 +2885,7 @@ test('M16 proportional editing, GG slide and F9 subdivision use the same selecti
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   const initial = await saved(page)
   const press = (key: string) => page.keyboard.press(key)
@@ -2861,7 +2897,7 @@ test('M16 proportional editing, GG slide and F9 subdivision use the same selecti
   await expect(count).toHaveText('1')
   await press('o')
   await press('g')
-  const gesture = page.locator('dialog[data-gesture=G]')
+  const gesture = page.locator('[data-model-dialog][data-gesture=G]')
   await expect(gesture).toContainText('Proportional editing')
   await press('ArrowUp')
   await expect(gesture).toContainText('1.2 m')
@@ -2871,7 +2907,7 @@ test('M16 proportional editing, GG slide and F9 subdivision use the same selecti
   await press('g')
   await expect(gesture).toBeVisible()
   await press('g')
-  const dialog = page.locator('dialog[data-mesh-edit]')
+  const dialog = page.locator('[data-model-dialog][data-mesh-edit]')
   await expect(dialog).toHaveAttribute('data-mesh-edit', 'edgeSlide')
   await expect(dialog).toHaveAttribute('data-status', 'ready')
   await press('Escape')
@@ -2942,7 +2978,7 @@ test('M16 box-select two solids and translate all vertices in one transaction', 
   await press('a')
   await expect(page.locator('.cs-selection-count')).toHaveText('16')
   await press('g')
-  const gesture = page.locator('dialog[data-gesture=G]')
+  const gesture = page.locator('[data-model-dialog][data-gesture=G]')
   await expect(gesture).toBeVisible()
   for (const key of 'z0.2') await press(key)
   await expect(gesture).toHaveAttribute('data-status', 'ready')
@@ -2974,7 +3010,9 @@ test('M17 multi-object subdivision, cancellation and F9 preserve one undo step p
 }) => {
   const {press, initial} = await selectTwoSolids(page)
   const count = page.locator('.cs-selection-count')
-  const dialog = page.locator('dialog[data-mesh-edit=subdivideEdges]')
+  const dialog = page.locator(
+    '[data-model-dialog][data-mesh-edit=subdivideEdges]',
+  )
   const openSubdivision = async () => {
     await press('F3')
     await page.locator('[data-command-menu] input').fill('mesh.subdivideEdges')
@@ -2986,10 +3024,12 @@ test('M17 multi-object subdivision, cancellation and F9 preserve one undo step p
   await press('a')
   await expect(count).toHaveText('24')
   await press('g')
-  await expect(page.locator('dialog[data-gesture=G]')).toBeVisible()
+  await expect(
+    page.locator('[data-model-dialog][data-gesture=G]'),
+  ).toBeVisible()
   await press('g')
   await expect(
-    page.locator('dialog[data-mesh-edit=edgeSlide]'),
+    page.locator('[data-model-dialog][data-mesh-edit=edgeSlide]'),
   ).toHaveAttribute('data-mesh-targets', '2')
   await press('Escape')
   await expect(count).toHaveText('24')
@@ -3031,7 +3071,7 @@ test('M17 rejected grouped deletion leaves both documents and the selection inta
   const count = page.locator('.cs-selection-count')
   await expect(count).toHaveText('12')
   await press('Delete')
-  const dialog = page.locator('dialog[data-mesh-edit=deleteFaces]')
+  const dialog = page.locator('[data-model-dialog][data-mesh-edit=deleteFaces]')
   await expect(dialog).toHaveAttribute('data-mesh-targets', '2')
   await expect(dialog).toHaveAttribute('data-status', 'invalid')
   await press('Enter')
@@ -3052,7 +3092,7 @@ test('M17 extrudes the visible faces of two solids with one depth and one undo',
   const count = page.locator('.cs-selection-count')
   await expect(count).toHaveText('2')
   await press('e')
-  const dialog = page.locator('dialog[data-gesture=E]')
+  const dialog = page.locator('[data-model-dialog][data-gesture=E]')
   await expect(dialog).toHaveAttribute('data-mesh-targets', '2')
   for (const key of '0.2') await press(key)
   await expect(dialog).toHaveAttribute('data-status', 'ready')
@@ -3073,7 +3113,7 @@ test('M17 extrudes the visible faces of two solids with one depth and one undo',
 async function editFront(page: Page) {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await add(page).click()
+  await add(page)
   await expect(width(page)).toHaveValue('1 m')
   const mode = page.locator('[data-solid-tools] [aria-keyshortcuts="3"]')
   await page.locator('[data-solid-tools] [aria-keyshortcuts="Tab"]').click()
@@ -3092,7 +3132,7 @@ test('M18 continue from generated caps through scale, inset, undo and redo', asy
   const run = async (key: string, digits: string) => {
     await press(key)
     const dialog = page.locator(
-      'dialog[data-gesture=' + key.toUpperCase() + ']',
+      '[data-model-dialog][data-gesture=' + key.toUpperCase() + ']',
     )
     await expect(dialog).toBeVisible()
     await page.keyboard.type(digits)
@@ -3135,7 +3175,7 @@ test('M19 join, edit and separate two loose parts with one undo per command', as
     )
   await press('Tab')
   await press('Control+j')
-  const join = page.locator('dialog[data-mesh-objects=join]')
+  const join = page.locator('[data-model-dialog][data-mesh-objects=join]')
   await expect(join).toBeVisible()
   await join.locator('[data-primary]').click()
   await expect(join).toHaveCount(0)
@@ -3235,7 +3275,7 @@ test('M20 grouped F9 updates both extrusions in place and undoes the adjustment 
   await expect(count).toHaveText('2')
   await press('e')
   await page.keyboard.type('0.2')
-  const dialog = page.locator('dialog[data-gesture=E]')
+  const dialog = page.locator('[data-model-dialog][data-gesture=E]')
   await expect(dialog).toHaveAttribute('data-status', 'ready')
   await press('Enter')
   await expect(dialog).toHaveCount(0)
@@ -3286,13 +3326,13 @@ test('M19 cut across two solids by stroke and by plane with atomic undo', async 
     ).toHaveAttribute('aria-pressed', 'true')
   }
   await press('k')
-  const knife = page.locator('dialog[data-operation=knife]')
+  const knife = page.locator('[data-model-dialog][data-operation=knife]')
   await expect(knife).toBeVisible()
   await page.mouse.click(590, 490)
   await page.mouse.click(850, 511)
   await check(knife, {kind: 'meshEdit', op: 'knife'})
   await press('Shift+k')
-  const plane = page.locator('dialog[data-gesture=K]')
+  const plane = page.locator('[data-model-dialog][data-gesture=K]')
   await expect(plane).toHaveAttribute('data-mesh-targets', '2')
   await page.keyboard.type('y0.3')
   await check(plane, {kind: 'planeCut', axis: 'Y'})
@@ -3318,7 +3358,7 @@ test('M21 Shift+D drags a face, cancels, then keeps a movable copy and its modif
   const count = await editFront(page)
   const press = (key: string) => page.keyboard.press(key)
   const before = await saved(page)
-  const duplicate = page.locator('dialog[data-duplicate]')
+  const duplicate = page.locator('[data-model-dialog][data-duplicate]')
   await press('Shift+d')
   await expect(duplicate).toBeVisible()
   await page.mouse.move(898, 480, {steps: 3})
@@ -3374,7 +3414,7 @@ for (const [mode, amount] of [
       await press(mode)
       await press('a')
       await expect(count).toHaveText(String(amount))
-      const gesture = page.locator('dialog[data-gesture=G]')
+      const gesture = page.locator('[data-model-dialog][data-gesture=G]')
       for (const [key, value] of [
         ['Shift+d', 'x2'],
         ['g', 'z1'],
@@ -3399,7 +3439,7 @@ for (const [mode, amount] of [
       await expect(split).toHaveCount(0)
       expect(await saved(page)).toBe(moved)
       await press('x')
-      const remove = page.locator('dialog[data-mesh-edit]')
+      const remove = page.locator('[data-model-dialog][data-mesh-edit]')
       await expect(remove).toHaveAttribute('data-status', 'ready')
       await press('Enter')
       await expect(remove).toHaveCount(0)
@@ -3425,7 +3465,7 @@ test('M22 join, reload and separate restore both original editable modifier stac
   await expect(page.locator('.cs-selection-count')).toHaveText('2')
   await press('e')
   await page.keyboard.type('0.15')
-  const extrude = page.locator('dialog[data-gesture=E]')
+  const extrude = page.locator('[data-model-dialog][data-gesture=E]')
   await expect(extrude).toHaveAttribute('data-status', 'ready')
   await press('Enter')
   await expect(extrude).toHaveCount(0)
@@ -3448,7 +3488,7 @@ test('M22 join, reload and separate restore both original editable modifier stac
   ).toBe(true)
   await press('Tab')
   await press('Control+j')
-  const join = page.locator('dialog[data-mesh-objects=join]')
+  const join = page.locator('[data-model-dialog][data-mesh-objects=join]')
   await join.locator('[data-primary]').click()
   await expect(join).toHaveCount(0)
   await expect.poll(documents).toHaveLength(1)
@@ -3466,7 +3506,9 @@ test('M22 join, reload and separate restore both original editable modifier stac
   ).toHaveAttribute('aria-pressed', 'true')
   await press('a')
   await press('p')
-  const separate = page.locator('dialog[data-mesh-objects=separate]')
+  const separate = page.locator(
+    '[data-model-dialog][data-mesh-objects=separate]',
+  )
   await separate.getByRole('button', {name: 'By loose parts'}).click()
   await expect(separate).toHaveCount(0)
   await expect.poll(documents).toEqual(before)
@@ -3474,4 +3516,99 @@ test('M22 join, reload and separate restore both original editable modifier stac
   await expect.poll(documents).toEqual(joined)
   await page.evaluate(() => window.takeoverHost.api.history.redo())
   await expect.poll(documents).toEqual(before)
+})
+
+test('modeling controls follow the Studio theme and fit the narrow inspector', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 980, height: 740})
+  await open(page)
+  await add(page)
+  await expect(width(page)).toHaveValue('1 m')
+  const before = await saved(page)
+  await action(page, 'Select face').click()
+  await page.mouse.click(490, 410)
+  const inspector = page.locator('.cs-model-inspector')
+  const thickness = inspector.locator('input[name=thickness]')
+  await expect(thickness).toHaveValue('0.1')
+  expect((await thickness.boundingBox())!.width).toBeGreaterThanOrEqual(60)
+  expect(
+    await inspector.evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true)
+  const active = inspector.locator('.cs-model-modes [aria-pressed=true]')
+  const toolbar = page.locator('[data-solid-tools] [aria-keyshortcuts="3"]')
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((theme) => {
+      document.documentElement.dataset.theme = theme
+    }, theme)
+    await expect(inspector).toHaveCSS('color-scheme', theme)
+    await expect(active).toHaveCSS(
+      'background-color',
+      await toolbar.evaluate((el) => getComputedStyle(el).backgroundColor),
+    )
+  }
+  await page.keyboard.press('F3')
+  const search = page.locator('[data-command-menu=search]')
+  await expect(search.getByRole('combobox')).toBeFocused()
+  await expect(search.locator('[aria-selected=true]')).toHaveCSS(
+    'color',
+    await toolbar.evaluate((el) => getComputedStyle(el).color),
+  )
+  await page.keyboard.press('Escape')
+  await expect(search).toHaveCount(0)
+  expect(await saved(page)).toEqual(before)
+})
+
+test('grouped creation, nested Escape and the contextual face tools preserve the draft boundary', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  const initial = await saved(page)
+  const addMenu = page.locator('[data-tool-menu=add]')
+  await addMenu.press('ArrowDown')
+  const menu = page.locator('[data-tool-menu-content=add]')
+  await expect(
+    menu.getByRole('group', {name: 'Scene objects'}).getByRole('menuitem'),
+  ).toHaveCount(4)
+  await expect(
+    menu.getByRole('group', {name: 'Modeling'}).getByRole('menuitem'),
+  ).toHaveCount(3)
+  await menu.getByRole('menuitem', {name: 'Create primitive'}).click()
+  const draft = page.locator('[data-primitive-creation]')
+  await draft.locator('[data-primitive-kind]').click()
+  await expect(page.getByRole('listbox')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('listbox')).toBeHidden()
+  await expect(draft).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(draft).toHaveCount(0)
+  expect(await saved(page)).toEqual(initial)
+  await add(page)
+  await expect(width(page)).toHaveValue('1 m')
+  await addMenu.click()
+  await expect(menu.locator('[data-command="opening.door"]')).toBeVisible()
+  await expect(menu.locator('[data-command="tools.import"]')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.locator('[data-tool-menu=modeling]').click()
+  await page.locator('[data-submenu=pattern]').hover()
+  await page.locator('[data-command="pattern.linearArray"]').click()
+  const pattern = page.locator('[data-operator-form=pattern]')
+  await expect(pattern).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(pattern).toHaveCount(0)
+  const before = await saved(page)
+  await page.locator('[data-solid-tools] [aria-keyshortcuts="Tab"]').click()
+  await page.mouse.click(720, 500)
+  const extrude = page.locator('[data-quick-tool="mesh.extrude"]')
+  await extrude.click()
+  await expect(page.locator('[data-gesture=E]')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(extrude).toBeVisible()
+  await page.locator('[data-tool-menu=edit]').click()
+  await expect(page.locator('[data-tool-menu-content=edit]')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('[data-tool-menu-content=edit]')).toHaveCount(0)
+  await expect(extrude).toBeVisible()
+  expect(await saved(page)).toEqual(before)
 })

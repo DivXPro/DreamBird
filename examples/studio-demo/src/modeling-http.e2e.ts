@@ -53,9 +53,8 @@ test('M4 UI, JS and HTTP produce equivalent native models and reject stale or re
   const before = await page.evaluate(() =>
     window.takeoverHost.api.scene.getSnapshot(),
   )
-  await page
-    .getByRole('button', {name: 'Add parametric box', exact: true})
-    .click()
+  await page.locator('[data-tool-menu=add]').click()
+  await page.locator('[data-command="add.box"]').click()
   const width = page.locator('input[name=width]')
   await expect(width).toHaveValue('1 m')
   const beforeEdit = await page.evaluate(() =>

@@ -1,7 +1,8 @@
-import {cancelOnRightClick} from './modalInput'
+import {ModelDialog} from '../ui/dialog'
+import {Button, Input} from '../ui/controls'
+import {Select, SelectItem} from '../ui/select'
 import {snapTargets, snapGeometry} from './snap'
 import React, {useLayoutEffect, useRef, useState} from 'react'
-import {createPortal} from 'react-dom'
 import {useT} from '@dreamerbird/studio/i18n'
 import {
   box,
@@ -47,7 +48,6 @@ export function Sketch({
   close: () => void
 }) {
   const t = useT()
-  const dialog = useRef<HTMLDialogElement>(null)
   const svg = useRef<SVGSVGElement>(null)
   const drag = useRef<{
     index: number
@@ -143,11 +143,6 @@ export function Sketch({
       : {x: 300 + p.x * scale, y: 180 + p.z * scale}
   const x = (p: Point) => project(p).x
   const y = (p: Point) => project(p).y
-  useLayoutEffect(() => {
-    const el = dialog.current!
-    el.showModal()
-    return () => el.close()
-  }, [])
   const change = (next: Point[], index: number | null = null) => {
     setHistory((old) => [...old.slice(-49), points])
     select(index)
@@ -243,9 +238,8 @@ export function Sketch({
       : []
   const coords = (vertices: {x: number; y: number}[]) =>
     vertices.map((p) => p.x + ',' + p.y).join(' ')
-  return createPortal(
-    <dialog
-      ref={dialog}
+  return (
+    <ModelDialog
       className="cs-sketch"
       data-viewport={projection ? true : undefined}
       style={
@@ -259,9 +253,7 @@ export function Sketch({
           : undefined
       }
       aria-label={t('pg.modeling.draw')}
-      onContextMenu={cancelOnRightClick}
-      onCancel={(e) => {
-        e.preventDefault()
+      onDismiss={() => {
         if (!busy) close()
       }}
       onKeyDown={(e) => {
@@ -286,7 +278,7 @@ export function Sketch({
           <strong>{t('pg.modeling.draw')}</strong>
           <span>{inScene ? t('pg.modeling.plane') : 'XZ'} · 0.25 m</span>
           {camera && canvas && (
-            <button
+            <Button
               className="cs-ui-button"
               disabled={busy || points.length > 0}
               onClick={() => {
@@ -296,11 +288,11 @@ export function Sketch({
               }}
             >
               {t(inScene ? 'pg.modeling.top' : 'pg.modeling.viewport')}
-            </button>
+            </Button>
           )}
           {!initial &&
             [true, false].map((rect) => (
-              <button
+              <Button
                 key={String(rect)}
                 className="cs-ui-button"
                 disabled={busy}
@@ -316,12 +308,12 @@ export function Sketch({
                 }}
               >
                 {t(rect ? 'pg.modeling.rectangle' : 'pg.modeling.profile')}
-              </button>
+              </Button>
             ))}
         </header>
         {projection && (
           <div className="cs-plane">
-            <button
+            <Button
               type="button"
               className="cs-ui-button"
               aria-pressed={magnet}
@@ -331,14 +323,14 @@ export function Sketch({
               }}
             >
               {t('pg.modeling.snap')}
-            </button>
-            <select
+            </Button>
+            <Select
               className="cs-ui-input"
               disabled={busy || points.length > 0}
               aria-label={t('pg.modeling.plane')}
               value={mode}
-              onChange={(e) => {
-                setMode(e.target.value)
+              onValueChange={(nextValue) => {
+                setMode(nextValue)
                 setPicked(undefined)
                 setHistory([])
                 setHover(undefined)
@@ -346,16 +338,18 @@ export function Sketch({
               }}
             >
               {['XZ', 'XY', 'YZ'].map((a) => (
-                <option key={a}>{a}</option>
+                <SelectItem key={a} value={a}>
+                  {a}
+                </SelectItem>
               ))}
-              <option value="custom">{t('pg.modeling.normal')}</option>
-              <option value="pick">{t('pg.modeling.pickPlane')}</option>
-            </select>
+              <SelectItem value="custom">{t('pg.modeling.normal')}</SelectItem>
+              <SelectItem value="pick">{t('pg.modeling.pickPlane')}</SelectItem>
+            </Select>
             {mode === 'custom' &&
               normal.map((v, i) => (
                 <label key={i}>
                   {'XYZ'[i]}{' '}
-                  <input
+                  <Input
                     disabled={busy || points.length > 0}
                     type="number"
                     className="cs-ui-input"
@@ -372,7 +366,7 @@ export function Sketch({
             {mode !== 'pick' ? (
               <label>
                 {t('pg.modeling.offset')}{' '}
-                <input
+                <Input
                   className="cs-ui-input"
                   type="number"
                   step={0.1}
@@ -383,13 +377,13 @@ export function Sketch({
                 m
               </label>
             ) : picked ? (
-              <button
+              <Button
                 className="cs-ui-button"
                 disabled={busy || points.length > 0}
                 onClick={() => setPicked(undefined)}
               >
                 {t('pg.modeling.pickPlane')}
-              </button>
+              </Button>
             ) : (
               <span>{t('pg.modeling.pickHint')}</span>
             )}
@@ -644,24 +638,24 @@ export function Sketch({
       </svg>
       <div className="cs-sketch-base">
         <div className="cs-sketch-tools">
-          <button
+          <Button
             className="cs-ui-button"
             disabled={busy || !history.length}
             onClick={undo}
           >
             {t('pg.modeling.undo')}
-          </button>
-          <button
+          </Button>
+          <Button
             className="cs-ui-button"
             disabled={busy || selected === null}
             onClick={remove}
           >
             {t('pg.modeling.remove')}
-          </button>
+          </Button>
           <span>{hover ? `X ${hover.x} · Z ${hover.z} m` : ''}</span>
           <label>
             {t('pg.modeling.height')}{' '}
-            <input
+            <Input
               className="cs-ui-input"
               disabled={busy}
               type="number"
@@ -686,20 +680,19 @@ export function Sketch({
                 .map((v) => Number(v.toFixed(3)))
                 .join(' × ') + ' m'}
           </span>
-          <button className="cs-ui-button" disabled={busy} onClick={close}>
+          <Button className="cs-ui-button" disabled={busy} onClick={close}>
             {t('pg.modeling.cancel')}
-          </button>
-          <button
+          </Button>
+          <Button
             className="cs-ui-button"
             data-primary
             disabled={busy || !draft}
             onClick={() => void finish()}
           >
             {t('pg.modeling.extrude')}
-          </button>
+          </Button>
         </footer>
       </div>
-    </dialog>,
-    document.body,
+    </ModelDialog>
   )
 }

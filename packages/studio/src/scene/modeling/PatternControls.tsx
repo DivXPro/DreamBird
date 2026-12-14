@@ -1,3 +1,5 @@
+import {Button, Input, Checkbox} from '../ui/controls'
+import {Select, SelectItem} from '../ui/select'
 import React from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
 import {tiltAxes, type Axis} from './document'
@@ -61,15 +63,15 @@ export function PatternControls({
   return (
     <>
       {choices.length > 1 && (
-        <select
+        <Select
           name="patternParameter"
           className="cs-ui-input"
           style={{maxWidth: 148}}
           aria-label={label('parameters')}
           disabled={busy}
           value={parameter}
-          onChange={(e) => {
-            const next = e.target.value as Parameter
+          onValueChange={(nextValue) => {
+            const next = nextValue as Parameter
             const level = parameter === 'custom' ? section : index
             select({
               parameter: next,
@@ -80,78 +82,81 @@ export function PatternControls({
           }}
         >
           {choices.map((p) => (
-            <option key={p} value={p}>
+            <SelectItem key={p} value={p}>
               {title(p)}
-            </option>
+            </SelectItem>
           ))}
-        </select>
+        </Select>
       )}
       {'axis' in step && (
         <label>
           {label('axis')}{' '}
-          <select
+          <Select
             className="cs-ui-input"
             aria-label={label('axis')}
             disabled={busy}
             value={step.axis}
-            onChange={(e) => commit({...step, axis: e.target.value as Axis})}
+            onValueChange={(nextValue) =>
+              commit({...step, axis: nextValue as Axis})
+            }
           >
             {axes.map((a) => (
-              <option key={a}>{a}</option>
+              <SelectItem key={a} value={a}>
+                {a}
+              </SelectItem>
             ))}
-          </select>
+          </Select>
         </label>
       )}
       {step.kind === 'mirror' && (
         <label>
-          <input
-            type="checkbox"
+          <Checkbox
             disabled={busy}
             checked={step.keep}
-            onChange={(e) => commit({...step, keep: e.target.checked})}
+            onCheckedChange={(isChecked) => commit({...step, keep: isChecked})}
           />
           {label('keep')}
         </label>
       )}
       {parameter === 'custom' && step.kind === 'loft' && (
-        <select
+        <Select
           className="cs-ui-input"
           aria-label={label('section')}
           value={section}
           disabled={busy}
-          onChange={(e) =>
-            select({...selection, index: 0, section: Number(e.target.value)})
+          onValueChange={(nextValue) =>
+            select({...selection, index: 0, section: Number(nextValue)})
           }
         >
           {step.levels.map((_, i) => (
-            <option key={i} value={i}>
+            <SelectItem key={i} value={i}>
               {label('section')} #{i + 1}
-            </option>
+            </SelectItem>
           ))}
-        </select>
+        </Select>
       )}
       {(handles.length > 1 || sectionControl || parameter === 'pathPoints') && (
-        <select
+        <Select
           className="cs-ui-input"
           aria-label={label(numbered)}
           value={index}
           disabled={busy}
-          onChange={(e) =>
-            select({...selection, index: Number(e.target.value)})
+          onValueChange={(nextValue) =>
+            select({...selection, index: Number(nextValue)})
           }
         >
           {handles.map((_, i) => (
-            <option key={i} value={i}>
+            <SelectItem key={i} value={i}>
               #{parameter === 'weight' ? i : i + 1}
-            </option>
+            </SelectItem>
           ))}
-        </select>
+        </Select>
       )}
       {position &&
         axes.map(
           (a) =>
             (parameter !== 'custom' || a !== 'Y') && (
-              <button
+              <Button
                 type="button"
                 className="cs-ui-button"
                 key={a}
@@ -160,7 +165,7 @@ export function PatternControls({
                 onClick={() => select({...selection, axis: a})}
               >
                 {a}
-              </button>
+              </Button>
             ),
         )}
       <span data-control-value style={{minWidth: 'max-content'}}>
@@ -178,7 +183,7 @@ export function PatternControls({
             commit(active.change(field.valueAsNumber))
         }}
       >
-        <input
+        <Input
           key={[parameter, section, index, axis, active.value].join('/')}
           name="patternValue"
           type="number"
@@ -190,14 +195,14 @@ export function PatternControls({
           disabled={busy}
           defaultValue={active.value}
         />
-        <button
+        <Button
           type="submit"
           className="cs-ui-button"
           data-primary
           disabled={busy}
         >
           {label('apply')}
-        </button>
+        </Button>
       </form>
     </>
   )

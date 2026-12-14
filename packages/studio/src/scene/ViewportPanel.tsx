@@ -1,3 +1,6 @@
+import {Button, Input, Checkbox} from './ui/controls'
+import {Select, SelectItem} from './ui/select'
+import {Magnet, SlidersHorizontal} from '@phosphor-icons/react'
 import React, {useEffect, useState} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
 import {
@@ -23,13 +26,7 @@ export function ViewportPanel({
   const [open, setOpen] = useState(false)
   useEffect(() => {
     const keydown = (e: KeyboardEvent) => {
-      if (
-        e.repeat ||
-        transforming ||
-        grabInProgress() ||
-        document.querySelector('dialog[open]')
-      )
-        return
+      if (e.repeat || transforming || grabInProgress()) return
       const chord = viewportChord(e)
       if (chord === 'N') {
         e.preventDefault()
@@ -51,53 +48,60 @@ export function ViewportPanel({
   }
   const label = (key: string) => t(`pg.viewport.${key}`)
   const option = (key: string) => (
-    <option key={key} value={key}>
+    <SelectItem key={key} value={key}>
       {label(key)}
-    </option>
+    </SelectItem>
   )
   const pivot = (
-    <select
+    <Select
       aria-label={label('pivot')}
+      title={label('pivot') + ' · ' + label(settings.pivot)}
       value={settings.pivot}
-      onChange={(event) =>
-        patch({pivot: event.target.value as typeof settings.pivot})
+      onValueChange={(nextValue) =>
+        patch({pivot: nextValue as typeof settings.pivot})
       }
     >
       {['median', 'active', 'cursor', 'individual'].map(option)}
-    </select>
+    </Select>
   )
   const orientation = (
-    <select
+    <Select
       aria-label={label('orientation')}
+      title={label('orientation') + ' · ' + label(settings.orientation)}
       value={settings.orientation}
-      onChange={(event) =>
-        patch({orientation: event.target.value as typeof settings.orientation})
+      onValueChange={(nextValue) =>
+        patch({orientation: nextValue as typeof settings.orientation})
       }
     >
       {['global', 'local'].map(option)}
-    </select>
+    </Select>
   )
   return (
     <>
-      <button
+      <Button
         type="button"
         className="cs-viewport-panel-toggle"
         aria-label={label('toggle')}
+        aria-keyshortcuts="N"
+        title={label('toggle') + ' · N'}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        N
-      </button>
+        <SlidersHorizontal size={17} aria-hidden />
+      </Button>
       <div className="cs-viewport-settings-strip">
         {pivot}
         {orientation}
-        <button
+        <Button
           type="button"
+          aria-label={label('snap')}
+          title={label('snap') + ' · Shift+Tab'}
+          aria-keyshortcuts="Shift+Tab"
           aria-pressed={settings.snap}
           onClick={() => patch({snap: !settings.snap})}
         >
-          {label('snap')}
-        </button>
+          <Magnet size={16} aria-hidden />
+        </Button>
       </div>
       {open && (
         <aside className="cs-viewport-panel" aria-label={label('settings')}>
@@ -111,33 +115,32 @@ export function ViewportPanel({
             {orientation}
           </label>
           <label className="cs-viewport-check">
-            <input
-              type="checkbox"
+            <Checkbox
               checked={settings.snap}
-              onChange={(e) => patch({snap: e.target.checked})}
+              onCheckedChange={(isChecked) => patch({snap: isChecked})}
             />
             {label('snap')}
           </label>
           <label>
             {label('snapTarget')}
-            <select
+            <Select
               value={settings.snapTarget}
-              onChange={(e) =>
+              onValueChange={(nextValue) =>
                 patch({
-                  snapTarget: e.target.value as typeof settings.snapTarget,
+                  snapTarget: nextValue as typeof settings.snapTarget,
                 })
               }
             >
               {(['increment', 'vertex', 'edge', 'face'] as const).map((v) => (
-                <option key={v} value={v}>
+                <SelectItem key={v} value={v}>
                   {label(v)}
-                </option>
+                </SelectItem>
               ))}
-            </select>
+            </Select>
           </label>
           <label>
             {label('step')}
-            <input
+            <Input
               type="number"
               min="0.001"
               step="any"
@@ -152,7 +155,7 @@ export function ViewportPanel({
           {(['X', 'Y', 'Z'] as const).map((axis, index) => (
             <label key={axis}>
               {axis}
-              <input
+              <Input
                 aria-label={`${label('cursorWorld')} ${axis}`}
                 type="number"
                 step="any"
@@ -170,9 +173,9 @@ export function ViewportPanel({
               />
             </label>
           ))}
-          <button type="button" onClick={() => patch({cursor: [0, 0, 0]})}>
+          <Button type="button" onClick={() => patch({cursor: [0, 0, 0]})}>
             {label('resetCursor')}
-          </button>
+          </Button>
           <small>{label('placeCursor')}</small>
         </aside>
       )}

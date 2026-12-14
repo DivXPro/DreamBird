@@ -80,6 +80,7 @@
     "three": ">=0.185"
   },
   "dependencies": {
+    "@base-ui/react": "^1.9.0",
     "@dreamerbird/dataverse": "workspace:*",
     "@dreamerbird/r3f": "workspace:*",
     "@dreamerbird/react": "workspace:*",
@@ -88,7 +89,6 @@
     "@gltf-transform/extensions": "^4.0.0",
     "@gltf-transform/functions": "^4.0.0",
     "@phosphor-icons/react": "^2.1.10",
-    "@radix-ui/react-select": "^2.4.4",
     "@react-three/drei": "^10.7.8",
     "draco3dgltf": "^1.5.7",
     "immer": "9.0.6",

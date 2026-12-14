@@ -88,6 +88,7 @@ export const constraintModes = [
 export type Create = (kind: CreationTool, initialKind?: PrimitiveKind) => void
 export type Action = Descriptor & {
   run: () => void
+  toolGroup?: ToolRequest['group']
   gesture?: Tool
   active?: boolean
 }
@@ -335,7 +336,12 @@ export function toolActions(
 ): Action[] {
   const actions: Action[] = []
   function add(id: string, title: string, request: ToolRequest) {
-    actions.push({id, label: title, run: () => open(request)})
+    actions.push({
+      id,
+      label: title,
+      toolGroup: request.group,
+      run: () => open(request),
+    })
   }
   add('tools.geometry', label('recipeReport') + ' · ' + label('recipeOutput'), {
     group: 'geometry',

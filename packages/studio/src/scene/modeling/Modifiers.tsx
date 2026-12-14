@@ -1,3 +1,17 @@
+import {Button, Input, Checkbox, Disclosure} from '../ui/controls'
+import {Select, SelectItem} from '../ui/select'
+import {
+  Eye,
+  Crosshair,
+  ArrowsOutCardinal,
+  PencilSimple,
+  ArrowSquareOut,
+  ArrowUp,
+  ArrowDown,
+  Trash,
+  Shapes,
+  SlidersHorizontal,
+} from '@phosphor-icons/react'
 import {meshReferences, applyMeshStep, type MeshStep} from './meshStep'
 import {operationGroup, quickKinds} from './modifierTools'
 import {hasRoom, operator, toolsFor} from './operators'
@@ -10,7 +24,6 @@ import type {SolidController} from './commands'
 import {ModifierEditor} from './ModifierEditor'
 import React, {useState} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
-import {DetailPanelButton as Button} from '../../runtime'
 import {
   appendEffect,
   booleanOps,
@@ -41,16 +54,6 @@ const row: React.CSSProperties = {
   gap: 4,
   padding: '4px 8px',
 }
-const field: React.CSSProperties = {
-  flex: 1,
-  minWidth: 0,
-  width: '100%',
-  color: 'inherit',
-  background: 'var(--theatre-ui-hover,#343637)',
-  borderRadius: 4,
-  border: '1px solid #8884',
-  padding: 4,
-}
 
 export function TopologyEdit({
   picking,
@@ -72,7 +75,7 @@ export function TopologyEdit({
   const [segments, setSegments] = useState('4')
   if (!picking) return null
   const hint = (
-    <div style={{padding: '4px 8px', opacity: 0.8}}>
+    <div className="cs-model-hint">
       <div>
         {t('pg.modeling.multi')} · {picking.count ?? 0}
       </div>
@@ -96,10 +99,10 @@ export function TopologyEdit({
     value: string,
     update: (v: string) => void,
   ) => (
-    <label style={{...row, flex: 1, minWidth: 0, padding: 0}}>
+    <label className="cs-model-measure">
       {t('pg.modeling.' + label)}
-      <input
-        style={field}
+      <Input
+        className="cs-ui-input cs-model-field"
         type="number"
         min="0"
         step="0.01"
@@ -116,11 +119,11 @@ export function TopologyEdit({
       {hint}
       {picking.mode === 'face' && (
         <>
-          <div style={row}>
+          <div className="cs-model-row cs-topology-row">
             {measure('inset', inset, setInset)}
             {measure('raise', depth, setDepth)}
           </div>
-          <div style={row}>
+          <div className="cs-model-row cs-topology-row">
             <Button
               {...command('E')}
               type="button"
@@ -143,7 +146,7 @@ export function TopologyEdit({
         </>
       )}
       {single && picking.mode === 'face' && (
-        <div style={row}>
+        <div className="cs-model-row cs-topology-row">
           {measure('thickness', thickness, setThickness)}
           <Button
             {...command('H')}
@@ -158,13 +161,13 @@ export function TopologyEdit({
         </div>
       )}
       {picking.mode === 'edge' && (
-        <div style={row}>
+        <div className="cs-model-row cs-topology-row">
           {measure('radius', radius, setRadius)}
-          <label style={{...row, flex: 1, minWidth: 0, padding: 0}}>
+          <label className="cs-model-measure">
             {t('pg.modeling.segments')}
-            <input
+            <Input
               name="segments"
-              style={field}
+              className="cs-ui-input cs-model-field"
               type="number"
               min={1}
               max={16}
@@ -199,7 +202,7 @@ export function TopologyEdit({
         </div>
       )}
       {picking.mode === 'edge' && (
-        <div style={row}>
+        <div className="cs-model-row cs-topology-row">
           {measure('edgeWidth', width, setWidth)}
           <Button
             {...command('V')}
@@ -216,13 +219,13 @@ export function TopologyEdit({
         </div>
       )}
       {single && picking.mode === 'edge' && (
-        <div style={row}>
-          <label style={{...row, flex: 1, minWidth: 0, padding: 0}}>
+        <div className="cs-model-row cs-topology-row">
+          <label className="cs-model-measure">
             {t('pg.modeling.cutPosition')}
-            <input
+            <Input
               name="cutPosition"
               type="number"
-              style={field}
+              className="cs-ui-input cs-model-field"
               min={1}
               max={99}
               step={1}
@@ -246,7 +249,7 @@ export function TopologyEdit({
         </div>
       )}
       {parts.length === 2 && picking.mode === 'vertex' && (
-        <div style={row}>
+        <div className="cs-model-row cs-topology-row">
           <Button
             {...command('J')}
             type="button"
@@ -258,7 +261,7 @@ export function TopologyEdit({
         </div>
       )}
       {parts.length === 2 && picking.mode === 'face' && (
-        <div style={row}>
+        <div className="cs-model-row cs-topology-row">
           <Button
             {...command('F')}
             type="button"
@@ -269,16 +272,16 @@ export function TopologyEdit({
           </Button>
         </div>
       )}
-      <div style={row}>
+      <div className="cs-model-row cs-topology-row">
         {['X', 'Y', 'Z'].map((axis, i) => (
           <label key={axis} style={{...row, flex: 1, minWidth: 0, padding: 0}}>
             {axis}
-            <input
+            <Input
               aria-label={'Δ' + axis}
               type="number"
               step="0.01"
               disabled={disabled}
-              style={field}
+              className="cs-ui-input cs-model-field"
               value={delta[i]}
               onChange={(e) =>
                 setDelta(delta.map((v, j) => (i === j ? e.target.value : v)))
@@ -288,7 +291,7 @@ export function TopologyEdit({
         ))}{' '}
         m
       </div>
-      <div style={row}>
+      <div className="cs-model-row cs-topology-row">
         <Button
           {...command('G')}
           type="button"
@@ -356,12 +359,13 @@ export function Modifiers({
   }
   return (
     <>
-      <div style={row}>
+      <div className="cs-model-row cs-model-editors">
         <Button
           type="button"
           disabled={readOnly || (shape.effects?.length ?? 0) >= maxEffects}
           onClick={() => setEditor(editor === 'new' ? undefined : 'new')}
         >
+          <Shapes size={16} aria-hidden />
           {t('pg.modeling.generator')}
         </Button>
         <Button
@@ -369,6 +373,7 @@ export function Modifiers({
           disabled={readOnly || (shape.effects?.length ?? 0) >= maxEffects}
           onClick={() => setEditor(editor === 'recipe' ? undefined : 'recipe')}
         >
+          <SlidersHorizontal size={16} aria-hidden />
           {t('pg.modeling.recipe')}
         </Button>
       </div>
@@ -467,7 +472,7 @@ export function Modifiers({
             return (
               <div
                 key={m.id}
-                style={{...row, flexWrap: 'wrap'}}
+                className="cs-modifier-step"
                 data-modifier={m.id}
                 data-current={
                   editor === m.id || activeId === m.id ? '' : undefined
@@ -488,8 +493,7 @@ export function Modifiers({
                     gap: 4,
                   }}
                 >
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     aria-label={
                       m.kind === 'rectOpening'
                         ? t('pg.modeling.stack') + ' #' + m.id.slice(7)
@@ -502,45 +506,45 @@ export function Modifiers({
                         ? t('pg.modeling.firstOnly')
                         : undefined
                     }
-                    onChange={() => action('toggle')}
+                    onCheckedChange={() => action('toggle')}
                   />
                   {label}
                 </label>
-                <button
+                <Button
                   type="button"
-                  style={{...field, flex: '0 0 26px'}}
+                  className="cs-modifier-action"
                   title={t('pg.modeling.previewStep')}
                   aria-label={t('pg.modeling.previewStep') + ' ' + label}
                   disabled={readOnly}
                   onClick={() => inspect(m.id, false)}
                 >
-                  ◉
-                </button>
+                  <Eye size={15} aria-hidden />
+                </Button>
                 {'anchors' in m &&
                   !(m.kind === 'meshEdit' && m.op === 'knife') && (
-                    <button
+                    <Button
                       type="button"
-                      style={{...field, flex: '0 0 26px'}}
+                      className="cs-modifier-action"
                       title={t('pg.modeling.reselect')}
                       aria-label={t('pg.modeling.reselect') + ' ' + label}
                       disabled={readOnly}
                       onClick={() => inspect(m.id, true)}
                     >
-                      ◎
-                    </button>
+                      <Crosshair size={15} aria-hidden />
+                    </Button>
                   )}
                 {(patternKinds.some((k) => k === m.kind) ||
                   (m.kind === 'operation' && operationGroup(m.op))) && (
-                  <button
+                  <Button
                     type="button"
-                    style={{...field, flex: '0 0 26px'}}
+                    className="cs-modifier-action"
                     aria-label={t('pg.modeling.dragModifier') + ' ' + label}
                     title={t('pg.modeling.dragModifier')}
                     disabled={readOnly || !m.enabled || !!editor}
                     onClick={() => drag(m.id)}
                   >
-                    ✥
-                  </button>
+                    <ArrowsOutCardinal size={15} aria-hidden />
+                  </Button>
                 )}
                 {(quickKinds.includes(m.kind) ||
                   m.kind === 'constraint' ||
@@ -548,9 +552,9 @@ export function Modifiers({
                   (m.kind === 'meshEdit' && m.amount !== undefined) ||
                   m.kind === 'recipe' ||
                   m.kind === 'operation') && (
-                  <button
+                  <Button
                     type="button"
-                    style={{...field, flex: '0 0 26px'}}
+                    className="cs-modifier-action"
                     aria-label={t('pg.modeling.parameters') + ' ' + label}
                     title={t('pg.modeling.parameters')}
                     disabled={
@@ -568,13 +572,13 @@ export function Modifiers({
                         : setEditor(editor === m.id ? undefined : m.id)
                     }
                   >
-                    ✎
-                  </button>
+                    <PencilSimple size={15} aria-hidden />
+                  </Button>
                 )}
                 {m.kind === 'boolean' && m.source && (
-                  <button
+                  <Button
                     type="button"
-                    style={{...field, flex: '0 0 auto', width: 'auto'}}
+                    className="cs-modifier-action"
                     disabled={readOnly}
                     title={t('pg.modeling.freeze')}
                     aria-label={t('pg.modeling.freeze')}
@@ -605,13 +609,13 @@ export function Modifiers({
                       })
                     }}
                   >
-                    ↗
-                  </button>
+                    <ArrowSquareOut size={15} aria-hidden />
+                  </Button>
                 )}
                 {([-1, 1] as const).map((d) => (
-                  <button
+                  <Button
                     type="button"
-                    style={{...field, flex: '0 0 26px'}}
+                    className="cs-modifier-action"
                     key={d}
                     aria-label={
                       t(d < 0 ? 'pg.modeling.earlier' : 'pg.modeling.later') +
@@ -624,21 +628,26 @@ export function Modifiers({
                       group(stack[i + d]) !== group(m) ||
                       !!conflict(d)
                     }
-                    title={conflict(d) ? t('pg.modeling.firstOnly') : undefined}
+                    title={
+                      conflict(d)
+                        ? t('pg.modeling.firstOnly')
+                        : t(d < 0 ? 'pg.modeling.earlier' : 'pg.modeling.later')
+                    }
                     onClick={() => action(d)}
                   >
-                    {d < 0 ? '↑' : '↓'}
-                  </button>
+                    {d < 0 ? <ArrowUp size={15} /> : <ArrowDown size={15} />}
+                  </Button>
                 ))}
-                <button
-                  style={{...field, flex: '0 0 26px'}}
+                <Button
+                  className="cs-modifier-action"
                   type="button"
+                  title={t('pg.modeling.remove')}
                   aria-label={t('pg.modeling.remove') + ' ' + label}
                   disabled={readOnly}
                   onClick={() => action('delete')}
                 >
-                  ×
-                </button>
+                  <Trash size={15} aria-hidden />
+                </Button>
               </div>
             )
           })}
@@ -703,39 +712,29 @@ export function BooleanTools({
           close={() => setBooleanPreview(undefined)}
         />
       )}
-      <details
+      <Disclosure
         data-boolean-tools
-        open={modal || undefined}
-        onToggle={refresh}
-        style={{padding: '6px 0'}}
+        defaultOpen={modal}
+        onOpenChange={refresh}
+        className="cs-model-section"
+        label={t('pg.modeling.boolean')}
       >
-        <summary
-          style={{
-            cursor: 'pointer',
-            display: 'list-item',
-            listStylePosition: 'inside',
-            padding: '6px 8px',
-            background: 'var(--theatre-ui-hover,#343637)',
-          }}
-        >
-          {t('pg.modeling.boolean')}
-        </summary>
         <div style={row}>
-          <select
-            style={field}
+          <Select
+            className="cs-ui-input cs-model-field"
             disabled={readOnly}
             aria-label={t('pg.modeling.operand')}
             value={source}
             onFocus={refresh}
-            onChange={(e) => setSource(e.target.value)}
+            onValueChange={(nextValue) => setSource(nextValue)}
           >
-            <option value="">{t('pg.modeling.operand')}</option>
+            <SelectItem value="">{t('pg.modeling.operand')}</SelectItem>
             {tools.map((b) => (
-              <option key={b.key} value={b.key}>
+              <SelectItem key={b.key} value={b.key}>
                 {b.key}
-              </option>
+              </SelectItem>
             ))}
-          </select>
+          </Select>
         </div>
         {!modal && (
           <BooleanPick
@@ -749,19 +748,19 @@ export function BooleanTools({
           />
         )}
         <div style={row}>
-          <select
+          <Select
             disabled={readOnly}
-            style={field}
+            className="cs-ui-input cs-model-field"
             aria-label={t('pg.modeling.boolean')}
             value={operation}
-            onChange={(e) => setOperation(e.target.value as BooleanOp)}
+            onValueChange={(nextValue) => setOperation(nextValue as BooleanOp)}
           >
             {booleanOps.map((op) => (
-              <option key={op} value={op}>
+              <SelectItem key={op} value={op}>
                 {t('pg.modeling.' + op)}
-              </option>
+              </SelectItem>
             ))}
-          </select>
+          </Select>
           <Button
             type="button"
             disabled={
@@ -786,18 +785,17 @@ export function BooleanTools({
           </Button>
         </div>
         <label style={row}>
-          <input
-            type="checkbox"
+          <Checkbox
             checked={linked}
             disabled={readOnly}
-            onChange={(e) => setLinked(e.target.checked)}
+            onCheckedChange={(isChecked) => setLinked(isChecked)}
           />
           {t('pg.modeling.live')}
         </label>
         <div style={{...row, opacity: 0.75, lineHeight: 1.4}}>
           {t(linked ? 'pg.modeling.liveHint' : 'pg.modeling.snapshot')}
         </div>
-      </details>
+      </Disclosure>
     </>
   )
 }

@@ -6,6 +6,7 @@ import React, {
   useState,
   useSyncExternalStore,
 } from 'react'
+import {Button} from './ui/button'
 import ReactDOM from 'react-dom/client'
 import {getLanguage, onLanguageChange} from '@dreamerbird/studio/i18n'
 import {
@@ -100,7 +101,7 @@ function HostErrorToast({
         {messages[error.source]} ({error.code})
       </strong>
       {error.message}
-      <button
+      <Button
         type="button"
         onClick={onClose}
         style={{
@@ -113,7 +114,7 @@ function HostErrorToast({
         }}
       >
         {messages.close}
-      </button>
+      </Button>
     </div>
   )
 }
@@ -334,9 +335,9 @@ function App({
   if (sceneClosed) {
     return (
       <main className="studio-host-nav__home">
-        <button type="button" onClick={openScene} disabled={opening}>
+        <Button type="button" onClick={openScene} disabled={opening}>
           {opening ? messages.opening : messages.open}
-        </button>
+        </Button>
         {openError && <p role="alert">{openError}</p>}
       </main>
     )

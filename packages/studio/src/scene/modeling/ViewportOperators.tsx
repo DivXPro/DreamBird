@@ -1,7 +1,16 @@
+import {ModelDialog} from '../ui/dialog'
+import {Button, Input} from '../ui/controls'
+import {groupIcons} from './toolIcons'
 import {grabInProgress} from '../modalGrab'
-import React, {useLayoutEffect, useRef, useState} from 'react'
+import React, {useLayoutEffect, useState} from 'react'
 import {
   MagnifyingGlass,
+  ArrowsOutLineVertical,
+  BoundingBox,
+  CornersOut,
+  LineSegment,
+  Intersect,
+  Unite,
   Plus,
   CaretDown,
   CaretUp,
@@ -15,10 +24,6 @@ import {
   Cube,
   CubeFocus,
   SlidersHorizontal,
-  Stack,
-  Polygon,
-  Swatches,
-  WaveSine,
 } from '@phosphor-icons/react'
 import {useT} from '@dreamerbird/studio/i18n'
 import {viewportChord} from '../viewportKeymap'
@@ -43,11 +48,19 @@ const icons: Record<string, typeof Cube> = {
   'mesh.knife': Knife,
   'select.xray': Eye,
   'transform.proportional': CirclesThree,
-  'tools.profile': Polygon,
-  'tools.modify': Stack,
-  'tools.deform': WaveSine,
-  'tools.surface': Swatches,
+  'tools.profile': groupIcons.profile,
+  'tools.modify': groupIcons.modify,
+  'tools.deform': groupIcons.deform,
+  'tools.surface': groupIcons.surface,
   'operator.adjust': SlidersHorizontal,
+}
+const quickIcons: Record<string, typeof Cube> = {
+  'mesh.extrude': ArrowsOutLineVertical,
+  'mesh.inset': BoundingBox,
+  'mesh.bevel': CornersOut,
+  'mesh.loopcut': LineSegment,
+  'mesh.bridge_faces': Unite,
+  'mesh.merge_center': Intersect,
 }
 // Only observe a pinned selection. Hovering vertices must not rebuild Studio.
 export function ViewportOperators({
@@ -180,7 +193,7 @@ export function ViewportOperators({
         aria-label={t('pg.toolbar.actions')}
         className="cs-operator-shelf"
       >
-        <button
+        <Button
           type="button"
           data-operator="search"
           title={title + ' · F3'}
@@ -189,8 +202,8 @@ export function ViewportOperators({
           onClick={search}
         >
           <MagnifyingGlass size={18} />
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
           aria-expanded={shelf}
           title={t('pg.toolbar.actions') + ' · T'}
@@ -199,7 +212,26 @@ export function ViewportOperators({
           onClick={() => toggle((v) => !v)}
         >
           {shelf ? <CaretUp size={16} /> : <CaretDown size={16} />}
-        </button>
+        </Button>
+        {editing &&
+          actions
+            .filter((action) => quickIcons[action.id])
+            .map((action) => {
+              const Icon = quickIcons[action.id]
+              const label =
+                action.label + (action.chord ? ' · ' + action.chord : '')
+              return (
+                <Button
+                  key={action.id}
+                  data-quick-tool={action.id}
+                  title={label}
+                  aria-label={label}
+                  onClick={action.run}
+                >
+                  <Icon size={18} aria-hidden />
+                </Button>
+              )
+            })}
         {shelf &&
           [
             ...(!editing
@@ -216,7 +248,7 @@ export function ViewportOperators({
           ].map((c) => {
             const Icon = c.id === 'add' ? Plus : icons[c.id]
             return (
-              <button
+              <Button
                 type="button"
                 key={c.id}
                 data-operator={c.id}
@@ -226,7 +258,7 @@ export function ViewportOperators({
                 onClick={c.run}
               >
                 <Icon size={18} />
-              </button>
+              </Button>
             )
           })}
       </div>
@@ -245,7 +277,7 @@ function Palette({
   close: () => void
 }) {
   const t = useT()
-  const ref = useRef<HTMLDialogElement>(null)
+  const [popup, setPopup] = useState<HTMLDivElement | null>(null)
   const [query, type] = useState('')
   const [selected, select] = useState(0)
   const filtered = entries.filter((c) =>
@@ -267,8 +299,8 @@ function Palette({
       )[menu.kind],
   )
   useLayoutEffect(() => {
-    const el = ref.current!
-    el.showModal()
+    const el = popup
+    if (!el) return
     if (menu.x !== undefined && menu.y !== undefined) {
       el.style.left =
         Math.max(6, Math.min(menu.x, innerWidth - el.offsetWidth - 8)) + 'px'
@@ -276,29 +308,28 @@ function Palette({
         Math.max(6, Math.min(menu.y, innerHeight - el.offsetHeight - 8)) + 'px'
     }
     el.querySelector('input')?.focus()
-    return () => el.close()
-  }, [])
+  }, [popup, menu.x, menu.y])
   useLayoutEffect(() => {
-    ref.current
+    popup
       ?.querySelector('[aria-selected=true]')
       ?.scrollIntoView({block: 'nearest'})
-  }, [active?.id])
+  }, [active?.id, popup])
   const run = (a: Action) => {
-    ref.current?.close()
     close()
     a.run()
   }
   return (
-    <dialog
-      ref={ref}
+    <ModelDialog
+      ref={setPopup}
+      focusInput
+      dismissOnOutside
       className="cs-operator-menu"
       data-command-menu={menu.kind}
       aria-label={title}
       onPointerDown={(e) => {
-        if (e.target === ref.current) close()
+        if (e.target === popup) close()
       }}
-      onCancel={(e) => {
-        e.preventDefault()
+      onDismiss={() => {
         close()
       }}
       onContextMenu={(e) => {
@@ -308,10 +339,6 @@ function Palette({
       onKeyDown={(e) => {
         e.stopPropagation()
         if (e.nativeEvent.isComposing) return
-        if (e.key === 'Escape') {
-          e.preventDefault()
-          close()
-        }
         if (e.key === 'Enter' && active) {
           e.preventDefault()
           run(active)
@@ -328,7 +355,7 @@ function Palette({
       <div>
         <label>
           <MagnifyingGlass size={16} />
-          <input
+          <Input
             role="combobox"
             aria-expanded="true"
             aria-controls="cs-tool-list"
@@ -345,7 +372,7 @@ function Palette({
         </label>
         <div role="listbox" id="cs-tool-list" aria-label={title}>
           {filtered.map((action, i) => (
-            <button
+            <Button
               key={action.id}
               id={action.id}
               data-operator={action.id}
@@ -358,13 +385,13 @@ function Palette({
             >
               {action.label}
               <kbd>{action.chord}</kbd>
-            </button>
+            </Button>
           ))}
           {!filtered.length && (
             <span role="status">{t('pg.modeling.noCommands')}</span>
           )}
         </div>
       </div>
-    </dialog>
+    </ModelDialog>
   )
 }

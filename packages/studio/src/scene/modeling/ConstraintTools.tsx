@@ -1,25 +1,16 @@
-import {cancelOnRightClick, confirmOnEnter} from './modalInput'
-import React, {useEffect, useLayoutEffect, useRef, useState} from 'react'
+import {ModelDialog} from '../ui/dialog'
+import {Button, Input, Slider, Disclosure} from '../ui/controls'
+import {Select, SelectItem} from '../ui/select'
+import {confirmOnEnter} from './modalInput'
+import React, {useEffect, useState} from 'react'
 import type {SolidController} from './commands'
 import {useToolPreview} from './useToolPreview'
 import {useT} from '@dreamerbird/studio/i18n'
-import {DetailPanelButton as Button} from '../../runtime'
 import type {Viewport} from './DirectEdit'
 import {BooleanPick, previewDialogStyle} from './BooleanPick'
 import {appendEffect, validEffect, type Shape, type Axis} from './document'
 import {constraintModes, hasRoom} from './operators'
 import {relativeBounds, type Constraint} from './topology'
-
-const field: React.CSSProperties = {
-  width: '100%',
-  minWidth: 0,
-  boxSizing: 'border-box',
-  color: 'inherit',
-  background: 'var(--theatre-ui-hover,#343637)',
-  padding: 4,
-  border: '1px solid #8884',
-  borderRadius: 4,
-}
 
 export function ConstraintTools({
   controller,
@@ -96,15 +87,13 @@ export function ConstraintTools({
     else setFailed(true)
   }
   return (
-    <details
+    <Disclosure
       data-constraint-tools
-      open={modal || undefined}
-      onToggle={() => setTools(viewport.operands())}
-      style={{padding: '6px 8px'}}
+      defaultOpen={modal}
+      onOpenChange={() => setTools(viewport.operands())}
+      className="cs-model-section"
+      label={t('pg.modeling.constraint')}
     >
-      <summary style={{cursor: 'pointer'}}>
-        {t('pg.modeling.constraint')}
-      </summary>
       {draft && (
         <ConstraintPreview
           controller={controller}
@@ -129,39 +118,39 @@ export function ConstraintTools({
         }}
       >
         {!modal && !!constraints.length && (
-          <select
+          <Select
             aria-label={t('pg.modeling.constraint')}
-            style={field}
+            className="cs-ui-input cs-model-field"
             value={id}
-            onChange={(e) => edit(e.target.value)}
+            onValueChange={(nextValue) => edit(nextValue)}
           >
-            <option value="">{t('pg.modeling.constraintNew')}</option>
+            <SelectItem value="">{t('pg.modeling.constraintNew')}</SelectItem>
             {constraints.map((c) => (
-              <option key={c.id} value={c.id}>
+              <SelectItem key={c.id} value={c.id}>
                 {'#' +
                   c.id.slice(2) +
                   ' · ' +
                   c.axis +
                   ' · ' +
                   t('pg.modeling.constraint.' + c.mode)}
-              </option>
+              </SelectItem>
             ))}
-          </select>
+          </Select>
         )}
-        <select
-          style={field}
+        <Select
+          className="cs-ui-input cs-model-field"
           value={source}
           onFocus={() => setTools(viewport.operands())}
-          onChange={(e) => setSource(e.target.value)}
+          onValueChange={(nextValue) => setSource(nextValue)}
           aria-label={t('pg.modeling.constraintSource')}
         >
-          <option value="">{t('pg.modeling.constraintSource')}</option>
+          <SelectItem value="">{t('pg.modeling.constraintSource')}</SelectItem>
           {tools.map((b) => (
-            <option key={b.id} value={b.id}>
+            <SelectItem key={b.id} value={b.id}>
               {b.key}
-            </option>
+            </SelectItem>
           ))}
-        </select>
+        </Select>
         {!modal && (
           <BooleanPick
             viewport={viewport}
@@ -173,33 +162,37 @@ export function ConstraintTools({
           />
         )}
         <div style={{display: 'grid', gridTemplateColumns: '54px 1fr', gap: 6}}>
-          <select
-            style={field}
+          <Select
+            className="cs-ui-input cs-model-field"
             aria-label={t('pg.modeling.axis')}
             value={axis}
-            onChange={(e) => setAxis(e.target.value as Axis)}
+            onValueChange={(nextValue) => setAxis(nextValue as Axis)}
           >
             {['X', 'Y', 'Z'].map((v) => (
-              <option key={v}>{v}</option>
+              <SelectItem key={v} value={v}>
+                {v}
+              </SelectItem>
             ))}
-          </select>
-          <select
-            style={field}
+          </Select>
+          <Select
+            className="cs-ui-input cs-model-field"
             aria-label={t('pg.modeling.constraintMode')}
             value={mode}
-            onChange={(e) => setMode(e.target.value as Constraint['mode'])}
+            onValueChange={(nextValue) =>
+              setMode(nextValue as Constraint['mode'])
+            }
           >
             {constraintModes.map((v) => (
-              <option key={v} value={v}>
+              <SelectItem key={v} value={v}>
                 {t('pg.modeling.constraint.' + v)}
-              </option>
+              </SelectItem>
             ))}
-          </select>
+          </Select>
         </div>
         <label>
           {t('pg.modeling.constraintGap')} (m)
-          <input
-            style={field}
+          <Input
+            className="cs-ui-input cs-model-field"
             type="number"
             step="any"
             value={gap}
@@ -228,7 +221,7 @@ export function ConstraintTools({
         </Button>
         {failed && <div role="alert">{t('pg.modeling.linkError')}</div>}
       </fieldset>
-    </details>
+    </Disclosure>
   )
 }
 
@@ -244,17 +237,11 @@ function ConstraintPreview({
   close: () => void
 }) {
   const t = useT()
-  const dialog = useRef<HTMLDialogElement>(null)
   const [gap, setGap] = useState(String(draft.gap))
   const {initial, preview, commit, cancel, status} = useToolPreview(
     controller,
     close,
   )
-  useLayoutEffect(() => {
-    const el = dialog.current!
-    el.showModal()
-    return () => el.close()
-  }, [])
   useEffect(() => {
     const value = Number(gap)
     const shape = {
@@ -272,33 +259,32 @@ function ConstraintPreview({
     )
   }, [gap])
   return (
-    <dialog
+    <ModelDialog
+      aria-label={t('pg.modeling.constraint')}
+      className="cs-model-preview"
       style={previewDialogStyle(viewport)}
-      ref={dialog}
-      onContextMenu={cancelOnRightClick}
       onKeyDown={confirmOnEnter(commit)}
-      onCancel={(event) => {
-        event.preventDefault()
+      onDismiss={() => {
         cancel()
       }}
     >
       <label>
         {t('pg.modeling.constraintGap')} (m)
-        <input
+        <Input
+          className="cs-ui-input"
           type="number"
           step="any"
           value={gap}
           onChange={(event) => setGap(event.target.value)}
         />
       </label>
-      <input
-        type="range"
+      <Slider
         aria-label={t('pg.modeling.constraintGap')}
         min={Math.max(-10000, draft.gap - 10)}
         max={Math.min(10000, draft.gap + 10)}
-        step="0.01"
+        step={0.01}
         value={Number(gap) || 0}
-        onChange={(event) => setGap(event.target.value)}
+        onValueChange={(nextValue) => setGap(String(nextValue))}
       />
       {status === 'invalid' && (
         <div role="alert">{t('pg.modeling.failed')}</div>
@@ -311,10 +297,11 @@ function ConstraintPreview({
         disabled={
           status === 'idle' || status === 'invalid' || status === 'saving'
         }
+        data-primary
         onClick={commit}
       >
         {t('pg.modeling.apply')}
       </Button>
-    </dialog>
+    </ModelDialog>
   )
 }

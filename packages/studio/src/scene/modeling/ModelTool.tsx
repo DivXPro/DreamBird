@@ -1,4 +1,6 @@
-import React, {useLayoutEffect, useRef, useState} from 'react'
+import {ModelDialog} from '../ui/dialog'
+import {Button, Input} from '../ui/controls'
+import React, {useState} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
 import {RepeatEdit} from './RepeatEdit'
 import {MeshObjectDialog} from './MeshObjectDialog'
@@ -82,7 +84,6 @@ export function ModelTool({request, faces, members, ...props}: Props) {
 // the revision and existing editors together, including imported recipe data.
 function OperatorForm({request, viewport, controller, close, faces}: Props) {
   const t = useT()
-  const ref = useRef<HTMLDialogElement>(null)
   const [source] = useState(() => ({
     resume:
       request.group === 'pattern' && request.edit && faces.read()
@@ -99,11 +100,6 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
   const [failed, fail] = useState(false)
   const edit = 'edit' in request ? request.edit : undefined
   const sketch = request.group === 'base' && shape.kind === 'profile'
-  useLayoutEffect(() => {
-    const el = ref.current
-    el?.showModal()
-    return () => el?.close()
-  }, [])
   const current = () =>
     controller.revision() === revision &&
     controller.object.sheet.sequence.position === source.time &&
@@ -136,17 +132,14 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
             : request.group),
   )
   return (
-    <dialog
+    <ModelDialog
       className="cs-operator-menu cs-operator-adjust"
-      ref={ref}
       data-adjust-last={
         edit?.id ?? (request.group === 'base' ? 'base' : undefined)
       }
       data-operator-form={request.group}
       aria-label={title}
-      onCancel={(e) => {
-        if (e.target !== e.currentTarget) return
-        e.preventDefault()
+      onDismiss={() => {
         close()
       }}
       onKeyDown={(e) => e.stopPropagation()}
@@ -160,12 +153,10 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
       {request.group === 'base' && (
         <div style={{display: 'grid', gap: 6, padding: 8}}>
           {[...dimensions, 'bevel' as const].map((key) => (
-            <label
-              key={key}
-              style={{display: 'flex', justifyContent: 'space-between'}}
-            >
+            <label key={key} className="cs-adjust-dimension">
               {t('pg.modeling.' + key)}
-              <input
+              <Input
+                className="cs-ui-input cs-model-field"
                 type="number"
                 name={key}
                 min={key === 'bevel' ? 0 : 0.001}
@@ -191,13 +182,14 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
               />
             </label>
           ))}
-          <button
+          <Button
             type="button"
+            data-primary
             disabled={!validSize(draft.size)}
             onClick={() => void submit(draft)}
           >
             {t('pg.modeling.apply')}
-          </button>
+          </Button>
         </div>
       )}
       {request.group === 'pattern' && (
@@ -256,10 +248,10 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
       )}
       {failed && <div role="alert">{t('pg.modeling.rejected')}</div>}
       {!asset && request.group !== 'recipe' && request.group !== 'pattern' && (
-        <button type="button" onClick={close}>
+        <Button type="button" onClick={close}>
           {t('pg.modeling.cancel')}
-        </button>
+        </Button>
       )}
-    </dialog>
+    </ModelDialog>
   )
 }

@@ -1,6 +1,7 @@
-import {cancelOnRightClick} from './modalInput'
+import {ModelDialog} from '../ui/dialog'
+import {Button, Input, Checkbox} from '../ui/controls'
+import {Select, SelectItem} from '../ui/select'
 import React, {useLayoutEffect, useRef, useState} from 'react'
-import {createPortal} from 'react-dom'
 import {Vector2, Vector3} from 'three'
 import {useT} from '@dreamerbird/studio/i18n'
 import type {SolidController} from './commands'
@@ -47,7 +48,6 @@ export function ProfileDraw({
     close,
   )
   const {canvas, mesh} = viewport
-  const dialog = useRef<HTMLDialogElement>(null)
   const [matrix] = useState(() => mesh.matrixWorld.clone())
   const [rect, setRect] = useState(() => canvas.getBoundingClientRect())
   const [draft, setDraft] = useState(() =>
@@ -99,8 +99,6 @@ export function ProfileDraw({
   const guide =
     step && candidate && patternGuides(candidate, step, 'X').guides[0]
   useLayoutEffect(() => {
-    const el = dialog.current!
-    el.showModal()
     const resize = () => {
       drag.current = null
       setRect(canvas.getBoundingClientRect())
@@ -111,7 +109,6 @@ export function ProfileDraw({
     return () => {
       window.removeEventListener('scroll', resize, true)
       observer.disconnect()
-      el.close()
     }
   }, [canvas])
 
@@ -215,7 +212,7 @@ export function ProfileDraw({
   ) => (
     <label style={{display: 'flex', alignItems: 'center', gap: 4}}>
       {title}
-      <input
+      <Input
         name={name}
         type="number"
         className="cs-ui-input"
@@ -239,9 +236,8 @@ export function ProfileDraw({
       ? path.length < (tool === 'bezierSweep' ? 4 : draft.degree + 1)
       : sections.some((s) => s.points.length < 3)) ||
     (tool === 'sweep' && path.length < (draft.closed ? 3 : 2))
-  return createPortal(
-    <dialog
-      ref={dialog}
+  return (
+    <ModelDialog
       data-profile-draw
       data-viewport
       className="cs-sketch"
@@ -252,9 +248,7 @@ export function ProfileDraw({
         width: rect.width,
         height: rect.height,
       }}
-      onContextMenu={cancelOnRightClick}
-      onCancel={(e) => {
-        e.preventDefault()
+      onDismiss={() => {
         if (!busy) cancel()
       }}
       onKeyDown={(e) => {
@@ -366,15 +360,15 @@ export function ProfileDraw({
       >
         <header>
           <strong>{label('viewport')}</strong>
-          <select
+          <Select
             className="cs-ui-input"
             name="drawTool"
             aria-label={label('generator')}
             disabled={busy}
             value={tool}
-            onChange={(e) => {
+            onValueChange={(nextValue) => {
               drafts.current[tool] = draft
-              const selected = e.target.value as DrawTool
+              const selected = nextValue as DrawTool
               const next =
                 drafts.current[selected] ??
                 startDrawing(initial, selected, editId)
@@ -383,11 +377,11 @@ export function ProfileDraw({
             }}
           >
             {drawTools.map((key) => (
-              <option key={key} value={key}>
+              <SelectItem key={key} value={key}>
                 {label(key === 'extrude2d' ? 'extrude' : key)}
-              </option>
+              </SelectItem>
             ))}
-          </select>
+          </Select>
           <span aria-live="polite">
             {status === 'pending' || busy
               ? label('evaluating')
@@ -395,41 +389,41 @@ export function ProfileDraw({
                 ? label('addPoint') + ' · ' + points.length + ' / ' + required
                 : ''}
           </span>
-          <button className="cs-ui-button" disabled={busy} onClick={cancel}>
+          <Button className="cs-ui-button" disabled={busy} onClick={cancel}>
             {label('cancel')}
-          </button>
-          <button
+          </Button>
+          <Button
             className="cs-ui-button"
             data-primary
             disabled={status !== 'ready'}
             onClick={commit}
           >
             {label('apply')}
-          </button>
+          </Button>
         </header>
         <div className="cs-sketch-tools">
           {!curve && (
-            <select
+            <Select
               className="cs-ui-input"
               name="drawSection"
               aria-label={label('section')}
               disabled={busy}
               value={section}
-              onChange={(e) => choose(Number(e.target.value))}
+              onValueChange={(nextValue) => choose(Number(nextValue))}
             >
               {sections.map((_, i) => (
-                <option key={i} value={i}>
+                <SelectItem key={i} value={i}>
                   {sectionName(i)}
-                </option>
+                </SelectItem>
               ))}
               {tool === 'sweep' && (
-                <option value={-1}>{label('recipeField.path')}</option>
+                <SelectItem value={-1}>{label('recipeField.path')}</SelectItem>
               )}
-            </select>
+            </Select>
           )}
           {(tool === 'extrude2d' || tool === 'loft') && (
             <>
-              <button
+              <Button
                 className="cs-ui-button"
                 data-add-section
                 disabled={
@@ -440,9 +434,9 @@ export function ProfileDraw({
                 {tool === 'loft'
                   ? label('addSection')
                   : '+ ' + label('recipeField.holes')}
-              </button>
+              </Button>
               {section > 0 && (
-                <button
+                <Button
                   className="cs-ui-button"
                   disabled={busy}
                   onClick={() => {
@@ -454,7 +448,7 @@ export function ProfileDraw({
                   }}
                 >
                   {label('remove')} {sectionName(section)}
-                </button>
+                </Button>
               )}
             </>
           )}
@@ -476,13 +470,14 @@ export function ProfileDraw({
           {tool === 'sweep' && (
             <>
               <label>
-                <input
-                  type="checkbox"
+                <Checkbox
                   name="closed"
                   style={{width: 'auto'}}
                   disabled={busy}
                   checked={draft.closed}
-                  onChange={(e) => update({...draft, closed: e.target.checked})}
+                  onCheckedChange={(isChecked) =>
+                    update({...draft, closed: isChecked})
+                  }
                 />
                 {label('recipeField.closed')}
               </label>
@@ -553,24 +548,24 @@ export function ProfileDraw({
         <div className="cs-sketch-tools">
           {drawingPath && (
             <>
-              <select
+              <Select
                 name="drawPlane"
                 aria-label={label('plane')}
                 className="cs-ui-input"
                 disabled={busy}
                 value={normal}
-                onChange={(e) => {
-                  setNormal(e.target.value as Normal)
+                onValueChange={(nextValue) => {
+                  setNormal(nextValue as Normal)
                   setOffset(0)
                   setMiss(false)
                 }}
               >
                 {axes.map((a) => (
-                  <option key={a} value={a}>
+                  <SelectItem key={a} value={a}>
                     {planes[a]}
-                  </option>
+                  </SelectItem>
                 ))}
-              </select>
+              </Select>
               {input(
                 'drawOffset',
                 axis.toUpperCase() + ' ' + label('offset'),
@@ -579,7 +574,7 @@ export function ProfileDraw({
               )}
             </>
           )}
-          <button
+          <Button
             className="cs-ui-button"
             data-add-point
             disabled={busy || points.length >= limit}
@@ -591,22 +586,22 @@ export function ProfileDraw({
             }}
           >
             {label('addPoint')}
-          </button>
+          </Button>
           {point && (
             <>
-              <select
+              <Select
                 className="cs-ui-input"
                 aria-label={label('controlPoint')}
                 value={index}
-                onChange={(e) => select(Number(e.target.value))}
+                onValueChange={(nextValue) => select(Number(nextValue))}
                 disabled={busy}
               >
                 {points.map((_, i) => (
-                  <option key={i} value={i}>
+                  <SelectItem key={i} value={i}>
                     #{i + 1}
-                  </option>
+                  </SelectItem>
                 ))}
-              </select>
+              </Select>
               {axes
                 .filter((a) => drawingPath || a !== 'y')
                 .map((a) => (
@@ -625,26 +620,25 @@ export function ProfileDraw({
                     )}
                   </React.Fragment>
                 ))}
-              <button
+              <Button
                 className="cs-ui-button"
                 disabled={busy || (curve && index === 0)}
                 onClick={() => remove(index)}
               >
                 {label('remove')}
-              </button>
-              <button
+              </Button>
+              <Button
                 data-clear-points
                 className="cs-ui-button"
                 disabled={busy}
                 onClick={() => remove(curve ? 1 : 0, points.length)}
               >
                 {label('remove')} × {points.length - (curve ? 1 : 0)}
-              </button>
+              </Button>
             </>
           )}
         </div>
       </div>
-    </dialog>,
-    document.body,
+    </ModelDialog>
   )
 }

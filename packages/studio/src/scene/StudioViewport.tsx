@@ -123,6 +123,9 @@ import {grabInProgress} from './modalGrab'
 import {viewportChord} from './viewportKeymap'
 import type {PlacementOrigin} from './modeling/ground'
 import {TopToolbar} from './TopToolbar'
+import {ModelDialog} from './ui/dialog'
+import {Button, Input} from './ui/controls'
+import {Select, SelectItem} from './ui/select'
 import {MangaViewportFrame} from './MangaViewportFrame'
 import {mangaViewportDefaults} from './mangaViewport'
 import {Anchors} from './Anchors'
@@ -505,12 +508,7 @@ export function MainOrbitControls({
   useEffect(() => {
     if (!controls || !enabled || !selectionBounds) return
     const onKey = (event: KeyboardEvent) => {
-      if (
-        event.repeat ||
-        grabInProgress() ||
-        document.querySelector('dialog[open]')
-      )
-        return
+      if (event.repeat || grabInProgress()) return
       const chord = viewportChord(event)
       if (chord !== 'Period' && chord !== 'NumpadDecimal') return
       const bounds = selectionBounds()
@@ -1328,6 +1326,7 @@ export function StudioViewport({
     () => new ModelingRuntime(modeling),
     [project, modeling?.enabled, modeling?.wasmUrl, modeling?.workerFactory],
   )
+  const [fallbackError, setFallbackError] = useState<string>()
   const [boxBusy, setBoxBusy] = useState(false)
   useEffect(() => () => solids.dispose(), [solids])
   const modelingCanvas = useRef<HTMLCanvasElement>(null)
@@ -1377,7 +1376,7 @@ export function StudioViewport({
       if (!userCanEdit()) return
       const message = t('pg.modeling.failed')
       if (onError) onError({source: 'state', code: 'unknown', message, cause})
-      else window.alert(message)
+      else setFallbackError(message)
     }
   }
   const placing = readOnly ? null : placementPreview
@@ -1502,7 +1501,7 @@ export function StudioViewport({
   )
 
   const [outputBusy, setOutputBusy] = useState(false)
-  // 导出错误提示通道:有宿主 onError 走宿主,否则 alert(既有行为)
+  // 宿主未提供 onError 时，用 Studio 错误弹窗。
   const reportExportError = useCallback(
     (cause: unknown) => {
       if (
@@ -1514,7 +1513,7 @@ export function StudioViewport({
       if (onError) {
         onError({source: 'export', code: 'unknown', message, cause})
       } else {
-        window.alert(message)
+        setFallbackError(message)
       }
     },
     [onError],
@@ -2106,7 +2105,7 @@ export function StudioViewport({
       const startMs = sequence.closestGridPosition(sequence.position) * 1000
       const reportError = (message: string, cause?: unknown) => {
         if (onError) onError({source: 'state', code: 'unknown', message, cause})
-        else window.alert(message)
+        else setFallbackError(message)
       }
       const duration = await resolveAnimationDuration(animEntry).catch(() => 0)
       if (
@@ -2150,7 +2149,11 @@ export function StudioViewport({
   // 抽帧存姿势:从当前选中的已放置模型实例捕获骨骼状态入库。
   // 入库流程(rig 解析/capturePose/putEntry/缩略图)与 Agent
   // poses.saveCurrent 共用 poseMode/savePose.savePoseFromInstance;
-  // 这里只负责 UI 侧的名称来源(prompt)与告警。
+  const [posePrompt, setPosePrompt] = useState<{
+    name: string
+    save: (name: string) => Promise<void>
+  }>()
+  useEffect(() => setPosePrompt(undefined), [selectedPlacement, readOnly])
   const onSavePose = useCallback(async () => {
     if (!userCanEdit()) return
     const canFinish = userEditing.guard()
@@ -2165,19 +2168,26 @@ export function StudioViewport({
         'pose',
       )) as PoseEntry[]
       if (!canFinish()) return
-      const defaultName = `姿势-${poseEntries.length + 1}`
-      const name = window.prompt('姿势名称', defaultName)?.trim()
-      if (!name) return
-      await savePoseFromInstance({
-        library: getLibrary(),
-        instance,
-        libraryEntryId: entry?.libraryEntryId,
-        name,
+      setPosePrompt({
+        name: t('pg.props.pose') + '-' + (poseEntries.length + 1),
+        save: async (name) => {
+          if (!canFinish()) return
+          try {
+            await savePoseFromInstance({
+              library: getLibrary(),
+              instance,
+              libraryEntryId: entry?.libraryEntryId,
+              name,
+            })
+          } catch (err) {
+            console.warn('[assetLibrary] 存姿势失败', err)
+          }
+        },
       })
     } catch (err) {
       console.warn('[assetLibrary] 存姿势失败', err)
     }
-  }, [selectedPlacement, userCanEdit, userEditing])
+  }, [selectedPlacement, userCanEdit, userEditing, t])
 
   const canApplyAnimation =
     selectedPlacement !== null &&
@@ -2500,6 +2510,53 @@ export function StudioViewport({
   return (
     <SceneI18nRoot>
       <div ref={sceneRef} className="cs-editor">
+        {posePrompt && (
+          <ModelDialog
+            className="cs-operator-menu cs-pose-name"
+            focusInput
+            aria-label={t('pg.lib.savePose')}
+            onDismiss={() => setPosePrompt(undefined)}
+          >
+            <form
+              onSubmit={(event) => {
+                event.preventDefault()
+                const name = posePrompt.name.trim()
+                if (!name) return
+                setPosePrompt(undefined)
+                void posePrompt.save(name)
+              }}
+            >
+              <label>
+                {t('pg.modeling.recipeField.name')}
+                <Input
+                  value={posePrompt.name}
+                  onChange={(e) =>
+                    setPosePrompt({...posePrompt, name: e.target.value})
+                  }
+                />
+              </label>
+              <Button onClick={() => setPosePrompt(undefined)}>
+                {t('pg.pose.cancelEdit')}
+              </Button>
+              <Button type="submit" disabled={!posePrompt.name.trim()}>
+                {t('pg.lib.savePose')}
+              </Button>
+            </form>
+          </ModelDialog>
+        )}
+        {fallbackError && (
+          <ModelDialog
+            className="cs-operator-menu cs-ui-error"
+            role="alertdialog"
+            aria-label={fallbackError}
+            onDismiss={() => setFallbackError(undefined)}
+          >
+            <p>{fallbackError}</p>
+            <Button onClick={() => setFallbackError(undefined)}>
+              {t('pg.lib.close')}
+            </Button>
+          </ModelDialog>
+        )}
         {!captureOnly && (
           <>
             {workspaceVisible && (
@@ -2610,20 +2667,18 @@ export function StudioViewport({
                 <div className="cs-camera-controls">
                   <span>{t('pg.camera.perspective')}</span>
                   <div className="cs-camera-actions">
-                    <select
+                    <Select
                       aria-label={t('pg.camera.active')}
                       value={activeCamera.cameraKey}
-                      onChange={(event) =>
-                        setActiveCameraKey(event.target.value)
-                      }
+                      onValueChange={setActiveCameraKey}
                     >
                       {cameras.map(({cameraKey}) => (
-                        <option key={cameraKey} value={cameraKey}>
+                        <SelectItem key={cameraKey} value={cameraKey}>
                           {cameraDisplayName(cameraKey)}
-                        </option>
+                        </SelectItem>
                       ))}
-                    </select>
-                    <button
+                    </Select>
+                    <Button
                       type="button"
                       className="cs-camera-lock"
                       disabled={readOnly || pathDriven}
@@ -2649,7 +2704,7 @@ export function StudioViewport({
                       ) : (
                         <LockSimpleOpen size={16} />
                       )}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               </div>
