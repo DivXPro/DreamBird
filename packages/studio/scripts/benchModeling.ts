@@ -6,7 +6,8 @@ import {performance} from 'node:perf_hooks'
 import {bindKernel} from '../src/scene/modeling/kernel'
 import {maxOpenings, type Opening} from '../src/scene/modeling/document'
 
-const binary = readFileSync('packages/studio/src/scene/modeling/kernel.wasm')
+const file = readFileSync('packages/studio/src/scene/modeling/kernel.wasm')
+const binary = new Uint8Array(file.buffer, file.byteOffset, file.byteLength)
 const solve = bindKernel(
   new WebAssembly.Instance(new WebAssembly.Module(binary)),
 )
