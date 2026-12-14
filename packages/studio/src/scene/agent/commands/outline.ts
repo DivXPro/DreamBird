@@ -1,4 +1,4 @@
-import {getStudio} from '@dreamerbird/studio/runtime'
+import {getStudio} from '../../../runtime'
 import {Euler, MathUtils, Quaternion, Vector3} from 'three'
 import {getCharacterPathChannels} from '../../characterPaths'
 import {

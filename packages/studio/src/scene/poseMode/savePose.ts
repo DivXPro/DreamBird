@@ -1,5 +1,5 @@
 /**
- * 抽帧存姿势(2026-10-17,Task 9 抽离):CameraScene 的「保存姿势」菜单
+ * 抽帧存姿势(2026-10-17,Task 9 抽离):StudioViewport 的「保存姿势」菜单
  * 与 Agent `poses.saveCurrent` 共用的入库流程。
  *
  * rig 取库模型条目优先:GLB 导出会清洗骨骼名(如去掉 mixamorig:Hips

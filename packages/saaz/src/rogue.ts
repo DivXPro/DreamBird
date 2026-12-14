@@ -1,7 +1,7 @@
 import deepEqual from '@dreamerbird/utils/deepEqual'
 import type {$IntentionalAny} from './types'
 import * as immer from 'immer'
-import setDeep from 'lodash-es/set'
+import setWith from 'lodash-es/setWith'
 import memoizeFn from '@dreamerbird/utils/memoizeFn'
 
 type BranchName = 'base' | string
@@ -117,6 +117,12 @@ export function change(
   const [draft, finish] = makeDraft(base)
   fn(draft)
   return finish()
+}
+
+// Cell paths are maps all the way down. Numeric keyframe and track IDs
+// must not cause lodash to synthesize arrays for $mapProps during replay.
+function setDeep(root: object, path: string[], value: unknown) {
+  setWith(root, path, value, (current) => current ?? {})
 }
 
 export function fromOps(base: any, ops: Ops): [cell: any] {

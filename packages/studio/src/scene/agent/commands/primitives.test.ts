@@ -3,7 +3,7 @@ import type {ISheet, ISheetObject} from '@dreamerbird/core'
 import {globals} from '@dreamerbird/studio/integration-tests/sceneCoreFixtures'
 import {PLACEMENTS_REGISTRY_KEY} from '../../PlacementManager'
 import type {PrimitiveKind} from '../../primitives'
-import {createCameraStudioApi} from '../api'
+import {createStudioApi} from '../api'
 import {formatSceneObjectId} from '../objectIds'
 import {AgentCommandRegistry} from '../registry'
 import {createAgentRuntime} from '../runtime'
@@ -60,7 +60,7 @@ function setup() {
       return () => {}
     },
   })
-  const controller = createCameraStudioApi({
+  const controller = createStudioApi({
     buildRegistry: (currentRuntime) => {
       const registry = new AgentCommandRegistry()
       registerPrimitiveCommands(registry, currentRuntime)

@@ -8,7 +8,7 @@ import theatre, {getProject, types} from '@dreamerbird/core'
 import {getCoreTicker} from '@dreamerbird/core'
 import {globals} from '@dreamerbird/studio/integration-tests/sceneCoreFixtures'
 import {privateAPI} from '@dreamerbird/core'
-import {PortalContext} from '@dreamerbird/studio/runtime'
+import {PortalContext} from '../../runtime'
 import {Bone, Group} from 'three'
 import {IDBFactory} from 'fake-indexeddb'
 import {clearPoseSession, getPoseSession} from './poseSession'
@@ -21,7 +21,7 @@ Object.assign(globalThis, {
   indexedDB: new IDBFactory(),
   IS_REACT_ACT_ENVIRONMENT: true,
 })
-require('@dreamerbird/studio')
+require('@dreamerbird/studio/registration').registerStudio()
 void theatre.init({studio: true, usePersistentStorage: false})
 
 const model = new Group()

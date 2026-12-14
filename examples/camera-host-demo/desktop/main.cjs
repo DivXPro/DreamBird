@@ -87,7 +87,7 @@ function createWindow() {
   function handle(channel, handler) {
     const name = `camera-studio:${channel}`
     ipcMain.handle(name, (event, value) => {
-      if (!isEditor(event)) throw new Error('Unknown Camera Studio renderer')
+      if (!isEditor(event)) throw new Error('Unknown Studio renderer')
       return handler(value)
     })
     channels.push(name)
@@ -139,7 +139,7 @@ function createWindow() {
         !extension ||
         !data.byteLength
       ) {
-        throw new Error('Invalid Camera Studio export')
+        throw new Error('Invalid Studio export')
       }
       const target = await dialog.showSaveDialog(window, {
         defaultPath: basename(fileName),

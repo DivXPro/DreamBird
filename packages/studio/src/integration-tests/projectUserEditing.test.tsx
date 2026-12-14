@@ -81,7 +81,7 @@ beforeAll(() => {
 
 test('locking discards a live property draft while Agent edits and native copy still work', async () => {
   const {getProjectUserEditing} =
-    require('@dreamerbird/studio/runtime') as typeof import('@dreamerbird/studio/runtime')
+    require('../runtime') as typeof import('../runtime')
   const ObjectDetails =
     require('@dreamerbird/studio/panels/DetailPanel/ObjectDetails')
       .default as typeof import('@dreamerbird/studio/panels/DetailPanel/ObjectDetails').default
@@ -194,7 +194,7 @@ test('locking discards a live property draft while Agent edits and native copy s
 
 test('a focused numeric draft restores its display and commits after an unlock without blur', async () => {
   const {getProjectUserEditing} =
-    require('@dreamerbird/studio/runtime') as typeof import('@dreamerbird/studio/runtime')
+    require('../runtime') as typeof import('../runtime')
   const ObjectDetails =
     require('@dreamerbird/studio/panels/DetailPanel/ObjectDetails')
       .default as typeof import('@dreamerbird/studio/panels/DetailPanel/ObjectDetails').default

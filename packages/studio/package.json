@@ -25,14 +25,6 @@
       "default": "./dist/i18n.js"
     },
     "./package.json": "./package.json",
-    "./runtime": {
-      "types": "./dist/runtime.d.ts",
-      "default": "./dist/runtime.js"
-    },
-    "./scene": {
-      "types": "./dist/scene/index.d.ts",
-      "default": "./dist/scene/index.js"
-    },
     "./contract-tests": {
       "types": "./dist/scene/assetLibrary/contractTests.d.ts",
       "default": "./dist/scene/assetLibrary/contractTests.js"
@@ -53,7 +45,11 @@
       "types": "./dist/scene/assetLibrary/seedAssetsManifest.d.ts",
       "default": "./dist/scene/assetLibrary/seedAssetsManifest.js"
     },
-    "./assets/*": "./assets/*"
+    "./assets/*": "./assets/*",
+    "./animation": {
+      "types": "./dist/animation.d.ts",
+      "default": "./dist/animation.js"
+    }
   },
   "files": [
     "dist",

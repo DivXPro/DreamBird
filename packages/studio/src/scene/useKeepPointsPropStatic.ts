@@ -1,7 +1,7 @@
 import {onChange} from '@dreamerbird/core'
 import type {ISheetObject} from '@dreamerbird/core'
 import {privateAPI} from '@dreamerbird/core'
-import {getStudio as getStudioInternal} from '@dreamerbird/studio/runtime'
+import {getStudio as getStudioInternal} from '../runtime'
 import {useEffect} from 'react'
 import {useProjectUserEditing} from './projectUserEditing'
 

@@ -11,7 +11,8 @@
  * 与 objects.test.ts / history.test.ts(假 Studio,验调用形状)互补:
  * 本文件用真实 historic 订阅(onChange(pointers.historic))验端到端。
  */
-import '@dreamerbird/studio'
+import {registerStudio} from '@dreamerbird/studio/registration'
+registerStudio()
 import theatre, {getProject, onChange, types as t, val} from '@dreamerbird/core'
 import {privateAPI} from '@dreamerbird/core'
 import {globals} from '@dreamerbird/studio/integration-tests/sceneCoreFixtures'

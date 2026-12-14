@@ -1,4 +1,4 @@
-import {setStudio} from '@dreamerbird/studio/getStudio'
+import getStudio, {setStudio} from '@dreamerbird/studio/getStudio'
 import {Studio} from '@dreamerbird/studio/Studio'
 
 import type {GlobalVariableNames} from '@dreamerbird/core/globals'
@@ -15,16 +15,18 @@ const globalVariableNames: GlobalVariableNames = {
 
 // Entry modules may access the registries before the host starts Studio.
 export function registerStudio(): void {
+  if (getStudio()) return
+  const globalContext = availableBundleHost()
   const studio = new Studio()
   setStudio(studio)
-  registerStudioBundle(studio)
+  if (globalContext) registerStudioBundle(studio, globalContext)
 
   if (typeof window !== 'undefined') {
     ;(window as $FixMe)[globalVariableNames.notifications] = {notify}
   }
 }
 
-function registerStudioBundle(studio: Studio) {
+function availableBundleHost() {
   if (
     typeof window == 'undefined' &&
     global.__THEATREJS__FORCE_CONNECT_CORE_AND_STUDIO !== true
@@ -56,6 +58,13 @@ function registerStudioBundle(studio: Studio) {
     }
   }
 
+  return globalContext
+}
+
+function registerStudioBundle(
+  studio: Studio,
+  globalContext: typeof global | Window,
+) {
   const studioBundle = new StudioBundle(studio)
 
   // @ts-ignore ignore

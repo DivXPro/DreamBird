@@ -1,7 +1,7 @@
 import React, {useCallback, useMemo, useRef, useState} from 'react'
 import type {ISheet} from '@dreamerbird/core'
 import {useVal} from '@dreamerbird/react'
-import {DetailPanelPortal} from '@dreamerbird/studio/runtime'
+import {DetailPanelPortal} from '../runtime'
 import {useT} from '@dreamerbird/studio/i18n'
 import {Check, MapPin, PencilSimple, Plus, Trash} from '@phosphor-icons/react'
 import {usePathPointEntries} from './CameraPath'

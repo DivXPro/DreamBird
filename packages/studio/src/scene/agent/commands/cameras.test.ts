@@ -8,7 +8,7 @@
  * 静态写入通道),transaction 记录 set 调用。
  *
  * create 的 Scene Runtime createCamera handler 用假实现(同步写 Cameras
- * 注册表条目并返回 key,形状与接线后的 CameraScene 绑定一致);挂载完成由
+ * 注册表条目并返回 key,形状与接线后的 StudioViewport 绑定一致);挂载完成由
  * 测试手动模拟:登记 SheetObject 到 objectRuntime,然后
  * notifyCameraReady(key)。命令 promise 在 notify 前必须保持 pending;
  * 挂载登记缺失(注册表有、运行时无)不得静默成功(INTERNAL_ERROR)。

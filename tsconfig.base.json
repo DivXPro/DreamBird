@@ -16,7 +16,6 @@
     "stripInternal": true,
     "declaration": true,
     "paths": {
-      "@dreamerbird/studio/scene": ["./packages/studio/src/scene/index.ts"],
       "@dreamerbird/studio/contract-tests": ["./packages/studio/src/scene/assetLibrary/contractTests.ts"],
       "@dreamerbird/studio/scene-sync": ["./packages/studio/src/scene/sceneSync.ts"],
       "@dreamerbird/studio/library-source": ["./packages/studio/src/scene/assetLibrary/source.ts"],

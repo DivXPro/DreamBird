@@ -6,7 +6,7 @@
  *
  * 全部 session 域、undoable:none(spec 9 view/ui 行 + 8.6.4:视图/UI 会话
  * 操作不进撤销)。视图会话态与面板/gizmo 经 Scene Runtime handler
- * (生产由 CameraScene 绑定,Task 15 接线;测试用假 handler,形状与接线
+ * (生产由 StudioViewport 绑定,Task 15 接线;测试用假 handler,形状与接线
  * 后的绑定一致);orbit/pan/dolly/reset 转发到 directorView 模块注册的
  * 导演控制器(MainOrbitControls 挂载时登记),未注册返回 API_NOT_READY,
  * 不静默成功。studio 显隐走公开 studio.ui 方法。
@@ -61,7 +61,7 @@ function makeScene({withStudio = true}: {withStudio?: boolean} = {}) {
   return {project, sheet, registry, runtime, ui}
 }
 
-/** 绑定 CameraScene 侧的视图会话 handler(假实现,形状同生产绑定) */
+/** 绑定 StudioViewport 侧的视图会话 handler(假实现,形状同生产绑定) */
 function bindViewHandlers(
   runtime: AgentRuntime,
   state: {

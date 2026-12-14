@@ -9,13 +9,14 @@
  * jest 转不了):领域写入经真事务落库,meta.value / 注册表清单 / 撤销栈
  * 直接断言。revision 用捕获的 subscribeHistoric listener 手工推进(同
  * cameras.test.ts 约定);Scene Runtime 会话 handler 与路径采样器用假
- * 实现经 bindHandlers / pathRuntime 登记,形状与接线后的 CameraScene /
+ * 实现经 bindHandlers / pathRuntime 登记,形状与接线后的 StudioViewport /
  * CameraPath 绑定一致。
  */
 // getPathMeta 的调试挂钩写 window.__cameraPathMeta;node 环境补一个
 // 全局壳(模块顶层只定义不触碰,测试期调用才写)
 ;(globalThis as any).window ??= globalThis
-import '@dreamerbird/studio'
+import {registerStudio} from '@dreamerbird/studio/registration'
+registerStudio()
 import theatre, {getProject, types as t, val} from '@dreamerbird/core'
 import {privateAPI} from '@dreamerbird/core'
 import {globals} from '@dreamerbird/studio/integration-tests/sceneCoreFixtures'
@@ -71,9 +72,11 @@ afterEach(() => {
 const undoStackOf = (): unknown[] => {
   const s = studio as unknown as {_store?: {_saaz?: unknown}; _saaz?: unknown}
   const saaz = (s._store?._saaz ?? s._saaz) as
-    | {_atom?: {get?: () => {undoRedo?: {stack?: unknown[]}}}}
+    | {_atom?: {get?: () => {undoRedo?: {stack: unknown[]; cursor: number}}}}
     | undefined
-  return saaz?._atom?.get?.()?.undoRedo?.stack ?? []
+  // The prefix before the cursor is redo history, discarded on the next edit.
+  const history = saaz?._atom?.get?.()?.undoRedo
+  return history?.stack.slice(history.cursor) ?? []
 }
 
 type SeedEntry = {key: string; points: Vec3Like[]}

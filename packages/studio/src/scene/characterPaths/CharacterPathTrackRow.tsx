@@ -10,7 +10,7 @@ import {
   useRefAndState,
   type AdditionalSequenceRow,
   type SequenceEditorPanelLayout,
-} from '@dreamerbird/studio/runtime'
+} from '../../runtime'
 import {useT} from '@dreamerbird/studio/i18n'
 import React, {useCallback, useRef, useState} from 'react'
 import {

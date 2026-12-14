@@ -1,6 +1,6 @@
 import React, {useEffect} from 'react'
 import ReactDOM from 'react-dom/client'
-import {useStudio, StudioViewport} from '@dreamerbird/studio/scene'
+import {useStudio, StudioViewport} from '@dreamerbird/studio'
 import {init} from '@dreamerbird/core'
 
 // 页面底色是宿主的视觉决定(T10 顺带 A:库不再替宿主页面着色)

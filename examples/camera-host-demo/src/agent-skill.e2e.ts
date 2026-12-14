@@ -7,7 +7,7 @@
  *
  * 参数纪律:每一步的参数只由前面步骤的 JSON 输出构造——不读
  * SheetObject、不访问页面内部状态来代替 API 验证。唯一例外:revision
- * 冲突验收里,「别人先改了」这一动作用页面内 window.__cameraStudioApi
+ * 冲突验收里,「别人先改了」这一动作用页面内 window.__studioApi
  * (demo 在桥接模式下显式 exposeGlobal)扮演竞争写入者——它是冲突的
  * 制造者,不是被验收的 Agent 路径。
  *
@@ -739,19 +739,17 @@ test.describe('agent skill e2e', () => {
 
     // ── revision 冲突:「别人」在页面内先改,旧 expectedRevision 必冲突 ──
     const beforeRace = await skillJson(['call', 'scene.getSnapshot', '{}'])
-    // demo 在桥接模式下 exposeGlobal:window.__cameraStudioApi 是宿主页内
+    // demo 在桥接模式下 exposeGlobal:window.__studioApi 是宿主页内
     // JS API——此处只用它扮演「别人改了场景」的竞争写入者,不是 Agent 路径
     await expect
       .poll(() =>
         page.evaluate(() =>
-          Boolean(
-            (window as unknown as Record<string, unknown>).__cameraStudioApi,
-          ),
+          Boolean((window as unknown as Record<string, unknown>).__studioApi),
         ),
       )
       .toBe(true)
     await page.evaluate(async (id) => {
-      const api = (window as unknown as Record<string, any>).__cameraStudioApi
+      const api = (window as unknown as Record<string, any>).__studioApi
       await api.objects.update({
         objectId: id,
         props: {position: {x: 9, y: 0, z: 9}},

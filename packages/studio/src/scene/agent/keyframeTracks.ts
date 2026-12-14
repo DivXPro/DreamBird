@@ -24,7 +24,7 @@ import type {
   SequenceTrackId,
   SheetObjectAddress,
 } from '@dreamerbird/core'
-import {getStudio} from '@dreamerbird/studio/runtime'
+import {getStudio} from '../../runtime'
 import getDeep from '../getDeep'
 import {AgentApiError} from './errors'
 import {getSimplePropPointer} from './propAccess'

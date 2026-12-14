@@ -8,7 +8,8 @@
  * 与 keyframes.test.ts(假事务,验调用形状)互补:本文件用真实 Studio
  * (同 studio integration-tests 的引导方式)验端到端落库。
  */
-import '@dreamerbird/studio'
+import {registerStudio} from '@dreamerbird/studio/registration'
+registerStudio()
 import theatre, {getProject, types as t, val} from '@dreamerbird/core'
 import {privateAPI} from '@dreamerbird/core'
 import {globals} from '@dreamerbird/studio/integration-tests/sceneCoreFixtures'

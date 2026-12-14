@@ -189,7 +189,7 @@ export class AgentJobManager {
         state: 'cancelled',
         error: {
           code: 'API_DISPOSED',
-          message: 'Camera Studio API 已销毁,任务随会话取消',
+          message: 'Studio API 已销毁,任务随会话取消',
           retryable: false,
         },
       })

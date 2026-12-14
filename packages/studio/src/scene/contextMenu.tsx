@@ -4,7 +4,7 @@
  * 这里只把"光标位置 + 菜单项 + 关闭回调"对齐过去。
  */
 import React from 'react'
-import {ContextMenu, type ContextMenuItem} from '@dreamerbird/studio/runtime'
+import {ContextMenu, type ContextMenuItem} from '../runtime'
 import type {OutlineMenuItem} from '@dreamerbird/core'
 
 export function CanvasContextMenu({

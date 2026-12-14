@@ -598,7 +598,7 @@ export const zhCN: Messages = {
  * registerMessages/registerFallback 均为合并/覆盖语义,重复调用安全。
  * 这里统一注册场景、内置姿势和动作编辑器的翻译。
  */
-export function registerCameraMessages(): void {
+export function registerSceneMessages(): void {
   registerMessages('en', {...en, ...poseNameEn, ...modelNameMessages.en})
   registerMessages('zh-CN', {
     ...zhCN,
@@ -620,10 +620,10 @@ export function registerCameraMessages(): void {
   registerFallback('zh', 'zh-CN')
 }
 
-registerCameraMessages()
+registerSceneMessages()
 
-/** 切换当前页面的 Camera Studio 和 Studio 面板语言，保留浏览器用户偏好。 */
-export function setCameraStudioLocale(locale: string): void {
+/** 切换当前页面的 Studio 工作区语言，保留浏览器用户偏好。 */
+export function setStudioLocale(locale: string): void {
   setLanguage(locale, {explicit: true})
 }
 

@@ -10,7 +10,7 @@ import {
   registerCustomPropEditor,
   unregisterCustomPropEditor,
   type ISimplePropEditorReactProps,
-} from '@dreamerbird/studio/runtime'
+} from '../runtime'
 
 export const SENSOR_WIDTH_EDITOR = 'camera-sensor-width'
 export const SENSOR_HEIGHT_EDITOR = 'camera-sensor-height'

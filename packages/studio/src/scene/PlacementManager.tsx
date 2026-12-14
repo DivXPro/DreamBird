@@ -12,7 +12,7 @@ import {
 import {useTransformScrub} from './useTransformScrub'
 // 内部 Studio 通道:删除合并事务需要 stateEditors.forgetObject
 // (按地址清持久数据,不要求对象已挂载)——与 keyframeTracks 同先例
-import {getStudio} from '@dreamerbird/studio/runtime'
+import {getStudio} from '../runtime'
 import {TransformControls, useFBX} from '@react-three/drei'
 import {useFrame, useThree} from '@react-three/fiber'
 import type {ThreeEvent} from '@react-three/fiber'

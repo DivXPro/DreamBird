@@ -10,7 +10,7 @@ import {
   useContextMenu,
   useDrag,
   useRefAndState,
-} from '@dreamerbird/studio/runtime'
+} from '../../runtime'
 import React, {
   useCallback,
   useContext,

@@ -3,7 +3,7 @@ const path = require('path')
 module.exports = {
   overrides: [
     {
-      files: ['src/scene/**/*.ts', 'src/scene/**/*.tsx'],
+      files: ['src/index.ts', 'src/scene/**/*.ts', 'src/scene/**/*.tsx'],
       parserOptions: {
         project: [path.resolve(__dirname, 'tsconfig.scene.json')],
       },

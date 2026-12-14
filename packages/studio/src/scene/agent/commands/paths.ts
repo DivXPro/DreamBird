@@ -15,7 +15,7 @@
  * (getPathMeta/readPathPoints)。
  *
  * 会话命令(session 域,undoable:none)经 Scene Runtime handler
- * (生产由 CameraScene 绑定,Task 15 接线):exitPathEditing 清编辑态,
+ * (生产由 StudioViewport 绑定,Task 15 接线):exitPathEditing 清编辑态,
  * 点选择经 selection.clear 同款的 clearPathPointSelection 一并清理。
  */
 import {AgentApiError} from '../errors'
@@ -62,18 +62,18 @@ import {getPathSampler} from '../runtime/pathRuntime'
 declare module '../runtime' {
   interface AgentSceneRuntimeHandlers {
     /**
-     * 进入路径编辑模式(CameraScene 绑定,转发 enterPathEdit:置编辑态
+     * 进入路径编辑模式(StudioViewport 绑定,转发 enterPathEdit:置编辑态
      * 并清掉 theatre 对象选中,两套 gizmo 不同时出现);pathKey 的存在性
      * 由命令侧先校验。
      */
     startPathEditing(args: {pathKey: string}): void
     /**
-     * 退出路径编辑模式(CameraScene 绑定,失焦式退出:清编辑态,
+     * 退出路径编辑模式(StudioViewport 绑定,失焦式退出:清编辑态,
      * 不回头重选路径本体)。
      */
     exitPathEditing(): void
     /**
-     * 选中路径控制点(CameraScene 绑定);路径正在编辑与点存在性
+     * 选中路径控制点(StudioViewport 绑定);路径正在编辑与点存在性
      * 由命令侧先校验。
      */
     selectPathPoint(args: {pathKey: string; pointKey: string}): void

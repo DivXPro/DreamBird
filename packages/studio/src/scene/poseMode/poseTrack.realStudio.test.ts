@@ -1,4 +1,5 @@
-import '@dreamerbird/studio'
+import {registerStudio} from '@dreamerbird/studio/registration'
+registerStudio()
 import theatre, {getProject, types as t} from '@dreamerbird/core'
 import {getCoreTicker} from '@dreamerbird/core'
 import {globals} from '@dreamerbird/studio/integration-tests/sceneCoreFixtures'

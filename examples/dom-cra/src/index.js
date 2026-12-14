@@ -2,12 +2,11 @@ import ReactDOM from 'react-dom'
 import './index.css'
 import reportWebVitals from './reportWebVitals'
 import theatre, {getProject} from '@dreamerbird/core'
-import '@dreamerbird/studio'
+import {startStudio} from '@dreamerbird/studio/animation'
 import React from 'react'
 import App from './App'
 
-void theatre
-  .init({studio: true})
+void startStudio()
   // render only once the studio has attached, so App can use getStudioSync()
   .then(() => theatre.getStudio())
   .then(() => {

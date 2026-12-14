@@ -18,7 +18,7 @@ import type {ISheet, ISheetObject} from '@dreamerbird/core'
 import type {ObjectAddressKey} from '@dreamerbird/core'
 // 内部 Studio 通道:合并事务需要 stateEditors.forgetObject(按地址清持久
 // 数据,不要求对象已挂载)——与 keyframeTracks/poseTrack 同先例
-import {getStudio} from '@dreamerbird/studio/runtime'
+import {getStudio} from '../runtime'
 import {useEffect, useMemo, useState} from 'react'
 import {pathExists} from './CameraPath'
 

@@ -156,6 +156,35 @@ export default class StudioStore {
     return this._saaz.committedState.cell.historic?.coreByProject[projectId]
   }
 
+  private discardProjectHistory(projectId: ProjectId): void {
+    this._saaz.discardHistoryMatching(([area, section, key, id], value) => {
+      if (area !== 'historic') return false
+      if (section === 'coreByProject') return key === projectId
+      if (section === 'projects')
+        return key === 'stateByProjectId' && id === projectId
+      return (
+        section === 'panels' &&
+        key === 'outlinePanel' &&
+        id === 'selection' &&
+        Array.isArray(value) &&
+        value.some((entry) => entry?.projectId === projectId)
+      )
+    })
+  }
+
+  releaseProject(projectId: ProjectId): void {
+    const selection = this.getState().historic?.panels?.outlinePanel?.selection
+    this.transaction(({stateEditors}) => {
+      if (selection?.some((item) => item.projectId === projectId)) {
+        stateEditors.studio.historic.panels.outline.selection.set(
+          selection.filter((item) => item.projectId !== projectId),
+        )
+      }
+      stateEditors.deleteProject({projectId})
+    }, false)
+    this.discardProjectHistory(projectId)
+  }
+
   applyCommittedProjectState(projectId: ProjectId, state: OnDiskState): void {
     const previous = this._applyingProjectState.get(projectId)
     this._applyingProjectState.set(projectId, state)
@@ -163,6 +192,7 @@ export default class StudioStore {
       this.transaction(({stateEditors}) => {
         stateEditors.coreByProject.historic.setProjectState({projectId, state})
       }, false)
+      this.discardProjectHistory(projectId)
     } finally {
       if (previous) this._applyingProjectState.set(projectId, previous)
       else this._applyingProjectState.delete(projectId)

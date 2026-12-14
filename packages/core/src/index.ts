@@ -51,16 +51,12 @@ export async function init(opts?: InitOpts) {
   initState.optsDeferred.resolve(opts)
 
   if (opts?.studio && typeof window !== 'undefined') {
-    // The studio bundle registers itself with core when imported; init() only
-    // supplies the opts. If nothing has attached after a while, the likely
-    // cause is a missing `import '@dreamerbird/studio'` — say so instead of
-    // leaving the user with a silently absent studio.
+    // An explicit Studio start must follow a host-managed Core initialization.
     setTimeout(() => {
       if (studioDeferred.status !== 'resolved') {
         console.warn(
           `theatre.init({studio: true}) was called, but @dreamerbird/studio has not loaded. ` +
-            `Did you forget to import it? Add \`import '@dreamerbird/studio'\` to your app's entry ` +
-            `module — the studio registers itself with core when it is imported.`,
+            `Call startStudio() from @dreamerbird/studio/animation or createStudio() from @dreamerbird/studio.`,
         )
       }
     }, 5000)

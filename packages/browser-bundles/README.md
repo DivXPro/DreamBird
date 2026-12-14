@@ -16,17 +16,9 @@ Example:
 ```html
 <script src="path/to/core-and-studio.js"></script>
 <script>
-  // here, core is equal to `import * as core from '@dreamerbird/core`
-  const core = Theatre.core
-  // here, studio is equal to `import studio from '@dreamerbird/studio`.
-  // Note this would be undefined if you're using `core-only.min.js`
-  const studio = Theatre.studio
-
-  // only call this if you're using the core-and-studio.js bundle
-  studio.initialize()
-
-  const project = core.getProject("My project")
-  const sheet = project.sheet("...")
-  // and so on...
+  Theatre.startStudio().then(() => {
+    const project = Theatre.getProject("My project")
+    const sheet = project.sheet("My sheet")
+  })
 </script>
 ```

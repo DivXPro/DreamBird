@@ -1,5 +1,5 @@
 import {getStudioSync} from '@dreamerbird/core'
-import {revealAdditionalSequenceRows} from '@dreamerbird/studio/runtime'
+import {revealAdditionalSequenceRows} from '../../runtime'
 import {selectAnimationStrip} from './stripSelection'
 import {useT} from '@dreamerbird/studio/i18n'
 import React, {useEffect, useRef, useState} from 'react'

@@ -38,8 +38,8 @@ async function bundleTypes() {
   await mkdir(dist, {recursive: true})
   await Promise.all([
     copyFile(
-      path.join(packageRoot, '.temp/declarations/src/index.d.ts'),
-      path.join(dist, 'index.d.ts'),
+      path.join(packageRoot, '.temp/declarations/src/animation.d.ts'),
+      path.join(dist, 'animation.d.ts'),
     ),
     $`rollup -c devEnv/declarations-bundler/rollup.config.js --bundleConfigAsCjs`,
   ])
@@ -48,7 +48,7 @@ async function bundleTypes() {
 async function bundle(watch: boolean) {
   const esbuildConfig: Parameters<typeof esbuild.context>[0] = {
     entryPoints: {
-      index: path.join(packageRoot, 'src/index.ts'),
+      animation: path.join(packageRoot, 'src/animation.ts'),
       runtime: path.join(packageRoot, 'src/publishedRuntime.ts'),
       i18n: path.join(packageRoot, 'src/i18n/index.ts'),
     },
@@ -80,7 +80,7 @@ async function bundle(watch: boolean) {
         name: 'shared-studio-entries',
         setup(build) {
           build.onResolve({filter: /^\.\/registration$/}, ({importer}) =>
-            importer === path.join(packageRoot, 'src/index.ts')
+            importer === path.join(packageRoot, 'src/animation.ts')
               ? {path: './runtime.js', external: true}
               : undefined,
           )

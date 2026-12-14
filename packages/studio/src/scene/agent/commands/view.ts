@@ -4,7 +4,7 @@
  *
  * 全部 session 域、undoable:none(spec 9 view 行 + 8.6.4:视图/UI 会话
  * 操作不进撤销历史)。视图会话态(活动相机、镜头视角、路径编辑、
- * gizmo 模式)经 Scene Runtime handler 读写 CameraScene 会话状态(生产
+ * gizmo 模式)经 Scene Runtime handler 读写 StudioViewport 会话状态(生产
  * 绑定属 Task 15;未绑定 SCENE_UNAVAILABLE),studio 显隐读公开
  * studio.ui.isHidden。orbit/pan/dolly/reset 转发到 directorView 模块
  * 注册的导演控制器(MainOrbitControls 挂载时登记;未注册 API_NOT_READY,
@@ -22,7 +22,7 @@ import type {GizmoMode} from '../../PlacementManager'
 declare module '../runtime' {
   interface AgentSceneRuntimeHandlers {
     /**
-     * 读取视图会话态(CameraScene 绑定):活动相机 key(无则 null)、
+     * 读取视图会话态(StudioViewport 绑定):活动相机 key(无则 null)、
      * 镜头视角开关及其兼容字段、正在编辑的路径 key(无则 null)、
      * gizmo 模式。只读会话状态,不碰 Theatre 对象。
      */
@@ -34,7 +34,7 @@ declare module '../runtime' {
       editingPath: string | null
       gizmoMode: GizmoMode
     }
-    /** 开关镜头视角(CameraScene 绑定,转发 setShotView) */
+    /** 开关镜头视角(StudioViewport 绑定,转发 setShotView) */
     setShotView(args: {on: boolean}): void
     setCameraLock(args: {on: boolean}): Promise<void>
     /** 兼容旧版调用，转发到镜头视角开关 */

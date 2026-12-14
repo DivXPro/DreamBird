@@ -1,13 +1,13 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import theatre from '@dreamerbird/core'
-import '@dreamerbird/studio'
+import {startStudio} from '@dreamerbird/studio/animation'
 import {getProject} from '@dreamerbird/core'
 import {Scene} from './Scene'
 import RemoteController from './RemoteController'
 
 const project = getProject('Sample project')
-void theatre.init({studio: true})
+void startStudio()
 // RemoteController touches the studio (ui.hide/restore, selection) — wait
 // until the studio has attached
 void theatre.getStudio().then(() => RemoteController(project))

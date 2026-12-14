@@ -15,7 +15,7 @@ import type {PathPreset} from './pathPresets'
 export type {Vec3} from './agent/types'
 import type {Vec3} from './agent/types'
 
-export type CameraFlows = {
+export type StudioFlows = {
   /** 点选放置:宿主选中模型后调用,进入画布放置模式 */
   startPlacingModel(entry: ModelEntry): Promise<void>
   /** 拖拽放置:在指定三维落点直接放置,无幽灵阶段 */
@@ -32,11 +32,11 @@ export type CameraFlows = {
 }
 
 // ── 句柄注册表 ──────────────────────────────────────────────
-let currentHandle: CameraFlows | null = null
-export function setHostFlowsHandle(f: CameraFlows | null): void {
+let currentHandle: StudioFlows | null = null
+export function setHostFlowsHandle(f: StudioFlows | null): void {
   currentHandle = f
 }
-export function getHostFlowsHandle(): CameraFlows | null {
+export function getHostFlowsHandle(): StudioFlows | null {
   return currentHandle
 }
 
@@ -98,7 +98,7 @@ export function dropPointFromClient(
 
 // ── 句柄组装与按钮分流 ──────────────────────────────────────
 /**
- * App 用既有函数注入组装 CameraFlows;纯转发,可单测。
+ * App 用既有函数注入组装 StudioFlows;纯转发,可单测。
  * 注入改为 getDeps 惰性取数:句柄生命周期内 App 侧的依赖函数可能换代
  * (如 activeCamera 切换经 pathPresetHeight 级联重建 placePresetPath),
  * 各方法在调用时才执行 getDeps() 取最新 deps 转发,不缓存——保证
@@ -113,7 +113,7 @@ export type HostFlowDeps = {
   cancelPlacing: () => void
   importModel: (file: File) => Promise<ModelEntry>
 }
-export function createHostFlows(getDeps: () => HostFlowDeps): CameraFlows {
+export function createHostFlows(getDeps: () => HostFlowDeps): StudioFlows {
   return {
     startPlacingModel: (entry) => getDeps().startPlacingFromLibrary(entry),
     placeModelAt: (entry, point) => getDeps().placeLibraryEntryAt(entry, point),

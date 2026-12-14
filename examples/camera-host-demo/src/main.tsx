@@ -24,13 +24,13 @@ import {
   loadSceneSyncState,
   resetStudio,
   setStudioLocale,
-  type CameraStudioAgentBridgeConfig,
-  type CameraStudioError,
-  type CameraStudioExport,
+  type StudioAgentBridgeConfig,
+  type StudioError,
+  type StudioExport,
   type SceneSyncAdapter,
   type SceneSyncSnapshot,
   type SceneSyncState,
-} from '@dreamerbird/studio/scene'
+} from '@dreamerbird/studio'
 import {createDemoSceneSyncAdapter} from './sceneSync'
 import hostMessages from './hostMessages.json'
 import './host-nav.css'
@@ -44,7 +44,7 @@ import './host-nav.css'
  *   VITE_CAMERA_STUDIO_AGENT_HTTP  桥接 HTTP 地址(http://127.0.0.1:43110)
  *   VITE_CAMERA_STUDIO_AGENT_TOKEN Bearer 凭据(部署方注入,勿提交真实密钥)
  */
-function bridgeConfigFromEnv(): CameraStudioAgentBridgeConfig | undefined {
+function bridgeConfigFromEnv(): StudioAgentBridgeConfig | undefined {
   const url = import.meta.env.VITE_CAMERA_STUDIO_AGENT_WS
   const httpUrl = import.meta.env.VITE_CAMERA_STUDIO_AGENT_HTTP
   const token = import.meta.env.VITE_CAMERA_STUDIO_AGENT_TOKEN
@@ -84,7 +84,7 @@ async function loadSceneState(): Promise<{
   }
 }
 
-function saveExport({blob, fileName}: CameraStudioExport) {
+function saveExport({blob, fileName}: StudioExport) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
@@ -114,7 +114,7 @@ function HostErrorToast({
   onClose,
   messages,
 }: {
-  error: CameraStudioError
+  error: StudioError
   onClose: () => void
   messages: typeof hostMessages.en
 }) {
@@ -180,7 +180,7 @@ function StudioRoute({
   locale: string
 }) {
   const messages = getHostMessages(locale)
-  const [notice, setNotice] = useState<CameraStudioError | null>(null)
+  const [notice, setNotice] = useState<StudioError | null>(null)
   const {ready, error, sceneProps, flushState, hasTemporaryChanges} = useStudio(
     {
       project: 'Space',
@@ -195,7 +195,7 @@ function StudioRoute({
       onSceneClosed,
       onSaveExport: saveExport,
       // 桥接配置缺失时是 undefined:浏览器默认不连桥接(spec §4/§10.4)。
-      // 桥接模式下同时挂 window.__cameraStudioApi(exposeGlobal):端到端
+      // 桥接模式下同时挂 window.__studioApi(exposeGlobal):端到端
       // 验收用它扮演「另一个写入者」制造 revision 冲突;不连桥接时不挂
       ...(agentBridge
         ? {agent: {bridge: agentBridge, exposeGlobal: true}}

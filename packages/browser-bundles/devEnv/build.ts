@@ -6,6 +6,9 @@ function createBundles() {
   const pathToPackage = path.join(__dirname, '../')
   const esbuildConfig: Parameters<typeof esbuild.context>[0] = {
     bundle: true,
+    // Resolve both host imports and Studio re-exports through package exports.
+    // Inheriting Studio’s source aliases here would bundle Core twice.
+    tsconfig: path.join(pathToPackage, 'tsconfig.json'),
     sourcemap: true,
     define: {
       ...definedGlobals,

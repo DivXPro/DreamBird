@@ -38,6 +38,17 @@ const ahistoricSnapshot: Root = {
 }
 
 describe(`Rogue`, () => {
+  test('numeric track and keyframe IDs remain map keys on replay', () => {
+    const [cell, ops] = change({}, (draft) => {
+      draft.tracks = {'1': {frames: {'0': {value: 3}}}}
+    })
+    const [replayed] = fromOps({}, ops)
+    expect(replayed).toStrictEqual(cell)
+    expect(jsonFromCell(replayed)).toEqual({
+      tracks: {'1': {frames: {'0': {value: 3}}}},
+    })
+  })
+
   test('setting a non-existing prop', () => {
     const [rep, ops] = change({}, (draft) => {
       expect(draft.a).toBe(undefined)

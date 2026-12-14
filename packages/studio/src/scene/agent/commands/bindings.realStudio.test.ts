@@ -18,7 +18,8 @@
  *
  * 与 anchors.test.ts / cameras.test.ts(假事务,验写入形状)互补。
  */
-import '@dreamerbird/studio'
+import {registerStudio} from '@dreamerbird/studio/registration'
+registerStudio()
 import theatre, {getProject, types as t, val} from '@dreamerbird/core'
 import {globals} from '@dreamerbird/studio/integration-tests/sceneCoreFixtures'
 import type {ISheetObject} from '@dreamerbird/core'
@@ -54,9 +55,11 @@ const ctx = (): CommandContext => ({
 const undoStackOf = (): unknown[] => {
   const s = studio as unknown as {_store?: {_saaz?: unknown}; _saaz?: unknown}
   const saaz = (s._store?._saaz ?? s._saaz) as
-    | {_atom?: {get?: () => {undoRedo?: {stack?: unknown[]}}}}
+    | {_atom?: {get?: () => {undoRedo?: {stack: unknown[]; cursor: number}}}}
     | undefined
-  return saaz?._atom?.get?.()?.undoRedo?.stack ?? []
+  // The prefix before the cursor is redo history, discarded on the next edit.
+  const history = saaz?._atom?.get?.()?.undoRedo
+  return history?.stack.slice(history.cursor) ?? []
 }
 
 const vec3 = (v: unknown) => v as {x: number; y: number; z: number}

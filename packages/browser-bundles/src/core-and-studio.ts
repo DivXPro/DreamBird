@@ -1,5 +1,5 @@
 import * as core from '@dreamerbird/core'
-import '@dreamerbird/studio'
+import {startStudio} from '@dreamerbird/studio/animation'
 
 // @ts-ignore
-window.Theatre = core
+window.Theatre = {...core, startStudio}

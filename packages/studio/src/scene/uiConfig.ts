@@ -5,14 +5,14 @@
  * 重挂幂等复用。缺省 = 现状:portal → document.body、zIndexBase 1000。
  */
 
-import {applyCameraTheme, type CameraStudioTheme} from './styles/theme'
+import {applyCameraTheme, type StudioTheme} from './styles/theme'
 
 /** UI 装配(spec §3 ui 字段):停靠框 portal 容器 / z-index 基准 / 语言 */
 type UiConfig = {
   portalContainer?: HTMLElement
   zIndexBase?: number
   locale?: string
-  theme?: CameraStudioTheme
+  theme?: StudioTheme
 }
 let current: UiConfig = {}
 export function setUiConfig(cfg: UiConfig): void {

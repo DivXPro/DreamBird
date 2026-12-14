@@ -56,33 +56,11 @@ import {wrapTrpcClientWithAuth} from './SyncStore/utils'
 
 export type CoreExports = typeof _coreExports
 
-const STUDIO_NOT_INITIALIZED_MESSAGE = `You seem to have imported '@dreamerbird/studio' but haven't initialized it. You can initialize the studio by:
-\`\`\`
-import theatre from '@dreamerbird/core'
-theatre.init({studio: true})
-\`\`\`
+const STUDIO_NOT_INITIALIZED_MESSAGE =
+  'Start the workspace with createStudio() or useStudio() from @dreamerbird/studio. For animation-only projects, call startStudio() from @dreamerbird/studio/animation.'
 
-* If you didn't mean to import '@dreamerbird/studio', this means that your bundler is not tree-shaking it. This is most likely a bundler misconfiguration.
-
-* If you meant to import '@dreamerbird/studio' without showing its UI, you can do that by running:
-
-\`\`\`
-import theatre from '@dreamerbird/core'
-theatre.init({studio: true})
-studio.ui.hide()
-\`\`\`
-`
-
-const STUDIO_INITIALIZED_LATE_MSG = `You seem to have imported '@dreamerbird/studio' but called \`studio.initialize()\` after some delay.
-Theatre.js projects remain in pending mode (won't play their sequences) until the studio is initialized, so you should place the \`studio.initialize()\` line right after the import line:
-
-\`\`\`
-import theatre from '@dreamerbird/core'
-// ... and other imports
-
-studio.initialize()
-\`\`\`
-`
+const STUDIO_INITIALIZED_LATE_MSG =
+  'Start Studio before creating projects so their sequences can play as soon as the editor is ready.'
 
 export type StudioOpts = {
   /**
@@ -167,11 +145,11 @@ export class Studio {
 
   readonly ahistoricAtom = new Atom<{}>({})
   /**
-   * Tracks whether studio.initialize() is called.
+   * Tracks receipt of the Core initialization options.
    */
   private _initializeFnCalled = false
   /**
-   * Will be set to true if studio.initialize() isn't called after 100ms.
+   * Tracks whether the startup warning has been shown.
    */
   private _didWarnAboutNotInitializing = false
 
@@ -209,9 +187,7 @@ export class Studio {
 
   get ticker(): Ticker {
     if (!this._rafDriver) {
-      throw new Error(
-        '`studio.ticker` was read before studio.initialize() was called.',
-      )
+      throw new Error('`studio.ticker` was read before Studio was initialized.')
     }
     return this._rafDriver.ticker
   }
@@ -326,7 +302,7 @@ export class Studio {
     this._attachToIncomingProjects()
     this.paneManager = new PaneManager(this)
 
-    // check whether studio.initialize() is called, but only if we're in the browser
+    // check whether Core has supplied initialization options, but only if we're in the browser
     if (typeof window !== 'undefined') {
       setTimeout(() => {
         if (!this._initializeFnCalled) {
@@ -387,7 +363,7 @@ export class Studio {
   async initialize(opts?: InitOpts) {
     if (!this._coreBits) {
       throw new Error(
-        `You seem to have imported \`@dreamerbird/studio\` without importing \`@dreamerbird/core\`. Make sure to include an import of \`@dreamerbird/core\` before calling \`studio.initializer()\`.`,
+        'Studio has no Core connection. Start the editor through createStudio() or startStudio().',
       )
     }
 
@@ -464,6 +440,18 @@ export class Studio {
     undoable: boolean = true,
   ): unknown {
     return this._store.transaction(fn, undoable)
+  }
+
+  releaseProject(projectId: ProjectId): void {
+    this._store.releaseProject(projectId)
+    this.ephemeralAtom.reduceByPointer(
+      (p) => p.coreByProject,
+      (projects) => {
+        const next = {...projects}
+        delete next[projectId]
+        return next
+      },
+    )
   }
 
   get corePrivateAPI() {

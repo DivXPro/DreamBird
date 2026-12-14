@@ -1,8 +1,8 @@
 import {
   mountStudio,
-  type CameraStudioDesktopHost,
-  type CameraStudioDesktopScene,
-} from '@dreamerbird/studio/scene'
+  type StudioDesktopHost,
+  type StudioDesktopScene,
+} from '@dreamerbird/studio'
 import hostMessages from './hostMessages.json'
 
 type HostTheme = 'light' | 'dark'
@@ -12,9 +12,9 @@ type DesktopCommand =
   | {type: 'open' | 'close' | 'quit'}
   | {type: 'theme'; theme: HostTheme}
 
-type DesktopIpc = CameraStudioDesktopHost & {
+type DesktopIpc = StudioDesktopHost & {
   loadScene(): Promise<
-    CameraStudioDesktopScene & {locale: HostLocale; theme: HostTheme}
+    StudioDesktopScene & {locale: HostLocale; theme: HostTheme}
   >
   finishQuit(): void
   onCommand(listener: (command: DesktopCommand) => void): () => void
@@ -22,11 +22,11 @@ type DesktopIpc = CameraStudioDesktopHost & {
 
 declare global {
   interface Window {
-    cameraStudioDesktop: DesktopIpc
+    studioDesktop: DesktopIpc
   }
 }
 
-const host = window.cameraStudioDesktop
+const host = window.studioDesktop
 const home = document.querySelector<HTMLElement>('#home')!
 const openButton = document.querySelector<HTMLButtonElement>('#open')!
 const notice = document.querySelector<HTMLElement>('#error')!

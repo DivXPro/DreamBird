@@ -1,4 +1,5 @@
-import '@dreamerbird/studio'
+import {registerStudio} from '@dreamerbird/studio/registration'
+registerStudio()
 import theatre, {getProject, getStudioSync, val} from '@dreamerbird/core'
 import type {ISheetObject} from '@dreamerbird/core'
 import {globals} from '@dreamerbird/studio/integration-tests/sceneCoreFixtures'

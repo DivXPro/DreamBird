@@ -3,7 +3,7 @@
  *
  * create 执行顺序:assertActive → expectedRevision 乐观并发(先于任何
  * 副作用)→ Scene Runtime createAnchor handler(未绑定
- * SCENE_UNAVAILABLE;生产由 CameraScene 绑定,缺省位置由它按导演前方
+ * SCENE_UNAVAILABLE;生产由 StudioViewport 绑定,缺省位置由它按导演前方
  * 5 单位计算,captureAnchorSeed)→ 创建挂载 waiter 并等 AnchorObject
  * 的种子 layout effect 通知(completion:mounted;期间 dispose 优先
  * 映射 API_DISPOSED,其余拒绝 INTERNAL_ERROR)→ resolver 复核注册表
@@ -53,9 +53,9 @@ import {
 declare module '../runtime' {
   interface AgentSceneRuntimeHandlers {
     /**
-     * 创建锚点(CameraScene 绑定,转发 addAnchorToRegistry):同步生成
+     * 创建锚点(StudioViewport 绑定,转发 addAnchorToRegistry):同步生成
      * key、写注册表清单、stash 位置种子,立即返回;position 缺省时由
-     * CameraScene 按当前导演视角前方 5 单位计算(captureAnchorSeed)。
+     * StudioViewport 按当前导演视角前方 5 单位计算(captureAnchorSeed)。
      * 挂载完成经 cameraLifecycle.notifyAnchorReady 通知。
      */
     createAnchor(args: {position?: Vec3}): {key: string}

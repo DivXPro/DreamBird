@@ -1,6 +1,6 @@
 import type {IExtension} from '@dreamerbird/core'
 import theatre from '@dreamerbird/core'
-import '@dreamerbird/studio'
+import {startStudio} from '@dreamerbird/studio/animation'
 import '@dreamerbird/core'
 import {extensionButton} from '../../shared/utils/useExtensionButton'
 
@@ -29,7 +29,7 @@ const ext1: IExtension = {
   panes: [],
 }
 
-void theatre.init({studio: true, usePersistentStorage: false})
+void startStudio({usePersistentStorage: false})
 
 let currentStep = -1
 

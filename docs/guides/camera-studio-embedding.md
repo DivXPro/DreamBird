@@ -1,6 +1,6 @@
-# 把 Studio 三维工作区嵌进你的应用(@dreamerbird/studio/scene 集成指南)
+# 把 Studio 三维工作区嵌进你的应用(@dreamerbird/studio 集成指南)
 
-> 面向宿主应用开发者。`@dreamerbird/studio/scene` 把完整的相机场景编辑体验 (3D
+> 面向宿主应用开发者。`@dreamerbird/studio` 把完整的相机场景编辑体验 (3D
 > 画布 + 资产库 + 姿势/手势 + 相机路径 + 视频导出 + studio 大纲/属性面板/时间轴)
 > 打包成一个模块,宿主给一个**整页/整路由**即可接入。
 >
@@ -13,6 +13,10 @@
 ### 2.0 开发分支
 
 本指南对应工作区源码。2.0 尚未发布。外部项目请使用同一提交打包的 Core、Studio 和依赖，1.x 项目请查阅对应版本的指南。
+三维工作区直接从 `@dreamerbird/studio` 导入。React 使用 `useStudio` 和 `StudioViewport`，桌面使用 `mountStudio`，自行管理生命周期的宿主使用 `createStudio`。导入模块不会自动启动编辑器。纯动画项目可以调用 `@dreamerbird/studio/animation` 的 `startStudio(options)`，跳过三维资源加载。两种用法共用同一个编辑器，Core 的持久化和同步选项在首次启动时确定。
+
+同一页只挂载一个工作区。手动管理会话时，先 `await disposeStudio(session)` 等待最后一次保存，之后可以按原配置重新挂载。切换项目或更换初始快照前，在所有视图卸载后执行 `await resetStudio()`。这会清除该项目的选中项和相关撤销记录。若保存失败，先重试保存再切换。宿主用 `applySceneState` 替换快照后，旧快照上的编辑也将退出撤销记录。
+
 Studio 已包含三维场景和 R3F 适配层的依赖。宿主还需提供以下 peer 依赖。
 
 | 包                   | 版本要求  |
@@ -28,7 +32,7 @@ pnpm add react@19 react-dom@19 'three@>=0.185' @react-three/fiber@9
 
 其余运行时库随发行包安装。通过 `assets.baseUrl` 配置内置素材地址，Draco 文件仍由宿主提供。
 
-运行时导出的 `CAMERA_STUDIO_VERSION` 与 `package.json` 的 `version` 同源(包内直
+运行时导出的 `STUDIO_VERSION` 与 `package.json` 的 `version` 同源(包内直
 接读package.json),排查版本时不需要核对第二个版本号。
 
 ### monorepo 消费方(theatre 仓库内,含本示例)
@@ -69,7 +73,7 @@ pnpm --filter @dreamerbird/studio build:scene
 
 ```tsx
 // src/CameraPage.tsx
-import {useStudio, StudioViewport} from '@dreamerbird/studio/scene'
+import {useStudio, StudioViewport} from '@dreamerbird/studio'
 
 export function CameraPage() {
   const {ready, error, sceneProps} = useStudio({
@@ -98,9 +102,9 @@ export function CameraPage() {
 | ----------------------- | -------------------------------------------------------- | --------------- | --------------------------------------------------------------------------------------------------- |
 | `project`               | `string \| IProject`                                     | `'Space'`       | 场景 id 字符串(getProject),或宿主自建的 IProject 实例(传实例时 `state.initialState` 被忽略)         |
 | `state`                 | `{initialState?, onStateChange?, throttleMs?}`           | 不传            | 传了 = **宿主接管场景状态**,同时关掉 theatre 本地持久化(见 §5)                                      |
-| `onError`               | `(error: CameraStudioError) => void`                     | 不传            | 资产库、场景保存和视频导出的错误由宿主展示                                                          |
+| `onError`               | `(error: StudioError) => void`                     | 不传            | 资产库、场景保存和视频导出的错误由宿主展示                                                          |
 | `onSceneClosed`         | `({projectId}) => void \| Promise<void>`                 | 不传            | 启用工具栏退出按钮，场景清理完成后通知宿主                                                          |
-| `onSaveExport`          | `CameraStudioSaveExport`                                | 浏览器保存      | 接收工具栏导出的图片或视频成品                                                                      |
+| `onSaveExport`          | `StudioSaveExport`                                | 浏览器保存      | 接收工具栏导出的图片或视频成品                                                                      |
 | `storage`               | `WritableLibrarySource \| {namespace?: string} \| false` | 见 §5           | 宿主资产库接口、浏览器 IndexedDB 命名空间，或 `false` 只用内置目录                                  |
 | `assets.baseUrl`        | `string`                                                 | 包内 `assets/`  | 内置目录文件根(见 §4)                                                                               |
 | `assets.projectStorage` | `{getAssetUrl, createAsset}`                             | 不传            | 项目文件的 URL 和上传接口。传 `IProject` 时由创建方通过 `assets.storage` 配置                       |
@@ -108,11 +112,11 @@ export function CameraPage() {
 | `scene.captureOnly`     | `boolean`                                                | `false`         | 独立的 Agent 取帧实例，挂载在专用页面或 WebView 中                                                   |
 | `ui.portalContainer`    | `HTMLElement`                                            | `document.body` | 模块停靠框的 portal 挂载点                                                                          |
 | `ui.zIndexBase`         | `number`                                                 | `1000`          | 模块停靠框 z-index 基准(见 §7 层级地图)                                                             |
-| `ui.theme`             | `CameraStudioTheme`                                      | 当前内置主题    | 初始化时覆盖 UI 主题变量，未传的字段沿用内置样式                                                    |
+| `ui.theme`             | `StudioTheme`                                      | 当前内置主题    | 初始化时覆盖 UI 主题变量，未传的字段沿用内置样式                                                    |
 | `ui.locale`             | `string`                                                 | 不生效          | 仅当宿主**未**包 I18nProvider 时应用,一次性 setLanguage(见 §7)                                      |
 | `ui.hideLeftStrip`      | `boolean`                                                | `false`         | 隐藏 studio 左上角带 logo 的整条 LeftStrip(应用 logo + 工作区按钮);boot 级一次性应用,换值需整页刷新 |
-| `flows.onFlows`         | `(flows: CameraFlows) => void`                           | 不传            | 接管「添加模型/添加路径/添加相机」入口,拿到模块的 flows 句柄                                        |
-| `agent.exposeGlobal`    | `boolean`                                                | `false`         | 场景 ready 后把 Agent JS API 门面挂到 `window.__cameraStudioApi`,dispose 时删除(见 §9)              |
+| `flows.onFlows`         | `(flows: StudioFlows) => void`                           | 不传            | 接管「添加模型/添加路径/添加相机」入口,拿到模块的 flows 句柄                                        |
+| `agent.exposeGlobal`    | `boolean`                                                | `false`         | 场景 ready 后把 Agent JS API 门面挂到 `window.__studioApi`,dispose 时删除(见 §9)              |
 | `agent.bridge`          | `{url, token, httpUrl}`                                  | 不传            | 连接本机 Agent HTTP 桥接(`url` 是 WS 命令通道,`httpUrl` 走文件传输);缺省不连桥接(见 §9)             |
 
 ### 打开、退出和导出场景
@@ -121,7 +125,7 @@ export function CameraPage() {
 `state.initialState`，并在 `state.onStateChange` 中保存编辑提交。
 
 ```tsx
-import {StudioViewport, useStudio} from '@dreamerbird/studio/scene'
+import {StudioViewport, useStudio} from '@dreamerbird/studio'
 
 function SceneEditor({scene, host, locale}) {
   const {ready, error, sceneProps} = useStudio({
@@ -154,7 +158,7 @@ IPC 传递场景操作及宿主外观、语言设置，并处理持久化。编�
 HTTP 和 WebSocket 可由宿主按需提供。
 
 ```ts
-import {mountStudio} from '@dreamerbird/studio/scene'
+import {mountStudio} from '@dreamerbird/studio'
 
 const editor = mountStudio(container, {
   saveScene: (scene) => ipc.saveScene(scene),
@@ -215,8 +219,8 @@ const {ready, sceneProps} = useStudio({
 return ready ? <StudioViewport {...sceneProps} /> : null
 ```
 
-工具栏、Studio 面板和浮层共享这些主题值。`CameraStudioTheme` 类型由
-`@dreamerbird/studio/scene` 导出。传 CSS 变量也是有效的，例如
+工具栏、Studio 面板和浮层共享这些主题值。`StudioTheme` 类型由
+`@dreamerbird/studio` 导出。传 CSS 变量也是有效的，例如
 `accent: 'var(--brand-accent)'`，宿主可在页面根元素更新该变量来切换配色。
 `ui.theme` 本身与其他 `ui` 配置一样，在初始化时读取。
 
@@ -226,7 +230,7 @@ Tailwind 样式随模块预编译发布，宿主无需额外安装 Tailwind 或�
 
 ### 错误提示:onError 交给宿主组件
 
-模块不内置错误条;运行期可展示错误统一转成 `CameraStudioError`,经 `onError` 交给
+模块不内置错误条;运行期可展示错误统一转成 `StudioError`,经 `onError` 交给
 你自己的提示组件:
 
 ```tsx
@@ -234,11 +238,11 @@ import {useState} from 'react'
 import {
   useStudio,
   StudioViewport,
-  type CameraStudioError,
-} from '@dreamerbird/studio/scene'
+  type StudioError,
+} from '@dreamerbird/studio'
 
 function CameraPage() {
-  const [notice, setNotice] = useState<CameraStudioError | null>(null)
+  const [notice, setNotice] = useState<StudioError | null>(null)
   const {ready, error, sceneProps} = useStudio({
     project: 'Space',
     onError: setNotice,
@@ -259,7 +263,7 @@ function CameraPage() {
 }
 ```
 
-`CameraStudioError` 形状:`{source, code, message, cause?}`。`source: 'library'`
+`StudioError` 形状:`{source, code, message, cause?}`。`source: 'library'`
 = 库存储与启动清理错误,`code` 沿用 `LibraryError` 六码(`auth` / `quota` /
 `network` / `conflict` / `not-found` / `unknown`)。`source: 'export'` 表示视频导
 出失败， `source: 'state'` 表示场景保存失败，两者的 `code` 均为 `unknown`。省略
@@ -272,7 +276,7 @@ function CameraPage() {
 (`LibrarySource`、`WritableLibrarySource`、`LibrarySourceCapabilities`、
 `LibraryEntry`、`ModelEntry`、`PoseEntry`、`AnimationEntry`、`EntryKind`、
 `RigId`、`RigAlias`、`LibraryError`、`LibraryErrorCode`、`isWritableSource`), 直
-接 `import type {...} from '@dreamerbird/studio/scene'` 即可;接口形状(照包内定
+接 `import type {...} from '@dreamerbird/studio'` 即可;接口形状(照包内定
 义逐字):
 
 ```ts
@@ -318,7 +322,7 @@ interface WritableLibrarySource extends LibrarySource {
   (这是去重和孤儿清扫的前提;生产请用 SHA-256)。
 - **错误码**(契约未覆盖):抛 `LibraryError`(code ∈ `auth` / `quota` / `network` /
   `conflict` / `not-found` / `unknown`),不要把业务错误混成 `unknown`。透出现
-  状:Library 聚合错误经配置的顶层 `onError` 转成 `CameraStudioError`(source =
+  状:Library 聚合错误经配置的顶层 `onError` 转成 `StudioError`(source =
   `library`)上告,宿主用自己的提示组件渲染(见 §2);不传 `onError` 则保持库层原有静
   默/console 语义。
 - **id 命名空间**(契约未覆盖):你的源**不得**返回 `seed-pose-*` / `seed-model-*`
@@ -340,7 +344,7 @@ import type {
   EntryKind,
   LibraryEntry,
   RigAlias,
-} from '@dreamerbird/studio/scene'
+} from '@dreamerbird/studio'
 
 /** FNV-1a 64 位:非加密,只做内容寻址(与包内 hashBytes 同算法) */
 function fnv1a64(data: Uint8Array): string {
@@ -519,7 +523,7 @@ import {
   HttpPatchAdapter,
   loadSceneSyncState,
 } from '@dreamerbird/studio/scene-sync'
-import {useStudio} from '@dreamerbird/studio/scene'
+import {useStudio} from '@dreamerbird/studio'
 
 // 在宿主路由的数据加载阶段为当前项目执行。
 const state = await loadSceneSyncState(new HttpPatchAdapter(sceneUrl), {
@@ -562,7 +566,7 @@ const {ready, error, sceneProps} = useStudio({
 `studio.ui.setProjectReadOnly(projectId, readOnly)` 和 `studio.ui.isProjectReadOnly(projectId)`。
 由于 Studio 共用一个撤销栈，只读期间会暂停全局用户撤销和重做快捷键。
 
-`CameraFlows.importModel` 与注册模型选择器收到的 `onImport` 都会在写入资产库前复核
+`StudioFlows.importModel` 与注册模型选择器收到的 `onImport` 都会在写入资产库前复核
 只读状态。宿主自行渲染的编辑按钮和拖放区应跟随接管状态，并取消尚未交给场景的手势。
 使用 `importModelFiles(files, library, deps, beforeWrite)` 批量导入时，可通过可选的
 `beforeWrite` 在解析完成后复核权限，抛出异常即可取消入库。
@@ -614,7 +618,7 @@ try {
 使用正式机位时，将 `camera` 设为 `{key: 'Shot Camera'}`，并等该机位在
 `api.scene.getSnapshot()` 中标为 `mounted`。`api.ready` 等待后台画布和首屏就绪。
 后续快照引入的模型仍会异步加载，宿主需要协调资源就绪及应用快照与取帧的顺序。
-每个 JavaScript 环境只挂载一个 Camera Studio。`mountStudio` 返回的句柄
+每个 JavaScript 环境只挂载一个 Studio。`mountStudio` 返回的句柄
 也提供异步的 `setReadOnly`、`getCommittedSceneState` 和 `applySceneState`。
 
 ### HTTP 快照与增量协议
@@ -904,7 +908,7 @@ await api.objects.update({
   询、 `jobs.cancel` 取消。
 - 资产操作不可 undo;`history.undo`/`redo` 只管 Theatre 项目状态。
 - 默认不挂 window 全局;`agent: {exposeGlobal: true}` 时场景 ready 后挂载
-  `window.__cameraStudioApi`,dispose 时删除。
+  `window.__studioApi`,dispose 时删除。
 - 外部进程(宿主导航之外的 Agent)走本机 HTTP 桥接:`agent.bridge` 给出桥接的WS 命
   令通道地址(`url`)、Bearer token 与文件传输地址(`httpUrl`),页面才会连接;桥接进
   程的启动、鉴权、CORS、文件与任务语义见

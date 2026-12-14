@@ -60,5 +60,5 @@
     "./src/lightTheme.json",
     "./devEnv/**/*"
   ],
-  "exclude": ["./src/scene", "**/node_modules", "**/.*", "**/xeno", "**/dist", "**/.temp"]
+  "exclude": ["./src/index.ts", "./src/scene", "**/node_modules", "**/.*", "**/xeno", "**/dist", "**/.temp"]
 }

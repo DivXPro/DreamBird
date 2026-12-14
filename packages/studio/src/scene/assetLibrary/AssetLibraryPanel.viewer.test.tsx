@@ -6,7 +6,7 @@
  * canWrite 判别——纯查看器下标签仍是纯展示,点击不再弹改名 prompt
  * (修复前可点但 setRigAlias 抛 auth 被 catch 成 console-only)。
  *
- * 重依赖逐项 doMock(与 CameraScene.test.tsx 同套手法;jest-esbuild
+ * 重依赖逐项 doMock(与 StudioViewport.test.tsx 同套手法;jest-esbuild
  * 不提升 jest.mock,doMock 先行登记 + 运行时 require):
  * PlacementManager(three/r3f 重链)、importPipeline/thumbnail(导入与
  * 缩略图副作用)、useModelThumbUrl(hook)、PathPresetThumb(预设卡片)、
@@ -18,7 +18,7 @@ import ReactDOM from 'react-dom/client'
 import type {ProjectId} from '@dreamerbird/core'
 import {getLanguage, I18nProvider} from '@dreamerbird/studio/i18n'
 import {setProjectReadOnly} from '@dreamerbird/studio/projectUserEditing'
-import {setCameraStudioLocale} from '../i18n'
+import {setStudioLocale} from '../i18n'
 import type {WritableLibrarySource} from './source'
 import {StaticCatalogSource} from './staticCatalogSource'
 import type {AnimationEntry, LibraryEntry, ModelEntry} from './types'
@@ -333,7 +333,7 @@ test('模型库先展示目录，进入后只展示该目录的模型', async ()
         search.dispatchEvent(new Event('input', {bubbles: true}))
       })
 
-    act(() => setCameraStudioLocale('zh-CN'))
+    act(() => setStudioLocale('zh-CN'))
     expect(cityBuildingLabel()).toBe('城市建筑 18')
     fillSearch('城市建筑 18')
     expect(container.querySelectorAll('.cs-model-card')).toHaveLength(1)
@@ -341,9 +341,9 @@ test('模型库先展示目录，进入后只展示该目录的模型', async ()
     fillSearch('M_R_City_Building_18')
     expect(container.querySelectorAll('.cs-model-card')).toHaveLength(1)
     expect(cityBuildingLabel()).toBe('城市建筑 18')
-    act(() => setCameraStudioLocale('ja'))
+    act(() => setStudioLocale('ja'))
     expect(cityBuildingLabel()).toBe('City building 18')
-    act(() => setCameraStudioLocale('en'))
+    act(() => setStudioLocale('en'))
 
     back()
     openFolder('Scene blocks')
@@ -361,7 +361,7 @@ test('模型库先展示目录，进入后只展示该目录的模型', async ()
   } finally {
     await act(async () => {
       root.unmount()
-      setCameraStudioLocale(previousLanguage)
+      setStudioLocale(previousLanguage)
     })
     container.remove()
   }
@@ -480,7 +480,7 @@ test('资产库姿势名称跟随语言切换，并支持译名和原文搜索',
   const root = ReactDOM.createRoot(container)
   const previousLanguage = getLanguage()
   try {
-    act(() => setCameraStudioLocale('en'))
+    act(() => setStudioLocale('en'))
     await act(async () => {
       root.render(
         <I18nProvider>
@@ -493,7 +493,7 @@ test('资产库姿势名称跟随语言切换，并支持译名和原文搜索',
         container.querySelectorAll('.cs-asset-card .cs-asset-label'),
       ).map((label) => label.textContent)
     expect(labels()).toEqual(['Stand Relaxed', '我的姿势'])
-    act(() => setCameraStudioLocale('zh-CN'))
+    act(() => setStudioLocale('zh-CN'))
     expect(labels()).toEqual(['站立放松', '我的姿势'])
     const search = container.querySelector<HTMLInputElement>(
       'input[type="search"]',
@@ -508,12 +508,12 @@ test('资产库姿势名称跟随语言切换，并支持译名和原文搜索',
       })
       expect(labels()).toEqual(['站立放松'])
     }
-    act(() => setCameraStudioLocale('ja'))
+    act(() => setStudioLocale('ja'))
     expect(labels()).toEqual(['リラックスして立つ'])
   } finally {
     await act(async () => {
       root.unmount()
-      setCameraStudioLocale(previousLanguage)
+      setStudioLocale(previousLanguage)
     })
     container.remove()
   }

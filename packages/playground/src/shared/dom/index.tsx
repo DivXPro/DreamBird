@@ -1,8 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import theatre from '@dreamerbird/core'
 import {getProject} from '@dreamerbird/core'
-import '@dreamerbird/studio'
+import {startStudio} from '@dreamerbird/studio/animation'
 import {Scene} from './Scene'
 
 /**
@@ -12,7 +11,7 @@ import {Scene} from './Scene'
  * the selection behavior.
  */
 
-void theatre.init({studio: true})
+void startStudio()
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <Scene

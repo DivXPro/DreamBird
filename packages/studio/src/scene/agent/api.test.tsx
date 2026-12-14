@@ -14,14 +14,14 @@
  *   在途任务硬取消;解绑使代次就绪失效(旧 unsettled ready 以
  *   API_NOT_READY 拒绝不悬挂),重绑产出新代次;会话拆解后重激活可重新
  *   ready,旧代次 promise 不写入新 runtime。
- * suite 3 公开导出与全局暴露:useCameraStudio 首帧与后续 render 返回同一
- *   api(模块级单例);window.__cameraStudioApi 仅在 agent.exposeGlobal:true
- *   且场景 ready 后出现,dispose 时删除;CameraFlows 八方法签名不变、
- *   onFlows 只触发一次、卸载不错误调用新 host;CameraScene 生产绑定全量
+ * suite 3 公开导出与全局暴露:useStudio 首帧与后续 render 返回同一
+ *   api(模块级单例);window.__studioApi 仅在 agent.exposeGlobal:true
+ *   且场景 ready 后出现,dispose 时删除;StudioFlows 八方法签名不变、
+ *   onFlows 只触发一次、卸载不错误调用新 host;StudioViewport 生产绑定全量
  *   Scene Runtime handlers,且 createCamera 不自动设活动相机(Task 10
  *   决策:create/setActive 是两条显式命令)。
  *
- * mock 手法同 CameraScene.test.tsx / bootstrap.test.tsx:jest-esbuild 不提升
+ * mock 手法同 StudioViewport.test.tsx / session.test.tsx:jest-esbuild 不提升
  * jest.mock,doMock 先行登记 + 运行时 require;核心替身盒在两文件基础上合并
  * (bootstrap 需要 default.init/getStudio/initState/privateAPIs,组件渲染
  * 需要 getStudioSync/val 与 Canvas 替身)。
@@ -29,10 +29,10 @@
 import React from 'react'
 import {act} from 'react-dom/test-utils'
 import ReactDOM from 'react-dom/client'
-import type {CameraStudioConfig, CameraStudioHandle} from '../config'
-import type {CameraFlows} from '../hostFlows'
+import type {StudioConfig, StudioHandle} from '../config'
+import type {StudioFlows} from '../hostFlows'
 import type {AgentRuntime} from './runtime'
-import type {CameraStudioApi} from './api'
+import type {StudioApi} from './api'
 import {AgentApiError} from './errors'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 ;(URL as any).createObjectURL = jest.fn(() => 'blob:mock-url')
@@ -55,6 +55,7 @@ const getProjectSpy = jest.fn((name?: string, _opts?: unknown) => ({
   sheet: () => fakeSheet,
 }))
 const uiBox = {
+  bindWorkspace: jest.fn(() => jest.fn()),
   isHidden: false,
   hide: jest.fn(() => {
     uiBox.isHidden = true
@@ -112,9 +113,12 @@ jest.doMock('@dreamerbird/core/privateAPIs', () => ({
     getObject: () => undefined,
   }),
 }))
-jest.doMock('@dreamerbird/studio', () => ({__esModule: true}))
-jest.doMock('@dreamerbird/studio/runtime', () => ({
-  ...jest.requireActual('@dreamerbird/studio/runtime'),
+jest.doMock('@dreamerbird/studio/registration', () => ({
+  registerStudio: jest.fn(),
+  __esModule: true,
+}))
+jest.doMock('../../runtime', () => ({
+  ...jest.requireActual('../../runtime'),
   getStudio: () => ({
     ...studioBox,
     _store: {subscribeToProjectState: () => unsubSpy},
@@ -262,7 +266,7 @@ jest.doMock('../sceneOutline', () => ({
   bindSceneOutline: () => () => {},
 }))
 
-const {createCameraStudioApi} = require('./api') as typeof import('./api')
+const {createStudioApi} = require('./api') as typeof import('./api')
 const {createAgentRuntime} = require('./runtime') as typeof import('./runtime')
 const {AgentCommandRegistry} =
   require('./registry') as typeof import('./registry')
@@ -272,10 +276,9 @@ const {createPlacementWaiter} =
   require('./runtime/placementLifecycle') as typeof import('./runtime/placementLifecycle')
 const {createCameraWaiter, createAnchorWaiter} =
   require('./runtime/cameraLifecycle') as typeof import('./runtime/cameraLifecycle')
-const {useCameraStudio} =
-  require('../useCameraStudio') as typeof import('../useCameraStudio')
-const {CameraScene} =
-  require('../CameraScene') as typeof import('../CameraScene')
+const {useStudio} = require('../useStudio') as typeof import('../useStudio')
+const {StudioViewport} =
+  require('../StudioViewport') as typeof import('../StudioViewport')
 const {getHostFlowsHandle} =
   require('../hostFlows') as typeof import('../hostFlows')
 const apiInternals = require('./api') as typeof import('./api')
@@ -793,7 +796,7 @@ const FACADE_COMMANDS: ReadonlyArray<{
   {path: 'jobs.cancel', command: 'jobs.cancel', args: {jobId: 'job-1'}},
 ]
 
-/** CameraScene 生产绑定必须提供的完整 handler 集(命令侧 SCENE_UNAVAILABLE 的依据) */
+/** StudioViewport 生产绑定必须提供的完整 handler 集(命令侧 SCENE_UNAVAILABLE 的依据) */
 const HANDLER_KEYS = [
   'createModel',
   'createPrimitive',
@@ -855,7 +858,7 @@ function stubRegistryFactory(execute: jest.Mock) {
 }
 
 function callFacade(
-  api: CameraStudioApi,
+  api: StudioApi,
   path: string,
   args: unknown,
 ): Promise<unknown> {
@@ -871,7 +874,7 @@ afterEach(() => {
   initStateBox.called = false
   initStateBox.optsDeferred = {promise: new Promise(() => {})}
   uiBox.isHidden = false
-  delete (window as any).__cameraStudioApi
+  delete (window as any).__studioApi
 })
 
 // ── suite 1:命名空间转发与结果形状 ─────────────────────────────
@@ -881,7 +884,7 @@ describe('命名空间转发', () => {
       echo: name,
       received: args,
     }))
-    const controller = createCameraStudioApi({
+    const controller = createStudioApi({
       buildRegistry: stubRegistryFactory(execute),
     })
     const runtime = makeRuntime()
@@ -920,7 +923,7 @@ describe('命名空间转发', () => {
     const execute = jest.fn(async () => {
       throw domainError
     })
-    const controller = createCameraStudioApi({
+    const controller = createStudioApi({
       buildRegistry: stubRegistryFactory(execute),
     })
     controller.activate(makeRuntime())
@@ -932,7 +935,7 @@ describe('命名空间转发', () => {
   })
 
   test('真实注册表:validate 参数错误以 AgentApiError(INVALID_ARGUMENT)抛出', async () => {
-    const controller = createCameraStudioApi()
+    const controller = createStudioApi()
     controller.activate(makeRuntime())
     const unbind = controller.bindSceneHandlers({})!
     await controller.api.ready
@@ -984,7 +987,7 @@ test('subscribe receives historic and selection changes and stops after unsubscr
       }
     },
   })
-  const controller = createCameraStudioApi()
+  const controller = createStudioApi()
   controller.activate(runtime)
   const listener = jest.fn()
   const unsubscribe = controller.api.subscribe(listener)
@@ -1009,7 +1012,7 @@ describe('生命周期', () => {
       echo: name,
       received: args,
     }))
-    const controller = createCameraStudioApi({
+    const controller = createStudioApi({
       buildRegistry: stubRegistryFactory(execute),
     })
     controller.activate(makeRuntime())
@@ -1028,7 +1031,7 @@ describe('生命周期', () => {
 
   test('dispose:拒绝 pending ready 与在途调用;后续调用与 ready 以 API_DISPOSED 失败;describe 同', async () => {
     const execute = jest.fn(async () => ({}))
-    const controller = createCameraStudioApi({
+    const controller = createStudioApi({
       buildRegistry: stubRegistryFactory(execute),
     })
     controller.activate(makeRuntime())
@@ -1056,7 +1059,7 @@ describe('生命周期', () => {
   })
 
   test('dispose 收尾:pending placement/camera/anchor waiter 以 API_DISPOSED 拒绝,在途任务硬取消为 cancelled', async () => {
-    const controller = createCameraStudioApi()
+    const controller = createStudioApi()
     const runtime = makeRuntime()
     controller.activate(runtime)
     const persisted = createPlacementWaiter('m1')
@@ -1105,7 +1108,7 @@ describe('生命周期', () => {
       echo: name,
       received: args,
     }))
-    const controller = createCameraStudioApi({
+    const controller = createStudioApi({
       buildRegistry: stubRegistryFactory(execute),
     })
     controller.activate(makeRuntime())
@@ -1113,7 +1116,7 @@ describe('生命周期', () => {
     const ready1 = controller.api.ready
     await ready1
 
-    // 解绑(CameraScene 卸载路径):旧代次失效,api.ready 换新 promise
+    // 解绑(StudioViewport 卸载路径):旧代次失效,api.ready 换新 promise
     unbind1()
     const ready2 = controller.api.ready
     expect(ready2).not.toBe(ready1)
@@ -1123,7 +1126,7 @@ describe('生命周期', () => {
     await expectPending(inflight)
     expect(execute).not.toHaveBeenCalled()
 
-    // 重绑(CameraScene 重挂载):新代次 ready,挂起调用继续
+    // 重绑(StudioViewport 重挂载):新代次 ready,挂起调用继续
     const unbind2 = controller.bindSceneHandlers({})!
     await ready2
     await expect(inflight).resolves.toEqual({
@@ -1138,7 +1141,7 @@ describe('生命周期', () => {
   // superseded 代次——必须映射为可重试的 API_NOT_READY,而非永久 API_DISPOSED
   test('ready 复核命中 superseded 代次(unbind 间隙):API_NOT_READY + retryable:true;dispose 后仍是 API_DISPOSED + retryable:false', async () => {
     const execute = jest.fn(async () => 'ok')
-    const controller = createCameraStudioApi({
+    const controller = createStudioApi({
       buildRegistry: stubRegistryFactory(execute),
     })
     controller.activate(makeRuntime())
@@ -1162,7 +1165,7 @@ describe('生命周期', () => {
     unbind2()
     controller.dispose()
     // dispose 路径:同间隙命中仍是永久 API_DISPOSED(retryable:false)
-    const controller2 = createCameraStudioApi({
+    const controller2 = createStudioApi({
       buildRegistry: stubRegistryFactory(execute),
     })
     controller2.activate(makeRuntime())
@@ -1185,7 +1188,7 @@ describe('生命周期', () => {
 
   test('会话拆解后重激活(initPromise 复用的 remount):新代次重新 ready,旧代次 promise 不写入新 runtime', async () => {
     const execute = jest.fn(async (name: string) => ({echo: name}))
-    const controller = createCameraStudioApi({
+    const controller = createStudioApi({
       buildRegistry: stubRegistryFactory(execute),
     })
     controller.activate(makeRuntime())
@@ -1215,7 +1218,7 @@ describe('生命周期', () => {
   })
 
   test('未激活(首 boot 进行中):ready 挂起,describe 以 API_NOT_READY 失败', async () => {
-    const controller = createCameraStudioApi()
+    const controller = createStudioApi()
     await expectPending(controller.api.ready)
     expect(() => controller.api.describe()).toThrow(
       expect.objectContaining({code: 'API_NOT_READY'}) as never,
@@ -1223,18 +1226,18 @@ describe('生命周期', () => {
   })
 })
 
-// ── suite 3:公开导出、全局暴露与 CameraFlows 兼容 ───────────────
+// ── suite 3:公开导出、全局暴露与 StudioFlows 兼容 ───────────────
 function mountHost(
-  config: CameraStudioConfig,
-  probe: (handle: CameraStudioHandle) => void,
+  config: StudioConfig,
+  probe: (handle: StudioHandle) => void,
 ) {
   const el = document.createElement('div')
   document.body.appendChild(el)
   const root = ReactDOM.createRoot(el)
   const Harness = () => {
-    const handle = useCameraStudio(config)
+    const handle = useStudio(config)
     probe(handle)
-    return handle.ready ? <CameraScene {...handle.sceneProps} /> : null
+    return handle.ready ? <StudioViewport {...handle.sceneProps} /> : null
   }
   return {
     async mount() {
@@ -1252,8 +1255,8 @@ function mountHost(
   }
 }
 
-test('宿主集成:api 首帧即稳定,ready 后挂 window,dispose 删除;CameraFlows 八方法兼容且 onFlows 只触发一次', async () => {
-  const seenApis: CameraStudioApi[] = []
+test('宿主集成:api 首帧即稳定,ready 后挂 window,dispose 删除;StudioFlows 八方法兼容且 onFlows 只触发一次', async () => {
+  const seenApis: StudioApi[] = []
   const onFlows = jest.fn()
   const host = mountHost(
     {
@@ -1283,7 +1286,7 @@ test('宿主集成:api 首帧即稳定,ready 后挂 window,dispose 删除;Camera
     await api.ready
   })
   // exposeGlobal:true 且场景 ready → 挂载 window 全局
-  expect((window as any).__cameraStudioApi).toBe(api)
+  expect((window as any).__studioApi).toBe(api)
   // 真实注册表 + 真实运行时端到端:facade → 命令 → 无副作用查询
   await expect(api.scene.getSnapshot()).resolves.toEqual({
     revision: 1,
@@ -1302,9 +1305,9 @@ test('宿主集成:api 首帧即稳定,ready 后挂 window,dispose 删除;Camera
       .sort(),
   ).toEqual(FACADE_COMMANDS.map((row) => row.command).sort())
 
-  // CameraFlows 兼容:八方法签名不变,onFlows 只触发一次
+  // StudioFlows 兼容:八方法签名不变,onFlows 只触发一次
   expect(onFlows).toHaveBeenCalledTimes(1)
-  const flows = onFlows.mock.calls[0][0] as CameraFlows
+  const flows = onFlows.mock.calls[0][0] as StudioFlows
   for (const key of [
     'startPlacingModel',
     'placeModelAt',
@@ -1321,7 +1324,7 @@ test('宿主集成:api 首帧即稳定,ready 后挂 window,dispose 删除;Camera
   expect(flows.dropPointFromClient(0, 0)).toBeNull()
   expect(getHostFlowsHandle()).toBe(flows)
 
-  // CameraScene 生产绑定:完整 handler 集绑进当前代次
+  // StudioViewport 生产绑定:完整 handler 集绑进当前代次
   const runtime = apiInternals.getActiveAgentRuntime()
   expect(runtime).toBeDefined()
   for (const key of HANDLER_KEYS) {
@@ -1347,7 +1350,7 @@ test('宿主集成:api 首帧即稳定,ready 后挂 window,dispose 删除;Camera
 
   // 卸载:window 全局删除、flows 注册表清空、onFlows 不重发、调用 API_DISPOSED
   await host.unmount()
-  expect((window as any).__cameraStudioApi).toBeUndefined()
+  expect((window as any).__studioApi).toBeUndefined()
   expect(getHostFlowsHandle()).toBeNull()
   expect(onFlows).toHaveBeenCalledTimes(1)
   await expect(api.scene.getSnapshot()).rejects.toMatchObject({
@@ -1355,21 +1358,21 @@ test('宿主集成:api 首帧即稳定,ready 后挂 window,dispose 删除;Camera
   })
 })
 
-test('exposeGlobal 缺省/关闭:场景 ready 后 window 上也没有 __cameraStudioApi', async () => {
-  const controller = createCameraStudioApi()
+test('exposeGlobal 缺省/关闭:场景 ready 后 window 上也没有 __studioApi', async () => {
+  const controller = createStudioApi()
   controller.activate(makeRuntime(), {exposeGlobal: false})
   const unbind = controller.bindSceneHandlers({})!
   await controller.api.ready
   await tick()
-  expect((window as any).__cameraStudioApi).toBeUndefined()
+  expect((window as any).__studioApi).toBeUndefined()
   unbind()
   controller.dispose()
 })
 
 test('exposeGlobal 开启但拆解先于 ready:window 永不挂载', async () => {
-  const controller = createCameraStudioApi()
+  const controller = createStudioApi()
   controller.activate(makeRuntime(), {exposeGlobal: true})
   controller.dispose()
   await tick()
-  expect((window as any).__cameraStudioApi).toBeUndefined()
+  expect((window as any).__studioApi).toBeUndefined()
 })

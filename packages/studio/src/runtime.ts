@@ -1,7 +1,5 @@
 /** Shared editor services for the scene and animation entry points. */
 import type {OnDiskState, ProjectId} from '@dreamerbird/core'
-import type {ProjectEphemeralState} from '@dreamerbird/core/types/private'
-import type {Atom} from '@dreamerbird/dataverse'
 import type {ComponentPropsWithRef, ComponentType, Context} from 'react'
 import {PortalContext as studioPortalContext} from 'reakit'
 import getStudioInternal from './getStudio'
@@ -16,8 +14,11 @@ export {
   type ProjectUserEditing,
 } from './projectUserEditing'
 
-type CameraStudioInternals = {
+type StudioInternals = {
   readonly initialized: Promise<void>
+  readonly ui: {
+    bindWorkspace(mount: (root: HTMLElement) => void): () => void
+  }
   readonly _store: {
     hasTemporaryChanges(): boolean
     getCommittedProjectState(projectId: ProjectId): OnDiskState | undefined
@@ -28,17 +29,14 @@ type CameraStudioInternals = {
       options?: {includeExternalChanges?: boolean},
     ): () => void
   }
-  readonly ephemeralAtom: Pick<
-    Atom<{coreByProject: Record<string, ProjectEphemeralState>}>,
-    'reduceByPointer'
-  >
+  releaseProject(projectId: ProjectId): void
   transaction(
     fn: (api: ITransactionPrivateApi) => void,
     undoable?: boolean,
   ): unknown
 }
 
-export const getStudio: () => CameraStudioInternals = getStudioInternal
+export const getStudio: () => StudioInternals = getStudioInternal
 export const PortalContext: Context<HTMLElement | null> = studioPortalContext
 
 type ButtonComponent = ComponentType<ComponentPropsWithRef<'button'>>

@@ -1,10 +1,10 @@
-import '@dreamerbird/studio'
-import theatre, {getProject, getStudioSync} from '@dreamerbird/core'
+import {startStudio} from '@dreamerbird/studio/animation'
+import {getProject, getStudioSync} from '@dreamerbird/core'
 
 const params = new URLSearchParams(window.location.search)
 const serverUrl = params.get('serverUrl') ?? 'ws://localhost:3000'
 
-void theatre.init({studio: true, serverUrl})
+void startStudio({serverUrl})
 
 const project = getProject('Syncing project')
 const sheet = project.sheet('sheet')

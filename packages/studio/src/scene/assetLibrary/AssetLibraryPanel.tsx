@@ -10,7 +10,7 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react'
 import {Cube, Plus} from '@phosphor-icons/react'
 import type {ProjectId} from '@dreamerbird/core'
-import {DetailPanelButton} from '@dreamerbird/studio/runtime'
+import {DetailPanelButton} from '../../runtime'
 import {useT} from '@dreamerbird/studio/i18n'
 import {CanvasContextMenu} from '../contextMenu'
 import {countLibraryEntryUsage} from '../PlacementManager'

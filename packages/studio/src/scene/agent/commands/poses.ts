@@ -11,7 +11,7 @@
  *
  * saveCurrent 属资产域(undoable:none,spec 8.6.4):实例经 Scene Runtime
  * 的 getModelPlacement handler 取得(不直接摸 React 闭包),入库流程与
- * CameraScene 共用 poseMode/savePose.savePoseFromInstance。
+ * StudioViewport 共用 poseMode/savePose.savePoseFromInstance。
  *
  * 会话命令(会话域,不用项目 revision 伪装并发):start 进会话并等
  * PoseModeRig 经 poseSessionRuntime 登记 Rig 句柄(completion:mounted,
@@ -54,7 +54,7 @@ declare module '../runtime' {
   interface AgentSceneRuntimeHandlers {
     /**
      * 取已放置模型的运行时实例与放置条目(未挂载返回 undefined)。
-     * 生产由 CameraScene/PlacementManager 绑定(转发
+     * 生产由 StudioViewport/PlacementManager 绑定(转发
      * getPlacementInstanceForObject);poses.saveCurrent /
      * poses.session.start / animations.apply 共用。
      */

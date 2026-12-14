@@ -7,7 +7,7 @@
  * 领域删除经真事务落库,注册表清单 / 持久覆盖 / 撤销栈直接断言。
  * revision 用捕获的 subscribeHistoric listener 手工推进;会话清理
  * handler(afterSceneObjectDeleted)用假实现经 bindHandlers 登记,
- * 形状与接线后的 CameraScene 一致。
+ * 形状与接线后的 StudioViewport 一致。
  *
  * 关键断言:
  * - 四类对象删除都只有一步撤销(forgetObject/注册表/绑定回退合并到
@@ -23,7 +23,8 @@
 // getPathMeta 的调试挂钩写 window.__cameraPathMeta;node 环境补一个
 // 全局壳(模块顶层只定义不触碰,测试期调用才写)
 ;(globalThis as any).window ??= globalThis
-import '@dreamerbird/studio'
+import {registerStudio} from '@dreamerbird/studio/registration'
+registerStudio()
 import theatre, {getProject, types as t, val} from '@dreamerbird/core'
 import {privateAPI} from '@dreamerbird/core'
 import {globals} from '@dreamerbird/studio/integration-tests/sceneCoreFixtures'
@@ -584,7 +585,7 @@ describe('objects.delete 路径', () => {
   test('删除正在编辑的路径:会话清理 handler 在项目事务提交后调用', async () => {
     const {registry, runtime, registeredPaths, seedPaths} = await setup()
     seedPaths([{key: PATH_KEY, points: [{x: 0, y: 0, z: 0}]}])
-    // 假 handler 复刻 CameraScene 语义:清编辑态与点选择;并记录调用时
+    // 假 handler 复刻 StudioViewport 语义:清编辑态与点选择;并记录调用时
     // 注册表已清理(领域事务先于会话清理)
     const session = {
       editingPath: PATH_KEY as string | null,

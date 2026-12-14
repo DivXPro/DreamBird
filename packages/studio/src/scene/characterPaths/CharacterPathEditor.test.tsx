@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 import React, {act} from 'react'
 import {createRoot} from 'react-dom/client'
-import {PortalContext} from '@dreamerbird/studio/runtime'
+import {PortalContext} from '../../runtime'
 import '../i18n'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 

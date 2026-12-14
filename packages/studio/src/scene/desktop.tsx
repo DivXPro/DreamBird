@@ -1,24 +1,20 @@
 import React, {useEffect} from 'react'
 import {createRoot} from 'react-dom/client'
-import {CameraScene} from './CameraScene'
-import {resetCameraStudio} from './bootstrap'
-import {useCameraStudio} from './useCameraStudio'
-import {setCameraStudioLocale} from './i18n'
-import type {CameraStudioApi} from './agent/api'
-import type {
-  CameraStudioConfig,
-  CameraStudioExport,
-  CameraStudioHandle,
-} from './config'
+import {StudioViewport} from './StudioViewport'
+import {resetStudio} from './session'
+import {useStudio} from './useStudio'
+import {setStudioLocale} from './i18n'
+import type {StudioApi} from './agent/api'
+import type {StudioConfig, StudioExport, StudioHandle} from './config'
 
 /** Snapshot supplied by the desktop host. Omit initialState for a new scene. */
-export type CameraStudioDesktopScene = {
+export type StudioDesktopScene = {
   projectId: string
   initialState?: unknown
 }
 
 /** Export payload suitable for a native IPC call. */
-export type CameraStudioDesktopExport = {
+export type StudioDesktopExport = {
   projectId: string
   kind: 'image' | 'video'
   fileName: string
@@ -27,37 +23,37 @@ export type CameraStudioDesktopExport = {
 }
 
 /** Implement these callbacks in the host or forward them to its IPC client. */
-export type CameraStudioDesktopHost = {
+export type StudioDesktopHost = {
   saveScene(scene: {projectId: string; state: unknown}): void | Promise<void>
-  saveExport(output: CameraStudioDesktopExport): void | Promise<void>
+  saveExport(output: StudioDesktopExport): void | Promise<void>
   sceneClosed(scene: {projectId: string}): void | Promise<void>
 }
 
-export type CameraStudioDesktopOptions = Pick<
-  CameraStudioConfig,
+export type StudioDesktopOptions = Pick<
+  StudioConfig,
   'assets' | 'storage' | 'scene' | 'ui' | 'onError' | 'flows'
 >
 
-export type CameraStudioDesktop = {
+export type StudioDesktop = {
   /** Available after openScene resolves. Keep this object in the WebView. */
-  readonly api: CameraStudioApi | undefined
+  readonly api: StudioApi | undefined
   /** Open the host's snapshot. Close the current scene before opening another. */
-  openScene(scene: CameraStudioDesktopScene): Promise<void>
+  openScene(scene: StudioDesktopScene): Promise<void>
   closeScene(): Promise<void>
   setReadOnly(readOnly: boolean): Promise<void>
   getCommittedSceneState(): Promise<
-    ReturnType<CameraStudioHandle['getCommittedSceneState']>
+    ReturnType<StudioHandle['getCommittedSceneState']>
   >
   applySceneState(content: unknown): Promise<void>
   setLocale(locale: string): void
   /** Deliver a programmatic export result through the same path as the toolbar. */
-  saveExport(output: CameraStudioExport): Promise<void>
+  saveExport(output: StudioExport): Promise<void>
   /** Close and release this handle. A failed save leaves the scene open. */
   dispose(): Promise<void>
 }
 
 type SceneControls = Pick<
-  CameraStudioHandle,
+  StudioHandle,
   | 'api'
   | 'closeScene'
   | 'setReadOnly'
@@ -68,7 +64,7 @@ type SceneControls = Pick<
 type OpeningScene = {
   projectId: string
   ready: Promise<SceneControls>
-  api?: CameraStudioApi
+  api?: StudioApi
 }
 
 function DesktopScene({
@@ -76,11 +72,11 @@ function DesktopScene({
   onReady,
   onError,
 }: {
-  config: CameraStudioConfig
+  config: StudioConfig
   onReady: (handle: SceneControls) => void
   onError: (error: unknown) => void
 }) {
-  const handle = useCameraStudio(config)
+  const handle = useStudio(config)
   const {
     api,
     ready,
@@ -124,16 +120,16 @@ function DesktopScene({
     onError,
   ])
   return ready ? (
-    <CameraScene {...handle.sceneProps} demoDracoDecoderPath="/draco/" />
+    <StudioViewport {...handle.sceneProps} demoDracoDecoderPath="/draco/" />
   ) : null
 }
 
-/** Mount Camera Studio in a desktop WebView using only the host's local adapter. */
-export function mountCameraStudioDesktop(
+/** Mount Studio in a desktop WebView using only the host's local adapter. */
+export function mountStudio(
   container: HTMLElement,
-  host: CameraStudioDesktopHost,
-  options: CameraStudioDesktopOptions = {},
-): CameraStudioDesktop {
+  host: StudioDesktopHost,
+  options: StudioDesktopOptions = {},
+): StudioDesktop {
   let scene: OpeningScene | undefined
   let locale = options.ui?.locale
   let disposed = false
@@ -145,13 +141,13 @@ export function mountCameraStudioDesktop(
   }
 
   function getSceneControls(): Promise<SceneControls> {
-    if (!scene) throw new Error('Camera Studio scene is not ready')
+    if (!scene) throw new Error('Studio scene is not ready')
     return scene.ready
   }
 
   async function saveExport(
     projectId: string,
-    {blob, kind, fileName, mimeType}: CameraStudioExport,
+    {blob, kind, fileName, mimeType}: StudioExport,
   ) {
     await host.saveExport({
       projectId,
@@ -167,12 +163,9 @@ export function mountCameraStudioDesktop(
       return scene?.api
     },
     async openScene({projectId, initialState}) {
-      if (disposed || disposing)
-        throw new Error('Camera Studio desktop is disposed')
+      if (disposed || disposing) throw new Error('Studio desktop is disposed')
       if (scene)
-        throw new Error(
-          'Close the current Camera Studio scene before opening another',
-        )
+        throw new Error('Close the current Studio scene before opening another')
       let resolveReady!: (handle: SceneControls) => void
       let rejectReady!: (error: unknown) => void
       const opening: OpeningScene = {
@@ -189,7 +182,7 @@ export function mountCameraStudioDesktop(
         },
       })
       scene = opening
-      const config: CameraStudioConfig = {
+      const config: StudioConfig = {
         ...options,
         agent: undefined,
         sync: false,
@@ -216,11 +209,11 @@ export function mountCameraStudioDesktop(
       try {
         opening.api = (await opening.ready).api
         // An IPC language change can arrive while the initial scene is mounting.
-        if (locale) setCameraStudioLocale(locale)
+        if (locale) setStudioLocale(locale)
       } catch (error) {
         root.unmount()
         // Release a partially booted snapshot before accepting another one.
-        await resetCameraStudio().catch(() => {})
+        await resetStudio().catch(() => {})
         scene = undefined
         throw error
       }
@@ -238,10 +231,10 @@ export function mountCameraStudioDesktop(
     },
     setLocale(nextLocale) {
       locale = nextLocale
-      setCameraStudioLocale(nextLocale)
+      setStudioLocale(nextLocale)
     },
     async saveExport(output) {
-      if (!scene?.api) throw new Error('Camera Studio scene is not ready')
+      if (!scene?.api) throw new Error('Studio scene is not ready')
       await saveExport(scene.projectId, output)
     },
     dispose() {

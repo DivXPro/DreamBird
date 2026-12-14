@@ -18,7 +18,7 @@ import type {CameraEntry} from './cameraRegistry'
 import type {PathEntry} from './pathRegistry'
 import type {PlacementEntry} from './PlacementManager'
 import type {SceneObjectKind} from './agent/types'
-import type {CameraStudioObjectContextMenu} from './config'
+import type {StudioObjectContextMenu} from './config'
 
 export const cameraOutlineMenuExtensionId = '@dreamerbird/camera-outline-menu'
 
@@ -38,7 +38,7 @@ export type CameraOutlineMenuCtx = {
   getObjectMenuItems?: (
     kind: SceneObjectKind,
     key: string,
-  ) => ReturnType<CameraStudioObjectContextMenu>
+  ) => ReturnType<StudioObjectContextMenu>
   handlers: CameraOutlineMenuHandlers
 }
 

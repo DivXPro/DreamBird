@@ -1,11 +1,7 @@
 /*
  * @jest-environment jsdom
  */
-import {
-  mountStudioRoot,
-  mountStudioRootWhenReady,
-  resetStudioRootCache,
-} from './studioRoot'
+import {mountStudioRoot} from './studioRoot'
 
 function createStudioRoot(): HTMLElement {
   const root = document.createElement('div')
@@ -17,7 +13,6 @@ function createStudioRoot(): HTMLElement {
 }
 
 afterEach(() => {
-  resetStudioRootCache()
   document.body.innerHTML = ''
 })
 
@@ -26,7 +21,7 @@ test('mountStudioRoot scopes fixed Studio panels to the host editor', () => {
   const editor = document.createElement('main')
   document.body.appendChild(editor)
 
-  expect(mountStudioRoot(editor)).toBe(root)
+  expect(mountStudioRoot(root, editor)).toBe(root)
   expect(root.parentElement).toBe(editor)
   expect(root.style.position).toBe('absolute')
   expect(root.style.inset).toBe('0')
@@ -38,9 +33,9 @@ test('mountStudioRoot restores the default viewport mounting', () => {
   const root = createStudioRoot()
   const editor = document.createElement('main')
   document.body.appendChild(editor)
-  mountStudioRoot(editor)
+  mountStudioRoot(root, editor)
 
-  mountStudioRoot()
+  mountStudioRoot(root)
 
   expect(root.parentElement).toBe(document.body)
   expect(root.style.position).toBe('fixed')
@@ -52,8 +47,8 @@ test('installs the same compiled styles in the page and the Studio shadow root',
   const root = createStudioRoot()
   const shadow = root.attachShadow({mode: 'open'})
   const selector = 'style[data-camera-studio-styles]'
-  mountStudioRoot()
-  mountStudioRoot()
+  mountStudioRoot(root)
+  mountStudioRoot(root)
 
   expect(shadow.querySelectorAll(selector)).toHaveLength(1)
   const css = shadow.querySelector(selector)?.textContent
@@ -63,32 +58,25 @@ test('installs the same compiled styles in the page and the Studio shadow root',
   expect(document.head.querySelector(selector)?.textContent).toBe(css)
 })
 
-test('mountStudioRoot is a no-op before Studio creates its root', () => {
-  expect(mountStudioRoot(document.createElement('main'))).toBeUndefined()
-})
-
-test('mountStudioRootWhenReady waits for the asynchronously appended root', async () => {
+test('only binds the root supplied by Studio even if another element uses its ID', () => {
+  const decoy = createStudioRoot()
+  const root = createStudioRoot()
   const editor = document.createElement('main')
-  document.body.appendChild(editor)
-  const mounted = mountStudioRootWhenReady(editor)
-  setTimeout(createStudioRoot, 10)
-
-  const root = await mounted
-
-  expect(root?.parentElement).toBe(editor)
-  expect(root?.style.position).toBe('absolute')
+  mountStudioRoot(root, editor)
+  expect(decoy.parentElement).toBe(document.body)
+  expect(root.parentElement).toBe(editor)
 })
 
 test('mountStudioRoot remounts a root retained from an unmounted editor', () => {
   const root = createStudioRoot()
   const firstEditor = document.createElement('main')
   document.body.appendChild(firstEditor)
-  mountStudioRoot(firstEditor)
+  mountStudioRoot(root, firstEditor)
   firstEditor.remove()
   const secondEditor = document.createElement('main')
   document.body.appendChild(secondEditor)
 
-  expect(mountStudioRoot(secondEditor)).toBe(root)
+  expect(mountStudioRoot(root, secondEditor)).toBe(root)
   expect(root.parentElement).toBe(secondEditor)
   expect(root.isConnected).toBe(true)
 })

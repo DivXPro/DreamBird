@@ -16,6 +16,8 @@ const NonSSRBitsClass =
 
 export default class UI {
   private _rendered = false
+  private root?: HTMLElement
+  private mountWorkspace?: (root: HTMLElement) => void
   private _nonSSRBits = NonSSRBitsClass
     ? NonSSRBitsClass.then((NonSSRBitsClass) => new NonSSRBitsClass())
     : Promise.reject()
@@ -34,7 +36,10 @@ export default class UI {
 
     this._nonSSRBits
       .then((b) => {
-        b.render()
+        b.render((root) => {
+          this.root = root
+          this.mountWorkspace?.(root)
+        })
       })
       .catch((err) => {
         console.error(err)
@@ -42,17 +47,33 @@ export default class UI {
       })
   }
 
+  /** The editor owns its DOM root even when the host replaces the viewport. */
+  bindWorkspace(mount: (root: HTMLElement) => void): () => void {
+    const {leftStripHidden, hiddenPanels} = this.studio.ephemeralAtom.get()
+    if (this.root) mount(this.root)
+    this.mountWorkspace = mount
+    return () => {
+      if (this.mountWorkspace !== mount) return
+      this.mountWorkspace = undefined
+      this.studio.ephemeralAtom.reduce((state) => ({
+        ...state,
+        leftStripHidden,
+        hiddenPanels,
+      }))
+    }
+  }
+
   hide() {
     this.studio.transaction(({stateEditors}) => {
       stateEditors.studio.ahistoric.setVisibilityState('everythingIsHidden')
-    })
+    }, false)
   }
 
   restore() {
     this.render()
     this.studio.transaction(({stateEditors}) => {
       stateEditors.studio.ahistoric.setVisibilityState('everythingIsVisible')
-    })
+    }, false)
   }
 
   get isHidden() {

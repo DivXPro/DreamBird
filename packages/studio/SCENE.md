@@ -1,7 +1,6 @@
-# @dreamerbird/studio/scene
+# @dreamerbird/studio
 
-3D 舞台编辑与 Previs Capture 导出。本文档说明 `0.5.0` 起的静帧 / 视频
-导出 API 与平台能力边界。
+Studio 2.0 的静帧和视频导出共用场景渲染器。示例通过显式开启 `agent.exposeGlobal` 获取 API，宿主也可以直接使用 `useStudio` 返回的 `api`。
 
 ## Previs Capture
 
@@ -9,12 +8,12 @@
 
 ```ts
 import type {
-  CameraStudioApi,
+  StudioApi,
   StillExportResult,
   VideoExportResult,
-} from '@dreamerbird/studio/scene'
+} from '@dreamerbird/studio'
 
-const api: CameraStudioApi = window.__cameraStudioApi
+const api: StudioApi = window.__studioApi
 
 // 白模静帧:指定相机、时间点、精确 1920x1080
 const {jobId} = await api.exports.captureStill({

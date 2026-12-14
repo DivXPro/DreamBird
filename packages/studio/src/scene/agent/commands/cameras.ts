@@ -4,14 +4,14 @@
  *
  * create 执行顺序:assertActive → expectedRevision 乐观并发(先于任何
  * 副作用)→ Scene Runtime createCamera handler(未绑定
- * SCENE_UNAVAILABLE;生产由 CameraScene 绑定,fromCurrentView 的种子
+ * SCENE_UNAVAILABLE;生产由 StudioViewport 绑定,fromCurrentView 的种子
  * 由它从导演视角捕获)→ 创建挂载 waiter 并等 ShotCamera 的种子 layout
  * effect 通知(completion:mounted;期间 dispose 优先映射 API_DISPOSED,
  * 其余拒绝 INTERNAL_ERROR)→ resolver 复核注册表与 SheetObject 双双
  * 可见(脱节 = INTERNAL_ERROR,不静默成功)。
  *
  * setActive 是会话命令(stateDomain:session,undoable:none):经 Scene
- * Runtime 的 setActiveCamera handler 改 CameraScene 会话态,只校验 key
+ * Runtime 的 setActiveCamera handler 改 StudioViewport 会话态,只校验 key
  * 仍在 Cameras 注册表,不要求已挂载,不进项目历史。
  *
  * setAimTarget / bindPath / unbindPath 是领域静态写入(preflight
@@ -65,14 +65,14 @@ import type {CameraSeed} from '../../cameraRegistry'
 declare module '../runtime' {
   interface AgentSceneRuntimeHandlers {
     /**
-     * 创建相机(CameraScene 绑定,转发 addCameraToRegistry):同步生成
+     * 创建相机(StudioViewport 绑定,转发 addCameraToRegistry):同步生成
      * key、写注册表清单、stash 取景种子,立即返回;seed 缺省时由
-     * CameraScene 从当前导演视角捕获(captureCameraSeed)。挂载完成经
+     * StudioViewport 从当前导演视角捕获(captureCameraSeed)。挂载完成经
      * cameraLifecycle.notifyCameraReady 通知。
      */
     createCamera(args: {seed?: CameraSeed}): {key: string}
     /**
-     * 设置活动相机(CameraScene 绑定,转发 setActiveCameraKey):
+     * 设置活动相机(StudioViewport 绑定,转发 setActiveCameraKey):
      * 会话态,不进项目历史;key 的存在性由命令侧先校验。
      */
     setActiveCamera(args: {cameraKey: string}): void
@@ -578,7 +578,7 @@ export function registerCameraCommands(
     execute: async (args) => {
       runtime.assertActive()
       // 只校验类型与注册表存在性;会话指向不要求已挂载
-      // (CameraScene 的活动推导对失效 key 自行顺位回退)
+      // (StudioViewport 的活动推导对失效 key 自行顺位回退)
       resolveSceneSheetObject(runtime.sheet, args.objectId, 'camera')
       const setActiveCamera = runtime.handlers.setActiveCamera
       if (!setActiveCamera) {

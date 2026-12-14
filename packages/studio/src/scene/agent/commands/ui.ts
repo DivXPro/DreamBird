@@ -5,7 +5,7 @@
  * 全部 session 域、undoable:none(spec 9 ui 行 + 8.6.4:视图/UI 会话
  * 操作不进撤销历史)。studio 显隐与左侧条走公开 `studio.ui` 方法
  * (IStudioUI:hide/restore/setLeftStripHidden);资产框体开合与 gizmo
- * 模式经 Scene Runtime handler 改 CameraScene 会话状态(生产绑定属
+ * 模式经 Scene Runtime handler 改 StudioViewport 会话状态(生产绑定属
  * Task 15;未绑定 SCENE_UNAVAILABLE)。openPanel/closePanel 只接受
  * model|pose|animation|path,setGizmoMode 只接受
  * select|translate|rotate|scale。
@@ -18,7 +18,7 @@ import type {JsonSchema} from '../types'
 import {requireBoolean, requireObject, requireString} from '../validation'
 import type {GizmoMode} from '../../PlacementManager'
 
-/** 资产框体种类(与 CameraScene 的 LibraryFrameKind 同集) */
+/** 资产框体种类(与 StudioViewport 的 LibraryFrameKind 同集) */
 export type UiPanelKind = 'model' | 'pose' | 'animation' | 'path'
 
 const PANEL_KINDS: readonly UiPanelKind[] = [
@@ -36,11 +36,11 @@ const GIZMO_MODES: readonly GizmoMode[] = [
 
 declare module '../runtime' {
   interface AgentSceneRuntimeHandlers {
-    /** 打开资产框体(CameraScene 绑定,转发 openFrame) */
+    /** 打开资产框体(StudioViewport 绑定,转发 openFrame) */
     openPanel(args: {panel: UiPanelKind}): void
-    /** 关闭资产框体(CameraScene 绑定,转发 closeFrame) */
+    /** 关闭资产框体(StudioViewport 绑定,转发 closeFrame) */
     closePanel(args: {panel: UiPanelKind}): void
-    /** 切换 gizmo 模式(CameraScene 绑定,转发 useGizmoMode 的 setter) */
+    /** 切换 gizmo 模式(StudioViewport 绑定,转发 useGizmoMode 的 setter) */
     setGizmoMode(args: {mode: GizmoMode}): void
   }
 }

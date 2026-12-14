@@ -1,6 +1,5 @@
 import {getProject, types} from '@dreamerbird/core'
-import theatre from '@dreamerbird/core'
-import '@dreamerbird/studio'
+import {startStudio} from '@dreamerbird/studio/animation'
 import React, {useEffect, useState} from 'react'
 import ReactDom from 'react-dom/client'
 import styled from 'styled-components'
@@ -10,7 +9,7 @@ const project = getProject('Image type playground', {
     baseUrl: '/',
   },
 })
-void theatre.init({studio: true})
+void startStudio()
 const sheet = project.sheet('Image type')
 
 const Wrapper = styled.div`

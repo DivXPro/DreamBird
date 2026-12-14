@@ -24,7 +24,7 @@
  */
 import type {ISheet} from '@dreamerbird/core'
 // 内部 Studio 通道(注册表删除函数实际使用的实例;与 keyframeTracks 同先例)
-import {getStudio} from '@dreamerbird/studio/runtime'
+import {getStudio} from '../../runtime'
 import {deletePlacement} from '../PlacementManager'
 import {collectAnchorChildResets} from '../aimTargets'
 import {removeAnchor} from '../anchorsRegistry'
@@ -39,11 +39,11 @@ import type {SceneObjectId, SceneObjectKind} from './types'
 declare module './runtime' {
   interface AgentSceneRuntimeHandlers {
     /**
-     * 对象删除后的会话清理(CameraScene 绑定,Task 15 接线;UI 删除
+     * 对象删除后的会话清理(StudioViewport 绑定,Task 15 接线;UI 删除
      * 流程共用同一实现):路径编辑态/控制点选择/大纲伪集合残留/右键
      * 菜单随被删对象清理;活动相机回退、镜头视角退出与导出中止由
-     * CameraScene 的推导与看护 effect 自动完成。只在领域删除的项目
-     * 事务成功提交后调用;未绑定时静默跳过(CameraScene 未挂载,
+     * StudioViewport 的推导与看护 effect 自动完成。只在领域删除的项目
+     * 事务成功提交后调用;未绑定时静默跳过(StudioViewport 未挂载,
      * 会话态不存在)。
      */
     afterSceneObjectDeleted(args: {

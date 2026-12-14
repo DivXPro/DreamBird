@@ -1,7 +1,7 @@
 /**
  * 场景 Previs 导出运行时(2026-11-14)。
  *
- * CameraScene 挂载时创建控制器并登记;顶部菜单与 Agent
+ * StudioViewport 挂载时创建控制器并登记;顶部菜单与 Agent
  * exports.captureStill / exports.startVideo 共用同一套控制器与
  * videoExport/previsExporter 核心。
  *

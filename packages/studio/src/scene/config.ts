@@ -1,10 +1,10 @@
 /**
  * 宿主可见的配置与句柄类型(spec §3 逐字为宿主所见形态)。
  *
- * CameraFlows 类型取自 ./hostFlows(定义所在);简报草样写 './App',
+ * StudioFlows 类型取自 ./hostFlows(定义所在);简报草样写 './App',
  * 但 App.tsx 只默认导出组件、不转出口该类型,从定义处引入才编译得过。
  */
-import type {CameraStudioTheme} from './styles/theme'
+import type {StudioTheme} from './styles/theme'
 import type {
   IProject,
   IProjectConfig,
@@ -15,9 +15,9 @@ import type {ReactNode} from 'react'
 import type {OutlineMenuItem} from '@dreamerbird/core'
 import type {SceneObjectId} from './agent/types'
 import type {WritableLibrarySource} from './assetLibrary/source'
-import type {CameraStudioErrorHandler} from './errors'
-import type {CameraFlows} from './hostFlows'
-import type {CameraStudioApi} from './agent/api'
+import type {StudioErrorHandler} from './errors'
+import type {StudioFlows} from './hostFlows'
+import type {StudioApi} from './agent/api'
 import type {MangaViewportOptions, ViewportRenderMode} from './mangaViewport'
 import type {
   StillExportResult,
@@ -25,15 +25,13 @@ import type {
 } from './videoExport/previsTypes'
 
 /** 成品的二进制数据、文件名、实际 MIME 类型与渲染信息。 */
-export type CameraStudioExport =
+export type StudioExport =
   | ({kind: 'image'} & StillExportResult)
   | ({kind: 'video'} & VideoExportResult)
 
-export type CameraStudioSaveExport = (
-  output: CameraStudioExport,
-) => void | Promise<void>
+export type StudioSaveExport = (output: StudioExport) => void | Promise<void>
 
-export type CameraStudioObjectContextMenu = (object: {
+export type StudioObjectContextMenu = (object: {
   objectId: SceneObjectId
   label: string
 }) => readonly Omit<OutlineMenuItem, 'role'>[] | undefined
@@ -47,7 +45,7 @@ export type ViewportRenderingConfig = MangaViewportOptions & {
  * 浏览器默认不连接桥接:只有宿主显式配置本项才启动桥接客户端;
  * 配置变化按既有 boot 规则处理(重挂告警,换配置需整页刷新)。
  */
-export type CameraStudioAgentBridgeConfig = {
+export type StudioAgentBridgeConfig = {
   /** 桥接 WebSocket 地址,如 ws://127.0.0.1:43110 */
   url: string
   /**
@@ -60,17 +58,17 @@ export type CameraStudioAgentBridgeConfig = {
 }
 
 /** Agent JS API 配置(spec §7;首 boot 锁定,重挂换配置不生效) */
-export type CameraStudioAgentConfig = {
+export type StudioAgentConfig = {
   /**
-   * 场景 ready 后把 api 挂载为 window.__cameraStudioApi(浏览器默认不挂,
+   * 场景 ready 后把 api 挂载为 window.__studioApi(浏览器默认不挂,
    * 不连接桥接);会话拆解时删除。缺省 false
    */
   exposeGlobal?: boolean
   /** 本机桥接连接;缺省不连接(浏览器默认不连桥接) */
-  bridge?: CameraStudioAgentBridgeConfig
+  bridge?: StudioAgentBridgeConfig
 }
 
-export interface CameraStudioConfig {
+export interface StudioConfig {
   /** id 字符串(getProject)或 IProject 实例;缺省 'Space' */
   project?: string | IProject
   /** 场景状态由宿主管理。挂载前载入 initialState，提交后调用 onStateChange。 */
@@ -81,13 +79,13 @@ export interface CameraStudioConfig {
     throttleMs?: number
   }
   /** 宿主错误提示入口:库存储/启动清理/视频导出错误统一上告;不传保持内置提示行为 */
-  onError?: CameraStudioErrorHandler
+  onError?: StudioErrorHandler
   /** 启用退出按钮。场景保存、卸载和清理完成后通知宿主。 */
   onSceneClosed?: (event: {projectId: string}) => void | Promise<void>
   /** 接管工具栏的图片和视频保存。回调失败经 onError 通知宿主。 */
-  onSaveExport?: CameraStudioSaveExport
+  onSaveExport?: StudioSaveExport
   /** Additional actions for registered objects in the viewport and Scene Tree. */
-  objectContextMenu?: CameraStudioObjectContextMenu
+  objectContextMenu?: StudioObjectContextMenu
   /** 可写资产库。接管场景状态时默认只读内置目录，可显式配置数据源。 */
   storage?: WritableLibrarySource | {namespace?: string} | false
   assets?: {
@@ -111,46 +109,46 @@ export interface CameraStudioConfig {
     portalContainer?: HTMLElement
     zIndexBase?: number
     locale?: string
-    /** Optional UI token overrides. Applied when Camera Studio initializes. */
-    theme?: CameraStudioTheme
+    /** Optional UI token overrides. Applied when Studio initializes. */
+    theme?: StudioTheme
     /** 隐藏 studio 左上角带 logo 的整条 LeftStrip(应用 logo + 工作区按钮) */
     hideLeftStrip?: boolean
     panels?: StudioPanelVisibility
     /** Scene Tree 顶部项目节点的显示名;不改变持久化 projectId */
     projectName?: string
   }
-  flows?: {onFlows?: (flows: CameraFlows) => void}
+  flows?: {onFlows?: (flows: StudioFlows) => void}
   /** Agent JS API 行为配置;缺省不挂 window 全局 */
-  agent?: CameraStudioAgentConfig
+  agent?: StudioAgentConfig
 }
 
 /** Props for the viewport and its workspace header. */
-export type CameraSceneProps = {
+export type StudioViewportProps = {
   project: IProject
-  onFlows?: (flows: CameraFlows) => void
-  onError?: CameraStudioErrorHandler
+  onFlows?: (flows: StudioFlows) => void
+  onError?: StudioErrorHandler
   includeDemoModel?: boolean
   /** Optional local Draco decoder directory for the built-in demo model. */
   demoDracoDecoderPath?: string
   viewportRendering?: ViewportRenderingConfig
   captureOnly?: boolean
-  onSaveExport?: CameraStudioSaveExport
+  onSaveExport?: StudioSaveExport
   onCloseScene?: () => void
   /** Optional host actions alongside the viewport output controls. */
   headerActions?: ReactNode
-  objectContextMenu?: CameraStudioObjectContextMenu
+  objectContextMenu?: StudioObjectContextMenu
 }
 
-export interface CameraStudioHandle {
+export interface StudioHandle {
   ready: boolean
   error: Error | undefined
-  sceneProps: CameraSceneProps
+  sceneProps: StudioViewportProps
   /**
    * Agent JS API 门面(spec §7):模块级单例,首帧即稳定(后续 render
    * 同一对象);`api.ready` 在 project+studio+Scene Runtime 就位后兑现
    */
-  api: CameraStudioApi
-  /** 保存并关闭已就绪的场景。宿主应仅在 ready 时渲染 CameraScene。 */
+  api: StudioApi
+  /** 保存并关闭已就绪的场景。宿主应仅在 ready 时渲染 StudioViewport。 */
   closeScene(): Promise<void>
   flushState(): Promise<void>
   /** Changes user edit permission immediately. Locking also settles confirmed placements and flushes host saves. */

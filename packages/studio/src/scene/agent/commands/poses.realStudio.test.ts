@@ -2,7 +2,7 @@
 /**
  * poses.clear 的真实 Studio 行为测试(2026-10-17,Task 9):
  * 「单事务 unsequenceProp + unset」用 stateEditors 直改 historic 实现
- * (绕开指针级 unset 读事务前轨道树的已知限制,CameraScene 2026-10-01
+ * (绕开指针级 unset 读事务前轨道树的已知限制,StudioViewport 2026-10-01
  * 冒烟记录),必须验证:
  *   1. 已建轨姿势:一次 clear 后轨道删除、值回默认、撤销栈只增一步,
  *      undo 后轨道与值一并恢复;
@@ -12,7 +12,8 @@
  * 与 poses.test.ts(假事务,验调用形状)互补:本文件用真实 Studio
  * (同 keyframes.realStudio.test.ts 的引导方式)验端到端落库与撤销粒度。
  */
-import '@dreamerbird/studio'
+import {registerStudio} from '@dreamerbird/studio/registration'
+registerStudio()
 import theatre, {getProject, onChange, types as t, val} from '@dreamerbird/core'
 import {globals} from '@dreamerbird/studio/integration-tests/sceneCoreFixtures'
 import type {ISheetObject} from '@dreamerbird/core'

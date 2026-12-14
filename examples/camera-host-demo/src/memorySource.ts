@@ -9,10 +9,10 @@
  * - 演示简化:同 id 直接覆盖存(不省字节),没有跨会话持久化——
  *   刷新页面库即清空,这是刻意为之,生产 HTTP 实现不要学。
  *
- * 条目/别名/错误类型全部由包根导出(`@dreamerbird/studio/scene`),
+ * 条目/别名/错误类型全部由包根导出(`@dreamerbird/studio`),
  * 直接 import 即可;WritableLibrarySource 接口形状见指南 §3。
  */
-import type {EntryKind, LibraryEntry, RigAlias} from '@dreamerbird/studio/scene'
+import type {EntryKind, LibraryEntry, RigAlias} from '@dreamerbird/studio'
 
 /** FNV-1a 64 位:非加密,只做内容寻址(与包内 hashBytes 同算法) */
 function fnv1a64(data: Uint8Array): string {

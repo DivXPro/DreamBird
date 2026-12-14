@@ -1,6 +1,6 @@
 const {contextBridge, ipcRenderer} = require('electron')
 
-contextBridge.exposeInMainWorld('cameraStudioDesktop', {
+contextBridge.exposeInMainWorld('studioDesktop', {
   loadScene: () => ipcRenderer.invoke('camera-studio:load-scene'),
   saveScene: (scene) => ipcRenderer.invoke('camera-studio:save-scene', scene),
   saveExport: (output) =>

@@ -14,17 +14,17 @@ import {addCameraToRegistry} from './cameraRegistry'
 
 jest.doMock('jose', () => ({decodeJwt: jest.fn()}))
 
-let bootstrap: typeof import('./bootstrap')
+let bootstrap: typeof import('./session')
 let renderSpy: jest.SpyInstance
 
 beforeAll(async () => {
-  bootstrap = await import('./bootstrap')
+  bootstrap = await import('./session')
   const {default: UI} = await import('@dreamerbird/studio/UI/UI')
   renderSpy = jest.spyOn(UI.prototype, 'render').mockImplementation(() => {})
 })
 
 afterEach(async () => {
-  await bootstrap.resetCameraStudio()
+  await bootstrap.resetStudio()
 })
 
 afterAll(() => {
@@ -42,7 +42,7 @@ function sceneState(value: number): OnDiskState {
 
 test('takeover flushes committed changes and keeps programmatic edits active', async () => {
   const onStateChange = jest.fn()
-  const ctx = await bootstrap.initCameraStudio({
+  const ctx = await bootstrap.createStudio({
     project: 'camera-studio-takeover-real',
     storage: false,
     state: {initialState: sceneState(1), onStateChange, throttleMs: 60_000},
@@ -73,7 +73,7 @@ test('takeover flushes committed changes and keeps programmatic edits active', a
 
 test('applies a committed snapshot in place with no persistence echo or undo entry', async () => {
   const onStateChange = jest.fn()
-  const ctx = await bootstrap.initCameraStudio({
+  const ctx = await bootstrap.createStudio({
     project: 'camera-studio-mirror-real',
     storage: false,
     state: {initialState: sceneState(1), onStateChange, throttleMs: 0},
@@ -105,7 +105,7 @@ test('applies a committed snapshot in place with no persistence echo or undo ent
 
 test('rejects a mirror snapshot until temporary edits and pending saves are resolved', async () => {
   const onStateChange = jest.fn()
-  const ctx = await bootstrap.initCameraStudio({
+  const ctx = await bootstrap.createStudio({
     project: 'camera-studio-mirror-pending',
     storage: false,
     state: {initialState: sceneState(1), onStateChange, throttleMs: 60_000},
@@ -129,9 +129,7 @@ test('rejects a mirror snapshot until temporary edits and pending saves are reso
     'Finish local changes',
   )
   await ctx.setReadOnly(true)
-  expect(() => ctx.applySceneState({})).toThrow(
-    'Invalid Camera Studio scene state',
-  )
+  expect(() => ctx.applySceneState({})).toThrow('Invalid Studio scene state')
   ctx.applySceneState(sceneState(4))
   expect(val(object.props.value)).toBe(4)
   expect(onStateChange).toHaveBeenCalledTimes(1)
@@ -139,7 +137,7 @@ test('rejects a mirror snapshot until temporary edits and pending saves are reso
 
 test('flushes confirmed camera and anchor transforms before their components mount', async () => {
   const onStateChange = jest.fn()
-  const ctx = await bootstrap.initCameraStudio({
+  const ctx = await bootstrap.createStudio({
     project: 'camera-studio-takeover-registry',
     storage: false,
     state: {initialState: sceneState(1), onStateChange, throttleMs: 60_000},
@@ -162,7 +160,7 @@ test('flushes confirmed camera and anchor transforms before their components mou
 
 test('waits for confirmed model placements before flushing a takeover', async () => {
   const onStateChange = jest.fn()
-  const ctx = await bootstrap.initCameraStudio({
+  const ctx = await bootstrap.createStudio({
     project: 'camera-studio-takeover-placement',
     storage: false,
     state: {initialState: sceneState(1), onStateChange, throttleMs: 60_000},

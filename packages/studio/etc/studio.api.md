@@ -4,17 +4,52 @@
 
 ```ts
 
+import { $____FixmeStudio } from '@dreamerbird/core';
 import type { AnimationClip } from 'three';
+import { Asset } from '@dreamerbird/core';
+import { Atom } from '@dreamerbird/dataverse';
+import { BasicKeyframe } from '@dreamerbird/core';
+import { DeepPartialOfSerializableValue } from '@dreamerbird/core';
+import * as _dreamerbird_dataverse from '@dreamerbird/dataverse';
 import type { Group } from 'three';
-import type { IProject } from '@dreamerbird/core';
-import type { IProjectConfig } from '@dreamerbird/core';
+import { IPlaybackDirection } from '@dreamerbird/core';
+import { IPlaybackRange } from '@dreamerbird/core';
+import { IProject } from '@dreamerbird/core';
+import { IProjectConfig } from '@dreamerbird/core';
+import { IRafDriver } from '@dreamerbird/core';
+import { ISequence } from '@dreamerbird/core';
+import { ISheet } from '@dreamerbird/core';
+import { ISheetObject } from '@dreamerbird/core';
+import { KeyframeId } from '@dreamerbird/core';
 import type { Object3D } from 'three';
-import type { OnDiskState } from '@dreamerbird/core';
+import { ObjectAddressKey } from '@dreamerbird/core';
+import type { OnDiskState as OnDiskState_2 } from '@dreamerbird/core';
 import type { OutlineMenuItem } from '@dreamerbird/core';
+import { Pointer } from '@dreamerbird/dataverse';
+import { PointerToPrismProvider } from '@dreamerbird/dataverse';
+import { Prism } from '@dreamerbird/dataverse';
+import { ProjectAddress } from '@dreamerbird/core';
+import { ProjectId } from '@dreamerbird/core';
+import { PropsValue } from '@dreamerbird/core';
 import { default as React_2 } from 'react';
 import type { ReactNode } from 'react';
+import { SequenceAddress } from '@dreamerbird/core';
+import { SequenceTrackId } from '@dreamerbird/core';
+import { SerializableMap } from '@dreamerbird/core';
+import { SerializablePrimitive } from '@dreamerbird/core';
+import { SerializableValue } from '@dreamerbird/core';
+import { SheetAddress } from '@dreamerbird/core';
+import { SheetId } from '@dreamerbird/core';
+import { SheetInstanceId } from '@dreamerbird/core';
+import { SheetObjectActionsConfig } from '@dreamerbird/core';
+import { SheetObjectAddress } from '@dreamerbird/core';
+import { SheetObjectPropTypeConfig } from '@dreamerbird/core';
+import { StrictRecord } from '@dreamerbird/core';
 import type { StudioPanelVisibility } from '@dreamerbird/core';
-import { timelineControls } from '@dreamerbird/studio/runtime';
+import { Ticker } from '@dreamerbird/dataverse';
+import { UnknownShorthandCompoundProps } from '@dreamerbird/core';
+import { VoidFn } from '@dreamerbird/core';
+import { WithoutSheetInstance } from '@dreamerbird/core';
 
 // Warning: (ae-forgotten-export) The symbol "ActionEditorChannelRef" needs to be exported by the entry point index.d.ts
 //
@@ -278,32 +313,6 @@ export type AssetsApi = {
     }>;
 };
 
-// @public (undocumented)
-export interface BootCtx {
-    api: CameraStudioApi;
-    // (undocumented)
-    applySceneState: (content: unknown) => void;
-    // (undocumented)
-    config: CameraStudioConfig;
-    flushState: () => Promise<void>;
-    // (undocumented)
-    getCommittedSceneState: () => OnDiskState;
-    hasTemporaryChanges: () => boolean;
-    // Warning: (ae-forgotten-export) The symbol "Library" needs to be exported by the entry point index.d.ts
-    //
-    // (undocumented)
-    library: Library;
-    notifyStateChange: (content: unknown) => void;
-    // (undocumented)
-    releaseReadOnly: () => void;
-    // (undocumented)
-    sceneProps: CameraSceneProps;
-    // (undocumented)
-    setReadOnly: (readOnly: boolean) => Promise<void>;
-    // (undocumented)
-    unregisterEditors: () => void;
-}
-
 // @public
 export const BUILTIN_POSE_RIG: string;
 
@@ -321,21 +330,6 @@ export const BUILTIN_POSE_SOURCES: readonly [{
 
 // @public (undocumented)
 export type BuiltinPoseSourceId = (typeof BUILTIN_POSE_SOURCES)[number]['id'];
-
-// @public (undocumented)
-export const CAMERA_STUDIO_VERSION: string;
-
-// @public (undocumented)
-export type CameraFlows = {
-    startPlacingModel(entry: ModelEntry): Promise<void>;
-    placeModelAt(entry: ModelEntry, point: Vec3): void;
-    addPresetPath(preset: PathPreset, at?: Vec3): void;
-    addCamera(): void;
-    addAnchor(): void;
-    cancelPlacing(): void;
-    importModel(file: File): Promise<ModelEntry>;
-    dropPointFromClient(clientX: number, clientY: number): Vec3 | null;
-};
 
 // @public
 export type CamerasApi = {
@@ -383,256 +377,6 @@ export type CamerasApi = {
         revision: number;
     }>;
 };
-
-// @public
-function CameraScene({ project, onFlows, onError, includeDemoModel, demoDracoDecoderPath, viewportRendering, captureOnly, headerActions, onCloseScene, onSaveExport, objectContextMenu, }: CameraSceneProps): React_2.JSX.Element;
-export { CameraScene }
-export { CameraScene as StudioViewport }
-
-// @public
-type CameraSceneProps = {
-    project: IProject;
-    onFlows?: (flows: CameraFlows) => void;
-    onError?: CameraStudioErrorHandler;
-    includeDemoModel?: boolean;
-    demoDracoDecoderPath?: string;
-    viewportRendering?: ViewportRenderingConfig;
-    captureOnly?: boolean;
-    onSaveExport?: CameraStudioSaveExport;
-    onCloseScene?: () => void;
-    headerActions?: ReactNode;
-    objectContextMenu?: CameraStudioObjectContextMenu;
-};
-export { CameraSceneProps }
-export { CameraSceneProps as StudioViewportProps }
-
-// @public
-export type CameraStudioAgentBridgeConfig = {
-    url: string;
-    token: string;
-    httpUrl: string;
-};
-
-// @public
-export type CameraStudioAgentConfig = {
-    exposeGlobal?: boolean;
-    bridge?: CameraStudioAgentBridgeConfig;
-};
-
-// @public
-export type CameraStudioApi = {
-    readonly ready: Promise<void>;
-    describe(): RegistryDescription;
-    subscribe(listener: () => void): () => void;
-    readonly scene: SceneApi;
-    readonly geometry: GeometryApi;
-    readonly selection: SelectionApi;
-    readonly objects: ObjectsApi;
-    readonly collections: CollectionsApi;
-    readonly models: ModelsApi;
-    readonly primitives: PrimitivesApi;
-    readonly materials: MaterialsApi;
-    readonly assets: AssetsApi;
-    readonly poses: PosesApi & {
-        readonly session: PosesSessionApi & PoseIkApi;
-    };
-    readonly animations: AnimationsApi;
-    readonly actions: ActionsApi;
-    readonly animationStrips: AnimationStripsApi;
-    readonly characterPathClips: CharacterPathClipsApi;
-    readonly characterPaths: CharacterPathsApi;
-    readonly cameras: CamerasApi;
-    readonly anchors: AnchorsApi;
-    readonly paths: PathsApi & {
-        readonly session: PathsSessionApi;
-    };
-    readonly sequence: SequenceApi;
-    readonly keyframes: KeyframesApi;
-    readonly history: HistoryApi;
-    readonly view: ViewApi & ViewRenderingApi;
-    readonly ui: UiApi;
-    readonly project: ProjectApi;
-    readonly exports: ExportsApi;
-    readonly jobs: JobsApi;
-};
-
-// @public (undocumented)
-interface CameraStudioConfig {
-    agent?: CameraStudioAgentConfig;
-    // (undocumented)
-    assets?: {
-        baseUrl?: string;
-        includeBuiltinPoses?: boolean;
-        projectStorage?: NonNullable<IProjectConfig['assets']>['storage'];
-    };
-    // (undocumented)
-    flows?: {
-        onFlows?: (flows: CameraFlows) => void;
-    };
-    objectContextMenu?: CameraStudioObjectContextMenu;
-    onError?: CameraStudioErrorHandler;
-    onSaveExport?: CameraStudioSaveExport;
-    onSceneClosed?: (event: {
-        projectId: string;
-    }) => void | Promise<void>;
-    project?: string | IProject;
-    // (undocumented)
-    scene?: {
-        includeDemoModel?: boolean;
-        viewportRendering?: ViewportRenderingConfig;
-        captureOnly?: boolean;
-    };
-    state?: {
-        initialState?: unknown;
-        onStateChange?: (content: unknown) => void | Promise<void>;
-        throttleMs?: number;
-    };
-    storage?: WritableLibrarySource | {
-        namespace?: string;
-    } | false;
-    sync?: {
-        serverUrl?: string;
-    } | false;
-    // (undocumented)
-    ui?: {
-        portalContainer?: HTMLElement;
-        zIndexBase?: number;
-        locale?: string;
-        theme?: CameraStudioTheme;
-        hideLeftStrip?: boolean;
-        panels?: StudioPanelVisibility;
-        projectName?: string;
-    };
-}
-export { CameraStudioConfig }
-export { CameraStudioConfig as StudioConfig }
-
-// @public (undocumented)
-export type CameraStudioDesktop = {
-    readonly api: CameraStudioApi | undefined;
-    openScene(scene: CameraStudioDesktopScene): Promise<void>;
-    closeScene(): Promise<void>;
-    setReadOnly(readOnly: boolean): Promise<void>;
-    getCommittedSceneState(): Promise<ReturnType<CameraStudioHandle['getCommittedSceneState']>>;
-    applySceneState(content: unknown): Promise<void>;
-    setLocale(locale: string): void;
-    saveExport(output: CameraStudioExport): Promise<void>;
-    dispose(): Promise<void>;
-};
-
-// @public
-export type CameraStudioDesktopExport = {
-    projectId: string;
-    kind: 'image' | 'video';
-    fileName: string;
-    mimeType: string;
-    data: ArrayBuffer;
-};
-
-// @public
-export type CameraStudioDesktopHost = {
-    saveScene(scene: {
-        projectId: string;
-        state: unknown;
-    }): void | Promise<void>;
-    saveExport(output: CameraStudioDesktopExport): void | Promise<void>;
-    sceneClosed(scene: {
-        projectId: string;
-    }): void | Promise<void>;
-};
-
-// @public (undocumented)
-export type CameraStudioDesktopOptions = Pick<CameraStudioConfig, 'assets' | 'storage' | 'scene' | 'ui' | 'onError' | 'flows'>;
-
-// @public
-export type CameraStudioDesktopScene = {
-    projectId: string;
-    initialState?: unknown;
-};
-
-// @public
-export type CameraStudioError = {
-    source: CameraStudioErrorSource;
-    code: LibraryErrorCode;
-    message: string;
-    cause?: unknown;
-};
-
-// @public
-export type CameraStudioErrorHandler = (error: CameraStudioError) => void;
-
-// @public (undocumented)
-export type CameraStudioErrorSource = 'library' | 'export' | 'state';
-
-// @public
-export type CameraStudioExport = ({
-    kind: 'image';
-} & StillExportResult) | ({
-    kind: 'video';
-} & VideoExportResult);
-
-// @public (undocumented)
-interface CameraStudioHandle {
-    api: CameraStudioApi;
-    applySceneState(content: unknown): void;
-    closeScene(): Promise<void>;
-    // (undocumented)
-    error: Error | undefined;
-    // (undocumented)
-    flushState(): Promise<void>;
-    getCommittedSceneState(): OnDiskState;
-    hasTemporaryChanges(): boolean;
-    // (undocumented)
-    ready: boolean;
-    // (undocumented)
-    sceneProps: CameraSceneProps;
-    setReadOnly(readOnly: boolean): Promise<void>;
-}
-export { CameraStudioHandle }
-export { CameraStudioHandle as StudioHandle }
-
-// @public (undocumented)
-export type CameraStudioObjectContextMenu = (object: {
-    objectId: SceneObjectId;
-    label: string;
-}) => readonly Omit<OutlineMenuItem, 'role'>[] | undefined;
-
-// @public (undocumented)
-export type CameraStudioSaveExport = (output: CameraStudioExport) => void | Promise<void>;
-
-// @public
-export interface CameraStudioTheme {
-    // (undocumented)
-    accent?: string;
-    // (undocumented)
-    border?: string;
-    // (undocumented)
-    fontFamily?: string;
-    // (undocumented)
-    fontSize?: string;
-    // (undocumented)
-    hoverBackground?: string;
-    // (undocumented)
-    inputBackground?: string;
-    // (undocumented)
-    mutedText?: string;
-    // (undocumented)
-    radius?: string;
-    // (undocumented)
-    raisedSurface?: string;
-    // (undocumented)
-    recessedSurface?: string;
-    // (undocumented)
-    secondaryText?: string;
-    // (undocumented)
-    selectedBackground?: string;
-    // (undocumented)
-    selectedBorder?: string;
-    // (undocumented)
-    surface?: string;
-    // (undocumented)
-    text?: string;
-}
 
 // @public
 export const captureBindPose: typeof capturePose;
@@ -800,9 +544,10 @@ export type CreateCaptureTaskArgs = {
 };
 
 // @public (undocumented)
-function disposeCameraStudio(ctx?: BootCtx): Promise<void>;
-export { disposeCameraStudio }
-export { disposeCameraStudio as disposeStudio }
+export function createStudio(config?: StudioConfig): Promise<StudioSession>;
+
+// @public (undocumented)
+export function disposeStudio(ctx?: StudioSession): Promise<void>;
 
 // @public (undocumented)
 export type DollyCaptureTaskArgs = {
@@ -939,6 +684,7 @@ export type IkTarget = {
     quaternion?: IkPoint['quaternion'];
 };
 
+// Warning: (ae-forgotten-export) The symbol "Library" needs to be exported by the entry point index.d.ts
 // Warning: (ae-forgotten-export) The symbol "ImportDeps" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
@@ -979,11 +725,6 @@ export class IndexedDBBackend implements WritableLibrarySource {
     // (undocumented)
     putRigAlias(alias: RigAlias): Promise<void>;
 }
-
-// @public (undocumented)
-function initCameraStudio(config: CameraStudioConfig): Promise<BootCtx>;
-export { initCameraStudio as createStudio }
-export { initCameraStudio }
 
 // @public (undocumented)
 export function isWritableSource(s: LibrarySource): s is WritableLibrarySource;
@@ -1214,9 +955,7 @@ export type ModelsApi = {
 };
 
 // @public
-function mountCameraStudioDesktop(container: HTMLElement, host: CameraStudioDesktopHost, options?: CameraStudioDesktopOptions): CameraStudioDesktop;
-export { mountCameraStudioDesktop }
-export { mountCameraStudioDesktop as mountStudio }
+export function mountStudio(container: HTMLElement, host: StudioDesktopHost, options?: StudioDesktopOptions): StudioDesktop;
 
 // @public (undocumented)
 export type ObjectAnimationChannel = 'position' | 'quaternion' | 'scale';
@@ -1493,9 +1232,7 @@ export type ReleaseCaptureTaskArgs = {
 };
 
 // @public (undocumented)
-function resetCameraStudio(): Promise<void>;
-export { resetCameraStudio }
-export { resetCameraStudio as resetStudio }
+export function resetStudio(): Promise<void>;
 
 // @public
 export type RigAlias = {
@@ -1672,9 +1409,7 @@ export type SequenceState = {
 };
 
 // @public
-function setCameraStudioLocale(locale: string): void;
-export { setCameraStudioLocale }
-export { setCameraStudioLocale as setStudioLocale }
+export function setStudioLocale(locale: string): void;
 
 // @public
 export type StillExportArgs = ExportRenderArgs & {
@@ -1691,6 +1426,282 @@ export type StillExportResult = {
     height: number;
     renderMode: ExportRenderMode;
     timeMs: number;
+};
+
+// @public (undocumented)
+export const STUDIO_VERSION: string;
+
+// @public
+export type StudioAgentBridgeConfig = {
+    url: string;
+    token: string;
+    httpUrl: string;
+};
+
+// @public
+export type StudioAgentConfig = {
+    exposeGlobal?: boolean;
+    bridge?: StudioAgentBridgeConfig;
+};
+
+// @public
+export type StudioApi = {
+    readonly ready: Promise<void>;
+    describe(): RegistryDescription;
+    subscribe(listener: () => void): () => void;
+    readonly scene: SceneApi;
+    readonly geometry: GeometryApi;
+    readonly selection: SelectionApi;
+    readonly objects: ObjectsApi;
+    readonly collections: CollectionsApi;
+    readonly models: ModelsApi;
+    readonly primitives: PrimitivesApi;
+    readonly materials: MaterialsApi;
+    readonly assets: AssetsApi;
+    readonly poses: PosesApi & {
+        readonly session: PosesSessionApi & PoseIkApi;
+    };
+    readonly animations: AnimationsApi;
+    readonly actions: ActionsApi;
+    readonly animationStrips: AnimationStripsApi;
+    readonly characterPathClips: CharacterPathClipsApi;
+    readonly characterPaths: CharacterPathsApi;
+    readonly cameras: CamerasApi;
+    readonly anchors: AnchorsApi;
+    readonly paths: PathsApi & {
+        readonly session: PathsSessionApi;
+    };
+    readonly sequence: SequenceApi;
+    readonly keyframes: KeyframesApi;
+    readonly history: HistoryApi;
+    readonly view: ViewApi & ViewRenderingApi;
+    readonly ui: UiApi;
+    readonly project: ProjectApi;
+    readonly exports: ExportsApi;
+    readonly jobs: JobsApi;
+};
+
+// @public (undocumented)
+export interface StudioConfig {
+    agent?: StudioAgentConfig;
+    // (undocumented)
+    assets?: {
+        baseUrl?: string;
+        includeBuiltinPoses?: boolean;
+        projectStorage?: NonNullable<IProjectConfig['assets']>['storage'];
+    };
+    // (undocumented)
+    flows?: {
+        onFlows?: (flows: StudioFlows) => void;
+    };
+    objectContextMenu?: StudioObjectContextMenu;
+    onError?: StudioErrorHandler;
+    onSaveExport?: StudioSaveExport;
+    onSceneClosed?: (event: {
+        projectId: string;
+    }) => void | Promise<void>;
+    project?: string | IProject;
+    // (undocumented)
+    scene?: {
+        includeDemoModel?: boolean;
+        viewportRendering?: ViewportRenderingConfig;
+        captureOnly?: boolean;
+    };
+    state?: {
+        initialState?: unknown;
+        onStateChange?: (content: unknown) => void | Promise<void>;
+        throttleMs?: number;
+    };
+    storage?: WritableLibrarySource | {
+        namespace?: string;
+    } | false;
+    sync?: {
+        serverUrl?: string;
+    } | false;
+    // (undocumented)
+    ui?: {
+        portalContainer?: HTMLElement;
+        zIndexBase?: number;
+        locale?: string;
+        theme?: StudioTheme;
+        hideLeftStrip?: boolean;
+        panels?: StudioPanelVisibility;
+        projectName?: string;
+    };
+}
+
+// @public (undocumented)
+export type StudioDesktop = {
+    readonly api: StudioApi | undefined;
+    openScene(scene: StudioDesktopScene): Promise<void>;
+    closeScene(): Promise<void>;
+    setReadOnly(readOnly: boolean): Promise<void>;
+    getCommittedSceneState(): Promise<ReturnType<StudioHandle['getCommittedSceneState']>>;
+    applySceneState(content: unknown): Promise<void>;
+    setLocale(locale: string): void;
+    saveExport(output: StudioExport): Promise<void>;
+    dispose(): Promise<void>;
+};
+
+// @public
+export type StudioDesktopExport = {
+    projectId: string;
+    kind: 'image' | 'video';
+    fileName: string;
+    mimeType: string;
+    data: ArrayBuffer;
+};
+
+// @public
+export type StudioDesktopHost = {
+    saveScene(scene: {
+        projectId: string;
+        state: unknown;
+    }): void | Promise<void>;
+    saveExport(output: StudioDesktopExport): void | Promise<void>;
+    sceneClosed(scene: {
+        projectId: string;
+    }): void | Promise<void>;
+};
+
+// @public (undocumented)
+export type StudioDesktopOptions = Pick<StudioConfig, 'assets' | 'storage' | 'scene' | 'ui' | 'onError' | 'flows'>;
+
+// @public
+export type StudioDesktopScene = {
+    projectId: string;
+    initialState?: unknown;
+};
+
+// @public
+export type StudioError = {
+    source: StudioErrorSource;
+    code: LibraryErrorCode;
+    message: string;
+    cause?: unknown;
+};
+
+// @public
+export type StudioErrorHandler = (error: StudioError) => void;
+
+// @public (undocumented)
+export type StudioErrorSource = 'library' | 'export' | 'state';
+
+// @public
+export type StudioExport = ({
+    kind: 'image';
+} & StillExportResult) | ({
+    kind: 'video';
+} & VideoExportResult);
+
+// @public (undocumented)
+export type StudioFlows = {
+    startPlacingModel(entry: ModelEntry): Promise<void>;
+    placeModelAt(entry: ModelEntry, point: Vec3): void;
+    addPresetPath(preset: PathPreset, at?: Vec3): void;
+    addCamera(): void;
+    addAnchor(): void;
+    cancelPlacing(): void;
+    importModel(file: File): Promise<ModelEntry>;
+    dropPointFromClient(clientX: number, clientY: number): Vec3 | null;
+};
+
+// @public (undocumented)
+export interface StudioHandle {
+    api: StudioApi;
+    applySceneState(content: unknown): void;
+    closeScene(): Promise<void>;
+    // (undocumented)
+    error: Error | undefined;
+    // (undocumented)
+    flushState(): Promise<void>;
+    getCommittedSceneState(): OnDiskState_2;
+    hasTemporaryChanges(): boolean;
+    // (undocumented)
+    ready: boolean;
+    // (undocumented)
+    sceneProps: StudioViewportProps;
+    setReadOnly(readOnly: boolean): Promise<void>;
+}
+
+// @public (undocumented)
+export type StudioObjectContextMenu = (object: {
+    objectId: SceneObjectId;
+    label: string;
+}) => readonly Omit<OutlineMenuItem, 'role'>[] | undefined;
+
+// @public (undocumented)
+export type StudioSaveExport = (output: StudioExport) => void | Promise<void>;
+
+// @public (undocumented)
+export interface StudioSession {
+    api: StudioApi;
+    // (undocumented)
+    applySceneState: (content: unknown) => void;
+    // (undocumented)
+    config: StudioConfig;
+    flushState: () => Promise<void>;
+    // (undocumented)
+    getCommittedSceneState: () => OnDiskState_2;
+    hasTemporaryChanges: () => boolean;
+    // (undocumented)
+    library: Library;
+    // (undocumented)
+    sceneProps: StudioViewportProps;
+    // (undocumented)
+    setReadOnly: (readOnly: boolean) => Promise<void>;
+}
+
+// @public
+export interface StudioTheme {
+    // (undocumented)
+    accent?: string;
+    // (undocumented)
+    border?: string;
+    // (undocumented)
+    fontFamily?: string;
+    // (undocumented)
+    fontSize?: string;
+    // (undocumented)
+    hoverBackground?: string;
+    // (undocumented)
+    inputBackground?: string;
+    // (undocumented)
+    mutedText?: string;
+    // (undocumented)
+    radius?: string;
+    // (undocumented)
+    raisedSurface?: string;
+    // (undocumented)
+    recessedSurface?: string;
+    // (undocumented)
+    secondaryText?: string;
+    // (undocumented)
+    selectedBackground?: string;
+    // (undocumented)
+    selectedBorder?: string;
+    // (undocumented)
+    surface?: string;
+    // (undocumented)
+    text?: string;
+}
+
+// @public
+export function StudioViewport({ project, onFlows, onError, includeDemoModel, demoDracoDecoderPath, viewportRendering, captureOnly, headerActions, onCloseScene, onSaveExport, objectContextMenu, }: StudioViewportProps): React_2.JSX.Element;
+
+// @public
+export type StudioViewportProps = {
+    project: IProject;
+    onFlows?: (flows: StudioFlows) => void;
+    onError?: StudioErrorHandler;
+    includeDemoModel?: boolean;
+    demoDracoDecoderPath?: string;
+    viewportRendering?: ViewportRenderingConfig;
+    captureOnly?: boolean;
+    onSaveExport?: StudioSaveExport;
+    onCloseScene?: () => void;
+    headerActions?: ReactNode;
+    objectContextMenu?: StudioObjectContextMenu;
 };
 
 // @public
@@ -1730,9 +1741,7 @@ export type UpdateCaptureTaskArgs = {
 };
 
 // @public (undocumented)
-function useCameraStudio(config?: CameraStudioConfig): CameraStudioHandle;
-export { useCameraStudio }
-export { useCameraStudio as useStudio }
+export function useStudio(config?: StudioConfig): StudioHandle;
 
 // @public
 export type Vec3 = {

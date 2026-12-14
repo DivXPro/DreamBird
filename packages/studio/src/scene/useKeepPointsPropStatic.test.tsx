@@ -57,7 +57,7 @@ jest.mock('@dreamerbird/core', () => ({
   },
   privateAPI: () => mockInternal,
 }))
-jest.mock('@dreamerbird/studio/runtime', () => ({
+jest.mock('../runtime', () => ({
   getProjectUserEditing: () => mockEditing,
   getStudio: () => mockStudio,
 }))

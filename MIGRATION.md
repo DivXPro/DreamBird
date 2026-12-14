@@ -1,3 +1,20 @@
+# 迁移到 Theatre 2.0 开发分支
+
+Studio 现在直接提供三维编辑器。请使用同一提交构建的 Core、Studio 和 R3F。React 宿主需要 React 19 和 Fiber 9。详细配置见[嵌入指南](docs/guides/camera-studio-embedding.md)。
+
+| 1.x 或早期 2.0 用法 | 2.0 用法 |
+| --- | --- |
+| `@dreamerbird/camera-studio`、`@dreamerbird/studio/scene` | `@dreamerbird/studio` |
+| `useCameraStudio`、`CameraScene` | `useStudio`、`StudioViewport` |
+| `mountCameraStudioDesktop` | `mountStudio` |
+| `initCameraStudio`、`disposeCameraStudio`、`resetCameraStudio` | `createStudio`、`disposeStudio`、`resetStudio` |
+| `window.__cameraStudioApi` | 优先使用句柄的 `api`。仅在启用 `agent.exposeGlobal` 后提供 `window.__studioApi` |
+| 副作用导入 Studio 后调用 Core 初始化 | 纯动画宿主从 `@dreamerbird/studio/animation` 导入并调用 `await startStudio(options)`。三维宿主使用上面的工作区入口即可 |
+
+旧入口、别名和内部 `/runtime` 子路径已移除。场景数据格式、资产存储键、Agent 命令与桥接传输协议保持不变。不要将初始化选项中的 `studio` 字段传给 `startStudio`。切换宿主管理的项目时，先等待保存成功，卸载当前视图后调用 `resetStudio()`。桌面宿主可直接等待 `closeScene()` 完成后再打开下一个项目。
+
+下文仅适用于历史版本 0.7 到 1.0 的迁移。
+
 # 迁移指南:0.7 → 1.0
 
 Theatre.js 1.0 是这个 fork 的首个主版本。本指南分两部分:Part 1 面向从 0.7 升级的使用者,Part 2 面向想了解内部改动的贡献者。

@@ -13,14 +13,11 @@ import {
 } from '@react-three/drei'
 import {getStudioSync, onChange, val} from '@dreamerbird/core'
 import {readSceneOutline} from './sceneOutline'
-// 诊断撤销栈用:模块级单例直达私有 Studio(getStudioSync 返回的是 publicApi,
-// 空构造不存 internals,摸不到 _store._saaz——TheatreStudio.ts:121)
 import {
-  getStudio,
   getProjectUserEditing,
   revealAdditionalSequenceRows,
   pruneObjectFromOutlineCollections,
-} from '@dreamerbird/studio/runtime'
+} from '../runtime'
 import {privateAPI} from '@dreamerbird/core'
 import getDeep from './getDeep'
 import {usePrism, useVal} from '@dreamerbird/react'
@@ -46,7 +43,7 @@ import {
   onLanguageChange,
   useT,
 } from '@dreamerbird/studio/i18n'
-import {setCameraStudioLocale} from './i18n'
+import {setStudioLocale} from './i18n'
 import type {ThreeEvent} from '@react-three/fiber'
 import {useGLTF} from '@react-three/drei'
 import {
@@ -170,7 +167,7 @@ import {formatSceneObjectId} from './agent/objectIds'
 import {AgentApiError} from './agent/errors'
 import {getSceneSheetObject} from './agent/runtime/objectRuntime'
 import type {SceneObjectKind} from './agent/types'
-import {bindCameraStudioSceneHandlers} from './agent/api'
+import {bindStudioSceneHandlers} from './agent/api'
 import type {ViewRenderingState} from './agent/commands/viewRendering'
 import type {AgentSceneRuntimeHandlers} from './agent/runtime'
 import {registerDirectorView} from './agent/runtime/directorView'
@@ -204,10 +201,10 @@ import {
   setHostFlowsHandle,
   setPlacingSnapshot,
 } from './hostFlows'
-import type {CameraFlows, HostFlowDeps} from './hostFlows'
+import type {StudioFlows, HostFlowDeps} from './hostFlows'
 import {importModelFile} from './assetLibrary/importModelFile'
 import {resolveControlSpec} from './poseMode/controlSpec'
-import type {CameraSceneProps} from './config'
+import type {StudioViewportProps} from './config'
 import {getUiConfig} from './uiConfig'
 import {
   createFirstScreenGate,
@@ -828,12 +825,12 @@ function captureAnchorSeed(mainCam: PerspectiveCameraImpl | null): AnchorSeed {
 
 /**
  * 相机场景组件(spec §3 宿主唯一渲染面,2026-10-12 由 App 改名而来):
- * project 由宿主经 useCameraStudio 的 sceneProps 注入(bootstrap 内解析,
+ * project 由宿主经 useStudio 的 sceneProps 注入(bootstrap 内解析,
  * 字符串/IProject 实例皆由配置侧处理),组件内不再 getProject。
  * UI 装配可配见 ./uiConfig:停靠框 portal 容器 / z-index 基准 / 语言
  * (宿主已包 I18nProvider 时语言以宿主为准,ui.locale 仅自包时生效)。
  */
-export function CameraScene({
+export function StudioViewport({
   project,
   onFlows,
   onError,
@@ -845,8 +842,8 @@ export function CameraScene({
   onCloseScene,
   onSaveExport,
   objectContextMenu,
-}: CameraSceneProps) {
-  // CameraScene 本身在下面的 I18nProvider 外，单独订阅以更新直接渲染的文案。
+}: StudioViewportProps) {
+  // StudioViewport 本身在下面的 I18nProvider 外，单独订阅以更新直接渲染的文案。
   useSyncExternalStore(onLanguageChange, getLanguage, getLanguage)
   const t = useT()
   const director = useMemo(() => directorViewSeed(project), [project])
@@ -867,7 +864,7 @@ export function CameraScene({
     return refs
   }
   // 每个锚点一个 objRef(多锚点:单对 ref 会被 map 里的实例互相覆盖)。
-  // CameraScene 持有而非组件自持:删除后的 ref slot 清理由下面的看护
+  // StudioViewport 持有而非组件自持:删除后的 ref slot 清理由下面的看护
   // effect 按注册表清单扫(真删本身走 anchorsRegistry.removeAnchor,
   // forgetObject 按地址清持久数据,不再依赖这里的对象句柄)
   const anchorRefsMapRef = useRef(
@@ -1066,7 +1063,7 @@ export function CameraScene({
 
   // 每渲染刷新菜单上下文:注册表清单 + 删除处理器(领域删除 + 会话
   // 清理都走 afterSceneObjectDeleted 抽出的共用实现,与画布右键一致)。
-  // CameraScene 不卸载;卸载时清 ctx,防止悬空 sheet 引用
+  // StudioViewport 不卸载;卸载时清 ctx,防止悬空 sheet 引用
   useEffect(() => {
     setCameraOutlineMenuCtx({
       sheet,
@@ -1191,33 +1188,6 @@ export function CameraScene({
     window.addEventListener('pg:anchor-context-menu', handler)
     return () => window.removeEventListener('pg:anchor-context-menu', handler)
   }, [])
-  // 调试/自动化验证挂钩:浏览器里直接读写 sheet 对象与选中态
-  ;(window as any).__cameraShot = {
-    directorCameraRef,
-    shotRefs: shotRefsMapRef.current,
-    activeKey: () => activeCamera?.cameraKey ?? null,
-  }
-  // 调试挂钩(诊断撤销栈用):探 saaz 栈长度与栈顶内容,只读不改
-  ;(window as any).__undoDebug = {
-    stack: () => {
-      const s = getStudio() as any
-      const saaz = s?._store?._saaz ?? s?._saaz
-      return saaz?._atom?.get?.()?.undoRedo?.stack ?? 'no saaz'
-    },
-    len: () => {
-      const st = (window as any).__undoDebug.stack()
-      return Array.isArray(st) ? st.length : st
-    },
-    top: () => {
-      const st = (window as any).__undoDebug.stack()
-      return Array.isArray(st) ? st[0] ?? null : st
-    },
-  }
-  // 诊断期直挂 saaz 实例(惰性:render 时 studio 可能未初始化)
-  ;(window as any).__saaz = () => {
-    const s = getStudio() as any
-    return s?._store?._saaz ?? s?._saaz ?? 'no saaz'
-  }
   const {
     placing: placementPreview,
     getPlacing,
@@ -1511,19 +1481,6 @@ export function CameraScene({
     }
   }, [shotView, exitPathEdit])
 
-  // 调试/自动化验证挂钩:读当前编辑态、直接进出编辑模式、选中控制点
-  // (点选 3D 小目标在自动化下太脆——相机一飘就点空,选中路径走这里)
-  useEffect(() => {
-    ;(window as any).__cameraPathEdit = {
-      enter: enterPathEdit,
-      exit: exitPathEdit,
-      current: () => editingPathRef.current,
-      selectPoint: (metaKey: string, key: string | null) =>
-        setSelectedPathPoint(key ? {metaKey, key} : null),
-      keyframes: () => progressKeyframesRef.current,
-    }
-  }, [enterPathEdit, exitPathEdit])
-
   // 路径预设放置:点击 = 场景中心(高度跟活动相机当前 Y,无相机跟主视角,
   // 再退回 5);拖拽 = 指针落点的完整三维(视平面/表面吸附算出,见
   // PathPresetDropRig)。先播种再登记(没点就不出现),落地即进编辑模式。
@@ -1751,8 +1708,6 @@ export function CameraScene({
     [editingPathMeta],
   )
   // 调试挂钩读最新值用(上面 __cameraPathEdit 的 effect 声明在前,直引会 TDZ)
-  const progressKeyframesRef = useRef(progressKeyframes)
-  progressKeyframesRef.current = progressKeyframes
 
   // 导出开录时机:先切到镜头视角(录 canvas 当前内容),ShotView/活动
   // 相机切换生效(本副作用)后通知场景导出控制器开录;无挂起导出请求时
@@ -1983,7 +1938,7 @@ export function CameraScene({
     rigIdOf(selectedPlacementInstance) !== 'static'
 
   // 姿势状态行(spec §6.2):来源文案 + 帧数 + 打帧/清除姿势。
-  // poseKeyframeCount 是命令式读取(非响应式),CameraScene 已随 selectedPoseJson
+  // poseKeyframeCount 是命令式读取(非响应式),StudioViewport 已随 selectedPoseJson
   // (useVal)与选中变化重渲,覆盖写帧/撤销/切换对象的刷新路径;轨道刚建立
   // 的那一瞬由随后的写帧值变化带动,一个渲染周期内跟上。
   const poseEntries = useLibraryEntries('pose') as PoseEntry[]
@@ -2038,7 +1993,7 @@ export function CameraScene({
       const canWrite = userEditing.guard()
       const checkPermission = () => {
         if (!userCanEdit() || !canWrite())
-          throw new AgentApiError('INVALID_STATE', 'Camera Studio is read-only')
+          throw new AgentApiError('INVALID_STATE', 'Studio is read-only')
       }
       checkPermission()
       return importModelFile(file, undefined, undefined, checkPermission)
@@ -2221,7 +2176,7 @@ export function CameraScene({
       afterSceneObjectDeleted: ({kind, key}) =>
         deps().afterSceneObjectDeleted(kind, key),
     }
-    return bindCameraStudioSceneHandlers(handlers)
+    return bindStudioSceneHandlers(handlers)
     // sheet 随 project 固定(组件实例不换 project);deps 全部走 ref
   }, [sheet, updateRendering, captureOnly, captureRendererReady])
 
@@ -2230,7 +2185,7 @@ export function CameraScene({
   }, [placing])
   // 顶栏库按钮:打开内置框体。宿主换框体走 pickerRegistry 注册
   // (picker-frames-registry 机制),不再经组件 props 覆盖(T9 随
-  // CameraScene props 收紧为 {project, onFlows} 移除)
+  // StudioViewport props 收紧为 {project, onFlows} 移除)
   const handleToggleModel = useMemo(
     () => () => {
       if (userCanEdit()) toggleFrame('model')
@@ -2853,7 +2808,7 @@ function SceneI18n({children}: {children: React.ReactNode}) {
   const locale = getUiConfig().locale
   useEffect(() => {
     if (!locale) return
-    setCameraStudioLocale(locale)
+    setStudioLocale(locale)
   }, [locale])
   return <I18nProvider>{children}</I18nProvider>
 }
@@ -2995,8 +2950,8 @@ export function HostFlowsWiring({
   flows,
   onFlows,
 }: {
-  flows: CameraFlows
-  onFlows?: (f: CameraFlows) => void
+  flows: StudioFlows
+  onFlows?: (f: StudioFlows) => void
 }) {
   useEffect(() => {
     setHostFlowsHandle(flows)

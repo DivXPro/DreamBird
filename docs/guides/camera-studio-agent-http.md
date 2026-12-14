@@ -1,6 +1,6 @@
-# camera-studio Agent HTTP 桥接(部署与调用指南)
+# Studio Agent HTTP 桥接(部署与调用指南)
 
-> 面向把 camera-studio 嵌入自己应用的宿主开发者与外部 Agent 运维方。浏览器里的命
+> 面向把 Studio 嵌入自己应用的宿主开发者与外部 Agent 运维方。浏览器里的命
 > 令面本身见 [camera-studio-agent-js-api.md](./camera-studio-agent-js-api.md),
 > 嵌入编辑器 UI 见 [camera-studio-embedding.md](./camera-studio-embedding.md);
 > 设计规
@@ -20,7 +20,7 @@
    │  内部 WebSocket:命令 / 结果 / 任务进度
    │  内部 HTTP:文件字节
    ▼
-浏览器页面(CameraStudioApi)
+浏览器页面(StudioApi)
 ```
 
 浏览器配置里有**两个地址**,职责不同、缺一不可:
@@ -91,7 +91,7 @@ CAMERA_STUDIO_BRIDGE_TOKEN='<由部署方提供>' \
 页面**默认不连桥接**;宿主显式给三个值才启动桥接客户端:
 
 ```tsx
-useCameraStudio({
+useStudio({
   project: 'Space',
   agent: {
     bridge: {

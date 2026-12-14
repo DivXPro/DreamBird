@@ -1,11 +1,13 @@
 import React from 'react'
-import studio from '@dreamerbird/studio'
+import {getStudio} from '@dreamerbird/core'
+import {startStudio} from '@dreamerbird/studio/animation'
 import extension from '@dreamerbird/r3f/dist/extension'
 import App from '../src/App/App'
 
 if (process.env.NODE_ENV === 'development' && typeof window !== 'undefined') {
-  studio.extend(extension)
-  studio.initialize({usePersistentStorage: false})
+  void startStudio({usePersistentStorage: false})
+    .then(() => getStudio())
+    .then((studio) => studio.extend(extension))
 }
 
 export default function Home() {

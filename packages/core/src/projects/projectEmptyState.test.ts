@@ -67,7 +67,7 @@ describe('Project empty-state guard vs init()', () => {
     jest.advanceTimersByTime(6000)
 
     expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringMatching(/import '@dreamerbird\/studio'/),
+      expect.stringContaining('createStudio() from @dreamerbird/studio'),
     )
     warnSpy.mockRestore()
   })

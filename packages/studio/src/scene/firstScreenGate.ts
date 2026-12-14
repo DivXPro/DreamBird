@@ -1,12 +1,12 @@
 /**
  * 首屏就绪闸门(2026-10-22):聚合「工程就绪 + 首批场景资源加载落定」,
- * 就绪前 CameraScene 盖加载遮罩——此前顶栏/轴向控制器等同步部件首帧就画,
+ * 就绪前 StudioViewport 盖加载遮罩——此前顶栏/轴向控制器等同步部件首帧就画,
  * 模型和面板走各自异步(Suspense fallback=null / 库加载)settled 才补,
  * 开场观感参差。闸门只闸首屏:落定一次后,后续放置/加载不再触发遮盖。
  *
- * 模块级单值通路(与 getLibrary/poseSession 同风格):CameraScene 创建并
+ * 模块级单值通路(与 getLibrary/poseSession 同风格):StudioViewport 创建并
  * 安装;PlacementManager 各层经 getFirstScreenGate() 上报,免层层传 prop;
- * 未安装时返回 no-op(测试或宿主绕过 CameraScene 直用 PlacementManager 不炸)。
+ * 未安装时返回 no-op(测试或宿主绕过 StudioViewport 直用 PlacementManager 不炸)。
  */
 export interface FirstScreenGate {
   /** 工程就绪(useProjectReady 变真时调;幂等) */
@@ -83,7 +83,7 @@ const noopGate: FirstScreenGate = {
 
 let current: FirstScreenGate = noopGate
 
-/** CameraScene 装配期调用(必须在子树 effect 之前,见调用点注释) */
+/** StudioViewport 装配期调用(必须在子树 effect 之前,见调用点注释) */
 export function installFirstScreenGate(gate: FirstScreenGate): void {
   current = gate
 }
@@ -92,7 +92,7 @@ export function getFirstScreenGate(): FirstScreenGate {
   return current
 }
 
-/** CameraScene 卸载/测试复位用 */
+/** StudioViewport 卸载/测试复位用 */
 export function resetFirstScreenGate(): void {
   current = noopGate
 }

@@ -9,7 +9,7 @@ import {
   unregisterCustomPropEditor,
   type ISimplePropEditorReactProps,
   revealAdditionalSequenceRows,
-} from '@dreamerbird/studio/runtime'
+} from '../../runtime'
 import {pathObjectName} from '../CameraPath'
 import {PickerMenu} from '../PickerMenu'
 import {useProjectReadOnly, useProjectUserEditing} from '../projectUserEditing'

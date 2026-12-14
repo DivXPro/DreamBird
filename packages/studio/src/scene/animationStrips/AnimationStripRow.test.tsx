@@ -1060,7 +1060,7 @@ async function setNumber(input: HTMLInputElement, value: string) {
     input.dispatchEvent(new Event('input', {bubbles: true}))
   })
 }
-require('@dreamerbird/studio')
+require('@dreamerbird/studio/registration').registerStudio()
 void theatre.init({studio: true, usePersistentStorage: false})
 
 function StripPropertiesHarness({object}: {object: AnimationTracksObject}) {

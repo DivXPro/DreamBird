@@ -13,7 +13,7 @@ import type {ISheet, ISheetObject} from '@dreamerbird/core'
 import type {ObjectAddressKey} from '@dreamerbird/core'
 // 内部 Studio 通道:合并事务需要 stateEditors.forgetObject(按地址清持久
 // 数据,不要求对象已挂载)——与 keyframeTracks/poseTrack 同先例
-import {getStudio} from '@dreamerbird/studio/runtime'
+import {getStudio} from '../runtime'
 import {useEffect, useMemo, useState} from 'react'
 import type {Object3D} from 'three'
 import {notifyTargetRegistryChange, sheetObjectExists} from './aimTargets'
@@ -169,7 +169,7 @@ export function removeCamera(sheet: ISheet, entry: CameraEntry) {
 
 /**
  * 活动相机推导(2026-10-19,Task 14 抽成纯函数):activeCameraKey 失效
- * (被删/对端同步)时顺位清单第一台,空清单为 null。CameraScene 的
+ * (被删/对端同步)时顺位清单第一台,空清单为 null。StudioViewport 的
  * 活动相机、objects.delete 的「删除活动相机按现有规则回退」共用。
  */
 export function resolveActiveCamera(

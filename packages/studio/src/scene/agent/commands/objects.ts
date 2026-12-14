@@ -205,7 +205,7 @@ export function registerObjectCommands(
       // 1) 把被删对象摘出 studio 选择——注册表行已删但组件尚未卸载的
       //    窗口里,selection.get 不得返回已失效 ID(Task 4 遗留窗口在
       //    此关闭:注册表移除与选择清理在同一调用栈完成,命令间无交叉);
-      // 2) CameraScene 侧会话态(路径编辑/点选择/大纲伪集合)经
+      // 2) StudioViewport 侧会话态(路径编辑/点选择/大纲伪集合)经
       //    afterSceneObjectDeleted handler 清理(未绑定静默跳过)
       const studio = runtime.getStudio()
       const mounted = getSceneSheetObject(deleted.id)

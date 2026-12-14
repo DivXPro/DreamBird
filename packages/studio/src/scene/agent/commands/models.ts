@@ -4,7 +4,7 @@
  * 执行顺序:assertActive → project.ready → Library 取条目
  * (缺失 ASSET_NOT_FOUND / 非模型 INVALID_ARGUMENT) → expectedRevision
  * 乐观并发(任何副作用之前) → Scene Runtime createModel handler
- * (未绑定 SCENE_UNAVAILABLE;生产由 CameraScene 绑定,转发
+ * (未绑定 SCENE_UNAVAILABLE;生产由 StudioViewport 绑定,转发
  * placeLibraryEntryAt) → 等 persisted(completion:mounted;失败
  * RESOURCE_LOAD_FAILED,期间 dispose 优先映射 API_DISPOSED) →
  * resolver 复核注册表与 SheetObject 双双可见(脱节 = INTERNAL_ERROR,
@@ -32,7 +32,7 @@ import type {ModelEntry} from '../../assetLibrary/types'
 declare module '../runtime' {
   interface AgentSceneRuntimeHandlers {
     /**
-     * 把库模型条目放置到指定位置(CameraScene 绑定,转发
+     * 把库模型条目放置到指定位置(StudioViewport 绑定,转发
      * placeLibraryEntryAt):同步生成 key、创建挂载 waiter、设置 pending
      * 条目,立即返回;persisted 在注册表提交 + pending 清理后兑现,
      * 挂载/加载失败或提前卸载时拒绝。

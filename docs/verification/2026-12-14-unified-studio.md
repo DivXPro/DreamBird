@@ -36,3 +36,28 @@ pnpm --filter camera-host-demo dev
 ```
 
 有关导入路径、存储与素材部署，请阅读[宿主集成指南](../guides/camera-studio-embedding.md)。
+
+## 第二阶段验收
+
+本阶段更新了第一阶段的启动方式和公开接口。请按[2.0 迁移说明](../../MIGRATION.md)接入。编辑器由调用方显式启动，场景、桌面和纯动画入口共用 Studio 实例。三维工作区接收 Studio 创建的面板根节点，无需查找 DOM 或维护另一个根节点。
+
+- **安装包**　将 `pnpm pack` 生成的 Studio 安装包解压到独立宿主的 `node_modules`，配合同一版本的 Core、R3F、React 适配器和 Dataverse。关闭源码别名后运行 Vite 生产构建。以 TypeScript 的 bundler 模式核对公开入口和旧名称缺失，确认包内有 1,227 个资产文件且不含测试 JS。
+- **视觉**　使用 Chromium、SwiftShader、1440 × 900、简体中文复拍以上两张基准图。两个状态的 PNG 与第一阶段基准文件逐字节相同。生成样式通过 `buildStyles.cjs --check`。
+- **场景和历史**　同名项目重开后，选中项、撤销及重做不会恢复上一个场景。外部快照替换后，保留其他项目可用的撤销记录。覆盖并发启动、保存时重挂、订阅失败重试和旧会话迟到的清理。数字轨道和关键帧 ID 在回放中保持字符串键。
+- **动画入口**　使用浏览器脚本包并发调用两次 `startStudio`，确认编辑器实例相同、页面只有一个 Studio 根节点且未挂载三维画布。属性从 0 改成 9 后可以撤销回 0。
+- **浏览器交互**　选跑 8 个 Chromium 端到端场景，覆盖镜头参数、相机视图切换、锁定相机与分组撤销、Agent 修改共享视口、时间轴动作条、路径保存与重开、Agent 视频下载及工具栏图片和视频下载。全部通过。首次测试期间的热更新中断了相机锁定操作，停止并行构建后复验通过。工具栏导出在 SwiftShader 上约耗时 2 分 12 秒，临时将下载等待上限从 90 秒改为 320 秒，未修改仓库用例、视频规格和产品行为。
+- **桌面**　Web 与桌面渲染器均构建通过。在 Chromium 中注入模拟 IPC 适配器，验证打开、添加相机、保存、关闭、重新打开、切换主题和退出。未在 Electron 主进程中验收原生窗口、文件对话框及系统权限。
+- **自动化**　Studio、Core、Saaz、R3F 和 HTTP Bridge 的 227 套 Jest 测试共 1,671 项通过。运行使用了 `--forceExit`，不据此判定所有进程句柄均会自行退出。
+
+复验第二阶段的核心命令如下。
+
+```sh
+pnpm typecheck
+pnpm --filter @dreamerbird/saaz build
+pnpm --filter @dreamerbird/core build
+pnpm --filter @dreamerbird/studio build:api
+pnpm --filter @dreamerbird/browser-bundles build
+pnpm --filter camera-host-demo typecheck
+pnpm --filter camera-host-demo build
+pnpm exec jest --runInBand --forceExit packages/studio/src/ packages/core/src/ packages/saaz/src/ packages/r3f/src/ packages/camera-studio-bridge/src/
+```

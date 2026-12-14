@@ -45,7 +45,7 @@ export default class UINonSSRBits {
     this.containerShadow = createShadowRoot()
   }
 
-  render() {
+  render(onMount: (root: HTMLElement) => void) {
     const renderCallback = () => {
       if (!document.body) {
         this._renderTimeout = setTimeout(renderCallback, 5)
@@ -54,6 +54,7 @@ export default class UINonSSRBits {
       this._renderTimeout = undefined
       this._documentBodyUIIsRenderedIn = document.body
       this._documentBodyUIIsRenderedIn.appendChild(this.containerEl)
+      onMount(this.containerEl)
       ReactDOM.createRoot(this.containerShadow).render(
         React.createElement(UIRoot, {containerShadow: this.containerShadow}),
       )

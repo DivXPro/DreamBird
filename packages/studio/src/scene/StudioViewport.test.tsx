@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 /**
- * CameraScene 组件化(T9):
+ * StudioViewport 组件化(T9):
  *  1. project 走 prop(组件内不再 getProject('Space')),onFlows 经
  *     真实 HostFlowsWiring 交付;
  *  2. i18n 嵌套判定(spec §7):宿主已包 I18nProvider → 跳过自包、
@@ -12,7 +12,7 @@
  * 也不用伪造 three 运行时);注册表/PlacementManager/poseSession/
  * videoExport 逐项 doMock 成良性替身,组件体与其余真实子树
  * (TopToolbar/hostFlows/menuModel…)全量执行。与
- * App.hostFlows.test.tsx / bootstrap.test.tsx 同套 doMock 手法
+ * App.hostFlows.test.tsx / session.test.tsx 同套 doMock 手法
  * (jest-esbuild 不提升 jest.mock,doMock 先行登记)。
  */
 import React from 'react'
@@ -33,7 +33,7 @@ import {setUiConfig} from './uiConfig'
 import {registerModelPicker, unregisterModelPicker} from './pickerRegistry'
 import type {ModelPickerProps} from './pickerRegistry'
 import * as cameraI18n from './i18n'
-import type {CameraSceneProps} from './config'
+import type {StudioViewportProps} from './config'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 ;(globalThis as any).indexedDB = new IDBFactory()
 ;(URL as any).createObjectURL = jest.fn(() => 'blob:mock-url')
@@ -204,8 +204,8 @@ jest.doMock('./videoExport/sinks', () => ({
   listSinks: () => [],
 }))
 
-const {CameraScene, SceneI18nRoot} = require('./CameraScene') as {
-  CameraScene: (props: CameraSceneProps) => ReactElement
+const {StudioViewport, SceneI18nRoot} = require('./StudioViewport') as {
+  StudioViewport: (props: StudioViewportProps) => ReactElement
   SceneI18nRoot: (props: {children?: ReactNode}) => ReactElement
 }
 
@@ -216,7 +216,7 @@ const fakeSheet = {
 }
 const fakeProject = {sheet: jest.fn(() => fakeSheet)}
 
-async function renderScene(props: CameraSceneProps): Promise<{
+async function renderScene(props: StudioViewportProps): Promise<{
   root: ReturnType<typeof ReactDOM.createRoot>
   el: HTMLElement
 }> {
@@ -224,7 +224,7 @@ async function renderScene(props: CameraSceneProps): Promise<{
   document.body.appendChild(el)
   const root = ReactDOM.createRoot(el)
   await act(async () => {
-    root.render(<CameraScene {...props} />)
+    root.render(<StudioViewport {...props} />)
   })
   await act(async () => {}) // 冲刷库条目等异步 effect
   return {root, el}
@@ -371,7 +371,7 @@ test('宿主可在挂载后切换语言且保留用户语言偏好', async () =>
   )
   expect(el.textContent).toBe('Add a camera first')
   const stored = {...localStorage}
-  await act(async () => cameraI18n.setCameraStudioLocale('zh-CN'))
+  await act(async () => cameraI18n.setStudioLocale('zh-CN'))
   expect(el.textContent).toBe('先添加相机')
   expect({...localStorage}).toEqual(stored)
   await act(async () => root.unmount())

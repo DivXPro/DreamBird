@@ -9,7 +9,7 @@
  * 不进本框。选项带 thumbUrl 时整框切两列网格卡(2026-10-05 起手势条目
  * 挂 QBX 预览图),全无图时维持单列名称行。
  *
- * 本组件经 portal 渲染在普通 DOM，使用 Camera Studio 预编译样式。
+ * 本组件经 portal 渲染在普通 DOM，使用 Studio 预编译样式。
  *
  * Esc 分层:容器自己的 onKeyDown 关框并 stopPropagation——焦点在框内时
  * Esc 只关框,不触发姿势模式退出/其他全局 Esc 语义;焦点在框外时 Esc

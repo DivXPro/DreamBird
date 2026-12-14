@@ -31,7 +31,7 @@ import type {AgentRuntime} from './runtime'
 import type {JobSnapshot} from './types'
 import {hydrateCommandArgs, dehydrateJobResult} from './bridgeFiles'
 import type {BridgeFileTransport} from './bridgeFiles'
-import type {CameraStudioAgentBridgeConfig} from '../config'
+import type {StudioAgentBridgeConfig} from '../config'
 
 // ── wire 镜像(字段名与 camera-studio-bridge/src/types.ts 一字不差) ──
 
@@ -72,7 +72,7 @@ export type AgentBridgeClientDeps = {
   registry: AgentCommandRegistry
   /** 会话 runtime:revision 读取与 jobs 事件源 */
   runtime: AgentRuntime
-  config: CameraStudioAgentBridgeConfig
+  config: StudioAgentBridgeConfig
 }
 
 export type AgentBridgeClient = {
@@ -251,7 +251,7 @@ export function createAgentBridgeClient(
         // 不影响重连——对端断开后本端退避重连可接管
         if (message.commandId === 'connection') {
           console.warn(
-            '[camera-studio] 桥接拒绝了场景连接:' +
+            '[studio] 桥接拒绝了场景连接:' +
               (message.response?.error?.message ?? '未知原因'),
           )
         }

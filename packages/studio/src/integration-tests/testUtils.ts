@@ -1,6 +1,7 @@
 /* eslint-disable import/no-extraneous-dependencies */
 /* eslint-disable no-restricted-syntax */
-import '@dreamerbird/studio'
+import {registerStudio} from '@dreamerbird/studio/registration'
+registerStudio()
 import type {SheetId} from '@dreamerbird/core'
 import {getProject} from '@dreamerbird/core'
 import {privateAPI} from '@dreamerbird/core/privateAPIs'

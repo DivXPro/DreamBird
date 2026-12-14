@@ -87,7 +87,7 @@ export type AgentRuntime = {
    * 等待期间会话拆解 → API_DISPOSED。
    */
   nextRevision(): Promise<number>
-  /** 本代次的 readiness:CameraScene 绑定完整 handlers 后 markReady resolve,dispose reject */
+  /** 本代次的 readiness:StudioViewport 绑定完整 handlers 后 markReady resolve,dispose reject */
   readonly ready: Promise<void>
   /** 本代次当前绑定的 handlers(live 视图) */
   readonly handlers: Readonly<Handlers>
@@ -102,7 +102,7 @@ export type AgentRuntime = {
   /** 创建新执行代次;旧代次的 assertCurrent/markReady 从此抛 API_DISPOSED,
       其未 settle 的 ready 以 API_NOT_READY 拒绝(handler 解绑换代,Task 15) */
   activate(): AgentRuntime
-  /** 标记本代次 ready(通常由 CameraScene 绑定完整 handlers 后调用) */
+  /** 标记本代次 ready(通常由 StudioViewport 绑定完整 handlers 后调用) */
   markReady(): void
   /** 会话拆解:取消 historic 订阅、硬取消在途任务、拒绝全部挂载 waiter
       (placement/camera/anchor)、失效全部代次并拒绝未 settle 的 ready */
@@ -160,7 +160,7 @@ function makeGeneration(index: number): Generation {
 
 function assertGenerationUsable(core: RuntimeCore, generation: Generation) {
   if (core.disposed) {
-    throw new AgentApiError('API_DISPOSED', 'Camera Studio API 已销毁')
+    throw new AgentApiError('API_DISPOSED', 'Studio API 已销毁')
   }
   if (generation.superseded) {
     // 代次被替换 ≠ 会话销毁:携带结构化标记,门面层(api.ts invoke 复核)
@@ -206,7 +206,7 @@ function makeRuntime(core: RuntimeCore, generation: Generation): AgentRuntime {
       // 等待期间会话可能已拆解:已提交的写入不回滚,但调用方不得再拿到
       // 成功结果(与 create 等命令 await 后 assertActive 同一语义)
       if (core.disposed) {
-        throw new AgentApiError('API_DISPOSED', 'Camera Studio API 已销毁')
+        throw new AgentApiError('API_DISPOSED', 'Studio API 已销毁')
       }
       return core.revision
     },
@@ -233,7 +233,7 @@ function makeRuntime(core: RuntimeCore, generation: Generation): AgentRuntime {
     },
     assertActive() {
       if (core.disposed) {
-        throw new AgentApiError('API_DISPOSED', 'Camera Studio API 已销毁')
+        throw new AgentApiError('API_DISPOSED', 'Studio API 已销毁')
       }
     },
     assertCurrent() {
@@ -254,7 +254,7 @@ function makeRuntime(core: RuntimeCore, generation: Generation): AgentRuntime {
     },
     activate() {
       if (core.disposed) {
-        throw new AgentApiError('API_DISPOSED', 'Camera Studio API 已销毁')
+        throw new AgentApiError('API_DISPOSED', 'Studio API 已销毁')
       }
       generation.superseded = true
       // handler 解绑换代(Task 15 预检裁定):旧代次未 settle 的 ready 以
@@ -287,7 +287,7 @@ function makeRuntime(core: RuntimeCore, generation: Generation): AgentRuntime {
       core.unsubscribeHistoric()
       const disposedError = new AgentApiError(
         'API_DISPOSED',
-        'Camera Studio API 已销毁',
+        'Studio API 已销毁',
       )
       // 挂载等待者(Task 8/10)与在途任务(Task 15 决策:硬取消)一并收尾——
       // dispose 不伴随 React 卸载时组件 cleanup 不会跑,waiter 不得悬挂

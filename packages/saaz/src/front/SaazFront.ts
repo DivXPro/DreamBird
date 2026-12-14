@@ -1366,6 +1366,31 @@ export class SaazFront<
     )
   }
 
+  /** Invalidate entire transactions that touch a replaced part of the document.
+   * Keep the cursor relative to the surviving redo entries. */
+  discardHistoryMatching(
+    matches: (path: readonly string[], value: unknown) => boolean,
+  ): void {
+    const touches = (op: Ops[number]) =>
+      matches(
+        op.path.map(([, key]) => key),
+        op.value,
+      )
+    this._atom.reduceByPointer(
+      (p) => p.undoRedo,
+      (history) => {
+        let cursor = history.cursor
+        const stack = history.stack.filter((item, index) => {
+          if (!item.forwardOps.some(touches) && !item.backwardOps.some(touches))
+            return true
+          if (index < history.cursor) cursor--
+          return false
+        })
+        return stack.length === history.stack.length ? history : {stack, cursor}
+      },
+    )
+  }
+
   undo() {
     const undoRedo = this._atom.get().undoRedo
     if (undoRedo.cursor >= undoRedo.stack.length) return

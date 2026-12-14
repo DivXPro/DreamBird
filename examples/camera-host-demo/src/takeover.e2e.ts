@@ -1,15 +1,12 @@
 import {expect, test, type Locator, type Page} from '@playwright/test'
 import type {RootState} from '@react-three/fiber'
 import type {Line} from 'three'
-import type {
-  CameraStudioExport,
-  CameraStudioHandle,
-} from '@dreamerbird/studio/scene'
+import type {StudioExport, StudioHandle} from '@dreamerbird/studio'
 
 type CaptureCamera = Parameters<
-  CameraStudioHandle['api']['exports']['captureFrame']
+  StudioHandle['api']['exports']['captureFrame']
 >[0]['camera']
-type CapturedFrame = Omit<Extract<CameraStudioExport, {kind: 'image'}>, 'kind'>
+type CapturedFrame = Omit<Extract<StudioExport, {kind: 'image'}>, 'kind'>
 
 test.use({actionTimeout: 15_000})
 

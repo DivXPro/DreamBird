@@ -15,7 +15,7 @@ import type {JsonSchema, SceneObjectId} from '../types'
 
 declare module '../runtime' {
   interface AgentSceneRuntimeHandlers {
-    /** 清理路径控制点的会话选择(CameraScene 绑定;selection.clear 时调用) */
+    /** 清理路径控制点的会话选择(StudioViewport 绑定;selection.clear 时调用) */
     clearPathPointSelection(): void
   }
 }
@@ -134,7 +134,7 @@ export function registerSelectionCommands(
       runtime.assertActive()
       const studio = requireStudio(runtime)
       studio.setSelection([])
-      // 路径控制点选择等会话态一并清理(CameraScene 未绑定时静默跳过)
+      // 路径控制点选择等会话态一并清理(StudioViewport 未绑定时静默跳过)
       runtime.handlers.clearPathPointSelection?.()
     },
   })

@@ -1,6 +1,6 @@
-# camera-studio Agent JS API(浏览器命令面)
+# Studio Agent JS API(浏览器命令面)
 
-> 面向宿主应用与页内自动化(Agent)开发者。`@dreamerbird/studio/scene` 除了嵌入
+> 面向宿主应用与页内自动化(Agent)开发者。`@dreamerbird/studio` 除了嵌入
 > 编辑器 UI(见 [camera-studio-embedding.md](./camera-studio-embedding.md)),还暴露
 > 一个稳定的浏览器 JS 命令面，包括 `scene / selection / objects / models /
 > primitives / materials / assets / poses / animations / animationStrips /
@@ -17,7 +17,7 @@
 `useStudio` 返回的句柄上带 `api` 字段:
 
 ```tsx
-import {useStudio, StudioViewport} from '@dreamerbird/studio/scene'
+import {useStudio, StudioViewport} from '@dreamerbird/studio'
 
 export function CameraPage() {
   const {ready, error, sceneProps, api} = useStudio({project: 'Space'})
@@ -51,7 +51,7 @@ const snapshot = await api.scene.getSnapshot()
 ## 3. 查询快照:scene.getSnapshot 与 revision
 
 ```ts
-import type {SceneSnapshot} from '@dreamerbird/studio/scene'
+import type {SceneSnapshot} from '@dreamerbird/studio'
 
 const snapshot: SceneSnapshot = await api.scene.getSnapshot()
 // snapshot.revision —— 当前会话内单调递增的项目版本
@@ -111,7 +111,7 @@ await api.keyframes.set({
 不匹配时**不执行写入**,返回 `REVISION_CONFLICT`:
 
 ```ts
-import {AgentApiError} from '@dreamerbird/studio/scene'
+import {AgentApiError} from '@dreamerbird/studio'
 
 const snapshot = await api.scene.getSnapshot()
 try {
@@ -179,8 +179,8 @@ await api.assets.delete({assetId: 'asset-1'})
 无法在请求周期内完成的操作返回任务句柄,`{jobId}` 不等于成功:
 
 ```ts
-import type {JobSnapshot} from '@dreamerbird/studio/scene'
-import type {VideoExportResult} from '@dreamerbird/studio/scene'
+import type {JobSnapshot} from '@dreamerbird/studio'
+import type {VideoExportResult} from '@dreamerbird/studio'
 
 const {jobId} = await api.exports.startVideo() // 缺省用当前活动相机
 
@@ -229,7 +229,7 @@ const {jobId} = await api.exports.captureFrame({camera: {taskId}, timeMs: 500})
 `api.exports.releaseCaptureTask({taskId})`，也可用 `api.jobs.cancel({jobId})` 中止当前
 取帧。临时摄像头保存在后台会话内存中。
 
-宿主需用 `scene.captureOnly` 挂载独立的 Camera Studio 实例并提供已提交快照。挂载方式
+宿主需用 `scene.captureOnly` 挂载独立的 Studio 实例并提供已提交快照。挂载方式
 和最小示例见[集成指南](./camera-studio-embedding.md#agent-接管与后台取帧)。
 
 模型导入同理:
@@ -252,7 +252,7 @@ async function importPicked(file: File): Promise<void> {
 ## 9. dispose / remount:会话生命周期
 
 - **卸载宿主组件**(路由切走)= 会话拆解:挂起的 `ready`、在途命令、挂载等待与
-  在途任务全部以 `API_DISPOSED` 结束;`window.__cameraStudioApi`(若开启)被摘除。
+  在途任务全部以 `API_DISPOSED` 结束;`window.__studioApi`(若开启)被摘除。
 - **重挂**(路由切回)= 自动激活新会话:`api` 门面是同一个对象,`api.ready` 返回新
   的 promise 并重新兑现;revision 从 1 重计,**不要复用旧会话的 revision**。
 - **重挂间隙**(React StrictMode 双跑、handlers 换绑的竞态窗口):旧代次的调用以
@@ -260,7 +260,7 @@ async function importPicked(file: File): Promise<void> {
   永久性终结只有 `API_DISPOSED`。
 
 ```ts
-import {AgentApiError} from '@dreamerbird/studio/scene'
+import {AgentApiError} from '@dreamerbird/studio'
 
 async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
   try {
@@ -282,30 +282,30 @@ async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
 ## 10. 全局暴露:agent.exposeGlobal
 
 浏览器默认**不挂**任何 window 全局。显式开启后,场景首次 ready 时把门面挂到
-`window.__cameraStudioApi`,会话拆解时删除:
+`window.__studioApi`,会话拆解时删除:
 
 ```tsx
 const {api} = useStudio({
   project: 'Space',
   agent: {exposeGlobal: true},
 })
-// 场景 ready 后:window.__cameraStudioApi === api(同一对象)
+// 场景 ready 后:window.__studioApi === api(同一对象)
 ```
 
 适合 DevTools 手搓调试与页内脚本桥接;生产宿主建议直接用 hook 返回的 `api`,
 类型完整且不依赖全局:
 
 ```ts
-import type {CameraStudioApi} from '@dreamerbird/studio/scene'
+import type {StudioApi} from '@dreamerbird/studio'
 
-const globalApi = (window as unknown as {__cameraStudioApi?: CameraStudioApi})
-  .__cameraStudioApi
+const globalApi = (window as unknown as {__studioApi?: StudioApi})
+  .__studioApi
 ```
 
 ## 11. 命令清单与元数据:api.describe()
 
 ```ts
-import type {RegistryDescription} from '@dreamerbird/studio/scene'
+import type {RegistryDescription} from '@dreamerbird/studio'
 
 const schema: RegistryDescription = api.describe()
 // schema.apiVersion === 1

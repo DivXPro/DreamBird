@@ -6,7 +6,7 @@ import {
   registerAdditionalSequenceRows,
   registerSequenceEditorView,
   type AdditionalSequenceRow,
-} from '@dreamerbird/studio/runtime'
+} from '../../runtime'
 import {translate} from '@dreamerbird/studio/i18n'
 import React, {
   useCallback,

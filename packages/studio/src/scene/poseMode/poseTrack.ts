@@ -23,9 +23,9 @@ import {
   encodePathToProp,
 } from '@dreamerbird/core'
 // clearPoseValue 需要 stateEditors 直改 historic(公共 transaction api
-// 不暴露),走内部 Studio 通道——与 agent/keyframeTracks、CameraScene
+// 不暴露),走内部 Studio 通道——与 agent/keyframeTracks、StudioViewport
 // 诊断钩子同路径
-import {getStudio} from '@dreamerbird/studio/runtime'
+import {getStudio} from '../../runtime'
 import type {Group} from 'three'
 import {capturePose} from '../assetLibrary/pose'
 import {determinePoseFrameMode} from './poseFrame'
@@ -308,7 +308,7 @@ export function setPoseValue(
 }
 
 /**
- * 清除姿势值与轨道(CameraScene 清除按钮与 Agent poses.clear 共用):
+ * 清除姿势值与轨道(StudioViewport 清除按钮与 Agent poses.clear 共用):
  * 单个事务 = 一个撤销步骤。经内部 Studio 的 stateEditors 直改 historic:
  * setPrimitivePropAsStatic(有轨时把当前值落为静态)紧接着
  * unsetValueOfPrimitiveProp(删掉落下来的静态)——两个编辑器都是幂等直写,

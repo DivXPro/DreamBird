@@ -1,6 +1,6 @@
 /**
  * 路径领域命令(2026-10-17,Task 11):预设创建、控制点读改写、
- * 进度锚点和整路径删除的纯领域实现,供 `paths.*` 命令、CameraScene UI
+ * 进度锚点和整路径删除的纯领域实现,供 `paths.*` 命令、StudioViewport UI
  * 和 Task 14 的 objects.delete 共用(preflight ruling:deletePathDomain
  * 的家在这里,UI 不做领域所有者)。
  *
@@ -311,7 +311,7 @@ export function setPathPointTimingDomain(
  * 路径没了"的中间态(见 pathRegistry.removePathFromRegistry 的撤销陷阱
  * 注释)。
  *
- * 与 CameraScene.collectBoundCameraResets 同语义,数据源换成 Agent
+ * 与 StudioViewport.collectBoundCameraResets 同语义,数据源换成 Agent
  * 运行时:相机 SheetObject 来自 objectRuntime(ShotCamera 登记),
  * 定格采样来自 pathRuntime(CameraPath 登记);路径未挂载(无采样器)
  * 或没点 = 没被驱动过,只清绑定不定格。
@@ -364,14 +364,14 @@ export function sampleCameraPositionOnPath(
 }
 
 /**
- * 删除整条路径(preflight ruling:领域函数的家在 agent 层,CameraScene
+ * 删除整条路径(preflight ruling:领域函数的家在 agent 层,StudioViewport
  * UI、最后一点删除和 Task 14 的 objects.delete 都调这里):
  * forgetObject 清持久数据 + 注册表移除 + 绑定相机回退(定格机位/清
  * 绑定)合并为单个事务 = 一步撤销(2026-10-19,Task 14 合并,见
  * removePathFromRegistry);detachObject 显式脱离是非 historic 清理,
  * 放在事务之后。
  *
- * boundCameras 缺省时按 Agent 运行时登记现收集;CameraScene 传入自己
+ * boundCameras 缺省时按 Agent 运行时登记现收集;StudioViewport 传入自己
  * 按 refs 收集的结果(既有 UI 行为逐行保留)。
  */
 export function deletePathDomain(

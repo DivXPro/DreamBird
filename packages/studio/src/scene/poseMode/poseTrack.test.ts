@@ -26,7 +26,7 @@ function setup() {
     })),
   }
   jest.doMock('@dreamerbird/core', () => ({getStudioSync: () => fakeStudio}))
-  jest.doMock('@dreamerbird/studio/runtime', () => ({
+  jest.doMock('../../runtime', () => ({
     getStudio: () => undefined,
   }))
   const mod =
@@ -56,7 +56,7 @@ function setup() {
 
 afterEach(() => {
   jest.dontMock('@dreamerbird/core')
-  jest.dontMock('@dreamerbird/studio/runtime')
+  jest.dontMock('../../runtime')
 })
 
 describe('getPoseTrackId', () => {

@@ -2,9 +2,9 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "tsBuildInfoFile": "tsconfig.scene.tsbuildinfo",
-    "outDir": "dist/scene",
+    "outDir": "dist",
     "lib": ["ESNext", "DOM"],
-    "rootDir": "src/scene",
+    "rootDir": "src",
     "types": ["jest", "node"],
     "target": "es2020",
     "composite": true,
@@ -23,7 +23,6 @@
       "react/jsx-dev-runtime": ["./node_modules/@types/react/jsx-dev-runtime"],
       "react-dom": ["./node_modules/@types/react-dom"],
       "react-dom/client": ["./node_modules/@types/react-dom/client"],
-      "@dreamerbird/studio/scene": ["../../packages/studio/src/scene/index.ts"],
       "@dreamerbird/studio/contract-tests": ["../../packages/studio/src/scene/assetLibrary/contractTests.ts"],
       "@dreamerbird/studio/scene-sync": ["../../packages/studio/src/scene/sceneSync.ts"],
       "@dreamerbird/studio/library-source": ["../../packages/studio/src/scene/assetLibrary/source.ts"],
@@ -55,5 +54,5 @@
     {"path": "../react"},
     {"path": "./tsconfig.json"}
   ],
-  "include": ["src/scene"]
+  "include": ["src/index.ts", "src/scene"]
 }

@@ -1,14 +1,10 @@
 import React, {useEffect} from 'react'
 import {createRoot} from 'react-dom/client'
-import {
-  StudioViewport,
-  useStudio,
-  type CameraStudioHandle,
-} from '@dreamerbird/studio/scene'
+import {StudioViewport, useStudio, type StudioHandle} from '@dreamerbird/studio'
 
 declare global {
   interface Window {
-    takeoverHost: CameraStudioHandle & {commits: readonly unknown[]}
+    takeoverHost: StudioHandle & {commits: readonly unknown[]}
   }
 }
 

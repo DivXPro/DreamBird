@@ -1,4 +1,4 @@
-import {getProjectUserEditing} from '@dreamerbird/studio/runtime'
+import {getProjectUserEditing} from '../runtime'
 import {
   useCallback,
   useLayoutEffect,

@@ -12,7 +12,7 @@
  * stateEditors 在生产上是 undefined 而抛错——初版即踩此坑。
  */
 import type {ISheet} from '@dreamerbird/core'
-import {getStudio} from '@dreamerbird/studio/runtime'
+import {getStudio} from '../../runtime'
 import {AgentApiError} from './errors'
 
 /**

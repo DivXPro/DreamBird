@@ -1,7 +1,7 @@
 /**
  * 专用导出渲染上下文(2026-11-14)。
  *
- * CameraScene 内一个无渲染组件把 R3F 的 renderer/scene/camera 与手动
+ * StudioViewport 内一个无渲染组件把 R3F 的 renderer/scene/camera 与手动
  * 帧推进能力登记到这里。导出核心只拿 Three 对象直接渲染,不查询 DOM
  * canvas,也不依赖实时画面刚好停在目标帧。
  */

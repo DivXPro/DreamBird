@@ -1,5 +1,5 @@
 import React, {forwardRef, useEffect, useId, useRef, useState} from 'react'
-import {usePopover} from '@dreamerbird/studio/runtime'
+import {usePopover} from '../runtime'
 
 export type PickerMenuOption = {
   key: string

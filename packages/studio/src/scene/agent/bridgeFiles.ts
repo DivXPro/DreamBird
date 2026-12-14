@@ -56,7 +56,7 @@ function logCorsHint(transport: BridgeFileTransport, action: string): void {
     typeof location !== 'undefined' ? location.origin : '(无 location 信息)'
   // token 绝不出现在日志里:只保留 httpUrl 与页面 origin
   console.error(
-    `[camera-studio] 桥接${action}请求失败(可能是 CORS 或网络错误):` +
+    `[studio] 桥接${action}请求失败(可能是 CORS 或网络错误):` +
       `bridge httpUrl=${transport.httpUrl},页面 origin=${origin}。` +
       `请把该精确 origin 加入桥接 corsOrigins 配置(不建议使用 *)。`,
   )

@@ -19,7 +19,7 @@ import {useI18n} from '@dreamerbird/studio/i18n'
 import {
   PopoverAutoCloseLock,
   type ISimplePropEditorReactProps,
-} from '@dreamerbird/studio/runtime'
+} from '../runtime'
 import type {PropTypeConfig_AllSimples} from '@dreamerbird/core'
 import type {ISheetObject} from '@dreamerbird/core'
 import {getLibrary} from './assetLibrary/library'

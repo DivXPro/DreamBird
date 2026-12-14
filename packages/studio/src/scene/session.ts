@@ -6,19 +6,20 @@
  * 生命周期分层(R14):
  * - boot 级(一次性,initPromise 保留):Library 单例、IDB 连接、词典、
  *   theatre.init、project 解析、节流机械。重挂幂等复用,dispose 不拆;
- *   显式场景切换可在全部消费者卸载后经 resetCameraStudio 清空重 boot。
- * - 会话级(每次挂载 acquire,dispose 拆解):3 个自定义属性编辑器注册、
+ *   显式场景切换可在全部消费者卸载后经 resetStudio 清空重 boot。
+ * - 会话级(每次挂载 acquire,dispose 拆解):4 个自定义属性编辑器注册、
  *   state 通道订阅、studio.ui 显隐。picker 注册表与宿主句柄由各自模块
- *   自管(CameraScene 组件挂载时接线),这里不碰。
+ *   自管(StudioViewport 组件挂载时接线),这里不碰。
  */
-import theatre, {getProject, getStudio, getStudioSync} from '@dreamerbird/core'
+import {startStudio} from '../animation'
+import {getProject, getStudio, getStudioSync} from '@dreamerbird/core'
 import type {
   IProject,
   IStudioUI,
   InitOpts,
   OnDiskState,
 } from '@dreamerbird/core'
-import {initState, projectsSingleton} from '@dreamerbird/core'
+import {projectsSingleton} from '@dreamerbird/core'
 import {
   hasPendingPlacements,
   settlePendingPlacements,
@@ -27,10 +28,10 @@ import {
   getStudio as getStudioInternal,
   registerCustomPropEditor,
   unregisterCustomPropEditor,
-} from '@dreamerbird/studio/runtime'
-import type {CameraSceneProps, CameraStudioConfig} from './config'
+} from '../runtime'
+import type {StudioViewportProps, StudioConfig} from './config'
 import {cameraErrorFromLibrary, cameraErrorFromUnknown} from './errors'
-import {registerCameraMessages} from './i18n'
+import {registerSceneMessages} from './i18n'
 import {configureLibrary} from './assetLibrary/library'
 import {ensureBuiltinRigAlias} from './assetLibrary/library'
 import type {Library} from './assetLibrary/library'
@@ -41,7 +42,7 @@ import type {LibrarySource} from './assetLibrary/source'
 import {cleanupLegacySeeds} from './assetLibrary/legacySeedCleanup'
 import {setUiConfig} from './uiConfig'
 import {observeCameraColorMode} from './styles/theme'
-import {mountStudioRootWhenReady} from './studioRoot'
+import {mountStudioRoot} from './studioRoot'
 import {
   DefaultPosePropEditor,
   ScenePosePropEditor,
@@ -54,43 +55,44 @@ import {bindSceneOutline} from './sceneOutline'
 import {createAgentRuntime} from './agent/runtime'
 import {clearSceneSheetObjects} from './agent/runtime/objectRuntime'
 import {
-  activateCameraStudioApi,
-  disposeCameraStudioApi,
+  activateStudioApi,
+  disposeStudioApi,
   getActiveAgentRegistry,
-  getCameraStudioApi,
+  getStudioApi,
 } from './agent/api'
-import type {CameraStudioApi} from './agent/api'
+import type {StudioApi} from './agent/api'
 import {createAgentBridgeClient} from './agent/bridgeClient'
 import type {AgentBridgeClient} from './agent/bridgeClient'
 
 /** 内置 IDB 缺省库名(与现状一字不差,硬约束:老用户浏览器里的库零迁移) */
 const DEFAULT_IDB_NAME = 'toybox-asset-library'
 
-export interface BootCtx {
-  config: CameraStudioConfig
+export interface StudioSession {
+  config: StudioConfig
   library: Library
-  unregisterEditors: () => void
   /** 节流通道手动 flush:dispose 时调用,尾部变更不丢 */
   flushState: () => Promise<void>
   setReadOnly: (readOnly: boolean) => Promise<void>
-  releaseReadOnly: () => void
   getCommittedSceneState: () => OnDiskState
   applySceneState: (content: unknown) => void
-  /**
-   * 状态通道入口:生产由 project 提交订阅喂入,测试可直接调。
-   * 尾部节流(缺省 1000ms)后转给 config.state.onStateChange。
-   */
-  notifyStateChange: (content: unknown) => void
   /** 是否存在尚未提交的临时编辑（拖拽等编辑预览）。 */
   hasTemporaryChanges: () => boolean
-  sceneProps: CameraSceneProps
-  /** Agent JS API 门面(模块级单例,与 useCameraStudio 返回的同一对象) */
-  api: CameraStudioApi
+  sceneProps: StudioViewportProps
+  /** Agent JS API 门面(模块级单例,与 useStudio 返回的同一对象) */
+  api: StudioApi
 }
 
-let initPromise: Promise<BootCtx> | undefined
+interface RetainedWorkspace extends StudioSession {
+  unregisterEditors(): void
+  releaseReadOnly(): void
+  notifyStateChange(content: unknown): void
+}
+
+let initPromise: Promise<RetainedWorkspace> | undefined
+let opening: Promise<StudioSession> | undefined
+let activeSession: StudioSession | undefined
 /** 首次 boot 使用的 config;重挂漂移告警与 hook 占位解析的依据 */
-let bootConfig: CameraStudioConfig | undefined
+let bootConfig: StudioConfig | undefined
 /** 漂移告警只发一次(同页多次重挂不同 config 不刷屏) */
 let warnedConfigDrift = false
 let resetPromise: Promise<void> | undefined
@@ -105,21 +107,21 @@ let activeConsumers = 0
  * 消费者占位/还位(hook 与 StrictMode 双跑对称用;不经 index.ts 公开)。
  * 已有消费者时返回 false，拒绝的实例无需释放占位。
  */
-export function acquireCameraStudioConsumer(): boolean {
+export function acquireStudioConsumer(): boolean {
   if (activeConsumers > 0) return false
   activeConsumers++
   return true
 }
-export function releaseCameraStudioConsumer(): number {
+export function releaseStudioConsumer(): number {
   return --activeConsumers
 }
 
 /** project 解析:字符串 → getProject(initialState 透传);IProject 实例 → 直接用 */
-function resolveProject(config: CameraStudioConfig): IProject {
+function resolveProject(config: StudioConfig): IProject {
   if (config.project && typeof config.project !== 'string') {
     if (config.state?.initialState !== undefined) {
       console.warn(
-        '[camera-studio] config.project 传了 IProject 实例,' +
+        '[studio] config.project 传了 IProject 实例,' +
           'state.initialState 被忽略(实例的状态由创建方负责)',
       )
     }
@@ -140,9 +142,7 @@ function resolveProject(config: CameraStudioConfig): IProject {
 }
 
 /** sceneProps 同步解析(hook 首帧就要返回;getProject 渲染期调用安全,App 既有先例) */
-export function resolveSceneProps(
-  config: CameraStudioConfig,
-): CameraSceneProps {
+export function resolveSceneProps(config: StudioConfig): StudioViewportProps {
   return {
     project: resolveProject(config),
     onFlows: config.flows?.onFlows,
@@ -194,8 +194,8 @@ function shallowEqual(a: unknown, b: unknown): boolean {
 
 /** 本次 config 与首 boot config 的差异键(浅比较;无差异返回空数组) */
 function diffConfigKeys(
-  booted: CameraStudioConfig,
-  incoming: CameraStudioConfig,
+  booted: StudioConfig,
+  incoming: StudioConfig,
 ): string[] {
   return DRIFT_KEYS.filter((k) => !shallowEqual(booted[k], incoming[k]))
 }
@@ -204,22 +204,20 @@ function diffConfigKeys(
  * 已 boot 且本次 config 与首 boot 不一致(hook 据此跳过占位解析,
  * 不为新 config 调 getProject 造闲置 IProject——终审 I-1(b)③)
  */
-export function isBootedWithDifferentConfig(
-  config: CameraStudioConfig,
-): boolean {
+export function isBootedWithDifferentConfig(config: StudioConfig): boolean {
   return (
     bootConfig !== undefined && diffConfigKeys(bootConfig, config).length > 0
   )
 }
 
 /** 首 boot 的 config;未 boot 时 undefined(hook 占位解析沿用首次配置) */
-export function getBootConfig(): CameraStudioConfig | undefined {
+export function getBootConfig(): StudioConfig | undefined {
   return bootConfig
 }
 
 /** config → theatre.init 期望 opts:键缺省就不带(不覆盖 theatre 自身缺省) */
-function desiredInitOpts(config: CameraStudioConfig): InitOpts {
-  const opts: InitOpts = {studio: true}
+function desiredInitOpts(config: StudioConfig): Omit<InitOpts, 'studio'> {
+  const opts: Omit<InitOpts, 'studio'> = {}
   if (config.sync) opts.serverUrl = config.sync.serverUrl
   // state 通道传了 = 宿主接管状态持久化,关掉 theatre 本地持久化
   if (config.state || config.scene?.captureOnly)
@@ -227,66 +225,8 @@ function desiredInitOpts(config: CameraStudioConfig): InitOpts {
   return opts
 }
 
-function summarizeInitOpts(opts: InitOpts | undefined) {
-  return {
-    studio: opts?.studio === true,
-    serverUrl: opts?.serverUrl ?? undefined,
-    usePersistentStorage: opts?.usePersistentStorage ?? undefined,
-  }
-}
-
-function initOptsConsistent(
-  host: InitOpts | undefined,
-  desired: InitOpts,
-): boolean {
-  const a = summarizeInitOpts(host)
-  const b = summarizeInitOpts(desired)
-  return (
-    a.studio === b.studio &&
-    a.serverUrl === b.serverUrl &&
-    a.usePersistentStorage === b.usePersistentStorage
-  )
-}
-
-/**
- * theatre.init 冲突矩阵(spec §7):宿主未 init → 模块按 config init;
- * 已 init 且一致 → 静默复用;不一致 → 告警以先到为准,绝不悄悄重连。
- * 探测走 core 的 initState(精确拿到先到者的 opts;getStudio 探活在
- * studio 未挂载时会挂起,不可用)。
- */
-async function ensureTheatreInit(config: CameraStudioConfig): Promise<void> {
-  const desired = desiredInitOpts(config)
-  const hostOwnsState = config.state || config.scene?.captureOnly
-  if (hostOwnsState && config.sync) {
-    throw new Error('[camera-studio] 宿主管理场景状态时，请关闭 sync')
-  }
-  if (initState.called) {
-    const hostOpts = await initState.optsDeferred.promise
-    if (
-      hostOwnsState &&
-      (hostOpts?.studio !== true ||
-        hostOpts.usePersistentStorage !== false ||
-        hostOpts.serverUrl !== undefined)
-    ) {
-      throw new Error(
-        '[camera-studio] 宿主管理场景状态需要 theatre.init({studio: true, usePersistentStorage: false})，且不能配置 serverUrl',
-      )
-    }
-    if (!initOptsConsistent(hostOpts, desired)) {
-      console.warn(
-        '[camera-studio] 检测到宿主已调用 theatre.init 且配置与 ' +
-          'CameraStudioConfig 不一致:以先到的初始化为准(模块不再重复 init)。' +
-          `宿主:${JSON.stringify(summarizeInitOpts(hostOpts))};` +
-          `模块期望:${JSON.stringify(summarizeInitOpts(desired))}。`,
-      )
-    }
-    return
-  }
-  await theatre.init(desired)
-}
-
 /** storage 三分支:实例直接用 / 「namespace」或缺省 → 内置 IDB / false → 纯查看器 */
-function resolveSources(config: CameraStudioConfig): {
+function resolveSources(config: StudioConfig): {
   sources: LibrarySource[]
   /** 解析出的内置 IDB 库名;非内置 IDB 分支为 undefined */
   idbName: string | undefined
@@ -312,31 +252,16 @@ function resolveSources(config: CameraStudioConfig): {
   return {sources: [new IndexedDBBackend({dbName})], idbName: dbName}
 }
 
-async function boot(config: CameraStudioConfig): Promise<BootCtx> {
+async function boot(config: StudioConfig): Promise<RetainedWorkspace> {
+  if ((config.state || config.scene?.captureOnly) && config.sync) {
+    throw new Error('[studio] 宿主管理场景状态时，请关闭 sync')
+  }
+  await startStudio(desiredInitOpts(config))
   // 0. UI 装配可配(T9:portal 容器 / z-index 基准 / 语言):boot 级一次
   // 写入,dispose 不复位——与 R14 boot 级保留语义一致,重挂幂等复用
   setUiConfig(config.ui ?? {})
 
-  // Studio registers itself during import. Submit the host's options first so
-  // loading scene state before mounting cannot trigger its initialization check.
-  await ensureTheatreInit(config)
-  await import('@dreamerbird/studio')
-
-  // 左上角 logo 条显隐(boot 级):经 studio.ui 公共口写 ephemeral 槽
-  if (config.scene?.captureOnly) {
-    await withStudioUi((ui) => ui.hide())
-  } else {
-    if (config.ui?.hideLeftStrip) {
-      withStudioUi((ui) => ui.setLeftStripHidden(true))
-    }
-    if (config.ui?.panels) {
-      const panels = config.ui.panels
-      withStudioUi((ui) => ui.setPanelVisibility(panels))
-    }
-    withStudioUi(() => {
-      void mountStudioRootWhenReady(config.ui?.portalContainer)
-    })
-  }
+  if (config.scene?.captureOnly) await withStudioUi((ui) => ui.hide())
 
   // 1. 数据源:可写源(若有) + 内置目录,聚合进 Library 单例
   const {sources, idbName} = resolveSources(config)
@@ -359,7 +284,7 @@ async function boot(config: CameraStudioConfig): Promise<BootCtx> {
   const library = configureLibrary({
     sources: writable ? [writable, catalog] : [catalog],
     writable,
-    // 宿主错误提示接口:库错误转成 CameraStudioError;不传则保持库层
+    // 宿主错误提示接口:库错误转成 StudioError;不传则保持库层
     // 现有语义(未配置 onError 时静默/调用方自行 console.warn)
     onError: config.onError
       ? (err) => config.onError?.(cameraErrorFromLibrary(err))
@@ -369,7 +294,7 @@ async function boot(config: CameraStudioConfig): Promise<BootCtx> {
     if (config.onError) {
       config.onError(cameraErrorFromUnknown('library', message, err))
     } else {
-      console.warn(`[camera-studio] ${message}`, err)
+      console.warn(`[studio] ${message}`, err)
     }
   }
   // 旧播种条目启动清理(一次性迁移):只在缺省库名的内置 IDB 上跑——
@@ -390,7 +315,7 @@ async function boot(config: CameraStudioConfig): Promise<BootCtx> {
   }
 
   // 2. 词典显式注册(模块加载副作用已注册一次;registerMessages 合并语义,重复安全)
-  registerCameraMessages()
+  registerSceneMessages()
 
   const onStateChange = config.state?.onStateChange
   const throttleMs = config.state?.throttleMs ?? 1000
@@ -420,7 +345,7 @@ async function boot(config: CameraStudioConfig): Promise<BootCtx> {
                 : '场景保存失败'
             if (config.onError)
               config.onError(cameraErrorFromUnknown('state', message, cause))
-            else console.error(`[camera-studio] ${message}`, cause)
+            else console.error(`[studio] ${message}`, cause)
             throw cause
           }
         }
@@ -451,7 +376,7 @@ async function boot(config: CameraStudioConfig): Promise<BootCtx> {
   let restoreReadOnly: (() => void) | undefined
   const getCommittedState = (): OnDiskState => {
     const state = getStudioInternal()._store.getCommittedProjectState(projectId)
-    if (!state) throw new Error('Camera Studio scene state is not ready')
+    if (!state) throw new Error('Studio scene state is not ready')
     return state
   }
 
@@ -467,7 +392,7 @@ async function boot(config: CameraStudioConfig): Promise<BootCtx> {
     flushState,
     async setReadOnly(readOnly) {
       const studio = getStudioSync(true)
-      if (!studio) throw new Error('Camera Studio scene is not ready')
+      if (!studio) throw new Error('Studio scene is not ready')
       const {ui} = studio
       if (!restoreReadOnly) {
         const previous = ui.isProjectReadOnly(projectId)
@@ -502,7 +427,7 @@ async function boot(config: CameraStudioConfig): Promise<BootCtx> {
         )
       }
       if (!isSceneState(content, getCommittedState().definitionVersion)) {
-        throw new Error('Invalid Camera Studio scene state')
+        throw new Error('Invalid Studio scene state')
       }
       store.applyCommittedProjectState(projectId, content)
     },
@@ -515,7 +440,7 @@ async function boot(config: CameraStudioConfig): Promise<BootCtx> {
       }
     },
     sceneProps,
-    api: getCameraStudioApi(),
+    api: getStudioApi(),
   }
 }
 
@@ -552,86 +477,99 @@ function withStudioUi(fn: (ui: IStudioUI) => void): Promise<void> {
 }
 
 /** 会话级装配(幂等:已有活跃会话时直接复用) */
-function acquireSession(ctx: BootCtx): void {
-  if (sessionTeardown) return
-  // 姿势/手势属性编辑器注册(自 App.tsx 挪来,与库生命周期对齐)
-  registerCustomPropEditor('defaultPose', DefaultPosePropEditor)
-  registerCustomPropEditor('pose', ScenePosePropEditor)
-  registerCustomPropEditor('gestureL', GesturePropEditorLeft)
-  registerCustomPropEditor('gestureR', GesturePropEditorRight)
-  // Agent JS API 会话(Task 15,spec §7):每次挂载新建 runtime——
-  // historic 订阅随 dispose 断开,revision 从 1 重计(新会话不复用旧
-  // revision,spec 8.4);激活模块级门面后,CameraScene 挂载绑定完整
-  // handlers 才让 api.ready 兑现。exposeGlobal 只在显式开启时挂
-  // window.__cameraStudioApi(浏览器默认不挂全局、不连桥接)
-  const project = ctx.sceneProps.project
-  const agentRuntime = createAgentRuntime({
-    project,
-    sheet: project.sheet('Scene'),
-    library: ctx.library,
-    getStudio: () => getStudioSync(),
-    subscribeHistoric: (listener) =>
-      getStudioInternal()._store.subscribeToProjectState(
-        project.address.projectId,
-        listener,
-      ),
-  })
-  const stopOutline = ctx.config.scene?.captureOnly
-    ? undefined
-    : bindSceneOutline(agentRuntime.sheet)
-  activateCameraStudioApi(agentRuntime, {
-    exposeGlobal: ctx.config.agent?.exposeGlobal === true,
-  })
-  // 桥接客户端(Task 6,spec §10.3):浏览器默认不连桥接,宿主显式配置
-  // agent.bridge 才启动。在 API/runtime 激活之后启动,命令经会话自身
-  // 注册表执行(与门面同一注册表,不重复注册);拆解时先关客户端
-  // (停重连/退订任务/拒绝新执行)再 dispose runtime
+function acquireSession(ctx: RetainedWorkspace): () => Promise<void> {
   let bridgeClient: AgentBridgeClient | undefined
-  const bridgeConfig = ctx.config.agent?.bridge
-  const bridgeRegistry = bridgeConfig ? getActiveAgentRegistry() : undefined
-  if (bridgeConfig && bridgeRegistry) {
-    bridgeClient = createAgentBridgeClient({
-      registry: bridgeRegistry,
-      runtime: agentRuntime,
-      config: bridgeConfig,
-    })
-  }
   let unsubState: (() => void) | undefined
-  if (ctx.config.state?.onStateChange) {
-    unsubState = getStudioInternal()._store.subscribeToProjectState(
-      project.address.projectId,
-      ctx.notifyStateChange,
-      {includeExternalChanges: false},
-    )
-  }
-  const themeSource =
-    ctx.config.ui?.portalContainer ??
-    (typeof document === 'undefined' ? undefined : document.body)
-  const stopObservingTheme =
-    themeSource && typeof MutationObserver !== 'undefined'
-      ? observeCameraColorMode(themeSource)
-      : undefined
-  // 上次 dispose 隐去的 studio UI 随重挂恢复;仅在确实隐去时调 restore——
-  // restore 带一次 render + 事务,首挂(本就可见)不白跑
-  if (!ctx.config.scene?.captureOnly) {
-    withStudioUi((ui) => {
-      if (ui.isHidden) ui.restore()
-    })
-  }
-
-  sessionTeardown = async () => {
-    sessionTeardown = undefined
+  let stopOutline: (() => void) | undefined
+  let stopObservingTheme: (() => void) | undefined
+  let unbindWorkspace: (() => void) | undefined
+  const disconnect = () => {
+    unbindWorkspace?.()
     stopObservingTheme?.()
     stopOutline?.()
-    // 先关桥接客户端(停止重连、退订任务事件、拒绝新执行),再拆 API
-    // 代次——顺序不可换:dispose 硬取消在途任务会发 job 事件,客户端
-    // 必须先退订,否则往已关闭的连接发报文
+    // 先断开桥接，防止取消任务时向关闭中的连接发送事件。
     bridgeClient?.close()
-    // 先拆 API 代次(拒绝 pending ready/挂载 waiter、硬取消在途任务、
-    // 摘除 window 全局),再执行既有清理
-    disposeCameraStudioApi()
+    disposeStudioApi()
     ctx.unregisterEditors()
     unsubState?.()
+  }
+  try {
+    // 姿势和手势属性编辑器随工作区挂载。
+    registerCustomPropEditor('defaultPose', DefaultPosePropEditor)
+    registerCustomPropEditor('pose', ScenePosePropEditor)
+    registerCustomPropEditor('gestureL', GesturePropEditorLeft)
+    registerCustomPropEditor('gestureR', GesturePropEditorRight)
+    // Agent JS API 会话(Task 15,spec §7):每次挂载新建 runtime——
+    // historic 订阅随 dispose 断开,revision 从 1 重计(新会话不复用旧
+    // revision,spec 8.4);激活模块级门面后,StudioViewport 挂载绑定完整
+    // handlers 才让 api.ready 兑现。exposeGlobal 只在显式开启时挂
+    // window.__studioApi(浏览器默认不挂全局、不连桥接)
+    const project = ctx.sceneProps.project
+    const agentRuntime = createAgentRuntime({
+      project,
+      sheet: project.sheet('Scene'),
+      library: ctx.library,
+      getStudio: () => getStudioSync(),
+      subscribeHistoric: (listener) =>
+        getStudioInternal()._store.subscribeToProjectState(
+          project.address.projectId,
+          listener,
+        ),
+    })
+    activateStudioApi(agentRuntime, {
+      exposeGlobal: ctx.config.agent?.exposeGlobal === true,
+    })
+    stopOutline = ctx.config.scene?.captureOnly
+      ? undefined
+      : bindSceneOutline(agentRuntime.sheet)
+    // 桥接客户端(Task 6,spec §10.3):浏览器默认不连桥接,宿主显式配置
+    // agent.bridge 才启动。在 API/runtime 激活之后启动,命令经会话自身
+    // 注册表执行(与门面同一注册表,不重复注册);拆解时先关客户端
+    // (停重连/退订任务/拒绝新执行)再 dispose runtime
+    const bridgeConfig = ctx.config.agent?.bridge
+    const bridgeRegistry = bridgeConfig ? getActiveAgentRegistry() : undefined
+    if (bridgeConfig && bridgeRegistry) {
+      bridgeClient = createAgentBridgeClient({
+        registry: bridgeRegistry,
+        runtime: agentRuntime,
+        config: bridgeConfig,
+      })
+    }
+    if (ctx.config.state?.onStateChange) {
+      unsubState = getStudioInternal()._store.subscribeToProjectState(
+        project.address.projectId,
+        ctx.notifyStateChange,
+        {includeExternalChanges: false},
+      )
+    }
+    const themeSource =
+      ctx.config.ui?.portalContainer ??
+      (typeof document === 'undefined' ? undefined : document.body)
+    stopObservingTheme =
+      themeSource && typeof MutationObserver !== 'undefined'
+        ? observeCameraColorMode(themeSource)
+        : undefined
+    // 上次 dispose 隐去的 studio UI 随重挂恢复;仅在确实隐去时调 restore——
+    // restore 带一次 render + 事务,首挂(本就可见)不白跑
+    if (!ctx.config.scene?.captureOnly) {
+      const options = ctx.config.ui
+      unbindWorkspace = getStudioInternal().ui.bindWorkspace((root) =>
+        mountStudioRoot(root, options?.portalContainer),
+      )
+      withStudioUi((ui) => {
+        if (activeSession?.sceneProps !== ctx.sceneProps) return
+        if (options?.hideLeftStrip) ui.setLeftStripHidden(true)
+        if (options?.panels) ui.setPanelVisibility(options.panels)
+        if (ui.isHidden) ui.restore()
+      })
+    }
+  } catch (error) {
+    disconnect()
+    throw error
+  }
+
+  return async () => {
+    disconnect()
     // 先断订阅再 flush:尾部变更带给宿主,不丢
     try {
       await ctx.flushState()
@@ -644,8 +582,12 @@ function acquireSession(ctx: BootCtx): void {
   }
 }
 
-export function initCameraStudio(config: CameraStudioConfig): Promise<BootCtx> {
-  if (resetPromise) return resetPromise.then(() => initCameraStudio(config))
+export function createStudio(
+  config: StudioConfig = {},
+): Promise<StudioSession> {
+  if (resetPromise) return resetPromise.then(() => createStudio(config))
+  if (sessionTeardownInFlight)
+    return sessionTeardownInFlight.then(() => createStudio(config))
   if (!initPromise) {
     bootConfig = config
     const p = boot(config)
@@ -659,30 +601,70 @@ export function initCameraStudio(config: CameraStudioConfig): Promise<BootCtx> {
     })
   } else if (bootConfig && !warnedConfigDrift) {
     // 重挂换配置(R14 boot 级资源按首 boot 复用,不一致也不热更):
-    // 告警一次并点名差异键,提示整页刷新——不静默沿用(终审 I-1(b))
+    // 告警一次并点名差异键,提示重置工作区——不静默沿用(终审 I-1(b))
     const drifted = diffConfigKeys(bootConfig, config)
     if (drifted.length > 0) {
       warnedConfigDrift = true
       console.warn(
-        `[camera-studio] config 与首次 boot 不一致(${drifted.join(', ')}),` +
-          '沿用首次配置;换配置需整页刷新(React 重挂不生效)',
+        `[studio] config 与首次 boot 不一致(${drifted.join(', ')}),` +
+          '沿用首次配置;请在卸载后调用 resetStudio() 再换配置',
       )
     }
   }
-  return initPromise.then(async (ctx) => {
-    if (ctx.config.scene?.captureOnly && !sessionTeardown) {
-      await ctx.setReadOnly(true)
+  if (opening) return opening
+  const pending = initPromise.then(async (workspace) => {
+    try {
+      if (workspace.config.scene?.captureOnly) await workspace.setReadOnly(true)
+      sessionTeardown = acquireSession(workspace)
+      // A new handle owns each mount. Late callbacks cannot edit or close a successor.
+      const assertActive = () => {
+        if (activeSession !== session)
+          throw new Error('Studio session has ended')
+      }
+      const session: StudioSession = {
+        config: workspace.config,
+        library: workspace.library,
+        sceneProps: workspace.sceneProps,
+        api: workspace.api,
+        async flushState() {
+          assertActive()
+          await workspace.flushState()
+        },
+        async setReadOnly(value) {
+          assertActive()
+          await workspace.setReadOnly(value)
+        },
+        getCommittedSceneState() {
+          assertActive()
+          return workspace.getCommittedSceneState()
+        },
+        applySceneState(content) {
+          assertActive()
+          workspace.applySceneState(content)
+        },
+        hasTemporaryChanges() {
+          assertActive()
+          return workspace.hasTemporaryChanges()
+        },
+      }
+      activeSession = session
+      return session
+    } catch (error) {
+      workspace.releaseReadOnly()
+      throw error
     }
-    acquireSession(ctx)
-    return ctx
   })
+  opening = pending
+  void pending.catch(() => {
+    if (opening === pending) opening = undefined
+  })
+  return pending
 }
 
-export async function disposeCameraStudio(ctx?: BootCtx): Promise<void> {
-  // ctx 仅为 API 形态对称(调用方持有 BootCtx);拆解对象由模块级会话槽持有
-  void ctx
-  // 末位消费者守卫:还有消费者在挂(StrictMode 双跑/并发挂载)时不拆会话
+export async function disposeStudio(ctx?: StudioSession): Promise<void> {
   if (activeConsumers > 0) return
+  if (!activeSession && opening) ctx ??= await opening
+  if (activeConsumers > 0 || (ctx && activeSession !== ctx)) return
   await runSessionTeardown()
 }
 
@@ -691,6 +673,8 @@ function runSessionTeardown(): Promise<void> {
   const teardown = sessionTeardown
   if (!teardown) return Promise.resolve()
   sessionTeardown = undefined
+  opening = undefined
+  activeSession = undefined
   let promise: Promise<void>
   promise = teardown().finally(() => {
     if (sessionTeardownInFlight === promise) sessionTeardownInFlight = undefined
@@ -699,21 +683,23 @@ function runSessionTeardown(): Promise<void> {
   return promise
 }
 
-export function resetCameraStudio(): Promise<void> {
+export function resetStudio(): Promise<void> {
   if (resetPromise) return resetPromise
   const previousInit = initPromise
+  const previousOpening = opening
   resetPromise = (async () => {
     if (activeConsumers > 0) {
       throw new Error(
-        'resetCameraStudio requires all camera-studio consumers to be unmounted',
+        'resetStudio requires all Studio consumers to be unmounted',
       )
     }
+    await previousOpening?.catch(() => undefined)
     const previousCtx = previousInit
       ? await previousInit.catch(() => undefined)
       : undefined
     if (activeConsumers > 0) {
       throw new Error(
-        'resetCameraStudio requires all camera-studio consumers to be unmounted',
+        'resetStudio requires all Studio consumers to be unmounted',
       )
     }
     await runSessionTeardown()
@@ -722,20 +708,7 @@ export function resetCameraStudio(): Promise<void> {
     if (previousCtx) {
       const projectId = previousCtx.sceneProps.project.address.projectId
       projectsSingleton.remove(projectId)
-      const studio = getStudioInternal()
-      if (studio) {
-        studio.transaction(({stateEditors}) => {
-          stateEditors.deleteProject({projectId})
-        }, false)
-        studio.ephemeralAtom.reduceByPointer(
-          (p) => p.coreByProject,
-          (projects) => {
-            const next = {...projects}
-            delete next[projectId]
-            return next
-          },
-        )
-      }
+      getStudioInternal().releaseProject(projectId)
     }
     initPromise = undefined
     bootConfig = undefined

@@ -3,7 +3,7 @@ import {privateAPI} from '@dreamerbird/core'
 import type {ObjectAddressKey} from '@dreamerbird/core/types/public'
 import type {StudioHistoricStateProject} from '@dreamerbird/core/types/private/studio'
 import type {Pointer} from '@dreamerbird/dataverse'
-import {getStudio} from '@dreamerbird/studio/runtime'
+import {getStudio} from '../runtime'
 
 export type SceneCollection = {id: string; name: string; members: string[]}
 type SceneOutline = {
@@ -11,7 +11,7 @@ type SceneOutline = {
   collections: SceneCollection[]
 }
 
-const registryKey = 'Camera Studio / Outline'
+const registryKey = 'Studio / Outline'
 const emptyOutline = (): SceneOutline => ({names: {}, collections: []})
 
 function registry(sheet: ISheet) {

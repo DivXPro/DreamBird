@@ -5,7 +5,7 @@ import type {
   UnknownShorthandCompoundProps,
   IStudio,
 } from '@dreamerbird/core'
-import {val, init, getStudioSync} from '@dreamerbird/core'
+import {val, getStudioSync} from '@dreamerbird/core'
 import {getProject} from '@dreamerbird/core'
 import type {Pointer} from '@dreamerbird/dataverse'
 import {isPointer} from '@dreamerbird/dataverse'
@@ -24,12 +24,9 @@ type OmitMatching<T extends object, V> = Omit<T, KeysMatching<T, V>>
 // That way we can treeshake our own, and the user can give us theirs, if they want to.
 
 if (process.env.NODE_ENV === 'development') {
-  // Load the studio bundle (importing it registers the bundle with core), and
-  // only then call init() — calling getStudio() before init() throws.
-  // Kept behind the NODE_ENV check so production builds treeshake the studio.
-  void import('@dreamerbird/studio').then(() => {
-    void init({studio: true})
-  })
+  void import('@dreamerbird/studio/animation').then(({startStudio}) =>
+    startStudio(),
+  )
 }
 
 // Just to be able to treeshake studio out of the bundle

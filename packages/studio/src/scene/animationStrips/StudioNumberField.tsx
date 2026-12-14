@@ -1,5 +1,5 @@
 import type {ProjectId} from '@dreamerbird/core'
-import {BasicNumberInput} from '@dreamerbird/studio/runtime'
+import {BasicNumberInput} from '../../runtime'
 import React, {useId, useState} from 'react'
 import type {MutableRefObject} from 'react'
 

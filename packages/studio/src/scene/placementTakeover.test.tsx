@@ -16,8 +16,8 @@ import type {ModelEntry} from './assetLibrary/types'
 const mockCancel = new Set<() => void>()
 let mockReadOnly = false
 let mockEpoch = 0
-jest.mock('@dreamerbird/studio/runtime', () => ({
-  ...jest.requireActual('@dreamerbird/studio/runtime'),
+jest.mock('../runtime', () => ({
+  ...jest.requireActual('../runtime'),
   getProjectUserEditing: () => ({
     get readOnly() {
       return mockReadOnly

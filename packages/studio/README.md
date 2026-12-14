@@ -3,10 +3,12 @@
 ## 2.0 development branch
 
 The 3D workspace now ships in this package. Import `useStudio` and
-`StudioViewport` from `@dreamerbird/studio/scene` for React, or
-`mountStudio` for a desktop host. The scene entry initializes the editor
-after receiving host options. Existing animation-only hosts can still use
-the root entry. See [scene capture](SCENE.md) and [asset notices](NOTICE.scene.md).
+`StudioViewport` from `@dreamerbird/studio` for React, or
+`mountStudio` for a desktop host. These entry points share one Studio instance.
+Importing the package alone does not initialize Core or create a workspace.
+For animation-only hosts, call `await startStudio(options)` from
+`@dreamerbird/studio/animation` before accessing the editor. This loads
+the same editor without the 3D viewport and catalog. See [scene capture](SCENE.md) and [asset notices](NOTICE.scene.md).
 
 Theatre.js is an animation library for high-fidelity motion graphics. It is designed to help you express detailed animation, enabling you to create intricate movement, and convey nuance.
 

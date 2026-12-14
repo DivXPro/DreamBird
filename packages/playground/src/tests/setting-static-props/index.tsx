@@ -1,8 +1,8 @@
 import theatre from '@dreamerbird/core'
-import '@dreamerbird/studio'
+import {startStudio} from '@dreamerbird/studio/animation'
 import {getProject} from '@dreamerbird/core'
 
-void theatre.init({studio: true, usePersistentStorage: false})
+void startStudio({usePersistentStorage: false})
 
 const project = getProject('sample project')
 const sheet = project.sheet('sample sheet')

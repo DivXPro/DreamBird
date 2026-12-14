@@ -4,11 +4,11 @@
  */
 import type {LibraryError, LibraryErrorCode} from './assetLibrary/source'
 
-export type CameraStudioErrorSource = 'library' | 'export' | 'state'
+export type StudioErrorSource = 'library' | 'export' | 'state'
 
 /** 宿主提示组件可直接渲染的结构化错误 */
-export type CameraStudioError = {
-  source: CameraStudioErrorSource
+export type StudioError = {
+  source: StudioErrorSource
   /** LibraryError 六码;非库错误当前一律 unknown */
   code: LibraryErrorCode
   /** 可直接给宿主提示组件展示的文本 */
@@ -17,11 +17,11 @@ export type CameraStudioError = {
   cause?: unknown
 }
 
-/** CameraStudioConfig.onError 的回调签名 */
-export type CameraStudioErrorHandler = (error: CameraStudioError) => void
+/** StudioConfig.onError 的回调签名 */
+export type StudioErrorHandler = (error: StudioError) => void
 
 /** 聚合库上告的 LibraryError → 宿主错误形状(保留六码与原始 cause) */
-export function cameraErrorFromLibrary(error: LibraryError): CameraStudioError {
+export function cameraErrorFromLibrary(error: LibraryError): StudioError {
   return {
     source: 'library',
     code: error.code,
@@ -32,9 +32,9 @@ export function cameraErrorFromLibrary(error: LibraryError): CameraStudioError {
 
 /** 启动清理等非 LibraryError 失败 → 宿主错误形状(操作名进 message) */
 export function cameraErrorFromUnknown(
-  source: CameraStudioErrorSource,
+  source: StudioErrorSource,
   message: string,
   cause?: unknown,
-): CameraStudioError {
+): StudioError {
   return {source, code: 'unknown', message, cause}
 }

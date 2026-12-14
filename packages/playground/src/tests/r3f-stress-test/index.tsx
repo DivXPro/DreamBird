@@ -2,12 +2,11 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
 import theatre from '@dreamerbird/core'
-import '@dreamerbird/studio'
+import {startStudio} from '@dreamerbird/studio/animation'
 import extension from '@dreamerbird/r3f/dist/extension'
 import getStudio from '@dreamerbird/studio/getStudio'
 
-void theatre
-  .init({studio: true})
+void startStudio()
   .then(() => theatre.getStudio())
   .then((studio) => studio.extend(extension))
 

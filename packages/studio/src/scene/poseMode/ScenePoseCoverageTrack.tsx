@@ -3,7 +3,7 @@ import type {ISheetObject} from '@dreamerbird/core'
 import {privateAPI} from '@dreamerbird/core'
 import type {Pointer} from '@dreamerbird/dataverse'
 import {usePrism, useVal} from '@dreamerbird/react'
-import type {SequenceEditorPanelLayout} from '@dreamerbird/studio/runtime'
+import type {SequenceEditorPanelLayout} from '../../runtime'
 import {getScenePoseCoverageSpans} from './poseFrame'
 import {getPoseKeyframePositions} from './poseTrack'
 

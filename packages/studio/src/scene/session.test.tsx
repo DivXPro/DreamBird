@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 /**
- * bootstrap + useCameraStudio 生命周期契约(任务 8,spec §7;9 用例):
+ * bootstrap + useStudio 生命周期契约(任务 8,spec §7;9 用例):
  *   1. 幂等 + StrictMode(init 共享 promise,双跑只 init 一次)
  *   2. 卸载四项清理(编辑器注销 / state 订阅断开 / ui.hide;重挂 ui.restore)
  *   3. 重挂幂等(ready 恢复,init 仍 1 次)
@@ -24,11 +24,7 @@
  * beforeEach 里动态 import,与被测模块共享同一模块注册表。
  */
 import {IDBFactory} from 'fake-indexeddb'
-import type {
-  CameraSceneProps,
-  CameraStudioConfig,
-  CameraStudioHandle,
-} from './config'
+import type {StudioViewportProps, StudioConfig, StudioHandle} from './config'
 import type {WritableLibrarySource} from './assetLibrary/source'
 
 // React 19 act 的环境开关(testing-library 会自动置,手写 harness 自己置)
@@ -83,9 +79,9 @@ const fakeRegistryObject = {fakeRegistry: true}
 const getRegistrySpy = jest.fn(() => fakeRegistryObject)
 jest.doMock('./agent/api', () => ({
   __esModule: true,
-  getCameraStudioApi: getApiSpy,
-  activateCameraStudioApi: activateApiSpy,
-  disposeCameraStudioApi: disposeApiSpy,
+  getStudioApi: getApiSpy,
+  activateStudioApi: activateApiSpy,
+  disposeStudioApi: disposeApiSpy,
   getActiveAgentRegistry: getRegistrySpy,
 }))
 // ── 桥接客户端替身(Task 6)──────────────────────────────────
@@ -122,10 +118,11 @@ initSpy.mockImplementation(async (opts?: unknown) => {
   if (!initStateBox.called) simulateHostInit(opts)
 })
 
-jest.doMock('@dreamerbird/studio', () => ({
+jest.doMock('@dreamerbird/studio/registration', () => ({
+  registerStudio: jest.fn(),
   __esModule: true,
 }))
-jest.doMock('@dreamerbird/studio/runtime', () => ({
+jest.doMock('../runtime', () => ({
   __esModule: true,
   getStudio: () => ({
     _store: {
@@ -139,7 +136,8 @@ jest.doMock('@dreamerbird/studio/runtime', () => ({
           : () => {},
     },
     transaction: jest.fn(),
-    ephemeralAtom: {reduceByPointer: jest.fn()},
+    releaseProject: jest.fn(),
+    ui: {bindWorkspace: jest.fn(() => jest.fn())},
   }),
   registerCustomPropEditor: registerSpy,
   unregisterCustomPropEditor: unregisterSpy,
@@ -180,9 +178,9 @@ jest.doMock('./gesturePropsEditor', () => ({
   GesturePropEditorRight: () => null,
 }))
 
-let desktopSceneProps: CameraSceneProps | undefined
-jest.doMock('./CameraScene', () => ({
-  CameraScene: (props: CameraSceneProps) => {
+let desktopSceneProps: StudioViewportProps | undefined
+jest.doMock('./StudioViewport', () => ({
+  StudioViewport: (props: StudioViewportProps) => {
     desktopSceneProps = props
     return null
   },
@@ -190,8 +188,8 @@ jest.doMock('./CameraScene', () => ({
 
 let React: typeof import('react')
 let ReactDOM: typeof import('react-dom/client')
-let useCameraStudio: typeof import('./useCameraStudio').useCameraStudio
-let bootstrap: typeof import('./bootstrap')
+let useStudio: typeof import('./useStudio').useStudio
+let bootstrap: typeof import('./session')
 
 beforeEach(async () => {
   // fake-indexeddb 每用例一座新厂(数据隔离);清 localStorage 里的旧播种
@@ -223,21 +221,21 @@ beforeEach(async () => {
   // react/react-dom 与被测模块同注册表,见文件头注释
   React = await import('react')
   ReactDOM = await import('react-dom/client')
-  useCameraStudio = (await import('./useCameraStudio')).useCameraStudio
-  bootstrap = await import('./bootstrap')
+  useStudio = (await import('./useStudio')).useStudio
+  bootstrap = await import('./session')
 })
 
 // ── renderHook 等价物(R13:无 testing-library,手写 harness) ────
-function hookHost(config?: CameraStudioConfig, opts?: {strict?: boolean}) {
+function hookHost(config?: StudioConfig, opts?: {strict?: boolean}) {
   const {act, StrictMode, createElement} = React
   const el = document.createElement('div')
   document.body.appendChild(el)
   const root = ReactDOM.createRoot(el)
-  const result: {current: CameraStudioHandle | undefined} = {
+  const result: {current: StudioHandle | undefined} = {
     current: undefined,
   }
   const Harness = () => {
-    result.current = useCameraStudio(config)
+    result.current = useStudio(config)
     return null
   }
   return {
@@ -310,7 +308,7 @@ test('2b. Agent API:挂载激活门面(exposeGlobal 透传),卸载先 dispose AP
   const [runtime, opts] = activateApiSpy.mock.calls[0] as any[]
   expect(opts).toEqual({exposeGlobal: true})
   expect(runtime.sheet).toBe(fakeSheet)
-  // handle.api 与 BootCtx 同源(模块级单例门面)
+  // handle.api 与 StudioSession 同源(模块级单例门面)
   expect(h.result.current?.api).toBe(fakeApiObject)
   await h.unmount()
   await flush()
@@ -431,28 +429,28 @@ test('5b. storage:{} → 库名与现状一字不差', async () => {
   }
 })
 
-// 6. state 通道(直接驱动 BootCtx 暴露的测试钩子 notifyStateChange)
+// 6. state 通道(直接驱动 StudioSession 暴露的测试钩子 notifyStateChange)
 test('6. state 通道:usePersistentStorage:false + 尾部节流 + dispose flush', async () => {
   jest.useFakeTimers()
   try {
     const onStateChange = jest.fn()
-    const ctx = await bootstrap.initCameraStudio({state: {onStateChange}})
+    const ctx = await bootstrap.createStudio({state: {onStateChange}})
     expect(initSpy).toHaveBeenCalledTimes(1)
     expect(initSpy.mock.calls[0][0]).toMatchObject({
       studio: true,
       usePersistentStorage: false,
     })
     // 窗口内多次变更只落一次(尾部触发,取最新)
-    ctx.notifyStateChange({rev: 1})
-    ctx.notifyStateChange({rev: 2})
+    subscribeToProjectStateSpy.mock.calls[0][1]({rev: 1})
+    subscribeToProjectStateSpy.mock.calls[0][1]({rev: 2})
     expect(onStateChange).not.toHaveBeenCalled()
     jest.advanceTimersByTime(1000)
     await Promise.resolve()
     expect(onStateChange).toHaveBeenCalledTimes(1)
     expect(onStateChange).toHaveBeenLastCalledWith({rev: 2})
     // dispose:订阅断开 + 未到的尾部变更立即 flush 带出
-    ctx.notifyStateChange({rev: 3})
-    await bootstrap.disposeCameraStudio(ctx)
+    subscribeToProjectStateSpy.mock.calls[0][1]({rev: 3})
+    await bootstrap.disposeStudio(ctx)
     expect(onStateChange).toHaveBeenCalledTimes(2)
     expect(onStateChange).toHaveBeenLastCalledWith({rev: 3})
     expect(stateUnsubSpy).toHaveBeenCalledTimes(1)
@@ -467,14 +465,14 @@ test('host writes are serialized and flush waits for the newest snapshot', async
     finishFirst = resolve
   })
   const onStateChange = jest.fn().mockReturnValueOnce(first)
-  const ctx = await bootstrap.initCameraStudio({
+  const ctx = await bootstrap.createStudio({
     state: {onStateChange, throttleMs: 0},
   })
-  ctx.notifyStateChange({rev: 1})
+  subscribeToProjectStateSpy.mock.calls[0][1]({rev: 1})
   const firstFlush = ctx.flushState()
   await Promise.resolve()
-  ctx.notifyStateChange({rev: 2})
-  ctx.notifyStateChange({rev: 3})
+  subscribeToProjectStateSpy.mock.calls[0][1]({rev: 2})
+  subscribeToProjectStateSpy.mock.calls[0][1]({rev: 3})
   const secondFlush = ctx.flushState()
   await Promise.resolve()
   expect(onStateChange.mock.calls).toEqual([[{rev: 1}]])
@@ -488,11 +486,11 @@ test('a failed host write is reported and can be flushed again', async () => {
   const error = new Error('offline')
   const onStateChange = jest.fn().mockRejectedValueOnce(error)
   const onError = jest.fn()
-  const ctx = await bootstrap.initCameraStudio({
+  const ctx = await bootstrap.createStudio({
     onError,
     state: {onStateChange},
   })
-  ctx.notifyStateChange({rev: 1})
+  subscribeToProjectStateSpy.mock.calls[0][1]({rev: 1})
   await expect(ctx.flushState()).rejects.toBe(error)
   expect(onError).toHaveBeenCalledWith(
     expect.objectContaining({source: 'state', cause: error}),
@@ -504,7 +502,7 @@ test('a failed host write is reported and can be flushed again', async () => {
 test('host-owned state rejects an existing Studio that uses browser persistence', async () => {
   simulateHostInit({studio: true})
   await expect(
-    bootstrap.initCameraStudio({state: {onStateChange: jest.fn()}}),
+    bootstrap.createStudio({state: {onStateChange: jest.fn()}}),
   ).rejects.toThrow('usePersistentStorage: false')
 })
 
@@ -515,7 +513,7 @@ test('host-owned scenes use the supplied project asset functions and skip the de
   }
   const open = jest.spyOn(indexedDB, 'open')
   try {
-    const ctx = await bootstrap.initCameraStudio({
+    const ctx = await bootstrap.createStudio({
       state: {},
       assets: {projectStorage},
     })
@@ -531,30 +529,30 @@ test('host-owned scenes use the supplied project asset functions and skip the de
 
 // 7. sync 透传
 test('7a. sync:{serverUrl} → init opts 透传一致', async () => {
-  const ctx = await bootstrap.initCameraStudio({
+  const ctx = await bootstrap.createStudio({
     sync: {serverUrl: 'wss://x'},
   })
   expect(initSpy.mock.calls[0][0]).toMatchObject({serverUrl: 'wss://x'})
-  await bootstrap.disposeCameraStudio(ctx)
+  await bootstrap.disposeStudio(ctx)
 })
 
 test('7b. sync 缺省 → init opts 不带 serverUrl 键(协作关)', async () => {
-  const ctx = await bootstrap.initCameraStudio({})
+  const ctx = await bootstrap.createStudio({})
   expect(initSpy).toHaveBeenCalledTimes(1)
   expect('serverUrl' in (initSpy.mock.calls[0][0] as object)).toBe(false)
-  await bootstrap.disposeCameraStudio(ctx)
+  await bootstrap.disposeStudio(ctx)
 })
 
 // 8. storage:false 纯查看器
 test('8. storage:false → 纯查看器,canWrite=false 且 init 不碰 indexedDB', async () => {
   const openSpy = jest.spyOn(indexedDB, 'open')
   try {
-    const ctx = await bootstrap.initCameraStudio({storage: false})
+    const ctx = await bootstrap.createStudio({storage: false})
     expect(ctx.library.canWrite).toBe(false)
     const {getLibrary} = await import('./assetLibrary/library')
     expect(getLibrary().canWrite).toBe(false)
     expect(openSpy).not.toHaveBeenCalled()
-    await bootstrap.disposeCameraStudio(ctx)
+    await bootstrap.disposeStudio(ctx)
   } finally {
     openSpy.mockRestore()
   }
@@ -562,20 +560,20 @@ test('8. storage:false → 纯查看器,canWrite=false 且 init 不碰 indexedDB
 
 // 9. 冲突矩阵
 test('9a. 宿主未 init → 模块按 config init', async () => {
-  const ctx = await bootstrap.initCameraStudio({})
+  const ctx = await bootstrap.createStudio({})
   expect(initSpy).toHaveBeenCalledTimes(1)
   expect(initSpy.mock.calls[0][0]).toMatchObject({studio: true})
-  await bootstrap.disposeCameraStudio(ctx)
+  await bootstrap.disposeStudio(ctx)
 })
 
 test('9b. 宿主已 init 且不一致 → console.warn 告警 + 以先到为准(不再 init)', async () => {
   simulateHostInit({studio: true, serverUrl: 'wss://other'})
   const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
   try {
-    const ctx = await bootstrap.initCameraStudio({})
+    const ctx = await bootstrap.createStudio({})
     expect(initSpy).not.toHaveBeenCalled()
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('以先到'))
-    await bootstrap.disposeCameraStudio(ctx)
+    await bootstrap.disposeStudio(ctx)
   } finally {
     warnSpy.mockRestore()
   }
@@ -585,10 +583,10 @@ test('9c. 宿主已 init 且一致 → 静默复用:不告警、不再 init', as
   simulateHostInit({studio: true})
   const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
   try {
-    const ctx = await bootstrap.initCameraStudio({})
+    const ctx = await bootstrap.createStudio({})
     expect(initSpy).not.toHaveBeenCalled()
     expect(warnSpy).not.toHaveBeenCalled()
-    await bootstrap.disposeCameraStudio(ctx)
+    await bootstrap.disposeStudio(ctx)
   } finally {
     warnSpy.mockRestore()
   }
@@ -740,13 +738,13 @@ test('11. 重挂换配置:warn 点名差异键一次,sceneProps 沿用首 boot,g
 })
 
 // 12. 宿主错误提示接口(2026-10-16 收尾):库存储错误经 config.onError
-// 转成宿主可渲染的 CameraStudioError;sceneProps 同时透传给 CameraScene
+// 转成宿主可渲染的 StudioError;sceneProps 同时透传给 StudioViewport
 // (视频导出错误也走同一回调)。
-test('12a. onError:库错误转成 CameraStudioError,sceneProps 透传同一回调', async () => {
+test('12a. onError:库错误转成 StudioError,sceneProps 透传同一回调', async () => {
   const onError = jest.fn()
   const {LibraryError} = await import('./assetLibrary/source')
   // storage:false 跳过启动清理,断言只压 reportError 这一通路上
-  const ctx = await bootstrap.initCameraStudio({storage: false, onError})
+  const ctx = await bootstrap.createStudio({storage: false, onError})
   expect(ctx.sceneProps.onError).toBe(onError)
 
   const cause = new Error('disk full')
@@ -758,7 +756,7 @@ test('12a. onError:库错误转成 CameraStudioError,sceneProps 透传同一回�
     message: '额度不足',
     cause,
   })
-  await bootstrap.disposeCameraStudio(ctx)
+  await bootstrap.disposeStudio(ctx)
 })
 
 test('12b. 启动清理失败:有 onError 上告宿主,不再走 console.warn', async () => {
@@ -890,7 +888,7 @@ test('ui.panels hides only the requested panel without changing timeline visibil
   await h.unmount()
 })
 
-test('resetCameraStudio clears retained project/state config across A→B→A remounts', async () => {
+test('resetStudio clears retained project/state config across A→B→A remounts', async () => {
   const stateA = {objects: {a: {position: [1, 0, 0]}}}
   const stateB = {objects: {b: {position: [2, 0, 0]}}}
   const stateA2 = {objects: {a2: {position: [3, 0, 0]}}}
@@ -907,7 +905,7 @@ test('resetCameraStudio clears retained project/state config across A→B→A re
   const projectA = a.result.current?.sceneProps.project
   expect(projectA).toBeDefined()
   await a.unmount()
-  await bootstrap.resetCameraStudio()
+  await bootstrap.resetStudio()
 
   const b = hookHost({
     project: 'SceneB',
@@ -925,7 +923,7 @@ test('resetCameraStudio clears retained project/state config across A→B→A re
   expect(onB).toHaveBeenCalledWith({scene: 'B'})
   expect(onA).not.toHaveBeenCalled()
   await b.unmount()
-  await bootstrap.resetCameraStudio()
+  await bootstrap.resetStudio()
 
   const a2 = hookHost({
     project: 'SceneA',
@@ -1020,7 +1018,7 @@ test('closeScene keeps the editor open when saving fails and a retry can close i
 })
 
 test('the desktop host receives snapshot saves, binary exports and the close event', async () => {
-  const {mountCameraStudioDesktop} = await import('./desktop')
+  const {mountStudio} = await import('./desktop')
   const {getLanguage} = await import('@dreamerbird/studio/i18n')
   const el = document.createElement('div')
   const events: string[] = []
@@ -1031,7 +1029,7 @@ test('the desktop host receives snapshot saves, binary exports and the close eve
   const sceneClosed = jest.fn(() => {
     events.push('close')
   })
-  const desktop = mountCameraStudioDesktop(
+  const desktop = mountStudio(
     el,
     {saveScene, saveExport, sceneClosed},
     {storage: false},
@@ -1131,4 +1129,46 @@ test('the desktop host receives snapshot saves, binary exports and the close eve
     closing = desktop.dispose()
   })
   await closing
+})
+
+test('concurrent mounts share one activation and remount waits for the last save', async () => {
+  let resolveSave!: () => void
+  const save = new Promise<void>((resolve) => {
+    resolveSave = resolve
+  })
+  const config = {state: {onStateChange: () => save}}
+  const opening = bootstrap.createStudio(config)
+  expect(bootstrap.createStudio(config)).toBe(opening)
+  const old = await opening
+  subscribeToProjectStateSpy.mock.calls[0][1]({rev: 1})
+  const closing = bootstrap.disposeStudio(old)
+  const next = bootstrap.createStudio(config)
+  await Promise.resolve()
+  expect(activateApiSpy).toHaveBeenCalledTimes(1)
+  resolveSave()
+  await closing
+  const current = await next
+  expect(current).not.toBe(old)
+  expect(current.sceneProps.project).toBe(old.sceneProps.project)
+  await bootstrap.disposeStudio(old)
+  expect(() => old.applySceneState({})).toThrow('session has ended')
+  expect(activateApiSpy).toHaveBeenCalledTimes(2)
+  expect(disposeApiSpy).toHaveBeenCalledTimes(1)
+  await bootstrap.disposeStudio(current)
+  expect(disposeApiSpy).toHaveBeenCalledTimes(2)
+})
+
+test('a failed activation disconnects subscriptions and can be retried', async () => {
+  subscribeToProjectStateSpy.mockImplementationOnce(() => {
+    throw new Error('subscribe failed')
+  })
+  const config = {state: {onStateChange: jest.fn()}}
+  await expect(bootstrap.createStudio(config)).rejects.toThrow(
+    'subscribe failed',
+  )
+  expect(disposeApiSpy).toHaveBeenCalledTimes(1)
+  expect(outlineUnsubSpy).toHaveBeenCalled()
+  const session = await bootstrap.createStudio(config)
+  expect(activateApiSpy).toHaveBeenCalledTimes(2)
+  await bootstrap.disposeStudio(session)
 })

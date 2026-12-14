@@ -84,7 +84,7 @@ export default async function initialiseProjectState(
         projectId,
         state,
       })
-    })
+    }, false)
 
     studio.ephemeralAtom.setByPointer(
       (p: $____FixmeStudio) => p.coreByProject[projectId].loadingState,

@@ -1,4 +1,4 @@
-import {timelineControls} from '@dreamerbird/studio/runtime'
+import {timelineControls} from '../../../runtime'
 import {privateAPI} from '@dreamerbird/core'
 import type {ISequence} from '@dreamerbird/core'
 import {val} from '@dreamerbird/dataverse'

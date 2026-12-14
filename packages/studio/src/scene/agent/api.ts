@@ -14,9 +14,9 @@
  *   API_DISPOSED 拒绝,在途任务硬取消;之后重挂(acquireSession)激活新
  *   会话,API 恢复可用。
  * - 浏览器默认不挂 window 全局:仅 activate 携带 exposeGlobal:true 时,
- *   场景首次 ready 后挂载 window.__cameraStudioApi,dispose 时删除。
+ *   场景首次 ready 后挂载 window.__studioApi,dispose 时删除。
  *
- * 模块级单例(getCameraStudioApi)服务生产单页单实例;createCameraStudioApi
+ * 模块级单例(getStudioApi)服务生产单页单实例;createStudioApi
  * 每次返回独立控制器,供测试隔离。activate/dispose/bindSceneHandlers/
  * getActiveAgentRuntime 是内部接线口,不随 index.ts 公开。
  */
@@ -56,10 +56,10 @@ import type {ExportsApi} from './commands/exports'
 import type {JobsApi} from './commands/jobs'
 
 /** 宿主可见的完整 JS API(spec §7 句柄 + §9 命令面) */
-export type CameraStudioApi = {
+export type StudioApi = {
   /**
    * 当前执行代次的就绪 promise:project、studio 与 Scene Runtime
-   * (CameraScene 绑定完整 handlers)就位后兑现;代次失效(解绑)以
+   * (StudioViewport 绑定完整 handlers)就位后兑现;代次失效(解绑)以
    * API_NOT_READY 拒绝,会话拆解以 API_DISPOSED 拒绝。
    */
   readonly ready: Promise<void>
@@ -111,29 +111,26 @@ const defaultRegistryFactory: RegistryFactory = (runtime) => {
 }
 
 /** 测试隔离口:替换注册表构造(默认 registerAllAgentCommands 全量注册) */
-export type CameraStudioApiOptions = {
+export type StudioApiOptions = {
   buildRegistry?: RegistryFactory
 }
 
 /** activate 的会话级选项 */
-export type CameraStudioApiActivateOptions = {
-  /** 场景首次 ready 后挂载 window.__cameraStudioApi;dispose 时删除 */
+export type StudioApiActivateOptions = {
+  /** 场景首次 ready 后挂载 window.__studioApi;dispose 时删除 */
   exposeGlobal?: boolean
 }
 
-export type CameraStudioApiController = {
-  readonly api: CameraStudioApi
+export type StudioApiController = {
+  readonly api: StudioApi
   /** 激活新会话(首 boot 或重挂);防御性先 dispose 未拆解的旧会话 */
-  activate(
-    runtime: AgentRuntime,
-    options?: CameraStudioApiActivateOptions,
-  ): void
+  activate(runtime: AgentRuntime, options?: StudioApiActivateOptions): void
   /** 会话拆解:拒绝全部 pending 等待,摘除 window 全局,永久失效到下次 activate */
   dispose(): void
   /**
-   * CameraScene 绑定完整 Scene Runtime handlers 并 markReady;
+   * StudioViewport 绑定完整 Scene Runtime handlers 并 markReady;
    * 返回解绑函数:解绑使本代次就绪失效并换代(后续调用挂起到重绑)。
-   * 无活跃会话(CameraScene 直连宿主、未走 bootstrap)时静默降级为 no-op。
+   * 无活跃会话(StudioViewport 直连宿主、未走 bootstrap)时静默降级为 no-op。
    */
   bindSceneHandlers(
     handlers: Partial<AgentSceneRuntimeHandlers>,
@@ -156,7 +153,7 @@ function newRequestId(): string {
   return `req-${Date.now()}-${requestIdFallbackCounter}`
 }
 
-const API_DISPOSED_MESSAGE = 'Camera Studio API 已销毁'
+const API_DISPOSED_MESSAGE = 'Studio API 已销毁'
 
 /** 已拒绝 promise 的兜底:无人 await 也不触发 unhandledRejection */
 function rejectedWith(error: AgentApiError): Promise<never> {
@@ -165,9 +162,9 @@ function rejectedWith(error: AgentApiError): Promise<never> {
   return promise
 }
 
-export function createCameraStudioApi(
-  options?: CameraStudioApiOptions,
-): CameraStudioApiController {
+export function createStudioApi(
+  options?: StudioApiOptions,
+): StudioApiController {
   const buildRegistry = options?.buildRegistry ?? defaultRegistryFactory
   let session: Session | undefined
   /** 最近一次状态转移是 dispose(初态 false:从未激活 = 等待首激活,不是已销毁) */
@@ -224,7 +221,7 @@ export function createCameraStudioApi(
     }) as Promise<R>
   }
 
-  const api: CameraStudioApi = {
+  const api: StudioApi = {
     get ready(): Promise<void> {
       if (session) return session.runtime.ready
       if (sessionDisposed) {
@@ -250,7 +247,7 @@ export function createCameraStudioApi(
       }
       throw new AgentApiError(
         'API_NOT_READY',
-        'Camera Studio API 尚未激活(场景未挂载)',
+        'Studio API 尚未激活(场景未挂载)',
       )
     },
     subscribe(listener: () => void): () => void {
@@ -454,15 +451,15 @@ export function createCameraStudioApi(
   function unmountGlobal(): void {
     if (
       typeof window !== 'undefined' &&
-      (window as unknown as Record<string, unknown>).__cameraStudioApi === api
+      (window as unknown as Record<string, unknown>).__studioApi === api
     ) {
-      delete (window as unknown as Record<string, unknown>).__cameraStudioApi
+      delete (window as unknown as Record<string, unknown>).__studioApi
     }
   }
 
   function activate(
     runtime: AgentRuntime,
-    activateOptions?: CameraStudioApiActivateOptions,
+    activateOptions?: StudioApiActivateOptions,
   ): void {
     // 防御:未 dispose 就 activate 属用法异常(bootstrap 的 acquireSession
     // 幂等守卫保证不会发生),按先拆旧会话处理,不留双会话
@@ -480,8 +477,7 @@ export function createCameraStudioApi(
       void Promise.resolve(runtime.ready).then(
         () => {
           if (!session || session.token !== token) return
-          ;(window as unknown as Record<string, unknown>).__cameraStudioApi =
-            api
+          ;(window as unknown as Record<string, unknown>).__studioApi = api
         },
         () => {},
       )
@@ -508,7 +504,7 @@ export function createCameraStudioApi(
     handlers: Partial<AgentSceneRuntimeHandlers>,
   ): (() => void) | undefined {
     const s = session
-    // 无会话(CameraScene 直连宿主未走 bootstrap):静默降级
+    // 无会话(StudioViewport 直连宿主未走 bootstrap):静默降级
     if (!s) return undefined
     const generation = s.runtime
     const unbind = generation.bindHandlers(handlers)
@@ -540,28 +536,28 @@ export function createCameraStudioApi(
 }
 
 // ── 模块级单例(生产唯一实例;单页单实例约束,spec §7) ────────────
-const controller = createCameraStudioApi()
+const controller = createStudioApi()
 
-/** 宿主门面单例:useCameraStudio 首帧与后续 render 返回同一对象 */
-export function getCameraStudioApi(): CameraStudioApi {
+/** 宿主门面单例:useStudio 首帧与后续 render 返回同一对象 */
+export function getStudioApi(): StudioApi {
   return controller.api
 }
 
 /** 内部(bootstrap 会话装配用;不随 index.ts 公开):激活新会话 */
-export function activateCameraStudioApi(
+export function activateStudioApi(
   runtime: AgentRuntime,
-  options?: CameraStudioApiActivateOptions,
+  options?: StudioApiActivateOptions,
 ): void {
   controller.activate(runtime, options)
 }
 
 /** 内部(bootstrap 会话拆解用):先于此会话其余清理调用 */
-export function disposeCameraStudioApi(): void {
+export function disposeStudioApi(): void {
   controller.dispose()
 }
 
-/** 内部(CameraScene 绑定用):绑定完整 Scene Runtime handlers 并 markReady */
-export function bindCameraStudioSceneHandlers(
+/** 内部(StudioViewport 绑定用):绑定完整 Scene Runtime handlers 并 markReady */
+export function bindStudioSceneHandlers(
   handlers: Partial<AgentSceneRuntimeHandlers>,
 ): (() => void) | undefined {
   return controller.bindSceneHandlers(handlers)

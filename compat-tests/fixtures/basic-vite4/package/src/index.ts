@@ -8,8 +8,8 @@ async function main(): Promise<void> {
     if (import.meta.env.MODE === 'development') {
       // 1.0 API: the studio bundle registers itself through this side-effect
       // import, and init() must be called before getStudio()
-      await import('@dreamerbird/studio')
-      await theatre.init({studio: true, usePersistentStorage: false})
+      const {startStudio} = await import('@dreamerbird/studio/animation')
+      await startStudio({usePersistentStorage: false})
       await theatre.getStudio()
     }
 

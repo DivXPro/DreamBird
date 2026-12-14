@@ -1,11 +1,10 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import theatre, {getProject} from '@dreamerbird/core'
-import '@dreamerbird/studio'
+import {startStudio} from '@dreamerbird/studio/animation'
 import {Scene} from './Scene'
 
-void theatre
-  .init({studio: true})
+void startStudio()
   // render only once the studio has attached, so Scene can use getStudioSync()
   .then(() => theatre.getStudio())
   .then(() => {

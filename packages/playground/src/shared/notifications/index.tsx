@@ -1,11 +1,10 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import theatre from '@dreamerbird/core'
-import '@dreamerbird/studio'
+import {startStudio} from '@dreamerbird/studio/animation'
 import {getProject, notify} from '@dreamerbird/core'
 import {Scene} from './Scene'
 
-void theatre.init({studio: true})
+void startStudio()
 
 // trigger warning notification
 void getProject('Sample project').sheet('Scene').sequence.play()

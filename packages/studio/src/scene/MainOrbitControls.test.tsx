@@ -5,7 +5,7 @@ import React from 'react'
 import {act} from 'react'
 import ReactDOM from 'react-dom/client'
 import {PerspectiveCamera, Vector3} from 'three'
-import type {MainOrbitControls as MainOrbitControlsComponent} from './CameraScene'
+import type {MainOrbitControls as MainOrbitControlsComponent} from './StudioViewport'
 
 let orbitProps: Record<string, unknown> | undefined
 
@@ -31,7 +31,7 @@ jest.doMock('./agent/runtime/directorView', () => ({
   registerDirectorView: () => () => {},
 }))
 
-const {MainOrbitControls} = require('./CameraScene') as {
+const {MainOrbitControls} = require('./StudioViewport') as {
   MainOrbitControls: typeof MainOrbitControlsComponent
 }
 

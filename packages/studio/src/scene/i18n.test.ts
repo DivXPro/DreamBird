@@ -14,7 +14,7 @@ import {
 } from '@dreamerbird/studio/i18n'
 import type {Messages} from '@dreamerbird/studio/i18n'
 import {actionEditorEn} from './actionEditor/labels'
-import {en, setCameraStudioLocale, zhCN} from './i18n'
+import {en, setStudioLocale, zhCN} from './i18n'
 import {cameraLocales} from './i18nLocales'
 import {pathMessages} from './i18nLocales/paths'
 import {PATH_PRESETS} from './pathPresets'
@@ -32,7 +32,7 @@ test.each([
   'locale %s is available to studio and can be selected as %s by the host',
   (locale, region) => {
     expect(getRegisteredLanguages()).toContain(locale)
-    setCameraStudioLocale(region)
+    setStudioLocale(region)
     try {
       expect(getLanguage()).toBe(locale)
       for (const key of [
@@ -52,7 +52,7 @@ test.each([
         expect(translate(key)).toBe(localized)
       }
     } finally {
-      setCameraStudioLocale('en')
+      setStudioLocale('en')
     }
   },
 )
