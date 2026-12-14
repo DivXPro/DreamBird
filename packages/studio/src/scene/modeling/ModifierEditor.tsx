@@ -1,0 +1,419 @@
+import React, {useState} from 'react'
+import {useT} from '@dreamerbird/studio/i18n'
+import {DetailPanelButton as Button} from '../../runtime'
+import {
+  appendEffect,
+  booleanOps,
+  patternKinds,
+  profileXZ,
+  stackConflict,
+  validEffect,
+  type Axis,
+  type Dimensions,
+  type Effect,
+  type Pattern,
+  type Shape,
+} from './document'
+
+const line: React.CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 5,
+  paddingBlock: 3,
+  flexWrap: 'wrap',
+}
+const input: React.CSSProperties = {
+  background: 'var(--theatre-ui-hover,#343637)',
+  border: '1px solid #8884',
+  borderRadius: 4,
+  color: 'inherit',
+  padding: 4,
+  minWidth: 0,
+  flex: 1,
+}
+
+function defaults(kind: Pattern['kind'], size: Dimensions): Pattern {
+  const {width: w, depth: d, height: h} = size
+  const radius = Math.max(w, d)
+  switch (kind) {
+    case 'mirror':
+      return {kind, axis: 'X', offset: w, keep: true}
+    case 'linearArray':
+      return {kind, axis: 'X', count: 3, spacing: 1.5 * w}
+    case 'radialArray':
+      return {kind, axis: 'Y', count: 6, step: 60, radius: 2 * radius}
+    case 'sweep':
+      return {
+        kind,
+        path: [0, Math.max(h, radius), 0, 2 * radius, Math.max(h, radius), 0],
+      }
+    case 'loft':
+      return {kind, levels: [{x: 0, y: h, z: 0, sx: 0.6, sz: 0.6}]}
+  }
+}
+
+// Edits stay local until the user applies the complete step. The caller
+// commits the entire regenerated stack in one scene transaction.
+export function ModifierEditor({
+  shape,
+  size,
+  initial,
+  disabled,
+  save,
+  close,
+}: {
+  shape: Shape
+  size: Dimensions
+  initial?: Effect
+  disabled: boolean
+  save: (s: Shape) => Promise<boolean>
+  close: () => void
+}) {
+  const t = useT()
+  const label = (key: string) => t('pg.modeling.' + key)
+  const [draft, set] = useState<Effect>(
+    () => initial ?? {id: 'op1', enabled: true, ...defaults('mirror', size)},
+  )
+  const next = initial
+    ? {
+        ...shape,
+        effects: shape.effects?.map((e) => (e.id === initial.id ? draft : e)),
+      }
+    : appendEffect(shape, draft)
+  const conflict = stackConflict(next)
+  const num = (
+    key: string,
+    text: string,
+    v: number,
+    change: (n: number) => void,
+    unit = 'm',
+    step = 0.01,
+  ) => (
+    <label
+      key={key}
+      style={{...line, flex: '1 1 64px', minWidth: 0, flexWrap: 'nowrap'}}
+    >
+      {text}
+      <input
+        name={key}
+        style={input}
+        type="number"
+        step={step}
+        value={Number.isFinite(v) ? v : ''}
+        onChange={(e) => change(e.currentTarget.valueAsNumber)}
+      />
+      {unit}
+    </label>
+  )
+  const remove = (fn: () => void) => (
+    <button
+      type="button"
+      style={{...input, flex: '0 0 24px'}}
+      onClick={fn}
+      aria-label={label('remove')}
+    >
+      ×
+    </button>
+  )
+  const axisFields = ['X', 'Y', 'Z'] as const
+  const triple = (
+    values: number[],
+    start: number,
+    update: (v: number[]) => void,
+  ) =>
+    axisFields.map((k, j) =>
+      num(
+        k + start / 3,
+        k,
+        values[start + j],
+        (n) => update(values.map((v, i) => (i === start + j ? n : v))),
+        '',
+      ),
+    )
+  const section = profileXZ(shape, size)
+  return (
+    <fieldset
+      disabled={disabled}
+      style={{
+        minWidth: 0,
+        border: '1px solid #8884',
+        borderRadius: 4,
+        padding: '4px 8px',
+        margin: '4px 8px',
+      }}
+    >
+      {initial ? (
+        <legend>
+          {label('parameters')} #{initial.id.slice(2)}
+        </legend>
+      ) : (
+        <select
+          aria-label={label('generator')}
+          style={{...input, width: '100%'}}
+          value={draft.kind}
+          onChange={(event) =>
+            set({
+              id: 'op1',
+              enabled: true,
+              ...defaults(event.target.value as Pattern['kind'], size),
+            })
+          }
+        >
+          {patternKinds.map((k) => (
+            <option key={k} value={k}>
+              {label(k)}
+            </option>
+          ))}
+        </select>
+      )}
+      {'axis' in draft && (
+        <label style={line}>
+          {label('axis')}
+          <select
+            style={input}
+            aria-label={label('axis')}
+            value={draft.axis}
+            onChange={(e) => set({...draft, axis: e.target.value as Axis})}
+          >
+            {axisFields.map((k) => (
+              <option key={k}>{k}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      {draft.kind === 'mirror' && (
+        <>
+          {num('mirrorOffset', label('offset'), draft.offset, (offset) =>
+            set({...draft, offset}),
+          )}
+          <label style={line}>
+            <input
+              type="checkbox"
+              checked={draft.keep}
+              onChange={(e) => set({...draft, keep: e.target.checked})}
+            />
+            {label('keep')}
+          </label>
+        </>
+      )}
+      {'count' in draft &&
+        num(
+          'copies',
+          label('copies'),
+          draft.count,
+          (count) =>
+            set(
+              draft.kind === 'radialArray' &&
+                Math.abs(draft.step * draft.count - 360) < 1e-6 &&
+                count >= 2
+                ? {...draft, count, step: 360 / count}
+                : {...draft, count},
+            ),
+          '',
+          1,
+        )}
+      {draft.kind === 'linearArray' &&
+        num('spacing', label('interval'), draft.spacing, (spacing) =>
+          set({...draft, spacing}),
+        )}
+      {draft.kind === 'radialArray' && (
+        <>
+          {num('radius', label('radius'), draft.radius, (radius) =>
+            set({...draft, radius}),
+          )}
+          {num(
+            'step',
+            label('angleStep'),
+            draft.step,
+            (step) => set({...draft, step}),
+            '°',
+            1,
+          )}
+        </>
+      )}
+      {draft.kind === 'sweep' && (
+        <>
+          <div style={line}>{label('pathPoints')} · (0, 0, 0)</div>
+          {Array.from({length: draft.path.length / 3}, (_, i) => (
+            <div style={line} key={i}>
+              {triple(draft.path, i * 3, (path) => set({...draft, path}))}
+              {draft.path.length > 3 &&
+                remove(() =>
+                  set({
+                    ...draft,
+                    path: draft.path.filter((_, j) => Math.floor(j / 3) !== i),
+                  }),
+                )}
+            </div>
+          ))}
+          {draft.path.length < 192 && (
+            <Button
+              type="button"
+              onClick={() => {
+                const p = draft.path
+                const end = p
+                  .slice(-3)
+                  .map((v, i) => 2 * v - (p[p.length - 6 + i] ?? 0))
+                set({...draft, path: [...p, ...end]})
+              }}
+            >
+              {label('addPoint')}
+            </Button>
+          )}
+        </>
+      )}
+      {draft.kind === 'loft' && (
+        <>
+          {draft.levels.map((l, i) => {
+            const update = (patch: Partial<typeof l>) =>
+              set({
+                ...draft,
+                levels: draft.levels.map((s, k) =>
+                  i === k ? {...s, ...patch} : s,
+                ),
+              })
+            return (
+              <div
+                key={i}
+                style={{borderBottom: '1px solid #8884', paddingBlock: 4}}
+              >
+                <div style={line}>
+                  <b>
+                    {label('section')} {i + 1}
+                  </b>
+                  {num('levelY' + i, 'Y', l.y, (y) => update({y}))}
+                  {draft.levels.length > 1 &&
+                    remove(() =>
+                      set({
+                        ...draft,
+                        levels: draft.levels.filter((_, k) => i !== k),
+                      }),
+                    )}
+                </div>
+                <div style={line}>
+                  {num('levelX' + i, 'X', l.x, (x) => update({x}))}
+                  {num('levelZ' + i, 'Z', l.z, (z) => update({z}))}
+                </div>
+                <div style={line}>
+                  {num('scaleX' + i, 'X ×', l.sx, (sx) => update({sx}), '')}
+                  {num('scaleZ' + i, 'Z ×', l.sz, (sz) => update({sz}), '')}
+                </div>
+                <label style={line}>
+                  <input
+                    type="checkbox"
+                    checked={!!l.points}
+                    onChange={(e) =>
+                      update({points: e.target.checked ? section : undefined})
+                    }
+                  />
+                  {label('custom')}
+                </label>
+                {l.points && (
+                  <div style={{maxHeight: 180, overflowY: 'auto'}}>
+                    {Array.from({length: l.points.length / 2}, (_, j) => (
+                      <div style={line} key={j}>
+                        {['X', 'Z'].map((k, a) =>
+                          num(
+                            k + i + '-' + j,
+                            k + (j + 1),
+                            l.points![j * 2 + a],
+                            (n) =>
+                              update({
+                                points: l.points!.map((v, b) =>
+                                  b === j * 2 + a ? n : v,
+                                ),
+                              }),
+                          ),
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )
+          })}
+          {draft.levels.length < 64 && (
+            <Button
+              type="button"
+              onClick={() => {
+                const last = draft.levels[draft.levels.length - 1]
+                set({
+                  ...draft,
+                  levels: [
+                    ...draft.levels,
+                    {...last, y: last.y + size.height, sx: 1, sz: 1},
+                  ],
+                })
+              }}
+            >
+              {label('addSection')}
+            </Button>
+          )}
+        </>
+      )}
+      {draft.kind === 'move' && (
+        <div style={line}>
+          {triple(draft.delta, 0, (delta) => set({...draft, delta}))}m
+        </div>
+      )}
+      {draft.kind === 'boolean' && (
+        <select
+          aria-label={label('boolean')}
+          style={{...input, width: '100%'}}
+          value={draft.operation}
+          onChange={(e) =>
+            set({...draft, operation: e.target.value as typeof draft.operation})
+          }
+        >
+          {booleanOps.map((k) => (
+            <option value={k} key={k}>
+              {label(k)}
+            </option>
+          ))}
+        </select>
+      )}
+      {draft.kind === 'faceDetail' && (
+        <>
+          {num('inset', label('inset'), draft.inset, (inset) =>
+            set({...draft, inset}),
+          )}
+          {num('raise', label('raise'), draft.depth, (depth) =>
+            set({...draft, depth}),
+          )}
+        </>
+      )}
+      {'width' in draft &&
+        num('edgeWidth', label('edgeWidth'), draft.width, (width) =>
+          set({...draft, width}),
+        )}
+      {draft.kind === 'loopCut' &&
+        num(
+          'cutPosition',
+          label('cutPosition'),
+          draft.ratio * 100,
+          (n) => set({...draft, ratio: n / 100}),
+          '%',
+          1,
+        )}
+      {conflict && (
+        <div role="alert" style={line}>
+          {label('firstOnly')}
+        </div>
+      )}
+      <div style={line}>
+        <Button
+          type="button"
+          disabled={disabled || !!conflict || !validEffect(draft)}
+          onClick={async () => {
+            if (await save(next)) close()
+          }}
+        >
+          {label(initial ? 'updateStep' : 'addStep')}
+        </Button>
+        <Button type="button" onClick={close}>
+          {label('cancel')}
+        </Button>
+      </div>
+    </fieldset>
+  )
+}

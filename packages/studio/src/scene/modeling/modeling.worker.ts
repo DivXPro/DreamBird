@@ -13,7 +13,7 @@ self.onmessage = async ({
 }>) => {
   const {id, protocol, url, size} = data
   try {
-    if (protocol !== 7) throw new Error('Unsupported modeling protocol')
+    if (protocol !== 8) throw new Error('Unsupported modeling protocol')
     if (!evaluate) {
       const response = await fetch(url)
       if (!response.ok) throw new Error('Cannot load modeling kernel')
@@ -29,6 +29,7 @@ self.onmessage = async ({
       id,
       protocol,
       invalid: error instanceof InvalidGeometry,
+      effectId: error instanceof InvalidGeometry ? error.effectId : undefined,
       crossing: error instanceof InvalidGeometry ? error.crossing : undefined,
       error: String(error),
     })

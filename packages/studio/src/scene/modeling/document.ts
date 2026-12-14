@@ -13,9 +13,38 @@ export type Opening = {
 export type Offset = {x: number; y: number; z: number}
 export const booleanOps = ['union', 'difference', 'intersection'] as const
 export type BooleanOp = (typeof booleanOps)[number]
+export const patternKinds = [
+  'mirror',
+  'linearArray',
+  'radialArray',
+  'sweep',
+  'loft',
+] as const
+export type Axis = 'X' | 'Y' | 'Z'
+export type Level = {
+  y: number
+  x: number
+  z: number
+  sx: number
+  sz: number
+  points?: number[]
+}
+export type Pattern =
+  | {kind: 'mirror'; axis: Axis; offset: number; keep: boolean}
+  | {kind: 'linearArray'; axis: Axis; spacing: number; count: number}
+  | {
+      kind: 'radialArray'
+      axis: Axis
+      radius: number
+      count: number
+      step: number
+    }
+  | {kind: 'sweep'; path: number[]}
+  | {kind: 'loft'; levels: Level[]}
 type Switch = {id: string; enabled: boolean}
 export type Effect = Switch &
   (
+    | Pattern
     | {
         kind: 'boolean'
         operation: BooleanOp
@@ -125,7 +154,32 @@ export function appendEffect(shape: Shape, effect: NewEffect): Shape {
     effects: [...effects, {...effect, id: 'op' + n, enabled: true}],
   }
 }
-function validEffect(effect: Effect) {
+export function profileXZ(shape: Shape, size: Dimensions) {
+  if (shape.kind === 'profile') return shape.points.flatMap(({x, z}) => [x, z])
+  const x = size.width / 2,
+    z = size.depth / 2
+  return [-x, -z, x, -z, x, z, -x, z]
+}
+export function generator(shape: Shape) {
+  return shape.effects?.find(
+    (e) => e.enabled && (e.kind === 'sweep' || e.kind === 'loft'),
+  )
+}
+// Section generators consume the unmodified footprint. All later steps
+// consume the previous mesh. Resolve geometric dependencies in the worker.
+export function stackConflict(shape: Shape) {
+  const gen = generator(shape)
+  if (!gen) return
+  if (
+    (shape.bevel && !shape.bevelDisabled) ||
+    (shape.kind === 'box' && shape.openings?.some((o) => o.enabled))
+  )
+    return gen.id
+  const active = shape.effects!.filter((e) => e.enabled)
+  return active.slice(1).find((e) => e.kind === 'sweep' || e.kind === 'loft')
+    ?.id
+}
+export function validEffect(effect: Effect) {
   const coords = (v: number[]) =>
     Array.isArray(v) &&
     v.length % 3 === 0 &&
@@ -138,7 +192,7 @@ function validEffect(effect: Effect) {
   )
     return false
   let keys = Object.keys(effect).length
-  if (effect.kind !== 'boolean' && effect.refs !== undefined) {
+  if ('anchors' in effect && effect.refs !== undefined) {
     if (
       !Array.isArray(effect.refs) ||
       effect.refs.length * 3 !== effect.anchors?.length ||
@@ -151,7 +205,69 @@ function validEffect(effect: Effect) {
       return false
     keys--
   }
+  const metric = (v: number) => Number.isFinite(v) && Math.abs(v) <= 10000
+  const axis = (v: Axis) => ['X', 'Y', 'Z'].includes(v)
+  const count = (n: number) => Number.isInteger(n) && n >= 2 && n <= 128
   switch (effect.kind) {
+    case 'mirror':
+      return (
+        keys === 6 &&
+        axis(effect.axis) &&
+        metric(effect.offset) &&
+        typeof effect.keep === 'boolean'
+      )
+    case 'linearArray':
+      return (
+        keys === 6 &&
+        axis(effect.axis) &&
+        count(effect.count) &&
+        metric(effect.spacing) &&
+        Math.abs(effect.spacing) >= 0.001
+      )
+    case 'radialArray':
+      return (
+        keys === 7 &&
+        axis(effect.axis) &&
+        count(effect.count) &&
+        validLength(effect.radius) &&
+        Number.isFinite(effect.step) &&
+        Math.abs(effect.step) >= 0.001 &&
+        Math.abs(effect.step) * (effect.count - 1) < 360
+      )
+    case 'sweep':
+      return (
+        keys === 4 &&
+        coords(effect.path) &&
+        effect.path.length >= 3 &&
+        effect.path.length <= 192 &&
+        effect.path.every(metric)
+      )
+    case 'loft':
+      return (
+        keys === 4 &&
+        Array.isArray(effect.levels) &&
+        effect.levels.length >= 1 &&
+        effect.levels.length <= 64 &&
+        effect.levels.every(
+          (l, i) =>
+            !!l &&
+            typeof l === 'object' &&
+            Object.keys(l).length === ('points' in l ? 6 : 5) &&
+            metric(l.x) &&
+            metric(l.z) &&
+            validLength(l.y) &&
+            l.y - (effect.levels[i - 1]?.y ?? 0) >= 0.0009999 &&
+            validLength(l.sx) &&
+            validLength(l.sz) &&
+            (l.points === undefined ||
+              (Array.isArray(l.points) &&
+                l.points.length >= 6 &&
+                l.points.length <= 8192 &&
+                l.points.length % 2 === 0 &&
+                l.points.every(metric))),
+        )
+      )
+
     case 'faceDetail':
       if (effect.parts !== undefined) {
         if (
@@ -390,6 +506,7 @@ export function decode(document: string): Shape | undefined {
     if (!Array.isArray(data.modifiers)) return
     const first = data.modifiers.findIndex((m: Effect) =>
       [
+        ...patternKinds,
         'boolean',
         'move',
         'split',

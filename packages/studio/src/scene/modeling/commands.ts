@@ -20,6 +20,7 @@ type State = Solid & {
   status: 'loading' | 'ready' | 'unsupported' | 'failed' | 'saving'
   invalid?: boolean
   invalidEffect?: boolean
+  failedStep?: string
   linkError?: boolean
   missingTool?: boolean
 }
@@ -60,7 +61,7 @@ export function bindSolid(
     state = next
     listeners.forEach((fn) => fn())
   }
-  function cancel(invalid = false, invalidEffect = false) {
+  function cancel(invalid = false, invalidEffect = false, failedStep?: string) {
     if (!preview && !invalid) return
     generation++
     runtime.cancel(target)
@@ -72,6 +73,7 @@ export function bindSolid(
         status: 'ready',
         invalid,
         invalidEffect,
+        failedStep,
         missingTool: committedMissing,
       })
     }
@@ -221,6 +223,7 @@ export function bindSolid(
       cancel(
         error instanceof InvalidGeometry,
         !!shape.effects?.length || !!committed?.shape.effects?.length,
+        error instanceof InvalidGeometry ? error.effectId : undefined,
       )
       // A sketch awaits its exact edit and displays edge diagnostics in the dialog.
       if (

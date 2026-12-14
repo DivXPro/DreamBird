@@ -1,3 +1,4 @@
+import {ModifierEditor} from './ModifierEditor'
 import {referenceSelection} from './references'
 import React, {useState} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
@@ -8,6 +9,7 @@ import {
   modifierStack,
   modifyStack,
   maxEffects,
+  stackConflict,
   validLength,
   type BooleanOp,
   type Shape,
@@ -280,7 +282,19 @@ export function TopologyEdit({
   )
 }
 
-export function Modifiers({shape, viewport, readOnly, apply}: Props) {
+export function Modifiers({
+  revision,
+  shape,
+  size,
+  viewport,
+  readOnly,
+  apply,
+}: Props & {size: Dimensions; revision: string}) {
+  const [draft, setDraft] = useState<{revision: string; id: string}>()
+  const editor = draft?.revision === revision ? draft.id : undefined
+  const setEditor = (id?: string) => setDraft(id ? {id, revision} : undefined)
+  const close = () => setEditor(undefined)
+  const editing = shape.effects?.find((e) => e.id === editor)
   const t = useT()
   const [linked, setLinked] = useState(false)
   const [operation, setOperation] = useState<BooleanOp>('difference')
@@ -292,7 +306,7 @@ export function Modifiers({shape, viewport, readOnly, apply}: Props) {
   const run = async (next?: Shape) => {
     setError(false)
     if (!next) setError(true)
-    else await apply(next)
+    else if (await apply(next)) close()
   }
   const start = () => {
     const tool = viewport.operands().find((b) => b.key === source)
@@ -310,6 +324,26 @@ export function Modifiers({shape, viewport, readOnly, apply}: Props) {
   }
   return (
     <>
+      <div style={row}>
+        <Button
+          type="button"
+          disabled={readOnly || (shape.effects?.length ?? 0) >= maxEffects}
+          onClick={() => setEditor(editor === 'new' ? undefined : 'new')}
+        >
+          {t('pg.modeling.generator')}
+        </Button>
+      </div>
+      {(editing || editor === 'new') && (
+        <ModifierEditor
+          key={editor}
+          shape={shape}
+          size={size}
+          initial={editing}
+          close={close}
+          save={apply}
+          disabled={readOnly}
+        />
+      )}
       <details onToggle={refresh} style={{padding: '6px 0'}}>
         <summary
           style={{
@@ -401,6 +435,8 @@ export function Modifiers({shape, viewport, readOnly, apply}: Props) {
                 : 'effect'
             const action = (kind: Parameters<typeof modifyStack>[2]) =>
               void run(modifyStack(shape, m.id, kind))
+            const conflict = (act: Parameters<typeof modifyStack>[2]) =>
+              stackConflict(modifyStack(shape, m.id, act))
             return (
               <div key={m.id} style={row} data-modifier={m.id}>
                 <label
@@ -420,11 +456,42 @@ export function Modifiers({shape, viewport, readOnly, apply}: Props) {
                         : undefined
                     }
                     checked={m.enabled !== false}
-                    disabled={readOnly}
+                    disabled={readOnly || !!conflict('toggle')}
+                    title={
+                      conflict('toggle')
+                        ? t('pg.modeling.firstOnly')
+                        : undefined
+                    }
                     onChange={() => action('toggle')}
                   />
                   {label}
                 </label>
+                {[
+                  'mirror',
+                  'linearArray',
+                  'radialArray',
+                  'loft',
+                  'sweep',
+                  'edgeBevel',
+                  'bevelEdges',
+                  'loopCut',
+                  'faceDetail',
+                  'move',
+                  'boolean',
+                ].includes(m.kind) && (
+                  <button
+                    type="button"
+                    style={{...field, flex: '0 0 26px'}}
+                    aria-label={t('pg.modeling.parameters') + ' ' + label}
+                    title={t('pg.modeling.parameters')}
+                    disabled={readOnly}
+                    onClick={() =>
+                      setEditor(editor === m.id ? undefined : m.id)
+                    }
+                  >
+                    ✎
+                  </button>
+                )}
                 {m.kind === 'boolean' && m.source && (
                   <button
                     type="button"
@@ -475,8 +542,10 @@ export function Modifiers({shape, viewport, readOnly, apply}: Props) {
                     disabled={
                       readOnly ||
                       !stack[i + d] ||
-                      group(stack[i + d]) !== group(m)
+                      group(stack[i + d]) !== group(m) ||
+                      !!conflict(d)
                     }
+                    title={conflict(d) ? t('pg.modeling.firstOnly') : undefined}
                     onClick={() => action(d)}
                   >
                     {d < 0 ? '↑' : '↓'}

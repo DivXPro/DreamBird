@@ -819,3 +819,85 @@ test('bridge the front and rear inset of a wall and undo the hole', async ({
   await expect(bridge).toHaveCount(0)
   await expect(page.locator('[data-modifier=op2] input')).toBeEnabled()
 })
+
+async function startModifier(page: Page, kind: string) {
+  await action(page, 'Shape modifiers').click()
+  await page.getByRole('combobox', {name: 'Shape modifiers'}).selectOption(kind)
+}
+
+test('parametric array edits roll back on failure and persist through history and reload', async ({
+  page,
+}) => {
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  await startModifier(page, 'linearArray')
+  await action(page, 'Add modifier').click()
+  const op = page.locator('[data-modifier=op1]')
+  const edit = op.getByRole('button', {name: /Edit parameters Linear array/})
+  await expect(edit).toBeEnabled()
+  const before = await saved(page)
+  await edit.click()
+  const spacing = page.locator('input[name=spacing]')
+  await spacing.fill('0.3')
+  await action(page, 'Update modifier').click()
+  await expect(page.getByRole('alert')).toContainText('Check modifier #1')
+  expect(await saved(page)).toEqual(before)
+  await spacing.fill('2')
+  await action(page, 'Update modifier').click()
+  await expect(spacing).toHaveCount(0)
+  await expect(edit).toBeEnabled()
+  const after = await saved(page)
+  expect(after).not.toEqual(before)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(before)
+  await page.evaluate(() => window.takeoverHost.api.history.redo())
+  await expect.poll(() => saved(page)).toEqual(after)
+  await page.evaluate(
+    (data) => sessionStorage.setItem('takeover-modeling', data),
+    after,
+  )
+  await open(page)
+  await select(page)
+  await edit.click()
+  await expect(spacing).toHaveValue('2')
+})
+
+test('sweep and loft consume the footprint before array and topology steps', async ({
+  page,
+}) => {
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  await startModifier(page, 'sweep')
+  await action(page, 'Add modifier').click()
+  const op = page.locator('[data-modifier=op1]')
+  await expect(op.getByRole('checkbox')).toBeEnabled()
+  await startModifier(page, 'loft')
+  await expect(page.getByRole('alert')).toContainText(
+    'Sweep and loft must be first',
+  )
+  await expect(action(page, 'Add modifier')).toBeDisabled()
+  await action(page, 'Cancel').click()
+  await op.getByRole('button', {name: /Remove Path sweep/}).click()
+  await expect(op).toHaveCount(0)
+  await startModifier(page, 'loft')
+  await action(page, 'Add section').click()
+  const custom = page
+    .getByRole('checkbox', {name: 'Edit section vertices'})
+    .last()
+  await custom.check()
+  await custom.uncheck()
+  await expect(action(page, 'Add modifier')).toBeEnabled()
+  await custom.check()
+  await page.locator('input[name="X1-0"]').fill('-0.6')
+  await action(page, 'Add modifier').click()
+  await expect(op.getByRole('checkbox')).toBeEnabled()
+  await expect(op).toContainText('Loft')
+  await startModifier(page, 'radialArray')
+  await action(page, 'Add modifier').click()
+  const array = page.locator('[data-modifier=op2]')
+  await expect(array.getByRole('checkbox')).toBeEnabled()
+  await expect(array.getByRole('button', {name: /Move up/})).toBeDisabled()
+  await expect(op.getByRole('button', {name: /Move down/})).toBeDisabled()
+})

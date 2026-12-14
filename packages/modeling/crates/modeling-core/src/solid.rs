@@ -46,7 +46,7 @@ pub enum ProfileError {
 
 // Triangulate in the same coordinates that will reach the GPU. Reject folds,
 // duplicate points and touching non-adjacent edges before clipping any ears.
-fn triangulate(p: &[Point]) -> Result<(Vec<[usize; 3]>, bool), ProfileError> {
+pub(crate) fn triangulate(p: &[Point]) -> Result<(Vec<[usize; 3]>, bool), ProfileError> {
     let n = p.len();
     let mut twice_area = 0.;
     for i in 0..n {

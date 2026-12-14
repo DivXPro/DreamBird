@@ -74,6 +74,43 @@ const front = [-0.5, 0, 0.5, 0.5, 0, 0.5, 0.5, 1, 0.5, -0.5, 1, 0.5]
 const bottom = front.slice(0, 6)
 const middle = appendEffect(box, {kind: 'loopCut', anchors: bottom, ratio: 0.5})
 const operations = {
+  mirror: measure(initialSize, (i) =>
+    appendEffect(box, {
+      kind: 'mirror',
+      axis: 'X',
+      keep: true,
+      offset: 1 + i * 0.001,
+    }),
+  ),
+  linearArray: measure(initialSize, (i) =>
+    appendEffect(box, {
+      kind: 'linearArray',
+      axis: 'X',
+      count: 10,
+      spacing: 1.5 + i * 0.001,
+    }),
+  ),
+  radialArray: measure(initialSize, (i) =>
+    appendEffect(box, {
+      kind: 'radialArray',
+      axis: 'Y',
+      count: 8,
+      radius: 3 + i * 0.001,
+      step: 45,
+    }),
+  ),
+  sweep: measure(initialSize, (i) =>
+    appendEffect(box, {kind: 'sweep', path: [0, 1, 0, 2 + i * 0.001, 1, 0]}),
+  ),
+  loft: measure(initialSize, (i) =>
+    appendEffect(box, {
+      kind: 'loft',
+      levels: [
+        {x: 0, y: 1, z: 0, sx: 0.5 + i * 0.001, sz: 0.5},
+        {x: 0.25, y: 2, z: 0, sx: 1, sz: 1},
+      ],
+    }),
+  ),
   bevelEdges: measure(initialSize, (i) =>
     appendEffect(box, {
       kind: 'bevelEdges',

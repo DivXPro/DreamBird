@@ -1,6 +1,10 @@
 import {constructionVertices} from './references'
 import {
   box,
+  profileXZ,
+  stackConflict,
+  validEffect,
+  patternKinds,
   booleanOps,
   type Effect,
   validSize,
@@ -50,7 +54,10 @@ type Exports = {
   release(): void
 }
 export class InvalidGeometry extends Error {
-  constructor(readonly crossing?: [number, number]) {
+  constructor(
+    readonly crossing?: [number, number],
+    readonly effectId?: string,
+  ) {
     super('Invalid geometry')
   }
 }
@@ -140,10 +147,74 @@ function faceTriangles(
   })
   return triangles
 }
-function applyEffect(api: Exports, packet: Packet, effect: Effect) {
+function applyEffect(
+  api: Exports,
+  packet: Packet,
+  effect: Effect,
+  shape: Shape,
+  size: Dimensions,
+) {
   const n = packet.indices.length
   let op: number, tool: number[]
   switch (effect.kind) {
+    case 'mirror':
+      op = 11
+      tool = [
+        'XYZ'.indexOf(effect.axis),
+        effect.keep ? 2 : 1,
+        effect.offset,
+        0,
+        0,
+        0,
+      ]
+      break
+    case 'linearArray':
+      op = 12
+      tool = ['XYZ'.indexOf(effect.axis), effect.count, effect.spacing, 0, 0, 0]
+      break
+    case 'radialArray':
+      op = 13
+      tool = [
+        'XYZ'.indexOf(effect.axis),
+        effect.count,
+        effect.radius,
+        effect.step,
+        0,
+        0,
+      ]
+      break
+    case 'sweep':
+    case 'loft': {
+      const base = profileXZ(shape, size)
+      const n = base.length / 2
+      const rings =
+        effect.kind === 'loft' ? effect.levels.length : effect.path.length / 3
+      if (2 * n * (rings + 1) - 4 > 16384) throw new InvalidGeometry()
+      const data = [n, 0, 0]
+      for (let i = 0; i < base.length; i += 2)
+        data.push(base[i], 0, base[i + 1])
+      if (effect.kind === 'sweep') data.push(...effect.path)
+      else
+        for (const level of effect.levels) {
+          const points = level.points ?? base
+          if (points.length !== base.length) throw new InvalidGeometry()
+          for (let i = 0; i < base.length; i += 2)
+            data.push(
+              level.x + points[i] * level.sx,
+              level.y,
+              level.z + points[i + 1] * level.sz,
+            )
+        }
+      const ptr = api.reserve_stream(data.length / 3) >>> 0
+      if (
+        !ptr ||
+        ptr % 8 ||
+        ptr + data.length * 8 > api.memory.buffer.byteLength
+      )
+        throw new InvalidGeometry()
+      new Float64Array(api.memory.buffer, ptr, data.length).set(data)
+      return api.modify(effect.kind === 'sweep' ? 14 : 15, 0) >>> 0
+    }
     case 'boolean':
       op = booleanOps.indexOf(effect.operation)
       tool = effect.triangles
@@ -214,7 +285,7 @@ function applyEffect(api: Exports, packet: Packet, effect: Effect) {
 }
 export function bindKernel(instance: WebAssembly.Instance) {
   const api = instance.exports as unknown as Exports
-  if (api.abi_version() !== 7) throw new Error('Unsupported modeling ABI')
+  if (api.abi_version() !== 8) throw new Error('Unsupported modeling ABI')
   return (size: Dimensions, shape: Shape = box): Packet => {
     if (!validSize(size)) throw new InvalidGeometry()
     const read = (ptr: number, modified: boolean): Packet => {
@@ -286,6 +357,8 @@ export function bindKernel(instance: WebAssembly.Instance) {
       return packet
     }
     try {
+      const conflict = stackConflict(shape)
+      if (conflict) throw new InvalidGeometry(undefined, conflict)
       const base = shape.bevelDisabled ? {...shape, bevel: undefined} : shape
       let packet = read(solve(api, size, base) >>> 0, false)
       // For the same cutter B, (A − B) ∪ B = A ∪ B and
@@ -295,27 +368,42 @@ export function bindKernel(instance: WebAssembly.Instance) {
       let features: ReturnType<typeof constructionVertices> | undefined
       for (let effect of shape.effects ?? []) {
         if (!effect.enabled) continue
-        if (effect.kind !== 'boolean' && effect.refs) {
-          const available = (features ??= constructionVertices(shape, size))
-          effect = {
-            ...effect,
-            anchors: effect.refs.flatMap((id) => {
-              const v = available.get(id)
-              if (!v) throw new InvalidGeometry()
-              return v
-            }),
-          }
-        }
-        if (effect.kind === 'boolean' && effect.operation !== 'intersection') {
+        try {
           if (
-            prior &&
-            prior.tool.length === effect.triangles.length &&
-            prior.tool.every((x, i) => effect.triangles[i] === x)
+            patternKinds.some((k) => k === effect.kind) &&
+            !validEffect(effect)
           )
-            packet = prior.input
-          prior = {tool: effect.triangles, input: packet}
-        } else prior = undefined
-        packet = read(applyEffect(api, packet, effect), true)
+            throw new InvalidGeometry()
+          if ('refs' in effect && effect.refs) {
+            const available = (features ??= constructionVertices(shape, size))
+            effect = {
+              ...effect,
+              anchors: effect.refs.flatMap((id) => {
+                const v = available.get(id)
+                if (!v) throw new InvalidGeometry()
+                return v
+              }),
+            }
+          }
+          if (
+            effect.kind === 'boolean' &&
+            effect.operation !== 'intersection'
+          ) {
+            const triangles = effect.triangles
+            if (
+              prior &&
+              prior.tool.length === effect.triangles.length &&
+              prior.tool.every((x, i) => triangles[i] === x)
+            )
+              packet = prior.input
+            prior = {tool: effect.triangles, input: packet}
+          } else prior = undefined
+          packet = read(applyEffect(api, packet, effect, shape, size), true)
+        } catch (error) {
+          if (error instanceof InvalidGeometry)
+            throw new InvalidGeometry(error.crossing, effect.id)
+          throw error
+        }
       }
       return packet
     } finally {

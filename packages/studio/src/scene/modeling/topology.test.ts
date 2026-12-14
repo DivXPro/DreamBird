@@ -694,3 +694,189 @@ test('bridge across an empty gap but reject an intervening solid', () => {
     InvalidGeometry,
   )
 })
+
+test('mirror preserves winding, and copies get independent selectable faces', () => {
+  const mirror = {kind: 'mirror', axis: 'X', offset: 1, keep: false} as const
+  const reflected = solve(initialSize, appendEffect(box, mirror))
+  expect(volume(reflected)).toBeCloseTo(1)
+  expect(Math.min(...reflected.positions.filter((_, i) => i % 3 === 0))).toBe(
+    1.5,
+  )
+  const both = appendEffect(box, {...mirror, keep: true})
+  const mesh = solve(initialSize, decode(encode(both))!)
+  expect(volume(mesh)).toBeCloseTo(2)
+  expect(new Set(mesh.triangleToFace).size).toBe(12)
+  expect(() =>
+    solve(initialSize, appendEffect(box, {...mirror, keep: true, offset: 0.5})),
+  ).toThrow(InvalidGeometry)
+})
+
+test('array steps replay after reload and report the downstream selection that broke', () => {
+  const linear = {
+    kind: 'linearArray',
+    axis: 'Z',
+    spacing: -2,
+    count: 3,
+  } as const
+  const repeated = appendEffect(box, linear)
+  const moved = appendEffect(repeated, {
+    kind: 'move',
+    anchors: [0.5, 1, -4.5],
+    delta: [0, 0.1, 0],
+  })
+  const restored = decode(encode(moved))!
+  expect(restored).toEqual(moved)
+  expect(volume(solve(initialSize, restored))).toBeGreaterThan(3)
+  expect(() =>
+    solve(initialSize, modifyStack(restored, 'op1', 'toggle')),
+  ).toThrow(expect.objectContaining({effectId: 'op2'}))
+  const changed = appendEffect(box, {...linear, spacing: -3})
+  expect(() =>
+    solve(initialSize, {
+      ...changed,
+      effects: [...changed.effects!, restored.effects![1]],
+    }),
+  ).toThrow(expect.objectContaining({effectId: 'op2'}))
+  expect(volume(solve(initialSize, repeated))).toBeCloseTo(3)
+  const ring = {
+    kind: 'radialArray',
+    axis: 'Y',
+    radius: 2,
+    step: -60,
+    count: 6,
+  } as const
+  expect(volume(solve(initialSize, appendEffect(box, ring)))).toBeCloseTo(6)
+  expect(() =>
+    solve(initialSize, appendEffect(box, {...ring, radius: 0.4})),
+  ).toThrow(InvalidGeometry)
+  expect(decode(encode(appendEffect(box, {...ring, step: 72})))).toBeUndefined()
+  expect(
+    decode(encode(appendEffect(box, {...linear, count: 129}))),
+  ).toBeUndefined()
+})
+
+test('transport a section around a right angle and reject collapsed, reversing or intersecting paths', () => {
+  const sweep = (path: number[]) => appendEffect(box, {kind: 'sweep', path})
+  expect(volume(solve(initialSize, sweep([0, 0, 3])))).toBeCloseTo(3)
+  const bent = sweep([0, 1, 0, 2, 1, 0])
+  expect(volume(solve(initialSize, decode(encode(bent))!))).toBeCloseTo(3)
+  for (const path of [
+    [0, 0, 0],
+    [0, 2, 0, 0, 1, 0],
+    [0, 2, 0, 2, 2, 0, 2, 0, 0, 0, 0, 0],
+  ])
+    expect(() => solve(initialSize, sweep(path))).toThrow(InvalidGeometry)
+  expect(decode(encode(sweep([0, 1])))).toBeUndefined()
+  const array = appendEffect(bent, {
+    kind: 'linearArray',
+    axis: 'Z',
+    spacing: 2,
+    count: 2,
+  })
+  expect(volume(solve(initialSize, array))).toBeCloseTo(6)
+  expect(() => solve(initialSize, modifyStack(array, 'op2', -1))).toThrow(
+    expect.objectContaining({effectId: 'op1'}),
+  )
+  expect(() => solve(initialSize, {...bent, bevel: 0.1})).toThrow(
+    InvalidGeometry,
+  )
+  expect(
+    volume(solve(initialSize, modifyStack(bent, 'op1', 'toggle'))),
+  ).toBeCloseTo(1)
+})
+
+test('loft connects corresponding vertices, follows the base and requires increasing levels', () => {
+  const top = {x: 0, y: 1, z: 0, sx: 0.5, sz: 0.5}
+  const shape = appendEffect(box, {kind: 'loft', levels: [top]})
+  expect(volume(solve(initialSize, shape))).toBeCloseTo(1.75 / 3)
+  expect(volume(solve({...initialSize, width: 2}, shape))).toBeCloseTo(3.5 / 3)
+  const custom = {
+    ...top,
+    y: 2,
+    x: 0.2,
+    points: [-0.5, -0.5, 0.5, -0.5, 0.5, 0.5, -0.5, 0.5],
+  }
+  const stacked = appendEffect(box, {kind: 'loft', levels: [top, custom]})
+  expect(volume(solve(initialSize, decode(encode(stacked))!))).toBeCloseTo(
+    1.75 / 3 + 0.25,
+  )
+  expect(
+    decode(encode(appendEffect(box, {kind: 'loft', levels: [custom, top]}))),
+  ).toBeUndefined()
+  expect(() =>
+    solve(
+      initialSize,
+      appendEffect(box, {
+        kind: 'loft',
+        levels: [{...custom, points: [0, 0, 1, 0, 0, 1]}],
+      }),
+    ),
+  ).toThrow(InvalidGeometry)
+  const concave = profile(
+    [
+      [0, 0],
+      [2, 0],
+      [2, 1],
+      [1, 1],
+      [1, 2],
+      [0, 2],
+    ].map(([x, z], i) => ({id: 'p' + i, x, z})),
+    1,
+  )
+  expect(
+    volume(
+      solve(
+        concave.size,
+        appendEffect(concave.shape, {kind: 'loft', levels: [top]}),
+      ),
+    ),
+  ).toBeCloseTo(1.75)
+})
+
+test('a boolean can cut a single mirrored shell without removing the original', () => {
+  const shells = appendEffect(box, {
+    kind: 'mirror',
+    axis: 'X',
+    offset: 1,
+    keep: true,
+  })
+  const tool = cube()
+  tool.position.set(2, -0.5, 0)
+  tool.scale.set(0.5, 2, 0.5)
+  const cut = appendEffect(shells, {
+    kind: 'boolean',
+    operation: 'difference',
+    triangles: snapshot(cube(), tool)!,
+  })
+  const result = solve(initialSize, decode(encode(cut))!)
+  expect(volume(result)).toBeCloseTo(1.75)
+  expect(
+    volume(solve(initialSize, modifyStack(cut, 'op2', 'toggle'))),
+  ).toBeCloseTo(2)
+})
+
+test('sweep supports a downward first leg and a second turn out of plane', () => {
+  const swept = appendEffect(box, {
+    kind: 'sweep',
+    path: [0, -2, 0, 3, -2, 0, 3, -2, 4],
+  })
+  expect(volume(solve(initialSize, swept))).toBeCloseTo(9)
+  const opening = {
+    id: 'opening01',
+    enabled: true,
+    bottom: 0,
+    width: 0.3,
+    height: 0.5,
+    centerX: 0,
+  }
+  const wall = appendEffect(
+    {...box, kind: 'box', openings: [opening]},
+    {kind: 'sweep', path: [0, 2, 0]},
+  )
+  expect(() => solve(initialSize, wall)).toThrow(
+    expect.objectContaining({effectId: 'op1'}),
+  )
+  expect(
+    volume(solve(initialSize, modifyStack(wall, 'opening01', 'toggle'))),
+  ).toBeCloseTo(2)
+})

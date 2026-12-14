@@ -14,6 +14,7 @@ import {useProjectReadOnly, useProjectUserEditing} from '../projectUserEditing'
 import type {SolidController} from './commands'
 import {
   addOpening,
+  generator,
   modifyStack,
   maxOpenings,
   dimensions,
@@ -32,8 +33,16 @@ export function SolidInspector({
   faces: FaceSelection
 }) {
   const t = useT()
-  const {size, shape, status, invalid, invalidEffect, missingTool, linkError} =
-    useSyncExternalStore(controller.subscribe, controller.read)
+  const {
+    size,
+    shape,
+    status,
+    invalid,
+    invalidEffect,
+    failedStep,
+    missingTool,
+    linkError,
+  } = useSyncExternalStore(controller.subscribe, controller.read)
   const picking = useSyncExternalStore(faces.subscribe, faces.read)
   const role = picking?.role
   const faceLabel =
@@ -159,7 +168,9 @@ export function SolidInspector({
     setActive(cut.id)
     void apply(modifyStack(shape, cut.id, delta))
   }
+  const generated = !!generator(shape)
   const cannotAdd =
+    generated ||
     readOnly ||
     cuts.length >= maxOpenings ||
     !!(
@@ -243,23 +254,28 @@ export function SolidInspector({
         />
       )}
       {dimensions
-        .filter((k) => shape.kind === 'box' || k === 'height')
+        .filter(
+          (k) =>
+            (shape.kind === 'box' || k === 'height') &&
+            !(generated && k === 'height'),
+        )
         .map((k) =>
           field(k, size[k], (v) => ({shape, size: {...size, [k]: v}})),
         )}
-      {field(
-        'bevel',
-        shape.bevel ?? 0,
-        (value) => ({
-          shape: {
-            ...shape,
-            bevel: value || undefined,
-            bevelDisabled: undefined,
-          },
-          size,
-        }),
-        0,
-      )}
+      {!generated &&
+        field(
+          'bevel',
+          shape.bevel ?? 0,
+          (value) => ({
+            shape: {
+              ...shape,
+              bevel: value || undefined,
+              bevelDisabled: undefined,
+            },
+            size,
+          }),
+          0,
+        )}
       {shape.kind === 'profile' ? (
         <div style={actions}>
           <DetailPanelButton
@@ -417,6 +433,8 @@ export function SolidInspector({
         </>
       )}
       <Modifiers
+        revision={controller.revision()}
+        size={size}
         shape={shape}
         viewport={viewport}
         readOnly={readOnly}
@@ -441,6 +459,11 @@ export function SolidInspector({
       )}
       {invalid && (
         <div role="alert" style={{padding: 8}}>
+          {failedStep && (
+            <div>
+              {t('pg.modeling.failedStep')} #{failedStep.slice(2)}
+            </div>
+          )}
           {t(invalidEffect ? 'pg.modeling.rejected' : 'pg.modeling.invalid')}{' '}
           {shape.kind === 'box' && cuts.length > 0 && t('pg.modeling.spacing')}
         </div>

@@ -1,7 +1,9 @@
 //! Flat triangle streams at the ABI boundary. Weld UV/normal seams before
 //! building half-edges. All final checks run at render (f32) precision.
 mod features;
+mod patterns;
 mod regions;
+mod sections;
 use crate::solid::Mesh;
 use golf_boolmesh::{prelude::*, Vec3};
 use std::collections::BTreeSet;
@@ -101,6 +103,9 @@ fn render(m: Manifold) -> Option<Mesh> {
 /// 5 = inset/extrude, 6 = bevel one edge. Each edit receives one face ID per input triangle.
 /// 7 = bevel edges, 8 = loop cut, 9 = weld, 10 = bridge.
 pub fn modify(a: &mut [V], b: &mut [V], op: u32) -> Option<Mesh> {
+    if matches!(op, 14 | 15) && a.is_empty() {
+        return sections::generate(b, op);
+    }
     let m = manifold(a)?;
     if a.len() != 3 * m.nf {
         return None;
@@ -113,6 +118,7 @@ pub fn modify(a: &mut [V], b: &mut [V], op: u32) -> Option<Mesh> {
     let mut groups = Vec::new();
     let mut result = match op {
         7..=10 => return regions::modify(&m, &labels, b, op),
+        11..=13 => return patterns::repeat(a, &labels, b, op),
         5 => return features::face(&m, &labels, b),
         6 => return features::chamfer(&m, &labels, b),
         0..=2 => {
@@ -237,6 +243,20 @@ mod tests {
             .collect();
         input.extend_from_slice(tool);
         modify(&mut cube(0.), &mut input, op)
+    }
+
+    #[test]
+    fn repeated_shells_keep_separate_faces() {
+        let repeat =
+            |op, axis, count, value, step| edit(&[[axis, count, value], [step, 0., 0.]], op);
+        let mirrored = repeat(11, 0., 2., 1., 0.).unwrap();
+        assert_eq!(mirrored.faces.iter().collect::<BTreeSet<_>>().len(), 12);
+        assert!(repeat(11, 0., 2., 0., 0.).is_none());
+        assert_eq!(repeat(12, 2., 3., -1.2, 0.).unwrap().indices.len(), 36);
+        assert!(repeat(12, 2., 129., 2., 0.).is_none());
+        assert!(repeat(12, 0., 2., 1., 0.).is_none());
+        assert_eq!(repeat(13, 1., 4., 2., 90.).unwrap().edges.len(), 48);
+        assert!(repeat(13, 1., 5., 2., 90.).is_none());
     }
 
     #[test]
