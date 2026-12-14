@@ -1,5 +1,7 @@
 import React, {useLayoutEffect, useRef, useState} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
+import {MeshEdit} from './MeshEdit'
+import {Knife} from './Knife'
 import {ProfileDraw} from './ProfileDraw'
 import {SurfaceTools} from './SurfaceTools'
 import {OperationEdit} from './OperationEdit'
@@ -26,6 +28,10 @@ type Props = {
 
 export function ModelTool({request, faces, ...props}: Props) {
   switch (request.group) {
+    case 'meshEdit':
+      return <MeshEdit {...props} faces={faces} {...request} />
+    case 'knife':
+      return <Knife {...props} faces={faces} />
     case 'profile':
       return (
         <ProfileDraw

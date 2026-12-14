@@ -17,6 +17,7 @@ import type {SolidController} from './commands'
 import type {FaceSelection} from './selection'
 
 const pick = {
+  xray: false,
   mode: 'vertex' as const,
   pinned: true,
   count: 2,

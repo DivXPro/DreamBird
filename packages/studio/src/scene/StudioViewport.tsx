@@ -596,11 +596,13 @@ export function MainOrbitControls({
 function BoxSelectController({
   enabled,
   solid,
+  multi,
   onRectChange,
   onSelect,
 }: {
   enabled: boolean
   solid?: SolidTools['faces']
+  multi?: boolean
   onRectChange: (rect: BoxSelectRect | null) => void
   onSelect: (hits: ISheetObject<any>[], mode: BoxSelectMode) => void
 }) {
@@ -612,23 +614,31 @@ function BoxSelectController({
     const canvas = gl.domElement
     let solidMode = solid?.read()?.mode
     const click = (event: MouseEvent) => {
+      const extend =
+        event.altKey && solidMode === 'edge'
+          ? event.ctrlKey
+            ? 'ring'
+            : 'loop'
+          : undefined
       if (
         event.button !== 0 ||
         event.defaultPrevented ||
-        event.ctrlKey ||
+        (event.ctrlKey && !extend) ||
         event.metaKey ||
-        event.altKey ||
+        (event.altKey && !extend) ||
         isSelectSuppressed() ||
         !solid ||
         !solidMode ||
-        solidMode === 'face'
+        (solidMode === 'face' && !multi)
       )
         return
       const bounds = canvas.getBoundingClientRect()
-      const radius = 8
+      const radius = solidMode === 'face' ? 0.5 : 8
+      const x = event.clientX - bounds.left
+      const y = event.clientY - bounds.top
       const rect = {
-        left: event.clientX - bounds.left - radius,
-        top: event.clientY - bounds.top - radius,
+        left: solidMode === 'face' ? Math.floor(x) : x - radius,
+        top: solidMode === 'face' ? Math.floor(y) : y - radius,
         width: 2 * radius,
         height: 2 * radius,
       }
@@ -640,6 +650,7 @@ function BoxSelectController({
           rect,
           event.shiftKey ? 'toggle' : 'replace',
           radius,
+          extend,
         )
       )
         event.stopImmediatePropagation()
@@ -711,7 +722,7 @@ function BoxSelectController({
       canvas.removeEventListener('click', click, true)
       off()
     }
-  }, [enabled, gl, scene, camera, onSelect, onRectChange, solid])
+  }, [enabled, gl, scene, camera, onSelect, onRectChange, solid, multi])
   return null
 }
 
@@ -1513,6 +1524,7 @@ export function StudioViewport({
   const [selectedPlacement, setSelectedPlacement] =
     useState<ISheetObject<any> | null>(null)
   const [selectionCount, setSelectionCount] = useState(0)
+  const [selectedSolids, setSelectedSolids] = useState<ISheetObject<any>[]>([])
   const [selectedRig, setSelectedRig] = useState<string | undefined>(undefined)
   const [rigLoading, setRigLoading] = useState(false)
 
@@ -1520,11 +1532,18 @@ export function StudioViewport({
     const studio = getStudioSync()
     if (!studio) return
     const sync = () => {
-      const placement = studio.selection.find((item) =>
+      const selected = studio.selection
+      const objects = selected.filter((item) =>
         getPlacementEntryForObject(item as ISheetObject<any>),
-      ) as ISheetObject<any> | undefined
-      setSelectedPlacement(placement ?? null)
-      setSelectionCount(studio.selection.length)
+      ) as ISheetObject<any>[]
+      setSelectedPlacement(objects[0] ?? null)
+      setSelectionCount(selected.length)
+      const next = objects.length === selected.length ? objects : []
+      setSelectedSolids((prev) =>
+        prev.length === next.length && prev.every((obj, i) => obj === next[i])
+          ? prev
+          : next,
+      )
       // 选中了 theatre 对象 → 控制点取消选中(两套手柄不同时出现)
       if (studio.selection.length > 0) setSelectedPathPoint(null)
       // 编辑中的路径失焦(选中切到了别的对象)→ 退出编辑模式,对齐
@@ -1557,7 +1576,7 @@ export function StudioViewport({
   const canUseModeling = workspaceVisible && !poseSessionKey && !editingPath
   const solidTools = useSolidTools(
     solids,
-    selectionCount === 1 ? selectedPlacement : null,
+    selectedSolids,
     canUseModeling,
     directorCamera,
     modelingCanvas,
@@ -2865,6 +2884,7 @@ export function StudioViewport({
             {!captureOnly && (
               <BoxSelectController
                 solid={solidPicker}
+                multi={solidTools?.multi}
                 enabled={!solidTools?.gesture && canUseModeling}
                 onRectChange={showBoxSelectRect}
                 onSelect={applyBoxSelection}

@@ -26,6 +26,7 @@ import {recipes, operationFromFields} from './recipes'
 
 const label = (key: string) => key
 const face = {
+  xray: false,
   mode: 'face' as const,
   pinned: true,
   count: 1,

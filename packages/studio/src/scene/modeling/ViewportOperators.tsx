@@ -9,6 +9,9 @@ import {
   ArrowClockwise,
   ArrowsOut,
   Scissors,
+  Eye,
+  CirclesThree,
+  Knife,
   Cube,
   CubeFocus,
   SlidersHorizontal,
@@ -37,6 +40,9 @@ const icons: Record<string, typeof Cube> = {
   'transform.rotate': ArrowClockwise,
   'transform.resize': ArrowsOut,
   'mesh.plane_cut': Scissors,
+  'mesh.knife': Knife,
+  'select.xray': Eye,
+  'transform.proportional': CirclesThree,
   'tools.profile': Polygon,
   'tools.modify': Stack,
   'tools.deform': WaveSine,
@@ -95,7 +101,8 @@ export function ViewportOperators({
         return
       // Tab / Escape / digit selection have their own focus-aware mode handler.
       if (chord === 'Tab' || ['1', '2', '3'].includes(chord)) return
-      const action = commands.find((c) => c.chord === chord)
+      const binding = editing && chord === 'Delete' ? 'X' : chord
+      const action = commands.find((c) => c.chord === binding)
       const run =
         chord === 'F3'
           ? search
@@ -108,7 +115,13 @@ export function ViewportOperators({
                 : action?.run
       // Do not reload the editor or open bookmarks while the relevant edge
       // operation is temporarily unavailable (no edge or multiple edges).
-      if (!run && !(editing && (chord === 'Ctrl+R' || chord === 'Ctrl+B')))
+      if (
+        !run &&
+        !(
+          editing &&
+          ['Ctrl+R', 'Ctrl+B', 'Delete', 'X', 'Ctrl+X'].includes(chord)
+        )
+      )
         return
       e.preventDefault()
       e.stopImmediatePropagation()
@@ -144,6 +157,11 @@ export function ViewportOperators({
       ? c.id.startsWith('add.')
       : menu?.kind === 'edges'
         ? [
+            'mesh.subdivideEdges',
+            'mesh.edgeSlide',
+            'mesh.dissolveEdges',
+            'select.loop',
+            'select.ring',
             'mesh.bevel',
             'mesh.chamfer',
             'mesh.subdivide',
@@ -202,6 +220,7 @@ export function ViewportOperators({
                 key={c.id}
                 data-operator={c.id}
                 title={c.label + (c.chord ? ' · ' + c.chord : '')}
+                aria-pressed={'active' in c ? c.active : undefined}
                 aria-label={c.label}
                 onClick={c.run}
               >

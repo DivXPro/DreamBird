@@ -446,9 +446,11 @@ export function Modifiers({
                         ? m.operation
                         : m.kind === 'operation'
                           ? 'recipe'
-                          : m.kind === 'move'
-                            ? 'translate'
-                            : m.kind),
+                          : m.kind === 'meshEdit'
+                            ? m.op
+                            : m.kind === 'move'
+                              ? 'translate'
+                              : m.kind),
               ) +
               (preset ? ' · ' + preset : '') +
               (m.kind === 'chamfer' ? '' : ' #' + m.id.replace(/^\D+/, ''))
@@ -512,18 +514,19 @@ export function Modifiers({
                 >
                   ◉
                 </button>
-                {'anchors' in m && (
-                  <button
-                    type="button"
-                    style={{...field, flex: '0 0 26px'}}
-                    title={t('pg.modeling.reselect')}
-                    aria-label={t('pg.modeling.reselect') + ' ' + label}
-                    disabled={readOnly}
-                    onClick={() => inspect(m.id, true)}
-                  >
-                    ◎
-                  </button>
-                )}
+                {'anchors' in m &&
+                  !(m.kind === 'meshEdit' && m.op === 'knife') && (
+                    <button
+                      type="button"
+                      style={{...field, flex: '0 0 26px'}}
+                      title={t('pg.modeling.reselect')}
+                      aria-label={t('pg.modeling.reselect') + ' ' + label}
+                      disabled={readOnly}
+                      onClick={() => inspect(m.id, true)}
+                    >
+                      ◎
+                    </button>
+                  )}
                 {(patternKinds.some((k) => k === m.kind) ||
                   (m.kind === 'operation' && operationGroup(m.op))) && (
                   <button
@@ -540,6 +543,7 @@ export function Modifiers({
                 {(quickKinds.includes(m.kind) ||
                   m.kind === 'constraint' ||
                   m.kind === 'facePaint' ||
+                  (m.kind === 'meshEdit' && m.amount !== undefined) ||
                   m.kind === 'recipe' ||
                   m.kind === 'operation') && (
                   <button
@@ -550,10 +554,14 @@ export function Modifiers({
                     disabled={
                       readOnly ||
                       (!m.enabled &&
-                        (m.kind === 'constraint' || m.kind === 'facePaint'))
+                        (m.kind === 'constraint' ||
+                          m.kind === 'facePaint' ||
+                          m.kind === 'meshEdit'))
                     }
                     onClick={() =>
-                      m.kind === 'constraint' || m.kind === 'facePaint'
+                      m.kind === 'constraint' ||
+                      m.kind === 'facePaint' ||
+                      m.kind === 'meshEdit'
                         ? drag(m.id)
                         : setEditor(editor === m.id ? undefined : m.id)
                     }

@@ -1,6 +1,8 @@
 import {operationCode} from './recipes'
 import {
   box,
+  meshEditOps,
+  faceEdit,
   profileXZ,
   scaleAxes,
   stackConflict,
@@ -15,7 +17,7 @@ import {
   type Offset,
 } from './document'
 // Worker messages and WASM opcodes are versioned together.
-export const modelingProtocol = 17
+export const modelingProtocol = 18
 export const patchStart = 65536
 export const bevelStart = 8192
 export const profileSideStart = 512
@@ -145,7 +147,7 @@ function faceTool(
   api: Exports,
   effect: Extract<
     Effect,
-    {kind: 'faceDetail' | 'shell' | 'bridge' | 'facePaint'}
+    {kind: 'faceDetail' | 'shell' | 'bridge' | 'facePaint' | 'meshEdit'}
   >,
   a: number,
   b = 0,
@@ -158,8 +160,7 @@ function faceTool(
   const sizes =
     effect.kind === 'bridge'
       ? [effect.firstSize, n - effect.firstSize]
-      : (effect.kind === 'faceDetail' || effect.kind === 'facePaint') &&
-          effect.parts
+      : 'parts' in effect && effect.parts
         ? effect.parts
         : [n]
   return [
@@ -369,6 +370,14 @@ function applyEffect(
       op = booleanOps.indexOf(effect.operation)
       tool = effect.triangles
       break
+    case 'meshEdit':
+      op = 30 + meshEditOps.indexOf(effect.op)
+      tool = faceEdit(effect.op)
+        ? faceTool(api, effect, 0)
+        : effect.amount === undefined
+          ? effect.anchors
+          : [...effect.anchors, effect.amount, 0, 0]
+      break
     case 'rotate':
     case 'scale': {
       op = effect.kind === 'rotate' ? 23 : 24
@@ -449,6 +458,15 @@ function applyEffect(
       op = 6
       tool = [...effect.anchors, effect.width, 0, 0]
       break
+  }
+  if (
+    (effect.kind === 'move' ||
+      effect.kind === 'rotate' ||
+      effect.kind === 'scale') &&
+    effect.radius !== undefined
+  ) {
+    op = effect.kind === 'move' ? 43 : effect.kind === 'rotate' ? 44 : 45
+    tool.push(effect.radius, 0, 0)
   }
   if (!tool.length || tool.length % 3) throw new InvalidGeometry()
   const start = api.reserve_stream(tool.length / 3) >>> 0

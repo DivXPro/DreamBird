@@ -1,34 +1,56 @@
 import {readFileSync} from 'node:fs'
+import {pathToFileURL} from 'node:url'
 
-// Fail even if Playwright discovered other tests or a whole file was skipped.
-const report = JSON.parse(readFileSync(process.argv[2], 'utf8'))
-const listed = process.argv[3] === '--list'
-const counts = new Map(
-  ['modeling', 'modeling-http', 'modeling-frames'].map((name) => [
-    name + '.e2e.ts',
-    0,
+// Require each existing milestone and the independent path-tools regression.
+export const required = [
+  ...['modeling.e2e.ts', 'modeling-http.e2e.ts', 'modeling-frames.e2e.ts'].map(
+    (file) => [file, 'M4 '],
+  ),
+  ...['M5 ', 'M6 ', 'M13 ', 'M14 ', 'M15 ', 'M16 '].map((title) => [
+    'modeling.e2e.ts',
+    title,
   ]),
-)
-function visit(suite) {
-  for (const spec of suite.specs ?? []) {
-    const file = spec.file.split('/').pop()
-    if (!counts.has(file) || !spec.title.startsWith('M4 ')) continue
-    for (const test of spec.tests) {
-      if (test.projectName !== 'chromium') continue
-      if (
-        test.expectedStatus !== 'passed' ||
-        (!listed && test.results.at(-1)?.status !== 'passed')
+  [
+    'takeover.e2e.ts',
+    'path tools allow direct drag, undo, shared gizmos and modal G/R/S',
+  ],
+]
+
+export function check(report, listed = false) {
+  const counts = required.map(() => 0)
+  function visit(suite) {
+    for (const spec of suite.specs ?? []) {
+      const file = spec.file.split(/[\\/]/).pop()
+      const index = required.findIndex(
+        ([f, title]) => f === file && spec.title.startsWith(title),
       )
-        throw new Error(
-          'Missing, skipped or unsuccessful modeling test: ' + spec.title,
+      const milestone =
+        /^M(?:[4-9]|1[0-6]) /.test(spec.title) && file.startsWith('modeling')
+      if (index < 0 && !milestone) continue
+      for (const test of spec.tests ?? []) {
+        if (test.projectName !== 'chromium') continue
+        if (
+          test.expectedStatus !== 'passed' ||
+          (!listed && test.results?.at(-1)?.status !== 'passed')
         )
-      counts.set(file, counts.get(file) + 1)
+          throw new Error(
+            'Missing, skipped or unsuccessful modeling test: ' + spec.title,
+          )
+        if (index >= 0) counts[index]++
+      }
     }
+    for (const child of suite.suites ?? []) visit(child)
   }
-  for (const child of suite.suites ?? []) visit(child)
+  visit(report)
+  required.forEach(([file, title], i) => {
+    if (!counts[i])
+      throw new Error(`No Chromium coverage for ${title} in ${file}`)
+    console.log(file, title, counts[i], listed ? 'discovered' : 'passed')
+  })
 }
-visit(report)
-for (const [file, n] of counts) {
-  if (!n) throw new Error('No M4 Chromium coverage in ' + file)
-  console.log(file, n, listed ? 'discovered' : 'passed')
-}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+  check(
+    JSON.parse(readFileSync(process.argv[2], 'utf8')),
+    process.argv[3] === '--list',
+  )

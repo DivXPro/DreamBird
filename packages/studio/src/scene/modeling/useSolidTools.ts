@@ -1,7 +1,9 @@
 import {type Camera, Vector2} from 'three'
-import {beginGesture, type Gesture} from './gesture'
+import {beginGesture} from './gesture'
+import {groupSelection, beginGroupGesture, type MeshGesture} from './multiEdit'
 import {
   selectMode,
+  hasRoom,
   selectionModes,
   type Tool,
   type ToolRequest,
@@ -9,6 +11,7 @@ import {
 import {viewportChord} from '../viewportKeymap'
 import {
   useLayoutEffect,
+  useMemo,
   useSyncExternalStore,
   useState,
   useCallback,
@@ -24,32 +27,66 @@ const idle = () => () => {}
 // render of the entire viewport. A replacement mesh owns a new pick epoch.
 export function useSolidTools(
   runtime: ModelingRuntime,
-  selected: ISheetObject<any> | null,
+  selected: ISheetObject<any>[],
   enabled: boolean,
   camera: Camera | null,
   canvasRef: {current: HTMLCanvasElement | null},
 ) {
-  const mount = useSyncExternalStore(runtime.onMountChange, () => {
-    if (!selected || !runtime.config.enabled) return
-    const binding = runtime.mounted.get(selected.address.objectKey)
-    return binding?.controller.object === selected ? binding : undefined
-  })
-  const ready = useSyncExternalStore(
-    mount?.controller.subscribe ?? idle,
-    () => mount?.controller.read().status === 'ready',
+  const snapshot = useMemo(() => {
+    type Mount = NonNullable<ReturnType<typeof runtime.mounted.get>>
+    let previous: Mount[] | undefined
+    return () => {
+      if (!selected.length || !runtime.config.enabled) return
+      const next: Mount[] = []
+      for (const obj of selected) {
+        const binding = runtime.mounted.get(obj.address.objectKey)
+        if (!binding || binding.controller.object !== obj) return
+        next.push(binding)
+      }
+      if (!previous || next.some((m, i) => m !== previous![i])) previous = next
+      return previous
+    }
+  }, [selected, runtime])
+  const mounts = useSyncExternalStore(runtime.onMountChange, snapshot)
+  const mount = mounts?.[0]
+  const group = useMemo(
+    () => (mounts && mounts.length > 1 ? groupSelection(mounts) : undefined),
+    [mounts],
   )
-  const faces = mount?.faces
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      const cleanups = mounts?.map((m) => m.controller.subscribe(notify))
+      return () => cleanups?.forEach((fn) => fn())
+    },
+    [mounts],
+  )
+  const ready = useSyncExternalStore(
+    subscribe,
+    () =>
+      !!mounts?.every(({controller}) => controller.read().status === 'ready'),
+  )
+  const room = useSyncExternalStore(
+    subscribe,
+    () => !!mounts?.every(({controller}) => hasRoom(controller.read().shape)),
+  )
+  const faces = group?.faces ?? mount?.faces
   const mode = useSyncExternalStore(
     faces?.subscribe ?? idle,
     () => faces?.read()?.mode,
   )
   useLayoutEffect(() => () => faces?.stop(), [faces])
   useLayoutEffect(() => {
-    if (!enabled && mode) faces?.stop()
-  }, [enabled, faces, mode])
+    // Undo or rebuilding one mesh can invalidate only one pick epoch.
+    // Never leave the other participants in a hidden edit mode.
+    if (
+      (!enabled && mode) ||
+      (group && !mode && mounts?.some((m) => m.faces.read()))
+    )
+      faces?.stop()
+  }, [enabled, faces, mode, group, mounts])
   const controller = mount?.controller
   const mouse = useRef<Vector2 | undefined>(undefined)
-  const [session, setSession] = useState<Gesture>()
+  const [session, setSession] = useState<MeshGesture>()
   const [modal, setModal] = useState<{
     faces: FaceSelection
     request: ToolRequest
@@ -71,20 +108,39 @@ export function useSolidTools(
         gesture
       )
         return
-      const next = beginGesture(
-        tool,
-        controller,
-        faces,
-        canvasRef.current,
-        camera,
-        mouse.current,
-      )
+      const next = group
+        ? beginGroupGesture(
+            tool,
+            mounts!,
+            group,
+            canvasRef.current,
+            camera,
+            mouse.current,
+          )
+        : beginGesture(
+            tool,
+            controller,
+            faces,
+            canvasRef.current,
+            camera,
+            mouse.current,
+          )
       if (next) {
         faces.stop()
         setSession(next)
       }
     },
-    [ready, faces, controller, camera, canvasRef, enabled, gesture],
+    [
+      ready,
+      faces,
+      controller,
+      camera,
+      canvasRef,
+      enabled,
+      gesture,
+      mounts,
+      group,
+    ],
   )
   useLayoutEffect(() => {
     if (!ready || !enabled || gesture !== session) setSession(undefined)
@@ -107,6 +163,8 @@ export function useSolidTools(
   if (!enabled || !faces || !ready) return
   return {
     mode: gesture?.pick.mode ?? mode,
+    multi: !!group,
+    room,
     controller: mount!.controller,
     viewport: mount!.viewport,
     faces,
@@ -116,7 +174,11 @@ export function useSolidTools(
     open: (request?: ToolRequest) =>
       setModal(request ? {faces, request} : undefined),
     start,
-    close: () => setSession(undefined),
+    close: (slide?: 'vertexSlide' | 'edgeSlide') => {
+      setSession(undefined)
+      if (slide && !group && faces.read()?.pinned)
+        setModal({faces, request: {group: 'meshEdit', initialOp: slide}})
+    },
   }
 }
 

@@ -1,10 +1,13 @@
-import {setTransformStatus} from '../viewportSettings'
+import {patchSettings, setTransformStatus} from '../viewportSettings'
 import {editNumber} from '../viewportKeymap'
 import React, {useLayoutEffect, useRef, useState} from 'react'
 import {createPortal} from 'react-dom'
-import {Vector2} from 'three'
+import {Vector2, Vector3} from 'three'
 import {operator} from './operators'
-import {toolSession, type ToolStatus} from './useToolPreview'
+import {previewSession, toolSession, type ToolStatus} from './useToolPreview'
+import {changeTogether} from './commands'
+import {groupEdits, type MeshGesture} from './multiEdit'
+import type {Solid} from './document'
 import {useT} from '@dreamerbird/studio/i18n'
 import {
   axes,
@@ -12,7 +15,6 @@ import {
   gestureBasis,
   constrainGesture,
   unit,
-  type Gesture,
   type GestureInput,
 } from './gesture'
 
@@ -22,12 +24,13 @@ export function GestureDialog({
   gesture: g,
   close,
 }: {
-  gesture: Gesture
-  close: () => void
+  gesture: MeshGesture
+  close: (slide?: 'edgeSlide' | 'vertexSlide') => void
 }) {
   const t = useT()
-  const {controller, tool, pivot, rect, revision} = g
+  const {controller, tool, pivot, rect} = g
   const dialog = useRef<HTMLDialogElement>(null)
+  const proportional = g.transform && g.settings.proportional
   const [input, set] = useState<GestureInput>({
     axis: g.axis,
     digits: '',
@@ -35,6 +38,7 @@ export function GestureDialog({
     snap: g.transform && g.settings.snap,
     fine: false,
     segments: 4,
+    radius: proportional ? g.settings.radius ?? 1 : undefined,
   })
   const [status, report] = useState<ToolStatus>('idle')
   const inputRef = useRef(input)
@@ -59,6 +63,19 @@ export function GestureDialog({
     })
   }, [g, tool, input, local, result.statusValue])
   const axis = input.axis
+  const radius =
+    input.radius &&
+    g.proj
+      .project(
+        g.center
+          .clone()
+          .add(
+            new Vector3(input.radius, 0, 0).applyMatrix3(
+              g.view.clone().invert(),
+            ),
+          ),
+      )
+      .distanceTo(pivot)
   const guides = axes
     .filter((a) => (input.plane ? a !== input.plane : a === axis))
     .map((a) => ({
@@ -71,23 +88,45 @@ export function GestureDialog({
   useLayoutEffect(() => {
     const el = dialog.current!
     const view = el.ownerDocument.defaultView!
+    const members = g.members ?? [g]
+    let slide: 'edgeSlide' | 'vertexSlide' | undefined
     const current = () =>
-      controller.revision() === revision &&
-      controller.linkStamp() === g.stamp &&
-      controller.object.sheet.sequence.position === g.time
-    const session = toolSession(
-      controller,
-      () => {
-        g.faces.stop()
-        if (current() && controller.isExact()) g.restore()
-        closeRef.current()
-      },
-      (next) => {
-        if (next === 'ready') g.faces.showPreviewEdges()
-        if (next === 'saving') g.faces.stop()
-        report(next)
-      },
-    )
+      members.every(
+        (m) =>
+          m.controller.revision() === m.revision &&
+          m.controller.linkStamp() === m.stamp &&
+          m.controller.object.sheet.sequence.position === m.time,
+      )
+    const finish = () => {
+      g.faces.stop()
+      if (members.every((m) => m.controller.isExact())) {
+        if (current()) g.restore()
+        else if (g.members) g.faces.toggle(g.pick.mode)
+      }
+      closeRef.current(slide)
+    }
+    const progress = (next: ToolStatus) => {
+      if (next === 'ready') g.faces.showPreviewEdges()
+      if (next === 'saving') g.faces.stop()
+      report(next)
+    }
+    const single = g.members
+      ? undefined
+      : toolSession(controller, finish, progress)
+    const session =
+      single ??
+      previewSession<Solid>(
+        current,
+        () => {
+          for (const m of members)
+            if (m.controller.revision() === m.revision) m.controller.cancel()
+        },
+        (solid, exact, active) =>
+          changeTogether(groupEdits(g, solid), exact, active),
+        finish,
+        progress,
+        true,
+      )
     const {cancel, commit: accept} = session
     function update(next: GestureInput) {
       if (session.frozen()) return
@@ -105,6 +144,14 @@ export function GestureDialog({
     const fixed = 'TJF'.includes(tool)
     function adjust(step: number) {
       const prev = inputRef.current
+      if (prev.radius !== undefined) {
+        const radius = Math.min(
+          10000,
+          Math.max(0.001, Number((prev.radius * 1.2 ** step).toPrecision(5))),
+        )
+        patchSettings(g.canvas, {radius})
+        update({...prev, radius})
+      }
       if (tool === 'B')
         update({
           ...prev,
@@ -125,7 +172,7 @@ export function GestureDialog({
         })
     }
     const wheel = (e: WheelEvent) => {
-      if (!'BEI'.includes(tool) || !e.deltaY) return
+      if ((!proportional && !'BEI'.includes(tool)) || !e.deltaY) return
       e.preventDefault()
       adjust(-Math.sign(e.deltaY))
     }
@@ -160,7 +207,17 @@ export function GestureDialog({
       e.preventDefault()
       if (e.key === 'Escape') cancel()
       else if (e.key === 'Enter') accept()
-      else if (fixed) return
+      else if (
+        name === 'G' &&
+        tool === 'G' &&
+        !g.members &&
+        !e.repeat &&
+        !session.frozen() &&
+        g.pick.mode !== 'face'
+      ) {
+        slide = g.pick.mode === 'edge' ? 'edgeSlide' : 'vertexSlide'
+        cancel()
+      } else if (fixed) return
       else if (name === 'ARROWUP' || name === 'ARROWDOWN')
         adjust(name === 'ARROWUP' ? 1 : -1)
       else if (constraint && constrained) {
@@ -214,7 +271,16 @@ export function GestureDialog({
     const blur = (e: Event) => {
       if (e.target === view) cancel()
     }
-    const unsubscribe = controller.subscribe(session.check)
+    const unsubscribers = members.map((m) =>
+      m.controller.subscribe(() => {
+        if (single) single.check()
+        else if (
+          !session.frozen() &&
+          (!current() || m.controller.read().status !== 'ready')
+        )
+          cancel()
+      }),
+    )
     el.showModal()
     el.focus()
     view.addEventListener('keydown', key, true)
@@ -229,7 +295,7 @@ export function GestureDialog({
     if (fixed || tool === 'K' || tool === 'L') update(inputRef.current)
     return () => {
       if (g.transform) setTransformStatus(g.canvas, null)
-      unsubscribe()
+      unsubscribers.forEach((off) => off())
       session.dispose()
       view.removeEventListener('keydown', key, true)
       view.removeEventListener('keyup', release, true)
@@ -242,7 +308,7 @@ export function GestureDialog({
       el.removeEventListener('cancel', cancel)
       el.close()
     }
-  }, [g, controller, revision, rect, tool, constrained])
+  }, [g, controller, rect, tool, constrained, proportional])
   return createPortal(
     <dialog
       className="cs-sketch cs-gesture"
@@ -278,6 +344,16 @@ export function GestureDialog({
           stroke="#fff"
           strokeDasharray="5 4"
         />
+        {radius !== undefined && Number.isFinite(radius) && (
+          <circle
+            cx={pivot.x}
+            cy={pivot.y}
+            r={radius}
+            stroke="#d8e8ff"
+            fill="none"
+            strokeDasharray="4 3"
+          />
+        )}
         <circle cx={pivot.x} cy={pivot.y} r={4} stroke="white" fill="#1b2629" />
         {result.target && (
           <circle
@@ -312,23 +388,27 @@ export function GestureDialog({
             </span>
           )}
           <output>{result.value}</output>
-          {'BEI'.includes(tool) && (
+          {(proportional || 'BEI'.includes(tool)) && (
             <>
               <span>
                 {t(
                   'pg.modeling.' +
-                    (tool === 'B'
-                      ? 'segments'
-                      : tool === 'E'
-                        ? 'inset'
-                        : 'raise'),
+                    (proportional
+                      ? 'proportional'
+                      : tool === 'B'
+                        ? 'segments'
+                        : tool === 'E'
+                          ? 'inset'
+                          : 'raise'),
                 )}
               </span>
               <button data-action="less" aria-label="− ↓">
                 −
               </button>
               <output>
-                {tool === 'B' ? input.segments : (input.companion ?? 0) + ' m'}
+                {tool === 'B'
+                  ? input.segments
+                  : (input.radius ?? input.companion ?? 0) + ' m'}
               </output>
               <button data-action="more" aria-label="+ ↑">
                 +

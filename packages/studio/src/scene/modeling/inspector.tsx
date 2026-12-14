@@ -583,7 +583,8 @@ export function SolidInspector({
           if (
             step?.kind === 'operation' ||
             step?.kind === 'constraint' ||
-            step?.kind === 'facePaint'
+            step?.kind === 'facePaint' ||
+            step?.kind === 'meshEdit'
           ) {
             setTool(adjustment(step))
           } else setDirect({modifier})

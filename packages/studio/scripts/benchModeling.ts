@@ -101,7 +101,45 @@ const rounded = appendEffect(box, {
   radius: 0.1,
   segments: 8,
 })
+const openBox = appendEffect(box, {
+  kind: 'meshEdit',
+  op: 'deleteFaces',
+  anchors: front,
+  parts: [4],
+})
 const operations = {
+  openSurfaceSlide: measure(initialSize, (i) =>
+    appendEffect(openBox, {
+      kind: 'meshEdit',
+      op: 'vertexSlide',
+      anchors: front.slice(0, 3),
+      amount: 0.1 + i * 0.002,
+    }),
+  ),
+  knife: measure(initialSize, (i) =>
+    appendEffect(box, {
+      kind: 'meshEdit',
+      op: 'knife',
+      anchors: [-0.5, 0.25, 0.5, 0.1, 0.5 + i * 0.001, 0.5, 0.5, 0.65, 0.5],
+    }),
+  ),
+  proportionalMove: measure(initialSize, (i) =>
+    appendEffect(box, {
+      kind: 'move',
+      anchors: front.slice(0, 3),
+      delta: [0, 0.1, 0],
+      radius: 1.2 + i * 0.002,
+    }),
+  ),
+  localSubdivision: measure(initialSize, (i) =>
+    appendEffect(box, {
+      kind: 'meshEdit',
+      op: 'subdivideEdges',
+      anchors: front,
+      amount: 1 + ((i + 16) % 8),
+    }),
+  ),
+
   rotateSelection: measure(initialSize, (i) =>
     appendEffect(box, {
       kind: 'rotate',

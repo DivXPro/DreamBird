@@ -1,4 +1,4 @@
-//! ABI 17. The worker reserves input by point count and copies one packed
+//! ABI 18. The worker reserves input by point count and copies one packed
 //! result before release. No host-provided pointers, no borrowed JS buffers.
 use modeling_core::{
     bevel::{beveled_box, beveled_profile},
@@ -22,7 +22,7 @@ thread_local! {
 }
 #[no_mangle]
 pub extern "C" fn abi_version() -> u32 {
-    17
+    18
 }
 #[no_mangle]
 pub extern "C" fn packet_bytes() -> usize {

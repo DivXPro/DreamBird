@@ -1,3 +1,4 @@
+import type {ITransactionAPI} from '@dreamerbird/core/types/public'
 import {hasLinks, type ResolveLinks} from './topology'
 import {getStudioSync, privateAPI, type ISheetObject} from '@dreamerbird/core'
 import {getProjectUserEditing} from '../../runtime'
@@ -78,6 +79,56 @@ function authoredEdit(previous: Solid, next: Solid): LastEdit | undefined {
       JSON.stringify(shape.points) !== JSON.stringify(before.points))
   )
     return {kind: 'base', id: 'base'}
+}
+
+type PreparedEdit = {
+  current: () => boolean
+  write: (api: ITransactionAPI) => void
+  rollback: () => void
+  finish: () => void
+}
+
+// No preview packet or history entry is published until every participant's
+// worker reply has arrived and its revision, permissions and links still match.
+export async function changeTogether(
+  edits: {controller: SolidController; revision: string; solid: Solid}[],
+  exact: boolean,
+  current: () => boolean,
+) {
+  const studio = getStudioSync()
+  if (!studio || !edits.length || !current()) return false
+  const prepared: PreparedEdit[] = []
+  let ok = false
+  try {
+    const results = await Promise.all(
+      edits.map(({controller, solid, revision}) =>
+        controller.change(solid, exact, revision, undefined, true, (stage) =>
+          prepared.push(stage),
+        ),
+      ),
+    )
+    if (
+      !results.every(Boolean) ||
+      !current() ||
+      !prepared.every((p) => p.current())
+    )
+      return false
+    if (exact && prepared.length) {
+      try {
+        studio.transaction((api) => prepared.forEach((p) => p.write(api)))
+      } catch {
+        prepared.forEach((p) => p.rollback())
+        return false
+      }
+    }
+    ok = true
+    prepared.forEach((p) => p.finish())
+    return true
+  } finally {
+    if (!ok && current())
+      for (const {controller, revision} of edits)
+        if (controller.revision() === revision) controller.cancel()
+  }
 }
 
 export function bindSolid(
@@ -333,6 +384,7 @@ export function bindSolid(
     expected?: string,
     agentGuard?: () => void,
     retainValidPreview = false,
+    stage?: (edit: PreparedEdit) => void,
   ): Promise<boolean> {
     const studio = getStudioSync()
     if (
@@ -383,7 +435,7 @@ export function bindSolid(
       }
     }
     preview = true
-    if (exact || !retainValidPreview)
+    if (!stage && (exact || !retainValidPreview))
       publish({size, shape, status: exact ? 'saving' : 'ready'})
     let evaluating = false
     try {
@@ -401,57 +453,74 @@ export function bindSolid(
         cancel()
         return false
       }
-      if (
-        !allowed() ||
-        keyOf(obj.value) !== baseline ||
-        (!agentGuard && !studio.selection.includes(obj)) ||
-        obj.sheet.sequence.position !== at ||
-        (exact && !writable(size, !!agentGuard))
-      ) {
+      const current = () =>
+        ticket === generation &&
+        allowed() &&
+        sourceCurrent() &&
+        keyOf(obj.value) === baseline &&
+        (agentGuard || studio.selection.includes(obj)) &&
+        obj.sheet.sequence.position === at &&
+        (!exact || writable(size, !!agentGuard))
+      const linksCurrent = () =>
+        !exact || !links?.stamp || resolve?.(shape, false).stamp === links.stamp
+      if (!current()) {
         cancel()
         return false
       }
-      if (
-        exact &&
-        links?.stamp &&
-        resolve?.(shape, false).stamp !== links.stamp
-      ) {
+      if (!linksCurrent()) {
         cancel(true, true)
         return false
       }
+      const previous = baseline
+      const write = ({set}: ITransactionAPI) => {
+        baseline = nextKey
+        if (document !== before.modelingDocument)
+          set(obj.props.modelingDocument, document)
+        for (const field of dimensions) {
+          if (size[field] !== before.modelingParams[field])
+            set(obj.props.modelingParams[field], size[field])
+        }
+      }
+      const rollback = () => {
+        baseline = previous
+      }
+      const finish = () => {
+        if (exact) {
+          baselineDocument = document
+          committedMissing = !!links?.missing
+          resolvedStamp = links?.stamp ?? ''
+          rejectedStamp = undefined
+          const edit =
+            committed && !agentGuard && authoredEdit(committed, {shape, size})
+          lastEdit = edit ? {edit, time: at, stamp: resolvedStamp} : undefined
+          committed = {mesh: packet, shape, size}
+          beforeInspection = undefined
+          previewSource = undefined
+          preview = false
+        }
+        if (exact || retainValidPreview)
+          publish({shape, size, status: 'ready', missingTool: links?.missing})
+        apply(packet)
+      }
+      if (stage) {
+        stage({
+          current: () => current() && linksCurrent(),
+          write,
+          rollback,
+          finish,
+        })
+        return true
+      }
       if (exact) {
         agentGuard?.()
-        const previous = baseline
-        baseline = nextKey
         try {
-          studio.transaction(({set}) => {
-            if (document !== before.modelingDocument)
-              set(obj.props.modelingDocument, document)
-            for (const field of dimensions) {
-              if (size[field] !== before.modelingParams[field])
-                set(obj.props.modelingParams[field], size[field])
-            }
-          })
+          studio.transaction(write)
         } catch (error) {
-          baseline = previous
+          rollback()
           throw error
         }
-        baselineDocument = document
-        committedMissing = !!links?.missing
-        resolvedStamp = links?.stamp ?? ''
-        rejectedStamp = undefined
-        const edit =
-          committed && !agentGuard && authoredEdit(committed, {shape, size})
-        lastEdit = edit ? {edit, time: at, stamp: resolvedStamp} : undefined
-        committed = {mesh: packet, shape, size}
-        beforeInspection = undefined
-        previewSource = undefined
-        preview = false
-        publish({shape, size, status: 'ready', missingTool: links?.missing})
       }
-      if (!exact && retainValidPreview)
-        publish({shape, size, status: 'ready', missingTool: links?.missing})
-      apply(packet)
+      finish()
       return true
     } catch (error) {
       if (ticket !== generation) return false

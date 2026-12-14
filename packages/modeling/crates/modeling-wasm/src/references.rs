@@ -116,9 +116,11 @@ impl Origins {
             11 => "mirror",
             12 => "linearArray",
             13 => "radialArray",
-            3 => "move",
-            23 => "rotate",
-            24 => "scale",
+            3 | 43 => "move",
+            23 | 44 => "rotate",
+            24 | 45 => "scale",
+            40 => "vertexSlide",
+            41 => "edgeSlide",
             _ => return Self::default(),
         };
         let mut entries = Vec::new();
@@ -140,6 +142,17 @@ impl Origins {
             }
         }
         Self::collect(entries, view)
+    }
+
+    // Retain unambiguous surviving vertices. Never infer a new construction
+    // point from nearest coordinates after a topology change.
+    pub fn retained(&self, after: &Mesh, id: u32, op: u32) -> Self {
+        Self::collect(
+            self.0
+                .iter()
+                .map(|(&p, name)| (p, format!("{name}/op{id}:mesh:{op}"))),
+            after,
+        )
     }
 
     pub fn split(&self, before: &Mesh, after: &Mesh, id: u32, tool: &[Point]) -> Self {

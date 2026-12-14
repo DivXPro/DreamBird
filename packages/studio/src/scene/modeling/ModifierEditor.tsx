@@ -645,6 +645,20 @@ export function ModifierEditor({
         num('offset', label('offset'), draft.offset, (offset) =>
           set({...draft, offset}),
         )}
+      {(draft.kind === 'rotate' ||
+        draft.kind === 'move' ||
+        draft.kind === 'scale') &&
+        draft.radius !== undefined &&
+        num(
+          'radius',
+          label('proportional') + ' · ' + label('radius'),
+          draft.radius,
+          (radius) => set({...draft, radius}),
+          'm',
+          0.01,
+          0.001,
+          10000,
+        )}
       {draft.kind === 'move' && (
         <div style={line}>
           {triple(draft.delta, 0, (delta) => set({...draft, delta}))}m

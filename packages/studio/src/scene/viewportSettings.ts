@@ -6,6 +6,8 @@ export type ViewportSettings = {
   orientation: 'global' | 'local'
   snap: boolean
   snapTarget: 'increment' | 'vertex' | 'edge' | 'face'
+  proportional?: boolean
+  radius?: number
   step: number
 }
 
@@ -47,6 +49,8 @@ function workspace() {
       snap: false,
       snapTarget: 'increment',
       step: 0.1,
+      proportional: false,
+      radius: 1,
     }),
     status: channel<TransformStatus | null>(null),
   }
@@ -80,6 +84,8 @@ export function patchSettings(
   if (
     !next.cursor.every(Number.isFinite) ||
     !Number.isFinite(next.step) ||
+    (next.radius !== undefined &&
+      !(next.radius >= 0.001 && next.radius <= 10000)) ||
     next.step < 0.001
   )
     return

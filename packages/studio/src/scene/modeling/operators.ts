@@ -9,6 +9,7 @@ import {
   patternKinds,
   type BooleanOp,
   type Effect,
+  type MeshEditOp,
   type Shape,
 } from './document'
 import {primitiveKinds, type PrimitiveKind} from './primitiveModel'
@@ -28,7 +29,7 @@ export const meshOperators = {
   I: {id: 'mesh.inset', label: 'inset', chord: 'I'},
   V: {id: 'mesh.chamfer', label: 'edgeBevel'},
   L: {id: 'mesh.loopcut', label: 'loopCut', chord: 'Ctrl+R'},
-  K: {id: 'mesh.plane_cut', label: 'planeCut', chord: 'K'},
+  K: {id: 'mesh.plane_cut', label: 'planeCut', chord: 'Shift+K'},
   B: {id: 'mesh.bevel', label: 'fillet', chord: 'Ctrl+B'},
   H: {id: 'mesh.shell', label: 'shell'},
   T: {id: 'mesh.subdivide', label: 'split'},
@@ -84,10 +85,20 @@ export const constraintModes = [
   'max',
 ] as const
 export type Create = (kind: CreationTool, initialKind?: PrimitiveKind) => void
-export type Action = Descriptor & {run: () => void; gesture?: Tool}
+export type Action = Descriptor & {
+  run: () => void
+  gesture?: Tool
+  active?: boolean
+}
 export type Label = (key: string) => string
 
 export type ToolRequest =
+  | {group: 'knife'}
+  | {
+      group: 'meshEdit'
+      initialOp: MeshEditOp
+      edit?: Extract<Effect, {kind: 'meshEdit'}>
+    }
   | {
       group: 'profile'
       initialOp?: DrawTool
@@ -113,6 +124,8 @@ export type ToolRequest =
 
 export function adjustment(edit: Effect): ToolRequest | undefined {
   if (!edit.enabled) return
+  if (edit.kind === 'meshEdit' && edit.amount !== undefined)
+    return {group: 'meshEdit', initialOp: edit.op, edit}
   if (edit.kind === 'operation')
     return {group: operationGroup(edit.op) ?? 'recipe', edit}
   if (edit.kind === 'recipe') return {group: 'recipe', edit}
@@ -151,6 +164,34 @@ export function selectMode(faces: FaceSelection, next?: Mode) {
 
 export function selectionActions(label: Label, faces: FaceSelection): Action[] {
   const editing = !!faces.read()
+  const actions: Action[] = []
+  if (editing) {
+    const add = (
+      op: 'all' | 'none' | 'invert' | 'loop' | 'ring',
+      name: string,
+      chord?: string,
+    ) =>
+      actions.push({
+        id: 'select.' + op,
+        label: label(name),
+        chord,
+        run: () => faces.select(op),
+      })
+    add('all', 'selectAll', 'A')
+    add('none', 'deselectAll', 'Alt+A')
+    add('invert', 'invertSelection', 'Ctrl+I')
+    if (faces.read()?.mode === 'edge') {
+      add('loop', 'edgeLoop')
+      add('ring', 'edgeRing')
+    }
+    actions.push({
+      id: 'select.xray',
+      label: label('xray'),
+      active: faces.read()?.xray,
+      chord: 'Alt+Z',
+      run: () => faces.toggleXray(),
+    })
+  }
   return [
     {
       id: editing ? 'object.exit' : 'object.edit',
@@ -158,6 +199,7 @@ export function selectionActions(label: Label, faces: FaceSelection): Action[] {
       chord: 'Tab',
       run: () => selectMode(faces, editing ? undefined : 'face'),
     },
+    ...actions,
     ...selectionModes.map((mode, index) => ({
       id: 'select.' + mode,
       label: label(mode),
@@ -219,6 +261,43 @@ export function toolActions(
     group: 'geometry',
   })
   if (!hasRoom(shape)) return actions
+  if (pick) {
+    actions.push({
+      id: 'mesh.knife',
+      label: label('knife'),
+      chord: 'K',
+      run: () => open({group: 'knife'}),
+    })
+    const edit = (initialOp: MeshEditOp, chord?: string) =>
+      actions.push({
+        id: 'mesh.' + initialOp,
+        label: label(initialOp),
+        chord,
+        run: () => open({group: 'meshEdit', initialOp}),
+      })
+    if (pick.pinned && pick.anchors?.length) {
+      if (pick.mode === 'face') {
+        if (pick.count! <= 64) {
+          edit('deleteFaces', 'X')
+          if (pick.count! >= 2) edit('dissolveFaces', 'Ctrl+X')
+        }
+      } else {
+        if (pick.mode === 'edge') {
+          edit('deleteEdges', 'X')
+          edit('dissolveEdges', 'Ctrl+X')
+          edit('subdivideEdges')
+          edit('edgeSlide')
+        } else {
+          edit('deleteVertices', 'X')
+          edit('dissolveVertices', 'Ctrl+X')
+          edit('vertexSlide', 'Shift+V')
+        }
+        edit('fill', 'F')
+        edit('gridFill')
+        if (pick.anchors.length >= 6) edit('mergeDistance')
+      }
+    }
+  }
   for (const group of groupTools)
     add('tools.' + group, label('recipeGroup.' + group), {group})
   for (const op of [...solidTools, ...deformTools])

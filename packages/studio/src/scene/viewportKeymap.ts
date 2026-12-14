@@ -4,7 +4,7 @@ export function viewportChord(event: KeyboardEvent) {
   if (
     event.defaultPrevented ||
     event.isComposing ||
-    event.altKey ||
+    (event.altKey && !['KeyZ', 'KeyA'].includes(event.code)) ||
     event.metaKey ||
     event
       .composedPath()
@@ -19,7 +19,12 @@ export function viewportChord(event: KeyboardEvent) {
   )
     return
   const key = event.code.replace(/^(Key|Digit)/, '')
-  return (event.ctrlKey ? 'Ctrl+' : '') + (event.shiftKey ? 'Shift+' : '') + key
+  return (
+    (event.altKey ? 'Alt+' : '') +
+    (event.ctrlKey ? 'Ctrl+' : '') +
+    (event.shiftKey ? 'Shift+' : '') +
+    key
+  )
 }
 
 // The same command IDs and keys drive the mesh palette and the

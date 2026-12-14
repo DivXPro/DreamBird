@@ -219,8 +219,18 @@ pub fn output(mesh: &PolyMesh) -> Result<(Mesh, Vec<[f32; 3]>), String> {
 // A patch with holes is represented by several polygons. Preserve its single
 // picking ID and exclude the triangulation edges inside that region.
 pub(super) fn project(mesh: &PolyMesh, roles: &[u32]) -> Result<(Mesh, Vec<[f32; 3]>), String> {
+    project_mesh(mesh, roles, false)
+}
+
+// Only an already validated editing surface can retain an open boundary
+// when re-projecting its corner attributes. Generated solids stay strict.
+pub(super) fn project_mesh(
+    mesh: &PolyMesh,
+    roles: &[u32],
+    surface: bool,
+) -> Result<(Mesh, Vec<[f32; 3]>), String> {
     debug_assert_eq!(mesh.faces.len(), roles.len());
-    if !(4..=MAX_TRIANGLES).contains(&mesh.faces.len()) || mesh.verts.len() > MAX_TRIANGLES * 3 {
+    if !(1..=MAX_TRIANGLES).contains(&mesh.faces.len()) || mesh.verts.len() > MAX_TRIANGLES * 3 {
         return Err("Invalid Sculta mesh size".into());
     }
     let mut count = 0;
@@ -294,11 +304,14 @@ pub(super) fn project(mesh: &PolyMesh, roles: &[u32]) -> Result<(Mesh, Vec<[f32;
             result.uv.push(uv);
             colors.push([r, g, b].map(linear));
             let j = (i + 1) % n;
-            if seen
-                .insert(edge_key(vertex[v], vertex[face.verts[j]]), roles[fi])
-                .is_some_and(|other| other != roles[fi])
-            {
-                result.edges.push([first + i as u32, first + j as u32]);
+            let key = edge_key(vertex[v], vertex[face.verts[j]]);
+            let pair = [first + i as u32, first + j as u32];
+            if let Some((other, _)) = seen.remove(&key) {
+                if other != roles[fi] {
+                    result.edges.push(pair);
+                }
+            } else {
+                seen.insert(key, (roles[fi], pair));
             }
         }
         let tris = mesh.triangulate_face_corners(fi);
@@ -316,7 +329,22 @@ pub(super) fn project(mesh: &PolyMesh, roles: &[u32]) -> Result<(Mesh, Vec<[f32;
             result.faces.push(roles[fi]);
         }
     }
-    validate_closed(&rendered)?;
+    if surface && !seen.is_empty() {
+        let mut soup = result
+            .indices
+            .iter()
+            .flatten()
+            .map(|&v| result.positions[v as usize].map(f64::from))
+            .collect::<Vec<_>>();
+        if !modeling_core::topology::valid_surface(&mut soup) {
+            return Err("Invalid editing surface".into());
+        }
+        result
+            .edges
+            .extend(seen.into_values().map(|(_, pair)| pair));
+    } else {
+        validate_closed(&rendered)?;
+    }
     Ok((result, colors))
 }
 

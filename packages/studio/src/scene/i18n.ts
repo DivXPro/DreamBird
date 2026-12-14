@@ -22,6 +22,7 @@ import {cameraLocales} from './i18nLocales'
 import {modelNameMessages} from './i18nLocales/modelNames'
 import {pathMessages} from './i18nLocales/paths'
 import {pickerMessages} from './i18nLocales/pickers'
+import {meshEditMessages} from './i18nLocales/meshEdit'
 import {viewportMessages} from './i18nLocales/viewport'
 
 export const en: Messages = {
@@ -1096,6 +1097,8 @@ export function registerSceneMessages(): void {
   for (const [locale, messages] of Object.entries(pickerMessages)) {
     registerMessages(locale, messages)
   }
+  for (const [locale, messages] of Object.entries(meshEditMessages))
+    registerMessages(locale, messages)
   for (const [locale, messages] of Object.entries(viewportMessages)) {
     registerMessages(locale, messages)
   }

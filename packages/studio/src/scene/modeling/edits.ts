@@ -3,6 +3,7 @@ import type {Constraint} from './topology'
 import {hashString} from '../assetLibrary/hash'
 import {
   decode,
+  faceEdit,
   dimensions,
   encode,
   maxEffects,
@@ -48,6 +49,7 @@ export const supportedModifiers = [
   'planeCut',
   'faceDetail',
   'facePaint',
+  'meshEdit',
   'edgeBevel',
   'bevelEdges',
   'loopCut',
@@ -269,6 +271,7 @@ const paramFields = [
   'spacing',
   'count',
   'radius',
+  'amount',
   'step',
   'path',
   'segments',
@@ -480,11 +483,16 @@ function applyOne(
       check(
         !('parts' in op) ||
           item.kind === 'faceDetail' ||
-          item.kind === 'facePaint',
+          item.kind === 'facePaint' ||
+          (item.kind === 'meshEdit' && faceEdit(item.op)),
         'parts',
         id,
       )
-      if (item.kind === 'facePaint') check('parts' in op, 'parts', id)
+      if (
+        item.kind === 'facePaint' ||
+        (item.kind === 'meshEdit' && faceEdit(item.op))
+      )
+        check('parts' in op, 'parts', id)
       check(!('firstSize' in op) || item.kind === 'bridge', 'firstSize', id)
       const {op: action, ...selection} = op
       const changed = {...item}
@@ -530,6 +538,7 @@ export function* editSteps(
         if (
           item &&
           'anchors' in item &&
+          !(item.kind === 'meshEdit' && item.op === 'knife') &&
           !('selector' in item && item.selector)
         ) {
           const frame = yield {

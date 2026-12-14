@@ -23,6 +23,7 @@ pub(super) fn apply(
     }
     let cutter = poly::input(tool, &vec![0; tool.len() / 3])?;
     // Open meshes are legal for import and repair, never for a CSG operand.
+    poly::validate_closed(base)?;
     poly::validate_closed(&cutter)?;
     let id = base
         .faces

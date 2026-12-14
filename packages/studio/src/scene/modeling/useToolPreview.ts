@@ -21,10 +21,40 @@ export function toolSession(
     controller.revision() === revision &&
     controller.linkStamp() === stamp &&
     controller.object.sheet.sequence.position === time
+  const session = previewSession<Solid>(
+    current,
+    () => {
+      if (controller.revision() === revision) controller.cancel()
+    },
+    (next, exact) =>
+      exact
+        ? controller.change(next, true, revision)
+        : controller.previewEdit(next, revision),
+    close,
+    report,
+  )
+  function check() {
+    if (
+      !current() ||
+      ['failed', 'unsupported', 'loading'].includes(controller.read().status)
+    )
+      session.cancel()
+  }
+  return {initial, revision, check, ...session}
+}
+
+export function previewSession<T>(
+  current: () => boolean,
+  rollback: () => void,
+  change: (next: T, exact: boolean, active: () => boolean) => Promise<boolean>,
+  close: () => void,
+  report: (status: ToolStatus) => void,
+  cancelSaving = false,
+) {
   let frame = 0,
     serial = 0
   let status: ToolStatus = 'idle'
-  let latest: Solid | undefined
+  let latest: T | undefined
   let confirming = false,
     ended = false
   function set(next: ToolStatus) {
@@ -45,24 +75,12 @@ export function toolSession(
     ended = true
     serial++
     cancelAnimationFrame(frame)
-    if (
-      controller.revision() === revision &&
-      status !== 'idle' &&
-      status !== 'saving'
-    )
-      controller.cancel()
+    if (status !== 'idle' && (status !== 'saving' || cancelSaving)) rollback()
   }
   function cancel() {
     if (ended) return
     dispose()
     close()
-  }
-  function check() {
-    if (
-      !current() ||
-      ['failed', 'unsupported', 'loading'].includes(controller.read().status)
-    )
-      cancel()
   }
   function commit() {
     if (ended || !latest || status === 'saving') return
@@ -83,16 +101,16 @@ export function toolSession(
       ended = true
       close()
     }
-    void controller.change(latest, true, revision).then(done, () => done(false))
+    void change(latest, true, () => !ended).then(done, () => done(false))
   }
-  function preview(next: Solid | undefined) {
+  function preview(next: T | undefined) {
     if (ended || status === 'saving' || confirming) return
     if (!current()) return cancel()
     cancelAnimationFrame(frame)
     const ticket = ++serial
     latest = next
     if (!next) {
-      controller.cancel()
+      rollback()
       set('invalid')
       return
     }
@@ -106,16 +124,16 @@ export function toolSession(
         if (confirming && ok) commit()
         else confirming = false
       }
-      void controller.previewEdit(next, revision).then(done, () => done(false))
+      void change(next, false, () => !ended && ticket === serial).then(
+        done,
+        () => done(false),
+      )
     })
   }
   return {
-    initial,
-    revision,
     preview,
     commit,
     cancel,
-    check,
     dispose,
     activate,
     frozen: () => ended || confirming || status === 'saving',

@@ -16,12 +16,15 @@ export function validReference(key: string, maxDepth: number): boolean {
       kind === 'rotate' ||
       kind === 'scale' ||
       kind === 'move' ||
+      kind === 'vertexSlide' ||
+      kind === 'edgeSlide' ||
       kind === 'split' ||
       kind === 'mid'
     )
       return !args.length
     if (!args.every((x) => /^(0|[1-9][0-9]{0,3})$/.test(x))) return false
     const [index, levels, slot] = args.map(Number)
+    if (kind === 'mesh') return args.length === 1 && index >= 30 && index <= 39
     if (kind === 'loft')
       return (
         i === 0 &&

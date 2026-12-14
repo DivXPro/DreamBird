@@ -4,7 +4,13 @@ import {semanticSelection} from './semantics'
 import React, {useLayoutEffect, useState} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
 import {DetailPanelButton as Button} from '../../runtime'
-import {modifierStack, modifyStack, type Solid} from './document'
+import {
+  faceEdit,
+  edgeEdit,
+  modifierStack,
+  modifyStack,
+  type Solid,
+} from './document'
 import {applyEdits} from './edits'
 import type {SolidController} from './commands'
 import type {FaceSelection} from './selection'
@@ -26,6 +32,8 @@ export function atStep(original: Solid, id: string, before: boolean): Solid {
 }
 function modeFor(step: Step): Mode {
   switch (step.kind) {
+    case 'meshEdit':
+      return faceEdit(step.op) ? 'face' : edgeEdit(step.op) ? 'edge' : 'vertex'
     case 'facePaint':
     case 'faceDetail':
     case 'bridge':
@@ -68,6 +76,7 @@ export function reselected(
     ...(selector ? {selector} : {}),
     ...(step.kind === 'bridge' ? {firstSize: parts[0].length / 3} : {}),
     ...(step.kind === 'facePaint' ||
+    (step.kind === 'meshEdit' && faceEdit(step.op)) ||
     (step.kind === 'faceDetail' && parts.length > 1)
       ? {parts: parts.map((a) => a.length / 3)}
       : {}),

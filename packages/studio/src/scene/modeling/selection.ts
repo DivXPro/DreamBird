@@ -1,5 +1,7 @@
 import {anchorsAt, type Mode} from './topology'
 import {
+  DoubleSide,
+  FrontSide,
   BufferGeometry,
   Float32BufferAttribute,
   Mesh,
@@ -20,12 +22,14 @@ import {
   type Feature,
 } from './featurePicking'
 import {topologyOf} from './mesh'
+import type {EdgeSelection} from './edgeSelection'
 
 // A pick is valid only on this mesh and this topology epoch. Draw all triangles
 // of the picked face, including disjoint patches around an opening.
 export function faceSelection(mesh: Mesh, invalidate: () => void) {
   let state: {
     mode: Mode
+    xray: boolean
     anchors?: number[]
     count?: number
     parts?: number[][]
@@ -36,6 +40,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     normal?: [number, number, number]
     localX?: number
   } | null = null
+  let xray = false
   const items = new Map<string, Feature>()
   let layer: ReturnType<typeof featureLayer>
   let clear: (() => void) | undefined
@@ -57,12 +62,8 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
   }
   function hit(event?: Intersection, pin = false, additive = false) {
     if (!state || (!pin && state.pinned)) return
-    const geometry = mesh.geometry,
-      topology = topologyOf(geometry)
-    if (!topology || topology.epoch !== state.epoch) {
-      stop()
-      return
-    }
+    const topology = currentTopology()
+    if (!topology) return
     const role =
       event?.object === mesh && event.faceIndex != null
         ? topology.triangleToFace[event.faceIndex]
@@ -105,6 +106,26 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     }
     refresh(true)
   }
+  function currentTopology() {
+    if (!state) return
+    const topology = topologyOf(mesh.geometry)
+    if (topology?.epoch === state.epoch) return topology
+    stop()
+  }
+  function select(action: 'all' | 'none' | 'invert' | EdgeSelection) {
+    if (!state || !currentTopology()) return false
+    if (action === 'none') {
+      apply([], 'replace')
+      return true
+    }
+    layer ??= featureLayer(mesh, state.mode)
+    if (!layer) return false
+    if (action === 'loop' || action === 'ring') {
+      if (state.mode !== 'edge' || !items.size) return false
+      apply(layer.extend(Array.from(items.values()).at(-1)!, action), 'replace')
+    } else apply(layer.all(), action === 'invert' ? 'toggle' : 'replace')
+    return true
+  }
   function pick(
     gl: WebGLRenderer,
     scene: Scene,
@@ -112,18 +133,19 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     rect: BoxSelectRect,
     action: BoxSelectMode | 'toggle',
     radius?: number,
+    extend?: EdgeSelection,
   ) {
-    if (!state || (radius !== undefined && state.mode === 'face')) return false
-    if (topologyOf(mesh.geometry)?.epoch !== state.epoch) {
-      stop()
+    if (!state || !currentTopology() || (extend && state.mode !== 'edge'))
       return false
-    }
     layer ??= featureLayer(mesh, state.mode)
     if (!layer) return false
-    const features = layer.pick(gl, scene, camera, rect, radius)
+    const features = layer.pick(gl, scene, camera, rect, radius, xray)
     // Let the surface raycast handle clicks farther from a point or edge.
     if (radius !== undefined && !features.length) return false
-    apply(features, action)
+    apply(
+      extend && features.length ? layer.extend(features[0], extend) : features,
+      action,
+    )
     return true
   }
   function refresh(pin: boolean, role?: number, anchors?: number[]) {
@@ -144,6 +166,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     }
     set({
       epoch: state.epoch,
+      xray,
       mode,
       pinned: !!active,
       count: selected.length,
@@ -219,6 +242,8 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
               }),
             )
     if (mode !== 'face') highlight.material.onBeforeCompile = biasEditDepth
+    highlight.material.depthTest = !xray
+    if (mode === 'face') highlight.material.side = xray ? DoubleSide : FrontSide
     highlight.renderOrder = 1
     highlight.raycast = () => {}
     const remove = registerEditorOnly(highlight)
@@ -236,7 +261,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     const current = topologyOf(mesh.geometry)
     if (!current) return
     // Make flat loop cuts and insets visible in edit mode. Use only
-    // authored edges, never triangle diagonals or hidden back edges.
+    // authored edges, never triangle diagonals.
     const attr = mesh.geometry.getAttribute('position')
     const positions = new Float32Array(current.edgeEndpoints.length * 3)
     current.edgeEndpoints.forEach((v, i) => {
@@ -250,7 +275,8 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
         new Float32BufferAttribute(positions, 3),
       ),
       new LineBasicMaterial({
-        color: 0x203746,
+        color: xray ? 0x3f87bc : 0x203746,
+        depthTest: !xray,
         transparent: true,
         opacity: 0.82,
         depthWrite: false,
@@ -269,6 +295,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
             lines.geometry,
             new PointsMaterial({
               color: 0x122531,
+              depthTest: !xray,
               size: 6,
               sizeAttenuation: false,
               depthWrite: false,
@@ -313,13 +340,23 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     },
     hit,
     pick,
+    select,
+    toggleXray(enabled = !xray) {
+      if (!state || !currentTopology()) return false
+      if (enabled === xray) return true
+      xray = enabled
+      clearEdges?.()
+      showEdges(state.mode)
+      refresh(true)
+      return true
+    },
     stop,
     toggle(mode: Mode = 'face') {
       const active = state?.mode
       stop()
       if (active === mode) return
       const epoch = showEdges(mode)
-      if (epoch !== undefined) set({mode, epoch, pinned: false})
+      if (epoch !== undefined) set({mode, epoch, xray, pinned: false})
     },
     showPreviewEdges() {
       stop()

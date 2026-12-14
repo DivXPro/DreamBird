@@ -76,6 +76,18 @@ fn frame(data: &[V], mode: usize) -> Option<(&[V], Mat3, Vec<Vec3>)> {
 }
 
 pub(super) fn transform(input: &mut [V], labels: &[usize], tool: &[V], op: u32) -> Option<Mesh> {
+    let closed = super::boundary::Surface::new(input)?.is_closed();
+    let (op, tool, radius) = if (43..=45).contains(&op) {
+        let (&[r, 0., 0.], args) = tool.split_last()? else {
+            return None;
+        };
+        if !(0.001..=10000.).contains(&r) {
+            return None;
+        }
+        ([3, 23, 24][(op - 43) as usize], args, r)
+    } else {
+        (op, tool, 0.)
+    };
     let (last, data) = tool.split_last()?;
     let (axis, amount, mode) = match (op, last) {
         (3, _) if last.iter().all(|x| x.is_finite()) => (0, 0.0, 0),
@@ -101,6 +113,29 @@ pub(super) fn transform(input: &mut [V], labels: &[usize], tool: &[V], op: u32) 
         return None;
     }
     let mut missing: BTreeSet<_> = selected.keys().copied().collect();
+    // Evaluate each welded point once, including points outside the falloff.
+    let mut weights = BTreeMap::new();
+    let mut budget = 16_777_216usize;
+    if radius > 0. {
+        for p in &*input {
+            let k = key(p);
+            if selected.contains_key(&k) || weights.contains_key(&k) {
+                continue;
+            }
+            budget = budget.checked_sub(anchors.len())?;
+            let mut nearest = radius * radius;
+            let mut center = Vec3::ZERO;
+            for a in anchors {
+                let d = super::point(*p).distance_squared(super::point(*a));
+                if d < nearest {
+                    nearest = d;
+                    center = selected[&key(a)];
+                }
+            }
+            let t = 1. - nearest.sqrt() / radius;
+            weights.insert(k, (center, t * t * (3. - 2. * t)));
+        }
+    }
     let (s, c) = amount.to_radians().sin_cos();
     let mut output = input.to_vec();
     let mut changed = false;
@@ -113,28 +148,44 @@ pub(super) fn transform(input: &mut [V], labels: &[usize], tool: &[V], op: u32) 
         let mut count = 0;
         for p in new.iter_mut() {
             let k = key(p);
-            let Some(&center) = selected.get(&k) else {
+            let (center, weight) = if let Some(&center) = selected.get(&k) {
+                missing.remove(&k);
+                count += 1;
+                (center, 1.)
+            } else if let Some(&(center, w)) = weights.get(&k) {
+                if w <= 0. {
+                    continue;
+                }
+                (center, w)
+            } else {
                 continue;
             };
-            count += 1;
-            missing.remove(&k);
             let original = *p;
             if op == 3 {
                 for i in 0..3 {
-                    p[i] += last[i];
+                    p[i] += last[i] * weight;
                 }
             } else {
                 let offset = basis * (super::point(*p) - center);
                 let mut next = offset;
                 if op == 23 {
                     let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+                    let (s, c) = if weight == 1. {
+                        (s, c)
+                    } else {
+                        (amount * weight).to_radians().sin_cos()
+                    };
                     next[u] = offset[u] * c - offset[v] * s;
                     next[v] = offset[u] * s + offset[v] * c;
                 } else {
                     for i in 0..3 {
                         // 4..=6 exclude X, Y, Z respectively for planar scaling.
                         if axis == 3 || axis == i || (axis >= 4 && axis - 4 != i) {
-                            next[i] *= amount;
+                            next[i] *= if weight == 1. {
+                                amount
+                            } else {
+                                1. + (amount - 1.) * weight
+                            };
                         }
                     }
                 }
@@ -161,7 +212,11 @@ pub(super) fn transform(input: &mut [V], labels: &[usize], tool: &[V], op: u32) 
     if !changed || !missing.is_empty() {
         return None;
     }
-    let mesh = render_groups(&mut output, labels)?;
+    let mesh = if closed {
+        render_groups(&mut output, labels)?
+    } else {
+        super::boundary::render(&mut output, labels)?
+    };
     input.copy_from_slice(&output);
     Some(mesh)
 }

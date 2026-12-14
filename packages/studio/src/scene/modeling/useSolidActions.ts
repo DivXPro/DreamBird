@@ -1,6 +1,6 @@
 import {useSyncExternalStore} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
-import {useViewportSettings} from '../viewportSettings'
+import {patchSettings, useViewportSettings} from '../viewportSettings'
 import type {SolidTools} from './useSolidTools'
 import type {FaceSelection} from './selection'
 import type {SolidController} from './commands'
@@ -8,7 +8,6 @@ import {addOpening} from './document'
 import {
   adjustment,
   gestureActions,
-  hasRoom,
   openingActions,
   selectionActions,
   toolActions,
@@ -39,7 +38,7 @@ export function modelActions(
     !controller.inspecting()
   const show = (request: ToolRequest) => {
     if (!current()) return
-    if (request.group !== 'surface') faces.stop()
+    if (!['surface', 'meshEdit', 'knife'].includes(request.group)) faces.stop()
     open(request)
   }
   const actions = toolActions(
@@ -102,6 +101,7 @@ export function useSolidActions(tools?: SolidTools) {
     controller?.subscribe ?? idle,
     () => controller?.revision(),
   )
+  useSyncExternalStore(faces?.subscribe ?? idle, () => faces?.read()?.xray)
   const settings = useViewportSettings(tools?.viewport?.canvas ?? null)
   const actions: Action[] = []
   if (
@@ -113,16 +113,28 @@ export function useSolidActions(tools?: SolidTools) {
     !tools.inspecting
   ) {
     actions.push(...selectionActions(label, faces))
+    const canvas = tools.viewport?.canvas
+    if (canvas && faces.read())
+      actions.push({
+        id: 'transform.proportional',
+        label: label('proportional'),
+        chord: 'O',
+        active: !!settings.proportional,
+        run: () =>
+          patchSettings(canvas, {proportional: !settings.proportional}),
+      })
     actions.push(
       ...gestureActions(
         label,
         pinned ?? faces.read(),
         settings.pivot === 'cursor',
-        hasRoom(controller.read().shape),
+        tools.room,
         tools.start,
+      ).filter(
+        (a) => !tools.multi || (!!a.gesture && 'GRS'.includes(a.gesture)),
       ),
     )
-    if (tools.viewport)
+    if (tools.viewport && !tools.multi)
       actions.push(
         ...modelActions(label, controller, faces, tools.viewport, tools.open),
       )

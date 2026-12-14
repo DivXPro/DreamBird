@@ -21,7 +21,7 @@ export function meshReferences(mesh: Mesh, pick: Pick, tool: Tool) {
 
 export type MeshStep =
   | {tool: 'E' | 'I'; inset: number; depth: number}
-  | {tool: 'G'; delta: number[]}
+  | {tool: 'G'; delta: number[]; radius?: number}
   | {tool: 'H'; thickness: number}
   | {tool: 'B'; radius: number; segments: number}
   | {tool: 'V'; width: number}
@@ -49,7 +49,12 @@ export function applyMeshStep(
         depth: step.depth,
       })
     case 'G':
-      return appendEffect(shape, {kind: 'move', ...refs, delta: step.delta})
+      return appendEffect(shape, {
+        kind: 'move',
+        ...refs,
+        delta: step.delta,
+        ...(step.radius !== undefined ? {radius: step.radius} : {}),
+      })
     case 'H':
       return appendEffect(shape, {
         kind: 'shell',

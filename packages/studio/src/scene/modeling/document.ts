@@ -99,9 +99,42 @@ export type SelectionPivot = {
   values: number[]
 }
 type Switch = {id: string; enabled: boolean}
+// Append only. These positions map to the WASM opcodes starting at 30.
+export const meshEditOps = [
+  'deleteVertices',
+  'deleteEdges',
+  'deleteFaces',
+  'fill',
+  'gridFill',
+  'dissolveVertices',
+  'dissolveEdges',
+  'dissolveFaces',
+  'mergeDistance',
+  'subdivideEdges',
+  'vertexSlide',
+  'edgeSlide',
+  'knife',
+] as const
+export type MeshEditOp = (typeof meshEditOps)[number]
+export type MeshEditEffect = {
+  kind: 'meshEdit'
+  op: MeshEditOp
+  anchors: number[]
+  refs?: string[]
+  parts?: number[]
+  amount?: number
+}
+export const faceEdit = (op: MeshEditOp) =>
+  op === 'deleteFaces' || op === 'dissolveFaces'
+export const edgeEdit = (op: MeshEditOp) =>
+  op === 'deleteEdges' ||
+  op === 'dissolveEdges' ||
+  op === 'subdivideEdges' ||
+  op === 'edgeSlide'
 export type Effect = Switch &
   (
     | Pattern
+    | MeshEditEffect
     | Operation
     | {
         kind: 'constraint'
@@ -138,6 +171,7 @@ export type Effect = Switch &
       }
     | {
         kind: 'rotate'
+        radius?: number
         basis?: number[]
         pivot?: SelectionPivot
         anchors: number[]
@@ -147,6 +181,7 @@ export type Effect = Switch &
       }
     | {
         kind: 'scale'
+        radius?: number
         basis?: number[]
         pivot?: SelectionPivot
         anchors: number[]
@@ -155,7 +190,13 @@ export type Effect = Switch &
         factor: number
       }
     | {kind: 'planeCut'; axis: Axis; offset: number}
-    | {kind: 'move'; anchors: number[]; refs?: string[]; delta: number[]}
+    | {
+        kind: 'move'
+        radius?: number
+        anchors: number[]
+        refs?: string[]
+        delta: number[]
+      }
     | {
         kind: 'faceDetail'
         selector?: string
@@ -395,7 +436,69 @@ export function validEffect(effect: Effect) {
   const segments = (n: number, max: number) =>
     Number.isInteger(n) && n >= 3 && n <= max
   const count = (n: number) => Number.isInteger(n) && n >= 2 && n <= 128
+  if (
+    (effect.kind === 'move' ||
+      effect.kind === 'rotate' ||
+      effect.kind === 'scale') &&
+    effect.radius !== undefined
+  ) {
+    if (!validLength(effect.radius)) return false
+    keys--
+  }
   switch (effect.kind) {
+    case 'meshEdit': {
+      const {op, anchors, amount, parts} = effect
+      if (
+        !meshEditOps.includes(op) ||
+        !coords(anchors) ||
+        !anchors.length ||
+        anchors.length > 16384 * 9
+      )
+        return false
+      if (faceEdit(op))
+        return (
+          keys === 6 &&
+          Array.isArray(parts) &&
+          parts.length >= (op === 'deleteFaces' ? 1 : 2) &&
+          parts.length <= 64 &&
+          parts.every((n) => Number.isInteger(n) && n >= 3) &&
+          parts.reduce((a, b) => a + b, 0) * 3 === anchors.length
+        )
+      if (edgeEdit(op) && anchors.length % 6) return false
+      if (op === 'knife')
+        return (
+          keys === 5 &&
+          !effect.refs &&
+          anchors.length >= 6 &&
+          anchors.length <= 512 * 3
+        )
+      if (op === 'mergeDistance')
+        return (
+          keys === 6 &&
+          anchors.length >= 6 &&
+          amount !== undefined &&
+          Number.isFinite(amount) &&
+          amount > 0 &&
+          amount <= 10000
+        )
+      if (op === 'subdivideEdges')
+        return (
+          keys === 6 &&
+          amount !== undefined &&
+          Number.isInteger(amount) &&
+          amount >= 1 &&
+          amount <= 8
+        )
+      if (op === 'vertexSlide' || op === 'edgeSlide')
+        return (
+          keys === 6 &&
+          amount !== undefined &&
+          Number.isFinite(amount) &&
+          amount !== 0 &&
+          Math.abs(amount) < 1
+        )
+      return keys === 5
+    }
     case 'constraint':
       return (
         keys === 8 &&
@@ -875,6 +978,7 @@ export function decode(document: string): Shape | undefined {
         'rotate',
         'scale',
         'planeCut',
+        'meshEdit',
         'split',
         'shell',
         'fillet',

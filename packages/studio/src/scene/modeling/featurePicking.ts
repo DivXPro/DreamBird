@@ -15,6 +15,8 @@ import type {BoxSelectRect} from '../boxSelect'
 import {pickFeatureIds} from '../boxSelectPicking'
 import {topologyOf} from './mesh'
 import type {Mode} from './topology'
+import {edgeSelection, type EdgeSelection} from './edgeSelection'
+import {xrayFeatureIds} from './xrayPicking'
 
 export type Feature = {
   role?: number
@@ -119,13 +121,26 @@ export function featureLayer(mesh: Mesh, mode: Mode) {
     return Array.from(features.values())
   }
   return {
+    all() {
+      return resolve(
+        Array.from({length: indices.length / stride}, (_, i) => i + 1),
+      )
+    },
+    extend(seed: Feature, kind: EdgeSelection) {
+      return resolve(edgeSelection(topology, seed.anchors, kind))
+    },
     pick(
       gl: WebGLRenderer,
       scene: Scene,
       camera: Camera,
       box: BoxSelectRect,
       radius?: number,
+      xray = false,
     ) {
+      if (xray && radius === undefined)
+        return resolve(
+          xrayFeatureIds(mesh, camera, gl.domElement, box, xyz, stride),
+        )
       return resolve(
         pickFeatureIds(gl, scene, camera, mesh, layer, box, radius),
       )

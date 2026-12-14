@@ -110,7 +110,7 @@ impl Frame {
                 }
             }
         }
-        let mut next = Self::project(model, renumber(&self.roles))?;
+        let mut next = Self::project_with_boundary(model, renumber(&self.roles), true)?;
         next.origins = self.origins.clone();
         Ok(next)
     }

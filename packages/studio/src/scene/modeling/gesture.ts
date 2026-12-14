@@ -23,12 +23,15 @@ export function beginGesture(
   canvas: HTMLCanvasElement,
   camera: Camera,
   mouse?: Vector2,
+  sharedCenter?: Vector3,
 ) {
   const pick = faces.read()
   const settings = readSettings(canvas)
   if (
     !pick ||
-    !toolsFor(pick, settings.pivot === 'cursor').includes(tool) ||
+    !toolsFor(pick, !!sharedCenter || settings.pivot === 'cursor').includes(
+      tool,
+    ) ||
     !controller.isExact()
   )
     return
@@ -48,7 +51,7 @@ export function beginGesture(
     .setFromMatrix4(camera.matrixWorldInverse)
     .multiply(basis)
   const packet = controller.packet()!
-  const {center, selectionPivot: origin} = transform
+  const selection = transform
     ? selectionPivot(
         pick.anchors!,
         pick.parts ?? [],
@@ -63,6 +66,11 @@ export function beginGesture(
             : centroid(pick.anchors!),
         selectionPivot: undefined,
       }
+  const center = sharedCenter?.clone().applyMatrix4(inverse) ?? selection.center
+  const origin =
+    sharedCenter && settings.pivot !== 'individual'
+      ? {kind: 'cursor' as const, values: center.toArray()}
+      : selection.selectionPivot
   const pivot = proj.project(center)
   const start = mouse?.clone() ?? pivot.clone().add(new Vector2(80, 0))
   const world = center.clone().applyMatrix4(matrix)
@@ -124,6 +132,7 @@ export type GestureInput = {
   digits: string
   snap: boolean
   fine: boolean
+  radius?: number
   segments?: number
   companion?: number
 }
@@ -204,6 +213,9 @@ export function solveGesture(g: Gesture, input: GestureInput) {
   const inverse = basis.clone().invert()
   const line = axis ? unit(axis) : undefined
   const dx = (d.x - d.y) * 0.005
+  const falloff = g.settings.proportional
+    ? {radius: input.radius ?? g.settings.radius ?? 1}
+    : {}
   if (tool === 'G') {
     const delta = line
       ? line
@@ -250,6 +262,7 @@ export function solveGesture(g: Gesture, input: GestureInput) {
       meshStep({
         tool,
         delta: delta.clone().applyMatrix3(inverse).toArray(),
+        ...falloff,
       }),
       direct
         ? format(Number(digits))
@@ -266,6 +279,7 @@ export function solveGesture(g: Gesture, input: GestureInput) {
   }
   const frame = {
     ...refs,
+    ...falloff,
     ...(g.origin ? {pivot: g.origin} : {}),
     ...(basis.equals(new Matrix3()) ? {} : {basis: basis.toArray()}),
   }

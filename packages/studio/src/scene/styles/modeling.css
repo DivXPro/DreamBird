@@ -248,6 +248,7 @@
   cursor: pointer;
 }
 .cs-operator-shelf button:hover,
+.cs-operator-shelf button[aria-pressed='true'],
 .cs-operator-menu [aria-selected='true'] {
   background: var(--theatre-accent, #33546b);
   color: white;

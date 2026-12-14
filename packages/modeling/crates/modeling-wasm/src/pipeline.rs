@@ -47,7 +47,18 @@ impl Frame {
         Self::project(model, roles)
     }
     fn project(model: PolyMesh, roles: Vec<u32>) -> Result<Self, String> {
-        let (view, colors) = poly::project(&model, &roles)?;
+        Self::project_with_boundary(model, roles, false)
+    }
+    fn project_with_boundary(
+        model: PolyMesh,
+        roles: Vec<u32>,
+        surface: bool,
+    ) -> Result<Self, String> {
+        let (view, colors) = if surface {
+            poly::project_mesh(&model, &roles, true)?
+        } else {
+            poly::project(&model, &roles)?
+        };
         Ok(Self {
             model,
             view,
@@ -64,7 +75,7 @@ impl Frame {
             // The half-edge view carries only flat normals and planar UVs.
             // Reproject any authored shading after transferring its lineage.
             if shaded {
-                return Self::project(model, roles);
+                return Self::project_with_boundary(model, roles, true);
             }
         }
         Ok(Self {
@@ -111,11 +122,16 @@ impl Frame {
             }
             5 => self.detail(tool),
             28 => self.paint(tool),
-            3 | 4 | 6..=10 | 21..=25 => {
+            3 | 4 | 6..=10 | 21..=25 | 30..=45 => {
                 let mut input = triangles(&self.view);
                 let mut args = Vec::with_capacity(self.view.faces.len() + tool.len());
                 args.extend(self.view.faces.iter().map(|&id| [f64::from(id), 0., 0.]));
                 match op {
+                    32 | 37 => {
+                        let (roles, _, _) =
+                            self.selection(tool).ok_or("Missing or ambiguous face")?;
+                        args.extend(roles.into_iter().map(|role| [f64::from(role), 0., 0.]));
+                    }
                     10 | 21 => {
                         let (roles, a, _) =
                             self.selection(tool).ok_or("Missing or ambiguous face")?;
@@ -129,7 +145,7 @@ impl Frame {
                 }
                 let view = topology::modify(&mut input, &mut args, op)
                     .ok_or("Invalid topology operation")?;
-                if matches!(op, 3 | 23 | 24) {
+                if matches!(op, 3 | 23 | 24 | 40 | 41 | 43..=45) {
                     let transformed = self.deformed_source(&input);
                     let mut next =
                         Self::from_view(view, Some(&transformed), !self.colors.is_empty())?;
@@ -146,8 +162,13 @@ impl Frame {
                 } else {
                     let mut next =
                         Self::from_view(view, Some(&self.model), !self.colors.is_empty())?;
-                    if op == 4 && id != 0 {
-                        next.origins = self.origins.split(&self.view, &next.view, id, tool);
+                    if id != 0 {
+                        if op == 4 || (op == 39 && tool.len() == 3 && tool[2][0] == 1.) {
+                            next.origins =
+                                self.origins.split(&self.view, &next.view, id, &tool[..2]);
+                        } else if (30..=39).contains(&op) {
+                            next.origins = self.origins.retained(&next.view, id, op);
+                        }
                     }
                     Ok(next)
                 }

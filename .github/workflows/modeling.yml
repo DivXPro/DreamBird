@@ -27,6 +27,8 @@ jobs:
       - run: pnpm run build:ts
       - run: pnpm exec tsc -p packages/modeling/tsconfig.json
       - run: pnpm --filter @dreamerbird/studio build:scene
+      - run: node scripts/check-modeling-abi.mjs
+      - run: node --test examples/studio-demo/devEnv/check-modeling.test.mjs
       - run:
           pnpm exec jest --runInBand --forceExit
           packages/studio/src/scene/modeling
@@ -34,12 +36,12 @@ jobs:
           packages/studio/src/panels/OutlinePanel/outlineOps/clipboard.test.ts
           packages/studio/src/scene/agent/commands/modeling.test.ts
           packages/studio/src/scene/agent/commands/bakeAsset.test.ts
-      - name: Check discovery and run M4 in Chromium
+      - name: Check discovery and run modeling regressions in Chromium
         working-directory: examples/studio-demo
         run: |
-          pnpm exec playwright test -c devEnv/playwright.config.ts --grep 'M4 ' --list --reporter=json > "$RUNNER_TEMP/modeling-list.json"
+          pnpm exec playwright test -c devEnv/playwright.config.ts --grep 'M(4|5|6|7|8|9|10|11|12|13|14|15|16) |path tools allow direct drag, undo, shared gizmos and modal G/R/S' --list --reporter=json > "$RUNNER_TEMP/modeling-list.json"
           node devEnv/check-modeling.mjs "$RUNNER_TEMP/modeling-list.json" --list
-          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/modeling-results.json" pnpm exec playwright test -c devEnv/playwright.config.ts --grep 'M4 ' --reporter=list,json
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/modeling-results.json" pnpm exec playwright test -c devEnv/playwright.config.ts --grep 'M(4|5|6|7|8|9|10|11|12|13|14|15|16) |path tools allow direct drag, undo, shared gizmos and modal G/R/S' --reporter=list,json
           node devEnv/check-modeling.mjs "$RUNNER_TEMP/modeling-results.json"
       - uses: actions/upload-artifact@v4
         if: failure()

@@ -1,7 +1,10 @@
 //! Flat triangle streams for half-edge operations. Weld UV/normal seams before
 //! building half-edges. All final checks run at render (f32) precision.
+mod boundary;
 mod edit;
 mod features;
+mod knife;
+mod local;
 pub use features::inset_region;
 mod fillet;
 mod regions;
@@ -15,6 +18,11 @@ use std::collections::BTreeSet;
 pub const MAX_TRIANGLES: usize = 16384;
 pub const PATCH: u32 = 65536;
 type V = [f64; 3];
+
+/// Validate a re-tessellated editing surface at packet precision.
+pub fn valid_surface(soup: &mut [V]) -> bool {
+    boundary::Surface::new(soup).is_some()
+}
 
 fn point(v: V) -> Vec3 {
     Vec3::from_array(v)
@@ -110,7 +118,9 @@ fn render(m: Manifold) -> Option<Mesh> {
 /// polyline sweep, loft, cubic sweep, circular sweep, revolve, NURBS and composite sweep.
 /// 21 hollows a solid through one face. 22 rounds selected edges.
 /// 23 rotates, 24 scales around the mean or an explicit pivot, 25 cuts by local plane.
-/// On a successful 3/23/24 the input buffer retains transformed corners in
+/// 30–34 delete and fill. 35–41 dissolve, merge, subdivide and slide.
+/// 42 cuts a polyline. 43–45 transform with proportional falloff.
+/// On a successful 3/23/24, 40/41 or 43–45 the input buffer retains transformed corners in
 /// original order, before manifold reindexing, for exact attribute transfer.
 pub fn modify(a: &mut [V], b: &mut [V], op: u32) -> Option<Mesh> {
     if op == 18 && a.is_empty() {
@@ -119,45 +129,32 @@ pub fn modify(a: &mut [V], b: &mut [V], op: u32) -> Option<Mesh> {
     if matches!(op, 14..=17 | 19 | 20) && a.is_empty() {
         return sections::generate(b, op);
     }
-    let m = manifold(a)?;
-    if a.len() != 3 * m.nf {
-        return None;
-    }
-    let (labels, b) = b.split_at_mut_checked(m.nf)?;
+    let (labels, b) = b.split_at_mut_checked(a.len() / 3)?;
     let labels: Vec<_> = labels
         .iter()
         .map(|v| regions::id(v[0]))
         .collect::<Option<_>>()?;
-    let mut groups = Vec::new();
-    let mut result = match op {
-        3 | 23 | 24 => return edit::transform(a, &labels, b, op),
-        25 => return edit::cut(a, &labels, b),
-        21 => return shell::shell(&m, &labels, b),
-        22 => return fillet::fillet(&m, &labels, b),
-        7..=10 => return regions::modify(&m, &labels, b, op),
-        6 => return regions::chamfer(&m, &labels, b),
-        4 if b.len() == 2 => {
-            let mid = ((point(b[0]) + point(b[1])) * 0.5).to_array();
-            let mut split = Vec::new();
-            for (t, group) in a.as_chunks::<3>().0.iter().zip(labels) {
-                groups.push(group);
-                if let Some(i) = (0..3).find(|&j| b.contains(&t[j]) && b.contains(&t[(j + 1) % 3]))
-                {
-                    let c = t[(i + 2) % 3];
-                    groups.push(group);
-                    split.extend([t[i], mid, c, mid, t[(i + 1) % 3], c]);
-                } else {
-                    split.extend_from_slice(t);
-                }
-            }
-            if split.len() != a.len() + 6 {
-                return None;
-            }
-            split
-        }
-        _ => return None,
-    };
-    features::render_groups(&mut result, &groups)
+    match op {
+        // Existing split steps are a single subdivision, also on open rims.
+        4 if b.len() == 2 => return local::modify(a, &labels, &[b[0], b[1], [1., 0., 0.]], 39),
+        30..=34 => return boundary::modify(a, &labels, b, op),
+        42 => return knife::modify(a, &labels, b, op),
+        35..=41 => return local::modify(a, &labels, b, op),
+        3 | 23 | 24 | 43..=45 => return edit::transform(a, &labels, b, op),
+        _ => {}
+    }
+    let m = manifold(a)?;
+    if a.len() != 3 * m.nf {
+        return None;
+    }
+    match op {
+        25 => edit::cut(a, &labels, b),
+        21 => shell::shell(&m, &labels, b),
+        22 => fillet::fillet(&m, &labels, b),
+        7..=10 => regions::modify(&m, &labels, b, op),
+        6 => regions::chamfer(&m, &labels, b),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
