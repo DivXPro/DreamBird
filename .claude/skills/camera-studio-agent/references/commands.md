@@ -3010,3 +3010,11 @@ node .claude/skills/camera-studio-agent/scripts/scene-api.mjs schema \
 ### Errors
 
 `API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+
+## Native editable modeling
+
+Call `modeling.capabilities` with `{}` for backend, available modifiers, operations, limits and any read-only reason. `modeling.create` accepts `{name?, position?, expectedRevision?, base}`; base is `{id:"box",kind:"box",size:[width,height,depth],anchor:"bottomCenter"}` or `{id:"profile",kind:"profileExtrusion",points:[{id,x,z},...],height,plane:"XZ"}`. It returns `{objectId,revision,inputHash}` after mounting.
+
+`modeling.inspect` accepts `{objectId,offset?,limit?}` and returns the base, modifiers, paged faces, warnings, stats, revision and inputHash. `modeling.apply` accepts `{objectId,expectedRevision,expectedInputHash,ops}`; operations are `append`, `setParam`, `setEnabled`, `move`, `remove`, and `reselect`. The ordered batch is atomic. Use capabilities for supported modifiers and limits, and the live schema for exact fields. On a conflict, inspect again before preparing another edit.
+
+`modeling.bakeAsset` accepts `{objectId,frame,name}` and starts a job. Wait for its result `{assetId,name,frame}`; it creates a static copy and leaves the editable model intact. HTTP writes use a unique requestId, reused when retrying the same request.

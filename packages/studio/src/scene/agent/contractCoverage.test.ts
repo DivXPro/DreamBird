@@ -98,3 +98,37 @@ test('job 元数据完备:cancelable/completion/jobResultSchema', () => {
   }
   expect(problems).toEqual([])
 })
+
+test('modeling commands declare atomic edits, required concurrency checks and cancellable baking', () => {
+  const commands = describeAll().commands.filter(({name}) =>
+    name.startsWith('modeling.'),
+  )
+  expect(
+    commands.map(({name, kind, stateDomain, undoable, completion}) => [
+      name,
+      kind,
+      stateDomain,
+      undoable,
+      completion,
+    ]),
+  ).toEqual([
+    ['modeling.apply', 'mutation', 'project', 'single-step', 'committed'],
+    ['modeling.bakeAsset', 'job', 'asset', 'none', 'loaded'],
+    ['modeling.capabilities', 'query', 'session', 'none', undefined],
+    ['modeling.create', 'mutation', 'project', 'single-step', 'mounted'],
+    ['modeling.inspect', 'query', 'project', 'none', undefined],
+  ])
+  expect(
+    commands.find(({name}) => name === 'modeling.apply')?.inputSchema,
+  ).toMatchObject({
+    required: expect.arrayContaining([
+      'objectId',
+      'expectedRevision',
+      'expectedInputHash',
+      'ops',
+    ]),
+  })
+  expect(
+    commands.find(({name}) => name === 'modeling.bakeAsset')?.cancelable,
+  ).toBe(true)
+})

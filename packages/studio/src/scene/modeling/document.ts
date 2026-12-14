@@ -207,6 +207,12 @@ function isGenerator(effect: Effect) {
 export function generator(shape: Shape) {
   return shape.effects?.find((e) => e.enabled && isGenerator(e))
 }
+// Generated sections have no extrusion height. Profile width/depth are
+// measured from the authored points rather than independently animatable.
+export function animatedDimension(shape: Shape, key: string) {
+  if (key === 'height') return !generator(shape)
+  return shape.kind === 'box' && (key === 'width' || key === 'depth')
+}
 // Section generators consume the unmodified footprint. All later steps
 // consume the previous mesh. Resolve geometric dependencies in the worker.
 export function stackConflict(shape: Shape) {

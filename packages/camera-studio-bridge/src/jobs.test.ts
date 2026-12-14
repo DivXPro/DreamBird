@@ -32,6 +32,7 @@ const SCHEMA = {
     {name: 'exports.startVideo', kind: 'job', cancelable: true},
     // 不可取消的 job:元数据没有 cancelable 标记
     {name: 'assets.importModel', kind: 'job'},
+    {name: 'modeling.bakeAsset', kind: 'job'},
   ],
 }
 
@@ -317,6 +318,46 @@ function jobSnapshot(
 }
 
 describe('job routes and state', () => {
+  test('modeling bake returns an immediately readable job and its asset result', async () => {
+    const bridge = await startBridge()
+    const browser = await connectScene(bridge)
+    const accepted = await startJob(bridge, browser, {
+      requestId: 'bake-1',
+      name: 'modeling.bakeAsset',
+      args: {objectId: 'model:1', frame: 4, name: 'Wall'},
+      jobId: 'bake-job',
+    })
+    expect(accepted.status).toBe(202)
+    expect(accepted.json().result).toMatchObject({
+      jobId: 'bake-job',
+      kind: 'modeling.bakeAsset',
+      state: 'pending',
+    })
+    expect((await request(bridge.baseUrl, getJob('bake-job'))).status).toBe(200)
+    browser.send({
+      type: 'job',
+      sessionId: 'session-1',
+      snapshot: jobSnapshot('bake-job', {
+        kind: 'modeling.bakeAsset',
+        state: 'succeeded',
+        progress: 1,
+        phase: 'loaded',
+        cancelable: false,
+        result: {assetId: 'asset:1', name: 'Wall', frame: 4},
+      }),
+    })
+    const completed = await waitForJobState(
+      bridge,
+      'bake-job',
+      (s) => s.state === 'succeeded',
+    )
+    expect(completed.result).toEqual({
+      assetId: 'asset:1',
+      name: 'Wall',
+      frame: 4,
+    })
+  })
+
   test('job commands return 202 with an accepted snapshot, readable immediately', async () => {
     const bridge = await startBridge()
     const browser = await connectScene(bridge)

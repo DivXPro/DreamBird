@@ -46,7 +46,7 @@ test('native box edits, history, serialization, reload and read-only rendering',
       api.objects.update({objectId, props: {modelingDocument: '{}'}}),
       api.keyframes.set({
         objectId,
-        propPath: ['modelingParams', 'width'],
+        propPath: ['modelingDocument'],
         at: 0,
         value: 10,
       }),
@@ -1223,4 +1223,175 @@ test.describe('sketch interaction isolation', () => {
     await action(page, 'Cancel').click()
     expect(await saved(page)).toEqual(before)
   })
+})
+
+test('modeling API commits a wall batch once, rejects stale edits and bakes an animated frame', async ({
+  page,
+}) => {
+  await page.goto(fixture + '?modeling&bake')
+  await page.waitForFunction(() => Boolean(window.takeoverHost))
+  await page.evaluate(() => window.takeoverHost.api.ready)
+  await expect(page.locator('.cs-first-screen')).toHaveCount(0)
+  const wall = await page.evaluate(async () => {
+    const {modeling} = window.takeoverHost.api
+    return modeling.create({
+      name: 'Atrium',
+      base: {
+        id: 'box',
+        kind: 'box',
+        size: [4, 3, 0.25],
+        anchor: 'bottomCenter',
+      },
+    })
+  })
+  const initial = await saved(page)
+  const receipt = await page.evaluate(async (w) => {
+    return window.takeoverHost.api.modeling.apply({
+      objectId: w.objectId,
+      expectedRevision: w.revision,
+      expectedInputHash: w.inputHash,
+      ops: [
+        {
+          op: 'append',
+          modifier: {
+            kind: 'rectOpening',
+            id: 'opening01',
+            enabled: true,
+            face: {owner: 'box', role: 'front', cardinality: 'one'},
+            centerX: 0,
+            bottom: 0,
+            height: 2.25,
+            width: 1,
+          },
+        },
+        {op: 'setParam', id: 'opening01', field: 'width', value: 1.2},
+      ],
+    })
+  }, wall)
+  expect(receipt.inputHash).not.toEqual(wall.inputHash)
+  const edited = await saved(page)
+  const failures = await page.evaluate(
+    async ({w, receipt}) => {
+      const {modeling} = window.takeoverHost.api
+      const codes = []
+      for (const [expectedInputHash, width] of [
+        [w.inputHash, 1],
+        [receipt.inputHash, 30],
+      ] as const) {
+        try {
+          await modeling.apply({
+            objectId: w.objectId,
+            expectedRevision: receipt.revision,
+            expectedInputHash,
+            ops: [
+              {op: 'setParam', id: 'box', field: 'height', value: 5},
+              {op: 'setParam', id: 'opening01', field: 'width', value: width},
+            ],
+          })
+        } catch (error) {
+          codes.push((error as {code: string}).code)
+        }
+      }
+      return codes
+    },
+    {w: wall, receipt},
+  )
+  expect(failures).toEqual(['REVISION_CONFLICT', 'INVALID_ARGUMENT'])
+  expect(await saved(page)).toEqual(edited)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(initial)
+  await page.evaluate(() => window.takeoverHost.api.history.redo())
+  await expect.poll(() => saved(page)).toEqual(edited)
+  const frames = await page.evaluate(async (objectId) => {
+    const {keyframes, sequence, modeling} = window.takeoverHost.api
+    const propPath = ['modelingParams', 'height']
+    await keyframes.set({objectId, propPath, at: 0, value: 3})
+    await keyframes.set({objectId, propPath, at: 2, value: 4})
+    const samples = []
+    for (const position of [2, 0, 1]) {
+      await sequence.seek({position})
+      const model = await modeling.inspect({objectId})
+      samples.push(model.base.kind === 'box' ? model.base.size[1] : 0)
+    }
+    const m = await modeling.inspect({objectId})
+    const blocked = await modeling
+      .apply({
+        objectId,
+        expectedInputHash: m.inputHash,
+        expectedRevision: m.revision,
+        ops: [{op: 'setParam', id: 'box', field: 'height', value: 9}],
+      })
+      .catch((e) => e.code)
+    return {samples, blocked, fps: (await sequence.getState()).fps}
+  }, wall.objectId)
+  expect(frames.samples[0]).toBe(4)
+  expect(frames.samples[1]).toBe(3)
+  expect(frames.samples[2]).toBeGreaterThan(3)
+  expect(frames.samples[2]).toBeLessThan(4)
+  expect(frames.blocked).toEqual('INVALID_STATE')
+  const source = await saved(page)
+  const bake = () =>
+    page.evaluate(
+      async ({objectId, frame}) => {
+        const {modeling, jobs, assets, sequence} = window.takeoverHost.api
+        const job = await modeling.bakeAsset({
+          objectId,
+          name: 'Atrium still',
+          frame,
+        })
+        let status = await jobs.get(job)
+        while (status.state === 'running') {
+          await new Promise((resolve) => setTimeout(resolve, 50))
+          status = await jobs.get(job)
+        }
+        if (status.state !== 'succeeded') throw Error(JSON.stringify(status))
+        const {assetId} = status.result as {assetId: string}
+        const entry = await assets.get({assetId})
+        return {
+          assetId,
+          kind: entry.kind,
+          position: (await sequence.getState()).position,
+        }
+      },
+      {objectId: wall.objectId, frame: frames.fps * 2},
+    )
+  const asset = await bake()
+  expect(asset).toMatchObject({kind: 'model', position: 1})
+  expect(await bake()).toEqual(asset)
+  expect(await saved(page)).toEqual(source)
+})
+
+test('dimension keys from the inspector animate the evaluated size and honor read-only mode', async ({
+  page,
+}) => {
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  const key = action(page, 'Add keyframe for Height')
+  await key.click()
+  await expect(action(page, 'Remove keyframe for Height')).toBeEnabled()
+  await page.evaluate(() =>
+    window.takeoverHost.api.sequence.seek({position: 1}),
+  )
+  const height = page.locator('input[name=height]')
+  await height.fill('3')
+  await height.press('Enter')
+  await expect(action(page, 'Remove keyframe for Height')).toBeEnabled()
+  await page.evaluate(() =>
+    window.takeoverHost.api.sequence.seek({position: 0}),
+  )
+  await expect(height).toHaveValue('1 m')
+  await page.evaluate(() => window.takeoverHost.setReadOnly(true))
+  await expect(action(page, 'Remove keyframe for Height')).toBeDisabled()
+  const code = await page.evaluate(() =>
+    window.takeoverHost.api.keyframes
+      .set({
+        objectId: 'model:Parametric box',
+        propPath: ['modelingParams', 'height'],
+        at: 1,
+        value: 8,
+      })
+      .catch((error) => error.code),
+  )
+  expect(code).toEqual('FORBIDDEN')
 })

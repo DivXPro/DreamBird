@@ -42,6 +42,7 @@ export type JsonSchema = {
   required?: string[]
   items?: JsonSchema
   minItems?: number
+  maxItems?: number
   uniqueItems?: boolean
   minLength?: number
   maxLength?: number

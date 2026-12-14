@@ -908,6 +908,7 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
       canCommit: () => boolean,
       includeDemoModel: boolean,
       origin?: Vec3 & {rotation?: Vec3},
+      agent?: {name?: string},
     ) {
       // The built-in demo occupies the origin but has no PlacementEntry.
       const position = origin
@@ -923,18 +924,20 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
             ],
             includeDemoModel ? {x: -2, y: 0, z: 0} : undefined,
           )
+      const label = translate(
+        seed.shape.kind === 'profile'
+          ? 'pg.modeling.profile'
+          : 'pg.modeling.box',
+      )
       return enqueuePlacement(
-        translate(
-          seed.shape.kind === 'profile'
-            ? 'pg.modeling.profile'
-            : 'pg.modeling.box',
-        ),
+        label,
         {
           position,
           procedural: {schema: 1, uid: MathUtils.generateUUID()},
           solid: {...seed, rotation: origin?.rotation, canCommit},
-          selectOnPersist: true,
+          selectOnPersist: !agent,
         },
+        reservePlacement(label, agent?.name),
       )
     },
     clearPending,

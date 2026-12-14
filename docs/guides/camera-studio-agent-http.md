@@ -428,3 +428,19 @@ test:e2e --grep "agent skill"`)。
 | 时间轴视图 | `sequence.getView` 查询状态，`sequence.setView` 切换模式、标记、时间码和选中对象筛选。标准时间轴展开时，`sequence.frameView` 可传 `target` 为 `all`、`scene` 或 `playhead`。 |
 
 具体示例见 [Agent JS API 指南](camera-studio-agent-js-api.md#18-自定义路径与相机跟随)和 [Agent 操作流程](../../.claude/skills/camera-studio-agent/references/workflows.md#3a-follow-path-and-point-timing)。
+
+## 原生可编辑建模
+
+使用 `modeling.capabilities` 查看后端、算子、额度和只读原因；用 `modeling.create` 创建基体，`modeling.inspect` 读取参数、分页语义面、诊断、统计和 `inputHash`。所有调用仍通过 `POST /v1/commands`，例如：
+
+```json
+{"requestId":"wall-create-1","name":"modeling.create","args":{"name":"Wall","base":{"id":"box","kind":"box","size":[4,3,0.25],"anchor":"bottomCenter"}}}
+```
+
+取得创建回执中的 `objectId`、`revision` 和 `inputHash` 后，用新的 requestId 发送：
+
+```json
+{"requestId":"wall-edit-1","name":"modeling.apply","args":{"objectId":"<objectId>","expectedRevision":1,"expectedInputHash":"<inputHash>","ops":[{"op":"append","modifier":{"id":"opening01","kind":"rectOpening","enabled":true,"face":{"owner":"box","role":"front","cardinality":"one"},"centerX":0,"bottom":0,"width":1,"height":2.25}}]}}
+```
+
+将示例 revision 替换为实际回执。`apply` 原子执行有序操作；支持 `append`、`setParam`、`setEnabled`、`move`、`remove`、`reselect`。冲突后重新 inspect 并根据最新 revision 和 hash 决定下一步。`modeling.bakeAsset` 接受 `{objectId, frame, name}`，返回 202 任务快照；通过 `GET /v1/jobs/:id` 等待结果中的 `assetId`。烘焙不改变原模型。写请求超时重试必须复用原 requestId，具体字段及支持的算子以 `/v1/schema` 和 capabilities 为准。

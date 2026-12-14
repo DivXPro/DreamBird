@@ -103,14 +103,17 @@ export function useSolidBinding(
     }
     updateMarker()
     const unsubscribe = controller.subscribe(updateMarker)
-    const removeCheck = registerSolid(scene, controller.isExact)
+    const key = obj.address.objectKey
+    const id = JSON.stringify([key, uid ?? ''])
+    const removeCheck = registerSolid(scene, key, {controller, mesh, id})
+    runtime.mounted.set(key, {scene, controller})
     initial.current = undefined
     const removeBody = registerBody(scene, {
       mesh,
       key: obj.address.objectKey,
       ready: controller.available,
       shape: () => controller.read().shape,
-      id: JSON.stringify([obj.address.objectKey, uid ?? '']),
+      id,
     })
     const viewport = {
       operands: (includePending?: boolean) =>
@@ -140,6 +143,8 @@ export function useSolidBinding(
       faces.stop()
       removeBody()
       removeCheck()
+      if (runtime.mounted.get(key)?.controller === controller)
+        runtime.mounted.delete(key)
       unsubscribe()
       removeMarker?.()
       unregister()

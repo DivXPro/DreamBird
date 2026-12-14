@@ -279,6 +279,11 @@ pending | running | succeeded | failed | cancelled
 | `project` | `exportState` | 导出 Theatre 项目存档，不包含资产和会话状态 |
 | `exports` | `startVideo` | 从指定或活动相机导出视频，返回任务 ID |
 | `jobs` | `get`、`cancel` | 查询或取消长任务 |
+| `modeling` | `capabilities`、`create`、`inspect`、`apply`、`bakeAsset` | 查询后端与限额、创建实体、检查几何、原子修改、烘焙静态资产 |
+
+JS 与 HTTP 共用建模命令。创建和修改先验证请求和几何，成功后只产生一步历史，返回 objectId、revision、inputHash。批量修改校验 expectedRevision 和 expectedInputHash，任一操作失败时不写入。inspect 提供参数和统计，避免传输整份网格。bakeAsset 按指定时刻创建静态副本，使用 jobs 查询及取消，保留源对象。
+
+建模文档只允许通过领域命令修改。长方体宽、高、深以及自由轮廓高度允许通过 keyframes 显式建轨，静态写入不能覆盖已建轨的叶子。
 
 ### 9.1 静态属性与关键帧
 

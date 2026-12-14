@@ -1,3 +1,5 @@
+import type {Scene} from 'three'
+import type {SolidController} from './commands'
 import {InvalidGeometry, modelingProtocol} from './kernel'
 import {box, type Dimensions, type Shape} from './document'
 import type {Packet} from './kernel'
@@ -22,6 +24,10 @@ type Job = {
 // Per viewport. Target identity is per mount, so deletion and re-creation
 // under the same placement key can never share work.
 export class ModelingRuntime {
+  readonly mounted = new Map<
+    string,
+    {scene: Scene; controller: SolidController}
+  >()
   private worker?: Worker
   private serial = 0
   private active?: Job

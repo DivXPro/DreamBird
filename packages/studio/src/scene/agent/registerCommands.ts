@@ -25,6 +25,7 @@ import {registerKeyframeCommands} from './commands/keyframes'
 // Task 8:模型创建 + 资产管理 + 任务查询/取消
 import {registerModelCommands} from './commands/models'
 import {registerPrimitiveCommands} from './commands/primitives'
+import {registerModelingCommands} from './commands/modeling'
 import {registerMaterialCommands} from './commands/materials'
 import {registerAssetCommands} from './commands/assets'
 import {registerJobCommands} from './commands/jobs'
@@ -73,6 +74,7 @@ export function registerAllAgentCommands(
   // Task 8
   registerModelCommands(registry, runtime)
   registerPrimitiveCommands(registry, runtime)
+  registerModelingCommands(registry, runtime)
   registerMaterialCommands(registry, runtime)
   registerAssetCommands(registry, runtime)
   registerJobCommands(registry, runtime)

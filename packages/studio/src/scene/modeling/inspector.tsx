@@ -4,6 +4,13 @@ import {profileSideStart, bevelStart, patchStart} from './kernel'
 import {OpeningHandles} from './OpeningHandles'
 import type {FaceSelection} from './selection'
 import React, {useEffect, useState, useSyncExternalStore} from 'react'
+import {privateAPI} from '@dreamerbird/core'
+import {usePrism} from '@dreamerbird/react'
+import {val} from '@dreamerbird/dataverse'
+import {
+  findPropertyKeyframeAtPosition,
+  togglePropertyKeyframe,
+} from '../../propEditors/propertyKeyframes'
 import {useT} from '@dreamerbird/studio/i18n'
 import {
   BasicNumberInput,
@@ -18,10 +25,69 @@ import {
   modifyStack,
   maxOpenings,
   dimensions,
+  animatedDimension,
   type Solid,
   type Opening,
 } from './document'
 import {Sketch} from './Sketch'
+
+function DimensionKeyframe({
+  controller,
+  name,
+  disabled,
+}: {
+  controller: SolidController
+  name: 'width' | 'height' | 'depth'
+  disabled: boolean
+}) {
+  const t = useT()
+  const object = controller.object
+  const internal = privateAPI(object)
+  const pointer = object.props.modelingParams[name]
+  const sequence = internal.sheet.getSequence()
+  const {onKey, interpolated} = usePrism(() => {
+    const position = val(sequence.positionPrism)
+    const keys = sequence.publicApi.getKeyframes(pointer)
+    const current = findPropertyKeyframeAtPosition(
+      keys,
+      position,
+      sequence.closestGridPosition(position),
+    )
+    const previous = keys.filter((key) => key.position < position).at(-1)
+    const next = keys.find((key) => key.position > position)
+    return {
+      onKey: !!current,
+      interpolated: !current && !!next && !!previous?.connectedRight,
+    }
+  }, [sequence, pointer])
+  const label = t('pg.modeling.' + name)
+  const action =
+    t(onKey ? 'pg.modeling.removeKeyframe' : 'pg.modeling.addKeyframe') +
+    ' ' +
+    label
+  return (
+    <span style={{display: 'flex', alignItems: 'center', gap: 4}}>
+      {interpolated && (
+        <span
+          title={t('pg.modeling.interpolated')}
+          aria-label={t('pg.modeling.interpolated')}
+        >
+          ≈
+        </span>
+      )}
+      <button
+        type="button"
+        aria-label={action}
+        title={action}
+        aria-pressed={onKey}
+        disabled={disabled}
+        onClick={() => togglePropertyKeyframe(internal, pointer)}
+      >
+        {onKey ? '◆' : '◇'}
+      </button>
+    </span>
+  )
+}
 
 export function SolidInspector({
   controller,
@@ -40,6 +106,7 @@ export function SolidInspector({
     invalid,
     invalidEffect,
     failedStep,
+    failedFrame,
     missingTool,
     linkError,
   } = useSyncExternalStore(controller.subscribe, controller.read)
@@ -105,20 +172,21 @@ export function SolidInspector({
     value: number,
     update: (value: number) => Solid,
     min = 0.001,
+    dimension?: 'width' | 'height' | 'depth',
   ) {
     const label = t('pg.modeling.' + name)
     return (
-      <label
+      <div
         key={name}
         style={{
           display: 'grid',
-          gridTemplateColumns: '42% 1fr',
+          gridTemplateColumns: dimension ? '42% 1fr auto' : '42% 1fr',
           alignItems: 'center',
           paddingInline: 8,
           minHeight: 'var(--detail-row-height)',
         }}
       >
-        {label}
+        <span>{label}</span>
         <PropertyNumberField>
           <BasicNumberInput
             cancelOnEscape
@@ -140,7 +208,14 @@ export function SolidInspector({
             permanentlySetValue={(v) => void controller.change(update(v), true)}
           />
         </PropertyNumberField>
-      </label>
+        {dimension && (
+          <DimensionKeyframe
+            controller={controller}
+            name={dimension}
+            disabled={readOnly}
+          />
+        )}
+      </div>
     )
   }
   const cut = cuts.find((c) => c.id === active) ?? cuts[0]
@@ -255,13 +330,15 @@ export function SolidInspector({
         />
       )}
       {dimensions
-        .filter(
-          (k) =>
-            (shape.kind === 'box' || k === 'height') &&
-            !(generated && k === 'height'),
-        )
+        .filter((k) => animatedDimension(shape, k))
         .map((k) =>
-          field(k, size[k], (v) => ({shape, size: {...size, [k]: v}})),
+          field(
+            k,
+            size[k],
+            (v) => ({shape, size: {...size, [k]: v}}),
+            0.001,
+            k,
+          ),
         )}
       {!generated &&
         field(
@@ -451,6 +528,16 @@ export function SolidInspector({
           close={() => setDraft(undefined)}
           submit={(solid) => controller.change(solid, true, draft.revision)}
         />
+      )}
+      {status === 'loading' && (
+        <div role="status" style={{padding: 8}}>
+          {t('pg.modeling.evaluating')}
+        </div>
+      )}
+      {failedFrame !== undefined && (
+        <div role="alert" style={{padding: 8}}>
+          {t('pg.modeling.invalidFrame')} {failedFrame}
+        </div>
       )}
       {missingTool && !linkError && (
         <div role="status" style={{padding: 8}}>

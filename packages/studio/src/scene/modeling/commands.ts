@@ -1,5 +1,5 @@
 import {hasLinks, type ResolveLinks} from './topology'
-import {getStudioSync, type ISheetObject} from '@dreamerbird/core'
+import {getStudioSync, privateAPI, type ISheetObject} from '@dreamerbird/core'
 import {getProjectUserEditing} from '../../runtime'
 import {isPropSequenced} from '../agent/propAccess'
 import {
@@ -21,6 +21,7 @@ type State = Solid & {
   invalid?: boolean
   invalidEffect?: boolean
   failedStep?: string
+  failedFrame?: number
   linkError?: boolean
   missingTool?: boolean
 }
@@ -57,6 +58,14 @@ export function bindSolid(
   let committedMissing = false
   let running: number | undefined
   let rejectedStamp: string | undefined
+  let pending: Promise<void> | undefined
+  function frame() {
+    const sequence = obj.sheet?.sequence
+    if (sequence)
+      return Math.round(
+        sequence.position * privateAPI(sequence).subUnitsPerUnit,
+      )
+  }
   function publish(next: State) {
     state = next
     listeners.forEach((fn) => fn())
@@ -92,8 +101,20 @@ export function bindSolid(
     runtime.cancel(target)
     const shape = decode(value.modelingDocument)
     const size = value.modelingParams
-    if (!validSource || !shape || !validSize(size)) {
+    pending = undefined
+    if (!validSource || !shape) {
       publish({size: initialSize, shape: box, status: 'unsupported'})
+      settle()
+      return
+    }
+    if (!validSize(size)) {
+      publish({
+        shape,
+        size,
+        status: 'failed',
+        invalid: true,
+        failedFrame: frame(),
+      })
       settle()
       return
     }
@@ -114,24 +135,43 @@ export function bindSolid(
       return
     }
     publish({size, shape, status: 'loading'})
-    void runtime
+    pending = runtime
       .evaluate(target, size, false, shape)
       .then((mesh) => {
         if (mesh) ready(mesh)
       })
-      .catch(() => {
+      .catch((error) => {
         if (ticket !== generation) return
-        publish({shape, size, status: 'failed'})
+        publish({
+          shape,
+          size,
+          status: 'failed',
+          failedFrame: frame(),
+          invalid: error instanceof InvalidGeometry,
+          failedStep:
+            error instanceof InvalidGeometry ? error.effectId : undefined,
+        })
         settle()
       })
   }
-  const writable = () =>
-    !isPropSequenced(obj, 'modelingParams') &&
-    !isPropSequenced(obj, 'modelingDocument')
+  function writable(size: Dimensions, agent: boolean) {
+    if (isPropSequenced(obj, 'modelingDocument')) return false
+    // The inspector uses Theatre's track-aware set at the playhead. Agent
+    // static edits must never create keys as an implicit side effect.
+    return (
+      !agent ||
+      dimensions.every(
+        (k) =>
+          size[k] === obj.value.modelingParams[k] ||
+          !isPropSequenced(obj, 'modelingParams.' + k),
+      )
+    )
+  }
   async function change(
     {shape, size}: Solid,
     exact: boolean,
     expected?: string,
+    agentGuard?: () => void,
   ): Promise<boolean> {
     const studio = getStudioSync()
     if (
@@ -144,7 +184,7 @@ export function bindSolid(
     )
       return false
     const before = obj.value
-    if (keyOf(before) !== baseline || !writable()) {
+    if (keyOf(before) !== baseline || !writable(size, !!agentGuard)) {
       cancel()
       return false
     }
@@ -164,6 +204,7 @@ export function bindSolid(
     }
     const ticket = ++generation
     const allowed = editing.guard()
+    const at = obj.sheet.sequence.position
     preview = true
     publish({size, shape, status: exact ? 'saving' : 'ready'})
     try {
@@ -178,8 +219,9 @@ export function bindSolid(
       if (
         !allowed() ||
         keyOf(obj.value) !== baseline ||
-        !studio.selection.includes(obj) ||
-        (exact && !writable())
+        (!agentGuard && !studio.selection.includes(obj)) ||
+        obj.sheet.sequence.position !== at ||
+        (exact && !writable(size, !!agentGuard))
       ) {
         cancel()
         return false
@@ -193,6 +235,7 @@ export function bindSolid(
         return false
       }
       if (exact) {
+        agentGuard?.()
         const previous = baseline
         baseline = nextKey
         try {
@@ -225,6 +268,7 @@ export function bindSolid(
         !!shape.effects?.length || !!committed?.shape.effects?.length,
         error instanceof InvalidGeometry ? error.effectId : undefined,
       )
+      if (agentGuard) throw error
       // A sketch awaits its exact edit and displays edge diagnostics in the dialog.
       if (
         shape.kind === 'profile' &&
@@ -303,7 +347,7 @@ export function bindSolid(
     }
     try {
       const current = resolve(shape, true)
-      void runtime
+      pending = runtime
         .evaluate(target, size, true, current.shape)
         .then((packet) => {
           if (ticket !== generation || closed || !packet) return
@@ -331,11 +375,44 @@ export function bindSolid(
       fail()
     }
   }
+  function refresh() {
+    rebuild(obj.value)
+  }
+  async function awaitExact(signal?: AbortSignal) {
+    signal?.throwIfAborted()
+    if (closed || preview) return
+    const key = baseline
+    const abort = () => {
+      if (closed || preview || key !== baseline || isExact()) return
+      ++generation
+      runtime.cancel(target)
+      baseline = ''
+      pending = undefined
+    }
+    signal?.addEventListener('abort', abort, {once: true})
+    try {
+      if (pending) await pending
+      signal?.throwIfAborted()
+      if (closed || preview || key !== baseline) return
+      if (!isExact() && hasLinks(state.shape)) {
+        syncLinks()
+        if (pending) await pending
+        signal?.throwIfAborted()
+      }
+    } finally {
+      signal?.removeEventListener('abort', abort)
+    }
+  }
   const stop = editing.onCancel(() => cancel())
   rebuild(obj.value)
   const unsubscribe = obj.onValuesChange(rebuild)
   return {
     projectId: obj.address.projectId,
+    object: obj,
+    refresh,
+    awaitExact,
+    packet: () => committed?.mesh,
+    linkStamp: () => resolvedStamp,
     isExact,
     available,
     syncLinks,

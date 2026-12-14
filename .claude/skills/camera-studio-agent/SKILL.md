@@ -34,6 +34,7 @@ Require `CAMERA_STUDIO_API_URL` and `CAMERA_STUDIO_TOKEN` from the deployer. The
 - Preview a shot with `cameras.setActive` and `view.setShotView`. To move the camera, follow [Lock camera to view](references/workflows.md#11-lock-camera-to-view). Check `view.getState`, use `view.setCameraLock` and `cameras.navigate`, then verify the transform. The `view.orbit`, `view.pan`, and `view.dolly` commands control the director view only.
 - Set manga mode, shadows, halftone, or name labels: use `view.setRendering`, then read back `view.getRendering`.
 - Import an asset: upload, `assets.importModel`, then `wait`.
+- Create or edit a native parametric model: use `modeling.capabilities`, `modeling.create`, `modeling.inspect`, and `modeling.apply`; use `modeling.bakeAsset` for a static asset copy. See [commands](references/commands.md#native-editable-modeling).
 - Create a new low/mid-poly stylized model: write a recipe for [references/modeling.md](references/modeling.md), run `scripts/build-model.mjs`, then `assets.saveModel`.
 - Save the fixed meshes of one independently placeable object with `assets.saveModel`, then `wait`.
 - Rebuild a high-fidelity sculpt or textured asset with primitives: stop and use `assets.importModel` with GLB/GLTF/FBX instead.

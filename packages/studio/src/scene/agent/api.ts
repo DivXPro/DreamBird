@@ -33,6 +33,7 @@ import type {CollectionsApi} from './commands/outline'
 import type {SelectionApi} from './commands/selection'
 import type {ModelsApi} from './commands/models'
 import type {PrimitivesApi} from './commands/primitives'
+import type {ModelingApi} from './commands/modeling'
 import type {MaterialsApi} from './commands/materials'
 import type {AssetsApi} from './commands/assets'
 import type {PosesApi, PosesSessionApi} from './commands/poses'
@@ -73,6 +74,7 @@ export type StudioApi = {
   readonly collections: CollectionsApi
   readonly models: ModelsApi
   readonly primitives: PrimitivesApi
+  readonly modeling: ModelingApi
   readonly materials: MaterialsApi
   readonly assets: AssetsApi
   readonly poses: PosesApi & {readonly session: PosesSessionApi & PoseIkApi}
@@ -296,6 +298,13 @@ export function createStudioApi(
     },
     primitives: {
       create: (args) => invoke('primitives.create', args),
+    },
+    modeling: {
+      capabilities: () => invoke('modeling.capabilities', undefined),
+      create: (args) => invoke('modeling.create', args),
+      inspect: (args) => invoke('modeling.inspect', args),
+      apply: (args) => invoke('modeling.apply', args),
+      bakeAsset: (args) => invoke('modeling.bakeAsset', args),
     },
     materials: {
       list: (args) => invoke('materials.list', args),

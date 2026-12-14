@@ -16,7 +16,9 @@ const captureOnly = new URLSearchParams(location.search).has('capture')
 function TakeoverHost() {
   const handle = useStudio({
     project: 'Takeover',
-    storage: false,
+    storage: new URLSearchParams(location.search).has('bake')
+      ? {namespace: 'modeling-bake'}
+      : false,
     modeling: {enabled: new URLSearchParams(location.search).has('modeling')},
     scene: {captureOnly, includeDemoModel: false},
     state: {

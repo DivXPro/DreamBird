@@ -32,10 +32,21 @@ const mockState: MockState = {
 }
 
 const tick = jest.fn()
+const draw = jest.fn()
+const exact = jest.fn(
+  async (
+    _scene: Scene,
+    _frame: number,
+    _signal?: AbortSignal,
+    _onlyKey?: string,
+  ) => {},
+)
+jest.doMock('../modeling/output', () => ({ensureExactGeometry: exact}))
 
 jest.doMock('@dreamerbird/core', () => ({
   val: (value: unknown) => value,
   getCoreTicker: () => ({tick}),
+  privateAPI: () => ({subUnitsPerUnit: 24}),
 }))
 jest.doMock('./sceneCapture', () => ({
   beginExportSceneState: jest.fn(() => {
@@ -45,7 +56,8 @@ jest.doMock('./sceneCapture', () => ({
     }
   }),
   ExportFrameRenderer: class {
-    render() {
+    render(scene: Scene) {
+      draw(scene)
       return new Uint8Array(4)
     }
     dispose() {
@@ -75,15 +87,17 @@ jest.doMock('./videoEncoding', () => ({
   },
 }))
 
-const {startStillExport, startVideoExport} =
-  require('./previsExporter') as typeof import('./previsExporter')
+const {startStillExport, startVideoExport, withExactFrame} =
+  require('./previsExporter') as typeof PrevisExporter
 
+import type * as PrevisExporter from './previsExporter'
 import type {ExportRenderContext, FrameloopMode} from './exportRenderContext'
 import {
   AnimationClip,
   Bone,
   Group,
   PerspectiveCamera,
+  Scene,
   VectorKeyframeTrack,
 } from 'three'
 import {Ticker, val as readPointer} from '@dreamerbird/dataverse'
@@ -115,7 +129,7 @@ function makeContext(frameloop: FrameloopMode = 'demand') {
   const advance = jest.fn()
   const context: ExportRenderContext = {
     renderer: {} as never,
-    scene: {} as never,
+    scene: new Scene(),
     getCamera: () => ({}) as never,
     getCanvasSize: () => ({width: 640, height: 360}),
     getFrameloop: () => frameloop,
@@ -146,6 +160,8 @@ beforeEach(() => {
   mockState.writerAbortCalls = 0
   mockState.addFrameCalls = 0
   tick.mockClear()
+  draw.mockReset()
+  exact.mockReset().mockResolvedValue(undefined)
 })
 
 describe('startVideoExport', () => {
@@ -519,5 +535,161 @@ describe('startStillExport', () => {
     expect(sequence.position).toBe(0.5)
     expect(mockState.restoreCalls).toBe(1)
     expect(mockState.rendererDisposeCalls).toBe(1)
+  })
+})
+
+describe('exact geometry at capture time', () => {
+  const options = {
+    width: 320,
+    height: 180,
+    renderMode: 'styled',
+    clayColor: '#D8D8D8',
+    background: 'scene',
+  } as const
+
+  test('a seek during geometry evaluation prevents capture and restores the original time', async () => {
+    const {context} = makeContext()
+    const sequence = makeSequence()
+    const capture = jest.fn()
+    exact.mockImplementationOnce(async () => {
+      sequence.position = 1.5
+    })
+    await expect(
+      withExactFrame(context, sequence as never, 200, 5, undefined, capture),
+    ).rejects.toMatchObject({code: 'INVALID_STATE', details: {frame: 5}})
+    expect(capture).not.toHaveBeenCalled()
+    expect(sequence.position).toBe(0.5)
+  })
+
+  test('48 slow frames are applied in order after one advance each, then the editor mesh is restored', async () => {
+    const {context, advance} = makeContext()
+    const sequence = makeSequence()
+    sequence.pointer.playing = true
+    const model = new Group()
+    context.scene.add(model)
+    const drawn: number[] = []
+    draw.mockImplementation(() => drawn.push(model.matrixWorld.elements[12]!))
+    exact.mockImplementation(async (scene, frame, signal) => {
+      expect(scene).toBe(context.scene)
+      expect(context.getFrameloop()).toBe('never')
+      if (signal) {
+        expect(tick).toHaveBeenCalledTimes(2 * (frame + 1))
+        expect(advance).toHaveBeenCalledTimes(frame + 1)
+        expect(sequence.position).toBeCloseTo(frame / 24, 3)
+        expect(drawn).toHaveLength(frame)
+        await new Promise((resolve) => setTimeout(resolve, 1))
+        expect(advance).toHaveBeenCalledTimes(frame + 1)
+        model.position.x = frame + 1
+      } else {
+        expect(sequence.position).toBe(0.5)
+        expect(sequence.play).not.toHaveBeenCalled()
+        model.position.x = -1
+      }
+    })
+    await startVideoExport({
+      context,
+      sequence: sequence as never,
+      camera: new PerspectiveCamera(),
+      options,
+      range: {startMs: 0, endMs: 2000},
+      fps: 24,
+    }).done
+    expect(drawn).toEqual(Array.from({length: 48}, (_, i) => i + 1))
+    expect(advance).toHaveBeenCalledTimes(48)
+    expect(mockState.addFrameCalls).toBe(48)
+    expect(model.matrixWorld.elements[12]).toBe(-1)
+    expect(sequence.play).toHaveBeenCalledTimes(1)
+    expect(context.getFrameloop()).toBe('demand')
+  })
+
+  test('a failed video frame never renders or finishes the sink, even if the original frame is invalid', async () => {
+    const {context} = makeContext()
+    const sequence = makeSequence()
+    const sink = makeSink()
+    exact.mockImplementation(async (_, frame, signal) => {
+      if (!signal) throw new Error('invalid editor position')
+      if (frame === 1) throw new Error('wall.height at frame 1')
+    })
+    await expect(
+      startVideoExport({
+        context,
+        sequence: sequence as never,
+        camera: new PerspectiveCamera(),
+        options,
+        range: {startMs: 0, endMs: 2000},
+        fps: 24,
+        sink,
+      }).done,
+    ).rejects.toThrow('wall.height at frame 1')
+    expect(draw).toHaveBeenCalledTimes(1)
+    expect(mockState.addFrameCalls).toBe(1)
+    expect(sink.abort).toHaveBeenCalledTimes(1)
+    expect(sink.finish).not.toHaveBeenCalled()
+    expect(mockState.restoreCalls).toBe(1)
+    expect(context.getFrameloop()).toBe('demand')
+    expect(sequence.position).toBe(0.5)
+  })
+
+  test('cancel an isolated still during geometry evaluation and restore with a fresh request', async () => {
+    const {context} = makeContext('always')
+    const sequence = makeSequence()
+    let started!: () => void
+    const evaluating = new Promise<void>((resolve) => {
+      started = resolve
+    })
+    exact.mockImplementationOnce(async (_, _frame, signal) => {
+      started()
+      await new Promise<void>((resolve) =>
+        signal!.addEventListener('abort', () => resolve()),
+      )
+    })
+    const task = startStillExport({
+      context: {...context, isolated: true},
+      sequence: sequence as never,
+      camera: new PerspectiveCamera(),
+      options,
+      timeMs: 1000,
+    })
+    await evaluating
+    expect(sequence.position).toBe(1)
+    expect(exact.mock.calls[0]![1]).toBe(24)
+    expect(draw).not.toHaveBeenCalled()
+    await expect(
+      withExactFrame(context, sequence as never, 200, 5, undefined, () => 1),
+    ).rejects.toMatchObject({code: 'INVALID_STATE'})
+    task.abort()
+    expect(sequence.position).toBe(0.5)
+    await expect(task.done).rejects.toMatchObject({code: 'JOB_CANCELLED'})
+    expect(draw).not.toHaveBeenCalled()
+    expect(context.getFrameloop()).toBe('always')
+    expect(exact).toHaveBeenLastCalledWith(context.scene, 12)
+  })
+
+  test('static bake evaluates once, runs its callback with current matrices and restores after a callback error', async () => {
+    const {context, advance} = makeContext()
+    const sequence = makeSequence()
+    exact.mockImplementation(async (scene, frame, signal) => {
+      scene.position.x = signal ? frame : -1
+    })
+    await expect(
+      withExactFrame(
+        context,
+        sequence as never,
+        750,
+        18,
+        undefined,
+        (scene) => {
+          expect(sequence.position).toBe(0.75)
+          expect(scene.matrixWorld.elements[12]).toBe(18)
+          throw new Error('bake failed')
+        },
+        'box',
+      ),
+    ).rejects.toThrow('bake failed')
+    expect(exact.mock.calls[0]![3]).toBe('box')
+    expect(advance).toHaveBeenCalledTimes(1)
+    expect(context.scene.matrixWorld.elements[12]).toBe(-1)
+    expect(context.getFrameloop()).toBe('demand')
+    expect(sequence.position).toBe(0.5)
   })
 })

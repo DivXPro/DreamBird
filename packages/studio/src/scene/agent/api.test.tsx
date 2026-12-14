@@ -502,6 +502,34 @@ const FACADE_COMMANDS: ReadonlyArray<{
     command: 'primitives.create',
     args: {kind: 'box', position: {x: 0, y: 0, z: 0}},
   },
+  {path: 'modeling.capabilities', command: 'modeling.capabilities'},
+  {
+    path: 'modeling.create',
+    command: 'modeling.create',
+    args: {
+      base: {id: 'box', kind: 'box', size: [1, 1, 1], anchor: 'bottomCenter'},
+    },
+  },
+  {
+    path: 'modeling.inspect',
+    command: 'modeling.inspect',
+    args: {objectId: 'model:M'},
+  },
+  {
+    path: 'modeling.apply',
+    command: 'modeling.apply',
+    args: {
+      objectId: 'model:M',
+      expectedRevision: 1,
+      expectedInputHash: 'hash',
+      ops: [{op: 'setParam', id: 'box', field: 'width', value: 2}],
+    },
+  },
+  {
+    path: 'modeling.bakeAsset',
+    command: 'modeling.bakeAsset',
+    args: {objectId: 'model:M', name: 'Wall', frame: 0},
+  },
   {
     path: 'materials.list',
     command: 'materials.list',

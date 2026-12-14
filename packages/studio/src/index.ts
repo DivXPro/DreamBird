@@ -89,6 +89,16 @@ export type {CollectionsApi} from './scene/agent/commands/outline'
 export type {SelectionApi} from './scene/agent/commands/selection'
 export type {ModelsApi} from './scene/agent/commands/models'
 export type {PrimitivesApi} from './scene/agent/commands/primitives'
+export type {
+  ModelingApi,
+  ModelingCapabilities,
+  ModelingReceipt,
+  ModelingInspection,
+  ModelingStats,
+  ModelingFace,
+} from './scene/agent/commands/modeling'
+export type {ModelingBase, ModelingOp} from './scene/modeling/edits'
+export type {BakeAssetArgs} from './scene/agent/commands/bakeAsset'
 export type {PrimitiveKind} from './scene/primitives'
 export type {MaterialsApi} from './scene/agent/commands/materials'
 export type {MaterialSlot, MaterialValues} from './scene/materials/types'

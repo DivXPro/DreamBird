@@ -100,6 +100,10 @@ import {
   buildPathMenuItems,
 } from './menuModel'
 import {ModelingRuntime} from './modeling/runtime'
+import {
+  modelingService,
+  type ModelingServiceOptions,
+} from './modeling/agentService'
 import {ModelingContext} from './modeling/placement'
 import {box, initialSize, type Solid} from './modeling/document'
 import {Sketch} from './modeling/Sketch'
@@ -2055,6 +2059,7 @@ export function StudioViewport({
   // deps 走 latest-ref(同 hostFlowDepsRef:绑定一次、永远读最新实现,
   // activeCamera 切换等重渲染不重建绑定,无陈旧闭包)。
   const agentDepsRef = useRef<{
+    modeling: ModelingServiceOptions
     cameras: CameraEntry[]
     anchors: string[]
     activeCameraKey: string | null
@@ -2079,6 +2084,13 @@ export function StudioViewport({
     afterSceneObjectDeleted: (kind: SceneObjectKind, key: string) => void
   } | null>(null)
   agentDepsRef.current = {
+    modeling: {
+      runtime: solids,
+      editing: userEditing,
+      canEdit: userCanEdit,
+      place: placeSolid,
+      includeDemoModel,
+    },
     cameras,
     anchors,
     activeCameraKey: activeCamera?.cameraKey ?? null,
@@ -2100,6 +2112,7 @@ export function StudioViewport({
     if (captureOnly && !captureRendererReady) return
     const deps = () => agentDepsRef.current!
     const handlers: AgentSceneRuntimeHandlers = {
+      modeling: modelingService(() => deps().modeling),
       // 模型:转发 placeLibraryEntryAt(Task 8 已返回 {key, persisted},
       // 与 UI 点击放置同一条落地管线)
       createModel: ({entry, position, name}) =>

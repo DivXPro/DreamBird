@@ -1148,7 +1148,9 @@ test('face picks agree through indirect BVH, same-sized regeneration and multi-m
   selection.hit(next, true)
   expect(selection.read()).toBeNull()
   expect(next.point.z).toBeCloseTo(1)
-  const material = mesh.material
+  const material = Array.isArray(mesh.material)
+    ? mesh.material[0]
+    : mesh.material
   mesh.material = [material, material]
   mesh.geometry.addGroup(0, 3, 0)
   mesh.geometry.addGroup(3, packet.indices.length - 3, 1)

@@ -14,6 +14,7 @@
  */
 import type {ISheetObject} from '@dreamerbird/core'
 import type {$IntentionalAny} from '@dreamerbird/core'
+import {animatedDimension, decode, validLength} from '../../modeling/document'
 import {AgentApiError} from '../errors'
 import {
   deleteKeyframe,
@@ -198,8 +199,9 @@ function resolveSimpleLeaf(
   runtime: AgentRuntime,
   objectId: string,
   propPath: string[],
+  write = true,
 ): {sheetObject: ISheetObject<$IntentionalAny>; current: unknown} {
-  if (propPath[0] === 'modelingDocument' || propPath[0] === 'modelingParams') {
+  if (propPath[0] === 'modelingDocument') {
     throw new AgentApiError(
       'INVALID_ARGUMENT',
       'Modeling properties require the modeling editor',
@@ -224,6 +226,24 @@ function resolveSimpleLeaf(
       `对象未挂载,无法操作关键帧: ${objectId}`,
       {details: {objectId}},
     )
+  }
+  if (propPath[0] === 'modelingParams') {
+    const shape = decode(sheetObject.value.modelingDocument)
+    if (
+      !shape ||
+      propPath.length !== 2 ||
+      !animatedDimension(shape, propPath[1])
+    )
+      throw new AgentApiError(
+        'INVALID_ARGUMENT',
+        'Not an animatable modeling dimension',
+        {details: {objectId, propPath}},
+      )
+    if (write) {
+      const service = runtime.handlers.modeling
+      if (!service || service.capabilities().readOnlyReason)
+        throw new AgentApiError('FORBIDDEN', 'Modeling is read-only')
+    }
   }
   let current = sheetObject.value as unknown
   for (const segment of propPath) {
@@ -311,6 +331,7 @@ export function registerKeyframeCommands(
         runtime,
         args.objectId,
         args.propPath,
+        false,
       )
       return listKeyframes(runtime.sheet, sheetObject, args.propPath)
     },
@@ -353,6 +374,14 @@ export function registerKeyframeCommands(
         args.propPath,
       )
       assertValueMatchesLeaf(args.propPath.join('.'), current, args.value)
+      if (
+        args.propPath[0] === 'modelingParams' &&
+        !validLength(args.value as number)
+      )
+        throw new AgentApiError(
+          'INVALID_ARGUMENT',
+          'Model dimensions must be between 0.001 and 10000 m',
+        )
       const sequenced = isPropSequenced(sheetObject, args.propPath.join('.'))
       const sequence = runtime.sheet.sequence
       const at = args.snap ? sequence.closestGridPosition(args.at) : args.at

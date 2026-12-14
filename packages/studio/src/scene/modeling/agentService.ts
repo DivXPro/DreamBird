@@ -1,0 +1,209 @@
+import {privateAPI} from '@dreamerbird/core'
+import {hashString} from '../assetLibrary/hash'
+import {AgentApiError} from '../agent/errors'
+import {isPropSequenced} from '../agent/propAccess'
+import type {ProjectUserEditing} from '../projectUserEditing'
+import {dimensions, type Offset, type Solid} from './document'
+import {inputHash} from './edits'
+import {InvalidGeometry} from './kernel'
+import {ensureExactGeometry} from './output'
+import type {Seed} from './commands'
+import type {ModelingRuntime} from './runtime'
+
+type Placement = (
+  seed: Seed,
+  guard: () => boolean,
+  includeDemoModel: boolean,
+  position?: Offset,
+  options?: {name?: string},
+) => {key: string; persisted: Promise<void>}
+type Request = {solid: Solid; guard: () => void}
+export type ModelingServiceOptions = {
+  runtime: ModelingRuntime
+  editing: ProjectUserEditing
+  canEdit: () => boolean
+  place: Placement
+  includeDemoModel: boolean
+}
+
+function geometryError(error: unknown): never {
+  if (error instanceof AgentApiError) throw error
+  if (error instanceof InvalidGeometry)
+    throw new AgentApiError('INVALID_ARGUMENT', 'Invalid modeling geometry', {
+      details: {
+        nodeId: error.effectId,
+        reason: 'INVALID_GEOMETRY',
+        crossing: error.crossing,
+      },
+    })
+  throw new AgentApiError(
+    'RESOURCE_LOAD_FAILED',
+    'Could not evaluate the solid',
+    {details: {reason: String(error)}},
+  )
+}
+export function modelingService(latest: () => ModelingServiceOptions) {
+  function capabilities() {
+    const {runtime, canEdit} = latest()
+    const readOnlyReason = !runtime.config.enabled
+      ? 'MODELING_DISABLED'
+      : !canEdit()
+        ? 'READ_ONLY'
+        : undefined
+    return {backend: 'rust-wasm', ...(readOnlyReason ? {readOnlyReason} : {})}
+  }
+  function writeGuard(guard: () => void) {
+    const {runtime, editing} = latest()
+    const allowed = editing.guard()
+    return () => {
+      guard()
+      if (runtime !== latest().runtime)
+        throw new AgentApiError('SCENE_UNAVAILABLE', 'Modeling runtime changed')
+      const {readOnlyReason} = capabilities()
+      if (readOnlyReason === 'MODELING_DISABLED')
+        throw new AgentApiError('CAPABILITY_UNAVAILABLE', readOnlyReason)
+      if (readOnlyReason || !allowed())
+        throw new AgentApiError('FORBIDDEN', 'Modeling is read-only')
+    }
+  }
+  function mounted(key: string) {
+    const result = latest().runtime.mounted.get(key)
+    if (!result)
+      throw new AgentApiError('OBJECT_NOT_FOUND', 'Native solid not mounted', {
+        details: {key},
+      })
+    return result
+  }
+  function get(key: string) {
+    const {controller} = mounted(key)
+    controller.refresh()
+    const mesh = controller.packet()
+    if (!mesh || !controller.isExact())
+      throw new AgentApiError('INVALID_STATE', 'No exact solid available', {
+        details: {key, reason: controller.read().status},
+      })
+    const stamp = controller.linkStamp(),
+      hash = inputHash(controller.read())
+    return {
+      controller,
+      mesh,
+      inputHash: stamp ? hashString(hash + ':' + stamp) : hash,
+    }
+  }
+  return {
+    capabilities,
+    writeGuard,
+    get,
+    async ensure(key: string, signal?: AbortSignal) {
+      const {scene, controller} = mounted(key)
+      const sequence = controller.object.sheet.sequence
+      // Inspect shares the current viewport evaluation. Cancelling a read must
+      // not leave the inspector waiting for a mesh that will never arrive.
+      signal?.throwIfAborted()
+      await ensureExactGeometry(
+        scene,
+        Math.round(sequence.position * privateAPI(sequence).subUnitsPerUnit),
+        undefined,
+        key,
+      )
+      signal?.throwIfAborted()
+    },
+    async create({
+      solid,
+      guard,
+      name,
+      position,
+    }: Request & {name?: string; position?: Offset}) {
+      const check = writeGuard(guard)
+      check()
+      const {runtime, place, includeDemoModel} = latest()
+      try {
+        const mesh = await runtime.evaluate({}, solid.size, false, solid.shape)
+        check()
+        if (!mesh)
+          throw new AgentApiError('SCENE_UNAVAILABLE', 'Modeling cancelled')
+        // React may mount in another tick. Recheck the same revision inside
+        // the placement effect, and relay any conflict back to this request.
+        let rejected: unknown
+        const ticket = place(
+          {...solid, mesh},
+          () => {
+            try {
+              check()
+              return true
+            } catch (error) {
+              rejected = error
+              return false
+            }
+          },
+          includeDemoModel,
+          position,
+          {name},
+        )
+        try {
+          await ticket.persisted
+        } catch (error) {
+          throw rejected ?? error
+        }
+        const {controller} = mounted(ticket.key)
+        controller.refresh()
+        await controller.awaitExact()
+        get(ticket.key)
+        return ticket.key
+      } catch (error) {
+        return geometryError(error)
+      }
+    },
+    async apply({
+      solid,
+      guard,
+      key,
+      expectedInputHash,
+    }: Request & {key: string; expectedInputHash: string}) {
+      const check = writeGuard(guard)
+      check()
+      const {controller, inputHash: currentHash} = get(key)
+      if (currentHash !== expectedInputHash)
+        throw new AgentApiError('REVISION_CONFLICT', 'Solid changed', {
+          details: {currentHash},
+        })
+      const previous = controller.read()
+      for (const k of dimensions) {
+        const field = 'modelingParams.' + k
+        if (
+          previous.size[k] !== solid.size[k] &&
+          isPropSequenced(controller.object, field)
+        )
+          throw new AgentApiError(
+            'INVALID_STATE',
+            'Use keyframes.set for animated dimensions',
+            {details: {key, field}},
+          )
+      }
+      try {
+        const ok = await controller.change(
+          solid,
+          true,
+          controller.revision(),
+          () => {
+            check()
+            if (mounted(key).controller !== controller)
+              throw new AgentApiError('REVISION_CONFLICT', 'Placement replaced')
+          },
+        )
+        if (!ok) {
+          check()
+          if (controller.read().invalid)
+            throw new InvalidGeometry(undefined, controller.read().failedStep)
+          throw new AgentApiError(
+            'REVISION_CONFLICT',
+            'Solid changed while applying edits',
+          )
+        }
+      } catch (error) {
+        geometryError(error)
+      }
+    },
+  }
+}
+export type ModelingHandlers = ReturnType<typeof modelingService>

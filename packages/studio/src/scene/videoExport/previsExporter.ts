@@ -9,18 +9,16 @@
  * 整个任务用一个幂等 restore 包住:成功、异常、jobs.cancel、场景 dispose
  * 都走同一清理路径,不写 undo、不 bump revision。
  */
-import {hasIncompleteSolid} from '../modeling/output'
-import {translate} from '@dreamerbird/studio/i18n'
-import {getCoreTicker} from '@dreamerbird/core'
-import {val} from '@dreamerbird/core'
+import {ensureExactGeometry} from '../modeling/output'
+import {getCoreTicker, privateAPI, val} from '@dreamerbird/core'
 import type {ISequence} from '@dreamerbird/core'
-import type {PerspectiveCamera} from 'three'
+import type {PerspectiveCamera, Scene} from 'three'
 import {updateCameraLens} from '../cameraLens'
 import {AgentApiError} from '../agent/errors'
 import {prepareAnimationStripExport} from '../animationStrips/exportSession'
 import type {ExportSink} from './sinks'
 import {setExportAnimationTime} from './exportAnimationClock'
-import type {ExportRenderContext} from './exportRenderContext'
+import type {ExportRenderContext, FrameloopMode} from './exportRenderContext'
 import {
   beginExportSceneState,
   encodePng,
@@ -85,72 +83,152 @@ function isAbortError(error: unknown): boolean {
   )
 }
 
-/**
- * sequence 临时状态:保存播放头/播放态,pause 后逐帧 seek;
- * 结束时先恢复位置,再按原状态决定是否继续播放。
- */
-function beginSequenceSession(sequence: ISequence): () => void {
-  const prevPosition = sequence.position
-  const wasPlaying = val(sequence.pointer.playing)
-  sequence.pause()
-  let restored = false
-  return () => {
-    if (restored) return
-    restored = true
+function timelineFrame(sequence: ISequence, seconds: number) {
+  return Math.round(seconds * privateAPI(sequence).subUnitsPerUnit)
+}
+
+const activeScenes = new WeakSet<Scene>()
+
+// Keep the same paused sequence, animation snapshots and disabled RAF through
+// the whole video. A static bake uses the same session without a renderer.
+function createFrameSession(
+  context: ExportRenderContext,
+  sequence: ISequence,
+  signal: AbortSignal,
+) {
+  let locked = false
+  let restoreStrips: (() => void) | undefined
+  let previous:
+    | {
+        position: number
+        playing: boolean
+        loop: FrameloopMode
+      }
+    | undefined
+  let sought = false
+  let restoration: Promise<void> | undefined
+
+  async function begin(startMs: number, endMs: number) {
+    assertNotAborted(signal)
+    if (activeScenes.has(context.scene))
+      throw new AgentApiError('INVALID_STATE', '已有导出任务进行中')
+    activeScenes.add(context.scene)
+    locked = true
+    const activate = await prepareAnimationStripExport(
+      sequence,
+      startMs,
+      endMs,
+      signal,
+    )
+    assertNotAborted(signal)
+    previous = {
+      position: sequence.position,
+      playing: val(sequence.pointer.playing),
+      loop: context.getFrameloop(),
+    }
+    restoreStrips = activate()
     sequence.pause()
-    sequence.position = prevPosition
-    if (wasPlaying) {
-      void sequence.play().catch(() => {})
+    if (previous.loop !== 'never') context.setFrameloop('never')
+  }
+
+  async function seekFrame(
+    timeMs: number,
+    frame: number,
+    timestampMs: number,
+    onlyKey?: string,
+  ) {
+    assertNotAborted(signal)
+    sought = true
+    sequence.pause()
+    sequence.position = timeMs / 1000
+    const sampledPosition = sequence.position
+    // Drain both waves of Theatre subscriptions before R3F evaluates links.
+    getCoreTicker().tick(timestampMs)
+    await Promise.resolve()
+    assertNotAborted(signal)
+    getCoreTicker().tick(timestampMs)
+    assertNotAborted(signal)
+    setExportAnimationTime(timeMs / 1000)
+    context.advance(timestampMs)
+    await Promise.resolve()
+    assertNotAborted(signal)
+    // A cutter can move in useFrame. Await the final mesh without advancing twice.
+    await ensureExactGeometry(context.scene, frame, signal, onlyKey)
+    assertNotAborted(signal)
+    if (sequence.position !== sampledPosition)
+      throw new AgentApiError(
+        'INVALID_STATE',
+        'Playhead changed during capture',
+        {details: {frame}},
+      )
+    context.scene.updateMatrixWorld(true)
+  }
+
+  async function rewind() {
+    if (!locked) return
+    try {
+      if (!previous) return
+      setExportAnimationTime(null)
+      restoreStrips?.()
+      sequence.pause()
+      sequence.position = previous.position
+      if (sought) {
+        // Abort can run inside a ticker callback. Let it unwind first and use
+        // a fresh evaluation, independent of the cancelled export signal.
+        await Promise.resolve()
+        const timestamp = previous.position * 1000
+        getCoreTicker().tick(timestamp)
+        await Promise.resolve()
+        getCoreTicker().tick(timestamp)
+        try {
+          await ensureExactGeometry(
+            context.scene,
+            timelineFrame(sequence, previous.position),
+          )
+          context.scene.updateMatrixWorld(true)
+        } catch {
+          // The editor may be parked at an invalid interpolation. Preserve
+          // the original export result and let preview show that frame's error.
+        }
+      }
+    } finally {
+      activeScenes.delete(context.scene)
+      if (previous) {
+        if (previous.loop !== 'never') context.setFrameloop(previous.loop)
+        context.invalidate()
+        if (previous.playing) void sequence.play().catch(() => {})
+      }
     }
   }
+  return {begin, seekFrame, restore: () => (restoration ??= rewind())}
 }
 
-/**
- * 导出期间关闭 R3F 自动帧循环,避免编辑器帧和逐帧导出互相覆盖。
- * advance() 在 frameloop='never' 下由导出核心显式调用;恢复时重新
- * invalidate 一次,让 demand 模式立即画出恢复后的编辑视图。
- */
-function beginFrameloopSession(context: ExportRenderContext): () => void {
-  const prev = context.getFrameloop()
-  if (prev !== 'never') context.setFrameloop('never')
-  let restored = false
-  return () => {
-    if (restored) return
-    restored = true
-    if (prev !== 'never') context.setFrameloop(prev)
-    context.invalidate()
-  }
-}
-
-async function seekFrame(
+export async function withExactFrame<T>(
   context: ExportRenderContext,
   sequence: ISequence,
   timeMs: number,
-  advanceTimestampMs: number,
-  signal: AbortSignal,
-): Promise<void> {
-  assertNotAborted(signal)
-  sequence.pause()
-  sequence.position = timeMs / 1000
-
-  // sequence.position 的求值产物经 core ticker 传播;连续两脚确保
-  // onThisOrNextTick 中排队的 prism 订阅都已执行。
-  getCoreTicker().tick(advanceTimestampMs)
-  await Promise.resolve()
-  assertNotAborted(signal)
-  getCoreTicker().tick(advanceTimestampMs)
-
-  assertNotAborted(signal)
-  if (hasIncompleteSolid(context.scene))
-    throw new AgentApiError('INVALID_STATE', translate('pg.modeling.notReady'))
-  setExportAnimationTime(timeMs / 1000)
-  // 手动推进 R3F:执行 CameraPath / ShotCamera / PlacementManager 的
-  // useFrame,但 frameloop 已切到 never,不会和编辑器自动帧互相覆盖。
-  context.advance(advanceTimestampMs)
-  await Promise.resolve()
-  // A linked cutter can move during advance. Do not capture the prior solid.
-  if (hasIncompleteSolid(context.scene))
-    throw new AgentApiError('INVALID_STATE', translate('pg.modeling.notReady'))
+  frame: number,
+  signal: AbortSignal | undefined,
+  capture: (scene: Scene) => T | Promise<T>,
+  onlyKey?: string,
+): Promise<T> {
+  const active = signal ?? new AbortController().signal
+  const session = createFrameSession(context, sequence, active)
+  const onAbort = () => void session.restore()
+  active.addEventListener('abort', onAbort, {once: true})
+  try {
+    await session.begin(timeMs, timeMs)
+    await session.seekFrame(timeMs, frame, 0, onlyKey)
+    assertNotAborted(active)
+    const result = await capture(context.scene)
+    assertNotAborted(active)
+    return result
+  } catch (error) {
+    throw active.aborted ? cancelled() : error
+  } finally {
+    active.removeEventListener('abort', onAbort)
+    await session.restore()
+  }
 }
 
 function makeCombinedSignal(external?: AbortSignal): {
@@ -181,10 +259,12 @@ export function startStillExport(
 ): PrevisExportHandle<StillExportResult> {
   const combined = makeCombinedSignal(args.signal)
   let restoreNow = () => {}
-  let restoreSequence: (() => void) | null = null
-  let restoreFrameloop: (() => void) | null = null
+  const session = createFrameSession(
+    args.context,
+    args.sequence,
+    combined.signal,
+  )
   let restoreScene: (() => void) | null = null
-  let restoreStrips: (() => void) | null = null
   let frameRenderer: ExportFrameRenderer | null = null
   let restored = false
   restoreNow = () => {
@@ -192,11 +272,8 @@ export function startStillExport(
     restored = true
     frameRenderer?.dispose()
     frameRenderer = null
-    setExportAnimationTime(null)
-    restoreStrips?.()
     restoreScene?.()
-    restoreFrameloop?.()
-    restoreSequence?.()
+    void session.restore()
   }
 
   // jobs.cancel / 场景 dispose 触发 abort 时同步恢复场景状态;异步任务
@@ -205,40 +282,29 @@ export function startStillExport(
   combined.signal.addEventListener('abort', onAbort, {once: true})
 
   const done = (async (): Promise<StillExportResult> => {
-    assertNotAborted(combined.signal)
-    const lengthMs = Math.max(0, val(args.sequence.pointer.length) * 1000)
-    const timeMs = clampStillTime(args.timeMs, lengthMs)
     try {
-      const activateStrips = await prepareAnimationStripExport(
-        args.sequence,
-        timeMs,
-        timeMs,
-        combined.signal,
-      )
       assertNotAborted(combined.signal)
-      restoreStrips = activateStrips()
-      restoreSequence = beginSequenceSession(args.sequence)
-      restoreFrameloop = beginFrameloopSession(args.context)
+      const lengthMs = Math.max(0, val(args.sequence.pointer.length) * 1000)
+      const timeMs = clampStillTime(args.timeMs, lengthMs)
+      await session.begin(timeMs, timeMs)
+      assertNotAborted(combined.signal)
       restoreScene = beginExportSceneState(
         args.context.renderer,
         args.context.scene,
         args.camera,
         args.options,
       )
-    } catch (error) {
-      restoreNow()
-      combined.dispose()
-      combined.signal.removeEventListener('abort', onAbort)
-      throw error
-    }
-    try {
       frameRenderer = new ExportFrameRenderer(
         args.context.renderer,
         args.options.width,
         args.options.height,
       )
       args.onProgress?.(0)
-      await seekFrame(args.context, args.sequence, timeMs, 0, combined.signal)
+      await session.seekFrame(
+        timeMs,
+        timelineFrame(args.sequence, timeMs / 1000),
+        0,
+      )
       assertNotAborted(combined.signal)
       args.camera.aspect = args.options.width / args.options.height
       args.camera.updateProjectionMatrix()
@@ -262,10 +328,13 @@ export function startStillExport(
         renderMode: args.options.renderMode,
         timeMs,
       }
+    } catch (error) {
+      throw combined.signal.aborted ? cancelled() : error
     } finally {
       combined.dispose()
       combined.signal.removeEventListener('abort', onAbort)
       restoreNow()
+      await session.restore()
     }
   })()
   void done.catch(() => {})
@@ -274,7 +343,7 @@ export function startStillExport(
     done,
     abort: () => combined.abort(),
     finishEarly: () => {},
-    restoreNow: () => restoreNow(),
+    restoreNow: () => combined.abort(),
   }
 }
 
@@ -288,10 +357,12 @@ export function startVideoExport(
   const combined = makeCombinedSignal(args.signal)
   let finishRequested = false
   let restoreNow = () => {}
-  let restoreSequence: (() => void) | null = null
-  let restoreFrameloop: (() => void) | null = null
+  const session = createFrameSession(
+    args.context,
+    args.sequence,
+    combined.signal,
+  )
   let restoreScene: (() => void) | null = null
-  let restoreStrips: (() => void) | null = null
   let frameRenderer: ExportFrameRenderer | null = null
   let activeWriter: AnyVideoWriter | null = null
   let activeSink: ExportSink | undefined
@@ -307,11 +378,8 @@ export function startVideoExport(
     activeSink = undefined
     // 仅在取消/异常路径丢弃半成品;正常 finish 后 activeSink 已清空。
     void sink?.abort().catch(() => {})
-    setExportAnimationTime(null)
-    restoreStrips?.()
     restoreScene?.()
-    restoreFrameloop?.()
-    restoreSequence?.()
+    void session.restore()
   }
 
   // 取消要立即丢弃半成品并恢复材质/灯光/背景/播放头,不能等当前
@@ -320,10 +388,9 @@ export function startVideoExport(
   combined.signal.addEventListener('abort', onAbort, {once: true})
 
   const done = (async (): Promise<VideoExportResult> => {
-    assertNotAborted(combined.signal)
-    const plan = planVideoFrames(args.range, args.fps)
-
     try {
+      assertNotAborted(combined.signal)
+      const plan = planVideoFrames(args.range, args.fps)
       frameRenderer = new ExportFrameRenderer(
         args.context.renderer,
         args.options.width,
@@ -377,16 +444,8 @@ export function startVideoExport(
       }
       assertNotAborted(combined.signal)
 
-      const activateStrips = await prepareAnimationStripExport(
-        args.sequence,
-        plan.timesMs[0]!,
-        plan.timesMs[plan.frameCount - 1]!,
-        combined.signal,
-      )
+      await session.begin(plan.timesMs[0]!, plan.timesMs[plan.frameCount - 1]!)
       assertNotAborted(combined.signal)
-      restoreStrips = activateStrips()
-      restoreSequence = beginSequenceSession(args.sequence)
-      restoreFrameloop = beginFrameloopSession(args.context)
       restoreScene = beginExportSceneState(
         args.context.renderer,
         args.context.scene,
@@ -400,12 +459,10 @@ export function startVideoExport(
         assertNotAborted(combined.signal)
         if (finishRequested && frameIndex > 0) break
         const timeMs = plan.timesMs[frameIndex]!
-        await seekFrame(
-          args.context,
-          args.sequence,
+        await session.seekFrame(
           timeMs,
+          frameIndex,
           frameIndex * (1000 / args.fps),
-          combined.signal,
         )
         assertNotAborted(combined.signal)
         args.camera.aspect = args.options.width / args.options.height
@@ -473,6 +530,7 @@ export function startVideoExport(
       combined.dispose()
       combined.signal.removeEventListener('abort', onAbort)
       restoreNow()
+      await session.restore()
     }
   })()
   void done.catch(() => {})
@@ -485,6 +543,6 @@ export function startVideoExport(
     finishEarly: () => {
       finishRequested = true
     },
-    restoreNow: () => restoreNow(),
+    restoreNow: () => combined.abort(),
   }
 }

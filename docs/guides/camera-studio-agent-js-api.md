@@ -504,3 +504,40 @@ if (view.expanded) await api.sequence.frameView({target: 'scene'})
 ```
 
 `frameView` 的 `scene` 显示完整序列，`all` 显示全部可见关键帧，`playhead` 将播放头居中。调整可见范围保留播放位置和关键帧时间。
+
+## 原生可编辑建模
+
+用 `modeling.capabilities()` 查询当前后端、可用算子、额度和只读原因。原生模型保留基体和修改器；需要静态资产时才烘焙。创建后用 `modeling.inspect({objectId, offset, limit})` 读取参数、语义面、诊断、统计及 `inputHash`，面集合可分页。
+
+```ts
+const caps = await api.modeling.capabilities()
+const snapshot = await api.scene.getSnapshot()
+const wall = await api.modeling.create({
+  name: 'Wall',
+  base: {id: 'box', kind: 'box', size: [4, 3, 0.25], anchor: 'bottomCenter'},
+  expectedRevision: snapshot.revision,
+})
+const edit = await api.modeling.apply({
+  objectId: wall.objectId,
+  expectedRevision: wall.revision,
+  expectedInputHash: wall.inputHash,
+  ops: [{op: 'append', modifier: {
+    id: 'opening01', kind: 'rectOpening', enabled: true,
+    face: {owner: 'box', role: 'front', cardinality: 'one'},
+    centerX: 0, bottom: 0, width: 1, height: 2.25,
+  }}],
+})
+const inspected = await api.modeling.inspect({objectId: wall.objectId, offset: 0, limit: 50})
+const job = await api.modeling.bakeAsset({objectId: wall.objectId, frame: 0, name: 'Wall copy'})
+// 用 api.jobs.get 检查完成状态和结果中的 assetId。
+```
+
+`apply` 按顺序原子执行一组 `append`、`setParam`、`setEnabled`、`move`、`remove`、`reselect`，批次上限以 capabilities 为准。用上次回执的 revision 和 hash 进行条件更新；冲突后重新 inspect，不要盲目覆盖。烘焙产生指定帧的静态副本，原模型不变。操作字段和当前支持的修改器以 `GET /v1/schema` 和 capabilities 为准。
+
+长方体可为 `width`、`height`、`depth` 建轨，普通轮廓挤出可为 `height` 建轨。扫掠、放样或旋转成型接管截面后不能为挤出高度建轨。已建轨的尺寸用关键帧命令修改。时间位置 `at` 用秒，烘焙参数 `frame` 用从 0 开始的整数帧号。
+
+```ts
+const propPath = ['modelingParams', 'height']
+await api.keyframes.set({objectId: wall.objectId, propPath, at: 0, value: 3})
+await api.keyframes.set({objectId: wall.objectId, propPath, at: 2, value: 4})
+```

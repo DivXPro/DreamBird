@@ -24,6 +24,11 @@ const SCHEMA = {
     {name: 'scene.getSnapshot', kind: 'query'},
     {name: 'models.create', kind: 'mutation'},
     {name: 'cameras.create', kind: 'mutation'},
+    {name: 'modeling.capabilities', kind: 'query'},
+    {name: 'modeling.inspect', kind: 'query'},
+    {name: 'modeling.create', kind: 'mutation'},
+    {name: 'modeling.apply', kind: 'mutation'},
+    {name: 'modeling.bakeAsset', kind: 'job'},
   ],
 }
 
@@ -428,4 +433,112 @@ describe('RequestDeduplicator unit', () => {
     expect(calls).toBe(4)
     expect(againB).toEqual(success(4))
   })
+})
+
+describe('native modeling over HTTP', () => {
+  const cases = [
+    ['modeling.capabilities', {}, false],
+    ['modeling.inspect', {objectId: 'model:1', offset: 0, limit: 10}, false],
+    [
+      'modeling.create',
+      {
+        base: {
+          id: 'box',
+          kind: 'box',
+          size: [4, 3, 0.25],
+          anchor: 'bottomCenter',
+        },
+      },
+      true,
+    ],
+    [
+      'modeling.apply',
+      {
+        objectId: 'model:1',
+        expectedRevision: 2,
+        expectedInputHash: 'hash',
+        ops: [{op: 'setEnabled', id: 'op1', enabled: false}],
+      },
+      true,
+    ],
+    [
+      'modeling.bakeAsset',
+      {objectId: 'model:1', frame: 0, name: 'baked'},
+      true,
+    ],
+  ] as const
+  test.each(cases)(
+    '%s forwards DTO and enforces authentication and retry behavior',
+    async (name, args, write) => {
+      const {baseUrl, browser} = await startBridgeWithBrowser()
+      const body = commandBody('native-1', name, args)
+      const denied = await request(baseUrl, {
+        method: 'POST',
+        path: '/v1/commands',
+        headers: {'Content-Type': 'application/json'},
+        body,
+      })
+      expect(denied.status).toBe(401)
+      expect(browser.commands()).toHaveLength(0)
+      const first = request(baseUrl, postCommand(body))
+      const command = (await browser.waitFor(
+        (m) => m.type === 'command',
+      )) as WireCommand
+      expect(command.request).toMatchObject({name, args, requestId: 'native-1'})
+      browser.send({
+        type: 'result',
+        commandId: command.commandId,
+        response: {
+          ok: true,
+          result:
+            name === 'modeling.bakeAsset'
+              ? {jobId: 'job:1'}
+              : {objectId: 'model:1'},
+        },
+      })
+      const response = await first
+      expect(response.status).toBe(200)
+      const retry = request(baseUrl, postCommand(body))
+      if (!write) {
+        const next = (await browser.waitFor(
+          (m) => m.type === 'command' && m.commandId !== command.commandId,
+        )) as WireCommand
+        browser.send({
+          type: 'result',
+          commandId: next.commandId,
+          response: {ok: true, result: {objectId: 'model:1'}},
+        })
+      }
+      expect((await retry).body).toBe(response.body)
+      expect(browser.commands()).toHaveLength(write ? 1 : 2)
+    },
+  )
+  test.each(cases)(
+    '%s propagates scene permission denial',
+    async (name, args) => {
+      const {baseUrl, browser} = await startBridgeWithBrowser()
+      const pending = request(
+        baseUrl,
+        postCommand(commandBody('denied', name, args)),
+      )
+      const command = (await browser.waitFor(
+        (m) => m.type === 'command',
+      )) as WireCommand
+      browser.send({
+        type: 'error',
+        commandId: command.commandId,
+        response: {
+          ok: false,
+          error: {
+            code: 'FORBIDDEN',
+            message: 'Not permitted',
+            retryable: false,
+          },
+        },
+      })
+      const response = await pending
+      expect(response.status).toBe(403)
+      expect(response.json().error.code).toBe('FORBIDDEN')
+    },
+  )
 })

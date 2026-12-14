@@ -10,6 +10,7 @@ import {AgentApiError} from './errors'
 import {AgentJobManager} from './jobs'
 import type {CaptureTask} from './runtime/frameCaptureRuntime'
 import type {Library} from '../assetLibrary/library'
+import type {ModelingHandlers} from '../modeling/agentService'
 import {rejectAllPlacements} from './runtime/placementLifecycle'
 import {
   rejectAllAnchorMounts,
@@ -55,8 +56,9 @@ function nextCoreTick(): Promise<void> {
  * 各领域任务(模型/相机/路径/姿势/导出…)通过 TypeScript
  * declaration merging 往这个接口上增加自己的 handler 签名。
  */
-// eslint-disable-next-line @typescript-eslint/no-empty-interface
-export interface AgentSceneRuntimeHandlers {}
+export interface AgentSceneRuntimeHandlers {
+  modeling?: ModelingHandlers
+}
 
 type Handlers = Partial<AgentSceneRuntimeHandlers>
 

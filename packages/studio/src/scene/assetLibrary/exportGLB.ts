@@ -108,7 +108,7 @@ export function cloneBoneTree(root: Object3D): Group {
   return container
 }
 
-function exportGLB(
+export function exportGLB(
   root: Object3D,
   animations: AnimationClip[],
 ): Promise<ArrayBuffer> {
