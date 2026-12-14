@@ -87,7 +87,7 @@ type Report = {warnings: string[]; stats: ModelingStats}
 export type ModelingInspection = ModelingReceipt &
   Report & {
     analysis?: Record<string, unknown>
-    base: ModelingBase
+    base: ReturnType<typeof inspectBase>
     offset: number
     totalFaces: number
     faces: ModelingFace[]
@@ -491,7 +491,16 @@ export function registerModelingCommands(
         ...receipt,
         ...report,
         analysis: {type: 'object'},
-        base: baseSchema,
+        base: {
+          oneOf: [
+            baseSchema,
+            object({
+              kind: {enum: ['mesh']},
+              id: {enum: ['mesh']},
+              triangles: number,
+            }),
+          ],
+        },
         modifiers: {type: 'array', items: {type: 'object'}},
         faces: {
           type: 'array',

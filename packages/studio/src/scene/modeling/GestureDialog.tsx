@@ -4,7 +4,7 @@ import React, {useLayoutEffect, useRef, useState} from 'react'
 import {createPortal} from 'react-dom'
 import {Vector2, Vector3} from 'three'
 import {operator} from './operators'
-import {previewSession, toolSession, type ToolStatus} from './useToolPreview'
+import {previewSession, type ToolStatus} from './useToolPreview'
 import {changeTogether} from './commands'
 import {groupEdits, type MeshGesture} from './multiEdit'
 import {useT} from '@dreamerbird/studio/i18n'
@@ -96,11 +96,12 @@ export function GestureDialog({
           m.controller.linkStamp() === m.stamp &&
           m.controller.object.sheet.sequence.position === m.time,
       )
+    let committed = false
     const finish = () => {
       g.faces.stop()
       if (members.every((m) => m.controller.isExact())) {
         if (current()) g.restore()
-        else if (g.members) g.faces.toggle(g.pick.mode)
+        else if (committed) g.resume?.()
       }
       closeRef.current(slide)
     }
@@ -109,23 +110,27 @@ export function GestureDialog({
       if (next === 'saving') g.faces.stop()
       report(next)
     }
-    const single = g.members
-      ? undefined
-      : toolSession(controller, finish, progress)
-    const session =
-      single ??
-      previewSession<ReturnType<typeof solveGesture>>(
-        current,
-        () => {
+    const session = previewSession<ReturnType<typeof solveGesture>>(
+      current,
+      () => {
+        for (const m of members)
+          if (m.controller.revision() === m.revision) m.controller.cancel()
+      },
+      async ({solid, step}, exact, active) => {
+        const edits = g.members
+          ? groupEdits(g, solid, step)
+          : [{controller, solid, revision: g.revision}]
+        if (!edits.length)
           for (const m of members)
             if (m.controller.revision() === m.revision) m.controller.cancel()
-        },
-        ({solid, step}, exact, active) =>
-          changeTogether(groupEdits(g, solid, step), exact, active),
-        finish,
-        progress,
-        true,
-      )
+        const ok = await changeTogether(edits, exact, active)
+        committed = ok && exact
+        return ok
+      },
+      finish,
+      progress,
+      true,
+    )
     const {cancel, commit: accept} = session
     function update(next: GestureInput) {
       if (session.frozen()) return
@@ -138,8 +143,7 @@ export function GestureDialog({
       const invalid =
         (next.digits && !Number.isFinite(Number(next.digits))) ||
         (tool === 'P' && solid.shape === g.shape)
-      if ('check' in session) session.preview(invalid ? undefined : solid)
-      else session.preview(invalid ? undefined : solved)
+      session.preview(invalid ? undefined : solved)
     }
     const fixed = 'TJF'.includes(tool)
     function adjust(step: number) {
@@ -272,8 +276,7 @@ export function GestureDialog({
     }
     const unsubscribers = members.map((m) =>
       m.controller.subscribe(() => {
-        if (single) single.check()
-        else if (
+        if (
           !session.frozen() &&
           (!current() || m.controller.read().status !== 'ready')
         )

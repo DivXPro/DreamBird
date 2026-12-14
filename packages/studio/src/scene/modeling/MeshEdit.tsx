@@ -8,6 +8,7 @@ import type {ToolRequest} from './operators'
 import type {FaceSelection} from './selection'
 import type {Viewport} from './DirectEdit'
 import type {SolidController} from './commands'
+import {continuation} from './continuation'
 import {meshEditSession} from './meshSession'
 import type {ToolStatus} from './useToolPreview'
 
@@ -35,7 +36,7 @@ export function MeshEdit({
     const group = members ?? [{controller, faces}]
     return {
       group,
-      mode: faces.read()?.mode,
+      resume: continuation(group),
       restore: faces.snapshot(),
       session: meshEditSession(
         group,
@@ -77,8 +78,7 @@ export function MeshEdit({
       faces.stop()
       if (source.group.every((m) => m.controller.isExact())) {
         if (session.current()) source.restore()
-        else if (members && source.mode && session.committed())
-          faces.toggle(source.mode)
+        else if (session.committed()) source.resume()
       }
     }
   }, [])

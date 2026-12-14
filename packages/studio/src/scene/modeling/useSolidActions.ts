@@ -4,10 +4,12 @@ import {patchSettings, useViewportSettings} from '../viewportSettings'
 import type {SolidTools} from './useSolidTools'
 import type {FaceSelection} from './selection'
 import type {SolidController} from './commands'
+import {repeatActions} from './repeat'
 import {lastMeshBatch} from './meshSession'
 import {addOpening} from './document'
 import {
   adjustment,
+  hasRoom,
   gestureActions,
   openingActions,
   meshEditActions,
@@ -40,7 +42,11 @@ export function modelActions(
     !controller.inspecting()
   const show = (request: ToolRequest) => {
     if (!current()) return
-    if (!['surface', 'meshEdit', 'knife'].includes(request.group)) faces.stop()
+    if (
+      !(request.group === 'pattern' && request.edit) &&
+      !['surface', 'meshEdit', 'knife'].includes(request.group)
+    )
+      faces.stop()
     open(request)
   }
   const actions = toolActions(
@@ -115,6 +121,63 @@ export function useSolidActions(tools?: SolidTools) {
     !tools.inspecting
   ) {
     actions.push(...selectionActions(label, faces))
+    actions.push(...repeatActions(tools, label))
+    const editing = faces.read()
+    const meshCommand = (
+      initialOp: 'join' | 'separate' | 'loose' | 'duplicate',
+      chord?: string,
+    ) =>
+      actions.push({
+        id: 'mesh.' + initialOp,
+        label: label('mesh.' + initialOp),
+        chord,
+        run: () => tools.open({group: 'meshObjects', initialOp}),
+      })
+    if (!editing && tools.multi) meshCommand('join', 'Ctrl+J')
+    if (editing) {
+      if (!tools.multi) {
+        meshCommand('separate', 'P')
+        meshCommand('loose')
+        if (pinned?.mode === 'face') meshCommand('duplicate', 'Shift+D')
+      }
+      actions.push(
+        {
+          id: 'select.linkedMouse',
+          label: label('linkedMouse'),
+          chord: 'L',
+          run: tools.pickLinked,
+        },
+        {
+          id: 'select.linked',
+          label: label('linkedSelection'),
+          chord: 'Ctrl+L',
+          run: () => faces.linked(),
+        },
+      )
+      for (const [op, chord] of [
+        ['hide', 'H'],
+        ['isolate', 'Shift+H'],
+        ['unhide', 'Alt+H'],
+      ] as const) {
+        if (pinned || op === 'unhide')
+          actions.push({
+            id: 'mesh.' + op,
+            label: label('mesh.' + op),
+            chord,
+            run: () => faces.visibility(op),
+          })
+      }
+      if (
+        tools.members &&
+        tools.members.every((m) => hasRoom(m.controller.read().shape))
+      )
+        actions.push({
+          id: 'mesh.knife',
+          label: label('knife'),
+          chord: 'K',
+          run: () => tools.open({group: 'knife'}),
+        })
+    }
     const canvas = tools.viewport?.canvas
     if (canvas && faces.read())
       actions.push({

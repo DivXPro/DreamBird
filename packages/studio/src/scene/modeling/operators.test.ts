@@ -185,7 +185,7 @@ test('group gestures intersect member choices and keep single-object tools out',
     gestureActions(label, two, false, room, jest.fn(), members).map(
       (a) => a.gesture,
     )
-  expect(choices([face, two])).toEqual(['G', 'R', 'S', 'E', 'I'])
+  expect(choices([face, two])).toEqual(['G', 'R', 'S', 'K', 'E', 'I'])
   expect(choices([two, two])).toContain('F')
   expect(choices([face, face])).toContain('H')
   expect(choices([face, face])).not.toContain('F')

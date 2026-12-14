@@ -1,6 +1,7 @@
 //! One immutable solid per stack step. The indexed view is a projection used
 //! by picking and the half-edge operators, never the source for a Pipe scene.
 mod faces;
+mod indexed;
 use super::references::{self, Origins};
 use super::{lineage, poly, recipe, Mesh, OUTPUT, STREAM};
 use modeling_core::topology::{self, PATCH};
@@ -18,6 +19,9 @@ pub(super) struct Frame {
     // map polygon indices to Studio picking IDs (multiple polygons can
     // belong to one wall region with a hole)
     roles: Vec<u32>,
+    // Selection output belongs to this step, never to the persisted model.
+    caps: Vec<u32>,
+    remap: Vec<[u32; 2]>,
     colors: Vec<[f32; 3]>,
 }
 fn triangles(view: &Mesh) -> Vec<[f64; 3]> {
@@ -63,6 +67,8 @@ impl Frame {
             model,
             view,
             origins: Origins::default(),
+            caps: Vec::new(),
+            remap: Vec::new(),
             colors,
             roles,
         })
@@ -82,6 +88,8 @@ impl Frame {
             model,
             view,
             origins: Origins::default(),
+            caps: Vec::new(),
+            remap: Vec::new(),
             roles,
             colors: Vec::new(),
         })
@@ -149,6 +157,27 @@ impl Frame {
                     let transformed = self.deformed_source(&input);
                     let mut next =
                         Self::from_view(view, Some(&transformed), !self.colors.is_empty())?;
+                    // The source triangle soup is deformed in place, before
+                    // half-edge reindexing. Record one exact correspondence per
+                    // moved welded vertex, including proportional/slide edits.
+                    let key = |p: [f32; 3]| p.map(|v| (v + 0.).to_bits());
+                    let targets: BTreeMap<_, _> = next
+                        .view
+                        .positions
+                        .iter()
+                        .enumerate()
+                        .map(|(i, &p)| (key(p), i as u32))
+                        .collect();
+                    let mut seen = BTreeSet::new();
+                    for (&v, p) in self.view.indices.iter().flatten().zip(input) {
+                        let old = key(self.view.positions[v as usize]);
+                        let new = key(p.map(|x| x as f32));
+                        if old != new && seen.insert(old) {
+                            if let Some(&to) = targets.get(&new) {
+                                next.remap.push([v, to]);
+                            }
+                        }
+                    }
                     if id != 0 {
                         next.origins = self.origins.copies(
                             &self.model.verts,
@@ -271,6 +300,8 @@ impl Frame {
         }
         let view = &self.view;
         1024 + self.origins.cost()
+            + self.caps.capacity() * 4
+            + self.remap.capacity() * 8
             + m.verts.capacity() * 32
             + m.faces.capacity() * 256
             + m.materials
@@ -420,7 +451,10 @@ pub extern "C" fn frame_packet() -> *const u32 {
             }
         }
     }
-    recipe::response(serde_json::to_vec(&(tags, frame.origins.packet(mesh))).unwrap_or_default());
+    recipe::response(
+        serde_json::to_vec(&(tags, frame.origins.packet(mesh), &frame.caps, &frame.remap))
+            .unwrap_or_default(),
+    );
     OUTPUT.with_borrow_mut(|out| {
         out.clear();
         out.extend([

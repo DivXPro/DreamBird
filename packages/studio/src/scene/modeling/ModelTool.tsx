@@ -1,5 +1,7 @@
 import React, {useLayoutEffect, useRef, useState} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
+import {RepeatEdit} from './RepeatEdit'
+import {MeshObjectDialog} from './MeshObjectDialog'
 import {MeshEdit} from './MeshEdit'
 import {Knife} from './Knife'
 import {ProfileDraw} from './ProfileDraw'
@@ -13,6 +15,7 @@ import {DirectEdit, type Viewport} from './DirectEdit'
 import {Sketch} from './Sketch'
 import {hasRoom, type ToolRequest} from './operators'
 import {dimensions, validSize, type Shape, type Solid} from './document'
+import {continuation} from './continuation'
 import type {SolidController} from './commands'
 import type {Member} from './multiEdit'
 import type {FaceSelection} from './selection'
@@ -30,12 +33,24 @@ type Props = {
 
 export function ModelTool({request, faces, members, ...props}: Props) {
   switch (request.group) {
+    case 'repeatEdit':
+      return (
+        <RepeatEdit {...props} members={members} faces={faces} {...request} />
+      )
+    case 'meshObjects':
+      return (
+        <MeshObjectDialog
+          members={members ?? [{controller: props.controller, faces}]}
+          initialOp={request.initialOp}
+          close={props.close}
+        />
+      )
     case 'meshEdit':
       return (
         <MeshEdit {...props} members={members} faces={faces} {...request} />
       )
     case 'knife':
-      return <Knife {...props} faces={faces} />
+      return <Knife {...props} faces={faces} members={members} />
     case 'profile':
       return (
         <ProfileDraw
@@ -59,21 +74,20 @@ export function ModelTool({request, faces, members, ...props}: Props) {
     case 'opening':
       return <DirectEdit {...props} target={{id: request.id}} />
     default:
-      return <OperatorForm request={request} {...props} />
+      return <OperatorForm request={request} faces={faces} {...props} />
   }
 }
 
 // A shortcut and an inspector edit must address exactly the same step. Keep
 // the revision and existing editors together, including imported recipe data.
-function OperatorForm({
-  request,
-  viewport,
-  controller,
-  close,
-}: Omit<Props, 'faces'>) {
+function OperatorForm({request, viewport, controller, close, faces}: Props) {
   const t = useT()
   const ref = useRef<HTMLDialogElement>(null)
   const [source] = useState(() => ({
+    resume:
+      request.group === 'pattern' && request.edit && faces.read()
+        ? continuation([{controller, faces}])
+        : undefined,
     ...controller.read(),
     revision: controller.revision(),
     time: controller.object.sheet.sequence.position,
@@ -97,8 +111,10 @@ function OperatorForm({
   const submit = async (solid: Solid) => {
     if (!current() || !controller.isExact()) return false
     const ok = await controller.change(solid, true, revision)
-    if (ok) close()
-    else fail(true)
+    if (ok) {
+      source.resume?.()
+      close()
+    } else fail(true)
     return ok
   }
   const apply = (next: Shape) => submit({shape: next, size})

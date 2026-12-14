@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {
   Mesh,
+  OrthographicCamera,
   PerspectiveCamera,
   Scene,
   Vector2,
@@ -20,6 +21,8 @@ import {
   validEffect,
 } from './document'
 import {solveGesture} from './gesture'
+import {knifeScene, knifeSurface} from './knifePath'
+import type * as KnifeSession from './knifeSession'
 import {bindKernel, InvalidGeometry, type Packet} from './kernel'
 import {bindMesh} from './mesh'
 import {beginGroupGesture, groupEdits, groupSelection} from './multiEdit'
@@ -318,7 +321,7 @@ test('a failed transaction restores the previous revisions and packets', async (
   })
 })
 
-describe('M17 local topology in a shared preview session', () => {
+describe('local topology in a shared preview session', () => {
   const solve = bindKernel(
     new WebAssembly.Instance(
       new WebAssembly.Module(readFileSync(join(__dirname, 'kernel.wasm'))),
@@ -506,4 +509,97 @@ describe('M17 local topology in a shared preview session', () => {
     expect(mockStudio.transaction).not.toHaveBeenCalled()
     expect(members.every((m) => m.controller.isExact())).toBe(true)
   })
+
+  test('knife previews only the visible intersections and writes both documents once', async () => {
+    const {knifeSession} =
+      jest.requireActual<typeof KnifeSession>('./knifeSession')
+    const {members} = pick('face', [], [])
+    const view = new OrthographicCamera(-4, 4, 3, -3, 0.1, 100)
+    view.position.z = 8
+    view.updateMatrixWorld()
+    const surface = knifeScene(
+      members.map(({faces}, index) => {
+        faces.mesh.updateMatrixWorld()
+        return knifeSurface(
+          cube,
+          view,
+          faces.mesh.matrixWorld,
+          {width: 800, height: 600},
+          index,
+        )
+      }),
+    )
+    const a = surface.pick(new Vector2(80, 265))!
+    const segment = (x: number) =>
+      surface.segment(a, surface.pick(new Vector2(x, 265))!)!
+    const full = segment(720)
+    expect(full.map((s) => s.owner)).toEqual([0, 1])
+    const session = knifeSession(members, jest.fn(), jest.fn())
+    session.preview(full)
+    await settle()
+    expect(members.every(({controller}) => !controller.isExact())).toBe(true)
+    session.preview(segment(280))
+    await settle()
+    expect(members[1].controller.isExact()).toBe(true)
+    expect(mockStudio.transaction).not.toHaveBeenCalled()
+    session.preview(full)
+    session.commit()
+    await settle()
+    expect(mockStudio.transaction).toHaveBeenCalledTimes(1)
+    for (const {controller, faces} of members) {
+      const shape = decode(controller.object.value.modelingDocument)!
+      const effect = shape.effects![0]
+      if (effect.kind !== 'meshEdit' || effect.op !== 'knife')
+        throw new Error('Expected knife path')
+      for (let i = 0; i < effect.anchors.length; i += 3)
+        expect(
+          new Vector3()
+            .fromArray(effect.anchors, i)
+            .applyMatrix4(faces.mesh.matrixWorld).y,
+        ).toBeCloseTo(0.35)
+      expect(new Set(solve(initialSize, shape).triangleToFace).size).toBe(7)
+    }
+  })
+
+  test.each([Math.PI / 2, Math.PI / 5])(
+    'one world plane cuts local frames rotated by %s radians',
+    async (angle) => {
+      const {members, group} = pick('edge', [], [])
+      members[1].faces.mesh.rotation.z = angle
+      const canvas = {
+        getBoundingClientRect: () => ({...rect, width: 800, height: 600}),
+      } as HTMLCanvasElement
+      const g = beginGroupGesture('K', members, group, canvas, camera)!
+      const cut = (offset: number) =>
+        groupEdits(
+          g,
+          solveGesture(g, {
+            axis: 'Y',
+            digits: String(offset),
+            cursor: new Vector2(),
+            snap: false,
+            fine: false,
+          }).solid,
+        )
+      expect(cut(10)).toEqual([])
+      const edits = cut(0.35)
+      expect(edits).toHaveLength(2)
+      expect(await changeTogether(edits, false, () => true)).toBe(true)
+      expect(mockStudio.transaction).not.toHaveBeenCalled()
+      expect(await changeTogether(edits, true, () => true)).toBe(true)
+      expect(mockStudio.transaction).toHaveBeenCalledTimes(1)
+      for (const {controller, faces} of members) {
+        const shape = decode(controller.object.value.modelingDocument)!
+        const replay = solve(initialSize, shape)
+        expect(new Set(replay.triangleToFace).size).toBe(10)
+        const crossings = []
+        for (let i = 0; i < replay.positions.length; i += 3) {
+          const p = new Vector3().fromArray(replay.positions, i)
+          if (Math.abs(p.applyMatrix4(faces.mesh.matrixWorld).y - 0.35) < 1e-6)
+            crossings.push(p)
+        }
+        expect(crossings.length).toBeGreaterThanOrEqual(4)
+      }
+    },
+  )
 })

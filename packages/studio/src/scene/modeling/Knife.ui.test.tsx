@@ -4,16 +4,21 @@
 import React, {act} from 'react'
 import ReactDOM from 'react-dom/client'
 import {Mesh, OrthographicCamera} from 'three'
-import {Knife} from './Knife'
+import type * as Dialog from './Knife'
 import type {SolidController} from './commands'
 import type {Viewport} from './DirectEdit'
 import type {FaceSelection} from './selection'
 import {box, initialSize} from './document'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
+jest.mock('@dreamerbird/core', () => ({
+  ...jest.requireActual('@dreamerbird/core'),
+  getStudioSync: () => ({transaction: jest.fn()}),
+}))
+const {Knife} = jest.requireActual<typeof Dialog>('./Knife')
 afterEach(() => jest.restoreAllMocks())
 
-test.each(['Enter', 'Escape', 'contextmenu'])(
+test.each(['Enter', 'Escape', 'contextmenu', 'multi-object Enter'])(
   'knife previews one polyline and finishes via %s',
   async (action) => {
     HTMLDialogElement.prototype.showModal = jest.fn()
@@ -37,6 +42,8 @@ test.each(['Enter', 'Escape', 'contextmenu'])(
     } as Viewport
     const restore = jest.fn()
     const faces = {
+      capture: () => ({mode: 'face', ids: [], xray: false}),
+      resume: jest.fn(),
       snapshot: () => restore,
       showPreviewEdges: jest.fn(),
       stop: jest.fn(),
@@ -55,13 +62,26 @@ test.each(['Enter', 'Escape', 'contextmenu'])(
       }),
       cancel: jest.fn(),
       change: jest.fn().mockResolvedValue(true),
-      previewEdit: jest.fn().mockResolvedValue(true),
     }
     const close = jest.fn()
+    const peer = {...controller, change: jest.fn().mockResolvedValue(true)}
+    const members =
+      action === 'multi-object Enter'
+        ? [controller, peer].map((item, index) => {
+            const mesh = new Mesh()
+            mesh.position.x = index ? 1 : -1
+            mesh.scale.x = 0.5
+            return {
+              controller: item as unknown as SolidController,
+              faces: {...faces, mesh},
+            }
+          })
+        : undefined
     await act(async () =>
       root.render(
         <Knife
           controller={controller as unknown as SolidController}
+          members={members}
           viewport={viewport}
           faces={faces}
           close={close}
@@ -80,15 +100,36 @@ test.each(['Enter', 'Escape', 'contextmenu'])(
       act(async () => {
         dialog.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true}))
       })
+    if (members) {
+      await click(30, 240)
+      await click(410, 240)
+      expect(dialog.getAttribute('data-status')).toBe('ready')
+      await key('Enter')
+      for (const {change} of [controller, peer]) {
+        expect(change.mock.calls.map(([, exact]) => exact)).toEqual([
+          false,
+          true,
+        ])
+        const path = change.mock.calls[1][0].shape.effects[0]
+        expect(path.anchors[0]).toBeCloseTo(-1)
+        expect(path.anchors.at(-3)).toBeCloseTo(1)
+      }
+      expect(close).toHaveBeenCalledTimes(1)
+      await act(async () => root.unmount())
+      expect(faces.resume).toHaveBeenCalledTimes(2)
+      return
+    }
     await click(120, 240)
     await click(220, 190)
-    expect(controller.previewEdit).toHaveBeenCalledTimes(1)
+    expect(controller.change).toHaveBeenCalledTimes(1)
+    expect(controller.change.mock.calls[0][1]).toBe(false)
     await key('Backspace')
     expect(dialog.getAttribute('data-status')).toBe('idle')
     await click(170, 190)
     await click(320, 240)
     expect(dialog.getAttribute('data-status')).toBe('ready')
-    expect(controller.change).not.toHaveBeenCalled()
+    expect(controller.change.mock.calls.every((call) => !call[1])).toBe(true)
+    controller.change.mockClear()
     controller.cancel.mockClear()
     if (action === 'contextmenu')
       await act(async () => {
@@ -97,6 +138,7 @@ test.each(['Enter', 'Escape', 'contextmenu'])(
     else await key(action)
     if (action === 'Enter') {
       expect(controller.change).toHaveBeenCalledTimes(1)
+      expect(controller.change.mock.calls[0][1]).toBe(true)
       const effects = controller.change.mock.calls[0][0].shape.effects
       expect(effects).toHaveLength(1)
       expect(effects[0]).toMatchObject({
@@ -113,5 +155,6 @@ test.each(['Enter', 'Escape', 'contextmenu'])(
     expect(close).toHaveBeenCalledTimes(1)
     await act(async () => root.unmount())
     if (action !== 'Enter') expect(restore).toHaveBeenCalledTimes(1)
+    else expect(faces.resume).toHaveBeenCalledTimes(1)
   },
 )

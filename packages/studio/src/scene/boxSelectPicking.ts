@@ -11,6 +11,21 @@ import type {Material, Mesh, Object3D, Scene, WebGLRenderer} from 'three'
 import type {BoxSelectRect} from './boxSelect'
 import {isEditorOnly} from './editorOnly'
 
+// A face pick must be centred on one CSS pixel. At an integer pointer
+// position all four neighbouring pixel centres are outside a radius of 0.5.
+export function featurePickBox(x: number, y: number, face: boolean) {
+  const radius = face ? 0.5 : 8
+  return {
+    radius,
+    rect: {
+      left: face ? Math.floor(x) : x - radius,
+      top: face ? Math.floor(y) : y - radius,
+      width: 2 * radius,
+      height: 2 * radius,
+    },
+  }
+}
+
 function projectedInBox(
   node: Object3D,
   camera: Camera,

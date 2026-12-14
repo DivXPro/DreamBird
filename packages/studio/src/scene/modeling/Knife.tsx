@@ -5,19 +5,23 @@ import {useT} from '@dreamerbird/studio/i18n'
 import type {SolidController} from './commands'
 import type {Viewport} from './DirectEdit'
 import type {FaceSelection} from './selection'
-import {appendEffect} from './document'
-import {knifeSurface, type KnifePoint} from './knifePath'
+import type {Member} from './multiEdit'
+import {knifePaths, knifeScene, knifeSurface, type KnifeSpan} from './knifePath'
 import {cancelOnRightClick} from './modalInput'
-import {useToolPreview} from './useToolPreview'
+import type {ToolStatus} from './useToolPreview'
+import {knifeSession} from './knifeSession'
+import {continuation} from './continuation'
 
-type Step = {point: KnifePoint; anchors: number[]}
+type Step = {point: Vector2; spans: KnifeSpan[]}
 
 export function Knife({
   controller,
+  members,
   faces,
   viewport,
   close,
 }: {
+  members?: Member[]
   controller: SolidController
   faces: FaceSelection
   viewport: Viewport
@@ -25,28 +29,35 @@ export function Knife({
 }) {
   const t = useT()
   const dialog = useRef<HTMLDialogElement>(null)
-  const [{surface, rect, restore, stamp, time}] = useState(() => {
-    const {mesh, canvas} = viewport
+  const closeRef = useRef(close)
+  closeRef.current = close
+  const [status, report] = useState<ToolStatus>('idle')
+  const [source] = useState(() => {
+    const group = members ?? [{controller, faces}]
     const camera = viewport.camera()
-    const rect = canvas.getBoundingClientRect()
-    mesh.updateWorldMatrix(true, false)
+    const rect = viewport.canvas.getBoundingClientRect()
     camera.updateWorldMatrix(true, false)
-    const packet = controller.packet()
+    const surfaces = group.map(({controller, faces}, index) => {
+      const mesh = members ? faces.mesh : viewport.mesh
+      mesh.updateWorldMatrix(true, false)
+      const packet = controller.packet()
+      if (!packet || !controller.isExact() || !mesh.matrixWorld.determinant())
+        return
+      return knifeSurface(packet, camera, mesh.matrixWorld, rect, index)
+    })
     return {
+      group,
       rect,
-      surface:
-        packet &&
-        controller.isExact() &&
-        knifeSurface(packet, camera, mesh.matrixWorld, rect),
+      surface: surfaces.every((s) => !!s) && knifeScene(surfaces),
       restore: faces.snapshot(),
-      stamp: controller.linkStamp(),
-      time: controller.object.sheet.sequence.position,
+      resume: continuation(group),
+      session: knifeSession(group, () => closeRef.current(), report),
     }
   })
-  const {initial, revision, preview, commit, cancel, status, frozen} =
-    useToolPreview(controller, close)
+  const {surface, rect, session} = source
+  const {preview, commit, cancel, frozen} = session
   const [steps, setSteps] = useState<Step[]>([])
-  const [cursor, setCursor] = useState<KnifePoint>()
+  const [cursor, setCursor] = useState<Vector2>()
   const [rejected, setRejected] = useState(false)
   const last = steps[steps.length - 1]?.point
   const invalid = rejected || (steps.length >= 2 && status === 'invalid')
@@ -56,7 +67,10 @@ export function Knife({
     (status === 'pending' || status === 'ready')
 
   useLayoutEffect(() => {
+    session.activate()
     if (!surface) return cancel()
+    const unsubscribe = session.subscribe()
+    window.addEventListener('blur', cancel)
     const el = dialog.current!
     faces.showPreviewEdges()
     el.showModal()
@@ -64,17 +78,17 @@ export function Knife({
     window.addEventListener('resize', cancel)
     return () => {
       window.removeEventListener('resize', cancel)
+      window.removeEventListener('blur', cancel)
+      unsubscribe()
+      session.dispose()
       el.close()
       faces.stop()
-      if (
-        controller.revision() === revision &&
-        controller.linkStamp() === stamp &&
-        controller.object.sheet.sequence.position === time &&
-        controller.isExact()
-      )
-        restore()
+      if (source.group.every((m) => m.controller.isExact())) {
+        if (session.committed()) source.resume()
+        else if (session.current()) source.restore()
+      }
     }
-  }, [surface, faces, controller, revision, stamp, time, restore, cancel])
+  }, [surface, faces, source, session, cancel])
   useLayoutEffect(() => {
     if (status === 'ready' || status === 'invalid') faces.showPreviewEdges()
     else if (status === 'saving') faces.stop()
@@ -83,27 +97,18 @@ export function Knife({
   function pick(e: React.MouseEvent) {
     if (!surface) return
     const p = new Vector2(e.clientX - rect.left, e.clientY - rect.top)
-    if (steps.length > 2 && p.distanceTo(steps[0].point.screen) <= 6)
+    if (steps.length > 2 && p.distanceTo(steps[0].point) <= 6)
       return steps[0].point
     return surface.pick(p)
   }
 
   function update(next: Step[]) {
     if (frozen()) return
-    const anchors = next.flatMap((step) => step.anchors)
-    if (anchors.length > 512 * 3) return setRejected(true)
+    const paths = knifePaths(next.map((s) => s.spans))
     setRejected(false)
     setSteps(next)
-    if (next.length >= 2)
-      preview({
-        ...initial,
-        shape: appendEffect(initial.shape, {
-          kind: 'meshEdit',
-          op: 'knife',
-          anchors,
-        }),
-      })
-    else if (steps.length >= 2) preview(undefined)
+    if (next.length >= 2 || steps.length >= 2)
+      preview(paths.length ? paths : undefined)
   }
 
   function add(e: React.MouseEvent) {
@@ -111,9 +116,9 @@ export function Knife({
     dialog.current?.focus()
     const point = pick(e)
     if (!point) return setRejected(true)
-    const span = last ? surface.segment(last, point) : [point.local]
-    if (!span) return setRejected(true)
-    update([...steps, {point, anchors: span.flatMap((v) => v.toArray())}])
+    const spans = last ? surface.segment(last, point) : []
+    if (!spans) return setRejected(true)
+    update([...steps, {point, spans}])
   }
 
   return createPortal(
@@ -157,14 +162,12 @@ export function Knife({
         onPointerLeave={() => setCursor(undefined)}
       >
         <polyline
-          points={steps
-            .map(({point: {screen: p}}) => p.x + ',' + p.y)
-            .join(' ')}
+          points={steps.map(({point: p}) => p.x + ',' + p.y).join(' ')}
           stroke={invalid ? '#ff7777' : '#80ffe2'}
           strokeWidth={2}
           fill="none"
         />
-        {steps.map(({point: {screen: p}}, i) => (
+        {steps.map(({point: p}, i) => (
           <circle
             key={i}
             cx={p.x}
@@ -176,18 +179,18 @@ export function Knife({
         ))}
         {last && cursor && (
           <line
-            x1={last.screen.x}
-            y1={last.screen.y}
-            x2={cursor.screen.x}
-            y2={cursor.screen.y}
+            x1={last.x}
+            y1={last.y}
+            x2={cursor.x}
+            y2={cursor.y}
             stroke="white"
             strokeDasharray="5 4"
           />
         )}
         {cursor && (
           <circle
-            cx={cursor.screen.x}
-            cy={cursor.screen.y}
+            cx={cursor.x}
+            cy={cursor.y}
             r={6}
             stroke="#80ffe2"
             strokeWidth={2}

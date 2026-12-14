@@ -132,3 +132,54 @@ test('Playground persists a native solid edit across a reload', async ({
   await panel.getByText(t.stats).click()
   await expectScene(panel.getByText('顶点', {exact: true})).toBeVisible()
 })
+
+test('Playground keeps a continuous modeling session editable after reload', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await page.goto('/')
+  const menu = await openMenu(page)
+  page.once('dialog', (d) => d.accept())
+  await menu.getByText(t.newProject).click()
+  await expectScene(menu).toBeHidden()
+  await expectScene(page.locator('.cs-first-screen')).toHaveCount(0)
+  await page
+    .getByRole('button', {name: /^(添加参数化长方体|Add parametric box)$/})
+    .click()
+  await expectScene(page.locator('input[name=width]')).toHaveValue('1 m')
+  const mode = page.locator('[data-solid-tools] [aria-keyshortcuts="3"]')
+  await page.locator('[data-solid-tools] [aria-keyshortcuts="Tab"]').click()
+  await expect(mode).toHaveAttribute('aria-pressed', 'true')
+  await page.mouse.click(720, 500)
+  const count = page.locator('.cs-selection-count')
+  await expect(count).toHaveText('1')
+  for (const [key, digits] of [
+    ['e', '0.2'],
+    ['s', '0.8'],
+    ['i', '0.06'],
+  ]) {
+    await page.keyboard.press(key)
+    const dialog = page.locator('dialog[data-gesture]')
+    await expect(dialog).toBeVisible()
+    await page.keyboard.type(digits)
+    await expectScene(dialog).toHaveAttribute('data-status', 'ready')
+    await page.keyboard.press('Enter')
+    await expectScene(dialog).toHaveCount(0)
+    await expect(count).toHaveText('1')
+  }
+  // Six base faces, four extrusion walls and one connected inset rim.
+  await page.keyboard.press('a')
+  await expect(count).toHaveText('11')
+  await page.keyboard.press('Tab')
+  await expectScene(page.locator('[data-modifier=op3]')).toBeVisible()
+  await openMenu(page)
+  await expectScene(menu.getByRole('status')).toHaveText(t.saved)
+  await page.reload()
+  await expectScene(project(page)).toBeVisible()
+  await expectScene(page.locator('.cs-first-screen')).toHaveCount(0)
+  await page.mouse.click(720, 500)
+  await expectScene(page.locator('[data-modifier=op3]')).toBeVisible()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('a')
+  await expect(page.locator('.cs-selection-count')).toHaveText('11')
+})

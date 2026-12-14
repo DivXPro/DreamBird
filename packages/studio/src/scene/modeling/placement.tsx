@@ -1,3 +1,4 @@
+import {featurePickBox} from '../boxSelectPicking'
 import {registerBody, operands, resolveLinks, hasLinks} from './topology'
 import {faceSelection, type FaceSelection} from './selection'
 import {useThree, useFrame} from '@react-three/fiber'
@@ -115,6 +116,15 @@ export function useSolidBinding(
       id,
     })
     const viewport = {
+      pickLinked: (selection: FaceSelection, x: number, y: number) => {
+        const {gl, camera} = get()
+        const {rect, radius} = featurePickBox(
+          x,
+          y,
+          selection.read()?.mode === 'face',
+        )
+        return selection.pickLinked(gl, scene, camera, rect, radius)
+      },
       operands: (includePending?: boolean) =>
         operands(scene, mesh, includePending),
       canvas: get().gl.domElement,
@@ -129,7 +139,9 @@ export function useSolidBinding(
         translate(
           controller.read().shape.kind === 'profile'
             ? 'pg.modeling.profile'
-            : 'pg.modeling.box',
+            : controller.read().shape.kind === 'mesh'
+              ? 'pg.modeling.mesh.base'
+              : 'pg.modeling.box',
         ),
       Editor: () => (
         <SolidInspector

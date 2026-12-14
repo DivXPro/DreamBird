@@ -25,7 +25,7 @@ import type {Mode} from './topology'
 type Descriptor = {id: string; label: string; chord?: string}
 export const meshOperators = {
   ...transformOperators,
-  P: {id: 'mesh.push_pull', label: 'push', chord: 'P'},
+  P: {id: 'mesh.push_pull', label: 'push', chord: 'Shift+P'},
   E: {id: 'mesh.extrude', label: 'faceDetail', chord: 'E'},
   I: {id: 'mesh.inset', label: 'inset', chord: 'I'},
   V: {id: 'mesh.chamfer', label: 'edgeBevel'},
@@ -94,6 +94,11 @@ export type Action = Descriptor & {
 export type Label = (key: string) => string
 
 export type ToolRequest =
+  | {group: 'repeatEdit'; edit: Effect; repeat?: boolean}
+  | {
+      group: 'meshObjects'
+      initialOp: 'join' | 'separate' | 'duplicate' | 'loose'
+    }
   | {group: 'knife'}
   | {
       group: 'meshEdit'
@@ -235,6 +240,7 @@ export function gestureActions(
   let tools = toolsFor(pick, cursorPivot, room)
   if (members) {
     tools = tools.filter((t) => 'GRS'.includes(t))
+    if (pick && room) tools.push('K')
     if (members.length && room) {
       const choices = members.map((p) => toolsFor(p))
       tools.push(
@@ -352,6 +358,7 @@ export function toolActions(
       initialOp: op,
     })
   const canGenerate =
+    shape.kind !== 'mesh' &&
     !shape.effects?.some((e) => e.enabled) &&
     !(shape.bevel && !shape.bevelDisabled) &&
     !(shape.kind === 'box' && shape.openings?.some((o) => o.enabled))

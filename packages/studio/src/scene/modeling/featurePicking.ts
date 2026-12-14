@@ -34,12 +34,15 @@ export function featureKey(mode: Mode, {role, anchors}: Feature) {
 // IDs refer to buffer offsets, not semantic face ids (which can be 32-bit).
 // Keep the authored index and all render attributes intact. Duplicate seam
 // vertices and triangles of one logical face are welded after readback.
-export function featureLayer(mesh: Mesh, mode: Mode) {
+export function featureLayer(
+  mesh: Mesh,
+  mode: Mode,
+  visible?: (feature: Feature) => boolean,
+) {
   const {geometry} = mesh
   const topology = topologyOf(geometry)!
   const position = geometry.getAttribute('position')
-  const indices =
-    mode === 'face' ? geometry.index!.array : topology.edgeEndpoints
+  const indices = mode === 'face' ? topology.indices : topology.edgeEndpoints
   const stride = mode === 'vertex' ? 1 : mode === 'edge' ? 2 : 3
   if (indices.length / stride > 0xffffff) return
   const xyz = new Float32Array(indices.length * 3)
@@ -55,7 +58,21 @@ export function featureLayer(mesh: Mesh, mode: Mode) {
     colors[3 * i + 2] = id >>> 16
   }
   const buffer = new BufferGeometry()
-  buffer.setAttribute('position', new BufferAttribute(xyz, 3))
+  const pickPositions = visible ? xyz.slice() : xyz
+  if (visible)
+    for (let id = 1; id <= indices.length / stride; id++) {
+      const start = (id - 1) * stride * 3
+      const anchors = Array.from(xyz.subarray(start, start + stride * 3))
+      if (
+        !visible({
+          role: topology.triangleToFace[id - 1],
+          anchors,
+          point: [0, 0, 0],
+        })
+      )
+        pickPositions.fill(1e20, start, start + stride * 3)
+    }
+  buffer.setAttribute('position', new BufferAttribute(pickPositions, 3))
   buffer.setAttribute('color', new BufferAttribute(colors, 3, true))
   const options = {vertexColors: true, toneMapped: false, fog: false}
   const layer =
@@ -118,9 +135,31 @@ export function featureLayer(mesh: Mesh, mode: Mode) {
         }
       })
     }
-    return Array.from(features.values())
+    return Array.from(features.values()).filter(
+      (feature) => !visible || visible(feature),
+    )
   }
   return {
+    resolve,
+    ids(features: Feature[]) {
+      // A face may span many triangles. Keep one representative in
+      // selection order so the active element survives an undo round trip.
+      const keys = features.map((feature) => featureKey(mode, feature))
+      const wanted = new Set(keys)
+      const first = new Map<string, number>()
+      for (let id = 1; wanted.size && id <= indices.length / stride; id++) {
+        const start = (id - 1) * stride * 3
+        const key =
+          mode === 'face'
+            ? String(topology.triangleToFace[id - 1])
+            : featureKey(mode, {
+                anchors: Array.from(xyz.subarray(start, start + stride * 3)),
+                point: [0, 0, 0],
+              })
+        if (wanted.delete(key)) first.set(key, id)
+      }
+      return keys.flatMap((key) => first.get(key) ?? [])
+    },
     all() {
       return resolve(
         Array.from({length: indices.length / stride}, (_, i) => i + 1),
@@ -139,7 +178,14 @@ export function featureLayer(mesh: Mesh, mode: Mode) {
     ) {
       if (xray && radius === undefined)
         return resolve(
-          xrayFeatureIds(mesh, camera, gl.domElement, box, xyz, stride),
+          xrayFeatureIds(
+            mesh,
+            camera,
+            gl.domElement,
+            box,
+            pickPositions,
+            stride,
+          ),
         )
       return resolve(
         pickFeatureIds(gl, scene, camera, mesh, layer, box, radius),

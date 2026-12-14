@@ -1771,7 +1771,7 @@ test('M5 gestures preview, cancel, transform, cut and replay with one undo each'
     await expect.poll(() => saved(page)).not.toEqual(initial)
     await page.evaluate(() => window.takeoverHost.api.history.undo())
     await expect(op).toHaveCount(0)
-    await expect(action(page, 'Select face')).toBeEnabled()
+    await expect(page.locator('.cs-selection-count')).toHaveText('1')
   }
   await pick()
   await press('g')
@@ -1783,17 +1783,14 @@ test('M5 gestures preview, cancel, transform, cut and replay with one undo each'
   expect(await saved(page)).toEqual(initial)
   await preview('g', 'z0.2')
   await undo()
-  await pick()
   await preview('r', 'z15')
   await test.info().attach('rotation-preview', {
     body: await page.screenshot(),
     contentType: 'image/png',
   })
   await undo()
-  await pick()
   await preview('s', 'x0.8')
   await undo()
-  await pick()
   await preview('k', 'x0.1')
   await press('Enter')
   await expect(op).toContainText('Plane cut')
@@ -1834,7 +1831,7 @@ test('M5 direct tools inspect and reselect the correct modifier input without co
     expect(await saved(page)).toEqual(initial)
   }
   await pick()
-  await tryTool('p', '0.2')
+  await tryTool('Shift+p', '0.2')
   await press('Escape')
   await expect(modal).toHaveCount(0)
   await tryTool('e', '0.1')
@@ -2017,10 +2014,7 @@ test('M5 mouse confirmation preserves the constrained move and a resize cancels 
   ).toBeEnabled()
   await page.evaluate(() => window.takeoverHost.api.history.undo())
   await expect.poll(() => saved(page)).toEqual(initial)
-  await expect(action(page, 'Select face')).toBeEnabled()
-  await page.mouse.click(720, 500)
-  await page.keyboard.press('Tab')
-  await page.mouse.click(720, 500)
+  await expect(page.locator('.cs-selection-count')).toHaveText('1')
   await page.keyboard.press('g')
   await expect(dialog).toBeVisible()
   await page.keyboard.down('Shift')
@@ -2594,6 +2588,7 @@ test('M15 mode-aware commands, context menu, plane scale, F9 adjustment and undo
   await expect(dialog).toHaveAttribute('data-status', 'ready')
   expect(await saved(page)).toEqual(before)
   await press('Enter')
+  await expect(dialog).toHaveCount(0)
   await expect(
     page.locator('[data-modifier=op1] input[type=checkbox]').first(),
   ).toBeEnabled()
@@ -3073,4 +3068,243 @@ test('M17 extrudes the visible faces of two solids with one depth and one undo',
     )
   await page.evaluate(() => window.takeoverHost.api.history.undo())
   await expect.poll(() => saved(page)).toBe(initial)
+})
+
+async function editFront(page: Page) {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  const mode = page.locator('[data-solid-tools] [aria-keyshortcuts="3"]')
+  await page.locator('[data-solid-tools] [aria-keyshortcuts="Tab"]').click()
+  await expect(mode).toHaveAttribute('aria-pressed', 'true')
+  await page.mouse.click(720, 500)
+  const count = page.locator('.cs-selection-count')
+  await expect(count).toHaveText('1')
+  return count
+}
+
+test('M18 continue from generated caps through scale, inset, undo and redo', async ({
+  page,
+}) => {
+  const count = await editFront(page)
+  const press = (key: string) => page.keyboard.press(key)
+  const run = async (key: string, digits: string) => {
+    await press(key)
+    const dialog = page.locator(
+      'dialog[data-gesture=' + key.toUpperCase() + ']',
+    )
+    await expect(dialog).toBeVisible()
+    await page.keyboard.type(digits)
+    await expect(dialog).toHaveAttribute('data-status', 'ready')
+    await press('Enter')
+    await expect(dialog).toHaveCount(0)
+    await expect(count).toHaveText('1')
+  }
+  await run('e', '0.2')
+  await run('s', '0.85')
+  await run('i', '0.08')
+  const inset = await saved(page)
+  await run('e', '0.1')
+  const end = await saved(page)
+  expect(end).not.toBe(inset)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toBe(inset)
+  await expect(count).toHaveText('1')
+  await page.evaluate(() => window.takeoverHost.api.history.redo())
+  await expect.poll(() => saved(page)).toBe(end)
+  await expect(count).toHaveText('1')
+  await run('e', '0.05')
+  await press('Tab')
+  await expect(count).toHaveCount(0)
+})
+
+test('M19 join, edit and separate two loose parts with one undo per command', async ({
+  page,
+}) => {
+  const {press, initial} = await selectTwoSolids(page)
+  const size = () =>
+    page.evaluate(
+      () =>
+        JSON.parse(
+          String(
+            window.takeoverHost.getCommittedSceneState().sheetsById.Scene
+              .staticOverrides.byObject.Placements.list,
+          ),
+        ).length,
+    )
+  await press('Tab')
+  await press('Control+j')
+  const join = page.locator('dialog[data-mesh-objects=join]')
+  await expect(join).toBeVisible()
+  await join.locator('[data-primary]').click()
+  await expect(join).toHaveCount(0)
+  await expect.poll(size).toBe(1)
+  const joined = await saved(page)
+  await expect(page.locator('[data-solid-tools]')).toBeVisible()
+  await press('Tab')
+  await press('a')
+  await expect(page.locator('.cs-selection-count')).toHaveText('12')
+  await press('p')
+  const separate = page.locator('[data-mesh-objects=separate]')
+  await separate.getByRole('button', {name: 'By loose parts'}).click()
+  await expect(separate).toHaveCount(0)
+  await expect.poll(size).toBe(2)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toBe(joined)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toBe(initial)
+})
+
+test('M20 linked selection, hide and reveal, repeat extrusion and undo', async ({
+  page,
+}) => {
+  const count = await editFront(page)
+  const press = (key: string) => page.keyboard.press(key)
+  await press('h')
+  await press('a')
+  await expect(count).toHaveText('5')
+  await press('Alt+h')
+  await press('a')
+  await expect(count).toHaveText('6')
+  await press('Alt+a')
+  await page.mouse.move(721, 500)
+  await press('l')
+  await expect(count).toHaveText('6')
+  await press('Alt+a')
+  await page.mouse.click(720, 500)
+  await press('Control+l')
+  await expect(count).toHaveText('6')
+  await page.mouse.click(720, 500)
+  await expect(count).toHaveText('1')
+  await press('e')
+  await page.keyboard.type('0.12')
+  await press('Enter')
+  await expect(page.locator('[data-modifier=op1]')).toBeVisible()
+  const once = await saved(page)
+  await press('Shift+r')
+  await expect(page.locator('[data-modifier=op2]')).toBeVisible()
+  await expect(count).toHaveText('1')
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toBe(once)
+})
+
+test('M19 duplicate a face and separate the selected copy', async ({page}) => {
+  const count = await editFront(page)
+  const press = (key: string) => page.keyboard.press(key)
+  await press('Shift+d')
+  const dialog = page.locator('[data-mesh-objects=duplicate]')
+  await dialog.locator('input').first().fill('2')
+  await dialog.locator('[data-primary]').click()
+  await expect(dialog).toHaveCount(0)
+  await expect(count).toHaveText('1')
+  const before = await saved(page)
+  await press('p')
+  const separate = page.locator('[data-mesh-objects=separate]')
+  await separate.getByRole('button', {name: 'By selection'}).click()
+  await expect(separate).toHaveCount(0)
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse(
+            String(
+              window.takeoverHost.getCommittedSceneState().sheetsById.Scene
+                .staticOverrides.byObject.Placements.list,
+            ),
+          ).length,
+      ),
+    )
+    .toBe(2)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toBe(before)
+})
+
+test('M20 grouped F9 updates both extrusions in place and undoes the adjustment together', async ({
+  page,
+}) => {
+  const {press, initial} = await selectTwoSolids(page)
+  await page.mouse.click(590, 500)
+  await page.keyboard.down('Shift')
+  await page.mouse.click(850, 500)
+  await page.keyboard.up('Shift')
+  const count = page.locator('.cs-selection-count')
+  await expect(count).toHaveText('2')
+  await press('e')
+  await page.keyboard.type('0.2')
+  const dialog = page.locator('dialog[data-gesture=E]')
+  await expect(dialog).toHaveAttribute('data-status', 'ready')
+  await press('Enter')
+  await expect(dialog).toHaveCount(0)
+  await expect(count).toHaveText('2')
+  const extruded = await saved(page)
+  await press('F9')
+  const panel = page.locator('[data-adjust-last=op1]')
+  await panel.locator('[data-field=depth]').fill('0.35')
+  await expect(panel).toHaveAttribute('data-status', 'ready')
+  expect(await saved(page)).toBe(extruded)
+  await panel.locator('[data-primary]').click()
+  await expect(panel).toHaveCount(0)
+  await expect
+    .poll(() => solidModifiers(page))
+    .toEqual(
+      Array.from({length: 2}, () => [
+        expect.objectContaining({kind: 'faceDetail', depth: 0.35}),
+      ]),
+    )
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toBe(extruded)
+  await expect(count).toHaveText('2')
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toBe(initial)
+})
+
+test('M19 cut across two solids by stroke and by plane with atomic undo', async ({
+  page,
+}) => {
+  const {press, initial} = await selectTwoSolids(page)
+  const check = async (
+    dialog: ReturnType<Page['locator']>,
+    expected: Record<string, string>,
+  ) => {
+    await expect(dialog).toHaveAttribute('data-status', 'ready')
+    expect(await saved(page)).toBe(initial)
+    await press('Enter')
+    await expect(dialog).toHaveCount(0)
+    await expect
+      .poll(() => solidModifiers(page))
+      .toEqual(
+        Array.from({length: 2}, () => [expect.objectContaining(expected)]),
+      )
+    await page.evaluate(() => window.takeoverHost.api.history.undo())
+    await expect.poll(() => saved(page)).toBe(initial)
+    await expect(
+      page.locator('[data-solid-tools] [aria-keyshortcuts="3"]'),
+    ).toHaveAttribute('aria-pressed', 'true')
+  }
+  await press('k')
+  const knife = page.locator('dialog[data-operation=knife]')
+  await expect(knife).toBeVisible()
+  await page.mouse.click(590, 490)
+  await page.mouse.click(850, 511)
+  await check(knife, {kind: 'meshEdit', op: 'knife'})
+  await press('Shift+k')
+  const plane = page.locator('dialog[data-gesture=K]')
+  await expect(plane).toHaveAttribute('data-mesh-targets', '2')
+  await page.keyboard.type('y0.3')
+  await check(plane, {kind: 'planeCut', axis: 'Y'})
+})
+
+test('M20 frame selected face changes the working view without changing the scene', async ({
+  page,
+}) => {
+  const count = await editFront(page)
+  const before = await saved(page)
+  // This pixel lies outside the original box and inside the framed face.
+  await page.keyboard.press('Period')
+  await page.keyboard.press('Alt+a')
+  await expect(count).toHaveCount(0)
+  await page.mouse.click(860, 450)
+  await expect(count).toHaveText('1')
+  expect(await saved(page)).toBe(before)
 })

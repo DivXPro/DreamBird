@@ -268,7 +268,7 @@ export function SolidInspector({
         e.kind === 'operation' &&
         primitiveKinds.some((k) => k === e.op),
     )
-  const generated = !!generator(shape) || !!primitive
+  const generated = shape.kind === 'mesh' || !!generator(shape) || !!primitive
   const actions: React.CSSProperties = {
     display: 'flex',
     gap: 5,
@@ -412,7 +412,7 @@ export function SolidInspector({
           }),
           0,
         )}
-      {primitive ? null : shape.kind === 'profile' ? (
+      {primitive || shape.kind === 'mesh' ? null : shape.kind === 'profile' ? (
         <div style={actions}>
           <DetailPanelButton
             type="button"

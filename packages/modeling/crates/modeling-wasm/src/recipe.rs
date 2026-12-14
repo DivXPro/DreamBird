@@ -8,7 +8,7 @@ use std::cell::RefCell;
 
 const LIMIT: usize = modeling_core::topology::MAX_TRIANGLES;
 thread_local! {
-    static REQUEST:RefCell<Vec<u8>>=const{RefCell::new(Vec::new())};
+    pub(super) static REQUEST:RefCell<Vec<u8>>=const{RefCell::new(Vec::new())};
     static RESPONSE:RefCell<Vec<u8>>=const{RefCell::new(Vec::new())};
 }
 pub(super) fn clear() {

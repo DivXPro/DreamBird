@@ -5,7 +5,7 @@ import {
   Vector2,
   Vector3,
 } from 'three'
-import {knifeSurface} from './knifePath'
+import {knifeScene, knifeSurface} from './knifePath'
 
 const rect = {width: 400, height: 400}
 const packet = {
@@ -112,4 +112,48 @@ test('refuses to bridge a depth discontinuity or empty space', () => {
       split.pick(new Vector2(270, 200))!,
     ),
   ).toBeUndefined()
+})
+
+test('occlusion splits the background path without joining through a front mesh', () => {
+  const camera = ortho()
+  const surface = knifeScene([
+    knifeSurface(packet, camera, new Matrix4(), rect, 0),
+    knifeSurface(
+      packet,
+      camera,
+      new Matrix4().makeScale(0.2, 1, 1).setPosition(0, 0, 1),
+      rect,
+      1,
+    ),
+    knifeSurface(
+      packet,
+      camera,
+      new Matrix4().makeTranslation(0, 0, -1),
+      rect,
+      2,
+    ),
+  ])
+  const spans = surface.segment(new Vector2(60, 200), new Vector2(340, 200))!
+  expect(spans.map((s) => s.owner)).toEqual([0, 1, 0])
+  expect(spans[0].points.at(-1)!.x).toBeCloseTo(-0.2)
+  expect(spans[2].points[0].x).toBeCloseTo(0.2)
+  expect(surface.segment(new Vector2(0, 0), new Vector2(400, 0))).toEqual([])
+})
+
+test('intersecting solids exchange visibility inside a projected triangle', () => {
+  const camera = ortho()
+  const surface = knifeScene([
+    knifeSurface(packet, camera, new Matrix4(), rect, 0),
+    knifeSurface(
+      packet,
+      camera,
+      new Matrix4().makeRotationY(Math.PI / 4).setPosition(0, 0, 0.25),
+      rect,
+      1,
+    ),
+  ])
+  const spans = surface.segment(new Vector2(145, 200), new Vector2(255, 200))!
+  expect(spans.map((s) => s.owner)).toEqual([1, 0])
+  expect(spans[0].points.at(-1)!.x).toBeCloseTo(Math.SQRT2 * 0.25)
+  expect(spans[1].points[0].x).toBeCloseTo(0.25)
 })

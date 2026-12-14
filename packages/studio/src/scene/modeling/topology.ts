@@ -154,14 +154,14 @@ export function snapshot(
     return
   const det = matrix.determinant()
   if (!Number.isFinite(det) || !det) return
-  const index = tool.geometry.index
+  const index = topologyOf(tool.geometry)!.indices
   const position = tool.geometry.getAttribute('position')
-  if (index.count > 16384 * 3) return
+  if (index.length > 16384 * 3) return
   const triangles: number[] = []
   const p = new Vector3()
-  for (let i = 0; i < index.count; i += 3) {
+  for (let i = 0; i < index.length; i += 3) {
     for (const j of det < 0 ? [0, 2, 1] : [0, 1, 2]) {
-      p.fromBufferAttribute(position, index.getX(i + j)).applyMatrix4(matrix)
+      p.fromBufferAttribute(position, index[i + j]).applyMatrix4(matrix)
       triangles.push(Math.fround(p.x), Math.fround(p.y), Math.fround(p.z))
     }
   }
@@ -180,7 +180,7 @@ export function anchorsAt(mesh: Mesh, role: number, hit: Vector3, mode: Mode) {
   topology.triangleToFace.forEach((id, i) => {
     if (id !== role) return
     for (let j = 0; j < 3; j++) {
-      const p = vertex(g.index!.getX(i * 3 + j))
+      const p = vertex(topology.indices[i * 3 + j])
       points.set(p.toArray().join(), p)
     }
   })

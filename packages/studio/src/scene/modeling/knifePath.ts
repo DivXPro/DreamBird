@@ -8,6 +8,7 @@ type Vertex = {
   w: number
 }
 type Face = {
+  owner: number
   vertices: Vertex[]
   contains: (p: Vector2) => boolean
   weights: (p: Vector2) => number[]
@@ -61,6 +62,7 @@ export function knifeSurface(
   camera: Camera,
   world: Matrix4,
   {width, height}: {width: number; height: number},
+  owner = 0,
 ) {
   const matrix = new Matrix4()
     .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
@@ -99,6 +101,7 @@ export function knifeSurface(
       ymin = Math.min(a.y, b.y, c.y) - epsilon,
       ymax = Math.max(a.y, b.y, c.y) + epsilon
     faces.push({
+      owner,
       vertices: tri,
       contains: (p) => p.x >= xmin && p.x <= xmax && p.y >= ymin && p.y <= ymax,
       weights(p) {
@@ -111,7 +114,7 @@ export function knifeSurface(
     })
   }
 
-  function pick(p: Vector2, snap = 6): KnifePoint | undefined {
+  function snapEdge(p: Vector2, snap: number, scene: Face[]) {
     // Snap to authored vertices/edges only. Check occlusion at the proposed
     // point, including on silhouette edges just outside the cursor ray.
     let best = snap * snap
@@ -142,67 +145,154 @@ export function knifeSurface(
       const distance = screen.distanceToSquared(p)
       if (!(distance < best)) continue
       const z = a.z + (b.z - a.z) * t
-      const front = visible(faces, screen)
+      const front = visible(scene, screen)
       if (!front || z > front.z + epsilon) continue
       best = distance
       target = {screen, local: front.local}
     }
-    return target ?? visible(faces, p)
+    return target
+  }
+
+  function pick(p: Vector2, snap = 6): KnifePoint | undefined {
+    return snapEdge(p, snap, faces) ?? visible(faces, p)
   }
 
   function segment(a: KnifePoint, b: KnifePoint): Vector3[] | undefined {
     if (near(a.local, b.local)) return
-    // Clip the stroke against each projected triangle and sweep the ordered
-    // intervals. A gap or a depth jump must not cut through a hidden surface.
-    const events: {t: number; face: Face; entering: boolean}[] = []
-    for (const face of faces) {
-      const start = face.weights(a.screen),
-        end = face.weights(b.screen)
-      let lo = 0,
-        hi = 1
-      for (let j = 0; j < 3; j++) {
-        const x = start[j],
-          y = end[j]
-        if (x < -epsilon && y < -epsilon) {
-          hi = 0
-          break
-        }
-        if (x < -epsilon) lo = Math.max(lo, x / (x - y))
-        if (y < -epsilon) hi = Math.min(hi, x / (x - y))
-      }
-      if (hi - lo > epsilon) {
-        events.push(
-          {t: lo, face, entering: true},
-          {t: hi, face, entering: false},
-        )
-      }
-    }
-    events.sort((x, y) => x.t - y.t)
-    const at = (t: number) => a.screen.clone().lerp(b.screen, t)
-    const active = new Set<Face>()
-    const points: Vector3[] = []
-    let last = 0
-    let prev = a.local
-    let current: Face | undefined
-    for (const {t, face, entering} of events) {
-      if (t - last > epsilon) {
-        const front = visible(active, at((last + t) / 2))?.front
-        if (!front) return
-        if (front !== current) {
-          const entry = hit(front, at(last))
-          if (!entry || !near(entry.local, prev)) return
-          if (current) points.push(prev)
-          current = front
-        }
-        const exit = hit(front, at(t))
-        if (!exit) return
-        prev = exit.local
-      }
-      if (entering) active.add(face)
-      else active.delete(face)
-      last = t
-    }
-    if (last >= 1 - epsilon && near(prev, b.local)) return [...points, b.local]
+    const paths = trace(faces, a.screen, b.screen, false)
+    if (!paths || paths.length !== 1) return
+    const points = paths[0].points
+    if (near(points[0], a.local) && near(points.at(-1)!, b.local))
+      return [...points.slice(1, -1), b.local]
   }
-  return {pick, segment}
+  return {pick, segment, faces, snapEdge}
+}
+
+export type KnifeSpan = {owner: number; points: Vector3[]}
+
+// Sweep all selected triangles together. Each visible run stays in its own
+// local coordinates, even when adjacent objects share a screen-space edge.
+function trace(faces: Face[], a: Vector2, b: Vector2, multi: boolean) {
+  const events: {t: number; face: Face; entering: boolean}[] = []
+  for (const face of faces) {
+    const start = face.weights(a),
+      end = face.weights(b)
+    let lo = 0,
+      hi = 1
+    for (let j = 0; j < 3; j++) {
+      const x = start[j],
+        y = end[j]
+      if (x < -epsilon && y < -epsilon) {
+        hi = 0
+        break
+      }
+      if (x < -epsilon) lo = Math.max(lo, x / (x - y))
+      if (y < -epsilon) hi = Math.min(hi, x / (x - y))
+    }
+    if (hi - lo > epsilon) {
+      events.push({t: lo, face, entering: true}, {t: hi, face, entering: false})
+    }
+  }
+  events.sort((x, y) => x.t - y.t)
+  const at = (t: number) => a.clone().lerp(b, t)
+  const active = new Set<Face>()
+  const paths: KnifeSpan[] = []
+  let last = 0
+  let current: Face | undefined
+  for (const {t, face, entering} of events) {
+    // Intersecting objects can exchange depth order *inside* a projected
+    // triangle interval. NDC depths are linear, so advance only to the
+    // first crossing with a surface that is closer at the far end.
+    while (t - last > epsilon) {
+      const start = at(last),
+        end = at(t)
+      const front = visible(
+        active,
+        at(multi ? last + epsilon / 2 : (last + t) / 2),
+      )?.front
+      if (!front) {
+        current = undefined
+        break
+      }
+      const entry = hit(front, start)
+      const exit = hit(front, end)
+      if (!entry || !exit) return
+      let fraction = 1
+      for (const other of active) {
+        if (other.owner === front.owner) continue
+        const next = hit(other, end)
+        if (!next || next.z >= exit.z) continue
+        const first = hit(other, start)
+        if (!first) return
+        const dz = first.z - entry.z
+        const crossing = dz / (dz + exit.z - next.z)
+        if (dz > 0 && crossing * (t - last) > epsilon)
+          fraction = Math.min(fraction, crossing)
+      }
+      const until = fraction === 1 ? t : last + fraction * (t - last)
+      const target = fraction === 1 ? exit : hit(front, at(until))
+      if (!target) return
+      const path = paths.at(-1)
+      if (
+        path &&
+        current?.owner === front.owner &&
+        near(path.points.at(-1)!, entry.local)
+      ) {
+        if (current === front) path.points.pop()
+        path.points.push(target.local)
+      } else
+        paths.push({owner: front.owner, points: [entry.local, target.local]})
+      current = front
+      last = until
+    }
+    if (entering) active.add(face)
+    else active.delete(face)
+    last = t
+  }
+  return paths
+}
+
+export function knifeScene(surfaces: ReturnType<typeof knifeSurface>[]) {
+  const faces = surfaces.flatMap((s) => s.faces)
+  return {
+    pick(p: Vector2) {
+      if (surfaces.length === 1) return surfaces[0].pick(p)?.screen
+      // Multi-object strokes may begin or end in the gap between solids.
+      let best = p
+      let snap = 6
+      for (const surface of surfaces) {
+        const point = surface.snapEdge(p, snap, faces)
+        if (point) {
+          best = point.screen
+          snap = p.distanceTo(best)
+        }
+      }
+      return best
+    },
+    segment(a: Vector2, b: Vector2) {
+      if (a.distanceToSquared(b) < epsilon) return
+      if (surfaces.length === 1) {
+        const surface = surfaces[0]
+        const start = surface.pick(a, 0),
+          end = surface.pick(b, 0)
+        if (!start || !end) return
+        const path = surface.segment(start, end)
+        return path && [{owner: 0, points: [start.local, ...path]}]
+      }
+      return trace(faces, a, b, true)
+    },
+  }
+}
+
+export function knifePaths(segments: KnifeSpan[][]) {
+  const paths: KnifeSpan[] = []
+  for (const segment of segments) {
+    for (const {owner, points} of segment) {
+      const prev = paths.at(-1)
+      if (prev?.owner === owner && near(prev.points.at(-1)!, points[0]))
+        prev.points.push(...points.slice(1))
+      else paths.push({owner, points: [...points]})
+    }
+  }
+  return paths
 }

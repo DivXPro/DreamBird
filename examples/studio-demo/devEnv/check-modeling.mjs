@@ -6,10 +6,18 @@ export const required = [
   ...['modeling.e2e.ts', 'modeling-http.e2e.ts', 'modeling-frames.e2e.ts'].map(
     (file) => [file, 'M4 '],
   ),
-  ...['M5 ', 'M6 ', 'M13 ', 'M14 ', 'M15 ', 'M16 ', 'M17 '].map((title) => [
-    'modeling.e2e.ts',
-    title,
-  ]),
+  ...[
+    'M5 ',
+    'M6 ',
+    'M13 ',
+    'M14 ',
+    'M15 ',
+    'M16 ',
+    'M17 ',
+    'M18 ',
+    'M19 ',
+    'M20 ',
+  ].map((title) => ['modeling.e2e.ts', title]),
   [
     'takeover.e2e.ts',
     'path tools allow direct drag, undo, shared gizmos and modal G/R/S',
@@ -25,7 +33,7 @@ export function check(report, listed = false) {
         ([f, title]) => f === file && spec.title.startsWith(title),
       )
       const milestone =
-        /^M(?:[4-9]|1[0-7]) /.test(spec.title) && file.startsWith('modeling')
+        /^M(?:[4-9]|1[0-9]|20) /.test(spec.title) && file.startsWith('modeling')
       if (index < 0 && !milestone) continue
       for (const test of spec.tests ?? []) {
         if (test.projectName !== 'chromium') continue

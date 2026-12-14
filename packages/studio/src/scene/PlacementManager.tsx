@@ -319,7 +319,7 @@ function fileConfigFor(assetId: string) {
   return config
 }
 
-function getRegistry(sheet: ISheet) {
+export function getRegistry(sheet: ISheet) {
   // 注册表只是存数据的对象,不出现在大纲树
   return sheet.object(
     PLACEMENTS_REGISTRY_KEY,

@@ -1,4 +1,5 @@
 import {cancelOnRightClick} from './modalInput'
+import type {FaceSelection} from './selection'
 import type {operands} from './topology'
 import React, {
   useLayoutEffect,
@@ -24,6 +25,7 @@ import {fits, type Solid} from './document'
 import {moveOpening, pushFace, type Handle, type FacePick} from './operations'
 
 export type Viewport = {
+  pickLinked?: (faces: FaceSelection, x: number, y: number) => boolean
   operands: (includePending?: boolean) => ReturnType<typeof operands>
   canvas: HTMLCanvasElement
   mesh: Mesh

@@ -221,7 +221,9 @@ export function createSolid(input: unknown): Solid {
 export function inspectBase({
   shape,
   size: {width, height, depth},
-}: Solid): ModelingBase {
+}: Solid): ModelingBase | {id: 'mesh'; kind: 'mesh'; triangles: number} {
+  if (shape.kind === 'mesh')
+    return {id: 'mesh', kind: 'mesh', triangles: shape.data[1].length}
   return shape.kind === 'box'
     ? {
         kind: 'box',
@@ -376,7 +378,7 @@ function applyOne(
     fields(op, ['op', 'id', 'field', 'value'])
     const {field, value} = op
     check(typeof field === 'string', 'field', id)
-    if (id === shape.kind) {
+    if (id === shape.kind && shape.kind !== 'mesh') {
       if (shape.kind === 'profile' && field === 'points') {
         const result = fromProfile(value as Point[], size.height)
         const points = value as Point[]

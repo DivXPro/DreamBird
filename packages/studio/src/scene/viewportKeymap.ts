@@ -4,7 +4,7 @@ export function viewportChord(event: KeyboardEvent) {
   if (
     event.defaultPrevented ||
     event.isComposing ||
-    (event.altKey && !['KeyZ', 'KeyA'].includes(event.code)) ||
+    (event.altKey && !['KeyZ', 'KeyA', 'KeyH'].includes(event.code)) ||
     event.metaKey ||
     event
       .composedPath()

@@ -180,7 +180,9 @@ impl Frame {
             )
         };
         if depth == 0. {
-            Ok(flat)
+            let mut result = flat;
+            result.caps = caps.into_iter().collect();
+            Ok(result)
         } else {
             flat.raise(&caps, depth)
         }
@@ -204,7 +206,15 @@ impl Frame {
                 next - 1
             }));
         }
-        Self::project(model, roles)
+        let caps: BTreeSet<_> = self
+            .roles
+            .iter()
+            .zip(&roles)
+            .filter_map(|(old, &new)| selected.contains(old).then_some(new))
+            .collect();
+        let mut result = Self::project(model, roles)?;
+        result.caps = caps.into_iter().collect();
+        Ok(result)
     }
 }
 

@@ -32,7 +32,8 @@ export function pushFace(
   {role, normal}: FacePick,
   distance: number,
 ): Solid {
-  if (distance === 0 || role >= bevelStart) return solid
+  if (solid.shape.kind === 'mesh' || distance === 0 || role >= bevelStart)
+    return solid
   const {shape} = solid
   const size = {...solid.size}
   const offset: Offset = {x: 0, y: 0, z: 0, ...shape.offset}

@@ -35,6 +35,47 @@ const gl = {
 } as unknown as WebGLRenderer
 const center = {left: 49, top: 49, width: 2, height: 2}
 
+test('selection IDs restore mode, selected features, and X-ray', () => {
+  const {faces} = fixture()
+  faces.toggle('edge')
+  faces.select('all')
+  faces.toggleXray(true)
+  const saved = faces.capture()!
+  faces.stop()
+  faces.resume(saved.mode, saved.ids, saved.xray)
+  expect(faces.read()).toMatchObject({mode: 'edge', count: 12, xray: true})
+  faces.stop()
+})
+
+test('linked selection expands a selected edge to its connected component', () => {
+  const {faces, scene, camera} = fixture()
+  faces.toggle('edge')
+  read.mockImplementation((_target, _x, _y, _width, _height, pixels) => {
+    pixels[0] = 1
+  })
+  faces.pick(gl, scene, camera, center, 'replace', 8)
+  expect(faces.linked()).toBe(true)
+  expect(faces.read()?.count).toBe(12)
+  faces.stop()
+})
+
+test('hiding faces filters render triangles and restores geometry on exit', () => {
+  const {faces, mesh} = fixture()
+  const original = mesh.geometry.index!
+  faces.toggle('face')
+  const all = faces.capture()!
+  faces.resume('face', [all.ids[0] ?? 1], false)
+  expect(faces.read()?.count).toBe(1)
+  expect(faces.visibility('hide')).toBe(true)
+  expect(mesh.geometry.index!.count).toBeLessThan(original.count)
+  faces.select('all')
+  expect(faces.read()?.count).toBe(5)
+  faces.visibility('unhide')
+  expect(mesh.geometry.index!.count).toBe(original.count)
+  faces.stop()
+  expect(mesh.geometry.index).toBe(original)
+})
+
 function fixture(packet = solve(initialSize)) {
   const scene = new Scene()
   const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 20)
@@ -175,5 +216,47 @@ test('a single-pixel face click keeps the GPU depth test even in X-ray mode', ()
   read.mockImplementationOnce(() => {})
   expect(faces.pick(gl, scene, camera, pixel, 'replace', 0.5)).toBe(false)
   expect(faces.read()?.count).toBe(1)
+  faces.stop()
+})
+
+test.each(['vertex', 'edge'] as const)(
+  'M20 isolate %s, cancel a draft and unhide without mutating source indices',
+  (mode) => {
+    const {mesh, faces} = fixture()
+    const original = mesh.geometry.index!
+    const indices = Array.from(original.array)
+    faces.resume(mode, [1], false)
+    expect(faces.visibility('isolate')).toBe(true)
+    const restore = faces.snapshot()
+    faces.stop()
+    restore()
+    faces.select('all')
+    expect(faces.read()?.count).toBe(1)
+    faces.visibility('unhide')
+    faces.select('all')
+    expect(faces.read()?.count).toBe(mode === 'edge' ? 12 : 8)
+    faces.stop()
+    expect(mesh.geometry.index).toBe(original)
+    expect(Array.from(original.array)).toEqual(indices)
+  },
+)
+test('M20 switch element modes with hidden faces and keep the same raycast topology', () => {
+  const {mesh, faces} = fixture()
+  faces.resume('face', [1], false)
+  faces.visibility('hide')
+  faces.toggle('edge')
+  faces.toggle('face')
+  faces.select('all')
+  expect(faces.read()?.count).toBe(5)
+  expect(mesh.geometry.index?.count).toBe(30)
+  faces.stop()
+  expect(mesh.geometry.index?.count).toBe(36)
+})
+
+test('M18 capture keeps the pick order and only one representative per face', () => {
+  const {faces} = fixture()
+  faces.resume('face', [5, 1], false)
+  expect(faces.capture()?.ids).toEqual([5, 1])
+  expect(faces.selectedRoles()).toEqual([2, 0])
   faces.stop()
 })

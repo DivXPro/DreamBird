@@ -57,6 +57,7 @@ import {parseAnimationTracks} from './animationStrips/model'
 import {registerCharacterPathEditor} from './characterPaths/CharacterPathEditor'
 import {registerCameraLensPropEditors} from './CameraLensPropEditor'
 import {
+  Box3,
   Color,
   LinearSRGBColorSpace,
   MOUSE,
@@ -90,7 +91,7 @@ import {
   type BoxSelectMode,
   type BoxSelectRect,
 } from './boxSelect'
-import {selectObjectsInBox} from './boxSelectPicking'
+import {featurePickBox, selectObjectsInBox} from './boxSelectPicking'
 import {CanvasContextMenu} from './contextMenu'
 import {registerEditorOnly} from './editorOnly'
 import {
@@ -388,10 +389,12 @@ export function MainOrbitControls({
   camera,
   target,
   enabled,
+  selectionBounds,
 }: {
   camera: PerspectiveCameraImpl
   target: Vector3
   enabled: boolean
+  selectionBounds?: () => Box3 | undefined
 }) {
   const [controls, setControls] = useState<React.ComponentRef<
     typeof OrbitControls
@@ -499,6 +502,40 @@ export function MainOrbitControls({
   }, [camera, controls, enabled])
 
   const invalidate = useThree((state) => state.invalidate)
+  useEffect(() => {
+    if (!controls || !enabled || !selectionBounds) return
+    const onKey = (event: KeyboardEvent) => {
+      if (
+        event.repeat ||
+        grabInProgress() ||
+        document.querySelector('dialog[open]')
+      )
+        return
+      const chord = viewportChord(event)
+      if (chord !== 'Period' && chord !== 'NumpadDecimal') return
+      const bounds = selectionBounds()
+      if (!bounds || bounds.isEmpty()) return
+      const center = bounds.getCenter(new Vector3())
+      const radius = Math.max(bounds.getSize(new Vector3()).length() / 2, 0.1)
+      const angle = Math.min(
+        (camera.fov * Math.PI) / 180,
+        2 * Math.atan(Math.tan((camera.fov * Math.PI) / 360) * camera.aspect),
+      )
+      const distance = Math.max(
+        controls.minDistance,
+        (radius / Math.sin(angle / 2)) * 1.2,
+      )
+      const direction = camera.position.clone().sub(controls.target)
+      if (direction.lengthSq() < 1e-10) direction.set(0, 0, 1)
+      camera.position.copy(center).add(direction.setLength(distance))
+      controls.target.copy(center)
+      controls.update()
+      invalidate()
+      event.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [controls, enabled, selectionBounds, camera, invalidate])
   useLayoutEffect(() => {
     if (!controls) return
     const spherical = new Spherical()
@@ -633,15 +670,11 @@ function BoxSelectController({
       )
         return
       const bounds = canvas.getBoundingClientRect()
-      const radius = solidMode === 'face' ? 0.5 : 8
-      const x = event.clientX - bounds.left
-      const y = event.clientY - bounds.top
-      const rect = {
-        left: solidMode === 'face' ? Math.floor(x) : x - radius,
-        top: solidMode === 'face' ? Math.floor(y) : y - radius,
-        width: 2 * radius,
-        height: 2 * radius,
-      }
+      const {rect, radius} = featurePickBox(
+        event.clientX - bounds.left,
+        event.clientY - bounds.top,
+        solidMode === 'face',
+      )
       if (
         solid.pick(
           gl,
@@ -1583,6 +1616,34 @@ export function StudioViewport({
   )
   const solidPicker = solidTools?.faces
   const editingSolid = !!solidTools?.mode
+  const selectionBounds = useCallback(() => {
+    if (solidTools?.gesture) return
+    const bounds = new Box3()
+    if (editingSolid && solidTools) {
+      const members = solidTools.members ?? [solidTools]
+      for (const member of members) {
+        const pick = member.faces.read()
+        if (!pick?.pinned || !pick.anchors) continue
+        const mesh = member.faces.mesh
+        mesh.updateWorldMatrix(true, false)
+        for (let i = 0; i + 2 < pick.anchors.length; i += 3) {
+          bounds.expandByPoint(
+            new Vector3()
+              .fromArray(pick.anchors, i)
+              .applyMatrix4(mesh.matrixWorld),
+          )
+        }
+      }
+    } else {
+      for (const object of getStudioSync()?.selection ?? []) {
+        const instance = getPlacementInstanceForObject(
+          object as ISheetObject<any>,
+        )?.instance
+        if (instance) bounds.expandByObject(instance)
+      }
+    }
+    return bounds.isEmpty() ? undefined : bounds
+  }, [editingSolid, solidTools])
   const canTransformObject = useCallback(
     () => !editingSolid && workspaceVisible && !poseSessionKey && userCanEdit(),
     [editingSolid, workspaceVisible, poseSessionKey, userCanEdit],
@@ -2894,6 +2955,7 @@ export function StudioViewport({
               <MainOrbitControls
                 camera={directorCamera}
                 target={director.target}
+                selectionBounds={selectionBounds}
                 enabled={!shotView && !drawing && !sketch}
               />
             )}

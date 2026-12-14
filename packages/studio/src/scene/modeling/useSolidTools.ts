@@ -1,3 +1,4 @@
+import {continuation, followSelectionHistory} from './continuation'
 import {type Camera, Vector2} from 'three'
 import {beginGesture} from './gesture'
 import {groupSelection, beginGroupGesture, type MeshGesture} from './multiEdit'
@@ -48,6 +49,10 @@ export function useSolidTools(
     }
   }, [selected, runtime])
   const mounts = useSyncExternalStore(runtime.onMountChange, snapshot)
+  useLayoutEffect(
+    () => (enabled && mounts ? followSelectionHistory(mounts) : undefined),
+    [enabled, mounts],
+  )
   const mount = mounts?.[0]
   const group = useMemo(
     () => (mounts && mounts.length > 1 ? groupSelection(mounts) : undefined),
@@ -85,10 +90,10 @@ export function useSolidTools(
     // Never leave the other participants in a hidden edit mode.
     if (
       (!enabled && mode) ||
-      (group && !mode && mounts?.some((m) => m.faces.read()))
+      (group && ready && !mode && mounts?.some((m) => m.faces.read()))
     )
       faces?.stop()
-  }, [enabled, faces, mode, group, mounts])
+  }, [enabled, faces, mode, group, mounts, ready])
   const controller = mount?.controller
   const mouse = useRef<Vector2 | undefined>(undefined)
   const [session, setSession] = useState<MeshGesture>()
@@ -131,8 +136,9 @@ export function useSolidTools(
             mouse.current,
           )
       if (next) {
+        const resume = continuation(mounts!)
         faces.stop()
-        setSession(next)
+        setSession({...next, resume})
       }
     },
     [
@@ -169,6 +175,10 @@ export function useSolidTools(
   return {
     mode: gesture?.pick.mode ?? mode,
     multi: !!group,
+    pickLinked: () => {
+      const p = mouse.current
+      if (p) mount!.viewport?.pickLinked?.(faces, p.x, p.y)
+    },
     members: group ? mounts : undefined,
     room,
     controller: mount!.controller,

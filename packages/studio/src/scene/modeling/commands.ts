@@ -85,9 +85,9 @@ function authoredEdit(previous: Solid, next: Solid): LastEdit | undefined {
 // names or modifier ids do not prove that several edits were made together.
 type EditBatch = {count: number}
 
-type PreparedEdit = {
+export type PreparedEdit = {
   current: () => boolean
-  write: (api: ITransactionAPI) => void
+  write: (api: Pick<ITransactionAPI, 'set'>) => void
   rollback: () => void
   finish: (batch?: EditBatch) => void
 }
@@ -482,7 +482,7 @@ export function bindSolid(
         return false
       }
       const previous = baseline
-      const write = ({set}: ITransactionAPI) => {
+      const write = ({set}: Pick<ITransactionAPI, 'set'>) => {
         baseline = nextKey
         if (document !== before.modelingDocument)
           set(obj.props.modelingDocument, document)
@@ -724,6 +724,9 @@ export function bindSolid(
     awaitExact,
     geometry,
     packet: () => committed?.mesh,
+    // Validate detached geometry before creating any registry entries.
+    evaluatePart: (part: Solid) =>
+      runtime.evaluate({}, part.size, false, part.shape),
     linkStamp: () => resolvedStamp,
     isExact,
     available,

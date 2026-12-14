@@ -89,6 +89,8 @@ export function beginGesture(
     canvas,
   )
   return {
+    matrix,
+    packet,
     canvas,
     settings,
     transform,

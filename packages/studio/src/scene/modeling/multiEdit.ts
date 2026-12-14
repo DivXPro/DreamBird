@@ -1,3 +1,4 @@
+import {groupPlaneEdits} from './groupPlaneCut'
 import {Matrix3, Vector3, type Camera, type Vector2} from 'three'
 import {readSettings} from '../viewportSettings'
 import {appendEffect, type Solid} from './document'
@@ -8,7 +9,7 @@ import {groupStepTools, type Tool} from './operators'
 import {applyMeshStep, type MeshStep} from './meshStep'
 
 export type Member = {controller: SolidController; faces: FaceSelection}
-export type MeshGesture = Gesture & {members?: Gesture[]}
+export type MeshGesture = Gesture & {members?: Gesture[]; resume?: () => void}
 
 // A shared picker owns mode and focus only. Each mesh keeps its own feature IDs,
 // selection history, depth pass and topology epoch.
@@ -45,6 +46,19 @@ export function groupSelection(members: Member[]) {
     subscribe(listener) {
       const cleanup = pickers.map((f) => f.subscribe(listener))
       return () => cleanup.forEach((off) => off())
+    },
+    // Buffer IDs and roles are local to a mesh, never concatenate them.
+    capture: () => undefined,
+    resume: () => {},
+    selectedRoles: () => [],
+    selectRoles: () => false,
+    visibility: (action) =>
+      pickers.map((f) => f.visibility(action)).some(Boolean),
+    linked: () => pickers.map((f) => f.linked()).some(Boolean),
+    pickLinked(...args) {
+      const hit = pickers.find((f) => f.pickLinked(...args))
+      if (hit) active = hit
+      return !!hit
     },
     stop: () => pickers.forEach((f) => f.stop()),
     toggle(mode = 'face') {
@@ -99,8 +113,10 @@ export function beginGroupGesture(
   mouse?: Vector2,
 ): MeshGesture | undefined {
   const transform = 'GRS'.includes(tool)
-  if (!transform && !groupStepTools.some((t) => t === tool)) return
-  const selected = members.filter((m) => m.faces.read()?.pinned)
+  if (tool !== 'K' && !transform && !groupStepTools.some((t) => t === tool))
+    return
+  const selected =
+    tool === 'K' ? [...members] : members.filter((m) => m.faces.read()?.pinned)
   if (!selected.length) return
   const index = selected.findIndex((m) => m.faces === group.active())
   if (index > 0) selected.unshift(...selected.splice(index, 1))
@@ -153,6 +169,7 @@ export function beginGroupGesture(
 // every other mesh's frozen local frame, retaining its own topology references.
 export function groupEdits(g: MeshGesture, primary: Solid, step?: MeshStep) {
   const effect = primary.shape.effects!.at(-1)!
+  if (effect.kind === 'planeCut') return groupPlaneEdits(g, effect)
   return g.members!.map(
     ({controller, revision, refs, shape, size, origin, basis, pick}, i) => {
       if (!i) return {controller, revision, solid: primary}

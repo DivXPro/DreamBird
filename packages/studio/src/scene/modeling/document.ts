@@ -221,12 +221,67 @@ export type Effect = Switch &
         material: boolean
       }
   )
+// Render corners are split across UV and paint seams. Picking labels index
+// the per-face tags array and are independent of the triangle ordering.
+export type IndexedMesh = [
+  vertices: [number, number, number, number, number, number, number, number][],
+  triangles: [number, number, number, number][],
+  tags: string[][],
+]
+export function validMesh(data: IndexedMesh) {
+  if (!Array.isArray(data) || data.length !== 3) return false
+  const [vertices, triangles, tags] = data
+  const index = (n: number, count: number) =>
+    Number.isInteger(n) && n >= 0 && n < count
+  return (
+    Array.isArray(triangles) &&
+    triangles.length > 0 &&
+    triangles.length <= 16384 &&
+    Array.isArray(vertices) &&
+    vertices.length <= 3 * triangles.length &&
+    Array.isArray(tags) &&
+    tags.length <= triangles.length &&
+    vertices.every(
+      (v) =>
+        Array.isArray(v) &&
+        v.length === 8 &&
+        v.every(
+          (n, i) =>
+            Number.isFinite(n) &&
+            (i < 3
+              ? Math.abs(n) <= 1e5
+              : i < 5
+                ? Number.isFinite(Math.fround(n))
+                : n >= 0 && n <= 1),
+        ),
+    ) &&
+    tags.every(
+      (row) =>
+        Array.isArray(row) &&
+        row.every(
+          (tag) =>
+            typeof tag === 'string' && tag.length > 0 && tag.length <= 48,
+        ),
+    ) &&
+    triangles.every(
+      (t) =>
+        Array.isArray(t) &&
+        t.length === 4 &&
+        t.every((n, i) => index(n, i === 3 ? tags.length : vertices.length)) &&
+        new Set(t.slice(0, 3)).size === 3,
+    )
+  )
+}
 export type Shape = {
   offset?: Offset
   bevel?: number
   bevelDisabled?: boolean
   effects?: Effect[]
-} & ({kind: 'box'; openings?: Opening[]} | {kind: 'profile'; points: Point[]})
+} & (
+  | {kind: 'box'; openings?: Opening[]}
+  | {kind: 'profile'; points: Point[]}
+  | {kind: 'mesh'; data: IndexedMesh}
+)
 export const box: Shape = {kind: 'box'}
 const common = {
   schema: 1,
@@ -334,6 +389,7 @@ export function generator(shape: Shape) {
 // Generated sections have no extrusion height. Profile width/depth are
 // measured from the authored points rather than independently animatable.
 export function animatedDimension(shape: Shape, key: string) {
+  if (shape.kind === 'mesh') return false
   if (key === 'height') return !generator(shape)
   return shape.kind === 'box' && (key === 'width' || key === 'depth')
 }
@@ -342,6 +398,7 @@ export function animatedDimension(shape: Shape, key: string) {
 export function stackConflict(shape: Shape) {
   const gen = generator(shape)
   if (!gen) return
+  if (shape.kind === 'mesh') return gen.id
   if (
     (shape.bevel && !shape.bevelDisabled) ||
     (shape.kind === 'box' && shape.openings?.some((o) => o.enabled))
@@ -821,20 +878,22 @@ export function validEffect(effect: Effect) {
 
 export function encode(shape: Shape) {
   const base =
-    shape.kind === 'box'
-      ? {
-          id: 'box',
-          kind: 'box',
-          size: dimensions.map((bind) => ({bind})),
-          anchor: 'bottomCenter',
-        }
-      : {
-          id: 'profile',
-          kind: 'profileExtrusion',
-          plane: 'XZ',
-          height: {bind: 'height'},
-          points: shape.points.map(({id, x, z}) => ({id, x, z})),
-        }
+    shape.kind === 'mesh'
+      ? {kind: 'mesh', id: 'mesh', data: shape.data}
+      : shape.kind === 'box'
+        ? {
+            id: 'box',
+            kind: 'box',
+            size: dimensions.map((bind) => ({bind})),
+            anchor: 'bottomCenter',
+          }
+        : {
+            id: 'profile',
+            kind: 'profileExtrusion',
+            plane: 'XZ',
+            height: {bind: 'height'},
+            points: shape.points.map(({id, x, z}) => ({id, x, z})),
+          }
   return JSON.stringify({
     ...common,
     base: {...base, offset: shape.offset},
@@ -1014,7 +1073,10 @@ export function decode(document: string): Shape | undefined {
     )
       return
     let shape: Shape
-    if (data.base.kind === 'profileExtrusion') {
+    if (data.base.kind === 'mesh') {
+      if (base.length || !validMesh(data.base.data)) return
+      shape = {kind: 'mesh', data: data.base.data}
+    } else if (data.base.kind === 'profileExtrusion') {
       if (!validPoints(data.base.points)) return
       shape = {kind: 'profile', points: data.base.points}
     } else {

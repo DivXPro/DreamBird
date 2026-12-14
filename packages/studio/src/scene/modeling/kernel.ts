@@ -11,13 +11,14 @@ import {
   type Effect,
   validSize,
   validPoints,
+  validMesh,
   fits,
   type Dimensions,
   type Shape,
   type Offset,
 } from './document'
 // Worker messages and WASM opcodes are versioned together.
-export const modelingProtocol = 18
+export const modelingProtocol = 19
 export const patchStart = 65536
 export const bevelStart = 8192
 export const profileSideStart = 512
@@ -49,6 +50,8 @@ export type GeometryRequest = {
   peer?: number[]
 }
 export type Packet = {
+  caps?: number[]
+  remap?: [number, number][]
   origins?: Record<number, string>
   tags?: Record<number, string[]>
   colors?: Float32Array
@@ -66,6 +69,7 @@ type Exports = {
   abi_version(): number
   packet_bytes(): number
   crossing_edges(): number
+  evaluate_mesh(): number
   evaluate_box(w: number, h: number, d: number): number
   reserve_openings(n: number): number
   evaluate_wall(w: number, h: number, d: number): number
@@ -106,6 +110,12 @@ function solve(
   {width: w, height: h, depth: d}: Dimensions,
   shape: Shape,
 ) {
+  if (shape.kind === 'mesh') {
+    if (shape.bevel || !validMesh(shape.data)) throw new InvalidGeometry()
+    const encoded = new TextEncoder().encode(JSON.stringify(shape.data))
+    bytes(api, encoded.length).set(encoded)
+    return api.evaluate_mesh()
+  }
   if (shape.kind === 'profile') {
     if (!validPoints(shape.points)) throw new InvalidGeometry()
     const n = shape.points.length
@@ -556,12 +566,14 @@ export function bindKernel(
       )
         throw new Error('Invalid modeling layout')
       const data = memory.slice(ptr + 12, ptr + bytes)
-      const [tags, origins] = JSON.parse(
+      const [tags, origins, caps, remap] = JSON.parse(
         new TextDecoder().decode(response(api, true)),
       )
       const packet: Packet = {
         tags,
         origins,
+        ...(caps?.length ? {caps} : {}),
+        ...(remap?.length ? {remap} : {}),
         ...(colored
           ? {colors: new Float32Array(data, 32 * v + 16 * t + 8 * e, 3 * v)}
           : {}),
@@ -592,7 +604,8 @@ export function bindKernel(
                 shape.bevel &&
                 i >= bevelStart &&
                 i <
-                  bevelStart + (shape.kind === 'box' ? 20 : shape.points.length)
+                  bevelStart +
+                    (shape.kind === 'profile' ? shape.points.length : 20)
               ) &&
               !(
                 shape.kind === 'profile' &&
@@ -618,7 +631,7 @@ export function bindKernel(
       )
       stage([size, base], () => {
         if (solve(api, size, base)) {
-          if (!base.bevel) {
+          if (base.kind !== 'mesh' && !base.bevel) {
             sendNames(
               api,
               base.kind === 'profile'
@@ -666,7 +679,7 @@ export function bindKernel(
           throw error
         }
       }
-      const packet = read(active.length > 0)
+      const packet = read(base.kind === 'mesh' || active.length > 0)
       if (request) packet.artifact = artifact(api, request)
       return packet
     } finally {
