@@ -1,4 +1,6 @@
 import {transformShortcut} from '../viewportKeymap'
+import {grabInProgress, useModalGrab} from '../modalGrab'
+import {legacyModalTarget} from './legacyModal'
 // packages/studio/src/scene/poseMode/PoseModeRig.tsx
 /**
  * 姿势模式运行时:IK 控制点的生命周期、每帧求解、退出提交。
@@ -35,7 +37,6 @@ import {
   clearPoseSession,
   getPoseManipulatorMode,
   getPoseEditMode,
-  getPoseSelectionModes,
   getPoseSession,
   isPoseDirty,
   markPoseDirty,
@@ -77,6 +78,7 @@ export function PoseModeRig({
   } | null
   const invalidate = useThree((s) => s.invalidate)
   const userEditing = useProjectUserEditing(sheet.address?.projectId)
+  const modal = useModalGrab(userEditing)
   const ctlRef = useRef<
     | ReturnType<typeof createFullbodyControls>
     | ReturnType<typeof createLegacyControls>
@@ -127,8 +129,9 @@ export function PoseModeRig({
         orbitWasEnabled = undefined
       },
     }
-    const mountControls = () => {
-      ctlRef.current?.flush()
+    const mountControls = (selection?: string) => {
+      // Never flush the previous solver here: its targets still hold the
+      // canceled preview and would overwrite the restored bone snapshot.
       ctlRef.current?.dispose()
       pressingRef.current = false
       instance.updateMatrixWorld(true)
@@ -158,6 +161,7 @@ export function PoseModeRig({
       lastSelectedRef.current = null
       setPoseSelectionModes({move: true, rotate: true})
       ctl?.setManipulatorMode(getPoseManipulatorMode())
+      if (selection) ctl?.select(selection)
       ;(window as any).__poseDebug = {
         ctl,
         camera,
@@ -173,22 +177,68 @@ export function PoseModeRig({
       return
     }
 
-    // threeIK 0.0.1 无内置热键:自监听 G/R 经 poseSession 共享状态切操纵器,
-    // 与顶部工具栏使用同一入口。
-    // Esc 未被监听,天然留给 App 退出会话。
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.repeat || userEditing.readOnly) return
+      if (
+        userEditing.readOnly ||
+        pressingRef.current ||
+        grabInProgress() ||
+        getPoseSession() !== session
+      )
+        return
       const action = transformShortcut(ev, 'pose')
-      // 单模式点门禁:与顶部按钮禁用同一数据源
-      const support = getPoseSelectionModes()
-      if (action === 'translate') {
-        if (!support.move) return
-        setPoseManipulatorMode('move')
-      } else if (action === 'rotate') {
-        if (!support.rotate) return
-        setPoseManipulatorMode('rotate')
-      } else return
-      invalidate() // demand 帧循环:无指针按下时补帧,环/箭头立刻可见
+      if (action !== 'translate' && action !== 'rotate') return
+      const ctl = ctlRef.current
+      const selected = ctl?.getSelected()
+      const support = ctl?.getSelectionModes()
+      if (
+        !ctl ||
+        !selected ||
+        !support ||
+        (action === 'translate' ? !support.move : !support.rotate)
+      )
+        return
+      const target = ctl.getModalTarget(selected, action)
+      if (!target) return
+      const before = capturePose(instance)
+      const restore = () => {
+        applyPose(instance, before)
+        instance.updateMatrixWorld(true)
+      }
+      let previewed = false
+      let changed = false
+      const started = modal.start({
+        startPos: target.startPos,
+        dragging: false,
+        mode: action,
+        // The modal resolves global/local itself (including repeated X/Y/Z).
+        orientation: target.orientation,
+        exclude: [instance],
+        capture: (_scrub, worldPos, delta) => {
+          restore()
+          changed = target.apply(worldPos, delta.rotation)
+          previewed = true
+          invalidate()
+        },
+        onEnd: (commit) => {
+          if (!previewed) return
+          target.end()
+          if (commit && changed) markPoseDirty()
+          else {
+            restore()
+            if (getPoseSession() === session && ctlRef.current === ctl) {
+              mountControls(selected)
+              // A legacy rig's initial solve can introduce tiny offsets.
+              restore()
+            }
+          }
+          invalidate()
+        },
+      })
+      if (started) {
+        setPoseManipulatorMode(action === 'translate' ? 'move' : 'rotate')
+        ev.preventDefault()
+        ev.stopPropagation()
+      }
     }
     window.addEventListener('keydown', onKey)
 
@@ -236,6 +286,7 @@ export function PoseModeRig({
     const commitSession = (force = false) => {
       if (getPoseSession() !== session) return
       try {
+        modal.cancel()
         if (force || isPoseDirty()) {
           ctlRef.current?.flush()
           commitPoseSession(session, instance, sheetObject, frame)
@@ -246,6 +297,7 @@ export function PoseModeRig({
     }
     const cancelSession = () => {
       if (getPoseSession() !== session) return
+      modal.cancel()
       if (userEditing.readOnly) {
         pressingRef.current = false
         ctlRef.current?.dispose()
@@ -284,6 +336,7 @@ export function PoseModeRig({
 
     invalidate() // 进姿势模式首帧:控制球立刻可见
     return () => {
+      modal.cancel()
       unregisterSessionRig()
       offCancel()
       offExit()
@@ -313,6 +366,8 @@ export function PoseModeRig({
     orbitControls,
     invalidate,
     userEditing,
+    modal.start,
+    modal.cancel,
   ])
 
   // demand 帧循环:按下指针期间逐帧求解+续帧,松开即停
@@ -473,6 +528,20 @@ function createLegacyControls(
   return {
     targets: ctl.targets,
     getSelected: () => ctl.getSelected(),
+    select: (name: string) => ctl.select(name),
+    getModalTarget(selected: string, mode: 'translate' | 'rotate') {
+      const target = legacyModalTarget(ctl, selected, mode)
+      if (!target) return
+      return {
+        ...target,
+        apply(position: Vector3, rotation: Quaternion) {
+          const changed = target.apply(position, rotation)
+          rig.update(0)
+          ctl.update()
+          return changed
+        },
+      }
+    },
     setManipulatorMode: (mode: PoseManipulatorMode) =>
       ctl.setManipulatorMode(mode),
     dispose: () => ctl.dispose(),
@@ -481,7 +550,7 @@ function createLegacyControls(
     update(delta: number) {
       rig.update(delta)
       ctl.update()
-      if (anyControlDragging(ctl, names)) markPoseDirty()
+      if (!grabInProgress() && anyControlDragging(ctl, names)) markPoseDirty()
     },
     flush() {
       rig.update(0)

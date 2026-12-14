@@ -92,6 +92,12 @@ export function withCount<T extends Extract<Pattern, {count: number}>>(
     return {...step, count, step: (Math.sign(step.step) * 360) / count}
   return {...step, count}
 }
+// A cursor is captured in mesh space. Active membership and island IDs
+// follow the anchor order so upstream parameter edits can move the pivot.
+export type SelectionPivot = {
+  kind: 'cursor' | 'active' | 'individual'
+  values: number[]
+}
 type Switch = {id: string; enabled: boolean}
 export type Effect = Switch &
   (
@@ -132,6 +138,8 @@ export type Effect = Switch &
       }
     | {
         kind: 'rotate'
+        basis?: number[]
+        pivot?: SelectionPivot
         anchors: number[]
         refs?: string[]
         axis: Axis
@@ -139,6 +147,8 @@ export type Effect = Switch &
       }
     | {
         kind: 'scale'
+        basis?: number[]
+        pivot?: SelectionPivot
         anchors: number[]
         refs?: string[]
         axis: (typeof scaleAxes)[number]
@@ -315,6 +325,21 @@ export function uniformKnots(count: number, degree: number) {
   return Array.from({length: count + degree + 1}, (_, i) =>
     Math.max(0, Math.min(1, (i - degree) / (count - degree))),
   )
+}
+function validPivot(pivot: SelectionPivot, count: number) {
+  if (!pivot || Object.keys(pivot).length !== 2 || !Array.isArray(pivot.values))
+    return false
+  const {kind, values} = pivot
+  if (kind === 'cursor')
+    return (
+      values.length === 3 &&
+      values.every((x) => Number.isFinite(x) && Math.abs(x) <= 100000)
+    )
+  if (values.length !== count || !values.every(Number.isInteger)) return false
+  if (kind === 'active')
+    return values.includes(1) && values.every((x) => x === 1 || x === 0)
+  const groups = new Set(values).size
+  return kind === 'individual' && values.every((x) => x >= 0 && x < groups)
 }
 export function validEffect(effect: Effect) {
   const coords = (v: number[]) =>
@@ -648,10 +673,24 @@ export function validEffect(effect: Effect) {
       return keys === 5 && axis(effect.axis) && metric(effect.offset)
     case 'rotate':
     case 'scale':
+      if (effect.basis !== undefined) {
+        if (!coords(effect.basis) || effect.basis.length !== 9) return false
+        const [a, b, c, d, e, f, g, h, i] = effect.basis
+        if (
+          a * (e * i - f * h) - d * (b * i - c * h) + g * (b * f - c * e) ===
+          0
+        )
+          return false
+        keys--
+      }
+      if (effect.pivot !== undefined) {
+        if (!validPivot(effect.pivot, effect.anchors?.length / 3)) return false
+        keys--
+      }
       return (
         keys === 6 &&
         coords(effect.anchors) &&
-        effect.anchors.length >= 6 &&
+        effect.anchors.length >= (effect.pivot?.kind === 'cursor' ? 3 : 6) &&
         effect.anchors.length <= 16384 * 9 &&
         (effect.kind === 'rotate'
           ? axis(effect.axis) &&

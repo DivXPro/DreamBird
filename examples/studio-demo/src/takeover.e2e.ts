@@ -1,6 +1,6 @@
 import {expect, test, type Locator, type Page} from '@playwright/test'
 import type {RootState} from '@react-three/fiber'
-import type {Line} from 'three'
+import type {Group, Line, LineSegments, Mesh, Object3D} from 'three'
 import type {StudioExport, StudioHandle} from '@dreamerbird/studio'
 
 type CaptureCamera = Parameters<
@@ -147,6 +147,7 @@ test('camera lock edits the active camera with grouped undo, pan and dolly', asy
   const read = () =>
     page.evaluate(async (objectId) => {
       const {props} = await window.takeoverHost.api.objects.get({objectId})
+      if (!props) throw new Error('Missing active camera properties')
       return {
         position: props.position,
         rotation: props.rotation,
@@ -322,6 +323,7 @@ test('camera lock follows the aim target and keeps tracked rotation untouched', 
   await page.mouse.move(x + 85, y - 25, {steps: 6})
   await page.mouse.up({button: 'middle'})
   const result = await read()
+  if (!result || !original) throw new Error('Missing tracked camera properties')
   expect(result.aimTarget).toEqual(target)
   expect(result.rotation).toEqual(original.rotation)
   expect(result.position).not.toEqual(original.position)
@@ -402,6 +404,8 @@ test('camera lock supports sequential Agent navigation and checks the target and
     panned: {position: {x: 2, y: 2, z: 4}},
     switched: {cameraLocked: false, shotView: true},
   })
+  if (!state.rotated || !state.panned)
+    throw new Error('Missing navigated camera properties')
   expect(state.rotated.rotation).not.toEqual(state.panned.rotation)
   expect(state.restored).toEqual(state.panned)
 })
@@ -1178,12 +1182,11 @@ test('draw, close, subdivide and time a custom path in the viewport', async ({
     page.evaluate(() => {
       const paths = (
         window as typeof window & {
-          __cameraPathLines: Record<string, {pathRoot: import('three').Group}>
+          __cameraPathLines: Record<string, {pathRoot: Group}>
         }
       ).__cameraPathLines
       const arrows = Object.values(paths)[0]?.pathRoot.children.find(
-        (node): node is import('three').LineSegments =>
-          node.type === 'LineSegments',
+        (node): node is LineSegments => node.type === 'LineSegments',
       )
       return arrows?.visible ? arrows.geometry.drawRange.count / 4 : 0
     })
@@ -1397,8 +1400,8 @@ test('path origin and progress stay eight CSS pixels across zoom and path scalin
   }, pathId)
   const measure = () =>
     page.evaluate((pathId) => {
-      type PathRoot = import('three').Group & {
-        __r3f: {root: {getState(): import('@react-three/fiber').RootState}}
+      type PathRoot = Group & {
+        __r3f: {root: {getState(): RootState}}
       }
       const paths = (
         window as typeof window & {
@@ -1409,8 +1412,7 @@ test('path origin and progress stay eight CSS pixels across zoom and path scalin
       if (!root) return null
       const {camera, size} = root.__r3f.root.getState()
       const markers = root.children.filter(
-        (child): child is import('three').Mesh =>
-          child.visible && child.type === 'Mesh',
+        (child): child is Mesh => child.visible && child.type === 'Mesh',
       )
       const sizes = markers.map((marker) => {
         const attr = marker.geometry.getAttribute('position')
@@ -1561,13 +1563,13 @@ test.describe('path stroke on a high density display', () => {
   })
 })
 
-test('path tools allow direct drag, undo, move gizmo and modal G', async ({
+test('path tools allow direct drag, undo, shared gizmos and modal G/R/S', async ({
   page,
 }) => {
   const {first, y, start} = await drawStraightPath(page)
   const hasGizmo = () =>
     page.evaluate(() => {
-      type Node = import('three').Object3D
+      type Node = Object3D
       const paths = (
         window as typeof window & {
           __cameraPathLines: Record<string, {pathRoot: Node}>
@@ -1580,13 +1582,12 @@ test('path tools allow direct drag, undo, move gizmo and modal G', async ({
       scene.traverse((node) => {
         const controls = node as Node & {
           object?: Node
-          controls?: {object?: Node}
+          mode?: string
+          controls?: {object?: Node; mode?: string}
         }
-        if (
-          controls.object?.parent === root ||
-          controls.controls?.object?.parent === root
-        )
-          attached = true
+        // The active path point now uses a world-space pivot proxy.
+        const tool = controls.controls ?? controls
+        if (tool.object?.parent && tool.mode) attached = true
       })
       return attached
     })
@@ -1634,7 +1635,25 @@ test('path tools allow direct drag, undo, move gizmo and modal G', async ({
   ).toHaveCount(0)
   for (const name of ['Rotate', 'Scale', 'Select']) {
     await page.getByRole('button', {name, exact: true}).click()
-    await expect.poll(hasGizmo).toBe(false)
+    await expect.poll(hasGizmo).toBe(name !== 'Select')
+  }
+  const savedPath = () =>
+    page.evaluate(() =>
+      JSON.stringify(window.takeoverHost.getCommittedSceneState()),
+    )
+  const snapshot = await savedPath()
+  for (const [key, amount] of [
+    ['r', '45'],
+    ['s', '1.25'],
+  ] as const) {
+    await page.mouse.move(first, y)
+    await page.keyboard.press(key)
+    if (key === 'r') await page.keyboard.press('z')
+    await page.keyboard.type(amount)
+    await page.keyboard.press('Enter')
+    await expect.poll(savedPath).not.toEqual(snapshot)
+    await page.evaluate(() => window.takeoverHost.api.history.undo())
+    await expect.poll(savedPath).toEqual(snapshot)
   }
   await page.mouse.move(first, y)
   await page.keyboard.press('g')

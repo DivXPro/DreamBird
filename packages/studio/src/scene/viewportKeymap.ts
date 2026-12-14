@@ -22,23 +22,25 @@ export function viewportChord(event: KeyboardEvent) {
   return (event.ctrlKey ? 'Ctrl+' : '') + (event.shiftKey ? 'Shift+' : '') + key
 }
 
+// The same command IDs and keys drive the mesh palette and the
+// object, path and pose handlers. Pose controls advertise only G and R.
+export const transformOperators = {
+  G: {id: 'transform.translate', label: 'translate', chord: 'G'},
+  R: {id: 'transform.rotate', label: 'rotate', chord: 'R'},
+  S: {id: 'transform.resize', label: 'scale', chord: 'S'},
+} as const
+const transforms = Object.values(transformOperators)
+
 export function transformShortcut(
   event: KeyboardEvent,
   mode: 'object' | 'pose',
 ) {
   if (event.repeat) return
-  switch (viewportChord(event)) {
-    case 'G':
-      return 'translate'
-    case 'R':
-      return 'rotate'
-    case 'S':
-      return mode === 'object' ? 'scale' : undefined
-    case 'W':
-      return mode === 'object' ? 'select' : undefined
-    default:
-      return undefined
-  }
+  const chord = viewportChord(event)
+  if (chord === 'W' && mode === 'object') return 'select'
+  const action = transforms.find((item) => item.chord === chord)?.label
+  if (action === 'scale' && mode === 'pose') return
+  return action
 }
 
 // Return undefined for a non-numeric key; empty string clears the override.

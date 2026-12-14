@@ -1,12 +1,17 @@
-/**
+/*
  * @jest-environment jsdom
  * @jest-environment-options {"customExportConditions":["node","node-addons"]}
  */
+import type * as useTransformScrubModule from './useTransformScrub'
+import type * as projectUserEditingModule from './projectUserEditing'
+import type * as PlacementManagerModule from './PlacementManager'
+import type * as modalGrabModule from './modalGrab'
 import type {ProjectId} from '@dreamerbird/core'
 import {setProjectReadOnly} from '@dreamerbird/studio/projectUserEditing'
 import React, {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {PerspectiveCamera, Vector3} from 'three'
+import {patchSettings} from './viewportSettings'
 
 const mockScrub = {capture: jest.fn(), commit: jest.fn(), discard: jest.fn()}
 jest.mock('@dreamerbird/core', () => ({
@@ -28,25 +33,26 @@ jest.mock('@react-three/fiber', () => ({
     selector(mockViewport),
 }))
 
-const {useModalGrab} = require('./modalGrab') as typeof import('./modalGrab')
+const {useModalGrab} = require('./modalGrab') as typeof modalGrabModule
 const {useGizmoMode} =
-  require('./PlacementManager') as typeof import('./PlacementManager')
+  require('./PlacementManager') as typeof PlacementManagerModule
 const {useProjectUserEditing} =
-  require('./projectUserEditing') as typeof import('./projectUserEditing')
+  require('./projectUserEditing') as typeof projectUserEditingModule
 const {useTransformScrub} =
-  require('./useTransformScrub') as typeof import('./useTransformScrub')
+  require('./useTransformScrub') as typeof useTransformScrubModule
 const projectId = 'scene-control-takeover' as ProjectId
 const otherProjectId = 'another-scene-control-project' as ProjectId
 let grab: ReturnType<typeof useModalGrab>
 let transform: ReturnType<typeof useTransformScrub>
 let mode: ReturnType<typeof useGizmoMode>[0]
+let setMode: ReturnType<typeof useGizmoMode>[1]
 let root: ReturnType<typeof createRoot>
 
 function Harness() {
   const editing = useProjectUserEditing(projectId)
   grab = useModalGrab(editing)
   transform = useTransformScrub(editing, mockInvalidate)
-  ;[mode] = useGizmoMode(() => !editing.readOnly)
+  ;[mode, setMode] = useGizmoMode(() => !editing.readOnly)
   return null
 }
 
@@ -114,17 +120,23 @@ test('takeover clears the transform scrub before a late finish can commit it', (
   expect(mockScrub.commit).not.toHaveBeenCalled()
 })
 
-test('transform shortcuts preserve the selected tool during takeover', () => {
+test('W changes tools only outside takeover, G/R/S preserve the selected tool', () => {
+  act(() => setMode('rotate'))
   act(() => {
     setProjectReadOnly(projectId, true)
-    window.dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyR'}))
+    window.dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyW'}))
+  })
+  expect(mode).toBe('rotate')
+  act(() => {
+    setProjectReadOnly(projectId, false)
+    window.dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyW'}))
   })
   expect(mode).toBe('select')
   act(() => {
-    setProjectReadOnly(projectId, false)
-    window.dispatchEvent(new KeyboardEvent('keydown', {code: 'KeyR'}))
+    for (const code of ['KeyG', 'KeyR', 'KeyS'])
+      window.dispatchEvent(new KeyboardEvent('keydown', {code}))
   })
-  expect(mode).toBe('rotate')
+  expect(mode).toBe('select')
 })
 
 test('object and path grabs use axis and plane constraints with signed numeric input and one undo step', () => {
@@ -149,4 +161,118 @@ test('object and path grabs use axis and plane constraints with signed numeric i
   })
   expect(mockScrub.commit).toHaveBeenCalledTimes(1)
   expect(grab.active).toBe(false)
+})
+
+const press = (code: string, key: string, shiftKey = false) =>
+  window.dispatchEvent(new KeyboardEvent('keydown', {code, key, shiftKey}))
+
+test('R previews degrees on the selected axis and RMB discards exactly once', () => {
+  const capture = jest.fn()
+  const onEnd = jest.fn()
+  act(() => {
+    grab.start({
+      mode: 'rotate',
+      startPos: new Vector3(),
+      dragging: false,
+      capture,
+      onEnd,
+    })
+    press('KeyZ', 'z')
+    press('Digit9', '9')
+    press('Digit0', '0')
+    const delta = capture.mock.calls.at(-1)[2]
+    const y = new Vector3(1, 0, 0).applyQuaternion(delta.rotation)
+    expect(y.y).toBeCloseTo(1)
+    window.dispatchEvent(new MouseEvent('pointerdown', {button: 2}))
+    window.dispatchEvent(new MouseEvent('contextmenu'))
+    press('Enter', 'Enter')
+  })
+  expect(onEnd).toHaveBeenCalledWith(false)
+  expect(mockScrub.discard).toHaveBeenCalledTimes(1)
+  expect(mockScrub.commit).not.toHaveBeenCalled()
+})
+
+test('S locks a plane and commits a signed decimal factor on LMB', () => {
+  const capture = jest.fn()
+  const onEnd = jest.fn()
+  act(() => {
+    grab.start({
+      mode: 'scale',
+      startPos: new Vector3(),
+      dragging: false,
+      capture,
+      onEnd,
+    })
+    press('KeyX', 'X', true)
+    press('Minus', '-')
+    press('Period', '.')
+    press('Digit5', '5')
+    expect(capture.mock.calls.at(-1)[2].scale.toArray()).toEqual([
+      1, -0.5, -0.5,
+    ])
+    window.dispatchEvent(new MouseEvent('pointerdown', {button: 0}))
+    window.dispatchEvent(new MouseEvent('click'))
+  })
+  expect(mockScrub.commit).toHaveBeenCalledTimes(1)
+  expect(onEnd).toHaveBeenCalledWith(true)
+})
+
+test('pointer rotation follows the view and Shift and Ctrl update a live scale preview', () => {
+  const capture = jest.fn()
+  const options = {
+    startPos: new Vector3(),
+    dragging: false,
+    initialPointer: {x: 70, y: 50},
+    capture,
+  }
+  act(() => {
+    grab.start({...options, mode: 'rotate'})
+    window.dispatchEvent(
+      new MouseEvent('pointermove', {clientX: 50, clientY: 30}),
+    )
+    const delta = capture.mock.calls.at(-1)[2]
+    expect(new Vector3(1, 0, 0).applyQuaternion(delta.rotation).y).toBeCloseTo(
+      1,
+    )
+    press('Escape', 'Escape')
+    grab.start({...options, mode: 'scale'})
+    window.dispatchEvent(
+      new MouseEvent('pointermove', {clientX: 82, clientY: 50, shiftKey: true}),
+    )
+    expect(capture.mock.calls.at(-1)[2].scale.x).toBeCloseTo(1.06)
+    window.dispatchEvent(
+      new MouseEvent('pointermove', {clientX: 82, clientY: 50, ctrlKey: true}),
+    )
+    expect(capture.mock.calls.at(-1)[2].scale.x).toBeCloseTo(1.6)
+    press('Escape', 'Escape')
+  })
+  expect(mockScrub.discard).toHaveBeenCalledTimes(2)
+})
+
+test('Ctrl temporarily disables persistent snapping even on a view-aligned axis', () => {
+  const canvas = mockViewport.gl.domElement as HTMLCanvasElement
+  const capture = jest.fn()
+  const options = {startPos: new Vector3(), dragging: false, capture}
+  patchSettings(canvas, {snap: true, step: 0.5})
+  try {
+    act(() => {
+      expect(grab.start(options)).toBe(true)
+      expect(grab.start(options)).toBe(false)
+      press('KeyZ', 'z')
+      window.dispatchEvent(
+        new MouseEvent('pointermove', {clientX: 50, clientY: 36}),
+      )
+      expect(capture.mock.calls.at(-1)[1].z).toBeCloseTo(0.5)
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {key: 'Control', ctrlKey: true}),
+      )
+      expect(capture.mock.calls.at(-1)[1].z).toBeCloseTo(0.653)
+      window.dispatchEvent(new KeyboardEvent('keyup', {key: 'Control'}))
+      expect(capture.mock.calls.at(-1)[1].z).toBeCloseTo(0.5)
+      press('Enter', 'Enter')
+    })
+  } finally {
+    patchSettings(canvas, {snap: false, step: 0.1})
+  }
+  expect(mockScrub.commit).toHaveBeenCalledTimes(1)
 })

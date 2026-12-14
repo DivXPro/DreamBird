@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/* @jest-environment jsdom */
 import {Bone, Group, PerspectiveCamera, Quaternion, Scene, Vector3} from 'three'
 import {applyPose, capturePose} from '../assetLibrary/pose'
 import {createFullbodyControls} from './fullbodyControls'
@@ -344,3 +344,47 @@ test.each([0.5, 1, 4])(
     expect(capturePose(restored.model)).toEqual(capturePose(model))
   },
 )
+
+test('modal local wrist previews respect the selected branch without committing an edit', () => {
+  const {model, hips} = humanoid()
+  const onEdit = jest.fn()
+  const controls = createFullbodyControls({
+    rig: resolveFullbodyRig(model, new Vector3(0, 0, 1))!,
+    scene: new Scene(),
+    camera: new PerspectiveCamera(),
+    dom: document.createElement('canvas'),
+    scale: 1,
+    dragControl: {lock() {}, unlock() {}},
+    invalidate() {},
+    onEdit,
+  })
+  try {
+    const wrist = model.getObjectByName('mixamorigLeftHand')!
+    const other = model.getObjectByName('mixamorigRightHand')!
+    const otherStart = other.getWorldPosition(new Vector3())
+    const hipsStart = hips.quaternion.clone()
+    const move = controls.getModalTarget('armL', 'translate')!
+    move.apply(
+      move.startPos.clone().add(new Vector3(0, 0.12, 0)),
+      new Quaternion(),
+    )
+    expect(
+      wrist.getWorldPosition(new Vector3()).distanceTo(move.startPos),
+    ).toBeGreaterThan(0.01)
+    const rotate = controls.getModalTarget('armL', 'rotate')!
+    rotate.apply(
+      rotate.startPos,
+      new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 6),
+    )
+    expect(
+      wrist.getWorldQuaternion(new Quaternion()).angleTo(rotate.orientation),
+    ).toBeGreaterThan(0.1)
+    expect(
+      other.getWorldPosition(new Vector3()).distanceTo(otherStart),
+    ).toBeLessThan(1e-7)
+    expect(hips.quaternion.angleTo(hipsStart)).toBeLessThan(1e-7)
+    expect(onEdit).not.toHaveBeenCalled()
+  } finally {
+    controls.dispose()
+  }
+})

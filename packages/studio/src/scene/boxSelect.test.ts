@@ -97,7 +97,7 @@ test('picks a visible mesh by its pixels even when its origin is outside the box
   }
 })
 
-function bindTestViewport(canStart = () => true) {
+function bindTestViewport(canStart = () => true, transforming = () => false) {
   const container = document.createElement('div')
   const canvas = container.appendChild(document.createElement('canvas'))
   document.body.appendChild(container)
@@ -111,7 +111,13 @@ function bindTestViewport(canStart = () => true) {
   } as DOMRect)
   const select = jest.fn<void, [BoxSelectRect, BoxSelectMode]>()
   const onRectChange = jest.fn()
-  const off = bindBoxSelect(canvas, select, onRectChange, canStart)
+  const off = bindBoxSelect(
+    canvas,
+    select,
+    onRectChange,
+    canStart,
+    transforming,
+  )
   return {
     canvas,
     select,
@@ -313,6 +319,37 @@ test('B outside the viewport leaves ordinary clicks alone', () => {
     key('KeyB')
     expect(pointer('pointerdown', canvas, 20, 60)).toBe(true)
     expect(select).not.toHaveBeenCalled()
+  } finally {
+    dispose()
+  }
+})
+
+test('box selection and modal transforms cannot both own the same pointer', () => {
+  let transforming = true
+  const {canvas, select, dispose} = bindTestViewport(
+    () => true,
+    () => transforming,
+  )
+  try {
+    pointer('pointerover', canvas, 20, 60)
+    key('KeyB')
+    expect(pointer('pointerdown', canvas, 20, 60)).toBe(true)
+    pointer('pointermove', canvas, 80, 90)
+    pointer('pointerup', canvas, 80, 90)
+    expect(select).not.toHaveBeenCalled()
+    transforming = false
+    key('KeyB')
+    expect(
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {code: 'KeyR', cancelable: true}),
+      ),
+    ).toBe(false)
+    key('Escape')
+    expect(
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', {code: 'KeyR', cancelable: true}),
+      ),
+    ).toBe(true)
   } finally {
     dispose()
   }

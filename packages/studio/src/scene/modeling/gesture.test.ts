@@ -1,7 +1,18 @@
+import {readFileSync} from 'node:fs'
+import {join} from 'node:path'
+import {patchSettings} from '../viewportSettings'
+import {bindKernel} from './kernel'
+import {bindMesh} from './mesh'
+import {selectionPivot} from './gesturePivot'
 import {toolsFor} from './operators'
-import {Mesh, PerspectiveCamera, Vector2, Vector3} from 'three'
-import {box, initialSize} from './document'
-import {beginGesture, solveGesture, type GestureInput} from './gesture'
+import {Matrix4, Mesh, PerspectiveCamera, Vector2, Vector3} from 'three'
+import {box, initialSize, encode, decode, validEffect} from './document'
+import {
+  beginGesture,
+  solveGesture,
+  constrainGesture,
+  type GestureInput,
+} from './gesture'
 import type {SolidController} from './commands'
 import type {FaceSelection} from './selection'
 
@@ -23,8 +34,21 @@ const faces = {
   snapshot: () => () => {},
 } as unknown as FaceSelection
 const canvas = {
-  getBoundingClientRect: () => ({width: 800, height: 600}),
+  getBoundingClientRect: () => ({left: 0, top: 0, width: 800, height: 600}),
 } as HTMLCanvasElement
+afterEach(() => {
+  patchSettings(canvas, {
+    orientation: 'global',
+    pivot: 'median',
+    cursor: [0, 0, 0],
+    step: 0.1,
+    snap: false,
+    snapTarget: 'increment',
+  })
+  mesh.position.setScalar(0)
+  mesh.rotation.set(0, 0, 0)
+  mesh.scale.setScalar(1)
+})
 const controller = {
   isExact: () => true,
   read: () => ({shape: box, size: initialSize}),
@@ -36,6 +60,7 @@ const controller = {
 const camera = new PerspectiveCamera(60, 4 / 3, 0.01, 100)
 camera.position.z = 6
 test('screen moves use the fixed start matrix, support vertex snap and retain typed sign', () => {
+  patchSettings(canvas, {snapTarget: 'vertex', orientation: 'local'})
   mesh.scale.set(2, 0.5, 3)
   const g = beginGesture(
     'G',
@@ -79,6 +104,7 @@ test('tools only expose operations compatible with a pinned selection', () => {
 })
 
 test('axis constrained moves do not advertise off-axis vertices at the same pixel', () => {
+  patchSettings(canvas, {snapTarget: 'vertex'})
   const g = beginGesture(
     'G',
     controller,
@@ -100,10 +126,11 @@ test('axis constrained moves do not advertise off-axis vertices at the same pixe
   g.targets.set('behind', {point: new Vector3(0, 0.4, -0.1), screen: cursor})
   const offAxis = solveGesture(g, input)
   expect(offAxis.target).toBeUndefined()
-  expect(offAxis.solid.shape.effects![0]).toMatchObject({
-    kind: 'move',
-    delta: [0, 0.4, 0],
-  })
+  const move = offAxis.solid.shape.effects![0]
+  if (move.kind !== 'move') throw Error()
+  expect(move.delta[0]).toBe(0)
+  expect(move.delta[1]).toBeCloseTo(0.4, 5)
+  expect(move.delta[2]).toBe(0)
   g.targets.set('reachable', {point, screen: cursor})
   expect(solveGesture(g, input).target).toEqual(cursor)
 })
@@ -169,6 +196,7 @@ test('selection tools build one native step with stable part boundaries and whee
 })
 
 test('Shift axis locks a plane for translation, excludes unreachable snaps and serializes planar scale', () => {
+  patchSettings(canvas, {snapTarget: 'vertex'})
   const g = beginGesture(
     'G',
     controller,
@@ -206,4 +234,189 @@ test('Shift axis locks a plane for translation, excludes unreachable snaps and s
       solveGesture(scale, {...input, plane, digits: '1.5'}).solid.shape
         .effects![0],
     ).toMatchObject({kind: 'scale', axis, factor: 1.5})
+})
+
+const solve = bindKernel(
+  new WebAssembly.Instance(
+    new WebAssembly.Module(readFileSync(join(__dirname, 'kernel.wasm'))),
+  ),
+)
+const original = solve(initialSize)
+const bottom = [-0.5, 0, 0.5, 0.5, 0, 0.5, 0.5, 0, -0.5, -0.5, 0, -0.5]
+const top = bottom.map((v, i) => (i % 3 === 1 ? 1 : v))
+function edit(tool: 'G' | 'S' | 'R', parts: number[][] = [bottom, top]) {
+  const body = new Mesh()
+  bindMesh(body, original)
+  body.rotation.copy(mesh.rotation)
+  body.position.copy(mesh.position)
+  body.scale.copy(mesh.scale)
+  const source = {
+    ...faces,
+    mesh: body,
+    read: () => ({
+      ...pick,
+      mode: parts[0].length === 3 ? 'vertex' : 'face',
+      count: parts.length,
+      parts,
+      anchors: parts.flat(),
+    }),
+  } as unknown as FaceSelection
+  return beginGesture(
+    tool,
+    {...controller, packet: () => original},
+    source,
+    canvas,
+    camera,
+  )!
+}
+const keyboard: GestureInput = {
+  cursor: new Vector2(400, 300),
+  digits: '2',
+  fine: false,
+  snap: false,
+}
+test('repeated axis and plane chords cycle the initial frame, alternate frame and free motion', () => {
+  mesh.rotation.z = Math.PI / 2
+  mesh.scale.set(2, 4, 1)
+  const g = edit('G')
+  const first = constrainGesture(g, keyboard, 'X', false)
+  const second = constrainGesture(g, first, 'X', false)
+  const globalMove = solveGesture(g, first).solid.shape.effects![0]
+  if (globalMove.kind !== 'move') throw Error()
+  expect(globalMove.delta[0]).toBeCloseTo(0)
+  expect(globalMove.delta.slice(1)).toEqual([-0.5, 0])
+  expect(solveGesture(g, second).solid.shape.effects![0]).toMatchObject({
+    kind: 'move',
+    delta: [2, 0, 0],
+  })
+  expect(constrainGesture(g, second, 'X', false).axis).toBeUndefined()
+  patchSettings(canvas, {orientation: 'local'})
+  const local = edit('S')
+  const plane = constrainGesture(local, keyboard, 'Y', true)
+  expect(plane.local).toBe(true)
+  expect(solveGesture(local, plane).solid.shape.effects![0]).toMatchObject({
+    kind: 'scale',
+    axis: 'XZ',
+  })
+  const alternate = constrainGesture(local, plane, 'Y', true)
+  expect(alternate.local).toBe(false)
+  expect(constrainGesture(local, alternate, 'Y', true).plane).toBeUndefined()
+})
+test('step, precision and signed direct entry use the fixed world frame', () => {
+  patchSettings(canvas, {step: 0.25})
+  const g = edit('G')
+  const drag = {
+    ...keyboard,
+    axis: 'X' as const,
+    digits: '',
+    snap: true,
+    cursor: g.start.clone().add(new Vector2(35, 0)),
+  }
+  expect(solveGesture(g, drag).statusValue).toBe('0.5')
+  expect(solveGesture(g, {...drag, fine: true}).statusValue).toBe('0.05')
+  expect(
+    solveGesture(g, {...drag, fine: true, digits: '-0.37'}).statusValue,
+  ).toBe('-0.37')
+})
+test.each(['active', 'individual', 'median', 'cursor'] as const)(
+  'native %s pivot replays on resized, referenced faces',
+  (pivot) => {
+    patchSettings(canvas, {pivot, cursor: [0, 3, 0]})
+    const gesture = edit('S')
+    const shape = solveGesture(gesture, keyboard).solid.shape
+    const saved = decode(encode(shape))!
+    expect(saved).toEqual(shape)
+    const result = solve({...initialSize, height: 2}, saved)
+    const ys = Array.from(result.positions).filter((_, i) => i % 3 === 1)
+    const bounds = {
+      active: [-2, 2],
+      individual: [0, 2],
+      median: [-1, 3],
+      cursor: [-3, 1],
+    }
+    expect([Math.min(...ys), Math.max(...ys)]).toEqual(bounds[pivot])
+  },
+)
+test('individual origins unify touching parts before editing', () => {
+  const a = [0, 0, 0],
+    b = [1, 0, 0],
+    c = [2, 0, 0],
+    d = [3, 0, 0],
+    e = [4, 0, 0]
+  const {selectionPivot: origin} = selectionPivot(
+    [...a, ...b, ...c, ...d, ...e],
+    [
+      [...a, ...b],
+      [...d, ...e],
+      [...b, ...c],
+    ],
+    new Matrix4(),
+    {
+      orientation: 'global',
+      pivot: 'individual',
+      cursor: [0, 0, 0],
+      step: 0.1,
+      snap: false,
+      snapTarget: 'increment',
+    },
+  )
+  expect(origin?.values).toEqual([0, 0, 0, 1, 1])
+})
+test('unconstrained rotation uses the view through a rotated nonuniform mesh', () => {
+  mesh.rotation.y = Math.PI / 2
+  mesh.scale.set(2, 1, 3)
+  const g = edit('R')
+  const shape = solveGesture(g, {...keyboard, digits: '90'}).solid.shape
+  const result = solve(initialSize, decode(encode(shape))!)
+  const ys = Array.from(result.positions).filter((_, i) => i % 3 === 1)
+  expect(Math.min(...ys)).toBeCloseTo(-1)
+  expect(Math.max(...ys)).toBeCloseTo(2)
+})
+test('cursor pivot transforms one vertex, rejecting invalid pivot and matrix data', () => {
+  mesh.position.x = 2
+  patchSettings(canvas, {pivot: 'cursor', cursor: [2, 0.5, 0]})
+  const g = edit('S', [top.slice(0, 3)])
+  const shape = solveGesture(g, {...keyboard, digits: '1.2'}).solid.shape
+  const effect = shape.effects![0]
+  if (effect.kind !== 'scale') throw Error()
+  expect(effect.pivot?.values).toEqual([0, 0.5, 0])
+  expect(solve(initialSize, decode(encode(shape))!).positions).toContain(
+    Math.fround(1.1),
+  )
+  expect(validEffect({...effect, basis: Array(9).fill(0)})).toBe(false)
+  expect(
+    validEffect({...effect, pivot: {kind: 'individual', values: [99]}}),
+  ).toBe(false)
+})
+test.each(['edge', 'face'] as const)(
+  'self-snap uses the original unselected %s across preview changes',
+  (snapTarget) => {
+    patchSettings(canvas, {snapTarget})
+    const g = edit('G', [top.slice(6, 9)])
+    const point = new Vector3(snapTarget === 'edge' ? 0.499 : 0, 0.45, 0.5)
+    const cursor = g.proj.project(point)
+    const input = {...keyboard, digits: '', cursor, snap: true}
+    const before = solveGesture(g, input)
+    expect(before.target?.x).toBeCloseTo(
+      g.proj.project(point.setX(snapTarget === 'edge' ? 0.5 : 0)).x,
+    )
+    bindMesh(g.faces.mesh, solve({...initialSize, width: 4}))
+    expect(solveGesture(g, input)).toEqual(before)
+  },
+)
+
+test('individual origins group selected vertices along native edges', () => {
+  patchSettings(canvas, {pivot: 'individual'})
+  const g = edit('S', [
+    top.slice(0, 3),
+    top.slice(3, 6),
+    bottom.slice(6, 9),
+    bottom.slice(9),
+  ])
+  const effect = solveGesture(g, {...keyboard, digits: '1.1'}).solid.shape
+    .effects![0]
+  expect(effect).toMatchObject({
+    kind: 'scale',
+    pivot: {kind: 'individual', values: [0, 0, 1, 1]},
+  })
 })

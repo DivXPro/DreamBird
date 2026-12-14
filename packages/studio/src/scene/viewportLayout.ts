@@ -234,6 +234,18 @@ export function useViewportLayout(
         const labelLeft = outlineRect?.height
           ? Math.max(GAP_PX, outlineRect.right - viewport.left + GAP_PX)
           : GAP_PX
+        const rightInset =
+          detailRect?.height && !inspectorCollapsed
+            ? Math.max(0, viewport.right - detailRect.left)
+            : 0
+        const bottomInset = timelineRect?.height
+          ? Math.max(0, viewport.bottom - timelineRect.top)
+          : 0
+        scene.style.setProperty('--cs-tools-right', rightInset + GAP_PX + 'px')
+        scene.style.setProperty(
+          '--cs-tools-bottom',
+          bottomInset + GAP_PX + 'px',
+        )
         scene.style.setProperty('--cs-camera-label-left', `${labelLeft}px`)
         scene.style.setProperty('--cs-model-picker-top', `${pickerTop}px`)
       }
@@ -277,6 +289,8 @@ export function useViewportLayout(
       hostMutations.disconnect()
       studioHost?.style.removeProperty('--theatre-studio-top')
       scene?.removeAttribute('data-outline-compact')
+      scene?.style.removeProperty('--cs-tools-right')
+      scene?.style.removeProperty('--cs-tools-bottom')
       scene?.style.removeProperty('--cs-camera-label-left')
       scene?.style.removeProperty('--cs-model-picker-top')
       window.removeEventListener('resize', compute)

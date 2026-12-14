@@ -33,7 +33,12 @@ import type {Solid} from './document'
 import type {Packet} from './kernel'
 import type {ModelingRuntime} from './runtime'
 
+function defaultSegments(kind: PrimitiveKind) {
+  return kind === 'icosphere' ? 2 : kind === 'thread' ? 3 : 16
+}
+
 export function PrimitiveCreation({
+  initialKind = 'cyl',
   camera,
   canvas,
   runtime,
@@ -41,6 +46,7 @@ export function PrimitiveCreation({
   submit,
   close,
 }: {
+  initialKind?: PrimitiveKind
   camera: PerspectiveCamera | null
   canvas: HTMLCanvasElement | null
   runtime: ModelingRuntime
@@ -55,7 +61,7 @@ export function PrimitiveCreation({
   const t = primitiveLabels()
   const translate = useT()
   const [text, setText] = useState('TEXT')
-  const [kind, setKind] = useState<PrimitiveKind>('cyl')
+  const [kind, setKind] = useState<PrimitiveKind>(initialKind)
   const [plane, setPlane] = useState('XZ')
   const [normal, setNormal] = useState([0, 1, 0])
   const [offset, setOffset] = useState(0)
@@ -63,7 +69,7 @@ export function PrimitiveCreation({
   const [center, setCenter] = useState<GroundPoint>()
   const [size, setSize] = useState(1)
   const [height, setHeight] = useState(1)
-  const [segments, setSegments] = useState(16)
+  const [segments, setSegments] = useState(defaultSegments(initialKind))
   const [stage, setStage] = useState(0)
   const flatSize = kind === 'sphere' || kind === 'icosphere' || kind === 'torus'
   const minSegments = kind === 'icosphere' ? 0 : kind === 'thread' ? 1 : 3
@@ -407,7 +413,7 @@ export function PrimitiveCreation({
             onChange={(e) => {
               const next = e.target.value as PrimitiveKind
               setKind(next)
-              setSegments(next === 'icosphere' ? 2 : next === 'thread' ? 3 : 16)
+              setSegments(defaultSegments(next))
             }}
             style={inputStyle}
           >

@@ -22,6 +22,7 @@ import {cameraLocales} from './i18nLocales'
 import {modelNameMessages} from './i18nLocales/modelNames'
 import {pathMessages} from './i18nLocales/paths'
 import {pickerMessages} from './i18nLocales/pickers'
+import {viewportMessages} from './i18nLocales/viewport'
 
 export const en: Messages = {
   'pg.toolbar.addModel': 'Add model',
@@ -1093,6 +1094,9 @@ export function registerSceneMessages(): void {
     registerMessages(locale, messages)
   }
   for (const [locale, messages] of Object.entries(pickerMessages)) {
+    registerMessages(locale, messages)
+  }
+  for (const [locale, messages] of Object.entries(viewportMessages)) {
     registerMessages(locale, messages)
   }
   // navigator.language 是 'zh' / 'zh-TW' 等时也能落到 zh-CN 词典

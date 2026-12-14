@@ -53,11 +53,13 @@ export function GeometryTools({
   viewport,
   disabled,
   onAsset,
+  expanded,
 }: {
   controller: SolidController
   revision: string
   viewport: Viewport
   disabled: boolean
+  expanded?: boolean
   onAsset: (asset: RecipeAsset) => void
 }) {
   const t = useT()
@@ -152,6 +154,7 @@ export function GeometryTools({
       </div>
       <details
         data-geometry-tools
+        open={expanded || undefined}
         onToggle={() => setTools(viewport.operands())}
         style={{padding: '6px 8px'}}
       >

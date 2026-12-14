@@ -15,7 +15,7 @@ import {
   type Offset,
 } from './document'
 // Worker messages and WASM opcodes are versioned together.
-export const modelingProtocol = 16
+export const modelingProtocol = 17
 export const patchStart = 65536
 export const bevelStart = 8192
 export const profileSideStart = 512
@@ -370,15 +370,31 @@ function applyEffect(
       tool = effect.triangles
       break
     case 'rotate':
-    case 'scale':
+    case 'scale': {
       op = effect.kind === 'rotate' ? 23 : 24
-      tool = [
-        ...effect.anchors,
+      const {anchors, basis, pivot} = effect
+      // Keep anchors first for reference resolution. Extended operations
+      // store packed pivot data, local-to-operation columns and anchor count.
+      tool = [...anchors]
+      let mode = 0
+      if (basis || pivot) {
+        mode = pivot ? {cursor: 2, active: 3, individual: 4}[pivot.kind] : 1
+        if (pivot) tool.push(...pivot.values)
+        while (tool.length % 3) tool.push(0)
+        tool.push(
+          ...(basis ?? [1, 0, 0, 0, 1, 0, 0, 0, 1]),
+          anchors.length / 3,
+          0,
+          0,
+        )
+      }
+      tool.push(
         scaleAxes.indexOf(effect.axis),
         effect.kind === 'rotate' ? effect.angle : effect.factor,
-        0,
-      ]
+        mode,
+      )
       break
+    }
     case 'planeCut':
       op = 25
       tool = ['XYZ'.indexOf(effect.axis), effect.offset, 0]

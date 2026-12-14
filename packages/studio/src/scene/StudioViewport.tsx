@@ -115,6 +115,11 @@ import {box, initialSize, type Solid} from './modeling/document'
 import {Sketch} from './modeling/Sketch'
 import {ViewportOperators} from './modeling/ViewportOperators'
 import {PrimitiveCreation} from './modeling/PrimitiveCreation'
+import type {PrimitiveKind as ModelingPrimitiveKind} from './modeling/primitiveModel'
+import {ViewportPanel} from './ViewportPanel'
+import {ViewportCursor, CursorMarker} from './ViewportCursor'
+import {grabInProgress} from './modalGrab'
+import {viewportChord} from './viewportKeymap'
 import type {PlacementOrigin} from './modeling/ground'
 import {TopToolbar} from './TopToolbar'
 import {MangaViewportFrame} from './MangaViewportFrame'
@@ -129,11 +134,7 @@ import {
 } from './anchorsRegistry'
 import type {AnchorSeed} from './anchorsRegistry'
 import {useViewportLayout, type GizmoLayout} from './viewportLayout'
-import {
-  bindUndoShortcuts,
-  isEditableTarget,
-  isInsideStudioUi,
-} from './undoShortcuts'
+import {bindUndoShortcuts, isInsideStudioUi} from './undoShortcuts'
 import {AssetLibraryPanel} from './assetLibrary/AssetLibraryPanel'
 import {ModelPickerSlot} from './assetLibrary/ModelPickerSlot'
 import {getLibrary, useLibraryEntries} from './assetLibrary/library'
@@ -692,6 +693,7 @@ function BoxSelectController({
           }
           return true
         },
+        grabInProgress,
       )
     // The inspector and R3F render in separate roots. Switch synchronously
     // so a drag immediately following a toolbar click keeps its pointerdown.
@@ -1285,8 +1287,17 @@ export function StudioViewport({
   const [boxBusy, setBoxBusy] = useState(false)
   useEffect(() => () => solids.dispose(), [solids])
   const modelingCanvas = useRef<HTMLCanvasElement>(null)
+  const [viewportCanvas, setViewportCanvas] =
+    useState<HTMLCanvasElement | null>(null)
+  const bindCanvas = useCallback((canvas: HTMLCanvasElement | null) => {
+    modelingCanvas.current = canvas
+    setViewportCanvas(canvas)
+  }, [])
+  const cursorMarker = useRef<SVGSVGElement>(null)
   const [sketch, setSketch] = useState(false)
-  const [primitiveCreation, setPrimitiveCreation] = useState(false)
+  const [primitiveCreation, setPrimitiveCreation] = useState<
+    boolean | ModelingPrimitiveKind
+  >(false)
   useEffect(
     () => userEditing.onCancel(() => setPrimitiveCreation(false)),
     [userEditing],
@@ -1304,8 +1315,12 @@ export function StudioViewport({
     try {
       const mesh = await solids.evaluate(solids, size, false, shape)
       if (!mesh || !canCommit()) return false
-      await placeSolid({shape, size, mesh}, canCommit, includeDemoModel, origin)
-        .persisted
+      await placeSolid(
+        {shape, size, mesh, authored: true},
+        canCommit,
+        includeDemoModel,
+        origin,
+      ).persisted
       return true
     } finally {
       setBoxBusy(false)
@@ -1529,7 +1544,8 @@ export function StudioViewport({
     return studio.onSelectionChange(sync)
   }, [sheet])
 
-  const canUseModeling =
+  const workspaceVisible =
+    !captureOnly &&
     !readOnly &&
     !shotView &&
     !exporting &&
@@ -1537,9 +1553,8 @@ export function StudioViewport({
     !sketch &&
     !primitiveCreation &&
     !drawing &&
-    !poseSessionKey &&
-    !editingPath &&
     !presetDrag
+  const canUseModeling = workspaceVisible && !poseSessionKey && !editingPath
   const solidTools = useSolidTools(
     solids,
     selectionCount === 1 ? selectedPlacement : null,
@@ -1550,14 +1565,8 @@ export function StudioViewport({
   const solidPicker = solidTools?.faces
   const editingSolid = !!solidTools?.mode
   const canTransformObject = useCallback(
-    () =>
-      !editingSolid &&
-      !primitiveCreation &&
-      !sketch &&
-      !shotView &&
-      !exporting &&
-      userCanEdit(),
-    [editingSolid, primitiveCreation, sketch, shotView, exporting, userCanEdit],
+    () => !editingSolid && workspaceVisible && !poseSessionKey && userCanEdit(),
+    [editingSolid, workspaceVisible, poseSessionKey, userCanEdit],
   )
   const [gizmoMode, setGizmoMode] = useGizmoMode(canTransformObject)
 
@@ -1593,13 +1602,7 @@ export function StudioViewport({
   // Tab 进出编辑模式(Blender 同款);输入框里不抢 Tab(留给焦点跳转)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (
-        !userCanEdit() ||
-        e.defaultPrevented ||
-        e.isComposing ||
-        e.composedPath().some(isEditableTarget)
-      )
-        return
+      if (!userCanEdit() || grabInProgress() || !viewportChord(e)) return
       if (solidPicker) {
         if (solidTools?.inspecting && e.key === 'Escape') return
         solidShortcut(e, solidPicker, modelingCanvas.current)
@@ -1909,21 +1912,12 @@ export function StudioViewport({
   useEffect(() => {
     if (captureOnly || exporting || !activeCamera) return
     const onKey = (event: KeyboardEvent) => {
-      if (
-        event.defaultPrevented ||
-        event.repeat ||
-        event.isComposing ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.altKey ||
-        event.shiftKey ||
-        event.composedPath().some(isEditableTarget)
-      )
-        return
-      if (event.code === 'Numpad0') {
+      if (event.repeat || grabInProgress()) return
+      const chord = viewportChord(event)
+      if (chord === 'Numpad0') {
         event.preventDefault()
         toggleShotView()
-      } else if (shotView && event.key === 'Escape') {
+      } else if (shotView && chord === 'Escape') {
         event.preventDefault()
         setShotView(false)
       }
@@ -1950,7 +1944,13 @@ export function StudioViewport({
   useEffect(() => {
     if (!poseSessionKey || shotView || exporting) return
     const onKey = (e: KeyboardEvent) => {
-      if (!userCanEdit() || (e.key !== 'Escape' && e.key !== 'Enter')) return
+      if (
+        grabInProgress() ||
+        e.defaultPrevented ||
+        !userCanEdit() ||
+        (e.key !== 'Escape' && e.key !== 'Enter')
+      )
+        return
       // Enter 在交互元素(输入框/按钮/链接等)里是控件自身语义——按钮
       // Enter=click,会在保存帧之后误触按钮处理器(打帧/清除把刚存的帧
       // 覆盖或删轨);studio UI 内的事件也不触发(shadow DOM retarget,
@@ -2413,15 +2413,34 @@ export function StudioViewport({
     exitPathEdit()
     setSketch(true)
   }
-  const startPrimitive = () => {
+  const startPrimitive = (initialKind?: ModelingPrimitiveKind) => {
     exitPathEdit()
-    setPrimitiveCreation(true)
+    setPrimitiveCreation(initialKind ?? true)
   }
   return (
     <SceneI18nRoot>
       <div ref={sceneRef} className="cs-editor">
         {!captureOnly && (
           <>
+            {workspaceVisible && (
+              <>
+                <CursorMarker marker={cursorMarker} />
+                <ViewportPanel
+                  canvas={viewportCanvas}
+                  mode={
+                    poseSessionKey
+                      ? 'pose'
+                      : editingPath
+                        ? 'path'
+                        : solidTools?.mode
+                          ? solidTools.mode + 'Mode'
+                          : selectionCount > 0
+                            ? 'object'
+                            : undefined
+                  }
+                />
+              </>
+            )}
             <HostFlowsWiring flows={flows} onFlows={onFlows} />
             {sketch && !readOnly && (
               <Sketch
@@ -2434,6 +2453,9 @@ export function StudioViewport({
             )}
             {primitiveCreation && !readOnly && (
               <PrimitiveCreation
+                initialKind={
+                  primitiveCreation === true ? undefined : primitiveCreation
+                }
                 camera={directorCamera}
                 canvas={modelingCanvas.current}
                 runtime={solids}
@@ -2447,11 +2469,11 @@ export function StudioViewport({
                 key={selectedPlacement?.address.objectKey ?? ''}
                 tools={solidTools}
                 canvas={modelingCanvas}
-                create={(kind) => {
+                create={(kind, initialKind) => {
                   if (!userCanEdit()) return
                   if (kind === 'box') void addBox()
                   else if (kind === 'sketch') startSketch()
-                  else startPrimitive()
+                  else startPrimitive(initialKind)
                 }}
               />
             )}
@@ -2818,7 +2840,7 @@ export function StudioViewport({
           </>
         )}
         <Canvas
-          ref={modelingCanvas}
+          ref={bindCanvas}
           dpr={captureOnly ? 1 : [1.5, 2]}
           linear
           shadows="percentage"
@@ -2839,19 +2861,11 @@ export function StudioViewport({
               onReady={captureOnly ? setCaptureRendererReady : undefined}
             />
             {!captureOnly && <HostFlowsDropPointCapture />}
+            {workspaceVisible && <ViewportCursor marker={cursorMarker} />}
             {!captureOnly && (
               <BoxSelectController
                 solid={solidPicker}
-                enabled={
-                  !solidTools?.gesture &&
-                  !readOnly &&
-                  !placing &&
-                  !drawing &&
-                  !sketch &&
-                  !poseSessionKey &&
-                  !shotView &&
-                  editingPath === null
-                }
+                enabled={!solidTools?.gesture && canUseModeling}
                 onRectChange={showBoxSelectRect}
                 onSelect={applyBoxSelection}
               />
@@ -2990,7 +3004,18 @@ export function StudioViewport({
               />
             </ModelingContext.Provider>
             <SelectionGizmo
-              hidden={readOnly || !!placing || exporting || editingSolid}
+              hidden={
+                readOnly ||
+                !!placing ||
+                exporting ||
+                editingSolid ||
+                !!primitiveCreation ||
+                !!sketch ||
+                !!editingPath ||
+                drawing ||
+                !!presetDrag ||
+                !!poseSessionKey
+              }
               outlineOnly={shotView}
               mode={gizmoMode}
             />

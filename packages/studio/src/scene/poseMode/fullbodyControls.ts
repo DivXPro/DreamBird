@@ -173,7 +173,7 @@ export function createFullbodyControls({
     selected = point
     refresh()
   }
-  const recordEdit = (point: Point) => {
+  const recordEdit = (point: Point, notify = true) => {
     if (activePoint !== point) point.effector.getWorldPosition(rootOrigin)
     activePoint = point
     const torso = rig.torso.has(point.spec.bone)
@@ -181,7 +181,7 @@ export function createFullbodyControls({
     editingTorso = torso
     pendingInput = true
     remainingFrames = SETTLE_FRAMES
-    onEdit()
+    if (notify) onEdit()
     invalidate()
   }
 
@@ -386,6 +386,34 @@ export function createFullbodyControls({
       return describePoint(point)
     },
     targets: points.map(({target}) => target),
+    select: (id: string) =>
+      select(points.find(({spec}) => spec.id === id) ?? null),
+    getModalTarget(pointId: string, mode: 'translate' | 'rotate') {
+      const point = points.find(({spec}) => spec.id === pointId)
+      if (!point || points.some(({target}) => target.isDragging)) return
+      const orientation = point.effector.getWorldQuaternion(new Quaternion())
+      const startPos = point.effector.getWorldPosition(new Vector3())
+      return {
+        startPos,
+        orientation,
+        apply(position: Vector3, rotation: Quaternion) {
+          // Use the same solver as a gizmo drag. Agent commands force the
+          // whole-body solver, which would also move unselected local limbs.
+          if (mode === 'translate') {
+            point.target.position.copy(position)
+            point.positionEnabled = true
+          } else {
+            point.target.quaternion.multiplyQuaternions(rotation, orientation)
+            point.rotationEnabled = true
+          }
+          rootOrigin.copy(startPos)
+          recordEdit(point, false)
+          while (remainingFrames > 0) update()
+          return true
+        },
+        end() {},
+      }
+    },
     getSelected: () => selected?.spec.id ?? null,
     getSelectionModes: () => ({
       move: true,

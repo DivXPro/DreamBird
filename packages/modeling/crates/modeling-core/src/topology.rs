@@ -109,7 +109,7 @@ fn render(m: Manifold) -> Option<Mesh> {
 /// 14–20 generate from a footprint without a mesh:
 /// polyline sweep, loft, cubic sweep, circular sweep, revolve, NURBS and composite sweep.
 /// 21 hollows a solid through one face. 22 rounds selected edges.
-/// 23 rotates, 24 scales around selected vertices' mean, 25 cuts by local plane.
+/// 23 rotates, 24 scales around the mean or an explicit pivot, 25 cuts by local plane.
 /// On a successful 3/23/24 the input buffer retains transformed corners in
 /// original order, before manifold reindexing, for exact attribute transfer.
 pub fn modify(a: &mut [V], b: &mut [V], op: u32) -> Option<Mesh> {

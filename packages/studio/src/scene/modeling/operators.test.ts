@@ -1,0 +1,156 @@
+import {
+  box,
+  booleanOps,
+  initialSize,
+  maxEffects,
+  patternKinds,
+  type Effect,
+} from './document'
+import {
+  adjustment,
+  constraintModes,
+  creationActions,
+  gestureActions,
+  toolActions,
+  type Action,
+} from './operators'
+import {primitiveKinds} from './primitiveModel'
+import {drawTools} from './profileDrawModel'
+import {surfaceTools} from './modifierTools'
+import {modelActions} from './useSolidActions'
+import {deformTools, solidTools} from './viewportControls'
+import type {FaceSelection} from './selection'
+import type {SolidController} from './commands'
+import type {Viewport} from './DirectEdit'
+import {recipes, operationFromFields} from './recipes'
+
+const label = (key: string) => key
+const face = {
+  mode: 'face' as const,
+  pinned: true,
+  count: 1,
+  epoch: 1,
+  anchors: [0, 0, 0, 0, 1, 0, 1, 0, 0],
+  parts: [[0, 0, 0, 0, 1, 0, 1, 0, 0]],
+}
+const ids = (actions: Action[]) => actions.map((item) => item.id)
+const find = (actions: Action[], id: string) =>
+  actions.find((item) => item.id === id)!
+
+test('every creation and modeling operator selects its own editor preset', () => {
+  const create = jest.fn()
+  const open = jest.fn()
+  const actions = [
+    ...creationActions(label, 'primitive', primitiveKinds, create),
+    ...toolActions(label, box, face, true, open),
+    ...gestureActions(label, face, false, true, jest.fn()),
+  ]
+  expect(new Set(ids(actions)).size).toBe(actions.length)
+  for (const op of primitiveKinds) {
+    find(actions, 'add.' + op).run()
+    expect(create).toHaveBeenLastCalledWith('primitive', op)
+  }
+  for (const [prefix, group, tools] of [
+    ['mesh', 'modify', solidTools],
+    ['mesh', 'deform', deformTools],
+    ['profile', 'profile', drawTools],
+    ['surface', 'surface', surfaceTools],
+    ['pattern', 'pattern', patternKinds],
+    ['boolean', 'boolean', booleanOps],
+    ['constraint', 'constraint', constraintModes],
+  ] as const) {
+    for (const op of tools) {
+      find(actions, prefix + '.' + op).run()
+      expect(open).toHaveBeenLastCalledWith({group, initialOp: op})
+    }
+  }
+})
+
+test('context filters by pinned selection, pivot, stack capacity and peer availability', () => {
+  const actions = ids(toolActions(label, box, null, false, jest.fn()))
+  expect(actions).toContain('surface.vcolor')
+  expect(actions).not.toContain('surface.mat')
+  expect(actions).not.toContain('boolean.union')
+  expect(actions).not.toContain('constraint.min')
+  const vertex = {...face, mode: 'vertex' as const, anchors: [0, 0, 0]}
+  expect(
+    ids(gestureActions(label, vertex, false, true, jest.fn())),
+  ).not.toContain('transform.rotate')
+  expect(ids(gestureActions(label, vertex, true, true, jest.fn()))).toContain(
+    'transform.rotate',
+  )
+  expect(gestureActions(label, vertex, true, false, jest.fn())).toEqual([])
+  const full = {...box, effects: Array(maxEffects).fill({kind: 'recipe'})}
+  expect(ids(toolActions(label, full, face, true, jest.fn()))).toEqual([
+    'tools.geometry',
+  ])
+})
+
+test('every structured recipe, paint, constraint and imported recipe can be adjusted in place', () => {
+  const base = {id: 'op5', enabled: true}
+  const steps: Effect[] = [
+    ...recipes.map((r, i) => ({...base, ...operationFromFields(i, r.fields)})),
+    {
+      ...base,
+      kind: 'recipe',
+      code: 'result = base',
+      asset: {format: 'obj', data: 'YWJj'},
+    },
+    {
+      ...base,
+      kind: 'constraint',
+      source: 'peer',
+      mode: 'min',
+      axis: 'Y',
+      gap: 1,
+      bounds: [0, 0, 0, 1, 1, 1],
+    },
+    {
+      ...base,
+      kind: 'facePaint',
+      anchors: face.anchors,
+      parts: [3],
+      color: [0, 1, 0],
+      material: true,
+    },
+  ]
+  for (const step of steps) {
+    expect(adjustment(step)).toMatchObject({edit: step})
+    expect(adjustment({...step, enabled: false})).toBeUndefined()
+  }
+  expect(adjustment({...base, kind: 'split', anchors: []})).toBeUndefined()
+})
+
+test('F9 stays available on a full stack and refuses a stale dialog invocation', () => {
+  const step = {
+    id: 'op32',
+    enabled: true,
+    kind: 'operation',
+    op: 'smooth',
+    params: {angle: 35, weighted: true},
+  } as const
+  let revision = 'before'
+  const controller = {
+    read: () => ({
+      shape: {...box, effects: Array(maxEffects).fill(step)},
+      size: initialSize,
+    }),
+    revision: () => revision,
+    lastEdit: () => step,
+    isExact: () => true,
+    inspecting: () => false,
+  } as unknown as SolidController
+  const faces = {read: () => null, stop: jest.fn()} as unknown as FaceSelection
+  const viewport = {operands: () => []} as unknown as Viewport
+  const open = jest.fn()
+  const adjust = find(
+    modelActions(label, controller, faces, viewport, open),
+    'operator.adjust',
+  )
+  expect(adjust.chord).toEqual('F9')
+  adjust.run()
+  expect(open).toHaveBeenCalledWith({group: 'surface', edit: step})
+  revision = 'after'
+  adjust.run()
+  expect(open).toHaveBeenCalledTimes(1)
+})

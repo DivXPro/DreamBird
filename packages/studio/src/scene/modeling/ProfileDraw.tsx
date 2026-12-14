@@ -31,11 +31,13 @@ export function ProfileDraw({
   viewport,
   controller,
   editId,
+  initialTool,
   close,
 }: {
   viewport: Viewport
   controller: SolidController
   editId?: string
+  initialTool?: DrawTool
   close: () => void
 }) {
   const t = useT()
@@ -49,7 +51,7 @@ export function ProfileDraw({
   const [matrix] = useState(() => mesh.matrixWorld.clone())
   const [rect, setRect] = useState(() => canvas.getBoundingClientRect())
   const [draft, setDraft] = useState(() =>
-    startDrawing(initial, undefined, editId),
+    startDrawing(initial, initialTool, editId),
   )
   const drafts = useRef<Partial<Record<DrawTool, DrawDraft>>>({})
   const [section, setSection] = useState(() => activeSection(draft))

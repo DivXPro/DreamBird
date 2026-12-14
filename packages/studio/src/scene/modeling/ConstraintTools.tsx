@@ -6,13 +6,8 @@ import {useT} from '@dreamerbird/studio/i18n'
 import {DetailPanelButton as Button} from '../../runtime'
 import type {Viewport} from './DirectEdit'
 import {BooleanPick, previewDialogStyle} from './BooleanPick'
-import {
-  appendEffect,
-  maxEffects,
-  validEffect,
-  type Shape,
-  type Axis,
-} from './document'
+import {appendEffect, validEffect, type Shape, type Axis} from './document'
+import {constraintModes, hasRoom} from './operators'
 import {relativeBounds, type Constraint} from './topology'
 
 const field: React.CSSProperties = {
@@ -32,20 +27,28 @@ export function ConstraintTools({
   shape,
   readOnly,
   apply,
+  initialOp,
+  edit: initial,
+  modal,
 }: {
   controller: SolidController
   viewport: Viewport
   shape: Shape
   readOnly: boolean
+  initialOp?: Constraint['mode']
+  edit?: Constraint
+  modal?: boolean
   apply: (shape: Shape) => Promise<boolean>
 }) {
   const t = useT()
   const [tools, setTools] = useState(viewport.operands)
-  const [id, setId] = useState('')
-  const [source, setSource] = useState('')
-  const [mode, setMode] = useState<Constraint['mode']>('above')
-  const [axis, setAxis] = useState<Axis>('Y')
-  const [gap, setGap] = useState('0')
+  const [id, setId] = useState(initial?.id ?? '')
+  const [source, setSource] = useState(initial?.source ?? '')
+  const [mode, setMode] = useState<Constraint['mode']>(
+    initial?.mode ?? initialOp ?? 'above',
+  )
+  const [axis, setAxis] = useState<Axis>(initial?.axis ?? 'Y')
+  const [gap, setGap] = useState(String(initial?.gap ?? 0))
   const [failed, setFailed] = useState(false)
   const [draft, setDraft] = useState<{shape: Shape; id: string; gap: number}>()
   const constraints =
@@ -95,6 +98,7 @@ export function ConstraintTools({
   return (
     <details
       data-constraint-tools
+      open={modal || undefined}
       onToggle={() => setTools(viewport.operands())}
       style={{padding: '6px 8px'}}
     >
@@ -108,7 +112,7 @@ export function ConstraintTools({
           draft={draft}
           close={() => {
             setDraft(undefined)
-            edit('')
+            if (!modal) edit('')
           }}
         />
       )}
@@ -124,7 +128,7 @@ export function ConstraintTools({
           minWidth: 0,
         }}
       >
-        {!!constraints.length && (
+        {!modal && !!constraints.length && (
           <select
             aria-label={t('pg.modeling.constraint')}
             style={field}
@@ -158,14 +162,16 @@ export function ConstraintTools({
             </option>
           ))}
         </select>
-        <BooleanPick
-          viewport={viewport}
-          disabled={readOnly}
-          onPick={(item) => {
-            setTools(viewport.operands())
-            setSource(item.id)
-          }}
-        />
+        {!modal && (
+          <BooleanPick
+            viewport={viewport}
+            disabled={readOnly}
+            onPick={(item) => {
+              setTools(viewport.operands())
+              setSource(item.id)
+            }}
+          />
+        )}
         <div style={{display: 'grid', gridTemplateColumns: '54px 1fr', gap: 6}}>
           <select
             style={field}
@@ -183,7 +189,7 @@ export function ConstraintTools({
             value={mode}
             onChange={(e) => setMode(e.target.value as Constraint['mode'])}
           >
-            {['above', 'below', 'center', 'min', 'max'].map((v) => (
+            {constraintModes.map((v) => (
               <option key={v} value={v}>
                 {t('pg.modeling.constraint.' + v)}
               </option>
@@ -202,7 +208,7 @@ export function ConstraintTools({
         </label>
         <Button
           type="button"
-          disabled={!source || readOnly}
+          disabled={!source || readOnly || (!id && !hasRoom(shape))}
           onClick={() => void submit(true)}
         >
           {t('pg.modeling.previewStep')}
@@ -215,7 +221,7 @@ export function ConstraintTools({
             !gap.trim() ||
             !Number.isFinite(+gap) ||
             Math.abs(+gap) > 10000 ||
-            (!id && (shape.effects?.length ?? 0) >= maxEffects)
+            (!id && !hasRoom(shape))
           }
         >
           {t('pg.modeling.apply')}

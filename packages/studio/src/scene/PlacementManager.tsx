@@ -14,7 +14,7 @@ import {useTransformScrub} from './useTransformScrub'
 // 内部 Studio 通道:删除合并事务需要 stateEditors.forgetObject
 // (按地址清持久数据,不要求对象已挂载)——与 keyframeTracks 同先例
 import {getStudio} from '../runtime'
-import {TransformControls, useFBX} from '@react-three/drei'
+import {useFBX} from '@react-three/drei'
 import {useFrame, useThree} from '@react-three/fiber'
 import type {ThreeEvent} from '@react-three/fiber'
 import React, {
@@ -76,8 +76,10 @@ import {
   createSelectionOutlineRenderer,
   type SelectionOutlineRenderer,
 } from './selectionOutline'
-import {useModalGrab} from './modalGrab'
-import {captureSelectionTranslation} from './selectionTranslation'
+import {useModalGrab, type ModalGrabStart} from './modalGrab'
+import {TransformGizmo, useLastPointer} from './TransformGizmo'
+import {readSettings} from './viewportSettings'
+import {captureSelectionTransform, selectionPivot} from './selectionTransform'
 import {disposeObjectTree} from './assetLibrary/dispose'
 import {enableSkinnedMeshPicking} from './skinnedMeshPicking'
 import {enableStaticMeshPicking} from './staticMeshPicking'
@@ -227,7 +229,7 @@ function assetStorageOf(project: IProject): AssetStorage | undefined {
  * 每个资产 id 的 file 属性配置,模块级缓存。
  * t.file/t.number 每次调用都会生成新的闭包(interpolate 等),而 sheet.object
  * 对同一个 key 的重复调用要求配置 fast-deep-equal(函数按引用比)——
- * 只有缓存成同一个对象引用,命令式创建和 <e.group additionalProps>
+ * 只有缓存成同一个对象引用,命令式创建和 `<e.group additionalProps>`
  * 两条路径的配置才能相等。
  */
 const fileConfigCache = new Map<string, ReturnType<typeof t.file>>()
@@ -261,7 +263,7 @@ function literalConfigFor(kind: 'animation', modelEntryId: string | undefined) {
   return config
 }
 
-/** 已放置模型的 theatre 对象 → {PlacementEntry, 场景实例} 映射,
+/** 已放置模型的 theatre 对象 → `{PlacementEntry, 场景实例}` 映射,
  * App 通过 selection 反查 rig,Task 6 用 instance 抽帧。
  */
 const placementObjects = new Map<
@@ -1975,7 +1977,7 @@ function PlacedModelCore({
     ])
     if (ids.length === 0) return
     let cancelled = false
-    prefetchLibPoses(ids, () => {
+    void prefetchLibPoses(ids, () => {
       if (cancelled) return
       setLibResolveTick((t) => t + 1)
       invalidate()
@@ -2341,12 +2343,7 @@ class PlacedModelErrorBoundary extends React.Component<
 /** gizmo 的操作模式(标签文案在 menuModel 里经 t() 取);select = 只点选不挂手柄 */
 export type GizmoMode = 'select' | 'translate' | 'rotate' | 'scale'
 
-/**
- * 快捷键切换 gizmo 模式(对齐 Blender):W 选择 / G 移动 / R 旋转 / S 缩放。
- * 有选中对象时才响应;焦点在输入框时不抢按键(和 studio 快捷键同一套避让)。
- * G 另有模态抓取(选中对象跟随鼠标,见 SelectionGizmo);W/R/S 只切模式。
- * 返回 [当前模式, 设置模式]——顶栏模式组和右键菜单都用设置接口切模式。
- */
+/** W returns to selection. G/R/S are temporary modal operations. */
 export function useGizmoMode(
   canEdit: () => boolean,
 ): [GizmoMode, (mode: GizmoMode) => void] {
@@ -2356,9 +2353,7 @@ export function useGizmoMode(
       if (!canEdit()) return
       if (getPoseSession()) return
       const next = transformShortcut(ev, 'object')
-      if (!next) return
-      const studio = getStudioSync()
-      if (!studio || studio.selection.length === 0) return
+      if (next !== 'select') return
       setMode(next)
     }
     window.addEventListener('keydown', onKey)
@@ -2435,43 +2430,6 @@ export function deletePlacement(sheet: ISheet, key: string) {
 }
 
 /**
- * 给 three-stdlib 版缩放手柄补一个居中的等比缩放块。drei 封装的这个
- * 旧版手柄只有单轴/双轴和轴尖白块(XYZX/Y/Z,太小发现不了);它的拾取
- * (axis = 拾取块 name)和拖动(axis 含 'XYZ' 即三轴同系数)逻辑原生支持
- * 等比,所以往 gizmo/picker 的 scale 分组各加一个 name='XYZ' 的块即可,
- * 拖动写回/撤销仍走 SelectionGizmo 现有链路。ref 回调每次渲染重挂,
- * 这里按 name 查重保证幂等。依赖 three-stdlib 内部分组结构,升级
- * drei/three-stdlib 时需复核。
- */
-function ensureUniformScaleHandle(controls: any) {
-  // controls.gizmo 是 TransformControlsGizmo,可视/拾取分组挂在它下面
-  const gizmoScale = controls?.gizmo?.gizmo?.scale as Object3D | undefined
-  const pickerScale = controls?.gizmo?.picker?.scale as Object3D | undefined
-  if (!gizmoScale || !pickerScale) return
-  if (gizmoScale.children.some((child) => child.name === 'XYZ')) return
-  const visual = new Mesh(
-    new BoxGeometry(0.16, 0.16, 0.16),
-    new MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.35,
-      depthTest: false,
-      depthWrite: false,
-      toneMapped: false,
-    }),
-  )
-  visual.name = 'XYZ'
-  visual.renderOrder = Infinity
-  const hit = new Mesh(
-    new BoxGeometry(0.26, 0.26, 0.26),
-    new MeshBasicMaterial({visible: false}),
-  )
-  hit.name = 'XYZ'
-  gizmoScale.add(visual)
-  pickerScale.add(hit)
-}
-
-/**
  * 选中对象的操作手柄:studio 选中状态里出现登记过的对象时,
  * 在它的节点上挂手柄(移动三轴/旋转圆环/缩放方块,由 mode 决定);
  * 取消选中或选中别的,手柄消失。
@@ -2491,46 +2449,24 @@ export function SelectionGizmo({
   outlineOnly: boolean
   mode: GizmoMode
 }) {
-  const [target, setTarget] = useState<{
-    obj: ISheetObject<any>
-    node: Object3D
-  } | null>(null)
   const [outlineNodes, setOutlineNodes] = useState<Object3D[]>([])
   const [targets, setTargets] = useState<
     {obj: ISheetObject<any>; node: Object3D}[]
   >([])
-  const translationRef = useRef<{
-    start: Vector3
-    selection: ReturnType<typeof captureSelectionTranslation>
-  } | null>(null)
   const invalidate = useThree((s) => s.invalidate)
-  const camera = useThree((s) => s.camera)
-  const gl = useThree((s) => s.gl)
+  const target = targets[0]
+  const canvas = useThree((s) => s.gl.domElement)
   const sheet = useCurrentSheet()
   const editing = useProjectUserEditing(sheet?.address?.projectId)
   const readOnly = useProjectReadOnly(editing)
   const transform = useTransformScrub(editing, invalidate)
-  const {controlsRef, scrubRef, cancel} = transform
-  // 中心等比块的拖动修正:three-stdlib 对 axis==='XYZ' 用
-  // |pointEnd|/|pointStart| 算系数,抓点离手柄中心越近分母越小,轻轻一拖
-  // 就是几百倍。这里在写回前改用屏幕空间径向映射:以抓手处相对手柄中心
-  // 屏幕点的方向为轴,沿轴拖 250px ≈ 2 倍,可预期、不炸。
-  const uniDragRef = useRef<{
-    startScale: Vector3
-    startPointer: {x: number; y: number}
-    dir: {x: number; y: number}
-  } | null>(null)
-  const lastPointerRef = useRef({x: 0, y: 0})
-  useEffect(() => {
-    const onMove = (ev: PointerEvent) => {
-      lastPointerRef.current = {x: ev.clientX, y: ev.clientY}
-    }
-    window.addEventListener('pointermove', onMove)
-    return () => window.removeEventListener('pointermove', onMove)
-  }, [])
-  // G 键模态抓取(Blender):选中对象跟随鼠标(过起点、正对相机的平面),
-  // X/Y/Z 锁轴,左键/回车确认,右键/Esc 废弃弹回;和路径控制点共用一套
-  const {start: startGrab, active: grabActive} = useModalGrab(editing)
+  const {scrubRef, cancel} = transform
+  const pointer = useLastPointer(!hidden && !outlineOnly)
+  const {
+    start: startGrab,
+    active: grabActive,
+    cancel: cancelGrab,
+  } = useModalGrab(editing)
   const poseKey = usePoseSessionKey()
   // 姿势模式期间:被摆模型的三轴手柄让位给 threeIK 操纵器(描边保留——只取
   // 模型子树,控制点不在其中,互不干扰)
@@ -2550,24 +2486,20 @@ export function SelectionGizmo({
       })
       const movable = selected.filter(({entry}) => entry.transformable)
       const selectedNodes = new Set(movable.map(({entry}) => entry.node))
-      const primary = movable.find(({entry}) => {
+      const roots = movable.filter(({entry}) => {
         for (let parent = entry.node.parent; parent; parent = parent.parent) {
           if (selectedNodes.has(parent)) return false
         }
         return true
       })
-      setTargets(
-        selected
-          .filter(({entry}) => entry.transformable)
-          .map(({obj, entry}) => ({obj, node: entry.node})),
-      )
-      setTarget(
-        primary
-          ? {
-              obj: primary.obj,
-              node: primary.entry.node,
-            }
-          : null,
+      setTargets((current) =>
+        current.length === roots.length &&
+        roots.every(
+          ({obj, entry}, i) =>
+            current[i]?.node === entry.node && current[i]?.obj === obj,
+        )
+          ? current
+          : roots.map(({obj, entry}) => ({obj, node: entry.node})),
       )
       const nextOutlineNodes = selected
         .filter(({entry}) => entry.boxHighlight)
@@ -2590,61 +2522,86 @@ export function SelectionGizmo({
     }
   }, [invalidate, sheet])
 
-  // G:对当前选中对象起模态抓取(写回 position;旋转/缩放的模态版暂无,
-  // R/S 只切模式)。抓取平面/写回都是世界坐标,落属性时换算回节点本地
-  useEffect(() => {
-    if (hidden || outlineOnly || !target) return
-    const onKey = (ev: KeyboardEvent) => {
-      if (getPoseSession() || transformShortcut(ev, 'object') !== 'translate')
-        return
-      // 箭头拖动中途不抢
-      if (scrubRef.current) return
-      const {node} = target
-      const startPos = node.getWorldPosition(new Vector3())
-      const selection = captureSelectionTranslation(
-        targets.map((item) => item.node),
-      )
-      const objects = new Map(targets.map((item) => [item.node, item.obj]))
-      startGrab({
-        startPos,
+  const prepare = useCallback(
+    (operation: Exclude<GizmoMode, 'select'>): ModalGrabStart => {
+      const nodes = targets.map(({node}) => node)
+      const objects = new Map(targets.map(({node, obj}) => [node, obj]))
+      const selection = captureSelectionTransform(nodes, readSettings(canvas))
+      return {
+        mode: operation,
+        startPos: selection.pivot,
+        orientation: selection.orientation,
+        exclude: nodes,
         dragging: false,
-        initialPointer: lastPointerRef.current,
-        capture: (scrub, worldPos) => {
-          const positions = selection.positions(worldPos.clone().sub(startPos))
+        initialPointer: pointer.current,
+        capture: (scrub, _, delta) => {
+          const updates = selection.apply(operation, delta)
           scrub.capture(({set}) => {
-            for (const {node, position} of positions) {
-              const object = objects.get(node)
-              if (object)
-                set(object.props.position, {
-                  x: position.x,
-                  y: position.y,
-                  z: position.z,
-                })
+            for (const update of updates) {
+              const obj = objects.get(update.node)!
+              if (update.position) {
+                const {x, y, z} = update.position
+                set(obj.props.position, {x, y, z})
+              }
+              if ('rotation' in update && update.rotation) {
+                const {x, y, z} = update.rotation
+                set(obj.props.rotation, {x, y, z})
+              }
+              if ('scale' in update && update.scale) {
+                const {x, y, z} = update.scale
+                set(obj.props.scale, {x, y, z})
+              }
             }
           })
         },
-      })
+      }
+    },
+    [canvas, targets, pointer],
+  )
+
+  useEffect(() => {
+    if (hidden || outlineOnly || !target || poseKey || readOnly) return
+    const onKey = (ev: KeyboardEvent) => {
+      const operation = transformShortcut(ev, 'object')
+      if (
+        !operation ||
+        operation === 'select' ||
+        getPoseSession() ||
+        scrubRef.current
+      )
+        return
+      if (startGrab(prepare(operation))) {
+        ev.preventDefault()
+        ev.stopImmediatePropagation()
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [hidden, outlineOnly, target, targets, startGrab, scrubRef])
+  }, [
+    hidden,
+    outlineOnly,
+    target,
+    poseKey,
+    readOnly,
+    prepare,
+    startGrab,
+    scrubRef,
+  ])
 
-  // 附着节点被移出场景(对象被删/卸载)时立刻摘掉手柄:否则 React
-  // 重渲染前的空窗期里,helper 每帧更新都会撞 three 的
-  // "The attached 3D object must be a part of the scene graph" 报错
-  // (删选中的相机必现一次)。three 的 'removed' 事件和节点移除同步,
-  // 比等选中通知→setState→重渲染快一个帧
+  // A modal preview belongs to the selection it was started with. Cancel if
+  // one of those nodes goes away or its transform becomes driven.
   useEffect(() => {
-    if (!target) return
-    const node = target.node
-    const detach = () => {
+    const stop = () => {
+      cancelGrab()
       cancel()
-      controlsRef.current?.detach?.()
-      setTarget((t) => (t && t.node === node ? null : t))
     }
-    node.addEventListener('removed', detach)
-    return () => node.removeEventListener('removed', detach)
-  }, [target, cancel, controlsRef])
+    if (hidden || outlineOnly || poseKey || readOnly) stop()
+    for (const {node} of targets) node.addEventListener('removed', stop)
+    return () => {
+      for (const {node} of targets) node.removeEventListener('removed', stop)
+      stop()
+    }
+  }, [targets, hidden, outlineOnly, poseKey, readOnly, cancel, cancelGrab])
 
   // 卸载兜底:对象被撤销掉(节点已不在场景里)时不挂手柄;
   // 模态抓取期间也不挂:两套拖动不撞车(抓取结束后自动回来);
@@ -2667,116 +2624,20 @@ export function SelectionGizmo({
         />
       )}
       {showControls && (
-        <TransformControls
-          ref={(controls: any) => {
-            controlsRef.current = controls
-            // 箭头本体登记为"仅编辑视角":镜头视角渲染时不入画。
-            // three 0.185 的 TransformControls 不是 Object3D,可视部分在 getHelper()
-            if (!controls) return
-            ensureUniformScaleHandle(controls)
-            const root: Object3D =
-              typeof controls.getHelper === 'function'
-                ? controls.getHelper()
-                : controls
-            return registerEditorOnly(root)
-          }}
-          object={target.node}
+        <TransformGizmo
           mode={mode}
-          onMouseDown={() => {
-            if (!transform.start()) return
-            translationRef.current =
-              mode === 'translate'
-                ? {
-                    start: target.node.getWorldPosition(new Vector3()),
-                    selection: captureSelectionTranslation(
-                      targets.map((item) => item.node),
-                    ),
-                  }
-                : null
-            suppressSelectBriefly()
-            invalidate()
-            const axis = (controlsRef.current as any)?.axis
-            if (mode === 'scale' && axis === 'XYZ') {
-              const ndc = target.node
-                .getWorldPosition(new Vector3())
-                .project(camera)
-              const rect = gl.domElement.getBoundingClientRect()
-              const cx = rect.left + ((ndc.x + 1) / 2) * rect.width
-              const cy = rect.top + ((1 - ndc.y) / 2) * rect.height
-              const p = lastPointerRef.current
-              let dx = p.x - cx
-              let dy = p.y - cy
-              const len = Math.hypot(dx, dy)
-              // 抓在正中心时没有方向,兜底向屏幕下方拉=放大
-              if (len < 4) {
-                dx = 0
-                dy = 1
-              } else {
-                dx /= len
-                dy /= len
-              }
-              uniDragRef.current = {
-                startScale: target.node.scale.clone(),
-                startPointer: {...p},
-                dir: {x: dx, y: dy},
-              }
-            } else {
-              uniDragRef.current = null
-            }
-          }}
-          onObjectChange={() => {
-            suppressSelectBriefly()
-            invalidate()
-            const current = scrubRef.current
-            if (!current?.canEdit()) return
-            const {scrub} = current
-            const node = target.node
-            scrub.capture(({set}) => {
-              // 旋转/缩放写回的是节点本地值:theatre 的 rotation/scale 属性
-              // 本来就是本地空间,和面板里看到的数字一致
-              if (mode === 'rotate') {
-                const r = node.rotation
-                set(target.obj.props.rotation, {x: r.x, y: r.y, z: r.z})
-              } else if (mode === 'scale') {
-                const uni = uniDragRef.current
-                if (uni && (controlsRef.current as any)?.axis === 'XYZ') {
-                  // 等比块:弃用 three-stdlib 的距离比(抓点近中心会炸),
-                  // 改屏幕空间径向映射,见 uniDragRef 注释
-                  const p = lastPointerRef.current
-                  const along =
-                    (p.x - uni.startPointer.x) * uni.dir.x +
-                    (p.y - uni.startPointer.y) * uni.dir.y
-                  const factor = Math.max(0.01, 1 + along / 250)
-                  node.scale.copy(uni.startScale).multiplyScalar(factor)
-                }
-                const s = node.scale
-                set(target.obj.props.scale, {x: s.x, y: s.y, z: s.z})
-              } else {
-                const translation = translationRef.current
-                if (!translation) return
-                const delta = node
-                  .getWorldPosition(new Vector3())
-                  .sub(translation.start)
-                const objects = new Map(
-                  targets.map((item) => [item.node, item.obj]),
-                )
-                for (const item of translation.selection.positions(delta)) {
-                  const object = objects.get(item.node)
-                  if (object)
-                    set(object.props.position, {
-                      x: item.position.x,
-                      y: item.position.y,
-                      z: item.position.z,
-                    })
-                }
-              }
-            })
-          }}
-          onMouseUp={() => {
-            suppressSelectBriefly()
-            transform.finish()
-            translationRef.current = null
-            uniDragRef.current = null
+          transform={transform}
+          pointer={pointer}
+          prepare={() => prepare(mode)}
+          suppress={suppressSelectBriefly}
+          align={(pivot) => {
+            pivot.position.copy(
+              selectionPivot(
+                targets.map(({node}) => node),
+                readSettings(canvas),
+              ),
+            )
+            target.node.getWorldQuaternion(pivot.quaternion)
           }}
         />
       )}

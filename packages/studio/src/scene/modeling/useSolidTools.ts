@@ -1,6 +1,11 @@
 import {type Camera, Vector2} from 'three'
 import {beginGesture, type Gesture} from './gesture'
-import type {Tool} from './operators'
+import {
+  selectMode,
+  selectionModes,
+  type Tool,
+  type ToolRequest,
+} from './operators'
 import {viewportChord} from '../viewportKeymap'
 import {
   useLayoutEffect,
@@ -12,10 +17,8 @@ import {
 import type {ISheetObject} from '@dreamerbird/core'
 import type {ModelingRuntime} from './runtime'
 import type {FaceSelection} from './selection'
-import type {Mode} from './topology'
 
 const idle = () => () => {}
-export const selectionModes = ['vertex', 'edge', 'face'] as const
 
 // Subscribe to the mode, not the hovered triangle. Hover must not cause a
 // render of the entire viewport. A replacement mesh owns a new pick epoch.
@@ -47,6 +50,14 @@ export function useSolidTools(
   const controller = mount?.controller
   const mouse = useRef<Vector2 | undefined>(undefined)
   const [session, setSession] = useState<Gesture>()
+  const [modal, setModal] = useState<{
+    faces: FaceSelection
+    request: ToolRequest
+  }>()
+  const request = modal?.faces === faces ? modal?.request : undefined
+  useLayoutEffect(() => {
+    if (!ready || !enabled || modal?.faces !== faces) setModal(undefined)
+  }, [enabled, ready, modal, faces])
   const gesture = session?.faces === faces ? session : undefined
   const start = useCallback(
     (tool: Tool) => {
@@ -101,18 +112,15 @@ export function useSolidTools(
     faces,
     inspecting: controller?.inspecting(),
     gesture,
+    request,
+    open: (request?: ToolRequest) =>
+      setModal(request ? {faces, request} : undefined),
     start,
     close: () => setSession(undefined),
   }
 }
 
 export type SolidTools = NonNullable<ReturnType<typeof useSolidTools>>
-
-// Toolbar and number keys select a mode, even if the same key is pressed
-// twice. The inspector's toggle buttons still support leaving edit mode.
-export function selectMode(faces: FaceSelection, next: Mode) {
-  if (faces.read()?.mode !== next) faces.toggle(next)
-}
 
 export function solidShortcut(
   event: KeyboardEvent,

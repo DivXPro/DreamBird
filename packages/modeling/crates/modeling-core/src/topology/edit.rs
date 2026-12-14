@@ -4,17 +4,91 @@ use super::{
     regions::{flood, id},
     Mesh, MAX_TRIANGLES, V,
 };
-use std::collections::BTreeSet;
+use golf_boolmesh::{Mat3, Vec3};
+use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) fn transform(input: &mut [V], labels: &[usize], tool: &[V], op: u32) -> Option<Mesh> {
-    let (last, anchors) = tool.split_last()?;
-    let (axis, amount) = match (op, last) {
-        (3, _) if last.iter().all(|x| x.is_finite()) => (0, 0.0),
-        (23 | 24, &[axis, amount, 0.]) => (id(axis)?, amount),
+// Mode 0 is the original local-space transform about the mean. Extended
+// transforms carry a linear basis, independent of the current scene, and
+// resolve centers from the current (possibly rebound) anchors.
+fn frame(data: &[V], mode: usize) -> Option<(&[V], Mat3, Vec<Vec3>)> {
+    let (anchors, payload, basis) = if mode == 0 {
+        (data, &[][..], Mat3::IDENTITY)
+    } else {
+        let [body @ .., x, y, z, [n, 0., 0.]] = data else {
+            return None;
+        };
+        let (anchors, payload) = body.split_at_checked(id(*n)?)?;
+        let basis = Mat3::from_cols_array_2d(&[*x, *y, *z]);
+        if !basis.is_finite() || basis.determinant() == 0. {
+            return None;
+        }
+        (anchors, payload, basis)
+    };
+    let n = anchors.len();
+    if n == 0 || (mode != 2 && n == 1) {
+        return None;
+    }
+    let centers = match mode {
+        0 | 1 if payload.is_empty() => {
+            let center = anchors.iter().copied().map(super::point).sum::<Vec3>() / n as f64;
+            vec![center; n]
+        }
+        2 if payload.len() == 1
+            && payload[0]
+                .iter()
+                .all(|x| (-100000.0..=100000.0).contains(x)) =>
+        {
+            vec![super::point(payload[0]); n]
+        }
+        3 | 4 if payload.len() == n.div_ceil(3) => {
+            let labels = &payload.as_flattened()[..n];
+            let mut groups = vec![(Vec3::ZERO, 0usize); n];
+            for (&p, &label) in anchors.iter().zip(labels) {
+                let index = if mode == 3 {
+                    if label == 0. {
+                        continue;
+                    }
+                    if label != 1. {
+                        return None;
+                    }
+                    0
+                } else {
+                    id(label)?
+                };
+                let (sum, count) = groups.get_mut(index)?;
+                *sum += super::point(p);
+                *count += 1;
+            }
+            if mode == 3 && groups[0].1 == 0 {
+                return None;
+            }
+            labels
+                .iter()
+                .map(|&label| {
+                    let (sum, count) = groups[if mode == 3 { 0 } else { label as usize }];
+                    sum / count as f64
+                })
+                .collect()
+        }
         _ => return None,
     };
+    Some((anchors, basis, centers))
+}
+
+pub(super) fn transform(input: &mut [V], labels: &[usize], tool: &[V], op: u32) -> Option<Mesh> {
+    let (last, data) = tool.split_last()?;
+    let (axis, amount, mode) = match (op, last) {
+        (3, _) if last.iter().all(|x| x.is_finite()) => (0, 0.0, 0),
+        (23 | 24, &[axis, amount, mode]) => (id(axis)?, amount, id(mode)?),
+        _ => return None,
+    };
+    let (anchors, basis, centers) = if op == 3 {
+        (data, Mat3::IDENTITY, vec![Vec3::ZERO; data.len()])
+    } else {
+        frame(data, mode)?
+    };
+    let inverse = basis.inverse();
     if anchors.is_empty()
-        || (op != 3 && anchors.len() < 2)
         || !amount.is_finite()
         || (op == 23 && (axis > 2 || amount.abs() > 360. || amount % 360. == 0.))
         || (op == 24 && (axis > 6 || !(0.001..=10000.).contains(&amount) || amount == 1.))
@@ -22,13 +96,11 @@ pub(super) fn transform(input: &mut [V], labels: &[usize], tool: &[V], op: u32) 
         return None;
     }
     let key = |p: &V| p.map(|x| (x + 0.).to_bits());
-    let selected: BTreeSet<_> = anchors.iter().map(key).collect();
+    let selected: BTreeMap<_, _> = anchors.iter().map(key).zip(centers).collect();
     if selected.len() != anchors.len() {
         return None;
     }
-    let mut missing = selected.clone();
-    let center: V =
-        std::array::from_fn(|k| anchors.iter().map(|p| p[k]).sum::<f64>() / anchors.len() as f64);
+    let mut missing: BTreeSet<_> = selected.keys().copied().collect();
     let (s, c) = amount.to_radians().sin_cos();
     let mut output = input.to_vec();
     let mut changed = false;
@@ -41,9 +113,9 @@ pub(super) fn transform(input: &mut [V], labels: &[usize], tool: &[V], op: u32) 
         let mut count = 0;
         for p in new.iter_mut() {
             let k = key(p);
-            if !selected.contains(&k) {
+            let Some(&center) = selected.get(&k) else {
                 continue;
-            }
+            };
             count += 1;
             missing.remove(&k);
             let original = *p;
@@ -51,17 +123,30 @@ pub(super) fn transform(input: &mut [V], labels: &[usize], tool: &[V], op: u32) 
                 for i in 0..3 {
                     p[i] += last[i];
                 }
-            } else if op == 23 {
-                let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
-                let (x, y) = (p[u] - center[u], p[v] - center[v]);
-                p[u] = center[u] + (x * c - y * s);
-                p[v] = center[v] + (x * s + y * c);
             } else {
-                for i in 0..3 {
-                    // 4..=6 exclude X, Y, Z respectively for planar scaling.
-                    if axis == 3 || axis == i || (axis >= 4 && axis - 4 != i) {
-                        p[i] = center[i] + (p[i] - center[i]) * amount;
+                let offset = basis * (super::point(*p) - center);
+                let mut next = offset;
+                if op == 23 {
+                    let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+                    next[u] = offset[u] * c - offset[v] * s;
+                    next[v] = offset[u] * s + offset[v] * c;
+                } else {
+                    for i in 0..3 {
+                        // 4..=6 exclude X, Y, Z respectively for planar scaling.
+                        if axis == 3 || axis == i || (axis >= 4 && axis - 4 != i) {
+                            next[i] *= amount;
+                        }
                     }
+                }
+                // Preserve untouched coordinates exactly on the legacy path.
+                if mode == 0 {
+                    for i in 0..3 {
+                        if next[i] != offset[i] {
+                            p[i] = center[i] + next[i];
+                        }
+                    }
+                } else {
+                    *p = (center + inverse * next).to_array();
                 }
             }
             *p = p.map(|x| (x as f32) as f64);
@@ -186,6 +271,31 @@ mod tests {
         tool[0][0] = 123.;
         assert!(transform(&mut input.clone(), &labels, &tool, 24).is_none());
         assert!(transform(&mut input.clone(), &labels, &[[0., 0., 0.]], 23).is_none());
+    }
+    #[test]
+    fn extended_frame_checks_anchor_count_membership_and_invertibility() {
+        let mut data = vec![
+            [-1., 0., 0.],
+            [1., 0., 0.],
+            [3., 0., 0.],
+            [0., 1., 1.],
+            [1., 0., 0.],
+            [0., 1., 0.],
+            [0., 0., 1.],
+            [3., 0., 0.],
+        ];
+        let (_, _, centers) = frame(&data, 4).unwrap();
+        assert_eq!(centers, vec![-Vec3::X, 2. * Vec3::X, 2. * Vec3::X]);
+        assert_eq!(frame(&data, 3).unwrap().2, vec![2. * Vec3::X; 3]);
+        data[3][1] = 3.;
+        assert!(frame(&data, 4).is_none());
+        data[3] = [0.; 3];
+        assert!(frame(&data, 3).is_none());
+        data[7][0] = 99.;
+        assert!(frame(&data, 2).is_none());
+        data[7][0] = 3.;
+        data[4] = data[5];
+        assert!(frame(&data, 2).is_none());
     }
     #[test]
     fn planar_scale_keeps_the_excluded_coordinate_and_rejects_unknown_planes() {

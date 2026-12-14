@@ -15,7 +15,10 @@ import {useProjectReadOnly, useProjectUserEditing} from './projectUserEditing'
 import {useTransformScrub} from './useTransformScrub'
 import {useFrame, useThree} from '@react-three/fiber'
 import type {ThreeEvent} from '@react-three/fiber'
-import {TransformControls} from '@react-three/drei'
+import {TransformGizmo, useLastPointer} from './TransformGizmo'
+import {readSettings} from './viewportSettings'
+import {pathPivot, transformPathPoint} from './pathTransform'
+import type {TransformMode} from './modalTransform'
 import {
   BufferAttribute,
   BufferGeometry,
@@ -28,15 +31,16 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
+  Quaternion,
   Vector3,
 } from 'three'
-import type {ColorRepresentation, Object3D} from 'three'
+import type {ColorRepresentation} from 'three'
 import {createPathArrows, MAX_PATH_ARROWS} from './pathArrows'
 import {createPathMarkerSizer, PATH_MARKER_SIZE_PX} from './pathMarker'
 import {createPathStroke} from './pathStroke'
 import {PATH_WIDTH_PX} from './pathStyle'
 import {registerEditorOnly} from './editorOnly'
-import {useModalGrab} from './modalGrab'
+import {useModalGrab, type ModalGrabStart} from './modalGrab'
 import type {GizmoMode} from './PlacementManager'
 import {translate} from '@dreamerbird/studio/i18n'
 // 模块顶层 label 用 translate:自带副作用导入,保证词条先注册(同 ShotCamera)
@@ -58,8 +62,6 @@ import {
   IDENTITY_PATH_TRANSFORM,
   parsePathPoints,
   serializePathPoints,
-  withDraggedHandle,
-  withMovedPoint,
 } from './pathModel'
 import type {PathPointEntry, PathTransform, Vec3Like} from './pathModel'
 import {formatSceneObjectId} from './agent/objectIds'
@@ -460,7 +462,8 @@ export function CameraPath({
   })
   const invalidate = useThree((s) => s.invalidate)
   const transform = useTransformScrub(userEditing, invalidate)
-  const {controlsRef: pointGizmoRef, scrubRef, cancel: cancelDrag} = transform
+  const {scrubRef, cancel: cancelDrag} = transform
+  const canvas = useThree((s) => s.gl.domElement)
   // Blender 式模态抓取:G 键抓控制点 / 按住手柄圆点直接拖,共用一套
   const {
     start: startGrab,
@@ -620,17 +623,6 @@ export function CameraPath({
     }
   }, [meta, selectedKey, selectedEntry, onSelectPoint])
 
-  // Esc:只取消进行中的拖拽(scrub 废弃即回滚),不退出编辑模式——同 Blender
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && scrubRef.current) {
-        cancelDrag()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [cancelDrag, scrubRef])
-
   // 进度标记 + 手柄连线:每帧跟(进度属性可能在上时间轴播放)
   useFrame(() => {
     // 只有一个点时没有曲线也没有线,进度标记钉在那个点上充当落点标识,
@@ -699,49 +691,71 @@ export function CameraPath({
     resize(handleNodesRef.current.right, HANDLE_SIZE_PX)
   })
 
+  type Side = 'left' | 'right'
+  const [selectedSide, setSelectedSide] = useState<Side>()
+  useEffect(() => {
+    setSelectedSide(undefined)
+    if (!editing || hidden || !selectedKey) cancelDrag()
+  }, [editing, hidden, selectedKey, cancelDrag])
   const selectPointByKey = (key: string) => {
-    // 清掉 theatre 对象的选中,对象 gizmo 和点的 gizmo 不同时出现
+    setSelectedSide(undefined)
     getStudioSync()?.setSelection([])
     onSelectPoint(key)
   }
-  const lastPointer = useRef<{x: number; y: number} | undefined>(undefined)
-  useEffect(() => {
-    if (!editing || hidden) return
-    const remember = (event: PointerEvent) => {
-      lastPointer.current = {x: event.clientX, y: event.clientY}
-    }
-    window.addEventListener('pointermove', remember)
-    return () => window.removeEventListener('pointermove', remember)
-  }, [editing, hidden])
 
-  const movePoint = useCallback(
+  const pointer = useLastPointer(editing && !hidden)
+  const handles = selectedEntry
+    ? effectiveHandles(entries, selectedIdx)
+    : undefined
+  const prepare = useCallback(
     (
       key: string,
-      dragging: boolean,
-      pointer: {x: number; y: number} | undefined,
-    ) => {
+      mode: TransformMode,
+      side?: Side,
+      dragging = false,
+      initialPointer: {x: number; y: number} | undefined = pointer.current,
+    ): ModalGrabStart | undefined => {
       if (!editing || hidden || userEditing.readOnly || scrubRef.current) return
       const baseline = readPathPoints(sheet, metaKey)
-      const point = baseline.find((entry) => entry.key === key)
+      const index = baseline.findIndex((entry) => entry.key === key)
+      const point = baseline[index]
       if (!point) return
-      const p = point.position
-      startGrab({
-        startPos: pathRoot.localToWorld(new Vector3(p.x, p.y, p.z)),
+      const orientation = pathRoot.getWorldQuaternion(new Quaternion())
+      const matrix = pathRoot.matrixWorld.clone()
+      const offset = side && effectiveHandles(baseline, index)[side]
+      const pivot = pathPivot(
+        matrix,
+        point.position,
+        offset,
+        mode,
+        readSettings(canvas),
+      )
+      return {
+        startPos: pivot,
+        mode,
+        orientation,
         dragging,
-        initialPointer: pointer,
-        capture: (scrub, worldPos) => {
+        initialPointer,
+        exclude: [pathRoot],
+        capture: (scrub, _, delta) => {
           suppressSelectBriefly()
-          const {x, y, z} = pathRoot.worldToLocal(worldPos.clone())
+          const updated = transformPathPoint(
+            baseline,
+            index,
+            side,
+            matrix,
+            pivot,
+            mode,
+            delta,
+          )
           scrub.capture(({set}) =>
-            set(
-              meta.props.points,
-              serializePathPoints(withMovedPoint(baseline, key, {x, y, z})),
-            ),
+            set(meta.props.points, serializePathPoints(updated)),
           )
         },
-      })
+      }
     },
     [
+      pointer,
       editing,
       hidden,
       userEditing,
@@ -749,10 +763,20 @@ export function CameraPath({
       sheet,
       metaKey,
       pathRoot,
-      startGrab,
+      canvas,
       meta,
     ],
   )
+
+  const movePoint = (
+    key: string,
+    dragging: boolean,
+    initial: {x: number; y: number},
+    side?: Side,
+  ) => {
+    const start = prepare(key, 'translate', side, dragging, initial)
+    if (start) startGrab(start)
+  }
 
   const onPointDown = (key: string) => (event: ThreeEvent<PointerEvent>) => {
     if (
@@ -769,107 +793,39 @@ export function CameraPath({
   }
 
   useEffect(() => {
-    if (!editing || hidden || !selectedKey) return
-    const onKey = (e: KeyboardEvent) => {
-      if (transformShortcut(e, 'object') !== 'translate') return
-      movePoint(selectedKey, false, lastPointer.current)
+    if (!editing || hidden || !selectedKey || readOnly) return
+    const onKey = (event: KeyboardEvent) => {
+      const mode = transformShortcut(event, 'object')
+      if (!mode || mode === 'select') return
+      const start = prepare(selectedKey, mode, selectedSide)
+      if (start && startGrab(start)) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [editing, hidden, selectedKey, movePoint])
+  }, [editing, hidden, selectedKey, selectedSide, readOnly, prepare, startGrab])
 
-  // 新增点与选中点可能在同一轮更新，挂载后才能取到新网格。
-  const [gizmoTarget, setGizmoTarget] = useState<Object3D>()
-  const moveKey =
-    editing && !hidden && gizmoMode === 'translate'
-      ? selectedEntry?.key
-      : undefined
-  useLayoutEffect(() => {
-    setGizmoTarget(moveKey ? pointNodesRef.current.get(moveKey) : undefined)
-  }, [moveKey])
-
-  useEffect(() => {
-    if (!gizmoTarget) return
-    const detach = () => {
-      cancelDrag()
-      pointGizmoRef.current?.detach()
-    }
-    gizmoTarget.addEventListener('removed', detach)
-    return () => gizmoTarget.removeEventListener('removed', detach)
-  }, [gizmoTarget, cancelDrag, pointGizmoRef])
-
-  const onGizmoDown = () => {
-    if (!transform.start()) return
-    suppressSelectBriefly()
-  }
-  const onGizmoChange = () => {
-    suppressSelectBriefly()
-    const current = scrubRef.current
-    if (!current?.canEdit() || !selectedKey) return
-    const {scrub} = current
-    const node = pointNodesRef.current.get(selectedKey)
-    if (!node) return
-    const p = node.position
-    scrub.capture(({set}) =>
-      set(
-        meta.props.points,
-        serializePathPoints(
-          withMovedPoint(entries, selectedKey, {x: p.x, y: p.y, z: p.z}),
-        ),
-      ),
+  const startHandleDrag = (side: Side) => (event: ThreeEvent<PointerEvent>) => {
+    if (
+      userEditing.readOnly ||
+      isSelectSuppressed() ||
+      event.button !== 0 ||
+      !selectedEntry ||
+      grabActive ||
+      scrubRef.current
+    )
+      return
+    event.stopPropagation()
+    setSelectedSide(side)
+    movePoint(
+      selectedEntry.key,
+      true,
+      {x: event.clientX, y: event.clientY},
+      side,
     )
   }
-  const onGizmoUp = () => {
-    suppressSelectBriefly()
-    transform.finish()
-  }
-
-  const handles = selectedEntry
-    ? effectiveHandles(entries, selectedIdx)
-    : undefined
-
-  // 手柄圆点按住直接拖:和 G 同一套模态抓取(鼠标起手,松手确认,
-  // Esc 取消);拖的是"手柄相对控制点的偏移",平面过手柄起点
-  const startHandleDrag =
-    (side: 'left' | 'right') => (event: ThreeEvent<PointerEvent>) => {
-      if (
-        userEditing.readOnly ||
-        isSelectSuppressed() ||
-        event.nativeEvent.button !== 0
-      )
-        return
-      event.stopPropagation()
-      if (!selectedEntry || !handles) return
-      const baseline = entries
-      const key = selectedEntry.key
-      const p = selectedEntry.position
-      const h = handles[side]
-      // 抓取平面/捕获位置是世界坐标:起点把局部手柄端点乘上路径变换,
-      // 写回时反算回局部再减控制点位置,得到局部偏移
-      startGrab({
-        startPos: pathRoot.localToWorld(
-          new Vector3(p.x + h.x, p.y + h.y, p.z + h.z),
-        ),
-        dragging: true,
-        initialPointer: {x: event.clientX, y: event.clientY},
-        capture: (scrub, worldPos) => {
-          suppressSelectBriefly()
-          const local = pathRoot.worldToLocal(worldPos.clone())
-          scrub.capture(({set}) =>
-            set(
-              meta.props.points,
-              serializePathPoints(
-                withDraggedHandle(baseline, key, side, {
-                  x: local.x - p.x,
-                  y: local.y - p.y,
-                  z: local.z - p.z,
-                }),
-              ),
-            ),
-          )
-        },
-      })
-    }
 
   // 线的拾取半径比控制点大，命中两者时优先操作控制点。
   const hitPoint = (event: ThreeEvent<MouseEvent>) => {
@@ -1002,12 +958,15 @@ export function CameraPath({
                   }}
                   position={[p.x + h.x, p.y + h.y, p.z + h.z]}
                   onPointerDown={startHandleDrag(side)}
+                  onClick={(event: ThreeEvent<MouseEvent>) =>
+                    event.stopPropagation()
+                  }
                   onContextMenu={handlePathContextMenu}
                   renderOrder={20}
                 >
                   <circleGeometry args={[0.5, 24]} />
                   <meshBasicMaterial
-                    color={color}
+                    color={selectedSide === side ? '#ffffff' : color}
                     toneMapped={false}
                     depthTest={false}
                     transparent
@@ -1018,26 +977,32 @@ export function CameraPath({
           </>
         )}
       </primitive>
-      {moveKey && !readOnly && !grabActive && gizmoTarget && (
-        <TransformControls
-          ref={(controls: any) => {
-            pointGizmoRef.current = controls
-            // 箭头本体登记为"仅编辑视角":镜头视角渲染时不入画。
-            // three 0.185 的 TransformControls 不是 Object3D,可视部分在 getHelper()
-            if (!controls) return
-            const root: Object3D =
-              typeof controls.getHelper === 'function'
-                ? controls.getHelper()
-                : controls
-            return registerEditorOnly(root)
-          }}
-          object={gizmoTarget}
-          mode="translate"
-          onMouseDown={onGizmoDown}
-          onObjectChange={onGizmoChange}
-          onMouseUp={onGizmoUp}
-        />
-      )}
+      {editing &&
+        !hidden &&
+        selectedEntry &&
+        gizmoMode !== 'select' &&
+        !readOnly &&
+        !grabActive && (
+          <TransformGizmo
+            mode={gizmoMode}
+            transform={transform}
+            pointer={pointer}
+            suppress={suppressSelectBriefly}
+            prepare={() => prepare(selectedEntry.key, gizmoMode, selectedSide)}
+            align={(pivot) => {
+              pathRoot.getWorldQuaternion(pivot.quaternion)
+              pivot.position.copy(
+                pathPivot(
+                  pathRoot.matrixWorld,
+                  selectedEntry.position,
+                  selectedSide && handles?.[selectedSide],
+                  gizmoMode,
+                  readSettings(canvas),
+                ),
+              )
+            }}
+          />
+        )}
     </>
   )
 }

@@ -1,6 +1,6 @@
 import {ModelTool, type ModelToolRequest} from './ModelTool'
-import {groupTools} from './operators'
-import {operationGroup} from './modifierTools'
+import {adjustment, groupTools, selectionActions, toolsFor} from './operators'
+import {modelActions} from './useSolidActions'
 import {primitiveKinds} from './primitiveModel'
 import {primitiveNames} from './primitiveLabels'
 import {useModifierInspection} from './ModifierInspection'
@@ -24,11 +24,8 @@ import {
 import {useProjectReadOnly, useProjectUserEditing} from '../projectUserEditing'
 import type {SolidController} from './commands'
 import {
-  addOpening,
   generator,
   modifyStack,
-  maxOpenings,
-  maxEffects,
   dimensions,
   animatedDimension,
   type Solid,
@@ -242,18 +239,20 @@ export function SolidInspector({
   })
   const withCut = (opening: Opening) =>
     wall(cuts.map((c) => (c.id === opening.id ? opening : c)))
-  const addCut = (window: boolean) => {
-    const next = addOpening(
-      size,
-      cuts,
-      window,
-      picking?.pinned ? picking.localX : undefined,
-      shape.effects,
-    )
-    void controller.change(wall([...cuts, next]), true).then((ok) => {
-      if (ok) setActive(next.id)
-    })
-  }
+  const label = (key: string) => t('pg.modeling.' + key)
+  const commands = readOnly
+    ? []
+    : modelActions(label, controller, faces, viewport, setTool, setActive)
+  const command = (id: string) => commands.find((action) => action.id === id)
+  const modes = selectionActions(label, faces)
+  const changeMode = (mode: string) =>
+    modes
+      .find(
+        (action) =>
+          action.id ===
+          (picking?.mode === mode ? 'object.exit' : 'select.' + mode),
+      )
+      ?.run()
   const apply = (next: Solid['shape']) =>
     controller.change({shape: next, size}, true)
   const reorder = (delta: 1 | -1) => {
@@ -270,16 +269,6 @@ export function SolidInspector({
         primitiveKinds.some((k) => k === e.op),
     )
   const generated = !!generator(shape) || !!primitive
-  const cannotAdd =
-    generated ||
-    readOnly ||
-    cuts.length >= maxOpenings ||
-    !!(
-      picking?.pinned &&
-      (picking.mode !== 'face' ||
-        picking.count !== 1 ||
-        (role !== undefined && role > 1))
-    )
   const actions: React.CSSProperties = {
     display: 'flex',
     gap: 5,
@@ -298,7 +287,7 @@ export function SolidInspector({
               borderColor:
                 picking?.mode === mode ? 'var(--theatre-accent)' : undefined,
             }}
-            onClick={() => faces.toggle(mode)}
+            onClick={() => changeMode(mode)}
           >
             {t('pg.modeling.' + mode)}
           </DetailPanelButton>
@@ -307,7 +296,7 @@ export function SolidInspector({
           type="button"
           disabled={readOnly}
           aria-pressed={picking?.mode === 'face'}
-          onClick={() => faces.toggle()}
+          onClick={() => changeMode('face')}
           style={{
             borderColor:
               picking?.mode === 'face' ? 'var(--theatre-accent)' : undefined,
@@ -318,11 +307,9 @@ export function SolidInspector({
             ? ' · ' + faceLabel
             : ''}
         </DetailPanelButton>
-        {picking?.mode === 'face' &&
-          picking.pinned &&
-          picking.count === 1 &&
+        {picking &&
+          toolsFor(picking).includes('P') &&
           role !== undefined &&
-          role < bevelStart &&
           picking.point &&
           picking.normal && (
             <DetailPanelButton
@@ -349,11 +336,8 @@ export function SolidInspector({
             type="button"
             data-tool-open={group}
             title={t('pg.modeling.dragModifier')}
-            disabled={readOnly || (shape.effects?.length ?? 0) >= maxEffects}
-            onClick={() => {
-              if (group !== 'surface') faces.stop()
-              setTool({group})
-            }}
+            disabled={!command('tools.' + group)}
+            onClick={command('tools.' + group)?.run}
           >
             {t('pg.modeling.recipeGroup.' + group)}
           </DetailPanelButton>
@@ -390,7 +374,7 @@ export function SolidInspector({
             disabled={readOnly}
             onClick={() => {
               faces.stop()
-              setTool({group: 'modify', edit: primitive})
+              setTool(adjustment(primitive))
             }}
           >
             {
@@ -449,15 +433,15 @@ export function SolidInspector({
           <div style={actions}>
             <DetailPanelButton
               type="button"
-              disabled={cannotAdd}
-              onClick={() => addCut(false)}
+              disabled={!command('opening.door')}
+              onClick={command('opening.door')?.run}
             >
               {t('pg.modeling.door')}
             </DetailPanelButton>
             <DetailPanelButton
               type="button"
-              disabled={cannotAdd}
-              onClick={() => addCut(true)}
+              disabled={!command('opening.window')}
+              onClick={command('opening.window')?.run}
             >
               {t('pg.modeling.window')}
             </DetailPanelButton>
@@ -596,9 +580,12 @@ export function SolidInspector({
         drag={(modifier) => {
           faces.stop()
           const step = shape.effects?.find((e) => e.id === modifier)
-          if (step?.kind === 'operation') {
-            const group = operationGroup(step.op)
-            if (group) setTool({group, edit: step})
+          if (
+            step?.kind === 'operation' ||
+            step?.kind === 'constraint' ||
+            step?.kind === 'facePaint'
+          ) {
+            setTool(adjustment(step))
           } else setDirect({modifier})
         }}
         revision={controller.revision()}

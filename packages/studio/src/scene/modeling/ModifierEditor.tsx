@@ -93,6 +93,7 @@ export function ModifierEditor({
   shape,
   size,
   initial,
+  initialPattern = 'mirror',
   disabled,
   save,
   close,
@@ -100,6 +101,7 @@ export function ModifierEditor({
   shape: Shape
   size: Dimensions
   initial?: Effect
+  initialPattern?: Pattern['kind']
   disabled: boolean
   save: (s: Shape) => Promise<boolean>
   close: () => void
@@ -107,7 +109,8 @@ export function ModifierEditor({
   const t = useT()
   const label = (key: string) => t('pg.modeling.' + key)
   const [draft, set] = useState<Effect>(
-    () => initial ?? {id: 'op1', enabled: true, ...defaults('mirror', size)},
+    () =>
+      initial ?? {id: 'op1', enabled: true, ...defaults(initialPattern, size)},
   )
   const next = initial
     ? {

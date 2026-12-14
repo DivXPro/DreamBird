@@ -11,6 +11,7 @@ import {
   validSize,
   fits,
   type Solid,
+  type Effect,
   type Dimensions,
 } from './document'
 import {InvalidGeometry, type GeometryRequest, type Packet} from './kernel'
@@ -34,7 +35,50 @@ function keyOf({modelingDocument, modelingParams}: Snapshot) {
   ])
 }
 
-export type Seed = Solid & {mesh: Packet}
+export type Seed = Solid & {mesh: Packet; authored?: boolean}
+type LastEdit =
+  | Effect
+  | {kind: 'base'; id: 'base'}
+  | {kind: 'opening'; id: string}
+
+// History replay, deletion, toggling and multi-step imports never become
+// adjustable by guessing at the tail of the current modifier stack.
+function authoredEdit(previous: Solid, next: Solid): LastEdit | undefined {
+  const {shape} = next
+  const before = previous.shape
+  const changed = <T extends {id: string; enabled: boolean}>(
+    items: T[],
+    old: T[],
+  ) => {
+    const prior = new Map(old.map((e) => [e.id, e]))
+    const edits = items.filter((e) => {
+      const was = prior.get(e.id)
+      return (
+        e.enabled &&
+        (!was ||
+          (was.enabled &&
+            was !== e &&
+            JSON.stringify(was) !== JSON.stringify(e)))
+      )
+    })
+    return edits.length === 1 ? edits[0] : undefined
+  }
+  const effect = changed(shape.effects ?? [], before.effects ?? [])
+  if (effect) return effect
+  if (shape.kind === 'box' && before.kind === 'box') {
+    const opening = changed(shape.openings ?? [], before.openings ?? [])
+    if (opening && !dimensions.some((k) => previous.size[k] !== next.size[k]))
+      return {kind: 'opening', id: opening.id}
+  }
+  if (
+    dimensions.some((k) => previous.size[k] !== next.size[k]) ||
+    shape.bevel !== before.bevel ||
+    (shape.kind === 'profile' &&
+      before.kind === 'profile' &&
+      JSON.stringify(shape.points) !== JSON.stringify(before.points))
+  )
+    return {kind: 'base', id: 'base'}
+}
 
 export function bindSolid(
   obj: ISheetObject<Snapshot>,
@@ -53,7 +97,7 @@ export function bindSolid(
   let baselineDocument = ''
   let generation = 0
   let committed: Seed | undefined
-  let lastEdit: {id: string; time: number; stamp: string} | undefined
+  let lastEdit: {edit: LastEdit; time: number; stamp: string} | undefined
   let preview = false
   let beforeInspection: State | undefined
   // A linked tool may move without changing this object's document. Lock the
@@ -170,6 +214,14 @@ export function bindSolid(
       key ===
         keyOf({modelingDocument: encode(seed.shape), modelingParams: seed.size})
     ) {
+      if (seed.authored) {
+        const edit: LastEdit = shape.effects?.[0] ?? {kind: 'base', id: 'base'}
+        lastEdit = {
+          edit,
+          time: obj.sheet.sequence.position,
+          stamp: resolvedStamp,
+        }
+      }
       ready(seed.mesh)
       seed = undefined
       return
@@ -388,25 +440,9 @@ export function bindSolid(
         committedMissing = !!links?.missing
         resolvedStamp = links?.stamp ?? ''
         rejectedStamp = undefined
-        // Record a single authored step, never infer an operation from the
-        // tail of a loaded, reordered or externally updated document.
-        const old = new Map(committed?.shape.effects?.map((e) => [e.id, e]))
-        const changed = agentGuard
-          ? []
-          : shape.effects?.filter((e) => {
-              const prior = old.get(e.id)
-              return (
-                e.enabled &&
-                prior !== e &&
-                (!prior ||
-                  (prior.enabled &&
-                    JSON.stringify(e) !== JSON.stringify(prior)))
-              )
-            })
-        lastEdit =
-          changed?.length === 1
-            ? {id: changed[0].id, time: at, stamp: resolvedStamp}
-            : undefined
+        const edit =
+          committed && !agentGuard && authoredEdit(committed, {shape, size})
+        lastEdit = edit ? {edit, time: at, stamp: resolvedStamp} : undefined
         committed = {mesh: packet, shape, size}
         beforeInspection = undefined
         previewSource = undefined
@@ -631,7 +667,7 @@ export function bindSolid(
       lastEdit.time === obj.sheet.sequence.position &&
       lastEdit.stamp === resolvedStamp &&
       isExact()
-        ? committed?.shape.effects?.find((e) => e.id === lastEdit?.id)
+        ? lastEdit.edit
         : undefined,
     change,
     inspect,

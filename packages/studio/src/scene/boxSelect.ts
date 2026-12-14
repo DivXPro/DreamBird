@@ -1,4 +1,5 @@
-import {isEditableTarget, isInsideStudioUi} from './undoShortcuts'
+import {isInsideStudioUi} from './undoShortcuts'
+import {viewportChord} from './viewportKeymap'
 
 export type BoxSelectRect = {
   left: number
@@ -50,6 +51,7 @@ export function bindBoxSelect(
   select: (rect: BoxSelectRect, mode: BoxSelectMode) => void,
   onRectChange: (rect: BoxSelectRect | null) => void,
   canStartDirect: (event: PointerEvent) => boolean = () => true,
+  transforming: () => boolean = () => false,
 ): () => void {
   const view = canvas.ownerDocument.defaultView!
   let pointerOverCanvas = canvas.matches(':hover')
@@ -79,6 +81,7 @@ export function bindBoxSelect(
     if (event.target === canvas) pointerOverCanvas = false
   }
   const onKeyDown = (event: KeyboardEvent) => {
+    if (transforming()) return
     if (event.code === 'Escape' && pending) {
       pending = null
       return
@@ -88,17 +91,16 @@ export function bindBoxSelect(
       finish()
       return
     }
+    const chord = viewportChord(event)
+    if (armed || active) {
+      if (chord && !event.ctrlKey && !event.code.startsWith('Shift'))
+        consume(event)
+      return
+    }
     if (
-      event.code !== 'KeyB' ||
+      chord !== 'B' ||
       event.repeat ||
-      event.defaultPrevented ||
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey ||
-      armed ||
-      active ||
       !pointerOverCanvas ||
-      isEditableTarget(event.target) ||
       isInsideStudioUi(event)
     ) {
       return
@@ -109,6 +111,7 @@ export function bindBoxSelect(
     canvas.style.cursor = 'crosshair'
   }
   const onPointerDown = (event: PointerEvent) => {
+    if (transforming()) return
     if (!active) suppressClickButton = null
     suppressContextMenu = false
     if (event.button !== 0) pending = null

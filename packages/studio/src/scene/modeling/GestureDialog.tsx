@@ -1,3 +1,4 @@
+import {setTransformStatus} from '../viewportSettings'
 import {editNumber} from '../viewportKeymap'
 import React, {useLayoutEffect, useRef, useState} from 'react'
 import {createPortal} from 'react-dom'
@@ -8,6 +9,8 @@ import {useT} from '@dreamerbird/studio/i18n'
 import {
   axes,
   solveGesture,
+  gestureBasis,
+  constrainGesture,
   unit,
   type Gesture,
   type GestureInput,
@@ -29,7 +32,7 @@ export function GestureDialog({
     axis: g.axis,
     digits: '',
     cursor: g.start,
-    snap: false,
+    snap: g.transform && g.settings.snap,
     fine: false,
     segments: 4,
   })
@@ -39,14 +42,29 @@ export function GestureDialog({
   closeRef.current = close
   const constrained = 'GRSK'.includes(tool)
   const label = t('pg.modeling.' + operator(tool).label)
-  const result = solveGesture(g, input)
+  const [result, setResult] = useState(() => solveGesture(g, input))
+  const local = input.local ?? g.settings.orientation === 'local'
+  const inverse = gestureBasis(g, input).clone().invert()
+  useLayoutEffect(() => {
+    if (!g.transform) return
+    const axis = input.plane
+      ? axes.filter((a) => a !== input.plane).join('')
+      : input.axis
+    setTransformStatus(g.canvas, {
+      mode: tool === 'G' ? 'translate' : tool === 'R' ? 'rotate' : 'scale',
+      axis: axis && axis + (local ? '′' : ''),
+      value: result.statusValue,
+      snap: input.snap,
+      fine: input.fine,
+    })
+  }, [g, tool, input, local, result.statusValue])
   const axis = input.axis
   const guides = axes
     .filter((a) => (input.plane ? a !== input.plane : a === axis))
     .map((a) => ({
       axis: a,
       guide: g.proj
-        .axisDrag(g.center, unit(a))
+        .axisDrag(g.center, unit(a).applyMatrix3(inverse))
         .tangent.normalize()
         .multiplyScalar(rect.width + rect.height),
     }))
@@ -76,7 +94,9 @@ export function GestureDialog({
       if (!current()) return cancel()
       inputRef.current = next
       set(next)
-      const {solid} = solveGesture(g, next)
+      const solved = solveGesture(g, next)
+      setResult(solved)
+      const {solid} = solved
       const invalid =
         (next.digits && !Number.isFinite(Number(next.digits))) ||
         (tool === 'P' && solid.shape === g.shape)
@@ -109,24 +129,20 @@ export function GestureDialog({
       e.preventDefault()
       adjust(-Math.sign(e.deltaY))
     }
+    const snapping = (ctrl: boolean) =>
+      (g.transform && g.settings.snap) !== ctrl
     function constrain(a: (typeof axes)[number], shift: boolean) {
-      const prev = inputRef.current
-      const toggle = tool === 'G' || tool === 'S'
-      const plane = shift && toggle
-      update({
-        ...prev,
-        axis: plane || (toggle && prev.axis === a) ? undefined : a,
-        plane: plane && prev.plane !== a ? a : undefined,
-        // Shift is part of this chord, not a precision modifier.
-        fine: plane ? false : prev.fine,
-      })
+      update(constrainGesture(g, inputRef.current, a, shift))
     }
     const key = (e: KeyboardEvent) => {
       if (
         e.isComposing ||
         e.metaKey ||
         e.altKey ||
-        (e.ctrlKey && e.key !== 'Control')
+        (e.ctrlKey &&
+          e.key !== 'Control' &&
+          e.key !== 'Shift' &&
+          !axes.some((a) => a === e.key.toUpperCase()))
       )
         return
       const prev = inputRef.current
@@ -147,9 +163,10 @@ export function GestureDialog({
       else if (fixed) return
       else if (name === 'ARROWUP' || name === 'ARROWDOWN')
         adjust(name === 'ARROWUP' ? 1 : -1)
-      else if (constraint && constrained) constrain(constraint, e.shiftKey)
-      else if (e.key === 'Control' || e.key === 'Shift')
-        update({...prev, snap: e.ctrlKey, fine: e.shiftKey})
+      else if (constraint && constrained) {
+        if (!e.repeat) constrain(constraint, e.shiftKey)
+      } else if (e.key === 'Control' || e.key === 'Shift')
+        update({...prev, snap: snapping(e.ctrlKey), fine: e.shiftKey})
       else {
         const digits = editNumber(prev.digits, e.key)
         if (digits !== undefined) update({...prev, digits})
@@ -157,7 +174,11 @@ export function GestureDialog({
     }
     const release = (e: KeyboardEvent) => {
       if (e.key === 'Control' || e.key === 'Shift')
-        update({...inputRef.current, snap: e.ctrlKey, fine: e.shiftKey})
+        update({
+          ...inputRef.current,
+          snap: snapping(e.ctrlKey),
+          fine: e.shiftKey,
+        })
     }
     const move = (e: PointerEvent) => {
       if (e.target !== el && !(e.target instanceof SVGElement)) return
@@ -166,7 +187,7 @@ export function GestureDialog({
       update({
         ...prev,
         cursor: new Vector2(e.clientX - rect.left, e.clientY - rect.top),
-        snap: e.ctrlKey,
+        snap: snapping(e.ctrlKey),
         fine: e.shiftKey,
       })
     }
@@ -207,6 +228,7 @@ export function GestureDialog({
     el.addEventListener('cancel', cancel)
     if (fixed || tool === 'K' || tool === 'L') update(inputRef.current)
     return () => {
+      if (g.transform) setTransformStatus(g.canvas, null)
       unsubscribe()
       session.dispose()
       view.removeEventListener('keydown', key, true)
@@ -284,6 +306,11 @@ export function GestureDialog({
           {input.plane && (
             <span data-plane={input.plane}>Shift+{input.plane}</span>
           )}
+          {g.transform && (axis || input.plane) && (
+            <span data-orientation={local ? 'local' : 'global'}>
+              {t(local ? 'pg.viewport.local' : 'pg.viewport.global')}
+            </span>
+          )}
           <output>{result.value}</output>
           {'BEI'.includes(tool) && (
             <>
@@ -311,8 +338,9 @@ export function GestureDialog({
           {input.snap && (
             <span>
               {t(
-                result.target
-                  ? 'pg.modeling.snapVertex'
+                g.transform
+                  ? 'pg.viewport.' +
+                      (tool === 'G' ? g.settings.snapTarget : 'increment')
                   : 'pg.modeling.snapGrid',
               )}
             </span>

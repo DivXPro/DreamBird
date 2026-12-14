@@ -10,22 +10,13 @@ import {useT} from '@dreamerbird/studio/i18n'
 import type {Viewport} from './DirectEdit'
 import type {SolidController} from './commands'
 import type {FaceSelection} from './selection'
-import {appendEffect} from './document'
+import {appendEffect, type Effect} from './document'
+import {surfaceTools as names} from './modifierTools'
 import {operationFromFields, recipes} from './recipes'
 import {referenceSelection} from './references'
 import {topologyOf} from './mesh'
 import {useToolPreview} from './useToolPreview'
 
-const names = [
-  'subsurf',
-  'decimate',
-  'remesh',
-  'unwrap',
-  'smooth',
-  'flat',
-  'mat',
-  'vcolor',
-]
 const ranges: Record<string, [number, number, number]> = {
   levels: [1, 4, 1],
   crease: [0, 180, 1],
@@ -48,11 +39,15 @@ export function SurfaceTools({
   viewport,
   controller,
   faces,
+  initialOp,
+  edit,
   close,
 }: {
   viewport: Viewport
   controller: SolidController
   faces: FaceSelection
+  initialOp?: (typeof names)[number]
+  edit?: Extract<Effect, {kind: 'operation' | 'facePaint'}>
   close: () => void
 }) {
   const t = useT()
@@ -67,6 +62,11 @@ export function SurfaceTools({
     time: controller.object.sheet.sequence.position,
   }))
   const [picked] = useState(() => {
+    if (edit) {
+      if (edit.kind !== 'facePaint') return
+      const {anchors, refs, parts} = edit
+      return {anchors, refs, parts}
+    }
     const pick = faces.read()
     if (pick?.mode !== 'face' || !pick.pinned || !pick.parts?.length)
       return undefined
@@ -76,11 +76,40 @@ export function SurfaceTools({
       parts: pick.parts.map((p) => p.length / 3),
     }
   })
-  const [index, setIndex] = useState(() =>
-    recipes.findIndex((r) => r.name === names[0]),
+  const [index, setIndex] = useState(() => {
+    const op =
+      edit?.kind === 'operation'
+        ? edit.op
+        : edit?.kind === 'facePaint'
+          ? edit.material
+            ? 'mat'
+            : 'vcolor'
+          : initialOp ?? names[0]
+    return recipes.findIndex((r) => r.name === op)
+  })
+  const [fields, setFields] = useState<Record<string, string>>(() =>
+    edit?.kind === 'operation'
+      ? Object.fromEntries(
+          Object.entries(edit.params).map(([key, value]) => [
+            key,
+            JSON.stringify(value),
+          ]),
+        )
+      : {...recipes[index].fields},
   )
-  const [fields, setFields] = useState(() => ({...recipes[index].fields}))
-  const [color, setColor] = useState('#808080')
+  const [color, setColor] = useState(() => {
+    const rgb = edit?.kind === 'facePaint' ? edit.color : edit?.params.color
+    return Array.isArray(rgb)
+      ? '#' +
+          rgb
+            .map((v) =>
+              Math.round(Number(v) * 255)
+                .toString(16)
+                .padStart(2, '0'),
+            )
+            .join('')
+      : '#808080'
+  })
   useSyncExternalStore(controller.subscribe, controller.read)
   const recipe = recipes[index]
   function update(i: number, values: Record<string, string>, hex: string) {
@@ -106,11 +135,16 @@ export function SurfaceTools({
                   ? {...values, color: `(${rgb.join(',')})`}
                   : values,
               )
-      preview(
-        effect
-          ? {...initial, shape: appendEffect(initial.shape, effect)}
-          : undefined,
-      )
+      if (!effect) return preview(undefined)
+      const shape = edit
+        ? {
+            ...initial.shape,
+            effects: initial.shape.effects?.map((e) =>
+              e.id === edit.id ? {...effect, id: e.id, enabled: e.enabled} : e,
+            ),
+          }
+        : appendEffect(initial.shape, effect)
+      preview({...initial, shape})
     } catch {
       preview(undefined)
     }
@@ -119,7 +153,8 @@ export function SurfaceTools({
     const el = dialog.current!
     el.showModal()
     faces.stop()
-    update(index, fields, color)
+    if (edit) preview(initial)
+    else update(index, fields, color)
     return () => {
       if (el.open) el.close()
       if (
@@ -175,6 +210,7 @@ export function SurfaceTools({
           aria-label={t('pg.modeling.recipeGroup.surface')}
           style={field}
           value={recipe.name}
+          disabled={!!edit}
           onChange={(e) => {
             const i = recipes.findIndex((r) => r.name === e.target.value)
             update(i, {...recipes[i].fields}, color)

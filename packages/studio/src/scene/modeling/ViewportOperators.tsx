@@ -1,10 +1,5 @@
 import {grabInProgress} from '../modalGrab'
-import React, {
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react'
+import React, {useLayoutEffect, useRef, useState} from 'react'
 import {
   MagnifyingGlass,
   Plus,
@@ -24,29 +19,17 @@ import {
 } from '@phosphor-icons/react'
 import {useT} from '@dreamerbird/studio/i18n'
 import {viewportChord} from '../viewportKeymap'
-import {
-  operator,
-  toolsFor,
-  groupTools,
-  creationTools,
-  type CreationTool,
-} from './operators'
-import {primitiveLabels} from './primitiveLabels'
-import {ModelTool, type ModelToolRequest} from './ModelTool'
-import {selectMode, type SolidTools} from './useSolidTools'
-import {deformTools, solidTools} from './viewportControls'
-import {operationGroup, quickKinds} from './modifierTools'
-import {maxEffects, type Effect} from './document'
-import {ModifierEditor} from './ModifierEditor'
-import type {SolidController} from './commands'
+import {creationActions, type Action, type Create} from './operators'
+import {primitiveLabels, primitiveNames} from './primitiveLabels'
+import {ModelTool} from './ModelTool'
+import type {SolidTools} from './useSolidTools'
+import {useSolidActions} from './useSolidActions'
 
-type Action = {id: string; label: string; chord?: string; run: () => void}
 type Menu = {
   kind: 'search' | 'context' | 'edges' | 'add'
   x?: number
   y?: number
 }
-const idle = () => () => {}
 const icons: Record<string, typeof Cube> = {
   'object.edit': CubeFocus,
   'object.exit': Cube,
@@ -68,112 +51,31 @@ export function ViewportOperators({
 }: {
   tools?: SolidTools
   canvas: {current: HTMLCanvasElement | null}
-  create: (kind: CreationTool) => void
+  create: Create
 }) {
   const t = useT()
   const label = (key: string) => t('pg.modeling.' + key)
   const [menu, open] = useState<Menu>()
   const [shelf, toggle] = useState(false)
-  const [request, setTool] = useState<ModelToolRequest>()
-  const [adjust, setAdjust] = useState<Effect>()
-  const faces = tools?.faces
-  const pinned = useSyncExternalStore(faces?.subscribe ?? idle, () =>
-    faces?.read()?.pinned ? faces.read() : null,
-  )
-  const controller = tools?.controller
-  const revision = useSyncExternalStore(
-    controller?.subscribe ?? idle,
-    () => controller?.revision(),
-  )
-  // Saving and history replay detach the editable binding. Never resurrect a
-  // dialog with its previous draft when that binding becomes ready again.
-  useLayoutEffect(() => {
-    if (!controller) {
-      setTool(undefined)
-      setAdjust(undefined)
-    }
-  }, [controller])
+  const {actions} = useSolidActions(tools)
+  const request = tools?.request
   const viewport = tools?.viewport
-  const mode = tools?.mode
-  const commands: Action[] = []
   const close = () => open(undefined)
   const add = () => open({kind: 'add'})
   const search = () => open({kind: 'search'})
-  const suspended = !!(tools?.gesture || tools?.inspecting || request || adjust)
-  const editing = !!mode
-  if (!editing) {
-    const labels = {
-      box: label('add'),
-      primitive: primitiveLabels().title,
-      sketch: label('draw'),
-    }
-    for (const kind of creationTools)
-      commands.push({
-        id: 'add.' + kind,
-        label: labels[kind],
-        run: () => create(kind),
-      })
-  }
-  if (tools && faces && controller && !suspended) {
-    commands.push({
-      id: editing ? 'object.exit' : 'object.edit',
-      label: label(editing ? 'objectMode' : 'editMode'),
-      chord: 'Tab',
-      run: () => (editing ? faces.stop() : selectMode(faces, 'face')),
-    })
-    const last = controller.lastEdit()
-    const group =
-      last?.kind === 'operation' && viewport
-        ? operationGroup(last.op)
-        : undefined
-    if (last && (group || quickKinds.includes(last.kind)))
-      commands.push({
-        id: 'operator.adjust',
-        label: label('adjustLast'),
-        chord: 'F9',
-        run: () => {
-          if (controller.lastEdit() !== last) return
-          faces.stop()
-          if (group && last.kind === 'operation') setTool({group, edit: last})
-          else setAdjust(last)
-        },
-      })
-    const room = (controller.read().shape.effects?.length ?? 0) < maxEffects
-    for (const tool of toolsFor(pinned ?? faces.read())) {
-      if (!room && tool !== 'P') continue
-      const item = operator(tool)
-      commands.push({
-        ...item,
-        label: label(item.label),
-        run: () => tools.start(tool),
-      })
-    }
-    if (viewport && room) {
-      const show = (tool: ModelToolRequest) => {
-        if (!controller.isExact()) return
-        if (tool.group !== 'surface') faces.stop()
-        setTool(tool)
-      }
-      for (const group of groupTools) {
-        commands.push({
-          id: 'tools.' + group,
-          label: label('recipeGroup.' + group),
-          run: () => show({group}),
-        })
-      }
-      for (const op of [...solidTools, ...deformTools]) {
-        commands.push({
-          id: 'mesh.' + op,
-          label: label(op),
-          run: () =>
-            show({
-              group: solidTools.includes(op) ? 'modify' : 'deform',
-              initialOp: op,
-            }),
-        })
-      }
-    }
-  }
+  const suspended = !!(tools?.gesture || tools?.inspecting || request)
+  const editing = !!tools?.mode
+  const commands = editing
+    ? actions
+    : [
+        ...creationActions(
+          label,
+          primitiveLabels().title,
+          primitiveNames(),
+          create,
+        ),
+        ...actions,
+      ]
   useLayoutEffect(() => {
     if (suspended || menu) return
     const el = canvas.current
@@ -192,7 +94,7 @@ export function ViewportOperators({
       )
         return
       // Tab / Escape / digit selection have their own focus-aware mode handler.
-      if (chord === 'Tab') return
+      if (chord === 'Tab' || ['1', '2', '3'].includes(chord)) return
       const action = commands.find((c) => c.chord === chord)
       const run =
         chord === 'F3'
@@ -233,16 +135,7 @@ export function ViewportOperators({
         faces={tools.faces}
         controller={tools.controller}
         viewport={viewport}
-        close={() => setTool(undefined)}
-      />
-    )
-  if (adjust && controller && revision)
-    return (
-      <AdjustLast
-        controller={controller}
-        initial={adjust}
-        revision={revision}
-        close={() => setAdjust(undefined)}
+        close={() => tools.open()}
       />
     )
   if (suspended) return null
@@ -452,68 +345,6 @@ function Palette({
           )}
         </div>
       </div>
-    </dialog>
-  )
-}
-
-function AdjustLast({
-  controller,
-  initial,
-  revision,
-  close,
-}: {
-  controller: SolidController
-  initial: Effect
-  revision: string
-  close: () => void
-}) {
-  const t = useT()
-  const ref = useRef<HTMLDialogElement>(null)
-  const [source] = useState(() => ({...controller.read(), revision}))
-  useLayoutEffect(() => {
-    const el = ref.current!
-    el.showModal()
-    return () => el.close()
-  }, [])
-  return (
-    <dialog
-      className="cs-operator-menu cs-operator-adjust"
-      ref={ref}
-      data-adjust-last={initial.id}
-      aria-label={t('pg.modeling.adjustLast')}
-      onCancel={(e) => {
-        e.preventDefault()
-        close()
-      }}
-      onKeyDown={(e) => {
-        e.stopPropagation()
-        if (e.key === 'Escape') {
-          e.preventDefault()
-          close()
-        }
-      }}
-      onContextMenu={(e) => {
-        e.preventDefault()
-        close()
-      }}
-    >
-      <strong>{t('pg.modeling.adjustLast')}</strong>
-      <ModifierEditor
-        initial={initial}
-        shape={source.shape}
-        size={source.size}
-        disabled={source.revision !== revision}
-        save={(shape) =>
-          controller.lastEdit() === initial
-            ? controller.change(
-                {shape, size: source.size},
-                true,
-                source.revision,
-              )
-            : Promise.resolve(false)
-        }
-        close={close}
-      />
     </dialog>
   )
 }

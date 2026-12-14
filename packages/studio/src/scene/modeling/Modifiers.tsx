@@ -1,14 +1,13 @@
+import {meshReferences, applyMeshStep, type MeshStep} from './meshStep'
 import {operationGroup, quickKinds} from './modifierTools'
+import {hasRoom, operator, toolsFor} from './operators'
 import {BooleanPick, BooleanPreview} from './BooleanPick'
-import {topologyOf} from './mesh'
-import {semanticSelection} from './semantics'
 import {ConstraintTools} from './ConstraintTools'
 import {GeometryTools, type RecipeAsset} from './GeometryTools'
 import {operationCode, presetFields, recipes} from './recipes'
 import {StudioRecipe} from './StudioRecipe'
 import type {SolidController} from './commands'
 import {ModifierEditor} from './ModifierEditor'
-import {referenceSelection} from './references'
 import React, {useState} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
 import {DetailPanelButton as Button} from '../../runtime'
@@ -22,6 +21,7 @@ import {
   stackConflict,
   validLength,
   type BooleanOp,
+  type Effect,
   type Shape,
   type Dimensions,
 } from './document'
@@ -80,9 +80,16 @@ export function TopologyEdit({
     </div>
   )
   if (!picking.pinned || !picking.anchors) return hint
-  const anchors = picking.anchors
+  const submit = (step: MeshStep) => {
+    const refs = meshReferences(viewport.mesh, picking, step.tool)
+    void apply(applyMeshStep(shape, picking, refs, step))
+  }
   const parts = picking.parts ?? []
-  const disabled = readOnly || (shape.effects?.length ?? 0) >= maxEffects
+  const disabled = readOnly || !hasRoom(shape)
+  const available = toolsFor(picking, false, !disabled)
+  const command = (tool: (typeof available)[number]) => ({
+    'data-model-command': operator(tool).id,
+  })
   const single = picking.count === 1
   const measure = (
     label: string,
@@ -115,9 +122,10 @@ export function TopologyEdit({
           </div>
           <div style={row}>
             <Button
+              {...command('E')}
               type="button"
               disabled={
-                disabled ||
+                !available.includes('E') ||
                 parts.length > 64 ||
                 ![inset, depth].every(
                   (v) =>
@@ -126,26 +134,7 @@ export function TopologyEdit({
                 Number(inset) + Number(depth) === 0
               }
               onClick={() =>
-                void apply(
-                  appendEffect(shape, {
-                    kind: 'faceDetail',
-                    ...(single
-                      ? semanticSelection(
-                          viewport.mesh,
-                          parts.flat(),
-                          picking.role,
-                        )
-                      : referenceSelection(
-                          topologyOf(viewport.mesh.geometry),
-                          parts.flat(),
-                        )),
-                    ...(single
-                      ? {}
-                      : {parts: parts.map((part) => part.length / 3)}),
-                    inset: Number(inset),
-                    depth: Number(depth),
-                  }),
-                )
+                submit({tool: 'E', inset: Number(inset), depth: Number(depth)})
               }
             >
               {t('pg.modeling.faceDetail')}
@@ -157,17 +146,12 @@ export function TopologyEdit({
         <div style={row}>
           {measure('thickness', thickness, setThickness)}
           <Button
+            {...command('H')}
             type="button"
-            disabled={disabled || !validLength(Number(thickness))}
-            onClick={() =>
-              void apply(
-                appendEffect(shape, {
-                  kind: 'shell',
-                  ...semanticSelection(viewport.mesh, anchors, picking.role),
-                  thickness: Number(thickness),
-                }),
-              )
+            disabled={
+              !available.includes('H') || !validLength(Number(thickness))
             }
+            onClick={() => submit({tool: 'H', thickness: Number(thickness)})}
           >
             {t('pg.modeling.shell')}
           </Button>
@@ -191,9 +175,10 @@ export function TopologyEdit({
             />
           </label>
           <Button
+            {...command('B')}
             type="button"
             disabled={
-              disabled ||
+              !available.includes('B') ||
               parts.length < 1 ||
               parts.length > 64 ||
               !validLength(Number(radius)) ||
@@ -202,17 +187,11 @@ export function TopologyEdit({
               Number(segments) > 16
             }
             onClick={() =>
-              void apply(
-                appendEffect(shape, {
-                  kind: 'fillet',
-                  ...referenceSelection(
-                    topologyOf(viewport.mesh.geometry),
-                    parts.flat(),
-                  ),
-                  radius: Number(radius),
-                  segments: Number(segments),
-                }),
-              )
+              submit({
+                tool: 'B',
+                radius: Number(radius),
+                segments: Number(segments),
+              })
             }
           >
             {t('pg.modeling.fillet')}
@@ -223,22 +202,14 @@ export function TopologyEdit({
         <div style={row}>
           {measure('edgeWidth', width, setWidth)}
           <Button
+            {...command('V')}
             type="button"
             disabled={
-              disabled || parts.length > 64 || !validLength(Number(width))
+              !available.includes('V') ||
+              parts.length > 64 ||
+              !validLength(Number(width))
             }
-            onClick={() =>
-              void apply(
-                appendEffect(shape, {
-                  kind: single ? 'edgeBevel' : 'bevelEdges',
-                  ...referenceSelection(
-                    topologyOf(viewport.mesh.geometry),
-                    parts.flat(),
-                  ),
-                  width: Number(width),
-                }),
-              )
-            }
+            onClick={() => submit({tool: 'V', width: Number(width)})}
           >
             {t(single ? 'pg.modeling.edgeBevel' : 'pg.modeling.bevelEdges')}
           </Button>
@@ -262,20 +233,13 @@ export function TopologyEdit({
             %
           </label>
           <Button
+            {...command('L')}
             type="button"
-            disabled={disabled || !(Number(ratio) >= 1 && Number(ratio) <= 99)}
-            onClick={() =>
-              void apply(
-                appendEffect(shape, {
-                  kind: 'loopCut',
-                  ...referenceSelection(
-                    topologyOf(viewport.mesh.geometry),
-                    anchors,
-                  ),
-                  ratio: Number(ratio) / 100,
-                }),
-              )
+            disabled={
+              !available.includes('L') ||
+              !(Number(ratio) >= 1 && Number(ratio) <= 99)
             }
+            onClick={() => submit({tool: 'L', ratio: Number(ratio) / 100})}
           >
             {t('pg.modeling.loopCut')}
           </Button>
@@ -284,19 +248,10 @@ export function TopologyEdit({
       {parts.length === 2 && picking.mode === 'vertex' && (
         <div style={row}>
           <Button
+            {...command('J')}
             type="button"
-            disabled={disabled}
-            onClick={() =>
-              void apply(
-                appendEffect(shape, {
-                  kind: 'weld',
-                  ...referenceSelection(
-                    topologyOf(viewport.mesh.geometry),
-                    anchors,
-                  ),
-                }),
-              )
-            }
+            disabled={!available.includes('J')}
+            onClick={() => submit({tool: 'J'})}
           >
             {t('pg.modeling.weld')}
           </Button>
@@ -305,20 +260,10 @@ export function TopologyEdit({
       {parts.length === 2 && picking.mode === 'face' && (
         <div style={row}>
           <Button
+            {...command('F')}
             type="button"
-            disabled={disabled}
-            onClick={() =>
-              void apply(
-                appendEffect(shape, {
-                  kind: 'bridge',
-                  ...referenceSelection(
-                    topologyOf(viewport.mesh.geometry),
-                    parts.flat(),
-                  ),
-                  firstSize: parts[0].length / 3,
-                }),
-              )
-            }
+            disabled={!available.includes('F')}
+            onClick={() => submit({tool: 'F'})}
           >
             {t('pg.modeling.bridge')}
           </Button>
@@ -345,42 +290,23 @@ export function TopologyEdit({
       </div>
       <div style={row}>
         <Button
+          {...command('G')}
           type="button"
           disabled={
-            disabled ||
+            !available.includes('G') ||
             !delta.every((v) => v.trim() && Number.isFinite(Number(v))) ||
             !delta.some(Number)
           }
-          onClick={() =>
-            void apply(
-              appendEffect(shape, {
-                kind: 'move',
-                ...referenceSelection(
-                  topologyOf(viewport.mesh.geometry),
-                  anchors,
-                ),
-                delta: delta.map(Number),
-              }),
-            )
-          }
+          onClick={() => submit({tool: 'G', delta: delta.map(Number)})}
         >
           {t('pg.modeling.translate')}
         </Button>
         {single && picking.mode === 'edge' && (
           <Button
+            {...command('T')}
             type="button"
-            disabled={disabled}
-            onClick={() =>
-              void apply(
-                appendEffect(shape, {
-                  kind: 'split',
-                  ...referenceSelection(
-                    topologyOf(viewport.mesh.geometry),
-                    anchors,
-                  ),
-                }),
-              )
-            }
+            disabled={!available.includes('T')}
+            onClick={() => submit({tool: 'T'})}
           >
             {t('pg.modeling.split')}
           </Button>
@@ -421,33 +347,12 @@ export function Modifiers({
   const close = () => setEditor(undefined)
   const editing = shape.effects?.find((e) => e.id === editor)
   const t = useT()
-  const [booleanPreview, setBooleanPreview] =
-    useState<ReturnType<Viewport['operands']>[number]>()
-  const [linked, setLinked] = useState(false)
-  const [operation, setOperation] = useState<BooleanOp>('difference')
-  const [source, setSource] = useState('')
-  const [tools, setTools] = useState(viewport.operands)
   const [error, setError] = useState(false)
   const stack = modifierStack(shape)
-  const refresh = () => setTools(viewport.operands())
   const run = async (next?: Shape) => {
     setError(false)
     if (!next) setError(true)
     else if (await apply(next)) close()
-  }
-  const start = () => {
-    const tool = viewport.operands().find((b) => b.key === source)
-    const triangles = tool && snapshot(viewport.mesh, tool.mesh)
-    void run(
-      triangles
-        ? appendEffect(shape, {
-            kind: 'boolean',
-            operation,
-            triangles,
-            ...(linked ? {source: tool?.id} : {}),
-          })
-        : undefined,
-    )
   }
   return (
     <>
@@ -484,57 +389,19 @@ export function Modifiers({
       {editing?.kind === 'recipe' ||
       editing?.kind === 'operation' ||
       editor === 'recipe' ? (
-        <div style={{padding: 8}}>
-          {(editing?.kind === 'recipe' ? editing.asset : draft?.asset) && (
-            <small>
-              {t('pg.modeling.recipeImport')} ·{' '}
-              {(editing?.kind === 'recipe'
-                ? editing.asset
-                : draft?.asset
-              )?.format.toUpperCase()}
-            </small>
-          )}
-          <StudioRecipe
-            key={editor + (draft?.asset ? 'asset' : '')}
-            initial={editing?.kind === 'recipe' ? editing.code : undefined}
-            initialOperation={
-              editing?.kind === 'operation' ? editing : undefined
-            }
-            cancel={close}
-            disabled={readOnly}
-            apply={(value) => {
-              if (readOnly) return
-              const asset =
-                editing?.kind === 'recipe' ? editing.asset : draft?.asset
-              const updated = asset
-                ? {
-                    kind: 'recipe' as const,
-                    asset,
-                    code:
-                      value.kind === 'operation'
-                        ? operationCode(value)
-                        : value.code,
-                  }
-                : value
-              void run(
-                editing?.kind === 'recipe' || editing?.kind === 'operation'
-                  ? {
-                      ...shape,
-                      effects: shape.effects?.map((e) =>
-                        e.id === editing.id
-                          ? {
-                              ...updated,
-                              id: editing.id,
-                              enabled: editing.enabled,
-                            }
-                          : e,
-                      ),
-                    }
-                  : appendEffect(shape, updated),
-              )
-            }}
-          />
-        </div>
+        <RecipeEditor
+          key={editor + (draft?.asset ? 'asset' : '')}
+          shape={shape}
+          editing={
+            editing?.kind === 'operation' || editing?.kind === 'recipe'
+              ? editing
+              : undefined
+          }
+          asset={editing?.kind === 'recipe' ? editing.asset : draft?.asset}
+          readOnly={readOnly}
+          run={run}
+          close={close}
+        />
       ) : (
         (editing || editor === 'new') && (
           <ModifierEditor
@@ -548,104 +415,13 @@ export function Modifiers({
           />
         )
       )}
-      {booleanPreview && (
-        <BooleanPreview
-          viewport={viewport}
-          controller={controller}
-          operand={booleanPreview}
-          operation={operation}
-          linked={linked}
-          close={() => setBooleanPreview(undefined)}
-        />
-      )}
-      <details onToggle={refresh} style={{padding: '6px 0'}}>
-        <summary
-          style={{
-            cursor: 'pointer',
-            display: 'list-item',
-            listStylePosition: 'inside',
-            padding: '6px 8px',
-            background: 'var(--theatre-ui-hover,#343637)',
-          }}
-        >
-          {t('pg.modeling.boolean')}
-        </summary>
-        <div style={row}>
-          <select
-            style={field}
-            disabled={readOnly}
-            aria-label={t('pg.modeling.operand')}
-            value={source}
-            onFocus={refresh}
-            onChange={(e) => setSource(e.target.value)}
-          >
-            <option value="">{t('pg.modeling.operand')}</option>
-            {tools.map((b) => (
-              <option key={b.key} value={b.key}>
-                {b.key}
-              </option>
-            ))}
-          </select>
-        </div>
-        <BooleanPick
-          viewport={viewport}
-          disabled={readOnly}
-          onPick={(item) => {
-            refresh()
-            setSource(item.key)
-            setBooleanPreview(item)
-          }}
-        />
-        <div style={row}>
-          <select
-            disabled={readOnly}
-            style={field}
-            aria-label={t('pg.modeling.boolean')}
-            value={operation}
-            onChange={(e) => setOperation(e.target.value as BooleanOp)}
-          >
-            {booleanOps.map((op) => (
-              <option key={op} value={op}>
-                {t('pg.modeling.' + op)}
-              </option>
-            ))}
-          </select>
-          <Button
-            type="button"
-            disabled={
-              readOnly || !source || (shape.effects?.length ?? 0) >= maxEffects
-            }
-            onClick={() =>
-              setBooleanPreview(
-                viewport.operands().find((item) => item.key === source),
-              )
-            }
-          >
-            {t('pg.modeling.previewStep')}
-          </Button>
-          <Button
-            type="button"
-            disabled={
-              readOnly || !source || (shape.effects?.length ?? 0) >= maxEffects
-            }
-            onClick={start}
-          >
-            {t('pg.modeling.apply')}
-          </Button>
-        </div>
-        <label style={row}>
-          <input
-            type="checkbox"
-            checked={linked}
-            disabled={readOnly}
-            onChange={(e) => setLinked(e.target.checked)}
-          />
-          {t('pg.modeling.live')}
-        </label>
-        <div style={{...row, opacity: 0.75, lineHeight: 1.4}}>
-          {t(linked ? 'pg.modeling.liveHint' : 'pg.modeling.snapshot')}
-        </div>
-      </details>
+      <BooleanTools
+        controller={controller}
+        viewport={viewport}
+        shape={shape}
+        readOnly={readOnly}
+        run={run}
+      />
       {stack.length > 0 && (
         <div style={{paddingBlock: 4}}>
           <strong style={row}>
@@ -762,6 +538,8 @@ export function Modifiers({
                   </button>
                 )}
                 {(quickKinds.includes(m.kind) ||
+                  m.kind === 'constraint' ||
+                  m.kind === 'facePaint' ||
                   m.kind === 'recipe' ||
                   m.kind === 'operation') && (
                   <button
@@ -769,9 +547,15 @@ export function Modifiers({
                     style={{...field, flex: '0 0 26px'}}
                     aria-label={t('pg.modeling.parameters') + ' ' + label}
                     title={t('pg.modeling.parameters')}
-                    disabled={readOnly}
+                    disabled={
+                      readOnly ||
+                      (!m.enabled &&
+                        (m.kind === 'constraint' || m.kind === 'facePaint'))
+                    }
                     onClick={() =>
-                      setEditor(editor === m.id ? undefined : m.id)
+                      m.kind === 'constraint' || m.kind === 'facePaint'
+                        ? drag(m.id)
+                        : setEditor(editor === m.id ? undefined : m.id)
                     }
                   >
                     ✎
@@ -856,5 +640,216 @@ export function Modifiers({
         </div>
       )}
     </>
+  )
+}
+
+export function BooleanTools({
+  controller,
+  viewport,
+  shape,
+  readOnly,
+  run,
+  initialOp,
+  modal,
+}: Omit<Props, 'apply'> & {
+  controller: SolidController
+  initialOp?: BooleanOp
+  modal?: boolean
+  run: (shape?: Shape) => void
+}) {
+  const t = useT()
+  const [booleanPreview, setBooleanPreview] =
+    useState<ReturnType<Viewport['operands']>[number]>()
+  const [linked, setLinked] = useState(false)
+  const [operation, setOperation] = useState<BooleanOp>(
+    initialOp ?? 'difference',
+  )
+  const [source, setSource] = useState('')
+  const [tools, setTools] = useState(viewport.operands)
+  const refresh = () => setTools(viewport.operands())
+  const start = () => {
+    const tool = viewport.operands().find((b) => b.key === source)
+    const triangles = tool && snapshot(viewport.mesh, tool.mesh)
+    void run(
+      triangles
+        ? appendEffect(shape, {
+            kind: 'boolean',
+            operation,
+            triangles,
+            ...(linked ? {source: tool?.id} : {}),
+          })
+        : undefined,
+    )
+  }
+  return (
+    <>
+      {booleanPreview && (
+        <BooleanPreview
+          viewport={viewport}
+          controller={controller}
+          operand={booleanPreview}
+          operation={operation}
+          linked={linked}
+          close={() => setBooleanPreview(undefined)}
+        />
+      )}
+      <details
+        data-boolean-tools
+        open={modal || undefined}
+        onToggle={refresh}
+        style={{padding: '6px 0'}}
+      >
+        <summary
+          style={{
+            cursor: 'pointer',
+            display: 'list-item',
+            listStylePosition: 'inside',
+            padding: '6px 8px',
+            background: 'var(--theatre-ui-hover,#343637)',
+          }}
+        >
+          {t('pg.modeling.boolean')}
+        </summary>
+        <div style={row}>
+          <select
+            style={field}
+            disabled={readOnly}
+            aria-label={t('pg.modeling.operand')}
+            value={source}
+            onFocus={refresh}
+            onChange={(e) => setSource(e.target.value)}
+          >
+            <option value="">{t('pg.modeling.operand')}</option>
+            {tools.map((b) => (
+              <option key={b.key} value={b.key}>
+                {b.key}
+              </option>
+            ))}
+          </select>
+        </div>
+        {!modal && (
+          <BooleanPick
+            viewport={viewport}
+            disabled={readOnly}
+            onPick={(item) => {
+              refresh()
+              setSource(item.key)
+              setBooleanPreview(item)
+            }}
+          />
+        )}
+        <div style={row}>
+          <select
+            disabled={readOnly}
+            style={field}
+            aria-label={t('pg.modeling.boolean')}
+            value={operation}
+            onChange={(e) => setOperation(e.target.value as BooleanOp)}
+          >
+            {booleanOps.map((op) => (
+              <option key={op} value={op}>
+                {t('pg.modeling.' + op)}
+              </option>
+            ))}
+          </select>
+          <Button
+            type="button"
+            disabled={
+              readOnly || !source || (shape.effects?.length ?? 0) >= maxEffects
+            }
+            onClick={() =>
+              setBooleanPreview(
+                viewport.operands().find((item) => item.key === source),
+              )
+            }
+          >
+            {t('pg.modeling.previewStep')}
+          </Button>
+          <Button
+            type="button"
+            disabled={
+              readOnly || !source || (shape.effects?.length ?? 0) >= maxEffects
+            }
+            onClick={start}
+          >
+            {t('pg.modeling.apply')}
+          </Button>
+        </div>
+        <label style={row}>
+          <input
+            type="checkbox"
+            checked={linked}
+            disabled={readOnly}
+            onChange={(e) => setLinked(e.target.checked)}
+          />
+          {t('pg.modeling.live')}
+        </label>
+        <div style={{...row, opacity: 0.75, lineHeight: 1.4}}>
+          {t(linked ? 'pg.modeling.liveHint' : 'pg.modeling.snapshot')}
+        </div>
+      </details>
+    </>
+  )
+}
+
+export function RecipeEditor({
+  shape,
+  editing,
+  asset,
+  readOnly,
+  run,
+  close,
+}: {
+  shape: Shape
+  editing?: Extract<Effect, {kind: 'recipe' | 'operation'}>
+  asset?: RecipeAsset
+  readOnly: boolean
+  run: (shape: Shape) => void
+  close: () => void
+}) {
+  const t = useT()
+  return (
+    <div style={{padding: 8}}>
+      {asset && (
+        <small>
+          {t('pg.modeling.recipeImport')} · {asset.format.toUpperCase()}
+        </small>
+      )}
+      <StudioRecipe
+        initial={editing?.kind === 'recipe' ? editing.code : undefined}
+        initialOperation={editing?.kind === 'operation' ? editing : undefined}
+        cancel={close}
+        disabled={readOnly}
+        apply={(value) => {
+          if (readOnly) return
+          const updated = asset
+            ? {
+                kind: 'recipe' as const,
+                asset,
+                code:
+                  value.kind === 'operation'
+                    ? operationCode(value)
+                    : value.code,
+              }
+            : value
+          void run(
+            editing?.kind === 'recipe' || editing?.kind === 'operation'
+              ? {
+                  ...shape,
+                  effects: shape.effects?.map((e) =>
+                    e.id === editing.id
+                      ? {
+                          ...updated,
+                          id: editing.id,
+                          enabled: editing.enabled,
+                        }
+                      : e,
+                  ),
+                }
+              : appendEffect(shape, updated),
+          )
+        }}
+      />
+    </div>
   )
 }

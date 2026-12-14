@@ -1,6 +1,6 @@
 /**
  * 工作台顶部工具条:变换、添加、渲染和输出操作。
- *   [选择|移动|旋转|缩放] 变换模式(互斥单选,和 W/G/R/S 快捷键、对象
+ *   [选择|移动|旋转|缩放] 变换模式(互斥单选,和 W 快捷键、对象
  *     右键菜单共用 useGizmoMode 的 state;选择模式下只点选不挂手柄;
  *     无选中对象时也可先设好模式)
  *   [添加模型|添加路径|添加相机|添加锚点] 各弹各的框体
@@ -11,7 +11,7 @@
  *
  * 图标使用 Phosphor，样式见 styles/chrome.css。
  */
-import React, {useEffect, useRef, useState, useSyncExternalStore} from 'react'
+import React, {useEffect, useRef, useState} from 'react'
 import {
   ArrowClockwise,
   ArrowsOut,
@@ -38,13 +38,10 @@ import {
   SignOut,
 } from '@phosphor-icons/react'
 import {useT} from '@dreamerbird/studio/i18n'
-import {primitiveLabels} from './modeling/primitiveLabels'
-import {operator, toolsFor, type Tool} from './modeling/operators'
-import {
-  selectionModes,
-  selectMode,
-  type SolidTools,
-} from './modeling/useSolidTools'
+import {primitiveLabels, primitiveNames} from './modeling/primitiveLabels'
+import {creationActions, selectionModes} from './modeling/operators'
+import type {SolidTools} from './modeling/useSolidTools'
+import {useSolidActions} from './modeling/useSolidActions'
 import type {GizmoMode} from './PlacementManager'
 import type {ViewportRenderMode} from './mangaViewport'
 import {
@@ -125,19 +122,20 @@ const selectionIcons = {vertex: DotOutline, edge: LineSegment, face: Square}
 
 function SolidModeButtons({tools}: {tools: SolidTools}) {
   const t = useT()
-  const {faces, mode} = tools
-  const pinned = useSyncExternalStore(faces.subscribe, () =>
-    faces.read()?.pinned ? faces.read() : null,
+  const {mode} = tools
+  const {actions, count} = useSolidActions(tools)
+  const operations = actions.filter(
+    (item) => !item.id.startsWith('object.') && !item.id.startsWith('select.'),
   )
-  const count = pinned?.count ?? 0
-  const operations = toolsFor(pinned ?? faces.read())
+  const toggle = actions.find((item) => item.chord === 'Tab')
   return (
     <div className="cs-toolbar-group" data-solid-tools="">
       <ToolbarBtn
         aria-keyshortcuts="Tab"
         tip={t(mode ? 'pg.modeling.objectMode' : 'pg.modeling.editMode')}
         hint={mode ? 'Tab · Esc' : 'Tab'}
-        onClick={() => (mode ? faces.stop() : selectMode(faces, 'face'))}
+        disabled={!toggle}
+        onClick={toggle?.run}
       >
         {mode ? <Cube size={18} /> : <CubeFocus size={18} />}
       </ToolbarBtn>
@@ -154,7 +152,8 @@ function SolidModeButtons({tools}: {tools: SolidTools}) {
               aria-keyshortcuts={shortcut}
               aria-pressed={active}
               className={active ? 'selected' : undefined}
-              onClick={() => selectMode(faces, item)}
+              disabled={!toggle}
+              onClick={actions.find((a) => a.id === 'select.' + item)?.run}
             >
               <Icon size={19} weight={active ? 'fill' : 'regular'} />
               {active && count > 0 && (
@@ -168,15 +167,17 @@ function SolidModeButtons({tools}: {tools: SolidTools}) {
           className="cs-solid-actions"
           aria-label={t('pg.modeling.editMode')}
           value=""
-          onChange={(e) => tools.start(e.target.value as Tool)}
+          onChange={(e) =>
+            operations.find((item) => item.id === e.target.value)?.run()
+          }
         >
           <option disabled value="">
             {t('pg.modeling.editMode')}
           </option>
-          {operations.map((key) => (
-            <option key={key} value={key}>
-              {operator(key).chord ? operator(key).chord + ' · ' : ''}
-              {t('pg.modeling.' + operator(key).label)}
+          {operations.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.chord ? item.chord + ' · ' : ''}
+              {item.label}
             </option>
           ))}
         </select>
@@ -217,7 +218,7 @@ export function TopToolbar({
 }: {
   solidTools?: SolidTools
   readOnly?: boolean
-  /** 变换模式组的当前模式,与 G/R/S 快捷键、对象右键菜单同源 */
+  /** 变换模式组的当前模式,与对象右键菜单同源，G/R/S 仅启动临时变换 */
   gizmoMode: GizmoMode
   onSelectGizmoMode: (mode: GizmoMode) => void
   renderMode: ViewportRenderMode
@@ -248,6 +249,16 @@ export function TopToolbar({
 }) {
   const exportButtonRef = useRef<HTMLButtonElement>(null)
   const t = useT()
+  const createActions = creationActions(
+    (key) => t('pg.modeling.' + key),
+    primitiveLabels().title,
+    primitiveNames(),
+    (kind) => {
+      if (kind === 'box') onAddBox?.()
+      else if (kind === 'sketch') onSketch?.()
+      else onCreatePrimitive?.()
+    },
+  )
   const exportContainerRef = useRef<HTMLDivElement>(null)
   const [exportMenuOpen, setExportMenuOpen] = useState(false)
   useEffect(() => {
@@ -429,7 +440,9 @@ export function TopToolbar({
                   exporting ||
                   shotView
                 }
-                onClick={onSketch}
+                onClick={
+                  createActions.find((item) => item.id === 'add.sketch')?.run
+                }
                 tip={t('pg.modeling.draw')}
               >
                 <Polygon size={18} />
@@ -446,7 +459,9 @@ export function TopToolbar({
                   exporting ||
                   shotView
                 }
-                onClick={onCreatePrimitive}
+                onClick={
+                  createActions.find((item) => item.id === 'add.primitive')?.run
+                }
                 tip={primitiveLabels().title}
               >
                 <Sphere size={18} />
@@ -461,7 +476,9 @@ export function TopToolbar({
                   !!poseSessionKey ||
                   exporting
                 }
-                onClick={onAddBox}
+                onClick={
+                  createActions.find((item) => item.id === 'add.box')?.run
+                }
                 tip={t('pg.modeling.add')}
               >
                 <CubeTransparent size={18} />

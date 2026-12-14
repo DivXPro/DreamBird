@@ -34,6 +34,7 @@ function mount(
   runtime: ModelingRuntime,
   seeded = true,
   resolve?: Parameters<typeof bindSolid>[6],
+  authored = false,
 ) {
   const value = {
     modelingDocument: encode(box),
@@ -69,7 +70,7 @@ function mount(
     apply,
     settle,
     true,
-    seeded ? {...solid(1), mesh: seed} : undefined,
+    seeded ? {...solid(1), mesh: seed, authored} : undefined,
     resolve,
   )
   function undo(width: number) {
@@ -469,6 +470,42 @@ test('moving a linked cutter invalidates an in-flight inspection and an already 
     expect(replies).toHaveLength(2)
     expect(apply).toHaveBeenLastCalledWith(seed)
     expect(transaction).not.toHaveBeenCalled()
+  } finally {
+    controller.dispose()
+    runtime.dispose()
+  }
+})
+
+test('F9 follows an authored box through previews and confirmation, but not undo or agent writes', async () => {
+  const {runtime, replies} = deferredRuntime()
+  const {controller, undo} = mount(runtime, true, undefined, true)
+  try {
+    const seed = controller.lastEdit()
+    expect(seed).toEqual({kind: 'base', id: 'base'})
+    const preview = controller.previewEdit(solid(2), controller.revision())
+    replies[0].resolve(packet(2))
+    await preview
+    expect(controller.lastEdit()).toBeUndefined()
+    controller.cancel()
+    expect(controller.lastEdit()).toBe(seed)
+    const apply = controller.change(solid(3), true)
+    replies[1].resolve(packet(3))
+    expect(await apply).toBe(true)
+    expect(controller.lastEdit()).toEqual(seed)
+    expect(controller.lastEdit()).not.toBe(seed)
+    undo(1)
+    replies[2].resolve(packet(1))
+    await Promise.resolve()
+    expect(controller.lastEdit()).toBeUndefined()
+    const agent = controller.change(
+      solid(4),
+      true,
+      controller.revision(),
+      () => {},
+    )
+    replies[3].resolve(packet(4))
+    expect(await agent).toBe(true)
+    expect(controller.lastEdit()).toBeUndefined()
   } finally {
     controller.dispose()
     runtime.dispose()
