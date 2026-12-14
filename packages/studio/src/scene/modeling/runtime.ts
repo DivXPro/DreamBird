@@ -3,7 +3,7 @@ import type {FaceSelection} from './selection'
 import type {SolidController} from './commands'
 import {InvalidGeometry, modelingProtocol} from './kernel'
 import {box, type Dimensions, type Shape} from './document'
-import type {Packet} from './kernel'
+import type {Packet, GeometryRequest} from './kernel'
 
 export type ModelingConfig = {
   /** Opt in to creating and editing native solids. Saved solids still render when disabled. */
@@ -13,6 +13,7 @@ export type ModelingConfig = {
   workerFactory?: () => Worker
 }
 type Job = {
+  request?: GeometryRequest
   shape: Shape
   target: object
   id: number
@@ -64,10 +65,12 @@ export class ModelingRuntime {
     size: Dimensions,
     preview = false,
     shape: Shape = box,
+    request?: GeometryRequest,
   ) {
     this.cancel(target)
     return new Promise<Packet | undefined>((resolve, reject) => {
       this.queue.push({
+        request,
         shape,
         target,
         size: {...size},
@@ -125,7 +128,7 @@ export class ModelingRuntime {
           if (data.protocol === modelingProtocol && data.invalid) {
             clearTimeout(this.timer)
             this.active.reject(
-              new InvalidGeometry(data.crossing, data.effectId),
+              new InvalidGeometry(data.crossing, data.effectId, data.detail),
             )
             this.active = undefined
             this.pump()
@@ -155,6 +158,7 @@ export class ModelingRuntime {
         id: job.id,
         protocol: modelingProtocol,
         shape: job.shape,
+        ...(job.request ? {request: job.request} : {}),
         url,
         size: job.size,
       })

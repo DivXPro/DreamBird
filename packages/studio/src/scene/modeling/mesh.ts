@@ -58,6 +58,25 @@ export function bindMesh(mesh: Mesh, packet: Packet) {
     geometry.setAttribute('uv', new BufferAttribute(uv.slice(), 2))
     geometry.setIndex(new BufferAttribute(indices.slice(), 1))
   }
+  const color = geometry.getAttribute('color')
+  if (packet.colors) {
+    if (color && color.array.length === packet.colors.length) {
+      color.array.set(packet.colors)
+      color.needsUpdate = true
+    } else
+      geometry.setAttribute(
+        'color',
+        new BufferAttribute(packet.colors.slice(), 3),
+      )
+  } else if (color) geometry.deleteAttribute('color')
+  for (const mat of Array.isArray(mesh.material)
+    ? mesh.material
+    : [mesh.material]) {
+    if (mat.vertexColors !== !!packet.colors) {
+      mat.vertexColors = !!packet.colors
+      mat.needsUpdate = true
+    }
+  }
   geometry.computeBoundingBox()
   geometry.computeBoundingSphere()
   topology.set(geometry, {

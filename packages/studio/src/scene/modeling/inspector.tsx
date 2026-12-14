@@ -513,6 +513,7 @@ export function SolidInspector({
         </>
       )}
       <Modifiers
+        controller={controller}
         inspect={inspection.inspect}
         activeId={
           selectedId ??

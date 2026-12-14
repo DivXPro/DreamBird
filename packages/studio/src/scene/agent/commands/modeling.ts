@@ -83,6 +83,7 @@ export type ModelingFace = {
 type Report = {warnings: string[]; stats: ModelingStats}
 export type ModelingInspection = ModelingReceipt &
   Report & {
+    analysis?: Record<string, unknown>
     base: ModelingBase
     offset: number
     totalFaces: number
@@ -95,7 +96,13 @@ export type ModelingInspection = ModelingReceipt &
     }[]
   }
 type Create = {name?: string; position?: Vec3; expectedRevision?: number}
-type Inspect = {objectId: SceneObjectId; offset?: number; limit?: number}
+type Inspect = {
+  sectionHeight?: number
+  compareTo?: SceneObjectId
+  objectId: SceneObjectId
+  offset?: number
+  limit?: number
+}
 type Apply = {
   objectId: SceneObjectId
   expectedRevision: number
@@ -150,6 +157,8 @@ const createProps = {
   expectedRevision: revision,
 }
 const inspectProps = {
+  sectionHeight: number,
+  compareTo: text,
   objectId: text,
   offset: {type: 'integer', minimum: 0},
   limit: {type: 'integer', minimum: 1, maximum: limits.maxFacePage},
@@ -337,6 +346,7 @@ function modifiers(shape: Shape): ModelingInspection['modifiers'] {
       item.triangleCount = m.triangles.length / 9
       delete item.triangles
     }
+    if (m.kind === 'recipe' && m.asset) item.asset = {format: m.asset.format}
     return structuredClone(item)
   })
 }
@@ -456,7 +466,13 @@ export function registerModelingCommands(
     },
   })
   registry.register<
-    {key: string; offset: number; limit: number},
+    {
+      key: string
+      offset: number
+      limit: number
+      height?: number
+      peer?: string
+    },
     ModelingInspection
   >({
     name: 'modeling.inspect',
@@ -464,35 +480,67 @@ export function registerModelingCommands(
     stateDomain: 'project',
     undoable: 'none',
     inputSchema: object(inspectProps, ['objectId']),
-    outputSchema: object({
-      ...receipt,
-      ...report,
-      base: baseSchema,
-      modifiers: {type: 'array', items: {type: 'object'}},
-      faces: {
-        type: 'array',
-        items: object(
-          {
-            id: number,
-            owner: text,
-            role: text,
-            triangles: number,
-            anchors: {
-              type: 'array',
-              items: number,
-              maxItems: limits.maxFaceAnchors * 3,
+    outputSchema: object(
+      {
+        ...receipt,
+        ...report,
+        analysis: {type: 'object'},
+        base: baseSchema,
+        modifiers: {type: 'array', items: {type: 'object'}},
+        faces: {
+          type: 'array',
+          items: object(
+            {
+              id: number,
+              owner: text,
+              role: text,
+              triangles: number,
+              anchors: {
+                type: 'array',
+                items: number,
+                maxItems: limits.maxFaceAnchors * 3,
+              },
             },
-          },
-          ['id', 'owner', 'role', 'triangles'],
-        ),
+            ['id', 'owner', 'role', 'triangles'],
+          ),
+        },
+        offset: number,
+        totalFaces: number,
       },
-      offset: number,
-      totalFaces: number,
-    }),
+      [
+        ...Object.keys(receipt),
+        ...Object.keys(report),
+        'base',
+        'modifiers',
+        'faces',
+        'offset',
+        'totalFaces',
+      ],
+    ),
     errorCodes: errors,
     validate(value) {
       const args = requireKnownFields(value, inspectProps)
+      const height = args.sectionHeight
+      if (
+        height !== undefined &&
+        (typeof height !== 'number' || !Number.isFinite(height))
+      )
+        throw new AgentApiError(
+          'INVALID_ARGUMENT',
+          'Expected a finite section height',
+        )
+      const peer =
+        args.compareTo === undefined
+          ? undefined
+          : modelKey({objectId: args.compareTo})
+      if (peer === modelKey(args))
+        throw new AgentApiError(
+          'INVALID_ARGUMENT',
+          'Choose a different comparison solid',
+        )
       return {
+        height,
+        peer,
         key: modelKey(args),
         offset:
           args.offset === undefined ? 0 : integer(args.offset, 'offset', 0),
@@ -502,9 +550,15 @@ export function registerModelingCommands(
             : integer(args.limit, 'limit', 1, limits.maxFacePage),
       }
     },
-    async execute({key, offset, limit}, {signal}) {
+    async execute({key, offset, limit, height, peer}, {signal}) {
       const api = service()
+      if (peer) await api.ensure(peer, signal)
       await api.ensure(key, signal)
+      const analysis =
+        height !== undefined || peer
+          ? await api.analyze(key, height ?? 0, peer)
+          : undefined
+      signal?.throwIfAborted()
       runtime.assertCurrent()
       const current = api.get(key)
       const solid = current.controller.read()
@@ -513,6 +567,7 @@ export function registerModelingCommands(
         objectId: formatSceneObjectId('model', key),
         revision: runtime.revision,
         inputHash: current.inputHash,
+        ...(analysis ? {analysis} : {}),
         base: inspectBase(solid),
         modifiers: modifiers(solid.shape),
         faces: facePage(solid.shape, current.mesh, counts, offset, limit),

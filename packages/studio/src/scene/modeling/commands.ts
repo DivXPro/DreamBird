@@ -13,7 +13,7 @@ import {
   type Solid,
   type Dimensions,
 } from './document'
-import {InvalidGeometry, type Packet} from './kernel'
+import {InvalidGeometry, type GeometryRequest, type Packet} from './kernel'
 import type {ModelingRuntime} from './runtime'
 
 type State = Solid & {
@@ -21,6 +21,7 @@ type State = Solid & {
   invalid?: boolean
   invalidEffect?: boolean
   failedStep?: string
+  detail?: string
   failedFrame?: number
   linkError?: boolean
   missingTool?: boolean
@@ -86,7 +87,12 @@ export function bindSolid(
     state = next
     listeners.forEach((fn) => fn())
   }
-  function cancel(invalid = false, invalidEffect = false, failedStep?: string) {
+  function cancel(
+    invalid = false,
+    invalidEffect = false,
+    failedStep?: string,
+    detail?: string,
+  ) {
     if (closed || (!preview && !invalid)) return
     generation++
     runtime.cancel(target)
@@ -114,6 +120,7 @@ export function bindSolid(
         invalid,
         invalidEffect,
         failedStep,
+        ...(detail ? {detail} : {}),
         missingTool: committedMissing,
       })
     }
@@ -378,6 +385,7 @@ export function bindSolid(
         error instanceof InvalidGeometry,
         !!shape.effects?.length || !!committed?.shape.effects?.length,
         error instanceof InvalidGeometry ? error.effectId : undefined,
+        error instanceof InvalidGeometry ? error.detail : undefined,
       )
       // Worker faults block editing for both callers until a successful retry.
       // An Agent revision or permission conflict leaves the kernel usable.
@@ -422,6 +430,39 @@ export function bindSolid(
     } catch {
       return false
     }
+  }
+  async function geometry(
+    request: Omit<GeometryRequest, 'peer'>,
+    comparison?: () => number[] | undefined,
+  ) {
+    if (!isExact() || !committed) throw new InvalidGeometry()
+    const peer = comparison?.()
+    if (comparison && !peer) throw new InvalidGeometry()
+    const original = committed
+    const at = obj.sheet.sequence.position
+    const shape = resolve?.(original.shape, true).shape ?? original.shape
+    // Analysis must never supersede the current editing transaction.
+    const packet = await runtime.evaluate({}, original.size, false, shape, {
+      ...request,
+      peer,
+    })
+    if (
+      !packet?.artifact ||
+      !isExact() ||
+      original !== committed ||
+      at !== obj.sheet.sequence.position
+    )
+      throw new InvalidGeometry()
+    if (peer) {
+      const next = comparison?.()
+      if (
+        !next ||
+        peer.length !== next.length ||
+        peer.some((v, i) => v !== next[i])
+      )
+        throw new InvalidGeometry()
+    }
+    return packet.artifact
   }
   function syncLinks() {
     if (
@@ -524,6 +565,7 @@ export function bindSolid(
     object: obj,
     refresh,
     awaitExact,
+    geometry,
     packet: () => committed?.mesh,
     linkStamp: () => resolvedStamp,
     isExact,

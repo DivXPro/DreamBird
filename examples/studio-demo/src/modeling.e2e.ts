@@ -2020,3 +2020,131 @@ test('M5 mouse confirmation preserves the constrained move and a resize cancels 
   await expect(page.locator('.cs-selection-count')).toHaveText('1')
   expect(await saved(page)).toEqual(initial)
 })
+
+test('M6 advanced modeling saves, rejects invalid scripts, inspects, exports and imports editable geometry', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  const initial = await saved(page)
+  await action(page, 'Advanced modeling').click()
+  const editor = page.locator('[data-studio-recipe]')
+  const apply = editor.getByRole('button', {name: 'Apply', exact: true})
+  await editor.locator('textarea').fill('result = nonexistent()')
+  await apply.click()
+  await expect(
+    page.getByRole('alert').filter({hasText: 'nonexistent'}),
+  ).toBeVisible()
+  expect(await saved(page)).toBe(initial)
+  await editor.locator('select').selectOption({label: 'cyl'})
+  await editor.getByLabel('Radius', {exact: true}).fill('0.3')
+  await apply.click()
+  const first = page.locator('[data-modifier=op1]')
+  await expect(first.getByRole('checkbox')).toBeEnabled()
+  const built = await saved(page)
+  expect(built).toContain('cyl(0.3')
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(initial)
+  await page.evaluate(() => window.takeoverHost.api.history.redo())
+  await expect.poll(() => saved(page)).toEqual(built)
+  await page.evaluate(
+    (data) => sessionStorage.setItem('takeover-modeling', data),
+    built,
+  )
+  await open(page)
+  await select(page)
+  await expect(first.getByRole('checkbox')).toBeEnabled()
+  await first.getByRole('button', {name: /Edit parameters/}).click()
+  await expect(editor.getByLabel('Radius', {exact: true})).toHaveValue('0.3')
+  await editor.getByRole('button', {name: 'Cancel', exact: true}).click()
+  const features = await page.evaluate(() =>
+    window.takeoverHost.api.modeling.inspect({
+      objectId: 'model:Parametric box',
+      sectionHeight: 0.25,
+    }),
+  )
+  expect(features.analysis).toMatchObject({metrics: {watertight: true}})
+  const tools = page.locator('[data-geometry-tools]')
+  await tools.locator('summary').click()
+  await action(page, 'Geometry report').click()
+  await expect(tools.locator('pre')).toContainText('"volume"')
+  await tools.locator('select').last().selectOption('obj')
+  const next = page.waitForEvent('download')
+  await action(page, 'Export geometry').click()
+  const result = await next
+  expect(result.suggestedFilename()).toBe('studio.obj')
+  const filePath = await result.path()
+  if (!filePath) throw new Error('OBJ download failed')
+  await page
+    .locator('input[type=file][accept=".glb,.obj,.stl"]')
+    .setInputFiles({
+      name: 'test.obj',
+      mimeType: 'model/obj',
+      buffer: await (await import('node:fs/promises')).readFile(filePath),
+    })
+  await apply.click()
+  await expect(
+    page.locator('[data-modifier=op2]').getByRole('checkbox'),
+  ).toBeEnabled()
+  const inspected = await page.evaluate(() =>
+    window.takeoverHost.api.modeling.inspect({
+      objectId: 'model:Parametric box',
+    }),
+  )
+  expect(inspected.modifiers[1].asset).toEqual({format: 'obj'})
+})
+
+test('M6 compares native solids after an Agent recipe edit in the same viewport', async ({
+  page,
+}) => {
+  await open(page)
+  const result = await page.evaluate(async () => {
+    const {modeling} = window.takeoverHost.api
+    const base = {
+      id: 'box',
+      kind: 'box',
+      size: [1, 1, 1],
+      anchor: 'bottomCenter',
+    } as const
+    const a = await modeling.create({
+      name: 'Target',
+      position: {x: 0, y: 0, z: 0},
+      base: {...base, size: [1, 1, 1]},
+    })
+    const b = await modeling.create({
+      name: 'Peer',
+      position: {x: 3, y: 0, z: 0},
+      base: {...base, size: [1, 1, 1]},
+    })
+    const target = await modeling.inspect({objectId: a.objectId})
+    await modeling.apply({
+      objectId: a.objectId,
+      expectedRevision: target.revision,
+      expectedInputHash: target.inputHash,
+      ops: [
+        {
+          op: 'append',
+          modifier: {
+            kind: 'recipe',
+            enabled: true,
+            id: 'op1',
+            code: 'result = base | subsurf(1, crease=45)',
+          },
+        },
+      ],
+    })
+    return (
+      await modeling.inspect({
+        objectId: a.objectId,
+        compareTo: b.objectId,
+        sectionHeight: 0.5,
+      })
+    ).analysis
+  })
+  expect(result).toMatchObject({
+    metrics: {volume: expect.closeTo(1, 4)},
+    clearance: {min_distance: expect.closeTo(2, 4), intersecting: false},
+  })
+})

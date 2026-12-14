@@ -6,7 +6,8 @@ import type {ProjectUserEditing} from '../projectUserEditing'
 import {dimensions, type Offset, type Solid} from './document'
 import {inputHash} from './edits'
 import {InvalidGeometry} from './kernel'
-import {ensureExactGeometry} from './output'
+import {ensureExactGeometry, getSolid} from './output'
+import {snapshot} from './topology'
 import type {Seed} from './commands'
 import type {ModelingRuntime} from './runtime'
 
@@ -34,6 +35,7 @@ function geometryError(error: unknown): never {
         nodeId: error.effectId,
         reason: 'INVALID_GEOMETRY',
         crossing: error.crossing,
+        detail: error.detail,
       },
     })
   throw new AgentApiError(
@@ -94,6 +96,36 @@ export function modelingService(latest: () => ModelingServiceOptions) {
     capabilities,
     writeGuard,
     get,
+    async analyze(key: string, height: number, peerKey?: string) {
+      try {
+        const {scene, controller} = mounted(key)
+        const points = () => {
+          if (!peerKey) return
+          const target = getSolid(scene, key)
+          const other = getSolid(scene, peerKey)
+          const data =
+            target &&
+            other?.controller.isExact() &&
+            snapshot(target.mesh, other.mesh)
+          if (!data)
+            throw new AgentApiError(
+              'INVALID_STATE',
+              'Comparison requires two exact solids',
+            )
+          return data
+        }
+        const bytes = await controller.geometry(
+          {format: 'json', height},
+          peerKey ? points : undefined,
+        )
+        return JSON.parse(new TextDecoder().decode(bytes)) as Record<
+          string,
+          unknown
+        >
+      } catch (error) {
+        geometryError(error)
+      }
+    },
     async ensure(key: string, signal?: AbortSignal) {
       const {scene, controller} = mounted(key)
       const sequence = controller.object.sheet.sequence
@@ -194,7 +226,11 @@ export function modelingService(latest: () => ModelingServiceOptions) {
         if (!ok) {
           check()
           if (controller.read().invalid)
-            throw new InvalidGeometry(undefined, controller.read().failedStep)
+            throw new InvalidGeometry(
+              undefined,
+              controller.read().failedStep,
+              controller.read().detail,
+            )
           throw new AgentApiError(
             'REVISION_CONFLICT',
             'Solid changed while applying edits',

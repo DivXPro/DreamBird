@@ -15,7 +15,7 @@ import {
   type Offset,
 } from './document'
 // Worker messages and WASM opcodes are versioned together.
-export const modelingProtocol = 11
+export const modelingProtocol = 12
 export const patchStart = 65536
 export const bevelStart = 8192
 export const profileSideStart = 512
@@ -31,7 +31,24 @@ export const faceRoles = [
   'lintel',
   'sill',
 ] as const
+export const outputFormats = [
+  'json',
+  'svg',
+  'png',
+  'obj',
+  'stl',
+  '3mf',
+  'step',
+  'glb',
+] as const
+export type GeometryRequest = {
+  format: (typeof outputFormats)[number]
+  height?: number
+  peer?: number[]
+}
 export type Packet = {
+  colors?: Float32Array
+  artifact?: Uint8Array
   offset?: Offset
   positions: Float32Array
   normals: Float32Array
@@ -53,14 +70,25 @@ type Exports = {
   evaluate_bevel(w: number, h: number, d: number, bevel: number): number
   reserve_stream(n: number): number
   modify(op: number, split: number): number
+  reserve_recipe(length: number): number
+  evaluate_recipe(previous: number, asset: number, format: number): number
+  geometry_output(
+    previous: number,
+    kind: number,
+    height: number,
+    peerPoints: number,
+  ): number
+  response_ptr(): number
+  response_bytes(): number
   release(): void
 }
 export class InvalidGeometry extends Error {
   constructor(
     readonly crossing?: [number, number],
     readonly effectId?: string,
+    readonly detail?: string,
   ) {
-    super('Invalid geometry')
+    super(detail ?? 'Invalid geometry')
   }
 }
 function solve(
@@ -149,10 +177,104 @@ function faceTriangles(
   })
   return triangles
 }
+function bytes(api: Exports, n: number) {
+  const ptr = api.reserve_recipe(n) >>> 0
+  if (!ptr || ptr + n > api.memory.buffer.byteLength)
+    throw new InvalidGeometry()
+  return new Uint8Array(api.memory.buffer, ptr, n)
+}
+function response(api: Exports, ok: boolean) {
+  const ptr = api.response_ptr() >>> 0
+  const n = api.response_bytes() >>> 0
+  if (
+    !ptr ||
+    !n ||
+    n > 32 * 1024 * 1024 ||
+    ptr + n > api.memory.buffer.byteLength
+  )
+    throw new InvalidGeometry()
+  const data = new Uint8Array(api.memory.buffer, ptr, n)
+  if (!ok)
+    throw new InvalidGeometry(
+      undefined,
+      undefined,
+      new TextDecoder().decode(data.subarray(0, 1024)),
+    )
+  return data.slice()
+}
+function upstream(api: Exports, packet: Packet) {
+  const n = packet.indices.length
+  if (!n || n > 16384 * 3) throw new InvalidGeometry()
+  const start = api.reserve_stream((4 * n) / 3) >>> 0
+  if (!start || start % 8 || start + 32 * n > api.memory.buffer.byteLength)
+    throw new InvalidGeometry()
+  const view = new Float64Array(api.memory.buffer, start, 4 * n)
+  packet.indices.forEach((v, i) => {
+    for (let k = 0; k < 3; k++) view[3 * i + k] = packet.positions[3 * v + k]
+  })
+  packet.triangleToFace.forEach((face, i) => {
+    view[3 * n + 3 * i] = face
+  })
+}
+function recipe(
+  api: Exports,
+  packet: Packet,
+  e: Extract<Effect, {kind: 'recipe'}>,
+  previous: boolean,
+) {
+  if (!validEffect(e)) throw new InvalidGeometry()
+  if (!previous && !e.asset) upstream(api, packet)
+  const text = new TextEncoder().encode(e.code)
+  let binary = ''
+  if (e.asset) {
+    try {
+      binary = atob(e.asset.data)
+    } catch {
+      throw new InvalidGeometry()
+    }
+  }
+  const view = bytes(api, binary.length + text.length)
+  for (let i = 0; i < binary.length; i++) view[i] = binary.charCodeAt(i)
+  view.set(text, binary.length)
+  const ptr =
+    api.evaluate_recipe(
+      Number(previous),
+      binary.length,
+      e.asset ? ['glb', 'obj', 'stl'].indexOf(e.asset.format) : 0,
+    ) >>> 0
+  if (!ptr) response(api, false)
+  return ptr
+}
+function artifact(
+  api: Exports,
+  packet: Packet,
+  previous: boolean,
+  request: GeometryRequest,
+) {
+  if (!previous) upstream(api, packet)
+  const peer = request.peer ?? []
+  if (
+    peer.length % 9 ||
+    peer.length > 16384 * 9 ||
+    !peer.every(Number.isFinite)
+  )
+    throw new InvalidGeometry()
+  if (peer.length)
+    bytes(api, 8 * peer.length).set(
+      new Uint8Array(new Float64Array(peer).buffer),
+    )
+  const ok = api.geometry_output(
+    Number(previous),
+    outputFormats.indexOf(request.format),
+    request.height ?? 0,
+    peer.length / 3,
+  )
+  return response(api, !!ok)
+}
 function applyEffect(
   api: Exports,
   packet: Packet,
-  effect: Effect,
+  effect: Exclude<Effect, {kind: 'recipe'}>,
   shape: Shape,
   size: Dimensions,
 ) {
@@ -385,9 +507,13 @@ export function bindKernel(
   const api = instance.exports as unknown as Exports
   if (api.abi_version() !== modelingProtocol)
     throw new Error('Unsupported modeling ABI')
-  return (size: Dimensions, shape: Shape = box): Packet => {
+  return (
+    size: Dimensions,
+    shape: Shape = box,
+    request?: GeometryRequest,
+  ): Packet => {
     if (!validSize(size)) throw new InvalidGeometry()
-    const read = (ptr: number, modified: boolean): Packet => {
+    const read = (ptr: number, modified: boolean, colored = false): Packet => {
       if (!ptr) {
         const edges = api.crossing_edges() >>> 0
         if (edges && shape.kind === 'profile') {
@@ -412,11 +538,14 @@ export function bindKernel(
         !t ||
         t > 250000 ||
         !e ||
-        bytes !== 4 * (3 + 8 * v + 4 * t + 2 * e)
+        bytes !== 4 * (3 + (colored ? 11 : 8) * v + 4 * t + 2 * e)
       )
         throw new Error('Invalid modeling layout')
       const data = memory.slice(ptr + 12, ptr + bytes)
-      const packet = {
+      const packet: Packet = {
+        ...(colored
+          ? {colors: new Float32Array(data, 32 * v + 16 * t + 8 * e, 3 * v)}
+          : {}),
         offset: shape.offset,
         positions: new Float32Array(data, 0, 3 * v),
         normals: new Float32Array(data, 12 * v, 3 * v),
@@ -430,6 +559,7 @@ export function bindKernel(
           ? 6 + 4 * (shape.openings ?? []).filter((c) => c.enabled).length
           : 6
       if (
+        (packet.colors && !packet.colors.every(Number.isFinite)) ||
         !packet.positions.every(Number.isFinite) ||
         !packet.normals.every(Number.isFinite) ||
         !packet.uv.every(Number.isFinite) ||
@@ -461,7 +591,15 @@ export function bindKernel(
       const {effects, ...base} = shape
       if (base.bevelDisabled) base.bevel = undefined
       const active = effects?.filter((e) => e.enabled) ?? []
-      const stage = replay(prefix, active.length, cacheBytes)
+      // Sculta retains analytic surfaces and face attributes in Rust. Do
+      // not replay just their render buffers into a subsequent recipe.
+      const firstRecipe = active.findIndex((e) => e.kind === 'recipe')
+      const stage = replay(
+        prefix,
+        firstRecipe < 0 ? active.length : firstRecipe,
+        cacheBytes,
+      )
+      let previousRecipe = false
       let packet = stage([size, base], () =>
         read(solve(api, size, base) >>> 0, false),
       )
@@ -505,15 +643,26 @@ export function bindKernel(
               packet = prior.input
             prior = {tool: effect.triangles, input: packet}
           } else prior = undefined
-          packet = stage(effect, () =>
-            read(applyEffect(api, packet, effect, shape, size), true),
-          )
+          const step = effect
+          if (step.kind === 'recipe') {
+            packet = stage(step, () =>
+              read(recipe(api, packet, step, previousRecipe), true, true),
+            )
+            previousRecipe = true
+          } else {
+            packet = stage(step, () =>
+              read(applyEffect(api, packet, step, shape, size), true),
+            )
+            previousRecipe = false
+          }
         } catch (error) {
           if (error instanceof InvalidGeometry)
-            throw new InvalidGeometry(error.crossing, effect.id)
+            throw new InvalidGeometry(error.crossing, effect.id, error.detail)
           throw error
         }
       }
+      if (request)
+        packet.artifact = artifact(api, packet, previousRecipe, request)
       return packet
     } finally {
       api.release()

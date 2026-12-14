@@ -30,6 +30,7 @@ export const supportedModifiers = [
   'rectOpening',
   'chamfer',
   ...patternKinds,
+  'recipe',
   'shell',
   'fillet',
   'move',
@@ -236,6 +237,7 @@ export function inputHash({shape, size}: Solid) {
 
 type Item = ReturnType<typeof modifierStack>[number]
 const paramFields = [
+  'code',
   'width',
   'height',
   'centerX',

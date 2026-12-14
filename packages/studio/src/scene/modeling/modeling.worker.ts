@@ -1,4 +1,9 @@
-import {bindKernel, InvalidGeometry, modelingProtocol} from './kernel'
+import {
+  type GeometryRequest,
+  bindKernel,
+  InvalidGeometry,
+  modelingProtocol,
+} from './kernel'
 import type {Dimensions, Shape} from './document'
 
 let evaluate: ReturnType<typeof bindKernel> | undefined
@@ -8,6 +13,7 @@ self.onmessage = async ({
   protocol: number
   id: number
   url: string
+  request?: GeometryRequest
   shape: Shape
   size: Dimensions
 }>) => {
@@ -23,13 +29,22 @@ self.onmessage = async ({
       )
       evaluate = bindKernel(instance)
     }
-    const mesh = evaluate(size, data.shape)
-    self.postMessage({id, protocol, mesh}, {transfer: [mesh.positions.buffer]})
+    const mesh = evaluate(size, data.shape, data.request)
+    self.postMessage(
+      {id, protocol, mesh},
+      {
+        transfer: [
+          mesh.positions.buffer,
+          ...(mesh.artifact ? [mesh.artifact.buffer] : []),
+        ],
+      },
+    )
   } catch (error) {
     self.postMessage({
       id,
       protocol,
       invalid: error instanceof InvalidGeometry,
+      detail: error instanceof InvalidGeometry ? error.detail : undefined,
       effectId: error instanceof InvalidGeometry ? error.effectId : undefined,
       crossing: error instanceof InvalidGeometry ? error.crossing : undefined,
       error: String(error),

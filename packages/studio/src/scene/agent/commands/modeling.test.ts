@@ -35,6 +35,7 @@ function harness() {
   const service = {
     capabilities: () => ({backend: 'wasm'}),
     ensure: jest.fn(pending),
+    analyze: jest.fn(async () => ({metrics: {volume: 1}})),
     get: jest.fn(() => ({
       inputHash: inputHash(solid),
       controller: {read: () => ({...solid, status: 'ready'})},
@@ -220,4 +221,24 @@ test('a remount during evaluation invalidates the commit guard', async () => {
     code: 'API_DISPOSED',
   })
   expect(runtime.nextRevision).not.toHaveBeenCalled()
+})
+
+test('analysis is opt-in, validates arguments and ensures both solids before comparison', async () => {
+  const {execute, service, signal} = harness()
+  await execute('inspect', {objectId})
+  expect(service.analyze).not.toHaveBeenCalled()
+  for (const input of [
+    {compareTo: objectId},
+    {sectionHeight: NaN},
+    {sectionHeight: '1'},
+  ]) {
+    await expect(
+      execute('inspect', {objectId, ...input}),
+    ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+  }
+  await expect(
+    execute('inspect', {objectId, compareTo: 'model:peer', sectionHeight: 0.5}),
+  ).resolves.toMatchObject({analysis: {metrics: {volume: 1}}})
+  expect(service.ensure).toHaveBeenCalledWith('peer', signal)
+  expect(service.analyze).toHaveBeenCalledWith('wall:1', 0.5, 'peer')
 })

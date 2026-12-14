@@ -1,3 +1,7 @@
+import {GeometryTools, type RecipeAsset} from './GeometryTools'
+import {presetFields, recipes} from './recipes'
+import {StudioRecipe} from './StudioRecipe'
+import type {SolidController} from './commands'
 import {ModifierEditor} from './ModifierEditor'
 import {referenceSelection} from './references'
 import React, {useState} from 'react'
@@ -353,6 +357,7 @@ export function TopologyEdit({
 }
 
 export function Modifiers({
+  controller,
   inspect,
   failedStep,
   activeId,
@@ -364,6 +369,7 @@ export function Modifiers({
   readOnly,
   apply,
 }: Props & {
+  controller: SolidController
   inspect: (id: string, reselect: boolean) => void
   failedStep?: string
   activeId?: string
@@ -371,7 +377,11 @@ export function Modifiers({
   revision: string
   drag: (id: string) => void
 }) {
-  const [draft, setDraft] = useState<{revision: string; id: string}>()
+  const [draft, setDraft] = useState<{
+    revision: string
+    id: string
+    asset?: RecipeAsset
+  }>()
   const editor = draft?.revision === revision ? draft.id : undefined
   const setEditor = (id?: string) => setDraft(id ? {id, revision} : undefined)
   const close = () => setEditor(undefined)
@@ -413,17 +423,73 @@ export function Modifiers({
         >
           {t('pg.modeling.generator')}
         </Button>
+        <Button
+          type="button"
+          disabled={readOnly || (shape.effects?.length ?? 0) >= maxEffects}
+          onClick={() => setEditor(editor === 'recipe' ? undefined : 'recipe')}
+        >
+          {t('pg.modeling.recipe')}
+        </Button>
       </div>
-      {(editing || editor === 'new') && (
-        <ModifierEditor
-          key={editor}
-          shape={shape}
-          size={size}
-          initial={editing}
-          close={close}
-          save={apply}
-          disabled={readOnly}
-        />
+      <GeometryTools
+        controller={controller}
+        revision={revision}
+        viewport={viewport}
+        disabled={readOnly || (shape.effects?.length ?? 0) >= maxEffects}
+        onAsset={(asset) => setDraft({revision, id: 'recipe', asset})}
+      />
+      {controller.read().detail && (
+        <div role="alert" style={{padding: 8, overflowWrap: 'anywhere'}}>
+          {controller.read().detail}
+        </div>
+      )}
+      {editing?.kind === 'recipe' || editor === 'recipe' ? (
+        <div style={{padding: 8}}>
+          {(editing?.kind === 'recipe' ? editing.asset : draft?.asset) && (
+            <small>
+              {t('pg.modeling.recipeImport')} ·{' '}
+              {(editing?.kind === 'recipe'
+                ? editing.asset
+                : draft?.asset
+              )?.format.toUpperCase()}
+            </small>
+          )}
+          <StudioRecipe
+            key={editor + (draft?.asset ? 'asset' : '')}
+            initial={editing?.kind === 'recipe' ? editing.code : undefined}
+            cancel={close}
+            disabled={readOnly}
+            apply={(code) => {
+              if (readOnly) return
+              void run(
+                editing?.kind === 'recipe'
+                  ? {
+                      ...shape,
+                      effects: shape.effects?.map((e) =>
+                        e.id === editing.id ? {...editing, code} : e,
+                      ),
+                    }
+                  : appendEffect(shape, {
+                      kind: 'recipe',
+                      code,
+                      ...(draft?.asset ? {asset: draft.asset} : {}),
+                    }),
+              )
+            }}
+          />
+        </div>
+      ) : (
+        (editing || editor === 'new') && (
+          <ModifierEditor
+            key={editor}
+            shape={shape}
+            size={size}
+            initial={editing}
+            close={close}
+            save={apply}
+            disabled={readOnly}
+          />
+        )
       )}
       <details onToggle={refresh} style={{padding: '6px 0'}}>
         <summary
@@ -497,6 +563,11 @@ export function Modifiers({
             {t('pg.modeling.stack')} · {stack.length}
           </strong>
           {stack.map((m, i) => {
+            const preset =
+              m.kind === 'recipe'
+                ? m.asset?.format.toUpperCase() ??
+                  recipes[presetFields(m.code).index]?.name
+                : undefined
             const label =
               t(
                 'pg.modeling.' +
@@ -509,7 +580,9 @@ export function Modifiers({
                         : m.kind === 'move'
                           ? 'translate'
                           : m.kind),
-              ) + (m.kind === 'chamfer' ? '' : ' #' + m.id.replace(/^\D+/, ''))
+              ) +
+              (preset ? ' · ' + preset : '') +
+              (m.kind === 'chamfer' ? '' : ' #' + m.id.replace(/^\D+/, ''))
             const group = (v: typeof m) =>
               v.kind === 'rectOpening' || v.kind === 'chamfer'
                 ? v.kind
@@ -606,6 +679,7 @@ export function Modifiers({
                   'rotate',
                   'scale',
                   'planeCut',
+                  'recipe',
                   'boolean',
                 ].includes(m.kind) && (
                   <button

@@ -1,3 +1,4 @@
+import {hasFileAccess} from './recipes'
 import {validReference} from './referenceKey'
 
 export const dimensions = ['width', 'height', 'depth'] as const
@@ -67,6 +68,11 @@ type Switch = {id: string; enabled: boolean}
 export type Effect = Switch &
   (
     | Pattern
+    | {
+        kind: 'recipe'
+        code: string
+        asset?: {format: 'glb' | 'obj' | 'stl'; data: string}
+      }
     | {
         kind: 'boolean'
         operation: BooleanOp
@@ -286,6 +292,30 @@ export function validEffect(effect: Effect) {
     Number.isInteger(n) && n >= 3 && n <= max
   const count = (n: number) => Number.isInteger(n) && n >= 2 && n <= 128
   switch (effect.kind) {
+    case 'recipe': {
+      const {code, asset} = effect
+      if (
+        typeof code !== 'string' ||
+        !code.trim() ||
+        code.length > 8192 ||
+        hasFileAccess(code) ||
+        code.includes('\0')
+      )
+        return false
+      if (asset === undefined) return keys === 4
+      return (
+        keys === 5 &&
+        !!asset &&
+        typeof asset === 'object' &&
+        Object.keys(asset).length === 2 &&
+        ['glb', 'obj', 'stl'].includes(asset.format) &&
+        typeof asset.data === 'string' &&
+        asset.data.length > 0 &&
+        asset.data.length <= 245760 &&
+        asset.data.length % 4 === 0 &&
+        /^[A-Za-z0-9+/]+={0,2}$/.test(asset.data)
+      )
+    }
     case 'mirror':
       return (
         keys === 6 &&
@@ -686,6 +716,7 @@ export function decode(document: string): Shape | undefined {
     const first = data.modifiers.findIndex((m: Effect) =>
       [
         ...patternKinds,
+        'recipe',
         'boolean',
         'move',
         'rotate',
