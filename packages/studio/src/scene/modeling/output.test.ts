@@ -7,7 +7,7 @@ import {bindSolid} from './commands'
 import {ensureExactGeometry, registerSolid} from './output'
 import {bindMesh} from './mesh'
 import {faceSelection} from './selection'
-import {encode} from './document'
+import {appendEffect, encode} from './document'
 import {ModelingRuntime} from './runtime'
 import {modelingService, type ModelingServiceOptions} from './agentService'
 
@@ -153,4 +153,29 @@ test('cancelling an inspection leaves the shared viewport evaluation intact', as
   await expect(reading).rejects.toMatchObject({name: 'AbortError'})
   expect(controller.isExact()).toBe(true)
   expect(volume(mesh)).toBeCloseTo(value.modelingParams.height - 0.5625, 6)
+})
+
+test('Agent prefix lookup shares the mounted frame and evaluates new references offscreen', async () => {
+  const {runtime, scene, mesh, controller, evaluate} = mount()
+  await ensureExactGeometry(scene, 0)
+  const api = modelingService(() => ({runtime}) as ModelingServiceOptions)
+  const original = controller.read()
+  const packet = controller.packet()
+  const count = evaluate.mock.calls.length
+  expect(await api.referenceFrame('wall', original)).toBe(packet)
+  expect(evaluate).toHaveBeenCalledTimes(count)
+  const shape = appendEffect(original.shape, {
+    kind: 'linearArray',
+    axis: 'X',
+    spacing: 6,
+    count: 2,
+  })
+  const prefix = await api.referenceFrame('wall', {shape, size: original.size})
+  expect(Object.values(prefix!.origins!)).toContain(
+    'opening01:0/op1:linearArray:1',
+  )
+  expect(evaluate).toHaveBeenCalledTimes(count + 1)
+  expect(controller.packet()).toBe(packet)
+  expect(controller.read()).toEqual(original)
+  expect(volume(mesh)).toBeCloseTo(2.4375, 6)
 })

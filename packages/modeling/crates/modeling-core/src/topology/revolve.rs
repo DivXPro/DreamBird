@@ -1,7 +1,6 @@
 //! Rotate a closed radial profile about local Y, starting in the XY plane.
-use super::{manifold, render, Mesh, MAX_TRIANGLES, V};
+use super::{sections::stitch, Mesh, Vec3, MAX_TRIANGLES, V};
 use crate::solid::{triangulate, LIMIT};
-use std::collections::BTreeMap;
 
 pub(super) fn generate(data: &[V]) -> Option<Mesh> {
     let &[[count, segments, angle], [radius, 0., 0.], ref profile @ ..] = data else {
@@ -34,60 +33,28 @@ pub(super) fn generate(data: &[V]) -> Option<Mesh> {
         return None;
     }
     let (cap, forward) = triangulate(&points).ok()?;
-    let mut soup = Vec::with_capacity(3 * total);
-    let mut groups = Vec::with_capacity(total);
-    let mut emit = |triangle: [V; 3], group: usize| {
-        soup.extend(triangle);
-        groups.push(group as i32);
-    };
-    let ring = |step: usize| {
+    let mut turns = Vec::with_capacity(segments + 1);
+    for step in 0..=segments {
         // Reuse the exact opening coordinates at the seam, including at large radii.
         let theta = if full && step == segments {
             0.
         } else {
             angle.to_radians() * step as f64 / segments as f64
         };
-        let (sin, cos) = theta.sin_cos();
-        let points = &points;
-        move |i: usize| {
-            let [r, y] = points[i];
-            [r * cos, y, -r * sin]
-        }
-    };
-    let start = ring(0);
-    if !full {
-        let end = ring(segments);
-        for [a, b, c] in cap {
-            emit([a, b, c].map(start), 0);
-            emit([a, c, b].map(end), 1);
-        }
+        turns.push(theta.sin_cos());
     }
-    let mut prev = start;
-    for step in 0..segments {
-        let next = ring(step + 1);
-        for i in 0..n {
-            let j = (i + 1) % n;
-            let (a, b) = if forward { (i, j) } else { (j, i) };
-            // One face per planar quad, or one disk/annulus for a horizontal edge.
-            let horizontal = points[a][1] == points[b][1];
-            let group = 2 + i + if horizontal { 0 } else { step * n };
-            if points[a][0] > 0. {
-                emit([prev(a), next(a), next(b)], group);
-            }
-            if points[b][0] > 0. {
-                emit([prev(a), next(b), prev(b)], group);
-            }
-        }
-        prev = next;
-    }
-    let mut m = manifold(&mut soup)?;
-    // Collapsed axis strips leave gaps in the authored labels. Pack IDs for the mesh ABI.
-    let mut ids = BTreeMap::new();
-    for (id, &src) in m.coplanar.iter_mut().zip(&m.original_idx) {
-        let next_id = ids.len() as i32;
-        *id = *ids.entry(groups[src]).or_insert(next_id);
-    }
-    render(m)
+    let cap = if full { &[][..] } else { cap.as_slice() };
+    stitch(
+        [n, segments],
+        forward,
+        [cap, cap],
+        Some(&points),
+        |step, j| {
+            let (sin, cos) = turns[step];
+            let [r, y] = points[j];
+            Vec3::new(r * cos, y, -r * sin)
+        },
+    )
 }
 
 #[cfg(test)]
@@ -128,6 +95,29 @@ mod tests {
             if angle == 90. {
                 assert!(mesh.positions.iter().all(|p| p[0] >= 0. && p[2] <= 0.));
             }
+        }
+    }
+
+    #[test]
+    fn offset_profile_touches_axis_after_adding_radius() {
+        let mut data = RECT;
+        data[0][2] = 90.;
+        data[1][0] = 2.5;
+        for p in &mut data[2..] {
+            p[0] -= 2.5;
+        }
+        for _ in 0..2 {
+            let mesh = generate(&data).unwrap();
+            for y in [-1., 1.] {
+                assert!(mesh.positions.contains(&[0., y, 0.]));
+                assert!(mesh.positions.contains(&[1., y, 0.]));
+                assert!(mesh
+                    .positions
+                    .iter()
+                    .any(|p| p[0].abs() < 1e-6 && p[1] == y && p[2] == -1.));
+            }
+            assert_eq!(mesh.faces.iter().collect::<BTreeSet<_>>().len(), 12);
+            data[2..].reverse();
         }
     }
 

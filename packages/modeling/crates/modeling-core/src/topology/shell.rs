@@ -10,7 +10,7 @@ pub(super) fn shell(m: &Manifold, labels: &[usize], tool: &[V]) -> Option<Mesh> 
     if !(0.001..=10000.).contains(&thickness) || labels.len() != m.nf {
         return None;
     }
-    let roles: Vec<_> = m.original_idx.iter().map(|&i| labels[i]).collect();
+    let roles = regions::sorted(m, labels);
     let opening = roles.iter().position(|&role| role == face)?;
     let up = m.fns[opening];
     let origin = m.ps[m.hs[opening * 3].tail];
@@ -108,7 +108,7 @@ pub(super) fn shell(m: &Manifold, labels: &[usize], tool: &[V]) -> Option<Mesh> 
                 if (b - a).cross(c - a).dot(up) <= 0. || (c - a).cross(d - a).dot(up) <= 0. {
                     return None;
                 }
-                soup.extend([a, b, c, a, c, d].map(|p| p.to_array()));
+                features::quad(&mut soup, a, b, c, d);
                 groups.extend([face; 2]);
             }
         }

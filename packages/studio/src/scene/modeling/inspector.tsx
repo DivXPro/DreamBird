@@ -323,7 +323,6 @@ export function SolidInspector({
       </div>
       <TopologyEdit
         viewport={viewport}
-        size={size}
         shape={shape}
         apply={apply}
         readOnly={readOnly}

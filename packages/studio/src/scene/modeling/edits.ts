@@ -25,7 +25,7 @@ import {
   type Shape,
   type Solid,
 } from './document'
-import {constructionVertices, referenceSelection} from './references'
+import {type ReferenceFrame, referenceSelection} from './references'
 
 type LinkResolver = (id: string) => Pick<Constraint, 'source' | 'bounds'>
 type ConstraintInput = Omit<Constraint, 'source' | 'bounds'> & {
@@ -288,7 +288,7 @@ function update<T extends {id: string}>(list: T[] = [], item: T) {
     : [...list, item]
 }
 
-function put({shape, size}: Solid, item: Item, selected: boolean): Shape {
+function put({shape}: Solid, item: Item): Shape {
   const {id} = item
   if (item.kind === 'chamfer') {
     fields(item, ['id', 'kind', 'width'], ['enabled'])
@@ -319,21 +319,6 @@ function put({shape, size}: Solid, item: Item, selected: boolean): Shape {
     return {...shape, openings}
   }
   check(validEffect(item), 'modifier', id)
-  if (selected && 'anchors' in item && !('selector' in item && item.selector)) {
-    const effects = shape.effects ?? []
-    const index = effects.findIndex((e) => e.id === id)
-    const prefix =
-      index < 0 ? shape : {...shape, effects: effects.slice(0, index)}
-    const {refs} = referenceSelection(prefix, size, item.anchors)
-    if (item.refs)
-      check(
-        item.refs.every((ref, i) => refs?.[i] === ref),
-        'refs',
-        id,
-        'reference does not match anchor',
-      )
-    if (refs) item = {...item, refs}
-  }
   const effects = update(shape.effects, item)
   check(effects.length <= maxEffects, 'modifier', id, 'too many effects')
   return {...shape, effects}
@@ -375,7 +360,7 @@ function applyOne(
       item.id,
     )
     reserved.add(item.id)
-    return {size, shape: put(solid, item, true)}
+    return {size, shape: put(solid, item)}
   }
 
   const {id} = op
@@ -423,7 +408,7 @@ function applyOne(
           id,
           'not a parameter of this modifier',
         )
-        return {size, shape: put(solid, {...item, [field]: value}, false)}
+        return {size, shape: put(solid, {...item, [field]: value})}
       }
       if (item.kind === 'operation') {
         check(
@@ -434,14 +419,10 @@ function applyOne(
         )
         return {
           size,
-          shape: put(
-            solid,
-            {
-              ...item,
-              params: {...item.params, [field]: value as OperationValue},
-            },
-            false,
-          ),
+          shape: put(solid, {
+            ...item,
+            params: {...item.params, [field]: value as OperationValue},
+          }),
         }
       }
       check(
@@ -451,7 +432,7 @@ function applyOne(
         id,
         'not a parameter of this modifier',
       )
-      return {size, shape: put(solid, {...item, [field]: value}, false)}
+      return {size, shape: put(solid, {...item, [field]: value})}
     }
     case 'setEnabled':
       fields(op, ['op', 'id', 'enabled'])
@@ -496,18 +477,21 @@ function applyOne(
       if (changed.kind === 'shell' || changed.kind === 'faceDetail')
         delete changed.selector
       if (changed.kind === 'faceDetail') delete changed.parts
-      return {size, shape: put(solid, {...changed, ...selection}, true)}
+      return {size, shape: put(solid, {...changed, ...selection})}
     }
     default:
       throw new ModelingEditError({field: 'op', reason: 'unknown operation'})
   }
 }
 
-export function applyEdits(
+// Bind each selection to the actual frame immediately preceding its step.
+// Inspector supplies the displayed prefix. Batched Agent edits can suspend
+// here while the Worker evaluates a prefix that has never been mounted.
+export function* editSteps(
   original: Solid,
   input: unknown,
   link?: LinkResolver,
-): Solid {
+): Generator<Solid, Solid, ReferenceFrame | undefined> {
   check(
     Array.isArray(input) && input.length > 0 && input.length <= maxBatch,
     'ops',
@@ -523,6 +507,38 @@ export function applyEdits(
   for (const [index, op] of ops.entries()) {
     try {
       solid = applyOne(solid, op, reserved, link)
+      if (op.op === 'append' || op.op === 'reselect') {
+        const id = op.op === 'append' ? op.modifier.id : op.id
+        const effects = solid.shape.effects ?? []
+        const i = effects.findIndex((e) => e.id === id)
+        const item = effects[i]
+        if (
+          item &&
+          'anchors' in item &&
+          !('selector' in item && item.selector)
+        ) {
+          const frame = yield {
+            size: solid.size,
+            shape: {...solid.shape, effects: effects.slice(0, i)},
+          }
+          const {refs} = referenceSelection(frame, item.anchors)
+          if (item.refs)
+            check(
+              item.refs.every((ref, j) => refs?.[j] === ref),
+              'refs',
+              id,
+              'reference does not match anchor',
+            )
+          if (refs)
+            solid = {
+              ...solid,
+              shape: {
+                ...solid.shape,
+                effects: update(effects, {...item, refs}),
+              },
+            }
+        }
+      }
     } catch (error) {
       if (error instanceof ModelingEditError) error.details.index = index
       throw error
@@ -535,15 +551,37 @@ export function applyEdits(
   check(next, 'ops', undefined, 'document exceeds storage limits or is invalid')
   const conflict = stackConflict(next)
   check(!conflict, 'ops', conflict, 'incompatible generator order')
+  // Reject deleted/reordered dependencies without evaluating geometry.
+  // The kernel verifies every path (including copy/ring identity) on replay.
+  const prefix: string[] = []
   for (const effect of next.effects ?? []) {
-    if (!effect.enabled || !('refs' in effect) || !effect.refs) continue
-    const vertices = constructionVertices(next, solid.size, effect.id)
-    check(
-      effect.refs.every((key) => vertices.has(key)),
-      'refs',
-      effect.id,
-      'missing or ambiguous reference',
-    )
+    if (!effect.enabled) continue
+    if ('refs' in effect && effect.refs) {
+      check(
+        effect.refs.every((key) => {
+          const path = key.split('/').slice(1)
+          return (
+            path.length === prefix.length &&
+            path.every((part, i) => part.startsWith(prefix[i] + ':'))
+          )
+        }),
+        'refs',
+        effect.id,
+        'missing or ambiguous reference',
+      )
+    }
+    prefix.push(effect.id)
   }
   return {shape: next, size: {...solid.size}}
+}
+
+export function applyEdits(
+  original: Solid,
+  input: unknown,
+  frame?: (prefix: Solid) => ReferenceFrame | undefined,
+): Solid {
+  const edits = editSteps(original, input)
+  let step = edits.next()
+  while (!step.done) step = edits.next(frame?.(step.value))
+  return step.value
 }

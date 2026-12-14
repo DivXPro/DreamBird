@@ -2,9 +2,8 @@
 //! building half-edges. All final checks run at render (f32) precision.
 mod edit;
 mod features;
+pub use features::inset_region;
 mod fillet;
-mod patterns;
-pub use patterns::{pattern_poses, PatternPose};
 mod regions;
 mod revolve;
 mod sections;
@@ -103,11 +102,11 @@ fn render(m: Manifold) -> Option<Mesh> {
     (!out.edges.is_empty()).then_some(out)
 }
 
-/// 0/1/2 = union, difference, intersection. 3 = translate selected welded
+/// 3 = translate selected welded
 /// vertices (last vector is the delta). 4 = bisect both halves of a crease.
-/// 5 = inset/extrude, 6 = bevel one edge. Each edit receives one face ID per input triangle.
+/// 6 = bevel one edge. Each edit receives one face ID per input triangle.
 /// 7 = bevel edges, 8 = loop cut, 9 = weld, 10 = bridge.
-/// 11–13 repeat a mesh. 14–20 generate from a footprint without a mesh:
+/// 14–20 generate from a footprint without a mesh:
 /// polyline sweep, loft, cubic sweep, circular sweep, revolve, NURBS and composite sweep.
 /// 21 hollows a solid through one face. 22 rounds selected edges.
 /// 23 rotates, 24 scales around selected vertices' mean, 25 cuts by local plane.
@@ -124,7 +123,7 @@ pub fn modify(a: &mut [V], b: &mut [V], op: u32) -> Option<Mesh> {
     if a.len() != 3 * m.nf {
         return None;
     }
-    let (labels, b) = b.split_at_mut_checked(if op >= 3 { m.nf } else { 0 })?;
+    let (labels, b) = b.split_at_mut_checked(m.nf)?;
     let labels: Vec<_> = labels
         .iter()
         .map(|v| regions::id(v[0]))
@@ -136,20 +135,7 @@ pub fn modify(a: &mut [V], b: &mut [V], op: u32) -> Option<Mesh> {
         21 => return shell::shell(&m, &labels, b),
         22 => return fillet::fillet(&m, &labels, b),
         7..=10 => return regions::modify(&m, &labels, b, op),
-        11..=13 => return patterns::repeat(a, &labels, b, op),
-        5 => return features::face(&m, &labels, b),
-        6 => return features::chamfer(&m, &labels, b),
-        0..=2 => {
-            let tool = manifold(b)?;
-            let kind = [OpType::Add, OpType::Subtract, OpType::Intersect]
-                .into_iter()
-                .nth(op as usize)?;
-            let r = compute_boolean(&m, &tool, kind).ok()?;
-            if r.nf > MAX_TRIANGLES {
-                return None;
-            }
-            r.hs.iter().map(|h| r.ps[h.tail].to_array()).collect()
-        }
+        6 => return regions::chamfer(&m, &labels, b),
         4 if b.len() == 2 => {
             let mid = ((point(b[0]) + point(b[1])) * 0.5).to_array();
             let mut split = Vec::new();
@@ -171,11 +157,7 @@ pub fn modify(a: &mut [V], b: &mut [V], op: u32) -> Option<Mesh> {
         }
         _ => return None,
     };
-    if op < 3 {
-        render(manifold(&mut result)?)
-    } else {
-        features::render_groups(&mut result, &groups)
-    }
+    features::render_groups(&mut result, &groups)
 }
 
 #[cfg(test)]
@@ -193,34 +175,6 @@ mod tests {
             })
             .collect()
     }
-    #[test]
-    fn csg_and_degenerate_operands() {
-        for (op, want) in [(0, 1.5), (1, 0.5), (2, 0.5)] {
-            let r = modify(&mut cube(0.), &mut cube(0.5), op).unwrap();
-            let vol: f64 = r
-                .positions
-                .chunks(3)
-                .map(|tri| {
-                    let t: Vec<_> = tri.iter().map(|p| p.map(f64::from)).collect();
-                    normal(&t).dot(point(t[0])) / 6.
-                })
-                .sum();
-            assert!((vol - want).abs() < 1e-6);
-            let perimeter: f64 = r
-                .edges
-                .iter()
-                .map(|e| {
-                    let [a, b] = e.map(|i| point(r.positions[i as usize].map(f64::from)));
-                    a.distance(b)
-                })
-                .sum();
-            assert!((perimeter - 4. * (want + 2.)).abs() < 1e-6);
-        }
-        assert!(modify(&mut cube(0.), &mut cube(0.), 1).is_none());
-        assert!(modify(&mut cube(0.), &mut cube(2.), 2).is_none());
-        assert!(modify(&mut cube(0.), &mut cube(1.), 0).is_some());
-        assert!(modify(&mut cube(0.), &mut cube(2.)[..33], 0).is_none());
-    }
     fn edit(tool: &[V], op: u32) -> Option<Mesh> {
         let mesh = crate::extrude_rectangle(1., 1., 1.).unwrap();
         let mut input: Vec<_> = mesh
@@ -230,20 +184,6 @@ mod tests {
             .collect();
         input.extend_from_slice(tool);
         modify(&mut cube(0.), &mut input, op)
-    }
-
-    #[test]
-    fn repeated_shells_keep_separate_faces() {
-        let repeat =
-            |op, axis, count, value, step| edit(&[[axis, count, value], [step, 0., 0.]], op);
-        let mirrored = repeat(11, 0., 2., 1., 0.).unwrap();
-        assert_eq!(mirrored.faces.iter().collect::<BTreeSet<_>>().len(), 12);
-        assert!(repeat(11, 0., 2., 0., 0.).is_none());
-        assert_eq!(repeat(12, 2., 3., -1.2, 0.).unwrap().indices.len(), 36);
-        assert!(repeat(12, 2., 129., 2., 0.).is_none());
-        assert!(repeat(12, 0., 2., 1., 0.).is_none());
-        assert_eq!(repeat(13, 1., 4., 2., 90.).unwrap().edges.len(), 48);
-        assert!(repeat(13, 1., 5., 2., 90.).is_none());
     }
 
     #[test]
@@ -270,16 +210,14 @@ mod tests {
     }
 
     #[test]
-    fn inset_extrude_and_chamfer() {
-        let mut front = [[0., 0., 0.], [1., 0., 0.], [0.1, 0., 0.]];
-        let inset = edit(&front, 5).unwrap();
+    fn inset_and_chamfer() {
+        let source = Mesh::from(crate::extrude_rectangle(1., 1., 1.).unwrap());
+        let front = BTreeSet::from([0]);
+        let (inset, caps) = inset_region(&source, &front, 0.1).unwrap();
         assert_eq!(inset.edges.len(), 16);
+        assert_eq!(caps.len(), 1);
         assert_eq!(inset.faces.iter().collect::<BTreeSet<_>>().len(), 7);
-        front[2] = [0.1, 0.3, 0.];
-        let raised = edit(&front, 5).unwrap();
-        assert!(raised.positions.iter().any(|v| v[2] == 0.8));
-        front[2] = [0.51, 0., 0.];
-        assert!(edit(&front, 5).is_none());
+        assert!(inset_region(&source, &front, 0.51).is_none());
         let mut edge = [[-0.5, 0., 0.5], [0.5, 0., 0.5], [0.1, 0., 0.]];
         let clipped = edit(&edge, 6).unwrap();
         assert!(clipped.positions.iter().all(|p| p[2] - p[1] <= 0.40001));

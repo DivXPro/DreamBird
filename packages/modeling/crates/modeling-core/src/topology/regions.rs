@@ -2,6 +2,41 @@
 use super::{manifold, point, render, Manifold, Mesh, Vec3, MAX_TRIANGLES, V};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod clip;
+pub(super) use clip::{chamfer, Plane};
+
+// Welded triangles are sorted spatially. Labels and selections arrive in
+// source order and must undergo the same permutation before traversal.
+pub(super) fn sorted<T: Copy>(m: &Manifold, source: &[T]) -> Vec<T> {
+    m.original_idx.iter().map(|&i| source[i]).collect()
+}
+
+// A face can have several boundary loops. Preserve half-edge order and
+// let the caller decide whether holes or disconnected islands are legal.
+pub(super) fn boundary<'a, T: Eq>(
+    m: &'a Manifold,
+    groups: &'a [T],
+) -> impl Iterator<Item = usize> + 'a {
+    m.hs.iter()
+        .enumerate()
+        .filter_map(|(i, h)| (groups[i / 3] != groups[h.pair / 3]).then_some(i))
+}
+
+// The visitor claims a triangle once and decides whether to expand it.
+pub(super) fn flood(m: &Manifold, start: usize, mut claim: impl FnMut(usize) -> bool) {
+    let mut stack = vec![start];
+    while let Some(i) = stack.pop() {
+        if claim(i) {
+            stack.extend(m.hs[i * 3..i * 3 + 3].iter().map(|h| h.pair / 3));
+        }
+    }
+}
+
+fn edge(m: &Manifold, a: V, b: V) -> Option<usize> {
+    m.hs.iter()
+        .position(|h| m.ps[h.tail] == point(a) && m.ps[h.head] == point(b))
+}
+
 pub(super) struct Surface<'a> {
     m: &'a Manifold,
     roles: Vec<usize>,
@@ -55,20 +90,16 @@ impl Output {
 
 impl<'a> Surface<'a> {
     pub(super) fn new(m: &'a Manifold, labels: &[usize]) -> Self {
-        let roles: Vec<_> = m.original_idx.iter().map(|&i| labels[i]).collect();
-        let mut boundary = BTreeMap::<_, Vec<_>>::new();
-        for (i, h) in m.hs.iter().enumerate() {
-            if roles[i / 3] != roles[h.pair / 3] {
-                boundary.entry(roles[i / 3]).or_default().push(i);
-            }
+        let roles = sorted(m, labels);
+        let mut edges = BTreeMap::<_, Vec<_>>::new();
+        for i in boundary(m, &roles) {
+            edges.entry(roles[i / 3]).or_default().push(i);
         }
-        Self { m, roles, boundary }
-    }
-
-    fn edge(&self, a: V, b: V) -> Option<usize> {
-        let m = self.m;
-        m.hs.iter()
-            .position(|h| m.ps[h.tail] == point(a) && m.ps[h.head] == point(b))
+        Self {
+            m,
+            roles,
+            boundary: edges,
+        }
     }
 
     // Require one closed convex ring. Refuse holes and nonplanar patches.
@@ -140,7 +171,7 @@ impl<'a> Surface<'a> {
             return None;
         }
         let m = self.m;
-        let first = self.edge(a, b)?;
+        let first = edge(m, a, b)?;
         let mut out = Output::default();
         let mut visited = BTreeSet::new();
         let mut i = first;
@@ -165,7 +196,7 @@ impl<'a> Surface<'a> {
     fn weld(&self, tool: &[V]) -> Option<Mesh> {
         let &[a, b] = tool else { return None };
         let m = self.m;
-        let i = self.edge(a, b)?;
+        let i = edge(m, a, b)?;
         if self.roles[i / 3] == self.roles[m.hs[i].pair / 3] {
             return None;
         }
@@ -266,23 +297,24 @@ impl<'a> Surface<'a> {
 
     pub(super) fn chamfer(&self, anchors: &[V], width: f64) -> Option<Mesh> {
         self.clip_edges(anchors, |p, u, v| {
-            let normal = (u + v).normalize();
-            let origin = p - normal * (width * normal.cross(u).length());
-            vec![(origin, normal)]
+            let plane = Plane::setback(p, u, v, width);
+            // Keep the original polygon clipping arithmetic. Each subsequent
+            // cut uses the translated origin when classifying earlier caps.
+            vec![plane.translated()]
         })
     }
 
     pub(super) fn clip_edges(
         &self,
         anchors: &[V],
-        profile: impl Fn(Vec3, Vec3, Vec3) -> Vec<(Vec3, Vec3)>,
+        profile: impl Fn(Vec3, Vec3, Vec3) -> Vec<Plane>,
     ) -> Option<Mesh> {
         let m = self.m;
         // Compute all cutting planes on the unmodified mesh. Adjacent
         // bevels then meet at their mutual intersection, independent of pick order.
         let mut edges = BTreeSet::new();
         for &[a, b] in anchors.as_chunks::<2>().0 {
-            let i = self.edge(a, b)?;
+            let i = edge(m, a, b)?;
             if !edges.insert(i.min(m.hs[i].pair)) {
                 return None;
             }
@@ -291,20 +323,12 @@ impl<'a> Surface<'a> {
         let mut cuts = Vec::new();
         for i in edges {
             let h = &m.hs[i];
-            let (u, v) = (m.fns[i / 3], m.fns[h.pair / 3]);
-            if u.dot(v).abs() > 1. - 1e-8 {
-                return None;
-            }
-            for (origin, normal) in profile(m.ps[h.tail], u, v) {
-                // A safe local cut removes only this edge's two vertices.
-                if m.ps
-                    .iter()
-                    .enumerate()
-                    .any(|(j, x)| j != h.tail && j != h.head && (*x - origin).dot(normal) >= -1e-7)
-                {
+            let (p, u, v) = clip::crease(m, i)?;
+            for plane in profile(p, u, v) {
+                if !plane.local(m, i) {
                     return None;
                 }
-                cuts.push((origin, normal));
+                cuts.push(plane);
             }
             endpoints.extend([h.tail, h.head]);
         }
@@ -318,38 +342,11 @@ impl<'a> Surface<'a> {
             .iter()
             .map(|&role| self.polygon(role))
             .collect::<Option<Vec<_>>>()?;
-        for (origin, normal) in cuts {
+        for plane in cuts {
+            let normal = plane.normal;
             let mut cap = Vec::new();
             for poly in &mut polys {
-                // Most polygons are untouched, especially with many arc segments.
-                if poly.iter().all(|&p| (p - origin).dot(normal) < -1e-9) {
-                    continue;
-                }
-                let mut clipped = Vec::new();
-                for j in 0..poly.len() {
-                    let (a, b) = (poly[j], poly[(j + 1) % poly.len()]);
-                    let (da, db) = ((a - origin).dot(normal), (b - origin).dot(normal));
-                    if da <= 1e-9 {
-                        clipped.push(a)
-                    }
-                    if da.abs() <= 1e-9 {
-                        cap.push(a)
-                    }
-                    if (da > 1e-9 && db < -1e-9) || (db > 1e-9 && da < -1e-9) {
-                        // Always interpolate from inside to outside.
-                        let x = if da < 0. {
-                            a.lerp(b, da / (da - db))
-                        } else {
-                            b.lerp(a, db / (db - da))
-                        };
-                        cap.push(x);
-                        clipped.push(x);
-                    }
-                }
-                if clipped.len() < 3 {
-                    return None;
-                }
-                *poly = clipped;
+                plane.clip(poly, &mut cap, None)?;
             }
             if cap.len() < 3 {
                 return None;

@@ -189,7 +189,7 @@ test('construction corner references survive a dimension change and point reorde
   const pick = anchorsAt(mesh, 0, new Vector3(0, 0.95, 0.5), 'edge')!
   const shape = appendEffect(box, {
     kind: 'split',
-    ...referenceSelection(box, initialSize, pick),
+    ...referenceSelection(solve(initialSize), pick),
   })
   const restored = decode(encode(shape))!
   expect(
@@ -205,7 +205,7 @@ test('construction corner references survive a dimension change and point reorde
   )
   const edit = appendEffect(base.shape, {
     kind: 'move',
-    ...referenceSelection(base.shape, base.size, [1, 1, 0]),
+    ...referenceSelection(solve(base.size, base.shape), [1, 1, 0]),
     delta: [0, 0.1, 0],
   })
   if (edit.kind === 'profile') {
@@ -291,7 +291,7 @@ test('a flat inset retains its boundary for a later localized extrusion', () => 
     kind: 'faceDetail',
     inset: 0.1,
     depth: 0,
-    ...referenceSelection(box, initialSize, anchors),
+    ...referenceSelection(solve(initialSize), anchors),
   })
   const flat = solve(initialSize, decode(encode(first))!)
   expect(volume(flat)).toBeCloseTo(1)
@@ -445,7 +445,7 @@ test('adjacent bevels intersect once and are independent of edge pick order', ()
     appendEffect(box, {
       kind: 'bevelEdges',
       width,
-      ...referenceSelection(box, initialSize, anchors),
+      ...referenceSelection(solve(initialSize), anchors),
     })
   const doc = bevel([...bottom, ...right])
   const result = solve(initialSize, decode(encode(doc))!)
@@ -467,7 +467,7 @@ test('loop cut retains coplanar face groups, supports another cut and follows di
   const doc = appendEffect(box, {
     kind: 'loopCut',
     ratio: 0.25,
-    ...referenceSelection(box, initialSize, bottom),
+    ...referenceSelection(solve(initialSize), bottom),
   })
   const cut = solve(initialSize, decode(encode(doc))!)
   expect(volume(cut)).toBeCloseTo(1)
@@ -1006,7 +1006,7 @@ test('a hollow wall keeps its outside dimensions and one open face after resize'
     appendEffect(box, {
       kind: 'shell',
       thickness,
-      ...referenceSelection(box, initialSize, face),
+      ...referenceSelection(solve(initialSize), face),
     })
   const shape = decode(encode(make(0.1)))!
   expect(volume(solve(initialSize, shape))).toBeCloseTo(1 - 0.8 * 0.8 * 0.9, 6)
@@ -1027,7 +1027,7 @@ test('edge profile converges to the circular fillet and a single segment cuts a 
   const round = (segments: number, anchors = bottom) =>
     appendEffect(box, {
       kind: 'fillet',
-      ...referenceSelection(box, initialSize, anchors),
+      ...referenceSelection(solve(initialSize), anchors),
       segments,
       radius: 0.1,
     })
@@ -1268,7 +1268,7 @@ test('GPU selections merge face triangles, support mixed picks and restore rende
 
 test('M5 transform and cutting modifiers survive reload, dimension changes and downstream anchor references', () => {
   const front = [-0.5, 0, 0.5, 0.5, 0, 0.5, 0.5, 1, 0.5, -0.5, 1, 0.5]
-  const base = referenceSelection(box, initialSize, front)
+  const base = referenceSelection(solve(initialSize), front)
   const rotated = appendEffect(box, {
     kind: 'rotate',
     ...base,
@@ -1277,7 +1277,7 @@ test('M5 transform and cutting modifiers survive reload, dimension changes and d
   })
   const turn = solve(initialSize, rotated)
   const movedCorner = Array.from(turn.positions.slice(0, 3))
-  const binding = referenceSelection(rotated, initialSize, movedCorner)
+  const binding = referenceSelection(turn, movedCorner)
   expect(binding.refs).toHaveLength(1)
   const stack = appendEffect(rotated, {
     kind: 'move',

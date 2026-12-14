@@ -1,6 +1,5 @@
 //! Studio uses Y-up render packets. Sculta uses Z-up welded polygons.
 //! The two frames differ by a proper rotation, so winding never changes.
-#[cfg(test)]
 use modeling_core::topology::PATCH;
 use modeling_core::{
     solid::{Mesh, LIMIT},
@@ -8,6 +7,44 @@ use modeling_core::{
 };
 use sculta_core::{math::Vec3, mesh::edge_key, FaceSelector, MeshInvariants, PolyMesh};
 use std::collections::BTreeMap;
+
+// Sculta may tessellate a clipped face. Keep its polygons intact but hide
+// their interior diagonals from picking, including the annulus of a hole.
+pub(super) fn patches(model: &PolyMesh, group: impl Fn(usize) -> u32, tolerance: f64) -> Vec<u32> {
+    let mut neighbours = vec![Vec::new(); model.faces.len()];
+    for pair in model.build_adjacency().edge_faces.values() {
+        if let &[a, b] = pair.as_slice() {
+            neighbours[a].push(b);
+            neighbours[b].push(a);
+        }
+    }
+    let normals: Vec<_> = (0..model.faces.len())
+        .map(|i| model.face_normal(i))
+        .collect();
+    let mut roles = vec![0; model.faces.len()];
+    let mut next = PATCH;
+    let mut pending = Vec::new();
+    for seed in 0..roles.len() {
+        if roles[seed] != 0 {
+            continue;
+        }
+        roles[seed] = next;
+        pending.push(seed);
+        while let Some(i) = pending.pop() {
+            for &j in &neighbours[i] {
+                if roles[j] == 0
+                    && group(seed) == group(j)
+                    && normals[seed].dot(normals[j]) > 1. - tolerance
+                {
+                    roles[j] = next;
+                    pending.push(j);
+                }
+            }
+        }
+        next += 1;
+    }
+    roles
+}
 
 fn in_bounds(v: Vec3) -> bool {
     v.to_array()
@@ -279,7 +316,12 @@ pub(super) fn project(mesh: &PolyMesh, roles: &[u32]) -> Result<(Mesh, Vec<[f32;
             result.faces.push(roles[fi]);
         }
     }
-    let inv = MeshInvariants::compute(&rendered);
+    validate_closed(&rendered)?;
+    Ok((result, colors))
+}
+
+pub(super) fn validate_closed(mesh: &PolyMesh) -> Result<(), String> {
+    let inv = MeshInvariants::compute(mesh);
     if !inv.watertight
         || !inv.consistent_winding
         || inv.degenerate_faces != 0
@@ -287,7 +329,7 @@ pub(super) fn project(mesh: &PolyMesh, roles: &[u32]) -> Result<(Mesh, Vec<[f32;
     {
         return Err("Sculta output must be a closed, oriented solid".into());
     }
-    Ok((result, colors))
+    Ok(())
 }
 
 #[cfg(test)]

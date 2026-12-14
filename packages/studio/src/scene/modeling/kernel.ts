@@ -1,5 +1,4 @@
 import {operationCode} from './recipes'
-import {constructionVertices} from './references'
 import {
   box,
   profileXZ,
@@ -15,7 +14,7 @@ import {
   type Offset,
 } from './document'
 // Worker messages and WASM opcodes are versioned together.
-export const modelingProtocol = 13
+export const modelingProtocol = 15
 export const patchStart = 65536
 export const bevelStart = 8192
 export const profileSideStart = 512
@@ -47,6 +46,7 @@ export type GeometryRequest = {
   peer?: number[]
 }
 export type Packet = {
+  origins?: Record<number, string>
   tags?: Record<number, string[]>
   colors?: Float32Array
   artifact?: Uint8Array
@@ -70,13 +70,19 @@ type Exports = {
   evaluate_profile(height: number, bevel: number): number
   evaluate_bevel(w: number, h: number, d: number, bevel: number): number
   reserve_stream(n: number): number
-  modify(op: number, asset: number, format: number): number
+  base_origins(w: number, h: number, d: number, profile: boolean): number
+  modify(
+    op: number,
+    asset: number,
+    format: number,
+    id: number,
+    bound: boolean,
+  ): number
   frame_packet(): number
   frame_cost(): number
   trim_prefix(count: number): void
   checkpoint(): number
   restore(index: number, token: number): number
-  cutter_input(reuse: number): void
   reserve_recipe(length: number): number
   geometry_output(kind: number, height: number, peerPoints: number): number
   response_ptr(): number
@@ -132,75 +138,42 @@ function solve(
     ? api.evaluate_bevel(w, h, d, shape.bevel)
     : api.evaluate_wall(w, h, d)
 }
-// A flat rim and its inner face share vertices. Match a complete patch,
-// then pass only its triangles to the half-edge operator.
-export function faceRolesFor(
-  packet: Pick<Packet, 'positions' | 'indices' | 'triangleToFace' | 'tags'>,
-  anchors: number[],
-  sizes: number[],
-  selector?: string,
+// Anchor triples lead the tool stream, so Rust can resolve construction
+// paths in place. A zero part count selects the unique tagged patch.
+function faceTool(
+  api: Exports,
+  effect: Extract<Effect, {kind: 'faceDetail' | 'shell' | 'bridge'}>,
+  a: number,
+  b = 0,
 ) {
-  if (selector !== undefined) {
-    const ids = Object.entries(packet.tags ?? {}).filter(([, tags]) =>
-      tags.includes(selector),
-    )
-    if (ids.length !== 1)
-      throw new InvalidGeometry(
-        undefined,
-        undefined,
-        'Missing or ambiguous face: ' + selector,
-      )
-    return [Number(ids[0][0])]
+  if ('selector' in effect && effect.selector) {
+    sendNames(api, [effect.selector])
+    return [0, a, b]
   }
-  const patches = new Map<number, Set<string>>()
-  packet.triangleToFace.forEach((role, i) => {
-    let patch = patches.get(role)
-    if (!patch) patches.set(role, (patch = new Set()))
-    for (let j = 0; j < 3; j++) {
-      const v = packet.indices[i * 3 + j] * 3
-      patch.add(packet.positions.subarray(v, v + 3).join())
-    }
-  })
-  // Resolve the full vertex sets once, including repeated vertices on
-  // shared boundaries. Never guess when two patches match the same set.
-  const lookup = new Map<string, number | null>()
-  for (const [role, points] of patches) {
-    const key = Array.from(points).sort().join('|')
-    lookup.set(key, lookup.has(key) ? null : role)
-  }
-  let pos = 0
-  const roles = sizes.map((size) => {
-    if (!Number.isInteger(size) || size < 3 || pos + size * 3 > anchors.length)
-      throw new InvalidGeometry()
-    const points: string[] = []
-    for (let i = 0; i < size; i++, pos += 3)
-      points.push(anchors.slice(pos, pos + 3).join())
-    const role = lookup.get(points.sort().join('|'))
-    if (role == null) throw new InvalidGeometry()
-    return role
-  })
-  if (pos !== anchors.length || new Set(roles).size !== roles.length)
-    throw new InvalidGeometry()
-  return roles
-}
-function faceTriangles(
-  packet: Packet,
-  anchors: number[],
-  sizes = [anchors.length / 3],
-  selector?: string,
-) {
-  const selected = new Set(faceRolesFor(packet, anchors, sizes, selector))
-  const triangles: number[] = []
-  packet.triangleToFace.forEach((role, i) => {
-    if (selected.has(role)) triangles.push(i, 0, 0)
-  })
-  return triangles
+  const n = effect.anchors.length / 3
+  const sizes =
+    effect.kind === 'bridge'
+      ? [effect.firstSize, n - effect.firstSize]
+      : effect.kind === 'faceDetail' && effect.parts
+        ? effect.parts
+        : [n]
+  return [
+    ...effect.anchors,
+    ...sizes.flatMap((size) => [size, 0, 0]),
+    sizes.length,
+    a,
+    b,
+  ]
 }
 function bytes(api: Exports, n: number) {
   const ptr = api.reserve_recipe(n) >>> 0
   if (!ptr || ptr + n > api.memory.buffer.byteLength)
     throw new InvalidGeometry()
   return new Uint8Array(api.memory.buffer, ptr, n)
+}
+function sendNames(api: Exports, names: string[]) {
+  const encoded = new TextEncoder().encode(JSON.stringify(names))
+  bytes(api, encoded.length).set(encoded)
 }
 function response(api: Exports, ok: boolean) {
   const ptr = api.response_ptr() >>> 0
@@ -243,6 +216,8 @@ function program(
     27,
     binary.length,
     asset ? ['glb', 'obj', 'stl'].indexOf(asset.format) : 0,
+    0,
+    false,
   )
 }
 function artifact(api: Exports, request: GeometryRequest) {
@@ -266,7 +241,6 @@ function artifact(api: Exports, request: GeometryRequest) {
 }
 function applyEffect(
   api: Exports,
-  read: () => Packet,
   effect: Effect,
   shape: Shape,
   size: Dimensions,
@@ -329,7 +303,12 @@ function applyEffect(
       }[effect.kind]
       const base = profileXZ(shape, size)
       const n = base.length / 2
-      const segments = 'segments' in effect ? effect.segments : 0
+      const segments =
+        effect.kind === 'loft'
+          ? effect.levels.length
+          : 'segments' in effect
+            ? effect.segments
+            : 0
       // Revolves may collapse axis vertices and omit caps. Their exact
       // triangle budget is checked in the kernel after inspecting the profile.
       if (effect.kind !== 'revolve') {
@@ -360,14 +339,19 @@ function applyEffect(
       } else if ('path' in effect) data.push(...effect.path)
       if (effect.kind === 'loft')
         for (const level of effect.levels) {
-          const points = level.points ?? base
-          if (points.length !== base.length) throw new InvalidGeometry()
-          for (let i = 0; i < base.length; i += 2)
-            data.push(
-              level.x + points[i] * level.sx,
-              level.y,
-              level.z + points[i + 1] * level.sz,
-            )
+          data.push(
+            level.x,
+            level.y,
+            level.z,
+            level.sx,
+            level.sz,
+            level.points ? 1 : 0,
+          )
+          if (level.points) {
+            if (level.points.length !== base.length) throw new InvalidGeometry()
+            for (let i = 0; i < base.length; i += 2)
+              data.push(level.points[i], 0, level.points[i + 1])
+          }
         }
       tool = data
       break
@@ -398,17 +382,10 @@ function applyEffect(
       op = 4
       tool = effect.anchors
       break
-    case 'faceDetail': {
-      const packet = read()
+    case 'faceDetail':
       op = 5
-      tool = [
-        ...faceTriangles(packet, effect.anchors, effect.parts, effect.selector),
-        effect.inset,
-        effect.depth,
-        0,
-      ]
+      tool = faceTool(api, effect, effect.inset, effect.depth)
       break
-    }
     case 'bevelEdges':
       op = 7
       tool = [...effect.anchors, effect.width, 0, 0]
@@ -421,29 +398,13 @@ function applyEffect(
       op = 9
       tool = effect.anchors
       break
-    case 'bridge': {
+    case 'bridge':
       op = 10
-      tool = [
-        ...faceRolesFor(read(), effect.anchors, [
-          effect.firstSize,
-          effect.anchors.length / 3 - effect.firstSize,
-        ]),
-        0,
-      ]
+      tool = faceTool(api, effect, 0)
       break
-    }
     case 'shell':
       op = 21
-      tool = [
-        faceRolesFor(
-          read(),
-          effect.anchors,
-          [effect.anchors.length / 3],
-          effect.selector,
-        )[0],
-        effect.thickness,
-        0,
-      ]
+      tool = faceTool(api, effect, effect.thickness)
       break
     case 'fillet':
       op = 22
@@ -463,7 +424,9 @@ function applyEffect(
   )
     throw new InvalidGeometry()
   new Float64Array(api.memory.buffer, start, tool.length).set(tool)
-  return api.modify(op, 0, 0)
+  const refs = 'refs' in effect ? effect.refs : undefined
+  if (refs) sendNames(api, refs)
+  return api.modify(op, 0, 0, Number(effect.id.slice(2)), !!refs)
 }
 
 // JS owns the document keys. A token identifies an immutable Rust frame,
@@ -540,8 +503,12 @@ export function bindKernel(
       )
         throw new Error('Invalid modeling layout')
       const data = memory.slice(ptr + 12, ptr + bytes)
+      const [tags, origins] = JSON.parse(
+        new TextDecoder().decode(response(api, true)),
+      )
       const packet: Packet = {
-        tags: JSON.parse(new TextDecoder().decode(response(api, true))),
+        tags,
+        origins,
         ...(colored
           ? {colors: new Float32Array(data, 32 * v + 16 * t + 8 * e, 3 * v)}
           : {}),
@@ -597,7 +564,31 @@ export function bindKernel(
         Math.min(cacheBytes, 8 * 1024 * 1024),
       )
       stage([size, base], () => {
-        if (solve(api, size, base)) return
+        if (solve(api, size, base)) {
+          if (!base.bevel) {
+            sendNames(
+              api,
+              base.kind === 'profile'
+                ? base.points.map((p) => p.id)
+                : [
+                    'box',
+                    ...(base.openings ?? [])
+                      .filter((c) => c.enabled)
+                      .map((c) => c.id),
+                  ],
+            )
+            if (
+              !api.base_origins(
+                size.width,
+                size.height,
+                size.depth,
+                base.kind === 'profile',
+              )
+            )
+              throw new InvalidGeometry()
+          }
+          return
+        }
         const edges = api.crossing_edges() >>> 0
         if (edges && shape.kind === 'profile') {
           const [a, b] = new Uint32Array(api.memory.buffer, edges, 2)
@@ -606,40 +597,13 @@ export function bindKernel(
         }
         throw new InvalidGeometry()
       })
-      let prior: number[] | undefined
-      for (const [index, original] of active.entries()) {
-        let effect = original
+      for (const effect of active) {
         try {
           if (!validEffect(effect)) throw new InvalidGeometry()
-          if ('refs' in effect && effect.refs) {
-            const available = constructionVertices(shape, size, effect.id)
-            effect = {
-              ...effect,
-              anchors: effect.refs.flatMap((id) => {
-                const v = available.get(id)
-                if (!v) throw new InvalidGeometry()
-                return v
-              }),
-            }
-          }
-          if (
-            effect.kind === 'boolean' &&
-            effect.operation !== 'intersection'
-          ) {
-            const triangles = effect.triangles
-            const reuse =
-              prior &&
-              prior.length === triangles.length &&
-              prior.every((x, i) => x === triangles[i])
-            api.cutter_input(reuse ? 1 : 0)
-            prior = triangles
-          } else prior = undefined
-          const step = effect
-          stage(step, () => {
-            if (applyEffect(api, () => read(index > 0), step, shape, size))
-              return
+          stage(effect, () => {
+            if (applyEffect(api, effect, shape, size)) return
             // The inspector localizes native modifier failures by step.
-            if (step.kind === 'recipe' || step.kind === 'operation')
+            if (effect.kind === 'recipe' || effect.kind === 'operation')
               response(api, false)
             throw new InvalidGeometry()
           })

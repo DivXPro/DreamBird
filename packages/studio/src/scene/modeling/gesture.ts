@@ -1,3 +1,4 @@
+import {topologyOf} from './mesh'
 import {semanticSelection} from './semantics'
 import {Vector2, Vector3, type Camera} from 'three'
 import {appendEffect, maxEffects, type Axis, type Solid} from './document'
@@ -88,8 +89,8 @@ export function beginGesture(
       : pick.anchors ?? []
   const refs =
     (tool === 'E' || tool === 'I') && pick.count === 1
-      ? semanticSelection(mesh, shape, size, selected)
-      : referenceSelection(shape, size, selected)
+      ? semanticSelection(mesh, selected, pick.role)
+      : referenceSelection(topologyOf(mesh.geometry), selected)
   const normal = pick.normal && new Vector3().fromArray(pick.normal)
   const axis =
     tool === 'R'

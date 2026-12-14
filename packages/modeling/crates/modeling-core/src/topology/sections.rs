@@ -1,7 +1,8 @@
-//! Open path sweep and straight-sided loft with matching section vertices.
+//! Join corresponding profile vertices for sweeps, lofts and revolutions.
 mod curves;
 use super::{manifold, point, render, Mesh, Vec3, MAX_TRIANGLES, V};
-use crate::solid::{triangulate, Point, GAP};
+use crate::solid::{triangulate, Point, GAP, LIMIT};
+use std::collections::BTreeMap;
 
 fn section(ring: &[V]) -> Option<(Vec<[usize; 3]>, bool)> {
     let p: Vec<Point> = ring
@@ -11,95 +12,10 @@ fn section(ring: &[V]) -> Option<(Vec<[usize; 3]>, bool)> {
     triangulate(&p).ok()
 }
 
-// Minimal rotation carrying the previous tangent to the next one.
-// Transport both axes without choosing a new up vector at every corner.
-fn transport(v: Vec3, from: Vec3, to: Vec3) -> Vec3 {
-    let cross = from.cross(to);
-    v + cross.cross(v) + cross.cross(cross.cross(v)) / (1. + from.dot(to))
-}
-
-fn initial_frame(tangent: Vec3) -> (Vec3, Vec3) {
-    // Deterministic initial roll even for a downward first leg.
-    let sign = if tangent.y < -1. + 1e-10 { -1. } else { 1. };
-    let from = Vec3::Y * sign;
-    (
-        transport(Vec3::X, from, tangent),
-        transport(Vec3::Z * sign, from, tangent),
-    )
-}
-
-fn sweep(base: &[V], path: &[V]) -> Option<Vec<Vec<Vec3>>> {
-    let mut rings = Vec::new();
-    let mut origin = Vec3::ZERO;
-    let mut last = Vec3::Y;
-    let (mut x, mut z) = (Vec3::X, Vec3::Z);
-    for (i, &target) in path.iter().enumerate() {
-        let leg = point(target) - origin;
-        if leg.length() < GAP {
-            return None;
-        }
-        let next = leg.normalize();
-        if i == 0 {
-            (x, z) = initial_frame(next);
-            last = next;
-        }
-        let bisector = last + next;
-        let denom = last.dot(bisector);
-        if denom < 1e-6 {
-            return None;
-        }
-        // Intersect each incoming rail with the corner bisector plane.
-        rings.push(
-            base.iter()
-                .map(|p| {
-                    let v = x * p[0] + z * p[2];
-                    origin + v - last * (v.dot(bisector) / denom)
-                })
-                .collect::<Vec<_>>(),
-        );
-        x = transport(x, last, next);
-        z = transport(z, last, next);
-        origin = point(target);
-        last = next;
-    }
-    rings.push(base.iter().map(|p| origin + x * p[0] + z * p[2]).collect());
-    let mut bounds = Vec::new();
-    for (i, pair) in rings.windows(2).enumerate() {
-        let d = (point(path[i])
-            - if i == 0 {
-                Vec3::ZERO
-            } else {
-                point(path[i - 1])
-            })
-        .normalize();
-        if pair[0]
-            .iter()
-            .zip(&pair[1])
-            .any(|(a, b)| (*b - *a).dot(d) < GAP * 0.9999)
-        {
-            return None;
-        }
-        let mut lo = Vec3::splat(f64::INFINITY);
-        let mut hi = -lo;
-        for &p in pair.iter().flatten() {
-            lo = lo.min(p);
-            hi = hi.max(p)
-        }
-        // Adjacent spans share their bisector, others must be separated.
-        for &(a, b) in bounds.iter().take(i.saturating_sub(1)) {
-            if !lo.cmpgt(b).any() && !hi.cmplt(a).any() {
-                return None;
-            }
-        }
-        bounds.push((lo, hi));
-    }
-    Some(rings)
-}
-
 pub(super) fn generate(data: &[V], op: u32) -> Option<Mesh> {
     let (&[n, segments, _], data) = data.split_first()?;
     if n.fract() != 0.
-        || !(3.0..=4096.).contains(&n)
+        || !(3.0..=LIMIT as f64).contains(&n)
         || data
             .iter()
             .flatten()
@@ -124,59 +40,105 @@ pub(super) fn generate(data: &[V], op: u32) -> Option<Mesh> {
         return None;
     }
     let (bottom, forward) = section(base)?;
-    let mut top = bottom.clone();
-    let rings = if op == 14 {
-        sweep(base, rest)?
-    } else if matches!(op, 16 | 17 | 19 | 20) {
-        curves::sweep(base, rest, op, spans)?
-    } else {
-        if !rest.len().is_multiple_of(n) {
+    if op != 15 {
+        let rings = curves::sweep(base, rest, op, spans)?;
+        return stitch([n, spans], forward, [&bottom, &bottom], None, |step, j| {
+            rings[step][j]
+        });
+    }
+
+    // Preserve authored vertex correspondence, including nonuniform scales.
+    let mut top = Vec::new();
+    if !rest.len().is_multiple_of(n) {
+        return None;
+    }
+    let mut previous = base;
+    for ring in rest.chunks_exact(n) {
+        let y = ring[0][1];
+        if y - previous[0][1] < GAP * 0.9999 || ring.iter().any(|p| p[1] != y) {
             return None;
         }
-        let mut rings = vec![base.iter().copied().map(point).collect::<Vec<_>>()];
-        for (i, ring) in rest.chunks_exact(n).enumerate() {
-            let y = ring[0][1];
-            if y - rings[i][0].y < GAP * 0.9999 || ring.iter().any(|p| p[1] != y) {
-                return None;
-            }
-            let (cap, winding) = section(ring)?;
-            if winding != forward {
-                return None;
-            }
-            top = cap;
-            // The side strip is triangulated along a fixed diagonal.
-            // Reject a folded correspondence between successive rings.
-            let mid: Vec<_> = ring
-                .iter()
-                .enumerate()
-                .map(|(j, &p)| rings[i][j].lerp(point(p), 0.5).to_array())
-                .collect();
-            if section(&mid)?.1 != forward {
-                return None;
-            }
-            rings.push(ring.iter().copied().map(point).collect());
+        let (cap, winding) = section(ring)?;
+        if winding != forward {
+            return None;
         }
-        rings
-    };
-    let mut triangles = Vec::new();
-    for tri in bottom {
-        triangles.extend(tri.map(|j| rings[0][j].to_array()))
+        top = cap;
+        // The side strip is triangulated along a fixed diagonal.
+        // Reject a folded correspondence between successive rings.
+        let mid: Vec<_> = ring
+            .iter()
+            .zip(previous)
+            .map(|(&p, &q)| point(q).lerp(point(p), 0.5).to_array())
+            .collect();
+        if section(&mid)?.1 != forward {
+            return None;
+        }
+        previous = ring;
     }
-    for [a, b, c] in top {
-        triangles.extend([a, c, b].map(|j| rings[spans][j].to_array()))
+    stitch([n, spans], forward, [&bottom, &top], None, |step, j| {
+        point(data[step * n + j])
+    })
+}
+
+// Start and end can require different ear clipping even with matching vertices.
+// Only a radial profile can contain stationary rails, which collapse to poles.
+pub(super) fn stitch(
+    [n, spans]: [usize; 2],
+    forward: bool,
+    [start, end]: [&[[usize; 3]]; 2],
+    radial: Option<&[Point]>,
+    at: impl Fn(usize, usize) -> Vec3,
+) -> Option<Mesh> {
+    // Many collinear vertices on the rotation axis may contribute no triangles.
+    let capacity = (start.len() + end.len() + 2 * n * spans).min(MAX_TRIANGLES);
+    let mut triangles = Vec::with_capacity(3 * capacity);
+    let mut groups = radial.map(|_| {
+        let mut ids = Vec::with_capacity(capacity);
+        ids.resize(start.len(), 0);
+        ids.resize(start.len() + end.len(), 1);
+        ids
+    });
+    for tri in start {
+        triangles.extend(tri.map(|j| at(0, j).to_array()));
     }
-    for pair in rings.windows(2) {
-        for j in 0..n {
-            let k = (j + 1) % n;
-            let (j, k) = if forward { (j, k) } else { (k, j) };
-            let (a, b, c, d) = (pair[0][j], pair[1][j], pair[1][k], pair[0][k]);
-            if (b - a).cross(c - a).dot((c - a).cross(d - a)) <= 0. {
+    for &[a, b, c] in end {
+        triangles.extend([a, c, b].map(|j| at(spans, j).to_array()));
+    }
+    for step in 0..spans {
+        for i in 0..n {
+            let next = (i + 1) % n;
+            let (j, k) = if forward { (i, next) } else { (next, i) };
+            let (a, b, c, d) = (at(step, j), at(step + 1, j), at(step + 1, k), at(step, k));
+            let (first, second) = match radial {
+                Some(p) => (p[j][0] > 0., p[k][0] > 0.),
+                None => (true, true),
+            };
+            if first && second && (b - a).cross(c - a).dot((c - a).cross(d - a)) <= 0. {
                 return None;
             }
-            triangles.extend([a, b, c, a, c, d].map(|v| v.to_array()));
+            if first {
+                triangles.extend([a, b, c].map(|v| v.to_array()));
+            }
+            if second {
+                triangles.extend([a, c, d].map(|v| v.to_array()));
+            }
+            if let Some(groups) = &mut groups {
+                // Horizontal edges trace a single disk or annulus, even across the seam.
+                let group = 2 + i + if a.y == d.y { 0 } else { step * n };
+                groups.resize(triangles.len() / 3, group);
+            }
         }
     }
-    render(manifold(&mut triangles)?)
+    let mut m = manifold(&mut triangles)?;
+    if let Some(groups) = groups {
+        // Pack authored patches after dropping collapsed axis strips.
+        let mut ids = BTreeMap::new();
+        for (id, &src) in m.coplanar.iter_mut().zip(&m.original_idx) {
+            let next_id = ids.len() as i32;
+            *id = *ids.entry(groups[src]).or_insert(next_id);
+        }
+    }
+    render(m)
 }
 
 #[cfg(test)]
@@ -201,6 +163,75 @@ mod tests {
         data[6] = [0.1, 2., 0.];
         assert!(generate(&data, 14).is_none());
     }
+    #[test]
+    fn straight_sweeps_and_exact_loft_share_faces_and_edges() {
+        let mut profile = vec![
+            [6., 3., 0.],
+            [-1., 0., -1.],
+            [2., 0., -1.],
+            [2., 0., 0.],
+            [0., 0., 0.],
+            [0., 0., 2.],
+            [-1., 0., 2.],
+        ];
+        let legs = [[0., 1., 0.], [0., 2., 0.], [0., 3., 0.]];
+        for _ in 0..2 {
+            let mut loft = profile.clone();
+            for [_, y, _] in legs {
+                loft.extend(profile[1..].iter().map(|&[x, _, z]| [x, y, z]));
+            }
+            let expected = generate(&loft, 15).unwrap();
+            let mut sweep = profile.clone();
+            sweep.extend(legs);
+            for op in [14, 16] {
+                let mesh = generate(&sweep, op).unwrap();
+                assert_eq!(mesh.positions, expected.positions);
+                assert_eq!(mesh.faces, expected.faces);
+                assert_eq!(mesh.edges, expected.edges);
+            }
+            profile[1..].reverse();
+        }
+    }
+
+    #[test]
+    fn descending_polyline_and_composite_keep_the_same_miter_and_roll() {
+        let mut base = square();
+        for p in &mut base[1..] {
+            p[2] += 1.;
+        }
+        let elbow = [
+            [0., -1., 0.],
+            [0., -2., 0.],
+            [0., -3., 0.],
+            [1., -3., 0.],
+            [2., -3., 0.],
+            [3., -3., 0.],
+        ];
+        let line = curves::sweep(&base[1..], &[elbow[2], elbow[5]], 14, 2).unwrap();
+        let cubic = curves::sweep(&base[1..], &elbow, 20, 6).unwrap();
+        for (i, ring) in line.iter().enumerate() {
+            assert_eq!(*ring, cubic[3 * i]);
+        }
+        assert_eq!(line[0][0], Vec3::new(-0.5, 0., -0.5));
+        assert_eq!(line[1][0], Vec3::new(-0.5, -3.5, -0.5));
+    }
+
+    #[test]
+    fn loft_keeps_unequal_xz_scales_and_authored_correspondence() {
+        let mut data = square();
+        for (sx, y, sz) in [(2., 1., 0.5), (0.5, 3., 3.)] {
+            data.extend(square()[1..].iter().map(|&[x, _, z]| [x * sx, y, z * sz]));
+        }
+        let mesh = generate(&data, 15).unwrap();
+        assert_eq!(mesh.indices.len(), 20);
+        for p in &data[1..] {
+            assert!(mesh.positions.contains(&p.map(|v| v as f32)));
+        }
+        // A half-turn reverses the winding halfway up. Do not realign it.
+        data[9..].rotate_left(2);
+        assert!(generate(&data, 15).is_none());
+    }
+
     const CUBIC: [V; 3] = [[0., 2., 0.], [2., 2., 0.], [2., 4., 0.]];
     const ARC: [V; 2] = [
         [2. - std::f64::consts::SQRT_2, std::f64::consts::SQRT_2, 0.],

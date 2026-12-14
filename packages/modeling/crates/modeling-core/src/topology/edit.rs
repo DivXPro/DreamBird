@@ -1,4 +1,9 @@
-use super::{features::render_groups, normal, regions::id, Mesh, MAX_TRIANGLES, V};
+use super::{
+    features::render_groups,
+    normal,
+    regions::{flood, id},
+    Mesh, MAX_TRIANGLES, V,
+};
 use std::collections::BTreeSet;
 
 pub(super) fn transform(input: &mut [V], labels: &[usize], tool: &[V], op: u32) -> Option<Mesh> {
@@ -131,25 +136,22 @@ pub(super) fn cut(input: &[V], labels: &[usize], tool: &[V]) -> Option<Mesh> {
     // edges, independent of rounded normals. A concave patch may split
     // into multiple disconnected islands on the same side of the plane.
     let mut mesh = super::manifold(&mut output)?;
-    mesh.coplanar.fill(-1);
-    let mut stack = Vec::new();
+    let mut patches = std::mem::take(&mut mesh.coplanar);
+    patches.fill(-1);
     for root in 0..mesh.nf {
-        if mesh.coplanar[root] >= 0 {
+        if patches[root] >= 0 {
             continue;
         }
         let group = groups[mesh.original_idx[root]];
-        mesh.coplanar[root] = root as i32;
-        stack.push(root);
-        while let Some(i) = stack.pop() {
-            for edge in &mesh.hs[3 * i..3 * i + 3] {
-                let j = edge.pair / 3;
-                if mesh.coplanar[j] < 0 && groups[mesh.original_idx[j]] == group {
-                    mesh.coplanar[j] = root as i32;
-                    stack.push(j);
-                }
+        flood(&mesh, root, |i| {
+            if patches[i] >= 0 || groups[mesh.original_idx[i]] != group {
+                return false;
             }
-        }
+            patches[i] = root as i32;
+            true
+        });
     }
+    mesh.coplanar = patches;
     super::render(mesh)
 }
 

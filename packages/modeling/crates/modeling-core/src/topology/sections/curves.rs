@@ -1,7 +1,7 @@
 //! Sweep rigid sections normal to the analytic tangent, without Frenet-frame
 //! flips at inflections. Positions and tangents are in the local sweep frame.
 mod nurbs;
-use super::{initial_frame, point, transport, Vec3, GAP, V};
+use super::{point, Vec3, GAP, V};
 
 struct Sample {
     center: Vec3,
@@ -22,6 +22,52 @@ impl Sample {
         self.outgoing
             .map_or(self.tangent, |next| (self.tangent + next).normalize())
     }
+}
+
+// Minimal rotation carrying the previous tangent to the next one.
+// Transport both axes without choosing a new up vector at every corner.
+fn transport(v: Vec3, from: Vec3, to: Vec3) -> Vec3 {
+    let cross = from.cross(to);
+    v + cross.cross(v) + cross.cross(cross.cross(v)) / (1. + from.dot(to))
+}
+
+fn initial_frame(tangent: Vec3) -> (Vec3, Vec3) {
+    // Deterministic initial roll even for a downward first leg.
+    let sign = if tangent.y < -1. + 1e-10 { -1. } else { 1. };
+    let from = Vec3::Y * sign;
+    (
+        transport(Vec3::X, from, tangent),
+        transport(Vec3::Z * sign, from, tangent),
+    )
+}
+
+fn polyline(controls: &[V]) -> Option<Vec<Sample>> {
+    let mut path: Vec<Sample> = Vec::with_capacity(controls.len() + 1);
+    let mut center = Vec3::ZERO;
+    for &target in controls {
+        let leg = point(target) - center;
+        if leg.length() < GAP {
+            return None;
+        }
+        let tangent = leg.normalize();
+        if let Some(joint) = path.last_mut() {
+            if joint.tangent.dot(joint.tangent + tangent) < 1e-6 {
+                return None;
+            }
+            joint.outgoing = Some(tangent);
+        } else {
+            // Project the opening profile onto its start plane too. This keeps
+            // solid-v1 anchors stable for oblique starts near the negative Y axis.
+            path.push(Sample {
+                center,
+                tangent,
+                outgoing: Some(tangent),
+            });
+        }
+        center = point(target);
+        path.push(Sample::smooth(center, tangent));
+    }
+    Some(path)
 }
 
 fn cubic(a: Vec3, b: Vec3, end: Vec3, spans: usize, trim: [f64; 2]) -> Option<Vec<Sample>> {
@@ -152,17 +198,19 @@ fn separated(a: &[Vec<Vec3>], b: &[Vec<Vec3>], axis: Vec3) -> bool {
 
 pub(super) fn sweep(base: &[V], controls: &[V], op: u32, spans: usize) -> Option<Vec<Vec<Vec3>>> {
     let path = match (op, controls) {
+        (14, _) => polyline(controls)?,
         (16, &[a, b, end]) => cubic(point(a), point(b), point(end), spans, [0.; 2])?,
         (17, &[via, end]) => arc(point(via), point(end), spans)?,
         (19, _) => nurbs::sample(controls, spans)?,
         (20, _) => composite(base, controls, spans)?,
         _ => return None,
     };
-    if path.last()?.center.length() < GAP {
+    let linear = op == 14;
+    if !linear && path.last()?.center.length() < GAP {
         return None;
     }
     let mut rings = Vec::with_capacity(path.len());
-    let mut last = path[0].tangent;
+    let mut last = path.first()?.tangent;
     let (mut x, mut z) = initial_frame(last);
     for sample in &path {
         let Sample {
@@ -170,7 +218,12 @@ pub(super) fn sweep(base: &[V], controls: &[V], op: u32, spans: usize) -> Option
             tangent,
             outgoing,
         } = sample;
-        let normal = sample.normal();
+        // Preserve the original projection arithmetic for each path format.
+        let normal = if linear {
+            *tangent + outgoing.unwrap_or(Vec3::ZERO)
+        } else {
+            sample.normal()
+        };
         if last.dot(*tangent) <= -1. + 1e-6 {
             return None;
         }
@@ -185,7 +238,11 @@ pub(super) fn sweep(base: &[V], controls: &[V], op: u32, spans: usize) -> Option
                         // Incoming and outgoing rails meet on the bisector.
                         v -= *tangent * (offset.dot(normal) / tangent.dot(normal));
                     }
-                    point(v.to_array().map(|q| q as f32 as f64))
+                    if linear {
+                        v
+                    } else {
+                        point(v.to_array().map(|q| q as f32 as f64))
+                    }
                 })
                 .collect::<Vec<_>>(),
         );
@@ -195,18 +252,37 @@ pub(super) fn sweep(base: &[V], controls: &[V], op: u32, spans: usize) -> Option
             z = transport(z, *tangent, last);
         }
     }
+    let mut bounds = Vec::new();
     for (i, pair) in rings.windows(2).enumerate() {
         // Every rail must advance through both end planes. Adjacent spans
         // can then meet only at their shared section.
-        let start = path[i].normal();
-        let finish = path[i + 1].normal();
+        let (start, finish) = if linear {
+            // Straight rails advance along the leg, even at acute miters.
+            let leg = path[i + 1].tangent;
+            (leg, leg)
+        } else {
+            (path[i].normal(), path[i + 1].normal())
+        };
         if pair[0].iter().zip(&pair[1]).any(|(a, b)| {
             let rail = *b - *a;
             rail.dot(start).min(rail.dot(finish)) < GAP * 0.9999
         }) {
             return None;
         }
-        for j in 0..i.saturating_sub(1) {
+        let mut lo = Vec3::splat(f64::INFINITY);
+        let mut hi = -lo;
+        for &p in pair.iter().flatten() {
+            lo = lo.min(p);
+            hi = hi.max(p);
+        }
+        for (j, &(min, max)) in bounds.iter().take(i.saturating_sub(1)).enumerate() {
+            if lo.cmpgt(max).any() || hi.cmplt(min).any() {
+                continue;
+            }
+            // Polyline sweeps conservatively reject overlapping span boxes.
+            if linear {
+                return None;
+            }
             let axes = [
                 start,
                 path[j + 1].normal(),
@@ -219,6 +295,7 @@ pub(super) fn sweep(base: &[V], controls: &[V], op: u32, spans: usize) -> Option
                 return None;
             }
         }
+        bounds.push((lo, hi));
     }
     Some(rings)
 }

@@ -1,5 +1,5 @@
 import {
-  applyEdits,
+  applyEdits as edit,
   createSolid,
   inputHash,
   inspectBase,
@@ -8,7 +8,18 @@ import {
   type ModelingBase,
   type ModelingOp,
 } from './edits'
-import {modifierStack} from './document'
+import {modifierStack, type Solid} from './document'
+import {readFileSync} from 'node:fs'
+import {join} from 'node:path'
+import {bindKernel} from './kernel'
+const solve = bindKernel(
+  new WebAssembly.Instance(
+    new WebAssembly.Module(readFileSync(join(__dirname, 'kernel.wasm'))),
+  ),
+)
+function applyEdits(solid: Solid, ops: unknown) {
+  return edit(solid, ops, (prefix) => solve(prefix.size, prefix.shape))
+}
 
 const base: ModelingBase = {
   id: 'box',

@@ -7,7 +7,7 @@ import {
   type Shape,
 } from '../../modeling/document'
 import {
-  applyEdits,
+  editSteps,
   createSolid,
   inspectBase,
   maxBatch,
@@ -624,13 +624,18 @@ export function registerModelingCommands(
             suggestion: '重新调用 modeling.inspect 后重试。',
           },
         })
-      const solid = validateEdit(
-        () =>
-          applyEdits(current.controller.read(), ops, (objectId) =>
-            api.constraint(key, modelKey({objectId})),
-          ),
-        current.inputHash,
+      const edits = editSteps(current.controller.read(), ops, (objectId) =>
+        api.constraint(key, modelKey({objectId})),
       )
+      const advance = (frame?: Packet) =>
+        validateEdit(() => edits.next(frame), current.inputHash)
+      let step = advance()
+      while (!step.done) {
+        const frame = await api.referenceFrame(key, step.value)
+        check()
+        step = advance(frame)
+      }
+      const solid = step.value
       await api.apply({key, solid, expectedInputHash, guard: check})
       const revision = await runtime.nextRevision()
       const result = api.get(key)

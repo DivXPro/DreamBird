@@ -7,7 +7,7 @@ import {dimensions, type Offset, type Solid} from './document'
 import {inputHash} from './edits'
 import {InvalidGeometry} from './kernel'
 import {ensureExactGeometry, getSolid} from './output'
-import {snapshot, relativeBounds} from './topology'
+import {snapshot, relativeBounds, resolveLinks} from './topology'
 import type {Seed} from './commands'
 import type {ModelingRuntime} from './runtime'
 
@@ -96,6 +96,30 @@ export function modelingService(latest: () => ModelingServiceOptions) {
     capabilities,
     writeGuard,
     get,
+    async referenceFrame(key: string, prefix: Solid) {
+      const {scene, controller} = mounted(key)
+      if (
+        controller.isExact() &&
+        inputHash(controller.read()) === inputHash(prefix)
+      )
+        return controller.packet()
+      const target = getSolid(scene, key)
+      if (!target)
+        throw new AgentApiError('INVALID_STATE', 'No exact solid available')
+      try {
+        const shape = resolveLinks(scene, target.mesh, prefix.shape, true).shape
+        const packet = await latest().runtime.evaluate(
+          {},
+          prefix.size,
+          false,
+          shape,
+        )
+        if (!packet) throw new InvalidGeometry()
+        return packet
+      } catch (error) {
+        return geometryError(error)
+      }
+    },
     constraint(key: string, otherKey: string) {
       const {scene} = mounted(key)
       const target = getSolid(scene, key),

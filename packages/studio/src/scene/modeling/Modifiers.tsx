@@ -1,3 +1,4 @@
+import {topologyOf} from './mesh'
 import {semanticSelection} from './semantics'
 import {ConstraintTools} from './ConstraintTools'
 import {GeometryTools, type RecipeAsset} from './GeometryTools'
@@ -51,14 +52,12 @@ const field: React.CSSProperties = {
 
 export function TopologyEdit({
   picking,
-  size,
   readOnly,
   shape,
   apply,
   viewport,
 }: Props & {
   picking: ReturnType<FaceSelection['read']>
-  size: Dimensions
 }) {
   const t = useT()
   const [delta, setDelta] = useState(['0', '0', '0'])
@@ -131,11 +130,13 @@ export function TopologyEdit({
                     ...(single
                       ? semanticSelection(
                           viewport.mesh,
-                          shape,
-                          size,
                           parts.flat(),
+                          picking.role,
                         )
-                      : referenceSelection(shape, size, parts.flat())),
+                      : referenceSelection(
+                          topologyOf(viewport.mesh.geometry),
+                          parts.flat(),
+                        )),
                     ...(single
                       ? {}
                       : {parts: parts.map((part) => part.length / 3)}),
@@ -160,7 +161,7 @@ export function TopologyEdit({
               void apply(
                 appendEffect(shape, {
                   kind: 'shell',
-                  ...semanticSelection(viewport.mesh, shape, size, anchors),
+                  ...semanticSelection(viewport.mesh, anchors, picking.role),
                   thickness: Number(thickness),
                 }),
               )
@@ -202,7 +203,10 @@ export function TopologyEdit({
               void apply(
                 appendEffect(shape, {
                   kind: 'fillet',
-                  ...referenceSelection(shape, size, parts.flat()),
+                  ...referenceSelection(
+                    topologyOf(viewport.mesh.geometry),
+                    parts.flat(),
+                  ),
                   radius: Number(radius),
                   segments: Number(segments),
                 }),
@@ -225,7 +229,10 @@ export function TopologyEdit({
               void apply(
                 appendEffect(shape, {
                   kind: single ? 'edgeBevel' : 'bevelEdges',
-                  ...referenceSelection(shape, size, parts.flat()),
+                  ...referenceSelection(
+                    topologyOf(viewport.mesh.geometry),
+                    parts.flat(),
+                  ),
                   width: Number(width),
                 }),
               )
@@ -259,7 +266,10 @@ export function TopologyEdit({
               void apply(
                 appendEffect(shape, {
                   kind: 'loopCut',
-                  ...referenceSelection(shape, size, anchors),
+                  ...referenceSelection(
+                    topologyOf(viewport.mesh.geometry),
+                    anchors,
+                  ),
                   ratio: Number(ratio) / 100,
                 }),
               )
@@ -278,7 +288,10 @@ export function TopologyEdit({
               void apply(
                 appendEffect(shape, {
                   kind: 'weld',
-                  ...referenceSelection(shape, size, anchors),
+                  ...referenceSelection(
+                    topologyOf(viewport.mesh.geometry),
+                    anchors,
+                  ),
                 }),
               )
             }
@@ -296,7 +309,10 @@ export function TopologyEdit({
               void apply(
                 appendEffect(shape, {
                   kind: 'bridge',
-                  ...referenceSelection(shape, size, parts.flat()),
+                  ...referenceSelection(
+                    topologyOf(viewport.mesh.geometry),
+                    parts.flat(),
+                  ),
                   firstSize: parts[0].length / 3,
                 }),
               )
@@ -337,7 +353,10 @@ export function TopologyEdit({
             void apply(
               appendEffect(shape, {
                 kind: 'move',
-                ...referenceSelection(shape, size, anchors),
+                ...referenceSelection(
+                  topologyOf(viewport.mesh.geometry),
+                  anchors,
+                ),
                 delta: delta.map(Number),
               }),
             )
@@ -353,7 +372,10 @@ export function TopologyEdit({
               void apply(
                 appendEffect(shape, {
                   kind: 'split',
-                  ...referenceSelection(shape, size, anchors),
+                  ...referenceSelection(
+                    topologyOf(viewport.mesh.geometry),
+                    anchors,
+                  ),
                 }),
               )
             }

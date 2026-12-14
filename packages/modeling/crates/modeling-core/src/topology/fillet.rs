@@ -1,6 +1,6 @@
 //! Circular edge profiles on straight convex edges.
 use super::{
-    regions::{id, Surface},
+    regions::{id, Plane, Surface},
     Manifold, Mesh, PATCH, V,
 };
 use std::collections::BTreeMap;
@@ -35,7 +35,7 @@ pub(super) fn fillet(m: &Manifold, labels: &[usize], tool: &[V]) -> Option<Mesh>
                 .map(|i| {
                     let (s, c) = (step * (i as f64 + 0.5)).sin_cos();
                     let normal = u * c + tangent * s;
-                    (center + normal * apothem, normal)
+                    Plane::new(center + normal * apothem, normal)
                 })
                 .collect()
         })?
@@ -65,6 +65,10 @@ mod tests {
     }
 
     fn edit(mesh: &Mesh, tool: &[V]) -> Option<Mesh> {
+        apply(mesh, tool, 22)
+    }
+
+    fn apply(mesh: &Mesh, tool: &[V], op: u32) -> Option<Mesh> {
         let mut soup: Vec<_> = mesh
             .indices
             .iter()
@@ -73,7 +77,46 @@ mod tests {
             .collect();
         let mut input: Vec<_> = mesh.faces.iter().map(|&f| [f as f64, 0., 0.]).collect();
         input.extend_from_slice(tool);
-        modify(&mut soup, &mut input, 22)
+        modify(&mut soup, &mut input, op)
+    }
+
+    #[test]
+    fn flat_profiles_share_the_cut_and_preserve_each_tools_patches() {
+        let source = cube();
+        let tool = [A, B, [0.125, 1., 0.]];
+        let single = apply(&source, &tool, 6).unwrap();
+        let flat = edit(&source, &tool).unwrap();
+        for mesh in [&single, &flat] {
+            let mut cap = BTreeSet::new();
+            for (tri, &face) in mesh.indices.iter().zip(&mesh.faces) {
+                let d = tri.map(|i| {
+                    let [_, y, z] = mesh.positions[i as usize];
+                    z - y - 0.375
+                });
+                assert!(d.iter().all(|&x| x <= 0.));
+                if d == [0.; 3] {
+                    cap.insert(face);
+                }
+            }
+            assert_eq!(cap.len(), 1);
+            assert_eq!(mesh.faces.iter().collect::<BTreeSet<_>>().len(), 7);
+        }
+        // A single edge keeps the original triangle splits. A region
+        // re-triangulates the clipped polygons, including the new cap.
+        assert_eq!((single.indices.len(), single.edges.len()), (24, 18));
+        assert_eq!((flat.indices.len(), flat.edges.len()), (16, 15));
+        let adjacent = [A, B, B, C, [0.125, 1., 0.]];
+        let bevel = apply(&source, &adjacent, 7).unwrap();
+        let fillet = edit(&source, &adjacent).unwrap();
+        assert_eq!(bevel.positions, fillet.positions);
+        assert_eq!(bevel.indices, fillet.indices);
+        assert_eq!(bevel.edges, fillet.edges);
+        // Fillets renumber patches densely but preserve the exact partition.
+        for (i, &id) in bevel.faces.iter().enumerate() {
+            for (j, &other) in bevel.faces.iter().enumerate() {
+                assert_eq!(id == other, fillet.faces[i] == fillet.faces[j]);
+            }
+        }
     }
 
     #[test]

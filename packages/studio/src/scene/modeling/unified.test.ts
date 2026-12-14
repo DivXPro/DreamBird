@@ -145,7 +145,7 @@ test('single selected cylinder cap follows a radius edit, ambiguous tags fail cl
     ),
   )
   const anchors = anchorsAt(mesh, top, new Vector3(0, 0.5, 0), 'face')!
-  const pick = semanticSelection(mesh, cylinder, initialSize, anchors)
+  const pick = semanticSelection(mesh, anchors, top)
   expect(pick.selector).toBe('top')
   const shape = appendEffect(cylinder, {
     kind: 'faceDetail',
@@ -254,4 +254,185 @@ test('spatial constraints follow transformed sources, detect mixed cycles and re
   remove()
   expect(current().missing).toBe(true)
   expect(low()).toBeCloseTo(3.1)
+})
+
+test('a native through-cut and Pipe cut expose the same solid, including after pattern replay', () => {
+  const tool = solve({width: 0.5, height: 2, depth: 0.5})
+  const triangles = Array.from(tool.indices).flatMap((i) => [
+    tool.positions[3 * i],
+    tool.positions[3 * i + 1] - 0.5,
+    tool.positions[3 * i + 2],
+  ])
+  const cut = appendEffect(tinted, {
+    kind: 'boolean',
+    operation: 'difference',
+    triangles,
+  })
+  const native = solve(initialSize, load(cut), {format: 'json'})
+  expect(new Set(native.triangleToFace).size).toBe(10)
+  expect(report(native).metrics.volume).toBeCloseTo(0.75)
+  const copies = appendEffect(cut, {
+    kind: 'linearArray',
+    axis: 'X',
+    count: 2,
+    spacing: 3,
+  })
+  const result = solve(initialSize, load(copies), {format: 'json'})
+  const script = solve(
+    initialSize,
+    appendEffect(tinted, {
+      kind: 'recipe',
+      code: 'result = base | cut(box(0.5,0.5,2,z0=-0.5)) | array(2,(3,0,0),union=false)',
+    }),
+    {format: 'json'},
+  )
+  expect(new Set(result.triangleToFace).size).toBe(20)
+  const metrics = report(result).metrics
+  expect(metrics.volume).toBeCloseTo(1.5, 5)
+  expect(metrics).toMatchObject({
+    watertight: true,
+    size: report(script).metrics.size,
+  })
+  expect(metrics.volume).toBeCloseTo(report(script).metrics.volume, 5)
+  expect(result).toEqual(
+    bindKernel(new WebAssembly.Instance(wasm), 0)(initialSize, copies, {
+      format: 'json',
+    }),
+  )
+})
+
+test('native reflection and array keep Pipe polygon order, shading and UVs', () => {
+  const mirrored = appendEffect(tinted, {
+    kind: 'mirror',
+    axis: 'Z',
+    offset: 0,
+    keep: false,
+  })
+  const row = appendEffect(mirrored, {
+    kind: 'linearArray',
+    axis: 'Y',
+    count: 3,
+    spacing: 1.5,
+  })
+  const actual = solve(initialSize, load(row))
+  const script = appendEffect(tinted, {
+    kind: 'recipe',
+    code: 'result = base | mirror(y,union=false) | array(3,(0,0,1.5),union=false)',
+  })
+  const expected = solve(initialSize, script)
+  expect(actual.positions).toEqual(expected.positions)
+  expect(actual.indices).toEqual(expected.indices)
+  expect(actual.colors).toEqual(expected.colors)
+  expect(actual.uv).toEqual(expected.uv)
+  expect(actual.tags).toEqual(expected.tags)
+})
+
+test.each<[number, number, string]>([
+  [0, 0.25, 'extrude("top",0.25)'],
+  [0.1, 0, 'inset("top",0.1)'],
+  [0.1, 0.25, 'inset("top",0.1) | extrude("tag:inner",0.25)'],
+])(
+  'native cap geometry matches Pipe with inset %s and extrusion %s',
+  (inset, depth, code) => {
+    const native = solve(
+      initialSize,
+      appendEffect(box, {
+        kind: 'faceDetail',
+        inset,
+        depth,
+        anchors: [],
+        selector: 'top',
+      }),
+    )
+    const pipe = solve(
+      initialSize,
+      appendEffect(box, {kind: 'recipe', code: 'result = base | ' + code}),
+    )
+    expect(native.positions).toEqual(pipe.positions)
+    expect(native.indices).toEqual(pipe.indices)
+    expect(native.normals).toEqual(pipe.normals)
+    expect(native.uv).toEqual(pipe.uv)
+    // In Studio all coplanar quads of an inset rim form a single pickable patch.
+    expect(new Set(native.triangleToFace).size).toEqual(
+      6 + (inset ? 1 : 0) + (depth ? 4 : 0),
+    )
+  },
+)
+
+test.each([
+  {kind: 'planeCut' as const, axis: 'X' as const, offset: 0},
+  {kind: 'loopCut' as const, anchors: [-0.5, 0, 0.5, 0.5, 0, 0.5], ratio: 0.5},
+])(
+  'connected inset and extrusion after $kind keep both caps without a seam wall',
+  (cut) => {
+    const base = appendEffect(box, cut)
+    const original = solve(initialSize, base)
+    const object = new Mesh()
+    bindMesh(object, original)
+    const faces = new Set(
+      original.triangleToFace.filter((_, i) =>
+        original.indices
+          .subarray(3 * i, 3 * i + 3)
+          .every((v) => original.positions[v * 3 + 2] === 0.5),
+      ),
+    )
+    expect(faces.size).toBe(2)
+    const parts = [...faces].map(
+      (id) => anchorsAt(object, id, new Vector3(), 'face')!,
+    )
+    const shape = appendEffect(base, {
+      kind: 'faceDetail',
+      anchors: parts.flat(),
+      parts: parts.map((p) => p.length / 3),
+      inset: 0.1,
+      depth: 0.25,
+    })
+    const mesh = solve(initialSize, load(shape), {format: 'json'})
+    expect(report(mesh).metrics.watertight).toBe(true)
+    expect(report(mesh).metrics.volume).toBeCloseTo(1.16)
+    const caps = mesh.triangleToFace.filter((_, i) =>
+      mesh.indices
+        .subarray(3 * i, 3 * i + 3)
+        .every((v) => mesh.positions[v * 3 + 2] === 0.75),
+    )
+    expect(new Set(caps).size).toBe(2)
+  },
+)
+
+test('WASM resolves face references on cached prefixes without reading back intermediate packets', () => {
+  const {exports} = new WebAssembly.Instance(wasm)
+  const frame = jest.fn(exports.frame_packet as () => number)
+  const run = bindKernel({
+    exports: {...exports, frame_packet: frame},
+  } as WebAssembly.Instance)
+  const shape = appendEffect(box, {
+    kind: 'linearArray',
+    axis: 'X',
+    count: 2,
+    spacing: 3,
+  })
+  const face = appendEffect(shape, {
+    kind: 'faceDetail',
+    inset: 0.1,
+    depth: 0.2,
+    anchors: [2.5, 0, 0.5, 3.5, 0, 0.5, 3.5, 1, 0.5, 2.5, 1, 0.5],
+    refs: [4, 5, 7, 6].map((i) => 'box:' + i + '/op1:linearArray:1'),
+  })
+  const resized = {...initialSize, width: 2}
+  const result = run(resized, load(face))
+  expect(frame).toHaveBeenCalledTimes(1)
+  expect(result).toEqual(
+    bindKernel(new WebAssembly.Instance(wasm), 0)(resized, face),
+  )
+  expect(run(resized, face)).toEqual(result)
+  expect(frame).toHaveBeenCalledTimes(2)
+  const bad = load(face)
+  const step = bad.effects![1]
+  if (step.kind !== 'faceDetail') throw Error()
+  step.refs![0] = 'box:4/op1:linearArray:2'
+  expect(() => run(resized, bad)).toThrow(
+    expect.objectContaining({effectId: 'op2'}),
+  )
+  expect(frame).toHaveBeenCalledTimes(2)
+  expect(run(resized, face)).toEqual(result)
 })

@@ -35,6 +35,9 @@ pub extern "C" fn response_bytes() -> usize {
 pub extern "C" fn response_ptr() -> *const u8 {
     RESPONSE.with(|b| b.borrow().as_ptr())
 }
+pub(super) fn names() -> Option<Vec<String>> {
+    REQUEST.with_borrow(|bytes| serde_json::from_slice(bytes).ok())
+}
 pub(super) fn response(bytes: Vec<u8>) {
     RESPONSE.with(|b| *b.borrow_mut() = bytes)
 }

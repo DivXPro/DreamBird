@@ -1,9 +1,21 @@
+import {readFileSync} from 'node:fs'
+import {join} from 'node:path'
+import {appendEffect, decode, encode} from '../../modeling/document'
+import {bindKernel} from '../../modeling/kernel'
 import type {Solid} from '../../modeling/document'
 import {createSolid, inputHash} from '../../modeling/edits'
 import {AgentApiError} from '../errors'
 import {AgentCommandRegistry} from '../registry'
 import type {AgentRuntime} from '../runtime'
 import {registerModelingCommands} from './modeling'
+
+const solve = bindKernel(
+  new WebAssembly.Instance(
+    new WebAssembly.Module(
+      readFileSync(join(__dirname, '../../modeling/kernel.wasm')),
+    ),
+  ),
+)
 
 const base = {
   id: 'box',
@@ -33,6 +45,9 @@ function harness() {
   const controller = new AbortController()
   const pending = () => Promise.resolve()
   const service = {
+    referenceFrame: jest.fn(async (_key: string, prefix: Solid) =>
+      solve(prefix.size, prefix.shape),
+    ),
     capabilities: () => ({backend: 'wasm'}),
     ensure: jest.fn(pending),
     analyze: jest.fn(async () => ({metrics: {volume: 1}})),
@@ -241,4 +256,97 @@ test('analysis is opt-in, validates arguments and ensures both solids before com
   ).resolves.toMatchObject({analysis: {metrics: {volume: 1}}})
   expect(service.ensure).toHaveBeenCalledWith('peer', signal)
   expect(service.analyze).toHaveBeenCalledWith('wall:1', 0.5, 'peer')
+})
+
+test.each<[string, number, number]>([
+  ['extrude', 0, 0.2],
+  ['inset', 0.05, 0],
+  ['inset and extrude', 0.05, 0.2],
+])(
+  'agent and viewport face detail agree after document round trip: %s',
+  async (_label, inset, depth) => {
+    const {execute, edit, current} = harness()
+    const anchors = [-2, 0, 0.125, 2, 0, 0.125, 2, 3, 0.125, -2, 3, 0.125]
+    const effect = {kind: 'faceDetail' as const, anchors, inset, depth}
+    const viewport = appendEffect(current().shape, effect)
+    await execute('apply', {
+      ...edit(),
+      ops: [{op: 'append', modifier: {...effect, id: 'op1', enabled: true}}],
+    })
+    const agent = decode(encode(current().shape))!
+    const restoredViewport = decode(encode(viewport))!
+    const result = solve(current().size, agent)
+    expect(result.indices.length).toBeGreaterThan(0)
+    expect(result).toEqual(solve(current().size, restoredViewport))
+    expect(result).not.toEqual(solve(current().size, createSolid(base).shape))
+  },
+)
+
+test('an Agent batch binds a copied edge to the uncommitted prefix and rejects spoofed references atomically', async () => {
+  const {execute, edit, current, service} = harness()
+  const row = {
+    op: 'append',
+    modifier: {
+      id: 'op1',
+      kind: 'linearArray',
+      axis: 'X',
+      count: 2,
+      spacing: 6,
+      enabled: true,
+    },
+  }
+  const split = {
+    id: 'op2',
+    kind: 'split',
+    anchors: [4, 0, 0.125, 8, 0, 0.125],
+    enabled: true,
+  }
+  const submit = (modifier: object) =>
+    execute('apply', {...edit(), ops: [row, {op: 'append', modifier}]})
+  await expect(
+    submit({...split, refs: ['box:4', 'box:5']}),
+  ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+  expect(service.apply).not.toHaveBeenCalled()
+  await submit(split)
+  expect(service.apply).toHaveBeenCalledTimes(1)
+  expect(current().shape.effects?.[1]).toMatchObject({
+    refs: ['box:4/op1:linearArray:1', 'box:5/op1:linearArray:1'],
+  })
+  const result = solve(
+    {...current().size, width: 5},
+    decode(encode(current().shape))!,
+  )
+  expect(Object.values(result.origins ?? {})).toContain(
+    'box:4/op1:linearArray:1/op2:mid',
+  )
+})
+
+test.each([
+  {
+    kind: 'edgeBevel' as const,
+    anchors: [-2, 0, 0.125, 2, 0, 0.125],
+    width: 0.03,
+  },
+  {
+    kind: 'fillet' as const,
+    anchors: [-2, 0, 0.125, 2, 0, 0.125],
+    radius: 0.03,
+    segments: 3,
+  },
+  {kind: 'loft' as const, levels: [{x: 0, y: 1, z: 0, sx: 0.75, sz: 0.9}]},
+  {kind: 'sweep' as const, path: [0, 2, 0]},
+  {kind: 'revolve' as const, radius: 3, angle: 180, segments: 12},
+])('Agent and viewport $kind use identical saved geometry', async (effect) => {
+  const {execute, edit, current} = harness()
+  const original = current()
+  const viewport = appendEffect(original.shape, effect)
+  await execute('apply', {
+    ...edit(),
+    ops: [{op: 'append', modifier: {...effect, id: 'op1', enabled: true}}],
+  })
+  const actual = solve(current().size, decode(encode(current().shape))!)
+  expect(actual).toEqual(solve(original.size, decode(encode(viewport))!))
+  expect(actual.positions).not.toEqual(
+    solve(original.size, original.shape).positions,
+  )
 })

@@ -1,4 +1,4 @@
-//! ABI 13. The worker reserves input by point count and copies one packed
+//! ABI 15. The worker reserves input by point count and copies one packed
 //! result before release. No host-provided pointers, no borrowed JS buffers.
 use modeling_core::{
     bevel::{beveled_box, beveled_profile},
@@ -6,10 +6,13 @@ use modeling_core::{
     solid::{extrude_profile, wall, Cut, Mesh, Point, ProfileError, LIMIT, MAX_OPENINGS},
 };
 use std::cell::RefCell;
+mod boolean;
 mod lineage;
+mod patterns;
 mod pipeline;
 mod poly;
 mod recipe;
+mod references;
 
 thread_local! {
     static STREAM: RefCell<Vec<[f64;3]>> = const { RefCell::new(Vec::new()) };
@@ -19,7 +22,7 @@ thread_local! {
 }
 #[no_mangle]
 pub extern "C" fn abi_version() -> u32 {
-    13
+    15
 }
 #[no_mangle]
 pub extern "C" fn packet_bytes() -> usize {

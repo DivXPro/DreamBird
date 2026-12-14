@@ -13,13 +13,38 @@ import {
   type Axis,
 } from './document'
 import {bindKernel, InvalidGeometry} from './kernel'
-import {constructionVertices, referenceSelection} from './references'
+import {referenceSelection as select} from './references'
+import type {Dimensions} from './document'
 
 const solve = bindKernel(
   new WebAssembly.Instance(
     new WebAssembly.Module(readFileSync(join(__dirname, 'kernel.wasm'))),
   ),
 )
+
+function referenceSelection(shape: Shape, size: Dimensions, anchors: number[]) {
+  return select(solve(size, shape), anchors)
+}
+
+function constructionVertices(shape: Shape, size: Dimensions, before?: string) {
+  const effects = shape.effects ?? []
+  const prefix = before
+    ? {
+        ...shape,
+        effects: effects.slice(
+          0,
+          effects.findIndex((e) => e.id === before),
+        ),
+      }
+    : shape
+  const {origins, positions} = solve(size, prefix)
+  return new Map(
+    Object.entries(origins ?? {}).map(([i, k]) => [
+      k,
+      Array.from(positions.subarray(+i * 3, +i * 3 + 3)),
+    ]),
+  )
+}
 
 function checkVertices(shape: Shape) {
   const size = {width: 1.03, height: 1.27, depth: 0.89}
@@ -197,12 +222,11 @@ test('ambiguous, unsupported and imprecise selections keep only their original a
     ratio: 0.5,
     anchors: [-0.5, 0, 0.5, 0.5, 0, 0.5],
   })
-  for (const shape of [collision, cut]) {
-    expect(
-      referenceSelection(shape, initialSize, [0.5, 0, 0.5]).refs,
-    ).toBeUndefined()
-    expect(constructionVertices(shape, initialSize).size).toBe(0)
-  }
+  expect(() => solve(initialSize, collision)).toThrow(InvalidGeometry)
+  expect(
+    referenceSelection(cut, initialSize, [0.5, 0, 0.5]).refs,
+  ).toBeUndefined()
+  expect(constructionVertices(cut, initialSize).size).toBe(0)
   expect(
     referenceSelection(row, initialSize, [3.50000001, 0, 0.5]).refs,
   ).toBeUndefined()

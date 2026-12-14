@@ -1,3 +1,4 @@
+import {topologyOf} from './mesh'
 import type {Mesh} from 'three'
 import {semanticSelection} from './semantics'
 import React, {useLayoutEffect, useState} from 'react'
@@ -57,12 +58,7 @@ export function reselected(
   const anchors = free ? pick.anchors : parts.flat()
   const selector =
     parts.length === 1 && (step.kind === 'faceDetail' || step.kind === 'shell')
-      ? semanticSelection(
-          mesh,
-          atStep(original, step.id, true).shape,
-          original.size,
-          anchors,
-        ).selector
+      ? semanticSelection(mesh, anchors, pick.role).selector
       : undefined
   const op = {
     op: 'reselect',
@@ -75,7 +71,7 @@ export function reselected(
       : {}),
   }
   try {
-    return applyEdits(original, [op])
+    return applyEdits(original, [op], () => topologyOf(mesh.geometry))
   } catch {
     return
   }

@@ -1,7 +1,6 @@
 //! Recover face and corner attributes after a Studio topology operation.
 //! Compare at the f32 precision of the indexed view, including both sides of
 //! UV and normal seams.
-use modeling_core::topology::{pattern_poses, PatternPose as Pose};
 use sculta_core::{
     bvh4::Bvh4,
     math::{Aabb, Vec3},
@@ -11,46 +10,6 @@ use std::collections::BTreeMap;
 
 fn rounded(p: Vec3) -> Vec3 {
     Vec3::from_array(p.to_f32_array().map(|x| f64::from(x + 0.)))
-}
-
-fn z_up([x, y, z]: [f64; 3]) -> Vec3 {
-    Vec3::new(x, -z, y)
-}
-fn transformed(pose: Pose, p: Vec3) -> Vec3 {
-    let p = rounded(p);
-    z_up(pose.transform([p.x, p.z, -p.y]))
-}
-fn surface(pose: Pose, s: AnalyticSurface) -> Option<AnalyticSurface> {
-    Some(match pose {
-        Pose::Original => s,
-        Pose::Move(d) => s.translated(z_up(d)),
-        Pose::Mirror(n, offset) => {
-            let n = z_up(n);
-            let scale = Vec3::from_array(n.to_array().map(|v| 1. - 2. * v.abs()));
-            s.scaled(scale)?.translated(n * (2. * offset))
-        }
-        Pose::Rotate {
-            pivot,
-            axis,
-            degrees,
-        } => {
-            let origin = z_up(pivot);
-            let a = z_up(axis) * degrees;
-            s.translated(-origin)
-                .rotated_mat3(&Vec3::euler_xyz_deg_matrix(a.x, a.y, a.z))
-                .translated(origin)
-        }
-    })
-}
-
-pub(super) fn inherit(source: &PolyMesh, next: &mut PolyMesh) {
-    transfer(source, next, &[Pose::Original]);
-}
-
-pub(super) fn inherit_pattern(source: &PolyMesh, next: &mut PolyMesh, op: u32, tool: &[[f64; 3]]) {
-    if let Some(poses) = pattern_poses(tool, op) {
-        transfer(source, next, &poses)
-    }
 }
 
 // Normalize the starting corner, but never discard winding or adjacency.
@@ -185,25 +144,39 @@ impl Splits {
     }
 }
 
-fn transfer(source: &PolyMesh, next: &mut PolyMesh, poses: &[Pose]) {
-    let mut exact = BTreeMap::new();
-    for (copy, &pose) in poses.iter().enumerate() {
-        for (fi, f) in source.faces.iter().enumerate() {
-            let mut corners: Vec<_> = (0..f.verts.len()).collect();
-            if matches!(pose, Pose::Mirror(..)) {
-                corners.reverse()
-            }
-            let (key, start) = ring(
-                corners
-                    .iter()
-                    .map(|&i| transformed(pose, source.verts[f.verts[i]])),
-            );
-            corners.rotate_left(start);
-            exact
-                .entry(key)
-                .and_modify(|slot| *slot = None)
-                .or_insert(Some((fi, copy, corners)));
+// The CSG engine supplies tags, lineage, surfaces, materials and colors,
+// but discards UV seams. Only restore UVs from an unambiguous parent.
+pub(super) fn restore_uvs(source: &PolyMesh, next: &mut PolyMesh) {
+    if !source.faces.iter().any(|f| !f.uvs.is_empty()) {
+        return;
+    }
+    let splits = Splits::new(source);
+    for fi in 0..next.faces.len() {
+        let face = &next.faces[fi];
+        if !face.uvs.is_empty() {
+            continue;
         }
+        let points: Vec<_> = face.verts.iter().map(|&i| rounded(next.verts[i])).collect();
+        if let Some((index, samples)) = splits.find(&points, next.face_normal(fi)) {
+            let original = &source.faces[index];
+            if original.uvs.len() == original.verts.len() {
+                next.faces[fi].uvs = samples
+                    .iter()
+                    .map(|s| s.interpolate(&original.uvs))
+                    .collect();
+            }
+        }
+    }
+}
+
+pub(super) fn inherit(source: &PolyMesh, next: &mut PolyMesh) {
+    let mut exact = BTreeMap::new();
+    for (fi, f) in source.faces.iter().enumerate() {
+        let (key, start) = ring(f.verts.iter().map(|&i| rounded(source.verts[i])));
+        exact
+            .entry(key)
+            .and_modify(|slot| *slot = None)
+            .or_insert(Some((fi, start)));
     }
     // Cloning also preserves Sculta's private next_lineage counter, which
     // must remain ahead of all inherited IDs when new faces are allocated.
@@ -227,16 +200,16 @@ fn transfer(source: &PolyMesh, next: &mut PolyMesh, poses: &[Pose]) {
         face.uvs.clear();
         face.colors.clear();
         let found = match exact.get(&key) {
-            Some(Some((fi, copy, corners))) => {
-                let samples = (0..corners.len())
+            Some(Some((fi, origin))) => {
+                let samples = (0..points.len())
                     .map(|j| Sample {
-                        corners: [corners[(j + corners.len() - start) % corners.len()]; 3],
+                        corners: [(j + points.len() - start + origin) % points.len(); 3],
                         weights: [1., 0., 0.],
                     })
                     .collect();
-                Some((*fi, *copy, samples))
+                Some((*fi, samples))
             }
-            None if poses.len() == 1 && matches!(poses[0], Pose::Original) => {
+            None => {
                 let normal = (1..points.len() - 1)
                     .fold(Vec3::ZERO, |sum, j| {
                         sum + (points[j] - points[0]).cross(points[j + 1] - points[0])
@@ -245,11 +218,10 @@ fn transfer(source: &PolyMesh, next: &mut PolyMesh, poses: &[Pose]) {
                 splits
                     .get_or_insert_with(|| Splits::new(source))
                     .find(&points, normal)
-                    .map(|(fi, samples)| (fi, 0, samples))
             }
             _ => None,
         };
-        if let Some((fi, copy, samples)) = found {
+        if let Some((fi, samples)) = found {
             let src = &source.faces[fi];
             face.tags = src.tags.clone();
             face.op_id = src.op_id;
@@ -262,7 +234,7 @@ fn transfer(source: &PolyMesh, next: &mut PolyMesh, poses: &[Pose]) {
                 face.colors = samples.iter().map(|s| s.interpolate(&src.colors)).collect();
             }
             face.surface = src.surface.and_then(|sr| {
-                let s = surface(poses[copy], *source.surfaces.get(sr.id as usize)?)?;
+                let s = *source.surfaces.get(sr.id as usize)?;
                 // A split chord of a tessellated cylinder need not lie on
                 // the analytic surface even if the original corners do.
                 if !exact.contains_key(&key)
@@ -274,7 +246,7 @@ fn transfer(source: &PolyMesh, next: &mut PolyMesh, poses: &[Pose]) {
                     return None;
                 }
                 let id = *surfaces
-                    .entry((copy, sr.id))
+                    .entry(sr.id)
                     .or_insert_with(|| result.add_surface(s));
                 Some(SurfaceRef::new(id, sr.same_sense))
             });
@@ -346,11 +318,7 @@ mod tests {
             &out.faces.iter().map(|&id| id as usize).collect::<Vec<_>>(),
         )
         .unwrap();
-        if (11..=13).contains(&op) {
-            inherit_pattern(src, &mut next, op, tool)
-        } else {
-            inherit(src, &mut next)
-        }
+        inherit(src, &mut next);
         next
     }
     #[test]
@@ -390,11 +358,16 @@ mod tests {
             (13, [[0., 3., 5.], [-110., 0., 0.]]),
             (13, [[1., 4., 5.], [90., 0., 0.]]),
         ] {
-            let m = convert(&src, op, &tool);
+            let m = crate::patterns::apply(&src, op, &tool).unwrap();
             assert_eq!(m.faces.len(), tool[0][1] as usize * 6);
-            for f in &m.faces {
-                let orig = src.faces.iter().find(|o| o.lineage == f.lineage).unwrap();
+            for (i, f) in m.faces.iter().enumerate() {
+                let orig = &src.faces[i % src.faces.len()];
                 assert_eq!(f.tags, orig.tags);
+                if i >= src.faces.len() {
+                    assert_ne!(f.lineage, orig.lineage)
+                }
+                assert_eq!(m.materials[f.mat_id as usize].name, "Copper");
+                assert_eq!(f.colors.len(), orig.colors.len());
                 let s = m.surfaces[f.surface.unwrap().id as usize];
                 for (j, &v) in f.verts.iter().enumerate() {
                     let p = m.verts[v];

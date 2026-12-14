@@ -1,5 +1,7 @@
 //! One immutable solid per stack step. The indexed view is a projection used
 //! by picking and the half-edge operators, never the source for a Pipe scene.
+mod faces;
+use super::references::{self, Origins};
 use super::{lineage, poly, recipe, Mesh, OUTPUT, STREAM};
 use modeling_core::topology::{self, PATCH};
 use sculta_core::{math::Vec3, PolyMesh};
@@ -12,6 +14,7 @@ use std::{
 pub(super) struct Frame {
     pub model: PolyMesh,
     view: Mesh,
+    origins: Origins,
     // map polygon indices to Studio picking IDs (multiple polygons can
     // belong to one wall region with a hole)
     roles: Vec<u32>,
@@ -48,23 +51,16 @@ impl Frame {
         Ok(Self {
             model,
             view,
+            origins: Origins::default(),
             colors,
             roles,
         })
     }
-    fn from_view(
-        view: Mesh,
-        source: Option<(&PolyMesh, u32, &[[f64; 3]])>,
-        shaded: bool,
-    ) -> Result<Self, String> {
+    fn from_view(view: Mesh, source: Option<&PolyMesh>, shaded: bool) -> Result<Self, String> {
         let labels = view.faces.iter().map(|&r| r as usize).collect::<Vec<_>>();
         let (mut model, roles) = poly::indexed_input(&triangles(&view), &labels)?;
-        if let Some((input, op, tool)) = source {
-            if (11..=13).contains(&op) {
-                lineage::inherit_pattern(input, &mut model, op, tool);
-            } else {
-                lineage::inherit(input, &mut model);
-            }
+        if let Some(input) = source {
+            lineage::inherit(input, &mut model);
             // The half-edge view carries only flat normals and planar UVs.
             // Reproject any authored shading after transferring its lineage.
             if shaded {
@@ -74,6 +70,7 @@ impl Frame {
         Ok(Self {
             model,
             view,
+            origins: Origins::default(),
             roles,
             colors: Vec::new(),
         })
@@ -84,33 +81,74 @@ impl Frame {
         tool: &[[f64; 3]],
         asset: usize,
         format: usize,
+        id: u32,
     ) -> Result<Self, String> {
         match op {
             27 => self.apply_program(asset, format),
             26 => self.constrain(tool),
-            14..=20 => {
+            15 => {
+                let (view, origins) =
+                    references::loft(tool, &self.origins, id).ok_or("Invalid loft")?;
+                let mut next = Self::from_view(view, None, false)?;
+                next.origins = origins;
+                Ok(next)
+            }
+            14 | 16..=20 => {
                 let view = topology::modify(&mut [], &mut tool.to_vec(), op)
                     .ok_or("Invalid profile generator")?;
                 Self::from_view(view, None, false)
             }
-            0..=13 | 21..=25 => {
+            0..=2 => {
+                let (model, roles) = super::boolean::apply(&self.model, tool, op)?;
+                Self::project(model, roles)
+            }
+            11..=13 => {
+                let mut next = self.reproject(super::patterns::apply(&self.model, op, tool)?)?;
+                next.origins =
+                    self.origins
+                        .copies(&self.model.verts, &next.model.verts, &next.view, id, op);
+                Ok(next)
+            }
+            5 => self.detail(tool),
+            3 | 4 | 6..=10 | 21..=25 => {
                 let mut input = triangles(&self.view);
-                let mut args = Vec::new();
-                if op >= 3 {
-                    args.extend(self.view.faces.iter().map(|&id| [f64::from(id), 0., 0.]));
+                let mut args = Vec::with_capacity(self.view.faces.len() + tool.len());
+                args.extend(self.view.faces.iter().map(|&id| [f64::from(id), 0., 0.]));
+                match op {
+                    10 | 21 => {
+                        let (roles, a, _) =
+                            self.selection(tool).ok_or("Missing or ambiguous face")?;
+                        args.push(match (op, roles.as_slice()) {
+                            (10, &[x, y]) => [f64::from(x), f64::from(y), 0.],
+                            (21, &[x]) => [f64::from(x), a, 0.],
+                            _ => return Err("Invalid face selection".into()),
+                        });
+                    }
+                    _ => args.extend_from_slice(tool),
                 }
-                args.extend_from_slice(tool);
                 let view = topology::modify(&mut input, &mut args, op)
                     .ok_or("Invalid topology operation")?;
                 if matches!(op, 3 | 23 | 24) {
                     let transformed = self.deformed_source(&input);
-                    Self::from_view(
-                        view,
-                        Some((&transformed, op, tool)),
-                        !self.colors.is_empty(),
-                    )
+                    let mut next =
+                        Self::from_view(view, Some(&transformed), !self.colors.is_empty())?;
+                    if id != 0 {
+                        next.origins = self.origins.copies(
+                            &self.model.verts,
+                            &transformed.verts,
+                            &next.view,
+                            id,
+                            op,
+                        );
+                    }
+                    Ok(next)
                 } else {
-                    Self::from_view(view, Some((&self.model, op, tool)), !self.colors.is_empty())
+                    let mut next =
+                        Self::from_view(view, Some(&self.model), !self.colors.is_empty())?;
+                    if op == 4 && id != 0 {
+                        next.origins = self.origins.split(&self.view, &next.view, id, tool);
+                    }
+                    Ok(next)
                 }
             }
             _ => Err("Unknown geometry operation".into()),
@@ -179,15 +217,23 @@ impl Frame {
         self.reproject(model)
     }
     fn reproject(&self, model: PolyMesh) -> Result<Self, String> {
-        let mut ids = BTreeMap::new();
-        let roles = self
-            .roles
-            .iter()
-            .map(|id| {
-                let next = PATCH + ids.len() as u32;
-                *ids.entry(*id).or_insert(next)
-            })
-            .collect();
+        // Each rigid copy preserves the source polygon order, including
+        // several polygons sharing the same Studio patch around a hole.
+        let mut roles = Vec::with_capacity(model.faces.len());
+        if self.roles.is_empty() || !model.faces.len().is_multiple_of(self.roles.len()) {
+            return Err("Invalid pattern face count".into());
+        }
+        let mut next = PATCH;
+        for _ in 0..model.faces.len() / self.roles.len() {
+            let mut ids = BTreeMap::new();
+            for id in &self.roles {
+                roles.push(*ids.entry(*id).or_insert_with(|| {
+                    let role = next;
+                    next += 1;
+                    role
+                }));
+            }
+        }
         Self::project(model, roles)
     }
     fn cache_cost(&self) -> usize {
@@ -202,7 +248,8 @@ impl Frame {
             return usize::MAX;
         }
         let view = &self.view;
-        1024 + m.verts.capacity() * 32
+        1024 + self.origins.cost()
+            + m.verts.capacity() * 32
             + m.faces.capacity() * 256
             + m.materials
                 .iter()
@@ -228,7 +275,6 @@ impl Frame {
 #[derive(Default)]
 struct Pipeline {
     current: Option<Rc<Frame>>,
-    cutter_input: Option<Rc<Frame>>,
     prefix: Vec<(u32, Rc<Frame>)>,
     serial: u32,
 }
@@ -236,7 +282,6 @@ thread_local! {static STATE:RefCell<Pipeline>=RefCell::new(Pipeline::default());
 pub(super) fn clear() {
     STATE.with_borrow_mut(|p| {
         p.current = None;
-        p.cutter_input = None;
     });
 }
 pub(super) fn current() -> Result<Rc<Frame>, String> {
@@ -267,21 +312,41 @@ pub(super) fn begin(mesh: Option<Mesh>) -> u32 {
     )
 }
 #[no_mangle]
-pub extern "C" fn modify(op: u32, asset: usize, format: usize) -> u32 {
-    publish(current().and_then(|f| STREAM.with_borrow(|tool| f.apply(op, tool, asset, format))))
+pub extern "C" fn base_origins(w: f64, h: f64, d: f64, profile: bool) -> bool {
+    STATE.with_borrow_mut(|state| {
+        let Some(frame) = state.current.as_mut().and_then(Rc::get_mut) else {
+            return false;
+        };
+        let Some(origins) =
+            recipe::names().and_then(|ids| Origins::base(&frame.view, &ids, [w, h, d], profile))
+        else {
+            return false;
+        };
+        frame.origins = origins;
+        true
+    })
 }
 
-// Repeated coincident cutters must use the same pre-boolean geometry.
 #[no_mangle]
-pub extern "C" fn cutter_input(reuse: bool) {
-    STATE.with_borrow_mut(|p| {
-        if reuse {
-            p.current = p.cutter_input.clone()
-        } else {
-            p.cutter_input = p.current.clone()
-        }
-    });
+pub extern "C" fn modify(op: u32, asset: usize, format: usize, id: u32, bound: bool) -> u32 {
+    publish(current().and_then(|f| {
+        STREAM.with_borrow_mut(|tool| {
+            if bound {
+                let names = recipe::names().ok_or("Invalid references")?;
+                let points = f
+                    .origins
+                    .resolve(&names)
+                    .ok_or("Missing or ambiguous reference")?;
+                tool.get_mut(..points.len())
+                    .ok_or("Invalid reference count")?
+                    .copy_from_slice(&points);
+            }
+            let track = bound || matches!(op, 11..=13 | 15);
+            f.apply(op, tool, asset, format, if track { id } else { 0 })
+        })
+    }))
 }
+
 #[no_mangle]
 pub extern "C" fn trim_prefix(n: usize) {
     STATE.with_borrow_mut(|p| p.prefix.truncate(n));
@@ -333,7 +398,7 @@ pub extern "C" fn frame_packet() -> *const u32 {
             }
         }
     }
-    recipe::response(serde_json::to_vec(&tags).unwrap_or_default());
+    recipe::response(serde_json::to_vec(&(tags, frame.origins.packet(mesh))).unwrap_or_default());
     OUTPUT.with_borrow_mut(|out| {
         out.clear();
         out.extend([
