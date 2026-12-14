@@ -1,16 +1,35 @@
+import {readFileSync} from 'node:fs'
+import {join} from 'node:path'
+import {bindKernel} from './kernel'
 import {
+  decode,
+  encode,
+  uniformKnots,
+  validEffect,
   appendEffect,
   box,
   initialSize,
   modifyStack,
   type Pattern,
 } from './document'
-import {movePattern, patternGuides, patternStep} from './patternHandles'
+import {
+  movePattern,
+  parameters,
+  patternGuides,
+  patternStep,
+  replacePattern,
+  type Parameter,
+} from './patternHandles'
 
-function controls(effect: Pattern, axis: 'X' | 'Y' | 'Z' = 'X') {
+function controls(
+  effect: Pattern,
+  axis: 'X' | 'Y' | 'Z' = 'X',
+  parameter?: Parameter,
+  section?: number,
+) {
   const solid = {shape: appendEffect(box, effect), size: initialSize}
   const step = patternStep(solid, 'op1')!
-  const {guides, handles} = patternGuides(solid, step, axis)
+  const {guides, handles} = patternGuides(solid, step, axis, parameter, section)
   return {
     solid,
     step,
@@ -152,4 +171,170 @@ test('composite guide joins cubic pieces and edits their independent controls', 
   expect(curve.move(0.2, 3)).toMatchObject({
     path: [1, 0, 0, 2, 0, 0, 3, 0, 0, 4, 1.2, 0, 5, 1, 0, 6, 0, 0],
   })
+})
+
+test('array counts are discrete and whole rings preserve the sign of their step', () => {
+  const line = controls(
+    {kind: 'linearArray', axis: 'X', count: 3, spacing: -2},
+    'X',
+    'copies',
+  )
+  expect(line.handles[0].point.x).toEqual(-4)
+  expect(line.handles[0].direction.x).toEqual(-1)
+  expect(line.move(1.6, 0, true)).toMatchObject({count: 5, spacing: -2})
+  expect(line.move(-2)).toBeUndefined()
+  expect(line.move(126)).toBeUndefined()
+  const ring = {
+    kind: 'radialArray',
+    axis: 'Y',
+    radius: 2,
+    count: 4,
+    step: -90,
+  } as const
+  expect(controls(ring, 'X', 'copies').move(1)).toMatchObject({
+    count: 5,
+    step: -72,
+  })
+  expect(controls({...ring, step: -65}, 'X', 'copies').move(1)).toMatchObject({
+    count: 5,
+    step: -65,
+  })
+  const step = controls(ring, 'X', 'angleStep')
+  expect(step.handles[0].point.z).toBeCloseTo(-2)
+  expect(step.move(10)).toMatchObject({step: -80})
+  expect(step.move(-30)).toBeUndefined()
+  expect(step.move(90)).toBeUndefined()
+})
+
+test('two tilt handles rotate the full local frame and survive reopening', () => {
+  const step = {kind: 'mirror', axis: 'X', offset: 2, keep: true} as const
+  const first = controls(step, 'X', 'tilt0')
+  const next = first.move(30)
+  if (next?.kind !== 'mirror') throw Error('Expected mirror')
+  const second = controls(next, 'X', 'tilt1')
+  const tilted = second.move(45)
+  if (tilted?.kind !== 'mirror') throw Error('Expected mirror')
+  expect(tilted.tilt).toEqual([30, 45])
+  const {solid, handles, guides} = controls(tilted)
+  expect(handles[0].direction.x).toBeCloseTo(Math.sqrt(3 / 8))
+  expect(handles[0].direction.y).toBeCloseTo(Math.sqrt(3 / 8))
+  expect(handles[0].direction.z).toBeCloseTo(-0.5)
+  for (const p of guides[0]) expect(p.dot(handles[0].direction)).toBeCloseTo(2)
+  expect(decode(encode(solid.shape))).toEqual(solid.shape)
+  expect(controls(tilted).move(0.5)).toMatchObject({
+    tilt: [30, 45],
+    offset: 2.5,
+  })
+  expect(controls(step).step).not.toHaveProperty('tilt')
+  for (const tilt of [[1], [0, 361], [NaN, 0], [1, 2, 3], null, ['1', 0]]) {
+    expect(validEffect({...tilted, tilt: tilt as [number, number]})).toBe(false)
+  }
+  expect(replacePattern(solid, {...tilted, id: 'op2'})).toBeUndefined()
+})
+
+test('rotated mirror, line and radial viewport guides agree with WASM placement', () => {
+  const bytes = readFileSync(join(__dirname, 'kernel.wasm'))
+  const evaluate = bindKernel(
+    new WebAssembly.Instance(new WebAssembly.Module(bytes)),
+  )
+  const line = controls({
+    kind: 'linearArray',
+    axis: 'X',
+    spacing: 3,
+    count: 2,
+    tilt: [0, 90],
+  })
+  const mirror = controls({
+    kind: 'mirror',
+    axis: 'X',
+    offset: 2,
+    keep: false,
+    tilt: [0, 90],
+  })
+  const ring = controls({
+    kind: 'radialArray',
+    axis: 'Y',
+    radius: 3,
+    count: 2,
+    step: 90,
+    tilt: [90, 0],
+  })
+  expect(line.handles[0].point.y).toBeCloseTo(3)
+  expect(mirror.handles[0].direction.y).toBeCloseTo(1)
+  expect(ring.handles[0].point.y).toBeCloseTo(3)
+  expect(ring.guides[1].at(-1)!.z).toBeCloseTo(3)
+  const maximum = (solid: typeof line.solid, axis: number) =>
+    Math.max(
+      ...evaluate(solid.size, solid.shape).positions.filter(
+        (_, i) => i % 3 === axis,
+      ),
+    )
+  expect(maximum(line.solid, 1)).toBeCloseTo(4)
+  expect(maximum(mirror.solid, 1)).toBeCloseTo(4)
+  expect(maximum(ring.solid, 2)).toBeCloseTo(3)
+})
+
+test('revolve angle and all segment handles enforce native limits', () => {
+  const turn = {kind: 'revolve', radius: 1, angle: 90, segments: 32} as const
+  const angle = controls(turn, 'X', 'angle')
+  expect(angle.handles[0].point.z).toBeCloseTo(-1.5)
+  expect(angle.move(270)).toMatchObject({angle: 360})
+  expect(angle.move(271)).toBeUndefined()
+  expect(angle.move(-90)).toBeUndefined()
+  expect(controls(turn, 'X', 'segments').move(97)).toBeUndefined()
+  const curve = controls(
+    {kind: 'arcSweep', path: [2, 0, 0, 1, -1, 0], segments: 8},
+    'X',
+    'segments',
+  )
+  expect(curve.move(56)).toMatchObject({segments: 64})
+  expect(curve.move(57)).toBeUndefined()
+  expect(curve.move(-6)).toBeUndefined()
+})
+
+test('NURBS handles include the origin weight, regenerate knots for a new degree, and protect clamped ends', () => {
+  const curve: Pattern = {
+    kind: 'nurbsSweep',
+    path: [1, 1, 0, 2, 1, 0, 3, 0, 0, 4, 0, 0],
+    degree: 2,
+    knots: uniformKnots(5, 2),
+    weights: [1, 1, 1, 1, 1],
+    segments: 24,
+  }
+  const weights = controls(curve, 'X', 'weight')
+  expect(weights.handles).toHaveLength(5)
+  expect(weights.move(0.5)).toMatchObject({weights: [1.5, 1, 1, 1, 1]})
+  expect(weights.move(-1)).toBeUndefined()
+  const degree = controls(curve, 'X', 'degree')
+  expect(degree.move(1)).toMatchObject({degree: 3, knots: uniformKnots(5, 3)})
+  expect(degree.move(3)).toBeUndefined()
+  const knot = controls(curve, 'X', 'knot')
+  expect(knot.handles).toHaveLength(2)
+  expect(knot.move(0.2, 1)).toMatchObject({
+    knots: [0, 0, 0, 1 / 3, 0.8666666667, 1, 1, 1],
+  })
+  expect(knot.move(0.4)).toBeUndefined()
+  expect(
+    parameters(controls({...curve, degree: 4, knots: uniformKnots(5, 4)}).step),
+  ).not.toContain('knot')
+})
+
+test('loft scale and vertex drags compensate for section scale and copy the inherited profile only on change', () => {
+  const level = {x: 0, y: 1, z: 0, sx: 1, sz: 1}
+  const upper = {...level, y: 2, sx: 2, sz: 3}
+  const loft: Pattern = {kind: 'loft', levels: [level, upper]}
+  expect(controls(loft, 'Y', 'sx').move(0.25, 1)).toMatchObject({
+    levels: [level, {...upper, sx: 2.5}],
+  })
+  expect(controls(loft, 'Y', 'sz').move(-0.5)).toBeUndefined()
+  const vertices = controls(loft, 'Z', 'custom', 1)
+  expect(vertices.handles).toHaveLength(4)
+  expect(vertices.handles[1].point.toArray()).toEqual([1, 2, -1.5])
+  expect(vertices.move(0.6, 1)).toMatchObject({
+    levels: [
+      level,
+      {...upper, points: [-0.5, -0.5, 0.5, -0.3, 0.5, 0.5, -0.5, 0.5]},
+    ],
+  })
+  expect(upper).not.toHaveProperty('points')
 })

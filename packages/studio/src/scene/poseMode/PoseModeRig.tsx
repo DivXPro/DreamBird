@@ -1,3 +1,4 @@
+import {transformShortcut} from '../viewportKeymap'
 // packages/studio/src/scene/poseMode/PoseModeRig.tsx
 /**
  * 姿势模式运行时:IK 控制点的生命周期、每帧求解、退出提交。
@@ -172,25 +173,18 @@ export function PoseModeRig({
       return
     }
 
-    // threeIK 0.0.1 无内置热键:自监听 W/E 经 poseSession 共享状态切操纵器,
+    // threeIK 0.0.1 无内置热键:自监听 G/R 经 poseSession 共享状态切操纵器,
     // 与顶部工具栏使用同一入口。
     // Esc 未被监听,天然留给 App 退出会话。
     const onKey = (ev: KeyboardEvent) => {
       if (ev.repeat || userEditing.readOnly) return
-      const target = ev.target as HTMLElement | null
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.isContentEditable)
-      )
-        return
+      const action = transformShortcut(ev, 'pose')
       // 单模式点门禁:与顶部按钮禁用同一数据源
       const support = getPoseSelectionModes()
-      if (ev.code === 'KeyW') {
+      if (action === 'translate') {
         if (!support.move) return
         setPoseManipulatorMode('move')
-      } else if (ev.code === 'KeyE') {
+      } else if (action === 'rotate') {
         if (!support.rotate) return
         setPoseManipulatorMode('rotate')
       } else return

@@ -17,7 +17,7 @@ pub(super) fn transform(input: &mut [V], labels: &[usize], tool: &[V], op: u32) 
         || (op != 3 && anchors.len() < 2)
         || !amount.is_finite()
         || (op == 23 && (axis > 2 || amount.abs() > 360. || amount % 360. == 0.))
-        || (op == 24 && (axis > 3 || !(0.001..=10000.).contains(&amount) || amount == 1.))
+        || (op == 24 && (axis > 6 || !(0.001..=10000.).contains(&amount) || amount == 1.))
     {
         return None;
     }
@@ -58,7 +58,8 @@ pub(super) fn transform(input: &mut [V], labels: &[usize], tool: &[V], op: u32) 
                 p[v] = center[v] + (x * s + y * c);
             } else {
                 for i in 0..3 {
-                    if axis == 3 || axis == i {
+                    // 4..=6 exclude X, Y, Z respectively for planar scaling.
+                    if axis == 3 || axis == i || (axis >= 4 && axis - 4 != i) {
                         p[i] = center[i] + (p[i] - center[i]) * amount;
                     }
                 }
@@ -185,6 +186,32 @@ mod tests {
         tool[0][0] = 123.;
         assert!(transform(&mut input.clone(), &labels, &tool, 24).is_none());
         assert!(transform(&mut input.clone(), &labels, &[[0., 0., 0.]], 23).is_none());
+    }
+    #[test]
+    fn planar_scale_keeps_the_excluded_coordinate_and_rejects_unknown_planes() {
+        let (input, labels) = cube();
+        let mut tool = Vec::new();
+        for &p in &input {
+            if !tool.contains(&p) {
+                tool.push(p)
+            }
+        }
+        for axis in 0..3 {
+            let mut out = input.clone();
+            tool.push([(axis + 4) as f64, 2., 0.]);
+            assert!(transform(&mut out, &labels, &tool, 24).is_some());
+            tool.pop();
+            for (a, b) in input.iter().zip(&out) {
+                assert_eq!(a[axis], b[axis]);
+            }
+            for i in 0..3 {
+                if i != axis {
+                    assert!(input.iter().zip(&out).any(|(a, b)| a[i] != b[i]));
+                }
+            }
+        }
+        tool.push([7., 2., 0.]);
+        assert!(transform(&mut input.clone(), &labels, &tool, 24).is_none());
     }
     #[test]
     fn cutting_a_u_separates_disconnected_arms_on_each_cap() {

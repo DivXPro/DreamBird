@@ -126,3 +126,27 @@ test('transform shortcuts preserve the selected tool during takeover', () => {
   })
   expect(mode).toBe('rotate')
 })
+
+test('object and path grabs use axis and plane constraints with signed numeric input and one undo step', () => {
+  const points: Vector3[] = []
+  const key = (code: string, value: string, shiftKey = false) =>
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {code, key: value, shiftKey}),
+    )
+  act(() => {
+    grab.start({
+      startPos: new Vector3(1, 2, 3),
+      dragging: false,
+      capture: (_, point) => points.push(point.clone()),
+    })
+    key('KeyX', 'x')
+    key('Minus', '-')
+    key('Digit2', '2')
+    expect(points.at(-1)?.toArray()).toEqual([-1, 2, 3])
+    key('KeyX', 'X', true)
+    expect(points.at(-1)?.toArray()).toEqual([1, 0, 3])
+    key('Enter', 'Enter')
+  })
+  expect(mockScrub.commit).toHaveBeenCalledTimes(1)
+  expect(grab.active).toBe(false)
+})

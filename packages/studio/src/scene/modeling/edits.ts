@@ -47,6 +47,7 @@ export const supportedModifiers = [
   'scale',
   'planeCut',
   'faceDetail',
+  'facePaint',
   'edgeBevel',
   'bevelEdges',
   'loopCut',
@@ -255,6 +256,9 @@ export function inputHash({shape, size}: Solid) {
 type Item = ReturnType<typeof modifierStack>[number]
 const paramFields = [
   'code',
+  'color',
+  'material',
+  'tilt',
   'width',
   'height',
   'centerX',
@@ -427,7 +431,11 @@ function applyOne(
       }
       check(
         paramFields.includes(field) &&
-          Object.prototype.hasOwnProperty.call(item, field),
+          (Object.prototype.hasOwnProperty.call(item, field) ||
+            (field === 'tilt' &&
+              (item.kind === 'mirror' ||
+                item.kind === 'linearArray' ||
+                item.kind === 'radialArray'))),
         'field',
         id,
         'not a parameter of this modifier',
@@ -469,7 +477,14 @@ function applyOne(
         'selector',
         id,
       )
-      check(!('parts' in op) || item.kind === 'faceDetail', 'parts', id)
+      check(
+        !('parts' in op) ||
+          item.kind === 'faceDetail' ||
+          item.kind === 'facePaint',
+        'parts',
+        id,
+      )
+      if (item.kind === 'facePaint') check('parts' in op, 'parts', id)
       check(!('firstSize' in op) || item.kind === 'bridge', 'firstSize', id)
       const {op: action, ...selection} = op
       const changed = {...item}

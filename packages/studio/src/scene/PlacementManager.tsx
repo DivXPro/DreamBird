@@ -1,3 +1,4 @@
+import {transformShortcut} from './viewportKeymap'
 import {editable as e, useCurrentSheet} from '@dreamerbird/r3f'
 import {getStudioSync, onChange, types as t, val} from '@dreamerbird/core'
 import type {IProject, ISheet, ISheetObject} from '@dreamerbird/core'
@@ -114,6 +115,8 @@ import {
 } from './modeling/placement'
 import {createSolidGroup} from './modeling/mesh'
 import {encode} from './modeling/document'
+import {primitiveKinds} from './modeling/primitiveModel'
+import {primitiveNames} from './modeling/primitiveLabels'
 import type {Seed} from './modeling/commands'
 import {findFreeSpot} from './pathPresets'
 import {createPrimitive} from './primitives'
@@ -924,11 +927,19 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
             ],
             includeDemoModel ? {x: -2, y: 0, z: 0} : undefined,
           )
-      const label = translate(
-        seed.shape.kind === 'profile'
-          ? 'pg.modeling.profile'
-          : 'pg.modeling.box',
-      )
+      const first = seed.shape.effects?.[0]
+      const primitiveIndex =
+        first?.kind === 'operation' && first.enabled
+          ? primitiveKinds.findIndex((kind) => kind === first.op)
+          : -1
+      const label =
+        primitiveIndex >= 0
+          ? primitiveNames()[primitiveIndex]
+          : translate(
+              seed.shape.kind === 'profile'
+                ? 'pg.modeling.profile'
+                : 'pg.modeling.box',
+            )
       return enqueuePlacement(
         label,
         {
@@ -2343,24 +2354,8 @@ export function useGizmoMode(
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
       if (!canEdit()) return
-      const target = ev.target as HTMLElement | null
-      if (
-        target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')
-      )
-        return
-      // 姿势模式期间 W/E 归 threeIK 操纵器,G/R/S 不响应
       if (getPoseSession()) return
-      const next: GizmoMode | null =
-        ev.code === 'KeyW'
-          ? 'select'
-          : ev.code === 'KeyG'
-            ? 'translate'
-            : ev.code === 'KeyR'
-              ? 'rotate'
-              : ev.code === 'KeyS'
-                ? 'scale'
-                : null
+      const next = transformShortcut(ev, 'object')
       if (!next) return
       const studio = getStudioSync()
       if (!studio || studio.selection.length === 0) return
@@ -2600,15 +2595,7 @@ export function SelectionGizmo({
   useEffect(() => {
     if (hidden || outlineOnly || !target) return
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.code !== 'KeyG') return
-      if (getPoseSession()) return
-      const el = ev.target as HTMLElement | null
-      if (
-        el &&
-        (el.tagName === 'INPUT' ||
-          el.tagName === 'TEXTAREA' ||
-          el.isContentEditable)
-      )
+      if (getPoseSession() || transformShortcut(ev, 'object') !== 'translate')
         return
       // 箭头拖动中途不抢
       if (scrubRef.current) return

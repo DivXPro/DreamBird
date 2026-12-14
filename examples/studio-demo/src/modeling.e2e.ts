@@ -1836,8 +1836,10 @@ test('M5 direct tools inspect and reselect the correct modifier input without co
   await pick()
   await tryTool('p', '0.2')
   await press('Escape')
+  await expect(modal).toHaveCount(0)
   await tryTool('e', '0.1')
   await press('Escape')
+  await expect(modal).toHaveCount(0)
   await tryTool('i', '0.12')
   for (let i = 0; i < 4; i++) await press('Backspace')
   await press('9')
@@ -1845,11 +1847,21 @@ test('M5 direct tools inspect and reselect the correct modifier input without co
   await expect(modal.locator('[data-action=apply]')).toBeDisabled()
   expect(await saved(page)).toEqual(initial)
   await press('Escape')
+  await expect(modal).toHaveCount(0)
   await press('2')
   await page.mouse.click(720, 448)
-  await tryTool('l', '60')
+  await tryTool('Control+r', '60')
   await press('Escape')
-  await tryTool('v', '0.04')
+  await expect(modal).toHaveCount(0)
+  await tryTool('Control+b', '0.04')
+  await press('Escape')
+  await expect(modal).toHaveCount(0)
+  await press('Control+e')
+  await page
+    .locator('[data-command-menu] [data-operator="mesh.chamfer"]')
+    .click()
+  await page.keyboard.type('0.04')
+  await expect(modal).toHaveAttribute('data-status', 'ready')
   await press('Enter')
   await expect(op).toContainText('Bevel edge')
   await expect(op.getByRole('checkbox')).toBeEnabled()
@@ -2239,4 +2251,399 @@ test('M13 constraints preserve the gap after resizing the referenced solid', asy
   await expect.poll(readGap).toBe(0.5)
   await page.evaluate(() => window.takeoverHost.api.history.undo())
   await expect.poll(readGap).toBe(0.25)
+})
+
+test('M14 array edits preserve count and tilt across drag, cancel and undo', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  await startModifier(page, 'linearArray')
+  await action(page, 'Add modifier').click()
+  const edit = action(page, 'Drag in viewport Linear array #1')
+  await expect(edit).toBeEnabled()
+  const before = await saved(page)
+  const parameter = page.locator('select[name=patternParameter]')
+  const value = page.locator('input[name=patternValue]')
+  await edit.click()
+  await parameter.selectOption('copies')
+  await value.fill('4')
+  await value.press('Enter')
+  await expect(parameter).toHaveCount(0)
+  const counted = await saved(page)
+  expect(counted).not.toEqual(before)
+  for (const cancel of [true, false]) {
+    await edit.click()
+    await parameter.selectOption('tilt1')
+    await pullModifier(page, 30, cancel)
+  }
+  await action(page, 'Edit parameters Linear array #1').click()
+  await expect(page.locator('input[name=copies]')).toHaveValue('4')
+  await expect(page.locator('input[name=tiltZ]')).not.toHaveValue('0')
+  await expect(page.locator('input[name=tiltY]')).toHaveValue('0')
+  await action(page, 'Cancel').click()
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(counted)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(before)
+})
+
+test('M14 draw an extrusion with a hole and undo a single committed profile', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  const before = await saved(page)
+  const draw = page.locator('[data-tool-open=profile]')
+  const editor = page.locator('[data-profile-draw]')
+  await draw.click()
+  await expect(editor.locator('[name=drawTool]')).toHaveValue('extrude2d')
+  // The projected line can be horizontal with zero bounding-box height.
+  const edge = (await editor.locator('[data-edge="0"]').boundingBox())!
+  await page.mouse.click(edge.x + edge.width / 2, edge.y + edge.height / 2)
+  await expect(editor.locator('[data-draw-point]')).toHaveCount(5)
+  await page.keyboard.press('Escape')
+  await expect(editor).toHaveCount(0)
+  expect(await saved(page)).toEqual(before)
+
+  await draw.click()
+  await expect(editor.locator('[data-draw-point]')).toHaveCount(4)
+  await editor.locator('[name=drawHeight]').fill('2')
+  await editor.locator('[data-add-section]').click()
+  await expect(editor.locator('[data-primary]')).toBeDisabled()
+  for (const [x, z] of [
+    [-0.2, -0.2],
+    [0, 0.2],
+    [0.2, -0.2],
+  ]) {
+    await editor.locator('[data-add-point]').click()
+    await editor.locator('[name=pointX]').fill(String(x))
+    await editor.locator('[name=pointZ]').fill(String(z))
+  }
+  await expect(editor.locator('[data-draw-point]')).toHaveCount(3)
+  expect(await saved(page)).toEqual(before)
+  await editor.locator('[data-primary]').click()
+  await expect(editor).toHaveCount(0)
+  const model = await page.evaluate(() =>
+    window.takeoverHost.api.modeling.inspect({
+      objectId: 'model:Parametric box',
+      sectionHeight: 1,
+    }),
+  )
+  expect(model.modifiers).toMatchObject([
+    {
+      kind: 'operation',
+      op: 'extrude2d',
+      params: {
+        height: 2,
+        holes: [
+          [
+            [-0.2, 0.2],
+            [0, -0.2],
+            [0.2, 0.2],
+          ],
+        ],
+      },
+    },
+  ])
+  expect(model.analysis).toMatchObject({
+    metrics: {volume: expect.closeTo(1.84, 4), watertight: true},
+  })
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(before)
+})
+
+test('M14 primitive placement previews a gear, cancels, then creates an editable solid', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  const before = await saved(page)
+  const ids = await page.evaluate(async () =>
+    (await window.takeoverHost.api.scene.getSnapshot()).objects.map(
+      (o) => o.id,
+    ),
+  )
+  const tool = page.locator('[data-primitive-create]')
+  const overlay = page.locator('[data-primitive-overlay]')
+  for (const cancel of [true, false]) {
+    await tool.click()
+    await page.locator('[data-primitive-kind]').selectOption('gear')
+    await page.locator('[data-primitive-segments]').fill('12')
+    const rect = (await overlay.boundingBox())!
+    const x = Math.round(rect.x + rect.width / 2)
+    const y = Math.round(rect.y + rect.height * 0.6)
+    await page.mouse.click(x, y)
+    await page.mouse.click(x + 40, y)
+    await page.mouse.click(x + 40, y - 40)
+    await expect(overlay.locator('path')).toHaveAttribute('d', /\S/)
+    expect(await saved(page)).toEqual(before)
+    if (cancel) await page.keyboard.press('Escape')
+    else await page.locator('[data-primitive-confirm]').click()
+    await expect(overlay).toHaveCount(0)
+    if (cancel) expect(await saved(page)).toEqual(before)
+  }
+  const model = await page.evaluate(async (ids) => {
+    const {scene, modeling} = window.takeoverHost.api
+    const added = (await scene.getSnapshot()).objects.filter(
+      (o) => !ids.includes(o.id),
+    )
+    if (added.length !== 1) throw new Error('Expected exactly one new solid')
+    return modeling.inspect({objectId: added[0].id})
+  }, ids)
+  expect(model.modifiers).toMatchObject([
+    {
+      kind: 'operation',
+      op: 'gear',
+      params: {teeth: 12, height: 1.5},
+    },
+  ])
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(before)
+})
+
+test('M14 oblique plane, deformation cage and direct shell share cancel and single undo', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  const before = await saved(page)
+  const dialog = page.locator('dialog[data-operation]')
+  await page.locator('[data-tool-open=modify]').click()
+  await expect(dialog).toHaveAttribute('data-status', 'ready')
+  await page.mouse.move(617, 425)
+  await page.mouse.down()
+  await page.mouse.move(840, 486, {steps: 3})
+  await page.mouse.up()
+  await expect(dialog).toHaveAttribute('data-status', 'ready')
+  expect(await saved(page)).toEqual(before)
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await page.locator('[data-tool-open=deform]').click()
+  await dialog.locator('[data-tool=lattice]').click()
+  await expect(dialog.locator('[data-handle]')).toHaveCount(8)
+  const handle = dialog.locator('[data-handle="7"]')
+  const pos = (await handle.boundingBox())!
+  await page.mouse.move(pos.x + 6, pos.y + 6)
+  await page.mouse.down()
+  await page.mouse.move(pos.x + 28, pos.y + 6, {steps: 3})
+  await page.mouse.up()
+  await expect(dialog).toHaveAttribute('data-status', 'ready')
+  expect(await saved(page)).toEqual(before)
+  await dialog.locator('[data-primary]').click()
+  await expect(dialog).toHaveCount(0)
+  const getModel = () =>
+    page.evaluate(() =>
+      window.takeoverHost.api.modeling.inspect({
+        objectId: 'model:Parametric box',
+      }),
+    )
+  expect((await getModel()).modifiers).toMatchObject([
+    {kind: 'operation', op: 'lattice'},
+  ])
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(before)
+  await page.mouse.click(720, 500)
+  await page.keyboard.press('Tab')
+  await page.mouse.click(720, 500)
+  await expect(page.locator('.cs-selection-count')).toHaveText('1')
+  await page.keyboard.press('F3')
+  await page.locator('[data-command-menu] input').fill('shell')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('0.1')
+  await expect(page.locator('[data-gesture=H]')).toHaveAttribute(
+    'data-status',
+    'ready',
+  )
+  await page.keyboard.press('Enter')
+  await expect(page.locator('[data-modifier=op1]')).toContainText('Shell')
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(before)
+})
+
+test('M14 selected face material and UV viewport preview preserve the document until confirmation', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  const before = await saved(page)
+  await page.mouse.click(720, 500)
+  await page.keyboard.press('Tab')
+  await page.mouse.click(720, 500)
+  await expect(page.locator('.cs-selection-count')).toHaveText('1')
+  const openSurface = page.locator('[data-tool-open=surface]')
+  const tools = page.locator('[data-surface-tools]')
+  await openSurface.click()
+  await tools.locator('select').selectOption('unwrap')
+  await expect(tools.locator('[data-uv-preview] path').first()).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(tools).toHaveCount(0)
+  await expect(page.locator('.cs-selection-count')).toHaveText('1')
+  await openSurface.click()
+  await tools.locator('select').selectOption('mat')
+  await tools.locator('input[type=color]').fill('#ed3010')
+  expect(await saved(page)).toEqual(before)
+  await tools.getByRole('button', {name: 'Apply'}).click()
+  await expect(tools).toHaveCount(0)
+  await expect(page.locator('[data-modifier=op1]')).toContainText('Face color')
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(before)
+})
+
+test('M14 pick boolean operands in the viewport and preview a constraint gap', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  await add(page).click()
+  // The first inspector stays enabled while the second kernel job runs.
+  // Capture the baseline only once both solids are in the committed scene.
+  await expect
+    .poll(async () => (await saved(page)).match(/"modelingDocument":/g)?.length)
+    .toBe(2)
+  await expect(page.locator('[data-tool-open=modify]')).toBeEnabled()
+  const before = await saved(page)
+  const booleans = page
+    .locator('details')
+    .filter({has: page.locator('summary').filter({hasText: 'Boolean'})})
+    .last()
+  await booleans.locator('summary').click()
+  await booleans.getByRole('combobox', {name: 'Boolean'}).selectOption('union')
+  await booleans.getByRole('button', {name: 'Pick in viewport'}).click()
+  await page.mouse.click(720, 500)
+  const modal = page.locator('dialog[open]')
+  await expect(modal.getByRole('combobox', {name: 'Boolean'})).toHaveValue(
+    'union',
+  )
+  await modal.getByRole('button', {name: 'Cancel'}).click()
+  await expect(modal).toHaveCount(0)
+  expect(await saved(page)).toEqual(before)
+  const constraint = page.locator('[data-constraint-tools]')
+  await constraint.locator('summary').click()
+  await constraint
+    .getByRole('combobox', {name: 'Reference solid'})
+    .selectOption({index: 1})
+  await constraint.getByRole('button', {name: 'Preview step'}).click()
+  await modal.locator('input[type=number]').fill('0.25')
+  expect(await saved(page)).toEqual(before)
+  await modal.getByRole('button', {name: 'Apply'}).click()
+  await expect(modal).toHaveCount(0)
+  await expect(page.locator('[data-modifier=op1]')).toContainText(
+    'Spatial constraint',
+  )
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(before)
+})
+
+test('M15 mode-aware commands, context menu, plane scale, F9 adjustment and undo', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  const press = (key: string) => page.keyboard.press(key)
+  const menu = page.locator('[data-command-menu]')
+  await press('Shift+a')
+  await expect(menu).toHaveAttribute('data-command-menu', 'add')
+  await menu.locator('[data-operator="add.box"]').click()
+  await expect(width(page)).toHaveValue('1 m')
+  const before = await saved(page)
+  await page.locator('[data-operator="search"]').click()
+  await menu.locator('input').fill('mesh.bend')
+  await press('Enter')
+  await expect(page.locator('dialog[data-operation=bend]')).toHaveAttribute(
+    'data-status',
+    'ready',
+  )
+  await page.mouse.click(740, 500, {button: 'right'})
+  await expect(page.locator('dialog[data-operation=bend]')).toHaveCount(0)
+  expect(await saved(page)).toEqual(before)
+  await width(page).focus()
+  await press('t')
+  await expect(page.locator('[data-operator-shelf]')).toHaveCount(0)
+  await press('Escape')
+  await page.mouse.click(720, 500)
+  await press('Tab')
+  await page.mouse.click(720, 500)
+  await expect(page.locator('.cs-selection-count')).toHaveText('1')
+  await press('t')
+  await expect(
+    page.locator('[data-operator-shelf] [data-operator="transform.resize"]'),
+  ).toBeVisible()
+  await press('t')
+  await page.mouse.click(720, 500, {button: 'right'})
+  await expect(menu).toHaveAttribute('data-command-menu', 'context')
+  await expect(menu.locator('[data-operator="mesh.shell"]')).toHaveCount(1)
+  await press('Escape')
+  await expect(page.locator('.cs-selection-count')).toHaveText('1')
+  await press('s')
+  const dialog = page.locator('[data-gesture=S]')
+  await expect(dialog).toBeVisible()
+  await press('Shift+z')
+  await expect(dialog.locator('[data-plane=Z]')).toBeVisible()
+  await page.keyboard.type('0.85')
+  await expect(dialog).toHaveAttribute('data-status', 'ready')
+  expect(await saved(page)).toEqual(before)
+  await press('Enter')
+  await expect(
+    page.locator('[data-modifier=op1] input[type=checkbox]').first(),
+  ).toBeEnabled()
+  const scaled = await saved(page)
+  expect(scaled).not.toEqual(before)
+  await press('F9')
+  const panel = page.locator('[data-adjust-last=op1]')
+  await expect(panel.locator('select')).toHaveValue('XY')
+  await panel.locator('[name=factor]').fill('0.75')
+  await panel.getByRole('button', {name: 'Update modifier'}).click()
+  await expect(panel).toHaveCount(0)
+  await expect.poll(() => saved(page)).not.toEqual(scaled)
+  await expect(page.locator('[data-modifier=op2]')).toHaveCount(0)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(scaled)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(before)
+})
+
+test('M15 F9 reopens a committed deformation but never a cancelled draft or an undone step', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  const before = await saved(page)
+  const editor = page.locator('dialog[data-operation=bend]')
+  await page.mouse.click(720, 500)
+  await page.keyboard.press('F3')
+  await page.locator('[data-command-menu] input').fill('mesh.bend')
+  await page.keyboard.press('Enter')
+  await expect(editor).toHaveAttribute('data-status', 'ready')
+  await editor.locator('[data-primary]').click()
+  await expect(
+    page.locator('[data-modifier=op1] input[type=checkbox]').first(),
+  ).toBeEnabled()
+  await expect(editor).toHaveCount(0)
+  const bent = await saved(page)
+  expect(bent).not.toEqual(before)
+  await page.keyboard.press('F9')
+  await expect(editor).toBeVisible()
+  await expect(editor.locator('[data-tool]')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(editor).toHaveCount(0)
+  expect(await saved(page)).toEqual(bent)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(before)
+  await expect(page.locator('[data-modifier]')).toHaveCount(0)
+  await page.keyboard.press('F3')
+  await expect(page.locator('[data-command-menu]')).toBeVisible()
+  await expect(page.locator('[data-operator="operator.adjust"]')).toHaveCount(0)
 })

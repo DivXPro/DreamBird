@@ -252,3 +252,51 @@ test('input hashes normalize object key order and negative zero but include size
     inputHash({...solid, size: {...solid.size, height: 4}}),
   )
 })
+
+test('old patterns accept their first tilt through the same edit commands as new ones', () => {
+  const plain = applyEdits(wall, [row])
+  const rotate = {op: 'setParam', id: 'op1', field: 'tilt', value: [10, -15]}
+  const tilted = applyEdits(plain, [rotate])
+  expect(tilted.shape.effects![0]).toMatchObject({
+    ...row.modifier,
+    tilt: rotate.value,
+  })
+  expect(plain.shape.effects![0]).not.toHaveProperty('tilt')
+  expect(() => applyEdits(plain, [{...rotate, value: [361, 0]}])).toThrow(
+    ModelingEditError,
+  )
+})
+
+test('reselects face paint, preserving color and refreshing face references', () => {
+  const front = [-2, 0, 0.125, 2, 0, 0.125, 2, 3, 0.125, -2, 3, 0.125]
+  const back = front.map((n, i) => (i % 3 === 2 ? -n : n))
+  const paint = {
+    op: 'append',
+    modifier: {
+      id: 'op1',
+      enabled: true,
+      kind: 'facePaint',
+      anchors: front,
+      parts: [4],
+      color: [0.2, 0.6, 1],
+      material: true,
+    },
+  }
+  const first = applyEdits(wall, [paint])
+  const pick = {op: 'reselect', id: 'op1', anchors: back}
+  expect(() => applyEdits(first, [pick])).toThrow(ModelingEditError)
+  const second = applyEdits(first, [
+    {...pick, parts: [4]},
+    {op: 'setParam', id: 'op1', field: 'material', value: false},
+  ])
+  const old = first.shape.effects![0]
+  expect(second.shape.effects![0]).toMatchObject({
+    ...paint.modifier,
+    anchors: back,
+    material: false,
+  })
+  expect(second.shape.effects![0]).not.toMatchObject({
+    refs: 'refs' in old ? old.refs : undefined,
+  })
+  expect(solve(second.size, second.shape).colors).toBeDefined()
+})

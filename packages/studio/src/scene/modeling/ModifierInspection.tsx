@@ -26,6 +26,7 @@ export function atStep(original: Solid, id: string, before: boolean): Solid {
 }
 function modeFor(step: Step): Mode {
   switch (step.kind) {
+    case 'facePaint':
     case 'faceDetail':
     case 'bridge':
     case 'shell':
@@ -66,7 +67,8 @@ export function reselected(
     anchors,
     ...(selector ? {selector} : {}),
     ...(step.kind === 'bridge' ? {firstSize: parts[0].length / 3} : {}),
-    ...(step.kind === 'faceDetail' && parts.length > 1
+    ...(step.kind === 'facePaint' ||
+    (step.kind === 'faceDetail' && parts.length > 1)
       ? {parts: parts.map((a) => a.length / 3)}
       : {}),
   }

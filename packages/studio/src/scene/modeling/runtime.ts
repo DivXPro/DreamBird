@@ -1,3 +1,4 @@
+import type {Viewport} from './DirectEdit'
 import type {Scene} from 'three'
 import type {FaceSelection} from './selection'
 import type {SolidController} from './commands'
@@ -28,7 +29,12 @@ type Job = {
 export class ModelingRuntime {
   readonly mounted = new Map<
     string,
-    {scene: Scene; controller: SolidController; faces: FaceSelection}
+    {
+      scene: Scene
+      controller: SolidController
+      faces: FaceSelection
+      viewport?: Viewport
+    }
   >()
   private readonly mountListeners = new Set<() => void>()
   onMountChange = (notify: () => void) => {
@@ -42,8 +48,9 @@ export class ModelingRuntime {
     scene: Scene,
     controller: SolidController,
     faces: FaceSelection,
+    viewport?: Viewport,
   ) {
-    const binding = {scene, controller, faces}
+    const binding = {scene, controller, faces, viewport}
     this.mounted.set(key, binding)
     this.mountListeners.forEach((notify) => notify())
     return () => {

@@ -1,7 +1,11 @@
-import React, {useState} from 'react'
+import {cancelOnRightClick, confirmOnEnter} from './modalInput'
+import React, {useEffect, useLayoutEffect, useRef, useState} from 'react'
+import type {SolidController} from './commands'
+import {useToolPreview} from './useToolPreview'
 import {useT} from '@dreamerbird/studio/i18n'
 import {DetailPanelButton as Button} from '../../runtime'
 import type {Viewport} from './DirectEdit'
+import {BooleanPick, previewDialogStyle} from './BooleanPick'
 import {
   appendEffect,
   maxEffects,
@@ -23,11 +27,13 @@ const field: React.CSSProperties = {
 }
 
 export function ConstraintTools({
+  controller,
   viewport,
   shape,
   readOnly,
   apply,
 }: {
+  controller: SolidController
   viewport: Viewport
   shape: Shape
   readOnly: boolean
@@ -41,6 +47,7 @@ export function ConstraintTools({
   const [axis, setAxis] = useState<Axis>('Y')
   const [gap, setGap] = useState('0')
   const [failed, setFailed] = useState(false)
+  const [draft, setDraft] = useState<{shape: Shape; id: string; gap: number}>()
   const constraints =
     shape.effects?.filter((e): e is Constraint => e.kind === 'constraint') ?? []
   const selected = constraints.find((e) => e.id === id)
@@ -53,36 +60,37 @@ export function ConstraintTools({
     setGap(String(e?.gap ?? 0))
     setFailed(false)
   }
-  async function submit() {
+  async function submit(preview = false) {
     setFailed(false)
-    try {
-      const tool = viewport.operands().find((b) => b.id === source)
-      if (!tool || (id && !selected)) throw new Error()
-      const values = {
-        kind: 'constraint' as const,
-        source,
-        axis,
-        mode,
-        gap: Number(gap),
-        bounds: relativeBounds(viewport.mesh, tool.mesh),
-      }
-      const shapeNext = selected
-        ? {
-            ...shape,
-            effects: shape.effects?.map((e) =>
-              e.id === id ? {...selected, ...values} : e,
-            ),
-          }
-        : appendEffect(shape, values)
-      if (
-        !validEffect({...values, id: id || 'op1', enabled: true}) ||
-        !(await apply(shapeNext))
-      )
-        throw new Error()
-      edit('')
-    } catch {
+    const tool = viewport.operands().find((b) => b.id === source)
+    if (!tool || (id && !selected)) {
       setFailed(true)
+      return
     }
+    const values = {
+      kind: 'constraint' as const,
+      source,
+      axis,
+      mode,
+      gap: Number(gap),
+      bounds: relativeBounds(viewport.mesh, tool.mesh),
+    }
+    if (!validEffect({...values, id: id || 'op1', enabled: true})) {
+      setFailed(true)
+      return
+    }
+    const next = selected
+      ? {
+          ...shape,
+          effects: shape.effects?.map((e) =>
+            e.id === id ? {...selected, ...values} : e,
+          ),
+        }
+      : appendEffect(shape, values)
+    const effect = id || next.effects![next.effects!.length - 1].id
+    if (preview) setDraft({shape: next, id: effect, gap: values.gap})
+    else if (await apply(next)) edit('')
+    else setFailed(true)
   }
   return (
     <details
@@ -93,6 +101,17 @@ export function ConstraintTools({
       <summary style={{cursor: 'pointer'}}>
         {t('pg.modeling.constraint')}
       </summary>
+      {draft && (
+        <ConstraintPreview
+          controller={controller}
+          viewport={viewport}
+          draft={draft}
+          close={() => {
+            setDraft(undefined)
+            edit('')
+          }}
+        />
+      )}
       <fieldset
         disabled={readOnly}
         style={{
@@ -139,6 +158,14 @@ export function ConstraintTools({
             </option>
           ))}
         </select>
+        <BooleanPick
+          viewport={viewport}
+          disabled={readOnly}
+          onPick={(item) => {
+            setTools(viewport.operands())
+            setSource(item.id)
+          }}
+        />
         <div style={{display: 'grid', gridTemplateColumns: '54px 1fr', gap: 6}}>
           <select
             style={field}
@@ -175,7 +202,14 @@ export function ConstraintTools({
         </label>
         <Button
           type="button"
-          onClick={() => void submit()}
+          disabled={!source || readOnly}
+          onClick={() => void submit(true)}
+        >
+          {t('pg.modeling.previewStep')}
+        </Button>
+        <Button
+          type="button"
+          onClick={() => void submit(false)}
           disabled={
             !source ||
             !gap.trim() ||
@@ -189,5 +223,92 @@ export function ConstraintTools({
         {failed && <div role="alert">{t('pg.modeling.linkError')}</div>}
       </fieldset>
     </details>
+  )
+}
+
+function ConstraintPreview({
+  viewport,
+  controller,
+  draft,
+  close,
+}: {
+  controller: SolidController
+  viewport: Viewport
+  draft: {shape: Shape; id: string; gap: number}
+  close: () => void
+}) {
+  const t = useT()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [gap, setGap] = useState(String(draft.gap))
+  const {initial, preview, commit, cancel, status} = useToolPreview(
+    controller,
+    close,
+  )
+  useLayoutEffect(() => {
+    const el = dialog.current!
+    el.showModal()
+    return () => el.close()
+  }, [])
+  useEffect(() => {
+    const value = Number(gap)
+    const shape = {
+      ...draft.shape,
+      effects: draft.shape.effects?.map((effect) =>
+        effect.id === draft.id && effect.kind === 'constraint'
+          ? {...effect, gap: value}
+          : effect,
+      ),
+    }
+    preview(
+      gap.trim() && Number.isFinite(value) && Math.abs(value) <= 10000
+        ? {...initial, shape}
+        : undefined,
+    )
+  }, [gap])
+  return (
+    <dialog
+      style={previewDialogStyle(viewport)}
+      ref={dialog}
+      onContextMenu={cancelOnRightClick}
+      onKeyDown={confirmOnEnter(commit)}
+      onCancel={(event) => {
+        event.preventDefault()
+        cancel()
+      }}
+    >
+      <label>
+        {t('pg.modeling.constraintGap')} (m)
+        <input
+          type="number"
+          step="any"
+          value={gap}
+          onChange={(event) => setGap(event.target.value)}
+        />
+      </label>
+      <input
+        type="range"
+        aria-label={t('pg.modeling.constraintGap')}
+        min={Math.max(-10000, draft.gap - 10)}
+        max={Math.min(10000, draft.gap + 10)}
+        step="0.01"
+        value={Number(gap) || 0}
+        onChange={(event) => setGap(event.target.value)}
+      />
+      {status === 'invalid' && (
+        <div role="alert">{t('pg.modeling.failed')}</div>
+      )}
+      <Button type="button" onClick={cancel}>
+        {t('pg.modeling.cancel')}
+      </Button>
+      <Button
+        type="button"
+        disabled={
+          status === 'idle' || status === 'invalid' || status === 'saving'
+        }
+        onClick={commit}
+      >
+        {t('pg.modeling.apply')}
+      </Button>
+    </dialog>
   )
 }

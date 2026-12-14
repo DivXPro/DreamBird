@@ -113,6 +113,8 @@ import {
 import {ModelingContext} from './modeling/placement'
 import {box, initialSize, type Solid} from './modeling/document'
 import {Sketch} from './modeling/Sketch'
+import {ViewportOperators} from './modeling/ViewportOperators'
+import {PrimitiveCreation} from './modeling/PrimitiveCreation'
 import type {PlacementOrigin} from './modeling/ground'
 import {TopToolbar} from './TopToolbar'
 import {MangaViewportFrame} from './MangaViewportFrame'
@@ -1284,10 +1286,20 @@ export function StudioViewport({
   useEffect(() => () => solids.dispose(), [solids])
   const modelingCanvas = useRef<HTMLCanvasElement>(null)
   const [sketch, setSketch] = useState(false)
+  const [primitiveCreation, setPrimitiveCreation] = useState(false)
+  useEffect(
+    () => userEditing.onCancel(() => setPrimitiveCreation(false)),
+    [userEditing],
+  )
   useEffect(() => userEditing.onCancel(() => setSketch(false)), [userEditing])
-  async function createSolid({shape, size}: Solid, origin?: PlacementOrigin) {
+  async function createSolid(
+    {shape, size}: Solid,
+    origin?: PlacementOrigin,
+    active: () => boolean = () => true,
+  ) {
     if (!userCanEdit() || boxBusy) return false
-    const canCommit = userEditing.guard()
+    const editingGuard = userEditing.guard()
+    const canCommit = () => active() && editingGuard()
     setBoxBusy(true)
     try {
       const mesh = await solids.evaluate(solids, size, false, shape)
@@ -1517,25 +1529,35 @@ export function StudioViewport({
     return studio.onSelectionChange(sync)
   }, [sheet])
 
+  const canUseModeling =
+    !readOnly &&
+    !shotView &&
+    !exporting &&
+    !placing &&
+    !sketch &&
+    !primitiveCreation &&
+    !drawing &&
+    !poseSessionKey &&
+    !editingPath &&
+    !presetDrag
   const solidTools = useSolidTools(
     solids,
     selectionCount === 1 ? selectedPlacement : null,
-    !readOnly &&
-      !shotView &&
-      !exporting &&
-      !placing &&
-      !sketch &&
-      !drawing &&
-      !poseSessionKey &&
-      !editingPath,
+    canUseModeling,
     directorCamera,
     modelingCanvas,
   )
   const solidPicker = solidTools?.faces
   const editingSolid = !!solidTools?.mode
   const canTransformObject = useCallback(
-    () => !editingSolid && userCanEdit(),
-    [editingSolid, userCanEdit],
+    () =>
+      !editingSolid &&
+      !primitiveCreation &&
+      !sketch &&
+      !shotView &&
+      !exporting &&
+      userCanEdit(),
+    [editingSolid, primitiveCreation, sketch, shotView, exporting, userCanEdit],
   )
   const [gizmoMode, setGizmoMode] = useGizmoMode(canTransformObject)
 
@@ -2387,6 +2409,14 @@ export function StudioViewport({
     return () => clearTimeout(t)
   }, [firstScreenReady])
 
+  const startSketch = () => {
+    exitPathEdit()
+    setSketch(true)
+  }
+  const startPrimitive = () => {
+    exitPathEdit()
+    setPrimitiveCreation(true)
+  }
   return (
     <SceneI18nRoot>
       <div ref={sceneRef} className="cs-editor">
@@ -2400,6 +2430,29 @@ export function StudioViewport({
                 surfaces={getPlacementSurfaces}
                 submit={createSolid}
                 close={() => setSketch(false)}
+              />
+            )}
+            {primitiveCreation && !readOnly && (
+              <PrimitiveCreation
+                camera={directorCamera}
+                canvas={modelingCanvas.current}
+                runtime={solids}
+                surfaces={getPlacementSurfaces}
+                submit={createSolid}
+                close={() => setPrimitiveCreation(false)}
+              />
+            )}
+            {modeling?.enabled && canUseModeling && !boxBusy && (
+              <ViewportOperators
+                key={selectedPlacement?.address.objectKey ?? ''}
+                tools={solidTools}
+                canvas={modelingCanvas}
+                create={(kind) => {
+                  if (!userCanEdit()) return
+                  if (kind === 'box') void addBox()
+                  else if (kind === 'sketch') startSketch()
+                  else startPrimitive()
+                }}
               />
             )}
             {solidTools?.gesture && (
@@ -2425,15 +2478,9 @@ export function StudioViewport({
                     !renderingRef.current.characterNamesVisible,
                 })
               }
-              onSketch={
-                modeling?.enabled
-                  ? () => {
-                      exitPathEdit()
-                      setSketch(true)
-                    }
-                  : undefined
-              }
+              onSketch={modeling?.enabled ? startSketch : undefined}
               onAddBox={modeling?.enabled ? addBox : undefined}
+              onCreatePrimitive={modeling?.enabled ? startPrimitive : undefined}
               boxBusy={boxBusy}
               onToggleModelLibrary={handleToggleModel}
               onTogglePathLibrary={handleTogglePath}

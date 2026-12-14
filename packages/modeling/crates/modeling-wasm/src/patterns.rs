@@ -37,11 +37,13 @@ fn check_gap(a: &[Vec3], b: &[Vec3], pivot: Vec3, angles: Vec3) -> Result<(), St
 }
 
 pub(super) fn apply(base: &PolyMesh, op: u32, tool: &[[f64; 3]]) -> Result<PolyMesh, String> {
-    let &[[axis, count, value], [step, _, _]] = tool else {
+    let &[[axis, count, value], [step, first, second]] = tool else {
         return Err("Invalid pattern".into());
     };
     if axis.fract() != 0.
         || !(0.0..=2.).contains(&axis)
+        || !(-360.0..=360.).contains(&first)
+        || !(-360.0..=360.).contains(&second)
         || count.fract() != 0.
         || !(1.0..=128.).contains(&count)
         || !(-10000.0..=10000.).contains(&value)
@@ -54,6 +56,20 @@ pub(super) fn apply(base: &PolyMesh, op: u32, tool: &[[f64; 3]]) -> Result<PolyM
     if triangles * count > MAX_TRIANGLES {
         return Err("Pattern exceeds triangle limit".into());
     }
+    // Orient the complete pattern frame, including the radial pivot. Work
+    // in that frame so Sculta's mirror, rotations and gap tests share axes.
+    // Old tools with zero tilt take exactly the original path.
+    let a = AXES[(axis + 1) % 3] * first;
+    let b = AXES[(axis + 2) % 3] * second;
+    let mut local;
+    let base = if first != 0. || second != 0. {
+        local = base.clone();
+        local.rotate_deg(-b.x, -b.y, -b.z);
+        local.rotate_deg(-a.x, -a.y, -a.z);
+        &local
+    } else {
+        base
+    };
     let direction = AXES[axis];
     let mut result = match op {
         11 if count <= 2 => {
@@ -98,6 +114,10 @@ pub(super) fn apply(base: &PolyMesh, op: u32, tool: &[[f64; 3]]) -> Result<PolyM
         }
         _ => return Err("Invalid pattern parameters".into()),
     };
+    if first != 0. || second != 0. {
+        result.rotate_deg(a.x, a.y, a.z);
+        result.rotate_deg(b.x, b.y, b.z);
+    }
     // solid-v1 construction paths and saved welded anchors use f32 after
     // each native pattern. Keep the polygons and their attributes in place.
     for v in &mut result.verts {
@@ -112,6 +132,33 @@ mod tests {
     use super::*;
     use crate::poly;
     use sculta_core::primitives::make_box;
+    #[test]
+    fn tilted_frames_rotate_direction_normal_and_radial_pivot() {
+        let base = make_box(1., 1., 1., 0);
+        let n = base.verts.len();
+        let run = |op, tool: [[f64; 3]; 2]| apply(&base, op, &tool);
+        // Studio X tilted 30° around Y and 45° around Z.
+        let a = AXES[0]
+            .rotate_euler_xyz_deg(0., 0., 30.)
+            .rotate_euler_xyz_deg(0., -45., 0.);
+        let linear = run(12, [[0., 2., 3.], [0., 30., 45.]]).unwrap();
+        let mirror = run(11, [[0., 2., 3.], [0., 30., 45.]]).unwrap();
+        for (i, &v) in base.verts.iter().enumerate() {
+            assert!((linear.verts[n + i] - v - a * 3.).len_sq() < 1e-12);
+            assert!((mirror.verts[n + i] - v - a * (2. * (3. - v.dot(a)))).len_sq() < 1e-12);
+        }
+        // Rotating Y around Studio Z by +90 gives -X and pivots about +Y.
+        let radial = run(13, [[1., 2., 3.], [90., 90., 0.]]).unwrap();
+        let pivot = AXES[1] * 3.;
+        for (i, &v) in base.verts.iter().enumerate() {
+            let expected = (v - pivot).rotate_euler_xyz_deg(-90., 0., 0.) + pivot;
+            assert!((radial.verts[n + i] - expected).len_sq() < 1e-12);
+        }
+        assert!(run(12, [[0., 2., 1.1], [0., 45., 0.]]).is_err());
+        assert!(run(11, [[0., 1., 1.], [0., f64::NAN, 0.]]).is_err());
+        assert!(run(13, [[1., 2., 3.], [90., 0., 361.]]).is_err());
+    }
+
     #[test]
     fn repeated_shells_keep_separate_faces() {
         let base = make_box(1., 1., 1., 0);

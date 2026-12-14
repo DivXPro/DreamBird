@@ -53,6 +53,7 @@ export function bindSolid(
   let baselineDocument = ''
   let generation = 0
   let committed: Seed | undefined
+  let lastEdit: {id: string; time: number; stamp: string} | undefined
   let preview = false
   let beforeInspection: State | undefined
   // A linked tool may move without changing this object's document. Lock the
@@ -129,6 +130,7 @@ export function bindSolid(
   function rebuild(value: Snapshot) {
     const key = keyOf(value)
     if (closed || baseline === key) return
+    lastEdit = undefined
     baseline = key
     baselineDocument = value.modelingDocument
     resolvedStamp = ''
@@ -204,6 +206,25 @@ export function bindSolid(
           !isPropSequenced(obj, 'modelingParams.' + k),
       )
     )
+  }
+  // Guide geometry for a reopened modifier comes from its input, even if
+  // a later array or deformation changed the visible bounding box.
+  async function inputFrame(id: string, signal: AbortSignal) {
+    const source = committed
+    const effects = source?.shape.effects
+    const index = effects?.findIndex((e) => e.id === id) ?? -1
+    if (!source || !effects || index < 0 || signal.aborted || !isExact()) return
+    const prefix = {...source.shape, effects: effects.slice(0, index)}
+    const owner = {}
+    const abort = () => runtime.cancel(owner)
+    signal.addEventListener('abort', abort, {once: true})
+    try {
+      const shape = resolve?.(prefix, true).shape ?? prefix
+      const packet = await runtime.evaluate(owner, source.size, true, shape)
+      if (!closed && !signal.aborted && source === committed) return packet
+    } finally {
+      signal.removeEventListener('abort', abort)
+    }
   }
   // Evaluate the actual input of a modifier. The committed document and
   // packet remain untouched, including when repairing a failed saved stack.
@@ -367,6 +388,25 @@ export function bindSolid(
         committedMissing = !!links?.missing
         resolvedStamp = links?.stamp ?? ''
         rejectedStamp = undefined
+        // Record a single authored step, never infer an operation from the
+        // tail of a loaded, reordered or externally updated document.
+        const old = new Map(committed?.shape.effects?.map((e) => [e.id, e]))
+        const changed = agentGuard
+          ? []
+          : shape.effects?.filter((e) => {
+              const prior = old.get(e.id)
+              return (
+                e.enabled &&
+                prior !== e &&
+                (!prior ||
+                  (prior.enabled &&
+                    JSON.stringify(e) !== JSON.stringify(prior)))
+              )
+            })
+        lastEdit =
+          changed?.length === 1
+            ? {id: changed[0].id, time: at, stamp: resolvedStamp}
+            : undefined
         committed = {mesh: packet, shape, size}
         beforeInspection = undefined
         previewSource = undefined
@@ -586,8 +626,16 @@ export function bindSolid(
     },
     read: () => state,
     revision: () => baseline,
+    lastEdit: () =>
+      lastEdit &&
+      lastEdit.time === obj.sheet.sequence.position &&
+      lastEdit.stamp === resolvedStamp &&
+      isExact()
+        ? committed?.shape.effects?.find((e) => e.id === lastEdit?.id)
+        : undefined,
     change,
     inspect,
+    inputFrame,
     inspecting: () => !!beforeInspection,
     previewEdit: (solid: Solid, revision: string) =>
       change(solid, false, revision, undefined, true),

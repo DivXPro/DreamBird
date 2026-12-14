@@ -2,6 +2,10 @@ import {Vector3} from 'three'
 import {
   patternKinds,
   profileXZ,
+  tiltAxes,
+  withTilt,
+  withCount,
+  uniformKnots,
   validEffect,
   type Axis,
   type Effect,
@@ -22,10 +26,78 @@ const unit = {
   Y: new Vector3(0, 1, 0),
   Z: new Vector3(0, 0, 1),
 }
+type OrientedStep = Extract<PatternStep, {axis: Axis}>
+export type Parameter =
+  | 'offset'
+  | 'interval'
+  | 'copies'
+  | 'radius'
+  | 'angleStep'
+  | 'angle'
+  | 'tilt0'
+  | 'tilt1'
+  | 'segments'
+  | 'pathPoints'
+  | 'degree'
+  | 'weight'
+  | 'knot'
+  | 'section'
+  | 'sx'
+  | 'sz'
+  | 'custom'
+
+export function parameters(step: PatternStep): Parameter[] {
+  switch (step.kind) {
+    case 'mirror':
+      return ['offset', 'tilt0', 'tilt1']
+    case 'linearArray':
+      return ['interval', 'copies', 'tilt0', 'tilt1']
+    case 'radialArray':
+      return ['radius', 'copies', 'angleStep', 'tilt0', 'tilt1']
+    case 'revolve':
+      return ['radius', 'angle', 'segments']
+    case 'loft':
+      return ['section', 'sx', 'sz', 'custom']
+    case 'sweep':
+      return ['pathPoints']
+    case 'nurbsSweep': {
+      const keys: Parameter[] = ['pathPoints', 'segments', 'weight', 'degree']
+      // End knots are clamped. Only the strictly interior knots are editable.
+      if (step.weights.length > step.degree + 1) keys.push('knot')
+      return keys
+    }
+    default:
+      return ['pathPoints', 'segments']
+  }
+}
+
+const radians = Math.PI / 180
+function frame(step: OrientedStep) {
+  const [a, b] = tiltAxes(step.axis)
+  const [first, second] = step.tilt ?? [0, 0]
+  const rotate = (v: Vector3) =>
+    v
+      .clone()
+      .applyAxisAngle(unit[a], first * radians)
+      .applyAxisAngle(unit[b], second * radians)
+  const direction = rotate(unit[step.axis])
+  return {
+    rotate,
+    direction,
+    axes: [unit[a].clone().applyAxisAngle(unit[b], second * radians), unit[b]],
+  }
+}
+
 export type PatternHandle = {
   point: Vector3
   direction: Vector3
   value: number
+  // Lengths use the projected local axis. Discrete and dimensionless
+  // parameters instead use a stable number of screen pixels per unit.
+  pixels?: number
+  snap?: number
+  integer?: boolean
+  scale?: number
   change: (value: number) => PatternStep
 }
 export function movePattern(
@@ -35,11 +107,21 @@ export function movePattern(
   precise: boolean,
 ): Solid | undefined {
   if (!Number.isFinite(delta)) return
-  const scale = precise ? 100 : 10
-  const amount = Math.round(delta * scale) / scale
+  const snap = (handle.snap ?? 0.1) / (precise && !handle.integer ? 10 : 1)
+  const raw = delta * (handle.scale ?? 1)
+  if (!Number.isFinite(raw)) return
+  const amount = Math.round(raw * (1 / snap)) * snap
   if (!amount) return solid
   const next = handle.change(Number((handle.value + amount).toFixed(10)))
-  if (!validEffect(next)) return
+  return replacePattern(solid, next)
+}
+
+export function replacePattern(
+  solid: Solid,
+  next: PatternStep,
+): Solid | undefined {
+  const prior = patternStep(solid, next.id)
+  if (!prior || prior.kind !== next.kind || !validEffect(next)) return
   const {shape} = solid
   return {
     ...solid,
@@ -52,18 +134,26 @@ export function movePattern(
 
 // Guides and handles are expressed in the original mesh's local frame,
 // just like the inputs to the Rust operators. They never enter the scene.
-export function patternGuides(solid: Solid, step: PatternStep, axis: Axis) {
+export function patternGuides(
+  solid: Solid,
+  step: PatternStep,
+  axis: Axis,
+  parameter: Parameter = parameters(step)[0],
+  section = 0,
+) {
   const {width, height, depth} = solid.size
   const guides: Vector3[][] = []
   const handles: PatternHandle[] = []
   const origin = new Vector3()
+  const size = Math.max(width, height, depth)
+  const discrete = {snap: 1, integer: true, pixels: 16}
   switch (step.kind) {
     case 'mirror': {
-      const direction = unit[step.axis]
+      const {direction, rotate} = frame(step)
       const center = direction.clone().multiplyScalar(step.offset)
-      if (step.axis !== 'Y') center.y = height / 2
-      const u = step.axis === 'X' ? unit.Z : unit.X
-      const v = step.axis === 'Y' ? unit.Z : unit.Y
+      if (step.axis !== 'Y') center.addScaledVector(rotate(unit.Y), height / 2)
+      const u = rotate(step.axis === 'X' ? unit.Z : unit.X)
+      const v = rotate(step.axis === 'Y' ? unit.Z : unit.Y)
       const halfU = (step.axis === 'X' ? depth : width) * 0.6
       const halfV = (step.axis === 'Y' ? depth : height) * 0.6
       guides.push(
@@ -89,9 +179,20 @@ export function patternGuides(solid: Solid, step: PatternStep, axis: Axis) {
       break
     }
     case 'linearArray': {
-      const direction = unit[step.axis]
+      const {direction} = frame(step)
       const point = direction.clone().multiplyScalar(step.spacing)
-      guides.push([origin, point.clone().multiplyScalar(step.count - 1)])
+      const end = point.clone().multiplyScalar(step.count - 1)
+      guides.push([origin, end])
+      if (parameter === 'copies') {
+        handles.push({
+          ...discrete,
+          point: end,
+          direction: direction.clone().multiplyScalar(Math.sign(step.spacing)),
+          value: step.count,
+          change: (count) => withCount(step, count),
+        })
+        break
+      }
       handles.push({
         point,
         direction,
@@ -102,7 +203,8 @@ export function patternGuides(solid: Solid, step: PatternStep, axis: Axis) {
     }
     case 'radialArray': {
       // Rust offsets the pivot along +X, or +Z for a rotation about X.
-      const direction = step.axis === 'X' ? unit.Z : unit.X
+      const {direction: normal, rotate} = frame(step)
+      const direction = rotate(step.axis === 'X' ? unit.Z : unit.X)
       const pivot = direction.clone().multiplyScalar(step.radius)
       const arc = (step.step * (step.count - 1) * Math.PI) / 180
       guides.push(
@@ -111,10 +213,39 @@ export function patternGuides(solid: Solid, step: PatternStep, axis: Axis) {
           pivot
             .clone()
             .negate()
-            .applyAxisAngle(unit[step.axis], (arc * i) / 64)
+            .applyAxisAngle(normal, (arc * i) / 64)
             .add(pivot),
         ),
       )
+      if (parameter === 'copies' || parameter === 'angleStep') {
+        const countGrip = parameter === 'copies'
+        const ray = pivot
+          .clone()
+          .negate()
+          .applyAxisAngle(normal, countGrip ? arc : step.step * radians)
+        const tangent = normal.clone().cross(ray).normalize()
+        const point = ray.add(pivot)
+        guides.push([pivot, point])
+        handles.push(
+          countGrip
+            ? {
+                ...discrete,
+                point,
+                direction: tangent.multiplyScalar(Math.sign(step.step)),
+                value: step.count,
+                change: (count) => withCount(step, count),
+              }
+            : {
+                point,
+                direction: tangent,
+                value: step.step,
+                pixels: 4,
+                snap: 1,
+                change: (value) => ({...step, step: value}),
+              },
+        )
+        break
+      }
       handles.push({
         point: pivot,
         direction,
@@ -174,6 +305,55 @@ export function patternGuides(solid: Solid, step: PatternStep, axis: Axis) {
             : origin.clone()
         })
         guides.push(curve, path)
+        if (parameter === 'degree') {
+          handles.length = 0
+          handles.push({
+            ...discrete,
+            pixels: 40,
+            value: degree,
+            point: curve[64],
+            direction: unit.Y,
+            change: (value) => ({
+              ...step,
+              degree: value,
+              knots: uniformKnots(weights.length, value),
+            }),
+          })
+        } else if (parameter === 'weight') {
+          handles.length = 0
+          weights.forEach((weight, i) =>
+            handles.push({
+              point: path[i],
+              direction: unit.Y,
+              value: weight,
+              pixels: 80,
+              change: (value) => ({
+                ...step,
+                weights: weights.map((v, j) => (i === j ? value : v)),
+              }),
+            }),
+          )
+        } else if (parameter === 'knot') {
+          handles.length = 0
+          for (let i = degree + 1; i < weights.length; i++) {
+            const sample = Math.round(knots[i] * 128)
+            const tangent = curve[Math.min(128, sample + 1)]
+              .clone()
+              .sub(curve[Math.max(0, sample - 1)])
+              .normalize()
+            handles.push({
+              point: curve[sample],
+              direction: tangent,
+              value: knots[i],
+              pixels: 400,
+              snap: 0.01,
+              change: (value) => ({
+                ...step,
+                knots: knots.map((v, j) => (i === j ? value : v)),
+              }),
+            })
+          }
+        }
       } else if (step.kind === 'compositeSweep') {
         const curve: Vector3[] = []
         for (let i = 0; i + 3 < path.length; i += 3) {
@@ -263,6 +443,20 @@ export function patternGuides(solid: Solid, step: PatternStep, axis: Axis) {
           ),
         )
       }
+      if (parameter === 'angle') {
+        const ray = unit.X.clone().applyAxisAngle(unit.Y, step.angle * radians)
+        const point = ray.clone().multiplyScalar(step.radius + width / 2)
+        guides.push([origin, point])
+        handles.push({
+          point,
+          direction: unit.Y.clone().cross(ray),
+          value: step.angle,
+          snap: 1,
+          pixels: 2,
+          change: (angle) => ({...step, angle}),
+        })
+        break
+      }
       handles.push({
         point,
         direction: unit.X,
@@ -274,6 +468,7 @@ export function patternGuides(solid: Solid, step: PatternStep, axis: Axis) {
     case 'loft': {
       const base = profileXZ(solid.shape, solid.size)
       const key = {X: 'x', Y: 'y', Z: 'z'}[axis] as 'x' | 'y' | 'z'
+      const centers = [origin]
       for (const [i, level] of step.levels.entries()) {
         const points = level.points ?? base
         const loop: Vector3[] = []
@@ -286,21 +481,98 @@ export function patternGuides(solid: Solid, step: PatternStep, axis: Axis) {
             ),
           )
         guides.push([...loop, loop[0]])
+        const center = new Vector3(level.x, level.y, level.z)
+        centers.push(center)
+        const patch = (change: Partial<typeof level>) => ({
+          ...step,
+          levels: step.levels.map((l, j) => (i === j ? {...l, ...change} : l)),
+        })
+        if (parameter === 'custom') {
+          if (i !== section) continue
+          const z = axis === 'Z'
+          loop.forEach((point, j) => {
+            const k = j * 2 + (z ? 1 : 0)
+            handles.push({
+              point,
+              direction: z ? unit.Z : unit.X,
+              value: points[k],
+              scale: 1 / (z ? level.sz : level.sx),
+              change: (value) =>
+                patch({
+                  points: points.map((v, index) => (index === k ? value : v)),
+                }),
+            })
+          })
+          continue
+        }
+        if (parameter === 'sx' || parameter === 'sz') {
+          const z = parameter === 'sz'
+          const direction = z ? unit.Z : unit.X
+          const extent = points.reduce(
+            (max, v, j) =>
+              j % 2 === (z ? 1 : 0) ? Math.max(max, Math.abs(v)) : max,
+            0,
+          )
+          const point = center
+            .clone()
+            .addScaledVector(direction, extent * level[parameter])
+          guides.push([center, point])
+          handles.push({
+            point,
+            direction,
+            value: level[parameter],
+            scale: 1 / extent,
+            snap: 0.05,
+            change: (value) => patch({[parameter]: value}),
+          })
+          continue
+        }
         handles.push({
-          point: new Vector3(level.x, level.y, level.z),
+          point: center,
           direction: unit[axis],
           value: level[key],
-          change: (value) => ({
-            ...step,
-            levels: step.levels.map((l, j) =>
-              j === i ? {...l, [key]: value} : l,
-            ),
-          }),
+          change: (value) => patch({[key]: value}),
         })
       }
-      guides.push([origin, ...handles.map((h) => h.point)])
+      guides.push(centers)
       break
     }
+  }
+  if ('segments' in step && parameter === 'segments') {
+    const curve = guides[step.kind === 'revolve' ? 1 : 0]
+    handles.length = 0
+    handles.push({
+      ...discrete,
+      pixels: 8,
+      point: curve[Math.floor(curve.length / 2)],
+      direction: unit.Y,
+      value: step.segments,
+      change: (segments) => ({...step, segments}),
+    })
+  }
+  if ('axis' in step && (parameter === 'tilt0' || parameter === 'tilt1')) {
+    const {direction, axes} = frame(step)
+    const index = parameter === 'tilt0' ? 0 : 1
+    const rotation = axes[index]
+    // At a pole the normal itself has no angular lever arm.
+    const ray =
+      Math.abs(direction.dot(rotation)) > 0.99 ? unit[step.axis] : direction
+    const point = ray.clone().multiplyScalar(size)
+    guides.push(
+      [origin, point],
+      Array.from({length: 65}, (_, i) =>
+        point.clone().applyAxisAngle(rotation, (i * Math.PI) / 32),
+      ),
+    )
+    handles.length = 0
+    handles.push({
+      point,
+      direction: rotation.clone().cross(ray).normalize(),
+      value: step.tilt?.[index] ?? 0,
+      snap: 1,
+      pixels: 2,
+      change: (value) => withTilt(step, index, value),
+    })
   }
   return {guides, handles}
 }

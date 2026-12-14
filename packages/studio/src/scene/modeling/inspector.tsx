@@ -1,3 +1,8 @@
+import {ModelTool, type ModelToolRequest} from './ModelTool'
+import {groupTools} from './operators'
+import {operationGroup} from './modifierTools'
+import {primitiveKinds} from './primitiveModel'
+import {primitiveNames} from './primitiveLabels'
 import {useModifierInspection} from './ModifierInspection'
 import {Modifiers, TopologyEdit} from './Modifiers'
 import {DirectEdit, type Viewport, type EditTarget} from './DirectEdit'
@@ -23,6 +28,7 @@ import {
   generator,
   modifyStack,
   maxOpenings,
+  maxEffects,
   dimensions,
   animatedDimension,
   type Solid,
@@ -155,9 +161,12 @@ export function SolidInspector({
       faces.stop()
       setDraft(undefined)
       setDirect(undefined)
+      setTool(undefined)
     }
   }, [locked, faces])
   const [direct, setDirect] = useState<EditTarget>()
+  const [tool, setTool] = useState<ModelToolRequest>()
+  const closeTool = () => setTool(undefined)
   const [active, setActive] = useState<string>()
   const cuts = shape.kind === 'box' ? shape.openings ?? [] : []
   const selectedId =
@@ -251,7 +260,16 @@ export function SolidInspector({
     setActive(cut.id)
     void apply(modifyStack(shape, cut.id, delta))
   }
-  const generated = !!generator(shape)
+  const primitive = shape.effects
+    ?.slice()
+    .reverse()
+    .find(
+      (e): e is Extract<typeof e, {kind: 'operation'}> =>
+        e.enabled &&
+        e.kind === 'operation' &&
+        primitiveKinds.some((k) => k === e.op),
+    )
+  const generated = !!generator(shape) || !!primitive
   const cannotAdd =
     generated ||
     readOnly ||
@@ -321,6 +339,35 @@ export function SolidInspector({
             </DetailPanelButton>
           )}
       </div>
+      <div
+        style={{...actions, flexWrap: 'wrap'}}
+        aria-label={t('pg.modeling.dragModifier')}
+      >
+        {groupTools.map((group) => (
+          <DetailPanelButton
+            key={group}
+            type="button"
+            data-tool-open={group}
+            title={t('pg.modeling.dragModifier')}
+            disabled={readOnly || (shape.effects?.length ?? 0) >= maxEffects}
+            onClick={() => {
+              if (group !== 'surface') faces.stop()
+              setTool({group})
+            }}
+          >
+            {t('pg.modeling.recipeGroup.' + group)}
+          </DetailPanelButton>
+        ))}
+      </div>
+      {tool && !locked && (
+        <ModelTool
+          request={tool}
+          viewport={viewport}
+          controller={controller}
+          faces={faces}
+          close={closeTool}
+        />
+      )}
       <TopologyEdit
         viewport={viewport}
         shape={shape}
@@ -336,17 +383,37 @@ export function SolidInspector({
           close={() => setDirect(undefined)}
         />
       )}
-      {dimensions
-        .filter((k) => animatedDimension(shape, k))
-        .map((k) =>
-          field(
-            k,
-            size[k],
-            (v) => ({shape, size: {...size, [k]: v}}),
-            0.001,
-            k,
-          ),
-        )}
+      {primitive ? (
+        <div style={actions}>
+          <DetailPanelButton
+            type="button"
+            disabled={readOnly}
+            onClick={() => {
+              faces.stop()
+              setTool({group: 'modify', edit: primitive})
+            }}
+          >
+            {
+              primitiveNames()[
+                primitiveKinds.findIndex((k) => k === primitive.op)
+              ]
+            }{' '}
+            · {t('pg.modeling.dragModifier')}
+          </DetailPanelButton>
+        </div>
+      ) : (
+        dimensions
+          .filter((k) => animatedDimension(shape, k))
+          .map((k) =>
+            field(
+              k,
+              size[k],
+              (v) => ({shape, size: {...size, [k]: v}}),
+              0.001,
+              k,
+            ),
+          )
+      )}
       {!generated &&
         field(
           'bevel',
@@ -361,7 +428,7 @@ export function SolidInspector({
           }),
           0,
         )}
-      {shape.kind === 'profile' ? (
+      {primitive ? null : shape.kind === 'profile' ? (
         <div style={actions}>
           <DetailPanelButton
             type="button"
@@ -528,7 +595,11 @@ export function SolidInspector({
         failedStep={failedStep}
         drag={(modifier) => {
           faces.stop()
-          setDirect({modifier})
+          const step = shape.effects?.find((e) => e.id === modifier)
+          if (step?.kind === 'operation') {
+            const group = operationGroup(step.op)
+            if (group) setTool({group, edit: step})
+          } else setDirect({modifier})
         }}
         revision={controller.revision()}
         size={size}

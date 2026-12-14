@@ -5,7 +5,7 @@ use crate::{lineage, poly};
 use modeling_core::topology::{self, PATCH};
 use sculta_core::{
     ops::{extrude_faces, inset_faces},
-    FaceSelector, PolyMesh,
+    FaceSelector, Material, PolyMesh,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -61,6 +61,58 @@ impl Frame {
             roles.push(id);
         }
         points.is_empty().then_some((roles, a, b))
+    }
+
+    pub(super) fn paint(&self, tool: &[[f64; 3]]) -> Result<Self, String> {
+        if tool.len() < 3 {
+            return Err("Invalid paint".into());
+        }
+        let color = tool[tool.len() - 2];
+        if !color
+            .iter()
+            .all(|v| v.is_finite() && (0.0..=1.0).contains(v))
+        {
+            return Err("Invalid color".into());
+        }
+        let mut selection = tool.to_vec();
+        selection.remove(selection.len() - 2);
+        let (roles, material, _) = self
+            .selection(&selection)
+            .ok_or("Missing or ambiguous face")?;
+        if material != 0. && material != 1. {
+            return Err("Invalid paint mode".into());
+        }
+        let selected: BTreeSet<_> = roles.into_iter().collect();
+        let mut model = self.model.clone();
+        let rgba = [color[0] as f32, color[1] as f32, color[2] as f32, 1.];
+        let mat = if material == 1. {
+            if model.materials.is_empty() {
+                model.add_material(Material {
+                    color: [1., 1., 1., 1.],
+                    ..Default::default()
+                });
+            }
+            Some(model.add_material(Material {
+                name: "Surface".into(),
+                color: rgba,
+                ..Default::default()
+            }))
+        } else {
+            None
+        };
+        for (face, role) in model.faces.iter_mut().zip(&self.roles) {
+            if selected.contains(role) {
+                if let Some(id) = mat {
+                    face.mat_id = id;
+                    face.colors.clear();
+                } else {
+                    face.colors = vec![rgba; face.verts.len()];
+                }
+            }
+        }
+        let mut next = Self::project(model, renumber(&self.roles))?;
+        next.origins = self.origins.clone();
+        Ok(next)
     }
 
     pub(super) fn detail(&self, tool: &[[f64; 3]]) -> Result<Self, String> {
@@ -182,4 +234,55 @@ pub(super) fn renumber(roles: &[u32]) -> Vec<u32> {
             *ids.entry(*r).or_insert(next)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sculta_core::primitives::make_box;
+
+    #[test]
+    fn paint_only_selected_patch_and_reject_stale_selection() {
+        let model = make_box(1., 1., 1., 0);
+        let roles = (0..model.faces.len()).map(|i| PATCH + i as u32).collect();
+        let frame = Frame::project(model, roles).unwrap();
+        let role = frame.view.faces[0];
+        let mut points = BTreeSet::new();
+        for (r, tri) in frame.view.faces.iter().zip(&frame.view.indices) {
+            if *r == role {
+                for i in tri {
+                    points.insert(frame.view.positions[*i as usize].map(f32::to_bits));
+                }
+            }
+        }
+        let mut tool: Vec<[f64; 3]> = points
+            .iter()
+            .map(|p| p.map(|n| f32::from_bits(n) as f64))
+            .collect();
+        tool.push([points.len() as f64, 0., 0.]);
+        tool.push([1., 0., 0.]);
+        tool.push([1., 1., 0.]);
+        let painted = frame.paint(&tool).unwrap();
+        assert!(painted
+            .model
+            .faces
+            .iter()
+            .zip(&frame.roles)
+            .all(|(f, r)| (f.mat_id != 0) == (*r == role)));
+        let last = tool.len() - 1;
+        tool[last][1] = 0.;
+        let colored = frame.paint(&tool).unwrap();
+        assert!(colored
+            .model
+            .faces
+            .iter()
+            .zip(&frame.roles)
+            .all(|(f, r)| if *r == role {
+                f.colors.iter().all(|c| *c == [1., 0., 0., 1.])
+            } else {
+                f.colors.is_empty()
+            }));
+        tool[0][0] += 3.;
+        assert!(frame.paint(&tool).is_err());
+    }
 }

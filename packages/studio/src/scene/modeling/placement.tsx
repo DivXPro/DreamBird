@@ -106,7 +106,6 @@ export function useSolidBinding(
     const key = obj.address.objectKey
     const id = JSON.stringify([key, uid ?? ''])
     const removeCheck = registerSolid(scene, key, {controller, mesh, id})
-    const unmount = runtime.mount(key, scene, controller, faces)
     initial.current = undefined
     const removeBody = registerBody(scene, {
       mesh,
@@ -122,6 +121,7 @@ export function useSolidBinding(
       mesh,
       camera: () => get().camera,
     }
+    const unmount = runtime.mount(key, scene, controller, faces, viewport)
     const unregister = registerDetailSection(obj, {
       canCopy: controller.isExact,
       canPaste: controller.canPaste,

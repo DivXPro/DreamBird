@@ -9,6 +9,9 @@ import {
   stackConflict,
   validEffect,
   uniformKnots,
+  tiltAxes,
+  withTilt,
+  withCount,
   type Axis,
   type Dimensions,
   type Effect,
@@ -218,12 +221,33 @@ export function ModifierEditor({
             value={draft.axis}
             onChange={(e) => set({...draft, axis: e.target.value as Axis})}
           >
-            {draft.kind === 'scale' && <option>XYZ</option>}
+            {draft.kind === 'scale' &&
+              ['XYZ', 'XY', 'XZ', 'YZ'].map((a) => (
+                <option key={a}>{a}</option>
+              ))}
             {axisFields.map((k) => (
               <option key={k}>{k}</option>
             ))}
           </select>
         </label>
+      )}
+      {(draft.kind === 'mirror' ||
+        draft.kind === 'linearArray' ||
+        draft.kind === 'radialArray') && (
+        <div style={line}>
+          {tiltAxes(draft.axis).map((a, i) =>
+            num(
+              'tilt' + a,
+              label('angle') + ' ' + a,
+              draft.tilt?.[i] ?? 0,
+              (value) => set(withTilt(draft, i, value)),
+              '°',
+              1,
+              -360,
+              360,
+            ),
+          )}
+        </div>
       )}
       {draft.kind === 'mirror' && (
         <>
@@ -245,14 +269,7 @@ export function ModifierEditor({
           'copies',
           label('copies'),
           draft.count,
-          (count) =>
-            set(
-              draft.kind === 'radialArray' &&
-                Math.abs(draft.step * draft.count - 360) < 1e-6 &&
-                count >= 2
-                ? {...draft, count, step: 360 / count}
-                : {...draft, count},
-            ),
+          (count) => set(withCount(draft, count)),
           '',
           1,
         )}

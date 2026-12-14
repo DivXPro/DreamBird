@@ -164,13 +164,21 @@ export const recipes: Recipe[] = [
     {radius: '0.1', height: '2', positions: '[(-0.25,0,0),(0.25,0,0)]'},
   ),
 ]
+// Old documents rely on Pipe's per-primitive segment defaults. Emit the
+// optional argument only for explicitly tessellated primitives.
+export const segmentedPrimitives = ['cyl', 'cone', 'sphere', 'torus', 'pipe']
+function templateFor(item: Recipe, segments: boolean) {
+  return segments && segmentedPrimitives.includes(item.name)
+    ? item.template.slice(0, -1) + ', segs={segments})'
+    : item.template
+}
 export function recipeCode(
   recipe: Recipe,
   fields: Record<string, string>,
 ): string {
   return (
     'result = ' +
-    recipe.template.replace(
+    templateFor(recipe, fields.segments !== undefined).replace(
       /\{(\w+)\}/g,
       (_, key: string) => fields[key] ?? recipe.fields[key],
     ) +
@@ -188,7 +196,8 @@ export function hasFileAccess(code: string): boolean {
 // a quoted string, vector, nested call or profile belong to that argument.
 export function presetFields(code: string) {
   for (const [index, item] of recipes.entries()) {
-    const chunks = ('result = ' + item.template + '\n').split(/\{(\w+)\}/)
+    const template = templateFor(item, code.includes(', segs='))
+    const chunks = ('result = ' + template + '\n').split(/\{(\w+)\}/)
     if (!code.startsWith(chunks[0])) continue
     const fields: Record<string, string> = {}
     let pos = chunks[0].length
@@ -380,6 +389,8 @@ export function operationFromFields(
   const params: Record<string, OperationValue> = {}
   for (const key of Object.keys(item.fields))
     params[key] = parseOperationValue(fields[key])
+  if (segmentedPrimitives.includes(item.name) && fields.segments !== undefined)
+    params.segments = parseOperationValue(fields.segments)
   const result: Operation = {kind: 'operation', op: item.name, params}
   if (!validOperation(result)) throw new Error('Invalid operation parameters')
   return result
@@ -395,7 +406,20 @@ export function validOperation(value: Operation): boolean {
     Array.isArray(value.params)
   )
     return false
-  const keys = Object.keys(item.fields)
+  const keys: string[] = Object.keys(item.fields)
+  if (
+    segmentedPrimitives.includes(value.op) &&
+    value.params.segments !== undefined
+  ) {
+    if (
+      typeof value.params.segments !== 'number' ||
+      !Number.isInteger(value.params.segments) ||
+      value.params.segments < 3 ||
+      value.params.segments > 128
+    )
+      return false
+    keys.push('segments')
+  }
   if (Object.keys(value.params).length !== keys.length) return false
   try {
     return keys.every(
@@ -405,7 +429,7 @@ export function validOperation(value: Operation): boolean {
           value.op,
           key,
           value.params[key],
-          parseOperationValue(item.fields[key]),
+          parseOperationValue(item.fields[key] ?? '32'),
         ),
     )
   } catch {

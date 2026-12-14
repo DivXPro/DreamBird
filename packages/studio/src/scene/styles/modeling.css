@@ -201,3 +201,115 @@
   color: var(--theatre-ui-danger, #ff9675);
   border-inline-start: 2px solid currentColor;
 }
+
+.cs-operation-edit .cs-sketch-tools :is(select, input) {
+  max-width: 144px;
+  border: 1px solid var(--cs-theme-border, #485152);
+  background: var(--cs-theme-input-background, #272b2e);
+  color: inherit;
+  border-radius: 5px;
+  font: inherit;
+  padding: 4px 6px;
+}
+.cs-operation-edit .cs-sketch-tools + .cs-sketch-tools {
+  margin-top: 8px;
+}
+
+.cs-operator-shelf,
+.cs-operator-menu {
+  color: var(--cs-theme-text, #e8eaed);
+  background: var(--cs-theme-surface, #181a1d);
+  border: 1px solid var(--cs-theme-border, #373b3d);
+  border-radius: 9px;
+  box-shadow: 0 5px 24px #0005;
+  padding: 4px;
+  font: 12px/1.4 var(--cs-theme-font-family, system-ui);
+}
+.cs-operator-shelf {
+  position: absolute;
+  z-index: 9;
+  left: calc(var(--theatre-studio-sidebar-width, 260px) + 24px);
+  top: 76px;
+  display: grid;
+  gap: 3px;
+  overflow: auto;
+  max-height: 55vh;
+}
+.cs-operator-shelf button,
+.cs-operator-menu [role='option'] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  border-radius: 5px;
+  padding: 7px;
+  color: inherit;
+  cursor: pointer;
+}
+.cs-operator-shelf button:hover,
+.cs-operator-menu [aria-selected='true'] {
+  background: var(--theatre-accent, #33546b);
+  color: white;
+}
+.cs-operator-menu {
+  position: fixed;
+  top: min(20vh, 150px);
+  left: max(8px, calc(50% - 168px));
+  width: min(336px, calc(100vw - 16px));
+  box-sizing: border-box;
+  margin: 0;
+  overflow: auto;
+  max-height: 75vh;
+}
+.cs-operator-menu::backdrop {
+  background: #0a101622;
+}
+.cs-operator-menu label:has([role='combobox']) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 9px;
+  border-bottom: 1px solid #8884;
+  margin-bottom: 4px;
+}
+.cs-operator-menu [role='combobox'] {
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+  font: inherit;
+  outline: none;
+  border: none;
+  background: none;
+}
+.cs-operator-menu [role='listbox'] {
+  max-height: min(48vh, 396px);
+  overflow: auto;
+}
+.cs-operator-menu [role='option'] {
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 10px;
+  font: inherit;
+}
+.cs-operator-menu kbd {
+  font: inherit;
+  opacity: 0.75;
+}
+.cs-operator-menu [role='status'],
+.cs-operator-adjust strong {
+  display: block;
+  padding: 8px 12px;
+}
+.cs-operator-adjust {
+  top: auto;
+  bottom: 20vh;
+  left: min(24vw, calc(100vw - 352px));
+  max-height: 66vh;
+}
+@media (max-width: 850px) {
+  .cs-operator-shelf,
+  .cs-operator-adjust {
+    left: 8px;
+  }
+}

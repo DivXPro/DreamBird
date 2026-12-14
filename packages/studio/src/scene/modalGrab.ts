@@ -1,3 +1,4 @@
+import {editNumber} from './viewportKeymap'
 import {useThree} from '@react-three/fiber'
 import {getStudioSync} from '@dreamerbird/core'
 import type {IScrub} from '@dreamerbird/core'
@@ -35,6 +36,10 @@ const Z_AXIS = new Vector3(0, 0, 1)
 /** 全局同时最多一个抓取(路径/放置物两套调用方互斥,谁先谁得) */
 let activeSession: {end: (commit: boolean) => void} | null = null
 
+export function grabInProgress() {
+  return !!activeSession
+}
+
 export function useModalGrab(editing: ProjectUserEditing): {
   /** 已开始抓取返回 true;已有抓取进行中/无 studio 返回 false */
   start: (opts: ModalGrabStart) => boolean
@@ -69,6 +74,10 @@ export function useModalGrab(editing: ProjectUserEditing): {
       plane.setFromNormalAndCoplanarPoint(normal, opts.startPos.clone())
 
       let axis: Vector3 | null = null
+      let exclude = false
+      let digits = ''
+      let sampled = false
+      const pointerDelta = new Vector3()
       let moved = false
       let finished = false
       const ndc = new Vector2()
@@ -103,8 +112,33 @@ export function useModalGrab(editing: ProjectUserEditing): {
         endRef.current = null
         setActive(false)
         // 只在真的动过之后才提交:原地点击不产生空撤销步骤
-        if (commit && moved && canEdit()) scrub.commit()
+        if (commit && moved && Number.isFinite(Number(digits)) && canEdit())
+          scrub.commit()
         else scrub.discard()
+        invalidate()
+      }
+
+      const applyDelta = (fine: boolean, snap: boolean) => {
+        if (!canEdit()) return end(false)
+        if (!sampled && !digits && !moved) return
+        if (digits && !Number.isFinite(Number(digits))) return
+        delta.copy(pointerDelta)
+        if (axis) {
+          if (exclude) delta.projectOnPlane(axis)
+          else delta.projectOnVector(axis)
+        }
+        if (digits) {
+          if (axis && !exclude) delta.copy(axis)
+          else if (!delta.lengthSq())
+            delta.copy(axis === X_AXIS ? Y_AXIS : X_AXIS)
+          delta.setLength(Number(digits))
+        } else {
+          if (fine) delta.multiplyScalar(0.1)
+          if (snap) delta.multiplyScalar(10).round().multiplyScalar(0.1)
+        }
+        if (!delta.lengthSq() && !moved) return
+        moved = delta.lengthSq() > 0
+        opts.capture(scrub, hit.copy(opts.startPos).add(delta))
         invalidate()
       }
 
@@ -120,15 +154,9 @@ export function useModalGrab(editing: ProjectUserEditing): {
         )
         raycaster.setFromCamera(ndc, camera)
         if (!raycaster.ray.intersectPlane(plane, hit)) return
-        hit.add(offset)
-        if (axis) {
-          // 锁轴:只在轴方向上投影(Blender 的 G X/Y/Z)
-          delta.copy(hit).sub(opts.startPos)
-          hit.copy(opts.startPos).addScaledVector(axis, delta.dot(axis))
-        }
-        moved = true
-        opts.capture(scrub, hit)
-        invalidate()
+        sampled = true
+        pointerDelta.copy(hit).add(offset).sub(opts.startPos)
+        applyDelta(ev.shiftKey, ev.ctrlKey)
       }
 
       const onMove = (ev: PointerEvent) => {
@@ -178,6 +206,7 @@ export function useModalGrab(editing: ProjectUserEditing): {
           end(true)
           return
         }
+        if (ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey) return
         const next =
           ev.code === 'KeyX'
             ? X_AXIS
@@ -186,8 +215,17 @@ export function useModalGrab(editing: ProjectUserEditing): {
               : ev.code === 'KeyZ'
                 ? Z_AXIS
                 : null
-        // 锁轴开关:按一下锁,再按同键解;键本身不产生移动
-        if (next) axis = axis === next ? null : next
+        if (next && !ev.repeat) {
+          axis = axis === next && exclude === ev.shiftKey ? null : next
+          exclude = !!axis && ev.shiftKey
+        } else {
+          const nextDigits = editNumber(digits, ev.key)
+          if (nextDigits === undefined) return
+          digits = nextDigits
+        }
+        ev.preventDefault()
+        ev.stopImmediatePropagation()
+        applyDelta(false, false)
       }
       // 抓取期间屏蔽浏览器右键菜单(右键 = 取消,不是菜单)
       const onCtxMenu = (ev: Event) => {

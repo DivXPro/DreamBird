@@ -32,6 +32,8 @@ export const patternKinds = [
   ...generatorKinds,
 ] as const
 export type Axis = 'X' | 'Y' | 'Z'
+// Wire order for op 24. Planes are ordered by their excluded coordinate.
+export const scaleAxes = ['X', 'Y', 'Z', 'XYZ', 'YZ', 'XZ', 'XY'] as const
 export type Level = {
   y: number
   x: number
@@ -40,16 +42,29 @@ export type Level = {
   sz: number
   points?: number[]
 }
+// Optional ordered angles in degrees, around the next two Studio axes.
+type Oriented = {axis: Axis; tilt?: [number, number]}
+export function tiltAxes(axis: Axis): [Axis, Axis] {
+  return axis === 'X' ? ['Y', 'Z'] : axis === 'Y' ? ['Z', 'X'] : ['X', 'Y']
+}
+export function withTilt<T extends Oriented>(
+  step: T,
+  index: number,
+  value: number,
+): T {
+  const tilt: [number, number] = [step.tilt?.[0] ?? 0, step.tilt?.[1] ?? 0]
+  tilt[index] = value
+  return {...step, tilt}
+}
 export type Pattern =
-  | {kind: 'mirror'; axis: Axis; offset: number; keep: boolean}
-  | {kind: 'linearArray'; axis: Axis; spacing: number; count: number}
-  | {
+  | (Oriented & {kind: 'mirror'; offset: number; keep: boolean})
+  | (Oriented & {kind: 'linearArray'; spacing: number; count: number})
+  | (Oriented & {
       kind: 'radialArray'
-      axis: Axis
       radius: number
       count: number
       step: number
-    }
+    })
   | {kind: 'sweep'; path: number[]}
   | {kind: 'bezierSweep'; path: number[]; segments: number}
   | {kind: 'arcSweep'; path: number[]; segments: number}
@@ -64,6 +79,19 @@ export type Pattern =
   | {kind: 'compositeSweep'; path: number[]; segments: number}
   | {kind: 'revolve'; radius: number; angle: number; segments: number}
   | {kind: 'loft'; levels: Level[]}
+// Preserve a complete ring (including its winding) when changing the count.
+export function withCount<T extends Extract<Pattern, {count: number}>>(
+  step: T,
+  count: number,
+): T {
+  if (
+    step.kind === 'radialArray' &&
+    count >= 2 &&
+    Math.abs(Math.abs(step.step) * step.count - 360) < 1e-6
+  )
+    return {...step, count, step: (Math.sign(step.step) * 360) / count}
+  return {...step, count}
+}
 type Switch = {id: string; enabled: boolean}
 export type Effect = Switch &
   (
@@ -113,7 +141,7 @@ export type Effect = Switch &
         kind: 'scale'
         anchors: number[]
         refs?: string[]
-        axis: Axis | 'XYZ'
+        axis: (typeof scaleAxes)[number]
         factor: number
       }
     | {kind: 'planeCut'; axis: Axis; offset: number}
@@ -133,6 +161,14 @@ export type Effect = Switch &
     | {kind: 'weld'; anchors: number[]; refs?: string[]}
     | {kind: 'bridge'; anchors: number[]; refs?: string[]; firstSize: number}
     | {kind: 'split'; anchors: number[]; refs?: string[]}
+    | {
+        kind: 'facePaint'
+        anchors: number[]
+        refs?: string[]
+        parts: number[]
+        color: number[]
+        material: boolean
+      }
   )
 export type Shape = {
   offset?: Offset
@@ -311,6 +347,20 @@ export function validEffect(effect: Effect) {
       !/^[a-z][a-z0-9_]{0,47}$/.test(effect.selector) ||
       effect.refs !== undefined ||
       (effect.kind === 'faceDetail' && effect.parts !== undefined)
+    )
+      return false
+    keys--
+  }
+  if (
+    (effect.kind === 'mirror' ||
+      effect.kind === 'linearArray' ||
+      effect.kind === 'radialArray') &&
+    'tilt' in effect
+  ) {
+    if (
+      !Array.isArray(effect.tilt) ||
+      effect.tilt.length !== 2 ||
+      !effect.tilt.every((v) => Number.isFinite(v) && Math.abs(v) <= 360)
     )
       return false
     keys--
@@ -502,6 +552,21 @@ export function validEffect(effect: Effect) {
         effect.segments >= 1 &&
         effect.segments <= 16
       )
+    case 'facePaint':
+      return (
+        keys === 7 &&
+        coords(effect.anchors) &&
+        effect.anchors.length <= 16384 * 9 &&
+        Array.isArray(effect.parts) &&
+        effect.parts.length >= 1 &&
+        effect.parts.length <= 64 &&
+        effect.parts.every((n) => Number.isInteger(n) && n >= 3) &&
+        effect.parts.reduce((a, b) => a + b, 0) * 3 === effect.anchors.length &&
+        Array.isArray(effect.color) &&
+        effect.color.length === 3 &&
+        effect.color.every((v) => Number.isFinite(v) && v >= 0 && v <= 1) &&
+        typeof effect.material === 'boolean'
+      )
     case 'faceDetail':
       if (effect.parts !== undefined) {
         if (
@@ -593,7 +658,7 @@ export function validEffect(effect: Effect) {
             metric(effect.angle) &&
             Math.abs(effect.angle) < 360 &&
             effect.angle !== 0
-          : (effect.axis === 'XYZ' || axis(effect.axis)) &&
+          : scaleAxes.includes(effect.axis) &&
             validLength(effect.factor) &&
             effect.factor !== 1)
       )
@@ -775,6 +840,7 @@ export function decode(document: string): Shape | undefined {
         'shell',
         'fillet',
         'faceDetail',
+        'facePaint',
         'edgeBevel',
         'bevelEdges',
         'loopCut',

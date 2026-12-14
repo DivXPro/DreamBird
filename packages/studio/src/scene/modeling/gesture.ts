@@ -4,47 +4,10 @@ import {Vector2, Vector3, type Camera} from 'three'
 import {appendEffect, maxEffects, type Axis, type Solid} from './document'
 import type {SolidController} from './commands'
 import {localProjection} from './ground'
-import {bevelStart} from './kernel'
+import {toolsFor, type Tool} from './operators'
 import {referenceSelection} from './references'
 import type {FaceSelection} from './selection'
 import {pushFace} from './operations'
-
-export const shortcuts = {
-  G: 'translate',
-  R: 'rotate',
-  S: 'scale',
-  P: 'push',
-  E: 'faceDetail',
-  I: 'inset',
-  V: 'edgeBevel',
-  L: 'loopCut',
-  K: 'planeCut',
-} as const
-export type Tool = keyof typeof shortcuts
-type Pick = NonNullable<ReturnType<FaceSelection['read']>>
-export function toolsFor(pick: Pick | null): Tool[] {
-  if (!pick) return []
-  const tools: Tool[] = []
-  if (pick.pinned && pick.anchors?.length) {
-    tools.push('G')
-    if (pick.anchors.length >= 6) tools.push('R', 'S')
-    if (pick.mode === 'face') {
-      if (
-        pick.count === 1 &&
-        pick.normal &&
-        pick.role !== undefined &&
-        pick.role < bevelStart
-      )
-        tools.push('P')
-      if (pick.count! <= 64) tools.push('E', 'I')
-    }
-    if (pick.mode === 'edge') {
-      if (pick.count! <= 64) tools.push('V')
-      if (pick.count === 1) tools.push('L')
-    }
-  }
-  return [...tools, 'K']
-}
 
 export const axes: Axis[] = ['X', 'Y', 'Z']
 export const unit = (axis: Axis) =>
@@ -83,12 +46,11 @@ export function beginGesture(
   const world = center.clone().applyMatrix4(matrix)
   const ndc = world.clone().project(camera)
   const inverse = matrix.clone().invert()
-  const selected =
-    tool === 'V' || tool === 'E' || tool === 'I'
-      ? pick.parts!.flat()
-      : pick.anchors ?? []
+  const selected = 'VBEIF'.includes(tool)
+    ? pick.parts!.flat()
+    : pick.anchors ?? []
   const refs =
-    (tool === 'E' || tool === 'I') && pick.count === 1
+    'EIH'.includes(tool) && pick.count === 1
       ? semanticSelection(mesh, selected, pick.role)
       : referenceSelection(topologyOf(mesh.geometry), selected)
   const normal = pick.normal && new Vector3().fromArray(pick.normal)
@@ -147,10 +109,13 @@ export function beginGesture(
 export type Gesture = NonNullable<ReturnType<typeof beginGesture>>
 export type GestureInput = {
   axis?: Axis
+  plane?: Axis
   cursor: Vector2
   digits: string
   snap: boolean
   fine: boolean
+  segments?: number
+  companion?: number
 }
 export function solveGesture(g: Gesture, input: GestureInput) {
   const {tool, shape, size, center, proj, pick, refs, start, normal, pivot} = g
@@ -180,9 +145,11 @@ export function solveGesture(g: Gesture, input: GestureInput) {
     const delta = line
       ? line.clone().multiplyScalar(direct ? Number(digits) : meters(line))
       : g.screenDelta(d)
+    const excluded = input.plane && unit(input.plane)
+    if (excluded) delta.projectOnPlane(excluded)
     let target: Vector2 | undefined
     if (!line && direct) {
-      if (!delta.lengthSq()) delta.x = 1
+      if (!delta.lengthSq()) delta.setComponent(input.plane === 'X' ? 1 : 0, 1)
       delta.setLength(Number(digits))
     } else if (snap && !direct) {
       let best = 12
@@ -194,9 +161,15 @@ export function solveGesture(g: Gesture, input: GestureInput) {
         // point. Never advertise a vertex that the selected axis cannot reach.
         if (line && t.point.clone().sub(center).cross(line).lengthSq() > 1e-12)
           continue
+        if (
+          excluded &&
+          Math.abs(t.point.clone().sub(center).dot(excluded)) > 1e-6
+        )
+          continue
         best = dist
         delta.copy(t.point).sub(center)
         if (line) delta.projectOnVector(line)
+        if (excluded) delta.projectOnPlane(excluded)
         target = proj.project(center.clone().add(delta))
       }
       if (!target)
@@ -234,7 +207,14 @@ export function solveGesture(g: Gesture, input: GestureInput) {
       radius < 8 ? 1 + dx : start.clone().add(d).distanceTo(pivot) / radius,
     )
     return result(
-      update({kind: 'scale', ...refs, axis: axis ?? 'XYZ', factor}),
+      update({
+        kind: 'scale',
+        ...refs,
+        axis: input.plane
+          ? ({X: 'YZ', Y: 'XZ', Z: 'XY'} as const)[input.plane]
+          : axis ?? 'XYZ',
+        factor,
+      }),
       format(factor, '×'),
     )
   }
@@ -250,6 +230,28 @@ export function solveGesture(g: Gesture, input: GestureInput) {
     return result(
       update({kind: 'loopCut', ...refs, ratio: pct / 100}),
       format(pct, '%'),
+    )
+  }
+  if (tool === 'T') return result(update({kind: 'split', ...refs}), '')
+  if (tool === 'J') return result(update({kind: 'weld', ...refs}), '')
+  if (tool === 'F')
+    return result(
+      update({kind: 'bridge', ...refs, firstSize: pick.parts![0].length / 3}),
+      '',
+    )
+  if (tool === 'B') {
+    const radius = scalar(Math.abs(dx), 0.01)
+    const segments = input.segments ?? 4
+    return result(
+      update({kind: 'fillet', ...refs, radius, segments}),
+      format(radius),
+    )
+  }
+  if (tool === 'H') {
+    const thickness = scalar(Math.abs(normal ? meters(normal) : dx), 0.01)
+    return result(
+      update({kind: 'shell', ...refs, thickness}),
+      format(thickness),
     )
   }
   if (tool === 'V') {
@@ -280,8 +282,8 @@ export function solveGesture(g: Gesture, input: GestureInput) {
       ...(pick.count === 1
         ? {}
         : {parts: pick.parts!.map((p) => p.length / 3)}),
-      inset: tool === 'I' ? amount : 0,
-      depth: tool === 'E' ? amount : 0,
+      inset: tool === 'I' ? amount : input.companion ?? 0,
+      depth: tool === 'E' ? amount : input.companion ?? 0,
     }),
     format(amount),
   )

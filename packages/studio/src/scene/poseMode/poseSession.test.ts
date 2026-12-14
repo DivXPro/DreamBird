@@ -152,7 +152,7 @@ test('requestPoseExit:监听抛异常也兜底清会话(异常照常上抛)', ()
   off()
 })
 
-// —— 操纵器模式(浮动小条与 W/E 键共用)——
+// —— 操纵器模式(浮动小条与 G/R 键共用)——
 
 test('操纵器模式默认 move', () => {
   expect(getPoseManipulatorMode()).toBe('move')

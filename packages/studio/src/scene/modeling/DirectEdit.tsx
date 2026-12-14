@@ -1,3 +1,4 @@
+import {cancelOnRightClick} from './modalInput'
 import type {operands} from './topology'
 import React, {
   useLayoutEffect,
@@ -11,8 +12,15 @@ import {Vector2, Vector3, type Camera, type Mesh} from 'three'
 import {useT} from '@dreamerbird/studio/i18n'
 import type {SolidController} from './commands'
 import {PatternOverlay} from './PatternOverlay'
-import {movePattern, patternGuides, patternStep} from './patternHandles'
-import {fits, type Axis, type Solid} from './document'
+import {
+  movePattern,
+  parameters,
+  patternGuides,
+  patternStep,
+  replacePattern,
+} from './patternHandles'
+import {PatternControls, type PatternSelection} from './PatternControls'
+import {fits, type Solid} from './document'
 import {moveOpening, pushFace, type Handle, type FacePick} from './operations'
 
 export type Viewport = {
@@ -55,10 +63,27 @@ export function DirectEdit({
   const {size, shape} = start.solid
   const modifier =
     'modifier' in target ? patternStep(start.solid, target.modifier) : undefined
-  const [axis, setAxis] = useState<Axis>(modifier?.kind === 'loft' ? 'Y' : 'X')
-  const [index, setIndex] = useState(0)
+  const [selection, select] = useState<PatternSelection>(() => ({
+    axis: modifier?.kind === 'loft' ? 'Y' : 'X',
+    index: 0,
+    section: 0,
+    parameter: modifier ? parameters(modifier)[0] : 'offset',
+  }))
+  const {axis, index, section, parameter} = selection
   const currentStep = modifier && patternStep(state, modifier.id)
-  const model = currentStep && patternGuides(state, currentStep, axis)
+  const model =
+    currentStep && patternGuides(state, currentStep, axis, parameter, section)
+  const toolbar = useRef<HTMLDivElement>(null)
+  const [topInset, setTopInset] = useState(108)
+  useLayoutEffect(() => {
+    if (!modifier || !toolbar.current) return
+    const el = toolbar.current
+    const measure = () => setTopInset(el.offsetTop + el.offsetHeight + 20)
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    measure()
+    return () => observer.disconnect()
+  }, [modifier])
   const active = model?.handles[index]
   const face = 'face' in target ? target.face : undefined
   const cut =
@@ -129,11 +154,18 @@ export function DirectEdit({
     if (!modifier || !e.isPrimary || e.button !== 0 || busy || gesture.current)
       return
     e.preventDefault()
-    const handle = patternGuides(start.solid, modifier, axis).handles[i]
+    const handle = patternGuides(
+      start.solid,
+      modifier,
+      axis,
+      parameter,
+      section,
+    ).handles[i]
     if (!handle) return
-    setIndex(i)
+    select({...selection, index: i})
     const origin = cursor(e)
     const drag = projection.axisDrag(handle.point, handle.direction)
+    const tangent = drag.tangent.clone().normalize()
     e.currentTarget.ownerSVGElement!.setPointerCapture(e.pointerId)
     gesture.current = {
       id: e.pointerId,
@@ -141,7 +173,9 @@ export function DirectEdit({
         return movePattern(
           start.solid,
           handle,
-          drag.distance(p.sub(origin)),
+          handle.pixels
+            ? p.sub(origin).dot(tangent) / (handle.pixels * (precise ? 4 : 1))
+            : drag.distance(p.sub(origin)),
           precise,
         )
       },
@@ -268,6 +302,7 @@ export function DirectEdit({
         e.stopPropagation()
         if (e.key === 'Enter' && e.target instanceof HTMLInputElement) apply()
       }}
+      onContextMenu={cancelOnRightClick}
       onCancel={(e) => {
         e.preventDefault()
         if (!busy) {
@@ -296,6 +331,8 @@ export function DirectEdit({
               index={index}
               begin={beginModifier}
               rect={rect}
+              topInset={topInset}
+              parameter={parameter}
               mirror={modifier?.kind === 'mirror'}
             />
           )}
@@ -345,7 +382,7 @@ export function DirectEdit({
           )}
         </g>
       </svg>
-      <div className="cs-sketch-head">
+      <div ref={toolbar} className="cs-sketch-head">
         <header>
           <strong>{label}</strong>
           <span>
@@ -368,57 +405,19 @@ export function DirectEdit({
         </header>
         <div className="cs-sketch-tools">
           {modifier && model && active ? (
-            <>
-              {(modifier.kind === 'loft' ||
-                modifier.kind === 'sweep' ||
-                modifier.kind === 'bezierSweep' ||
-                modifier.kind === 'arcSweep' ||
-                modifier.kind === 'nurbsSweep' ||
-                modifier.kind === 'compositeSweep') && (
-                <>
-                  <select
-                    className="cs-ui-input"
-                    aria-label={t(
-                      modifier.kind === 'loft'
-                        ? 'pg.modeling.section'
-                        : 'pg.modeling.pathPoints',
-                    )}
-                    value={index}
-                    onChange={(e) => setIndex(Number(e.target.value))}
-                    disabled={busy}
-                  >
-                    {model.handles.map((_, i) => (
-                      <option key={i} value={i}>
-                        #{i + 1}
-                      </option>
-                    ))}
-                  </select>
-                  {(['X', 'Y', 'Z'] as const).map((a) => (
-                    <button
-                      type="button"
-                      className="cs-ui-button"
-                      key={a}
-                      aria-pressed={axis === a}
-                      disabled={busy}
-                      onClick={() => setAxis(a)}
-                    >
-                      {a}
-                    </button>
-                  ))}
-                </>
-              )}
-              <span data-control-value>
-                {modifier.kind === 'mirror'
-                  ? t('pg.modeling.offset')
-                  : modifier.kind === 'linearArray'
-                    ? t('pg.modeling.interval')
-                    : modifier.kind === 'radialArray' ||
-                        modifier.kind === 'revolve'
-                      ? t('pg.modeling.radius')
-                      : axis}{' '}
-                {Number(active.value.toFixed(4))} m
-              </span>
-            </>
+            <PatternControls
+              step={modifier}
+              selection={selection}
+              handles={model.handles}
+              busy={busy}
+              select={(next) => {
+                select(next)
+                setError(false)
+              }}
+              commit={(next) =>
+                void update(replacePattern(start.solid, next), true)
+              }
+            />
           ) : face ? (
             <>
               <input

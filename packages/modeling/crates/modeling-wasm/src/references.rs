@@ -14,7 +14,7 @@ fn local(v: Vec3) -> Key {
     key([v.x as f32, v.z as f32, -v.y as f32])
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Origins(BTreeMap<Key, String>);
 
 impl Origins {

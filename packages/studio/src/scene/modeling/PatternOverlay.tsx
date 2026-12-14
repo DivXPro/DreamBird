@@ -10,6 +10,8 @@ export function PatternOverlay({
   begin,
   rect,
   mirror,
+  topInset,
+  parameter,
 }: {
   projection: ReturnType<typeof localProjection>
   model: ReturnType<typeof patternGuides>
@@ -17,6 +19,8 @@ export function PatternOverlay({
   begin: (e: React.PointerEvent<SVGElement>, i: number) => void
   rect: DOMRect
   mirror: boolean
+  topInset: number
+  parameter: string
 }) {
   const {handles, guides} = model
   const chosen = handles[index]
@@ -27,7 +31,10 @@ export function PatternOverlay({
   // toolbar or outside the viewport. Connect the proxy to the true point.
   const pin = point
     .clone()
-    .clamp(new Vector2(24, 108), new Vector2(rect.width - 24, rect.height - 24))
+    .clamp(
+      new Vector2(24, topInset),
+      new Vector2(rect.width - 24, rect.height - 24),
+    )
   const arrow = axisDrag(chosen.point, chosen.direction)
     .tangent.clone()
     .setLength(40)
@@ -44,7 +51,11 @@ export function PatternOverlay({
         fillOpacity={mirror ? 0.12 : 0}
       >
         {guides.map((line, i) => (
-          <polyline key={i} points={points(line)} />
+          <polyline
+            key={i}
+            fill={mirror && i === 0 ? undefined : 'none'}
+            points={points(line)}
+          />
         ))}
         <line x1={point.x} y1={point.y} x2={pin.x} y2={pin.y} />
       </g>
@@ -74,6 +85,7 @@ export function PatternOverlay({
         />
         <circle
           data-tool="modifier"
+          data-parameter={parameter}
           data-control={index}
           cx={pin.x}
           cy={pin.y}

@@ -1,3 +1,4 @@
+import {transformShortcut} from './viewportKeymap'
 import {useCurrentSheet} from '@dreamerbird/r3f'
 import {getStudioSync, onChange, types as t, val} from '@dreamerbird/core'
 import {privateAPI} from '@dreamerbird/core'
@@ -770,14 +771,7 @@ export function CameraPath({
   useEffect(() => {
     if (!editing || hidden || !selectedKey) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.code !== 'KeyG' || e.repeat || e.metaKey || e.ctrlKey || e.altKey)
-        return
-      const target = e.target as HTMLElement | null
-      if (
-        target?.matches('input, textarea, select') ||
-        target?.isContentEditable
-      )
-        return
+      if (transformShortcut(e, 'object') !== 'translate') return
       movePoint(selectedKey, false, lastPointer.current)
     }
     window.addEventListener('keydown', onKey)

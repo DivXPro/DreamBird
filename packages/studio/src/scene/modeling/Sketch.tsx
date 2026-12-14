@@ -1,3 +1,4 @@
+import {cancelOnRightClick} from './modalInput'
 import {snapTargets, snapGeometry} from './snap'
 import React, {useLayoutEffect, useRef, useState} from 'react'
 import {createPortal} from 'react-dom'
@@ -258,6 +259,7 @@ export function Sketch({
           : undefined
       }
       aria-label={t('pg.modeling.draw')}
+      onContextMenu={cancelOnRightClick}
       onCancel={(e) => {
         e.preventDefault()
         if (!busy) close()

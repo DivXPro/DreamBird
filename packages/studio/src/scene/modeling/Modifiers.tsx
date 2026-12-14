@@ -1,3 +1,5 @@
+import {operationGroup, quickKinds} from './modifierTools'
+import {BooleanPick, BooleanPreview} from './BooleanPick'
 import {topologyOf} from './mesh'
 import {semanticSelection} from './semantics'
 import {ConstraintTools} from './ConstraintTools'
@@ -419,6 +421,8 @@ export function Modifiers({
   const close = () => setEditor(undefined)
   const editing = shape.effects?.find((e) => e.id === editor)
   const t = useT()
+  const [booleanPreview, setBooleanPreview] =
+    useState<ReturnType<Viewport['operands']>[number]>()
   const [linked, setLinked] = useState(false)
   const [operation, setOperation] = useState<BooleanOp>('difference')
   const [source, setSource] = useState('')
@@ -471,6 +475,7 @@ export function Modifiers({
         onAsset={(asset) => setDraft({revision, id: 'recipe', asset})}
       />
       <ConstraintTools
+        controller={controller}
         viewport={viewport}
         shape={shape}
         readOnly={readOnly}
@@ -543,6 +548,16 @@ export function Modifiers({
           />
         )
       )}
+      {booleanPreview && (
+        <BooleanPreview
+          viewport={viewport}
+          controller={controller}
+          operand={booleanPreview}
+          operation={operation}
+          linked={linked}
+          close={() => setBooleanPreview(undefined)}
+        />
+      )}
       <details onToggle={refresh} style={{padding: '6px 0'}}>
         <summary
           style={{
@@ -572,6 +587,15 @@ export function Modifiers({
             ))}
           </select>
         </div>
+        <BooleanPick
+          viewport={viewport}
+          disabled={readOnly}
+          onPick={(item) => {
+            refresh()
+            setSource(item.key)
+            setBooleanPreview(item)
+          }}
+        />
         <div style={row}>
           <select
             disabled={readOnly}
@@ -586,6 +610,19 @@ export function Modifiers({
               </option>
             ))}
           </select>
+          <Button
+            type="button"
+            disabled={
+              readOnly || !source || (shape.effects?.length ?? 0) >= maxEffects
+            }
+            onClick={() =>
+              setBooleanPreview(
+                viewport.operands().find((item) => item.key === source),
+              )
+            }
+          >
+            {t('pg.modeling.previewStep')}
+          </Button>
           <Button
             type="button"
             disabled={
@@ -711,7 +748,8 @@ export function Modifiers({
                     ◎
                   </button>
                 )}
-                {patternKinds.some((k) => k === m.kind) && (
+                {(patternKinds.some((k) => k === m.kind) ||
+                  (m.kind === 'operation' && operationGroup(m.op))) && (
                   <button
                     type="button"
                     style={{...field, flex: '0 0 26px'}}
@@ -723,22 +761,9 @@ export function Modifiers({
                     ✥
                   </button>
                 )}
-                {[
-                  ...patternKinds,
-                  'edgeBevel',
-                  'bevelEdges',
-                  'loopCut',
-                  'faceDetail',
-                  'shell',
-                  'fillet',
-                  'move',
-                  'rotate',
-                  'scale',
-                  'planeCut',
-                  'recipe',
-                  'operation',
-                  'boolean',
-                ].includes(m.kind) && (
+                {(quickKinds.includes(m.kind) ||
+                  m.kind === 'recipe' ||
+                  m.kind === 'operation') && (
                   <button
                     type="button"
                     style={{...field, flex: '0 0 26px'}}

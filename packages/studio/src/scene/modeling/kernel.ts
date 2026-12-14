@@ -2,6 +2,7 @@ import {operationCode} from './recipes'
 import {
   box,
   profileXZ,
+  scaleAxes,
   stackConflict,
   validEffect,
   booleanOps,
@@ -14,7 +15,7 @@ import {
   type Offset,
 } from './document'
 // Worker messages and WASM opcodes are versioned together.
-export const modelingProtocol = 15
+export const modelingProtocol = 16
 export const patchStart = 65536
 export const bevelStart = 8192
 export const profileSideStart = 512
@@ -142,7 +143,10 @@ function solve(
 // paths in place. A zero part count selects the unique tagged patch.
 function faceTool(
   api: Exports,
-  effect: Extract<Effect, {kind: 'faceDetail' | 'shell' | 'bridge'}>,
+  effect: Extract<
+    Effect,
+    {kind: 'faceDetail' | 'shell' | 'bridge' | 'facePaint'}
+  >,
   a: number,
   b = 0,
 ) {
@@ -154,7 +158,8 @@ function faceTool(
   const sizes =
     effect.kind === 'bridge'
       ? [effect.firstSize, n - effect.firstSize]
-      : effect.kind === 'faceDetail' && effect.parts
+      : (effect.kind === 'faceDetail' || effect.kind === 'facePaint') &&
+          effect.parts
         ? effect.parts
         : [n]
   return [
@@ -266,13 +271,18 @@ function applyEffect(
         effect.keep ? 2 : 1,
         effect.offset,
         0,
-        0,
-        0,
+        ...(effect.tilt ?? [0, 0]),
       ]
       break
     case 'linearArray':
       op = 12
-      tool = ['XYZ'.indexOf(effect.axis), effect.count, effect.spacing, 0, 0, 0]
+      tool = [
+        'XYZ'.indexOf(effect.axis),
+        effect.count,
+        effect.spacing,
+        0,
+        ...(effect.tilt ?? [0, 0]),
+      ]
       break
     case 'radialArray':
       op = 13
@@ -281,8 +291,7 @@ function applyEffect(
         effect.count,
         effect.radius,
         effect.step,
-        0,
-        0,
+        ...(effect.tilt ?? [0, 0]),
       ]
       break
     case 'sweep':
@@ -365,7 +374,7 @@ function applyEffect(
       op = effect.kind === 'rotate' ? 23 : 24
       tool = [
         ...effect.anchors,
-        effect.axis === 'XYZ' ? 3 : 'XYZ'.indexOf(effect.axis),
+        scaleAxes.indexOf(effect.axis),
         effect.kind === 'rotate' ? effect.angle : effect.factor,
         0,
       ]
@@ -382,6 +391,16 @@ function applyEffect(
       op = 4
       tool = effect.anchors
       break
+    case 'facePaint': {
+      op = 28
+      const selection = faceTool(api, effect, effect.material ? 1 : 0)
+      tool = [
+        ...selection.slice(0, -3),
+        ...effect.color,
+        ...selection.slice(-3),
+      ]
+      break
+    }
     case 'faceDetail':
       op = 5
       tool = faceTool(api, effect, effect.inset, effect.depth)

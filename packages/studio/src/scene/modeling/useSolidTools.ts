@@ -1,5 +1,7 @@
 import {type Camera, Vector2} from 'three'
-import {shortcuts, beginGesture, type Gesture, type Tool} from './gesture'
+import {beginGesture, type Gesture} from './gesture'
+import type {Tool} from './operators'
+import {viewportChord} from '../viewportKeymap'
 import {
   useLayoutEffect,
   useSyncExternalStore,
@@ -86,45 +88,16 @@ export function useSolidTools(
         e.clientY - bounds.top,
       )
     }
-    const key = (e: KeyboardEvent) => {
-      if (
-        !faces.read() ||
-        !controller?.isExact() ||
-        e.defaultPrevented ||
-        e.ctrlKey ||
-        e.shiftKey ||
-        e.metaKey ||
-        e.altKey ||
-        e.isComposing ||
-        e.repeat
-      )
-        return
-      const target = e.composedPath()[0]
-      if (target instanceof HTMLSelectElement) return
-      if (
-        target !== canvas &&
-        target !== document.body &&
-        !(target instanceof HTMLElement && target.closest('[data-solid-tools]'))
-      )
-        return
-      const tool = (Object.keys(shortcuts) as Tool[]).find(
-        (k) => 'Key' + k === e.code,
-      )
-      if (!tool) return
-      e.stopImmediatePropagation()
-      e.preventDefault()
-      start(tool)
-    }
     canvas.addEventListener('pointermove', track)
-    window.addEventListener('keydown', key, true)
     return () => {
       canvas.removeEventListener('pointermove', track)
-      window.removeEventListener('keydown', key, true)
     }
   }, [faces, controller, canvasRef, enabled, ready, gesture, start])
   if (!enabled || !faces || !ready) return
   return {
     mode: gesture?.pick.mode ?? mode,
+    controller: mount!.controller,
+    viewport: mount!.viewport,
     faces,
     inspecting: controller?.inspecting(),
     gesture,
@@ -147,7 +120,7 @@ export function solidShortcut(
   canvas: HTMLCanvasElement | null,
 ) {
   if (
-    event.defaultPrevented ||
+    !viewportChord(event) ||
     event.ctrlKey ||
     event.metaKey ||
     event.altKey ||

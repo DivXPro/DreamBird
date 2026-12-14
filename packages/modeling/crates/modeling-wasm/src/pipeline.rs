@@ -110,6 +110,7 @@ impl Frame {
                 Ok(next)
             }
             5 => self.detail(tool),
+            28 => self.paint(tool),
             3 | 4 | 6..=10 | 21..=25 => {
                 let mut input = triangles(&self.view);
                 let mut args = Vec::with_capacity(self.view.faces.len() + tool.len());

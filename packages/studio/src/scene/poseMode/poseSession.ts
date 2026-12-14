@@ -254,7 +254,7 @@ export function usePoseFrameMode(): PoseFrameMode | null {
   return frame
 }
 
-// —— 操纵器模式(姿势会话内 W/E 键 / 浮动小条按钮共用)——
+// —— 操纵器模式(姿势会话内 G/R 键 / 浮动小条按钮共用)——
 
 export type PoseManipulatorMode = 'move' | 'rotate'
 

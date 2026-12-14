@@ -20,6 +20,7 @@ import {
   Crosshair,
   Cube,
   CubeTransparent,
+  Sphere,
   CubeFocus,
   DotOutline,
   LineSegment,
@@ -37,7 +38,8 @@ import {
   SignOut,
 } from '@phosphor-icons/react'
 import {useT} from '@dreamerbird/studio/i18n'
-import {shortcuts, toolsFor, type Tool} from './modeling/gesture'
+import {primitiveLabels} from './modeling/primitiveLabels'
+import {operator, toolsFor, type Tool} from './modeling/operators'
 import {
   selectionModes,
   selectMode,
@@ -173,7 +175,8 @@ function SolidModeButtons({tools}: {tools: SolidTools}) {
           </option>
           {operations.map((key) => (
             <option key={key} value={key}>
-              {key} · {t('pg.modeling.' + shortcuts[key])}
+              {operator(key).chord ? operator(key).chord + ' · ' : ''}
+              {t('pg.modeling.' + operator(key).label)}
             </option>
           ))}
         </select>
@@ -193,6 +196,7 @@ export function TopToolbar({
   onToggleCharacterNames,
   onToggleModelLibrary,
   onAddBox,
+  onCreatePrimitive,
   onSketch,
   boxBusy,
   onTogglePathLibrary,
@@ -222,6 +226,7 @@ export function TopToolbar({
   onToggleCharacterNames: () => void
   onToggleModelLibrary: () => void
   onAddBox?: () => void
+  onCreatePrimitive?: () => void
   onSketch?: () => void
   boxBusy?: boolean
   onTogglePathLibrary: () => void
@@ -428,6 +433,23 @@ export function TopToolbar({
                 tip={t('pg.modeling.draw')}
               >
                 <Polygon size={18} />
+              </ToolbarBtn>
+            )}
+            {onCreatePrimitive && (
+              <ToolbarBtn
+                data-primitive-create
+                disabled={
+                  readOnly ||
+                  libraryDisabled ||
+                  boxBusy ||
+                  !!poseSessionKey ||
+                  exporting ||
+                  shotView
+                }
+                onClick={onCreatePrimitive}
+                tip={primitiveLabels().title}
+              >
+                <Sphere size={18} />
               </ToolbarBtn>
             )}
             {onAddBox && (
