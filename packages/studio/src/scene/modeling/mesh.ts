@@ -80,6 +80,9 @@ export function bindMesh(mesh: Mesh, packet: Packet) {
   geometry.computeBoundingBox()
   geometry.computeBoundingSphere()
   topology.set(geometry, {
+    tags: packet.tags,
+    positions,
+    indices,
     triangleToFace,
     edgeEndpoints,
     epoch: (topology.get(geometry)?.epoch ?? 0) + 1,
@@ -87,7 +90,10 @@ export function bindMesh(mesh: Mesh, packet: Packet) {
 }
 const topology = new WeakMap<
   BufferGeometry,
-  Pick<Packet, 'triangleToFace' | 'edgeEndpoints'> & {epoch: number}
+  Pick<
+    Packet,
+    'triangleToFace' | 'edgeEndpoints' | 'tags' | 'positions' | 'indices'
+  > & {epoch: number}
 >()
 export function topologyOf(geometry: BufferGeometry) {
   return topology.get(geometry)

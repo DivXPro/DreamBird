@@ -1,12 +1,15 @@
 use super::{features::render_groups, normal, regions::id, Mesh, MAX_TRIANGLES, V};
 use std::collections::BTreeSet;
 
-pub(super) fn transform(input: &[V], labels: &[usize], tool: &[V], op: u32) -> Option<Mesh> {
-    let (&[axis, amount, 0.], anchors) = tool.split_last()? else {
-        return None;
+pub(super) fn transform(input: &mut [V], labels: &[usize], tool: &[V], op: u32) -> Option<Mesh> {
+    let (last, anchors) = tool.split_last()?;
+    let (axis, amount) = match (op, last) {
+        (3, _) if last.iter().all(|x| x.is_finite()) => (0, 0.0),
+        (23 | 24, &[axis, amount, 0.]) => (id(axis)?, amount),
+        _ => return None,
     };
-    let axis = id(axis)?;
-    if anchors.len() < 2
+    if anchors.is_empty()
+        || (op != 3 && anchors.len() < 2)
         || !amount.is_finite()
         || (op == 23 && (axis > 2 || amount.abs() > 360. || amount % 360. == 0.))
         || (op == 24 && (axis > 3 || !(0.001..=10000.).contains(&amount) || amount == 1.))
@@ -39,7 +42,11 @@ pub(super) fn transform(input: &[V], labels: &[usize], tool: &[V], op: u32) -> O
             count += 1;
             missing.remove(&k);
             let original = *p;
-            if op == 23 {
+            if op == 3 {
+                for i in 0..3 {
+                    p[i] += last[i];
+                }
+            } else if op == 23 {
                 let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
                 let (x, y) = (p[u] - center[u], p[v] - center[v]);
                 p[u] = center[u] + (x * c - y * s);
@@ -63,7 +70,9 @@ pub(super) fn transform(input: &[V], labels: &[usize], tool: &[V], op: u32) -> O
     if !changed || !missing.is_empty() {
         return None;
     }
-    render_groups(&mut output, labels)
+    let mesh = render_groups(&mut output, labels)?;
+    input.copy_from_slice(&output);
+    Some(mesh)
 }
 
 // Split triangles on both sides, keeping the solid closed. Compute each
@@ -168,12 +177,12 @@ mod tests {
             }
         }
         tool.push([1., 180., 0.]);
-        assert!(transform(&input, &labels, &tool, 23).is_some());
+        assert!(transform(&mut input.clone(), &labels, &tool, 23).is_some());
         *tool.last_mut().unwrap() = [3., 2., 0.];
-        assert!(transform(&input, &labels, &tool, 24).is_some());
+        assert!(transform(&mut input.clone(), &labels, &tool, 24).is_some());
         tool[0][0] = 123.;
-        assert!(transform(&input, &labels, &tool, 24).is_none());
-        assert!(transform(&input, &labels, &[[0., 0., 0.]], 23).is_none());
+        assert!(transform(&mut input.clone(), &labels, &tool, 24).is_none());
+        assert!(transform(&mut input.clone(), &labels, &[[0., 0., 0.]], 23).is_none());
     }
     #[test]
     fn cutting_a_u_separates_disconnected_arms_on_each_cap() {

@@ -1,5 +1,7 @@
+import {semanticSelection} from './semantics'
+import {ConstraintTools} from './ConstraintTools'
 import {GeometryTools, type RecipeAsset} from './GeometryTools'
-import {presetFields, recipes} from './recipes'
+import {operationCode, presetFields, recipes} from './recipes'
 import {StudioRecipe} from './StudioRecipe'
 import type {SolidController} from './commands'
 import {ModifierEditor} from './ModifierEditor'
@@ -53,7 +55,8 @@ export function TopologyEdit({
   readOnly,
   shape,
   apply,
-}: Omit<Props, 'viewport'> & {
+  viewport,
+}: Props & {
   picking: ReturnType<FaceSelection['read']>
   size: Dimensions
 }) {
@@ -125,7 +128,14 @@ export function TopologyEdit({
                 void apply(
                   appendEffect(shape, {
                     kind: 'faceDetail',
-                    ...referenceSelection(shape, size, parts.flat()),
+                    ...(single
+                      ? semanticSelection(
+                          viewport.mesh,
+                          shape,
+                          size,
+                          parts.flat(),
+                        )
+                      : referenceSelection(shape, size, parts.flat())),
                     ...(single
                       ? {}
                       : {parts: parts.map((part) => part.length / 3)}),
@@ -150,7 +160,7 @@ export function TopologyEdit({
               void apply(
                 appendEffect(shape, {
                   kind: 'shell',
-                  ...referenceSelection(shape, size, anchors),
+                  ...semanticSelection(viewport.mesh, shape, size, anchors),
                   thickness: Number(thickness),
                 }),
               )
@@ -438,12 +448,15 @@ export function Modifiers({
         disabled={readOnly || (shape.effects?.length ?? 0) >= maxEffects}
         onAsset={(asset) => setDraft({revision, id: 'recipe', asset})}
       />
-      {controller.read().detail && (
-        <div role="alert" style={{padding: 8, overflowWrap: 'anywhere'}}>
-          {controller.read().detail}
-        </div>
-      )}
-      {editing?.kind === 'recipe' || editor === 'recipe' ? (
+      <ConstraintTools
+        viewport={viewport}
+        shape={shape}
+        readOnly={readOnly}
+        apply={apply}
+      />
+      {editing?.kind === 'recipe' ||
+      editing?.kind === 'operation' ||
+      editor === 'recipe' ? (
         <div style={{padding: 8}}>
           {(editing?.kind === 'recipe' ? editing.asset : draft?.asset) && (
             <small>
@@ -457,23 +470,40 @@ export function Modifiers({
           <StudioRecipe
             key={editor + (draft?.asset ? 'asset' : '')}
             initial={editing?.kind === 'recipe' ? editing.code : undefined}
+            initialOperation={
+              editing?.kind === 'operation' ? editing : undefined
+            }
             cancel={close}
             disabled={readOnly}
-            apply={(code) => {
+            apply={(value) => {
               if (readOnly) return
+              const asset =
+                editing?.kind === 'recipe' ? editing.asset : draft?.asset
+              const updated = asset
+                ? {
+                    kind: 'recipe' as const,
+                    asset,
+                    code:
+                      value.kind === 'operation'
+                        ? operationCode(value)
+                        : value.code,
+                  }
+                : value
               void run(
-                editing?.kind === 'recipe'
+                editing?.kind === 'recipe' || editing?.kind === 'operation'
                   ? {
                       ...shape,
                       effects: shape.effects?.map((e) =>
-                        e.id === editing.id ? {...editing, code} : e,
+                        e.id === editing.id
+                          ? {
+                              ...updated,
+                              id: editing.id,
+                              enabled: editing.enabled,
+                            }
+                          : e,
                       ),
                     }
-                  : appendEffect(shape, {
-                      kind: 'recipe',
-                      code,
-                      ...(draft?.asset ? {asset: draft.asset} : {}),
-                    }),
+                  : appendEffect(shape, updated),
               )
             }}
           />
@@ -564,10 +594,12 @@ export function Modifiers({
           </strong>
           {stack.map((m, i) => {
             const preset =
-              m.kind === 'recipe'
-                ? m.asset?.format.toUpperCase() ??
-                  recipes[presetFields(m.code).index]?.name
-                : undefined
+              m.kind === 'operation'
+                ? m.op
+                : m.kind === 'recipe'
+                  ? m.asset?.format.toUpperCase() ??
+                    recipes[presetFields(m.code).index]?.name
+                  : undefined
             const label =
               t(
                 'pg.modeling.' +
@@ -577,9 +609,11 @@ export function Modifiers({
                       ? 'bevel'
                       : m.kind === 'boolean'
                         ? m.operation
-                        : m.kind === 'move'
-                          ? 'translate'
-                          : m.kind),
+                        : m.kind === 'operation'
+                          ? 'recipe'
+                          : m.kind === 'move'
+                            ? 'translate'
+                            : m.kind),
               ) +
               (preset ? ' · ' + preset : '') +
               (m.kind === 'chamfer' ? '' : ' #' + m.id.replace(/^\D+/, ''))
@@ -602,7 +636,7 @@ export function Modifiers({
                 data-failed={failedStep === m.id ? '' : undefined}
               >
                 {failedStep === m.id && (
-                  <strong role="alert" style={{flexBasis: '100%'}}>
+                  <strong style={{flexBasis: '100%'}}>
                     {t('pg.modeling.failedStep')} · {label}
                   </strong>
                 )}
@@ -680,6 +714,7 @@ export function Modifiers({
                   'scale',
                   'planeCut',
                   'recipe',
+                  'operation',
                   'boolean',
                 ].includes(m.kind) && (
                   <button

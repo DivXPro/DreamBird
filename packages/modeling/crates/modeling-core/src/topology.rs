@@ -1,9 +1,10 @@
-//! Flat triangle streams at the ABI boundary. Weld UV/normal seams before
+//! Flat triangle streams for half-edge operations. Weld UV/normal seams before
 //! building half-edges. All final checks run at render (f32) precision.
 mod edit;
 mod features;
 mod fillet;
 mod patterns;
+pub use patterns::{pattern_poses, PatternPose};
 mod regions;
 mod revolve;
 mod sections;
@@ -110,6 +111,8 @@ fn render(m: Manifold) -> Option<Mesh> {
 /// polyline sweep, loft, cubic sweep, circular sweep, revolve, NURBS and composite sweep.
 /// 21 hollows a solid through one face. 22 rounds selected edges.
 /// 23 rotates, 24 scales around selected vertices' mean, 25 cuts by local plane.
+/// On a successful 3/23/24 the input buffer retains transformed corners in
+/// original order, before manifold reindexing, for exact attribute transfer.
 pub fn modify(a: &mut [V], b: &mut [V], op: u32) -> Option<Mesh> {
     if op == 18 && a.is_empty() {
         return revolve::generate(b);
@@ -128,7 +131,7 @@ pub fn modify(a: &mut [V], b: &mut [V], op: u32) -> Option<Mesh> {
         .collect::<Option<_>>()?;
     let mut groups = Vec::new();
     let mut result = match op {
-        23 | 24 => return edit::transform(a, &labels, b, op),
+        3 | 23 | 24 => return edit::transform(a, &labels, b, op),
         25 => return edit::cut(a, &labels, b),
         21 => return shell::shell(&m, &labels, b),
         22 => return fillet::fillet(&m, &labels, b),
@@ -146,37 +149,6 @@ pub fn modify(a: &mut [V], b: &mut [V], op: u32) -> Option<Mesh> {
                 return None;
             }
             r.hs.iter().map(|h| r.ps[h.tail].to_array()).collect()
-        }
-        3 => {
-            let (delta, anchors) = b.split_last()?;
-            let mut missing: BTreeSet<_> = anchors.iter().map(|a| a.map(f64::to_bits)).collect();
-            if missing.is_empty() || missing.len() != anchors.len() {
-                return None;
-            }
-            let selected = missing.clone();
-            let mut moved = a.to_vec();
-            for (old, new) in a
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .zip(moved.as_chunks_mut::<3>().0.iter_mut())
-            {
-                for p in new.iter_mut() {
-                    let key = p.map(f64::to_bits);
-                    if selected.contains(&key) {
-                        missing.remove(&key);
-                        *p = (point(*p) + point(*delta)).to_array();
-                    }
-                }
-                if normal(old).dot(normal(new)) <= 0. {
-                    return None;
-                }
-            }
-            if !missing.is_empty() {
-                return None;
-            }
-            groups = labels;
-            moved
         }
         4 if b.len() == 2 => {
             let mid = ((point(b[0]) + point(b[1])) * 0.5).to_array();

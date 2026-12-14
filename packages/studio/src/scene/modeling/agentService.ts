@@ -7,7 +7,7 @@ import {dimensions, type Offset, type Solid} from './document'
 import {inputHash} from './edits'
 import {InvalidGeometry} from './kernel'
 import {ensureExactGeometry, getSolid} from './output'
-import {snapshot} from './topology'
+import {snapshot, relativeBounds} from './topology'
 import type {Seed} from './commands'
 import type {ModelingRuntime} from './runtime'
 
@@ -96,6 +96,21 @@ export function modelingService(latest: () => ModelingServiceOptions) {
     capabilities,
     writeGuard,
     get,
+    constraint(key: string, otherKey: string) {
+      const {scene} = mounted(key)
+      const target = getSolid(scene, key),
+        other = getSolid(scene, otherKey)
+      if (!target || !other || target === other || !other.controller.isExact())
+        throw new AgentApiError('INVALID_STATE', 'Choose another ready solid')
+      try {
+        return {
+          source: other.id,
+          bounds: relativeBounds(target.mesh, other.mesh),
+        }
+      } catch (error) {
+        geometryError(error)
+      }
+    },
     async analyze(key: string, height: number, peerKey?: string) {
       try {
         const {scene, controller} = mounted(key)

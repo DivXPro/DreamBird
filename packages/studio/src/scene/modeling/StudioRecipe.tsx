@@ -1,36 +1,72 @@
 import React, {useState} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
 import {DetailPanelButton as Button} from '../../runtime'
-import {hasFileAccess, presetFields, recipeCode, recipes} from './recipes'
+import {
+  hasFileAccess,
+  presetFields,
+  recipeCode,
+  recipes,
+  operationCode,
+  operationFromFields,
+  type Operation,
+} from './recipes'
 
 export function StudioRecipe({
   initial,
+  initialOperation,
   apply,
   cancel,
   disabled = false,
 }: {
   initial?: string
-  apply: (code: string) => void
+  initialOperation?: Operation
+  apply: (value: Operation | {kind: 'recipe'; code: string}) => void
   cancel: () => void
   disabled?: boolean
 }) {
   const t = useT()
-  const [preset] = useState(() => presetFields(initial ?? ''))
+  const [preset] = useState(() =>
+    initialOperation
+      ? {
+          index: recipes.findIndex((r) => r.name === initialOperation.op),
+          fields: Object.fromEntries(
+            Object.entries(initialOperation.params).map(([k, v]) => [
+              k,
+              JSON.stringify(v),
+            ]),
+          ),
+        }
+      : presetFields(initial ?? ''),
+  )
   const [selected, select] = useState(preset.index)
   const [fields, setFields] = useState<Record<string, string>>(preset.fields)
-  const [code, setCode] = useState(initial ?? 'result = base\n')
+  const [code, setCode] = useState(
+    initialOperation
+      ? operationCode(initialOperation)
+      : initial ?? 'result = base\n',
+  )
+  let structured: Operation | undefined
+  if (selected >= 0) {
+    try {
+      structured = operationFromFields(selected, fields)
+    } catch {}
+  }
   const recipe = recipes[selected]
   const choose = (index: number) => {
     select(index)
     if (index < 0) return
     const next = {...recipes[index].fields}
     setFields(next)
-    setCode(recipeCode(recipes[index], next))
+    setCode(operationCode(operationFromFields(index, next)))
   }
   const change = (key: string, value: string) => {
     const next = {...fields, [key]: value}
     setFields(next)
-    setCode(recipeCode(recipe, next))
+    try {
+      setCode(operationCode(operationFromFields(selected, next)))
+    } catch {
+      setCode(recipeCode(recipe, next))
+    }
   }
   const style: React.CSSProperties = {
     display: 'block',
@@ -98,13 +134,31 @@ export function StudioRecipe({
           >
             {Object.entries(fields).map(([key, value]) => (
               <label key={key} style={{minWidth: 0}}>
-                {t('pg.modeling.recipeField.' + key)}
-                <input
-                  aria-label={t('pg.modeling.recipeField.' + key)}
-                  value={value}
-                  onChange={(e) => change(key, e.target.value)}
-                  style={style}
-                />
+                {key === 'axis'
+                  ? t('pg.modeling.axis')
+                  : t('pg.modeling.recipeField.' + key)}
+                {key === 'axis' ? (
+                  <select
+                    style={style}
+                    value={value.replace(/"/g, '')}
+                    onChange={(e) =>
+                      change(key, JSON.stringify(e.target.value))
+                    }
+                  >
+                    {['x', 'y', 'z'].map((v) => (
+                      <option key={v} value={v}>
+                        {v.toUpperCase()}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    aria-label={t('pg.modeling.recipeField.' + key)}
+                    value={value}
+                    onChange={(e) => change(key, e.target.value)}
+                    style={style}
+                  />
+                )}
               </label>
             ))}
           </div>
@@ -124,6 +178,9 @@ export function StudioRecipe({
           />
         </label>
         <small>{t('pg.modeling.recipeHint')}</small>
+        {selected >= 0 && !structured && (
+          <div role="alert">{t('pg.modeling.rejected')}</div>
+        )}
         {hasFileAccess(code) && (
           <div role="alert">{t('pg.modeling.recipeNoLoad')}</div>
         )}
@@ -131,8 +188,14 @@ export function StudioRecipe({
       <div style={{display: 'flex', flexWrap: 'wrap', gap: 6}}>
         <Button
           type="button"
-          disabled={disabled || !code.trim() || hasFileAccess(code)}
-          onClick={() => apply(code)}
+          disabled={
+            disabled ||
+            !code.trim() ||
+            code.length > 8192 ||
+            hasFileAccess(code) ||
+            (selected >= 0 && !structured)
+          }
+          onClick={() => apply(structured ?? {kind: 'recipe', code})}
         >
           {t('pg.modeling.apply')}
         </Button>

@@ -2044,7 +2044,18 @@ test('M6 advanced modeling saves, rejects invalid scripts, inspects, exports and
   const first = page.locator('[data-modifier=op1]')
   await expect(first.getByRole('checkbox')).toBeEnabled()
   const built = await saved(page)
-  expect(built).toContain('cyl(0.3')
+  const created = await page.evaluate(() =>
+    window.takeoverHost.api.modeling.inspect({
+      objectId: 'model:Parametric box',
+    }),
+  )
+  expect(created.modifiers[0]).toMatchObject({
+    kind: 'operation',
+    op: 'cyl',
+    params: {radius: 0.3, height: 1},
+  })
+  expect(created.modifiers[0]).not.toHaveProperty('code')
+  expect(created.faces.some((f) => f.tags?.includes('top'))).toBe(true)
   await page.evaluate(() => window.takeoverHost.api.history.undo())
   await expect.poll(() => saved(page)).toEqual(initial)
   await page.evaluate(() => window.takeoverHost.api.history.redo())
@@ -2147,4 +2158,85 @@ test('M6 compares native solids after an Agent recipe edit in the same viewport'
     metrics: {volume: expect.closeTo(1, 4)},
     clearance: {min_distance: expect.closeTo(2, 4), intersecting: false},
   })
+})
+
+test('M13 constraints preserve the gap after resizing the referenced solid', async ({
+  page,
+}) => {
+  await open(page)
+  const result = await page.evaluate(async () => {
+    const {modeling} = window.takeoverHost.api
+    const create = (name: string, x: number) =>
+      modeling.create({
+        name,
+        position: {x, y: 0, z: 0},
+        base: {id: 'box', kind: 'box', size: [1, 1, 1], anchor: 'bottomCenter'},
+      })
+    const a = await create('Target', 0)
+    const b = await create('Peer', 3)
+    const inspect = () =>
+      modeling.inspect({objectId: a.objectId, compareTo: b.objectId})
+    const initial = await modeling.inspect({objectId: a.objectId})
+    await modeling.apply({
+      objectId: a.objectId,
+      expectedRevision: initial.revision,
+      expectedInputHash: initial.inputHash,
+      ops: [
+        {
+          op: 'append',
+          modifier: {
+            id: 'op1',
+            enabled: true,
+            kind: 'constraint',
+            relativeTo: b.objectId,
+            axis: 'X',
+            mode: 'below',
+            gap: 0.25,
+          },
+        },
+      ],
+    })
+    const before = await inspect()
+    const peer = await modeling.inspect({objectId: b.objectId})
+    await modeling.apply({
+      objectId: b.objectId,
+      expectedRevision: peer.revision,
+      expectedInputHash: peer.inputHash,
+      ops: [{op: 'setParam', id: 'box', field: 'width', value: 2}],
+    })
+    const after = await inspect()
+    return [before.analysis, after.analysis]
+  })
+  for (const analysis of result)
+    expect(analysis).toMatchObject({
+      clearance: {min_distance: expect.closeTo(0.25, 4), intersecting: false},
+    })
+  await page
+    .locator('[data-header]')
+    .filter({has: page.getByText('Target', {exact: true})})
+    .click()
+  const tools = page.locator('[data-constraint-tools]')
+  await tools.locator('summary').click()
+  await tools
+    .getByRole('combobox', {name: 'Spatial constraint'})
+    .selectOption('op1')
+  await expect(tools.getByRole('combobox', {name: 'Axis'})).toHaveValue('X')
+  const gap = tools.getByRole('spinbutton')
+  await expect(gap).toHaveValue('0.25')
+  await gap.fill('0.5')
+  await tools.getByRole('button', {name: 'Apply', exact: true}).click()
+  // The form resets only after the exact solve and the scene commit.
+  await expect(gap).toHaveValue('0')
+  const readGap = () =>
+    page.evaluate(
+      async () =>
+        (
+          await window.takeoverHost.api.modeling.inspect({
+            objectId: 'model:Target',
+          })
+        ).modifiers[0].gap,
+    )
+  await expect.poll(readGap).toBe(0.5)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(readGap).toBe(0.25)
 })

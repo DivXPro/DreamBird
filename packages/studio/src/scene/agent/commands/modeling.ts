@@ -1,3 +1,4 @@
+import {recipes, operationFromFields} from '../../modeling/recipes'
 import {
   maxEffects,
   maxOpenings,
@@ -59,6 +60,7 @@ export type ModelingCapabilities = {
   readOnlyReason?: string
   operations: readonly string[]
   modifiers: readonly string[]
+  presets: ReturnType<typeof operationFromFields>[]
   limits: typeof limits
 }
 export type ModelingReceipt = {
@@ -76,6 +78,7 @@ export type ModelingFace = {
   id: number
   owner: string
   role: string
+  tags?: string[]
   triangles: number
   /** Complete local XYZ set for reselect and face operations when small enough. */
   anchors?: number[]
@@ -330,6 +333,7 @@ function facePage(
       owner,
       role,
       triangles,
+      ...(mesh.tags?.[id] ? {tags: [...mesh.tags[id]]} : {}),
       ...(points ? {anchors: [...points.values()].flat()} : {}),
     }
   })
@@ -405,9 +409,10 @@ export function registerModelingCommands(
         readOnlyReason: text,
         operations: strings,
         modifiers: strings,
+        presets: {type: 'array', items: {type: 'object'}},
         limits: {type: 'object'},
       },
-      ['version', 'backend', 'operations', 'modifiers', 'limits'],
+      ['version', 'backend', 'operations', 'modifiers', 'presets', 'limits'],
     ),
     errorCodes: ['API_DISPOSED', 'INVALID_ARGUMENT'],
     validate(value) {
@@ -424,6 +429,7 @@ export function registerModelingCommands(
         version: modelingProtocol,
         operations: [...operations],
         modifiers: [...supportedModifiers],
+        presets: recipes.map((r, i) => operationFromFields(i, r.fields)),
         limits: {...limits},
       }
     },
@@ -494,6 +500,7 @@ export function registerModelingCommands(
               id: number,
               owner: text,
               role: text,
+              tags: strings,
               triangles: number,
               anchors: {
                 type: 'array',
@@ -618,7 +625,10 @@ export function registerModelingCommands(
           },
         })
       const solid = validateEdit(
-        () => applyEdits(current.controller.read(), ops),
+        () =>
+          applyEdits(current.controller.read(), ops, (objectId) =>
+            api.constraint(key, modelKey({objectId})),
+          ),
         current.inputHash,
       )
       await api.apply({key, solid, expectedInputHash, guard: check})

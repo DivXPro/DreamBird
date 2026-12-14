@@ -1,3 +1,5 @@
+import type {Mesh} from 'three'
+import {semanticSelection} from './semantics'
 import React, {useLayoutEffect, useState} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
 import {DetailPanelButton as Button} from '../../runtime'
@@ -36,7 +38,12 @@ function modeFor(step: Step): Mode {
       return 'edge'
   }
 }
-export function reselected(original: Solid, step: Step, pick: Selection) {
+export function reselected(
+  original: Solid,
+  step: Step,
+  pick: Selection,
+  mesh: Mesh,
+) {
   if (!('anchors' in step) || !pick.pinned || !pick.anchors || !pick.parts)
     return
   const free = ['move', 'scale', 'rotate'].includes(step.kind)
@@ -47,10 +54,21 @@ export function reselected(original: Solid, step: Step, pick: Selection) {
     (step.kind === 'shell' && parts.length !== 1)
   )
     return
+  const anchors = free ? pick.anchors : parts.flat()
+  const selector =
+    parts.length === 1 && (step.kind === 'faceDetail' || step.kind === 'shell')
+      ? semanticSelection(
+          mesh,
+          atStep(original, step.id, true).shape,
+          original.size,
+          anchors,
+        ).selector
+      : undefined
   const op = {
     op: 'reselect',
     id: step.id,
-    anchors: free ? pick.anchors : parts.flat(),
+    anchors,
+    ...(selector ? {selector} : {}),
     ...(step.kind === 'bridge' ? {firstSize: parts[0].length / 3} : {}),
     ...(step.kind === 'faceDetail' && parts.length > 1
       ? {parts: parts.map((a) => a.length / 3)}
@@ -74,6 +92,7 @@ export function useModifierInspection(
   controller: SolidController,
   faces: FaceSelection,
   locked: boolean,
+  mesh: Mesh,
 ) {
   const [view, set] = useState<Inspection>()
   const t = useT()
@@ -131,7 +150,7 @@ export function useModifierInspection(
   const pick = faces.read()
   const next =
     view.ready && pick && view.repair
-      ? reselected(view.original, view.step, pick)
+      ? reselected(view.original, view.step, pick, mesh)
       : undefined
   const submit = () => {
     if (

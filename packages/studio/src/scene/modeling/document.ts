@@ -1,4 +1,4 @@
-import {hasFileAccess} from './recipes'
+import {hasFileAccess, validOperation, type Operation} from './recipes'
 import {validReference} from './referenceKey'
 
 export const dimensions = ['width', 'height', 'depth'] as const
@@ -68,6 +68,15 @@ type Switch = {id: string; enabled: boolean}
 export type Effect = Switch &
   (
     | Pattern
+    | Operation
+    | {
+        kind: 'constraint'
+        source: string
+        axis: Axis
+        mode: 'above' | 'below' | 'center' | 'min' | 'max'
+        gap: number
+        bounds: [number, number, number, number, number, number]
+      }
     | {
         kind: 'recipe'
         code: string
@@ -79,7 +88,13 @@ export type Effect = Switch &
         triangles: number[]
         source?: string
       }
-    | {kind: 'shell'; anchors: number[]; refs?: string[]; thickness: number}
+    | {
+        kind: 'shell'
+        anchors: number[]
+        refs?: string[]
+        selector?: string
+        thickness: number
+      }
     | {
         kind: 'fillet'
         anchors: number[]
@@ -105,6 +120,7 @@ export type Effect = Switch &
     | {kind: 'move'; anchors: number[]; refs?: string[]; delta: number[]}
     | {
         kind: 'faceDetail'
+        selector?: string
         parts?: number[]
         anchors: number[]
         refs?: string[]
@@ -286,12 +302,41 @@ export function validEffect(effect: Effect) {
       return false
     keys--
   }
+  if (
+    (effect.kind === 'shell' || effect.kind === 'faceDetail') &&
+    effect.selector !== undefined
+  ) {
+    if (
+      typeof effect.selector !== 'string' ||
+      !/^[a-z][a-z0-9_]{0,47}$/.test(effect.selector) ||
+      effect.refs !== undefined ||
+      (effect.kind === 'faceDetail' && effect.parts !== undefined)
+    )
+      return false
+    keys--
+  }
   const metric = (v: number) => Number.isFinite(v) && Math.abs(v) <= 10000
   const axis = (v: Axis) => ['X', 'Y', 'Z'].includes(v)
   const segments = (n: number, max: number) =>
     Number.isInteger(n) && n >= 3 && n <= max
   const count = (n: number) => Number.isInteger(n) && n >= 2 && n <= 128
   switch (effect.kind) {
+    case 'constraint':
+      return (
+        keys === 8 &&
+        typeof effect.source === 'string' &&
+        !!effect.source.trim() &&
+        effect.source.length <= 512 &&
+        axis(effect.axis) &&
+        ['above', 'below', 'center', 'min', 'max'].includes(effect.mode) &&
+        metric(effect.gap) &&
+        Array.isArray(effect.bounds) &&
+        effect.bounds.length === 6 &&
+        effect.bounds.every(metric) &&
+        effect.bounds.slice(0, 3).every((v, i) => v <= effect.bounds[i + 3])
+      )
+    case 'operation':
+      return keys === 5 && validOperation(effect)
     case 'recipe': {
       const {code, asset} = effect
       if (
@@ -440,7 +485,8 @@ export function validEffect(effect: Effect) {
       return (
         keys === 5 &&
         coords(effect.anchors) &&
-        effect.anchors.length >= 9 &&
+        (effect.anchors.length >= 9 ||
+          (effect.anchors.length === 0 && effect.selector !== undefined)) &&
         effect.anchors.length <= 16384 * 9 &&
         validLength(effect.thickness)
       )
@@ -472,7 +518,8 @@ export function validEffect(effect: Effect) {
       return (
         keys === 6 &&
         coords(effect.anchors) &&
-        effect.anchors.length >= 9 &&
+        (effect.anchors.length >= 9 ||
+          (effect.anchors.length === 0 && effect.selector !== undefined)) &&
         (effect.inset === 0 || validLength(effect.inset)) &&
         (effect.depth === 0 || validLength(effect.depth)) &&
         effect.inset + effect.depth > 0
@@ -717,6 +764,8 @@ export function decode(document: string): Shape | undefined {
       [
         ...patternKinds,
         'recipe',
+        'operation',
+        'constraint',
         'boolean',
         'move',
         'rotate',

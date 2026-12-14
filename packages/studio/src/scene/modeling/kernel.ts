@@ -1,10 +1,10 @@
+import {operationCode} from './recipes'
 import {constructionVertices} from './references'
 import {
   box,
   profileXZ,
   stackConflict,
   validEffect,
-  patternKinds,
   booleanOps,
   type Effect,
   validSize,
@@ -15,7 +15,7 @@ import {
   type Offset,
 } from './document'
 // Worker messages and WASM opcodes are versioned together.
-export const modelingProtocol = 12
+export const modelingProtocol = 13
 export const patchStart = 65536
 export const bevelStart = 8192
 export const profileSideStart = 512
@@ -47,6 +47,7 @@ export type GeometryRequest = {
   peer?: number[]
 }
 export type Packet = {
+  tags?: Record<number, string[]>
   colors?: Float32Array
   artifact?: Uint8Array
   offset?: Offset
@@ -69,15 +70,15 @@ type Exports = {
   evaluate_profile(height: number, bevel: number): number
   evaluate_bevel(w: number, h: number, d: number, bevel: number): number
   reserve_stream(n: number): number
-  modify(op: number, split: number): number
+  modify(op: number, asset: number, format: number): number
+  frame_packet(): number
+  frame_cost(): number
+  trim_prefix(count: number): void
+  checkpoint(): number
+  restore(index: number, token: number): number
+  cutter_input(reuse: number): void
   reserve_recipe(length: number): number
-  evaluate_recipe(previous: number, asset: number, format: number): number
-  geometry_output(
-    previous: number,
-    kind: number,
-    height: number,
-    peerPoints: number,
-  ): number
+  geometry_output(kind: number, height: number, peerPoints: number): number
   response_ptr(): number
   response_bytes(): number
   release(): void
@@ -133,7 +134,24 @@ function solve(
 }
 // A flat rim and its inner face share vertices. Match a complete patch,
 // then pass only its triangles to the half-edge operator.
-function faceRolesFor(packet: Packet, anchors: number[], sizes: number[]) {
+export function faceRolesFor(
+  packet: Pick<Packet, 'positions' | 'indices' | 'triangleToFace' | 'tags'>,
+  anchors: number[],
+  sizes: number[],
+  selector?: string,
+) {
+  if (selector !== undefined) {
+    const ids = Object.entries(packet.tags ?? {}).filter(([, tags]) =>
+      tags.includes(selector),
+    )
+    if (ids.length !== 1)
+      throw new InvalidGeometry(
+        undefined,
+        undefined,
+        'Missing or ambiguous face: ' + selector,
+      )
+    return [Number(ids[0][0])]
+  }
   const patches = new Map<number, Set<string>>()
   packet.triangleToFace.forEach((role, i) => {
     let patch = patches.get(role)
@@ -169,8 +187,9 @@ function faceTriangles(
   packet: Packet,
   anchors: number[],
   sizes = [anchors.length / 3],
+  selector?: string,
 ) {
-  const selected = new Set(faceRolesFor(packet, anchors, sizes))
+  const selected = new Set(faceRolesFor(packet, anchors, sizes, selector))
   const triangles: number[] = []
   packet.triangleToFace.forEach((role, i) => {
     if (selected.has(role)) triangles.push(i, 0, 0)
@@ -202,33 +221,17 @@ function response(api: Exports, ok: boolean) {
     )
   return data.slice()
 }
-function upstream(api: Exports, packet: Packet) {
-  const n = packet.indices.length
-  if (!n || n > 16384 * 3) throw new InvalidGeometry()
-  const start = api.reserve_stream((4 * n) / 3) >>> 0
-  if (!start || start % 8 || start + 32 * n > api.memory.buffer.byteLength)
-    throw new InvalidGeometry()
-  const view = new Float64Array(api.memory.buffer, start, 4 * n)
-  packet.indices.forEach((v, i) => {
-    for (let k = 0; k < 3; k++) view[3 * i + k] = packet.positions[3 * v + k]
-  })
-  packet.triangleToFace.forEach((face, i) => {
-    view[3 * n + 3 * i] = face
-  })
-}
-function recipe(
+function program(
   api: Exports,
-  packet: Packet,
-  e: Extract<Effect, {kind: 'recipe'}>,
-  previous: boolean,
+  e: Extract<Effect, {kind: 'operation' | 'recipe'}>,
 ) {
-  if (!validEffect(e)) throw new InvalidGeometry()
-  if (!previous && !e.asset) upstream(api, packet)
-  const text = new TextEncoder().encode(e.code)
+  const code = e.kind === 'operation' ? operationCode(e) : e.code
+  const asset = e.kind === 'recipe' ? e.asset : undefined
+  const text = new TextEncoder().encode(code)
   let binary = ''
-  if (e.asset) {
+  if (asset) {
     try {
-      binary = atob(e.asset.data)
+      binary = atob(asset.data)
     } catch {
       throw new InvalidGeometry()
     }
@@ -236,22 +239,13 @@ function recipe(
   const view = bytes(api, binary.length + text.length)
   for (let i = 0; i < binary.length; i++) view[i] = binary.charCodeAt(i)
   view.set(text, binary.length)
-  const ptr =
-    api.evaluate_recipe(
-      Number(previous),
-      binary.length,
-      e.asset ? ['glb', 'obj', 'stl'].indexOf(e.asset.format) : 0,
-    ) >>> 0
-  if (!ptr) response(api, false)
-  return ptr
+  return api.modify(
+    27,
+    binary.length,
+    asset ? ['glb', 'obj', 'stl'].indexOf(asset.format) : 0,
+  )
 }
-function artifact(
-  api: Exports,
-  packet: Packet,
-  previous: boolean,
-  request: GeometryRequest,
-) {
-  if (!previous) upstream(api, packet)
+function artifact(api: Exports, request: GeometryRequest) {
   const peer = request.peer ?? []
   if (
     peer.length % 9 ||
@@ -264,7 +258,6 @@ function artifact(
       new Uint8Array(new Float64Array(peer).buffer),
     )
   const ok = api.geometry_output(
-    Number(previous),
     outputFormats.indexOf(request.format),
     request.height ?? 0,
     peer.length / 3,
@@ -273,14 +266,25 @@ function artifact(
 }
 function applyEffect(
   api: Exports,
-  packet: Packet,
-  effect: Exclude<Effect, {kind: 'recipe'}>,
+  read: () => Packet,
+  effect: Effect,
   shape: Shape,
   size: Dimensions,
 ) {
-  const n = packet.indices.length
   let op: number, tool: number[]
   switch (effect.kind) {
+    case 'operation':
+    case 'recipe':
+      return program(api, effect)
+    case 'constraint':
+      op = 26
+      tool = [
+        'XYZ'.indexOf(effect.axis),
+        ['above', 'below', 'center', 'min', 'max'].indexOf(effect.mode),
+        effect.gap,
+        ...effect.bounds,
+      ]
+      break
     case 'mirror':
       op = 11
       tool = [
@@ -365,15 +369,8 @@ function applyEffect(
               level.z + points[i + 1] * level.sz,
             )
         }
-      const ptr = api.reserve_stream(data.length / 3) >>> 0
-      if (
-        !ptr ||
-        ptr % 8 ||
-        ptr + data.length * 8 > api.memory.buffer.byteLength
-      )
-        throw new InvalidGeometry()
-      new Float64Array(api.memory.buffer, ptr, data.length).set(data)
-      return api.modify(op, 0) >>> 0
+      tool = data
+      break
     }
     case 'boolean':
       op = booleanOps.indexOf(effect.operation)
@@ -401,15 +398,17 @@ function applyEffect(
       op = 4
       tool = effect.anchors
       break
-    case 'faceDetail':
+    case 'faceDetail': {
+      const packet = read()
       op = 5
       tool = [
-        ...faceTriangles(packet, effect.anchors, effect.parts),
+        ...faceTriangles(packet, effect.anchors, effect.parts, effect.selector),
         effect.inset,
         effect.depth,
         0,
       ]
       break
+    }
     case 'bevelEdges':
       op = 7
       tool = [...effect.anchors, effect.width, 0, 0]
@@ -425,7 +424,7 @@ function applyEffect(
     case 'bridge': {
       op = 10
       tool = [
-        ...faceRolesFor(packet, effect.anchors, [
+        ...faceRolesFor(read(), effect.anchors, [
           effect.firstSize,
           effect.anchors.length / 3 - effect.firstSize,
         ]),
@@ -436,7 +435,12 @@ function applyEffect(
     case 'shell':
       op = 21
       tool = [
-        faceRolesFor(packet, effect.anchors, [effect.anchors.length / 3])[0],
+        faceRolesFor(
+          read(),
+          effect.anchors,
+          [effect.anchors.length / 3],
+          effect.selector,
+        )[0],
         effect.thickness,
         0,
       ]
@@ -450,52 +454,52 @@ function applyEffect(
       tool = [...effect.anchors, effect.width, 0, 0]
       break
   }
-  // Region operators need explicit patch IDs to traverse a flat edge loop
-  // without mistaking the render triangulation for editable edges.
-  const prefix = op >= 3 ? n : 0
-  const count = 3 * n + prefix + tool.length
-  if (n > 16384 * 3 || count % 3) throw new InvalidGeometry()
-  const start = api.reserve_stream(count / 3) >>> 0
-  if (!start || start % 8 || start + count * 8 > api.memory.buffer.byteLength)
+  if (!tool.length || tool.length % 3) throw new InvalidGeometry()
+  const start = api.reserve_stream(tool.length / 3) >>> 0
+  if (
+    !start ||
+    start % 8 ||
+    start + tool.length * 8 > api.memory.buffer.byteLength
+  )
     throw new InvalidGeometry()
-  const view = new Float64Array(api.memory.buffer, start, count)
-  packet.indices.forEach((v, i) => {
-    for (let k = 0; k < 3; k++) view[i * 3 + k] = packet.positions[3 * v + k]
-  })
-  if (prefix)
-    packet.triangleToFace.forEach((role, i) => {
-      view[n * 3 + i * 3] = role
-    })
-  view.set(tool, n * 3 + prefix)
-  return api.modify(op, n) >>> 0
+  new Float64Array(api.memory.buffer, start, tool.length).set(tool)
+  return api.modify(op, 0, 0)
 }
-// Keep one bounded prefix per worker. Each stage depends on every previous
-// stage, so the first mismatch discards all later entries. The last packet
-// must never be cached: postMessage transfers its underlying ArrayBuffer.
-type Checkpoint = {key: string; packet: Packet; bytes: number}
-function replay(prefix: Checkpoint[], last: number, budget: number) {
+
+// JS owns the document keys. A token identifies an immutable Rust frame,
+// including the original polygons and their corner attributes.
+type Checkpoint = {key: string; token: number; bytes: number}
+function replay(
+  api: Exports,
+  prefix: Checkpoint[],
+  last: number,
+  budget: number,
+) {
   let index = 0
-  return (input: unknown, evaluate: () => Packet): Packet => {
-    if (index === last || budget <= 0) {
-      prefix.length = index
-      return evaluate()
-    }
-    const key = JSON.stringify(input)
+  return (input: unknown, evaluate: () => void) => {
+    const cacheable = index < last && budget > 0
+    const key = cacheable ? JSON.stringify(input) : ''
     const hit = prefix[index]
-    if (hit?.key === key) {
+    if (cacheable && hit?.key === key && api.restore(index, hit.token)) {
       index++
       budget -= hit.bytes
-      return hit.packet
+      return
     }
     prefix.length = index
-    const packet = evaluate()
-    const bytes = packet.positions.buffer.byteLength + key.length * 2
+    api.trim_prefix(index)
+    evaluate()
+    if (!cacheable) return
+    const bytes = (api.frame_cost() >>> 0) + key.length * 2
     if (bytes <= budget) {
-      prefix.push({key, packet, bytes})
-      index++
-      budget -= bytes
-    } else budget = 0
-    return packet
+      const token = api.checkpoint()
+      if (token) {
+        prefix.push({key, token, bytes})
+        index++
+        budget -= bytes
+        return
+      }
+    }
+    budget = 0
   }
 }
 
@@ -513,16 +517,9 @@ export function bindKernel(
     request?: GeometryRequest,
   ): Packet => {
     if (!validSize(size)) throw new InvalidGeometry()
-    const read = (ptr: number, modified: boolean, colored = false): Packet => {
-      if (!ptr) {
-        const edges = api.crossing_edges() >>> 0
-        if (edges && shape.kind === 'profile') {
-          const [a, b] = new Uint32Array(api.memory.buffer, edges, 2)
-          if (a < b && b < shape.points.length)
-            throw new InvalidGeometry([a, b])
-        }
-        throw new InvalidGeometry()
-      }
+    const read = (modified: boolean): Packet => {
+      const ptr = api.frame_packet() >>> 0
+      if (!ptr) throw new InvalidGeometry()
       const bytes = api.packet_bytes() >>> 0
       const memory = api.memory.buffer
       if (
@@ -533,6 +530,7 @@ export function bindKernel(
       )
         throw new Error('Invalid modeling result')
       const [v, t, e] = new Uint32Array(memory, ptr, 3)
+      const colored = bytes === 4 * (3 + 11 * v + 4 * t + 2 * e)
       if (
         !v ||
         !t ||
@@ -543,6 +541,7 @@ export function bindKernel(
         throw new Error('Invalid modeling layout')
       const data = memory.slice(ptr + 12, ptr + bytes)
       const packet: Packet = {
+        tags: JSON.parse(new TextDecoder().decode(response(api, true))),
         ...(colored
           ? {colors: new Float32Array(data, 32 * v + 16 * t + 8 * e, 3 * v)}
           : {}),
@@ -591,34 +590,27 @@ export function bindKernel(
       const {effects, ...base} = shape
       if (base.bevelDisabled) base.bevel = undefined
       const active = effects?.filter((e) => e.enabled) ?? []
-      // Sculta retains analytic surfaces and face attributes in Rust. Do
-      // not replay just their render buffers into a subsequent recipe.
-      const firstRecipe = active.findIndex((e) => e.kind === 'recipe')
       const stage = replay(
+        api,
         prefix,
-        firstRecipe < 0 ? active.length : firstRecipe,
-        cacheBytes,
+        active.length,
+        Math.min(cacheBytes, 8 * 1024 * 1024),
       )
-      let previousRecipe = false
-      let packet = stage([size, base], () =>
-        read(solve(api, size, base) >>> 0, false),
-      )
-      // For the same cutter B, (A − B) ∪ B = A ∪ B and
-      // (A ∪ B) − B = A − B. Avoid re-intersecting rounded coincident
-      // faces. Still validate every preceding operation in stack order.
-      let prior: {tool: number[]; input: Packet} | undefined
-      for (let effect of active) {
+      stage([size, base], () => {
+        if (solve(api, size, base)) return
+        const edges = api.crossing_edges() >>> 0
+        if (edges && shape.kind === 'profile') {
+          const [a, b] = new Uint32Array(api.memory.buffer, edges, 2)
+          if (a < b && b < shape.points.length)
+            throw new InvalidGeometry([a, b])
+        }
+        throw new InvalidGeometry()
+      })
+      let prior: number[] | undefined
+      for (const [index, original] of active.entries()) {
+        let effect = original
         try {
-          if (
-            (patternKinds.some((k) => k === effect.kind) ||
-              effect.kind === 'shell' ||
-              effect.kind === 'planeCut' ||
-              effect.kind === 'rotate' ||
-              effect.kind === 'scale' ||
-              effect.kind === 'fillet') &&
-            !validEffect(effect)
-          )
-            throw new InvalidGeometry()
+          if (!validEffect(effect)) throw new InvalidGeometry()
           if ('refs' in effect && effect.refs) {
             const available = constructionVertices(shape, size, effect.id)
             effect = {
@@ -635,34 +627,30 @@ export function bindKernel(
             effect.operation !== 'intersection'
           ) {
             const triangles = effect.triangles
-            if (
+            const reuse =
               prior &&
-              prior.tool.length === effect.triangles.length &&
-              prior.tool.every((x, i) => triangles[i] === x)
-            )
-              packet = prior.input
-            prior = {tool: effect.triangles, input: packet}
+              prior.length === triangles.length &&
+              prior.every((x, i) => x === triangles[i])
+            api.cutter_input(reuse ? 1 : 0)
+            prior = triangles
           } else prior = undefined
           const step = effect
-          if (step.kind === 'recipe') {
-            packet = stage(step, () =>
-              read(recipe(api, packet, step, previousRecipe), true, true),
-            )
-            previousRecipe = true
-          } else {
-            packet = stage(step, () =>
-              read(applyEffect(api, packet, step, shape, size), true),
-            )
-            previousRecipe = false
-          }
+          stage(step, () => {
+            if (applyEffect(api, () => read(index > 0), step, shape, size))
+              return
+            // The inspector localizes native modifier failures by step.
+            if (step.kind === 'recipe' || step.kind === 'operation')
+              response(api, false)
+            throw new InvalidGeometry()
+          })
         } catch (error) {
           if (error instanceof InvalidGeometry)
             throw new InvalidGeometry(error.crossing, effect.id, error.detail)
           throw error
         }
       }
-      if (request)
-        packet.artifact = artifact(api, packet, previousRecipe, request)
+      const packet = read(active.length > 0)
+      if (request) packet.artifact = artifact(api, request)
       return packet
     } finally {
       api.release()

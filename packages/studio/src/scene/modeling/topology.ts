@@ -1,6 +1,6 @@
 import {Matrix4, Vector3, type Mesh, type Scene} from 'three'
 import {topologyOf} from './mesh'
-import type {Shape} from './document'
+import type {Shape, Effect} from './document'
 import {InvalidGeometry} from './kernel'
 
 // Scope tool bodies to the mounted scene. Persist a frozen triangle stream,
@@ -27,10 +27,17 @@ export function operands(scene: Scene, mesh: Mesh, includePending = false) {
     (b) => b.mesh !== mesh && (includePending || b.ready()),
   )
 }
-export function hasLinks(shape: Shape) {
-  return !!shape.effects?.some(
-    (e) => e.enabled && e.kind === 'boolean' && e.source,
+export type Constraint = Extract<Effect, {kind: 'constraint'}>
+type Linked = Extract<Effect, {kind: 'constraint' | 'boolean'}> & {
+  source: string
+}
+export function isDependency(e: Effect): e is Linked {
+  return (
+    e.enabled && (e.kind === 'constraint' || e.kind === 'boolean') && !!e.source
   )
+}
+export function hasLinks(shape: Shape) {
+  return !!shape.effects?.some(isDependency)
 }
 
 // A link never mutates the saved fallback. A cheap transform/epoch stamp
@@ -51,7 +58,7 @@ export function resolveLinks(
     if (visited.has(mesh)) return
     active.add(mesh)
     for (const e of doc.effects ?? []) {
-      if (e.kind !== 'boolean' || !e.enabled || !e.source) continue
+      if (!isDependency(e)) continue
       const source = byId.get(e.source)
       if (source) visit(source.mesh, source.shape())
     }
@@ -62,7 +69,7 @@ export function resolveLinks(
   let missing = false
   const stamp: string[] = []
   const effects = shape.effects!.map((e) => {
-    if (e.kind !== 'boolean' || !e.source || !e.enabled) return e
+    if (!isDependency(e)) return e
     const body = byId.get(e.source)
     if (!body) {
       missing = true
@@ -79,6 +86,8 @@ export function resolveLinks(
       ].join(),
     )
     if (!materialize) return e
+    if (e.kind === 'constraint')
+      return {...e, bounds: relativeBounds(target, body.mesh, matrix)}
     const triangles = snapshot(target, body.mesh, matrix)
     if (!triangles) throw new InvalidGeometry()
     return {...e, triangles}
@@ -107,6 +116,35 @@ function relativeMatrix(target: Mesh, tool: Mesh, shape?: Shape) {
   return world.invert().multiply(tool.matrixWorld)
 }
 
+// Transform actual vertices before taking extrema, including for rotated
+// tools whose transformed local bounding box would leave a false gap.
+export function relativeBounds(
+  target: Mesh,
+  tool: Mesh,
+  matrix = relativeMatrix(target, tool),
+): Constraint['bounds'] {
+  const position = tool.geometry.getAttribute('position')
+  if (target === tool || !position?.count || !matrix.determinant())
+    throw new InvalidGeometry()
+  const min = new Vector3(Infinity, Infinity, Infinity),
+    max = new Vector3(-Infinity, -Infinity, -Infinity),
+    p = new Vector3()
+  for (let i = 0; i < position.count; i++) {
+    p.fromBufferAttribute(position, i).applyMatrix4(matrix)
+    min.min(p)
+    max.max(p)
+  }
+  const bounds: Constraint['bounds'] = [
+    min.x,
+    min.y,
+    min.z,
+    max.x,
+    max.y,
+    max.z,
+  ]
+  if (!bounds.every(Number.isFinite)) throw new InvalidGeometry()
+  return bounds
+}
 export function snapshot(
   target: Mesh,
   tool: Mesh,

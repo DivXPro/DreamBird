@@ -1,11 +1,13 @@
 //! Studio uses Y-up render packets. Sculta uses Z-up welded polygons.
 //! The two frames differ by a proper rotation, so winding never changes.
+#[cfg(test)]
+use modeling_core::topology::PATCH;
 use modeling_core::{
     solid::{Mesh, LIMIT},
-    topology::{MAX_TRIANGLES, PATCH},
+    topology::MAX_TRIANGLES,
 };
 use sculta_core::{math::Vec3, mesh::edge_key, FaceSelector, MeshInvariants, PolyMesh};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 fn in_bounds(v: Vec3) -> bool {
     v.to_array()
@@ -44,6 +46,14 @@ fn ring(boundary: &[(usize, usize)]) -> Option<Vec<usize>> {
 }
 
 pub fn input(stream: &[[f64; 3]], labels: &[usize]) -> Result<PolyMesh, String> {
+    indexed_input(stream, labels).map(|(mesh, _)| mesh)
+}
+
+pub(super) fn indexed_input(
+    stream: &[[f64; 3]],
+    labels: &[usize],
+) -> Result<(PolyMesh, Vec<u32>), String> {
+    let mut roles = Vec::new();
     if !(1..=MAX_TRIANGLES).contains(&labels.len()) || stream.len() != 3 * labels.len() {
         return Err("Invalid Studio triangle count or face labels".into());
     }
@@ -119,6 +129,7 @@ pub fn input(stream: &[[f64; 3]], labels: &[usize]) -> Result<PolyMesh, String> 
                         (b - a).cross(c - a).dot(normals[seed]) > 1e-12
                     })
                 {
+                    roles.push(labels[seed] as u32);
                     continue;
                 }
                 mesh.faces.pop();
@@ -126,6 +137,7 @@ pub fn input(stream: &[[f64; 3]], labels: &[usize]) -> Result<PolyMesh, String> 
         }
         for i in patch {
             mesh.add_face(triangles[i].to_vec(), 0, None);
+            roles.push(labels[i] as u32);
         }
     }
     mesh.compact_unused_verts();
@@ -143,7 +155,7 @@ pub fn input(stream: &[[f64; 3]], labels: &[usize]) -> Result<PolyMesh, String> 
             mesh.faces[fi].add_tag(name);
         }
     }
-    Ok(mesh)
+    Ok((mesh, roles))
 }
 
 // Both Material.color and Face.colors are display sRGB in Sculta.
@@ -157,7 +169,20 @@ fn linear(c: f32) -> f32 {
     }
 }
 
+#[cfg(test)]
 pub fn output(mesh: &PolyMesh) -> Result<(Mesh, Vec<[f32; 3]>), String> {
+    project(
+        mesh,
+        &(0..mesh.faces.len())
+            .map(|i| PATCH + i as u32)
+            .collect::<Vec<_>>(),
+    )
+}
+
+// A patch with holes is represented by several polygons. Preserve its single
+// picking ID and exclude the triangulation edges inside that region.
+pub(super) fn project(mesh: &PolyMesh, roles: &[u32]) -> Result<(Mesh, Vec<[f32; 3]>), String> {
+    debug_assert_eq!(mesh.faces.len(), roles.len());
     if !(4..=MAX_TRIANGLES).contains(&mesh.faces.len()) || mesh.verts.len() > MAX_TRIANGLES * 3 {
         return Err("Invalid Sculta mesh size".into());
     }
@@ -190,7 +215,7 @@ pub fn output(mesh: &PolyMesh) -> Result<(Mesh, Vec<[f32; 3]>), String> {
     }
     let mut result = Mesh::default();
     let mut colors = Vec::new();
-    let mut seen = BTreeSet::new();
+    let mut seen = BTreeMap::new();
     let (normals, offsets) = mesh.compute_corner_normals_flat();
     for (fi, face) in mesh.faces.iter().enumerate() {
         let first = result.positions.len() as u32;
@@ -232,7 +257,10 @@ pub fn output(mesh: &PolyMesh) -> Result<(Mesh, Vec<[f32; 3]>), String> {
             result.uv.push(uv);
             colors.push([r, g, b].map(linear));
             let j = (i + 1) % n;
-            if seen.insert(edge_key(vertex[v], vertex[face.verts[j]])) {
+            if seen
+                .insert(edge_key(vertex[v], vertex[face.verts[j]]), roles[fi])
+                .is_some_and(|other| other != roles[fi])
+            {
                 result.edges.push([first + i as u32, first + j as u32]);
             }
         }
@@ -248,7 +276,7 @@ pub fn output(mesh: &PolyMesh) -> Result<(Mesh, Vec<[f32; 3]>), String> {
             }
             rendered.add_face(ids.to_vec(), 0, None);
             result.indices.push(t.map(|i| first + i as u32));
-            result.faces.push(PATCH + fi as u32);
+            result.faces.push(roles[fi]);
         }
     }
     let inv = MeshInvariants::compute(&rendered);

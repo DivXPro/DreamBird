@@ -1,3 +1,4 @@
+import {isDependency} from './topology'
 import type {Mesh, Scene} from 'three'
 import {AgentApiError} from '../agent/errors'
 import type {SolidController} from './commands'
@@ -64,7 +65,7 @@ export async function ensureExactGeometry(
     controller.refresh()
     const revision = controller.revision()
     for (const effect of controller.read().shape.effects ?? []) {
-      if (effect.enabled && effect.kind === 'boolean' && effect.source) {
+      if (isDependency(effect)) {
         const tool = byId.get(effect.source)
         if (tool) await visit(tool)
       }

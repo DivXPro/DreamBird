@@ -1,6 +1,6 @@
 // Each stage has its own bounded scene and variables. Keep lineage, UVs,
 // analytic surfaces and materials between adjacent stages of one evaluation.
-use super::{emit, poly, OUTPUT, STREAM};
+use super::{pipeline, poly};
 use sculta_core::{export, features, import, render, spatial, MeshInvariants, PolyMesh, Scene};
 use sculta_lang::{eval_script, Dialect};
 use serde_json::json;
@@ -10,10 +10,8 @@ const LIMIT: usize = modeling_core::topology::MAX_TRIANGLES;
 thread_local! {
     static REQUEST:RefCell<Vec<u8>>=const{RefCell::new(Vec::new())};
     static RESPONSE:RefCell<Vec<u8>>=const{RefCell::new(Vec::new())};
-    static PREVIOUS:RefCell<Option<PolyMesh>>=const{RefCell::new(None)};
 }
 pub(super) fn clear() {
-    PREVIOUS.with(|p| *p.borrow_mut() = None);
     REQUEST.with(|b| b.borrow_mut().clear());
     RESPONSE.with(|b| b.borrow_mut().clear());
 }
@@ -37,26 +35,8 @@ pub extern "C" fn response_bytes() -> usize {
 pub extern "C" fn response_ptr() -> *const u8 {
     RESPONSE.with(|b| b.borrow().as_ptr())
 }
-fn response(bytes: Vec<u8>) {
+pub(super) fn response(bytes: Vec<u8>) {
     RESPONSE.with(|b| *b.borrow_mut() = bytes)
-}
-fn mesh(previous: bool) -> Result<PolyMesh, String> {
-    if previous {
-        return PREVIOUS.with(|p| {
-            p.borrow_mut()
-                .take()
-                .ok_or_else(|| "Missing upstream mesh".into())
-        });
-    }
-    STREAM.with(|s| {
-        let s = s.borrow();
-        if s.is_empty() || s.len() % 4 != 0 || s.len() / 4 > LIMIT {
-            return Err("Invalid input mesh".into());
-        }
-        let (points, roles) = s.split_at(3 * (s.len() / 4));
-        let labels = roles.iter().map(|p| p[0] as usize).collect::<Vec<_>>();
-        poly::input(points, &labels)
-    })
 }
 fn scene() -> Scene {
     let mut s = Scene::new();
@@ -87,36 +67,20 @@ fn run(base: PolyMesh, code: &str) -> Result<PolyMesh, String> {
     }
     Ok((**result).clone())
 }
-#[no_mangle]
-pub extern "C" fn evaluate_recipe(previous: bool, asset: usize, format: usize) -> *const u32 {
-    let result = REQUEST.with(|r| -> Result<_, String> {
+pub(super) fn evaluate(base: &PolyMesh, asset: usize, format: usize) -> Result<PolyMesh, String> {
+    REQUEST.with(|r| {
         let r = r.borrow();
         let (bytes, text) = r.split_at_checked(asset).ok_or("Invalid input")?;
         let code = std::str::from_utf8(text).map_err(|e| e.to_string())?;
         let base = if asset == 0 {
-            mesh(previous)?
+            base.clone()
         } else {
             import::import_mesh_bytes(
                 bytes,
                 ["glb", "obj", "stl"].get(format).ok_or("Invalid format")?,
             )?
         };
-        let result = run(base, code)?;
-        let (m, colors) = poly::output(&result)?;
-        if m.positions.len() != colors.len() {
-            return Err("Invalid color buffer".into());
-        }
-        PREVIOUS.with(|p| *p.borrow_mut() = Some(result));
-        emit(Some(m));
-        Ok(OUTPUT.with(|b| {
-            let mut b = b.borrow_mut();
-            b.extend(colors.into_iter().flatten().map(f32::to_bits));
-            b.as_ptr()
-        }))
-    });
-    result.unwrap_or_else(|e| {
-        response(e.into_bytes());
-        emit(None)
+        run(base, code)
     })
 }
 
@@ -156,13 +120,8 @@ fn artifact(m: &PolyMesh, kind: usize, height: f64, other: &[[f64; 3]]) -> Resul
     }
 }
 #[no_mangle]
-pub extern "C" fn geometry_output(
-    previous: bool,
-    kind: usize,
-    height: f64,
-    peer_points: usize,
-) -> bool {
-    let result = mesh(previous).and_then(|m| {
+pub extern "C" fn geometry_output(kind: usize, height: f64, peer_points: usize) -> bool {
+    let result = pipeline::current().and_then(|frame| {
         REQUEST.with(|b| {
             let b = b.borrow();
             if peer_points > LIMIT * 3 || peer_points * 24 > b.len() {
@@ -180,7 +139,7 @@ pub extern "C" fn geometry_output(
                     })
                 })
                 .collect();
-            artifact(&m, kind, height, &other)
+            artifact(&frame.model, kind, height, &other)
         })
     });
     match result {

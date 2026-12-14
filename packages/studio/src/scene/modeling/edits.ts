@@ -1,3 +1,5 @@
+import type {OperationValue} from './recipes'
+import type {Constraint} from './topology'
 import {hashString} from '../assetLibrary/hash'
 import {
   decode,
@@ -25,12 +27,19 @@ import {
 } from './document'
 import {constructionVertices, referenceSelection} from './references'
 
+type LinkResolver = (id: string) => Pick<Constraint, 'source' | 'bounds'>
+type ConstraintInput = Omit<Constraint, 'source' | 'bounds'> & {
+  relativeTo: string
+}
+
 export const maxBatch = 64
 export const supportedModifiers = [
   'rectOpening',
   'chamfer',
   ...patternKinds,
   'recipe',
+  'operation',
+  'constraint',
   'shell',
   'fillet',
   'move',
@@ -70,12 +79,19 @@ type Modifier =
   | Exclude<Effect, {kind: 'boolean'}>
 
 export type ModelingOp =
-  | {op: 'append'; modifier: Modifier}
+  | {op: 'append'; modifier: Modifier | ConstraintInput}
   | {
       op: 'setParam'
       id: string
       field: string
-      value: number | string | boolean | number[] | Point[] | Level[]
+      value:
+        | number
+        | string
+        | boolean
+        | number[]
+        | Point[]
+        | Level[]
+        | OperationValue[]
     }
   | {op: 'setEnabled'; id: string; enabled: boolean}
   | {op: 'move'; id: string; direction: 1 | -1}
@@ -85,6 +101,7 @@ export type ModelingOp =
       id: string
       anchors: number[]
       refs?: string[]
+      selector?: string
       parts?: number[]
       firstSize?: number
     }
@@ -302,7 +319,7 @@ function put({shape, size}: Solid, item: Item, selected: boolean): Shape {
     return {...shape, openings}
   }
   check(validEffect(item), 'modifier', id)
-  if (selected && 'anchors' in item) {
+  if (selected && 'anchors' in item && !('selector' in item && item.selector)) {
     const effects = shape.effects ?? []
     const index = effects.findIndex((e) => e.id === id)
     const prefix =
@@ -322,12 +339,30 @@ function put({shape, size}: Solid, item: Item, selected: boolean): Shape {
   return {...shape, effects}
 }
 
-function applyOne(solid: Solid, op: ModelingOp, reserved: Set<string>): Solid {
+function applyOne(
+  solid: Solid,
+  op: ModelingOp,
+  reserved: Set<string>,
+  link?: LinkResolver,
+): Solid {
   const {shape, size} = solid
   if (op.op === 'append') {
     fields(op, ['op', 'modifier'])
-    const item = op.modifier
+    let item = op.modifier
     check(item && typeof item.id === 'string', 'modifier')
+    if ('relativeTo' in item) {
+      const {relativeTo, ...rest} = item
+      check(
+        link &&
+          item.kind === 'constraint' &&
+          typeof relativeTo === 'string' &&
+          !('bounds' in item) &&
+          !('source' in item),
+        'relativeTo',
+        item.id,
+      )
+      item = {...rest, ...link(relativeTo)}
+    }
     check(
       !reserved.has(item.id),
       'id',
@@ -381,6 +416,34 @@ function applyOne(solid: Solid, op: ModelingOp, reserved: Set<string>): Solid {
   switch (op.op) {
     case 'setParam': {
       const {field, value} = op
+      if (item.kind === 'constraint') {
+        check(
+          ['gap', 'axis', 'mode'].includes(field),
+          'field',
+          id,
+          'not a parameter of this modifier',
+        )
+        return {size, shape: put(solid, {...item, [field]: value}, false)}
+      }
+      if (item.kind === 'operation') {
+        check(
+          Object.prototype.hasOwnProperty.call(item.params, field),
+          'field',
+          id,
+          'not a parameter of this modifier',
+        )
+        return {
+          size,
+          shape: put(
+            solid,
+            {
+              ...item,
+              params: {...item.params, [field]: value as OperationValue},
+            },
+            false,
+          ),
+        }
+      }
       check(
         paramFields.includes(field) &&
           Object.prototype.hasOwnProperty.call(item, field),
@@ -413,12 +476,25 @@ function applyOne(solid: Solid, op: ModelingOp, reserved: Set<string>): Solid {
       return {size, shape: modifyStack(shape, id, 'delete')}
     case 'reselect': {
       check('anchors' in item, 'id', id, 'modifier has no selection')
-      fields(op, ['op', 'id', 'anchors'], ['refs', 'parts', 'firstSize'])
+      fields(
+        op,
+        ['op', 'id', 'anchors'],
+        ['refs', 'parts', 'firstSize', 'selector'],
+      )
+      check(
+        !('selector' in op) ||
+          item.kind === 'faceDetail' ||
+          item.kind === 'shell',
+        'selector',
+        id,
+      )
       check(!('parts' in op) || item.kind === 'faceDetail', 'parts', id)
       check(!('firstSize' in op) || item.kind === 'bridge', 'firstSize', id)
       const {op: action, ...selection} = op
       const changed = {...item}
       delete changed.refs
+      if (changed.kind === 'shell' || changed.kind === 'faceDetail')
+        delete changed.selector
       if (changed.kind === 'faceDetail') delete changed.parts
       return {size, shape: put(solid, {...changed, ...selection}, true)}
     }
@@ -427,7 +503,11 @@ function applyOne(solid: Solid, op: ModelingOp, reserved: Set<string>): Solid {
   }
 }
 
-export function applyEdits(original: Solid, input: unknown): Solid {
+export function applyEdits(
+  original: Solid,
+  input: unknown,
+  link?: LinkResolver,
+): Solid {
   check(
     Array.isArray(input) && input.length > 0 && input.length <= maxBatch,
     'ops',
@@ -442,7 +522,7 @@ export function applyEdits(original: Solid, input: unknown): Solid {
   let solid = original
   for (const [index, op] of ops.entries()) {
     try {
-      solid = applyOne(solid, op, reserved)
+      solid = applyOne(solid, op, reserved, link)
     } catch (error) {
       if (error instanceof ModelingEditError) error.details.index = index
       throw error

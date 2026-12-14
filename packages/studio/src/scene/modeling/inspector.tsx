@@ -104,6 +104,7 @@ export function SolidInspector({
     status,
     invalid,
     invalidEffect,
+    detail,
     failedStep,
     failedFrame,
     missingTool,
@@ -124,7 +125,12 @@ export function SolidInspector({
               ? ['+Z', '−Z', '+X', '−X', '+Y', '−Y'][role]
               : ['+X', '−X', '−Y', '+Y'][(role - 6) % 4]
   const locked = useProjectReadOnly(useProjectUserEditing(controller.projectId))
-  const inspection = useModifierInspection(controller, faces, locked)
+  const inspection = useModifierInspection(
+    controller,
+    faces,
+    locked,
+    viewport.mesh,
+  )
   const readOnly = locked || !controller.editable || status !== 'ready'
   const [draft, setDraft] = useState<{initial: Solid; revision: string}>()
   useEffect(() => {
@@ -316,6 +322,7 @@ export function SolidInspector({
           )}
       </div>
       <TopologyEdit
+        viewport={viewport}
         size={size}
         shape={shape}
         apply={apply}
@@ -577,7 +584,10 @@ export function SolidInspector({
                 )}
             </div>
           )}
-          {t(invalidEffect ? 'pg.modeling.rejected' : 'pg.modeling.invalid')}{' '}
+          {detail && <div style={{overflowWrap: 'anywhere'}}>{detail}</div>}
+          {t(
+            invalidEffect ? 'pg.modeling.rejected' : 'pg.modeling.invalid',
+          )}{' '}
           {shape.kind === 'box' && cuts.length > 0 && t('pg.modeling.spacing')}
         </div>
       )}

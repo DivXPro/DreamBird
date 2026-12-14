@@ -99,15 +99,21 @@ export const recipes: Recipe[] = [
     recipe(
       'deform',
       name,
-      `base | deform("${name}", axis=z, ${
+      `base | deform("${name}", axis={axis}, ${
         name === 'taper' ? 'factor' : 'angle'
       }={amount}, subdivs={segments})`,
-      {amount: name === 'taper' ? '0.5' : '45', segments: '8'},
+      {amount: name === 'taper' ? '0.5' : '45', segments: '8', axis: '"z"'},
     ),
   ),
-  recipe('deform', 'curve', 'base | deform("curve", axis=z, path={path})', {
-    path: '[(0,0,0),(0,0,1),(1,0,2)]',
-  }),
+  recipe(
+    'deform',
+    'curve',
+    'base | deform("curve", axis={axis}, path={path})',
+    {
+      path: '[(0,0,0),(0,0,1),(1,0,2)]',
+      axis: '"z"',
+    },
+  ),
   recipe('deform', 'lattice', 'base | deform("lattice", corners={corners})', {
     corners:
       '[(-1,-1,-1),(1,-1,-1),(-1,1,-1),(1,1,-1),(-1,-1,1),(1,-1,1),(-1,1,1),(1,1,1)]',
@@ -204,8 +210,213 @@ export function presetFields(code: string) {
       fields[chunks[k]] = code.slice(start, pos)
       pos += chunks[k + 1].length
     }
-    if (pos === code.length && recipeCode(item, fields) === code)
-      return {index, fields}
+    if (pos === code.length && recipeCode(item, fields) === code) {
+      if (fields.axis && /^[xyz]$/.test(fields.axis))
+        fields.axis = JSON.stringify(fields.axis)
+      try {
+        operationFromFields(index, fields)
+        return {index, fields}
+      } catch {
+        // Keep expressions editable in the script editor.
+        continue
+      }
+    }
   }
   return {index: -1, fields: {}}
+}
+
+export type OperationValue = number | boolean | string | OperationValue[]
+export type Operation = {
+  kind: 'operation'
+  op: string
+  params: Record<string, OperationValue>
+}
+
+// Parse literal values only. Parenthesized tuples are accepted for compatibility
+// with existing preset fields; no identifiers, calls or operators are evaluated.
+export function parseOperationValue(source: string): OperationValue {
+  let json = '',
+    quoted = false,
+    escaped = false
+  for (const c of source) {
+    if (quoted) {
+      json += c
+      if (escaped) escaped = false
+      else if (c === '\\') escaped = true
+      else if (c === '"') quoted = false
+    } else if (c === '"') {
+      quoted = true
+      json += c
+    } else if (c === '(') json += '['
+    else if (c === ')') json += ']'
+    else json += c
+  }
+  return JSON.parse(json) as OperationValue
+}
+const number = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 10000
+const vector = (v: unknown, n: number): boolean =>
+  Array.isArray(v) && v.length === n && v.every(number)
+const points = (v: unknown, n: number, min = 2): boolean =>
+  Array.isArray(v) &&
+  v.length >= min &&
+  v.length <= 128 &&
+  v.every((p) => vector(p, n))
+const faceSelectors = [
+  'top',
+  'bottom',
+  'front',
+  'back',
+  'left',
+  'right',
+  'sides',
+  'all',
+]
+const edgeSelectors = [
+  'vertical',
+  'horizontal',
+  'top_rim',
+  'bottom_rim',
+  'outer_rim',
+  'sharp',
+  'boundary',
+  'all',
+]
+function validParameter(
+  op: string,
+  key: string,
+  value: unknown,
+  sample: OperationValue,
+): boolean {
+  if (key === 'axis')
+    return typeof value === 'string' && ['x', 'y', 'z'].includes(value)
+  if (key === 'crease' && op === 'subsurf')
+    return (
+      typeof value === 'boolean' ||
+      (number(value) && value >= 0 && value <= 180)
+    )
+  if (key === 'faces')
+    return typeof value === 'string' && faceSelectors.includes(value)
+  if (key === 'edges')
+    return (
+      typeof value === 'string' &&
+      (edgeSelectors.includes(value) ||
+        /^sharp:(?:\d{1,3})(?:\.\d+)?$/.test(value))
+    )
+  if (key === 'text' || key === 'name')
+    return (
+      typeof value === 'string' &&
+      value.length <= 128 &&
+      !/[\x00-\x1f]/.test(value)
+    )
+  if (key === 'profile') return points(value, 2, 3)
+  if (key === 'holes')
+    return (
+      Array.isArray(value) &&
+      value.length <= 32 &&
+      value.every((p) => points(p, 2, 3))
+    )
+  if (key === 'path') return points(value, 3)
+  if (key === 'positions') return points(value, 3, 1)
+  if (key === 'normal' || key === 'color')
+    return (
+      vector(value, 3) &&
+      (key !== 'normal' || (value as number[]).some((x) => x !== 0)) &&
+      (key !== 'color' || (value as number[]).every((x) => x >= 0 && x <= 1))
+    )
+  if (key === 'corners')
+    return (
+      Array.isArray(value) &&
+      value.length === 8 &&
+      value.every((p) => vector(p, 3))
+    )
+  if (key === 'sections')
+    return (
+      Array.isArray(value) &&
+      value.length >= 2 &&
+      value.length <= 64 &&
+      value.every(
+        (p) =>
+          Array.isArray(p) &&
+          p.length === 2 &&
+          number(p[0]) &&
+          points(p[1], 2, 3),
+      )
+    )
+  if (typeof sample === 'boolean') return typeof value === 'boolean'
+  if (typeof sample !== 'number' || !number(value)) return false
+  if (['segments', 'levels', 'teeth', 'turns'].includes(key))
+    return (
+      Number.isInteger(value) &&
+      value >= (key === 'levels' ? 0 : 1) &&
+      value <= 128
+    )
+  if (
+    [
+      'radius',
+      'height',
+      'tube',
+      'outer',
+      'inner',
+      'module',
+      'pitch',
+      'thickness',
+      'width',
+      'size',
+      'scaleEnd',
+    ].includes(key)
+  )
+    return value > 0
+  if (['top', 'bore', 'margin'].includes(key)) return value >= 0
+  if (key === 'ratio') return value > 0 && value <= 1
+  return true
+}
+export function operationFromFields(
+  index: number,
+  fields: Record<string, string>,
+): Operation {
+  const item = recipes[index]
+  if (!item) throw new Error('Unknown operation')
+  const params: Record<string, OperationValue> = {}
+  for (const key of Object.keys(item.fields))
+    params[key] = parseOperationValue(fields[key])
+  const result: Operation = {kind: 'operation', op: item.name, params}
+  if (!validOperation(result)) throw new Error('Invalid operation parameters')
+  return result
+}
+export function validOperation(value: Operation): boolean {
+  if (!value || value.kind !== 'operation' || typeof value.op !== 'string')
+    return false
+  const item = recipes.find((r) => r.name === value.op)
+  if (
+    !item ||
+    !value.params ||
+    typeof value.params !== 'object' ||
+    Array.isArray(value.params)
+  )
+    return false
+  const keys = Object.keys(item.fields)
+  if (Object.keys(value.params).length !== keys.length) return false
+  try {
+    return keys.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(value.params, key) &&
+        validParameter(
+          value.op,
+          key,
+          value.params[key],
+          parseOperationValue(item.fields[key]),
+        ),
+    )
+  } catch {
+    return false
+  }
+}
+export function operationCode(effect: Operation): string {
+  if (!validOperation(effect)) throw new Error('Invalid operation parameters')
+  const item = recipes.find((r) => r.name === effect.op)!
+  const fields: Record<string, string> = {}
+  for (const [key, value] of Object.entries(effect.params))
+    fields[key] = key === 'axis' ? String(value) : JSON.stringify(value)
+  return recipeCode(item, fields)
 }
