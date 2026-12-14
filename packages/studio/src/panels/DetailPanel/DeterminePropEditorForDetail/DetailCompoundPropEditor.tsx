@@ -1,3 +1,4 @@
+import {useDetailSection} from '@dreamerbird/studio/propEditors/detailSections'
 import type {
   PropTypeConfig_Compound,
   PropTypeConfig_Number,
@@ -311,6 +312,7 @@ function DetailCompoundPropEditor<
   const label =
     usePropLabel(propConfig.label) ??
     String(last(getPointerParts(pointerToProp).path) ?? '')
+  const section = useDetailSection(obj.publicApi)
   const isRoot = visualIndentation === 1
   const isVector = !isRoot && isVectorProp(propConfig)
 
@@ -442,6 +444,15 @@ function DetailCompoundPropEditor<
           style={{'--depth': visualIndentation} as React.CSSProperties}
         >
           {renderSection(t('workspace.transform'), transform)}
+          {isRoot && section && (
+            <PropertySection open>
+              <summary>
+                {section.title()}
+                <HiOutlineChevronRight aria-hidden="true" />
+              </summary>
+              <section.Editor />
+            </PropertySection>
+          )}
           {renderSection(t('workspace.lens'), visibleLens)}
           {renderSection(t('workspace.cameraSensor'), sensor)}
           {renderSection(

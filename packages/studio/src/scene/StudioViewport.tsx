@@ -98,6 +98,9 @@ import {
   buildObjectMenuItems,
   buildPathMenuItems,
 } from './menuModel'
+import {ModelingRuntime} from './modeling/runtime'
+import {ModelingContext} from './modeling/placement'
+import {initialSize} from './modeling/document'
 import {TopToolbar} from './TopToolbar'
 import {MangaViewportFrame} from './MangaViewportFrame'
 import {mangaViewportDefaults} from './mangaViewport'
@@ -832,6 +835,7 @@ function captureAnchorSeed(mainCam: PerspectiveCameraImpl | null): AnchorSeed {
  */
 export function StudioViewport({
   project,
+  modeling,
   onFlows,
   onError,
   includeDemoModel = true,
@@ -1195,10 +1199,35 @@ export function StudioViewport({
     startPlacingFromLibrary,
     placeLibraryEntryAt,
     placePrimitiveAt,
+    placeBox,
     cancelPlacing,
     confirmPlacing,
     clearPending,
   } = usePlacementController(project, sheet)
+  const solids = useMemo(
+    () => new ModelingRuntime(modeling),
+    [project, modeling?.enabled, modeling?.wasmUrl, modeling?.workerFactory],
+  )
+  const [boxBusy, setBoxBusy] = useState(false)
+  useEffect(() => () => solids.dispose(), [solids])
+  async function addBox() {
+    if (!userCanEdit() || boxBusy) return
+    const canCommit = userEditing.guard()
+    setBoxBusy(true)
+    try {
+      const mesh = await solids.evaluate(solids, initialSize)
+      if (mesh && canCommit())
+        await placeBox(mesh, canCommit, includeDemoModel).persisted
+    } catch (cause) {
+      if (canCommit()) {
+        const message = t('pg.modeling.failed')
+        if (onError) onError({source: 'state', code: 'unknown', message, cause})
+        else window.alert(message)
+      }
+    } finally {
+      setBoxBusy(false)
+    }
+  }
   const placing = readOnly ? null : placementPreview
   const [gizmoMode, setGizmoMode] = useGizmoMode(userCanEdit)
   // 正在摆姿势的 placementKey(无会话为 null):Esc/双击空白/播放自动退出都靠它
@@ -2244,6 +2273,8 @@ export function StudioViewport({
                     !renderingRef.current.characterNamesVisible,
                 })
               }
+              onAddBox={modeling?.enabled ? addBox : undefined}
+              boxBusy={boxBusy}
               onToggleModelLibrary={handleToggleModel}
               onTogglePathLibrary={handleTogglePath}
               onAddCamera={addCamera}
@@ -2730,21 +2761,23 @@ export function StudioViewport({
               onConfirm={confirmPlacing}
               onCancel={cancelPlacing}
             />
-            <PlacedModels
-              sheet={sheet}
-              project={project}
-              pendingEntries={pendingEntries}
-              characterNameStyle={
-                characterNamesVisible && !shotView
-                  ? isManga
-                    ? 'manga'
-                    : 'original'
-                  : undefined
-              }
-              onPersisted={clearPending}
-              selectLocked={!!placing}
-              onObjectMenu={(key, x, y) => setObjectMenu({key, x, y})}
-            />
+            <ModelingContext.Provider value={solids}>
+              <PlacedModels
+                sheet={sheet}
+                project={project}
+                pendingEntries={pendingEntries}
+                characterNameStyle={
+                  characterNamesVisible && !shotView
+                    ? isManga
+                      ? 'manga'
+                      : 'original'
+                    : undefined
+                }
+                onPersisted={clearPending}
+                selectLocked={!!placing}
+                onObjectMenu={(key, x, y) => setObjectMenu({key, x, y})}
+              />
+            </ModelingContext.Provider>
             <SelectionGizmo
               hidden={readOnly || !!placing || exporting}
               outlineOnly={shotView}

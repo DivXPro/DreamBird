@@ -26,6 +26,8 @@ const domainOwnedProps = new Set([
   'points',
   'pose',
   'poseOverride',
+  'modelingDocument',
+  'modelingParams',
   'gestureL',
   'gestureR',
   'animation',

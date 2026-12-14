@@ -48,6 +48,7 @@ const editor = mountStudio(
   },
   {
     storage: {namespace: 'camera-host-desktop'},
+    modeling: {enabled: true},
     assets: {baseUrl: 'app://camera-studio/catalog/'},
     onError: ({message}) => showError(message),
   },

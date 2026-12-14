@@ -113,6 +113,18 @@ export const camera = {
   'pg.props.sensorHeight': 'Sensorhöhe',
   'pg.props.pathManual': 'Keiner',
   'pg.props.animation': 'Animation',
+  'pg.modeling.add': 'Parametrischen Quader hinzufügen',
+  'pg.modeling.box': 'Parametrischer Quader',
+  'pg.modeling.width': 'Breite',
+  'pg.modeling.height': 'Höhe',
+  'pg.modeling.depth': 'Tiefe',
+  'pg.modeling.failed':
+    'Geometrieberechnung fehlgeschlagen. Prüfen Sie die Modellierungsressourcen und versuchen Sie es erneut.',
+  'pg.modeling.unsupported':
+    'Modellformat nicht unterstützt. Die Originaldaten wurden beibehalten.',
+  'pg.modeling.notReady':
+    'Schließen Sie die Bearbeitung ab und beheben Sie Modellierungsfehler vor dem Export.',
+  'pg.modeling.retry': 'Erneut versuchen',
   'pg.props.defaultPose': 'Standardpose',
   'pg.props.scenePose': 'Szenenpose',
   'pg.props.trackTarget': 'Speichern in',

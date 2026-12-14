@@ -106,6 +106,15 @@ import {gesturePropConfigShape, resolveGestureBones} from './gestureProps'
 import {computeLegacyPoseMigration} from './poseMode/poseMigration'
 import {parsePoseValue} from './poseMode/poseValue'
 import type {ModelEntry, PoseEntry} from './assetLibrary/types'
+import {
+  modelingProps,
+  useSolidBinding,
+  disposeSolid,
+} from './modeling/placement'
+import {createSolidGroup} from './modeling/mesh'
+import {boxDocument, initialSize} from './modeling/document'
+import type {Packet} from './modeling/kernel'
+import {findFreeSpot} from './pathPresets'
 import {createPrimitive} from './primitives'
 import type {PrimitiveKind} from './primitives'
 import {
@@ -162,6 +171,7 @@ export type PlacementEntry = {
   /** 库来源条目的 id;存在时优先从资产库加载 GLB */
   libraryEntryId?: string
   primitive?: PrimitiveKind
+  procedural?: {schema: number}
   loadAttempt?: number
   position: {x: number; y: number; z: number}
 }
@@ -170,6 +180,7 @@ type LoadedLibraryModel = {group: Group; animations: AnimationClip[]}
 /** 已确认但尚未提交进清单的放置:先渲染,挂载后在 effect 里一次性提交 */
 type PendingPlacementEntry = PlacementEntry & {
   pending: true
+  solid?: {mesh: Packet; canCommit: () => boolean}
   loaded?: LoadedLibraryModel
   selectOnPersist?: boolean
 }
@@ -587,9 +598,14 @@ function usePlacementsList(sheet: ISheet): PlacementEntry[] {
 }
 
 /** 内置 GLB 和校准后的 Mixamo 模型都以 1 为放置缩放基线。 */
-export function useNormalizedModel(model: Group, libraryEntryId?: string) {
+export function useNormalizedModel(
+  model: Group,
+  libraryEntryId?: string,
+  procedural = false,
+) {
   const isBuiltin = libraryEntryId?.startsWith('seed-model-') === true
   return useMemo(() => {
+    if (procedural) return {scale: 1, lift: 0}
     const mixamo = measureMixamoCalibration(model)
     if (mixamo) return {scale: 1, lift: mixamo.lift, modelScale: mixamo.scale}
 
@@ -601,7 +617,7 @@ export function useNormalizedModel(model: Group, libraryEntryId?: string) {
       // lift 是模型局部单位,放进 scale 过的组里后底部正好落在 y=0
       lift: -box.min.y,
     }
-  }, [model, isBuiltin])
+  }, [model, isBuiltin, procedural])
 }
 
 /** ghost:克隆一份(SkinnedMesh 安全),材质全部换成半透明 */
@@ -886,6 +902,27 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
     confirmPlacing,
     placeLibraryEntryAt,
     placePrimitiveAt,
+    placeBox(
+      mesh: Packet,
+      canCommit: () => boolean,
+      includeDemoModel: boolean,
+    ) {
+      // The built-in demo occupies the origin but has no PlacementEntry.
+      const position = findFreeSpot(
+        [
+          ...(includeDemoModel ? [{x: 0, y: 0, z: 0}] : []),
+          ...readPlacementPositions(sheet),
+          ...Array.from(pendingRef.current.values(), (entry) => entry.position),
+        ],
+        includeDemoModel ? {x: -2, y: 0, z: 0} : undefined,
+      )
+      return enqueuePlacement(translate('pg.modeling.box'), {
+        position,
+        procedural: {schema: 1},
+        solid: {mesh, canCommit},
+        selectOnPersist: true,
+      })
+    },
     clearPending,
   }
 }
@@ -1242,6 +1279,17 @@ function PlacedModel({
   selectLocked?: boolean
   onObjectMenu?: (key: string, x: number, y: number) => void
 }) {
+  if (entry.procedural) {
+    return (
+      <ProceduralPlacedModel
+        entry={entry}
+        sheet={sheet}
+        onPersisted={onPersisted}
+        selectLocked={selectLocked}
+        onObjectMenu={onObjectMenu}
+      />
+    )
+  }
   if (entry.primitive) {
     return (
       <PrimitivePlacedModel
@@ -1273,6 +1321,21 @@ function PlacedModel({
       onPersisted={onPersisted}
       selectLocked={selectLocked}
       onObjectMenu={onObjectMenu}
+    />
+  )
+}
+
+function ProceduralPlacedModel(
+  props: Omit<React.ComponentProps<typeof PlacedModel>, 'project'>,
+) {
+  const group = useMemo(createSolidGroup, [])
+  useEffect(() => () => disposeSolid(group), [group])
+  return (
+    <PlacedModelCore
+      {...props}
+      group={group}
+      animations={[]}
+      sourceType="procedural"
     />
   )
 }
@@ -1447,7 +1510,7 @@ function PlacedModelCore({
   sheet: ISheet
   group: Group
   animations: AnimationClip[]
-  sourceType: 'local' | 'library' | 'primitive'
+  sourceType: 'local' | 'library' | 'primitive' | 'procedural'
   onPersisted: (key: string) => void
   selectLocked?: boolean
   onObjectMenu?: (key: string, x: number, y: number) => void
@@ -1460,13 +1523,13 @@ function PlacedModelCore({
       }),
     [editing, entry.key],
   )
-  // 三条来源路径(库 GLB / 本地 FBX / 基础几何体)都在这里汇合:挂载即「这个模型
-  // 落定了」,上报首屏闸门(失败路径由 PlacedModelErrorBoundary 上报)
+  // 文件和基础几何体挂载时已就绪。程序化模型由求值回调上报首屏闸门。
   useEffect(() => {
-    getFirstScreenGate().settle(entry.key)
+    if (sourceType !== 'procedural') getFirstScreenGate().settle(entry.key)
     // entry.key 挂载期内不变
   }, [])
   const instance = useMemo(() => {
+    if (sourceType === 'procedural') return group
     const cloned = SkeletonUtils.clone(group) as Group
     enableSkinnedMeshPicking(cloned)
     enableStaticMeshPicking(cloned)
@@ -1474,7 +1537,7 @@ function PlacedModelCore({
       whiteManga: resolveControlSpec(cloned) !== null,
     })
     return cloned
-  }, [group])
+  }, [group, sourceType])
   const materialSlots = useMemo(
     () => collectMaterialSlots(instance),
     [instance],
@@ -1492,6 +1555,7 @@ function PlacedModelCore({
     const modelEntryId =
       sourceType === 'library' ? entry.libraryEntryId : undefined
     const props: Record<string, any> = {
+      ...(sourceType === 'procedural' ? modelingProps : {}),
       animation: literalConfigFor('animation', modelEntryId),
       animationTracks: animationTracksProp,
       // 默认姿势 = 角色的基础静态姿势；场景姿势仍是可打帧的 pose 属性。
@@ -1545,6 +1609,7 @@ function PlacedModelCore({
   const {scale, lift, modelScale} = useNormalizedModel(
     group,
     entry.libraryEntryId,
+    sourceType === 'procedural',
   )
   const objRef = useRef<ISheetObject<any> | undefined>(undefined)
   const [sheetObject, setSheetObject] = useState<ISheetObject<any> | undefined>(
@@ -1575,6 +1640,18 @@ function PlacedModelCore({
   // 登记为选中 gizmo 的附着目标:被选中时身上挂三轴移动箭头
   useSelectionGizmoTarget(objRef, groupRef)
   const invalidate = useThree((s) => s.invalidate)
+  const validSource =
+    entry.procedural?.schema === 1 &&
+    !entry.primitive &&
+    !entry.assetId &&
+    !entry.libraryEntryId
+  useSolidBinding(
+    sourceType === 'procedural' ? sheetObject : undefined,
+    instance,
+    invalidate,
+    validSource,
+    'solid' in entry ? entry.solid?.mesh : undefined,
+  )
   useModelMaterials({instance, sheetObject, slots: materialSlots, invalidate})
   const strips = useAnimationStrips(
     sheetObject as AnimationTracksObject | undefined,
@@ -2061,6 +2138,11 @@ function PlacedModelCore({
   const isPending = 'pending' in entry && entry.pending
   useEffect(() => {
     if (!isPending) return
+    if (entry.solid && !entry.solid.canCommit()) {
+      rejectPlacement(entry.key, new Error('Modeling cancelled'))
+      onPersisted(entry.key)
+      return
+    }
     const obj = objRef.current
     const studio = getStudioSync()
     if (obj && studio) {
@@ -2073,10 +2155,15 @@ function PlacedModelCore({
           const {
             pending: _pending,
             loaded: _loaded,
+            solid: _solid,
             selectOnPersist: _selectOnPersist,
             ...rest
           } = entry as PendingPlacementEntry
           set(registry.props.list, JSON.stringify([...list, rest]))
+          if (entry.solid) {
+            set(obj.props.modelingDocument, boxDocument)
+            set(obj.props.modelingParams, initialSize)
+          }
           if (sourceType === 'local' && entry.assetId) {
             set(
               obj.props.source as any,
@@ -2273,19 +2360,22 @@ export function retryPlacement(
   const registry = getRegistry(sheet)
   const list = readRegistry(registry)
   const current = list.find((entry) => entry.key === key)
-  if (!current) return false
+  if (!current || (current.procedural && replacementEntryId !== undefined))
+    return false
   const next: PlacementEntry = {
     key: current.key,
     position: current.position,
     loadAttempt: (current.loadAttempt ?? 0) + 1,
     ...(replacementEntryId === undefined
-      ? current.libraryEntryId
-        ? {libraryEntryId: current.libraryEntryId}
-        : current.assetId
-          ? {assetId: current.assetId}
-          : current.primitive
-            ? {primitive: current.primitive}
-            : {}
+      ? current.procedural
+        ? {procedural: current.procedural}
+        : current.libraryEntryId
+          ? {libraryEntryId: current.libraryEntryId}
+          : current.assetId
+            ? {assetId: current.assetId}
+            : current.primitive
+              ? {primitive: current.primitive}
+              : {}
       : {libraryEntryId: replacementEntryId}),
   }
   studio.transaction(({set}) => {

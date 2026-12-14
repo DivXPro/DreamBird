@@ -184,6 +184,7 @@ function StudioRoute({
   const {ready, error, sceneProps, flushState, hasTemporaryChanges} = useStudio(
     {
       project: 'Space',
+      modeling: {enabled: true},
       storage: assetStorage,
       state: sync,
       // Production bundles relocate JS chunks. Keep catalog URLs independent.

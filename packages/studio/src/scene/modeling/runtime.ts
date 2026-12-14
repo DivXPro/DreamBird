@@ -1,0 +1,112 @@
+import type {Dimensions} from './document'
+import type {Packet} from './kernel'
+
+export type ModelingConfig = {
+  /** Opt in to creating and editing native solids. Saved solids still render when disabled. */
+  enabled?: boolean
+  /** Trusted host resources. Never resolved from saved scene data. */
+  wasmUrl?: string
+  workerFactory?: () => Worker
+}
+type Job = {
+  target: object
+  id: number
+  size: Dimensions
+  preview: boolean
+  resolve: (mesh: Packet | undefined) => void
+  reject: (error: Error) => void
+}
+
+// Per viewport. Target identity is per mount, so deletion and re-creation
+// under the same placement key can never share work.
+export class ModelingRuntime {
+  private worker?: Worker
+  private serial = 0
+  private active?: Job
+  private queue: Job[] = []
+  private timer?: ReturnType<typeof setTimeout>
+  constructor(readonly config: ModelingConfig = {}) {}
+
+  evaluate(target: object, size: Dimensions, preview = false) {
+    this.cancel(target)
+    return new Promise<Packet | undefined>((resolve, reject) => {
+      this.queue.push({
+        target,
+        size: {...size},
+        preview,
+        id: ++this.serial,
+        resolve,
+        reject,
+      })
+      this.pump()
+    })
+  }
+
+  cancel(target: object) {
+    if (this.active?.target === target) this.active.resolve(undefined)
+    this.queue = this.queue.filter((job) => {
+      if (job.target !== target) return true
+      job.resolve(undefined)
+      return false
+    })
+  }
+
+  dispose(error?: Error) {
+    clearTimeout(this.timer)
+    this.worker?.terminate()
+    this.worker = undefined
+    if (this.active) this.queue.push(this.active)
+    this.active = undefined
+    for (const job of this.queue) {
+      if (error) job.reject(error)
+      else job.resolve(undefined)
+    }
+    this.queue = []
+  }
+
+  private pump() {
+    if (this.active || !this.queue.length) return
+    const exact = this.queue.findIndex((job) => !job.preview)
+    const [job] = this.queue.splice(Math.max(0, exact), 1)
+    this.active = job
+    try {
+      if (!this.worker) {
+        const worker =
+          this.config.workerFactory?.() ??
+          new Worker(new URL('./modeling.worker', import.meta.url), {
+            type: 'module',
+          })
+        this.worker = worker
+        worker.onmessage = ({data}) => {
+          if (
+            worker !== this.worker ||
+            !this.active ||
+            data?.id !== this.active.id
+          )
+            return
+          if (data.protocol !== 1 || !data.mesh) {
+            this.dispose(new Error(data.error || 'Invalid modeling reply'))
+            return
+          }
+          clearTimeout(this.timer)
+          this.active.resolve(data.mesh)
+          this.active = undefined
+          this.pump()
+        }
+        worker.onerror = worker.onmessageerror = () => {
+          if (this.worker === worker)
+            this.dispose(new Error('Modeling worker failed'))
+        }
+      }
+      const url =
+        this.config.wasmUrl ?? new URL('./kernel.wasm', import.meta.url).href
+      this.timer = setTimeout(
+        () => this.dispose(new Error('Modeling timed out')),
+        5000,
+      )
+      this.worker.postMessage({id: job.id, protocol: 1, url, size: job.size})
+    } catch (error) {
+      this.dispose(new Error(String(error)))
+    }
+  }
+}

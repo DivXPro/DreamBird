@@ -1,0 +1,106 @@
+import {useThree} from '@react-three/fiber'
+import {registerSolid} from './output'
+import React, {useContext, useLayoutEffect, useRef} from 'react'
+import {types as t, type ISheetObject} from '@dreamerbird/core'
+import type {Group, Mesh, MeshStandardMaterial} from 'three'
+import {Box3, Box3Helper, Vector3} from 'three'
+import {registerEditorOnly} from '../editorOnly'
+import {translate} from '@dreamerbird/studio/i18n'
+import {registerDetailSection} from '../../runtime'
+import {getFirstScreenGate} from '../firstScreenGate'
+import {bindMesh} from './mesh'
+import {bindBox} from './commands'
+import {BoxInspector} from './inspector'
+import {initialSize, validSize} from './document'
+import type {Packet} from './kernel'
+import type {ModelingRuntime} from './runtime'
+
+export const ModelingContext = React.createContext<ModelingRuntime | undefined>(
+  undefined,
+)
+export const modelingProps = {
+  modelingDocument: t.string('', {hidden: true}),
+  modelingParams: t.compound(initialSize, {hidden: true}),
+}
+
+export function useSolidBinding(
+  obj: ISheetObject<any> | undefined,
+  group: Group,
+  invalidate: () => void,
+  validSource: boolean,
+  seed?: Packet,
+) {
+  const scene = useThree((state) => state.scene)
+  const runtime = useContext(ModelingContext)
+  const initial = useRef(seed)
+  useLayoutEffect(() => {
+    if (!obj || !runtime) return
+    const mesh = group.children[0] as Mesh
+    const gate = getFirstScreenGate()
+    const controller = bindBox(
+      obj,
+      runtime,
+      (packet) => {
+        bindMesh(mesh, packet)
+        mesh.visible = true
+        invalidate()
+      },
+      () => gate.settle(obj.address.objectKey),
+      validSource,
+      initial.current,
+    )
+    let removeMarker: (() => void) | undefined
+    const updateMarker = () => {
+      removeMarker?.()
+      removeMarker = undefined
+      const status = controller.read().status
+      if (
+        status === 'unsupported' ||
+        (status === 'failed' && !mesh.geometry.getAttribute('position'))
+      ) {
+        const size = obj.value.modelingParams
+        const {
+          width: w,
+          height: h,
+          depth: d,
+        } = validSize(size) ? size : initialSize
+        const marker = new Box3Helper(
+          new Box3(
+            new Vector3(-w / 2, 0, -d / 2),
+            new Vector3(w / 2, h, d / 2),
+          ),
+          0xff874a,
+        )
+        const unregisterMarker = registerEditorOnly(marker)
+        mesh.visible = false
+        group.add(marker)
+        removeMarker = () => {
+          unregisterMarker()
+          group.remove(marker)
+          marker.dispose()
+        }
+        invalidate()
+      }
+    }
+    updateMarker()
+    const unsubscribe = controller.subscribe(updateMarker)
+    const removeCheck = registerSolid(scene, controller.isExact)
+    initial.current = undefined
+    const unregister = registerDetailSection(obj, {
+      title: () => translate('pg.modeling.box'),
+      Editor: () => <BoxInspector controller={controller} />,
+    })
+    return () => {
+      removeCheck()
+      unsubscribe()
+      removeMarker?.()
+      unregister()
+      controller.dispose()
+    }
+  }, [obj, group, invalidate, runtime, validSource, scene])
+}
+export function disposeSolid(group: Group) {
+  const mesh = group.children[0] as Mesh
+  mesh.geometry.dispose()
+  ;(mesh.material as MeshStandardMaterial).dispose()
+}

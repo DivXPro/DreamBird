@@ -4,6 +4,7 @@
  * StudioFlows 类型取自 ./hostFlows(定义所在);简报草样写 './App',
  * 但 App.tsx 只默认导出组件、不转出口该类型,从定义处引入才编译得过。
  */
+import type {ModelingConfig} from './modeling/runtime'
 import type {StudioTheme} from './styles/theme'
 import type {
   IProject,
@@ -69,6 +70,7 @@ export type StudioAgentConfig = {
 }
 
 export interface StudioConfig {
+  modeling?: ModelingConfig
   /** id 字符串(getProject)或 IProject 实例;缺省 'Space' */
   project?: string | IProject
   /** 场景状态由宿主管理。挂载前载入 initialState，提交后调用 onStateChange。 */
@@ -124,6 +126,7 @@ export interface StudioConfig {
 
 /** Props for the viewport and its workspace header. */
 export type StudioViewportProps = {
+  modeling?: ModelingConfig
   project: IProject
   onFlows?: (flows: StudioFlows) => void
   onError?: StudioErrorHandler

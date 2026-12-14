@@ -107,6 +107,18 @@ export const camera = {
   'pg.props.sensorHeight': 'センサー高さ',
   'pg.props.pathManual': 'なし',
   'pg.props.animation': 'アニメーション',
+  'pg.modeling.add': 'パラメトリック直方体を追加',
+  'pg.modeling.box': 'パラメトリック直方体',
+  'pg.modeling.width': '幅',
+  'pg.modeling.height': '高さ',
+  'pg.modeling.depth': '奥行き',
+  'pg.modeling.failed':
+    '形状の計算に失敗しました。モデリング用のリソースを確認して再試行してください。',
+  'pg.modeling.unsupported':
+    '未対応のモデル形式です。元のデータは保持されています。',
+  'pg.modeling.notReady':
+    '編集を完了し、モデリングのエラーを解消してから書き出してください。',
+  'pg.modeling.retry': '再試行',
   'pg.props.defaultPose': '既定のポーズ',
   'pg.props.scenePose': 'シーンのポーズ',
   'pg.props.trackTarget': '保存先',

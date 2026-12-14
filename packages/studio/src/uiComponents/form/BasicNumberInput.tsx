@@ -130,6 +130,7 @@ const BasicNumberInput: React.FC<{
   autoFocus?: boolean
   readOnly?: boolean
   disabled?: boolean
+  cancelOnEscape?: boolean
   suffix?: string
   projectId?: ProjectId
 }> = (propsA) => {
@@ -413,6 +414,7 @@ const BasicNumberInput: React.FC<{
   const [dragNode, setDragNode] = useState<HTMLDivElement | null>(null)
   useDrag(dragNode, {
     debugName: 'form/BasicNumberInput',
+    cancelOnEscape: propsA.cancelOnEscape,
     onDragStart: callbacks.transitionToDraggingMode,
     lockCSSCursorTo: 'ew-resize',
     shouldPointerLock: true,

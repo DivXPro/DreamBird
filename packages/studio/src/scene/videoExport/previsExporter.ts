@@ -9,6 +9,8 @@
  * 整个任务用一个幂等 restore 包住:成功、异常、jobs.cancel、场景 dispose
  * 都走同一清理路径,不写 undo、不 bump revision。
  */
+import {hasIncompleteSolid} from '../modeling/output'
+import {translate} from '@dreamerbird/studio/i18n'
 import {getCoreTicker} from '@dreamerbird/core'
 import {val} from '@dreamerbird/core'
 import type {ISequence} from '@dreamerbird/core'
@@ -139,6 +141,8 @@ async function seekFrame(
   getCoreTicker().tick(advanceTimestampMs)
 
   assertNotAborted(signal)
+  if (hasIncompleteSolid(context.scene))
+    throw new AgentApiError('INVALID_STATE', translate('pg.modeling.notReady'))
   setExportAnimationTime(timeMs / 1000)
   // 手动推进 R3F:执行 CameraPath / ShotCamera / PlacementManager 的
   // useFrame,但 frameloop 已切到 never,不会和编辑器自动帧互相覆盖。

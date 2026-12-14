@@ -3,6 +3,7 @@
 // 加载期就 translate 的调用(ShotCamera 属性标签)
 import './scene/i18n'
 export {setStudioLocale} from './scene/i18n'
+export type {ModelingConfig} from './scene/modeling/runtime'
 export {StudioViewport} from './scene/StudioViewport'
 export {STUDIO_VERSION} from './scene/version'
 export {parseStoryboardFocalLength} from './scene/cameraLens'

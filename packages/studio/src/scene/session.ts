@@ -145,6 +145,7 @@ function resolveProject(config: StudioConfig): IProject {
 export function resolveSceneProps(config: StudioConfig): StudioViewportProps {
   return {
     project: resolveProject(config),
+    ...(config.modeling ? {modeling: config.modeling} : {}),
     onFlows: config.flows?.onFlows,
     onError: config.onError,
     onSaveExport: config.onSaveExport,
@@ -167,6 +168,7 @@ const DRIFT_KEYS = [
   'sync',
   'ui',
   'scene',
+  'modeling',
   'assets',
   'agent',
 ] as const

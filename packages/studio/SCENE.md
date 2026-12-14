@@ -127,3 +127,11 @@ const result = (await waitForJob(jobId)) as VideoExportResult
   时请确认结果 `encoding === 'webcodecs'`。
 - 超大尺寸(接近 `16384` 像素)受 GPU / 编码器内存与 `MAX_TEXTURE_SIZE`
   限制,失败时返回结构化 `CAPABILITY_UNAVAILABLE` / `INTERNAL_ERROR`。
+
+## 原生建模试用
+
+在 `useStudio` 或 `mountStudio` 的选项中传入 `modeling: {enabled: true}`。Web 与桌面 demo 都已开启。工具栏模型库旁的「添加参数化长方体」会在地面创建一个 1 米见方的实体。选中后在右侧「参数化长方体」中拖动或输入宽、高、深。按 Enter 确认，Esc 取消。一次拖动对应一次撤销。对象变换的缩放独立于这三个局部尺寸。
+
+默认关闭新建和尺寸编辑。含建模对象的工程仍会加载内核以只读方式显示几何。未知版本保留原文档并显示占位框。计算失败时可在属性面板重试。未就绪、预览中或无法识别的几何会阻止精确出帧。
+
+内核在模块 Worker 中按需加载。宿主应允许同源 Worker 和 WebAssembly 执行。默认资源随包提供，由构建工具解析相对 URL。需要自行托管时可用 `modeling.wasmUrl` 指定可信的完整内核 URL，用 `modeling.workerFactory` 返回实现同一协议的新 Worker。工程数据不能指定加载地址。旧版 Studio 无法识别这种来源，试用前请为需回退的工程保留副本。

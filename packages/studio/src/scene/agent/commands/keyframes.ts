@@ -199,6 +199,12 @@ function resolveSimpleLeaf(
   objectId: string,
   propPath: string[],
 ): {sheetObject: ISheetObject<$IntentionalAny>; current: unknown} {
+  if (propPath[0] === 'modelingDocument' || propPath[0] === 'modelingParams') {
+    throw new AgentApiError(
+      'INVALID_ARGUMENT',
+      'Modeling properties require the modeling editor',
+    )
+  }
   if (propPath[0] === 'animationTracks') {
     throw new AgentApiError(
       'INVALID_ARGUMENT',

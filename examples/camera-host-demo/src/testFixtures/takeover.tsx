@@ -9,14 +9,18 @@ declare global {
 }
 
 const commits: unknown[] = []
+const saved = sessionStorage.getItem('takeover-modeling')
+const initialState = saved ? JSON.parse(saved) : undefined
 const captureOnly = new URLSearchParams(location.search).has('capture')
 
 function TakeoverHost() {
   const handle = useStudio({
     project: 'Takeover',
     storage: false,
+    modeling: {enabled: new URLSearchParams(location.search).has('modeling')},
     scene: {captureOnly, includeDemoModel: false},
     state: {
+      initialState,
       throttleMs: 60_000,
       onStateChange: (content) => {
         commits.push(content)

@@ -107,6 +107,17 @@ export const camera = {
   'pg.props.sensorHeight': '센서 높이',
   'pg.props.pathManual': '없음',
   'pg.props.animation': '애니메이션',
+  'pg.modeling.add': '파라메트릭 직육면체 추가',
+  'pg.modeling.box': '파라메트릭 직육면체',
+  'pg.modeling.width': '너비',
+  'pg.modeling.height': '높이',
+  'pg.modeling.depth': '깊이',
+  'pg.modeling.failed':
+    '형상 계산에 실패했습니다. 모델링 리소스를 확인하고 다시 시도하세요.',
+  'pg.modeling.unsupported':
+    '지원하지 않는 모델 형식입니다. 원본 데이터는 유지됩니다.',
+  'pg.modeling.notReady': '편집을 마치고 모델링 오류를 해결한 후 내보내세요.',
+  'pg.modeling.retry': '다시 시도',
   'pg.props.defaultPose': '기본 포즈',
   'pg.props.scenePose': '장면 포즈',
   'pg.props.trackTarget': '저장 위치',

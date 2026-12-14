@@ -107,6 +107,18 @@ export const camera = {
   'pg.props.sensorHeight': 'Высота сенсора',
   'pg.props.pathManual': 'Нет',
   'pg.props.animation': 'Анимация',
+  'pg.modeling.add': 'Добавить параметрический параллелепипед',
+  'pg.modeling.box': 'Параметрический параллелепипед',
+  'pg.modeling.width': 'Ширина',
+  'pg.modeling.height': 'Высота',
+  'pg.modeling.depth': 'Глубина',
+  'pg.modeling.failed':
+    'Ошибка расчёта геометрии. Проверьте ресурсы моделирования и повторите попытку.',
+  'pg.modeling.unsupported':
+    'Формат модели не поддерживается. Исходные данные сохранены.',
+  'pg.modeling.notReady':
+    'Завершите редактирование и исправьте ошибки моделирования перед экспортом.',
+  'pg.modeling.retry': 'Повторить',
   'pg.props.defaultPose': 'Поза по умолчанию',
   'pg.props.scenePose': 'Поза сцены',
   'pg.props.trackTarget': 'Куда сохранить',

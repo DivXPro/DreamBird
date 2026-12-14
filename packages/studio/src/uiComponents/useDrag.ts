@@ -60,6 +60,7 @@ export type DragOpts = {
    * Setting it to true will disable the listeners.
    */
   disabled?: boolean
+  cancelOnEscape?: boolean
   /**
    * Setting it to true will allow the mouse down events to propagate up
    */
@@ -280,12 +281,21 @@ export default function useDrag(
       ensureIsDraggingUpToDateForReactLifecycle()
     }
 
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      cancelDrag()
+    }
     const addDragListeners = () => {
+      if (optsRef.current.cancelOnEscape)
+        window.addEventListener('keydown', escape, true)
       document.addEventListener('mousemove', dragHandler)
       document.addEventListener('mouseup', dragEndHandler)
     }
 
     const removeDragListeners = () => {
+      window.removeEventListener('keydown', escape, true)
       unsubscribeCancel?.()
       unsubscribeCancel = undefined
       capturedPointerRef.current?.release()

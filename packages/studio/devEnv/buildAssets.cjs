@@ -15,3 +15,8 @@ fs.writeFileSync(
 
 // Keep colocated tests in the TypeScript check, out of the published archive.
 fs.writeFileSync(path.join(root, 'dist/scene/.npmignore'), '*.test.*\n')
+
+fs.cpSync(
+  path.join(root, 'src/scene/modeling/kernel.wasm'),
+  path.join(root, 'dist/scene/modeling/kernel.wasm'),
+)

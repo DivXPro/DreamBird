@@ -31,7 +31,7 @@ export type StudioDesktopHost = {
 
 export type StudioDesktopOptions = Pick<
   StudioConfig,
-  'assets' | 'storage' | 'scene' | 'ui' | 'onError' | 'flows'
+  'assets' | 'storage' | 'modeling' | 'scene' | 'ui' | 'onError' | 'flows'
 >
 
 export type StudioDesktop = {

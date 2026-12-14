@@ -918,6 +918,13 @@ export type ModelEntry = {
     createdAt: number;
 };
 
+// @public (undocumented)
+export type ModelingConfig = {
+    enabled?: boolean;
+    wasmUrl?: string;
+    workerFactory?: () => Worker;
+};
+
 // @public
 export type ModelPickerProps = {
     entries: ModelEntry[];
@@ -1494,6 +1501,8 @@ export interface StudioConfig {
     flows?: {
         onFlows?: (flows: StudioFlows) => void;
     };
+    // (undocumented)
+    modeling?: ModelingConfig;
     objectContextMenu?: StudioObjectContextMenu;
     onError?: StudioErrorHandler;
     onSaveExport?: StudioSaveExport;
@@ -1565,7 +1574,7 @@ export type StudioDesktopHost = {
 };
 
 // @public (undocumented)
-export type StudioDesktopOptions = Pick<StudioConfig, 'assets' | 'storage' | 'scene' | 'ui' | 'onError' | 'flows'>;
+export type StudioDesktopOptions = Pick<StudioConfig, 'assets' | 'storage' | 'modeling' | 'scene' | 'ui' | 'onError' | 'flows'>;
 
 // @public
 export type StudioDesktopScene = {
@@ -1687,10 +1696,11 @@ export interface StudioTheme {
 }
 
 // @public
-export function StudioViewport({ project, onFlows, onError, includeDemoModel, demoDracoDecoderPath, viewportRendering, captureOnly, headerActions, onCloseScene, onSaveExport, objectContextMenu, }: StudioViewportProps): React_2.JSX.Element;
+export function StudioViewport({ project, modeling, onFlows, onError, includeDemoModel, demoDracoDecoderPath, viewportRendering, captureOnly, headerActions, onCloseScene, onSaveExport, objectContextMenu, }: StudioViewportProps): React_2.JSX.Element;
 
 // @public
 export type StudioViewportProps = {
+    modeling?: ModelingConfig;
     project: IProject;
     onFlows?: (flows: StudioFlows) => void;
     onError?: StudioErrorHandler;

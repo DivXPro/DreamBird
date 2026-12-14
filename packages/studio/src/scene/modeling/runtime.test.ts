@@ -1,0 +1,77 @@
+import {ModelingRuntime} from './runtime'
+import {initialSize} from './document'
+
+function setup() {
+  const worker = {
+    postMessage: jest.fn(),
+    terminate: jest.fn(),
+    onmessage: jest.fn(),
+    onerror: jest.fn(),
+  }
+  const runtime = new ModelingRuntime({
+    workerFactory: () => worker as unknown as Worker,
+    wasmUrl: 'test.wasm',
+  })
+  const answer = (id: number) =>
+    worker.onmessage({data: {id, protocol: 1, mesh: {id}}})
+  return {runtime, worker, answer}
+}
+
+test('only latest preview survives and exact requests go first', async () => {
+  const {runtime, worker, answer} = setup()
+  const a = {},
+    b = {}
+  const first = runtime.evaluate(a, initialSize, true)
+  const second = runtime.evaluate(a, initialSize, true)
+  const last = runtime.evaluate(a, initialSize, true)
+  const exact = runtime.evaluate(b, initialSize)
+  expect(await first).toBeUndefined()
+  expect(await second).toBeUndefined()
+  answer(1)
+  expect(worker.postMessage.mock.calls[1][0].id).toBe(4)
+  answer(1)
+  answer(4)
+  expect(await exact).toEqual({id: 4})
+  answer(3)
+  expect(await last).toEqual({id: 3})
+  expect(worker.postMessage).toHaveBeenCalledTimes(3)
+  runtime.dispose()
+})
+
+test('watchdog rejects queued work, a terminated worker cannot answer for a new session', async () => {
+  jest.useFakeTimers()
+  try {
+    const {runtime, worker, answer} = setup()
+    const first = runtime.evaluate({}, initialSize)
+    const next = runtime.evaluate({}, initialSize)
+    const old = worker.onmessage
+    jest.advanceTimersByTime(5001)
+    await expect(first).rejects.toThrow('timed out')
+    await expect(next).rejects.toThrow('timed out')
+    expect(worker.terminate).toHaveBeenCalledTimes(1)
+    const fresh = runtime.evaluate({}, initialSize)
+    old({data: {protocol: 1, id: 1, mesh: {id: 1}}})
+    answer(3)
+    expect(await fresh).toEqual({id: 3})
+    runtime.dispose()
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test('startup failure, cancellation and shutdown settle all callers', async () => {
+  const blocked = new ModelingRuntime({
+    workerFactory: () => {
+      throw new Error('CSP')
+    },
+  })
+  await expect(blocked.evaluate({}, initialSize)).rejects.toThrow('CSP')
+  const {runtime} = setup()
+  const obj = {}
+  const first = runtime.evaluate(obj, initialSize)
+  const next = runtime.evaluate({}, initialSize)
+  runtime.cancel(obj)
+  expect(await first).toBeUndefined()
+  runtime.dispose()
+  expect(await next).toBeUndefined()
+})
