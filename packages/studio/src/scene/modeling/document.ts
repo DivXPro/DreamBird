@@ -11,10 +11,21 @@ export type Opening = {
   enabled: boolean
 }
 export type Offset = {x: number; y: number; z: number}
-export type Shape = {offset?: Offset; bevel?: number} & (
-  | {kind: 'box'; openings?: Opening[]}
-  | {kind: 'profile'; points: Point[]}
-)
+export const booleanOps = ['union', 'difference', 'intersection'] as const
+export type BooleanOp = (typeof booleanOps)[number]
+type Switch = {id: string; enabled: boolean}
+export type Effect = Switch &
+  (
+    | {kind: 'boolean'; operation: BooleanOp; triangles: number[]}
+    | {kind: 'move'; anchors: number[]; refs?: string[]; delta: number[]}
+    | {kind: 'split'; anchors: number[]; refs?: string[]}
+  )
+export type Shape = {
+  offset?: Offset
+  bevel?: number
+  bevelDisabled?: boolean
+  effects?: Effect[]
+} & ({kind: 'box'; openings?: Opening[]} | {kind: 'profile'; points: Point[]})
 export const box: Shape = {kind: 'box'}
 const common = {
   schema: 1,
@@ -24,6 +35,135 @@ const common = {
   pivot: [0, 0, 0],
 }
 const slots = [{id: 'body', label: 'Body'}]
+
+// The construction phases are ordered: wall features, outer chamfer,
+// then a freely ordered sequence of boundary operations.
+export function modifierStack(shape: Shape) {
+  const openings = (shape.kind === 'box' ? shape.openings ?? [] : []).map(
+    (cut) => ({
+      id: cut.id,
+      kind: 'rectOpening' as const,
+      enabled: cut.enabled,
+      face: {owner: 'box', role: 'front', cardinality: 'one'},
+      centerX: cut.centerX,
+      bottom: cut.bottom,
+      width: cut.width,
+      height: cut.height,
+    }),
+  )
+  return [
+    ...openings,
+    ...(shape.bevel
+      ? [
+          {
+            id: 'bevel',
+            kind: 'chamfer' as const,
+            width: shape.bevel,
+            ...(shape.bevelDisabled ? {enabled: false} : {}),
+          },
+        ]
+      : []),
+    ...(shape.effects ?? []),
+  ]
+}
+
+export function modifyStack(
+  shape: Shape,
+  id: string,
+  action: 'toggle' | 'delete' | 1 | -1,
+): Shape {
+  const change = <T extends Switch>(list: T[]) => {
+    const i = list.findIndex((item) => item.id === id)
+    if (i < 0) return list
+    if (action === 'toggle')
+      return list.map((item) =>
+        item.id === id ? {...item, enabled: !item.enabled} : item,
+      )
+    if (action === 'delete') return list.filter((item) => item.id !== id)
+    const copy = list.slice()
+    if (copy[i + action])
+      [copy[i], copy[i + action]] = [copy[i + action], copy[i]]
+    return copy
+  }
+  if (id === 'bevel' && typeof action === 'number') return shape
+  if (id === 'bevel')
+    return {
+      ...shape,
+      bevel: action === 'delete' ? undefined : shape.bevel,
+      bevelDisabled: action === 'toggle' ? !shape.bevelDisabled : undefined,
+    }
+  if (shape.kind === 'box' && id.startsWith('opening'))
+    return {...shape, openings: change(shape.openings ?? [])}
+  return {...shape, effects: change(shape.effects ?? [])}
+}
+export const maxEffects = 32
+export function appendEffect(
+  shape: Shape,
+  effect:
+    | Omit<Extract<Effect, {kind: 'boolean'}>, keyof Switch>
+    | Omit<Extract<Effect, {kind: 'move'}>, keyof Switch>
+    | Omit<Extract<Effect, {kind: 'split'}>, keyof Switch>,
+): Shape {
+  const effects = shape.effects ?? []
+  let n = 1
+  while (effects.some((e) => e.id === 'op' + n)) n++
+  return {
+    ...shape,
+    effects: [...effects, {...effect, id: 'op' + n, enabled: true}],
+  }
+}
+function validEffect(effect: Effect) {
+  const coords = (v: number[]) =>
+    Array.isArray(v) &&
+    v.length % 3 === 0 &&
+    v.every((x) => Number.isFinite(x) && Math.abs(x) <= 100000)
+  if (
+    !effect ||
+    typeof effect.id !== 'string' ||
+    !/^op[1-9][0-9]{0,8}$/.test(effect.id) ||
+    typeof effect.enabled !== 'boolean'
+  )
+    return false
+  let keys = Object.keys(effect).length
+  if (effect.kind !== 'boolean' && effect.refs !== undefined) {
+    if (
+      !Array.isArray(effect.refs) ||
+      effect.refs.length * 3 !== effect.anchors?.length ||
+      !effect.refs.every(
+        (k) =>
+          typeof k === 'string' &&
+          /^(box|p[0-9]{1,12}|opening[0-9]{2,12}):[0-7]$/.test(k),
+      )
+    )
+      return false
+    keys--
+  }
+  switch (effect.kind) {
+    case 'boolean':
+      return (
+        keys === 5 &&
+        booleanOps.includes(effect.operation) &&
+        coords(effect.triangles) &&
+        effect.triangles.length >= 36 &&
+        effect.triangles.length <= 16384 * 9 &&
+        effect.triangles.length % 9 === 0
+      )
+    case 'split':
+      return keys === 4 && coords(effect.anchors) && effect.anchors.length === 6
+    case 'move':
+      return (
+        keys === 5 &&
+        coords(effect.anchors) &&
+        effect.anchors.length > 0 &&
+        effect.anchors.length <= 16384 * 9 &&
+        coords(effect.delta) &&
+        effect.delta.length === 3 &&
+        effect.delta.some((n) => n !== 0)
+      )
+    default:
+      return false
+  }
+}
 
 export function encode(shape: Shape) {
   const base =
@@ -41,24 +181,10 @@ export function encode(shape: Shape) {
           height: {bind: 'height'},
           points: shape.points.map(({id, x, z}) => ({id, x, z})),
         }
-  const modifiers = (shape.kind === 'box' ? shape.openings ?? [] : []).map(
-    (cut) => ({
-      id: cut.id,
-      kind: 'rectOpening',
-      enabled: cut.enabled,
-      face: {owner: 'box', role: 'front', cardinality: 'one'},
-      centerX: cut.centerX,
-      bottom: cut.bottom,
-      width: cut.width,
-      height: cut.height,
-    }),
-  )
   return JSON.stringify({
     ...common,
     base: {...base, offset: shape.offset},
-    modifiers: shape.bevel
-      ? [...modifiers, {id: 'bevel', kind: 'chamfer', width: shape.bevel}]
-      : modifiers,
+    modifiers: modifierStack(shape),
     slots,
   })
 }
@@ -184,10 +310,21 @@ export function decode(document: string): Shape | undefined {
   try {
     const data = JSON.parse(document)
     if (!Array.isArray(data.modifiers)) return
-    const last = data.modifiers.at(-1)
+    const first = data.modifiers.findIndex((m: Effect) =>
+      ['boolean', 'move', 'split'].includes(m.kind),
+    )
+    const effects: Effect[] = first < 0 ? [] : data.modifiers.slice(first)
+    if (
+      effects.length > maxEffects ||
+      !effects.every(validEffect) ||
+      new Set(effects.map((e) => e.id)).size !== effects.length
+    )
+      return
+    const base = first < 0 ? data.modifiers : data.modifiers.slice(0, first)
+    const last = base.at(-1)
     const bevel = last?.kind === 'chamfer' ? last.width : undefined
     if (bevel !== undefined && !validLength(bevel)) return
-    const modifiers = bevel ? data.modifiers.slice(0, -1) : data.modifiers
+    const modifiers = bevel ? base.slice(0, -1) : base
     const offset = data.base.offset
     if (
       offset !== undefined &&
@@ -223,6 +360,8 @@ export function decode(document: string): Shape | undefined {
     }
     if (offset) shape = {...shape, offset}
     if (bevel) shape = {...shape, bevel}
+    if (bevel && last.enabled === false) shape = {...shape, bevelDisabled: true}
+    if (effects.length) shape = {...shape, effects}
     if (matches(data, JSON.parse(encode(shape)))) return shape
   } catch {
     return

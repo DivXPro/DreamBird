@@ -5,7 +5,13 @@ import {
   Mesh,
   MeshStandardMaterial,
 } from 'three'
-import {bevelStart, profileSideStart, faceRoles, type Packet} from './kernel'
+import {
+  patchStart,
+  bevelStart,
+  profileSideStart,
+  faceRoles,
+  type Packet,
+} from './kernel'
 
 // Each placement owns its geometry and material. Never replace the mounted
 // mesh or its slot when updating the same topology.
@@ -75,6 +81,7 @@ export function faceAt(
   const current = topologyOf(geometry)
   if (current?.epoch !== epoch) return undefined
   const role = current.triangleToFace[triangle]
+  if (role >= patchStart) return 'patch-' + (role - patchStart)
   if (role >= bevelStart) return 'bevel-' + (role - bevelStart)
   if (role >= profileSideStart) return 'edge-' + (role - profileSideStart)
   if (role >= 10)

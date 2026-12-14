@@ -110,6 +110,23 @@ export const camera = {
   'pg.props.animation': 'Animação',
   'pg.modeling.edgeOn':
     'O plano está de perfil. Ajuste o deslocamento ou gire a vista antes de desenhar.',
+  'pg.modeling.vertex': 'Selecionar vértice',
+  'pg.modeling.edge': 'Selecionar aresta',
+  'pg.modeling.translate': 'Mover seleção',
+  'pg.modeling.split': 'Dividir aresta',
+  'pg.modeling.boolean': 'Operação booleana',
+  'pg.modeling.operand': 'Sólido ferramenta',
+  'pg.modeling.union': 'União',
+  'pg.modeling.difference': 'Diferença',
+  'pg.modeling.intersection': 'Interseção',
+  'pg.modeling.stack': 'Modificadores',
+  'pg.modeling.earlier': 'Subir',
+  'pg.modeling.later': 'Descer',
+  'pg.modeling.snap': 'Encaixe',
+  'pg.modeling.snapshot':
+    'Usa uma cópia fixa. Oculte o sólido ferramenta para ver o resultado.',
+  'pg.modeling.rejected':
+    'Verifique se o resultado está vazio, o sólido é inválido, o limite foi excedido ou falta a seleção.',
   'pg.modeling.plane': 'Plano de trabalho',
   'pg.modeling.normal': 'Normal personalizada',
   'pg.modeling.pickPlane': 'Escolher superfície',

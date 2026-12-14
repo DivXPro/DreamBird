@@ -109,6 +109,23 @@ export const camera = {
   'pg.props.animation': 'アニメーション',
   'pg.modeling.edgeOn':
     '平面が真横を向いています。オフセットを変更するか、視点を回転してから描画してください。',
+  'pg.modeling.vertex': '頂点を選択',
+  'pg.modeling.edge': '辺を選択',
+  'pg.modeling.translate': '選択範囲を移動',
+  'pg.modeling.split': '辺を分割',
+  'pg.modeling.boolean': 'ブーリアン演算',
+  'pg.modeling.operand': 'ツール立体',
+  'pg.modeling.union': '和集合',
+  'pg.modeling.difference': '差集合',
+  'pg.modeling.intersection': '積集合',
+  'pg.modeling.stack': 'モディファイア',
+  'pg.modeling.earlier': '上へ',
+  'pg.modeling.later': '下へ',
+  'pg.modeling.snap': 'スナップ',
+  'pg.modeling.snapshot':
+    '現在の形状のコピーを使います。元のツール立体を非表示にして結果を確認してください。',
+  'pg.modeling.rejected':
+    '空の結果、無効な立体、サイズ上限、選択の失効を確認してください。',
   'pg.modeling.plane': '作業平面',
   'pg.modeling.normal': '法線を指定',
   'pg.modeling.pickPlane': '面を選ぶ',

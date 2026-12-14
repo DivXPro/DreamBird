@@ -1,4 +1,4 @@
-//! ABI 4. The worker reserves input by point count and copies one packed
+//! ABI 5. The worker reserves input by point count and copies one packed
 //! result before release. No host-provided pointers, no borrowed JS buffers.
 use modeling_core::{
     bevel::{beveled_box, beveled_profile},
@@ -8,13 +8,14 @@ use modeling_core::{
 use std::cell::RefCell;
 
 thread_local! {
+    static STREAM: RefCell<Vec<[f64;3]>> = const { RefCell::new(Vec::new()) };
     static OUTPUT: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
     static CUTS: RefCell<Vec<Cut>> = const { RefCell::new(Vec::new()) };
     static INPUT: RefCell<Vec<Point>> = const { RefCell::new(Vec::new()) };
 }
 #[no_mangle]
 pub extern "C" fn abi_version() -> u32 {
-    4
+    5
 }
 #[no_mangle]
 pub extern "C" fn packet_bytes() -> usize {
@@ -118,6 +119,7 @@ pub extern "C" fn crossing_edges() -> *const u32 {
 }
 #[no_mangle]
 pub extern "C" fn release() {
+    STREAM.with(|s| s.borrow_mut().clear());
     CUTS.with(|c| c.borrow_mut().clear());
     INPUT.with(|p| p.borrow_mut().clear());
     OUTPUT.with(|o| o.borrow_mut().clear());
@@ -138,4 +140,25 @@ fn reusable_output_slot() {
         assert!(evaluate_profile(2., 0.).is_null());
         assert_eq!(packet_bytes(), 0);
     }
+}
+
+#[no_mangle]
+pub extern "C" fn reserve_stream(n: usize) -> *mut [f64; 3] {
+    STREAM.with(|s| {
+        let mut data = s.borrow_mut();
+        data.clear();
+        if !(1..=6 * modeling_core::topology::MAX_TRIANGLES + 1).contains(&n) {
+            return std::ptr::null_mut();
+        }
+        data.resize(n, [0.; 3]);
+        data.as_mut_ptr()
+    })
+}
+#[no_mangle]
+pub extern "C" fn modify(op: u32, split: usize) -> *const u32 {
+    emit(STREAM.with(|s| {
+        let mut stream = s.borrow_mut();
+        let (a, b) = stream.split_at_mut_checked(split)?;
+        modeling_core::topology::modify(a, b, op)
+    }))
 }

@@ -18,6 +18,7 @@ import type {ModelingRuntime} from './runtime'
 type State = Solid & {
   status: 'loading' | 'ready' | 'unsupported' | 'failed' | 'saving'
   invalid?: boolean
+  invalidEffect?: boolean
 }
 type Snapshot = {modelingDocument: string; modelingParams: Dimensions}
 function keyOf({modelingDocument, modelingParams}: Snapshot) {
@@ -50,7 +51,7 @@ export function bindSolid(
     state = next
     listeners.forEach((fn) => fn())
   }
-  function cancel(invalid = false) {
+  function cancel(invalid = false, invalidEffect = false) {
     if (!preview && !invalid) return
     generation++
     runtime.cancel(target)
@@ -61,6 +62,7 @@ export function bindSolid(
         size: committed.size,
         status: 'ready',
         invalid,
+        invalidEffect,
       })
     }
     preview = false
@@ -136,7 +138,7 @@ export function bindSolid(
       !decode(document) ||
       (shape.kind === 'box' && !fits(size, shape.openings ?? []))
     ) {
-      cancel(true)
+      cancel(true, !!shape.effects?.length)
       return false
     }
     const nextKey = keyOf({modelingDocument: document, modelingParams: size})
@@ -184,7 +186,10 @@ export function bindSolid(
       return true
     } catch (error) {
       if (ticket !== generation) return false
-      cancel(error instanceof InvalidGeometry)
+      cancel(
+        error instanceof InvalidGeometry,
+        !!shape.effects?.length || !!committed?.shape.effects?.length,
+      )
       // A sketch awaits its exact edit and displays edge diagnostics in the dialog.
       if (
         shape.kind === 'profile' &&

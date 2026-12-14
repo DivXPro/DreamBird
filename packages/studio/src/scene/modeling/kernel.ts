@@ -1,5 +1,8 @@
+import {constructionVertices} from './references'
 import {
   box,
+  booleanOps,
+  type Effect,
   validSize,
   validPoints,
   fits,
@@ -7,6 +10,7 @@ import {
   type Shape,
   type Offset,
 } from './document'
+export const patchStart = 65536
 export const bevelStart = 8192
 export const profileSideStart = 512
 export const faceRoles = [
@@ -41,6 +45,8 @@ type Exports = {
   reserve_points(n: number): number
   evaluate_profile(height: number, bevel: number): number
   evaluate_bevel(w: number, h: number, d: number, bevel: number): number
+  reserve_stream(n: number): number
+  modify(op: number, split: number): number
   release(): void
 }
 export class InvalidGeometry extends Error {
@@ -88,13 +94,38 @@ function solve(
     ? api.evaluate_bevel(w, h, d, shape.bevel)
     : api.evaluate_wall(w, h, d)
 }
+function applyEffect(api: Exports, packet: Packet, effect: Effect) {
+  const n = packet.indices.length
+  const tool =
+    effect.kind === 'boolean'
+      ? effect.triangles
+      : effect.kind === 'move'
+        ? [...effect.anchors, ...effect.delta]
+        : effect.anchors
+  const count = 3 * n + tool.length
+  if (n > 16384 * 3 || count % 3) throw new InvalidGeometry()
+  const start = api.reserve_stream(count / 3) >>> 0
+  if (!start || start % 8 || start + count * 8 > api.memory.buffer.byteLength)
+    throw new InvalidGeometry()
+  const view = new Float64Array(api.memory.buffer, start, count)
+  packet.indices.forEach((v, i) => {
+    for (let k = 0; k < 3; k++) view[i * 3 + k] = packet.positions[3 * v + k]
+  })
+  view.set(tool, n * 3)
+  const op =
+    effect.kind === 'boolean'
+      ? booleanOps.indexOf(effect.operation)
+      : effect.kind === 'move'
+        ? 3
+        : 4
+  return api.modify(op, n) >>> 0
+}
 export function bindKernel(instance: WebAssembly.Instance) {
   const api = instance.exports as unknown as Exports
-  if (api.abi_version() !== 4) throw new Error('Unsupported modeling ABI')
+  if (api.abi_version() !== 5) throw new Error('Unsupported modeling ABI')
   return (size: Dimensions, shape: Shape = box): Packet => {
     if (!validSize(size)) throw new InvalidGeometry()
-    try {
-      const ptr = solve(api, size, shape) >>> 0
+    const read = (ptr: number, modified: boolean): Packet => {
       if (!ptr) {
         const edges = api.crossing_edges() >>> 0
         if (edges && shape.kind === 'profile') {
@@ -142,22 +173,58 @@ export function bindKernel(instance: WebAssembly.Instance) {
         !packet.uv.every(Number.isFinite) ||
         packet.indices.some((i) => i >= v) ||
         packet.edgeEndpoints.some((i) => i >= v) ||
-        packet.triangleToFace.some(
-          (i) =>
-            i >= end &&
-            !(
-              shape.bevel &&
-              i >= bevelStart &&
-              i < bevelStart + (shape.kind === 'box' ? 20 : shape.points.length)
-            ) &&
-            !(
-              shape.kind === 'profile' &&
-              i >= profileSideStart &&
-              i < profileSideStart + shape.points.length
-            ),
+        packet.triangleToFace.some((i) =>
+          modified
+            ? i < patchStart || i >= patchStart + t
+            : i >= end &&
+              !(
+                shape.bevel &&
+                i >= bevelStart &&
+                i <
+                  bevelStart + (shape.kind === 'box' ? 20 : shape.points.length)
+              ) &&
+              !(
+                shape.kind === 'profile' &&
+                i >= profileSideStart &&
+                i < profileSideStart + shape.points.length
+              ),
         )
       )
         throw new Error('Invalid modeling buffers')
+      return packet
+    }
+    try {
+      const base = shape.bevelDisabled ? {...shape, bevel: undefined} : shape
+      let packet = read(solve(api, size, base) >>> 0, false)
+      // For the same cutter B, (A − B) ∪ B = A ∪ B and
+      // (A ∪ B) − B = A − B. Avoid re-intersecting rounded coincident
+      // faces. Still validate every preceding operation in stack order.
+      let prior: {tool: number[]; input: Packet} | undefined
+      let features: ReturnType<typeof constructionVertices> | undefined
+      for (let effect of shape.effects ?? []) {
+        if (!effect.enabled) continue
+        if (effect.kind !== 'boolean' && effect.refs) {
+          const available = (features ??= constructionVertices(shape, size))
+          effect = {
+            ...effect,
+            anchors: effect.refs.flatMap((id) => {
+              const v = available.get(id)
+              if (!v) throw new InvalidGeometry()
+              return v
+            }),
+          }
+        }
+        if (effect.kind === 'boolean' && effect.operation !== 'intersection') {
+          if (
+            prior &&
+            prior.tool.length === effect.triangles.length &&
+            prior.tool.every((x, i) => effect.triangles[i] === x)
+          )
+            packet = prior.input
+          prior = {tool: effect.triangles, input: packet}
+        } else prior = undefined
+        packet = read(applyEffect(api, packet, effect), true)
+      }
       return packet
     } finally {
       api.release()

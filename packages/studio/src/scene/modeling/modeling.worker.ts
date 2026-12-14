@@ -13,7 +13,7 @@ self.onmessage = async ({
 }>) => {
   const {id, protocol, url, size} = data
   try {
-    if (protocol !== 4) throw new Error('Unsupported modeling protocol')
+    if (protocol !== 5) throw new Error('Unsupported modeling protocol')
     if (!evaluate) {
       const response = await fetch(url)
       if (!response.ok) throw new Error('Cannot load modeling kernel')

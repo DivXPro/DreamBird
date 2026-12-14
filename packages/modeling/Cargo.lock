@@ -3,8 +3,26 @@
 version = 4
 
 [[package]]
+name = "glam"
+version = "0.32.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f70749695b063ecbf6b62949ccccde2e733ec3ecbbd71d467dca4e5c6c97cca0"
+
+[[package]]
+name = "golf_boolmesh"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b27f3e8ed504a9609899aa38b70bbe5bbd650f2d03afba063445b3e1d0895470"
+dependencies = [
+ "glam",
+]
+
+[[package]]
 name = "modeling-core"
 version = "0.1.0"
+dependencies = [
+ "golf_boolmesh",
+]
 
 [[package]]
 name = "modeling-wasm"

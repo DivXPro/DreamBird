@@ -115,6 +115,23 @@ export const camera = {
   'pg.props.animation': 'Animation',
   'pg.modeling.edgeOn':
     'Die Ebene ist nur als Kante sichtbar. Ändere den Versatz oder drehe vor dem Zeichnen die Ansicht.',
+  'pg.modeling.vertex': 'Punkt wählen',
+  'pg.modeling.edge': 'Kante wählen',
+  'pg.modeling.translate': 'Auswahl bewegen',
+  'pg.modeling.split': 'Kante teilen',
+  'pg.modeling.boolean': 'Boolesche Operation',
+  'pg.modeling.operand': 'Werkzeugkörper',
+  'pg.modeling.union': 'Vereinigung',
+  'pg.modeling.difference': 'Differenz',
+  'pg.modeling.intersection': 'Schnittmenge',
+  'pg.modeling.stack': 'Modifikatoren',
+  'pg.modeling.earlier': 'Nach oben',
+  'pg.modeling.later': 'Nach unten',
+  'pg.modeling.snap': 'Einrasten',
+  'pg.modeling.snapshot':
+    'Eine Momentaufnahme wird verwendet. Den Werkzeugkörper ausblenden, um das Ergebnis zu sehen.',
+  'pg.modeling.rejected':
+    'Auf leeres Ergebnis, ungültigen Körper, Größenlimit oder fehlende Auswahl prüfen.',
   'pg.modeling.plane': 'Arbeitsebene',
   'pg.modeling.normal': 'Eigene Normale',
   'pg.modeling.pickPlane': 'Fläche wählen',

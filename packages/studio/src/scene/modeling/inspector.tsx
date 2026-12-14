@@ -1,5 +1,6 @@
+import {Modifiers, TopologyEdit} from './Modifiers'
 import {DirectEdit, type Viewport, type EditTarget} from './DirectEdit'
-import {profileSideStart, bevelStart} from './kernel'
+import {profileSideStart, bevelStart, patchStart} from './kernel'
 import {OpeningHandles} from './OpeningHandles'
 import type {FaceSelection} from './selection'
 import React, {useEffect, useState, useSyncExternalStore} from 'react'
@@ -13,6 +14,7 @@ import {useProjectReadOnly, useProjectUserEditing} from '../projectUserEditing'
 import type {SolidController} from './commands'
 import {
   addOpening,
+  modifyStack,
   maxOpenings,
   dimensions,
   type Solid,
@@ -30,7 +32,7 @@ export function SolidInspector({
   faces: FaceSelection
 }) {
   const t = useT()
-  const {size, shape, status, invalid} = useSyncExternalStore(
+  const {size, shape, status, invalid, invalidEffect} = useSyncExternalStore(
     controller.subscribe,
     controller.read,
   )
@@ -39,13 +41,15 @@ export function SolidInspector({
   const faceLabel =
     role === undefined
       ? ''
-      : role >= bevelStart
-        ? t('pg.modeling.bevel')
-        : role >= profileSideStart
-          ? '#' + (role - profileSideStart + 1)
-          : role < 6
-            ? ['+Z', '−Z', '+X', '−X', '+Y', '−Y'][role]
-            : ['+X', '−X', '−Y', '+Y'][(role - 6) % 4]
+      : role >= patchStart
+        ? '#' + (role - patchStart + 1)
+        : role >= bevelStart
+          ? t('pg.modeling.bevel')
+          : role >= profileSideStart
+            ? '#' + (role - profileSideStart + 1)
+            : role < 6
+              ? ['+Z', '−Z', '+X', '−X', '+Y', '−Y'][role]
+              : ['+X', '−X', '−Y', '+Y'][(role - 6) % 4]
   const locked = useProjectReadOnly(useProjectUserEditing(controller.projectId))
   const readOnly = locked || !controller.editable || status !== 'ready'
   const [draft, setDraft] = useState<{initial: Solid; revision: string}>()
@@ -77,7 +81,8 @@ export function SolidInspector({
   const [active, setActive] = useState<string>()
   const cuts = shape.kind === 'box' ? shape.openings ?? [] : []
   const selectedId =
-    picking?.pinned &&
+    picking?.mode === 'face' &&
+    picking.pinned &&
     role !== undefined &&
     role >= 6 &&
     role < profileSideStart
@@ -150,12 +155,11 @@ export function SolidInspector({
       if (ok) setActive(next.id)
     })
   }
-  const reorder = (delta: number) => {
-    const next = cuts.slice()
-    next.splice(index, 1)
-    next.splice(index + delta, 0, cut)
+  const apply = (next: Solid['shape']) =>
+    controller.change({shape: next, size}, true)
+  const reorder = (delta: 1 | -1) => {
     setActive(cut.id)
-    void controller.change(wall(next), true)
+    void apply(modifyStack(shape, cut.id, delta))
   }
   const cannotAdd =
     readOnly ||
@@ -168,18 +172,39 @@ export function SolidInspector({
   }
   return (
     <>
-      <div style={actions}>
+      <div style={{...actions, flexWrap: 'wrap'}}>
+        {(['vertex', 'edge'] as const).map((mode) => (
+          <DetailPanelButton
+            key={mode}
+            type="button"
+            disabled={readOnly}
+            aria-pressed={picking?.mode === mode}
+            style={{
+              borderColor:
+                picking?.mode === mode ? 'var(--theatre-accent)' : undefined,
+            }}
+            onClick={() => faces.toggle(mode)}
+          >
+            {t('pg.modeling.' + mode)}
+          </DetailPanelButton>
+        ))}
         <DetailPanelButton
           type="button"
           disabled={readOnly}
-          aria-pressed={!!picking}
-          onClick={faces.toggle}
-          style={{borderColor: picking ? 'var(--theatre-accent)' : undefined}}
+          aria-pressed={picking?.mode === 'face'}
+          onClick={() => faces.toggle()}
+          style={{
+            borderColor:
+              picking?.mode === 'face' ? 'var(--theatre-accent)' : undefined,
+          }}
         >
           {t('pg.modeling.face')}
-          {role !== undefined ? ' · ' + faceLabel : ''}
+          {picking?.mode === 'face' && role !== undefined
+            ? ' · ' + faceLabel
+            : ''}
         </DetailPanelButton>
-        {picking?.pinned &&
+        {picking?.mode === 'face' &&
+          picking.pinned &&
           role !== undefined &&
           role < bevelStart &&
           picking.point &&
@@ -198,6 +223,13 @@ export function SolidInspector({
             </DetailPanelButton>
           )}
       </div>
+      <TopologyEdit
+        size={size}
+        shape={shape}
+        apply={apply}
+        readOnly={readOnly}
+        picking={picking}
+      />
       {direct && !locked && (
         <DirectEdit
           controller={controller}
@@ -214,7 +246,14 @@ export function SolidInspector({
       {field(
         'bevel',
         shape.bevel ?? 0,
-        (value) => ({shape: {...shape, bevel: value || undefined}, size}),
+        (value) => ({
+          shape: {
+            ...shape,
+            bevel: value || undefined,
+            bevelDisabled: undefined,
+          },
+          size,
+        }),
         0,
       )}
       {shape.kind === 'profile' ? (
@@ -315,10 +354,7 @@ export function SolidInspector({
                     disabled={readOnly}
                     checked={cut.enabled}
                     onChange={() =>
-                      void controller.change(
-                        withCut({...cut, enabled: !cut.enabled}),
-                        true,
-                      )
+                      void apply(modifyStack(shape, cut.id, 'toggle'))
                     }
                   />
                   {t('pg.modeling.opening')}
@@ -327,10 +363,7 @@ export function SolidInspector({
                   type="button"
                   disabled={readOnly}
                   onClick={() =>
-                    void controller.change(
-                      wall(cuts.filter((c) => c.id !== cut.id)),
-                      true,
-                    )
+                    void apply(modifyStack(shape, cut.id, 'delete'))
                   }
                 >
                   {t('pg.modeling.remove')}
@@ -379,6 +412,12 @@ export function SolidInspector({
           )}
         </>
       )}
+      <Modifiers
+        shape={shape}
+        viewport={viewport}
+        readOnly={readOnly}
+        apply={apply}
+      />
       {draft && !locked && (
         <Sketch
           initial={draft.initial}
@@ -388,7 +427,7 @@ export function SolidInspector({
       )}
       {invalid && (
         <div role="alert" style={{padding: 8}}>
-          {t('pg.modeling.invalid')}{' '}
+          {t(invalidEffect ? 'pg.modeling.rejected' : 'pg.modeling.invalid')}{' '}
           {shape.kind === 'box' && cuts.length > 0 && t('pg.modeling.spacing')}
         </div>
       )}

@@ -3,3 +3,6 @@ name = "modeling-core"
 version = "0.1.0"
 edition = "2021"
 publish = false
+
+[dependencies]
+golf_boolmesh = "=0.3.0"

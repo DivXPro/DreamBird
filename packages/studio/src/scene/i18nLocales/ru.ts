@@ -109,6 +109,23 @@ export const camera = {
   'pg.props.animation': 'Анимация',
   'pg.modeling.edgeOn':
     'Плоскость видна с ребра. Измените смещение или поверните вид перед рисованием.',
+  'pg.modeling.vertex': 'Выбрать вершину',
+  'pg.modeling.edge': 'Выбрать ребро',
+  'pg.modeling.translate': 'Переместить выделение',
+  'pg.modeling.split': 'Разделить ребро',
+  'pg.modeling.boolean': 'Булевы операции',
+  'pg.modeling.operand': 'Тело-инструмент',
+  'pg.modeling.union': 'Объединение',
+  'pg.modeling.difference': 'Разность',
+  'pg.modeling.intersection': 'Пересечение',
+  'pg.modeling.stack': 'Модификаторы',
+  'pg.modeling.earlier': 'Вверх',
+  'pg.modeling.later': 'Вниз',
+  'pg.modeling.snap': 'Привязка',
+  'pg.modeling.snapshot':
+    'Используется снимок. Скройте исходное тело-инструмент, чтобы увидеть результат.',
+  'pg.modeling.rejected':
+    'Проверьте, не пуст ли результат, корректны ли тело и выделение и не превышен ли лимит размера.',
   'pg.modeling.plane': 'Рабочая плоскость',
   'pg.modeling.normal': 'Своя нормаль',
   'pg.modeling.pickPlane': 'Выбрать поверхность',

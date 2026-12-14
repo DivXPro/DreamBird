@@ -12,3 +12,10 @@ The Studio package retains its AGPL-3.0-only license. See LICENSE.
 The fullbody-pose-maker notice remains in LICENSE.fullbody-pose-maker.
 Model, animation and pose data retain their original attribution and terms.
 Verify redistribution rights for each asset before publishing this package.
+
+The optional modeling WASM includes unmodified golf_boolmesh 0.3.0
+(Copyright 2025 Saki Komikado, MPL-2.0, see LICENSE.modeling-mpl).
+The covered source is available at
+https://static.crates.io/crates/golf_boolmesh/golf_boolmesh-0.3.0.crate .
+Its dependency glam 0.32.1 is used under MIT, see LICENSE.modeling-glam.
+Redistribute the notices and covered-source access with the WASM.

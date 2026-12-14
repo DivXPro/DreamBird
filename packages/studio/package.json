@@ -57,6 +57,8 @@
     "LICENSE.fullbody-pose-maker",
     "SCENE.md",
     "LICENSE.scene-apache",
+    "LICENSE.modeling-mpl",
+    "LICENSE.modeling-glam",
     "NOTICE.scene.md"
   ],
   "scripts": {

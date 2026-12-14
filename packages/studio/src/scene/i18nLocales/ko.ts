@@ -109,6 +109,23 @@ export const camera = {
   'pg.props.animation': '애니메이션',
   'pg.modeling.edgeOn':
     '평면이 옆으로 보입니다. 오프셋을 조절하거나 시점을 회전한 후 그리세요.',
+  'pg.modeling.vertex': '꼭짓점 선택',
+  'pg.modeling.edge': '모서리 선택',
+  'pg.modeling.translate': '선택 영역 이동',
+  'pg.modeling.split': '모서리 분할',
+  'pg.modeling.boolean': '불리언 연산',
+  'pg.modeling.operand': '도구 솔리드',
+  'pg.modeling.union': '합집합',
+  'pg.modeling.difference': '차집합',
+  'pg.modeling.intersection': '교집합',
+  'pg.modeling.stack': '수정자',
+  'pg.modeling.earlier': '위로',
+  'pg.modeling.later': '아래로',
+  'pg.modeling.snap': '스냅',
+  'pg.modeling.snapshot':
+    '현재 형상의 복사본을 사용합니다. 원본 도구를 숨겨 결과를 확인하세요.',
+  'pg.modeling.rejected':
+    '빈 결과, 잘못된 솔리드, 크기 제한 또는 선택 유효성을 확인하세요.',
   'pg.modeling.plane': '작업 평면',
   'pg.modeling.normal': '사용자 지정 법선',
   'pg.modeling.pickPlane': '표면 선택',

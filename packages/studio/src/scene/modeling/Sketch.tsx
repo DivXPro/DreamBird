@@ -1,3 +1,4 @@
+import {snapTargets, snapGeometry} from './snap'
 import React, {useLayoutEffect, useRef, useState} from 'react'
 import {createPortal} from 'react-dom'
 import {useT} from '@dreamerbird/studio/i18n'
@@ -99,6 +100,15 @@ export function Sketch({
       : validPlane
         ? workplane(n.clone().normalize().multiplyScalar(Number(offset)), n)
         : undefined
+  const [magnet, setMagnet] = useState(true)
+  const [snapped, setSnapped] = useState<GroundPoint>()
+  const targets = React.useMemo(
+    () =>
+      inScene && magnet && frame && surfaces
+        ? snapTargets(frame, surfaces())
+        : [],
+    [inScene, magnet, mode, picked, offset, normal, surfaces],
+  )
   const [bounds, setBounds] = useState<DOMRect>()
   useLayoutEffect(() => {
     if (!inScene || !canvas) return
@@ -148,7 +158,12 @@ export function Sketch({
       e.shiftKey ? Math.round(n * 100) / 100 : Math.round(n * 4) / 4
     if (projection) {
       const hit = projection.locate(p.x, p.y)
-      return hit && {x: snap(hit.x), z: snap(hit.z)}
+      const found =
+        hit && !e.altKey && targets.length
+          ? snapGeometry(targets, hit, projection.project)
+          : undefined
+      setSnapped(found)
+      return found ?? (hit && {x: snap(hit.x), z: snap(hit.z)})
     }
     return {x: snap((p.x - 300) / scale), z: snap((p.y - 180) / scale)}
   }
@@ -183,9 +198,8 @@ export function Sketch({
         : {solid: draft, origin: undefined}
       if (initial && placed.solid.shape.kind === 'profile')
         placed.solid.shape = {
+          ...initial.shape,
           ...placed.solid.shape,
-          offset: initial.shape.offset,
-          bevel: initial.shape.bevel,
         }
       if (await submit(placed.solid, placed.origin)) close()
       else setError(t('pg.modeling.invalid'))
@@ -295,6 +309,17 @@ export function Sketch({
         </header>
         {projection && (
           <div className="cs-plane">
+            <button
+              type="button"
+              className="cs-ui-button"
+              aria-pressed={magnet}
+              onClick={() => {
+                setMagnet(!magnet)
+                setSnapped(undefined)
+              }}
+            >
+              {t('pg.modeling.snap')}
+            </button>
             <select
               className="cs-ui-input"
               disabled={busy || points.length > 0}
@@ -525,6 +550,17 @@ export function Sketch({
             </g>
           )}
           <polygon points={coords(base)} />
+          {projection && hover && snapped && (
+            <circle
+              data-snap="geometry"
+              pointerEvents="none"
+              cx={project(snapped).x}
+              cy={project(snapped).y}
+              r={8}
+              fill="none"
+              stroke="#ffbc59"
+            />
+          )}
           {projection && hover && (
             <circle
               pointerEvents="none"

@@ -2,6 +2,7 @@
 //! Split corners at hard edges only when producing the render packet.
 pub mod bevel;
 pub mod solid;
+pub mod topology;
 #[repr(C)]
 #[derive(Debug, PartialEq)]
 pub struct BoxMesh {

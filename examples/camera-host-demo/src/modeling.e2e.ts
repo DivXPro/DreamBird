@@ -492,6 +492,12 @@ test('pick an existing wall as a work plane and persist the normal as object rot
   await plane.selectOption('pick')
   await page.mouse.click(555, 385)
   await expect(action(page, 'Pick surface')).toBeVisible()
+  await page.mouse.move(720, 155)
+  await expect(page.locator('[data-snap=geometry]')).toHaveCount(1)
+  await page.keyboard.down('Alt')
+  await page.mouse.move(721, 155)
+  await expect(page.locator('[data-snap=geometry]')).toHaveCount(0)
+  await page.keyboard.up('Alt')
   await page.mouse.click(517, 310)
   await page.mouse.click(625, 478)
   await page.locator('.cs-sketch input[type=number]').last().fill('0.35')
@@ -513,4 +519,67 @@ test('pick an existing wall as a work plane and persist the normal as object rot
         ).length,
     )
     .toBe(1)
+})
+
+test('split a picked edge, displace a welded vertex and restore the stack', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  await action(page, 'Draw footprint').click()
+  await draw(page, [
+    [-2, 0],
+    [2, 0.25],
+  ])
+  await action(page, 'Extrude').click()
+  await expect(width(page)).toHaveValue('4 m')
+  await action(page, 'Select edge').click()
+  await page.mouse.click(720, 395)
+  await action(page, 'Split edge').click()
+  const first = page.locator('[data-modifier="op1"]')
+  await expect(first).toHaveCount(1)
+  await action(page, 'Select vertex').click()
+  await page.mouse.click(720, 395)
+  await page.getByLabel('ΔZ').fill('0.1')
+  await action(page, 'Move selection').click()
+  const second = page.locator('[data-modifier="op2"]')
+  await expect(second.getByRole('checkbox')).toBeEnabled()
+  const state = await saved(page)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect(second).toHaveCount(0)
+  await expect(first.getByRole('checkbox')).toBeEnabled()
+  await page.evaluate(() => window.takeoverHost.api.history.redo())
+  await expect(second).toHaveCount(1)
+  await page.evaluate(
+    (data) => sessionStorage.setItem('takeover-modeling', data),
+    state,
+  )
+  await open(page)
+  await select(page)
+  await expect(second.getByRole('checkbox')).toBeEnabled()
+  await second.getByRole('checkbox').uncheck()
+  await expect(second.getByRole('checkbox')).not.toBeChecked()
+  await second.getByRole('button', {name: /Remove/}).click()
+  await expect(second).toHaveCount(0)
+  await expect(first).toHaveCount(1)
+})
+test('combine two native solids and undo a snapshot boolean', async ({
+  page,
+}) => {
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  await add(page).click()
+  await page.locator('summary').filter({hasText: 'Boolean'}).click()
+  const tools = page.getByRole('combobox', {name: 'Tool solid'})
+  await expect(tools.locator('option')).toHaveCount(2)
+  await tools.selectOption({index: 1})
+  await page.getByRole('combobox', {name: 'Boolean'}).selectOption('union')
+  await action(page, 'Apply').click()
+  const op = page.locator('[data-modifier="op1"]')
+  await expect(op).toContainText('Union')
+  await expect(op.getByRole('checkbox')).toBeEnabled()
+  expect(await saved(page)).toContain('triangles')
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect(op).toHaveCount(0)
 })

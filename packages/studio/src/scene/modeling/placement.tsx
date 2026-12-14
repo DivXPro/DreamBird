@@ -1,3 +1,4 @@
+import {registerBody, operands} from './topology'
 import {faceSelection, type FaceSelection} from './selection'
 import {useThree} from '@react-three/fiber'
 import {registerSolid} from './output'
@@ -93,7 +94,13 @@ export function useSolidBinding(
     const unsubscribe = controller.subscribe(updateMarker)
     const removeCheck = registerSolid(scene, controller.isExact)
     initial.current = undefined
+    const removeBody = registerBody(scene, {
+      mesh,
+      key: obj.address.objectKey,
+      ready: controller.isExact,
+    })
     const viewport = {
+      operands: () => operands(scene, mesh),
       canvas: get().gl.domElement,
       mesh,
       camera: () => get().camera,
@@ -116,6 +123,7 @@ export function useSolidBinding(
     return () => {
       picker.current = undefined
       faces.stop()
+      removeBody()
       removeCheck()
       unsubscribe()
       removeMarker?.()
