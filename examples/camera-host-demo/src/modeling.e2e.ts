@@ -875,7 +875,7 @@ test('sweep and loft consume the footprint before array and topology steps', asy
   await expect(op.getByRole('checkbox')).toBeEnabled()
   await startModifier(page, 'loft')
   await expect(page.getByRole('alert')).toContainText(
-    'Sweep and loft must be first',
+    'Footprint generators must be first',
   )
   await expect(action(page, 'Add modifier')).toBeDisabled()
   await action(page, 'Cancel').click()
@@ -1002,4 +1002,82 @@ test('viewport modifier edits survive reopening mirror, radius and path paramete
     await action(page, 'Remove ' + label + ' #1').click()
     await expect(page.locator('[data-modifier=op1]')).toHaveCount(0)
   }
+})
+
+test('curved sweeps edit controls in the viewport and reject a collinear arc without a history entry', async ({
+  page,
+}) => {
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  await startModifier(page, 'bezierSweep')
+  const count = page.locator('input[name=segments]')
+  await count.fill('65')
+  await expect(action(page, 'Add modifier')).toBeDisabled()
+  await count.fill('24')
+  await action(page, 'Add modifier').click()
+  await action(page, 'Drag in viewport Bézier sweep #1').click()
+  await expect(
+    page.getByRole('combobox', {name: 'Local path (m)'}).locator('option'),
+  ).toHaveCount(3)
+  await pullModifier(page, 25)
+  await action(page, 'Edit parameters Bézier sweep #1').click()
+  await expect(count).toHaveValue('24')
+  await expect(page.locator('input[name=X0]')).not.toHaveValue('0')
+  await action(page, 'Cancel').click()
+  await action(page, 'Remove Bézier sweep #1').click()
+  await expect(page.locator('[data-modifier=op1]')).toHaveCount(0)
+  await startModifier(page, 'arcSweep')
+  await action(page, 'Add modifier').click()
+  const edit = action(page, 'Edit parameters Arc sweep #1')
+  await expect(edit).toBeEnabled()
+  const before = await saved(page)
+  await edit.click()
+  await page.locator('input[name=X0]').fill('1')
+  await page.locator('input[name=Y0]').fill('1')
+  await action(page, 'Update modifier').click()
+  await expect(page.getByRole('alert')).toContainText('Check modifier #1')
+  expect(await saved(page)).toEqual(before)
+  await page.locator('input[name=Y0]').fill('1.5')
+  await action(page, 'Update modifier').click()
+  await expect(count).toHaveCount(0)
+  await expect(edit).toBeEnabled()
+  await expect.poll(() => saved(page)).not.toEqual(before)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(before)
+})
+
+test('a revolved profile supports an axis contact, partial turn, radius drag and reload', async ({
+  page,
+}) => {
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  await startModifier(page, 'revolve')
+  const radius = page.locator('input[name=radius]')
+  const angle = page.locator('input[name=angle]')
+  await radius.fill('0.4')
+  await expect(action(page, 'Add modifier')).toBeDisabled()
+  await radius.fill('0.5')
+  await action(page, 'Add modifier').click()
+  const edit = action(page, 'Edit parameters Revolve #1')
+  await edit.click()
+  await angle.fill('361')
+  await expect(action(page, 'Update modifier')).toBeDisabled()
+  await angle.fill('225')
+  await action(page, 'Update modifier').click()
+  await expect(angle).toHaveCount(0)
+  await action(page, 'Drag in viewport Revolve #1').click()
+  await pullModifier(page, 35)
+  await page.evaluate(
+    (data) => sessionStorage.setItem('takeover-modeling', data),
+    await saved(page),
+  )
+  await open(page)
+  await select(page)
+  await edit.click()
+  await expect(angle).toHaveValue('225')
+  await expect(radius).toBeVisible()
+  expect(Number(await radius.inputValue())).toBeGreaterThan(0.5)
+  await expect(page.locator('input[name=segments]')).toHaveValue('32')
 })

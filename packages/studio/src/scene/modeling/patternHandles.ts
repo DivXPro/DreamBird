@@ -123,7 +123,9 @@ export function patternGuides(solid: Solid, step: PatternStep, axis: Axis) {
       })
       break
     }
-    case 'sweep': {
+    case 'sweep':
+    case 'bezierSweep':
+    case 'arcSweep': {
       const path = [origin]
       for (let i = 0; i < step.path.length; i += 3) {
         const point = new Vector3().fromArray(step.path, i)
@@ -139,7 +141,83 @@ export function patternGuides(solid: Solid, step: PatternStep, axis: Axis) {
           }),
         })
       }
-      guides.push(path)
+      if (step.kind === 'bezierSweep' && path.length === 4) {
+        const [a, b, c, d] = path
+        guides.push(
+          Array.from({length: 65}, (_, i) => {
+            const t = i / 64,
+              u = 1 - t
+            return a
+              .clone()
+              .multiplyScalar(u ** 3)
+              .addScaledVector(b, 3 * u * u * t)
+              .addScaledVector(c, 3 * u * t * t)
+              .addScaledVector(d, t ** 3)
+          }),
+          path,
+        )
+      } else if (step.kind === 'arcSweep' && path.length === 3) {
+        const [, mid, end] = path
+        const normal = mid.clone().cross(end)
+        const n2 = normal.lengthSq()
+        if (n2 <= 1e-18 * mid.lengthSq() * end.lengthSq()) {
+          guides.push(path)
+        } else {
+          const center = end
+            .clone()
+            .cross(normal)
+            .multiplyScalar(mid.lengthSq())
+            .add(normal.clone().cross(mid).multiplyScalar(end.lengthSq()))
+            .multiplyScalar(1 / (2 * n2))
+          // Twice the exterior angle at the through point also covers major arcs.
+          const sweep =
+            2 * Math.atan2(Math.sqrt(n2), mid.dot(end.clone().sub(mid)))
+          const forward = normal.normalize().cross(center).negate()
+          guides.push(
+            Array.from({length: 65}, (_, i) => {
+              const theta = (sweep * i) / 64
+              return center
+                .clone()
+                .multiplyScalar(2 * Math.sin(theta / 2) ** 2)
+                .addScaledVector(forward, Math.sin(theta))
+            }),
+            path,
+          )
+        }
+      } else guides.push(path)
+      break
+    }
+    case 'revolve': {
+      const point = new Vector3(step.radius, 0, 0)
+      const profile = profileXZ(solid.shape, solid.size)
+      guides.push([origin, point])
+      const at = (i: number, j: number) => {
+        const r = step.radius + profile[i]
+        const theta = (((step.angle * Math.PI) / 180) * j) / step.segments
+        return new Vector3(
+          r * Math.cos(theta),
+          profile[i + 1],
+          -r * Math.sin(theta),
+        )
+      }
+      // Bound SVG work for dense sketches, while keeping both profile outlines exact.
+      const stride = 2 * Math.ceil(profile.length / 64)
+      for (let i = 0; i < profile.length; i += stride) {
+        guides.push(Array.from({length: step.segments + 1}, (_, j) => at(i, j)))
+      }
+      for (const j of step.angle === 360 ? [0] : [0, step.segments]) {
+        guides.push(
+          Array.from({length: profile.length / 2 + 1}, (_, i) =>
+            at((2 * i) % profile.length, j),
+          ),
+        )
+      }
+      handles.push({
+        point,
+        direction: unit.X,
+        value: step.radius,
+        change: (radius) => ({...step, radius}),
+      })
       break
     }
     case 'loft': {

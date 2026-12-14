@@ -125,6 +125,28 @@ const operations = {
   sweep: measure(initialSize, (i) =>
     appendEffect(box, {kind: 'sweep', path: [0, 1, 0, 2 + i * 0.001, 1, 0]}),
   ),
+  bezierSweep: measure(initialSize, (i) =>
+    appendEffect(box, {
+      kind: 'bezierSweep',
+      segments: 32,
+      path: [0, 2, 0, 2, 2, 0, 2, 4, i * 0.001],
+    }),
+  ),
+  arcSweep: measure(initialSize, (i) =>
+    appendEffect(box, {
+      kind: 'arcSweep',
+      segments: 32,
+      path: [2 - Math.SQRT2, Math.SQRT2, 0, 2 + i * 0.001, 2, 0],
+    }),
+  ),
+  revolve: measure(initialSize, (i) =>
+    appendEffect(box, {
+      kind: 'revolve',
+      radius: 1 + i * 0.001,
+      segments: 32,
+      angle: 360,
+    }),
+  ),
   loft: measure(initialSize, (i) =>
     appendEffect(box, {
       kind: 'loft',

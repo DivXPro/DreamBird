@@ -1,4 +1,4 @@
-import {bindKernel, InvalidGeometry} from './kernel'
+import {bindKernel, InvalidGeometry, modelingProtocol} from './kernel'
 import type {Dimensions, Shape} from './document'
 
 let evaluate: ReturnType<typeof bindKernel> | undefined
@@ -13,7 +13,8 @@ self.onmessage = async ({
 }>) => {
   const {id, protocol, url, size} = data
   try {
-    if (protocol !== 8) throw new Error('Unsupported modeling protocol')
+    if (protocol !== modelingProtocol)
+      throw new Error('Unsupported modeling protocol')
     if (!evaluate) {
       const response = await fetch(url)
       if (!response.ok) throw new Error('Cannot load modeling kernel')

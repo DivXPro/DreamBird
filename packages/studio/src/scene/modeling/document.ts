@@ -13,12 +13,18 @@ export type Opening = {
 export type Offset = {x: number; y: number; z: number}
 export const booleanOps = ['union', 'difference', 'intersection'] as const
 export type BooleanOp = (typeof booleanOps)[number]
+const generatorKinds = [
+  'sweep',
+  'bezierSweep',
+  'arcSweep',
+  'loft',
+  'revolve',
+] as const
 export const patternKinds = [
   'mirror',
   'linearArray',
   'radialArray',
-  'sweep',
-  'loft',
+  ...generatorKinds,
 ] as const
 export type Axis = 'X' | 'Y' | 'Z'
 export type Level = {
@@ -40,6 +46,9 @@ export type Pattern =
       step: number
     }
   | {kind: 'sweep'; path: number[]}
+  | {kind: 'bezierSweep'; path: number[]; segments: number}
+  | {kind: 'arcSweep'; path: number[]; segments: number}
+  | {kind: 'revolve'; radius: number; angle: number; segments: number}
   | {kind: 'loft'; levels: Level[]}
 type Switch = {id: string; enabled: boolean}
 export type Effect = Switch &
@@ -160,10 +169,11 @@ export function profileXZ(shape: Shape, size: Dimensions) {
     z = size.depth / 2
   return [-x, -z, x, -z, x, z, -x, z]
 }
+function isGenerator(effect: Effect) {
+  return generatorKinds.some((kind) => kind === effect.kind)
+}
 export function generator(shape: Shape) {
-  return shape.effects?.find(
-    (e) => e.enabled && (e.kind === 'sweep' || e.kind === 'loft'),
-  )
+  return shape.effects?.find((e) => e.enabled && isGenerator(e))
 }
 // Section generators consume the unmodified footprint. All later steps
 // consume the previous mesh. Resolve geometric dependencies in the worker.
@@ -176,8 +186,7 @@ export function stackConflict(shape: Shape) {
   )
     return gen.id
   const active = shape.effects!.filter((e) => e.enabled)
-  return active.slice(1).find((e) => e.kind === 'sweep' || e.kind === 'loft')
-    ?.id
+  return active.slice(1).find(isGenerator)?.id
 }
 export function validEffect(effect: Effect) {
   const coords = (v: number[]) =>
@@ -207,6 +216,8 @@ export function validEffect(effect: Effect) {
   }
   const metric = (v: number) => Number.isFinite(v) && Math.abs(v) <= 10000
   const axis = (v: Axis) => ['X', 'Y', 'Z'].includes(v)
+  const segments = (n: number, max: number) =>
+    Number.isInteger(n) && n >= 3 && n <= max
   const count = (n: number) => Number.isInteger(n) && n >= 2 && n <= 128
   switch (effect.kind) {
     case 'mirror':
@@ -233,6 +244,25 @@ export function validEffect(effect: Effect) {
         Number.isFinite(effect.step) &&
         Math.abs(effect.step) >= 0.001 &&
         Math.abs(effect.step) * (effect.count - 1) < 360
+      )
+    case 'bezierSweep':
+    case 'arcSweep':
+      return (
+        keys === 5 &&
+        segments(effect.segments, 64) &&
+        Array.isArray(effect.path) &&
+        effect.path.length === (effect.kind === 'bezierSweep' ? 9 : 6) &&
+        effect.path.every(metric)
+      )
+    case 'revolve':
+      return (
+        keys === 6 &&
+        segments(effect.segments, 128) &&
+        metric(effect.radius) &&
+        effect.radius >= 0 &&
+        Number.isFinite(effect.angle) &&
+        effect.angle > 0 &&
+        effect.angle <= 360
       )
     case 'sweep':
       return (

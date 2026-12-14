@@ -14,6 +14,8 @@ import {
   type Shape,
   type Offset,
 } from './document'
+// Worker messages and WASM opcodes are versioned together.
+export const modelingProtocol = 9
 export const patchStart = 65536
 export const bevelStart = 8192
 export const profileSideStart = 512
@@ -184,17 +186,33 @@ function applyEffect(
       ]
       break
     case 'sweep':
-    case 'loft': {
+    case 'loft':
+    case 'bezierSweep':
+    case 'arcSweep':
+    case 'revolve': {
+      op = {sweep: 14, loft: 15, bezierSweep: 16, arcSweep: 17, revolve: 18}[
+        effect.kind
+      ]
       const base = profileXZ(shape, size)
       const n = base.length / 2
-      const rings =
-        effect.kind === 'loft' ? effect.levels.length : effect.path.length / 3
-      if (2 * n * (rings + 1) - 4 > 16384) throw new InvalidGeometry()
-      const data = [n, 0, 0]
+      const segments = 'segments' in effect ? effect.segments : 0
+      // Revolves may collapse axis vertices and omit caps. Their exact
+      // triangle budget is checked in the kernel after inspecting the profile.
+      if (effect.kind !== 'revolve') {
+        const spans =
+          effect.kind === 'loft'
+            ? effect.levels.length
+            : effect.kind === 'sweep'
+              ? effect.path.length / 3
+              : segments
+        if (2 * n * (spans + 1) - 4 > 16384) throw new InvalidGeometry()
+      }
+      const data = [n, segments, effect.kind === 'revolve' ? effect.angle : 0]
+      if (effect.kind === 'revolve') data.push(effect.radius, 0, 0)
       for (let i = 0; i < base.length; i += 2)
         data.push(base[i], 0, base[i + 1])
-      if (effect.kind === 'sweep') data.push(...effect.path)
-      else
+      if ('path' in effect) data.push(...effect.path)
+      if (effect.kind === 'loft')
         for (const level of effect.levels) {
           const points = level.points ?? base
           if (points.length !== base.length) throw new InvalidGeometry()
@@ -213,7 +231,7 @@ function applyEffect(
       )
         throw new InvalidGeometry()
       new Float64Array(api.memory.buffer, ptr, data.length).set(data)
-      return api.modify(effect.kind === 'sweep' ? 14 : 15, 0) >>> 0
+      return api.modify(op, 0) >>> 0
     }
     case 'boolean':
       op = booleanOps.indexOf(effect.operation)
@@ -319,7 +337,8 @@ export function bindKernel(
 ) {
   const prefix: Checkpoint[] = []
   const api = instance.exports as unknown as Exports
-  if (api.abi_version() !== 8) throw new Error('Unsupported modeling ABI')
+  if (api.abi_version() !== modelingProtocol)
+    throw new Error('Unsupported modeling ABI')
   return (size: Dimensions, shape: Shape = box): Packet => {
     if (!validSize(size)) throw new InvalidGeometry()
     const read = (ptr: number, modified: boolean): Packet => {

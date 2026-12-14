@@ -1,4 +1,4 @@
-import {InvalidGeometry} from './kernel'
+import {InvalidGeometry, modelingProtocol} from './kernel'
 import {box, type Dimensions, type Shape} from './document'
 import type {Packet} from './kernel'
 
@@ -92,7 +92,7 @@ export class ModelingRuntime {
             data?.id !== this.active.id
           )
             return
-          if (data.protocol === 8 && data.invalid) {
+          if (data.protocol === modelingProtocol && data.invalid) {
             clearTimeout(this.timer)
             this.active.reject(
               new InvalidGeometry(data.crossing, data.effectId),
@@ -101,7 +101,7 @@ export class ModelingRuntime {
             this.pump()
             return
           }
-          if (data.protocol !== 8 || !data.mesh) {
+          if (data.protocol !== modelingProtocol || !data.mesh) {
             this.dispose(new Error(data.error || 'Invalid modeling reply'))
             return
           }
@@ -123,7 +123,7 @@ export class ModelingRuntime {
       )
       this.worker.postMessage({
         id: job.id,
-        protocol: 8,
+        protocol: modelingProtocol,
         shape: job.shape,
         url,
         size: job.size,

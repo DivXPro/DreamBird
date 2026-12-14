@@ -880,3 +880,109 @@ test('sweep supports a downward first leg and a second turn out of plane', () =>
     volume(solve(initialSize, modifyStack(wall, 'opening01', 'toggle'))),
   ).toBeCloseTo(2)
 })
+
+test('cubic and circular paths serialize only their controls and remain editable through downstream steps', () => {
+  const cubic = {
+    kind: 'bezierSweep',
+    path: [0, 2, 0, 2, 2, 0, 2, 4, 0],
+    segments: 32,
+  } as const
+  const curve = appendEffect(box, {...cubic, path: [...cubic.path]})
+  const restored = decode(encode(curve))!
+  expect(restored).toEqual(curve)
+  const packet = solve(initialSize, restored)
+  expect(packet.indices.length / 3).toBe(4 + 8 * 32)
+  expect(volume(packet)).toBeCloseTo(4.622, 1)
+  const straight = appendEffect(box, {
+    ...cubic,
+    path: [0, 1, 0, 0, 2, 0, 0, 3, 0],
+  })
+  expect(volume(solve(initialSize, straight))).toBeCloseTo(3, 5)
+  const arc = appendEffect(box, {
+    kind: 'arcSweep',
+    path: [2 - Math.SQRT2, Math.SQRT2, 0, 2, 2, 0],
+    segments: 16,
+  })
+  const expected = 32 * Math.sin(Math.PI / 32)
+  expect(volume(solve(initialSize, decode(encode(arc))!))).toBeCloseTo(
+    expected,
+    5,
+  )
+  const paired = appendEffect(arc, {
+    kind: 'linearArray',
+    axis: 'Z',
+    spacing: 2,
+    count: 2,
+  })
+  expect(volume(solve(initialSize, paired))).toBeCloseTo(2 * expected, 5)
+  expect(() => solve(initialSize, modifyStack(paired, 'op1', 1))).toThrow(
+    expect.objectContaining({effectId: 'op1'}),
+  )
+  expect(
+    volume(solve(initialSize, modifyStack(paired, 'op1', 'toggle'))),
+  ).toBeCloseTo(2)
+})
+
+test('revolve welds the closing seam, caps partial turns and resolves on-axis picks', () => {
+  const spin = {kind: 'revolve', radius: 1, segments: 32, angle: 360} as const
+  const ring = appendEffect(box, spin)
+  expect(decode(encode(ring))).toEqual(ring)
+  const mesh = solve(initialSize, ring)
+  expect(volume(mesh)).toBeCloseTo(32 * Math.sin(Math.PI / 16), 5)
+  expect(new Set(mesh.triangleToFace).size).toBe(66)
+  const half = appendEffect(box, {...spin, angle: 180, segments: 16})
+  expect(volume(solve(initialSize, half))).toBeCloseTo(volume(mesh) / 2, 5)
+  const cylinder = appendEffect(box, {...spin, radius: 0.5})
+  expect(volume(solve(initialSize, cylinder))).toBeCloseTo(volume(mesh) / 2, 5)
+  const cone = profile(
+    [
+      [0, 0],
+      [1, 0],
+      [0, 1],
+    ].map(([x, z], i) => ({id: 'p' + i, x, z})),
+    1,
+  )
+  const coneMesh = solve(
+    cone.size,
+    appendEffect(cone.shape, {...spin, radius: 0}),
+  )
+  expect(volume(coneMesh)).toBeCloseTo(volume(mesh) / 6, 5)
+  expect(new Set(coneMesh.triangleToFace).size).toBe(33)
+  expect(() =>
+    solve(initialSize, appendEffect(box, {...spin, radius: 0.4})),
+  ).toThrow(expect.objectContaining({effectId: 'op1'}))
+})
+
+test('reject malformed curve and spin inputs without poisoning later evaluations', () => {
+  const arc = {
+    kind: 'arcSweep' as const,
+    segments: 16,
+    path: [1, 1, 0, 2, 2, 0],
+  }
+  const spin = {kind: 'revolve' as const, segments: 32, radius: 1, angle: 360}
+  for (const invalid of [
+    {...arc, path: [1, 0, 0]},
+    {...arc, segments: 65},
+    {...arc, kind: 'bezierSweep' as const},
+    {...spin, angle: 0},
+    {...spin, radius: -1},
+    {...spin, angle: 361},
+    {...spin, segments: 2},
+    {...spin, segments: 4.5},
+    {...spin, segments: 129},
+  ]) {
+    expect(decode(encode(appendEffect(box, invalid)))).toBeUndefined()
+  }
+  for (const invalid of [
+    arc,
+    {...arc, kind: 'bezierSweep' as const, path: [0, 0, 0, 0, 1, 0, 2, 2, 0]},
+  ]) {
+    expect(() => solve(initialSize, appendEffect(box, invalid))).toThrow(
+      expect.objectContaining({effectId: 'op1'}),
+    )
+  }
+  expect(() =>
+    solve(initialSize, appendEffect({...box, bevel: 0.05}, spin)),
+  ).toThrow(InvalidGeometry)
+  expect(volume(solve(initialSize))).toBeCloseTo(1)
+})

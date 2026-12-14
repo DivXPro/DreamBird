@@ -369,7 +369,10 @@ export function DirectEdit({
         <div className="cs-sketch-tools">
           {modifier && model && active ? (
             <>
-              {(modifier.kind === 'loft' || modifier.kind === 'sweep') && (
+              {(modifier.kind === 'loft' ||
+                modifier.kind === 'sweep' ||
+                modifier.kind === 'bezierSweep' ||
+                modifier.kind === 'arcSweep') && (
                 <>
                   <select
                     className="cs-ui-input"
@@ -407,7 +410,8 @@ export function DirectEdit({
                   ? t('pg.modeling.offset')
                   : modifier.kind === 'linearArray'
                     ? t('pg.modeling.interval')
-                    : modifier.kind === 'radialArray'
+                    : modifier.kind === 'radialArray' ||
+                        modifier.kind === 'revolve'
                       ? t('pg.modeling.radius')
                       : axis}{' '}
                 {Number(active.value.toFixed(4))} m

@@ -47,6 +47,20 @@ function defaults(kind: Pattern['kind'], size: Dimensions): Pattern {
         kind,
         path: [0, Math.max(h, radius), 0, 2 * radius, Math.max(h, radius), 0],
       }
+    case 'bezierSweep':
+      return {
+        kind,
+        path: [0, 2, 0, 2, 2, 0, 2, 4, 0].map((v) => v * radius),
+        segments: 16,
+      }
+    case 'arcSweep':
+      return {
+        kind,
+        path: [2 - Math.SQRT2, Math.SQRT2, 0, 2, 2, 0].map((v) => v * radius),
+        segments: 16,
+      }
+    case 'revolve':
+      return {kind, radius: w, angle: 360, segments: 32}
     case 'loft':
       return {kind, levels: [{x: 0, y: h, z: 0, sx: 0.6, sz: 0.6}]}
   }
@@ -88,6 +102,8 @@ export function ModifierEditor({
     change: (n: number) => void,
     unit = 'm',
     step = 0.01,
+    min?: number,
+    max?: number,
   ) => (
     <label
       key={key}
@@ -99,6 +115,8 @@ export function ModifierEditor({
         style={input}
         type="number"
         step={step}
+        min={min}
+        max={max}
         value={Number.isFinite(v) ? v : ''}
         onChange={(e) => change(e.currentTarget.valueAsNumber)}
       />
@@ -131,6 +149,13 @@ export function ModifierEditor({
       ),
     )
   const section = profileXZ(shape, size)
+  const minimumRadius =
+    draft.kind === 'revolve'
+      ? section.reduce(
+          (min, v, i) => (i % 2 === 0 ? Math.max(min, -v) : min),
+          0,
+        )
+      : 0
   return (
     <fieldset
       disabled={disabled}
@@ -262,6 +287,64 @@ export function ModifierEditor({
           )}
         </>
       )}
+      {(draft.kind === 'bezierSweep' || draft.kind === 'arcSweep') && (
+        <>
+          <div style={line}>{label('pathPoints')} · (0, 0, 0)</div>
+          {Array.from({length: draft.path.length / 3}, (_, i) => (
+            <div key={i}>
+              <div>
+                {i === draft.path.length / 3 - 1
+                  ? label('endPoint')
+                  : draft.kind === 'arcSweep'
+                    ? label('viaPoint')
+                    : label('controlPoint') + ' ' + (i + 1)}
+              </div>
+              <div style={line}>
+                {triple(draft.path, i * 3, (path) => set({...draft, path}))}
+              </div>
+            </div>
+          ))}
+        </>
+      )}
+      {draft.kind === 'revolve' && (
+        <>
+          <div style={line}>
+            {label('revolveHint')} {minimumRadius} m
+          </div>
+          {num(
+            'radius',
+            label('radius'),
+            draft.radius,
+            (radius) => set({...draft, radius}),
+            'm',
+            0.01,
+            minimumRadius,
+          )}
+          {num(
+            'angle',
+            label('angle'),
+            draft.angle,
+            (angle) => set({...draft, angle}),
+            '°',
+            1,
+            0.01,
+            360,
+          )}
+        </>
+      )}
+      {(draft.kind === 'bezierSweep' ||
+        draft.kind === 'arcSweep' ||
+        draft.kind === 'revolve') &&
+        num(
+          'segments',
+          label('segments'),
+          draft.segments,
+          (segments) => set({...draft, segments}),
+          '',
+          1,
+          3,
+          draft.kind === 'revolve' ? 128 : 64,
+        )}
       {draft.kind === 'loft' && (
         <>
           {draft.levels.map((l, i) => {
@@ -403,7 +486,12 @@ export function ModifierEditor({
       <div style={line}>
         <Button
           type="button"
-          disabled={disabled || !!conflict || !validEffect(draft)}
+          disabled={
+            disabled ||
+            !!conflict ||
+            !validEffect(draft) ||
+            (draft.kind === 'revolve' && draft.radius < minimumRadius)
+          }
           onClick={async () => {
             if (await save(next)) close()
           }}

@@ -3,6 +3,7 @@
 mod features;
 mod patterns;
 mod regions;
+mod revolve;
 mod sections;
 use crate::solid::Mesh;
 use golf_boolmesh::{prelude::*, Vec3};
@@ -102,8 +103,13 @@ fn render(m: Manifold) -> Option<Mesh> {
 /// vertices (last vector is the delta). 4 = bisect both halves of a crease.
 /// 5 = inset/extrude, 6 = bevel one edge. Each edit receives one face ID per input triangle.
 /// 7 = bevel edges, 8 = loop cut, 9 = weld, 10 = bridge.
+/// 11–13 repeat a mesh. 14–18 generate from a footprint without a mesh:
+/// polyline sweep, loft, cubic sweep, circular sweep and revolve.
 pub fn modify(a: &mut [V], b: &mut [V], op: u32) -> Option<Mesh> {
-    if matches!(op, 14 | 15) && a.is_empty() {
+    if op == 18 && a.is_empty() {
+        return revolve::generate(b);
+    }
+    if matches!(op, 14..=17) && a.is_empty() {
         return sections::generate(b, op);
     }
     let m = manifold(a)?;

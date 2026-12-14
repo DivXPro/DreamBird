@@ -1,4 +1,5 @@
-//! Open polyline sweep and straight-sided loft with matching section vertices.
+//! Open path sweep and straight-sided loft with matching section vertices.
+mod curves;
 use super::{manifold, point, render, Mesh, Vec3, MAX_TRIANGLES, V};
 use crate::solid::{triangulate, Point, GAP};
 
@@ -17,6 +18,16 @@ fn transport(v: Vec3, from: Vec3, to: Vec3) -> Vec3 {
     v + cross.cross(v) + cross.cross(cross.cross(v)) / (1. + from.dot(to))
 }
 
+fn initial_frame(tangent: Vec3) -> (Vec3, Vec3) {
+    // Deterministic initial roll even for a downward first leg.
+    let sign = if tangent.y < -1. + 1e-10 { -1. } else { 1. };
+    let from = Vec3::Y * sign;
+    (
+        transport(Vec3::X, from, tangent),
+        transport(Vec3::Z * sign, from, tangent),
+    )
+}
+
 fn sweep(base: &[V], path: &[V]) -> Option<Vec<Vec<Vec3>>> {
     let mut rings = Vec::new();
     let mut origin = Vec3::ZERO;
@@ -29,13 +40,7 @@ fn sweep(base: &[V], path: &[V]) -> Option<Vec<Vec<Vec3>>> {
         }
         let next = leg.normalize();
         if i == 0 {
-            if next.dot(last) < -1. + 1e-10 {
-                // Deterministic initial roll even for a downward first leg.
-                last = -Vec3::Y;
-                z = -Vec3::Z;
-            }
-            x = transport(x, last, next);
-            z = transport(z, last, next);
+            (x, z) = initial_frame(next);
             last = next;
         }
         let bisector = last + next;
@@ -92,7 +97,7 @@ fn sweep(base: &[V], path: &[V]) -> Option<Vec<Vec<Vec3>>> {
 }
 
 pub(super) fn generate(data: &[V], op: u32) -> Option<Mesh> {
-    let (&[n, _, _], data) = data.split_first()?;
+    let (&[n, segments, _], data) = data.split_first()?;
     if n.fract() != 0.
         || !(3.0..=4096.).contains(&n)
         || data
@@ -107,7 +112,12 @@ pub(super) fn generate(data: &[V], op: u32) -> Option<Mesh> {
     if base.iter().any(|p| p[1] != 0.) {
         return None;
     }
-    let spans = if op == 14 { rest.len() } else { rest.len() / n };
+    let spans = match op {
+        14 => rest.len(),
+        15 => rest.len() / n,
+        16 | 17 if segments.fract() == 0. && (3.0..=64.).contains(&segments) => segments as usize,
+        _ => return None,
+    };
     if !(1..=64).contains(&spans) || 2 * (n - 2) + 2 * n * spans > MAX_TRIANGLES {
         return None;
     }
@@ -115,6 +125,8 @@ pub(super) fn generate(data: &[V], op: u32) -> Option<Mesh> {
     let mut top = bottom.clone();
     let rings = if op == 14 {
         sweep(base, rest)?
+    } else if matches!(op, 16 | 17) {
+        curves::sweep(base, rest, op, spans)?
     } else {
         if !rest.len().is_multiple_of(n) {
             return None;
@@ -187,6 +199,76 @@ mod tests {
         data[6] = [0.1, 2., 0.];
         assert!(generate(&data, 14).is_none());
     }
+    const CUBIC: [V; 3] = [[0., 2., 0.], [2., 2., 0.], [2., 4., 0.]];
+    const ARC: [V; 2] = [
+        [2. - std::f64::consts::SQRT_2, std::f64::consts::SQRT_2, 0.],
+        [2., 2., 0.],
+    ];
+
+    fn curved(op: u32, spans: f64, controls: &[V]) -> Option<Mesh> {
+        let mut data = square();
+        data[0][1] = spans;
+        data.extend_from_slice(controls);
+        generate(&data, op)
+    }
+
+    #[test]
+    fn curves_have_rigid_sections_and_closed_caps() {
+        for spans in [3, 16, 32, 64] {
+            for (op, controls) in [(16, CUBIC.as_slice()), (17, ARC.as_slice())] {
+                let mesh = curved(op, spans as f64, controls).unwrap();
+                assert_eq!(mesh.indices.len(), 4 + 8 * spans);
+                assert!(mesh
+                    .positions
+                    .iter()
+                    .any(|p| p[0] == -0.5 && p[1].abs() < 1e-6 && p[2] == -0.5));
+                let end = if op == 16 {
+                    [2.5, 4., 0.5]
+                } else {
+                    [2., 2.5, 0.5]
+                };
+                assert!(mesh.positions.contains(&end));
+            }
+        }
+    }
+
+    #[test]
+    fn nonplanar_cubic_and_major_arc_follow_the_analytic_path() {
+        let controls = [[0., 2., 0.], [2., 2., 0.], [2., 4., 2.]];
+        let rings = curves::sweep(&square()[1..], &controls, 16, 32).unwrap();
+        let mid = &rings[16];
+        let center = mid.iter().copied().sum::<Vec3>() / 4.;
+        assert!(center.distance(Vec3::new(1., 2., 0.25)) < 1e-6);
+        let tangent = Vec3::new(3., 3., 1.5);
+        for v in mid {
+            assert!((*v - center).dot(tangent).abs() < 1e-6);
+            assert!((v.distance_squared(center) - 0.5).abs() < 1e-6);
+        }
+        assert!(curved(16, 32., &controls).is_some());
+        let major = curved(17, 24., &[[4., 0., 0.], [2., -2., 0.]]).unwrap();
+        assert!(major
+            .positions
+            .iter()
+            .any(|p| (p[0] - 4.5).abs() < 1e-6 && p[1].abs() < 1e-6));
+    }
+
+    #[test]
+    fn curves_reject_malformed_inputs_cusps_and_collisions() {
+        for n in [2., 8.5, 65., f64::NAN] {
+            assert!(curved(16, n, &CUBIC).is_none());
+            assert!(curved(17, n, &ARC).is_none());
+        }
+        assert!(curved(16, 16., &ARC).is_none());
+        assert!(curved(17, 16., &CUBIC).is_none());
+        assert!(curved(17, 16., &[[0., 1., 0.], [0., 2., 0.]]).is_none());
+        assert!(curved(16, 16., &[[0.; 3], CUBIC[1], CUBIC[2]]).is_none());
+        assert!(curved(16, 3., &[[0., 1., 0.], [0., 0., 0.], [0., 1., 0.]]).is_none());
+        // Radius smaller than the half-width folds the inner rail.
+        assert!(curved(17, 16., &[[0.2, 0.2, 0.], [0.4, 0., 0.]]).is_none());
+        // The returning arm crosses an earlier span despite locally smooth tangents.
+        assert!(curved(16, 64., &[[0., 10., 0.], [10., 10., 0.], [-2., 1., 0.]]).is_none());
+    }
+
     #[test]
     fn loft_requires_ordered_equal_rings() {
         let mut data = square();

@@ -82,3 +82,37 @@ test('sweep points and loft sections are independent and preserve custom profile
     levels: [first, {...last, y: 1.88}],
   })
 })
+
+test('curve controls edit individual coordinates and preview their paths', () => {
+  const bezier = controls(
+    {kind: 'bezierSweep', path: [1, 0, 0, 1, 2, 0, 2, 2, 0], segments: 8},
+    'Y',
+  )
+  expect(bezier.guides[0][32].toArray()).toEqual([1, 1, 0])
+  expect(bezier.move(0.3, 1)).toMatchObject({
+    path: [1, 0, 0, 1, 2.3, 0, 2, 2, 0],
+  })
+  const arc = controls(
+    {kind: 'arcSweep', path: [2, 0, 0, 1, -1, 0], segments: 8},
+    'Z',
+  )
+  expect(arc.guides[0][0].length()).toBeCloseTo(0)
+  expect(
+    Math.min(...arc.guides[0].map((p) => p.distanceTo(arc.handles[0].point))),
+  ).toBeLessThan(0.05)
+  expect(arc.guides[0].at(-1)!.distanceTo(arc.handles[1].point)).toBeCloseTo(0)
+  expect(arc.move(0.2, 1)).toMatchObject({path: [2, 0, 0, 1, -1, 0.2]})
+  const degenerate = controls({
+    kind: 'arcSweep',
+    path: [1, 0, 0, 2, 0, 0],
+    segments: 8,
+  })
+  expect(degenerate.guides[0]).toHaveLength(3)
+})
+
+test('revolve radius guide follows the Y axis convention', () => {
+  const revolve = controls({kind: 'revolve', radius: 2, angle: 90, segments: 8})
+  expect(revolve.handles[0].point.toArray()).toEqual([2, 0, 0])
+  expect(revolve.guides[1].at(-1)!.z).toBeCloseTo(-revolve.guides[1][0].x)
+  expect(revolve.move(0.2)).toMatchObject({radius: 2.2, angle: 90})
+})
