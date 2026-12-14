@@ -142,5 +142,35 @@ export function localProjection(
     const t = (z - eye.z) / direction.z
     return t > 0 ? eye.clone().addScaledVector(direction, t) : undefined
   }
-  return {eye, project, intersect}
+  // Along a local line the screen displacement is tangent * d / (1 + k*d).
+  // Invert that expression so depth changes and nonuniform object scales
+  // do not introduce drift over a long drag.
+  function axisDrag(point: Vector3, direction: Vector3) {
+    const m = view.elements
+    const w = (v: Vector3) => m[3] * v.x + m[7] * v.y + m[11] * v.z
+    const depth = w(point) + m[15]
+    const k = w(direction) / depth
+    const tangent = project(point.clone().addScaledVector(direction, 0.001))
+      .sub(project(point))
+      .multiplyScalar(1000 + k)
+    if (
+      depth <= 0 ||
+      !Number.isFinite(tangent.lengthSq()) ||
+      tangent.length() < 10
+    ) {
+      return {
+        tangent: new Vector2(0, -100),
+        distance: (delta: Vector2) => -delta.y / 100,
+      }
+    }
+    return {
+      tangent,
+      distance(delta: Vector2) {
+        const projected = delta.dot(tangent) / tangent.lengthSq()
+        const divisor = 1 - k * projected
+        return divisor > 1e-6 ? projected / divisor : NaN
+      },
+    }
+  }
+  return {eye, project, intersect, axisDrag}
 }

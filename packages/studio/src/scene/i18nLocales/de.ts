@@ -184,6 +184,9 @@ export const camera = {
   'pg.modeling.push': 'Drücken/Ziehen',
   'pg.modeling.pushHint':
     'Ziehe am Griff oder gib einen Abstand mit Vorzeichen ein. In Frontalansicht nach oben ziehen.',
+  'pg.modeling.dragModifier': 'Im Ansichtsfenster ziehen',
+  'pg.modeling.modifierHint':
+    'Griff entlang des Pfeils ziehen. Umschalttaste für feinere Schritte halten.',
   'pg.modeling.dragOpening': 'Öffnung ziehen',
   'pg.modeling.dragHint':
     'Ziehe an der Öffnung oder den Griffen. Umschalt für Feineinstellung.',

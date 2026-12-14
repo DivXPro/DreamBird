@@ -177,6 +177,9 @@ export const camera = {
   'pg.modeling.push': 'Сдвинуть грань',
   'pg.modeling.pushHint':
     'Перетащите маркер или введите расстояние со знаком. Для вытягивания анфас тяните вверх.',
+  'pg.modeling.dragModifier': 'Перетащить в окне просмотра',
+  'pg.modeling.modifierHint':
+    'Тяните маркер вдоль стрелки. Для точной настройки удерживайте Shift.',
   'pg.modeling.dragOpening': 'Перетащить проём',
   'pg.modeling.dragHint':
     'Переместите проём или маркеры. Удерживайте Shift для точной настройки.',

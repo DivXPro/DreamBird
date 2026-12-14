@@ -433,6 +433,10 @@ export function SolidInspector({
         </>
       )}
       <Modifiers
+        drag={(modifier) => {
+          faces.stop()
+          setDirect({modifier})
+        }}
         revision={controller.revision()}
         size={size}
         shape={shape}

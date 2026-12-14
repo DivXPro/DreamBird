@@ -11,7 +11,16 @@ import {
   Raycaster,
 } from 'three'
 import {bindKernel, faceRoles} from './kernel'
-import {boxDocument, initialSize, decode, encode, validSize} from './document'
+import {
+  appendEffect,
+  box,
+  modifyStack,
+  boxDocument,
+  initialSize,
+  decode,
+  encode,
+  validSize,
+} from './document'
 import {bindMesh, createSolidGroup, faceAt, topologyOf} from './mesh'
 
 const moduleBytes = readFileSync(join(__dirname, 'kernel.wasm'))
@@ -448,4 +457,87 @@ test('profile bevel preserves source edge roles and rejects collapsed corners', 
   expect(() =>
     solve(initialSize, {kind: 'profile', points, bevel: 0.5}),
   ).toThrow()
+})
+
+test('intermediate packets replay only an identical prefix, and final packets always have their own buffer', () => {
+  const {exports} = createKernel()
+  const modify = jest.fn(
+    exports.modify as (op: number, count: number) => number,
+  )
+  const base = jest.fn(
+    exports.evaluate_box as (w: number, h: number, d: number) => number,
+  )
+  const evaluate = bindKernel({
+    exports: {...exports, modify, evaluate_box: base},
+  } as WebAssembly.Instance)
+  const uncached = bindKernel(createKernel(), 0)
+  const chain = (spacing: number, offset: number) =>
+    appendEffect(
+      appendEffect(box, {kind: 'linearArray', axis: 'X', spacing, count: 3}),
+      {kind: 'mirror', axis: 'Z', offset, keep: true},
+    )
+  const start = chain(2, 1)
+  const first = evaluate(initialSize, start)
+  expect(modify).toHaveBeenCalledTimes(2)
+  first.positions.fill(NaN)
+  const next = chain(2, 1.1)
+  expect(evaluate({...initialSize}, next)).toEqual(uncached(initialSize, next))
+  expect(modify).toHaveBeenCalledTimes(3)
+  expect(base).toHaveBeenCalledTimes(1)
+  expect(() => evaluate(initialSize, chain(2, 0.1))).toThrow(
+    expect.objectContaining({effectId: 'op2'}),
+  )
+  expect(evaluate(initialSize, start)).toEqual(uncached(initialSize, start))
+  expect(modify).toHaveBeenCalledTimes(5)
+  const changed = chain(3, 1)
+  expect(evaluate(initialSize, changed)).toEqual(uncached(initialSize, changed))
+  expect(modify).toHaveBeenCalledTimes(7)
+  const size = {...initialSize, width: 1.2}
+  expect(evaluate(size, changed)).toEqual(uncached(size, changed))
+  expect(base).toHaveBeenCalledTimes(2)
+  expect(modify).toHaveBeenCalledTimes(9)
+  const shorter = modifyStack(changed, 'op2', 'toggle')
+  const result = evaluate(size, shorter)
+  expect(result).toEqual(uncached(size, shorter))
+  expect(modify).toHaveBeenCalledTimes(10)
+  result.positions.fill(NaN)
+  expect(evaluate(size, changed)).toEqual(uncached(size, changed))
+  expect(modify).toHaveBeenCalledTimes(12)
+})
+
+test('changing a linked tool snapshot invalidates a cached boolean even with the same source ID', () => {
+  const evaluate = bindKernel(createKernel())
+  const tiny = bindKernel(createKernel(), 1)
+  const reference = bindKernel(createKernel(), 0)
+  const tool = evaluate({width: 0.3, height: 0.6, depth: 2})
+  const make = (x: number) => {
+    const triangles = Array.from(tool.indices).flatMap((i) =>
+      Array.from(tool.positions.slice(i * 3, i * 3 + 3), (p, j) =>
+        Math.fround(p + [x, 0.2, 0][j]),
+      ),
+    )
+    const cut = appendEffect(box, {
+      kind: 'boolean',
+      source: 'frame',
+      operation: 'difference',
+      triangles,
+    })
+    const second = appendEffect(cut, {
+      kind: 'boolean',
+      source: 'frame',
+      operation: 'union',
+      triangles,
+    })
+    return appendEffect(second, {
+      kind: 'linearArray',
+      axis: 'X',
+      spacing: 2,
+      count: 2,
+    })
+  }
+  for (const x of [0, 0.1, 0.1, 0]) {
+    const shape = make(x)
+    expect(evaluate(initialSize, shape)).toEqual(reference(initialSize, shape))
+    expect(tiny(initialSize, shape)).toEqual(reference(initialSize, shape))
+  }
 })

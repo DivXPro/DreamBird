@@ -177,6 +177,9 @@ export const camera = {
   'pg.modeling.push': '面の押し引き',
   'pg.modeling.pushHint':
     'ハンドルをドラッグするか符号付きの距離を入力します。正面では上にドラッグして引き出します。',
+  'pg.modeling.dragModifier': 'ビューポートでドラッグ',
+  'pg.modeling.modifierHint':
+    '矢印に沿ってハンドルをドラッグします。Shift キーで微調整できます。',
   'pg.modeling.dragOpening': '開口をドラッグ',
   'pg.modeling.dragHint':
     '開口またはハンドルをドラッグします。Shift キーで微調整します。',

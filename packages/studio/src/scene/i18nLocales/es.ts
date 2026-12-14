@@ -179,6 +179,9 @@ export const camera = {
   'pg.modeling.push': 'Empujar o tirar',
   'pg.modeling.pushHint':
     'Arrastra el control o introduce una distancia con signo. De frente, arrastra hacia arriba para extraer.',
+  'pg.modeling.dragModifier': 'Arrastrar en la vista',
+  'pg.modeling.modifierHint':
+    'Arrastra el control siguiendo la flecha. Mantén Mayús para un ajuste fino.',
   'pg.modeling.dragOpening': 'Arrastrar abertura',
   'pg.modeling.dragHint':
     'Arrastra la abertura o sus controles. Usa Mayús para ajustar con precisión.',

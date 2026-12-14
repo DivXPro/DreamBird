@@ -206,6 +206,9 @@ export const en: Messages = {
   'pg.modeling.push': 'Push/pull',
   'pg.modeling.pushHint':
     'Drag the handle or enter a signed distance. Drag up for a head-on face.',
+  'pg.modeling.dragModifier': 'Drag in viewport',
+  'pg.modeling.modifierHint':
+    'Drag the handle along the arrow. Hold Shift for finer steps.',
   'pg.modeling.dragOpening': 'Drag opening',
   'pg.modeling.dragHint':
     'Drag the opening or its handles. Hold Shift for fine adjustments.',
@@ -599,6 +602,8 @@ export const zhCN: Messages = {
   'pg.modeling.bevel': '倒角宽度',
   'pg.modeling.push': '推拉面',
   'pg.modeling.pushHint': '拖动手柄或输入正负距离。正对面时向上拖动可拉出。',
+  'pg.modeling.dragModifier': '在视口拖动',
+  'pg.modeling.modifierHint': '沿箭头拖动控制点，按住 Shift 精调。',
   'pg.modeling.dragOpening': '在视口拖动开口',
   'pg.modeling.dragHint': '拖动开口或圆点调整，按住 Shift 精调。',
   'pg.modeling.apply': '应用',

@@ -176,6 +176,9 @@ export const camera = {
   'pg.modeling.push': '면 밀기/당기기',
   'pg.modeling.pushHint':
     '핸들을 끌거나 양수 또는 음수 거리를 입력하세요. 정면에서는 위로 끌면 돌출됩니다.',
+  'pg.modeling.dragModifier': '뷰포트에서 드래그',
+  'pg.modeling.modifierHint':
+    '화살표를 따라 핸들을 드래그하세요. Shift 키를 누르면 미세 조정할 수 있습니다.',
   'pg.modeling.dragOpening': '개구부 드래그',
   'pg.modeling.dragHint':
     '개구부나 핸들을 끌어 조절하세요. Shift를 누르면 미세 조정됩니다.',

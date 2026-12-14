@@ -177,6 +177,9 @@ export const camera = {
   'pg.modeling.push': 'Empurrar ou puxar',
   'pg.modeling.pushHint':
     'Arraste a alça ou insira uma distância com sinal. De frente, arraste para cima para puxar.',
+  'pg.modeling.dragModifier': 'Arrastar na vista',
+  'pg.modeling.modifierHint':
+    'Arraste o controle na direção da seta. Segure Shift para ajustar com precisão.',
   'pg.modeling.dragOpening': 'Arrastar abertura',
   'pg.modeling.dragHint':
     'Arraste a abertura ou as alças. Segure Shift para ajustes finos.',

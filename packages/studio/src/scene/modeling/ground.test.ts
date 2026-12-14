@@ -96,3 +96,38 @@ test('opening controls invert a scaled and rotated wall transform on either side
     expect(view.intersect(view.project(p), z)!.distanceTo(p)).toBeLessThan(1e-6)
   }
 })
+
+test('axis drags invert perspective on rotated nonuniformly scaled objects and have an end-on fallback', () => {
+  const camera = new PerspectiveCamera(50, 1, 0.01, 500)
+  camera.position.set(4, 5, 7)
+  camera.lookAt(0, 0, 0)
+  camera.updateMatrixWorld()
+  const matrix = new Matrix4()
+    .makeRotationY(-0.6)
+    .scale(new Vector3(2, 1, 0.45))
+  const projection = localProjection(camera, matrix, {
+    width: 800,
+    height: 800,
+  } as DOMRect)
+  const point = new Vector3(0.5, 0.5, 0)
+  for (const direction of [
+    new Vector3(1, 0, 0),
+    new Vector3(0, 1, 0),
+    new Vector3(0, 0, 1),
+  ]) {
+    const drag = projection.axisDrag(point, direction)
+    for (const d of [-1.7, 0.3, 2.15]) {
+      const target = point.clone().addScaledVector(direction, d)
+      expect(
+        drag.distance(
+          projection.project(target).sub(projection.project(point)),
+        ),
+      ).toBeCloseTo(d, 6)
+    }
+  }
+  const endOn = projection.axisDrag(
+    point,
+    projection.eye.clone().sub(point).normalize(),
+  )
+  expect(endOn.distance(endOn.tangent)).toBeCloseTo(1)
+})

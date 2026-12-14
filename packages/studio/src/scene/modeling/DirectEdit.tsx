@@ -10,7 +10,9 @@ import {localProjection} from './ground'
 import {Vector2, Vector3, type Camera, type Mesh} from 'three'
 import {useT} from '@dreamerbird/studio/i18n'
 import type {SolidController} from './commands'
-import {fits, type Solid} from './document'
+import {PatternOverlay} from './PatternOverlay'
+import {movePattern, patternGuides, patternStep} from './patternHandles'
+import {fits, type Axis, type Solid} from './document'
 import {moveOpening, pushFace, type Handle, type FacePick} from './operations'
 
 export type Viewport = {
@@ -19,7 +21,7 @@ export type Viewport = {
   mesh: Mesh
   camera: () => Camera
 }
-export type EditTarget = {face: FacePick} | {id: string}
+export type EditTarget = {face: FacePick} | {id: string} | {modifier: string}
 
 type Gesture = {
   id: number
@@ -51,6 +53,13 @@ export function DirectEdit({
   const [error, setError] = useState(false)
   const state = useSyncExternalStore(controller.subscribe, controller.read)
   const {size, shape} = start.solid
+  const modifier =
+    'modifier' in target ? patternStep(start.solid, target.modifier) : undefined
+  const [axis, setAxis] = useState<Axis>(modifier?.kind === 'loft' ? 'Y' : 'X')
+  const [index, setIndex] = useState(0)
+  const currentStep = modifier && patternStep(state, modifier.id)
+  const model = currentStep && patternGuides(state, currentStep, axis)
+  const active = model?.handles[index]
   const face = 'face' in target ? target.face : undefined
   const cut =
     'id' in target && shape.kind === 'box'
@@ -116,6 +125,28 @@ export function DirectEdit({
   function cursor(e: React.PointerEvent) {
     return new Vector2(e.clientX - rect.left, e.clientY - rect.top)
   }
+  function beginModifier(e: React.PointerEvent<SVGElement>, i: number) {
+    if (!modifier || !e.isPrimary || e.button !== 0 || busy || gesture.current)
+      return
+    e.preventDefault()
+    const handle = patternGuides(start.solid, modifier, axis).handles[i]
+    if (!handle) return
+    setIndex(i)
+    const origin = cursor(e)
+    const drag = projection.axisDrag(handle.point, handle.direction)
+    e.currentTarget.ownerSVGElement!.setPointerCapture(e.pointerId)
+    gesture.current = {
+      id: e.pointerId,
+      solve(p, precise) {
+        return movePattern(
+          start.solid,
+          handle,
+          drag.distance(p.sub(origin)),
+          precise,
+        )
+      },
+    }
+  }
   function begin(e: React.PointerEvent<SVGElement>, handle: Handle | 'push') {
     if (!e.isPrimary || e.button !== 0 || busy || gesture.current) return
     e.preventDefault()
@@ -167,7 +198,14 @@ export function DirectEdit({
     const drag = gesture.current
     if (!drag || drag.id !== e.pointerId) return
     if (exact) gesture.current = null
-    void update(drag.solve(cursor(e), e.shiftKey), exact)
+    const solid = drag.solve(cursor(e), e.shiftKey)
+    // A click can select an overlapping point without ending the tool.
+    if (modifier && solid === start.solid) {
+      controller.cancel()
+      setError(false)
+      return
+    }
+    void update(solid, exact)
   }
   function apply() {
     if (!face || busy) return
@@ -179,7 +217,9 @@ export function DirectEdit({
       true,
     )
   }
-  const label = t(face ? 'pg.modeling.push' : 'pg.modeling.dragOpening')
+  const label = modifier
+    ? t('pg.modeling.' + modifier.kind) + ' #' + modifier.id.slice(2)
+    : t(face ? 'pg.modeling.push' : 'pg.modeling.dragOpening')
   const pin = face ? projection.project(new Vector3(...face.point)) : undefined
   const tip =
     face && pin
@@ -249,6 +289,16 @@ export function DirectEdit({
           stroke="var(--theatre-accent,#85dfc2)"
           strokeWidth={2}
         >
+          {model && (
+            <PatternOverlay
+              projection={projection}
+              model={model}
+              index={index}
+              begin={beginModifier}
+              rect={rect}
+              mirror={modifier?.kind === 'mirror'}
+            />
+          )}
           {pin && tip && (
             <g
               data-tool="push"
@@ -299,7 +349,11 @@ export function DirectEdit({
         <header>
           <strong>{label}</strong>
           <span>
-            {face ? t('pg.modeling.pushHint') : t('pg.modeling.dragHint')}
+            {modifier
+              ? t('pg.modeling.modifierHint')
+              : face
+                ? t('pg.modeling.pushHint')
+                : t('pg.modeling.dragHint')}
           </span>
           <button
             className="cs-ui-button"
@@ -313,7 +367,53 @@ export function DirectEdit({
           </button>
         </header>
         <div className="cs-sketch-tools">
-          {face ? (
+          {modifier && model && active ? (
+            <>
+              {(modifier.kind === 'loft' || modifier.kind === 'sweep') && (
+                <>
+                  <select
+                    className="cs-ui-input"
+                    aria-label={t(
+                      modifier.kind === 'loft'
+                        ? 'pg.modeling.section'
+                        : 'pg.modeling.pathPoints',
+                    )}
+                    value={index}
+                    onChange={(e) => setIndex(Number(e.target.value))}
+                    disabled={busy}
+                  >
+                    {model.handles.map((_, i) => (
+                      <option key={i} value={i}>
+                        #{i + 1}
+                      </option>
+                    ))}
+                  </select>
+                  {(['X', 'Y', 'Z'] as const).map((a) => (
+                    <button
+                      type="button"
+                      className="cs-ui-button"
+                      key={a}
+                      aria-pressed={axis === a}
+                      disabled={busy}
+                      onClick={() => setAxis(a)}
+                    >
+                      {a}
+                    </button>
+                  ))}
+                </>
+              )}
+              <span data-control-value>
+                {modifier.kind === 'mirror'
+                  ? t('pg.modeling.offset')
+                  : modifier.kind === 'linearArray'
+                    ? t('pg.modeling.interval')
+                    : modifier.kind === 'radialArray'
+                      ? t('pg.modeling.radius')
+                      : axis}{' '}
+                {Number(active.value.toFixed(4))} m
+              </span>
+            </>
+          ) : face ? (
             <>
               <input
                 className="cs-ui-input"
@@ -347,7 +447,18 @@ export function DirectEdit({
             )
           )}
           {(error || state.invalid) && (
-            <div role="alert">{t('pg.modeling.invalid')}</div>
+            <div role="alert">
+              {state.failedStep &&
+                t('pg.modeling.failedStep') +
+                  ' #' +
+                  state.failedStep.slice(2) +
+                  ' · '}
+              {t(
+                state.invalidEffect
+                  ? 'pg.modeling.rejected'
+                  : 'pg.modeling.invalid',
+              )}
+            </div>
           )}
         </div>
       </div>

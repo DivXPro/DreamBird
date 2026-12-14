@@ -283,7 +283,41 @@ function applyEffect(
   view.set(tool, n * 3 + prefix)
   return api.modify(op, n) >>> 0
 }
-export function bindKernel(instance: WebAssembly.Instance) {
+// Keep one bounded prefix per worker. Each stage depends on every previous
+// stage, so the first mismatch discards all later entries. The last packet
+// must never be cached: postMessage transfers its underlying ArrayBuffer.
+type Checkpoint = {key: string; packet: Packet; bytes: number}
+function replay(prefix: Checkpoint[], last: number, budget: number) {
+  let index = 0
+  return (input: unknown, evaluate: () => Packet): Packet => {
+    if (index === last || budget <= 0) {
+      prefix.length = index
+      return evaluate()
+    }
+    const key = JSON.stringify(input)
+    const hit = prefix[index]
+    if (hit?.key === key) {
+      index++
+      budget -= hit.bytes
+      return hit.packet
+    }
+    prefix.length = index
+    const packet = evaluate()
+    const bytes = packet.positions.buffer.byteLength + key.length * 2
+    if (bytes <= budget) {
+      prefix.push({key, packet, bytes})
+      index++
+      budget -= bytes
+    } else budget = 0
+    return packet
+  }
+}
+
+export function bindKernel(
+  instance: WebAssembly.Instance,
+  cacheBytes = 8 * 1024 * 1024,
+) {
+  const prefix: Checkpoint[] = []
   const api = instance.exports as unknown as Exports
   if (api.abi_version() !== 8) throw new Error('Unsupported modeling ABI')
   return (size: Dimensions, shape: Shape = box): Packet => {
@@ -359,15 +393,19 @@ export function bindKernel(instance: WebAssembly.Instance) {
     try {
       const conflict = stackConflict(shape)
       if (conflict) throw new InvalidGeometry(undefined, conflict)
-      const base = shape.bevelDisabled ? {...shape, bevel: undefined} : shape
-      let packet = read(solve(api, size, base) >>> 0, false)
+      const {effects, ...base} = shape
+      if (base.bevelDisabled) base.bevel = undefined
+      const active = effects?.filter((e) => e.enabled) ?? []
+      const stage = replay(prefix, active.length, cacheBytes)
+      let packet = stage([size, base], () =>
+        read(solve(api, size, base) >>> 0, false),
+      )
       // For the same cutter B, (A − B) ∪ B = A ∪ B and
       // (A ∪ B) − B = A − B. Avoid re-intersecting rounded coincident
       // faces. Still validate every preceding operation in stack order.
       let prior: {tool: number[]; input: Packet} | undefined
       let features: ReturnType<typeof constructionVertices> | undefined
-      for (let effect of shape.effects ?? []) {
-        if (!effect.enabled) continue
+      for (let effect of active) {
         try {
           if (
             patternKinds.some((k) => k === effect.kind) &&
@@ -398,7 +436,9 @@ export function bindKernel(instance: WebAssembly.Instance) {
               packet = prior.input
             prior = {tool: effect.triangles, input: packet}
           } else prior = undefined
-          packet = read(applyEffect(api, packet, effect, shape, size), true)
+          packet = stage(effect, () =>
+            read(applyEffect(api, packet, effect, shape, size), true),
+          )
         } catch (error) {
           if (error instanceof InvalidGeometry)
             throw new InvalidGeometry(error.crossing, effect.id)

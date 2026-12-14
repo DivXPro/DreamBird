@@ -9,6 +9,7 @@ import {
   modifierStack,
   modifyStack,
   maxEffects,
+  patternKinds,
   stackConflict,
   validLength,
   type BooleanOp,
@@ -283,13 +284,14 @@ export function TopologyEdit({
 }
 
 export function Modifiers({
+  drag,
   revision,
   shape,
   size,
   viewport,
   readOnly,
   apply,
-}: Props & {size: Dimensions; revision: string}) {
+}: Props & {size: Dimensions; revision: string; drag: (id: string) => void}) {
   const [draft, setDraft] = useState<{revision: string; id: string}>()
   const editor = draft?.revision === revision ? draft.id : undefined
   const setEditor = (id?: string) => setDraft(id ? {id, revision} : undefined)
@@ -466,12 +468,20 @@ export function Modifiers({
                   />
                   {label}
                 </label>
+                {patternKinds.some((k) => k === m.kind) && (
+                  <button
+                    type="button"
+                    style={{...field, flex: '0 0 26px'}}
+                    aria-label={t('pg.modeling.dragModifier') + ' ' + label}
+                    title={t('pg.modeling.dragModifier')}
+                    disabled={readOnly || !m.enabled || !!editor}
+                    onClick={() => drag(m.id)}
+                  >
+                    ✥
+                  </button>
+                )}
                 {[
-                  'mirror',
-                  'linearArray',
-                  'radialArray',
-                  'loft',
-                  'sweep',
+                  ...patternKinds,
                   'edgeBevel',
                   'bevelEdges',
                   'loopCut',

@@ -185,6 +185,9 @@ export const camera = {
   'pg.modeling.push': 'Pousser ou tirer',
   'pg.modeling.pushHint':
     'Faites glisser la poignée ou saisissez une distance signée. De face, tirez vers le haut.',
+  'pg.modeling.dragModifier': 'Faire glisser dans la vue',
+  'pg.modeling.modifierHint':
+    'Faites glisser la poignée le long de la flèche. Maintenez Maj pour affiner.',
   'pg.modeling.dragOpening': 'Déplacer l’ouverture',
   'pg.modeling.dragHint':
     'Faites glisser l’ouverture ou ses poignées. Maintenez Maj pour affiner.',

@@ -19,7 +19,11 @@ const binary = new Uint8Array(file.buffer, file.byteOffset, file.byteLength)
 const solve = bindKernel(
   new WebAssembly.Instance(new WebAssembly.Module(binary)),
 )
-function measure(size: Dimensions, input: (i: number) => Shape) {
+function measure(
+  size: Dimensions,
+  input: (i: number) => Shape,
+  evaluate = solve,
+) {
   const rounds = []
   for (let round = 1; round <= 3; round++) {
     const samples: number[] = []
@@ -27,7 +31,7 @@ function measure(size: Dimensions, input: (i: number) => Shape) {
     for (let i = -10; i < 100; i++) {
       const shape = input(i)
       const start = performance.now()
-      const mesh = solve(size, shape)
+      const mesh = evaluate(size, shape)
       const ms = performance.now() - start
       if (i >= 0) samples.push(ms)
       triangles = mesh.indices.length / 3
@@ -73,7 +77,26 @@ const positions = Array.from(cutter.indices).flatMap((index) =>
 const front = [-0.5, 0, 0.5, 0.5, 0, 0.5, 0.5, 1, 0.5, -0.5, 1, 0.5]
 const bottom = front.slice(0, 6)
 const middle = appendEffect(box, {kind: 'loopCut', anchors: bottom, ratio: 0.5})
+// Same boolean and downstream mirror drag with and without checkpoints.
+const perforated = appendEffect(box, {
+  kind: 'boolean',
+  operation: 'difference',
+  triangles: positions.map((v, j) => Math.fround(v + [0, 0.2, 0][j % 3])),
+})
+const mirrorDrag = (i: number) =>
+  appendEffect(perforated, {
+    kind: 'mirror',
+    axis: 'X',
+    offset: 1 + i * 0.001,
+    keep: true,
+  })
+const uncached = bindKernel(
+  new WebAssembly.Instance(new WebAssembly.Module(binary)),
+  0,
+)
 const operations = {
+  mirrorAfterCutCold: measure(initialSize, mirrorDrag, uncached),
+  mirrorAfterCut: measure(initialSize, mirrorDrag),
   mirror: measure(initialSize, (i) =>
     appendEffect(box, {
       kind: 'mirror',

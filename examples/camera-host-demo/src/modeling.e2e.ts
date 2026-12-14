@@ -901,3 +901,105 @@ test('sweep and loft consume the footprint before array and topology steps', asy
   await expect(array.getByRole('button', {name: /Move up/})).toBeDisabled()
   await expect(op.getByRole('button', {name: /Move down/})).toBeDisabled()
 })
+
+async function pullModifier(page: Page, pixels: number, cancel = false) {
+  const handle = page.locator('[data-tool=modifier]')
+  await expect(handle).toBeVisible()
+  const location = (await handle.boundingBox())!
+  const [dx, dy] = await handle.evaluate((el) => {
+    const arrow = el.parentElement!.querySelector('line')!
+    const x =
+      Number(arrow.getAttribute('x2')) - Number(arrow.getAttribute('x1'))
+    const y =
+      Number(arrow.getAttribute('y2')) - Number(arrow.getAttribute('y1'))
+    return [x / Math.hypot(x, y), y / Math.hypot(x, y)]
+  })
+  const x = location.x + location.width / 2
+  const y = location.y + location.height / 2
+  const previous = await saved(page)
+  const value = page.locator('[data-control-value]')
+  const text = await value.innerText()
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + pixels * dx, y + pixels * dy, {steps: 5})
+  await expect(value).not.toHaveText(text)
+  expect(await saved(page)).toEqual(previous)
+  if (cancel) await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect(page.locator('.cs-direct')).toHaveCount(0)
+  if (cancel) expect(await saved(page)).toEqual(previous)
+  else await expect.poll(() => saved(page)).not.toEqual(previous)
+}
+
+test('modifier handle previews, cancels and commits a single array spacing edit', async ({
+  page,
+}) => {
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  await startModifier(page, 'linearArray')
+  await action(page, 'Add modifier').click()
+  const edit = action(page, 'Drag in viewport Linear array #1')
+  await expect(edit).toBeEnabled()
+  const before = await saved(page)
+  await edit.click()
+  await pullModifier(page, 44, true)
+  await edit.click()
+  await pullModifier(page, 44)
+  const after = await saved(page)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(before)
+  await page.evaluate(() => window.takeoverHost.api.history.redo())
+  await expect.poll(() => saved(page)).toEqual(after)
+  await action(page, 'Edit parameters Linear array #1').click()
+  await expect(page.locator('input[name=spacing]')).not.toHaveValue('1.5')
+})
+
+test('section handles move only the selected loft level along the local axis', async ({
+  page,
+}) => {
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  await startModifier(page, 'loft')
+  await action(page, 'Add section').click()
+  await action(page, 'Add modifier').click()
+  await action(page, 'Drag in viewport Loft #1').click()
+  await page.getByRole('combobox', {name: 'Section'}).selectOption('1')
+  await action(page, 'X').click()
+  await expect(page.locator('[data-control-value]')).toHaveText('X 0 m')
+  await pullModifier(page, 32)
+  await action(page, 'Edit parameters Loft #1').click()
+  await expect(page.locator('[name=levelX0]')).toHaveValue('0')
+  await expect(page.locator('[name=levelX1]')).not.toHaveValue('0')
+  await expect(page.locator('[name=levelY1]')).toHaveValue('2')
+})
+
+test('viewport modifier edits survive reopening mirror, radius and path parameters', async ({
+  page,
+}) => {
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  for (const [kind, label, field, initial] of [
+    ['mirror', 'Mirror', 'mirrorOffset', 1],
+    ['radialArray', 'Radial array', 'radius', 2],
+    ['sweep', 'Path sweep', 'X1', 2],
+  ] as const) {
+    await startModifier(page, kind)
+    await action(page, 'Add modifier').click()
+    await action(page, 'Drag in viewport ' + label + ' #1').click()
+    if (kind === 'sweep')
+      await page
+        .getByRole('combobox', {name: 'Local path (m)'})
+        .selectOption('1')
+    await pullModifier(page, 40)
+    await action(page, 'Edit parameters ' + label + ' #1').click()
+    const input = page.locator('input[name=' + field + ']')
+    await expect(input).toBeVisible()
+    expect(Number(await input.inputValue())).toBeGreaterThan(initial)
+    await action(page, 'Cancel').click()
+    await action(page, 'Remove ' + label + ' #1').click()
+    await expect(page.locator('[data-modifier=op1]')).toHaveCount(0)
+  }
+})
