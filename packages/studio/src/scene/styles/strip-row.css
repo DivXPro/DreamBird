@@ -32,6 +32,17 @@
   @apply whitespace-nowrap text-ellipsis;
 }
 
+.cs-strip-row-track-label {
+  @apply flex flex-1 items-center min-w-0;
+  gap: 4px;
+}
+
+.cs-strip-row-warning {
+  @apply inline-flex flex-none items-center;
+  color: var(--cs-color-warning, #f3cc66);
+  cursor: help;
+}
+
 .cs-strip-row-track-name {
   @apply min-w-0;
   @apply overflow-hidden;
@@ -41,7 +52,7 @@
   line-height: 32px;
   @apply whitespace-nowrap text-ellipsis;
   text-shadow: none;
-  @apply flex-1 block;
+  @apply block;
 }
 
 .cs-strip-remove-track {

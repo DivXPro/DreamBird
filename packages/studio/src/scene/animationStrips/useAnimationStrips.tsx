@@ -46,6 +46,7 @@ import {
   registerActionSessionSource,
 } from './actionSession'
 import {
+  type TrackPathWarning,
   AnimationStripHeader,
   AddAnimationTrackControl,
   AnimationStripObjectActions,
@@ -67,7 +68,7 @@ import {
   stripEndMs,
   stripsInRange,
 } from './model'
-import type {AnimationStrip} from './model'
+import type {AnimationStrip, AnimationTrack} from './model'
 import {hasRootTravel} from './rootTravel'
 import {applyAnimationStripFrame, createStripSampler} from './sampler'
 import type {AnimationTracksObject} from './storage'
@@ -445,6 +446,48 @@ export function useAnimationStrips(
     )
   }, [object])
 
+  // Binding validation stops at the first problem. The timeline needs every
+  // affected track, including later strips on the same track.
+  function* trackPathWarnings(
+    track: AnimationTrack,
+    orient: boolean,
+  ): Generator<TrackPathWarning> {
+    for (const strip of track.strips) {
+      if (track.kind === 'object') {
+        const channels = objectChannelsFor(strip)
+        if (
+          channels.includes('position') ||
+          (orient && channels.includes('quaternion'))
+        ) {
+          yield {
+            key: 'pg.strips.pathObjectConflict',
+            vars: {
+              start: (strip.startMs / 1000).toFixed(2),
+              end: (stripEndMs(strip) / 1000).toFixed(2),
+            },
+          }
+        }
+        continue
+      }
+      const resource = resources.get(strip.assetId)
+      if (!resource || resource.status !== 'ready') {
+        yield {key: 'pg.strips.pathCheckSource'}
+      } else if (
+        hasRootTravel(
+          instance,
+          resource.clip,
+          strip.sourceInMs / 1000,
+          strip.sourceOutMs / 1000,
+        )
+      ) {
+        yield {
+          key: 'pg.strips.pathRootConflict',
+          vars: {name: resource.clip.name || strip.assetId},
+        }
+      }
+    }
+  }
+
   const readPathConflict = (
     orient: boolean,
     legacyClip?: AnimationClip | null,
@@ -453,35 +496,8 @@ export function useAnimationStrips(
     if (latest.kind === 'invalid') return translate('pg.strips.unreadable')
     const tracks = latest.kind === 'tracks' ? latest.document.tracks : []
     for (const track of tracks) {
-      for (const strip of track.strips) {
-        if (track.kind === 'object') {
-          const channels = objectChannelsFor(strip)
-          if (
-            channels.includes('position') ||
-            (orient && channels.includes('quaternion'))
-          ) {
-            return translate('pg.strips.pathObjectConflict', {
-              start: (strip.startMs / 1000).toFixed(2),
-              end: (stripEndMs(strip) / 1000).toFixed(2),
-            })
-          }
-          continue
-        }
-        const resource = resources.get(strip.assetId)
-        if (!resource || resource.status !== 'ready')
-          return translate('pg.strips.pathCheckSource')
-        if (
-          hasRootTravel(
-            instance,
-            resource.clip,
-            strip.sourceInMs / 1000,
-            strip.sourceOutMs / 1000,
-          )
-        ) {
-          return translate('pg.strips.pathRootConflict', {
-            name: resource.clip.name || strip.assetId,
-          })
-        }
+      for (const {key, vars} of trackPathWarnings(track, orient)) {
+        return translate(key, vars)
       }
     }
     if (
@@ -501,8 +517,6 @@ export function useAnimationStrips(
     return registerAdditionalSequenceRows(object, () => {
       const latest = parseAnimationTracks(val(object.props.animationTracks))
       const actor = object as ISheetObject<any>
-      const conflict = pathBound ? readPathConflict(pathOrient) : ''
-      const status = editorError || conflict
       const rows: AdditionalSequenceRow[] = [
         ...characterPathSequenceRows(
           actor as CharacterPathTrackObject,
@@ -511,7 +525,8 @@ export function useAnimationStrips(
         {
           id: 'animation-track-tools',
           countsAsTrack: latest.kind === 'invalid',
-          isHeaderVisible: () => latest.kind === 'invalid' || Boolean(status),
+          isHeaderVisible: () =>
+            latest.kind === 'invalid' || Boolean(editorError),
           renderToolbar: () => (
             <AddAnimationTrackControl
               key={animationObjectAddressKey(object.address)}
@@ -534,42 +549,41 @@ export function useAnimationStrips(
           ),
           renderSidebar: () => renderAnimationStripSidebar(object, latest),
           renderHeader: () => (
-            <AnimationStripToolbar object={object} status={status} />
+            <AnimationStripToolbar object={object} status={editorError} />
           ),
-          renderTrack: () => (
-            <>
-              {editorError && <span role="alert">{editorError}</span>}
-              {conflict && <span role="alert">{conflict}</span>}
-            </>
-          ),
+          renderTrack: () =>
+            editorError ? <span role="alert">{editorError}</span> : null,
         },
       ]
       if (latest.kind !== 'tracks') return rows
-      rows.push(
-        ...latest.document.tracks.map(
-          (track): AdditionalSequenceRow => ({
-            id: track.id,
-            renderHeader: () => (
-              <AnimationStripHeader
-                object={object}
-                rig={rig}
-                trackId={track.id}
-                trackKind={track.kind}
-              />
-            ),
-            renderTrack: (layout) => (
-              <AnimationStripTrack
-                object={object}
-                layout={layout}
-                statuses={statuses}
-                trackId={track.id}
-                trackKind={track.kind}
-                onEditAction={openAction}
-              />
-            ),
-          }),
-        ),
-      )
+      for (const track of latest.document.tracks) {
+        // Check motion once per row resolution, not on every header render.
+        const pathWarnings = pathBound
+          ? [...trackPathWarnings(track, pathOrient)]
+          : undefined
+        rows.push({
+          id: track.id,
+          renderHeader: () => (
+            <AnimationStripHeader
+              object={object}
+              rig={rig}
+              trackId={track.id}
+              trackKind={track.kind}
+              pathWarnings={pathWarnings}
+            />
+          ),
+          renderTrack: (layout) => (
+            <AnimationStripTrack
+              object={object}
+              layout={layout}
+              statuses={statuses}
+              trackId={track.id}
+              trackKind={track.kind}
+              onEditAction={openAction}
+            />
+          ),
+        })
+      }
       return rows
     })
   }, [

@@ -35,6 +35,8 @@ import React, {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {PortalContext} from 'reakit'
 import {AnimationClip, Bone, Group, VectorKeyframeTrack} from 'three'
+import {GLTFLoader, type GLTF} from 'three-stdlib'
+import {rigIdOf} from '../assetLibrary/rig'
 import {TextDecoder, TextEncoder} from 'util'
 import '../i18n'
 import {configureLibrary, getLibrary} from '../assetLibrary/library'
@@ -318,6 +320,150 @@ test('keeps saved legacy animation without showing a timeline picker row', async
   } finally {
     await act(async () => root.unmount())
     container.remove()
+  }
+})
+
+test('shows path travel warnings beside only the affected track names without adding a row', async () => {
+  const project = getProject('animation-strip-path-warnings')
+  await project.ready
+  const sheet = project.sheet('Scene')
+  const actor = sheet.object('Actor', {
+    animationTracks: animationTracksProp,
+    ...characterPathPropConfig,
+  })
+  const hip = new Bone()
+  hip.name = 'Hip'
+  const instance = new Group().add(hip)
+  const library = getLibrary()
+  const entry = jest
+    .spyOn(library, 'getEntry')
+    .mockImplementation(async (id) => ({
+      id,
+      kind: 'animation' as const,
+      name: id,
+      rig: rigIdOf(instance),
+      blobId: id,
+      contentHash: id,
+      duration: 2,
+      createdAt: 0,
+    }))
+  const blob = jest
+    .spyOn(library, 'getBlobUrl')
+    .mockImplementation(async (id) => id)
+  const load = jest.spyOn(GLTFLoader.prototype, 'loadAsync').mockImplementation(
+    async (name) =>
+      ({
+        scene: new Group(),
+        animations: [
+          new AnimationClip(name, 2, [
+            new VectorKeyframeTrack(
+              'Hip.position',
+              [0, 1, 2],
+              [0, 0, 0, 0, 0, 0, 1, 0, 0],
+            ),
+          ]),
+        ],
+      }) as GLTF,
+  )
+  const walk = {
+    assetId: 'Walk',
+    startMs: 0,
+    sourceInMs: 1000,
+    sourceOutMs: 2000,
+  }
+  const tracks: AnimationTracks = {
+    version: 2,
+    tracks: [
+      {
+        id: 'still',
+        strips: [
+          {...walk, id: 'a', startMs: 3000, sourceInMs: 0, sourceOutMs: 1000},
+        ],
+      },
+      {
+        id: 'move',
+        strips: [
+          {...walk, id: 'b'},
+          {...walk, id: 'c', assetId: 'Run', startMs: 1000},
+          {...walk, id: 'd', startMs: 2000},
+        ],
+      },
+      {id: 'other', strips: [{...walk, id: 'e', startMs: 4000}]},
+    ],
+  }
+  const invalidate = () => {}
+  function RegisterRows() {
+    useAnimationStrips(actor, instance, undefined, invalidate, 'Actor', false)
+    return null
+  }
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  const renderHeaders = async () => {
+    const rows = getAdditionalSequenceRows(actor)
+    await act(async () =>
+      root.render(
+        <I18nProvider>
+          <RegisterRows />
+          {tracks.tracks.map((track) => (
+            <div key={track.id}>
+              {rows.find((row) => row.id === track.id)?.renderHeader()}
+            </div>
+          ))}
+        </I18nProvider>,
+      ),
+    )
+    return Array.from(
+      container.querySelectorAll('.cs-strip-row-track-name'),
+      (name) => name.nextElementSibling,
+    )
+  }
+  try {
+    getStudioSync(true)!.transaction(({set}) => {
+      set(actor.props.animationTracks, JSON.stringify(tracks))
+      set(actor.props.characterPathId, 'Path')
+    })
+    await act(async () =>
+      root.render(
+        <I18nProvider>
+          <RegisterRows />
+        </I18nProvider>,
+      ),
+    )
+    const [still, move, other] = await renderHeaders()
+    const message = (name: string) =>
+      translate('pg.strips.pathRootConflict', {name})
+    expect(still).toBeNull()
+    expect(move?.getAttribute('title')).toBe(
+      [message('Walk'), message('Run')].join('\n'),
+    )
+    expect(move?.getAttribute('aria-label')).toBe(move?.getAttribute('title'))
+    expect(move?.querySelector('svg')).toBeTruthy()
+    expect(other?.getAttribute('title')).toBe(message('Walk'))
+    expect(container.textContent).not.toContain(message('Walk'))
+    const [actorRow] = prism(() =>
+      calculateSequenceEditorTree(privateAPI(sheet), getStudio()),
+    ).getValue().children
+    expect(
+      actorRow.additionalRows.find(
+        (row) => row.content.id === 'animation-track-tools',
+      ),
+    ).toMatchObject({
+      shouldRender: false,
+      nodeHeight: 0,
+    })
+    await act(async () => {
+      getStudioSync(true)!.transaction(({set}) =>
+        set(actor.props.characterPathId, ''),
+      )
+      getCoreTicker().tick()
+    })
+    expect(await renderHeaders()).toEqual([null, null, null])
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
+    load.mockRestore()
+    blob.mockRestore()
+    entry.mockRestore()
   }
 })
 

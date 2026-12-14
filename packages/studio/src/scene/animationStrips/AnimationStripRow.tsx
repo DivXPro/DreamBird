@@ -1,3 +1,4 @@
+import {Warning} from '@phosphor-icons/react'
 import {useVal} from '@dreamerbird/react'
 import {val} from '@dreamerbird/dataverse'
 import type {Pointer} from '@dreamerbird/dataverse'
@@ -442,16 +443,26 @@ function tracksForKind(
     .map((track, index) => ({id: track.id, name: `${label} ${index + 1}`}))
 }
 
+export type TrackPathWarning = {
+  key:
+    | 'pg.strips.pathRootConflict'
+    | 'pg.strips.pathObjectConflict'
+    | 'pg.strips.pathCheckSource'
+  vars?: Record<string, string>
+}
+
 export function AnimationStripHeader({
   object,
   trackId,
   rig,
   trackKind = 'bone',
+  pathWarnings = [],
 }: {
   object: AnimationTracksObject
   trackId: string
   rig: string | null
   trackKind?: AnimationTrackKind
+  pathWarnings?: TrackPathWarning[]
 }) {
   const t = useT()
   const editing = useProjectUserEditing(object.address?.projectId)
@@ -465,11 +476,26 @@ export function AnimationStripHeader({
         )?.name
       : undefined
   if (!trackName) return null
+  const warning = [
+    ...new Set(pathWarnings.map(({key, vars}) => t(key, vars))),
+  ].join('\n')
   return (
     <div className="cs-strip-row-header">
-      <span className="cs-strip-row-track-name" title={trackName}>
-        {trackName}
-      </span>
+      <div className="cs-strip-row-track-label">
+        <span className="cs-strip-row-track-name" title={trackName}>
+          {trackName}
+        </span>
+        {warning && (
+          <span
+            className="cs-strip-row-warning"
+            role="img"
+            aria-label={warning}
+            title={warning}
+          >
+            <Warning size={14} weight="fill" aria-hidden="true" />
+          </span>
+        )}
+      </div>
       <SequenceRowIconButton
         type="button"
         aria-label={t(
