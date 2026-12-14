@@ -49,7 +49,6 @@ jobs:
       - name: Build all packages
         run: |
           pnpm cli build
-          pnpm --filter @dreamerbird/camera-studio run build:ts
           pnpm --filter @dreamerbird/camera-studio-bridge run build:ts
 
       - name: Typecheck
@@ -60,7 +59,7 @@ jobs:
         # failures (docker-compose check, studio integration tests); the
         # release gate covers the packages this workflow ships plus the
         # agent API surface.
-        run: pnpm test packages/camera-studio packages/camera-studio-bridge --runInBand
+        run: pnpm test packages/studio/src/scene packages/studio/src/i18n packages/camera-studio-bridge --runInBand
 
       - name: Publish packages whose version is missing from npm
         id: publish

@@ -49,7 +49,7 @@ async function bundle(watch: boolean) {
   const esbuildConfig: Parameters<typeof esbuild.context>[0] = {
     entryPoints: {
       index: path.join(packageRoot, 'src/index.ts'),
-      'camera-studio': path.join(packageRoot, 'src/publishedRuntime.ts'),
+      runtime: path.join(packageRoot, 'src/publishedRuntime.ts'),
       i18n: path.join(packageRoot, 'src/i18n/index.ts'),
     },
     target: ['es6'],
@@ -81,7 +81,7 @@ async function bundle(watch: boolean) {
         setup(build) {
           build.onResolve({filter: /^\.\/registration$/}, ({importer}) =>
             importer === path.join(packageRoot, 'src/index.ts')
-              ? {path: './camera-studio.js', external: true}
+              ? {path: './runtime.js', external: true}
               : undefined,
           )
           build.onResolve({filter: /^@dreamerbird\/studio\/i18n$/}, () => ({

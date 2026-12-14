@@ -29,6 +29,7 @@ export {
 } from './react'
 
 import {studioMessages} from './dicts'
+import {r3fMessages} from './r3f/i18nDicts'
 import {
   getLanguage,
   getRegisteredLanguages,
@@ -39,7 +40,7 @@ import {
 } from './core'
 
 for (const [locale, messages] of Object.entries(studioMessages)) {
-  registerMessages(locale, messages)
+  registerMessages(locale, {...messages, ...r3fMessages[locale]})
 }
 initI18nLanguage()
 

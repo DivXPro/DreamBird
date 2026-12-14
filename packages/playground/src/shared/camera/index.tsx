@@ -1,6 +1,6 @@
 import React, {useEffect} from 'react'
 import ReactDOM from 'react-dom/client'
-import {useCameraStudio, CameraScene} from '@dreamerbird/camera-studio'
+import {useStudio, StudioViewport} from '@dreamerbird/studio/scene'
 import {init} from '@dreamerbird/core'
 
 // 页面底色是宿主的视觉决定(T10 顺带 A:库不再替宿主页面着色)
@@ -22,7 +22,7 @@ if (arcDemo) {
 }
 
 function Page() {
-  const {ready, error, sceneProps, api} = useCameraStudio({
+  const {ready, error, sceneProps, api} = useStudio({
     project: arcDemo ? 'Camera Animation QA' : 'Space',
     sync: {serverUrl},
   })
@@ -39,7 +39,7 @@ function Page() {
   }, [api, ready, sceneProps.project])
   if (error) throw error
   if (!ready) return null
-  return <CameraScene {...sceneProps} includeDemoModel={!arcDemo} />
+  return <StudioViewport {...sceneProps} includeDemoModel={!arcDemo} />
 }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(<Page />)

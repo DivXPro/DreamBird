@@ -27,7 +27,7 @@ if (!BRIDGE_HTTP || !TOKEN) {
 /** 内置模型文件(随包资产;上传走 POST /v1/files 原始字节) */
 const MODEL_PATH = path.resolve(
   __dirname,
-  '../../../packages/camera-studio/assets/models/Y Bot.glb',
+  '../../../packages/studio/assets/models/Y Bot.glb',
 )
 const MODEL_NAME = 'Y Bot.glb'
 const MODEL_MIME = 'model/gltf-binary'

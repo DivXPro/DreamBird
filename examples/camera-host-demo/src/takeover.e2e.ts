@@ -4,7 +4,7 @@ import type {Line} from 'three'
 import type {
   CameraStudioExport,
   CameraStudioHandle,
-} from '@dreamerbird/camera-studio'
+} from '@dreamerbird/studio/scene'
 
 type CaptureCamera = Parameters<
   CameraStudioHandle['api']['exports']['captureFrame']

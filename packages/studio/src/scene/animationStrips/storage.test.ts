@@ -1,0 +1,209 @@
+import '@dreamerbird/studio'
+import theatre, {getProject, onChange, types as t, val} from '@dreamerbird/core'
+import {globals} from '@dreamerbird/studio/integration-tests/sceneCoreFixtures'
+import {getCoreTicker} from '@dreamerbird/core'
+import getStudio from '@dreamerbird/studio/getStudio'
+import {
+  animationTracksProp,
+  addAnimationTrack,
+  appendAnimationStrip,
+  commitAnimationStripEdit,
+  commitAnimationStripTiming,
+  insertAnimationStrip,
+  insertObjectAnimationStrip,
+  removeAnimationTrack,
+} from './storage'
+import {parseAnimationTracks} from './model'
+
+void theatre.init({studio: true, usePersistentStorage: false})
+
+test('adding and trimming are one undo each and saved strips reopen with their IDs', async () => {
+  const project = getProject('animation-strips-save', {
+    state: {
+      definitionVersion: globals.currentProjectStateDefinitionVersion,
+      revisionHistory: [],
+      sheetsById: {
+        Scene: {
+          staticOverrides: {byObject: {}},
+          sequence: {
+            type: 'PositionalSequence',
+            length: 10,
+            subUnitsPerUnit: 24,
+            tracksByObject: {},
+          },
+        },
+      },
+    },
+  })
+  await project.ready
+  const sheet = project.sheet('Scene')
+  const actor = sheet.object('Actor', {
+    animationTracks: animationTracksProp,
+    label: t.string('Actor'),
+  })
+  const stop = onChange(actor.props.animationTracks, () => {})
+  const read = () => val(actor.props.animationTracks)
+  appendAnimationStrip(actor, 'walking', 1200, 1000)
+  getCoreTicker().tick()
+  const added = read()
+  const result = parseAnimationTracks(added)
+  if (result.kind !== 'tracks') throw new Error('Expected saved strip')
+  const strip = result.document.tracks[0]!.strips[0]!
+  commitAnimationStripEdit(actor, strip, 'move', 2000, 1200)
+  getCoreTicker().tick()
+  const moved = read()
+  const movedResult = parseAnimationTracks(moved)
+  if (movedResult.kind !== 'tracks') throw new Error('Expected moved strip')
+  const movedStrip = movedResult.document.tracks[0]!.strips[0]!
+  expect(movedStrip).toMatchObject({
+    id: strip.id,
+    startMs: 2000,
+    sourceOutMs: 1200,
+  })
+  expect(() =>
+    commitAnimationStripEdit(actor, strip, 'end', 1800, 1200),
+  ).toThrow('changed during the edit')
+  expect(read()).toBe(moved)
+  commitAnimationStripEdit(actor, movedStrip, 'end', 2800, 1200)
+  getCoreTicker().tick()
+  const trimmed = read()
+  expect(trimmed).not.toBe(moved)
+  const studio = getStudio()
+  studio.undo()
+  getCoreTicker().tick()
+  expect(read()).toBe(moved)
+  studio.undo()
+  getCoreTicker().tick()
+  expect(read()).toBe(added)
+  studio.undo()
+  getCoreTicker().tick()
+  expect(read()).toBe('')
+  for (const expected of [added, moved, trimmed]) {
+    studio.redo()
+    getCoreTicker().tick()
+    expect(read()).toBe(expected)
+  }
+  const current = {...movedStrip, sourceOutMs: 800}
+  expect(() =>
+    commitAnimationStripTiming(
+      actor,
+      current,
+      {startMs: 9500, sourceInMs: 100, sourceOutMs: 900},
+      1200,
+    ),
+  ).toThrow('Invalid animation strip range')
+  expect(read()).toBe(trimmed)
+  commitAnimationStripTiming(
+    actor,
+    current,
+    {startMs: 3000, sourceInMs: 100, sourceOutMs: 900},
+    1200,
+  )
+  getCoreTicker().tick()
+  const edited = parseAnimationTracks(read())
+  expect(edited).toMatchObject({
+    document: {
+      tracks: [
+        {
+          strips: [
+            {...current, startMs: 3000, sourceInMs: 100, sourceOutMs: 900},
+          ],
+        },
+      ],
+    },
+  })
+  studio.undo()
+  getCoreTicker().tick()
+  expect(read()).toBe(trimmed)
+
+  addAnimationTrack(actor)
+  getCoreTicker().tick()
+  expect(read()).toBe(trimmed)
+  const trackId = result.document.tracks[0]!.id
+  expect(() =>
+    insertAnimationStrip(actor, trackId, 'turn', 1000, {
+      startMs: 2500,
+      sourceInMs: 0,
+      sourceOutMs: 600,
+    }),
+  ).toThrow(/overlap/)
+  expect(read()).toBe(trimmed)
+  insertAnimationStrip(actor, trackId, 'turn', 1000, {
+    startMs: 2800,
+    sourceInMs: 0,
+    sourceOutMs: 600,
+  })
+  getCoreTicker().tick()
+  const withBothClips = read()
+  expect(JSON.parse(withBothClips).tracks).toHaveLength(1)
+  removeAnimationTrack(actor, trackId)
+  getCoreTicker().tick()
+  expect(read()).toBe('')
+  expect(() =>
+    insertAnimationStrip(actor, trackId, 'turn', 1000, {
+      startMs: 2800,
+      sourceInMs: 0,
+      sourceOutMs: 600,
+    }),
+  ).toThrow(/unavailable/)
+  studio.undo()
+  getCoreTicker().tick()
+  expect(read()).toBe(withBothClips)
+  const save = studio.publicApi.createContentOfSaveFile(
+    project.address.projectId,
+  )
+  const reopened = getProject('animation-strips-reopened', {state: save})
+  await reopened.ready
+  const reopenedActor = reopened.sheet('Scene').object('Actor', {
+    animationTracks: animationTracksProp,
+    label: t.string('Actor'),
+  })
+  const stopReopened = onChange(reopenedActor.props.animationTracks, () => {})
+  expect(val(reopenedActor.props.animationTracks)).toBe(withBothClips)
+  stopReopened()
+  stop()
+})
+
+test('自动选择空闲轨道，跨通道冲突不留下空轨，创建片段与轨道可一次撤销', async () => {
+  const project = getProject('automatic-animation-tracks')
+  await project.ready
+  const actor = project
+    .sheet('Scene')
+    .object('Actor', {animationTracks: animationTracksProp})
+  const read = () => val(actor.props.animationTracks)
+  const timing = {startMs: 0, sourceInMs: 0, sourceOutMs: 1000}
+  const position = insertObjectAnimationStrip(actor, undefined, timing, [
+    'position',
+  ])
+  const first = read()
+  const rotation = insertObjectAnimationStrip(actor, undefined, timing, [
+    'quaternion',
+  ])
+  const both = read()
+  getStudio().undo()
+  getCoreTicker().tick()
+  expect(read()).toEqual(first)
+  getStudio().redo()
+  getCoreTicker().tick()
+  expect(read()).toEqual(both)
+  expect(() =>
+    insertObjectAnimationStrip(actor, undefined, timing, ['position']),
+  ).toThrow()
+  expect(read()).toEqual(both)
+  const second = insertObjectAnimationStrip(
+    actor,
+    undefined,
+    {...timing, startMs: 1000},
+    ['position'],
+  )
+  const walk = appendAnimationStrip(actor, 'walk', 1000, 0)
+  expect(parseAnimationTracks(read())).toMatchObject({
+    document: {
+      tracks: [
+        {kind: 'object', strips: [{id: position}, {id: second}]},
+        {kind: 'object', strips: [{id: rotation}]},
+        {kind: 'bone', strips: [{id: walk}]},
+      ],
+    },
+  })
+})

@@ -177,16 +177,13 @@ importers:
 
   examples/camera-host-demo:
     dependencies:
-      '@dreamerbird/camera-studio':
+      '@dreamerbird/studio':
         specifier: workspace:*
-        version: link:../../packages/camera-studio
+        version: link:../../packages/studio
     devDependencies:
       '@dreamerbird/core':
         specifier: workspace:*
         version: link:../../packages/core
-      '@dreamerbird/studio':
-        specifier: workspace:*
-        version: link:../../packages/studio
       '@playwright/test':
         specifier: ^1.36.2
         version: 1.36.2
@@ -548,97 +545,6 @@ importers:
         specifier: 5.6.3
         version: 5.6.3
 
-  packages/camera-studio:
-    dependencies:
-      '@dreamerbird/core':
-        specifier: workspace:*
-        version: link:../core
-      '@dreamerbird/dataverse':
-        specifier: workspace:*
-        version: link:../dataverse
-      '@dreamerbird/r3f':
-        specifier: workspace:*
-        version: link:../r3f
-      '@dreamerbird/react':
-        specifier: workspace:*
-        version: link:../react
-      '@dreamerbird/studio':
-        specifier: workspace:*
-        version: link:../studio
-      '@dreamerbird/threeik':
-        specifier: 0.3.0
-        version: 0.3.0(three@0.187.0)
-      '@gltf-transform/core':
-        specifier: ^4.0.0
-        version: 4.5.0
-      '@gltf-transform/extensions':
-        specifier: ^4.0.0
-        version: 4.5.0
-      '@gltf-transform/functions':
-        specifier: ^4.0.0
-        version: 4.5.0(@types/node@15.6.2)
-      '@phosphor-icons/react':
-        specifier: ^2.1.10
-        version: 2.1.10(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      '@radix-ui/react-select':
-        specifier: ^2.4.4
-        version: 2.4.4(@types/react-dom@19.2.5(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      '@react-three/drei':
-        specifier: ^10.7.8
-        version: 10.7.8(@react-three/fiber@9.7.0(@types/react@19.2.18)(immer@9.0.12)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0))(@types/react@19.2.18)(@types/three@0.187.0)(immer@9.0.12)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)
-      draco3dgltf:
-        specifier: ^1.5.7
-        version: 1.5.7
-      three-mesh-bvh:
-        specifier: ^0.8.3
-        version: 0.8.3(three@0.187.0)
-      three-stdlib:
-        specifier: ^2.36.1
-        version: 2.36.1(three@0.187.0)
-    devDependencies:
-      '@microsoft/api-extractor':
-        specifier: ^7.28.6
-        version: 7.36.4(@types/node@15.6.2)
-      '@react-three/fiber':
-        specifier: ^9.7.0
-        version: 9.7.0(@types/react@19.2.18)(immer@9.0.12)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)
-      '@types/jest':
-        specifier: ^26.0.23
-        version: 26.0.24
-      '@types/node':
-        specifier: ^15.6.2
-        version: 15.6.2
-      '@types/react':
-        specifier: ^19.2.18
-        version: 19.2.18
-      '@types/react-dom':
-        specifier: ^19.2.5
-        version: 19.2.5(@types/react@19.2.18)
-      '@types/three':
-        specifier: 0.187.0
-        version: 0.187.0
-      fake-indexeddb:
-        specifier: ^5
-        version: 5.0.2
-      postcss:
-        specifier: 8.4.31
-        version: 8.4.31
-      react:
-        specifier: ^19.2.0
-        version: 19.2.8
-      react-dom:
-        specifier: ^19.2.0
-        version: 19.2.8(react@19.2.8)
-      tailwindcss:
-        specifier: 3.3.3
-        version: 3.3.3
-      three:
-        specifier: ^0.187.0
-        version: 0.187.0
-      typescript:
-        specifier: 5.6.3
-        version: 5.6.3
-
   packages/camera-studio-bridge:
     dependencies:
       ws:
@@ -783,9 +689,6 @@ importers:
 
   packages/playground:
     dependencies:
-      '@dreamerbird/camera-studio':
-        specifier: workspace:*
-        version: link:../camera-studio
       '@dreamerbird/threeik':
         specifier: 0.3.0
         version: 0.3.0(three@0.187.0)
@@ -898,9 +801,6 @@ importers:
       '@dreamerbird/react':
         specifier: workspace:*
         version: link:../react
-      '@dreamerbird/studio':
-        specifier: workspace:*
-        version: link:../studio
       three-stdlib:
         specifier: ^2.36.1
         version: 2.36.1(three@0.187.0)
@@ -1096,19 +996,52 @@ importers:
       '@dreamerbird/dataverse':
         specifier: workspace:*
         version: link:../dataverse
+      '@dreamerbird/r3f':
+        specifier: workspace:*
+        version: link:../r3f
+      '@dreamerbird/react':
+        specifier: workspace:*
+        version: link:../react
+      '@dreamerbird/threeik':
+        specifier: 0.3.0
+        version: 0.3.0(three@0.187.0)
+      '@gltf-transform/core':
+        specifier: ^4.0.0
+        version: 4.5.0
+      '@gltf-transform/extensions':
+        specifier: ^4.0.0
+        version: 4.5.0
+      '@gltf-transform/functions':
+        specifier: ^4.0.0
+        version: 4.5.0(@types/node@15.6.2)
+      '@phosphor-icons/react':
+        specifier: ^2.1.10
+        version: 2.1.10(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@radix-ui/react-select':
+        specifier: ^2.4.4
+        version: 2.4.4(@types/react-dom@19.2.5(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@react-three/drei':
+        specifier: ^10.7.8
+        version: 10.7.8(@react-three/fiber@9.7.0(@types/react@19.2.18)(immer@9.0.12)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0))(@types/react@19.2.18)(@types/three@0.187.0)(immer@9.0.12)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)
+      draco3dgltf:
+        specifier: ^1.5.7
+        version: 1.5.7
       immer:
         specifier: 9.0.6
         version: 9.0.6
       styled-components:
         specifier: ^6.5.3
         version: 6.5.3(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      three-mesh-bvh:
+        specifier: ^0.8.3
+        version: 0.8.3(three@0.187.0)
+      three-stdlib:
+        specifier: ^2.36.1
+        version: 2.36.1(three@0.187.0)
     devDependencies:
       '@dreamerbird/app':
         specifier: workspace:*
         version: link:../app
-      '@dreamerbird/react':
-        specifier: workspace:*
-        version: link:../react
       '@dreamerbird/saaz':
         specifier: workspace:*
         version: link:../saaz
@@ -1118,12 +1051,18 @@ importers:
       '@dreamerbird/utils':
         specifier: workspace:*
         version: link:../utils
+      '@microsoft/api-extractor':
+        specifier: ^7.28.6
+        version: 7.36.4(@types/node@15.6.2)
       '@radix-ui/react-context-menu':
         specifier: 2.4.1
         version: 2.4.1(@types/react-dom@19.2.5(@types/react@19.2.18))(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       '@react-spring/web':
         specifier: ^9.7.3
         version: 9.7.3(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@react-three/fiber':
+        specifier: ^9.7.0
+        version: 9.7.0(@types/react@19.2.18)(immer@9.0.12)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)
       '@styled/typescript-styled-plugin':
         specifier: ^1.0.1
         version: 1.0.1
@@ -1148,6 +1087,9 @@ importers:
       '@types/shallowequal':
         specifier: ^1.1.1
         version: 1.1.5
+      '@types/three':
+        specifier: 0.187.0
+        version: 0.187.0
       '@types/uuid':
         specifier: ^8.3.0
         version: 8.3.0
@@ -1157,6 +1099,9 @@ importers:
       esbuild:
         specifier: ^0.18.17
         version: 0.18.20
+      fake-indexeddb:
+        specifier: ^5
+        version: 5.0.2
       fuzzy:
         specifier: ^0.1.3
         version: 0.1.3
@@ -1187,6 +1132,9 @@ importers:
       polished:
         specifier: 4.1.3
         version: 4.1.3
+      postcss:
+        specifier: 8.4.31
+        version: 8.4.31
       react:
         specifier: ^19.2.0
         version: 19.2.8
@@ -1232,6 +1180,12 @@ importers:
       superjson:
         specifier: 1.13.1
         version: 1.13.1
+      tailwindcss:
+        specifier: 3.3.3
+        version: 3.3.3
+      three:
+        specifier: ^0.187.0
+        version: 0.187.0
       timing-function:
         specifier: ^0.2.3
         version: 0.2.3

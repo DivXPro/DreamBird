@@ -3,7 +3,7 @@
  *
  * 这些类型是桥接进程与浏览器页面之间 WebSocket 报文、以及桥接对外
  * HTTP 结果的 wire 形状。任务状态/阶段与浏览器侧
- * `packages/camera-studio/src/agent/types.ts` 的 JobState /
+ * `packages/studio/src/scene/agent/types.ts` 的 JobState /
  * CompletionPhase 保持一致;二进制结果在浏览器侧已转换为 fileId,
  * WebSocket 永不携带二进制字节。
  */

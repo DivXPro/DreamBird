@@ -24,7 +24,7 @@ const hostMessages = require('../src/hostMessages.json')
 const projectId = 'Desktop Scene'
 const entry = 'app://camera-studio/desktop.html'
 const dist = resolve(__dirname, '../dist')
-const catalog = resolve(__dirname, '../../../packages/camera-studio/assets')
+const catalog = resolve(__dirname, '../../../packages/studio/assets')
 
 protocol.registerSchemesAsPrivileged([
   {

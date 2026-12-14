@@ -1,8 +1,8 @@
 import {
-  mountCameraStudioDesktop,
+  mountStudio,
   type CameraStudioDesktopHost,
   type CameraStudioDesktopScene,
-} from '@dreamerbird/camera-studio'
+} from '@dreamerbird/studio/scene'
 import hostMessages from './hostMessages.json'
 
 type HostTheme = 'light' | 'dark'
@@ -36,7 +36,7 @@ function showError(error: unknown) {
   notice.hidden = false
 }
 
-const editor = mountCameraStudioDesktop(
+const editor = mountStudio(
   document.querySelector<HTMLElement>('#editor')!,
   {
     saveScene: (scene) => host.saveScene(scene),

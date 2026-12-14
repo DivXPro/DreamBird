@@ -29,13 +29,13 @@ import {DEFAULT_TOKEN_ENV, parseBridgeCliArgs, runBridgeCli} from './cli'
 
 /* eslint-disable @typescript-eslint/no-var-requires */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const {AgentCommandRegistry} = require('../../camera-studio/src/agent/registry')
+const {AgentCommandRegistry} = require('../../studio/src/scene/agent/registry')
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const {AgentApiError} = require('../../camera-studio/src/agent/errors')
+const {AgentApiError} = require('../../studio/src/scene/agent/errors')
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const {
   createAgentBridgeClient,
-} = require('../../camera-studio/src/agent/bridgeClient')
+} = require('../../studio/src/scene/agent/bridgeClient')
 /* eslint-enable @typescript-eslint/no-var-requires */
 
 /** 测试专用 token,不是任何真实凭据 */

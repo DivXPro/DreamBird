@@ -23,7 +23,6 @@ async function createBundles() {
         '@dreamerbird/core',
         '@dreamerbird/dataverse',
         '@dreamerbird/react',
-        '@dreamerbird/studio',
         'react',
         'react-dom',
         'three',
@@ -78,7 +77,6 @@ async function createBundles() {
       define: {...definedGlobals},
       external: [
         '@dreamerbird/core',
-        '@dreamerbird/studio',
         '@dreamerbird/dataverse',
         '@dreamerbird/r3f',
         'three',

@@ -10,7 +10,7 @@ import {createSceneStateServer} from './sceneStateServer'
 import {
   HttpPatchAdapter,
   loadSceneSyncState,
-} from '../../../packages/camera-studio/src/sceneSync'
+} from '../../../packages/studio/src/scene/sceneSync'
 import {
   sceneClientIdHeader,
   sceneRevisionPath,

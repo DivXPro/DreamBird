@@ -1,10 +1,10 @@
 import React, {useEffect} from 'react'
 import {createRoot} from 'react-dom/client'
 import {
-  CameraScene,
-  useCameraStudio,
+  StudioViewport,
+  useStudio,
   type CameraStudioHandle,
-} from '@dreamerbird/camera-studio'
+} from '@dreamerbird/studio/scene'
 
 declare global {
   interface Window {
@@ -16,7 +16,7 @@ const commits: unknown[] = []
 const captureOnly = new URLSearchParams(location.search).has('capture')
 
 function TakeoverHost() {
-  const handle = useCameraStudio({
+  const handle = useStudio({
     project: 'Takeover',
     storage: false,
     scene: {captureOnly, includeDemoModel: false},
@@ -34,7 +34,7 @@ function TakeoverHost() {
   }, [handle])
 
   if (handle.error) return <p role="alert">{handle.error.message}</p>
-  return handle.ready ? <CameraScene {...handle.sceneProps} /> : null
+  return handle.ready ? <StudioViewport {...handle.sceneProps} /> : null
 }
 
 createRoot(document.getElementById('root')!).render(<TakeoverHost />)

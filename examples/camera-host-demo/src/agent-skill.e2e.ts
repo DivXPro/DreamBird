@@ -36,7 +36,7 @@ const SKILL_SCRIPT = path.resolve(
 /** 内置模型文件(SKILL upload 子命令的输入;文件名含空格,走 CLI 参数) */
 const MODEL_PATH = path.resolve(
   __dirname,
-  '../../../packages/camera-studio/assets/models/Y Bot.glb',
+  '../../../packages/studio/assets/models/Y Bot.glb',
 )
 const MODEL_MIME = 'model/gltf-binary'
 /** SKILL 文档承诺「从仓库根调用」——子进程 cwd 就钉在仓库根 */

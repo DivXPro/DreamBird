@@ -14,7 +14,7 @@ export type AgentErrorBody = CommandFailure['error']
 
 /**
  * 浏览器侧 AgentApiError 全套错误码到 HTTP 状态的映射
- * (与 packages/camera-studio/src/agent/errors.ts 的代码集保持一致):
+ * (与 packages/studio/src/scene/agent/errors.ts 的代码集保持一致):
  * - 场景/会话不可用 → 503
  * - 各类 NOT_FOUND → 404
  * - 参数类错误 → 422(传输层 JSON 语法错误用 400,见 BridgeHttpError)

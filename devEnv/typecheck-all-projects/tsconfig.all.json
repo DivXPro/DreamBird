@@ -17,6 +17,7 @@
     {"path": "../../packages/app"},
     {"path": "../../packages/core"},
     {"path": "../../packages/studio"},
+    {"path": "../../packages/studio/tsconfig.scene.json"},
     {"path": "../../packages/sync-server"},
     {"path": "../../packages/saaz"},
     {"path": "../../packages/utils"},

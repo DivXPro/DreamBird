@@ -1,5 +1,13 @@
 # Theatre.js - Studio
 
+## 2.0 development branch
+
+The 3D workspace now ships in this package. Import `useStudio` and
+`StudioViewport` from `@dreamerbird/studio/scene` for React, or
+`mountStudio` for a desktop host. The scene entry initializes the editor
+after receiving host options. Existing animation-only hosts can still use
+the root entry. See [scene capture](SCENE.md) and [asset notices](NOTICE.scene.md).
+
 Theatre.js is an animation library for high-fidelity motion graphics. It is designed to help you express detailed animation, enabling you to create intricate movement, and convey nuance.
 
 Theatre.js can be used both programmatically _and_ visually.

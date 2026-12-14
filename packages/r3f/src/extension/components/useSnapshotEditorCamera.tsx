@@ -12,14 +12,12 @@ import {getStudioSync, types} from '@dreamerbird/core'
 import type {ISheetObject} from '@dreamerbird/core'
 import {useThree} from '@react-three/fiber'
 import type {$IntentionalAny} from '../../types'
-import {translate} from '@dreamerbird/studio/i18n'
-import '../i18n'
 
 /** label 函数:面板每次渲染现调,语言切换热改(模块级配置,引用稳定) */
 const camLabel =
   (key: string): (() => string) =>
   () =>
-    translate(key)
+    getStudioSync()?.i18n.t(key) ?? key
 
 const camConf = {
   transform: types.compound(

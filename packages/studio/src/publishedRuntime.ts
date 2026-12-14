@@ -1,2 +1,2 @@
-export * from './camera-studio'
+export * from './runtime'
 export {registerStudio} from './registration'

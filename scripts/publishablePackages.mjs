@@ -14,6 +14,5 @@ export const publishablePackages = [
   '@dreamerbird/r3f',
   '@dreamerbird/theatric',
   '@dreamerbird/browser-bundles',
-  '@dreamerbird/camera-studio',
   '@dreamerbird/camera-studio-bridge',
 ]

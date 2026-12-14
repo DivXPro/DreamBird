@@ -5,7 +5,7 @@
  */
 
 export * from './coreExports'
-export * from './camera-studio'
+export * from './studioIntegration'
 import {defer} from '@dreamerbird/utils/defer'
 import CoreBundle from './CoreBundle'
 import {globalVariableNames} from './globals'

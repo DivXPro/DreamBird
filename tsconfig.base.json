@@ -16,12 +16,12 @@
     "stripInternal": true,
     "declaration": true,
     "paths": {
-      "@dreamerbird/camera-studio": ["./packages/camera-studio/src/index.ts"],
-      "@dreamerbird/camera-studio/contract-tests": ["./packages/camera-studio/src/assetLibrary/contractTests.ts"],
-      "@dreamerbird/camera-studio/scene-sync": [
-        "./packages/camera-studio/src/sceneSync.ts"
-      ],
-      "@dreamerbird/camera-studio/*": ["./packages/camera-studio/src/*"],
+      "@dreamerbird/studio/scene": ["./packages/studio/src/scene/index.ts"],
+      "@dreamerbird/studio/contract-tests": ["./packages/studio/src/scene/assetLibrary/contractTests.ts"],
+      "@dreamerbird/studio/scene-sync": ["./packages/studio/src/scene/sceneSync.ts"],
+      "@dreamerbird/studio/library-source": ["./packages/studio/src/scene/assetLibrary/source.ts"],
+      "@dreamerbird/studio/poses": ["./packages/studio/src/scene/poses.ts"],
+      "@dreamerbird/studio/asset-manifest": ["./packages/studio/src/scene/assetLibrary/seedAssetsManifest.ts"],
       "@dreamerbird/core": ["./packages/core/src/index.ts"],
       "@dreamerbird/core/*": ["./packages/core/src/*"],
       "@dreamerbird/studio": ["./packages/studio/src/index.ts"],

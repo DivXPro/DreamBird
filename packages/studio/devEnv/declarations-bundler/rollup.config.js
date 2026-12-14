@@ -56,6 +56,6 @@ function config(entry, output) {
 }
 
 export default [
-  config('camera-studio.d.ts', 'camera-studio.d.ts'),
+  config('runtime.d.ts', 'runtime.d.ts'),
   config('i18n/index.d.ts', 'i18n.d.ts'),
 ]

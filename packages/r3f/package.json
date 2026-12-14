@@ -21,10 +21,6 @@
   },
   "main": "dist/index.js",
   "module": "dist/index.mjs",
-  "sideEffects": [
-    "./src/main/i18n.ts",
-    "./src/extension/i18n.ts"
-  ],
   "files": [
     "dist/**/*"
   ],
@@ -82,7 +78,6 @@
   },
   "peerDependencies": {
     "@dreamerbird/core": "workspace:*",
-    "@dreamerbird/studio": "workspace:*",
     "@react-three/fiber": "^9.0.0",
     "react": ">=19.0.0",
     "react-dom": ">=19.0.0",

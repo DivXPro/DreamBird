@@ -1,5 +1,8 @@
-import {HttpPatchAdapter, HttpSnapshotAdapter} from '@dreamerbird/camera-studio'
-import type {SceneSyncAdapter} from '@dreamerbird/camera-studio'
+import {
+  HttpPatchAdapter,
+  HttpSnapshotAdapter,
+} from '@dreamerbird/studio/scene-sync'
+import type {SceneSyncAdapter} from '@dreamerbird/studio/scene-sync'
 import {
   sceneClientIdHeader,
   sceneRevisionPath,

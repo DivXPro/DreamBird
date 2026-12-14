@@ -1,23 +1,19 @@
-# 把 camera-studio 嵌进你的应用(@dreamerbird/camera-studio 集成指南)
+# 把 Studio 三维工作区嵌进你的应用(@dreamerbird/studio/scene 集成指南)
 
-> 面向宿主应用开发者。`@dreamerbird/camera-studio` 把完整的相机场景编辑体验 (3D
+> 面向宿主应用开发者。`@dreamerbird/studio/scene` 把完整的相机场景编辑体验 (3D
 > 画布 + 资产库 + 姿势/手势 + 相机路径 + 视频导出 + studio 大纲/属性面板/时间轴)
 > 打包成一个模块,宿主给一个**整页/整路由**即可接入。
 >
 > 配套有一个可跑的最小宿主示例:`examples/camera-host-demo`(顶部导航条 + 整页
-> CameraScene);其中 §3 的存储示例与它的 `src/memorySource.ts` 逐字一致,可直接拷
+> StudioViewport);其中 §3 的存储示例与它的 `src/memorySource.ts` 逐字一致,可直接拷
 > 贝。
 
 ## 1. 安装
 
-### npm 工程
+### 2.0 开发分支
 
-```bash
-pnpm add @dreamerbird/camera-studio@1.6.0 @dreamerbird/core@1.6.0 @dreamerbird/studio@1.6.0 @dreamerbird/r3f@1.6.0
-```
-
-Theatre 的四个包使用同一个发行版本。Vite 可以直接解析发行包的入口和演示模型。
-宿主还需提供以下 peer 依赖。
+本指南对应工作区源码。2.0 尚未发布。外部项目请使用同一提交打包的 Core、Studio 和依赖，1.x 项目请查阅对应版本的指南。
+Studio 已包含三维场景和 R3F 适配层的依赖。宿主还需提供以下 peer 依赖。
 
 | 包                   | 版本要求  |
 | -------------------- | --------- |
@@ -41,7 +37,7 @@ pnpm add react@19 react-dom@19 'three@>=0.185' @react-three/fiber@9
 
 ```json
 {
-  "dependencies": {"@dreamerbird/camera-studio": "workspace:*"}
+  "dependencies": {"@dreamerbird/studio": "workspace:*"}
 }
 ```
 
@@ -62,31 +58,31 @@ export default defineConfig({
 ```
 
 **project references 的 dist 坑**:经 project references(如本示例的
-`tsconfig.json`)消费时,类型检查吃的是 camera-studio 的 **dist 类型声明**; 拉了新
+`tsconfig.json`)消费时,类型检查吃的是 Studio 的 **dist 类型声明**; 拉了新
 代码如果 dist 是旧的,会报 TS2305「幻出已删导出」。重建声明:
 
 ```bash
-npx tsc -b packages/camera-studio
+pnpm --filter @dreamerbird/studio build:scene
 ```
 
 ## 2. 两行接入
 
 ```tsx
 // src/CameraPage.tsx
-import {useCameraStudio, CameraScene} from '@dreamerbird/camera-studio'
+import {useStudio, StudioViewport} from '@dreamerbird/studio/scene'
 
 export function CameraPage() {
-  const {ready, error, sceneProps} = useCameraStudio({
+  const {ready, error, sceneProps} = useStudio({
     project: 'Space', // 场景 id;全部用缺省则与 playground 现状行为一致
     // (sync 除外:缺省为关,playground 是显式开启的特例)
   })
   if (error) return <div>加载失败:{error.message}</div>
   if (!ready) return null // 或你的 Splash
-  return <CameraScene {...sceneProps} />
+  return <StudioViewport {...sceneProps} />
 }
 ```
 
-`useCameraStudio(config)` 返回
+`useStudio(config)` 返回
 `{ready, error, sceneProps, api, closeScene, flushState, hasTemporaryChanges, setReadOnly, getCommittedSceneState, applySceneState}`;`sceneProps`
 对宿主 **不透明**(当前 = `{project, onFlows, onError}` 的转发),不要解构它。`api`
 是 Agent JS 命令面门面的模块级单例(首帧即稳定),页内自动化/Agent 场景见§9
@@ -125,10 +121,10 @@ export function CameraPage() {
 `state.initialState`，并在 `state.onStateChange` 中保存编辑提交。
 
 ```tsx
-import {CameraScene, useCameraStudio} from '@dreamerbird/camera-studio'
+import {StudioViewport, useStudio} from '@dreamerbird/studio/scene'
 
 function SceneEditor({scene, host, locale}) {
-  const {ready, error, sceneProps} = useCameraStudio({
+  const {ready, error, sceneProps} = useStudio({
     project: scene.id,
     state: {
       initialState: scene.snapshot,
@@ -142,25 +138,25 @@ function SceneEditor({scene, host, locale}) {
   })
 
   if (error) return <p role="alert">{error.message}</p>
-  return ready ? <CameraScene {...sceneProps} /> : null
+  return ready ? <StudioViewport {...sceneProps} /> : null
 }
 
 ```
 
-- **退出。** 工具栏和宿主调用 `closeScene()` 走同一保存及关闭流程。保存失败或仍有临时编辑时保留场景。成功后 `ready` 变为 `false`，场景会话清理完成，再调用 `onSceneClosed({projectId})`。切换场景时，等关闭完成后为新的宿主快照挂载新的 `SceneEditor`。若宿主直接卸载编辑器，可以先等待 `flushState()`，卸载后再调用 `resetCameraStudio()` 以载入另一份快照。
+- **退出。** 工具栏和宿主调用 `closeScene()` 走同一保存及关闭流程。保存失败或仍有临时编辑时保留场景。成功后 `ready` 变为 `false`，场景会话清理完成，再调用 `onSceneClosed({projectId})`。切换场景时，等关闭完成后为新的宿主快照挂载新的 `SceneEditor`。若宿主直接卸载编辑器，可以先等待 `flushState()`，卸载后再调用 `resetStudio()` 以载入另一份快照。
 - **导出。** `onSaveExport` 收到 `kind`、`blob`、`fileName`、`mimeType` 和渲染元数据。图片是当前镜头在播放头位置的 PNG。视频使用编码器实际生成的 MP4 或 WebM，并携带帧率和时长。回调可返回 Promise，失败经 `onError` 报告。省略回调时，图片直接下载，视频仍提供浏览器保存选项。
-- **语言。** 宿主可通过 `ui.locale` 设置初始语言。内置简体中文 `zh-CN`、英语 `en`、日语 `ja`、韩语 `ko`、俄语 `ru`、德语 `de`、西班牙语 `es`、巴西葡萄牙语 `pt` 和法语 `fr`。`ja-JP`、`ko-KR`、`pt-BR` 等地区代码会匹配对应的基础语言词典。宿主语言变化时，调用 `setCameraStudioLocale('ja')` 即时更新视口和 Studio 面板。
+- **语言。** 宿主可通过 `ui.locale` 设置初始语言。内置简体中文 `zh-CN`、英语 `en`、日语 `ja`、韩语 `ko`、俄语 `ru`、德语 `de`、西班牙语 `es`、巴西葡萄牙语 `pt` 和法语 `fr`。`ja-JP`、`ko-KR`、`pt-BR` 等地区代码会匹配对应的基础语言词典。宿主语言变化时，调用 `setStudioLocale('ja')` 即时更新视口和 Studio 面板。
 
 ### 单机桌面接入
 
-在桌面 WebView 的渲染进程中调用 `mountCameraStudioDesktop`。宿主用自己的
+在桌面 WebView 的渲染进程中调用 `mountStudio`。宿主用自己的
 IPC 传递场景操作及宿主外观、语言设置，并处理持久化。编辑器只使用页内 JS API，
 HTTP 和 WebSocket 可由宿主按需提供。
 
 ```ts
-import {mountCameraStudioDesktop} from '@dreamerbird/camera-studio'
+import {mountStudio} from '@dreamerbird/studio/scene'
 
-const editor = mountCameraStudioDesktop(container, {
+const editor = mountStudio(container, {
   saveScene: (scene) => ipc.saveScene(scene),
   saveExport: (output) => ipc.saveExport(output),
   sceneClosed: (scene) => ipc.sceneClosed(scene),
@@ -201,7 +197,7 @@ themeSource.dataset.theme = 'dark'
 `ui.theme` 接受颜色、字体和圆角等 CSS 值。每个字段都可选，并优先于当前内置主题的对应值。
 
 ```tsx
-const {ready, sceneProps} = useCameraStudio({
+const {ready, sceneProps} = useStudio({
   ui: {
     theme: {
       surface: '#202633',
@@ -216,17 +212,17 @@ const {ready, sceneProps} = useCameraStudio({
   },
 })
 
-return ready ? <CameraScene {...sceneProps} /> : null
+return ready ? <StudioViewport {...sceneProps} /> : null
 ```
 
 工具栏、Studio 面板和浮层共享这些主题值。`CameraStudioTheme` 类型由
-`@dreamerbird/camera-studio` 导出。传 CSS 变量也是有效的，例如
+`@dreamerbird/studio/scene` 导出。传 CSS 变量也是有效的，例如
 `accent: 'var(--brand-accent)'`，宿主可在页面根元素更新该变量来切换配色。
 `ui.theme` 本身与其他 `ui` 配置一样，在初始化时读取。
 
 Tailwind 样式随模块预编译发布，宿主无需额外安装 Tailwind 或导入样式。
 修改模块内的样式源文件后，在仓库内运行
-`pnpm --filter @dreamerbird/camera-studio build:styles` 更新编译结果。
+`pnpm --filter @dreamerbird/studio build:styles` 更新编译结果。
 
 ### 错误提示:onError 交给宿主组件
 
@@ -236,14 +232,14 @@ Tailwind 样式随模块预编译发布，宿主无需额外安装 Tailwind 或�
 ```tsx
 import {useState} from 'react'
 import {
-  useCameraStudio,
-  CameraScene,
+  useStudio,
+  StudioViewport,
   type CameraStudioError,
-} from '@dreamerbird/camera-studio'
+} from '@dreamerbird/studio/scene'
 
 function CameraPage() {
   const [notice, setNotice] = useState<CameraStudioError | null>(null)
-  const {ready, error, sceneProps} = useCameraStudio({
+  const {ready, error, sceneProps} = useStudio({
     project: 'Space',
     onError: setNotice,
   })
@@ -257,7 +253,7 @@ function CameraPage() {
           {notice.message}
         </YourToast>
       )}
-      <CameraScene {...sceneProps} />
+      <StudioViewport {...sceneProps} />
     </>
   )
 }
@@ -276,7 +272,7 @@ function CameraPage() {
 (`LibrarySource`、`WritableLibrarySource`、`LibrarySourceCapabilities`、
 `LibraryEntry`、`ModelEntry`、`PoseEntry`、`AnimationEntry`、`EntryKind`、
 `RigId`、`RigAlias`、`LibraryError`、`LibraryErrorCode`、`isWritableSource`), 直
-接 `import type {...} from '@dreamerbird/camera-studio'` 即可;接口形状(照包内定
+接 `import type {...} from '@dreamerbird/studio/scene'` 即可;接口形状(照包内定
 义逐字):
 
 ```ts
@@ -344,7 +340,7 @@ import type {
   EntryKind,
   LibraryEntry,
   RigAlias,
-} from '@dreamerbird/camera-studio'
+} from '@dreamerbird/studio/scene'
 
 /** FNV-1a 64 位:非加密,只做内容寻址(与包内 hashBytes 同算法) */
 function fnv1a64(data: Uint8Array): string {
@@ -435,7 +431,7 @@ export class MemorySource {
 ```ts
 // src/memorySource.test.ts —— jest 下直接跑;内存源无 IndexedDB 依赖。
 // 真 IDB 实现的宿主:用 fake-indexeddb 垫一个环境,或在浏览器/Playwright 里跑。
-import {runLibrarySourceContractTests} from '@dreamerbird/camera-studio/contract-tests'
+import {runLibrarySourceContractTests} from '@dreamerbird/studio/contract-tests'
 import {MemorySource} from './memorySource'
 
 runLibrarySourceContractTests(async () => {
@@ -463,19 +459,19 @@ assets/
 ```
 
 要拷哪些文件,以包内的入库清单 `seedAssetsManifest` 为唯一事实源
-(`dist/assetLibrary/seedAssetsManifest.js`,纯数据):
+(`@dreamerbird/studio/asset-manifest`,纯数据):
 
 ```bash
-# 从 node_modules(或 monorepo 的 packages/camera-studio/assets)整目录拷走
-cp -r node_modules/@dreamerbird/camera-studio/assets/models     ./camera-assets/
-cp -r node_modules/@dreamerbird/camera-studio/assets/poseThumbs ./camera-assets/
+# 从 node_modules(或 monorepo 的 packages/studio/assets)整目录拷走
+mkdir -p ./camera-assets
+cp -R node_modules/@dreamerbird/studio/assets/. ./camera-assets/
 # 然后把 camera-assets/ 传到你 CDN 的 camera-assets/ 前缀下
 ```
 
 配置 `assets.baseUrl` 指过去(**以 / 结尾**,模块也会自动补):
 
 ```tsx
-useCameraStudio({
+useStudio({
   project: 'Space',
   assets: {baseUrl: 'https://cdn.example.com/camera-assets/'},
 })
@@ -488,7 +484,7 @@ URL 拼装规则:`baseUrl + 'models/<file>'`、`baseUrl + 'poseThumbs/<file>'` (
 
 内置目录同时带 **180 个静态姿势**(12 个基础姿势 + 58 个 DPL 全身姿势 + 110 个
 QBX 手势),id 稳定为 `seed-pose-*`,骨架族是内置 Y Bot 的 Mixamo rig。引用本包的项
-目可以直接从 `@dreamerbird/camera-studio/poses` 取数据, 不依赖 IndexedDB、网络或
+目可以直接从 `@dreamerbird/studio/poses` 取数据, 不依赖 IndexedDB、网络或
 React。直接使用 `applyPose` 时，目标骨架的骨名和局部坐标系需与 Y Bot 对应。编辑
 器通过内置姿势 ID 应用全身姿势时，会将髋骨旋转换到目标骨架的父坐标系。
 
@@ -498,7 +494,7 @@ import {
   applyPose,
   getBuiltinPose,
   listBuiltinPoses,
-} from '@dreamerbird/camera-studio/poses'
+} from '@dreamerbird/studio/poses'
 
 const poses = listBuiltinPoses() // PoseEntry[]
 const relaxed = getBuiltinPose('seed-pose-stand-relaxed')!
@@ -522,8 +518,8 @@ const {applied, missed} = applyPose(myModelRoot, relaxed.bones)
 import {
   HttpPatchAdapter,
   loadSceneSyncState,
-} from '@dreamerbird/camera-studio/scene-sync'
-import {useCameraStudio} from '@dreamerbird/camera-studio'
+} from '@dreamerbird/studio/scene-sync'
+import {useStudio} from '@dreamerbird/studio/scene'
 
 // 在宿主路由的数据加载阶段为当前项目执行。
 const state = await loadSceneSyncState(new HttpPatchAdapter(sceneUrl), {
@@ -531,7 +527,7 @@ const state = await loadSceneSyncState(new HttpPatchAdapter(sceneUrl), {
 })
 
 // 在数据加载完成后挂载的编辑器组件内调用。
-const {ready, error, sceneProps} = useCameraStudio({
+const {ready, error, sceneProps} = useStudio({
   project: projectId,
   state,
 })
@@ -578,7 +574,7 @@ Agent 与用户共享同一实例时，已提交的变更沿现有订阅刷新�
 请先等待已确认的本地保存完成。宿主负责快照顺序与冲突处理，各实例的 Agent `revision`
 各自计数。
 
-在独立页面或 WebView 用 `scene: {captureOnly: true}` 挂载后台 `CameraScene`。为画布保留
+在独立页面或 WebView 用 `scene: {captureOnly: true}` 挂载后台 `StudioViewport`。为画布保留
 非零尺寸，并让它能访问项目所引用的相同资源。下面的代码在已挂载的后台实例内运行，
 `snapshot` 可由查看方的 `getCommittedSceneState()` 提供。
 
@@ -618,7 +614,7 @@ try {
 使用正式机位时，将 `camera` 设为 `{key: 'Shot Camera'}`，并等该机位在
 `api.scene.getSnapshot()` 中标为 `mounted`。`api.ready` 等待后台画布和首屏就绪。
 后续快照引入的模型仍会异步加载，宿主需要协调资源就绪及应用快照与取帧的顺序。
-每个 JavaScript 环境只挂载一个 Camera Studio。`mountCameraStudioDesktop` 返回的句柄
+每个 JavaScript 环境只挂载一个 Camera Studio。`mountStudio` 返回的句柄
 也提供异步的 `setReadOnly`、`getCommittedSceneState` 和 `applySceneState`。
 
 ### HTTP 快照与增量协议
@@ -683,7 +679,7 @@ VITE_CAMERA_STUDIO_STATE_URL=/api/scene pnpm --filter camera-host-demo dev
 按场景检查幂等记录和基准版本、应用补丁、校验完整场景，再用版本条件更新快照和
 `revision`，一并写入幂等记录。通知在事务成功后发送。读取权限和写入权限由宿主
 校验。前端在挂载前调用 `loadSceneSyncState(new HttpPatchAdapter(sceneUrl))`，
-用返回值作为 `useCameraStudio` 的 `state`，并设置 `sync: false`。已有保存状态和
+用返回值作为 `useStudio` 的 `state`，并设置 `sync: false`。已有保存状态和
 冲突提示可通过 `flushState()` 和 `onError` 接线。
 
 ## 6. 协作
@@ -692,7 +688,7 @@ VITE_CAMERA_STUDIO_STATE_URL=/api/scene pnpm --filter camera-host-demo dev
 SyncStore,由它连你的服务端:
 
 ```tsx
-useCameraStudio({
+useStudio({
   project: 'Space',
   sync: {serverUrl: 'ws://localhost:3000'}, // 缺省 false = 关
 })
@@ -811,7 +807,7 @@ process.on('SIGTERM', () => {
 ## 7. 约束(接入前必读)
 
 - **单页单实例**。根源在 studio 全局单例(页级覆盖层 + 进程级实例):同页第二个
-  `useCameraStudio` 不占位、直接 `error`(错误信息写明原因)。需要多场景就走路由切
+  `useStudio` 不占位、直接 `error`(错误信息写明原因)。需要多场景就走路由切
   换,挂载即初始化、卸载即清理,重挂幂等。
 - **嵌入单位 = 整页/整路由**。studio 覆盖层 `position: fixed` 铺满视口 (挂
   document.body,shadow DOM),「嵌进页面局部区域」不是支持形态——局部容器装不下编辑
@@ -833,7 +829,7 @@ process.on('SIGTERM', () => {
 - **i18n 嵌套**:宿主树已包 studio 的 `I18nProvider`
   (`@dreamerbird/studio/i18n`)→ 模块检测后原样渲染,**语言以宿主为准**,
   `ui.locale` 不生效;宿主没包 → 模块自包一层并应用 `ui.locale`。两种方式均可用
-  `setCameraStudioLocale()` 更新共享词典语言。模块词条 key 一律 `pg.` 前
+  `setStudioLocale()` 更新共享词典语言。模块词条 key 一律 `pg.` 前
   缀;`registerMessages` 是合并语义,宿主可后注册**覆盖同名 key** 做品牌定制:
 
   ```ts
@@ -841,9 +837,9 @@ process.on('SIGTERM', () => {
   registerMessages('zh-CN', {'pg.toolbar.addModel': '添加角色'})
   ```
 
-- **config 首帧锁定**。`useCameraStudio` 在首帧读取配置。宿主可通过 `closeScene()`
+- **config 首帧锁定**。`useStudio` 在首帧读取配置。宿主可通过 `closeScene()`
   关闭宿主管理的场景并释放启动配置，再以新的场景 ID 和快照挂载编辑器。普通卸载后，
-  模块复用首次启动配置。如需更换配置，可在所有消费者卸载后调用 `resetCameraStudio()`。
+  模块复用首次启动配置。如需更换配置，可在所有消费者卸载后调用 `resetStudio()`。
 
 ## 8. 排错
 
@@ -874,7 +870,7 @@ process.on('SIGTERM', () => {
 - **想直接组合内置 IndexedDB 实现?** `IndexedDBBackend` 类同样从包根导出
   (`new IndexedDBBackend({dbName})`),与 `storage: {namespace}` 简写用的是同一实
   现;存储类型族(`WritableLibrarySource`、`LibraryEntry`、`LibraryError` 等) 全部
-  从包根导出,`@dreamerbird/camera-studio/contract-tests` 子路径导出稳定。
+  从包根导出,`@dreamerbird/studio/contract-tests` 子路径导出稳定。
 
 ## 9. Agent JS API(浏览器命令面)
 
@@ -883,7 +879,7 @@ process.on('SIGTERM', () => {
 (`scene / objects / models / assets / poses / animations / cameras / anchors / paths / sequence / keyframes / history / view / ui / project / exports / jobs`)。
 
 ```ts
-const {ready, sceneProps, api} = useCameraStudio({project: 'Space'})
+const {ready, sceneProps, api} = useStudio({project: 'Space'})
 // ...
 await api.ready
 const snapshot = await api.scene.getSnapshot()

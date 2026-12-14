@@ -22,8 +22,7 @@ import {
   PointLightHelper,
   SpotLightHelper,
 } from 'three'
-import {translate} from '@dreamerbird/studio/i18n'
-import './i18n'
+import {getStudioSync} from '@dreamerbird/core'
 
 /**
  * 属性面板显示名,函数形式:studio 每次渲染现调,语言切换热改。
@@ -32,7 +31,7 @@ import './i18n'
 const propLabel =
   (key: string): (() => string) =>
   () =>
-    translate(key)
+    getStudioSync()?.i18n.t(key) ?? key
 
 const baseObjectConfig = {
   props: {

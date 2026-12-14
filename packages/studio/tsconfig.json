@@ -9,7 +9,7 @@
     "emitDeclarationOnly": true,
     "resolveJsonModule": true,
     // paths 在派生 tsconfig 里是全量替换(不合并),@dreamerbird/* 段照抄
-    // tsconfig.base.json;react 钉版的原因见 camera-studio/tsconfig.json
+    // tsconfig.base.json;react 钉版的原因见 studio/tsconfig.scene.json
     // 的同名注释(pnpm 布局下第三方 d.ts 上爬抓错主版本)。
     "paths": {
       "react": ["./node_modules/@types/react"],
@@ -17,9 +17,6 @@
       "react/jsx-dev-runtime": ["./node_modules/@types/react/jsx-dev-runtime"],
       "react-dom": ["./node_modules/@types/react-dom"],
       "react-dom/client": ["./node_modules/@types/react-dom/client"],
-      "@dreamerbird/camera-studio": ["../../packages/camera-studio/src/index.ts"],
-      "@dreamerbird/camera-studio/contract-tests": ["../../packages/camera-studio/src/assetLibrary/contractTests.ts"],
-      "@dreamerbird/camera-studio/*": ["../../packages/camera-studio/src/*"],
       "@dreamerbird/core": ["../../packages/core/src/index.ts"],
       "@dreamerbird/core/*": ["../../packages/core/src/*"],
       "@dreamerbird/studio": ["../../packages/studio/src/index.ts"],
@@ -63,5 +60,5 @@
     "./src/lightTheme.json",
     "./devEnv/**/*"
   ],
-  "exclude": ["**/node_modules", "**/.*", "**/xeno", "**/dist", "**/.temp"]
+  "exclude": ["./src/scene", "**/node_modules", "**/.*", "**/xeno", "**/dist", "**/.temp"]
 }

@@ -1,3 +1,4 @@
+import {cp} from 'node:fs/promises'
 import {homedir} from 'node:os'
 import {resolve} from 'node:path'
 import {defineConfig, loadEnv} from 'vite'
@@ -27,6 +28,18 @@ export default defineConfig(({mode}) => {
     },
     plugins: [
       react(),
+      {
+        name: 'studio-scene-catalog',
+        apply: 'build',
+        async writeBundle({dir}) {
+          if (!dir) throw new Error('Studio requires a build output directory')
+          await cp(
+            resolve(__dirname, '../../packages/studio/assets'),
+            resolve(dir, 'catalog'),
+            {recursive: true},
+          )
+        },
+      },
       env.VITE_CAMERA_STUDIO_STATE_URL === sceneStatePath && {
         name: 'camera-host-demo-scene-state',
         configureServer(server) {

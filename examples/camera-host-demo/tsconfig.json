@@ -15,7 +15,7 @@
     "src/**/*.e2e.ts"
   ],
   "references": [
-    {"path": "../../packages/camera-studio"},
+    {"path": "../../packages/studio/tsconfig.scene.json"},
     {"path": "../../packages/core"},
     {"path": "../../packages/studio"},
     {"path": "../../packages/dataverse"},

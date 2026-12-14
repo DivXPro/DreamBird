@@ -29,7 +29,6 @@ services:
       - /app/examples/r3f-cra/node_modules
       - /app/packages/benchmarks/node_modules
       - /app/packages/browser-bundles/node_modules
-      - /app/packages/camera-studio/node_modules
       - /app/packages/dataverse/node_modules
       - /app/packages/dataverse-experiments/node_modules
       - /app/packages/playground/node_modules

@@ -1,6 +1,6 @@
 # camera-studio Agent JS API(浏览器命令面)
 
-> 面向宿主应用与页内自动化(Agent)开发者。`@dreamerbird/camera-studio` 除了嵌入
+> 面向宿主应用与页内自动化(Agent)开发者。`@dreamerbird/studio/scene` 除了嵌入
 > 编辑器 UI(见 [camera-studio-embedding.md](./camera-studio-embedding.md)),还暴露
 > 一个稳定的浏览器 JS 命令面，包括 `scene / selection / objects / models /
 > primitives / materials / assets / poses / animations / animationStrips /
@@ -9,21 +9,21 @@
 >
 > 设计规格:`docs/superpowers/specs/2026-10-17-camera-studio-agent-api-design.md`
 > (§7 JS 句柄、§8 语义、§9 操作清单)。命令面有契约覆盖测试
-> (`packages/camera-studio/src/agent/contractCoverage.test.ts`)兜底,缺少或多出
+> (`packages/studio/src/scene/agent/contractCoverage.test.ts`)兜底,缺少或多出
 > 命令都会失败。
 
 ## 1. 拿到 api:首帧稳定的门面
 
-`useCameraStudio` 返回的句柄上带 `api` 字段:
+`useStudio` 返回的句柄上带 `api` 字段:
 
 ```tsx
-import {useCameraStudio, CameraScene} from '@dreamerbird/camera-studio'
+import {useStudio, StudioViewport} from '@dreamerbird/studio/scene'
 
 export function CameraPage() {
-  const {ready, error, sceneProps, api} = useCameraStudio({project: 'Space'})
+  const {ready, error, sceneProps, api} = useStudio({project: 'Space'})
   if (error) return <div>加载失败:{error.message}</div>
   if (!ready) return null
-  return <CameraScene {...sceneProps} />
+  return <StudioViewport {...sceneProps} />
 }
 ```
 
@@ -33,7 +33,7 @@ api 对象」的订阅漂移。它的内部会话会随场景挂载/卸载换代
 
 ## 2. 就绪:await api.ready
 
-`api.ready` 是一个 promise,在 **project + studio + Scene Runtime**(CameraScene
+`api.ready` 是一个 promise,在 **project + studio + Scene Runtime**(StudioViewport
 绑定完整 handlers)全部就位后兑现。命令调用内部也会先等 ready,所以两种写法都行:
 
 ```ts
@@ -51,7 +51,7 @@ const snapshot = await api.scene.getSnapshot()
 ## 3. 查询快照:scene.getSnapshot 与 revision
 
 ```ts
-import type {SceneSnapshot} from '@dreamerbird/camera-studio'
+import type {SceneSnapshot} from '@dreamerbird/studio/scene'
 
 const snapshot: SceneSnapshot = await api.scene.getSnapshot()
 // snapshot.revision —— 当前会话内单调递增的项目版本
@@ -111,7 +111,7 @@ await api.keyframes.set({
 不匹配时**不执行写入**,返回 `REVISION_CONFLICT`:
 
 ```ts
-import {AgentApiError} from '@dreamerbird/camera-studio'
+import {AgentApiError} from '@dreamerbird/studio/scene'
 
 const snapshot = await api.scene.getSnapshot()
 try {
@@ -179,8 +179,8 @@ await api.assets.delete({assetId: 'asset-1'})
 无法在请求周期内完成的操作返回任务句柄,`{jobId}` 不等于成功:
 
 ```ts
-import type {JobSnapshot} from '@dreamerbird/camera-studio'
-import type {VideoExportResult} from '@dreamerbird/camera-studio'
+import type {JobSnapshot} from '@dreamerbird/studio/scene'
+import type {VideoExportResult} from '@dreamerbird/studio/scene'
 
 const {jobId} = await api.exports.startVideo() // 缺省用当前活动相机
 
@@ -260,7 +260,7 @@ async function importPicked(file: File): Promise<void> {
   永久性终结只有 `API_DISPOSED`。
 
 ```ts
-import {AgentApiError} from '@dreamerbird/camera-studio'
+import {AgentApiError} from '@dreamerbird/studio/scene'
 
 async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
   try {
@@ -285,7 +285,7 @@ async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
 `window.__cameraStudioApi`,会话拆解时删除:
 
 ```tsx
-const {api} = useCameraStudio({
+const {api} = useStudio({
   project: 'Space',
   agent: {exposeGlobal: true},
 })
@@ -296,7 +296,7 @@ const {api} = useCameraStudio({
 类型完整且不依赖全局:
 
 ```ts
-import type {CameraStudioApi} from '@dreamerbird/camera-studio'
+import type {CameraStudioApi} from '@dreamerbird/studio/scene'
 
 const globalApi = (window as unknown as {__cameraStudioApi?: CameraStudioApi})
   .__cameraStudioApi
@@ -305,7 +305,7 @@ const globalApi = (window as unknown as {__cameraStudioApi?: CameraStudioApi})
 ## 11. 命令清单与元数据:api.describe()
 
 ```ts
-import type {RegistryDescription} from '@dreamerbird/camera-studio'
+import type {RegistryDescription} from '@dreamerbird/studio/scene'
 
 const schema: RegistryDescription = api.describe()
 // schema.apiVersion === 1
@@ -363,7 +363,7 @@ Schema 子集,供客户端校验与工具发现。未激活时抛 `API_NOT_READY
 | `keyframes`   | `list` / `set` / `move` / `delete`                                                             | 显式关键帧(§4) |
 | `history`     | `undo` / `redo`                                                                                | 只管 Theatre 项目历史(§7) |
 | `view`        | `getState` / `getRendering` / `setRendering` / `setShotView` / `setCameraLock` / `setPipVisible` / `orbit` / `pan` / `dolly` / `reset`             | 相机视图和导演视角。旧版 `setPipVisible` 与 `setShotView` 控制同一视图，`pipVisible` 与 `shotView` 同步 |
-| `ui`          | `hide` / `restore` / `setLeftStripHidden` / `openPanel` / `closePanel` / `setGizmoMode`        | Studio 与 CameraScene UI 操作 |
+| `ui`          | `hide` / `restore` / `setLeftStripHidden` / `openPanel` / `closePanel` / `setGizmoMode`        | Studio 与 StudioViewport UI 操作 |
 | `project`     | `exportState`                                                                                  | 导出 Theatre 项目存档(不含资产与会话,§7) |
 | `exports`     | `captureStill` / `startVideo`                                                                                   | 从指定或活动相机导出 PNG 或视频，返回任务 ID(§8) |
 | `jobs`        | `get` / `cancel`                                                                               | 查询或取消长任务(§8) |

@@ -1,5 +1,5 @@
 /**
- * camera-studio 最小宿主 demo:整页 CameraScene + 工具栏返回入口。
+ * Studio 三维工作区示例:整页 StudioViewport + 工具栏返回入口。
  * 集成指南(docs/guides/camera-studio-embedding.md)的配套可跑示例,
  * 运行(仓库根):pnpm --filter camera-host-demo dev
  *
@@ -19,18 +19,18 @@ import React, {
 import ReactDOM from 'react-dom/client'
 import {getLanguage, onLanguageChange} from '@dreamerbird/studio/i18n'
 import {
-  useCameraStudio,
-  CameraScene,
+  useStudio,
+  StudioViewport,
   loadSceneSyncState,
-  resetCameraStudio,
-  setCameraStudioLocale,
+  resetStudio,
+  setStudioLocale,
   type CameraStudioAgentBridgeConfig,
   type CameraStudioError,
   type CameraStudioExport,
   type SceneSyncAdapter,
   type SceneSyncSnapshot,
   type SceneSyncState,
-} from '@dreamerbird/camera-studio'
+} from '@dreamerbird/studio/scene'
 import {createDemoSceneSyncAdapter} from './sceneSync'
 import hostMessages from './hostMessages.json'
 import './host-nav.css'
@@ -181,12 +181,15 @@ function StudioRoute({
 }) {
   const messages = getHostMessages(locale)
   const [notice, setNotice] = useState<CameraStudioError | null>(null)
-  const {ready, error, sceneProps, flushState, hasTemporaryChanges} =
-    useCameraStudio({
+  const {ready, error, sceneProps, flushState, hasTemporaryChanges} = useStudio(
+    {
       project: 'Space',
       storage: assetStorage,
       state: sync,
-      // assets: {baseUrl: 'https://cdn.example.com/camera-assets/'} ← §4 CDN 写法
+      // Production bundles relocate JS chunks. Keep catalog URLs independent.
+      assets: import.meta.env.PROD
+        ? {baseUrl: new URL('./catalog/', document.baseURI).href}
+        : undefined,
       sync: false,
       onError: setNotice,
       onSceneClosed,
@@ -197,7 +200,8 @@ function StudioRoute({
       ...(agentBridge
         ? {agent: {bridge: agentBridge, exposeGlobal: true}}
         : {}),
-    })
+    },
+  )
 
   useEffect(() => {
     const controls: StudioControls = {ready, flushState, hasTemporaryChanges}
@@ -223,7 +227,7 @@ function StudioRoute({
           messages={messages}
         />
       )}
-      <CameraScene {...sceneProps} />
+      <StudioViewport {...sceneProps} demoDracoDecoderPath="./draco/" />
       <span className="camera-host-nav__status" role="status">
         {phase === 'idle' ? '' : messages[phase]}
       </span>
@@ -325,7 +329,7 @@ function App({
     let cancelled = false
     void (async () => {
       try {
-        await resetCameraStudio()
+        await resetStudio()
         const next = await loadSceneSyncState(adapter, {throttleMs: 0})
         if (cancelled) return
         setSync(next)
@@ -389,7 +393,7 @@ function App({
 }
 
 // 以宿主页面声明的语言为初值。宿主运行时可调用同一个 API 更新语言。
-setCameraStudioLocale(document.documentElement.lang || 'en')
+setStudioLocale(document.documentElement.lang || 'en')
 const root = ReactDOM.createRoot(document.getElementById('root')!)
 void loadSceneState().then(
   ({adapter, sync}) =>

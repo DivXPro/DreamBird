@@ -1,7 +1,7 @@
 import {expect, test} from '@playwright/test'
 import type * as Three from 'three'
-import type * as Picking from '@dreamerbird/camera-studio/staticMeshPicking'
-import type * as Index from '@dreamerbird/camera-studio/staticMeshIndex'
+import type * as Picking from '@dreamerbird/studio/scene/staticMeshPicking'
+import type * as Index from '@dreamerbird/studio/scene/staticMeshIndex'
 
 declare global {
   interface Window {
