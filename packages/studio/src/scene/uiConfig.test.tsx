@@ -61,7 +61,7 @@ describe('getUiConfig 缺省与合并', () => {
     setUiConfig({})
     expect(value('--cs-theme-accent')).toBe('')
     expect(
-      document.head.querySelectorAll('style[data-camera-studio-styles]'),
+      document.head.querySelectorAll('style[data-studio-styles]'),
     ).toHaveLength(1)
   })
 })

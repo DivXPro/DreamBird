@@ -1,3 +1,4 @@
 **/prisma/client-generated/**/*
 **/prisma/client-generated/*
 packages/playground/src/public/draco/**/*
+examples/studio-demo/public/draco/**/*

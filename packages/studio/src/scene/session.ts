@@ -30,7 +30,7 @@ import {
   unregisterCustomPropEditor,
 } from '../runtime'
 import type {StudioViewportProps, StudioConfig} from './config'
-import {cameraErrorFromLibrary, cameraErrorFromUnknown} from './errors'
+import {studioErrorFromLibrary, studioErrorFromUnknown} from './errors'
 import {registerSceneMessages} from './i18n'
 import {configureLibrary} from './assetLibrary/library'
 import {ensureBuiltinRigAlias} from './assetLibrary/library'
@@ -41,7 +41,7 @@ import {isWritableSource} from './assetLibrary/source'
 import type {LibrarySource} from './assetLibrary/source'
 import {cleanupLegacySeeds} from './assetLibrary/legacySeedCleanup'
 import {setUiConfig} from './uiConfig'
-import {observeCameraColorMode} from './styles/theme'
+import {observeStudioColorMode} from './styles/theme'
 import {mountStudioRoot} from './studioRoot'
 import {
   DefaultPosePropEditor,
@@ -289,12 +289,12 @@ async function boot(config: StudioConfig): Promise<RetainedWorkspace> {
     // 宿主错误提示接口:库错误转成 StudioError;不传则保持库层
     // 现有语义(未配置 onError 时静默/调用方自行 console.warn)
     onError: config.onError
-      ? (err) => config.onError?.(cameraErrorFromLibrary(err))
+      ? (err) => config.onError?.(studioErrorFromLibrary(err))
       : undefined,
   })
   const reportStartupError = (message: string, err: unknown): void => {
     if (config.onError) {
-      config.onError(cameraErrorFromUnknown('library', message, err))
+      config.onError(studioErrorFromUnknown('library', message, err))
     } else {
       console.warn(`[studio] ${message}`, err)
     }
@@ -346,7 +346,7 @@ async function boot(config: StudioConfig): Promise<RetainedWorkspace> {
                 ? `场景保存失败：${cause.message}`
                 : '场景保存失败'
             if (config.onError)
-              config.onError(cameraErrorFromUnknown('state', message, cause))
+              config.onError(studioErrorFromUnknown('state', message, cause))
             else console.error(`[studio] ${message}`, cause)
             throw cause
           }
@@ -549,7 +549,7 @@ function acquireSession(ctx: RetainedWorkspace): () => Promise<void> {
       (typeof document === 'undefined' ? undefined : document.body)
     stopObservingTheme =
       themeSource && typeof MutationObserver !== 'undefined'
-        ? observeCameraColorMode(themeSource)
+        ? observeStudioColorMode(themeSource)
         : undefined
     // 上次 dispose 隐去的 studio UI 随重挂恢复;仅在确实隐去时调 restore——
     // restore 带一次 render + 事务,首挂(本就可见)不白跑

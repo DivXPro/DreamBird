@@ -20,7 +20,7 @@ const Badge = styled.div`
   box-sizing: border-box;
   white-space: nowrap;
 
-  :host([data-camera-workspace]) & {
+  :host([data-studio-workspace]) & {
     align-self: center;
     justify-content: center;
     width: 22px;

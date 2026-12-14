@@ -42,6 +42,6 @@ no API key, $0).
 
 ## Agent skills
 
-- Camera Studio scene operations, including procedural low/mid-poly model
-  authoring: read `.claude/skills/camera-studio-agent/SKILL.md` before using
+- Theatre Studio scene operations, including procedural low/mid-poly model
+  authoring: read `.claude/skills/studio-agent/SKILL.md` before using
   the bridge.

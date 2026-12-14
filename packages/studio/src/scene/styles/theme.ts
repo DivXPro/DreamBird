@@ -1,4 +1,4 @@
-import cameraStyles from './cameraStyles.generated'
+import studioStyles from './studioStyles.generated'
 
 /**
  * Optional CSS values for the embedded Studio UI. Omitted tokens use
@@ -40,14 +40,14 @@ const themeProperties: Record<keyof StudioTheme, string> = {
   radius: '--cs-theme-radius',
 }
 
-const stylesAttribute = 'data-camera-studio-styles'
+const stylesAttribute = 'data-studio-styles'
 
 /** Apply the host's theme to the editor and to overlays mounted outside it. */
-export function observeCameraColorMode(source: HTMLElement): () => void {
+export function observeStudioColorMode(source: HTMLElement): () => void {
   const root = source.ownerDocument.documentElement
   const sync = () => {
     const theme = source.closest('[data-theme]')?.getAttribute('data-theme')
-    root.dataset.cameraStudioColorMode = theme === 'light' ? 'light' : 'dark'
+    root.dataset.studioColorMode = theme === 'light' ? 'light' : 'dark'
   }
   const observer = new MutationObserver(sync)
   for (let node: HTMLElement | null = source; node; node = node.parentElement) {
@@ -57,37 +57,37 @@ export function observeCameraColorMode(source: HTMLElement): () => void {
 
   return () => {
     observer.disconnect()
-    delete root.dataset.cameraStudioColorMode
+    delete root.dataset.studioColorMode
   }
 }
 
-export function installCameraStyles(target: HTMLElement | ShadowRoot): void {
+export function installStudioStyles(target: HTMLElement | ShadowRoot): void {
   const selector = `style[${stylesAttribute}]`
   const existing = target.querySelector(selector)
   if (existing) {
-    if (existing.textContent !== cameraStyles)
-      existing.textContent = cameraStyles
+    if (existing.textContent !== studioStyles)
+      existing.textContent = studioStyles
     return
   }
   const style = target.ownerDocument.createElement('style')
   style.setAttribute(stylesAttribute, '')
-  style.textContent = cameraStyles
+  style.textContent = studioStyles
   target.appendChild(style)
 }
 
-export function applyCameraTheme(theme: StudioTheme | undefined): void {
+export function applyStudioTheme(theme: StudioTheme | undefined): void {
   if (typeof document === 'undefined' || !document.head) return
-  installCameraStyles(document.head)
+  installStudioStyles(document.head)
 
   // Shared, prefixed variables inherit into the Studio shadow host and into
   // overlays mounted elsewhere in the document. Only Studio uses them.
   let style = document.head.querySelector<HTMLStyleElement>(
-    'style[data-camera-studio-theme]',
+    'style[data-studio-theme]',
   )
   if (!style) {
     if (!theme) return
     style = document.createElement('style')
-    style.setAttribute('data-camera-studio-theme', '')
+    style.setAttribute('data-studio-theme', '')
     style.textContent = ':root {}'
     document.head.appendChild(style)
   }

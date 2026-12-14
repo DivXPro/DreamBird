@@ -4,7 +4,7 @@
 
 ## 界面基线
 
-在全新浏览器上下文中打开 camera-host-demo，等待 Thingy 和工具栏出现。记录默认视口，点击“添加相机”，保持鼠标悬停在该按钮上再记录一次。使用 Chromium、SwiftShader、简体中文、1440 × 900、DPR 1、禁用截图动画。旧版测试使用本地 Draco 文件响应解码请求。新版分别验证了 Google Draco 和示例的本地解码器，常规运行无需外部解码服务。
+在全新浏览器上下文中打开 studio-demo，等待 Thingy 和工具栏出现。记录默认视口，点击“添加相机”，保持鼠标悬停在该按钮上再记录一次。使用 Chromium、SwiftShader、简体中文、1440 × 900、DPR 1、禁用截图动画。旧版测试使用本地 Draco 文件响应解码请求。新版分别验证了 Google Draco 和示例的本地解码器，常规运行无需外部解码服务。
 
 | 状态 | 原图 | 源码示例不同像素 | 打包示例不同像素 |
 | --- | --- | ---: | ---: |
@@ -29,13 +29,13 @@
 pnpm typecheck
 pnpm cli build
 pnpm --filter @dreamerbird/studio exec node devEnv/buildStyles.cjs --check
-pnpm --filter camera-host-demo typecheck
-pnpm --filter camera-host-demo build
-pnpm exec jest --runInBand --forceExit packages/studio/src/scene/ packages/studio/src/i18n/ packages/r3f/src/ packages/camera-studio-bridge/src/
-pnpm --filter camera-host-demo dev
+pnpm --filter studio-demo typecheck
+pnpm --filter studio-demo build
+pnpm exec jest --runInBand --forceExit packages/studio/src/scene/ packages/studio/src/i18n/ packages/r3f/src/ packages/studio-bridge/src/
+pnpm --filter studio-demo dev
 ```
 
-有关导入路径、存储与素材部署，请阅读[宿主集成指南](../guides/camera-studio-embedding.md)。
+有关导入路径、存储与素材部署，请阅读[宿主集成指南](../guides/studio-embedding.md)。
 
 ## 第二阶段验收
 
@@ -57,7 +57,7 @@ pnpm --filter @dreamerbird/saaz build
 pnpm --filter @dreamerbird/core build
 pnpm --filter @dreamerbird/studio build:api
 pnpm --filter @dreamerbird/browser-bundles build
-pnpm --filter camera-host-demo typecheck
-pnpm --filter camera-host-demo build
-pnpm exec jest --runInBand --forceExit packages/studio/src/ packages/core/src/ packages/saaz/src/ packages/r3f/src/ packages/camera-studio-bridge/src/
+pnpm --filter studio-demo typecheck
+pnpm --filter studio-demo build
+pnpm exec jest --runInBand --forceExit packages/studio/src/ packages/core/src/ packages/saaz/src/ packages/r3f/src/ packages/studio-bridge/src/
 ```

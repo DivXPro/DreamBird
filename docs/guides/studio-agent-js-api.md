@@ -1,0 +1,542 @@
+# Studio Agent JS API(浏览器命令面)
+
+> 面向宿主应用与页内自动化(Agent)开发者。`@dreamerbird/studio` 除了嵌入
+> 编辑器 UI(见 [studio-embedding.md](./studio-embedding.md)),还暴露
+> 一个稳定的浏览器 JS 命令面，包括 `scene / selection / objects / models /
+> primitives / modeling / materials / assets / poses / animations / animationStrips /
+> characterPaths / cameras / anchors / paths / sequence / keyframes / history /
+> view / ui / project / exports / jobs`。
+>
+> 升级已有宿主请参考[迁移指南](../../MIGRATION.md)。命令面有契约覆盖测试
+> (`packages/studio/src/scene/agent/contractCoverage.test.ts`)兜底,缺少或多出
+> 命令都会失败。
+
+## 1. 拿到 api:首帧稳定的门面
+
+`useStudio` 返回的句柄上带 `api` 字段:
+
+```tsx
+import {useStudio, StudioViewport} from '@dreamerbird/studio'
+
+export function CameraPage() {
+  const {ready, error, sceneProps, api} = useStudio({project: 'Space'})
+  if (error) return <div>加载失败:{error.message}</div>
+  if (!ready) return null
+  return <StudioViewport {...sceneProps} />
+}
+```
+
+`api` 是**模块级单例,首帧即稳定**:hook 首帧与后续每次 render 返回的都是同一个
+对象,可以安全地放进 `useEffect` 依赖、存进 ref 或模块级变量,不存在「换了一个
+api 对象」的订阅漂移。它的内部会话会随场景挂载/卸载换代(见 §9),但门面身份不变。
+
+## 2. 就绪:await api.ready
+
+`api.ready` 是一个 promise,在 **project + studio + Scene Runtime**(StudioViewport
+绑定完整 handlers)全部就位后兑现。命令调用内部也会先等 ready,所以两种写法都行:
+
+```ts
+// 显式等待:适合在调用前做一次性初始化
+await api.ready
+
+// 直接调用:场景未就绪时调用自动挂起,ready 后继续执行
+const snapshot = await api.scene.getSnapshot()
+```
+
+场景还没挂载时调用会挂起而不是报错;组件卸载(会话拆解)后,挂起与在途的调用统一
+以 `API_DISPOSED` 拒绝;重挂过程中的竞态窗口会收到 `retryable: true` 的
+`API_NOT_READY`,直接重试即可(见 §9)。
+
+## 3. 查询快照:scene.getSnapshot 与 revision
+
+```ts
+import type {SceneSnapshot} from '@dreamerbird/studio'
+
+const snapshot: SceneSnapshot = await api.scene.getSnapshot()
+// snapshot.revision —— 当前会话内单调递增的项目版本
+// snapshot.objects  —— 带类型对象清单:[{id, kind, key, props, mounted}, ...]
+for (const object of snapshot.objects) {
+  console.log(object.id, object.mounted ? object.props : '(未挂载)')
+}
+```
+
+场景对象使用带类型稳定 ID:`model:<key>` / `camera:<key>` / `anchor:<key>` /
+`path:<key>`(类型不匹配返回 `INVALID_ID_KIND`,不存在返回 `OBJECT_NOT_FOUND`)。
+逐对象读取用 `api.objects.list()` / `api.objects.get({objectId})`,选择状态用
+`api.selection.get()`。
+
+`revision` 只在**当前浏览器场景会话**内有效:页面重载或场景重挂后从 1 重计,不得
+复用旧会话的 revision。
+
+## 4. 静态更新与关键帧的区别
+
+这是命令面最容易踩的一条分界线:
+
+- `objects.update` 只修改**静态属性**——对象当前求值属性的基线值,不产生动画轨道:
+
+```ts
+await api.objects.update({
+  objectId: 'model:Y Bot',
+  props: {position: {x: 2, y: 0, z: -1}},
+})
+```
+
+  `props` 是顶层属性 patch;compound 属性(如 `position`)必须提供完整有效值,不做
+  任意深层合并。**如果该属性已经建轨(有序列轨道),静态更新返回 `INVALID_STATE`**
+  ——此时值由时间轴驱动,改静态值没有意义。
+
+- 要做动画,必须显式走 `keyframes.*` 建轨/写帧:
+
+```ts
+// 首次建轨与写值合并为一步(历史里也只呈现一步)
+await api.keyframes.set({
+  objectId: 'model:Y Bot',
+  propPath: ['position'],
+  at: 0,
+  value: {x: 2, y: 0, z: -1},
+  snap: true, // 可选:吸附到网格
+})
+```
+
+姿势、手势和路径绑定的普通命令(`poses.apply`、`cameras.bindPath` 等)同样
+默认写静态值。使用 `keyframes.set` 为这些属性添加关键帧。
+使用 `animationStrips.*` 为时间轴上的动作建轨并插入片段。
+`animations.apply` 用于旧场景的对象级动作。
+
+## 5. 乐观并发:expectedRevision 与 REVISION_CONFLICT
+
+所有项目写命令(`objects.update`、`objects.delete`、`models.create`、
+`keyframes.set` 等)都可选接受 `expectedRevision`——你读取场景时的 revision。
+不匹配时**不执行写入**,返回 `REVISION_CONFLICT`:
+
+```ts
+import {AgentApiError} from '@dreamerbird/studio'
+
+const snapshot = await api.scene.getSnapshot()
+try {
+  await api.objects.update({
+    objectId: 'model:Y Bot',
+    props: {position: {x: 3, y: 0, z: 0}},
+    expectedRevision: snapshot.revision,
+  })
+} catch (error) {
+  if (error instanceof AgentApiError && error.code === 'REVISION_CONFLICT') {
+    // 场景在你读取后已被改动:重新取快照,基于新 revision 再试
+  } else {
+    throw error
+  }
+}
+```
+
+资产和会话命令不使用项目 revision 伪装并发保护(资产的并发一致性是存储层的职责)。
+
+## 6. 完成阶段:模型挂载等待
+
+写命令声明自己的完成阶段(`completion`),**到达该阶段后才返回成功**:
+
+| 阶段        | 含义                               | 例子                                          |
+| ----------- | ---------------------------------- | --------------------------------------------- |
+| `committed` | 项目数据已提交(Theatre 事务落盘)   | `objects.update`、`keyframes.set`             |
+| `mounted`   | React/Three 对象已挂载             | `models.create`、`cameras.create`、`anchors.create` |
+| `loaded`    | 资源(动画/姿势/模型文件)已加载     | `assets.importModel`(任务)                    |
+
+实际意义:`models.create` 返回时对象**真的挂上了**,可以立刻对它调
+`cameras.setActive`、`poses.apply` 等后续命令,不需要自己轮询「出现了没」:
+
+```ts
+const {objectId} = await api.models.create({
+  assetId: entry.id, // 来自 api.assets.list() 的模型条目
+  position: {x: 0, y: 0, z: 0},
+})
+// 此处模型已挂载完成(completion: mounted)
+await api.poses.apply({objectId, assetId: poseEntry.id})
+```
+
+`api.describe()` 返回的每条命令元数据里都带 `completion` 字段,自动化代码可以按
+它判断「这条命令返回到哪一步」。
+
+## 7. 资产操作不可撤销
+
+`history.undo` / `history.redo` 只覆盖 **Theatre 项目状态**(对象、属性、关键帧、
+路径、相机绑定等)。资产条目(`assets.importModel` / `rename` / `delete`)和
+`poses.saveCurrent` 不属于 undo 体系,`undoable: 'none'`:
+
+```ts
+// 项目内操作:可撤销
+await api.objects.delete({objectId: 'model:Y Bot'})
+await api.history.undo()
+
+// 资产操作:不可撤销,删了就是删了
+await api.assets.delete({assetId: 'asset-1'})
+```
+
+同理,`project.exportState()` 只导出 Theatre 项目存档,**不含**资产、活动相机、
+相机视图、编辑会话或导出任务;需要完整工作区恢复时,项目存档与资产一致性要分别处理。
+
+## 8. 长任务:jobs.get / jobs.cancel
+
+无法在请求周期内完成的操作返回任务句柄,`{jobId}` 不等于成功:
+
+```ts
+import type {JobSnapshot} from '@dreamerbird/studio'
+import type {VideoExportResult} from '@dreamerbird/studio'
+
+const {jobId} = await api.exports.startVideo() // 缺省用当前活动相机
+
+let job: JobSnapshot = await api.jobs.get({jobId})
+while (job.state === 'pending' || job.state === 'running') {
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  job = await api.jobs.get({jobId})
+}
+if (job.state === 'succeeded') {
+  const result = job.result as VideoExportResult | undefined
+  console.log(result?.fileName, result?.size) // JS 侧结果带 blob
+} else if (job.state === 'failed') {
+  console.error(job.error?.code, job.error?.message)
+}
+```
+
+任务状态机:`pending | running | succeeded | failed | cancelled`。`jobs.cancel`
+只接受元数据标记 `cancelable` 的任务(`assets.importModel`、`exports.startVideo`),
+其余返回 `JOB_NOT_CANCELABLE`。用户中止的导出映射为 `cancelled`,不算失败。
+
+### Agent 隔离取帧
+
+`api.exports.captureFrame({camera, timeMs, ...renderOptions})` 在专用取帧实例中按指定毫秒
+生成 PNG。`camera` 可传正式机位的 `{key}`，也可传
+`api.exports.createCaptureTask({camera: {position, target, fov?, near?, far?}})` 返回的
+`{taskId}`。临时相机支持在取帧之间原地调整：
+
+- `api.exports.updateCaptureTask({taskId, camera})`：只更新提供的
+  `position` / `target` / `fov` / `near` / `far`，未提供的字段保持不变。
+- `api.exports.orbitCaptureTask({taskId, deltaTheta, deltaPhi})`：围绕当前目标点旋转。
+- `api.exports.panCaptureTask({taskId, deltaX, deltaY})`：沿相机右/上方向平移相机和目标点。
+- `api.exports.dollyCaptureTask({taskId, delta})`：沿视线靠近（正值）或拉远（负值）。
+
+```ts
+const {taskId} = await api.exports.createCaptureTask({
+  camera: {position: {x: 4, y: 3, z: 6}, target: {x: 0, y: 1, z: 0}, fov: 45},
+})
+await api.exports.updateCaptureTask({taskId, camera: {fov: 35}})
+await api.exports.orbitCaptureTask({taskId, deltaTheta: Math.PI / 8, deltaPhi: 0})
+await api.exports.dollyCaptureTask({taskId, delta: 1})
+const {jobId} = await api.exports.captureFrame({camera: {taskId}, timeMs: 500})
+```
+
+这些命令只修改隔离实例里的临时 `PerspectiveCamera`，不会移动用户导演视角、活动机位或
+播放头。取帧任务进行中会返回 `INVALID_STATE`，避免修改正在渲染的帧；任务结束时调用
+`api.exports.releaseCaptureTask({taskId})`，也可用 `api.jobs.cancel({jobId})` 中止当前
+取帧。临时摄像头保存在后台会话内存中。
+
+宿主需用 `scene.captureOnly` 挂载独立的 Studio 实例并提供已提交快照。挂载方式
+和最小示例见[集成指南](./studio-embedding.md#agent-接管与后台取帧)。
+
+模型导入同理:
+
+```ts
+async function importPicked(file: File): Promise<void> {
+  const {jobId} = await api.assets.importModel({file})
+  // 轮询 api.jobs.get({jobId});succeeded 后 job.result 是入库的模型条目
+}
+```
+
+### 保存 Agent 生成的模型
+
+`api.assets.saveModel({name, meshes})` 把多个静态三角网格写成一个 GLB 模型资产。每个网格的 `positions` 是按 XYZ 平铺的米制顶点坐标，可以从 Three.js `BufferGeometry` 的 position 属性提取。可选的 `indices` 每三个值组成一个三角面，省略时每三个连续顶点组成一个三角面。每个网格还可提供 `name`、`color`（`#RRGGBB`）及相对模型原点的 `position`、`rotation`（XYZ 欧拉角，弧度）和 `scale`。
+
+先等待 `api.jobs.get({jobId})` 返回 `succeeded`，再将结果中的 `result.id` 传给 `api.models.create({assetId, position})`，即可在当前场景放置整个模型。以后连接到使用同一资产库的场景时，也可以用这个资产 ID 再次放置。保存需要宿主配置可写资产库。
+
+低/中模、风格化形状可以用 `studio-agent` skill 的 `references/modeling.md` 和 `scripts/build-model.mjs` 从配方生成 `saveModel` 参数；高保真、带 UV/贴图/蒙皮的模型仍应走 `assets.importModel` 导入 GLB/GLTF/FBX，不要用程序化网格重建。
+
+## 9. dispose / remount:会话生命周期
+
+- **卸载宿主组件**(路由切走)= 会话拆解:挂起的 `ready`、在途命令、挂载等待与
+  在途任务全部以 `API_DISPOSED` 结束;`window.__studioApi`(若开启)被摘除。
+- **重挂**(路由切回)= 自动激活新会话:`api` 门面是同一个对象,`api.ready` 返回新
+  的 promise 并重新兑现;revision 从 1 重计,**不要复用旧会话的 revision**。
+- **重挂间隙**(React StrictMode 双跑、handlers 换绑的竞态窗口):旧代次的调用以
+  `retryable: true` 的 `API_NOT_READY` 拒绝——这是可重试信号,不是会话死亡;
+  永久性终结只有 `API_DISPOSED`。
+
+```ts
+import {AgentApiError} from '@dreamerbird/studio'
+
+async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn()
+  } catch (error) {
+    if (
+      error instanceof AgentApiError &&
+      error.code === 'API_NOT_READY' &&
+      error.retryable
+    ) {
+      await api.ready // 等新代次就绪
+      return fn()
+    }
+    throw error
+  }
+}
+```
+
+## 10. 全局暴露:agent.exposeGlobal
+
+浏览器默认**不挂**任何 window 全局。显式开启后,场景首次 ready 时把门面挂到
+`window.__studioApi`,会话拆解时删除:
+
+```tsx
+const {api} = useStudio({
+  project: 'Space',
+  agent: {exposeGlobal: true},
+})
+// 场景 ready 后:window.__studioApi === api(同一对象)
+```
+
+适合 DevTools 手搓调试与页内脚本桥接;生产宿主建议直接用 hook 返回的 `api`,
+类型完整且不依赖全局:
+
+```ts
+import type {StudioApi} from '@dreamerbird/studio'
+
+const globalApi = (window as unknown as {__studioApi?: StudioApi})
+  .__studioApi
+```
+
+## 11. 命令清单与元数据:api.describe()
+
+```ts
+import type {RegistryDescription} from '@dreamerbird/studio'
+
+const schema: RegistryDescription = api.describe()
+// schema.apiVersion === 1
+// schema.commands:每条命令的 name / kind(query|mutation|job) / stateDomain /
+//   undoable / completion / cancelable / errorCodes / inputSchema / outputSchema /
+//   jobResultSchema / acceptsExpectedRevision
+```
+
+`describe()` 只发布真实可用的命令(不发布空壳),input/output schema 是 JSON
+Schema 子集,供客户端校验与工具发现。未激活时抛 `API_NOT_READY`,会话拆解后抛
+`API_DISPOSED`。
+
+## 12. 错误族
+
+所有失败以 `AgentApiError` 抛出(JS 侧直接 throw,不包装 `{ok, result}` 信封):
+`{code, message, retryable, details?}`。`code` 是稳定的分支依据,完整码表从包根
+导出(`AGENT_API_ERROR_CODES` / `AgentApiErrorCode`),常用:
+
+| code                | 场景                                         |
+| ------------------- | -------------------------------------------- |
+| `API_NOT_READY`     | 场景未就绪/重挂间隙;`retryable: true` 可重试 |
+| `API_DISPOSED`      | 会话已拆解,永久                              |
+| `INVALID_ARGUMENT`  | 参数校验失败(validate 阶段,无副作用)       |
+| `INVALID_ID_KIND`   | 带类型 ID 的类型前缀不匹配                   |
+| `OBJECT_NOT_FOUND` / `ASSET_NOT_FOUND` | 目标不存在                |
+| `INVALID_STATE`     | 静态属性已建轨、无可写存储源等状态冲突       |
+| `REVISION_CONFLICT` | `expectedRevision` 不匹配,未执行写入       |
+| `JOB_NOT_FOUND` / `JOB_NOT_CANCELABLE` | 任务不存在/不可取消      |
+| `STORAGE_ERROR` / `NETWORK_ERROR` | 资产库存储/网络失败(可重试)  |
+| `INTERNAL_ERROR`    | 未归一的内部错误                             |
+
+## 13. 命名空间总览
+
+`api.describe()` 返回当前会话的完整命令清单、参数与错误码。
+
+| 命名空间      | 方法                                                                                          | 语义 |
+| ------------- | --------------------------------------------------------------------------------------------- | ---- |
+| `scene`       | `getSnapshot`                                                                                  | 项目 revision、带类型对象清单、求值属性、挂载状态(§3) |
+| `selection`   | `get` / `selectObject` / `clear`                                                               | Theatre 对象选择;清空时同时清理会话选择 |
+| `objects`     | `list` / `get` / `update` / `delete`                                                           | 读取、静态属性更新(§4)、按类型完整删除 |
+| `models`      | `create` / `replace` / `retry`                                                                                       | 从模型资产创建到指定位置,等挂载完成(§6) |
+| `primitives` | `create` | 创建几何体 |
+| `materials` | `list` / `update` | 查询和修改实例材质 |
+| `assets`      | `list` / `get` / `importModel` / `importModels` / `saveModel` / `rename` / `delete`                                           | 资产库管理;不可 undo(§7);导入和保存网格是任务(§8) |
+| `poses`       | `apply` / `applyCustom` / `clear` / `saveCurrent` / `setGesture`                               | 库姿势、自定义骨骼姿势、清除、保存、左右手势 |
+| `poses.session` | `start` / `listIkPoints` / `setIkTarget` / `commit` / `cancel`                                                                | 需要已挂载 Rig 的 IK 姿势会话 |
+| `animations`  | `apply` / `clear` / `getStatus`                                                                | 旧场景的对象级动作及加载状态 |
+| `animationStrips` | `list` / `createTrack` / `removeTrack` / `insert` / `updateTiming` / `moveToTrack` / `remove` | 骨骼和对象动画轨道与片段 |
+| `characterPaths` | `get` / `bind` / `unbind` | 角色路径绑定与当前进度 |
+| `cameras`     | `create` / `setActive` / `navigate` / `setAimTarget` / `getPath` / `bindPath` / `unbindPath`                            | 相机创建、活动镜头、锁定运镜、瞄准目标、路径绑定 |
+| `anchors`     | `create` / `setParent` / `clearParent`                                                         | 锚点创建、父级/骨骼绑定及坐标换算 |
+| `paths`       | `get` / `create` / `listPresets` / `createPreset` / `addPoint` / `insertPoint` / `updatePoint` / `setClosed` / `deletePoint` / `setPointTiming` / `sample` | 路径预设、控制点、手柄、自动/固定 u、运行时采样 |
+| `paths.session` | `startEditing` / `exitEditing` / `selectPoint`                                               | 路径编辑态与控制点选择 |
+| `sequence`    | `getState` / `play` / `pause` / `seek` / `seekFrame` / `setLength` / `getView` / `setView` / `frameView`                                           | 播放、暂停、定位(可选网格吸附)、时长 |
+| `keyframes`   | `list` / `set` / `move` / `delete`                                                             | 显式关键帧(§4) |
+| `history`     | `undo` / `redo`                                                                                | 只管 Theatre 项目历史(§7) |
+| `view`        | `getState` / `getRendering` / `setRendering` / `setShotView` / `setCameraLock` / `setPipVisible` / `orbit` / `pan` / `dolly` / `reset`             | 相机视图和导演视角。旧版 `setPipVisible` 与 `setShotView` 控制同一视图，`pipVisible` 与 `shotView` 同步 |
+| `ui`          | `hide` / `restore` / `setLeftStripHidden` / `openPanel` / `closePanel` / `setGizmoMode`        | Studio 与 StudioViewport UI 操作 |
+| `project`     | `exportState`                                                                                  | 导出 Theatre 项目存档(不含资产与会话,§7) |
+| `exports`     | `captureStill` / `startVideo`                                                                                   | 从指定或活动相机导出 PNG 或视频，返回任务 ID(§8) |
+| `jobs`        | `get` / `cancel`                                                                               | 查询或取消长任务(§8) |
+
+### 锁定摄像机到视图
+
+从场景快照获取相机的 `objectId`。预览只需执行前两步。锁定后，`cameras.navigate` 会在当前时间写入相机变换，每次调用可单独撤销。`view.orbit`、`view.pan` 和 `view.dolly` 始终控制导演视角。
+
+```ts
+await api.cameras.setActive({objectId})
+await api.view.setShotView({on: true})
+await api.view.setCameraLock({on: true})
+try {
+  const view = await api.view.getState()
+  if (view.cameraLocked && objectId === `camera:${view.activeCameraKey}`) {
+    await api.cameras.navigate({objectId, motion: 'dolly', delta: 0.5})
+    await api.objects.get({objectId})
+  }
+} finally {
+  await api.view.setCameraLock({on: false})
+}
+```
+
+`orbit` 使用弧度参数 `deltaTheta`、`deltaPhi`。`pan` 使用向右、向上的场景距离 `deltaX`、`deltaY`。`dolly` 的 `delta` 为正时推进，为负时拉远。切换相机或退出相机视图会自动解锁。接管开始和结束时也会解锁。接管期间 Agent 可重新锁定并运镜，用户手势仍禁用。后台取帧实例和路径驱动的相机无法锁定。
+
+## 14. 动画条
+
+```ts
+const {trackId} = await api.animationStrips.createTrack({objectId, kind: 'bone'})
+const {stripId} = await api.animationStrips.insert({
+  objectId, trackId, assetId, startMs: 500, sourceInMs: 100, sourceOutMs: 600,
+})
+await api.animationStrips.updateTiming({
+  objectId, stripId, startMs: 800, sourceInMs: 120, sourceOutMs: 450, repeat: 2,
+})
+const {tracks} = await api.animationStrips.list({objectId})
+```
+
+时间单位是毫秒。`bone` 轨道使用同骨架族的动画资产。`object` 轨道用 `objectChannels` 指定 `position`、`quaternion` 或 `scale` 通道。片段的范围和重叠沿用时间轴规则。`moveToTrack` 保留片段时间并要求轨道类型一致。`removeTrack` 同时移除轨道内的片段。写命令接受可选的 `expectedRevision`。
+
+## 15. 角色路径绑定
+
+```ts
+await api.characterPaths.bind({objectId, pathId, orient: true})
+await api.keyframes.set({
+  objectId, propPath: ['characterPathProgress'], at: 1.5, value: 40,
+})
+const binding = await api.characterPaths.get({objectId})
+await api.characterPaths.unbind({objectId})
+```
+
+`objectId` 和 `pathId` 是场景快照中的带类型 ID。`orient`、`offset`、`influence` 和 `tilt` 省略时沿用当前设置。`orient` 控制角色是否沿切线转身，`offset` 按百分点取值（−100 到 100），`influence` 为 0 到 1 的跟随权重，`tilt` 控制是否跟随路径倾斜。绑定时初始化进度轨道。关键帧时间 `at` 用秒，进度值用百分比（0–100）。解除绑定保留进度关键帧。查询的 `status` 为 `unbound`、`missing` 或 `active`。
+
+## 16. Fullbody IK
+
+```ts
+await api.poses.session.start({objectId})
+const {points} = await api.poses.session.listIkPoints()
+const hand = points.find((point) => point.pointId === 'armL')
+if (hand) {
+  await api.poses.session.setIkTarget({
+    pointId: hand.pointId,
+    position: {...hand.position, y: hand.position.y + 0.1},
+  })
+  await api.poses.session.commit()
+} else {
+  await api.poses.session.cancel()
+}
+```
+
+先发现当前模型的控制点。位置和四元数使用世界空间。`setIkTarget` 接受 `position`、`quaternion` 或两者，返回求解后的实际控制点。仅在 `canRotate` 为 true 时传入四元数。`commit` 提交当前会话的姿势，`cancel` 放弃预览。旧式 Rig 不具备 Fullbody 控制点。
+
+## 17. 漫画视口
+
+```ts
+await api.view.setRendering({
+  mode: 'line', castShadow: true, shadingPreset: 'medium', characterNamesVisible: true,
+})
+const rendering = await api.view.getRendering()
+```
+
+`mode` 支持 `original` 和 `line`。网点预设支持 `off`、`light`、`medium`、`dark`、`heavy` 和 `layered`。`setRendering` 可局部更新字段，返回完整视口设置。这些设置属于当前浏览器视口会话，独立于项目存档和导出渲染选项。角色名显示在导演视角。
+
+
+## 18. 自定义路径与相机跟随
+
+`paths.create({})` 新建空路径。调用 `paths.addPoint` 添加首点时需要提供局部坐标 `position`。已知控制点时可直接传 `points`，`at` 指定路径原点的世界坐标。预设运镜继续使用 `paths.listPresets` 和 `paths.createPreset`。创建命令在提交时返回。读取或编辑路径前，用 `api.objects.get({objectId: pathId})` 确认 `mounted` 为 `true`。
+
+```ts
+const {pathId, pointKeys} = await api.paths.create({
+  at: {x: 10, y: 0, z: 0},
+  points: [{x: 0, y: 0, z: 0}, {x: 4, y: 0, z: 0}],
+})
+const {pointKey} = await api.paths.insertPoint({pathId, pointKey: pointKeys[0]!})
+await api.paths.updatePoint({
+  pathId, pointKey, handleType: 'free', tilt: 15,
+  handles: {side: 'right', offset: {x: 0.5, y: 0, z: 0}},
+})
+await api.paths.setClosed({pathId, closed: true})
+await api.paths.setPointTiming({pathId, pointKey, u: 0.4})
+const path = await api.paths.get({pathId})
+const point = path.points.find((p) => p.pointKey === pointKey)!
+const {position} = await api.paths.sample({pathId, u: point.u})
+```
+
+`paths.get` 按路径顺序返回控制点。手柄类型包含 `auto`、`aligned`、`free`、`vector`。手柄偏移相对控制点，倾斜角单位为度。`timing` 为 `fixed` 时进度固定，`auto` 时按弧长计算，`explicit` 时采用手动进度。传 `u: null` 可恢复自动进度。修改后读取实际生效的 `u`。示例中插入点的世界坐标为 (12, 0, 0)。删除最后一个控制点会删除整条路径。
+
+```ts
+const {objectId} = await api.cameras.create({fromCurrentView: true})
+await api.cameras.bindPath({
+  objectId, pathId, progressMode: 'independent', progress: 0.3,
+  offset: 0.1, influence: 1, orient: true, tilt: false, roll: 10,
+})
+const camera = await api.cameras.getPath({objectId})
+```
+
+相机进度为 0 到 1，偏移为 −1 到 1，权重为 0 到 1。上述相机采样进度为 0.4。应用偏移后，开放路径在端点截断，闭合路径循环。瞄准目标优先于切线朝向，`roll` 是附加滚转角，单位为度。`status` 可为 `bound`、`unbound` 或 `missing`。路径实际驱动机位时返回混合后的世界坐标 `position`。再次绑定时省略的选项保持原值，已有关键帧的属性通过 `keyframes.set` 修改。
+
+将控制点绑定到当前播放头时，先读取控制点生效的 `u` 和 `sequence.getState()` 的 `position`。下例使用共享进度，影响所有共享该进度的对象。相机独立运镜则在相机的 `["pathProgress"]` 上打帧，并计入偏移。
+
+```ts
+await api.cameras.bindPath({objectId, pathId, progressMode: 'shared', offset: 0})
+const playhead = await api.sequence.getState()
+await api.keyframes.set({
+  objectId: pathId, propPath: ['progress'], at: playhead.position, value: point.u,
+})
+```
+
+## 19. 时间轴视图
+
+`sequence.getView()` 返回显示模式、筛选条件和展开状态。标准时间轴展开时，`start`、`end` 表示可见范围，单位为秒。`sequence.setView` 只更新传入选项。`mode` 支持 `timeline`、`keyframes`、`curves`。曲线模式需要已展开的时间轴和可用数值轨道。
+
+```ts
+const view = await api.sequence.setView({
+  mode: 'keyframes', onlySelected: false, useTimecode: false, showMarkers: true,
+})
+if (view.expanded) await api.sequence.frameView({target: 'scene'})
+```
+
+`frameView` 的 `scene` 显示完整序列，`all` 显示全部可见关键帧，`playhead` 将播放头居中。调整可见范围保留播放位置和关键帧时间。
+
+## 原生可编辑建模
+
+用 `modeling.capabilities()` 查询当前后端、可用算子、额度和只读原因。原生模型保留基体和修改器；需要静态资产时才烘焙。创建后用 `modeling.inspect({objectId, offset, limit})` 读取参数、语义面、诊断、统计及 `inputHash`，面集合可分页。
+
+```ts
+const caps = await api.modeling.capabilities()
+const snapshot = await api.scene.getSnapshot()
+const wall = await api.modeling.create({
+  name: 'Wall',
+  base: {id: 'box', kind: 'box', size: [4, 3, 0.25], anchor: 'bottomCenter'},
+  expectedRevision: snapshot.revision,
+})
+const edit = await api.modeling.apply({
+  objectId: wall.objectId,
+  expectedRevision: wall.revision,
+  expectedInputHash: wall.inputHash,
+  ops: [{op: 'append', modifier: {
+    id: 'opening01', kind: 'rectOpening', enabled: true,
+    face: {owner: 'box', role: 'front', cardinality: 'one'},
+    centerX: 0, bottom: 0, width: 1, height: 2.25,
+  }}],
+})
+const inspected = await api.modeling.inspect({objectId: wall.objectId, offset: 0, limit: 50})
+const job = await api.modeling.bakeAsset({objectId: wall.objectId, frame: 0, name: 'Wall copy'})
+// 用 api.jobs.get 检查完成状态和结果中的 assetId。
+```
+
+`apply` 按顺序原子执行一组 `append`、`setParam`、`setEnabled`、`move`、`remove`、`reselect`，批次上限以 capabilities 为准。用上次回执的 revision 和 hash 进行条件更新；冲突后重新 inspect，不要盲目覆盖。烘焙产生指定帧的静态副本，原模型不变。操作字段和当前支持的修改器以 `GET /v1/schema` 和 capabilities 为准。
+
+长方体可为 `width`、`height`、`depth` 建轨，普通轮廓挤出可为 `height` 建轨。扫掠、放样或旋转成型接管截面后不能为挤出高度建轨。已建轨的尺寸用关键帧命令修改。时间位置 `at` 用秒，烘焙参数 `frame` 用从 0 开始的整数帧号。
+
+```ts
+const propPath = ['modelingParams', 'height']
+await api.keyframes.set({objectId: wall.objectId, propPath, at: 0, value: 3})
+await api.keyframes.set({objectId: wall.objectId, propPath, at: 2, value: 4})
+```

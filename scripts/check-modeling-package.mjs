@@ -63,7 +63,7 @@ try {
     'vite',
   ]) {
     dependencies[pkg] = json(
-      join(repo, 'examples/camera-host-demo/node_modules', pkg, 'package.json'),
+      join(repo, 'examples/studio-demo/node_modules', pkg, 'package.json'),
     ).version
   }
   writeFileSync(

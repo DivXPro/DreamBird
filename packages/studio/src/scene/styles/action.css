@@ -1,4 +1,4 @@
-/* Camera Studio action */
+/* Theatre Studio action */
 .cs-action-panels {
   @apply flex flex-wrap items-start;
   & > :first-child {

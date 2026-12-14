@@ -24,7 +24,7 @@ node scripts/stable-release.mjs --dry-run --tag v1.9.14
 
 ## 消费端结果
 
-独立宿主类型检查和生产构建通过。安装后确认 Studio 声明的导出目标存在，建模目录包含 Worker、类型和 WASM，未夹带建模测试文件。Vite 生成 `modeling.worker-*.js` 和 `kernel-2e8bc451.wasm`。构建提示第三方依赖的 Node 模块已外置、部分 `use client` 指令被忽略，内置素材目录 URL 需要运行时解析。完整素材目录及 Draco 部署仍按[宿主集成指南](../guides/camera-studio-embedding.md)配置。
+独立宿主类型检查和生产构建通过。安装后确认 Studio 声明的导出目标存在，建模目录包含 Worker、类型和 WASM，未夹带建模测试文件。Vite 生成 `modeling.worker-*.js` 和 `kernel-2e8bc451.wasm`。构建提示第三方依赖的 Node 模块已外置、部分 `use client` 指令被忽略，内置素材目录 URL 需要运行时解析。完整素材目录及 Draco 部署仍按[宿主集成指南](../guides/studio-embedding.md)配置。
 
 | 浏览器场景 | 观察结果 |
 | --- | --- |

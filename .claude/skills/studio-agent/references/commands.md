@@ -1,0 +1,3020 @@
+# Theatre Studio Agent 命令参考
+
+> 由 schema-to-markdown.mjs 生成,请勿手改。API version: `1`。
+
+本文件由运行时 schema(`GET /v1/schema`)生成:同一 schema 重复生成字节一致(无时间戳)。重新生成:
+
+```bash
+node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
+  | node .claude/skills/studio-agent/scripts/schema-to-markdown.mjs \
+  > .claude/skills/studio-agent/references/commands.md
+```
+
+---
+## `actions.deleteKeyframe`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1},"stripId":{"type":"string","minLength":1},"channel":{"oneOf":[{"type":"object","properties":{"kind":{"enum":["position","quaternion","scale"]}},"required":["kind"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["bone"]},"boneName":{"type":"string","minLength":1}},"required":["kind","boneName"],"additionalProperties":false}]},"timeMs":{"type":"number","minimum":0,"description":"源动作局部时间（毫秒），上限为 durationMs，所有循环共用"},"scope":{"enum":["strip","all"],"description":"默认 strip，仅编辑当前片段。all 更新引用同一动作的全部片段"},"expectedRevision":{"type":"number"}},"required":["objectId","stripId","channel","timeMs"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"stripId":{"type":"string","minLength":1},"actionId":{"oneOf":[{"type":"string","minLength":1},{"type":"null"}]},"revision":{"type":"number"}},"required":["stripId","actionId","revision"],"additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`, `REVISION_CONFLICT`, `KEYFRAME_NOT_FOUND`
+
+## `actions.get`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1},"stripId":{"type":"string","minLength":1},"channel":{"oneOf":[{"type":"object","properties":{"kind":{"enum":["position","quaternion","scale"]}},"required":["kind"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["bone"]},"boneName":{"type":"string","minLength":1}},"required":["kind","boneName"],"additionalProperties":false}]},"timeMs":{"type":"number","minimum":0,"description":"源动作局部时间（毫秒），上限为 durationMs，所有循环共用"}},"required":["objectId","stripId"],"additionalProperties":false,"not":{"required":["timeMs"],"not":{"required":["channel"]}}}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"stripId":{"type":"string","minLength":1},"actionId":{"oneOf":[{"type":"string","minLength":1},{"type":"null"}]},"durationMs":{"type":"number"},"sourceInMs":{"type":"number"},"sourceOutMs":{"type":"number"},"referenceCount":{"type":"integer"},"canApplyToAll":{"type":"boolean"},"availableChannels":{"type":"array","items":{"oneOf":[{"type":"object","properties":{"kind":{"enum":["position","quaternion","scale"]}},"required":["kind"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["bone"]},"boneName":{"type":"string","minLength":1}},"required":["kind","boneName"],"additionalProperties":false}]}},"channels":{"type":"array","description":"省略 channel 时仅列出已编辑通道，指定骨骼时包含源关键帧","items":{"oneOf":[{"type":"object","properties":{"kind":{"enum":["position","scale"]},"keys":{"type":"array","items":{"type":"object","properties":{"timeMs":{"type":"number","minimum":0,"description":"源动作局部时间（毫秒），上限为 durationMs，所有循环共用"},"value":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false}},"required":["timeMs","value"],"additionalProperties":false}}},"required":["kind","keys"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["quaternion"]},"keys":{"type":"array","items":{"type":"object","properties":{"timeMs":{"type":"number","minimum":0,"description":"源动作局部时间（毫秒），上限为 durationMs，所有循环共用"},"value":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"w":{"type":"number"}},"required":["x","y","z","w"],"additionalProperties":false}},"required":["timeMs","value"],"additionalProperties":false}}},"required":["kind","keys"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["bone"]},"boneName":{"type":"string","minLength":1},"keys":{"type":"array","items":{"type":"object","properties":{"timeMs":{"type":"number","minimum":0,"description":"源动作局部时间（毫秒），上限为 durationMs，所有循环共用"},"value":{"type":"object","properties":{"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"quaternion":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"w":{"type":"number"}},"required":["x","y","z","w"],"additionalProperties":false},"scale":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false}},"required":["position","quaternion","scale"],"additionalProperties":false}},"required":["timeMs","value"],"additionalProperties":false}}},"required":["kind","boneName","keys"],"additionalProperties":false}]}},"sample":{"oneOf":[{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"w":{"type":"number"}},"required":["x","y","z","w"],"additionalProperties":false},{"type":"object","properties":{"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"quaternion":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"w":{"type":"number"}},"required":["x","y","z","w"],"additionalProperties":false},"scale":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false}},"required":["position","quaternion","scale"],"additionalProperties":false}]}},"required":["stripId","actionId","durationMs","sourceInMs","sourceOutMs","referenceCount","canApplyToAll","availableChannels","channels"],"additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`
+
+## `actions.moveKeyframe`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1},"stripId":{"type":"string","minLength":1},"channel":{"oneOf":[{"type":"object","properties":{"kind":{"enum":["position","quaternion","scale"]}},"required":["kind"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["bone"]},"boneName":{"type":"string","minLength":1}},"required":["kind","boneName"],"additionalProperties":false}]},"timeMs":{"type":"number","minimum":0,"description":"源动作局部时间（毫秒），上限为 durationMs，所有循环共用"},"scope":{"enum":["strip","all"],"description":"默认 strip，仅编辑当前片段。all 更新引用同一动作的全部片段"},"expectedRevision":{"type":"number"},"toTimeMs":{"type":"number","minimum":0,"description":"源动作局部时间（毫秒），上限为 durationMs，所有循环共用"}},"required":["objectId","stripId","channel","timeMs","toTimeMs"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"stripId":{"type":"string","minLength":1},"actionId":{"oneOf":[{"type":"string","minLength":1},{"type":"null"}]},"revision":{"type":"number"}},"required":["stripId","actionId","revision"],"additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`, `REVISION_CONFLICT`, `KEYFRAME_NOT_FOUND`
+
+## `actions.setKeyframe`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1},"stripId":{"type":"string","minLength":1},"channel":{"type":"object"},"timeMs":{"type":"number","minimum":0,"description":"源动作局部时间（毫秒），上限为 durationMs，所有循环共用"},"scope":{"enum":["strip","all"],"description":"默认 strip，仅编辑当前片段。all 更新引用同一动作的全部片段"},"expectedRevision":{"type":"number"},"value":{"type":"object"}},"required":["objectId","stripId","channel","timeMs","value"],"additionalProperties":false,"oneOf":[{"properties":{"channel":{"type":"object","properties":{"kind":{"enum":["position","scale"]}},"required":["kind"],"additionalProperties":false},"value":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false}}},{"properties":{"channel":{"type":"object","properties":{"kind":{"enum":["quaternion"]}},"required":["kind"],"additionalProperties":false},"value":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"w":{"type":"number"}},"required":["x","y","z","w"],"additionalProperties":false}}},{"properties":{"channel":{"type":"object","properties":{"kind":{"enum":["bone"]},"boneName":{"type":"string","minLength":1}},"required":["kind","boneName"],"additionalProperties":false},"value":{"type":"object","properties":{"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"quaternion":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"w":{"type":"number"}},"required":["x","y","z","w"],"additionalProperties":false},"scale":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false}},"required":["position","quaternion","scale"],"additionalProperties":false}}}]}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"stripId":{"type":"string","minLength":1},"actionId":{"oneOf":[{"type":"string","minLength":1},{"type":"null"}]},"revision":{"type":"number"}},"required":["stripId","actionId","revision"],"additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`, `REVISION_CONFLICT`
+
+## `anchors.clearParent`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,anchor:<key>"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `anchors.create`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `mounted`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"创建位置(世界坐标);缺省 = 导演视角前方 5 单位"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,anchor:<key>"},"revision":{"type":"number"}},"required":["objectId","revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `INTERNAL_ERROR`
+
+## `anchors.setParent`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,anchor:<key>"},"parent":{"type":"string","description":"父级目标:anchor:<key> | model:<key> | camera:<key> | bone:<placementKey>#<part>"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId","parent"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `animationStrips.createTrack`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string"},"expectedRevision":{"type":"number"},"kind":{"type":"string","enum":["bone","object"]}},"required":["objectId","kind"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"},"trackId":{"type":"string"}},"required":["revision","trackId"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `ASSET_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`
+
+## `animationStrips.insert`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string"},"expectedRevision":{"type":"number"},"trackId":{"type":"string","description":"省略时复用同类空闲轨道，无可用轨道时自动创建"},"assetId":{"type":"string"},"objectChannels":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","enum":["position","quaternion","scale"]}},"startMs":{"type":"number","description":"场景时间，毫秒"},"sourceInMs":{"type":"number","description":"素材入点（毫秒），默认为 0"},"sourceOutMs":{"type":"number","description":"素材出点（毫秒），骨骼动画默认到素材末尾，物体变换必须指定"},"repeat":{"type":"integer","exclusiveMinimum":0,"description":"插入时默认为 1，修改时省略则保留原值"}},"required":["objectId","startMs"],"additionalProperties":false,"oneOf":[{"required":["assetId"],"not":{"required":["objectChannels"]}},{"required":["objectChannels","sourceOutMs"],"not":{"required":["assetId"]}}]}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"},"trackId":{"type":"string"},"stripId":{"type":"string"},"startMs":{"type":"number"},"endMs":{"type":"number"}},"required":["revision","trackId","stripId","startMs","endMs"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `ASSET_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`
+
+## `animationStrips.list`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string"}},"required":["objectId"]}
+```
+
+### Output
+
+```json
+{"type":"object","required":["tracks"],"properties":{"tracks":{"type":"array","items":{"type":"object","required":["id","strips"],"properties":{"id":{"type":"string"},"kind":{"type":"string","enum":["bone","object"]},"strips":{"type":"array","items":{"type":"object","required":["id","assetId","startMs","sourceInMs","sourceOutMs"],"properties":{"id":{"type":"string"},"assetId":{"type":"string"},"startMs":{"type":"number","description":"场景时间，毫秒"},"sourceInMs":{"type":"number","description":"素材入点，毫秒"},"sourceOutMs":{"type":"number","description":"素材出点，毫秒"},"repeat":{"type":"integer","exclusiveMinimum":0,"description":"插入时默认为 1，修改时省略则保留原值"},"objectChannels":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","enum":["position","quaternion","scale"]}},"sourceDurationMs":{"type":"number"},"actionId":{"type":"string"}}}}}}}}}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `ASSET_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`
+
+## `animationStrips.moveToTrack`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string"},"expectedRevision":{"type":"number"},"stripId":{"type":"string"},"trackId":{"type":"string"}},"required":["objectId","stripId","trackId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `ASSET_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`
+
+## `animationStrips.remove`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string"},"expectedRevision":{"type":"number"},"stripId":{"type":"string"}},"required":["objectId","stripId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `ASSET_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`
+
+## `animationStrips.removeTrack`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string"},"expectedRevision":{"type":"number"},"trackId":{"type":"string"}},"required":["objectId","trackId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `ASSET_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`
+
+## `animationStrips.updateTiming`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string"},"expectedRevision":{"type":"number"},"stripId":{"type":"string"},"startMs":{"type":"number","description":"场景时间，毫秒"},"sourceInMs":{"type":"number","description":"素材入点，毫秒"},"sourceOutMs":{"type":"number","description":"素材出点，毫秒"},"repeat":{"type":"integer","exclusiveMinimum":0,"description":"插入时默认为 1，修改时省略则保留原值"}},"required":["objectId","stripId","startMs","sourceInMs","sourceOutMs"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `ASSET_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`
+
+## `animations.apply`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID(模型),如 model:Y Bot"},"assetId":{"type":"string","description":"动画资产条目 id"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId","assetId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `ASSET_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `animations.clear`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID(模型),如 model:Y Bot"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `animations.getStatus`
+
+- Kind: `query`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID(模型),如 model:Y Bot"}},"required":["objectId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"assetId":{"type":"string"},"loaded":{"type":"boolean"},"error":{"type":"object","properties":{"code":{"type":"string"},"message":{"type":"string"},"retryable":{"type":"boolean"}},"required":["code","message","retryable"]}},"required":["loaded"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`
+
+## `assets.delete`
+
+- Kind: `mutation`
+- State: `asset`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"assetId":{"type":"string","description":"资产条目 id"}},"required":["assetId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"deleted":{"enum":[true]}},"required":["deleted"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `ASSET_NOT_FOUND`, `INVALID_STATE`, `STORAGE_ERROR`, `NETWORK_ERROR`, `INTERNAL_ERROR`
+
+## `assets.get`
+
+- Kind: `query`
+- State: `asset`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"assetId":{"type":"string","description":"资产条目 id"}},"required":["assetId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","description":"资产库条目(模型/姿势/动画共用外壳,各 kind 另有专属字段)","properties":{"id":{"type":"string"},"kind":{"enum":["model","pose","animation"]},"name":{"type":"string"},"rig":{"type":"string"},"duration":{"type":"number","description":"动画素材时长（秒），为 0 时插入片段会解析实际时长"},"createdAt":{"type":"number"}},"required":["id","kind","name"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `ASSET_NOT_FOUND`
+
+## `assets.importModel`
+
+- Kind: `job`
+- State: `asset`
+- Undoable: `none`
+- Completion: `loaded`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"file":{"type":"object","description":"HTTP:经 POST /v1/files 上传后的引用;JS:直接传 hydrated File","properties":{"fileId":{"type":"string","description":"桥接上传返回的文件 id"},"fileName":{"type":"string"},"mimeType":{"type":"string"}},"required":["fileId"],"additionalProperties":false}},"required":["file"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"jobId":{"type":"string"}},"required":["jobId"]}
+```
+
+### Job result
+
+```json
+{"type":"object","properties":{"id":{"type":"string"},"kind":{"enum":["model"]},"name":{"type":"string"},"rig":{"type":"string"},"blobId":{"type":"string"},"contentHash":{"type":"string"},"thumbnailId":{"type":"string"},"boneCount":{"type":"number"},"vertexCount":{"type":"number"},"createdAt":{"type":"number"}},"required":["id","kind","name","rig","blobId","contentHash","boneCount","vertexCount","createdAt"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_STATE`, `STORAGE_ERROR`, `NETWORK_ERROR`, `PARTIAL_FAILURE`, `INTERNAL_ERROR`
+
+## `assets.importModels`
+
+- Kind: `job`
+- State: `asset`
+- Undoable: `none`
+- Completion: `loaded`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"files":{"type":"array","items":{"type":"object","description":"HTTP:经 POST /v1/files 上传后的引用;JS:直接传 hydrated File","properties":{"fileId":{"type":"string","description":"桥接上传返回的文件 id"},"fileName":{"type":"string"},"mimeType":{"type":"string"}},"required":["fileId"],"additionalProperties":false}}},"required":["files"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"jobId":{"type":"string"}},"required":["jobId"]}
+```
+
+### Job result
+
+```json
+{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"kind":{"enum":["model"]},"name":{"type":"string"},"rig":{"type":"string"},"blobId":{"type":"string"},"contentHash":{"type":"string"},"thumbnailId":{"type":"string"},"boneCount":{"type":"number"},"vertexCount":{"type":"number"},"createdAt":{"type":"number"}},"required":["id","kind","name","rig","blobId","contentHash","boneCount","vertexCount","createdAt"]}}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_STATE`, `STORAGE_ERROR`, `NETWORK_ERROR`, `PARTIAL_FAILURE`, `INTERNAL_ERROR`
+
+## `assets.list`
+
+- Kind: `query`
+- State: `asset`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"kind":{"enum":["model","pose","animation"],"description":"按条目类型过滤;缺省返回全部"}},"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"array","items":{"type":"object","description":"资产库条目(模型/姿势/动画共用外壳,各 kind 另有专属字段)","properties":{"id":{"type":"string"},"kind":{"enum":["model","pose","animation"]},"name":{"type":"string"},"rig":{"type":"string"},"duration":{"type":"number","description":"动画素材时长（秒），为 0 时插入片段会解析实际时长"},"createdAt":{"type":"number"}},"required":["id","kind","name"]}}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`
+
+## `assets.rename`
+
+- Kind: `mutation`
+- State: `asset`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"assetId":{"type":"string","description":"资产条目 id"},"name":{"type":"string","description":"新名称(非空)"}},"required":["assetId","name"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","description":"资产库条目(模型/姿势/动画共用外壳,各 kind 另有专属字段)","properties":{"id":{"type":"string"},"kind":{"enum":["model","pose","animation"]},"name":{"type":"string"},"rig":{"type":"string"},"duration":{"type":"number","description":"动画素材时长（秒），为 0 时插入片段会解析实际时长"},"createdAt":{"type":"number"}},"required":["id","kind","name"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `ASSET_NOT_FOUND`, `INVALID_STATE`, `STORAGE_ERROR`, `NETWORK_ERROR`, `INTERNAL_ERROR`
+
+## `assets.saveModel`
+
+- Kind: `job`
+- State: `asset`
+- Undoable: `none`
+- Completion: `loaded`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"name":{"type":"string","description":"模型资产名称"},"meshes":{"type":"array","description":"组成一件可独立摆放物品的一个或多个固定三角网格","items":{"type":"object","properties":{"name":{"type":"string"},"positions":{"type":"array","items":{"type":"number"},"description":"以米为单位的平铺 XYZ 顶点坐标"},"indices":{"type":"array","items":{"type":"integer"},"description":"每三个从零开始的顶点索引组成一个三角面；省略时按顶点顺序组面"},"color":{"type":"string","description":"材质颜色 #RRGGBB"},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"相对模型原点的偏移，单位为米"},"rotation":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"XYZ 欧拉角，单位为弧度"},"scale":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false}},"required":["positions"],"additionalProperties":false}}},"required":["name","meshes"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"jobId":{"type":"string"}},"required":["jobId"]}
+```
+
+### Job result
+
+```json
+{"type":"object","properties":{"id":{"type":"string"},"kind":{"enum":["model"]},"name":{"type":"string"},"rig":{"type":"string"},"blobId":{"type":"string"},"contentHash":{"type":"string"},"thumbnailId":{"type":"string"},"boneCount":{"type":"number"},"vertexCount":{"type":"number"},"createdAt":{"type":"number"}},"required":["id","kind","name","rig","blobId","contentHash","boneCount","vertexCount","createdAt"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_STATE`, `STORAGE_ERROR`, `NETWORK_ERROR`, `INTERNAL_ERROR`
+
+## `cameras.bindPath`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,camera:<key>"},"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"progressMode":{"type":"string","enum":["shared","independent"],"description":"共享路径进度或使用相机独立进度"},"progress":{"type":"number","minimum":0,"maximum":1,"description":"独立进度，仅 independent 模式生效"},"offset":{"type":"number","minimum":-1,"maximum":1,"description":"进度偏移，1 表示整条路径"},"influence":{"type":"number","minimum":0,"maximum":1,"description":"跟随权重，0 保留手动机位"},"orient":{"type":"boolean","description":"沿切线朝向，瞄准目标优先"},"tilt":{"type":"boolean","description":"跟随路径倾斜"},"roll":{"type":"number","description":"附加滚转角，单位为度"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId","pathId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `cameras.create`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `mounted`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"fromCurrentView":{"type":"boolean","description":"true = 以当前导演视角的机位/朝向为种子"},"transform":{"type":"object","properties":{"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"机位(世界坐标)"},"rotation":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"朝向(XYZ 欧拉角,弧度)"}},"required":["position","rotation"],"additionalProperties":false,"description":"显式初始机位/朝向;与 fromCurrentView 互斥"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,camera:<key>"},"revision":{"type":"number"}},"required":["objectId","revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `INTERNAL_ERROR`
+
+## `cameras.getPath`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,camera:<key>"}},"required":["objectId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"status":{"type":"string","enum":["unbound","missing","bound"],"description":"绑定状态，已绑定的路径可以为空"},"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"progressMode":{"type":"string","enum":["shared","independent"],"description":"共享路径进度或使用相机独立进度"},"progress":{"type":"number","minimum":0,"maximum":1,"description":"独立进度，仅 independent 模式生效"},"offset":{"type":"number","minimum":-1,"maximum":1,"description":"进度偏移，1 表示整条路径"},"influence":{"type":"number","minimum":0,"maximum":1,"description":"跟随权重，0 保留手动机位"},"orient":{"type":"boolean","description":"沿切线朝向，瞄准目标优先"},"tilt":{"type":"boolean","description":"跟随路径倾斜"},"roll":{"type":"number","description":"附加滚转角，单位为度"},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"路径实际驱动时，按当前进度和权重计算的世界机位"},"revision":{"type":"number"}},"required":["status","progressMode","progress","offset","influence","orient","tilt","roll","revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`
+
+## `cameras.navigate`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,camera:<key>"},"motion":{"type":"string","enum":["orbit","pan","dolly"],"description":"对锁定到视图的活动相机运镜。orbit 需要 deltaTheta 和 deltaPhi，pan 需要 deltaX 和 deltaY，dolly 需要 delta"},"deltaTheta":{"type":"number","description":"绕世界 Y 轴旋转的弧度"},"deltaPhi":{"type":"number","description":"绕相机局部 X 轴旋转的弧度"},"deltaX":{"type":"number","description":"沿相机右方平移的场景单位"},"deltaY":{"type":"number","description":"沿相机上方平移的场景单位"},"delta":{"type":"number","description":"沿视线推进的场景单位，负值拉远"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId","motion"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `cameras.setActive`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,camera:<key>"}},"required":["objectId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `SCENE_UNAVAILABLE`
+
+## `cameras.setAimTarget`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,camera:<key>"},"target":{"type":"string","description":"瞄准目标:''(解除)| anchor:<key> | bone:<placementKey>#<part>"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId","target"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `cameras.unbindPath`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,camera:<key>"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `characterPathClips.insert`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带 model: 前缀的角色 ID"},"expectedRevision":{"type":"number"},"pathId":{"type":"string","description":"带 path: 前缀的路径对象 ID"},"startMs":{"type":"number","minimum":0,"description":"片段开始时间，单位为毫秒"},"durationMs":{"type":"number","exclusiveMinimum":0,"description":"片段持续时间，单位为毫秒"},"orient":{"oneOf":[{"type":"boolean"},{"type":"null"}],"description":"是否沿路径切线转身，null 表示继承角色设置"}},"required":["objectId","pathId","startMs","durationMs"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"},"clipId":{"type":"string","description":"角色路径片段 ID"}},"required":["revision","clipId"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`
+
+## `characterPathClips.list`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带 model: 前缀的角色 ID"}},"required":["objectId"]}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"clips":{"type":"array","items":{"type":"object","properties":{"clipId":{"type":"string","description":"角色路径片段 ID"},"pathId":{"oneOf":[{"type":"string","description":"带 path: 前缀的路径对象 ID"},{"type":"null"}],"description":"原路径已删除时返回 null，需指定新路径重新绑定"},"startMs":{"type":"number","minimum":0,"description":"片段开始时间，单位为毫秒"},"durationMs":{"type":"number","exclusiveMinimum":0,"description":"片段持续时间，单位为毫秒"},"orient":{"oneOf":[{"type":"boolean"},{"type":"null"}],"description":"是否沿路径切线转身，null 表示继承角色设置"}},"required":["clipId","pathId","startMs","durationMs","orient"]}}},"required":["clips"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`
+
+## `characterPathClips.remove`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带 model: 前缀的角色 ID"},"expectedRevision":{"type":"number"},"clipId":{"type":"string","description":"角色路径片段 ID"}},"required":["objectId","clipId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`
+
+## `characterPathClips.update`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带 model: 前缀的角色 ID"},"expectedRevision":{"type":"number"},"clipId":{"type":"string","description":"角色路径片段 ID"},"pathId":{"type":"string","description":"带 path: 前缀的路径对象 ID"},"startMs":{"type":"number","minimum":0,"description":"片段开始时间，单位为毫秒"},"durationMs":{"type":"number","exclusiveMinimum":0,"description":"片段持续时间，单位为毫秒"},"orient":{"oneOf":[{"type":"boolean"},{"type":"null"}],"description":"是否沿路径切线转身，null 表示继承角色设置"}},"required":["objectId","clipId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`
+
+## `characterPaths.bind`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带 model: 前缀的角色 ID"},"expectedRevision":{"type":"number"},"pathId":{"type":"string","description":"带 path: 前缀的路径对象 ID"},"orient":{"type":"boolean","description":"是否沿路径切向转身，省略时沿用当前设置"},"offset":{"type":"number","minimum":-100,"maximum":100,"description":"路径进度偏移，单位为百分点"},"influence":{"type":"number","minimum":0,"maximum":1,"description":"路径对位置和朝向的影响权重"},"tilt":{"type":"boolean","description":"跟随路径坡度与控制点倾斜"}},"required":["objectId","pathId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`
+
+## `characterPaths.get`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带 model: 前缀的角色 ID"}},"required":["objectId"]}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"status":{"type":"string","enum":["unbound","missing","active"]},"pathId":{"type":"string","description":"带 path: 前缀的路径对象 ID"},"orient":{"type":"boolean"},"offset":{"type":"number","minimum":-100,"maximum":100,"description":"路径进度偏移，单位为百分点"},"influence":{"type":"number","minimum":0,"maximum":1,"description":"路径对位置和朝向的影响权重"},"tilt":{"type":"boolean","description":"跟随路径坡度与控制点倾斜"},"progress":{"type":"number","description":"当前时间轴求值的路径进度（0–100）"}},"required":["status","orient","progress","offset","influence","tilt"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`
+
+## `characterPaths.unbind`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带 model: 前缀的角色 ID"},"expectedRevision":{"type":"number"}},"required":["objectId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`
+
+## `collections.create`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"name":{"type":"string","minLength":1,"maxLength":120},"objectIds":{"type":"array","items":{"type":"string","description":"从场景读取的带类型对象 ID"},"uniqueItems":true,"minItems":2},"expectedRevision":{"type":"number","description":"读取场景或上次写入返回的 revision"}},"required":["name","objectIds"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"id":{"type":"string","description":"原生集合 ID，从 collections.list 或 create 返回值获取"},"revision":{"type":"number"}},"required":["id","revision"],"additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `SCENE_UNAVAILABLE`, `REVISION_CONFLICT`
+
+## `collections.delete`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"id":{"type":"string","description":"原生集合 ID，从 collections.list 或 create 返回值获取"},"expectedRevision":{"type":"number","description":"读取场景或上次写入返回的 revision"}},"required":["id"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"],"additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `SCENE_UNAVAILABLE`, `REVISION_CONFLICT`
+
+## `collections.list`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{},"required":[],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"array","items":{"type":"object","properties":{"id":{"type":"string","description":"原生集合 ID，从 collections.list 或 create 返回值获取"},"name":{"type":"string","minLength":1,"maxLength":120},"objectIds":{"type":"array","items":{"type":"string","description":"从场景读取的带类型对象 ID"},"uniqueItems":true}},"required":["id","name","objectIds"],"additionalProperties":false}}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+
+## `collections.transform`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"id":{"type":"string","description":"原生集合 ID，从 collections.list 或 create 返回值获取"},"translation":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"世界坐标位移量（米）"},"rotation":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"世界坐标旋转增量（XYZ 欧拉角，弧度）"},"pivot":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"旋转和缩放的世界坐标枢轴，默认成员位置的几何中心"},"scale":{"type":"number","exclusiveMinimum":0,"description":"等比缩放倍率"},"expectedRevision":{"type":"number","description":"读取场景或上次写入返回的 revision"}},"required":["id"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"],"additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `SCENE_UNAVAILABLE`, `REVISION_CONFLICT`
+
+## `collections.update`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"id":{"type":"string","description":"原生集合 ID，从 collections.list 或 create 返回值获取"},"name":{"type":"string","minLength":1,"maxLength":120},"objectIds":{"type":"array","items":{"type":"string","description":"从场景读取的带类型对象 ID"},"uniqueItems":true,"description":"替换整份成员名单，空数组清空成员"},"expectedRevision":{"type":"number","description":"读取场景或上次写入返回的 revision"}},"required":["id"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"],"additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `SCENE_UNAVAILABLE`, `REVISION_CONFLICT`
+
+## `exports.captureFrame`
+
+- Kind: `job`
+- State: `session`
+- Undoable: `none`
+- Completion: `loaded`
+- Cancelable: yes
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"renderMode":{"type":"string","enum":["styled","clay"],"description":"styled 保持工程材质;clay 使用临时白模材质覆盖"},"output":{"type":"object","properties":{"width":{"type":"number"},"height":{"type":"number"}},"required":["width","height"],"additionalProperties":false,"description":"精确输出像素尺寸"},"aspectRatio":{"type":"string","enum":["16:9","9:16","1:1","4:3","3:4"],"description":"output 未提供时的便捷画幅"},"clayColor":{"type":"string","description":"白模颜色,缺省 #D8D8D8"},"background":{"type":"string","enum":["scene","neutral","transparent"],"description":"transparent 仅 PNG 静帧支持"},"camera":{"type":"object","description":"工程相机 {key} 或临时相机 {taskId}","oneOf":[{"type":"object","properties":{"key":{"type":"string"}},"required":["key"],"additionalProperties":false},{"type":"object","properties":{"taskId":{"type":"string","description":"exports.createCaptureTask 返回的临时相机 taskId"}},"required":["taskId"],"additionalProperties":false}]},"timeMs":{"type":"number","description":"sequence 内的显式时间 (毫秒)"}},"required":["camera","timeMs"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"jobId":{"type":"string"}},"required":["jobId"]}
+```
+
+### Job result
+
+```json
+{"type":"object","description":"HTTP:导出文件描述(经 GET /v1/files/:id 下载);JS 结果为 StillExportResult/VideoExportResult(blob 不序列化)","properties":{"fileId":{"type":"string","description":"桥接临时文件 id"},"fileName":{"type":"string"},"mimeType":{"type":"string"},"size":{"type":"number","description":"字节数"},"width":{"type":"number"},"height":{"type":"number"},"renderMode":{"type":"string","enum":["styled","clay"]},"timeMs":{"type":"number"},"fps":{"type":"number"},"durationMs":{"type":"number"},"codec":{"type":"string"},"encoding":{"type":"string","enum":["webcodecs","mediarecorder"]},"range":{"type":"object","properties":{"startMs":{"type":"number"},"endMs":{"type":"number"}},"required":["startMs","endMs"]}},"required":["fileId","fileName","mimeType","size"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `SCENE_UNAVAILABLE`, `INVALID_ARGUMENT`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `CAPABILITY_UNAVAILABLE`, `JOB_CANCELLED`, `INTERNAL_ERROR`
+
+## `exports.captureStill`
+
+- Kind: `job`
+- State: `session`
+- Undoable: `none`
+- Completion: `loaded`
+- Cancelable: yes
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"renderMode":{"type":"string","enum":["styled","clay"],"description":"styled 保持工程材质;clay 使用临时白模材质覆盖"},"output":{"type":"object","properties":{"width":{"type":"number"},"height":{"type":"number"}},"required":["width","height"],"additionalProperties":false,"description":"精确输出像素尺寸"},"aspectRatio":{"type":"string","enum":["16:9","9:16","1:1","4:3","3:4"],"description":"output 未提供时的便捷画幅"},"clayColor":{"type":"string","description":"白模颜色,缺省 #D8D8D8"},"background":{"type":"string","enum":["scene","neutral","transparent"],"description":"transparent 仅 PNG 静帧支持"},"cameraId":{"type":"string","description":"相机对象 ID(camera:<key>);缺省 = 当前活动相机"},"timeMs":{"type":"number","description":"毫秒;缺省当前播放头,自动 clamp 到 sequence 范围"}},"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"jobId":{"type":"string"}},"required":["jobId"]}
+```
+
+### Job result
+
+```json
+{"type":"object","description":"HTTP:导出文件描述(经 GET /v1/files/:id 下载);JS 结果为 StillExportResult/VideoExportResult(blob 不序列化)","properties":{"fileId":{"type":"string","description":"桥接临时文件 id"},"fileName":{"type":"string"},"mimeType":{"type":"string"},"size":{"type":"number","description":"字节数"},"width":{"type":"number"},"height":{"type":"number"},"renderMode":{"type":"string","enum":["styled","clay"]},"timeMs":{"type":"number"},"fps":{"type":"number"},"durationMs":{"type":"number"},"codec":{"type":"string"},"encoding":{"type":"string","enum":["webcodecs","mediarecorder"]},"range":{"type":"object","properties":{"startMs":{"type":"number"},"endMs":{"type":"number"}},"required":["startMs","endMs"]}},"required":["fileId","fileName","mimeType","size"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `SCENE_UNAVAILABLE`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `CAPABILITY_UNAVAILABLE`, `FORBIDDEN`, `JOB_CANCELLED`, `INTERNAL_ERROR`
+
+## `exports.createCaptureTask`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"camera":{"type":"object","properties":{"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"target":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"fov":{"type":"number","description":"垂直视场角 (度), 缺省 50"},"near":{"type":"number","description":"近裁剪面, 缺省 0.1"},"far":{"type":"number","description":"远裁剪面, 缺省 2000"}},"required":["position","target"],"additionalProperties":false}},"required":["camera"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"taskId":{"type":"string","description":"exports.createCaptureTask 返回的临时相机 taskId"}},"required":["taskId"],"additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `SCENE_UNAVAILABLE`, `INVALID_ARGUMENT`
+
+## `exports.dollyCaptureTask`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"taskId":{"type":"string","description":"exports.createCaptureTask 返回的临时相机 taskId"},"delta":{"type":"number","description":"沿视线的距离增量(正值 = 靠近瞄准点,负值 = 拉远)"}},"required":["taskId","delta"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `SCENE_UNAVAILABLE`, `INVALID_ARGUMENT`, `OBJECT_NOT_FOUND`, `INVALID_STATE`
+
+## `exports.orbitCaptureTask`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"taskId":{"type":"string","description":"exports.createCaptureTask 返回的临时相机 taskId"},"deltaTheta":{"type":"number","description":"方位角增量(弧度,正值绕瞄准点逆时针,俯视)"},"deltaPhi":{"type":"number","description":"极角增量(弧度,正值向水平方向下压)"}},"required":["taskId","deltaTheta","deltaPhi"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `SCENE_UNAVAILABLE`, `INVALID_ARGUMENT`, `OBJECT_NOT_FOUND`, `INVALID_STATE`
+
+## `exports.panCaptureTask`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"taskId":{"type":"string","description":"exports.createCaptureTask 返回的临时相机 taskId"},"deltaX":{"type":"number","description":"沿相机右方向平移(世界单位)"},"deltaY":{"type":"number","description":"沿相机上方向平移(世界单位)"}},"required":["taskId","deltaX","deltaY"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `SCENE_UNAVAILABLE`, `INVALID_ARGUMENT`, `OBJECT_NOT_FOUND`, `INVALID_STATE`
+
+## `exports.releaseCaptureTask`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"taskId":{"type":"string","description":"exports.createCaptureTask 返回的临时相机 taskId"}},"required":["taskId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"released":{"type":"boolean","enum":[true]}},"required":["released"],"additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `OBJECT_NOT_FOUND`
+
+## `exports.startVideo`
+
+- Kind: `job`
+- State: `session`
+- Undoable: `none`
+- Completion: `loaded`
+- Cancelable: yes
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"renderMode":{"type":"string","enum":["styled","clay"],"description":"styled 保持工程材质;clay 使用临时白模材质覆盖"},"output":{"type":"object","properties":{"width":{"type":"number"},"height":{"type":"number"}},"required":["width","height"],"additionalProperties":false,"description":"精确输出像素尺寸"},"aspectRatio":{"type":"string","enum":["16:9","9:16","1:1","4:3","3:4"],"description":"output 未提供时的便捷画幅"},"clayColor":{"type":"string","description":"白模颜色,缺省 #D8D8D8"},"background":{"type":"string","enum":["scene","neutral","transparent"],"description":"transparent 仅 PNG 静帧支持"},"cameraId":{"type":"string","description":"相机对象 ID(camera:<key>);缺省 = 当前活动相机"},"range":{"type":"object","properties":{"startMs":{"type":"number"},"endMs":{"type":"number"}},"required":["startMs","endMs"],"additionalProperties":false},"fps":{"type":"number","description":"1..60,缺省 30"}},"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"jobId":{"type":"string"}},"required":["jobId"]}
+```
+
+### Job result
+
+```json
+{"type":"object","description":"HTTP:导出文件描述(经 GET /v1/files/:id 下载);JS 结果为 StillExportResult/VideoExportResult(blob 不序列化)","properties":{"fileId":{"type":"string","description":"桥接临时文件 id"},"fileName":{"type":"string"},"mimeType":{"type":"string"},"size":{"type":"number","description":"字节数"},"width":{"type":"number"},"height":{"type":"number"},"renderMode":{"type":"string","enum":["styled","clay"]},"timeMs":{"type":"number"},"fps":{"type":"number"},"durationMs":{"type":"number"},"codec":{"type":"string"},"encoding":{"type":"string","enum":["webcodecs","mediarecorder"]},"range":{"type":"object","properties":{"startMs":{"type":"number"},"endMs":{"type":"number"}},"required":["startMs","endMs"]}},"required":["fileId","fileName","mimeType","size"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `SCENE_UNAVAILABLE`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `CAPABILITY_UNAVAILABLE`, `FORBIDDEN`, `JOB_CANCELLED`, `INTERNAL_ERROR`
+
+## `exports.updateCaptureTask`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"taskId":{"type":"string","description":"exports.createCaptureTask 返回的临时相机 taskId"},"camera":{"type":"object","description":"只更新提供的字段; position/target/fov/near/far 至少提供一个","properties":{"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"target":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"fov":{"type":"number","description":"垂直视场角 (度), 缺省 50"},"near":{"type":"number","description":"近裁剪面, 缺省 0.1"},"far":{"type":"number","description":"远裁剪面, 缺省 2000"}},"additionalProperties":false}},"required":["taskId","camera"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `SCENE_UNAVAILABLE`, `INVALID_ARGUMENT`, `OBJECT_NOT_FOUND`, `INVALID_STATE`
+
+## `geometry.measureSeatContact`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"characterId":{"type":"string"},"seatId":{"type":"string"}},"required":["characterId","seatId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","description":"Approximate world-Y gap from hips-weighted skinned vertices to the most widely supported upward-facing height on the chair. Negative values indicate penetration; no_surface is inconclusive. Scene units.","properties":{"status":{"type":"string","enum":["separated","contact","penetrating","no_surface"]},"signedDistance":{"oneOf":[{"type":"number"},{"type":"null"}]},"characterPoint":{"oneOf":[{"type":"array","items":{"type":"number"}},{"type":"null"}]},"seatPoint":{"oneOf":[{"type":"array","items":{"type":"number"}},{"type":"null"}]},"sampleCount":{"type":"number"},"candidateCount":{"type":"number"},"tolerance":{"type":"number"}},"required":["status","signedDistance","characterPoint","seatPoint","sampleCount","candidateCount","tolerance"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `SCENE_UNAVAILABLE`
+
+## `history.redo`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `none`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `history.undo`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `none`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `jobs.cancel`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"jobId":{"type":"string","description":"任务 id(任务命令的返回值)"}},"required":["jobId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"jobId":{"type":"string"},"kind":{"type":"string"},"state":{"enum":["pending","running","succeeded","failed","cancelled"]},"progress":{"type":"number","description":"0..1"},"phase":{"enum":["accepted","committed","mounted","loaded"]},"result":{"description":"成功时的任务输出(形状见各命令 jobResultSchema)"},"error":{"type":"object","description":"失败时的结构化错误{code,message,retryable,details?}"},"cancelable":{"type":"boolean"}},"required":["jobId","kind","state","progress","phase","cancelable"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `JOB_NOT_FOUND`, `JOB_NOT_CANCELABLE`, `INVALID_STATE`
+
+## `jobs.get`
+
+- Kind: `query`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"jobId":{"type":"string","description":"任务 id(任务命令的返回值)"}},"required":["jobId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"jobId":{"type":"string"},"kind":{"type":"string"},"state":{"enum":["pending","running","succeeded","failed","cancelled"]},"progress":{"type":"number","description":"0..1"},"phase":{"enum":["accepted","committed","mounted","loaded"]},"result":{"description":"成功时的任务输出(形状见各命令 jobResultSchema)"},"error":{"type":"object","description":"失败时的结构化错误{code,message,retryable,details?}"},"cancelable":{"type":"boolean"}},"required":["jobId","kind","state","progress","phase","cancelable"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `JOB_NOT_FOUND`
+
+## `keyframes.delete`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,如 model:Y Bot"},"propPath":{"type":"array","items":{"type":"string"},"description":"简单叶子的属性路径分段,如 [\"position\",\"x\"]"},"at":{"type":"number","description":"要删除的关键帧位置(秒)"},"snap":{"type":"boolean","description":"先按序列网格吸附位置再写入,默认 false"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId","propPath","at"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `KEYFRAME_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `keyframes.list`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,如 model:Y Bot"},"propPath":{"type":"array","items":{"type":"string"},"description":"简单叶子的属性路径分段,如 [\"position\",\"x\"]"}},"required":["objectId","propPath"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"array","items":{"type":"object","properties":{"position":{"type":"number"},"value":{"description":"关键帧值(简单叶子的标量)"}},"required":["position","value"]}}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`
+
+## `keyframes.move`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,如 model:Y Bot"},"propPath":{"type":"array","items":{"type":"string"},"description":"简单叶子的属性路径分段,如 [\"position\",\"x\"]"},"from":{"type":"number","description":"源关键帧位置(秒)"},"to":{"type":"number","description":"目标位置(秒)"},"snap":{"type":"boolean","description":"先按序列网格吸附位置再写入,默认 false"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId","propPath","from","to"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `KEYFRAME_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `keyframes.set`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,如 model:Y Bot"},"propPath":{"type":"array","items":{"type":"string"},"description":"简单叶子的属性路径分段,如 [\"position\",\"x\"]"},"at":{"type":"number","description":"关键帧位置(秒)"},"value":{"description":"关键帧值,形状与叶子当前值一致"},"snap":{"type":"boolean","description":"先按序列网格吸附位置再写入,默认 false"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId","propPath","at","value"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `materials.list`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string"}},"required":["objectId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"array","items":{"type":"object","properties":{"slotId":{"type":"string"},"slotKey":{"type":"string"},"meshName":{"type":"string"},"materialName":{"type":"string"},"values":{"type":"object","properties":{"color":{"type":"string","description":"#RRGGBB"},"metalness":{"type":"number","description":"0..1"},"roughness":{"type":"number","description":"0..1"},"emissive":{"type":"string","description":"#RRGGBB"},"opacity":{"type":"number","description":"0..1"},"mapBlobId":{"type":"string","description":"贴图 blob ID;空字符串恢复原图"},"normalMapBlobId":{"type":"string"},"roughnessMapBlobId":{"type":"string"},"metalnessMapBlobId":{"type":"string"},"emissiveMapBlobId":{"type":"string"}},"additionalProperties":false,"required":["color","metalness","roughness","emissive","opacity","mapBlobId","normalMapBlobId","roughnessMapBlobId","metalnessMapBlobId","emissiveMapBlobId"]}},"required":["slotId","slotKey","meshName","materialName","values"]}}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `SCENE_UNAVAILABLE`
+
+## `materials.update`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string"},"slotId":{"type":"string"},"values":{"type":"object","properties":{"color":{"type":"string","description":"#RRGGBB"},"metalness":{"type":"number","description":"0..1"},"roughness":{"type":"number","description":"0..1"},"emissive":{"type":"string","description":"#RRGGBB"},"opacity":{"type":"number","description":"0..1"},"mapBlobId":{"type":"string","description":"贴图 blob ID;空字符串恢复原图"},"normalMapBlobId":{"type":"string"},"roughnessMapBlobId":{"type":"string"},"metalnessMapBlobId":{"type":"string"},"emissiveMapBlobId":{"type":"string"}},"additionalProperties":false},"expectedRevision":{"type":"number"}},"required":["objectId","slotId","values"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `models.create`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `mounted`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"assetId":{"type":"string","description":"模型资产 ID。相同物件共用此 ID，每个场景实例单独调用 models.create"},"name":{"type":"string","description":"场景物件名称","minLength":1,"maxLength":120},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"创建位置(世界坐标)"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["assetId","position"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,model:<key>"},"revision":{"type":"number"}},"required":["objectId","revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `ASSET_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`, `INTERNAL_ERROR`
+
+## `models.replace`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string"},"expectedRevision":{"type":"number"},"assetId":{"type":"string"}},"required":["objectId","assetId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `ASSET_NOT_FOUND`, `OBJECT_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `models.retry`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string"},"expectedRevision":{"type":"number"}},"required":["objectId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `OBJECT_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `objects.delete`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID(model:/camera:/anchor:/path:<key>);类型决定完整清理行为(spec 9.2)"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"deleted":{"type":"string","description":"已删除的带类型场景对象 ID"},"revision":{"type":"number"}},"required":["deleted","revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `objects.get`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,如 model:Y Bot"}},"required":["objectId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"id":{"type":"string","description":"带类型场景对象 ID,如 model:Y Bot"},"kind":{"type":"string","enum":["model","camera","anchor","path"]},"key":{"type":"string"},"name":{"type":"string","description":"实例的自定义显示名（如已设置）"},"props":{"type":"object","description":"当前求值属性的深拷贝;未挂载为 null"},"mounted":{"type":"boolean"}},"required":["id","kind","key","props","mounted"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`
+
+## `objects.list`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"array","items":{"type":"object","properties":{"id":{"type":"string","description":"带类型场景对象 ID,如 model:Y Bot"},"kind":{"type":"string","enum":["model","camera","anchor","path"]},"key":{"type":"string"},"name":{"type":"string","description":"实例的自定义显示名（如已设置）"},"props":{"type":"object","description":"当前求值属性的深拷贝;未挂载为 null"},"mounted":{"type":"boolean"}},"required":["id","kind","key","props","mounted"]}}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`
+
+## `objects.rename`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"从场景读取的带类型对象 ID"},"name":{"type":"string","minLength":1,"maxLength":120},"expectedRevision":{"type":"number","description":"读取场景或上次写入返回的 revision"}},"required":["objectId","name"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"],"additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `SCENE_UNAVAILABLE`, `REVISION_CONFLICT`
+
+## `objects.update`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,如 model:Y Bot"},"props":{"type":"object","description":"顶层静态属性 patch;compound 属性必须提供完整值"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId","props"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `paths.addPoint`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"局部坐标，空路径需要指定首点位置"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["pathId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"pointKey":{"type":"string","description":"控制点标识，如 P2"},"revision":{"type":"number"}},"required":["pointKey","revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `paths.create`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"at":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"路径原点的世界坐标，省略时自动避让"},"points":{"type":"array","items":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"description":"局部坐标的控制点，省略时创建空路径"},"closed":{"type":"boolean","description":"连接末点和首点"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"pointKeys":{"type":"array","items":{"type":"string"}},"revision":{"type":"number"}},"required":["pathId","pointKeys","revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `paths.createPreset`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"preset":{"type":"string","description":"预设 id(paths.listPresets 返回)"},"at":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"显式落点(世界坐标);缺省自动避让"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["preset"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"pointKeys":{"type":"array","items":{"type":"string"}},"revision":{"type":"number"}},"required":["pathId","pointKeys","revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `paths.deletePoint`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"pointKey":{"type":"string","description":"控制点 key,如 P2"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["pathId","pointKey"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"},"pathDeleted":{"type":"boolean","description":"删掉的是最后一点 → 整条路径已删除(含相机回退)"}},"required":["revision","pathDeleted"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `PATH_POINT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `paths.get`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"}},"required":["pathId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"revision":{"type":"number"},"closed":{"type":"boolean","description":"连接末点和首点"},"progress":{"type":"number","description":"当前共享进度，范围 0 到 1"},"transform":{"type":"object","properties":{"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"rotation":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"scale":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false}},"required":["position","rotation","scale"]},"points":{"type":"array","description":"按曲线顺序排列的控制点","items":{"type":"object","properties":{"pointKey":{"type":"string","description":"控制点标识，如 P2"},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"路径局部坐标"},"handleType":{"type":"string","enum":["auto","aligned","free","vector"]},"handles":{"type":"object","description":"生效的手柄偏移，相对控制点的局部坐标","properties":{"left":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"right":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false}},"required":["left","right"]},"tilt":{"type":"number","description":"倾斜角，单位为度"},"u":{"type":"number","description":"控制点生效的进度，范围 0 到 1"},"timing":{"type":"string","enum":["fixed","auto","explicit"],"description":"端点固定、按弧长计算或手动指定"}},"required":["pointKey","position","handleType","handles","tilt","u","timing"]}}},"required":["pathId","revision","closed","progress","transform","points"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`
+
+## `paths.insertPoint`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"pointKey":{"type":"string","description":"待细分路径段的起始控制点"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["pathId","pointKey"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"pointKey":{"type":"string","description":"控制点标识，如 P2"},"revision":{"type":"number"}},"required":["pointKey","revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `PATH_POINT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `paths.listPresets`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"},"en":{"type":"string"},"closed":{"type":"boolean"},"durSeconds":{"type":"number"}},"required":["id","name","en","closed","durSeconds"]}}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`
+
+## `paths.sample`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"u":{"type":"number","description":"全程进度(0~1,超出按边界夹取)"}},"required":["pathId","u"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"世界坐标采样点"}},"required":["position"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`
+
+## `paths.session.exitEditing`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+
+## `paths.session.selectPoint`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"pointKey":{"type":"string","description":"控制点 key,如 P2"}},"required":["pathId","pointKey"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `PATH_POINT_NOT_FOUND`, `INVALID_STATE`, `SCENE_UNAVAILABLE`
+
+## `paths.session.startEditing`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"}},"required":["pathId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `SCENE_UNAVAILABLE`
+
+## `paths.setClosed`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"closed":{"type":"boolean","description":"连接末点和首点"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["pathId","closed"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `paths.setPointTiming`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"pointKey":{"type":"string","description":"开放路径可调整内部点，闭合路径可调整首点以外的控制点"},"u":{"type":"number","description":"全程进度锚点，限制在相邻锚点之间。传 null 恢复按世界弧长自动计算。"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["pathId","pointKey","u"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `PATH_POINT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `paths.updatePoint`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"pathId":{"type":"string","description":"带类型路径 ID,path:<key>"},"pointKey":{"type":"string","description":"控制点 key,如 P2"},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"新位置(相对路径原点的局部坐标)"},"handles":{"type":"object","properties":{"side":{"type":"string","enum":["left","right"]},"offset":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"被拖侧手柄相对控制点的新偏移"}},"required":["side","offset"],"additionalProperties":false,"description":"按当前手柄类型更新指定侧的偏移"},"handleType":{"type":"string","enum":["auto","aligned","free","vector"]},"tilt":{"type":"number","description":"控制点绕路径切线的倾斜角，单位为弧度"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["pathId","pointKey"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `PATH_POINT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `poses.apply`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID(模型),如 model:Y Bot"},"assetId":{"type":"string","description":"库姿势条目 id"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId","assetId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `ASSET_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `poses.applyCustom`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID(模型),如 model:Y Bot"},"bones":{"type":"object","description":"骨骼快照:骨骼名 → {rotation?: [x,y,z,w] 四元数, position?: [x,y,z]}","additionalProperties":{"type":"object","properties":{"rotation":{"type":"array","items":{"type":"number"}},"position":{"type":"array","items":{"type":"number"}}},"additionalProperties":false}},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId","bones"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `poses.clear`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID(模型),如 model:Y Bot"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"cleared":{"type":"boolean","description":"是否确有轨道或静态值被清除(空姿势为 false)"},"revision":{"type":"number"}},"required":["cleared","revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `poses.saveCurrent`
+
+- Kind: `mutation`
+- State: `asset`
+- Undoable: `none`
+- Completion: `committed`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID(模型),如 model:Y Bot"},"name":{"type":"string","description":"姿势名称;缺省为 姿势-N(库姿势数 + 1)"}},"required":["objectId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"id":{"type":"string"},"kind":{"enum":["pose"]},"name":{"type":"string"},"rig":{"type":"string"},"bones":{"type":"object","description":"骨骼快照:骨骼名 → {rotation?: [x,y,z,w] 四元数, position?: [x,y,z]}","additionalProperties":{"type":"object","properties":{"rotation":{"type":"array","items":{"type":"number"}},"position":{"type":"array","items":{"type":"number"}}},"additionalProperties":false}},"createdAt":{"type":"number"}},"required":["id","kind","name","rig","bones","createdAt"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `SCENE_UNAVAILABLE`, `STORAGE_ERROR`, `NETWORK_ERROR`, `INTERNAL_ERROR`
+
+## `poses.session.cancel`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"会话所在模型的带类型 ID"},"frame":{"type":"object","description":"会话帧信息(帧上=编辑该帧 / 帧间=新建帧);仅 start 返回"}},"required":["objectId"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_STATE`
+
+## `poses.session.commit`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"会话所在模型的带类型 ID"},"frame":{"type":"object","description":"会话帧信息(帧上=编辑该帧 / 帧间=新建帧);仅 start 返回"}},"required":["objectId"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_STATE`
+
+## `poses.session.listIkPoints`
+
+- Kind: `query`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string"},"points":{"type":"array","items":{"type":"object","properties":{"pointId":{"type":"string"},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"]},"quaternion":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"w":{"type":"number"}},"required":["x","y","z","w"]},"canRotate":{"type":"boolean"}},"required":["pointId","position","quaternion","canRotate"]}}},"required":["objectId","points"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_STATE`
+
+## `poses.session.setIkTarget`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"pointId":{"type":"string"},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"]},"quaternion":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"w":{"type":"number"}},"required":["x","y","z","w"]}},"required":["pointId"],"additionalProperties":false,"description":"至少指定世界坐标 position 或世界旋转 quaternion 之一"}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string"},"point":{"type":"object","properties":{"pointId":{"type":"string"},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"]},"quaternion":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"},"w":{"type":"number"}},"required":["x","y","z","w"]},"canRotate":{"type":"boolean"}},"required":["pointId","position","quaternion","canRotate"]}},"required":["objectId","point"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_STATE`
+
+## `poses.session.start`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Completion: `mounted`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID(模型),如 model:Y Bot"}},"required":["objectId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"会话所在模型的带类型 ID"},"frame":{"type":"object","description":"会话帧信息(帧上=编辑该帧 / 帧间=新建帧);仅 start 返回"}},"required":["objectId"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `SCENE_UNAVAILABLE`
+
+## `poses.setGesture`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID(模型),如 model:Y Bot"},"side":{"enum":["left","right"],"description":"手势侧别"},"assetId":{"type":"string","description":"库手势条目 id;null 清除本侧手势"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId","side","assetId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `ASSET_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `primitives.create`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `mounted`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"kind":{"type":"string","enum":["plane","box","sphere","cylinder"],"description":"米制基础几何体类型"},"name":{"type":"string","description":"场景物件名称","minLength":1,"maxLength":120},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"创建位置(世界坐标)"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["kind","position"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,model:<key>"},"revision":{"type":"number"}},"required":["objectId","revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`, `INTERNAL_ERROR`
+
+## `project.exportState`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"projectId":{"type":"string"},"content":{"type":"object","description":"Theatre 项目存档(深拷贝)"}},"required":["projectId","content"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `API_NOT_READY`
+
+## `scene.getSnapshot`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"},"objects":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string","description":"带类型场景对象 ID,如 model:Y Bot"},"kind":{"type":"string","enum":["model","camera","anchor","path"]},"key":{"type":"string"},"name":{"type":"string","description":"实例的自定义显示名（如已设置）"},"props":{"type":"object","description":"当前求值属性的深拷贝;未挂载为 null"},"mounted":{"type":"boolean"}},"required":["id","kind","key","props","mounted"]}}},"required":["revision","objects"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`
+
+## `selection.clear`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+
+## `selection.get`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"objectIds":{"type":"array","items":{"type":"string"}}},"required":["objectIds"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+
+## `selection.selectObject`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,如 model:Y Bot"}},"required":["objectId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `SCENE_UNAVAILABLE`
+
+## `sequence.frameView`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"target":{"type":"string","enum":["all","scene","playhead"],"description":"显示所有可见关键帧、完整序列或居中播放头"}},"required":["target"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"mode":{"type":"string","enum":["timeline","keyframes","curves"],"description":"曲线模式需要已展开的时间轴和数值轨道"},"showMarkers":{"type":"boolean","description":"显示时间轴标记"},"onlySelected":{"type":"boolean","description":"仅显示选中对象"},"useTimecode":{"type":"boolean","description":"显示时间码，关闭时显示帧号"},"expanded":{"type":"boolean","description":"标准时间轴已展开"},"start":{"type":"number","description":"视图起点，秒"},"end":{"type":"number","description":"视图终点，秒"}},"required":["mode","showMarkers","onlySelected","useTimecode","expanded"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_STATE`
+
+## `sequence.getState`
+
+- Kind: `query`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"playing":{"type":"boolean"},"position":{"type":"number"},"length":{"type":"number"},"fps":{"type":"number","description":"时间轴每秒帧数"},"currentFrame":{"type":"integer","description":"播放头最接近的帧，起点为 0"},"totalFrames":{"type":"integer","description":"序列时长乘以帧率，取最近整数"}},"required":["playing","position","length","fps","currentFrame","totalFrames"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`
+
+## `sequence.getView`
+
+- Kind: `query`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"mode":{"type":"string","enum":["timeline","keyframes","curves"],"description":"曲线模式需要已展开的时间轴和数值轨道"},"showMarkers":{"type":"boolean","description":"显示时间轴标记"},"onlySelected":{"type":"boolean","description":"仅显示选中对象"},"useTimecode":{"type":"boolean","description":"显示时间码，关闭时显示帧号"},"expanded":{"type":"boolean","description":"标准时间轴已展开"},"start":{"type":"number","description":"视图起点，秒"},"end":{"type":"number","description":"视图终点，秒"}},"required":["mode","showMarkers","onlySelected","useTimecode","expanded"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`
+
+## `sequence.pause`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"playing":{"type":"boolean"},"position":{"type":"number"},"length":{"type":"number"},"fps":{"type":"number","description":"时间轴每秒帧数"},"currentFrame":{"type":"integer","description":"播放头最接近的帧，起点为 0"},"totalFrames":{"type":"integer","description":"序列时长乘以帧率，取最近整数"}},"required":["playing","position","length","fps","currentFrame","totalFrames"]}
+```
+
+### Errors
+
+`API_DISPOSED`
+
+## `sequence.play`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"playing":{"type":"boolean"},"position":{"type":"number"},"length":{"type":"number"},"fps":{"type":"number","description":"时间轴每秒帧数"},"currentFrame":{"type":"integer","description":"播放头最接近的帧，起点为 0"},"totalFrames":{"type":"integer","description":"序列时长乘以帧率，取最近整数"}},"required":["playing","position","length","fps","currentFrame","totalFrames"]}
+```
+
+### Errors
+
+`API_DISPOSED`
+
+## `sequence.seek`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"position":{"type":"number","description":"目标位置(秒)"},"snap":{"type":"boolean","description":"先按序列网格吸附再写入,默认 false"}},"required":["position"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"playing":{"type":"boolean"},"position":{"type":"number"},"length":{"type":"number"},"fps":{"type":"number","description":"时间轴每秒帧数"},"currentFrame":{"type":"integer","description":"播放头最接近的帧，起点为 0"},"totalFrames":{"type":"integer","description":"序列时长乘以帧率，取最近整数"}},"required":["playing","position","length","fps","currentFrame","totalFrames"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`
+
+## `sequence.seekFrame`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"frame":{"type":"integer","minimum":0,"description":"非负帧号，从 0 开始，超过时长时停在序列终点"}},"required":["frame"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"playing":{"type":"boolean"},"position":{"type":"number"},"length":{"type":"number"},"fps":{"type":"number","description":"时间轴每秒帧数"},"currentFrame":{"type":"integer","description":"播放头最接近的帧，起点为 0"},"totalFrames":{"type":"integer","description":"序列时长乘以帧率，取最近整数"}},"required":["playing","position","length","fps","currentFrame","totalFrames"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`
+
+## `sequence.setLength`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"length":{"type":"number","description":"新的序列时长(秒),必须大于 0"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["length"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `sequence.setView`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"mode":{"type":"string","enum":["timeline","keyframes","curves"],"description":"曲线模式需要已展开的时间轴和数值轨道"},"showMarkers":{"type":"boolean","description":"显示时间轴标记"},"onlySelected":{"type":"boolean","description":"仅显示选中对象"},"useTimecode":{"type":"boolean","description":"显示时间码，关闭时显示帧号"}},"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"mode":{"type":"string","enum":["timeline","keyframes","curves"],"description":"曲线模式需要已展开的时间轴和数值轨道"},"showMarkers":{"type":"boolean","description":"显示时间轴标记"},"onlySelected":{"type":"boolean","description":"仅显示选中对象"},"useTimecode":{"type":"boolean","description":"显示时间码，关闭时显示帧号"},"expanded":{"type":"boolean","description":"标准时间轴已展开"},"start":{"type":"number","description":"视图起点，秒"},"end":{"type":"number","description":"视图终点，秒"}},"required":["mode","showMarkers","onlySelected","useTimecode","expanded"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_STATE`
+
+## `ui.closePanel`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"panel":{"type":"string","enum":["model","pose","animation","path"],"description":"资产框体:model|pose|animation|path"}},"required":["panel"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+
+## `ui.hide`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+
+## `ui.openPanel`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"panel":{"type":"string","enum":["model","pose","animation","path"],"description":"资产框体:model|pose|animation|path"}},"required":["panel"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+
+## `ui.restore`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+
+## `ui.setGizmoMode`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"mode":{"type":"string","enum":["select","translate","rotate","scale"],"description":"gizmo 模式:select|translate|rotate|scale"}},"required":["mode"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+
+## `ui.setLeftStripHidden`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"hidden":{"type":"boolean","description":"true = 隐藏 studio 左侧条"}},"required":["hidden"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+
+## `view.dolly`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"delta":{"type":"number","description":"沿视线的距离增量(正值 = 靠近瞄准点,负值 = 拉远)"}},"required":["delta"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `API_NOT_READY`
+
+## `view.getRendering`
+
+- Kind: `query`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"mode":{"type":"string","enum":["original","line"]},"castShadow":{"type":"boolean"},"shadingPreset":{"type":"string","enum":["off","light","medium","dark","heavy","layered"]},"characterNamesVisible":{"type":"boolean"}},"required":["mode","castShadow","shadingPreset","characterNamesVisible"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+
+## `view.getState`
+
+- Kind: `query`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"activeCameraKey":{"type":"string","description":"活动相机 key;无活动相机为 null"},"shotView":{"type":"boolean"},"cameraLocked":{"type":"boolean","description":"活动相机锁定到视图"},"pipVisible":{"type":"boolean"},"editingPath":{"type":"string","description":"正在编辑的路径 key;未编辑为 null"},"gizmoMode":{"type":"string","enum":["select","translate","rotate","scale"]},"studioHidden":{"type":"boolean"}},"required":["activeCameraKey","shotView","cameraLocked","pipVisible","editingPath","gizmoMode","studioHidden"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+
+## `view.orbit`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"deltaTheta":{"type":"number","description":"方位角增量(弧度,正值绕瞄准点逆时针,俯视)"},"deltaPhi":{"type":"number","description":"极角增量(弧度,正值向水平方向下压)"}},"required":["deltaTheta","deltaPhi"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `API_NOT_READY`
+
+## `view.pan`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"deltaX":{"type":"number","description":"沿相机右方向平移(世界单位)"},"deltaY":{"type":"number","description":"沿相机上方向平移(世界单位)"}},"required":["deltaX","deltaY"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `API_NOT_READY`
+
+## `view.reset`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `API_NOT_READY`
+
+## `view.setCameraLock`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"on":{"type":"boolean","description":"进入相机视图后锁定活动相机，关闭时保留当前机位"}},"required":["on"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`, `INVALID_STATE`, `API_NOT_READY`
+
+## `view.setPipVisible`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"visible":{"type":"boolean","description":"是否进入相机视图（兼容旧版命令）"}},"required":["visible"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+
+## `view.setRendering`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"mode":{"type":"string","enum":["original","line"]},"castShadow":{"type":"boolean"},"shadingPreset":{"type":"string","enum":["off","light","medium","dark","heavy","layered"]},"characterNamesVisible":{"type":"boolean"}},"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"mode":{"type":"string","enum":["original","line"]},"castShadow":{"type":"boolean"},"shadingPreset":{"type":"string","enum":["off","light","medium","dark","heavy","layered"]},"characterNamesVisible":{"type":"boolean"}},"required":["mode","castShadow","shadingPreset","characterNamesVisible"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+
+## `view.setShotView`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"on":{"type":"boolean","description":"true = 进入镜头视角,false = 回到导演视角"}},"required":["on"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+
+## Native editable modeling
+
+Call `modeling.capabilities` with `{}` for backend, available modifiers, operations, limits and any read-only reason. `modeling.create` accepts `{name?, position?, expectedRevision?, base}`; base is `{id:"box",kind:"box",size:[width,height,depth],anchor:"bottomCenter"}` or `{id:"profile",kind:"profileExtrusion",points:[{id,x,z},...],height,plane:"XZ"}`. It returns `{objectId,revision,inputHash}` after mounting.
+
+`modeling.inspect` accepts `{objectId,offset?,limit?}` and returns the base, modifiers, paged faces, warnings, stats, revision and inputHash. `modeling.apply` accepts `{objectId,expectedRevision,expectedInputHash,ops}`; operations are `append`, `setParam`, `setEnabled`, `move`, `remove`, and `reselect`. The ordered batch is atomic. Use capabilities for supported modifiers and limits, and the live schema for exact fields. On a conflict, inspect again before preparing another edit.
+
+`modeling.bakeAsset` accepts `{objectId,frame,name}` and starts a job. Wait for its result `{assetId,name,frame}`; it creates a static copy and leaves the editable model intact. HTTP writes use a unique requestId, reused when retrying the same request.

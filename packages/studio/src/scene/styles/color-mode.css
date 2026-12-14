@@ -1,4 +1,4 @@
-:root:where([data-camera-studio-color-mode='light']) {
+:root:where([data-studio-color-mode='light']) {
   --cs-color-scheme: light;
   --cs-theme-surface: var(--theatre-ui-surface);
   --cs-theme-raised-surface: var(--theatre-ui-raised);

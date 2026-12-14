@@ -46,9 +46,10 @@ test('mountStudioRoot restores the default viewport mounting', () => {
 test('installs the same compiled styles in the page and the Studio shadow root', () => {
   const root = createStudioRoot()
   const shadow = root.attachShadow({mode: 'open'})
-  const selector = 'style[data-camera-studio-styles]'
+  const selector = 'style[data-studio-styles]'
   mountStudioRoot(root)
   mountStudioRoot(root)
+  expect(root.hasAttribute('data-studio-workspace')).toBe(true)
 
   expect(shadow.querySelectorAll(selector)).toHaveLength(1)
   const css = shadow.querySelector(selector)?.textContent

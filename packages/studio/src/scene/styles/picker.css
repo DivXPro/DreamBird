@@ -1,8 +1,8 @@
 .cs-asset-panel.cs-library-picker {
-  --cs-picker-inset: var(--theatre-camera-panel-inset, 12px);
+  --cs-picker-inset: var(--theatre-studio-panel-inset, 12px);
   --cs-picker-top: max(
-    var(--theatre-camera-panel-top, 0px),
-    calc(var(--theatre-camera-top, 0px) + 64px)
+    var(--theatre-studio-panel-top, 0px),
+    calc(var(--theatre-studio-top, 0px) + 64px)
   );
   --cs-picker-border: var(--cs-theme-border, rgb(255 255 255 / 12%));
   --cs-picker-raised: var(--cs-theme-raised-surface, #202324);
@@ -31,7 +31,7 @@
 .cs-library-picker-model,
 .cs-library-picker-pose {
   left: calc(
-    var(--theatre-camera-sidebar-width, 236px) + 2 * var(--cs-picker-inset)
+    var(--theatre-studio-sidebar-width, 236px) + 2 * var(--cs-picker-inset)
   );
   width: 420px;
 }

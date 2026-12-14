@@ -1,6 +1,6 @@
 # 迁移到 Theatre 2.0 开发分支
 
-Studio 现在直接提供三维编辑器。请使用同一提交构建的 Core、Studio 和 R3F。React 宿主需要 React 19 和 Fiber 9。详细配置见[嵌入指南](docs/guides/camera-studio-embedding.md)。
+Studio 现在直接提供三维编辑器。请使用同一提交构建的 Core、Studio 和 R3F。React 宿主需要 React 19 和 Fiber 9。详细配置见[嵌入指南](docs/guides/studio-embedding.md)。
 
 | 1.x 或早期 2.0 用法 | 2.0 用法 |
 | --- | --- |
@@ -11,7 +11,24 @@ Studio 现在直接提供三维编辑器。请使用同一提交构建的 Core�
 | `window.__cameraStudioApi` | 优先使用句柄的 `api`。仅在启用 `agent.exposeGlobal` 后提供 `window.__studioApi` |
 | 副作用导入 Studio 后调用 Core 初始化 | 纯动画宿主从 `@dreamerbird/studio/animation` 导入并调用 `await startStudio(options)`。三维宿主使用上面的工作区入口即可 |
 
-旧入口、别名和内部 `/runtime` 子路径已移除。场景数据格式、资产存储键、Agent 命令与桥接传输协议保持不变。不要将初始化选项中的 `studio` 字段传给 `startStudio`。切换宿主管理的项目时，先等待保存成功，卸载当前视图后调用 `resetStudio()`。桌面宿主可直接等待 `closeScene()` 完成后再打开下一个项目。
+旧入口、别名和内部 `/runtime` 子路径已移除。场景数据格式、资产存储键与 Agent 命令保持不变。不要将初始化选项中的 `studio` 字段传给 `startStudio`。切换宿主管理的项目时，先等待保存成功，卸载当前视图后调用 `resetStudio()`。桌面宿主可直接等待 `closeScene()` 完成后再打开下一个项目。
+
+## Studio Bridge 和宿主示例
+
+请同时升级浏览器端 Studio 和 Node.js 端 [Studio Bridge](docs/guides/studio-agent-http.md)。WebSocket 必须协商 `studio-v1`，旧客户端需要升级。外部 Agent 的 HTTP 路径仍为 `/v1`。旧包名、命令和环境变量均无别名。
+
+| 旧名称 | 2.0 名称 |
+| --- | --- |
+| `@dreamerbird/camera-studio-bridge`、`camera-studio-bridge` 命令 | `@dreamerbird/studio-bridge`、`studio-bridge` 命令 |
+| `createCameraStudioBridge`、`CameraStudioBridge`、`CameraStudioBridgeConfig` | `createStudioBridge`、`StudioBridge`、`StudioBridgeConfig` |
+| `camera-studio-v1` | `studio-v1` |
+| `CAMERA_STUDIO_BRIDGE_*` | `STUDIO_BRIDGE_*`，CLI 默认读取 `STUDIO_BRIDGE_TOKEN` |
+| `CAMERA_STUDIO_API_URL`、`CAMERA_STUDIO_TOKEN` | `STUDIO_API_URL`、`STUDIO_TOKEN` |
+| `.claude/skills/camera-studio-agent` | [`.claude/skills/studio-agent`](.claude/skills/studio-agent/SKILL.md) |
+| `examples/camera-host-demo`、独立静态 UI 演示 | [`examples/studio-demo`](examples/studio-demo)，运行 `pnpm --filter studio-demo dev` |
+| `VITE_CAMERA_STUDIO_*`、`CAMERA_HOST_DEMO_STATE_FILE` | `VITE_STUDIO_*`、`STUDIO_DEMO_STATE_FILE` |
+
+更新环境变量后重新构建示例。示例沿用原有的场景文件位置、资产命名空间和 Electron 页面来源，已有存档无需搬迁。自定义 Electron 宿主若复用示例的 IPC，请同时将主进程和 preload 的频道前缀从 `camera-studio:` 改为 `studio:`。
 
 下文仅适用于历史版本 0.7 到 1.0 的迁移。
 

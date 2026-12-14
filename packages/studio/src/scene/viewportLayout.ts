@@ -212,8 +212,8 @@ export function useViewportLayout(
           viewport.top - studioHost.getBoundingClientRect().top,
         )
         const top = `${offset}px`
-        if (studioHost.style.getPropertyValue('--theatre-camera-top') !== top) {
-          studioHost.style.setProperty('--theatre-camera-top', top)
+        if (studioHost.style.getPropertyValue('--theatre-studio-top') !== top) {
+          studioHost.style.setProperty('--theatre-studio-top', top)
         }
       }
       const timelineRect = timeline?.getBoundingClientRect()
@@ -275,7 +275,7 @@ export function useViewportLayout(
       resize.disconnect()
       panelMutations.disconnect()
       hostMutations.disconnect()
-      studioHost?.style.removeProperty('--theatre-camera-top')
+      studioHost?.style.removeProperty('--theatre-studio-top')
       scene?.removeAttribute('data-outline-compact')
       scene?.style.removeProperty('--cs-camera-label-left')
       scene?.style.removeProperty('--cs-model-picker-top')

@@ -38,7 +38,7 @@ function sceneState(value: number) {
 }
 
 test('opens after loading host state and reopens with fresh state in the shared Studio', async () => {
-  const projectId = 'camera-studio-reset-real'
+  const projectId = 'studio-reset-real'
   const initialState = await new Promise<unknown>((resolve) => {
     setTimeout(() => resolve(sceneState(1)), 500)
   })

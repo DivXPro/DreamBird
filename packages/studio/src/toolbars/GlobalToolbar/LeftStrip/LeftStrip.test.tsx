@@ -2,7 +2,7 @@
 /**
  * LeftStrip 显隐槽回归:studio.ui.setLeftStripHidden 写 ephemeralAtom
  * .leftStripHidden;LeftStrip 读槽为 true 时整条不渲染(宿主可用
- * camera-studio 的 ui.hideLeftStrip 初始化参数触发)。
+ * studio 的 ui.hideLeftStrip 初始化参数触发)。
  */
 import {Atom} from '@dreamerbird/dataverse'
 import type {StudioLogo} from '@dreamerbird/core'

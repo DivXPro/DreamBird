@@ -2,7 +2,7 @@
 /**
  * 内置姿势管线第二步:骨向 JSON → 最终 PoseBones → seedPoses.ts
  *
- * 用法(仓库根或 camera-studio 目录):
+ * 用法(仓库根或 studio 目录):
  *   npx tsx packages/studio/scripts/pose-pipeline/build_seed_poses.ts [输入.json] [输出.ts] [导出名]
  * 默认(无参):poses_directions.json → seedPoses.ts(export seedPoses)
  * DPL 批:poses_directions_dpl.json → seedPosesDpl.ts(export seedPosesDpl)

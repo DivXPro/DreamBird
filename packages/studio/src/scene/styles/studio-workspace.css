@@ -1,4 +1,4 @@
-:host([data-camera-workspace]) {
+:host([data-studio-workspace]) {
   color-scheme: var(--cs-color-scheme, normal);
   --theatre-ui-surface: var(--cs-theme-surface);
   --theatre-ui-raised: var(--cs-theme-raised-surface);
@@ -42,10 +42,10 @@
   --theatre-selected-border: var(--cs-theme-selected-border, #3b5148);
 }
 
-:host([data-camera-workspace]) .cs-studio-outline {
-  --outliner-top: var(--theatre-camera-panel-top);
-  left: var(--theatre-camera-panel-inset);
-  width: var(--theatre-camera-sidebar-width);
+:host([data-studio-workspace]) .cs-studio-outline {
+  --outliner-top: var(--theatre-studio-panel-top);
+  left: var(--theatre-studio-panel-inset);
+  width: var(--theatre-studio-sidebar-width);
   padding: 0;
   overflow: hidden;
   flex-direction: column;
@@ -58,7 +58,7 @@
   }
 }
 
-:host([data-camera-workspace]) .cs-studio-outline-content {
+:host([data-studio-workspace]) .cs-studio-outline-content {
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
@@ -71,45 +71,45 @@
   }
 }
 
-:host([data-camera-workspace]) .cs-studio-outline-title {
+:host([data-studio-workspace]) .cs-studio-outline-title {
   display: block;
 }
 
-:host([data-camera-workspace]) .cs-studio-inspector {
-  right: var(--theatre-camera-panel-inset);
+:host([data-studio-workspace]) .cs-studio-inspector {
+  right: var(--theatre-studio-panel-inset);
   border-radius: var(--theatre-panel-radius);
   box-shadow:
     0 1px 1px var(--theatre-shadow-color),
     0 2px 6px rgba(0, 0, 0, 0.15);
-  --inspector-top: var(--theatre-camera-panel-top);
+  --inspector-top: var(--theatre-studio-panel-top);
   width: min(
-    var(--theatre-camera-inspector-width),
+    var(--theatre-studio-inspector-width),
     calc(
-      100% - var(--theatre-camera-sidebar-width) - 3 *
-        var(--theatre-camera-panel-inset)
+      100% - var(--theatre-studio-sidebar-width) - 3 *
+        var(--theatre-studio-panel-inset)
     )
   );
 }
 
-:host([data-camera-workspace]) .cs-studio-inspector-header {
+:host([data-studio-workspace]) .cs-studio-inspector-header {
   box-sizing: border-box;
-  height: var(--theatre-camera-project-row-height);
+  height: var(--theatre-studio-project-row-height);
   padding-inline-start: 6px;
   gap: 6px;
 }
 
-:host([data-camera-workspace]) .cs-studio-global-toolbar {
-  top: calc(var(--theatre-camera-panel-top) + 1px);
-  height: var(--theatre-camera-project-row-height);
+:host([data-studio-workspace]) .cs-studio-global-toolbar {
+  top: calc(var(--theatre-studio-panel-top) + 1px);
+  height: var(--theatre-studio-project-row-height);
   align-items: center;
   z-index: 2;
 }
 
-:host([data-camera-workspace]) .cs-studio-outline-controls {
+:host([data-studio-workspace]) .cs-studio-outline-controls {
   box-sizing: border-box;
-  width: calc(var(--theatre-camera-sidebar-width) - 2px);
+  width: calc(var(--theatre-studio-sidebar-width) - 2px);
   height: 100%;
-  margin-left: calc(var(--theatre-camera-panel-inset) + 1px);
+  margin-left: calc(var(--theatre-studio-panel-inset) + 1px);
   padding-inline-end: 6px;
   align-items: center;
   gap: 4px;
@@ -120,7 +120,7 @@
   }
 }
 
-:host([data-camera-workspace]) .cs-studio-left-strip {
+:host([data-studio-workspace]) .cs-studio-left-strip {
   flex: 1 1 auto;
   min-width: 0;
   height: 100%;
@@ -132,38 +132,38 @@
   backdrop-filter: none;
 }
 
-:host([data-camera-workspace]) .cs-studio-left-separator {
+:host([data-studio-workspace]) .cs-studio-left-separator {
   flex: none;
   height: 16px;
   background: var(--theatre-panel-border);
 }
 
-:host([data-camera-workspace]) .cs-studio-workspace-nav {
+:host([data-studio-workspace]) .cs-studio-workspace-nav {
   display: none;
 }
 
-:host([data-camera-workspace]) .cs-studio-app-button {
+:host([data-studio-workspace]) .cs-studio-app-button {
   width: 36px;
 }
 
-:host([data-camera-workspace]) .cs-studio-outline[data-cs-outline-visible] {
+:host([data-studio-workspace]) .cs-studio-outline[data-cs-outline-visible] {
   @apply flex;
 }
-:host([data-camera-workspace]) .cs-studio-outline-title {
+:host([data-studio-workspace]) .cs-studio-outline-title {
   @apply flex-none overflow-hidden text-ellipsis whitespace-nowrap font-semibold;
-  height: var(--theatre-camera-project-row-height);
+  height: var(--theatre-studio-project-row-height);
   padding-inline: 10px 68px;
   color: var(--theatre-text-primary);
-  line-height: var(--theatre-camera-project-row-height);
+  line-height: var(--theatre-studio-project-row-height);
 
   &[data-cs-outline-logo] {
     padding-inline-start: 51px;
   }
 }
-:host([data-camera-workspace]) .cs-studio-outline-toggle {
+:host([data-studio-workspace]) .cs-studio-outline-toggle {
   margin-inline-start: auto;
 }
-:host([data-camera-workspace])
+:host([data-studio-workspace])
   :is(.cs-studio-outline-toggle, .cs-studio-inspector-toggle) {
   @apply grid flex-none h-7 w-7 place-items-center cursor-pointer bg-transparent;
   border: 0;
@@ -183,7 +183,7 @@
     transform: rotate(180deg);
   }
 }
-:host([data-camera-workspace]) .cs-studio-app-button {
+:host([data-studio-workspace]) .cs-studio-app-button {
   @apply flex-none;
   border-radius: var(--cs-theme-radius, 5px) 0 0 var(--cs-theme-radius, 5px);
 }

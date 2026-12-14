@@ -510,7 +510,7 @@ export function CharacterPathClipDialog({
         : '')
   const form = (
     <form
-      data-camera-strip-properties={inline ? '' : undefined}
+      data-studio-strip-properties={inline ? '' : undefined}
       onChange={() => setError('')}
       onSubmit={(event) => {
         event.preventDefault()

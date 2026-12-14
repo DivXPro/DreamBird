@@ -42,7 +42,7 @@ module.exports = {
         supported: {
           'dynamic-import': false,
         },
-        // vite 专属 import.meta.glob 在 jest 里求值即崩(camera-studio
+        // vite 专属 import.meta.glob 在 jest 里求值即崩(studio
         // 顶层调用):换成 devEnv/jestBrowserEnvStubs.js 安装的 stub
         define: {
           'import.meta.glob': 'globalThis.__jestGlobStub',

@@ -21,7 +21,7 @@ export type StudioError = {
 export type StudioErrorHandler = (error: StudioError) => void
 
 /** 聚合库上告的 LibraryError → 宿主错误形状(保留六码与原始 cause) */
-export function cameraErrorFromLibrary(error: LibraryError): StudioError {
+export function studioErrorFromLibrary(error: LibraryError): StudioError {
   return {
     source: 'library',
     code: error.code,
@@ -31,7 +31,7 @@ export function cameraErrorFromLibrary(error: LibraryError): StudioError {
 }
 
 /** 启动清理等非 LibraryError 失败 → 宿主错误形状(操作名进 message) */
-export function cameraErrorFromUnknown(
+export function studioErrorFromUnknown(
   source: StudioErrorSource,
   message: string,
   cause?: unknown,

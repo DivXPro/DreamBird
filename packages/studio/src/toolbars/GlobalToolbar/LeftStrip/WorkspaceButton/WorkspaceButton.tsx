@@ -24,7 +24,7 @@ const Container = styled.div<{$clickable: boolean}>`
     background: var(--theatre-ui-hover, rgba(255, 255, 255, 0.08));
   }
 
-  :host([data-camera-workspace]) & {
+  :host([data-studio-workspace]) & {
     gap: 6px;
     padding-inline: 9px;
     border-radius: 0 6px 6px 0;
@@ -34,7 +34,7 @@ const Container = styled.div<{$clickable: boolean}>`
 const Team = styled.span`
   color: var(--theatre-ui-muted, rgba(255, 255, 255, 0.38));
 
-  :host([data-camera-workspace]) & {
+  :host([data-studio-workspace]) & {
     color: var(--theatre-text-muted);
   }
 `
@@ -46,7 +46,7 @@ const WorkspaceName = styled.span`
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  :host([data-camera-workspace]) & {
+  :host([data-studio-workspace]) & {
     color: var(--theatre-text-primary);
     font-weight: 600;
   }

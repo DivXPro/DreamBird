@@ -43,7 +43,7 @@ function sceneState(value: number): OnDiskState {
 test('takeover flushes committed changes and keeps programmatic edits active', async () => {
   const onStateChange = jest.fn()
   const ctx = await bootstrap.createStudio({
-    project: 'camera-studio-takeover-real',
+    project: 'studio-takeover-real',
     storage: false,
     state: {initialState: sceneState(1), onStateChange, throttleMs: 60_000},
   })
@@ -74,7 +74,7 @@ test('takeover flushes committed changes and keeps programmatic edits active', a
 test('applies a committed snapshot in place with no persistence echo or undo entry', async () => {
   const onStateChange = jest.fn()
   const ctx = await bootstrap.createStudio({
-    project: 'camera-studio-mirror-real',
+    project: 'studio-mirror-real',
     storage: false,
     state: {initialState: sceneState(1), onStateChange, throttleMs: 0},
   })
@@ -106,7 +106,7 @@ test('applies a committed snapshot in place with no persistence echo or undo ent
 test('rejects a mirror snapshot until temporary edits and pending saves are resolved', async () => {
   const onStateChange = jest.fn()
   const ctx = await bootstrap.createStudio({
-    project: 'camera-studio-mirror-pending',
+    project: 'studio-mirror-pending',
     storage: false,
     state: {initialState: sceneState(1), onStateChange, throttleMs: 60_000},
   })
@@ -138,7 +138,7 @@ test('rejects a mirror snapshot until temporary edits and pending saves are reso
 test('flushes confirmed camera and anchor transforms before their components mount', async () => {
   const onStateChange = jest.fn()
   const ctx = await bootstrap.createStudio({
-    project: 'camera-studio-takeover-registry',
+    project: 'studio-takeover-registry',
     storage: false,
     state: {initialState: sceneState(1), onStateChange, throttleMs: 60_000},
   })
@@ -161,7 +161,7 @@ test('flushes confirmed camera and anchor transforms before their components mou
 test('waits for confirmed model placements before flushing a takeover', async () => {
   const onStateChange = jest.fn()
   const ctx = await bootstrap.createStudio({
-    project: 'camera-studio-takeover-placement',
+    project: 'studio-takeover-placement',
     storage: false,
     state: {initialState: sceneState(1), onStateChange, throttleMs: 60_000},
   })

@@ -12,7 +12,7 @@ cargo test --locked --manifest-path packages/modeling/Cargo.toml
 sh packages/modeling/build.sh
 pnpm exec jest --runInBand packages/studio/src/scene/modeling
 pnpm --filter @dreamerbird/studio build:scene
-pnpm --filter camera-host-demo test:e2e modeling.e2e.ts
+pnpm --filter studio-demo test:e2e modeling.e2e.ts
 ```
 
 ## 几何与文档

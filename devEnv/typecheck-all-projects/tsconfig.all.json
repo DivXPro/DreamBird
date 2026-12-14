@@ -21,6 +21,6 @@
     {"path": "../../packages/sync-server"},
     {"path": "../../packages/saaz"},
     {"path": "../../packages/utils"},
-    {"path": "../../packages/camera-studio-bridge"}
+    {"path": "../../packages/studio-bridge"}
   ]
 }

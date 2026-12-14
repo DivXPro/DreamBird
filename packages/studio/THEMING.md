@@ -7,7 +7,7 @@ const studioRoot = document.getElementById('theatrejs-studio-root')
 studioRoot?.setAttribute('data-theme', 'light')
 ```
 
-使用 Camera Studio 时，将 `data-theme` 设在 `ui.portalContainer` 对应的元素上。省略 `ui.portalContainer` 时，设置在 `document.body` 上。Camera Studio 会同步编辑器和浮层的主题。
+使用 Theatre Studio 时，将 `data-theme` 设在 `ui.portalContainer` 对应的元素上。省略 `ui.portalContainer` 时，设置在 `document.body` 上。Theatre Studio 会同步编辑器和浮层的主题。
 
 可以在宿主的 CSS 中为 Studio 根节点覆盖自定义属性。覆盖值在两种模式下都优先于内置值。
 

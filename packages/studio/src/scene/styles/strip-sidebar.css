@@ -7,7 +7,7 @@
   font-size: 13px;
   --cs-strip-panel: var(--cs-theme-surface, var(--theatre-panel-bg, #383838));
 
-  form[data-camera-strip-properties] {
+  form[data-studio-strip-properties] {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 7px;

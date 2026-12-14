@@ -11,7 +11,7 @@
  * PlacementManager(three/r3f 重链)、importPipeline/thumbnail(导入与
  * 缩略图副作用)、useModelThumbUrl(hook)、PathPresetThumb(预设卡片)、
  * contextMenu(studio ContextMenu)。i18n 用模块级 fallback(全局
- * translate 单例,pg.* 词条已由 camera-studio i18n 模块注册)。
+ * translate 单例,pg.* 词条已由 studio i18n 模块注册)。
  */
 import React, {act} from 'react'
 import ReactDOM from 'react-dom/client'

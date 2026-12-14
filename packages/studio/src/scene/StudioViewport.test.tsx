@@ -32,7 +32,7 @@ import {getHostFlowsHandle} from './hostFlows'
 import {setUiConfig} from './uiConfig'
 import {registerModelPicker, unregisterModelPicker} from './pickerRegistry'
 import type {ModelPickerProps} from './pickerRegistry'
-import * as cameraI18n from './i18n'
+import * as sceneI18n from './i18n'
 import type {StudioViewportProps} from './config'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 ;(globalThis as any).indexedDB = new IDBFactory()
@@ -371,7 +371,7 @@ test('宿主可在挂载后切换语言且保留用户语言偏好', async () =>
   )
   expect(el.textContent).toBe('Add a camera first')
   const stored = {...localStorage}
-  await act(async () => cameraI18n.setStudioLocale('zh-CN'))
+  await act(async () => sceneI18n.setStudioLocale('zh-CN'))
   expect(el.textContent).toBe('先添加相机')
   expect({...localStorage}).toEqual(stored)
   await act(async () => root.unmount())

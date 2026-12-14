@@ -237,7 +237,7 @@ const result = (await waitForJob(jobId)) as VideoExportResult
 
 配置可写资产库后，调用 `modeling.bakeAsset({objectId, frame, name})` 将某一帧保存为静态 GLB。帧号从 0 开始，按时间轴帧率换算。副本保留局部米制几何、轴心、法线和材质，排除场景摆放变换与编辑辅助线。原实体及其动画继续可编辑。相同内容会复用已有资产，同名但内容不同会自动编号。若在原子写入期间取消，写入返回后会删除本次新增的副本。
 
-参见 [JavaScript 示例](../../docs/guides/camera-studio-agent-js-api.md#原生可编辑建模) 和 [HTTP 指南](../../docs/guides/camera-studio-agent-http.md)。
+参见 [JavaScript 示例](../../docs/guides/studio-agent-js-api.md#原生可编辑建模) 和 [HTTP 指南](../../docs/guides/studio-agent-http.md)。
 
 ### 宿主配置
 

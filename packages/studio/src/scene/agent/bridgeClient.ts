@@ -3,9 +3,9 @@
  * 浏览器页面主动经 WebSocket 连接本机桥接进程,把到达的命令转给
  * AgentCommandRegistry 执行,并把任务事件回推给桥接。
  *
- * 契约要点(与 @dreamerbird/camera-studio-bridge 的 wire DTO 字段一致;
+ * 契约要点(与 @dreamerbird/studio-bridge 的 wire DTO 字段一致;
  * 浏览器包不 import Node 包,契约是线上的 JSON):
- * - subprotocol:`camera-studio-v1`(协议标识)+ `token.<encodeURIComponent(token)>`
+ * - subprotocol:`studio-v1`(协议标识)+ `token.<encodeURIComponent(token)>`
  *   (凭据);token 绝不出现在日志/错误信息中;
  * - 每次连接生成新 sessionId;hello 携带 sessionId 与 registry.describe()
  *   的 schema;job 事件携带同一 sessionId(断连重连后桥接按新 hello
@@ -33,7 +33,7 @@ import {hydrateCommandArgs, dehydrateJobResult} from './bridgeFiles'
 import type {BridgeFileTransport} from './bridgeFiles'
 import type {StudioAgentBridgeConfig} from '../config'
 
-// ── wire 镜像(字段名与 camera-studio-bridge/src/types.ts 一字不差) ──
+// ── wire 镜像(字段名与 studio-bridge/src/types.ts 一字不差) ──
 
 /** 命令请求(HTTP POST /v1/commands 请求体,也是 command 报文载荷) */
 export type BridgeCommandRequest = {
@@ -81,7 +81,7 @@ export type AgentBridgeClient = {
 }
 
 /** WebSocket 协议标识(不是凭据;凭据在 token.<encoded> 里) */
-const WS_PROTOCOL = 'camera-studio-v1'
+const WS_PROTOCOL = 'studio-v1'
 /** readyState === 1(OPEN);不依赖构造器上的静态常量,fake 替身也适用 */
 const WS_OPEN = 1
 const RECONNECT_BASE_MS = 250

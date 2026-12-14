@@ -1,6 +1,6 @@
 .cs-editor,
-[data-camera-workspace],
-:host([data-camera-workspace]),
+[data-studio-workspace],
+:host([data-studio-workspace]),
 .cs-asset-panel,
 .cs-picker-popover,
 .cs-strip-dialog {
@@ -25,25 +25,25 @@
 }
 
 .cs-editor,
-[data-camera-workspace] {
-  --theatre-camera-panel-inset: 12px;
-  --theatre-camera-project-row-height: 44px;
-  --theatre-camera-sidebar-width: clamp(142px, 28vw, 236px);
-  --theatre-camera-inspector-width: clamp(306px, 24vw, 344px);
-  --theatre-camera-tool-size: 38px;
-  --theatre-camera-tool-tray-padding: 4px;
-  --theatre-camera-panel-top: calc(
-    var(--theatre-camera-top, 0px) + var(--theatre-camera-panel-inset)
+[data-studio-workspace] {
+  --theatre-studio-panel-inset: 12px;
+  --theatre-studio-project-row-height: 44px;
+  --theatre-studio-sidebar-width: clamp(142px, 28vw, 236px);
+  --theatre-studio-inspector-width: clamp(306px, 24vw, 344px);
+  --theatre-studio-tool-size: 38px;
+  --theatre-studio-tool-tray-padding: 4px;
+  --theatre-studio-panel-top: calc(
+    var(--theatre-studio-top, 0px) + var(--theatre-studio-panel-inset)
   );
 }
 
 @media (max-width: 1200px) {
   .cs-editor,
-  [data-camera-workspace] {
-    --theatre-camera-panel-top: calc(
-      var(--theatre-camera-top, 0px) + var(--theatre-camera-panel-inset) +
-        var(--theatre-camera-tool-size) + 2 *
-        var(--theatre-camera-tool-tray-padding) + 10px
+  [data-studio-workspace] {
+    --theatre-studio-panel-top: calc(
+      var(--theatre-studio-top, 0px) + var(--theatre-studio-panel-inset) +
+        var(--theatre-studio-tool-size) + 2 *
+        var(--theatre-studio-tool-tray-padding) + 10px
     );
   }
 }

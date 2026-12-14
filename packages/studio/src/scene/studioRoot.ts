@@ -1,13 +1,13 @@
-import {installCameraStyles} from './styles/theme'
+import {installStudioStyles} from './styles/theme'
 
 /** Called directly by Studio UI for its own root, including Shadow DOM hosts. */
 export function mountStudioRoot(
   root: HTMLElement,
   container?: HTMLElement,
 ): HTMLElement {
-  root.dataset.cameraWorkspace = ''
-  installCameraStyles(root.ownerDocument.head)
-  if (root.shadowRoot) installCameraStyles(root.shadowRoot)
+  root.dataset.studioWorkspace = ''
+  installStudioStyles(root.ownerDocument.head)
+  if (root.shadowRoot) installStudioStyles(root.shadowRoot)
 
   const target = container ?? root.ownerDocument.body
   if (root.parentElement !== target) target.appendChild(root)

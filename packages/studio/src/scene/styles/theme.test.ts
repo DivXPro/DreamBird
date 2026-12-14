@@ -1,5 +1,5 @@
 /** @jest-environment jsdom */
-import {observeCameraColorMode} from './theme'
+import {observeStudioColorMode} from './theme'
 
 it('uses the nearest host theme and follows changes above a nested portal', async () => {
   const root = document.documentElement
@@ -8,21 +8,21 @@ it('uses the nearest host theme and follows changes above a nested portal', asyn
   document.body.append(wrapper)
   wrapper.append(portal)
   root.dataset.theme = 'light'
-  const dispose = observeCameraColorMode(portal)
+  const dispose = observeStudioColorMode(portal)
   try {
-    expect(root.dataset.cameraStudioColorMode).toBe('light')
+    expect(root.dataset.studioColorMode).toBe('light')
     wrapper.dataset.theme = 'dark'
     await Promise.resolve()
-    expect(root.dataset.cameraStudioColorMode).toBe('dark')
+    expect(root.dataset.studioColorMode).toBe('dark')
     portal.dataset.theme = 'light'
     await Promise.resolve()
-    expect(root.dataset.cameraStudioColorMode).toBe('light')
+    expect(root.dataset.studioColorMode).toBe('light')
     delete portal.dataset.theme
     await Promise.resolve()
-    expect(root.dataset.cameraStudioColorMode).toBe('dark')
+    expect(root.dataset.studioColorMode).toBe('dark')
     delete wrapper.dataset.theme
     await Promise.resolve()
-    expect(root.dataset.cameraStudioColorMode).toBe('light')
+    expect(root.dataset.studioColorMode).toBe('light')
   } finally {
     dispose()
     delete root.dataset.theme
@@ -34,8 +34,8 @@ it('follows the host theme until the scene is disposed', async () => {
   const host = document.createElement('div')
   document.body.append(host)
   host.dataset.theme = 'light'
-  const dispose = observeCameraColorMode(host)
-  const mode = () => document.documentElement.dataset.cameraStudioColorMode
+  const dispose = observeStudioColorMode(host)
+  const mode = () => document.documentElement.dataset.studioColorMode
 
   try {
     expect(mode()).toBe('light')

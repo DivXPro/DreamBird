@@ -22,7 +22,7 @@ jobs:
       - uses: pnpm/action-setup@v4
       - run: pnpm install --frozen-lockfile
       - run:
-          pnpm --filter camera-host-demo exec playwright install --with-deps
+          pnpm --filter studio-demo exec playwright install --with-deps
           chromium
       - run: pnpm run build:ts
       - run: pnpm exec tsc -p packages/modeling/tsconfig.json
@@ -35,7 +35,7 @@ jobs:
           packages/studio/src/scene/agent/commands/modeling.test.ts
           packages/studio/src/scene/agent/commands/bakeAsset.test.ts
       - name: Check discovery and run M4 in Chromium
-        working-directory: examples/camera-host-demo
+        working-directory: examples/studio-demo
         run: |
           pnpm exec playwright test -c devEnv/playwright.config.ts --grep 'M4 ' --list --reporter=json > "$RUNNER_TEMP/modeling-list.json"
           node devEnv/check-modeling.mjs "$RUNNER_TEMP/modeling-list.json" --list
@@ -46,5 +46,5 @@ jobs:
         with:
           name: modeling-diagnostics
           path: |
-            examples/camera-host-demo/test-results
+            examples/studio-demo/test-results
             ${{ runner.temp }}/modeling-*.json

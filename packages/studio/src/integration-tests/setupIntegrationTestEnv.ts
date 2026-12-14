@@ -8,7 +8,7 @@ global.__THEATREJS__FORCE_CONNECT_CORE_AND_STUDIO = true
 // `finally` below), matching the real LockManager semantics.
 //
 // Node ≥21 有全局 navigator,Node ≤20(CI 用的 20.9)没有——这套 setup 也跑在
-// node 环境的测试(bridge/camera-studio)里,没有就先造一个空壳再装 polyfill。
+// node 环境的测试(bridge/studio)里,没有就先造一个空壳再装 polyfill。
 const navHolder = globalThis as {navigator?: unknown}
 if (!navHolder.navigator) {
   navHolder.navigator = {}

@@ -110,7 +110,7 @@ export function AnimationStripProperties({
 
   return (
     <form
-      data-camera-strip-properties=""
+      data-studio-strip-properties=""
       aria-label={t('pg.strips.properties')}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {

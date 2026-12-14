@@ -19,7 +19,7 @@ export type I18nContextValue = {t: TFunction; language: string}
 
 /**
  * 无 provider 时 useContext 返回 null:嵌套检测靠这个 null 判定
- * (camera-studio 的 SceneI18nRoot 检测宿主是否已包 I18nProvider,
+ * (studio 的 SceneI18nRoot 检测宿主是否已包 I18nProvider,
  * spec §7 i18n 嵌套)。hooks 侧用模块级兜底值保持"无 provider 也
  * 可用"(t = 全局单例 translate,语言不订阅,与历史默认行为一致)。
  */

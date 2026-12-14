@@ -1,7 +1,7 @@
 import {LockSimple, LockSimpleOpen} from '@phosphor-icons/react'
 import {flushSync} from 'react-dom'
 import {isMouseWheel, type CameraNavigation} from './cameraViewNavigation'
-import {installCameraStyles} from './styles/theme'
+import {installStudioStyles} from './styles/theme'
 import {editable as e, SheetProvider} from '@dreamerbird/r3f'
 import {
   Grid,
@@ -937,7 +937,7 @@ export function StudioViewport({
   const sceneRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const head = sceneRef.current?.ownerDocument.head
-    if (head) installCameraStyles(head)
+    if (head) installStudioStyles(head)
   }, [])
   // 视频导出:进行中的导出句柄由场景导出控制器(agent/runtime/exportRuntime)
   // 同步进来(Esc 取消/相机被删中止/停止按钮共用);导出前的视角由控制器恢复

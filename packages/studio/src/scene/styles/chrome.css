@@ -1,12 +1,12 @@
 .cs-toolbar-position {
   @apply absolute z-10 flex justify-center pointer-events-none;
-  top: var(--theatre-camera-panel-inset);
+  top: var(--theatre-studio-panel-inset);
   inset-inline: calc(
-      var(--theatre-camera-sidebar-width) + var(--theatre-camera-panel-inset) +
+      var(--theatre-studio-sidebar-width) + var(--theatre-studio-panel-inset) +
         8px
     )
     calc(
-      var(--theatre-camera-inspector-width) + var(--theatre-camera-panel-inset) +
+      var(--theatre-studio-inspector-width) + var(--theatre-studio-panel-inset) +
         8px
     );
 }
@@ -15,7 +15,7 @@
 }
 .cs-toolbar-tray {
   @apply flex flex-none items-center;
-  padding: var(--theatre-camera-tool-tray-padding);
+  padding: var(--theatre-studio-tool-tray-padding);
   border: 1px solid var(--cs-theme-border, #303334);
   border-radius: var(--cs-theme-radius, 10px);
   background: var(--cs-theme-surface, #181a1d);
@@ -33,8 +33,8 @@
 }
 .cs-toolbar-button {
   @apply relative box-border flex flex-none items-center justify-center bg-transparent p-0;
-  width: var(--theatre-camera-tool-size);
-  height: var(--theatre-camera-tool-size);
+  width: var(--theatre-studio-tool-size);
+  height: var(--theatre-studio-tool-size);
   border: 1px solid transparent;
   border-radius: var(--cs-theme-radius, 5px);
   color: var(--cs-theme-secondary-text, #c1c5c7);
@@ -72,7 +72,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: var(--theatre-camera-tool-tray-padding);
+  padding: var(--theatre-studio-tool-tray-padding);
   border: 1px solid var(--cs-theme-border, #303334);
   border-radius: var(--cs-theme-radius, 10px);
   background: var(--cs-theme-surface, #181a1d);
@@ -123,7 +123,7 @@
 }
 @media (max-width: 1200px) {
   .cs-toolbar-position {
-    inset-inline: var(--theatre-camera-panel-inset);
+    inset-inline: var(--theatre-studio-panel-inset);
   }
 }
 @media (max-width: 640px) {

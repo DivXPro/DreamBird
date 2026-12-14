@@ -1122,7 +1122,7 @@ test('edits repeats and moves a clip from the requested track, then opens the ac
       ),
     )
     const form = container.querySelector<HTMLFormElement>(
-      'form[data-camera-strip-properties]',
+      'form[data-studio-strip-properties]',
     )!
     expect(form).toBeTruthy()
     expect(container.querySelector('dialog')).toBeNull()
@@ -1279,7 +1279,7 @@ test('opens clip properties inside the timeline and collapses the sidebar on clo
     expect(timeline).toBeTruthy()
     const sidebar = timeline!.querySelector('[data-sequence-editor-sidebar]')
     expect(
-      sidebar?.querySelector('form[data-camera-strip-properties]'),
+      sidebar?.querySelector('form[data-studio-strip-properties]'),
     ).toBeTruthy()
     expect(sidebar?.querySelector('strong')?.textContent).toBe(
       'Mixamo Locomotion - Walking',
@@ -1307,7 +1307,7 @@ test('opens clip properties inside the timeline and collapses the sidebar on clo
       })
     }
     expect(
-      timeline!.querySelector('form[data-camera-strip-properties]'),
+      timeline!.querySelector('form[data-studio-strip-properties]'),
     ).toBeTruthy()
     await act(async () => {
       timeline!.querySelector<HTMLButtonElement>('.close')!.click()
@@ -1404,7 +1404,7 @@ test('selects a strip, edits its duration, and shows a guide only while snapped'
     })
     expect(walk.getAttribute('aria-pressed')).toBe('true')
     const form = container.querySelector<HTMLFormElement>(
-      'form[data-camera-strip-properties]',
+      'form[data-studio-strip-properties]',
     )!
     expect(form).toBeTruthy()
     const end = form.querySelector<HTMLInputElement>('[name="end"]')!
@@ -1429,20 +1429,20 @@ test('selects a strip, edits its duration, and shows a guide only while snapped'
 
     await act(async () => {
       container
-        .querySelector<HTMLFormElement>('form[data-camera-strip-properties]')!
+        .querySelector<HTMLFormElement>('form[data-studio-strip-properties]')!
         .querySelector<HTMLButtonElement>('.close')!
         .click()
       getCoreTicker().tick()
     })
     expect(
-      container.querySelector('form[data-camera-strip-properties]'),
+      container.querySelector('form[data-studio-strip-properties]'),
     ).toBeNull()
 
     await act(async () => mouse(walk, 'mousedown', 150))
     await act(async () => mouse(document, 'mousemove', 347, 30))
     expect(container.querySelector('[data-snap-guide]')).toBeTruthy()
     expect(
-      container.querySelector('form[data-camera-strip-properties]'),
+      container.querySelector('form[data-studio-strip-properties]'),
     ).toBeNull()
     await act(async () => {
       mouse(document, 'mouseup', 347)
@@ -1473,7 +1473,7 @@ test('selects a strip, edits its duration, and shows a guide only while snapped'
     await act(async () => wave.click())
     expect(wave.getAttribute('aria-pressed')).toBe('true')
     const waveProperties = container.querySelector<HTMLFormElement>(
-      'form[data-camera-strip-properties]',
+      'form[data-studio-strip-properties]',
     )!
     expect(waveProperties.querySelector('fieldset')!.disabled).toBe(true)
     await act(async () => {

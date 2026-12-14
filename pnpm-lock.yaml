@@ -175,52 +175,6 @@ importers:
         specifier: 5.1.6
         version: 5.1.6
 
-  examples/camera-host-demo:
-    dependencies:
-      '@dreamerbird/studio':
-        specifier: workspace:*
-        version: link:../../packages/studio
-    devDependencies:
-      '@dreamerbird/core':
-        specifier: workspace:*
-        version: link:../../packages/core
-      '@playwright/test':
-        specifier: ^1.36.2
-        version: 1.36.2
-      '@react-three/fiber':
-        specifier: ^9.7.0
-        version: 9.7.0(@types/react@19.2.18)(immer@9.0.12)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)
-      '@types/react':
-        specifier: ^19.2.18
-        version: 19.2.18
-      '@types/react-dom':
-        specifier: ^19.2.5
-        version: 19.2.5(@types/react@19.2.18)
-      '@types/ws':
-        specifier: ^8.5.10
-        version: 8.18.2
-      '@vitejs/plugin-react-swc':
-        specifier: ^3.3.2
-        version: 3.3.2(@swc/helpers@0.5.23)(vite@4.3.9(@types/node@20.10.5)(terser@5.12.1))
-      react:
-        specifier: ^19.2.0
-        version: 19.2.8
-      react-dom:
-        specifier: ^19.2.0
-        version: 19.2.8(react@19.2.8)
-      three:
-        specifier: ^0.187.0
-        version: 0.187.0
-      typescript:
-        specifier: 5.6.3
-        version: 5.6.3
-      vite:
-        specifier: ^4.3.9
-        version: 4.3.9(@types/node@20.10.5)(terser@5.12.1)
-      ws:
-        specifier: ^8.18.0
-        version: 8.22.0
-
   examples/dom-cra:
     dependencies:
       '@dreamerbird/core':
@@ -297,6 +251,52 @@ importers:
       '@dreamerbird/studio':
         specifier: workspace:*
         version: link:../../packages/studio
+
+  examples/studio-demo:
+    dependencies:
+      '@dreamerbird/studio':
+        specifier: workspace:*
+        version: link:../../packages/studio
+    devDependencies:
+      '@dreamerbird/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@playwright/test':
+        specifier: ^1.36.2
+        version: 1.36.2
+      '@react-three/fiber':
+        specifier: ^9.7.0
+        version: 9.7.0(@types/react@19.2.18)(immer@9.0.12)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)
+      '@types/react':
+        specifier: ^19.2.18
+        version: 19.2.18
+      '@types/react-dom':
+        specifier: ^19.2.5
+        version: 19.2.5(@types/react@19.2.18)
+      '@types/ws':
+        specifier: ^8.5.10
+        version: 8.18.2
+      '@vitejs/plugin-react-swc':
+        specifier: ^3.3.2
+        version: 3.3.2(@swc/helpers@0.5.23)(vite@4.3.9(@types/node@20.10.5)(terser@5.12.1))
+      react:
+        specifier: ^19.2.0
+        version: 19.2.8
+      react-dom:
+        specifier: ^19.2.0
+        version: 19.2.8(react@19.2.8)
+      three:
+        specifier: ^0.187.0
+        version: 0.187.0
+      typescript:
+        specifier: 5.6.3
+        version: 5.6.3
+      vite:
+        specifier: ^4.3.9
+        version: 4.3.9(@types/node@20.10.5)(terser@5.12.1)
+      ws:
+        specifier: ^8.18.0
+        version: 8.22.0
 
   packages/app:
     dependencies:
@@ -541,25 +541,6 @@ importers:
       tsx:
         specifier: 4.7.0
         version: 4.7.0
-      typescript:
-        specifier: 5.6.3
-        version: 5.6.3
-
-  packages/camera-studio-bridge:
-    dependencies:
-      ws:
-        specifier: ^8.18.0
-        version: 8.22.0
-    devDependencies:
-      '@types/jest':
-        specifier: ^26.0.23
-        version: 26.0.24
-      '@types/node':
-        specifier: ^18.19.0
-        version: 18.19.130
-      '@types/ws':
-        specifier: ^8.5.10
-        version: 8.18.2
       typescript:
         specifier: 5.6.3
         version: 5.6.3
@@ -1198,6 +1179,25 @@ importers:
       typescript-styled-plugin:
         specifier: ^0.18.3
         version: 0.18.3
+
+  packages/studio-bridge:
+    dependencies:
+      ws:
+        specifier: ^8.18.0
+        version: 8.22.0
+    devDependencies:
+      '@types/jest':
+        specifier: ^26.0.23
+        version: 26.0.24
+      '@types/node':
+        specifier: ^18.19.0
+        version: 18.19.130
+      '@types/ws':
+        specifier: ^8.5.10
+        version: 8.18.2
+      typescript:
+        specifier: 5.6.3
+        version: 5.6.3
 
   packages/sync-server:
     dependencies:

@@ -4,7 +4,7 @@
 /**
  * 浏览器桥接客户端(2026-10-19,Task 6,spec §10.2/§10.4):
  *
- * - 握手:WebSocket subprotocol 为 `camera-studio-v1` +
+ * - 握手:WebSocket subprotocol 为 `studio-v1` +
  *   `token.<encodeURIComponent(token)`;onopen 生成新 sessionId 并发送
  *   hello(sessionId + registry.describe() schema);
  * - 命令:command 报文 → registry.execute(name, args, {requestId 原样,
@@ -178,7 +178,7 @@ afterEach(() => {
 })
 
 describe('bridgeClient 握手与命令执行', () => {
-  test('连接使用 camera-studio-v1 + token.<encoded> subprotocol,open 后发送 hello', () => {
+  test('连接使用 studio-v1 + token.<encoded> subprotocol,open 后发送 hello', () => {
     const registry = makeRegistry()
     const runtime = makeRuntime()
     const client = startClient(registry, runtime)
@@ -186,7 +186,7 @@ describe('bridgeClient 握手与命令执行', () => {
     const ws = FakeWebSocket.instances[0]
     expect(ws.url).toBe('ws://127.0.0.1:43110')
     expect(ws.protocols).toEqual([
-      'camera-studio-v1',
+      'studio-v1',
       `token.${encodeURIComponent('tok/en 1')}`,
     ])
 
