@@ -1,0 +1,205 @@
+import {
+  AnimationClip,
+  Bone,
+  BoxGeometry,
+  Group,
+  Mesh,
+  Vector3,
+  VectorKeyframeTrack,
+} from 'three'
+import {createPlacementTransform} from '../placementTransform'
+import {createStripSampler} from '../animationStrips/sampler'
+import type {AnimationStrip, AnimationTracks} from '../animationStrips/model'
+import {evaluateRootMotion} from './evaluate'
+import {footPlant} from './plant'
+import {groundAt} from './ground'
+import {prepareFootPass} from './feet'
+import type {FootPlacementSettings} from './types'
+import type {CharacterPathEvaluation} from '../characterPaths'
+
+function character() {
+  const actor = new Group(),
+    model = new Group(),
+    hips = new Bone()
+  actor.add(model)
+  model.add(hips)
+  hips.name = 'Hips'
+  hips.position.y = 1
+  for (const side of ['Left', 'Right']) {
+    const hip = new Bone(),
+      knee = new Bone(),
+      foot = new Bone()
+    hip.name = side + 'UpLeg'
+    knee.name = side + 'Leg'
+    foot.name = side + 'Foot'
+    hip.position.x = side === 'Left' ? -0.1 : 0.1
+    knee.position.set(0, -0.45, 0.12)
+    foot.position.set(0, -0.45, -0.12)
+    hips.add(hip)
+    hip.add(knee)
+    knee.add(foot)
+  }
+  const clip = new AnimationClip('step', 1, [
+    new VectorKeyframeTrack('Hips.position', [0, 1], [0, 1, 0, 0, 1, 0.2]),
+  ])
+  const clipFor = () => clip
+  const sampler = createStripSampler(model)
+  const update = createPlacementTransform()
+  const world = () =>
+    model.getObjectByName('LeftFoot')!.getWorldPosition(new Vector3())
+  const render = (timeMs: number, footPlacement: FootPlacementSettings) => {
+    const strip: AnimationStrip = {
+      id: 's',
+      assetId: 'walk',
+      startMs: 0,
+      sourceInMs: 0,
+      sourceOutMs: 1000,
+      repeat: 2,
+      rootMotion: {mode: 'auto', footPlacement},
+    }
+    const document: AnimationTracks = {
+      version: 2,
+      tracks: [{id: 'track', strips: [strip]}],
+    }
+    const motion = evaluateRootMotion(
+      model,
+      document,
+      clipFor,
+      timeMs,
+      undefined,
+      1,
+    )!
+    const pass = prepareFootPass({
+      model,
+      motion,
+      clipFor,
+      values: {},
+      modelScale: 1,
+      supportsOrientation: true,
+      state: {kind: 'tracks', document},
+      timeMs,
+    })
+    sampler.resetBase()
+    sampler.applyFrame(document, clipFor, timeMs, motion)
+    update(actor, {}, undefined, undefined, 0, true, true, motion)
+    pass?.(actor, new Set(), undefined)
+    return {
+      pos: world(),
+      actor: actor.position.clone(),
+      sample: motion.samples.get(strip)!,
+      strip,
+    }
+  }
+  return {render, dispose: sampler.dispose}
+}
+
+test('a world lock cancels horizontal slip without altering the actor, and is independent of seek order', () => {
+  const {render, dispose} = character()
+  try {
+    const unlocked = render(750, {mode: 'off'})
+    const lock = {mode: 'lock' as const, groundHeight: 0.1}
+    const a = render(750, lock)
+    expect(a.actor.z).toBeCloseTo(0.15)
+    expect(a.actor).toEqual(unlocked.actor)
+    expect(unlocked.pos.z).toBeCloseTo(0.15)
+    expect(a.pos.z).toBeCloseTo(0, 5)
+    expect(a.pos.y).toBeCloseTo(0.2, 5)
+    expect(render(200, lock).pos.distanceTo(a.pos)).toBeLessThan(1e-5)
+    expect(render(750, {...lock, strength: 0}).pos).toEqual(unlocked.pos)
+    expect(render(750, lock).pos).toEqual(a.pos)
+    const ground = render(750, {mode: 'ground', groundHeight: 0.1})
+    expect(ground.pos.z).toBeCloseTo(unlocked.pos.z)
+    expect(ground.pos.y).toBeCloseTo(0.2, 5)
+    expect(render(750, {...lock, strength: 0.5}).pos.z).toBeCloseTo(0.075, 5)
+  } finally {
+    dispose()
+  }
+})
+
+test('scene ground ray skips self and invisible meshes and follows the step normal', () => {
+  const actor = new Group(),
+    self = new Mesh(new BoxGeometry(1, 0.1, 1)),
+    floor = new Mesh(new BoxGeometry(3, 0.2, 3))
+  self.position.y = 0.3
+  actor.add(self)
+  floor.rotation.z = Math.PI / 6
+  actor.updateMatrixWorld(true)
+  floor.updateMatrixWorld(true)
+  const surfaces = new Set([actor, floor])
+  const sample = () => groundAt(new Vector3(0, 0.1, 0), -0.1, actor, surfaces)
+  expect(sample().height).toBeCloseTo(0.1 / Math.cos(Math.PI / 6))
+  expect(sample().normal.x).toBeCloseTo(-0.5)
+  floor.visible = false
+  expect(sample().height).toBe(-0.1)
+})
+
+test('contacts spanning the loop boundary keep a single anchor and fade around liftoff', () => {
+  const {render, dispose} = character()
+  try {
+    const {sample, strip} = render(200, {mode: 'off'})
+    const foot = {
+      contacts: [
+        {startMs: 0, endMs: 200},
+        {startMs: 800, endMs: 1000},
+      ],
+    }
+    const at = (time: number) =>
+      footPlant(
+        foot,
+        strip,
+        {...sample, sourceMs: time % 1000},
+        time,
+        undefined,
+        1,
+        60,
+      )
+    expect(at(100)?.anchorMs).toBe(0)
+    expect(at(950)).toEqual({anchorMs: 800, weight: 1})
+    expect(at(1050)).toEqual(at(950))
+    expect(at(1170)?.weight).toBeCloseTo(0.5)
+    expect(at(1300)).toBeUndefined()
+  } finally {
+    dispose()
+  }
+})
+
+test.each(['distance', 'speed'] as const)(
+  'inverts signed %s matching through a pause and reversal',
+  (synchronization) => {
+    const {render, dispose} = character()
+    try {
+      const {sample, strip} = render(200, {mode: 'off'})
+      strip.rootMotion = {mode: 'auto', synchronization}
+      const foot = {contacts: [{startMs: 200, endMs: 600}]}
+      const phase = (t: number) => (t < 500 ? t : t < 700 ? 500 : 1200 - t)
+      const path = {
+        status: 'active',
+        clip: {
+          startMs: 0,
+          endMs: 1000,
+          progressCurve: [0, 0.5, 0.7, 1].map((time) => ({time})),
+        },
+        motion: {
+          firstStartMs: 0,
+          influence: 1,
+          distanceBetween: (a: number, b: number) =>
+            ((phase(b) - phase(a)) * sample.analysis.distance) / 1000,
+        },
+      } as CharacterPathEvaluation
+      for (const t of [400, 650, 800, 450]) {
+        const state = footPlant(
+          foot,
+          strip,
+          {...sample, sourceMs: phase(t)},
+          t,
+          path,
+          1,
+          30,
+        )
+        expect(state?.anchorMs).toBeCloseTo(200, 2)
+      }
+    } finally {
+      dispose()
+    }
+  },
+)

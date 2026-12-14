@@ -1,3 +1,4 @@
+import {FootPlacementProperties} from './FootPlacementProperties'
 import React, {useEffect, useState} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
 import {Input} from '../ui/controls'
@@ -31,12 +32,10 @@ export function RootMotionProperties({
     if (readOnly || !canEdit()) return
     const next = {...settings, ...patch}
     if (next.rootBone === undefined) delete next.rootBone
+    if (next.mode === 'original') delete next.footPlacement
     commitAnimationStripRootMotion(object, strip, next)
   }
-  const choice = (
-    field: Exclude<keyof RootMotionSettings, 'rootBone'>,
-    fallback: string,
-  ) => (
+  const choice = (field: keyof typeof rootMotionOptions, fallback: string) => (
     <label>
       {t(`pg.rootMotion.${field}`)}
       <Select
@@ -86,6 +85,12 @@ export function RootMotionProperties({
           </div>
         </div>
       )}
+      <FootPlacementProperties
+        settings={settings.footPlacement}
+        disabled={readOnly || settings.mode === 'original'}
+        contacts={info?.footPlacement}
+        onChange={(footPlacement) => update({footPlacement})}
+      />
       <details>
         <summary>{t('pg.rootMotion.advanced')}</summary>
         {choice('horizontal', 'auto')}

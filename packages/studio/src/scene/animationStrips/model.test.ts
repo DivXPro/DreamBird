@@ -228,6 +228,8 @@ test.each([
   {mode: 'apply', vertical: 'smooth'},
   {mode: 'auto', extra: true},
   {mode: 'auto', synchronization: 'slow'},
+  {mode: 'original', footPlacement: {mode: 'ground'}},
+  {mode: 'auto', footPlacement: {mode: 'lock', surface: 'invalid'}},
 ])('rejects invalid saved root motion %p', (rootMotion) => {
   const track = {id: 'track', strips: [{...walking, rootMotion}]}
   expect(

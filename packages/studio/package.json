@@ -84,7 +84,7 @@
     "@dreamerbird/dataverse": "workspace:*",
     "@dreamerbird/r3f": "workspace:*",
     "@dreamerbird/react": "workspace:*",
-    "@dreamerbird/threeik": "0.3.0",
+    "@dreamerbird/threeik": "0.4.0",
     "@gltf-transform/core": "^4.0.0",
     "@gltf-transform/extensions": "^4.0.0",
     "@gltf-transform/functions": "^4.0.0",

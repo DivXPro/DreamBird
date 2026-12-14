@@ -350,6 +350,14 @@ export function registerAnimationStripCommands(
                         distance: number,
                         speed: number,
                         kind: string,
+                        footPlacement: {
+                          type: 'object',
+                          required: ['leftContacts', 'rightContacts'],
+                          properties: {
+                            leftContacts: {type: 'integer', minimum: 0},
+                            rightContacts: {type: 'integer', minimum: 0},
+                          },
+                        },
                       },
                     },
                   },
@@ -379,7 +387,11 @@ export function registerAnimationStripCommands(
           if (track.kind === 'object') continue
           for (const strip of track.strips) {
             const info = getRootMotionInfo(object, strip)
-            if (info) strip.rootMotionInfo = {...info}
+            if (info) {
+              strip.rootMotionInfo = info.footPlacement
+                ? {...info, footPlacement: {...info.footPlacement}}
+                : {...info}
+            }
           }
         }
       }

@@ -399,7 +399,12 @@ await api.animationStrips.updateTiming({
   objectId, stripId, startMs: 800, sourceInMs: 120, sourceOutMs: 450, repeat: 2,
 })
 await api.animationStrips.setRootMotion({
-  objectId, stripId, rootMotion: {mode: 'auto', synchronization: 'distance'},
+  objectId, stripId,
+  rootMotion: {
+    mode: 'auto',
+    synchronization: 'distance',
+    footPlacement: {mode: 'lock', surface: 'scene', strength: 0.8},
+  },
 })
 const {tracks} = await api.animationStrips.list({objectId, includeRootMotionInfo: true})
 const strip = tracks.flatMap(track => track.strips).find(s => s.id === stripId)
@@ -418,8 +423,9 @@ console.log(strip?.rootMotion, strip?.rootMotionInfo)
 | `vertical` | `preserve`、`extract`、`lock` |
 | `rotation` | `auto`、`extract`、`preserve` |
 | `synchronization` | `manual` 沿用片段时间，`speed` 按平均速度匹配路径，`distance` 按累计位移匹配路径 |
+| `footPlacement` | 足部贴地设置。省略或设为 `{mode: 'off'}` 时关闭 |
 
-`list` 总是返回已保存的配置。传入 `includeRootMotionInfo: true` 时，可分析的片段还会返回 `rootMotionInfo`，包含识别的骨骼 `boneName`、运动类型 `kind`、单次片段距离 `distance` 和平均速度 `speed`。资源仍在加载或无法识别根骨骼时可能缺少此字段。分析结果不写入项目。
+`list` 总是返回已保存的配置。传入 `includeRootMotionInfo: true` 时，可分析的片段还会返回 `rootMotionInfo`，包含识别的骨骼 `boneName`、运动类型 `kind`、单次片段距离 `distance` 和平均速度 `speed`。资源仍在加载或无法识别根骨骼时可能缺少此字段。分析结果不写入项目。足部分析可用时，`rootMotionInfo.footPlacement.leftContacts` 和 `rightContacts` 分别表示左右脚检测到的接触次数。
 
 播放和导出使用相同的场景时间。水平位移按裁剪后的循环累计，片段结束后保留角色落点。新片段沿用上一个落点和朝向。建议按以下顺序选择参数。
 
@@ -428,6 +434,24 @@ console.log(strip?.rootMotion, strip?.rootMotionInfo)
 - 路径从首个片段开始接管角色位置，片段间隙和末尾保持终点。跟随权重为 1 时根位移不会叠加到路径上，权重为 0 时按自由动作播放。打开路径朝向后，朝向也由路径控制。对象位置和旋转片段在各自通道生效，位置关键帧按轴覆盖根位移。
 - 路径有变速、暂停或折返时可用 `distance`，反向进度会反向采样动作。没有有效步幅时回退到片段时间。同步不改变片段长度，动作需通过重复覆盖要跟随的时段。同步只匹配步态相位，不自动锁脚。
 - 角色骨架未识别时，保留原始骨骼采样并在骨骼轨道名旁提示。可在片段属性的高级提取设置中指定根骨骼。对父骨骼也有动画的资产，应检查实际步幅。路径形状、跟随偏移、缩放或影响权重有动画时，历史路程按当前采样值估算。
+
+### 足部贴地与锁定
+
+在 `rootMotion.footPlacement` 中设置 `mode`。`ground` 在脚着地时调整脚底高度和朝向，`lock` 还会固定接触期间的水平位置。根运动为 `original` 时只能省略此配置或将足部模式设为 `off`。
+
+| 可选字段 | 范围与默认值 |
+| --- | --- |
+| `surface` | `plane` 使用水平地面（默认），`scene` 使用场景表面 |
+| `groundHeight` | 地面高度，−10000 至 10000 米，默认 0 |
+| `strength` | 贴地强度，0 至 1，默认 1 |
+| `maxPelvisOffset` | 骨盆最大偏移，0 至 1 米，默认 0.15 |
+| `blendMs` | 接触过渡时长，0 至 500 毫秒，默认 60 |
+
+贴地需要能识别骨盆和左右腿链的双足骨架。Studio 从整段动作估算脚踝速度和离地高度，再按片段裁剪范围截取接触区间。无法识别骨架或脚处于腾空期时，保留当前骨骼采样。锁点超出腿长和骨盆补偿范围时，脚可能仍有滑动。
+
+场景表面模式适合台阶和斜坡。求解器从脚踝上方 0.5 米向下探测 1.25 米，忽略角色自身、隐藏网格、蒙皮网格和坡度超过 60° 的表面。没有命中时使用 `groundHeight`。锁点固定在世界坐标中，不会跟随移动平台水平移动。导出与时间轴播放使用同一套求解逻辑。
+
+调整足部参数时先用 `list` 读取现有配置，保留需要的根运动字段。`setRootMotion` 会替换整份设置。
 
 对于旧版对象级动作，`animations.apply` 也接受 `rootMotion`，支持该功能的模型默认为 `auto`。`animations.clear` 同时清除动作和设置。
 

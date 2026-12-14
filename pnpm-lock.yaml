@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  '@dreamerbird/threeik@0.4.0': file:vendor/dreamerbird-threeik-0.4.0.tgz
+
 importers:
 
   .:
@@ -938,8 +941,8 @@ importers:
         specifier: workspace:*
         version: link:../react
       '@dreamerbird/threeik':
-        specifier: 0.3.0
-        version: 0.3.0(three@0.187.0)
+        specifier: file:../../vendor/dreamerbird-threeik-0.4.0.tgz
+        version: file:vendor/dreamerbird-threeik-0.4.0.tgz(three@0.187.0)
       '@gltf-transform/core':
         specifier: ^4.0.0
         version: 4.5.0
@@ -2142,8 +2145,9 @@ packages:
   '@dimforge/rapier3d-compat@0.12.0':
     resolution: {integrity: sha512-uekIGetywIgopfD97oDL5PfeezkFpNhwlzlaEYNOA0N6ghdsOvh/HYjSMek5Q2O1PYvRSDFcqFVJl4r4ZBwOow==}
 
-  '@dreamerbird/threeik@0.3.0':
-    resolution: {integrity: sha512-2fizEdP4OW2Wga4RxpzvZA1LWLKWGLsK9JwzD+J62VYjpMi6vndRtARuNHy/06A14swnfjS+h7qyiXeNRtn08A==}
+  '@dreamerbird/threeik@file:vendor/dreamerbird-threeik-0.4.0.tgz':
+    resolution: {integrity: sha512-uKGC5Tnw8fM+1TpDP0ULSLdmvwyCIrCF7T883KUwgmfAj69t+J82foihwqnt8CPVeq7BOg0wijUVmlR/2ZloOA==, tarball: file:vendor/dreamerbird-threeik-0.4.0.tgz}
+    version: 0.4.0
     peerDependencies:
       three: '>=0.160.0'
 
@@ -15741,7 +15745,7 @@ snapshots:
 
   '@dimforge/rapier3d-compat@0.12.0': {}
 
-  '@dreamerbird/threeik@0.3.0(three@0.187.0)':
+  '@dreamerbird/threeik@file:vendor/dreamerbird-threeik-0.4.0.tgz(three@0.187.0)':
     dependencies:
       three: 0.187.0
 

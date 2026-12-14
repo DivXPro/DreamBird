@@ -21,3 +21,7 @@ onlyBuiltDependencies:
   - '@prisma/client'
   - '@prisma/engines'
   - '@swc/core'
+
+# Resolve the same tested build on fresh checkouts before the registry release.
+overrides:
+  '@dreamerbird/threeik@0.4.0': file:vendor/dreamerbird-threeik-0.4.0.tgz

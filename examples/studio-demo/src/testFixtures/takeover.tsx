@@ -8,6 +8,7 @@ declare global {
   interface Window {
     takeoverHost: StudioHandle & {commits: readonly unknown[]}
     takeoverPlacement: (objectId: string) => Promise<number[] | null>
+    takeoverAnkles: (objectId: string) => Promise<number[][] | null>
   }
 }
 
@@ -61,4 +62,31 @@ window.takeoverPlacement = async (objectId) => {
   if (!instance?.parent) return null
   instance.parent.updateWorldMatrix(true, false)
   return instance.parent.getWorldPosition(instance.position.clone()).toArray()
+}
+
+window.takeoverAnkles = async (objectId) => {
+  const [{getSceneSheetObject}, {getPlacementInstanceForObject}] =
+    await Promise.all([
+      import(
+        '../../../../packages/studio/src/scene/agent/runtime/objectRuntime'
+      ),
+      import('../../../../packages/studio/src/scene/PlacementManager'),
+    ])
+  const object = getSceneSheetObject(
+    objectId as Parameters<typeof getSceneSheetObject>[0],
+  )
+  const instance = object && getPlacementInstanceForObject(object)?.instance
+  if (!instance) return null
+  const feet = ['LeftFoot', 'RightFoot'].map((name) => {
+    let foot: typeof instance | undefined
+    instance.traverse((node) => {
+      if (node.name.endsWith(name)) foot = node as typeof instance
+    })
+    return foot
+  })
+  if (!feet[0] || !feet[1]) return null
+  instance.updateWorldMatrix(true, true)
+  return feet.map((foot) =>
+    foot!.getWorldPosition(instance.position.clone()).toArray(),
+  )
 }

@@ -60,6 +60,7 @@ import {entryOptions} from './assetLibrary/options'
 import {animationTracksProp} from './animationStrips/storage'
 import type {AnimationTracksObject} from './animationStrips/storage'
 import {parseAnimationTracks} from './animationStrips/model'
+import type {FootPass} from './rootMotion/feet'
 import {useAnimationStrips} from './animationStrips/useAnimationStrips'
 import {
   characterPathModelOrientProp,
@@ -2144,7 +2145,9 @@ function PlacedModelCore({
     poseModeActive,
     hasSkeletalStripLayer,
   ])
+  const footPass = useRef<FootPass | undefined>(undefined)
   useFrame((_, delta) => {
+    footPass.current = undefined
     if (!sheetObject) return
     const exportTime = getExportAnimationTime()
     const playing = val(sheet.sequence.pointer.playing)
@@ -2187,11 +2190,21 @@ function PlacedModelCore({
         modelScale,
         keyed,
       )
+      if (sampled) footPass.current = frame.feet
       poseDirty.current = false
     }
     // 导出时主循环已切到 never,由导出核心手动 advance;不额外请帧。
     if (exportTime === null && playing) invalidate()
   }, -2)
+
+  // Wait for every placement (including terrain) before solving either foot.
+  // Manual export advance runs this pass with the same priorities.
+  useFrame(() => {
+    const pass = footPass.current
+    footPass.current = undefined
+    if (pass && groupRef.current)
+      pass(groupRef.current, placementSurfaces, keyed)
+  }, -1.9)
 
   // pending 条目:对象已由 e.group 建好后,一次性提交清单。
   // 本地来源额外写 source 静态覆盖,让 theatre 项目状态引用到资产(避免被清理);

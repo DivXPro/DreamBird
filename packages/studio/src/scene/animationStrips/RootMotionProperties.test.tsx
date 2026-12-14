@@ -5,12 +5,14 @@ import {createRoot} from 'react-dom/client'
 jest.mock('@dreamerbird/studio/i18n', () => ({
   useT: () => (key: string) => key,
 }))
+let mockContacts: {leftContacts: number; rightContacts: number} | undefined
 jest.mock('../rootMotion/registry', () => ({
   useRootMotionInfo: () => ({
     boneName: 'Hips',
     distance: 2,
     speed: 1,
     kind: 'travel',
+    footPlacement: mockContacts,
   }),
 }))
 jest.mock('./storage', () => ({commitAnimationStripRootMotion: jest.fn()}))
@@ -65,4 +67,104 @@ test('shows analysis and commits a mode for a legacy strip', () => {
   })
   act(() => root.unmount())
   node.remove()
+})
+
+test('enables foot placement and clears it when switching to original', () => {
+  const node = document.createElement('div')
+  document.body.appendChild(node)
+  const root = createRoot(node)
+  const object = {} as any
+  const strip = {id: 's', rootMotion: {mode: 'auto'}} as any
+  const render = () =>
+    root.render(
+      <RootMotionProperties
+        object={object}
+        strip={strip}
+        readOnly={false}
+        canEdit={() => true}
+      />,
+    )
+  act(render)
+  const footMode = node.querySelector(
+    'select[aria-label="pg.rootMotion.footMode"]',
+  ) as HTMLSelectElement
+  act(() => {
+    footMode.value = 'lock'
+    footMode.dispatchEvent(new Event('change', {bubbles: true}))
+  })
+  expect(commitAnimationStripRootMotion).toHaveBeenLastCalledWith(
+    object,
+    strip,
+    {
+      mode: 'auto',
+      footPlacement: {
+        mode: 'lock',
+        surface: 'plane',
+        groundHeight: 0,
+        strength: 1,
+        maxPelvisOffset: 0.15,
+        blendMs: 60,
+      },
+    },
+  )
+  strip.rootMotion = {mode: 'auto', footPlacement: {mode: 'lock'}}
+  act(render)
+  expect(node.textContent).toContain('pg.rootMotion.contactsUnavailable')
+  const mode = node.querySelector(
+    'select[aria-label="pg.rootMotion.mode"]',
+  ) as HTMLSelectElement
+  act(() => {
+    mode.value = 'original'
+    mode.dispatchEvent(new Event('change', {bubbles: true}))
+  })
+  expect(commitAnimationStripRootMotion).toHaveBeenLastCalledWith(
+    object,
+    strip,
+    {mode: 'original'},
+  )
+  act(() => root.unmount())
+  node.remove()
+})
+
+test('shows analyzed contacts and rejects out-of-range numeric drafts', () => {
+  mockContacts = {leftContacts: 2, rightContacts: 3}
+  const node = document.createElement('div')
+  document.body.appendChild(node)
+  const root = createRoot(node)
+  const strip = {
+    id: 's',
+    rootMotion: {mode: 'auto', footPlacement: {mode: 'ground'}},
+  } as any
+  act(() =>
+    root.render(
+      <RootMotionProperties
+        object={{} as any}
+        strip={strip}
+        readOnly={false}
+        canEdit={() => true}
+      />,
+    ),
+  )
+  expect(node.textContent).toContain('pg.rootMotion.leftContacts2')
+  expect(node.textContent).toContain('pg.rootMotion.rightContacts3')
+  const field = node.querySelector(
+    'input[aria-label="pg.rootMotion.strength"]',
+  ) as HTMLInputElement
+  const before = commitAnimationStripRootMotion.mock.calls.length
+  act(() => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )!.set!.call(field, '2')
+    field.dispatchEvent(new Event('input', {bubbles: true}))
+  })
+  expect(field.getAttribute('aria-invalid')).toBe('true')
+  act(() => {
+    field.dispatchEvent(new FocusEvent('focusout', {bubbles: true}))
+  })
+  expect(field.value).toBe('1')
+  expect(commitAnimationStripRootMotion.mock.calls.length).toBe(before)
+  act(() => root.unmount())
+  node.remove()
+  mockContacts = undefined
 })

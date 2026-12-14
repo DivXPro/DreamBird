@@ -1144,7 +1144,14 @@ test('edits repeats and moves a clip from the requested track, then opens the ac
         form.querySelectorAll('summary'),
         (summary) => summary.textContent,
       ),
-    ).toEqual(['Clip', 'Time', 'Action', 'Root motion', 'Advanced extraction'])
+    ).toEqual([
+      'Clip',
+      'Time',
+      'Action',
+      'Root motion',
+      'Foot placement',
+      'Advanced extraction',
+    ])
     const [clipFields, actionFields] = form.querySelectorAll('fieldset')
     expect(
       Array.from(clipFields.querySelectorAll('input'), ({name}) => name),

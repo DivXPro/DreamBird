@@ -192,6 +192,14 @@ test('root motion updates are atomic, undoable and reject stale or object strips
     vertical: 'lock',
     rotation: 'extract',
     synchronization: 'speed',
+    footPlacement: {
+      mode: 'lock',
+      surface: 'scene',
+      strength: 0.8,
+      maxPelvisOffset: 0.12,
+      groundHeight: -0.4,
+      blendMs: 50,
+    },
   } as const
   expect(() =>
     commitAnimationStripRootMotion(actor, transform, settings),
@@ -199,6 +207,12 @@ test('root motion updates are atomic, undoable and reject stale or object strips
   expect(read()).toEqual(saved)
   commitAnimationStripRootMotion(actor, strip, settings)
   const updated = read()
+  expect(parseAnimationTracks(updated)).toMatchObject({
+    kind: 'tracks',
+    document: {
+      tracks: [{strips: [{rootMotion: settings}]}, state.document.tracks[1]],
+    },
+  })
   expect(JSON.parse(updated).tracks[0].strips[0]).toEqual({
     ...strip,
     rootMotion: settings,

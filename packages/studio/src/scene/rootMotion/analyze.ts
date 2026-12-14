@@ -17,6 +17,11 @@ export type RootAnalysis = {
   readonly kind: 'still' | 'travel' | 'complex' | 'turn' | 'jump'
   sample(sourceMs: number): Motion
   sourceAtDistance(meters: number): number
+  correctModelPoint(
+    point: Vector3,
+    rotation: Quaternion,
+    sourceMs: number,
+  ): void
   correct(
     position: Vector3 | undefined,
     quaternion: Quaternion | undefined,
@@ -257,7 +262,21 @@ function analyze(
     }
   }
 
+  function removeTravel(position: Vector3, motion: Motion) {
+    if (horizontal !== 'preserve') {
+      position.x -= trimOffset.x + motion.x
+      position.z -= trimOffset.z + motion.z
+    }
+    position.y -= motion.y
+    if (motion.yaw) position.applyAxisAngle(up, -motion.yaw)
+  }
   return {
+    correctModelPoint(point, rotation, sourceMs) {
+      const motion = sample(sourceMs)
+      removeTravel(point, motion)
+      if (motion.yaw)
+        rotation.premultiply(new Quaternion().setFromAxisAngle(up, -motion.yaw))
+    },
     boneName: root.bone.name,
     hasPosition: !!translation,
     hasRotation: !!rotation,
@@ -285,12 +304,7 @@ function analyze(
       // the extracted actor transform must recover the original world pose.
       if (position && (horizontal !== 'preserve' || vertical || motion.yaw)) {
         position.applyMatrix4(basis)
-        if (horizontal !== 'preserve') {
-          position.x -= trimOffset.x + motion.x
-          position.z -= trimOffset.z + motion.z
-        }
-        position.y -= motion.y
-        if (motion.yaw) position.applyAxisAngle(up, -motion.yaw)
+        removeTravel(position, motion)
         position.applyMatrix4(inverse)
       }
       if (quaternion && motion.yaw) {

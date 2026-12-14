@@ -1210,6 +1210,97 @@ test('root motion settings round trip between the Walking strip inspector and AP
   const stationary = (await seek(cycleSeconds * 0.5))!
   expect(distance(stationary, start)).toBeLessThan(0.001)
 
+  // Foot locking is configured in the inspector and analyzed through the API.
+  const footMode = sidebar.getByRole('combobox', {name: 'Foot placement mode'})
+  await expect(sidebar.getByText('Foot placement', {exact: true})).toBeVisible()
+  const ankles = () =>
+    page.evaluate((id) => window.takeoverAnkles(id), objectId)
+  await expect.poll(ankles).not.toBeNull()
+  const sampleFeet = async () => {
+    const frames: number[][][] = []
+    for (const fraction of [0.1, 0.25, 0.4, 0.55, 0.7, 0.85]) {
+      await seek(cycleSeconds * fraction)
+      frames.push((await ankles())!)
+    }
+    return frames
+  }
+  const unlocked = await sampleFeet()
+  await footMode.click()
+  await page.getByRole('option', {name: 'Lock', exact: true}).click()
+  await expect
+    .poll(strips)
+    .toMatchObject([{rootMotion: {footPlacement: {mode: 'lock'}}}])
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(async (objectId) => {
+          const {tracks} = await window.takeoverHost.api.animationStrips.list({
+            objectId,
+            includeRootMotionInfo: true,
+          })
+          return tracks.flatMap((track) => track.strips)[0]?.rootMotionInfo
+            ?.footPlacement
+        }, objectId),
+      {timeout: 30_000},
+    )
+    .toEqual({
+      leftContacts: expect.any(Number),
+      rightContacts: expect.any(Number),
+    })
+  const contacts = await page.evaluate(async (objectId) => {
+    const {tracks} = await window.takeoverHost.api.animationStrips.list({
+      objectId,
+      includeRootMotionInfo: true,
+    })
+    return tracks.flatMap((track) => track.strips)[0]!.rootMotionInfo!
+      .footPlacement!
+  }, objectId)
+  expect(contacts.leftContacts + contacts.rightContacts).toBeGreaterThan(0)
+  await page.evaluate(
+    ({objectId, stripId}) =>
+      window.takeoverHost.api.animationStrips.setRootMotion({
+        objectId,
+        stripId,
+        rootMotion: {
+          mode: 'inPlace',
+          footPlacement: {
+            mode: 'lock',
+            surface: 'plane',
+            groundHeight: 0.3,
+            strength: 1,
+            maxPelvisOffset: 0.5,
+            blendMs: 60,
+          },
+        },
+      }),
+    {objectId, stripId: strip.id},
+  )
+  const locked = await sampleFeet()
+  expect(
+    Math.max(
+      ...locked.flatMap((frame, i) =>
+        frame.map((foot, side) => Math.abs(foot[1]! - unlocked[i]![side]![1]!)),
+      ),
+    ),
+  ).toBeGreaterThan(0.001)
+  const replay = await sampleFeet()
+  for (let i = 0; i < locked.length; i++) {
+    for (let side = 0; side < 2; side++) {
+      expect(
+        Math.hypot(
+          ...locked[i]![side]!.map(
+            (value, axis) => value - replay[i]![side]![axis]!,
+          ),
+        ),
+      ).toBeLessThan(0.001)
+    }
+  }
+  await footMode.click()
+  await page.getByRole('option', {name: 'Off', exact: true}).click()
+  await expect
+    .poll(strips)
+    .toMatchObject([{rootMotion: {footPlacement: {mode: 'off'}}}])
+
   // The path owns placement while active, regardless of root-motion mode.
   await page.evaluate(
     async ({objectId, durationMs}) => {

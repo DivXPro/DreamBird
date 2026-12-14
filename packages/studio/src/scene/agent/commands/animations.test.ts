@@ -318,7 +318,13 @@ test('animation strips expose transient analysis, validate root motion and commi
     ...actor.value,
     animationTracks: JSON.stringify({version: 2, tracks}),
   }
-  const info = {boneName: 'Hips', distance: 1, speed: 2, kind: 'walk'}
+  const info = {
+    boneName: 'Hips',
+    distance: 1,
+    speed: 2,
+    kind: 'walk',
+    footPlacement: {leftContacts: 1, rightContacts: 2},
+  }
   const analyze = jest.fn(() => info)
   cleanups.push(registerRootMotionInfo(actor, analyze))
   const objectId = 'model:Foo'
@@ -355,11 +361,21 @@ test('animation strips expose transient analysis, validate root motion and commi
       ctx(),
     ),
   ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
-  await set('walk', {mode: 'apply'})
+  await expect(
+    set('walk', {mode: 'original', footPlacement: {mode: 'lock'}}),
+  ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+  await expect(
+    set('walk', {mode: 'auto', footPlacement: {mode: 'ground', strength: 2}}),
+  ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+  const rootMotion = {
+    mode: 'apply',
+    footPlacement: {mode: 'lock', surface: 'scene', strength: 0.8},
+  }
+  await set('walk', rootMotion)
   expect(fakeStudio.transaction).toHaveBeenCalledTimes(1)
   expect(JSON.parse(calls[0]!.value as string).tracks[0].strips[0]).toEqual({
     ...strip,
-    rootMotion: {mode: 'apply'},
+    rootMotion,
   })
 })
 
@@ -420,10 +436,23 @@ describe('animations.apply', () => {
         ctx(),
       ),
     ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+    await expect(
+      registry.execute(
+        'animations.apply',
+        {
+          ...args,
+          rootMotion: {
+            mode: 'auto',
+            footPlacement: {mode: 'ground', blendMs: 501},
+          },
+        },
+        ctx(),
+      ),
+    ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
     await registry.execute('animations.apply', args, ctx())
     await registry.execute(
       'animations.apply',
-      {...args, rootMotion: {mode: 'inPlace'}},
+      {...args, rootMotion: {mode: 'inPlace', footPlacement: {mode: 'ground'}}},
       ctx(),
     )
     await registry.execute('animations.clear', {objectId: args.objectId}, ctx())
@@ -432,7 +461,11 @@ describe('animations.apply', () => {
       calls
         .filter(({path}) => path === 'animationRootMotion')
         .map(({value}) => value),
-    ).toEqual(['{"mode":"auto"}', '{"mode":"inPlace"}', ''])
+    ).toEqual([
+      '{"mode":"auto"}',
+      '{"mode":"inPlace","footPlacement":{"mode":"ground"}}',
+      '',
+    ])
   })
 
   test('资产不存在 ASSET_NOT_FOUND;非动画条目 INVALID_ARGUMENT', async () => {

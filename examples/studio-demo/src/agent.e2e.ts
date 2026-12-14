@@ -1488,7 +1488,7 @@ test.describe('agent http bridge e2e', () => {
       assetId: await asset('animation', 'Mixamo Locomotion - Walking'),
       startMs: 0,
       sourceOutMs: 200,
-      rootMotion: {mode: 'apply'},
+      rootMotion: {mode: 'apply', footPlacement: {mode: 'lock'}},
     })
 
     const camera = (

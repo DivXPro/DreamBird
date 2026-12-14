@@ -7,6 +7,7 @@ export type RootMotionInfo = {
   distance: number
   speed: number
   kind: string
+  footPlacement?: {leftContacts: number; rightContacts: number}
 }
 type Model = ISheetObject<any>
 type Analyze = (strip: AnimationStrip) => RootMotionInfo | undefined

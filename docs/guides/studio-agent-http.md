@@ -411,7 +411,7 @@ test:e2e --grep "agent skill"`)。
 
 在 Studio 中，选中角色后从动作库选择素材，会在播放头吸附到时间轴网格的位置插入片段。轨道上的「添加片段」对话框允许指定起点和时长。`animations.apply` 用于旧场景的对象级动作，也支持 `rootMotion`。`animations.clear` 会一并清除该配置。
 
-下面的请求让骨骼片段按路径距离匹配步伐。将示例 ID 换为实际值。
+下面的请求让骨骼片段按路径距离匹配步伐，并在脚接触场景表面时锁定水平位置。将示例 ID 换为实际值。
 
 ```json
 {
@@ -420,11 +420,17 @@ test:e2e --grep "agent skill"`)。
   "args": {
     "objectId": "model:Actor",
     "stripId": "walk",
-    "rootMotion": {"mode": "auto", "synchronization": "distance"}
+    "rootMotion": {
+      "mode": "auto",
+      "synchronization": "distance",
+      "footPlacement": {"mode": "lock", "surface": "scene", "strength": 0.8}
+    }
   }
 }
 ```
 
+
+`footPlacement` 默认关闭。`ground` 调整着地时的高度和朝向，`lock` 还会锁定水平位置。根运动为 `original` 时，启用贴地或锁脚会返回 `INVALID_ARGUMENT`。使用 `animationStrips.list` 并传入 `includeRootMotionInfo: true`，可在分析完成后读取 `rootMotionInfo.footPlacement` 中的 `leftContacts` 和 `rightContacts`。数值范围和默认值见 [足部贴地与锁定](studio-agent-js-api.md#足部贴地与锁定)。
 
 ## 14. 路径与时间轴视图
 

@@ -32,6 +32,7 @@ const analysis: RootAnalysis = {
     return {distance, x: distance, y: 0, z: 0, yaw: 0}
   },
   sourceAtDistance: (meters) => 200 + 1000 * Math.sqrt(meters / 2),
+  correctModelPoint: jest.fn(),
   correct: jest.fn(),
 }
 

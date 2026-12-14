@@ -17,6 +17,7 @@ import {matchRootTime} from './matching'
 export type Displacement = {x: number; y: number; z: number; yaw: number}
 export type RootSample = {analysis: RootAnalysis; sourceMs: number}
 export type RootMotionFrame = {
+  footOwner?: AnimationStrip
   samples: Map<AnimationStrip, RootSample>
   displacement: Displacement
   anchor?: ActionEditorObjectValues
@@ -130,6 +131,7 @@ export function evaluateRootMotion(
   const {intervals, objects} = planFor(document)
   if (!intervals.length) return
   const samples = new Map<AnimationStrip, RootSample>()
+  let footOwner: AnimationStrip | undefined
   let displacement = identity()
   let anchor: ActionEditorObjectValues | undefined
   let positionStart = 0,
@@ -178,6 +180,7 @@ export function evaluateRootMotion(
         })
       }
     }
+    if (timeMs < end) footOwner = (position ?? rotation)?.strip
     const until = Math.min(timeMs, end)
     const delta = (owner: Owner | undefined, after: number) => {
       const from = Math.max(start, after)
@@ -198,5 +201,5 @@ export function evaluateRootMotion(
       step.yaw = delta(rotation, rotationStart).yaw
     displacement = compose(displacement, step)
   }
-  return {displacement, samples, anchor}
+  return {displacement, samples, anchor, footOwner}
 }

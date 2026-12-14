@@ -89,6 +89,8 @@ import type {CharacterPathTrackObject} from '../characterPaths/storage'
 
 import {parseCharacterPathTimeline} from '../characterPaths/timeline'
 import {readFollowPathInfluence} from '../followPath'
+import {analyzeFootContacts} from '../rootMotion/contacts'
+import {prepareFootPass, type FootPass} from '../rootMotion/feet'
 import {registerRootMotionInfo} from '../rootMotion/registry'
 import {evaluateRootMotion, type RootMotionFrame} from '../rootMotion/evaluate'
 import {analyzeRootMotion} from '../rootMotion/analyze'
@@ -96,6 +98,7 @@ import {speedMismatch} from '../rootMotion/matching'
 import {playbackState, exportStrips} from '../rootMotion/playback'
 
 type AnimationStripFrame = {
+  feet?: FootPass
   path?: CharacterPathEvaluation
   motion?: RootMotionFrame
   hasLayer: boolean
@@ -191,8 +194,17 @@ export function useAnimationStrips(
       if (resource?.status !== 'ready') return
       const result = analyzeRootMotion(instance, resource.clip, strip)
       if (!result) return
+      const feet = analyzeFootContacts(instance, resource.clip, strip)
       const scale = modelScale * Math.abs((object.value as any).scale?.x ?? 1)
       return {
+        ...(feet
+          ? {
+              footPlacement: {
+                leftContacts: feet.left.contacts.length,
+                rightContacts: feet.right.contacts.length,
+              },
+            }
+          : {}),
         boneName: result.boneName,
         kind: result.kind,
         distance: result.distance * scale,
@@ -774,10 +786,18 @@ export function useAnimationStrips(
             }
           }),
         ])
+        // Resolve the exact trimmed contacts for the frozen export assets before
+        // rendering any frame (including a range starting mid-plant).
+        for (const strip of needed) {
+          const feet = strip.rootMotion?.footPlacement
+          const clip = clips.get(strip.assetId)
+          if (clip && feet && feet.mode !== 'off')
+            analyzeFootContacts(instance, clip, strip)
+        }
         return snapshot
       },
     )
-  }, [object, load, invalidate])
+  }, [object, load, invalidate, instance])
 
   return {
     state,
@@ -840,6 +860,23 @@ export function useAnimationStrips(
       return {
         path,
         motion,
+        feet:
+          motion?.footOwner?.rootMotion?.footPlacement &&
+          frameState.kind === 'tracks' &&
+          !editor
+            ? prepareFootPass({
+                model: instance,
+                object,
+                values: {...values, characterPathClips: raw},
+                supportsOrientation: supportsPathOrientation,
+                modelScale,
+                state: frameState,
+                motion,
+                timeMs,
+                path,
+                clipFor,
+              })
+            : undefined,
         hasLayer,
         sampleObject() {
           if (!editor?.objectChannels.length) {
