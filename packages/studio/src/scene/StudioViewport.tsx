@@ -100,7 +100,8 @@ import {
 } from './menuModel'
 import {ModelingRuntime} from './modeling/runtime'
 import {ModelingContext} from './modeling/placement'
-import {initialSize} from './modeling/document'
+import {box, initialSize, type Solid} from './modeling/document'
+import {Sketch} from './modeling/Sketch'
 import {TopToolbar} from './TopToolbar'
 import {MangaViewportFrame} from './MangaViewportFrame'
 import {mangaViewportDefaults} from './mangaViewport'
@@ -1199,7 +1200,7 @@ export function StudioViewport({
     startPlacingFromLibrary,
     placeLibraryEntryAt,
     placePrimitiveAt,
-    placeBox,
+    placeSolid,
     cancelPlacing,
     confirmPlacing,
     clearPending,
@@ -1210,22 +1211,30 @@ export function StudioViewport({
   )
   const [boxBusy, setBoxBusy] = useState(false)
   useEffect(() => () => solids.dispose(), [solids])
-  async function addBox() {
-    if (!userCanEdit() || boxBusy) return
+  const [sketch, setSketch] = useState(false)
+  useEffect(() => userEditing.onCancel(() => setSketch(false)), [userEditing])
+  async function createSolid({shape, size}: Solid) {
+    if (!userCanEdit() || boxBusy) return false
     const canCommit = userEditing.guard()
     setBoxBusy(true)
     try {
-      const mesh = await solids.evaluate(solids, initialSize)
-      if (mesh && canCommit())
-        await placeBox(mesh, canCommit, includeDemoModel).persisted
-    } catch (cause) {
-      if (canCommit()) {
-        const message = t('pg.modeling.failed')
-        if (onError) onError({source: 'state', code: 'unknown', message, cause})
-        else window.alert(message)
-      }
+      const mesh = await solids.evaluate(solids, size, false, shape)
+      if (!mesh || !canCommit()) return false
+      await placeSolid({shape, size, mesh}, canCommit, includeDemoModel)
+        .persisted
+      return true
     } finally {
       setBoxBusy(false)
+    }
+  }
+  async function addBox() {
+    try {
+      await createSolid({shape: box, size: initialSize})
+    } catch (cause) {
+      if (!userCanEdit()) return
+      const message = t('pg.modeling.failed')
+      if (onError) onError({source: 'state', code: 'unknown', message, cause})
+      else window.alert(message)
     }
   }
   const placing = readOnly ? null : placementPreview
@@ -2257,6 +2266,9 @@ export function StudioViewport({
         {!captureOnly && (
           <>
             <HostFlowsWiring flows={flows} onFlows={onFlows} />
+            {sketch && !readOnly && (
+              <Sketch submit={createSolid} close={() => setSketch(false)} />
+            )}
             <TopToolbar
               readOnly={readOnly}
               gizmoMode={gizmoMode}
@@ -2272,6 +2284,14 @@ export function StudioViewport({
                   characterNamesVisible:
                     !renderingRef.current.characterNamesVisible,
                 })
+              }
+              onSketch={
+                modeling?.enabled
+                  ? () => {
+                      exitPathEdit()
+                      setSketch(true)
+                    }
+                  : undefined
               }
               onAddBox={modeling?.enabled ? addBox : undefined}
               boxBusy={boxBusy}

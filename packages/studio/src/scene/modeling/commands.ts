@@ -2,19 +2,22 @@ import {getStudioSync, type ISheetObject} from '@dreamerbird/core'
 import {getProjectUserEditing} from '../../runtime'
 import {isPropSequenced} from '../agent/propAccess'
 import {
-  boxDocument,
+  box,
   dimensions,
   initialSize,
-  supportsBox,
+  decode,
+  encode,
   validSize,
+  fits,
+  type Solid,
   type Dimensions,
 } from './document'
-import type {Packet} from './kernel'
+import {InvalidGeometry, type Packet} from './kernel'
 import type {ModelingRuntime} from './runtime'
 
-type State = {
-  size: Dimensions
+type State = Solid & {
   status: 'loading' | 'ready' | 'unsupported' | 'failed' | 'saving'
+  invalid?: boolean
 }
 type Snapshot = {modelingDocument: string; modelingParams: Dimensions}
 function keyOf({modelingDocument, modelingParams}: Snapshot) {
@@ -24,163 +27,177 @@ function keyOf({modelingDocument, modelingParams}: Snapshot) {
   ])
 }
 
-export function bindBox(
+export type Seed = Solid & {mesh: Packet}
+
+export function bindSolid(
   obj: ISheetObject<Snapshot>,
   runtime: ModelingRuntime,
   apply: (packet: Packet) => void,
   settle: () => void,
   validSource: boolean,
-  seed?: Packet,
+  seed?: Seed,
 ) {
   const target = {}
   const editing = getProjectUserEditing(obj.address.projectId)
   const listeners = new Set<() => void>()
-  let state: State = {size: initialSize, status: 'loading'}
+  let state: State = {shape: box, size: initialSize, status: 'loading'}
   let baseline = ''
   let generation = 0
-  let committed: Packet | undefined
+  let committed: Seed | undefined
   let preview = false
   let closed = false
   function publish(next: State) {
     state = next
     listeners.forEach((fn) => fn())
   }
-  function restore() {
-    if (preview && committed) apply(committed)
-    preview = false
-  }
-  function cancel() {
-    if (!preview && state.status !== 'saving') return
+  function cancel(invalid = false) {
+    if (!preview && !invalid) return
     generation++
     runtime.cancel(target)
-    restore()
-    publish({size: obj.value.modelingParams, status: 'ready'})
+    if (committed) {
+      if (preview) apply(committed.mesh)
+      publish({
+        shape: committed.shape,
+        size: committed.size,
+        status: 'ready',
+        invalid,
+      })
+    }
+    preview = false
   }
   function rebuild(value: Snapshot) {
     const key = keyOf(value)
     if (closed || baseline === key) return
     baseline = key
+    cancel()
     const ticket = ++generation
     runtime.cancel(target)
-    restore()
+    const shape = decode(value.modelingDocument)
     const size = value.modelingParams
-    if (
-      !validSource ||
-      !supportsBox(value.modelingDocument) ||
-      !validSize(size)
-    ) {
-      publish({size: initialSize, status: 'unsupported'})
+    if (!validSource || !shape || !validSize(size)) {
+      publish({size: initialSize, shape: box, status: 'unsupported'})
       settle()
       return
+    }
+    function ready(mesh: Packet) {
+      if (ticket !== generation || !shape) return
+      committed = {mesh, shape, size}
+      apply(mesh)
+      publish({shape, size, status: 'ready'})
+      settle()
     }
     if (
       seed &&
       key ===
-        keyOf({modelingDocument: boxDocument, modelingParams: initialSize})
+        keyOf({modelingDocument: encode(seed.shape), modelingParams: seed.size})
     ) {
-      committed = seed
+      ready(seed.mesh)
       seed = undefined
-      apply(committed)
-      publish({size, status: 'ready'})
-      settle()
       return
     }
-    publish({size, status: 'loading'})
+    publish({size, shape, status: 'loading'})
     void runtime
-      .evaluate(target, size)
-      .then((packet) => {
-        if (ticket !== generation || !packet) return
-        committed = packet
-        apply(packet)
-        publish({size, status: 'ready'})
-        settle()
+      .evaluate(target, size, false, shape)
+      .then((mesh) => {
+        if (mesh) ready(mesh)
       })
       .catch(() => {
         if (ticket !== generation) return
-        publish({size, status: 'failed'})
+        publish({shape, size, status: 'failed'})
         settle()
       })
   }
-
+  const writable = () =>
+    !isPropSequenced(obj, 'modelingParams') &&
+    !isPropSequenced(obj, 'modelingDocument')
   async function change(
-    field: keyof Dimensions,
-    value: number,
+    {shape, size}: Solid,
     exact: boolean,
-  ) {
+    expected?: string,
+  ): Promise<boolean> {
     const studio = getStudioSync()
     if (
       closed ||
       !studio ||
       !runtime.config.enabled ||
       editing.readOnly ||
-      state.status !== 'ready'
+      state.status !== 'ready' ||
+      (expected !== undefined && expected !== baseline)
     )
-      return
-    const before = obj.value as Snapshot
+      return false
+    const before = obj.value
+    if (keyOf(before) !== baseline || !writable()) {
+      cancel()
+      return false
+    }
+    const document = encode(shape)
     if (
-      keyOf(before) !== baseline ||
-      isPropSequenced(obj, 'modelingParams') ||
-      isPropSequenced(obj, 'modelingDocument')
+      !validSize(size) ||
+      !decode(document) ||
+      (shape.kind === 'box' && shape.opening && !fits(size, shape.opening))
     ) {
-      cancel()
-      return
+      cancel(true)
+      return false
     }
-    const size = {...before.modelingParams, [field]: value}
-    if (!validSize(size)) {
+    const nextKey = keyOf({modelingDocument: document, modelingParams: size})
+    if (nextKey === baseline) {
       cancel()
-      return
-    }
-    if (exact && value === before.modelingParams[field]) {
-      cancel()
-      return
+      return true
     }
     const ticket = ++generation
     const allowed = editing.guard()
     preview = true
-    publish({size, status: exact ? 'saving' : 'ready'})
+    publish({size, shape, status: exact ? 'saving' : 'ready'})
     try {
-      const packet = await runtime.evaluate(target, size, !exact)
-      if (ticket !== generation || !packet) return
+      const packet = await runtime.evaluate(target, size, !exact, shape)
+      if (ticket !== generation || !packet) return false
       if (
         !allowed() ||
         keyOf(obj.value) !== baseline ||
-        !studio.selection.includes(obj)
+        !studio.selection.includes(obj) ||
+        (exact && !writable())
       ) {
         cancel()
-        return
+        return false
       }
       if (exact) {
-        if (
-          isPropSequenced(obj, 'modelingParams') ||
-          isPropSequenced(obj, 'modelingDocument')
-        ) {
-          cancel()
-          return
-        }
-        const nextKey = keyOf({...before, modelingParams: size})
-        // Skip the echo of our own synchronous transaction.
         const previous = baseline
         baseline = nextKey
         try {
-          studio.transaction(({set}) =>
-            set(obj.props.modelingParams[field], value),
-          )
+          studio.transaction(({set}) => {
+            if (document !== before.modelingDocument)
+              set(obj.props.modelingDocument, document)
+            for (const field of dimensions) {
+              if (size[field] !== before.modelingParams[field])
+                set(obj.props.modelingParams[field], size[field])
+            }
+          })
         } catch (error) {
           baseline = previous
           throw error
         }
-        committed = packet
+        committed = {mesh: packet, shape, size}
         preview = false
-        publish({size, status: 'ready'})
+        publish({shape, size, status: 'ready'})
       }
       apply(packet)
-    } catch {
-      if (ticket !== generation) return
-      restore()
-      publish({size: before.modelingParams, status: 'failed'})
+      return true
+    } catch (error) {
+      if (ticket !== generation) return false
+      cancel(error instanceof InvalidGeometry)
+      // A sketch awaits its exact edit and displays edge diagnostics in the dialog.
+      if (
+        shape.kind === 'profile' &&
+        expected !== undefined &&
+        error instanceof InvalidGeometry
+      )
+        throw error
+      if (!(error instanceof InvalidGeometry))
+        publish({...state, status: 'failed'})
+      return false
     }
   }
-  const stop = editing.onCancel(cancel)
+  const stop = editing.onCancel(() => cancel())
   rebuild(obj.value)
   const unsubscribe = obj.onValuesChange(rebuild)
   return {
@@ -195,8 +212,9 @@ export function bindBox(
       }
     },
     read: () => state,
+    revision: () => baseline,
     change,
-    cancel,
+    cancel: () => cancel(),
     retry: () => {
       baseline = ''
       rebuild(obj.value)
@@ -210,4 +228,4 @@ export function bindBox(
     },
   }
 }
-export type BoxController = ReturnType<typeof bindBox>
+export type SolidController = ReturnType<typeof bindSolid>

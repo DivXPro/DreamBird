@@ -1,4 +1,5 @@
-import type {Dimensions} from './document'
+import {InvalidGeometry} from './kernel'
+import {box, type Dimensions, type Shape} from './document'
 import type {Packet} from './kernel'
 
 export type ModelingConfig = {
@@ -9,6 +10,7 @@ export type ModelingConfig = {
   workerFactory?: () => Worker
 }
 type Job = {
+  shape: Shape
   target: object
   id: number
   size: Dimensions
@@ -27,10 +29,16 @@ export class ModelingRuntime {
   private timer?: ReturnType<typeof setTimeout>
   constructor(readonly config: ModelingConfig = {}) {}
 
-  evaluate(target: object, size: Dimensions, preview = false) {
+  evaluate(
+    target: object,
+    size: Dimensions,
+    preview = false,
+    shape: Shape = box,
+  ) {
     this.cancel(target)
     return new Promise<Packet | undefined>((resolve, reject) => {
       this.queue.push({
+        shape,
         target,
         size: {...size},
         preview,
@@ -84,7 +92,14 @@ export class ModelingRuntime {
             data?.id !== this.active.id
           )
             return
-          if (data.protocol !== 1 || !data.mesh) {
+          if (data.protocol === 2 && data.invalid) {
+            clearTimeout(this.timer)
+            this.active.reject(new InvalidGeometry(data.crossing))
+            this.active = undefined
+            this.pump()
+            return
+          }
+          if (data.protocol !== 2 || !data.mesh) {
             this.dispose(new Error(data.error || 'Invalid modeling reply'))
             return
           }
@@ -104,7 +119,13 @@ export class ModelingRuntime {
         () => this.dispose(new Error('Modeling timed out')),
         5000,
       )
-      this.worker.postMessage({id: job.id, protocol: 1, url, size: job.size})
+      this.worker.postMessage({
+        id: job.id,
+        protocol: 2,
+        shape: job.shape,
+        url,
+        size: job.size,
+      })
     } catch (error) {
       this.dispose(new Error(String(error)))
     }

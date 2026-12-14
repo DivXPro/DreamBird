@@ -1,0 +1,162 @@
+import React, {useEffect, useRef} from 'react'
+import {useT} from '@dreamerbird/studio/i18n'
+import type {SolidController} from './commands'
+import {fits, type Dimensions, type Opening} from './document'
+
+type Handle = 'move' | 'width' | 'height'
+
+// Front elevation in local metres. The numeric fields remain available for
+// keyboard input, small openings and walls with extreme aspect ratios.
+export function OpeningHandles({
+  controller,
+  size,
+  cut,
+  readOnly,
+}: {
+  controller: SolidController
+  size: Dimensions
+  cut: Opening
+  readOnly: boolean
+}) {
+  const t = useT()
+  const drag = useRef<{
+    id: number
+    revision: string
+    update: (e: React.PointerEvent, exact: boolean) => void
+  } | null>(null)
+  const scale = Math.min(260 / size.width, 108 / size.height)
+  const cx = 140 + cut.centerX * scale
+  const w = cut.width * scale
+  const h = cut.height * scale
+  const y = 62 + (size.height / 2 - cut.bottom - cut.height) * scale
+  function cancel() {
+    if (!drag.current) return
+    drag.current = null
+    controller.cancel()
+  }
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') cancel()
+    }
+    window.addEventListener('keydown', key, true)
+    window.addEventListener('blur', cancel)
+    return () => {
+      window.removeEventListener('keydown', key, true)
+      window.removeEventListener('blur', cancel)
+      cancel()
+    }
+  }, [controller])
+  function start(e: React.PointerEvent<SVGElement>, kind: Handle) {
+    if (readOnly || drag.current || !e.isPrimary || e.button !== 0) return
+    e.preventDefault()
+    e.stopPropagation()
+    const svg = e.currentTarget.ownerSVGElement!
+    const inverse = svg.getScreenCTM()!.inverse()
+    const origin = new DOMPoint(e.clientX, e.clientY).matrixTransform(inverse)
+    const revision = controller.revision()
+    svg.setPointerCapture(e.pointerId)
+    let latest = cut
+    drag.current = {
+      id: e.pointerId,
+      revision,
+      update(event, exact) {
+        const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(
+          inverse,
+        )
+        const snap = (delta: number) =>
+          Math.round((delta / scale) * (event.shiftKey ? 100 : 10)) /
+          (event.shiftKey ? 100 : 10)
+        const dx = snap(p.x - origin.x),
+          dy = snap(origin.y - p.y)
+        const next = {...cut}
+        if (kind === 'move') {
+          next.centerX += dx
+          next.bottom = Math.max(0, cut.bottom + dy)
+        } else if (kind === 'width') next.width += 2 * dx
+        else next.height += dy
+        if (fits(size, next)) latest = next
+        void controller.change(
+          {shape: {kind: 'box', opening: latest}, size},
+          exact,
+          revision,
+        )
+      },
+    }
+  }
+  function move(e: React.PointerEvent, exact: boolean) {
+    const current = drag.current
+    if (!current || current.id !== e.pointerId) return
+    if (readOnly || controller.revision() !== current.revision) return cancel()
+    if (exact) drag.current = null
+    current.update(e, exact)
+  }
+  return (
+    <svg
+      onPointerMove={(e) => move(e, false)}
+      onPointerUp={(e) => move(e, true)}
+      onLostPointerCapture={cancel}
+      onPointerCancel={cancel}
+      viewBox="0 0 280 124"
+      role="img"
+      aria-label={t('pg.modeling.opening')}
+      style={{
+        width: '100%',
+        height: 124,
+        display: 'block',
+        touchAction: 'none',
+        userSelect: 'none',
+      }}
+    >
+      <rect
+        x={140 - (size.width * scale) / 2}
+        y={62 - (size.height * scale) / 2}
+        width={size.width * scale}
+        height={size.height * scale}
+        fill="currentColor"
+        fillOpacity={0.13}
+        stroke="currentColor"
+        strokeOpacity={0.38}
+      />
+      <g
+        fill="var(--theatre-accent,#85dfc2)"
+        pointerEvents={readOnly ? 'none' : 'auto'}
+      >
+        <rect
+          data-handle="move"
+          x={cx - w / 2}
+          y={y}
+          width={w}
+          height={h}
+          fillOpacity={0.22}
+          stroke="currentColor"
+          cursor="move"
+          onPointerDown={(e) => start(e, 'move')}
+        >
+          <title>
+            {t('pg.modeling.centerX')} · {t('pg.modeling.bottom')}
+          </title>
+        </rect>
+        <circle
+          data-handle="width"
+          cx={cx + w / 2}
+          cy={y + h / 2}
+          r={5}
+          cursor="ew-resize"
+          onPointerDown={(e) => start(e, 'width')}
+        >
+          <title>{t('pg.modeling.cutWidth')}</title>
+        </circle>
+        <circle
+          data-handle="height"
+          cx={cx}
+          cy={y}
+          r={5}
+          cursor="ns-resize"
+          onPointerDown={(e) => start(e, 'height')}
+        >
+          <title>{t('pg.modeling.cutHeight')}</title>
+        </circle>
+      </g>
+    </svg>
+  )
+}

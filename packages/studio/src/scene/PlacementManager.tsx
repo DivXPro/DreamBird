@@ -112,8 +112,8 @@ import {
   disposeSolid,
 } from './modeling/placement'
 import {createSolidGroup} from './modeling/mesh'
-import {boxDocument, initialSize} from './modeling/document'
-import type {Packet} from './modeling/kernel'
+import {encode} from './modeling/document'
+import type {Seed} from './modeling/commands'
 import {findFreeSpot} from './pathPresets'
 import {createPrimitive} from './primitives'
 import type {PrimitiveKind} from './primitives'
@@ -180,7 +180,7 @@ type LoadedLibraryModel = {group: Group; animations: AnimationClip[]}
 /** 已确认但尚未提交进清单的放置:先渲染,挂载后在 effect 里一次性提交 */
 type PendingPlacementEntry = PlacementEntry & {
   pending: true
-  solid?: {mesh: Packet; canCommit: () => boolean}
+  solid?: Seed & {canCommit: () => boolean}
   loaded?: LoadedLibraryModel
   selectOnPersist?: boolean
 }
@@ -902,8 +902,8 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
     confirmPlacing,
     placeLibraryEntryAt,
     placePrimitiveAt,
-    placeBox(
-      mesh: Packet,
+    placeSolid(
+      seed: Seed,
       canCommit: () => boolean,
       includeDemoModel: boolean,
     ) {
@@ -916,12 +916,19 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
         ],
         includeDemoModel ? {x: -2, y: 0, z: 0} : undefined,
       )
-      return enqueuePlacement(translate('pg.modeling.box'), {
-        position,
-        procedural: {schema: 1},
-        solid: {mesh, canCommit},
-        selectOnPersist: true,
-      })
+      return enqueuePlacement(
+        translate(
+          seed.shape.kind === 'profile'
+            ? 'pg.modeling.profile'
+            : 'pg.modeling.box',
+        ),
+        {
+          position,
+          procedural: {schema: 1},
+          solid: {...seed, canCommit},
+          selectOnPersist: true,
+        },
+      )
     },
     clearPending,
   }
@@ -1645,12 +1652,12 @@ function PlacedModelCore({
     !entry.primitive &&
     !entry.assetId &&
     !entry.libraryEntryId
-  useSolidBinding(
+  const solidPicker = useSolidBinding(
     sourceType === 'procedural' ? sheetObject : undefined,
     instance,
     invalidate,
     validSource,
-    'solid' in entry ? entry.solid?.mesh : undefined,
+    'solid' in entry ? entry.solid : undefined,
   )
   useModelMaterials({instance, sheetObject, slots: materialSlots, invalidate})
   const strips = useAnimationStrips(
@@ -1676,6 +1683,7 @@ function PlacedModelCore({
     event.stopPropagation()
     const studio = getStudioSync()
     if (studio && objRef.current) {
+      if (!editing.readOnly) solidPicker.current?.hit(event, true)
       studio.setSelection([objRef.current])
     }
   }
@@ -2161,8 +2169,8 @@ function PlacedModelCore({
           } = entry as PendingPlacementEntry
           set(registry.props.list, JSON.stringify([...list, rest]))
           if (entry.solid) {
-            set(obj.props.modelingDocument, boxDocument)
-            set(obj.props.modelingParams, initialSize)
+            set(obj.props.modelingDocument, encode(entry.solid.shape))
+            set(obj.props.modelingParams, entry.solid.size)
           }
           if (sourceType === 'local' && entry.assetId) {
             set(
@@ -2209,6 +2217,15 @@ function PlacedModelCore({
       applyValuesToObject={false}
       position={[entry.position.x, entry.position.y, entry.position.z]}
       scale={scale}
+      onPointerMove={
+        validSource
+          ? (e: ThreeEvent<PointerEvent>) => {
+              if (!selectLocked && !editing.readOnly)
+                solidPicker.current?.hit(e)
+            }
+          : undefined
+      }
+      onPointerOut={validSource ? () => solidPicker.current?.hit() : undefined}
       onClick={selectSelf}
       onContextMenu={openMenu}
       onDoubleClick={enterPoseViaDoubleClick}

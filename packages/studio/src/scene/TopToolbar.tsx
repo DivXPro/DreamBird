@@ -20,6 +20,7 @@ import {
   Crosshair,
   Cube,
   CubeTransparent,
+  Polygon,
   Cursor,
   Export,
   Image,
@@ -118,6 +119,7 @@ export function TopToolbar({
   onToggleCharacterNames,
   onToggleModelLibrary,
   onAddBox,
+  onSketch,
   boxBusy,
   onTogglePathLibrary,
   onAddCamera,
@@ -145,6 +147,7 @@ export function TopToolbar({
   onToggleCharacterNames: () => void
   onToggleModelLibrary: () => void
   onAddBox?: () => void
+  onSketch?: () => void
   boxBusy?: boolean
   onTogglePathLibrary: () => void
   onAddCamera: () => void
@@ -331,6 +334,22 @@ export function TopToolbar({
             >
               <Cube size={18} />
             </ToolbarBtn>
+            {onSketch && (
+              <ToolbarBtn
+                disabled={
+                  readOnly ||
+                  libraryDisabled ||
+                  boxBusy ||
+                  !!poseSessionKey ||
+                  exporting ||
+                  shotView
+                }
+                onClick={onSketch}
+                tip={t('pg.modeling.draw')}
+              >
+                <Polygon size={18} />
+              </ToolbarBtn>
+            )}
             {onAddBox && (
               <ToolbarBtn
                 disabled={

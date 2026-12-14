@@ -27,16 +27,27 @@ export function bindMesh(mesh: Mesh, packet: Packet) {
   const {positions, normals, uv, indices, triangleToFace, edgeEndpoints} =
     packet
   const position = geometry.getAttribute('position')
-  if (position) {
-    // For solid-v1 boxes only positions vary. Winding, UVs and sharp normals are invariant.
-    position.array.set(positions)
-    position.needsUpdate = true
+  if (
+    position &&
+    position.array.length === positions.length &&
+    geometry.index?.array.length === indices.length
+  ) {
+    for (const [attribute, data] of [
+      [position, positions],
+      [geometry.getAttribute('normal'), normals],
+      [geometry.getAttribute('uv'), uv],
+      [geometry.index, indices],
+    ] as const) {
+      attribute.array.set(data)
+      attribute.needsUpdate = true
+    }
   } else {
-    // Preview writes must never mutate the committed packet used for rollback.
+    if (position) geometry.dispose()
+    // Keep render data distinct from the packet used for cancellation.
     geometry.setAttribute('position', new BufferAttribute(positions.slice(), 3))
-    geometry.setAttribute('normal', new BufferAttribute(normals, 3))
-    geometry.setAttribute('uv', new BufferAttribute(uv, 2))
-    geometry.setIndex(new BufferAttribute(indices, 1))
+    geometry.setAttribute('normal', new BufferAttribute(normals.slice(), 3))
+    geometry.setAttribute('uv', new BufferAttribute(uv.slice(), 2))
+    geometry.setIndex(new BufferAttribute(indices.slice(), 1))
   }
   geometry.computeBoundingBox()
   geometry.computeBoundingSphere()
@@ -60,5 +71,6 @@ export function faceAt(
 ) {
   const current = topologyOf(geometry)
   if (current?.epoch !== epoch) return undefined
-  return faceRoles[current.triangleToFace[triangle]]
+  const role = current.triangleToFace[triangle]
+  return role >= 16 ? `edge-${role - 16}` : faceRoles[role]
 }

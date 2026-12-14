@@ -13,7 +13,7 @@ function setup() {
     wasmUrl: 'test.wasm',
   })
   const answer = (id: number) =>
-    worker.onmessage({data: {id, protocol: 1, mesh: {id}}})
+    worker.onmessage({data: {id, protocol: 2, mesh: {id}}})
   return {runtime, worker, answer}
 }
 
@@ -50,7 +50,7 @@ test('watchdog rejects queued work, a terminated worker cannot answer for a new 
     await expect(next).rejects.toThrow('timed out')
     expect(worker.terminate).toHaveBeenCalledTimes(1)
     const fresh = runtime.evaluate({}, initialSize)
-    old({data: {protocol: 1, id: 1, mesh: {id: 1}}})
+    old({data: {protocol: 2, id: 1, mesh: {id: 1}}})
     answer(3)
     expect(await fresh).toEqual({id: 3})
     runtime.dispose()
@@ -74,4 +74,18 @@ test('startup failure, cancellation and shutdown settle all callers', async () =
   expect(await first).toBeUndefined()
   runtime.dispose()
   expect(await next).toBeUndefined()
+})
+
+test('crossing diagnostics reject only the invalid request and allow the next job to finish', async () => {
+  const {runtime, worker, answer} = setup()
+  const bad = runtime.evaluate({}, initialSize)
+  const next = runtime.evaluate({}, initialSize)
+  worker.onmessage({
+    data: {id: 1, protocol: 2, invalid: true, crossing: [0, 2]},
+  })
+  await expect(bad).rejects.toMatchObject({crossing: [0, 2]})
+  answer(2)
+  expect(await next).toEqual({id: 2})
+  expect(worker.terminate).not.toHaveBeenCalled()
+  runtime.dispose()
 })

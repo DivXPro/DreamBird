@@ -1,3 +1,4 @@
+import {faceSelection, type FaceSelection} from './selection'
 import {useThree} from '@react-three/fiber'
 import {registerSolid} from './output'
 import React, {useContext, useLayoutEffect, useRef} from 'react'
@@ -9,10 +10,10 @@ import {translate} from '@dreamerbird/studio/i18n'
 import {registerDetailSection} from '../../runtime'
 import {getFirstScreenGate} from '../firstScreenGate'
 import {bindMesh} from './mesh'
-import {bindBox} from './commands'
-import {BoxInspector} from './inspector'
+import {bindSolid} from './commands'
+import {SolidInspector} from './inspector'
 import {initialSize, validSize} from './document'
-import type {Packet} from './kernel'
+import type {Seed} from './commands'
 import type {ModelingRuntime} from './runtime'
 
 export const ModelingContext = React.createContext<ModelingRuntime | undefined>(
@@ -28,19 +29,23 @@ export function useSolidBinding(
   group: Group,
   invalidate: () => void,
   validSource: boolean,
-  seed?: Packet,
+  seed?: Seed,
 ) {
   const scene = useThree((state) => state.scene)
   const runtime = useContext(ModelingContext)
   const initial = useRef(seed)
+  const picker = useRef<FaceSelection | undefined>(undefined)
   useLayoutEffect(() => {
     if (!obj || !runtime) return
     const mesh = group.children[0] as Mesh
     const gate = getFirstScreenGate()
-    const controller = bindBox(
+    const faces = faceSelection(mesh, invalidate)
+    picker.current = faces
+    const controller = bindSolid(
       obj,
       runtime,
       (packet) => {
+        faces.stop()
         bindMesh(mesh, packet)
         mesh.visible = true
         invalidate()
@@ -54,6 +59,7 @@ export function useSolidBinding(
       removeMarker?.()
       removeMarker = undefined
       const status = controller.read().status
+      if (status !== 'ready') faces.stop()
       if (
         status === 'unsupported' ||
         (status === 'failed' && !mesh.geometry.getAttribute('position'))
@@ -87,10 +93,17 @@ export function useSolidBinding(
     const removeCheck = registerSolid(scene, controller.isExact)
     initial.current = undefined
     const unregister = registerDetailSection(obj, {
-      title: () => translate('pg.modeling.box'),
-      Editor: () => <BoxInspector controller={controller} />,
+      title: () =>
+        translate(
+          controller.read().shape.kind === 'profile'
+            ? 'pg.modeling.profile'
+            : 'pg.modeling.box',
+        ),
+      Editor: () => <SolidInspector controller={controller} faces={faces} />,
     })
     return () => {
+      picker.current = undefined
+      faces.stop()
       removeCheck()
       unsubscribe()
       removeMarker?.()
@@ -98,6 +111,7 @@ export function useSolidBinding(
       controller.dispose()
     }
   }, [obj, group, invalidate, runtime, validSource, scene])
+  return picker
 }
 export function disposeSolid(group: Group) {
   const mesh = group.children[0] as Mesh

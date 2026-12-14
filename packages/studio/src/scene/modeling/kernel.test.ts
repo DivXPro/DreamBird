@@ -1,9 +1,11 @@
+import {faceSelection} from './selection'
+import {isEditorOnly} from '../editorOnly'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
-import type { Mesh} from 'three';
-import {BoxGeometry, Triangle, Vector3} from 'three'
+import type {Mesh} from 'three'
+import {BoxGeometry, Triangle, Vector3, Raycaster} from 'three'
 import {bindKernel, faceRoles} from './kernel'
-import {boxDocument, initialSize, supportsBox, validSize} from './document'
+import {boxDocument, initialSize, decode, validSize} from './document'
 import {bindMesh, createSolidGroup, faceAt, topologyOf} from './mesh'
 
 const moduleBytes = readFileSync(join(__dirname, 'kernel.wasm'))
@@ -58,7 +60,7 @@ test('WASM rectangle extrusion matches the wall reference and six oriented seman
   expect(packet.positions[0]).toBe(-2)
 })
 
-test('ABI rejects invalid values independently and releases its fixed slot after growth', () => {
+test('ABI rejects invalid values independently and releases its packet after growth', () => {
   const instance = createKernel()
   const evaluate = bindKernel(instance)
   const {memory, evaluate_box, release} = instance.exports as unknown as {
@@ -67,7 +69,7 @@ test('ABI rejects invalid values independently and releases its fixed slot after
     release: () => void
   }
   for (const width of [-1, 0, 0.00099, NaN, Infinity, 10000.1]) {
-    expect(validSize({...initialSize, width})).toBe(false)
+    expect(validSize({...initialSize, width})).toBeFalsy()
     expect(evaluate_box(width, 1, 1)).toBe(0)
     expect(() => evaluate({...initialSize, width})).toThrow()
   }
@@ -80,7 +82,7 @@ test('ABI rejects invalid values independently and releases its fixed slot after
 })
 
 test('documents fail closed on unknown semantics, fields or modifiers', () => {
-  expect(supportsBox(boxDocument)).toBe(true)
+  expect(decode(boxDocument)?.kind).toBe('box')
   for (const patch of [
     {schema: 2},
     {semantics: 'solid-v2'},
@@ -89,7 +91,140 @@ test('documents fail closed on unknown semantics, fields or modifiers', () => {
     {unit: 'cm'},
   ])
     expect(
-      supportsBox(JSON.stringify({...JSON.parse(boxDocument), ...patch})),
-    ).toBe(false)
-  expect(supportsBox('{')).toBe(false)
+      decode(JSON.stringify({...JSON.parse(boxDocument), ...patch})),
+    ).toBeFalsy()
+  expect(decode('{')).toBeFalsy()
+})
+
+function measure(mesh: Mesh) {
+  const {position} = mesh.geometry.attributes
+  const indices = mesh.geometry.index!
+  const edges = new Map<string, number>()
+  let area = 0,
+    volume = 0
+  for (let i = 0; i < indices.count; i += 3) {
+    const tri = [0, 1, 2].map((j) =>
+      new Vector3().fromBufferAttribute(position, indices.getX(i + j)),
+    )
+    const [a, b, c] = tri
+    const face = new Triangle(a, b, c)
+    expect(face.getArea()).toBeGreaterThan(0)
+    area += face.getArea()
+    volume += a.dot(b.clone().cross(c)) / 6
+    expect(
+      face
+        .getNormal(new Vector3())
+        .dot(
+          new Vector3().fromBufferAttribute(
+            mesh.geometry.attributes.normal,
+            indices.getX(i),
+          ),
+        ),
+    ).toBeCloseTo(1)
+    for (let j = 0; j < 3; j++) {
+      const edge = [tri[j].toArray(), tri[(j + 1) % 3].toArray()].join('/')
+      edges.set(edge, (edges.get(edge) ?? 0) + 1)
+    }
+  }
+  for (const [edge, n] of edges) {
+    expect(n).toBe(1)
+    expect(edges.get(edge.split('/').reverse().join('/'))).toBe(1)
+  }
+  return {area, volume}
+}
+
+test('door and window are watertight and pass rays only inside the cut', () => {
+  const evaluate = bindKernel(createKernel())
+  const mesh = createSolidGroup().children[0] as Mesh
+  const size = {width: 4, height: 3, depth: 0.25}
+  const hit = (x: number, y: number) =>
+    new Raycaster(new Vector3(x, y, 2), new Vector3(0, 0, -1)).intersectObject(
+      mesh,
+    ).length > 0
+  const body = mesh.material
+  for (const width of [1, 1.2, 1, 1.2]) {
+    bindMesh(
+      mesh,
+      evaluate(size, {
+        kind: 'box',
+        opening: {width, height: 2.25, centerX: 0, bottom: 0, enabled: true},
+      }),
+    )
+    const {area, volume} = measure(mesh)
+    expect(area).toBeCloseTo(28.625 - 4.5 * width, 5)
+    expect(volume).toBeCloseTo(3 - 0.5625 * width, 6)
+    expect(hit(0, 1)).toBe(false)
+    expect(hit(0, 2.5)).toBe(true)
+    expect(hit(0.55, 1)).toBe(width === 1)
+  }
+  bindMesh(
+    mesh,
+    evaluate(size, {
+      kind: 'box',
+      opening: {width: 1, height: 1, centerX: 1, bottom: 1, enabled: true},
+    }),
+  )
+  expect(measure(mesh).volume).toBeCloseTo(2.75, 6)
+  expect(hit(1, 1.5)).toBe(false)
+  expect(hit(1, 0.5)).toBe(true)
+  expect(mesh.material).toBe(body)
+  bindMesh(mesh, evaluate(size))
+  expect(hit(1, 1.5)).toBe(true)
+  expect(measure(mesh).volume).toBeCloseTo(3)
+})
+
+test('L profile reverses, edits, rejects crossings and preserves winding', () => {
+  const evaluate = bindKernel(createKernel())
+  const mesh = createSolidGroup().children[0] as Mesh
+  const points = [
+    [0, 0],
+    [2, 0],
+    [2, 1],
+    [1, 1],
+    [1, 2],
+    [0, 2],
+  ].map(([x, z], i) => ({x, z, id: 'p' + i}))
+  for (const ring of [points, [...points].reverse()]) {
+    bindMesh(
+      mesh,
+      evaluate({...initialSize, height: 3}, {kind: 'profile', points: ring}),
+    )
+    expect(measure(mesh).volume).toBeCloseTo(9)
+  }
+  expect(() =>
+    evaluate(initialSize, {
+      kind: 'profile',
+      points: [points[0], points[2], points[1], points[5]],
+    }),
+  ).toThrow()
+})
+
+test('picking a wall patch highlights only the whole front and expires on a rebuild', () => {
+  const evaluate = bindKernel(createKernel())
+  const mesh = createSolidGroup().children[0] as Mesh
+  const size = {width: 4, height: 3, depth: 0.25}
+  const wall = evaluate(size, {
+    kind: 'box',
+    opening: {width: 1, height: 2, centerX: 0, bottom: 0, enabled: true},
+  })
+  bindMesh(mesh, wall)
+  const pick = faceSelection(mesh, jest.fn())
+  pick.toggle()
+  const [hit] = new Raycaster(
+    new Vector3(-1, 1, 2),
+    new Vector3(0, 0, -1),
+  ).intersectObject(mesh)
+  pick.hit(hit, true)
+  pick.hit()
+  expect(pick.read()).toMatchObject({role: 0, pinned: true})
+  const overlay = mesh.children[0] as Mesh
+  expect(overlay.geometry.attributes.position.count).toBe(
+    3 * wall.triangleToFace.filter((role) => role === 0).length,
+  )
+  expect(isEditorOnly(overlay)).toBe(true)
+  bindMesh(mesh, evaluate(size))
+  pick.hit(hit, true)
+  expect(pick.read()).toBeNull()
+  expect(mesh.children).toHaveLength(0)
+  expect(isEditorOnly(overlay)).toBe(false)
 })

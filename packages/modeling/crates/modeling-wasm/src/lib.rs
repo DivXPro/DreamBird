@@ -1,43 +1,122 @@
-//! One synchronous job per worker. Scalar inputs avoid an input allocation.
-//! Never accept an address from JS. Output borrowed until release or next call.
-use modeling_core::{extrude_rectangle, BoxMesh};
+//! ABI 2. The worker reserves input by point count and copies one packed
+//! result before release. No host-provided pointers, no borrowed JS buffers.
+use modeling_core::{
+    extrude_rectangle,
+    solid::{extrude_profile, opening, Mesh, Point, ProfileError, LIMIT},
+};
 use std::cell::RefCell;
 
 thread_local! {
-    static OUTPUT: RefCell<Option<BoxMesh>> = const { RefCell::new(None) };
+    static OUTPUT: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+    static INPUT: RefCell<Vec<Point>> = const { RefCell::new(Vec::new()) };
 }
-
 #[no_mangle]
 pub extern "C" fn abi_version() -> u32 {
-    1
+    2
 }
-
 #[no_mangle]
 pub extern "C" fn packet_bytes() -> usize {
-    std::mem::size_of::<BoxMesh>()
+    OUTPUT.with(|s| s.borrow().len() * 4)
 }
 
-#[no_mangle]
-pub extern "C" fn evaluate_box(width: f64, height: f64, depth: f64) -> *const BoxMesh {
+fn emit(result: Option<Mesh>) -> *const u32 {
     OUTPUT.with(|slot| {
-        let mut output = slot.borrow_mut();
-        *output = extrude_rectangle(width, height, depth);
-        output.as_ref().map_or(std::ptr::null(), std::ptr::from_ref)
+        let mut out = slot.borrow_mut();
+        out.clear();
+        let Some(mesh) = result else {
+            return std::ptr::null();
+        };
+        out.extend([
+            mesh.positions.len() as u32,
+            mesh.faces.len() as u32,
+            mesh.edges.len() as u32,
+        ]);
+        out.extend(
+            mesh.positions
+                .into_iter()
+                .flatten()
+                .chain(mesh.normals.into_iter().flatten())
+                .chain(mesh.uv.into_iter().flatten())
+                .map(f32::to_bits),
+        );
+        out.extend(mesh.indices.into_iter().flatten());
+        out.extend(mesh.faces);
+        out.extend(mesh.edges.into_iter().flatten());
+        out.as_ptr()
     })
 }
-
+#[no_mangle]
+pub extern "C" fn evaluate_box(w: f64, h: f64, d: f64) -> *const u32 {
+    emit(extrude_rectangle(w, h, d).map(Mesh::from))
+}
+#[no_mangle]
+pub extern "C" fn evaluate_opening(
+    w: f64,
+    h: f64,
+    d: f64,
+    width: f64,
+    height: f64,
+    cx: f64,
+    sill: f64,
+) -> *const u32 {
+    emit(opening([w, h, d], [width, height, cx, sill]))
+}
+#[no_mangle]
+pub extern "C" fn reserve_points(n: usize) -> *mut Point {
+    INPUT.with(|slot| {
+        let mut points = slot.borrow_mut();
+        points.clear();
+        if !(3..=LIMIT).contains(&n) {
+            return std::ptr::null_mut();
+        }
+        points.resize(n, [0., 0.]);
+        points.as_mut_ptr()
+    })
+}
+#[no_mangle]
+pub extern "C" fn evaluate_profile(height: f64) -> *const u32 {
+    match INPUT.with(|p| extrude_profile(&p.borrow(), height)) {
+        Ok(mesh) => emit(Some(mesh)),
+        Err(ProfileError::Degenerate) => emit(None),
+        Err(ProfileError::Crossing(a, b)) => {
+            // A null pointer with two diagnostic words identifies intersecting edges.
+            OUTPUT.with(|slot| {
+                let mut out = slot.borrow_mut();
+                out.clear();
+                out.extend([a as u32, b as u32]);
+            });
+            std::ptr::null()
+        }
+    }
+}
+#[no_mangle]
+pub extern "C" fn crossing_edges() -> *const u32 {
+    OUTPUT.with(|slot| {
+        let out = slot.borrow();
+        if out.len() == 2 {
+            out.as_ptr()
+        } else {
+            std::ptr::null()
+        }
+    })
+}
 #[no_mangle]
 pub extern "C" fn release() {
-    OUTPUT.with(|slot| *slot.borrow_mut() = None);
+    INPUT.with(|p| p.borrow_mut().clear());
+    OUTPUT.with(|o| o.borrow_mut().clear());
 }
-
 #[test]
 fn reusable_output_slot() {
-    assert_eq!(packet_bytes(), 1056);
     for _ in 0..100 {
         assert!(!evaluate_box(1., 2., 3.).is_null());
+        assert_eq!(packet_bytes(), 1068);
+        assert!(!evaluate_opening(4., 3., 0.25, 1., 2.25, 0., 0.).is_null());
+        assert!(packet_bytes() > 1068);
         release();
         release();
         assert!(evaluate_box(0., 2., 3.).is_null());
+        assert!(reserve_points(LIMIT + 1).is_null());
+        assert!(evaluate_profile(2.).is_null());
+        assert_eq!(packet_bytes(), 0);
     }
 }

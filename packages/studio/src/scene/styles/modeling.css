@@ -1,0 +1,71 @@
+.cs-sketch {
+  box-sizing: border-box;
+  width: min(660px, 96vw);
+  max-height: 94vh;
+  margin: auto;
+  padding: 18px;
+  border: 1px solid var(--cs-theme-border, #373b3d);
+  border-radius: 12px;
+  box-shadow: 0 18px 72px #0006;
+  background: var(--cs-theme-surface, #181a1d);
+  color: var(--cs-theme-text, #e5e6e7);
+  font:
+    13px/1.5 system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.cs-sketch::backdrop {
+  background: #090c1088;
+}
+.cs-sketch :is(header, footer, .cs-sketch-tools) {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.cs-sketch header {
+  margin-bottom: 12px;
+}
+.cs-sketch strong {
+  font-size: 15px;
+}
+.cs-sketch span {
+  margin-right: auto;
+  color: var(--cs-theme-secondary-text, #b8c2c7);
+}
+.cs-sketch svg {
+  display: block;
+  width: 100%;
+  max-height: 55vh;
+  margin: 12px 0;
+  user-select: none;
+  touch-action: none;
+  cursor: crosshair;
+  border-radius: 6px;
+  background: var(--cs-theme-input-background, #272b2e);
+}
+.cs-sketch svg:focus {
+  outline: 1px solid var(--theatre-accent, #85dfc2);
+}
+.cs-sketch input {
+  width: 74px;
+  padding: 5px;
+}
+.cs-sketch footer {
+  border-top: 1px solid var(--cs-theme-border, #373b3d);
+  padding-top: 14px;
+  margin-top: 14px;
+}
+.cs-sketch button:not(:disabled):hover,
+.cs-sketch button[aria-pressed='true'] {
+  border-color: var(--theatre-accent, #85dfc2);
+}
+.cs-sketch button[data-primary] {
+  background: var(--theatre-accent, #85dfc2);
+  color: #142125;
+  font-weight: 600;
+}
+.cs-sketch [role='alert'] {
+  margin-top: 10px;
+  color: #e89a57;
+}

@@ -158,3 +158,133 @@ test('a future solid is preserved as a read-only placeholder', async ({
   await expect(width(page)).toHaveCount(0)
   expect(await saved(page)).toContain('solid-v2')
 })
+
+function action(page: Page, name: string) {
+  return page.getByRole('button', {name, exact: true})
+}
+async function draw(page: Page, points: number[][]) {
+  const grid = page.locator('.cs-sketch svg')
+  await expect(grid).toBeVisible()
+  for (const [x, z] of points) {
+    const pixel = await grid.evaluate(
+      (svg, [x, z]) => {
+        const p = new DOMPoint(300 + x * 60, 180 + z * 60).matrixTransform(
+          (svg as SVGSVGElement).getScreenCTM()!,
+        )
+        return {x: p.x, y: p.y}
+      },
+      [x, z],
+    )
+    await page.mouse.click(pixel.x, pixel.y)
+  }
+}
+
+test('draw a wall, pick its front, edit the opening, undo, reload and disable it', async ({
+  page,
+}) => {
+  await open(page)
+  await action(page, 'Draw footprint').click()
+  await draw(page, [
+    [-2, 0],
+    [2, 0.25],
+  ])
+  await action(page, 'Extrude').click()
+  await expect(width(page)).toHaveValue('4 m')
+  await action(page, 'Select face').click()
+  const viewport = (await page.locator('.cs-editor canvas').boundingBox())!
+  await page.mouse.click(
+    viewport.x + viewport.width * 0.5,
+    viewport.y + viewport.height * 0.44,
+  )
+  await expect(action(page, 'Select face · +Z')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await action(page, 'Add door').click()
+  const field = page.locator('input[name=cutWidth]')
+  await expect(field).toHaveValue('1 m')
+  await expect(field).toHaveJSProperty('readOnly', false)
+  const before = await saved(page)
+  await field.fill('4')
+  await field.press('Enter')
+  await expect(page.getByRole('alert')).toContainText('Check the dimensions')
+  expect(await saved(page)).toEqual(before)
+  // Focus strips the suffix. Select the resulting number before replacing it.
+  await field.focus()
+  await expect(field).toHaveValue('1')
+  await field.selectText()
+  await page.keyboard.insertText('1.2')
+  await expect(field).toHaveValue('1.2')
+  await field.press('Enter')
+  await expect.poll(() => saved(page)).not.toEqual(before)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect(field).toHaveValue('1 m')
+  await page.evaluate(() => window.takeoverHost.api.history.redo())
+  await expect(field).toHaveValue('1.2 m')
+  await page.evaluate(
+    (state) => sessionStorage.setItem('takeover-modeling', state),
+    await saved(page),
+  )
+  await open(page)
+  await select(page)
+  await expect(field).toHaveValue('1.2 m')
+  const handle = page.locator('circle[data-handle=width]')
+  await handle.scrollIntoViewIfNeeded()
+  const start = (await handle.boundingBox())!
+  const x = start.x + start.width / 2,
+    y = start.y + start.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 18, y, {steps: 5})
+  await page.mouse.up()
+  await expect(field).toHaveValue('2.2 m')
+  await expect(field).toHaveJSProperty('readOnly', false)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect(field).toHaveValue('1.2 m')
+  const toggle = page.getByRole('checkbox', {name: 'Opening'})
+  await toggle.click()
+  await expect(toggle).not.toBeChecked()
+  await action(page, 'Remove').click()
+  await action(page, 'Add window').click()
+  await expect(page.locator('input[name=bottom]')).toHaveValue('0.9 m')
+})
+
+test('reject a crossing without writing history and edit a concave footprint', async ({
+  page,
+}) => {
+  await open(page)
+  const before = await saved(page)
+  await action(page, 'Draw footprint').click()
+  await action(page, 'Polygon').click()
+  await draw(page, [
+    [-2, -1],
+    [0, 1],
+    [0, -1],
+    [-2, 1],
+  ])
+  await action(page, 'Extrude').click()
+  await expect(page.getByRole('alert')).toContainText('Check the dimensions')
+  await expect(page.locator('.cs-sketch [data-crossing]')).toHaveCount(2)
+  expect(await saved(page)).toEqual(before)
+  await action(page, 'Cancel').click()
+  await action(page, 'Draw footprint').click()
+  await action(page, 'Polygon').click()
+  await draw(page, [
+    [-2, -1],
+    [0, -1],
+    [0, 0],
+    [-1, 0],
+    [-1, 1],
+    [-2, 1],
+  ])
+  await action(page, 'Extrude').click()
+  await action(page, 'Edit footprint').click()
+  await expect(page.locator('.cs-sketch circle')).toHaveCount(6)
+  await draw(page, [[-1, -1]])
+  await expect(page.locator('.cs-sketch circle')).toHaveCount(7)
+  await action(page, 'Extrude').click()
+  await expect(page.locator('.cs-sketch')).toHaveCount(0)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await action(page, 'Edit footprint').click()
+  await expect(page.locator('.cs-sketch circle')).toHaveCount(6)
+})
