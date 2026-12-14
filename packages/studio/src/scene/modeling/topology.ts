@@ -1,9 +1,17 @@
 import {Matrix4, Vector3, type Mesh, type Scene} from 'three'
 import {topologyOf} from './mesh'
+import type {Shape} from './document'
+import {InvalidGeometry} from './kernel'
 
 // Scope tool bodies to the mounted scene. Persist a frozen triangle stream,
 // never a pointer to an object that might be animated or deleted later.
-type Body = {mesh: Mesh; key: string; ready: () => boolean}
+type Body = {
+  mesh: Mesh
+  key: string
+  id: string
+  ready: () => boolean
+  shape: () => Shape
+}
 const scenes = new WeakMap<Scene, Map<Mesh, Body>>()
 export function registerBody(scene: Scene, body: Body) {
   let bodies = scenes.get(scene)
@@ -14,20 +22,98 @@ export function registerBody(scene: Scene, body: Body) {
     set.delete(body.mesh)
   }
 }
-export function operands(scene: Scene, mesh: Mesh) {
+export function operands(scene: Scene, mesh: Mesh, includePending = false) {
   return Array.from(scenes.get(scene)?.values() ?? []).filter(
-    (b) => b.mesh !== mesh && b.ready(),
+    (b) => b.mesh !== mesh && (includePending || b.ready()),
   )
 }
-export function snapshot(target: Mesh, tool: Mesh) {
-  if (target === tool || !tool.geometry.index || !topologyOf(tool.geometry))
-    return
+export function hasLinks(shape: Shape) {
+  return !!shape.effects?.some(
+    (e) => e.enabled && e.kind === 'boolean' && e.source,
+  )
+}
+
+// A link never mutates the saved fallback. A cheap transform/epoch stamp
+// avoids copying triangle streams until an input actually changes.
+export function resolveLinks(
+  scene: Scene,
+  target: Mesh,
+  shape: Shape,
+  materialize: boolean,
+) {
+  if (!hasLinks(shape)) return {shape, stamp: '', missing: false}
+  const bodies = Array.from(scenes.get(scene)?.values() ?? [])
+  const byId = new Map(bodies.map((b) => [b.id, b]))
+  const visited = new Set<Mesh>()
+  const active = new Set<Mesh>()
+  function visit(mesh: Mesh, doc: Shape) {
+    if (active.has(mesh)) throw new InvalidGeometry()
+    if (visited.has(mesh)) return
+    active.add(mesh)
+    for (const e of doc.effects ?? []) {
+      if (e.kind !== 'boolean' || !e.enabled || !e.source) continue
+      const source = byId.get(e.source)
+      if (source) visit(source.mesh, source.shape())
+    }
+    active.delete(mesh)
+    visited.add(mesh)
+  }
+  visit(target, shape)
+  let missing = false
+  const stamp: string[] = []
+  const effects = shape.effects!.map((e) => {
+    if (e.kind !== 'boolean' || !e.source || !e.enabled) return e
+    const body = byId.get(e.source)
+    if (!body) {
+      missing = true
+      stamp.push('missing')
+      return e
+    }
+    if (!body.ready()) throw new InvalidGeometry()
+    const matrix = relativeMatrix(target, body.mesh, shape)
+    stamp.push(
+      [
+        body.mesh.uuid,
+        topologyOf(body.mesh.geometry)?.epoch,
+        ...matrix.elements,
+      ].join(),
+    )
+    if (!materialize) return e
+    const triangles = snapshot(target, body.mesh, matrix)
+    if (!triangles) throw new InvalidGeometry()
+    return {...e, triangles}
+  })
+  return {
+    shape: materialize ? {...shape, effects} : shape,
+    stamp: stamp.join('|'),
+    missing,
+  }
+}
+export type ResolveLinks = (
+  shape: Shape,
+  materialize: boolean,
+) => ReturnType<typeof resolveLinks>
+
+function relativeMatrix(target: Mesh, tool: Mesh, shape?: Shape) {
   target.updateWorldMatrix(true, false)
   tool.updateWorldMatrix(true, false)
-  const matrix = new Matrix4()
-    .copy(target.matrixWorld)
-    .invert()
-    .multiply(tool.matrixWorld)
+  const world = target.matrixWorld.clone()
+  if (shape && target.parent) {
+    const {x, y, z} = shape.offset ?? {x: 0, y: 0, z: 0}
+    world
+      .copy(target.parent.matrixWorld)
+      .multiply(new Matrix4().makeTranslation(x, y, z))
+  }
+  return world.invert().multiply(tool.matrixWorld)
+}
+
+export function snapshot(
+  target: Mesh,
+  tool: Mesh,
+  matrix = relativeMatrix(target, tool),
+) {
+  if (target === tool || !tool.geometry.index || !topologyOf(tool.geometry))
+    return
   const det = matrix.determinant()
   if (!Number.isFinite(det) || !det) return
   const index = tool.geometry.index

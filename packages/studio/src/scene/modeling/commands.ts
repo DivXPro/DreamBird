@@ -1,3 +1,4 @@
+import {hasLinks, type ResolveLinks} from './topology'
 import {getStudioSync, type ISheetObject} from '@dreamerbird/core'
 import {getProjectUserEditing} from '../../runtime'
 import {isPropSequenced} from '../agent/propAccess'
@@ -19,6 +20,8 @@ type State = Solid & {
   status: 'loading' | 'ready' | 'unsupported' | 'failed' | 'saving'
   invalid?: boolean
   invalidEffect?: boolean
+  linkError?: boolean
+  missingTool?: boolean
 }
 type Snapshot = {modelingDocument: string; modelingParams: Dimensions}
 function keyOf({modelingDocument, modelingParams}: Snapshot) {
@@ -37,16 +40,22 @@ export function bindSolid(
   settle: () => void,
   validSource: boolean,
   seed?: Seed,
+  resolve?: ResolveLinks,
 ) {
   const target = {}
   const editing = getProjectUserEditing(obj.address.projectId)
   const listeners = new Set<() => void>()
   let state: State = {shape: box, size: initialSize, status: 'loading'}
   let baseline = ''
+  let baselineDocument = ''
   let generation = 0
   let committed: Seed | undefined
   let preview = false
   let closed = false
+  let resolvedStamp = ''
+  let committedMissing = false
+  let running: number | undefined
+  let rejectedStamp: string | undefined
   function publish(next: State) {
     state = next
     listeners.forEach((fn) => fn())
@@ -63,6 +72,7 @@ export function bindSolid(
         status: 'ready',
         invalid,
         invalidEffect,
+        missingTool: committedMissing,
       })
     }
     preview = false
@@ -71,6 +81,10 @@ export function bindSolid(
     const key = keyOf(value)
     if (closed || baseline === key) return
     baseline = key
+    baselineDocument = value.modelingDocument
+    resolvedStamp = ''
+    committedMissing = false
+    rejectedStamp = undefined
     cancel()
     const ticket = ++generation
     runtime.cancel(target)
@@ -151,7 +165,13 @@ export function bindSolid(
     preview = true
     publish({size, shape, status: exact ? 'saving' : 'ready'})
     try {
-      const packet = await runtime.evaluate(target, size, !exact, shape)
+      const links = resolve?.(shape, true)
+      const packet = await runtime.evaluate(
+        target,
+        size,
+        !exact,
+        links?.shape ?? shape,
+      )
       if (ticket !== generation || !packet) return false
       if (
         !allowed() ||
@@ -160,6 +180,14 @@ export function bindSolid(
         (exact && !writable())
       ) {
         cancel()
+        return false
+      }
+      if (
+        exact &&
+        links?.stamp &&
+        resolve?.(shape, false).stamp !== links.stamp
+      ) {
+        cancel(true, true)
         return false
       }
       if (exact) {
@@ -178,9 +206,13 @@ export function bindSolid(
           baseline = previous
           throw error
         }
+        baselineDocument = document
+        committedMissing = !!links?.missing
+        resolvedStamp = links?.stamp ?? ''
+        rejectedStamp = undefined
         committed = {mesh: packet, shape, size}
         preview = false
-        publish({shape, size, status: 'ready'})
+        publish({shape, size, status: 'ready', missingTool: links?.missing})
       }
       apply(packet)
       return true
@@ -203,13 +235,107 @@ export function bindSolid(
       return false
     }
   }
+  // Derived geometry is a cache. Updating it must never create history or
+  // overwrite the source snapshot in the document (including read-only views).
+  function available() {
+    if (
+      closed ||
+      state.status !== 'ready' ||
+      preview ||
+      running === generation ||
+      state.linkError
+    )
+      return false
+    // This is called for each linked cutter on every frame. Compare fields
+    // directly to avoid serializing a potentially large triangle stream.
+    const value = obj.value
+    return (
+      value.modelingDocument === baselineDocument &&
+      dimensions.every((k) => value.modelingParams?.[k] === state.size[k])
+    )
+  }
+  function isExact() {
+    if (!available()) return false
+    if (!resolve || !hasLinks(state.shape)) return true
+    try {
+      return resolve(state.shape, false).stamp === resolvedStamp
+    } catch {
+      return false
+    }
+  }
+  function syncLinks() {
+    if (
+      !resolve ||
+      closed ||
+      preview ||
+      running === generation ||
+      !hasLinks(state.shape) ||
+      (state.status !== 'ready' && state.status !== 'failed')
+    )
+      return
+    const {shape, size} = state
+    let stamp: string
+    try {
+      stamp = resolve(shape, false).stamp
+    } catch {
+      if (!state.linkError) publish({...state, linkError: true})
+      return
+    }
+    if (stamp === resolvedStamp && state.status === 'ready') {
+      rejectedStamp = undefined
+      if (state.linkError) publish({...state, linkError: false})
+      return
+    }
+    if (stamp === rejectedStamp) {
+      if (!state.linkError) publish({...state, linkError: true})
+      return
+    }
+    const ticket = ++generation
+    running = ticket
+    const fail = () => {
+      if (closed || ticket !== generation) return
+      running = undefined
+      rejectedStamp = stamp
+      publish({...state, linkError: true})
+    }
+    try {
+      const current = resolve(shape, true)
+      void runtime
+        .evaluate(target, size, true, current.shape)
+        .then((packet) => {
+          if (ticket !== generation || closed || !packet) return
+          running = undefined
+          if (resolve(shape, false).stamp !== stamp) {
+            syncLinks()
+            return
+          }
+          committedMissing = current.missing
+          resolvedStamp = stamp
+          rejectedStamp = undefined
+          committed = {shape, size, mesh: packet}
+          apply(packet)
+          publish({
+            shape,
+            size,
+            status: 'ready',
+            missingTool: current.missing,
+            invalid: state.invalid,
+            invalidEffect: state.invalidEffect,
+          })
+        })
+        .catch(fail)
+    } catch {
+      fail()
+    }
+  }
   const stop = editing.onCancel(() => cancel())
   rebuild(obj.value)
   const unsubscribe = obj.onValuesChange(rebuild)
   return {
     projectId: obj.address.projectId,
-    isExact: () =>
-      state.status === 'ready' && !preview && keyOf(obj.value) === baseline,
+    isExact,
+    available,
+    syncLinks,
     editable: !!runtime.config.enabled,
     subscribe: (fn: () => void) => {
       listeners.add(fn)

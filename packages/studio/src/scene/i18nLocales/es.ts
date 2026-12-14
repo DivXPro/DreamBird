@@ -111,6 +111,19 @@ export const camera = {
   'pg.props.animation': 'Animación',
   'pg.modeling.edgeOn':
     'El plano está de canto. Cambia el desplazamiento o gira la vista antes de dibujar.',
+  'pg.modeling.multi': 'Mayús + clic para alternar la selección',
+  'pg.modeling.inset': 'Margen',
+  'pg.modeling.raise': 'Fondo',
+  'pg.modeling.faceDetail': 'Insertar / Extruir',
+  'pg.modeling.edgeWidth': 'Ancho',
+  'pg.modeling.edgeBevel': 'Biselar arista',
+  'pg.modeling.live': 'Vincular herramienta',
+  'pg.modeling.liveHint':
+    'Sigue la forma y transformación de la herramienta. Se conserva la copia inicial.',
+  'pg.modeling.freeze': 'Fijar geometría actual',
+  'pg.modeling.missingTool': 'Falta la herramienta. Se usa la copia guardada.',
+  'pg.modeling.linkError':
+    'Resultado no disponible. Comprueba la herramienta, resultados vacíos o ciclos.',
   'pg.modeling.vertex': 'Elegir vértice',
   'pg.modeling.edge': 'Elegir arista',
   'pg.modeling.translate': 'Mover selección',

@@ -1,5 +1,6 @@
 //! Flat triangle streams at the ABI boundary. Weld UV/normal seams before
 //! building half-edges. All final checks run at render (f32) precision.
+mod features;
 use crate::solid::Mesh;
 use golf_boolmesh::{prelude::*, Vec3};
 use std::collections::BTreeSet;
@@ -99,6 +100,8 @@ fn render(m: Manifold) -> Option<Mesh> {
 pub fn modify(a: &mut [V], b: &mut [V], op: u32) -> Option<Mesh> {
     let m = manifold(a)?;
     let mut result = match op {
+        5 => return features::face(&m, b),
+        6 => return features::chamfer(&m, b),
         0..=2 => {
             let tool = manifold(b)?;
             let kind = [OpType::Add, OpType::Subtract, OpType::Intersect]
@@ -213,5 +216,23 @@ mod tests {
         assert_eq!(r.edges.len(), 13);
         assert!(modify(&mut cube(0.), &mut [anchors[0], [0., 0.1, 0.]], 3).is_some());
         assert!(modify(&mut cube(0.), &mut [anchors[0], [1., 0., 0.]], 3).is_none());
+    }
+
+    #[test]
+    fn inset_extrude_and_chamfer() {
+        let mut front = [[0., 0., 0.], [1., 0., 0.], [0.1, 0., 0.]];
+        let inset = modify(&mut cube(0.), &mut front, 5).unwrap();
+        assert_eq!(inset.edges.len(), 16);
+        assert_eq!(inset.faces.iter().collect::<BTreeSet<_>>().len(), 7);
+        front[2] = [0.1, 0.3, 0.];
+        let raised = modify(&mut cube(0.), &mut front, 5).unwrap();
+        assert!(raised.positions.iter().any(|v| v[2] == 0.8));
+        front[2] = [0.51, 0., 0.];
+        assert!(modify(&mut cube(0.), &mut front, 5).is_none());
+        let mut edge = [[-0.5, 0., 0.5], [0.5, 0., 0.5], [0.1, 0., 0.]];
+        let clipped = modify(&mut cube(0.), &mut edge, 6).unwrap();
+        assert!(clipped.positions.iter().all(|p| p[2] - p[1] <= 0.40001));
+        edge[2][0] = 1.;
+        assert!(modify(&mut cube(0.), &mut edge, 6).is_none());
     }
 }

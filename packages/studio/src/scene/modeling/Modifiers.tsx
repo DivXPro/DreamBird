@@ -8,6 +8,7 @@ import {
   modifierStack,
   modifyStack,
   maxEffects,
+  validLength,
   type BooleanOp,
   type Shape,
   type Dimensions,
@@ -51,11 +52,95 @@ export function TopologyEdit({
 }) {
   const t = useT()
   const [delta, setDelta] = useState(['0', '0', '0'])
-  if (!picking?.pinned || !picking.anchors) return null
+  const [depth, setDepth] = useState('0.2')
+  const [inset, setInset] = useState('0')
+  const [width, setWidth] = useState('0.05')
+  if (!picking) return null
+  const hint = (
+    <div style={{...row, opacity: 0.8}}>
+      {t('pg.modeling.multi')} · {picking.count ?? 0}
+    </div>
+  )
+  if (!picking.pinned || !picking.anchors) return hint
   const anchors = picking.anchors
   const disabled = readOnly || (shape.effects?.length ?? 0) >= maxEffects
+  const single = picking.count === 1
+  const measure = (
+    label: string,
+    value: string,
+    update: (v: string) => void,
+  ) => (
+    <label style={{...row, flex: 1, minWidth: 0, padding: 0}}>
+      {t('pg.modeling.' + label)}
+      <input
+        style={field}
+        type="number"
+        min="0"
+        step="0.01"
+        value={value}
+        disabled={disabled}
+        onChange={(e) => update(e.target.value)}
+        name={label}
+      />
+      m
+    </label>
+  )
   return (
     <>
+      {hint}
+      {single && picking.mode === 'face' && (
+        <>
+          <div style={row}>
+            {measure('inset', inset, setInset)}
+            {measure('raise', depth, setDepth)}
+          </div>
+          <div style={row}>
+            <Button
+              type="button"
+              disabled={
+                disabled ||
+                ![inset, depth].every(
+                  (v) =>
+                    v.trim() && (Number(v) === 0 || validLength(Number(v))),
+                ) ||
+                Number(inset) + Number(depth) === 0
+              }
+              onClick={() =>
+                void apply(
+                  appendEffect(shape, {
+                    kind: 'faceDetail',
+                    ...referenceSelection(shape, size, anchors),
+                    inset: Number(inset),
+                    depth: Number(depth),
+                  }),
+                )
+              }
+            >
+              {t('pg.modeling.faceDetail')}
+            </Button>
+          </div>
+        </>
+      )}
+      {single && picking.mode === 'edge' && (
+        <div style={row}>
+          {measure('edgeWidth', width, setWidth)}
+          <Button
+            type="button"
+            disabled={disabled || !validLength(Number(width))}
+            onClick={() =>
+              void apply(
+                appendEffect(shape, {
+                  kind: 'edgeBevel',
+                  ...referenceSelection(shape, size, anchors),
+                  width: Number(width),
+                }),
+              )
+            }
+          >
+            {t('pg.modeling.edgeBevel')}
+          </Button>
+        </div>
+      )}
       <div style={row}>
         {['X', 'Y', 'Z'].map((axis, i) => (
           <label key={axis} style={{...row, flex: 1, minWidth: 0, padding: 0}}>
@@ -95,7 +180,7 @@ export function TopologyEdit({
         >
           {t('pg.modeling.translate')}
         </Button>
-        {picking.mode === 'edge' && (
+        {single && picking.mode === 'edge' && (
           <Button
             type="button"
             disabled={disabled}
@@ -118,6 +203,7 @@ export function TopologyEdit({
 
 export function Modifiers({shape, viewport, readOnly, apply}: Props) {
   const t = useT()
+  const [linked, setLinked] = useState(false)
   const [operation, setOperation] = useState<BooleanOp>('difference')
   const [source, setSource] = useState('')
   const [tools, setTools] = useState(viewport.operands)
@@ -134,7 +220,12 @@ export function Modifiers({shape, viewport, readOnly, apply}: Props) {
     const triangles = tool && snapshot(viewport.mesh, tool.mesh)
     void run(
       triangles
-        ? appendEffect(shape, {kind: 'boolean', operation, triangles})
+        ? appendEffect(shape, {
+            kind: 'boolean',
+            operation,
+            triangles,
+            ...(linked ? {source: tool?.id} : {}),
+          })
         : undefined,
     )
   }
@@ -193,8 +284,17 @@ export function Modifiers({shape, viewport, readOnly, apply}: Props) {
             {t('pg.modeling.apply')}
           </Button>
         </div>
+        <label style={row}>
+          <input
+            type="checkbox"
+            checked={linked}
+            disabled={readOnly}
+            onChange={(e) => setLinked(e.target.checked)}
+          />
+          {t('pg.modeling.live')}
+        </label>
         <div style={{...row, opacity: 0.75, lineHeight: 1.4}}>
-          {t('pg.modeling.snapshot')}
+          {t(linked ? 'pg.modeling.liveHint' : 'pg.modeling.snapshot')}
         </div>
       </details>
       {stack.length > 0 && (
@@ -214,7 +314,7 @@ export function Modifiers({shape, viewport, readOnly, apply}: Props) {
                         ? m.operation
                         : m.kind === 'move'
                           ? 'translate'
-                          : 'split'),
+                          : m.kind),
               ) + (m.kind === 'chamfer' ? '' : ' #' + m.id.replace(/^\D+/, ''))
             const group = (v: typeof m) =>
               v.kind === 'rectOpening' || v.kind === 'chamfer'
@@ -246,6 +346,43 @@ export function Modifiers({shape, viewport, readOnly, apply}: Props) {
                   />
                   {label}
                 </label>
+                {m.kind === 'boolean' && m.source && (
+                  <button
+                    type="button"
+                    style={{...field, flex: '0 0 auto', width: 'auto'}}
+                    disabled={readOnly}
+                    title={t('pg.modeling.freeze')}
+                    aria-label={t('pg.modeling.freeze')}
+                    onClick={() => {
+                      const body = viewport
+                        .operands(true)
+                        .find((b) => b.id === m.source)
+                      const triangles = body
+                        ? body.ready() && snapshot(viewport.mesh, body.mesh)
+                        : m.triangles
+                      if (!triangles) {
+                        setError(true)
+                        return
+                      }
+                      void run({
+                        ...shape,
+                        effects: shape.effects?.map((e) =>
+                          e === m
+                            ? {
+                                kind: 'boolean',
+                                operation: m.operation,
+                                id: m.id,
+                                enabled: m.enabled,
+                                triangles,
+                              }
+                            : e,
+                        ),
+                      })
+                    }}
+                  >
+                    ↗
+                  </button>
+                )}
                 {([-1, 1] as const).map((d) => (
                   <button
                     type="button"

@@ -109,6 +109,20 @@ export const camera = {
   'pg.props.animation': 'アニメーション',
   'pg.modeling.edgeOn':
     '平面が真横を向いています。オフセットを変更するか、視点を回転してから描画してください。',
+  'pg.modeling.multi': 'Shift＋クリックで選択を切り替え',
+  'pg.modeling.inset': '差し込み',
+  'pg.modeling.raise': '深さ',
+  'pg.modeling.faceDetail': '差し込みと押し出し',
+  'pg.modeling.edgeWidth': '幅',
+  'pg.modeling.edgeBevel': '辺の面取り',
+  'pg.modeling.live': 'ツールをリンク',
+  'pg.modeling.liveHint':
+    'ツールの形状と変換に追従します。復元用に初期形状を保存します。',
+  'pg.modeling.freeze': '現在のツール形状を固定',
+  'pg.modeling.missingTool':
+    'ツールが見つからないため、保存した形状を使用します。',
+  'pg.modeling.linkError':
+    'リンク結果が無効です。ツール、空の結果、循環参照を確認してください。',
   'pg.modeling.vertex': '頂点を選択',
   'pg.modeling.edge': '辺を選択',
   'pg.modeling.translate': '選択範囲を移動',

@@ -4,13 +4,47 @@ import {cpus} from 'node:os'
 import {createHash} from 'node:crypto'
 import {performance} from 'node:perf_hooks'
 import {bindKernel} from '../src/scene/modeling/kernel'
-import {maxOpenings, type Opening} from '../src/scene/modeling/document'
+import {
+  appendEffect,
+  box,
+  initialSize,
+  maxOpenings,
+  type Opening,
+  type Shape,
+  type Dimensions,
+} from '../src/scene/modeling/document'
 
 const file = readFileSync('packages/studio/src/scene/modeling/kernel.wasm')
 const binary = new Uint8Array(file.buffer, file.byteOffset, file.byteLength)
 const solve = bindKernel(
   new WebAssembly.Instance(new WebAssembly.Module(binary)),
 )
+function measure(size: Dimensions, input: (i: number) => Shape) {
+  const rounds = []
+  for (let round = 1; round <= 3; round++) {
+    const samples: number[] = []
+    let triangles = 0
+    for (let i = -10; i < 100; i++) {
+      const shape = input(i)
+      const start = performance.now()
+      const mesh = solve(size, shape)
+      const ms = performance.now() - start
+      if (i >= 0) samples.push(ms)
+      triangles = mesh.indices.length / 3
+    }
+    const sorted = [...samples].sort((a, b) => a - b)
+    rounds.push({
+      round,
+      triangles,
+      p50: sorted[49],
+      p95: sorted[94],
+      max: sorted[99],
+      samples,
+    })
+  }
+  return rounds
+}
+
 const results = []
 for (const count of [1, 8, maxOpenings]) {
   // All sill and lintel heights differ, stressing the cap grid.
@@ -23,28 +57,45 @@ for (const count of [1, 8, maxOpenings]) {
     bottom: 0.2 + i * 0.01,
   }))
   const size = {width: count * 1.25 + 1, height: 3, depth: 0.25}
-  for (let round = 1; round <= 3; round++) {
-    const samples: number[] = []
-    let triangles = 0
-    for (let i = -10; i < 100; i++) {
-      openings[0].width = 1 + i * 0.001
-      const start = performance.now()
-      const mesh = solve(size, {kind: 'box', openings})
-      const ms = performance.now() - start
-      if (i >= 0) samples.push(ms)
-      triangles = mesh.indices.length / 3
-    }
-    const sorted = [...samples].sort((a, b) => a - b)
-    results.push({
-      count,
-      round,
-      triangles,
-      p50: sorted[49],
-      p95: sorted[94],
-      max: sorted[99],
-      samples,
-    })
-  }
+  const rounds = measure(size, (i) => {
+    openings[0].width = 1 + i * 0.001
+    return {kind: 'box', openings}
+  })
+  results.push(...rounds.map((r) => ({count, ...r})))
+}
+
+// Vary the cutter transform outside the timed region, just as Studio does
+// before the worker receives its local triangle stream.
+const cutter = solve({width: 0.3, height: 0.6, depth: 2})
+const positions = Array.from(cutter.indices).flatMap((index) =>
+  Array.from(cutter.positions.subarray(index * 3, index * 3 + 3)),
+)
+const front = [-0.5, 0, 0.5, 0.5, 0, 0.5, 0.5, 1, 0.5, -0.5, 1, 0.5]
+const operations = {
+  faceDetail: measure(initialSize, (i) =>
+    appendEffect(box, {
+      kind: 'faceDetail',
+      anchors: front,
+      inset: 0.1 + i * 0.001,
+      depth: 0.2,
+    }),
+  ),
+  edgeBevel: measure(initialSize, (i) =>
+    appendEffect(box, {
+      kind: 'edgeBevel',
+      anchors: front.slice(0, 6),
+      width: 0.1 + i * 0.001,
+    }),
+  ),
+  difference: measure(initialSize, (i) =>
+    appendEffect(box, {
+      kind: 'boolean',
+      operation: 'difference',
+      triangles: positions.map((n, j) =>
+        Math.fround(n + [i * 0.001, 0.2, 0][j % 3]),
+      ),
+    }),
+  ),
 }
 console.log(
   JSON.stringify({
@@ -53,5 +104,6 @@ console.log(
     sha256: createHash('sha256').update(binary).digest('hex'),
     unit: 'ms',
     results,
+    operations,
   }),
 )

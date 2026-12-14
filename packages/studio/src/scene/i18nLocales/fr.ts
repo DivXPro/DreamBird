@@ -116,6 +116,20 @@ export const camera = {
   'pg.props.animation': 'Animation',
   'pg.modeling.edgeOn':
     'Le plan est vu de profil. Décalez-le ou tournez la vue avant de dessiner.',
+  'pg.modeling.multi': 'Maj + clic pour modifier la sélection',
+  'pg.modeling.inset': 'Retrait',
+  'pg.modeling.raise': 'Profondeur',
+  'pg.modeling.faceDetail': 'Insérer / Extruder',
+  'pg.modeling.edgeWidth': 'Largeur',
+  'pg.modeling.edgeBevel': 'Chanfreiner l’arête',
+  'pg.modeling.live': 'Lier l’outil',
+  'pg.modeling.liveHint':
+    'Suit la forme et les transformations de l’outil. La copie initiale est conservée.',
+  'pg.modeling.freeze': 'Figer la géométrie actuelle',
+  'pg.modeling.missingTool':
+    'Outil absent. Utilisation de la copie enregistrée.',
+  'pg.modeling.linkError':
+    'Résultat indisponible. Vérifiez l’outil, les résultats vides et les liens circulaires.',
   'pg.modeling.vertex': 'Choisir un sommet',
   'pg.modeling.edge': 'Choisir une arête',
   'pg.modeling.translate': 'Déplacer la sélection',

@@ -583,3 +583,121 @@ test('combine two native solids and undo a snapshot boolean', async ({
   await page.evaluate(() => window.takeoverHost.api.history.undo())
   await expect(op).toHaveCount(0)
 })
+
+test('multi-pick two corners, bevel a crease and extrude a flat inset', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  await action(page, 'Draw footprint').click()
+  await draw(page, [
+    [-2, 0],
+    [2, 0.25],
+  ])
+  await action(page, 'Extrude').click()
+  await expect(width(page)).toHaveValue('4 m')
+  const op = page.locator('[data-modifier=op1] input')
+  const undo = async () => {
+    await page.evaluate(() => window.takeoverHost.api.history.undo())
+    await expect(op).toHaveCount(0)
+    await expect(action(page, 'Select face')).toBeEnabled()
+  }
+  await action(page, 'Select vertex').click()
+  await page.mouse.click(520, 230)
+  await page.keyboard.down('Shift')
+  await page.mouse.click(920, 230)
+  await page.keyboard.up('Shift')
+  await expect(
+    page.getByText(/Shift-click to toggle selection · 2/),
+  ).toBeVisible()
+  await page.getByLabel('ΔY').fill('0.2')
+  await action(page, 'Move selection').click()
+  await expect(op).toBeEnabled()
+  await undo()
+  await action(page, 'Select edge').click()
+  await page.mouse.click(720, 215)
+  await action(page, 'Bevel edge').click()
+  await expect(op).toBeEnabled()
+  await undo()
+  await action(page, 'Select face').click()
+  await page.mouse.click(720, 395)
+  await page.locator('input[name=inset]').fill('0.25')
+  await page.locator('input[name=raise]').fill('0')
+  await action(page, 'Inset / Extrude').click()
+  await expect(op).toBeEnabled()
+  await action(page, 'Select face').click()
+  await page.mouse.click(720, 395)
+  await page.locator('input[name=inset]').fill('0')
+  await page.locator('input[name=raise]').fill('0.3')
+  await action(page, 'Inset / Extrude').click()
+  await expect(page.locator('[data-modifier=op2] input')).toBeEnabled()
+  const state = await saved(page)
+  await page.evaluate(
+    (data) => sessionStorage.setItem('takeover-modeling', data),
+    state,
+  )
+  await open(page)
+  await select(page)
+  await expect(page.locator('[data-modifier=op2] input')).toBeEnabled()
+})
+test('linked boolean refreshes on tool movement and restores after undo without a second transaction', async ({
+  page,
+}) => {
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  await add(page).click()
+  await page.locator('summary').filter({hasText: 'Boolean'}).click()
+  const tools = page.getByRole('combobox', {name: 'Tool solid'})
+  await expect(tools.locator('option')).toHaveCount(2)
+  await tools.selectOption({index: 1})
+  await page.getByRole('checkbox', {name: 'Link tool'}).check()
+  await action(page, 'Apply').click()
+  const freeze = action(page, 'Freeze current tool geometry')
+  await expect(freeze).toBeEnabled()
+  const before = await saved(page)
+  const entries = JSON.parse(
+    JSON.parse(before).sheetsById.Scene.staticOverrides.byObject.Placements
+      .list,
+  )
+  await page.evaluate(
+    (data) => sessionStorage.setItem('takeover-modeling', data),
+    before,
+  )
+  await open(page)
+  const target = page.locator('[data-header]').filter({
+    has: page.getByText(entries[1].key, {exact: true}),
+  })
+  await target.click()
+  await expect(freeze).toBeEnabled()
+  await page.evaluate(() =>
+    window.takeoverHost.api.objects.delete({objectId: 'model:Parametric box'}),
+  )
+  const missing = page.getByText('Tool missing. Using the saved snapshot.')
+  await expect(missing).toBeVisible()
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect(
+    page
+      .locator('[data-header]')
+      .filter({has: page.getByText(box, {exact: true})}),
+  ).toHaveCount(1)
+  await expect(freeze).toBeEnabled()
+  await expect(missing).toHaveCount(0)
+  await page.evaluate(
+    (position) =>
+      window.takeoverHost.api.objects.update({
+        objectId: 'model:Parametric box',
+        props: {position},
+      }),
+    entries[1].position,
+  )
+  await expect(page.getByRole('alert')).toContainText(
+    'Linked result unavailable',
+  )
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(freeze).toBeEnabled()
+  await freeze.click()
+  await expect(freeze).toHaveCount(0)
+  await expect(page.locator('[data-modifier=op1] input')).toBeEnabled()
+})

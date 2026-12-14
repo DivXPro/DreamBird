@@ -32,10 +32,8 @@ export function SolidInspector({
   faces: FaceSelection
 }) {
   const t = useT()
-  const {size, shape, status, invalid, invalidEffect} = useSyncExternalStore(
-    controller.subscribe,
-    controller.read,
-  )
+  const {size, shape, status, invalid, invalidEffect, missingTool, linkError} =
+    useSyncExternalStore(controller.subscribe, controller.read)
   const picking = useSyncExternalStore(faces.subscribe, faces.read)
   const role = picking?.role
   const faceLabel =
@@ -164,7 +162,12 @@ export function SolidInspector({
   const cannotAdd =
     readOnly ||
     cuts.length >= maxOpenings ||
-    !!(picking?.pinned && role !== undefined && role > 1)
+    !!(
+      picking?.pinned &&
+      (picking.mode !== 'face' ||
+        picking.count !== 1 ||
+        (role !== undefined && role > 1))
+    )
   const actions: React.CSSProperties = {
     display: 'flex',
     gap: 5,
@@ -205,6 +208,7 @@ export function SolidInspector({
         </DetailPanelButton>
         {picking?.mode === 'face' &&
           picking.pinned &&
+          picking.count === 1 &&
           role !== undefined &&
           role < bevelStart &&
           picking.point &&
@@ -424,6 +428,16 @@ export function SolidInspector({
           close={() => setDraft(undefined)}
           submit={(solid) => controller.change(solid, true, draft.revision)}
         />
+      )}
+      {missingTool && !linkError && (
+        <div role="status" style={{padding: 8}}>
+          {t('pg.modeling.missingTool')}
+        </div>
+      )}
+      {linkError && !invalid && (
+        <div role="alert" style={{padding: 8}}>
+          {t('pg.modeling.linkError')}
+        </div>
       )}
       {invalid && (
         <div role="alert" style={{padding: 8}}>

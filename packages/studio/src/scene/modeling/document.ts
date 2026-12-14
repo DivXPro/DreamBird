@@ -16,8 +16,21 @@ export type BooleanOp = (typeof booleanOps)[number]
 type Switch = {id: string; enabled: boolean}
 export type Effect = Switch &
   (
-    | {kind: 'boolean'; operation: BooleanOp; triangles: number[]}
+    | {
+        kind: 'boolean'
+        operation: BooleanOp
+        triangles: number[]
+        source?: string
+      }
     | {kind: 'move'; anchors: number[]; refs?: string[]; delta: number[]}
+    | {
+        kind: 'faceDetail'
+        anchors: number[]
+        refs?: string[]
+        inset: number
+        depth: number
+      }
+    | {kind: 'edgeBevel'; anchors: number[]; refs?: string[]; width: number}
     | {kind: 'split'; anchors: number[]; refs?: string[]}
   )
 export type Shape = {
@@ -97,13 +110,8 @@ export function modifyStack(
   return {...shape, effects: change(shape.effects ?? [])}
 }
 export const maxEffects = 32
-export function appendEffect(
-  shape: Shape,
-  effect:
-    | Omit<Extract<Effect, {kind: 'boolean'}>, keyof Switch>
-    | Omit<Extract<Effect, {kind: 'move'}>, keyof Switch>
-    | Omit<Extract<Effect, {kind: 'split'}>, keyof Switch>,
-): Shape {
+type NewEffect<T = Effect> = T extends Switch ? Omit<T, keyof Switch> : never
+export function appendEffect(shape: Shape, effect: NewEffect): Shape {
   const effects = shape.effects ?? []
   let n = 1
   while (effects.some((e) => e.id === 'op' + n)) n++
@@ -139,7 +147,32 @@ function validEffect(effect: Effect) {
     keys--
   }
   switch (effect.kind) {
+    case 'faceDetail':
+      return (
+        keys === 6 &&
+        coords(effect.anchors) &&
+        effect.anchors.length >= 9 &&
+        (effect.inset === 0 || validLength(effect.inset)) &&
+        (effect.depth === 0 || validLength(effect.depth)) &&
+        effect.inset + effect.depth > 0
+      )
+    case 'edgeBevel':
+      return (
+        keys === 5 &&
+        coords(effect.anchors) &&
+        effect.anchors.length === 6 &&
+        validLength(effect.width)
+      )
     case 'boolean':
+      if (effect.source !== undefined) {
+        if (
+          typeof effect.source !== 'string' ||
+          !effect.source.trim() ||
+          effect.source.length > 512
+        )
+          return false
+        keys--
+      }
       return (
         keys === 5 &&
         booleanOps.includes(effect.operation) &&
@@ -311,7 +344,7 @@ export function decode(document: string): Shape | undefined {
     const data = JSON.parse(document)
     if (!Array.isArray(data.modifiers)) return
     const first = data.modifiers.findIndex((m: Effect) =>
-      ['boolean', 'move', 'split'].includes(m.kind),
+      ['boolean', 'move', 'split', 'faceDetail', 'edgeBevel'].includes(m.kind),
     )
     const effects: Effect[] = first < 0 ? [] : data.modifiers.slice(first)
     if (

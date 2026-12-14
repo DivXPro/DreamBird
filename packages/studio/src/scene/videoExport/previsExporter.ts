@@ -148,6 +148,9 @@ async function seekFrame(
   // useFrame,但 frameloop 已切到 never,不会和编辑器自动帧互相覆盖。
   context.advance(advanceTimestampMs)
   await Promise.resolve()
+  // A linked cutter can move during advance. Do not capture the prior solid.
+  if (hasIncompleteSolid(context.scene))
+    throw new AgentApiError('INVALID_STATE', translate('pg.modeling.notReady'))
 }
 
 function makeCombinedSignal(external?: AbortSignal): {

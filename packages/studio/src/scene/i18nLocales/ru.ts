@@ -109,6 +109,20 @@ export const camera = {
   'pg.props.animation': 'Анимация',
   'pg.modeling.edgeOn':
     'Плоскость видна с ребра. Измените смещение или поверните вид перед рисованием.',
+  'pg.modeling.multi': 'Shift + щелчок меняет выделение',
+  'pg.modeling.inset': 'Отступ',
+  'pg.modeling.raise': 'Глубина',
+  'pg.modeling.faceDetail': 'Вставка и выдавливание',
+  'pg.modeling.edgeWidth': 'Ширина',
+  'pg.modeling.edgeBevel': 'Снять фаску',
+  'pg.modeling.live': 'Связать инструмент',
+  'pg.modeling.liveHint':
+    'Следует форме и преобразованиям инструмента. Начальная копия сохраняется.',
+  'pg.modeling.freeze': 'Зафиксировать геометрию инструмента',
+  'pg.modeling.missingTool':
+    'Инструмент отсутствует. Используется сохранённая копия.',
+  'pg.modeling.linkError':
+    'Результат недоступен. Проверьте инструмент, пустые результаты и циклические ссылки.',
   'pg.modeling.vertex': 'Выбрать вершину',
   'pg.modeling.edge': 'Выбрать ребро',
   'pg.modeling.translate': 'Переместить выделение',

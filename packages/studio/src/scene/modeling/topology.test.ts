@@ -1,7 +1,7 @@
 import {referenceSelection} from './references'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {Matrix4, Mesh, Vector3} from 'three'
+import {Matrix4, Mesh, Vector3, Raycaster, Scene} from 'three'
 import {bindKernel, InvalidGeometry, patchStart, type Packet} from './kernel'
 import {
   appendEffect,
@@ -14,7 +14,7 @@ import {
   profile,
 } from './document'
 import {bindMesh} from './mesh'
-import {anchorsAt, snapshot} from './topology'
+import {anchorsAt, snapshot, registerBody, resolveLinks} from './topology'
 import {snapTargets, snapGeometry} from './snap'
 import {faceSelection} from './selection'
 
@@ -267,4 +267,159 @@ test('CSG preserves the expected wall volume with both opening and chamfer stage
       }
     }
   }
+})
+
+test('a flat inset retains its boundary for a later localized extrusion', () => {
+  const m = cube(),
+    hit = new Vector3(0, 0.5, 0.5)
+  const anchors = anchorsAt(m, 0, hit, 'face')!
+  const first = appendEffect(box, {
+    kind: 'faceDetail',
+    inset: 0.1,
+    depth: 0,
+    ...referenceSelection(box, initialSize, anchors),
+  })
+  const flat = solve(initialSize, decode(encode(first))!)
+  expect(volume(flat)).toBeCloseTo(1)
+  expect(new Set(flat.triangleToFace).size).toBe(7)
+  bindMesh(m, flat)
+  const centre = new Raycaster(
+    new Vector3(0, 0.5, 2),
+    new Vector3(0, 0, -1),
+  ).intersectObject(m)[0]
+  const role = flat.triangleToFace[centre.faceIndex!]
+  const inner = anchorsAt(m, role, hit, 'face')!
+  expect(inner.length).toBe(12)
+  const extruded = appendEffect(first, {
+    kind: 'faceDetail',
+    inset: 0,
+    depth: 0.3,
+    anchors: inner,
+  })
+  expect(volume(solve(initialSize, decode(encode(extruded))!))).toBeCloseTo(
+    1 + 0.8 * 0.8 * 0.3,
+  )
+  const rimHit = new Raycaster(
+    new Vector3(0.46, 0.5, 2),
+    new Vector3(0, 0, -1),
+  ).intersectObject(m)[0]
+  const rim = anchorsAt(
+    m,
+    flat.triangleToFace[rimHit.faceIndex!],
+    rimHit.point,
+    'face',
+  )!
+  expect(rim.length).toBe(24)
+  const border = appendEffect(first, {
+    kind: 'faceDetail',
+    inset: 0,
+    depth: 0.3,
+    anchors: rim,
+  })
+  expect(volume(solve(initialSize, border))).toBeCloseTo(1 + 0.36 * 0.3)
+  const together = appendEffect(box, {
+    kind: 'faceDetail',
+    inset: 0.1,
+    depth: 0.3,
+    anchors,
+  })
+  expect(volume(solve(initialSize, together))).toBeCloseTo(1 + 0.8 * 0.8 * 0.3)
+  expect(() =>
+    solve(
+      initialSize,
+      appendEffect(box, {kind: 'faceDetail', inset: 0.6, depth: 0, anchors}),
+    ),
+  ).toThrow(InvalidGeometry)
+})
+
+test('single-edge bevel uses setback along both adjacent faces and refuses oversized cuts', () => {
+  const mesh = cube()
+  for (const role of [0, 1, 2, 3, 4, 5]) {
+    const anchors = anchorsAt(mesh, role, new Vector3(0.3, 0.6, 0.4), 'edge')!
+    const shape = appendEffect(box, {kind: 'edgeBevel', anchors, width: 0.15})
+    const packet = solve(initialSize, decode(encode(shape))!)
+    expect(volume(packet)).toBeCloseTo(1 - (0.15 * 0.15) / 2, 5)
+    expect(new Set(packet.triangleToFace).size).toBe(7)
+    expect(() =>
+      solve(
+        initialSize,
+        appendEffect(box, {kind: 'edgeBevel', anchors, width: 1}),
+      ),
+    ).toThrow(InvalidGeometry)
+  }
+})
+
+test('multi-selection deduplicates shared corners, toggles a face off and clears stale picks', () => {
+  const m = cube()
+  const select = faceSelection(m, () => {})
+  select.toggle('face')
+  const pick = (index: number) =>
+    select.hit(
+      {object: m, faceIndex: index, point: new Vector3(0, 1, 0.5), distance: 1},
+      true,
+      true,
+    )
+  pick(0)
+  pick(8)
+  expect(select.read()?.count).toBe(2)
+  expect(select.read()?.anchors?.length).toBe(18)
+  pick(1)
+  expect(select.read()?.count).toBe(1)
+  bindMesh(m, solve(initialSize))
+  pick(0)
+  expect(select.read()).toBeNull()
+  expect(m.children).toHaveLength(0)
+})
+
+test('linked tools use current geometry, avoid cycles and never bind a reused name', () => {
+  const scene = new Scene(),
+    target = cube(),
+    tool = cube()
+  scene.add(target, tool)
+  tool.position.x = 0.5
+  const live = appendEffect(box, {
+    kind: 'boolean',
+    operation: 'difference',
+    source: 'tool',
+    triangles: snapshot(target, tool)!,
+  })
+  const doc = encode(live)
+  const toolDoc = appendEffect(box, {
+    kind: 'boolean',
+    operation: 'difference',
+    source: 'target',
+    triangles: snapshot(tool, target)!,
+  })
+  const body = {
+    key: 'B',
+    id: 'tool',
+    mesh: tool,
+    ready: () => true,
+    shape: () => box,
+  }
+  registerBody(scene, {
+    key: 'A',
+    id: 'target',
+    mesh: target,
+    ready: () => true,
+    shape: () => live,
+  })
+  const detach = registerBody(scene, body)
+  const current = () => resolveLinks(scene, target, decode(doc)!, true)
+  const stamp = current().stamp
+  expect(volume(solve(initialSize, current().shape))).toBeCloseTo(0.5)
+  tool.position.x = 0.75
+  expect(current().stamp).not.toBe(stamp)
+  expect(volume(solve(initialSize, current().shape))).toBeCloseTo(0.75)
+  bindMesh(tool, solve({...initialSize, width: 1.5}))
+  tool.position.x = 0.75
+  expect(volume(solve(initialSize, current().shape))).toBeCloseTo(0.5)
+  expect(encode(live)).toBe(doc)
+  detach()
+  const next = registerBody(scene, {...body, id: 'new-tool'})
+  expect(current().missing).toBe(true)
+  expect(current().shape).toEqual(live)
+  next()
+  registerBody(scene, {...body, shape: () => toolDoc})
+  expect(current).toThrow(InvalidGeometry)
 })

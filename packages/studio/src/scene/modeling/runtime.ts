@@ -92,14 +92,14 @@ export class ModelingRuntime {
             data?.id !== this.active.id
           )
             return
-          if (data.protocol === 5 && data.invalid) {
+          if (data.protocol === 6 && data.invalid) {
             clearTimeout(this.timer)
             this.active.reject(new InvalidGeometry(data.crossing))
             this.active = undefined
             this.pump()
             return
           }
-          if (data.protocol !== 5 || !data.mesh) {
+          if (data.protocol !== 6 || !data.mesh) {
             this.dispose(new Error(data.error || 'Invalid modeling reply'))
             return
           }
@@ -121,7 +121,7 @@ export class ModelingRuntime {
       )
       this.worker.postMessage({
         id: job.id,
-        protocol: 5,
+        protocol: 6,
         shape: job.shape,
         url,
         size: job.size,

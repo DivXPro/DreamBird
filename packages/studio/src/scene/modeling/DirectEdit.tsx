@@ -14,7 +14,7 @@ import {fits, type Solid} from './document'
 import {moveOpening, pushFace, type Handle, type FacePick} from './operations'
 
 export type Viewport = {
-  operands: () => ReturnType<typeof operands>
+  operands: (includePending?: boolean) => ReturnType<typeof operands>
   canvas: HTMLCanvasElement
   mesh: Mesh
   camera: () => Camera

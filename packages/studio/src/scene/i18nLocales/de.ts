@@ -115,6 +115,20 @@ export const camera = {
   'pg.props.animation': 'Animation',
   'pg.modeling.edgeOn':
     'Die Ebene ist nur als Kante sichtbar. Ändere den Versatz oder drehe vor dem Zeichnen die Ansicht.',
+  'pg.modeling.multi': 'Umschalt + Klick ändert die Auswahl',
+  'pg.modeling.inset': 'Versatz',
+  'pg.modeling.raise': 'Tiefe',
+  'pg.modeling.faceDetail': 'Einrücken / Extrudieren',
+  'pg.modeling.edgeWidth': 'Breite',
+  'pg.modeling.edgeBevel': 'Kante fasen',
+  'pg.modeling.live': 'Werkzeug verknüpfen',
+  'pg.modeling.liveHint':
+    'Folgt Form und Transformation des Werkzeugs. Die erste Kopie dient als Reserve.',
+  'pg.modeling.freeze': 'Aktuelle Werkzeugform einfrieren',
+  'pg.modeling.missingTool':
+    'Werkzeug fehlt. Gespeicherte Kopie wird verwendet.',
+  'pg.modeling.linkError':
+    'Ergebnis fehlt. Werkzeug, leere Ergebnisse und zyklische Verweise prüfen.',
   'pg.modeling.vertex': 'Punkt wählen',
   'pg.modeling.edge': 'Kante wählen',
   'pg.modeling.translate': 'Auswahl bewegen',

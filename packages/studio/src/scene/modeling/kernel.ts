@@ -94,14 +94,64 @@ function solve(
     ? api.evaluate_bevel(w, h, d, shape.bevel)
     : api.evaluate_wall(w, h, d)
 }
+// A flat rim and its inner face share vertices. Match a complete patch,
+// then pass only its triangles to the half-edge operator.
+function faceTriangles(packet: Packet, anchors: number[]) {
+  const target = new Set<string>()
+  for (let i = 0; i < anchors.length; i += 3)
+    target.add(anchors.slice(i, i + 3).join())
+  if (target.size * 3 !== anchors.length) throw new InvalidGeometry()
+  const patches = new Map<number, Set<string>>()
+  packet.triangleToFace.forEach((role, i) => {
+    let patch = patches.get(role)
+    if (!patch) patches.set(role, (patch = new Set()))
+    for (let j = 0; j < 3; j++) {
+      const v = packet.indices[i * 3 + j] * 3
+      patch.add(packet.positions.subarray(v, v + 3).join())
+    }
+  })
+  const matches = Array.from(patches).filter(
+    ([, points]) =>
+      points.size === target.size &&
+      Array.from(points).every((p) => target.has(p)),
+  )
+  if (matches.length !== 1) throw new InvalidGeometry()
+  const triangles: number[] = []
+  packet.triangleToFace.forEach((role, i) => {
+    if (role === matches[0][0]) triangles.push(i, 0, 0)
+  })
+  return triangles
+}
 function applyEffect(api: Exports, packet: Packet, effect: Effect) {
   const n = packet.indices.length
-  const tool =
-    effect.kind === 'boolean'
-      ? effect.triangles
-      : effect.kind === 'move'
-        ? [...effect.anchors, ...effect.delta]
-        : effect.anchors
+  let op: number, tool: number[]
+  switch (effect.kind) {
+    case 'boolean':
+      op = booleanOps.indexOf(effect.operation)
+      tool = effect.triangles
+      break
+    case 'move':
+      op = 3
+      tool = [...effect.anchors, ...effect.delta]
+      break
+    case 'split':
+      op = 4
+      tool = effect.anchors
+      break
+    case 'faceDetail':
+      op = 5
+      tool = [
+        ...faceTriangles(packet, effect.anchors),
+        effect.inset,
+        effect.depth,
+        0,
+      ]
+      break
+    case 'edgeBevel':
+      op = 6
+      tool = [...effect.anchors, effect.width, 0, 0]
+      break
+  }
   const count = 3 * n + tool.length
   if (n > 16384 * 3 || count % 3) throw new InvalidGeometry()
   const start = api.reserve_stream(count / 3) >>> 0
@@ -112,17 +162,11 @@ function applyEffect(api: Exports, packet: Packet, effect: Effect) {
     for (let k = 0; k < 3; k++) view[i * 3 + k] = packet.positions[3 * v + k]
   })
   view.set(tool, n * 3)
-  const op =
-    effect.kind === 'boolean'
-      ? booleanOps.indexOf(effect.operation)
-      : effect.kind === 'move'
-        ? 3
-        : 4
   return api.modify(op, n) >>> 0
 }
 export function bindKernel(instance: WebAssembly.Instance) {
   const api = instance.exports as unknown as Exports
-  if (api.abi_version() !== 5) throw new Error('Unsupported modeling ABI')
+  if (api.abi_version() !== 6) throw new Error('Unsupported modeling ABI')
   return (size: Dimensions, shape: Shape = box): Packet => {
     if (!validSize(size)) throw new InvalidGeometry()
     const read = (ptr: number, modified: boolean): Packet => {

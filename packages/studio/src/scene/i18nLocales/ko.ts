@@ -109,6 +109,19 @@ export const camera = {
   'pg.props.animation': '애니메이션',
   'pg.modeling.edgeOn':
     '평면이 옆으로 보입니다. 오프셋을 조절하거나 시점을 회전한 후 그리세요.',
+  'pg.modeling.multi': 'Shift를 누른 채 클릭하여 선택 전환',
+  'pg.modeling.inset': '오프셋',
+  'pg.modeling.raise': '깊이',
+  'pg.modeling.faceDetail': '면 삽입 및 돌출',
+  'pg.modeling.edgeWidth': '너비',
+  'pg.modeling.edgeBevel': '모서리 깎기',
+  'pg.modeling.live': '도구 연결',
+  'pg.modeling.liveHint':
+    '도구의 형상과 변환을 따릅니다. 복구용 초기 복사본을 보관합니다.',
+  'pg.modeling.freeze': '현재 도구 형상 고정',
+  'pg.modeling.missingTool': '도구가 없어 저장한 복사본을 사용합니다.',
+  'pg.modeling.linkError':
+    '결과가 없습니다. 도구, 빈 결과 및 순환 참조를 확인하세요.',
   'pg.modeling.vertex': '꼭짓점 선택',
   'pg.modeling.edge': '모서리 선택',
   'pg.modeling.translate': '선택 영역 이동',

@@ -27,6 +27,7 @@ import React, {
   useSyncExternalStore,
 } from 'react'
 import {
+  MathUtils,
   AnimationMixer,
   Box3,
   BoxGeometry,
@@ -171,7 +172,7 @@ export type PlacementEntry = {
   /** 库来源条目的 id;存在时优先从资产库加载 GLB */
   libraryEntryId?: string
   primitive?: PrimitiveKind
-  procedural?: {schema: number}
+  procedural?: {schema: number; uid?: string}
   loadAttempt?: number
   position: {x: number; y: number; z: number}
 }
@@ -930,7 +931,7 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
         ),
         {
           position,
-          procedural: {schema: 1},
+          procedural: {schema: 1, uid: MathUtils.generateUUID()},
           solid: {...seed, rotation: origin?.rotation, canCommit},
           selectOnPersist: true,
         },
@@ -1664,6 +1665,7 @@ function PlacedModelCore({
     invalidate,
     validSource,
     'solid' in entry ? entry.solid : undefined,
+    entry.procedural?.uid,
   )
   useModelMaterials({instance, sheetObject, slots: materialSlots, invalidate})
   const strips = useAnimationStrips(
@@ -1689,7 +1691,8 @@ function PlacedModelCore({
     event.stopPropagation()
     const studio = getStudioSync()
     if (studio && objRef.current) {
-      if (!editing.readOnly) solidPicker.current?.hit(event, true)
+      if (!editing.readOnly)
+        solidPicker.current?.hit(event, true, event.shiftKey)
       studio.setSelection([objRef.current])
     }
   }
@@ -2424,6 +2427,11 @@ export function deletePlacement(sheet: ISheet, key: string) {
       // 业务 key 跨适配层按不透明字符串传递,此处回到 core 的名义类型
       objectKey: key as ObjectAddressKey,
     })
+    // Keep outline membership in the same undo step as the solid and its links.
+    const {projectId, sheetId, sheetInstanceId} = sheet.address
+    stateEditors.studio.historic.projects.stateByProjectId.outline.removeObjectFromAllCollections(
+      {projectId, sheetId, sheetInstanceId, objectKey: key},
+    )
     set(registry.props.list, JSON.stringify(list))
   })
 }

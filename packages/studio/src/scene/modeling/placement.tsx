@@ -1,6 +1,6 @@
-import {registerBody, operands} from './topology'
+import {registerBody, operands, resolveLinks, hasLinks} from './topology'
 import {faceSelection, type FaceSelection} from './selection'
-import {useThree} from '@react-three/fiber'
+import {useThree, useFrame} from '@react-three/fiber'
 import {registerSolid} from './output'
 import React, {useContext, useLayoutEffect, useRef} from 'react'
 import {types as t, type ISheetObject} from '@dreamerbird/core'
@@ -31,11 +31,18 @@ export function useSolidBinding(
   invalidate: () => void,
   validSource: boolean,
   seed?: Seed,
+  uid?: string,
 ) {
   const scene = useThree((state) => state.scene)
   const get = useThree((state) => state.get)
   const runtime = useContext(ModelingContext)
   const initial = useRef(seed)
+  const sync = useRef<(() => void) | undefined>(undefined)
+  useFrame(() => {
+    const refresh = sync.current
+    // Placement transforms run in other frame callbacks.
+    if (refresh) queueMicrotask(refresh)
+  })
   const picker = useRef<FaceSelection | undefined>(undefined)
   useLayoutEffect(() => {
     if (!obj || !runtime) return
@@ -55,12 +62,16 @@ export function useSolidBinding(
       () => gate.settle(obj.address.objectKey),
       validSource,
       initial.current,
+      (shape, materialize) => resolveLinks(scene, mesh, shape, materialize),
     )
     let removeMarker: (() => void) | undefined
     const updateMarker = () => {
       removeMarker?.()
       removeMarker = undefined
       const status = controller.read().status
+      sync.current = hasLinks(controller.read().shape)
+        ? controller.syncLinks
+        : undefined
       if (status !== 'ready') faces.stop()
       if (
         status === 'unsupported' ||
@@ -97,10 +108,13 @@ export function useSolidBinding(
     const removeBody = registerBody(scene, {
       mesh,
       key: obj.address.objectKey,
-      ready: controller.isExact,
+      ready: controller.available,
+      shape: () => controller.read().shape,
+      id: JSON.stringify([obj.address.objectKey, uid ?? '']),
     })
     const viewport = {
-      operands: () => operands(scene, mesh),
+      operands: (includePending?: boolean) =>
+        operands(scene, mesh, includePending),
       canvas: get().gl.domElement,
       mesh,
       camera: () => get().camera,
@@ -121,6 +135,7 @@ export function useSolidBinding(
       ),
     })
     return () => {
+      sync.current = undefined
       picker.current = undefined
       faces.stop()
       removeBody()
@@ -130,7 +145,7 @@ export function useSolidBinding(
       unregister()
       controller.dispose()
     }
-  }, [obj, group, invalidate, runtime, validSource, scene, get])
+  }, [obj, group, invalidate, runtime, validSource, scene, get, uid])
   return picker
 }
 export function disposeSolid(group: Group) {

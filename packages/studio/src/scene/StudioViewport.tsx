@@ -1338,6 +1338,8 @@ export function StudioViewport({
       setCameraMenu((m) => (m?.cameraKey === key ? null : m))
       setAnchorMenu((m) => (m?.key === key ? null : m))
       setObjectMenu((m) => (m?.key === key ? null : m))
+      // deletePlacement already removed model membership in its transaction.
+      if (kind === 'model') return
       const {projectId, sheetId, sheetInstanceId} = sheet.address
       pruneObjectFromOutlineCollections(
         projectId,

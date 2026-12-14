@@ -3,7 +3,7 @@ import {
   BufferGeometry,
   Float32BufferAttribute,
   Mesh,
-  Line,
+  LineSegments,
   LineBasicMaterial,
   Points,
   PointsMaterial,
@@ -19,6 +19,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
   let state: {
     mode: Mode
     anchors?: number[]
+    count?: number
     epoch: number
     role?: number
     pinned: boolean
@@ -26,6 +27,13 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     normal?: [number, number, number]
     localX?: number
   } | null = null
+  type Item = {
+    role: number
+    anchors: number[]
+    point: [number, number, number]
+    normal?: [number, number, number]
+  }
+  const items = new Map<string, Item>()
   let clear: (() => void) | undefined
   const subscribers = new Set<() => void>()
   function set(next: typeof state) {
@@ -33,11 +41,12 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     subscribers.forEach((notify) => notify())
   }
   function stop() {
+    items.clear()
     clear?.()
     clear = undefined
     if (state) set(null)
   }
-  function hit(event?: Intersection, pin = false) {
+  function hit(event?: Intersection, pin = false, additive = false) {
     if (!state || (!pin && state.pinned)) return
     const geometry = mesh.geometry,
       topology = topologyOf(geometry)
@@ -59,7 +68,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
       local && role !== undefined && (pin || mode !== 'face')
         ? anchorsAt(mesh, role, local, mode)
         : undefined
-    const localX = point?.[0]
+
     if (
       state.role === role &&
       state.pinned === pin &&
@@ -69,24 +78,61 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
       return
     clear?.()
     clear = undefined
+    if (pin) {
+      if (!additive) items.clear()
+      if (anchors && point && role !== undefined) {
+        const key =
+          mode === 'face'
+            ? String(role)
+            : mode === 'vertex'
+              ? anchors.join()
+              : [anchors.slice(0, 3).join(), anchors.slice(3).join()]
+                  .sort()
+                  .join('|')
+        if (additive && items.has(key)) items.delete(key)
+        else
+          items.set(key, {
+            role,
+            anchors,
+            point,
+            normal: event?.face?.normal.toArray(),
+          })
+      }
+    }
+    const selected = Array.from(items.values())
+    const active = selected.at(-1)
+    const vertices = new Map<string, number[]>()
+    for (const item of selected) {
+      for (let i = 0; i < item.anchors.length; i += 3) {
+        const v = item.anchors.slice(i, i + 3)
+        vertices.set(v.join(), v)
+      }
+    }
     set({
       epoch: state.epoch,
       mode,
-      anchors,
-      role,
-      localX,
-      point,
-      normal: event?.face?.normal.toArray(),
-      pinned: pin && role !== undefined,
+      pinned: !!active,
+      count: selected.length,
+      anchors: active
+        ? Array.from(vertices.values()).flat()
+        : pin
+          ? undefined
+          : anchors,
+      role: pin ? active?.role : role,
+      point: active?.point,
+      normal: active?.normal,
+      localX: active?.point[0],
     })
     const index = geometry.index
-    if (role === undefined || !index) return
-    if (mode !== 'face' && !anchors) return
+    if (!index || (pin && !active) || (!pin && role === undefined)) return
+    const roles = new Set(pin ? selected.map((s) => s.role) : [role])
+    const coords = pin ? selected.flatMap((s) => s.anchors) : anchors
+    if (mode !== 'face' && !coords) return
     const positions: number[] = []
     const attribute = geometry.getAttribute('position')
     if (mode === 'face')
       topology.triangleToFace.forEach((id, i) => {
-        if (id !== role) return
+        if (!roles.has(id)) return
         for (let j = 0; j < 3; j++) {
           const v = index.getX(i * 3 + j)
           positions.push(
@@ -98,7 +144,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
       })
     const overlay = new BufferGeometry().setAttribute(
       'position',
-      new Float32BufferAttribute(mode === 'face' ? positions : anchors!, 3),
+      new Float32BufferAttribute(mode === 'face' ? positions : coords!, 3),
     )
     const color = pin ? 0xffb85f : 0x56e4ca
     const highlight =
@@ -115,7 +161,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
             }),
           )
         : mode === 'edge'
-          ? new Line(
+          ? new LineSegments(
               overlay,
               new LineBasicMaterial({
                 color,
