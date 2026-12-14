@@ -11,7 +11,6 @@ const require = createRequire(import.meta.url)
 
 const env: Env = {
   THEATRE_VERSION: require('../package.json').version,
-  BUILT_FOR_PLAYGROUND: 'false',
   BACKEND_URL: `https://app.theatrejs.com`,
 }
 

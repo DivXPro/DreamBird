@@ -36,3 +36,110 @@ body[data-theme='light'] {
     sans-serif;
   color-scheme: var(--studio-host-color-scheme, dark);
 }
+
+.pg-project i {
+  position: absolute;
+  right: 2px;
+  bottom: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--cs-theme-accent, #a8dcc8);
+  box-shadow: 0 0 0 2px var(--cs-theme-surface, #181a1d);
+}
+.pg-project [data-save='saving'] {
+  background: #f1be72;
+}
+.pg-project [data-save='error'] {
+  background: #f77a7a;
+}
+.pg-panel {
+  position: fixed;
+  z-index: 1900;
+  width: min(300px, calc(100vw - 16px));
+  box-sizing: border-box;
+  max-height: calc(100dvh - 84px);
+  overflow: auto;
+  padding: 6px;
+  border-radius: var(--cs-theme-radius, 10px);
+  font: 13px/1.45 var(--cs-theme-font-family, system-ui, sans-serif);
+  color: var(--cs-theme-secondary-text, #d7dbdc);
+  background: var(--cs-theme-surface, #181a1d);
+  border: 1px solid var(--cs-theme-border, #303334);
+  box-shadow: 0 12px 34px #0004;
+  font-variant-numeric: tabular-nums;
+}
+.pg-panel header {
+  padding: 8px 10px 12px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--cs-theme-border, #303334);
+}
+.pg-panel header span {
+  display: block;
+  font-size: 11px;
+  margin-top: 3px;
+  color: var(--cs-theme-accent, #a8dcc8);
+}
+.pg-panel [role='alert'],
+.pg-panel [data-save='error'] {
+  color: var(--theatre-ui-danger, #ff8484);
+  overflow-wrap: anywhere;
+}
+.pg-panel button,
+.pg-panel summary {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+}
+.pg-panel button {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+}
+.pg-panel button:hover,
+.pg-panel summary:hover {
+  background: var(--cs-theme-hover-background, #25292a);
+}
+.pg-panel kbd,
+.pg-panel small {
+  font: inherit;
+  font-size: 11px;
+  opacity: 0.72;
+}
+.pg-panel small,
+.pg-panel [role='alert'] {
+  display: block;
+  padding: 4px 10px 8px;
+}
+.pg-panel details {
+  border-top: 1px solid var(--cs-theme-border, #303334);
+  padding-top: 4px;
+}
+
+/* The Playground adds project actions to Studio's output tray. Leave the top
+   row clear for the expanded mesh and pose tools on laptop-sized screens. */
+@media (min-width: 1201px) and (max-width: 1660px) {
+  body:has(.pg-project) .cs-toolbar-position {
+    inset-inline: var(--theatre-studio-panel-inset);
+  }
+
+  body:has(.pg-project) :is(.cs-editor, [data-studio-workspace]) {
+    --theatre-studio-panel-top: calc(
+      var(--theatre-studio-top, 0px) + var(--theatre-studio-panel-inset) +
+        var(--theatre-studio-tool-size) + 2 *
+        var(--theatre-studio-tool-tray-padding) + 10px
+    );
+  }
+}
+
+@media (max-width: 1040px) {
+  .cs-editor .cs-toolbar-bar:has(.pg-project):not(:has(.cs-export-menu)) {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+}

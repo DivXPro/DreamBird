@@ -38,7 +38,7 @@ const packagesToBuild = [
 ]
 
 /**
- * Publishable workspace name -> directory relative to the monorepo root.
+ * Maps each publishable workspace to its directory under the monorepo root.
  * `packagesToBuild` holds workspace _names_, which cannot be used as
  * filesystem/git paths.
  */
@@ -520,9 +520,17 @@ prog
 
 {
   const allDevCommands = [
-    `pnpm --filter playground run serve`,
-    `pnpm --filter @dreamerbird/app run cli dev all`,
-    `pnpm --filter @dreamerbird/sync-server run cli dev all`,
+    ['pnpm', 'playground'],
+    ['pnpm', '--filter', '@dreamerbird/app', 'run', 'cli', 'dev', 'all'],
+    [
+      'pnpm',
+      '--filter',
+      '@dreamerbird/sync-server',
+      'run',
+      'cli',
+      'dev',
+      'all',
+    ],
   ]
 
   prog
@@ -552,7 +560,7 @@ prog
       await $`tmux new-session -d -A -s ${session}`
 
       for (const cmd of allDevCommands) {
-        await $`tmux send-keys -t ${session} ${cmd} C-m`
+        await $`tmux send-keys -t ${session} ${cmd.join(' ')} C-m`
         await $`tmux split-window -t ${session}`
       }
 

@@ -335,7 +335,10 @@ test.describe('agent http bridge e2e', () => {
         }),
       )
       .toBeLessThan(0.01)
-    await page.getByText('Shot Camera', {exact: true}).first().click()
+    await page
+      .locator('.cs-studio-outline')
+      .getByText(camera.objectId.slice('camera:'.length), {exact: true})
+      .click()
     await expect(page.getByText('摄像机', {exact: true})).toBeVisible()
     await expect(page.getByText('约束', {exact: true})).toBeVisible()
     await expect(page.getByRole('textbox', {name: '视野'})).toHaveCount(0)

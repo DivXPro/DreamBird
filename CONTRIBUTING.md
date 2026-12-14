@@ -4,84 +4,38 @@
 
 ### Setting up the environment
 
-Make sure you have [`node 14+`](https://nodejs.org/) installed:
+Use Node.js 18 or newer and pnpm 10 (see `packageManager` in the root
+`package.json`). Clone the repository and install dependencies:
 
 ```sh
-$ node -v
-> v14.0.0
+pnpm install
 ```
-
-and [`yarn 1.22+`](https://classic.yarnpkg.com/en/):
-
-```sh
-$ yarn -v
-> 1.22.10
-```
-
-Then clone the repo:
-
-```sh
-# for SSH:
-$ git clone git@github.com:<github-username>/theatre.git
-# for HTTPS:
-$ git clone https://github.com/<github-username>/theatre.git
-
-$ cd theatre
-```
-
-And fetch the dependencies with yarn:
-
-```sh
-$ yarn
-$ yarn postinstall
-```
-
-- Notes about Yarn:
-  - This project uses [yarn workspaces](https://yarnpkg.com/features/workspaces)
-    so `npm install` will not work.
-  - This repo uses Yarn v2. You don't have to install yarn v2 globally. If you
-    do have yarn 1.22.10+ on your machine, yarn will automatically switch to v2
-    when you `cd` into theatre. Read more about Yarn v2
-    [here](https://yarnpkg.com/).
 
 ### Hacking with `playground`
 
-The quickest way to start tweaking things is to run the `playground` package.
-
-```sh
-$ cd ./packages/playground
-$ yarn serve
-$ yarn cli build
-# or, shortcut:
-$ cd root
-$ yarn playground
-```
-
-The playground is a bunch of ready-made projects that you can run to experiment
-with Theatre.js. It also contains the project's end-to-end tests.
-
-Read more at
-[`./packages/playground/README.md`](./packages/playground/README.md).
+Run `pnpm playground` from the repository root and open
+[http://localhost:8082](http://localhost:8082). This starts the Studio demo in
+`examples/studio-demo`. See the [Playground guide](docs/guides/playground.md)
+for controls and storage options.
 
 ### Hacking with `examples/`
 
-Other than `playground`, the [`examples/`](./examples) folder contains a few
+Alongside the Studio demo, the [`examples/`](./examples) folder contains a few
 small projects that use Theatre.js with [parcel](https://parceljs.org),
 [Create react app](create-react-app.dev), and other build tools. This means that
-unlike `playground`, you have to build all the packages before running the
-examples.
+some examples require building packages before running them.
 
 You can do that by running the `build` command at the root of the repo:
 
 ```sh
-$ yarn cli build
+$ pnpm cli build
 ```
 
 Then build any of the examples:
 
 ```
 $ cd examples/dom-cra
-$ yarn start
+$ pnpm start
 ```
 
 ### Running unit/integration tests
@@ -92,16 +46,19 @@ have the `.test.ts` or `.test.tsx` extension.
 You can run the tests at the root of the repo:
 
 ```sh
-$ yarn test
+$ pnpm test
 
 # or run them in watch mode:
-$ yarn test --watch
+$ pnpm test --watch
 ```
 
 ### Running end-to-end tests
 
-End-to-end tests are hosted in the playground package. More details
-[there](./packages/playground/README.md).
+Install Chromium with `pnpm --filter studio-demo exec playwright install chromium`.
+Run `pnpm test:e2e` for the Studio scene. Run `pnpm test:browser` for the
+[isolated browser tests](devEnv/browser-tests) covering extensions, storage,
+properties, R3F and sync. Playwright starts and stops the fixture server on
+port 5200 for those tests.
 
 ### Type checking
 
@@ -111,10 +68,10 @@ to get diagnostics and intellisense if your editor supports typescript.
 You can also run a typecheck of the whole repo from the root:
 
 ```sh
-$ yarn typecheck
+$ pnpm typecheck
 
 # or in watch mode:
-$ yarn typecheck --watch
+$ pnpm typecheck --watch
 ```
 
 - If you're using VSCode, we have a ["Typescript watch"](./.vscode/tasks.json)
@@ -131,7 +88,7 @@ setup for linting. If your editor supports ESLint, you should get diagnostics as
 you code. You can also run the lint command from the root of the repo:
 
 ```sh
-$ yarn lint:all
+$ pnpm lint:all
 ```
 
 Some lint rules have
@@ -139,7 +96,7 @@ Some lint rules have
 so you can run:
 
 ```sh
-$ yarn lint:all --fix
+$ pnpm lint:all --fix
 ```
 
 ### Publishing to npm
@@ -149,9 +106,9 @@ same version number. In order to publish to npm, you can run the `release`
 script from the root of the repo:
 
 ```sh
-$ yarn cli release x.y.z # npm publish version x.y.z
-$ yarn cli release x.y.z-dev.w # npm publish version x.y.z-dev.w and tag it as "dev"
-$ yarn cli release x.y.z-rc.w # npm publish version x.y.z-rc.w and tag it as "rc"
+$ pnpm cli release x.y.z # npm publish version x.y.z
+$ pnpm cli release x.y.z-dev.w # npm publish version x.y.z-dev.w and tag it as "dev"
+$ pnpm cli release x.y.z-rc.w # npm publish version x.y.z-rc.w and tag it as "rc"
 ```
 
 ## Project structure
@@ -168,8 +125,8 @@ The [monorepo](https://en.wikipedia.org/wiki/Monorepo) consists of:
   [`./packages/react`](./packages/react).
 - `@dreamerbird/r3f` – The react-three-fiber extension at
   [`./packages/r3f`](./packages/r3f).
-- `playground` – The playground explained [above](#hacking-with-playground),
-  located at [`./packages/playground`](./packages/playground)
+- `studio-demo` – The [Playground](#hacking-with-playground), located at
+  [`./examples/studio-demo`](./examples/studio-demo).
 - `examples/` \* A bunch of [examples](#hacking-with-examples) at
   [./examples](./examples).
 
@@ -181,29 +138,29 @@ dev-related files, like bundle configuration, lint setup, etc.
 These commands are available at the root workspace:
 
 ```sh
-# Run the playground. It's a shortcut for `cd ./playground; yarn run serve`
-$ yarn playground
+# Run the Studio playground
+$ pnpm playground
 
 # Run all the tests.
-$ yarn test
+$ pnpm test
 
 # Run tests in watch mode.
-$ yarn test --watch
+$ pnpm test --watch
 
 # Typecheck all the packages
-$ yarn typecheck
+$ pnpm typecheck
 
 # Typecheck all the packages in watch mode
-$ yarn typecheck --watch
+$ pnpm typecheck --watch
 
 # Run eslint on the repo
-$ yarn lint:all
+$ pnpm lint:all
 
 # Run eslint and auto fix
-$ yarn lint:all --fix
+$ pnpm lint:all --fix
 
 # Build all the packages
-$ yarn cli build
+$ pnpm cli build
 
 ```
 

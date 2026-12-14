@@ -1,0 +1,24 @@
+{
+  "name": "studio-browser-tests",
+  "private": true,
+  "scripts": {
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@dreamerbird/core": "workspace:*",
+    "@dreamerbird/r3f": "workspace:*",
+    "@dreamerbird/studio": "workspace:*",
+    "@playwright/test": "^1.36.2",
+    "@react-three/drei": "^10.7.8",
+    "@react-three/fiber": "^9.7.0",
+    "@types/node": "^15.6.2",
+    "@types/react": "^19.2.18",
+    "@types/react-dom": "^19.2.5",
+    "@vitejs/plugin-react-swc": "^3.3.2",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "three": "^0.187.0",
+    "typescript": "5.6.3",
+    "vite": "^4.3.9"
+  }
+}

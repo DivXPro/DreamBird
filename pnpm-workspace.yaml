@@ -2,6 +2,7 @@ packages:
   - 'packages/*'
   - 'examples/*'
   - 'compat-tests'
+  - 'devEnv/browser-tests'
 
 # 从 yarn node-modules 模式迁移过来的过渡配置:老代码存在依赖提升
 # (phantom dependency)的隐性依赖,先全量提升到根 node_modules 保持

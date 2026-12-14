@@ -148,6 +148,54 @@ importers:
         specifier: ^10.3.2
         version: 10.3.2
 
+  devEnv/browser-tests:
+    devDependencies:
+      '@dreamerbird/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@dreamerbird/r3f':
+        specifier: workspace:*
+        version: link:../../packages/r3f
+      '@dreamerbird/studio':
+        specifier: workspace:*
+        version: link:../../packages/studio
+      '@playwright/test':
+        specifier: ^1.36.2
+        version: 1.36.2
+      '@react-three/drei':
+        specifier: ^10.7.8
+        version: 10.7.8(@react-three/fiber@9.7.0(@types/react@19.2.18)(immer@9.0.12)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0))(@types/react@19.2.18)(@types/three@0.187.0)(immer@9.0.12)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)
+      '@react-three/fiber':
+        specifier: ^9.7.0
+        version: 9.7.0(@types/react@19.2.18)(immer@9.0.12)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)
+      '@types/node':
+        specifier: ^15.6.2
+        version: 15.6.2
+      '@types/react':
+        specifier: ^19.2.18
+        version: 19.2.18
+      '@types/react-dom':
+        specifier: ^19.2.5
+        version: 19.2.5(@types/react@19.2.18)
+      '@vitejs/plugin-react-swc':
+        specifier: ^3.3.2
+        version: 3.3.2(@swc/helpers@0.5.23)(vite@4.3.9(@types/node@15.6.2)(terser@5.12.1))
+      react:
+        specifier: ^19.2.0
+        version: 19.2.8
+      react-dom:
+        specifier: ^19.2.0
+        version: 19.2.8(react@19.2.8)
+      three:
+        specifier: ^0.187.0
+        version: 0.187.0
+      typescript:
+        specifier: 5.6.3
+        version: 5.6.3
+      vite:
+        specifier: ^4.3.9
+        version: 4.3.9(@types/node@15.6.2)(terser@5.12.1)
+
   examples/basic-dom:
     dependencies:
       '@dreamerbird/core':
@@ -279,6 +327,9 @@ importers:
       '@vitejs/plugin-react-swc':
         specifier: ^3.3.2
         version: 3.3.2(@swc/helpers@0.5.23)(vite@4.3.9(@types/node@20.10.5)(terser@5.12.1))
+      fake-indexeddb:
+        specifier: ^5
+        version: 5.0.2
       react:
         specifier: ^19.2.0
         version: 19.2.8
@@ -667,109 +718,6 @@ importers:
       typescript:
         specifier: 5.6.3
         version: 5.6.3
-
-  packages/playground:
-    dependencies:
-      '@dreamerbird/threeik':
-        specifier: 0.3.0
-        version: 0.3.0(three@0.187.0)
-      '@phosphor-icons/react':
-        specifier: ^2.1.10
-        version: 2.1.10(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-    devDependencies:
-      '@dreamerbird/core':
-        specifier: workspace:*
-        version: link:../core
-      '@dreamerbird/dataverse':
-        specifier: workspace:*
-        version: link:../dataverse
-      '@dreamerbird/r3f':
-        specifier: workspace:*
-        version: link:../r3f
-      '@dreamerbird/react':
-        specifier: workspace:*
-        version: link:../react
-      '@dreamerbird/studio':
-        specifier: workspace:*
-        version: link:../studio
-      '@dreamerbird/theatric':
-        specifier: workspace:*
-        version: link:../theatric
-      '@gltf-transform/core':
-        specifier: ^4.0.0
-        version: 4.5.0
-      '@gltf-transform/extensions':
-        specifier: ^4.0.0
-        version: 4.5.0
-      '@gltf-transform/functions':
-        specifier: ^4.0.0
-        version: 4.5.0(@types/node@15.6.2)
-      '@playwright/test':
-        specifier: ^1.36.2
-        version: 1.36.2
-      '@react-three/drei':
-        specifier: ^10.7.8
-        version: 10.7.8(@react-three/fiber@9.7.0(@types/react@19.2.18)(immer@9.0.12)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0))(@types/react@19.2.18)(@types/three@0.187.0)(immer@9.0.12)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)
-      '@react-three/fiber':
-        specifier: ^9.7.0
-        version: 9.7.0(@types/react@19.2.18)(immer@9.0.12)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(three@0.187.0)
-      '@types/jest':
-        specifier: ^26.0.23
-        version: 26.0.24
-      '@types/lodash-es':
-        specifier: ^4.17.4
-        version: 4.17.6
-      '@types/node':
-        specifier: ^15.6.2
-        version: 15.6.2
-      '@types/react':
-        specifier: ^19.2.18
-        version: 19.2.18
-      '@types/react-dom':
-        specifier: ^19.2.5
-        version: 19.2.5(@types/react@19.2.18)
-      '@vitejs/plugin-react':
-        specifier: ^4.0.0
-        version: 4.0.0(vite@4.3.9(@types/node@15.6.2)(terser@5.12.1))
-      '@vitejs/plugin-react-swc':
-        specifier: ^3.3.2
-        version: 3.3.2(@swc/helpers@0.5.23)(vite@4.3.9(@types/node@15.6.2)(terser@5.12.1))
-      dotenv:
-        specifier: ^16.3.1
-        version: 16.3.1
-      draco3dgltf:
-        specifier: ^1.5.7
-        version: 1.5.7
-      fake-indexeddb:
-        specifier: ^5
-        version: 5.0.2
-      fast-glob:
-        specifier: ^3.3.0
-        version: 3.3.2
-      lodash-es:
-        specifier: ^4.17.21
-        version: 4.17.21
-      maath:
-        specifier: ^0.10.7
-        version: 0.10.8(@types/three@0.187.0)(three@0.187.0)
-      react:
-        specifier: ^19.2.0
-        version: 19.2.8
-      react-dom:
-        specifier: ^19.2.0
-        version: 19.2.8(react@19.2.8)
-      styled-components:
-        specifier: ^6.5.3
-        version: 6.5.3(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      three:
-        specifier: ^0.187.0
-        version: 0.187.0
-      typescript:
-        specifier: 5.6.3
-        version: 5.6.3
-      vite:
-        specifier: ^4.3.9
-        version: 4.3.9(@types/node@15.6.2)(terser@5.12.1)
 
   packages/r3f:
     dependencies:
@@ -1966,18 +1914,6 @@ packages:
 
   '@babel/plugin-transform-react-jsx-development@7.16.7':
     resolution: {integrity: sha512-RMvQWvpla+xy6MlBpPlrKZCMRs2AGiHOGHY3xRwl0pEeim348dDyxeH4xBsMPbIMhujeq7ihE702eM2Ew0Wo+A==}
-    engines: {node: '>=6.9.0'}
-    peerDependencies:
-      '@babel/core': ^7.0.0-0
-
-  '@babel/plugin-transform-react-jsx-self@7.22.5':
-    resolution: {integrity: sha512-nTh2ogNUtxbiSbxaT4Ds6aXnXEipHweN9YRgOX/oNXdf0cCrGn/+2LozFa3lnPV5D90MkjhgckCPBrsoSc1a7g==}
-    engines: {node: '>=6.9.0'}
-    peerDependencies:
-      '@babel/core': ^7.0.0-0
-
-  '@babel/plugin-transform-react-jsx-source@7.22.5':
-    resolution: {integrity: sha512-yIiRO6yobeEIaI0RTbIr8iAK9FcBHLtZq0S89ZPjDLQXBA4xvghaKqI0etp/tF3htTM0sazJKKLz9oEiGRtu7w==}
     engines: {node: '>=6.9.0'}
     peerDependencies:
       '@babel/core': ^7.0.0-0
@@ -5543,12 +5479,6 @@ packages:
     resolution: {integrity: sha512-VJFWY5sfoZerQRvJrh518h3AcQt6f/yTuWn4/TRB+dqmYU0NX1qz7qM5Wfd+gOQqUzQW4gxKqKN3KpE/P3+zrA==}
     peerDependencies:
       vite: ^4
-
-  '@vitejs/plugin-react@4.0.0':
-    resolution: {integrity: sha512-HX0XzMjL3hhOYm+0s95pb0Z7F8O81G7joUHgfDd/9J/ZZf5k4xX6QAMFkKsHFxaHlf6X7GD7+XuaZ66ULiJuhQ==}
-    engines: {node: ^14.18.0 || >=16.0.0}
-    peerDependencies:
-      vite: ^4.2.0
 
   '@vscode/emmet-helper@2.9.2':
     resolution: {integrity: sha512-MaGuyW+fa13q3aYsluKqclmh62Hgp0BpKIqS66fCxfOaBcVQ1OnMQxRRgQUYnCkxFISAQlkJ0qWWPyXjro1Qrg==}
@@ -12382,10 +12312,6 @@ packages:
     resolution: {integrity: sha512-F27qZr8uUqwhWZboondsPx8tnC3Ct3SxZA3V5WyEvujRyyNv0VYPhoBg1gZ8/MV5tubQp76Trw8lTv9hzRBa+A==}
     engines: {node: '>=0.10.0'}
 
-  react-refresh@0.14.0:
-    resolution: {integrity: sha512-wViHqhAd8OHeLS/IRMJjTSDHF3U9eWi62F/MledQGPdJGDhodXJ9PBLNGr6WWL7qlH12Mt3TyTpbS+hGXMjCzQ==}
-    engines: {node: '>=0.10.0'}
-
   react-refresh@0.8.3:
     resolution: {integrity: sha512-X8jZHc7nCMjaCqoU+V2I0cOhNW+QMBwSUkeXnTi8IPe6zaRWfn60ZzvFDZqWPfmSJfjub7dDW1SP0jaHWLu/hg==}
     engines: {node: '>=0.10.0'}
@@ -15705,16 +15631,6 @@ snapshots:
     dependencies:
       '@babel/core': 7.22.5
       '@babel/plugin-transform-react-jsx': 7.17.3(@babel/core@7.22.5)
-
-  '@babel/plugin-transform-react-jsx-self@7.22.5(@babel/core@7.22.5)':
-    dependencies:
-      '@babel/core': 7.22.5
-      '@babel/helper-plugin-utils': 7.22.5
-
-  '@babel/plugin-transform-react-jsx-source@7.22.5(@babel/core@7.22.5)':
-    dependencies:
-      '@babel/core': 7.22.5
-      '@babel/helper-plugin-utils': 7.22.5
 
   '@babel/plugin-transform-react-jsx@7.17.3(@babel/core@7.22.5)':
     dependencies:
@@ -19638,16 +19554,6 @@ snapshots:
       vite: 4.3.9(@types/node@20.10.5)(terser@5.12.1)
     transitivePeerDependencies:
       - '@swc/helpers'
-
-  '@vitejs/plugin-react@4.0.0(vite@4.3.9(@types/node@15.6.2)(terser@5.12.1))':
-    dependencies:
-      '@babel/core': 7.22.5
-      '@babel/plugin-transform-react-jsx-self': 7.22.5(@babel/core@7.22.5)
-      '@babel/plugin-transform-react-jsx-source': 7.22.5(@babel/core@7.22.5)
-      react-refresh: 0.14.0
-      vite: 4.3.9(@types/node@15.6.2)(terser@5.12.1)
-    transitivePeerDependencies:
-      - supports-color
 
   '@vscode/emmet-helper@2.9.2':
     dependencies:
@@ -28285,8 +28191,6 @@ snapshots:
       react: 18.2.0
 
   react-refresh@0.11.0: {}
-
-  react-refresh@0.14.0: {}
 
   react-refresh@0.8.3: {}
 

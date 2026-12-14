@@ -54,6 +54,14 @@ You can use Theatre.js to:
 
   ![s](https://raw.githubusercontent.com/AriaMinaei/theatre-docs/main/docs/.vuepress/public/preview-console.gif)
 
+## Web Playground
+
+From the repository root, install dependencies with `pnpm install`, then run
+`pnpm playground` and open [http://localhost:8082](http://localhost:8082).
+The Playground opens the Studio scene editor in `examples/studio-demo`. See the
+[Playground guide](docs/guides/playground.md) for controls, persistence and
+remote configuration.
+
 ## Documentation and Tutorials
 
 The docs are at [theatrejs.com/docs](https://www.theatrejs.com/docs):

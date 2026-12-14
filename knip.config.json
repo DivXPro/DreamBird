@@ -4,7 +4,8 @@
     "packages/*/src/index.{ts,tsx}",
     "packages/*/devEnv/**/*.{ts,js}",
     "devEnv/**/*.{ts,js}",
-    "packages/playground/src/**/*.{ts,tsx}"
+    "examples/studio-demo/src/main.tsx",
+    "devEnv/browser-tests/fixtures/**/*.{ts,tsx}"
   ],
   "project": ["packages/*/{src,devEnv}/**/*.{ts,tsx,js,mjs}"],
   "typescript": {

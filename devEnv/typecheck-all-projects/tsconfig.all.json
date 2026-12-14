@@ -7,7 +7,8 @@
   "files": [],
   "references": [
     {"path": "../../packages/dataverse"},
-    {"path": "../../packages/playground"},
+    {"path": "../browser-tests"},
+    {"path": "../../examples/studio-demo"},
     {"path": "../../packages/benchmarks"},
     {"path": "../../packages/react"},
     {"path": "../../packages/r3f"},

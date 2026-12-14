@@ -8,7 +8,7 @@ import {definedGlobals} from '../../packages/core/devEnv/definedGlobals'
 import {createSceneStateServer} from './devEnv/sceneStateServer'
 import {sceneStatePath} from './src/sceneRevisionProtocol'
 
-// monorepo 内的解析与 playground 同款:@dreamerbird/* 别名从
+// Playground 使用仓库源码:@dreamerbird/* 别名从
 // tsconfig.base.json 的 paths 派生(getAliasesFromTsConfigForRollup),
 // 不手写死路径;产物包发布形态下不需要这段(走 node_modules 与 exports)。
 export default defineConfig(({mode}) => {

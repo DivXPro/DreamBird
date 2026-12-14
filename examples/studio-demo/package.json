@@ -20,6 +20,7 @@
     "@types/react-dom": "^19.2.5",
     "@types/ws": "^8.5.10",
     "@vitejs/plugin-react-swc": "^3.3.2",
+    "fake-indexeddb": "^5",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "three": "^0.187.0",

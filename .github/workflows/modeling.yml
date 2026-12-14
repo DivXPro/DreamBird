@@ -24,6 +24,10 @@ jobs:
       - run:
           pnpm --filter studio-demo exec playwright install --with-deps
           chromium
+      - name: Check browser test discovery
+        run: |
+          pnpm test:e2e:ci --list
+          pnpm test:browser --list
       - run: pnpm run build:ts
       - run: pnpm exec tsc -p packages/modeling/tsconfig.json
       - run: pnpm --filter @dreamerbird/studio build:scene
@@ -36,6 +40,10 @@ jobs:
           packages/studio/src/panels/OutlinePanel/outlineOps/clipboard.test.ts
           packages/studio/src/scene/agent/commands/modeling.test.ts
           packages/studio/src/scene/agent/commands/bakeAsset.test.ts
+      - name: Verify Playground project persistence
+        run: |
+          pnpm exec tsx --test examples/studio-demo/src/playgroundStore.test.ts
+          pnpm test:e2e:ci playground.e2e.ts
       - name: Check discovery and run modeling regressions in Chromium
         working-directory: examples/studio-demo
         run: |

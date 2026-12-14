@@ -1,0 +1,90 @@
+import type {IExtension} from '@dreamerbird/core'
+import theatre from '@dreamerbird/core'
+import {startStudio} from '@dreamerbird/studio/animation'
+import '@dreamerbird/core'
+import {extensionButton} from '../useExtensionButton'
+
+const ext1: IExtension = {
+  id: '@dreamerbird/hello-world-extension',
+  toolbars: {
+    global(set, studio) {
+      console.log('mount 1')
+
+      set([
+        {
+          type: 'Icon',
+          title: 'Icon 1',
+          svgSource: '1',
+          onClick: () => {
+            console.log('Icon 1')
+          },
+        },
+      ])
+
+      return () => {
+        console.log('unmount 1')
+      }
+    },
+  },
+  panes: [],
+}
+
+void startStudio({usePersistentStorage: false})
+
+let currentStep = -1
+
+extensionButton(
+  'Forward',
+  () => {
+    if (currentStep < steps.length - 1) {
+      currentStep++
+      steps[currentStep]()
+    }
+  },
+  '>',
+)
+
+const steps = [
+  function step1() {
+    const studio = theatre.getStudioSync()!
+    studio.extend(ext1)
+  },
+  function step2() {
+    const studio = theatre.getStudioSync()!
+    studio.extend(
+      {
+        ...ext1,
+        toolbars: {
+          global(set, studio) {
+            console.log('mount 2')
+
+            set([
+              {
+                type: 'Icon',
+                title: 'Icon 2',
+                svgSource: '2',
+                onClick: () => {
+                  console.log('Icon 2')
+                },
+              },
+            ])
+            return () => {
+              console.log('unmount 2')
+            }
+          },
+        },
+      },
+      {reconfigure: true},
+    )
+  },
+  function step3() {
+    const studio = theatre.getStudioSync()!
+    studio.extend(
+      {
+        ...ext1,
+        toolbars: {},
+      },
+      {reconfigure: true},
+    )
+  },
+]

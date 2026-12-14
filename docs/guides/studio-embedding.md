@@ -4,9 +4,9 @@
 > 画布 + 资产库 + 姿势/手势 + 相机路径 + 视频导出 + studio 大纲/属性面板/时间轴)
 > 打包成一个模块,宿主给一个**整页/整路由**即可接入。
 >
-> 配套有一个可跑的最小宿主示例:`examples/studio-demo`(顶部导航条 + 整页
-> StudioViewport);其中 §3 的存储示例与它的 `src/memorySource.ts` 逐字一致,可直接拷
-> 贝。
+> 在仓库根目录执行 `pnpm playground` 可运行 [Theatre 2.0 Playground](playground.md)。
+> `examples/studio-demo/src/main.tsx` 展示如何挂载完整工作区、接入项目菜单和保存场景。
+> 默认场景保存在 IndexedDB。下文的 `src/memorySource.ts` 仅演示如何实现内存资产库。
 
 ## 1. 安装
 
@@ -45,7 +45,7 @@ pnpm add react@19 react-dom@19 'three@>=0.185' @react-three/fiber@9
 }
 ```
 
-vite 侧把 `@dreamerbird/*` 别名到源码(与 playground 同款,从 `tsconfig.base.json`
+vite 侧把 `@dreamerbird/*` 别名到源码(从 `tsconfig.base.json`
 的 paths 派生,别手写死路径):
 
 ```ts
@@ -77,8 +77,7 @@ import {useStudio, StudioViewport} from '@dreamerbird/studio'
 
 export function CameraPage() {
   const {ready, error, sceneProps} = useStudio({
-    project: 'Space', // 场景 id;全部用缺省则与 playground 现状行为一致
-    // (sync 除外:缺省为关,playground 是显式开启的特例)
+    project: 'Space', // 场景 id;sync 默认关闭
   })
   if (error) return <div>加载失败:{error.message}</div>
   if (!ready) return null // 或你的 Splash
@@ -627,7 +626,7 @@ try {
 可启用。
 
 ```sh
-VITE_STUDIO_STATE_URL=/api/scene pnpm --filter studio-demo dev
+VITE_STUDIO_STATE_URL=/api/scene pnpm playground
 ```
 
 示例把快照、版本和幂等记录一并保存在 `~/.camera-host-demo/scene.json`，重启后继

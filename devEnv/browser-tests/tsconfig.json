@@ -1,0 +1,28 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node", "vite/client"],
+    "noEmit": true,
+    // R3F augments React 19 JSX. The repo root still has React 18 types.
+    "paths": {
+      "react": ["./node_modules/@types/react"],
+      "react-dom/client": ["./node_modules/@types/react-dom/client"],
+      "@dreamerbird/core": ["../../packages/core/src/index.ts"],
+      "@dreamerbird/core/*": ["../../packages/core/src/*"],
+      "@dreamerbird/studio/*": ["../../packages/studio/src/*"],
+      "@dreamerbird/utils/*": ["../../packages/utils/src/*"],
+      "@dreamerbird/r3f": ["../../packages/r3f/src/index.ts"],
+      "@dreamerbird/r3f/dist/extension": [
+        "../../packages/r3f/src/extension/index.ts"
+      ]
+    }
+  },
+  "include": ["fixtures/**/*", "playwright.config.ts", "vite.config.ts"],
+  "references": [
+    {"path": "../../packages/studio/tsconfig.scene.json"},
+    {"path": "../../packages/core"},
+    {"path": "../../packages/studio"},
+    {"path": "../../packages/dataverse"},
+    {"path": "../../packages/r3f"}
+  ]
+}

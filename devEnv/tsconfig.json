@@ -9,5 +9,6 @@
     "target": "es6",
     "composite": true
   },
+  "exclude": ["browser-tests", "dist", "node_modules"],
   "references": [{"path": "../packages/app"}]
 }

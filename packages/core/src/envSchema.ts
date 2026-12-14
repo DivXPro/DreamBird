@@ -2,11 +2,6 @@ import z from 'zod'
 
 // the env variables that both development and production require
 const commonSchema = z.object({
-  BUILT_FOR_PLAYGROUND: z
-    .enum(['true', 'false'])
-    .describe(
-      `Whether the app is built for packages/playground. If true, some behavior is different, e.g. the update checker is disabled.`,
-    ),
   THEATRE_VERSION: z
     .string()
     .describe(`The version of the package, as defined in package.json`),

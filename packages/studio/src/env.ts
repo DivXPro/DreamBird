@@ -8,8 +8,6 @@ import type {Env} from '@dreamerbird/core/envSchema'
 // and crashes browser bundles, where `process` is undefined. Reading the whole
 // object here previously crashed the studio library bundle in the browser.
 export const env: Env = {
-  BUILT_FOR_PLAYGROUND: process.env
-    .BUILT_FOR_PLAYGROUND as Env['BUILT_FOR_PLAYGROUND'],
   THEATRE_VERSION: process.env.THEATRE_VERSION as Env['THEATRE_VERSION'],
   BACKEND_URL: process.env.BACKEND_URL as Env['BACKEND_URL'],
 }

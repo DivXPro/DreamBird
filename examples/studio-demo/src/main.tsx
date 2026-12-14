@@ -1,14 +1,4 @@
-/**
- * Studio 三维工作区示例:整页 StudioViewport + 工具栏返回入口。
- * 集成指南(docs/guides/studio-embedding.md)的配套可跑示例,
- * 运行(仓库根):pnpm --filter studio-demo dev
- *
- * 演示点:
- * - storage: 使用独立的 IndexedDB 命名空间保存资产;
- * - assets.baseUrl: 不传 = 包内缺省 assets/(上架 CDN 的写法见指南 §4);
- * - sync: false:协作关闭(缺省即 false,这里显式写出);
- * - onError: 模块错误交给宿主自己的提示条(不内置错误条)。
- */
+/** Web Playground. Keep the editor and its document owned by one Studio session. */
 import React, {
   useCallback,
   useEffect,
@@ -27,12 +17,14 @@ import {
   type StudioError,
   type StudioExport,
   type SceneSyncAdapter,
-  type SceneSyncSnapshot,
   type SceneSyncState,
 } from '@dreamerbird/studio'
 import {createDemoSceneSyncAdapter} from './sceneSync'
 import {bridgeConfigFromEnv} from './agentBridge'
 import hostMessages from './hostMessages.json'
+import {createPlaygroundScene} from './playgroundScene'
+import {createPlaygroundStore, type PlaygroundStore} from './playgroundStore'
+import {PlaygroundMenu} from './PlaygroundMenu'
 import './host-nav.css'
 
 const agentBridge = bridgeConfigFromEnv()
@@ -41,35 +33,18 @@ const agentBridge = bridgeConfigFromEnv()
 // Keep the existing asset namespace so saved scenes can resolve their models.
 const assetStorage = {namespace: 'camera-host-demo'}
 
-function createMemorySceneAdapter(): SceneSyncAdapter {
-  let snapshot: SceneSyncSnapshot | null = null
-  let revision = 0
-  return {
-    async load() {
-      return snapshot
-    },
-    async commit({content}) {
-      snapshot = {content, revision: String(++revision)}
-      return {revision: snapshot.revision}
-    },
-  }
-}
-
-async function loadSceneState(): Promise<{
-  adapter: SceneSyncAdapter
-  sync: SceneSyncState
-}> {
+async function loadSceneState() {
   const url = import.meta.env.VITE_STUDIO_STATE_URL
-  const adapter = url
-    ? createDemoSceneSyncAdapter(url)
-    : createMemorySceneAdapter()
+  const store = url ? undefined : createPlaygroundStore(createPlaygroundScene)
+  const adapter = store ?? createDemoSceneSyncAdapter(url!)
   return {
+    store,
     adapter,
     sync: await loadSceneSyncState(adapter, {throttleMs: 0}),
   }
 }
 
-function saveExport({blob, fileName}: StudioExport) {
+function saveExport({blob, fileName}: Pick<StudioExport, 'blob' | 'fileName'>) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
@@ -150,6 +125,8 @@ type StudioControls = {
 }
 
 function StudioRoute({
+  store,
+  onReload,
   sync,
   phase,
   controlsRef,
@@ -157,6 +134,8 @@ function StudioRoute({
   onSceneClosed,
   locale,
 }: {
+  store?: PlaygroundStore
+  onReload: () => void
   sync: SceneSyncState
   phase: SyncPhase
   controlsRef: {current: StudioControls | undefined}
@@ -166,29 +145,28 @@ function StudioRoute({
 }) {
   const messages = getHostMessages(locale)
   const [notice, setNotice] = useState<StudioError | null>(null)
-  const {ready, error, sceneProps, flushState, hasTemporaryChanges} = useStudio(
-    {
-      project: 'Space',
-      modeling: {enabled: true},
-      storage: assetStorage,
-      state: sync,
-      // Production bundles relocate JS chunks. Keep catalog URLs independent.
-      assets: import.meta.env.PROD
-        ? {baseUrl: new URL('./catalog/', document.baseURI).href}
-        : undefined,
-      sync: false,
-      onError: setNotice,
-      onSceneClosed,
-      onSaveExport: saveExport,
-      // 桥接配置缺失时是 undefined:浏览器默认不连桥接(spec §4/§10.4)。
-      // 桥接模式下同时挂 window.__studioApi(exposeGlobal):端到端
-      // 验收用它扮演「另一个写入者」制造 revision 冲突;不连桥接时不挂
-      ...(agentBridge
-        ? {agent: {bridge: agentBridge, exposeGlobal: true}}
-        : {}),
-    },
-  )
+  const studio = useStudio({
+    project: 'Space',
+    scene: {includeDemoModel: false},
+    ui: {projectName: 'Theatre 2.0'},
+    modeling: {enabled: true},
+    storage: assetStorage,
+    state: sync,
+    // Production bundles relocate JS chunks. Keep catalog URLs independent.
+    assets: import.meta.env.PROD
+      ? {baseUrl: new URL('./catalog/', document.baseURI).href}
+      : undefined,
+    sync: false,
+    onError: setNotice,
+    onSceneClosed,
+    onSaveExport: saveExport,
+    // 桥接配置缺失时是 undefined:浏览器默认不连桥接(spec §4/§10.4)。
+    // 桥接模式下同时挂 window.__studioApi(exposeGlobal):端到端
+    // 验收用它扮演「另一个写入者」制造 revision 冲突;不连桥接时不挂
+    ...(agentBridge ? {agent: {bridge: agentBridge, exposeGlobal: true}} : {}),
+  })
 
+  const {ready, error, sceneProps, flushState, hasTemporaryChanges} = studio
   useEffect(() => {
     const controls: StudioControls = {ready, flushState, hasTemporaryChanges}
     controlsRef.current = controls
@@ -213,7 +191,18 @@ function StudioRoute({
           messages={messages}
         />
       )}
-      <StudioViewport {...sceneProps} demoDracoDecoderPath="./draco/" />
+      <StudioViewport
+        {...sceneProps}
+        headerActions={
+          <PlaygroundMenu
+            studio={studio}
+            locale={locale}
+            store={store}
+            onReload={onReload}
+            download={saveExport}
+          />
+        }
+      />
       <span className="studio-host-nav__status" role="status">
         {phase === 'idle' ? '' : messages[phase]}
       </span>
@@ -222,9 +211,11 @@ function StudioRoute({
 }
 
 function App({
+  store,
   adapter,
   initialSync,
 }: {
+  store?: PlaygroundStore
   adapter: SceneSyncAdapter
   initialSync: SceneSyncState
 }) {
@@ -366,6 +357,11 @@ function App({
       ) : (
         <StudioRoute
           key={generation}
+          store={store}
+          onReload={() => {
+            setStudioReady(false)
+            setPhase('reloading')
+          }}
           sync={sync}
           phase={phase}
           controlsRef={controlsRef}
@@ -382,7 +378,7 @@ function App({
 setStudioLocale(document.documentElement.lang || 'en')
 const root = ReactDOM.createRoot(document.getElementById('root')!)
 void loadSceneState().then(
-  ({adapter, sync}) =>
-    root.render(<App adapter={adapter} initialSync={sync} />),
+  ({adapter, sync, store}) =>
+    root.render(<App store={store} adapter={adapter} initialSync={sync} />),
   (error: Error) => root.render(<p role="alert">{error.message}</p>),
 )

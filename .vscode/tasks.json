@@ -13,15 +13,15 @@
     {
       "label": "TypeScript watch",
       "type": "shell",
-      "command": "yarn tsc --build --watch ./devEnv/typecheck-all-projects/tsconfig.all.json",
+      "command": "pnpm exec tsc --build --watch ./devEnv/typecheck-all-projects/tsconfig.all.json",
       "problemMatcher": ["$tsc-watch"]
     },
     {
       "type": "npm",
       "script": "playground",
       "problemMatcher": [],
-      "label": "Playground",
-      "detail": "yarn workspace playground run serve"
+      "label": "Studio Playground",
+      "detail": "pnpm playground"
     }
   ]
 }
