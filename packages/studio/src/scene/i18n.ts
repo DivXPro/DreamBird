@@ -139,6 +139,7 @@ export const en: Messages = {
   'pg.props.animation': 'Animation',
   'pg.modeling.edgeOn':
     'The plane is edge-on. Change its offset or rotate the view before drawing.',
+  'pg.modeling.boxPick': 'Drag to box select · Shift-drag to add',
   'pg.modeling.multi': 'Shift-click to toggle selection',
   'pg.modeling.inset': 'Inset',
   'pg.modeling.raise': 'Depth',
@@ -205,6 +206,8 @@ export const en: Messages = {
   'pg.modeling.missingTool': 'Tool missing. Using the saved snapshot.',
   'pg.modeling.linkError':
     'Linked result unavailable. Check the tool, empty results and circular links.',
+  'pg.modeling.editMode': 'Edit mode',
+  'pg.modeling.objectMode': 'Object mode',
   'pg.modeling.vertex': 'Select vertex',
   'pg.modeling.edge': 'Select edge',
   'pg.modeling.translate': 'Move selection',
@@ -564,6 +567,7 @@ export const zhCN: Messages = {
   'pg.props.animation': '动作',
   'pg.modeling.edgeOn':
     '当前视线与平面平齐，请调整平面偏移，或先旋转视角再绘制。',
+  'pg.modeling.boxPick': '拖动框选 · 按住 Shift 拖动追加',
   'pg.modeling.multi': '按住 Shift 点击增减选区',
   'pg.modeling.inset': '内插',
   'pg.modeling.raise': '深度',
@@ -628,6 +632,8 @@ export const zhCN: Messages = {
   'pg.modeling.freeze': '冻结当前工具几何',
   'pg.modeling.missingTool': '工具实体缺失，已使用保存的快照。',
   'pg.modeling.linkError': '联动结果不可用。请检查工具实体、空结果或循环引用。',
+  'pg.modeling.editMode': '编辑模式',
+  'pg.modeling.objectMode': '物体模式',
   'pg.modeling.vertex': '选择顶点',
   'pg.modeling.edge': '选择边',
   'pg.modeling.translate': '移动选区',

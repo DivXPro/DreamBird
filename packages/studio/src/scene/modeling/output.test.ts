@@ -6,6 +6,7 @@ import {bindKernel, type Packet} from './kernel'
 import {bindSolid} from './commands'
 import {ensureExactGeometry, registerSolid} from './output'
 import {bindMesh} from './mesh'
+import {faceSelection} from './selection'
 import {encode} from './document'
 import {ModelingRuntime} from './runtime'
 import {modelingService, type ModelingServiceOptions} from './agentService'
@@ -61,7 +62,7 @@ function mount() {
     true,
   )
   const unmount = registerSolid(scene, 'wall', {controller, mesh, id: 'wall'})
-  runtime.mounted.set('wall', {scene, controller})
+  runtime.mount('wall', scene, controller, faceSelection(mesh, jest.fn()))
   return {mesh, scene, controller, evaluate, sequence, value, unmount, runtime}
 }
 function volume(mesh: Mesh) {

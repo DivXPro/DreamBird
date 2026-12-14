@@ -109,6 +109,7 @@ export const camera = {
   'pg.props.animation': '애니메이션',
   'pg.modeling.edgeOn':
     '평면이 옆으로 보입니다. 오프셋을 조절하거나 시점을 회전한 후 그리세요.',
+  'pg.modeling.boxPick': '드래그로 영역 선택 · Shift를 누른 채 드래그하여 추가',
   'pg.modeling.multi': 'Shift를 누른 채 클릭하여 선택 전환',
   'pg.modeling.inset': '오프셋',
   'pg.modeling.raise': '깊이',
@@ -175,6 +176,8 @@ export const camera = {
   'pg.modeling.missingTool': '도구가 없어 저장한 복사본을 사용합니다.',
   'pg.modeling.linkError':
     '결과가 없습니다. 도구, 빈 결과 및 순환 참조를 확인하세요.',
+  'pg.modeling.editMode': '편집 모드',
+  'pg.modeling.objectMode': '오브젝트 모드',
   'pg.modeling.vertex': '꼭짓점 선택',
   'pg.modeling.edge': '모서리 선택',
   'pg.modeling.translate': '선택 영역 이동',

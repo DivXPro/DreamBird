@@ -1,0 +1,145 @@
+import {
+  BufferAttribute,
+  BufferGeometry,
+  LineBasicMaterial,
+  LineSegments,
+  Mesh,
+  MeshBasicMaterial,
+  Points,
+  PointsMaterial,
+  Triangle,
+  Vector3,
+} from 'three'
+import type {Camera, Scene, WebGLRenderer} from 'three'
+import type {BoxSelectRect} from '../boxSelect'
+import {pickFeatureIds} from '../boxSelectPicking'
+import {topologyOf} from './mesh'
+import type {Mode} from './topology'
+
+export type Feature = {
+  role?: number
+  anchors: number[]
+  point: [number, number, number]
+  normal?: [number, number, number]
+}
+
+export function featureKey(mode: Mode, {role, anchors}: Feature) {
+  if (mode === 'face') return String(role)
+  if (mode === 'vertex') return anchors.join()
+  return [anchors.slice(0, 3).join(), anchors.slice(3).join()].sort().join('|')
+}
+
+// IDs refer to buffer offsets, not semantic face ids (which can be 32-bit).
+// Keep the authored index and all render attributes intact. Duplicate seam
+// vertices and triangles of one logical face are welded after readback.
+export function featureLayer(mesh: Mesh, mode: Mode) {
+  const {geometry} = mesh
+  const topology = topologyOf(geometry)!
+  const position = geometry.getAttribute('position')
+  const indices =
+    mode === 'face' ? geometry.index!.array : topology.edgeEndpoints
+  const stride = mode === 'vertex' ? 1 : mode === 'edge' ? 2 : 3
+  if (indices.length / stride > 0xffffff) return
+  const xyz = new Float32Array(indices.length * 3)
+  const colors = new Uint8Array(xyz.length)
+  for (let i = 0; i < indices.length; i++) {
+    const v = indices[i]
+    const id = 1 + Math.floor(i / stride)
+    xyz[3 * i] = position.getX(v)
+    xyz[3 * i + 1] = position.getY(v)
+    xyz[3 * i + 2] = position.getZ(v)
+    colors[3 * i] = id
+    colors[3 * i + 1] = id >>> 8
+    colors[3 * i + 2] = id >>> 16
+  }
+  const buffer = new BufferGeometry()
+  buffer.setAttribute('position', new BufferAttribute(xyz, 3))
+  buffer.setAttribute('color', new BufferAttribute(colors, 3, true))
+  const options = {vertexColors: true, toneMapped: false, fog: false}
+  const layer =
+    mode === 'vertex'
+      ? new Points(
+          buffer,
+          new PointsMaterial({...options, size: 1, sizeAttenuation: false}),
+        )
+      : mode === 'edge'
+        ? new LineSegments(buffer, new LineBasicMaterial(options))
+        : new Mesh(buffer, new MeshBasicMaterial(options))
+  layer.layers.mask = mesh.layers.mask
+  layer.renderOrder = 1
+  if (mode !== 'face') {
+    // Match the visible edit cage's depth bias without picking through solids.
+    layer.material.onBeforeCompile = biasEditDepth
+  }
+
+  function resolve(ids: number[]) {
+    const features = new Map<string, Feature>()
+    for (const id of ids) {
+      if (id <= 0 || id * stride > indices.length) continue
+      const start = (id - 1) * stride * 3
+      const point = new Vector3().fromArray(xyz, start)
+      if (mode === 'face') {
+        const role = topology.triangleToFace[id - 1]
+        if (features.has(String(role))) continue
+        const triangle = new Triangle(
+          point,
+          new Vector3().fromArray(xyz, start + 3),
+          new Vector3().fromArray(xyz, start + 6),
+        )
+        features.set(String(role), {
+          role,
+          anchors: [],
+          point: triangle.getMidpoint(new Vector3()).toArray(),
+          normal: triangle.getNormal(new Vector3()).toArray(),
+        })
+      } else {
+        const anchors = Array.from(xyz.subarray(start, start + stride * 3))
+        if (mode === 'edge')
+          point.lerp(new Vector3().fromArray(anchors, 3), 0.5)
+        const feature = {anchors, point: point.toArray()}
+        features.set(featureKey(mode, feature), feature)
+      }
+    }
+    // One pass for all selected faces, including off-screen portions.
+    if (mode === 'face' && features.size) {
+      const seen = new Map<Feature, Set<string>>()
+      topology.triangleToFace.forEach((role, i) => {
+        const face = features.get(String(role))
+        if (!face) return
+        let unique = seen.get(face)
+        if (!unique) seen.set(face, (unique = new Set()))
+        for (let j = i * 9; j < i * 9 + 9; j += 3) {
+          const key = xyz.subarray(j, j + 3).join()
+          if (unique.has(key)) continue
+          unique.add(key)
+          face.anchors.push(xyz[j], xyz[j + 1], xyz[j + 2])
+        }
+      })
+    }
+    return Array.from(features.values())
+  }
+  return {
+    pick(
+      gl: WebGLRenderer,
+      scene: Scene,
+      camera: Camera,
+      box: BoxSelectRect,
+      radius?: number,
+    ) {
+      return resolve(
+        pickFeatureIds(gl, scene, camera, mesh, layer, box, radius),
+      )
+    },
+    dispose() {
+      buffer.dispose()
+      layer.material.dispose()
+    },
+  }
+}
+
+export function biasEditDepth(shader: {vertexShader: string}) {
+  shader.vertexShader = shader.vertexShader.replace(
+    '#include <project_vertex>',
+    '#include <project_vertex>\ngl_Position.z -= 0.000002 * gl_Position.w;',
+  )
+}

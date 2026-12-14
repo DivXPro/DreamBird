@@ -1,4 +1,5 @@
 import type {Scene} from 'three'
+import type {FaceSelection} from './selection'
 import type {SolidController} from './commands'
 import {InvalidGeometry, modelingProtocol} from './kernel'
 import {box, type Dimensions, type Shape} from './document'
@@ -26,8 +27,31 @@ type Job = {
 export class ModelingRuntime {
   readonly mounted = new Map<
     string,
-    {scene: Scene; controller: SolidController}
+    {scene: Scene; controller: SolidController; faces: FaceSelection}
   >()
+  private readonly mountListeners = new Set<() => void>()
+  onMountChange = (notify: () => void) => {
+    this.mountListeners.add(notify)
+    return () => {
+      this.mountListeners.delete(notify)
+    }
+  }
+  mount(
+    key: string,
+    scene: Scene,
+    controller: SolidController,
+    faces: FaceSelection,
+  ) {
+    const binding = {scene, controller, faces}
+    this.mounted.set(key, binding)
+    this.mountListeners.forEach((notify) => notify())
+    return () => {
+      if (this.mounted.get(key) !== binding) return
+      this.mounted.delete(key)
+      this.mountListeners.forEach((notify) => notify())
+    }
+  }
+
   private worker?: Worker
   private serial = 0
   private active?: Job

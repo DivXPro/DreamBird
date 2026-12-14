@@ -110,6 +110,8 @@ export const camera = {
   'pg.props.animation': 'Animação',
   'pg.modeling.edgeOn':
     'O plano está de perfil. Ajuste o deslocamento ou gire a vista antes de desenhar.',
+  'pg.modeling.boxPick':
+    'Arraste para selecionar por caixa · Shift para adicionar',
   'pg.modeling.multi': 'Shift + clique para alternar a seleção',
   'pg.modeling.inset': 'Recuo',
   'pg.modeling.raise': 'Altura',
@@ -176,6 +178,8 @@ export const camera = {
   'pg.modeling.missingTool': 'Ferramenta ausente. Usando a cópia salva.',
   'pg.modeling.linkError':
     'Resultado indisponível. Verifique a ferramenta, resultados vazios e ciclos.',
+  'pg.modeling.editMode': 'Modo de edição',
+  'pg.modeling.objectMode': 'Modo de objeto',
   'pg.modeling.vertex': 'Selecionar vértice',
   'pg.modeling.edge': 'Selecionar aresta',
   'pg.modeling.translate': 'Mover seleção',

@@ -109,6 +109,7 @@ export const camera = {
   'pg.props.animation': 'Анимация',
   'pg.modeling.edgeOn':
     'Плоскость видна с ребра. Измените смещение или поверните вид перед рисованием.',
+  'pg.modeling.boxPick': 'Выделение рамкой · Shift для добавления',
   'pg.modeling.multi': 'Shift + щелчок меняет выделение',
   'pg.modeling.inset': 'Отступ',
   'pg.modeling.raise': 'Глубина',
@@ -176,6 +177,8 @@ export const camera = {
     'Инструмент отсутствует. Используется сохранённая копия.',
   'pg.modeling.linkError':
     'Результат недоступен. Проверьте инструмент, пустые результаты и циклические ссылки.',
+  'pg.modeling.editMode': 'Режим редактирования',
+  'pg.modeling.objectMode': 'Объектный режим',
   'pg.modeling.vertex': 'Выбрать вершину',
   'pg.modeling.edge': 'Выбрать ребро',
   'pg.modeling.translate': 'Переместить выделение',

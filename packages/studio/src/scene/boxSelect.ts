@@ -214,7 +214,10 @@ export function bindBoxSelect(
     consume(event)
     finish()
   }
-  const onBlur = () => {
+  const onBlur = (event: Event) => {
+    // The capture listener also sees the previously focused button blur
+    // between pointerdown and the first move. Only leaving the window cancels.
+    if (event.target !== view) return
     pointerOverCanvas = false
     finish()
   }

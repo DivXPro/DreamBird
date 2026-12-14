@@ -135,10 +135,10 @@ export function SolidInspector({
         controller.cancel()
       }
     }
-    window.addEventListener('keydown', escape, true)
+    window.addEventListener('keydown', escape)
     return () => {
-      window.removeEventListener('keydown', escape, true)
-      faces.stop()
+      window.removeEventListener('keydown', escape)
+      // The viewport owns the mode even when this section is collapsed.
       controller.cancel()
     }
   }, [controller, faces])
@@ -357,12 +357,13 @@ export function SolidInspector({
           <DetailPanelButton
             type="button"
             disabled={readOnly}
-            onClick={() =>
+            onClick={() => {
+              faces.stop()
               setDraft({
                 initial: {shape, size},
                 revision: controller.revision(),
               })
-            }
+            }}
           >
             {t('pg.modeling.edit')}
           </DetailPanelButton>

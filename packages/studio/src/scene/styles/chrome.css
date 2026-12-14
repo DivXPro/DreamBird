@@ -47,6 +47,17 @@
   border-color: var(--cs-theme-selected-border, #3b5148);
   background: var(--cs-theme-selected-background, #202c27);
 }
+.cs-selection-count {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  padding: 0 3px;
+  border-radius: 5px;
+  font: 600 10px/13px var(--cs-theme-font-family, sans-serif);
+  font-variant-numeric: tabular-nums;
+  background: var(--cs-theme-accent, #a8dcc8);
+  color: var(--cs-theme-surface, #181a1d);
+}
 .cs-toolbar-button:focus-visible {
   outline: 1px solid var(--cs-theme-accent, #a8dcc8);
 }

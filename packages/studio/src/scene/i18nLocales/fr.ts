@@ -116,6 +116,8 @@ export const camera = {
   'pg.props.animation': 'Animation',
   'pg.modeling.edgeOn':
     'Le plan est vu de profil. Décalez-le ou tournez la vue avant de dessiner.',
+  'pg.modeling.boxPick':
+    'Glisser pour sélectionner par cadre · Maj pour ajouter',
   'pg.modeling.multi': 'Maj + clic pour modifier la sélection',
   'pg.modeling.inset': 'Retrait',
   'pg.modeling.raise': 'Profondeur',
@@ -183,6 +185,8 @@ export const camera = {
     'Outil absent. Utilisation de la copie enregistrée.',
   'pg.modeling.linkError':
     'Résultat indisponible. Vérifiez l’outil, les résultats vides et les liens circulaires.',
+  'pg.modeling.editMode': 'Mode édition',
+  'pg.modeling.objectMode': 'Mode objet',
   'pg.modeling.vertex': 'Choisir un sommet',
   'pg.modeling.edge': 'Choisir une arête',
   'pg.modeling.translate': 'Déplacer la sélection',

@@ -2,7 +2,17 @@ import {enableStaticMeshPicking} from '../staticMeshPicking'
 import {referenceSelection} from './references'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {Matrix4, Mesh, Vector3, Raycaster, Scene} from 'three'
+import {
+  Matrix4,
+  OrthographicCamera,
+  type WebGLRenderer,
+  Mesh,
+  Vector3,
+  Raycaster,
+  Scene,
+  type Points,
+  type LineSegments,
+} from 'three'
 import {bindKernel, InvalidGeometry, patchStart, type Packet} from './kernel'
 import {
   appendEffect,
@@ -1158,4 +1168,100 @@ test('face picks agree through indirect BVH, same-sized regeneration and multi-m
   selection.hit(pick(), true)
   expect(selection.read()?.role).toBe(packet.triangleToFace[index])
   selection.stop()
+})
+
+test('vertex dots share the authored edges, stay out of exports and release on mode change', () => {
+  const mesh = cube()
+  const picker = faceSelection(mesh, jest.fn())
+  picker.toggle('vertex')
+  const lines = mesh.children[0] as LineSegments
+  const dots = mesh.children[1] as Points
+  expect(dots.isPoints).toBe(true)
+  expect(dots.geometry).toBe(lines.geometry)
+  expect(isEditorOnly(dots)).toBe(true)
+  withEditorOnlyHidden(() => expect(dots.visible).toBe(false))
+  expect(dots.visible).toBe(true)
+  const dispose = jest.spyOn(dots.geometry, 'dispose')
+  picker.toggle('edge')
+  expect(dispose).toHaveBeenCalledTimes(1)
+  expect(isEditorOnly(dots)).toBe(false)
+  expect(mesh.children).toHaveLength(1)
+  picker.stop()
+  expect(mesh.children).toHaveLength(0)
+})
+
+test('GPU selections merge face triangles, support mixed picks and restore render state on failure', () => {
+  const mesh = cube()
+  const scene = new Scene()
+  scene.add(mesh)
+  const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 20)
+  camera.position.z = 5
+  const select = faceSelection(mesh, () => {})
+  const source = mesh.material
+  const read = jest.fn(
+    (_target, _x, _y, _width, _height, pixels: Uint8Array) => {
+      // Two triangles of the same logical face.
+      pixels[0] = 1
+      pixels[4] = 2
+    },
+  )
+  const target = {}
+  const gl = {
+    domElement: {getBoundingClientRect: () => ({width: 100, height: 100})},
+    getRenderTarget: () => target,
+    getActiveCubeFace: () => 0,
+    getActiveMipmapLevel: () => 0,
+    getClearColor: jest.fn(),
+    getClearAlpha: () => 1,
+    setRenderTarget: jest.fn(),
+    setClearColor: jest.fn(),
+    shadowMap: {enabled: true},
+    autoClear: true,
+    clear: jest.fn(),
+    render: jest.fn(),
+    readRenderTargetPixels: read,
+  }
+  const pick = () =>
+    select.pick(
+      gl as unknown as WebGLRenderer,
+      scene,
+      camera,
+      {left: 2, top: 3, width: 4, height: 5},
+      'replace',
+    )
+  select.toggle('face')
+  try {
+    expect(pick()).toBe(true)
+    expect(select.read()).toMatchObject({count: 1, role: 0})
+    expect(select.read()?.normal?.[2]).toBeCloseTo(1)
+    expect(select.read()?.anchors).toHaveLength(12)
+    const existing = mesh.children.slice()
+    read.mockImplementationOnce(() => {
+      throw new Error('readback failed')
+    })
+    expect(pick).toThrow('readback failed')
+    expect(gl.setRenderTarget).toHaveBeenLastCalledWith(target, 0, 0)
+    expect(gl.autoClear).toBe(true)
+    expect(gl.shadowMap.enabled).toBe(true)
+    expect(mesh.material).toBe(source)
+    expect(mesh.children).toEqual(existing)
+    expect(select.read()?.count).toBe(1)
+    select.hit(
+      {
+        object: mesh,
+        faceIndex: 1,
+        point: new Vector3(0, 0.5, 0.5),
+        distance: 1,
+      },
+      true,
+      true,
+    )
+    expect(select.read()?.count).toBe(0)
+    bindMesh(mesh, solve(initialSize))
+    expect(pick()).toBe(false)
+    expect(select.read()).toBeNull()
+    expect(read).toHaveBeenCalledTimes(2)
+  } finally {
+    select.stop()
+  }
 })

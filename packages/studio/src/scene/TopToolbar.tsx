@@ -11,7 +11,7 @@
  *
  * 图标使用 Phosphor，样式见 styles/chrome.css。
  */
-import React, {useEffect, useRef, useState} from 'react'
+import React, {useEffect, useRef, useState, useSyncExternalStore} from 'react'
 import {
   ArrowClockwise,
   ArrowsOut,
@@ -20,6 +20,10 @@ import {
   Crosshair,
   Cube,
   CubeTransparent,
+  CubeFocus,
+  DotOutline,
+  LineSegment,
+  Square,
   Polygon,
   Cursor,
   Export,
@@ -33,6 +37,11 @@ import {
   SignOut,
 } from '@phosphor-icons/react'
 import {useT} from '@dreamerbird/studio/i18n'
+import {
+  selectionModes,
+  selectMode,
+  type SolidTools,
+} from './modeling/useSolidTools'
 import type {GizmoMode} from './PlacementManager'
 import type {ViewportRenderMode} from './mangaViewport'
 import {
@@ -109,7 +118,53 @@ const GIZMO_MODES: ReadonlyArray<{
   },
 ]
 
+const selectionIcons = {vertex: DotOutline, edge: LineSegment, face: Square}
+
+function SolidModeButtons({tools}: {tools: SolidTools}) {
+  const t = useT()
+  const {faces, mode} = tools
+  const count = useSyncExternalStore(
+    faces.subscribe,
+    () => faces.read()?.count ?? 0,
+  )
+  return (
+    <div className="cs-toolbar-group" data-solid-tools="">
+      <ToolbarBtn
+        aria-keyshortcuts="Tab"
+        tip={t(mode ? 'pg.modeling.objectMode' : 'pg.modeling.editMode')}
+        hint={mode ? 'Tab · Esc' : 'Tab'}
+        onClick={() => (mode ? faces.stop() : selectMode(faces, 'face'))}
+      >
+        {mode ? <Cube size={18} /> : <CubeFocus size={18} />}
+      </ToolbarBtn>
+      {mode &&
+        selectionModes.map((item, index) => {
+          const Icon = selectionIcons[item]
+          const shortcut = String(index + 1)
+          const active = mode === item
+          return (
+            <ToolbarBtn
+              key={item}
+              tip={t('pg.modeling.' + item) + ' · ' + shortcut}
+              hint={t('pg.modeling.multi')}
+              aria-keyshortcuts={shortcut}
+              aria-pressed={active}
+              className={active ? 'selected' : undefined}
+              onClick={() => selectMode(faces, item)}
+            >
+              <Icon size={19} weight={active ? 'fill' : 'regular'} />
+              {active && count > 0 && (
+                <span className="cs-selection-count">{count}</span>
+              )}
+            </ToolbarBtn>
+          )
+        })}
+    </div>
+  )
+}
+
 export function TopToolbar({
+  solidTools,
   readOnly = false,
   gizmoMode,
   onSelectGizmoMode,
@@ -137,6 +192,7 @@ export function TopToolbar({
   headerActions,
   onCloseScene,
 }: {
+  solidTools?: SolidTools
   readOnly?: boolean
   /** 变换模式组的当前模式,与 G/R/S 快捷键、对象右键菜单同源 */
   gizmoMode: GizmoMode
@@ -276,51 +332,56 @@ export function TopToolbar({
           role="group"
           aria-label={t('pg.toolbar.editing')}
         >
-          <div className="cs-toolbar-group">
-            {GIZMO_MODES.map(({mode, tipKey, hintKey, Icon}) => (
-              <ToolbarBtn
-                key={mode}
-                className={
-                  (
+          {solidTools && <SolidModeButtons tools={solidTools} />}
+          {!solidTools?.mode && (
+            <div className="cs-toolbar-group">
+              {GIZMO_MODES.map(({mode, tipKey, hintKey, Icon}) => (
+                <ToolbarBtn
+                  key={mode}
+                  className={
+                    (
+                      poseSessionKey
+                        ? mode ===
+                          (poseMode === 'move' ? 'translate' : 'rotate')
+                        : gizmoMode === mode
+                    )
+                      ? 'selected'
+                      : undefined
+                  }
+                  aria-pressed={
                     poseSessionKey
                       ? mode === (poseMode === 'move' ? 'translate' : 'rotate')
                       : gizmoMode === mode
-                  )
-                    ? 'selected'
-                    : undefined
-                }
-                aria-pressed={
-                  poseSessionKey
-                    ? mode === (poseMode === 'move' ? 'translate' : 'rotate')
-                    : gizmoMode === mode
-                }
-                disabled={
-                  readOnly ||
-                  (!!poseSessionKey &&
-                    (mode === 'translate'
-                      ? !poseModes.move
-                      : mode === 'rotate'
-                        ? !poseModes.rotate
-                        : true))
-                }
-                onClick={() => {
-                  if (!poseSessionKey) onSelectGizmoMode(mode)
-                  else if (mode === 'translate') setPoseManipulatorMode('move')
-                  else if (mode === 'rotate') setPoseManipulatorMode('rotate')
-                }}
-                tip={t(tipKey)}
-                hint={t(
-                  poseSessionKey && mode === 'translate'
-                    ? 'pg.posebar.move.hint'
-                    : poseSessionKey && mode === 'rotate'
-                      ? 'pg.posebar.rotate.hint'
-                      : hintKey,
-                )}
-              >
-                <Icon size={18} />
-              </ToolbarBtn>
-            ))}
-          </div>
+                  }
+                  disabled={
+                    readOnly ||
+                    (!!poseSessionKey &&
+                      (mode === 'translate'
+                        ? !poseModes.move
+                        : mode === 'rotate'
+                          ? !poseModes.rotate
+                          : true))
+                  }
+                  onClick={() => {
+                    if (!poseSessionKey) onSelectGizmoMode(mode)
+                    else if (mode === 'translate')
+                      setPoseManipulatorMode('move')
+                    else if (mode === 'rotate') setPoseManipulatorMode('rotate')
+                  }}
+                  tip={t(tipKey)}
+                  hint={t(
+                    poseSessionKey && mode === 'translate'
+                      ? 'pg.posebar.move.hint'
+                      : poseSessionKey && mode === 'rotate'
+                        ? 'pg.posebar.rotate.hint'
+                        : hintKey,
+                  )}
+                >
+                  <Icon size={18} />
+                </ToolbarBtn>
+              ))}
+            </div>
+          )}
           <div className="cs-toolbar-group">
             <ToolbarBtn
               disabled={readOnly || libraryDisabled}

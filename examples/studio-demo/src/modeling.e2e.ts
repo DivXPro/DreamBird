@@ -1556,3 +1556,186 @@ test('M4 copied solid remains independent and editable after reload', async ({
   await expect(width(page)).toHaveJSProperty('readOnly', false)
   expect(source.objectId).not.toEqual(target.objectId)
 })
+
+test('M5 solid toolbar and shortcuts share one transient selection with the inspector', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  const tools = page.locator('[data-solid-tools]')
+  await expect(tools).toHaveCount(0)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  const initial = await saved(page)
+  const mode = (key: string) =>
+    tools.locator('[aria-keyshortcuts="' + key + '"]')
+  const canvas = page.locator('.cs-editor canvas')
+  const bounds = (await canvas.boundingBox())!
+  const x = bounds.x + bounds.width / 2
+  const y = bounds.y + bounds.height * 0.53
+  await expect(mode('Tab')).toHaveAttribute('aria-label', 'Edit mode')
+  await page.mouse.click(x, y)
+  await page.keyboard.press('Tab')
+  await expect(mode('Tab')).toHaveAttribute('aria-label', 'Object mode')
+  await expect(mode('3')).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('1')
+  await expect(action(page, 'Select vertex')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await page.mouse.click(x - 30, y)
+  await expect(tools.locator('.cs-selection-count')).toHaveText('1')
+  await page.keyboard.press('1')
+  await expect(tools.locator('.cs-selection-count')).toHaveText('1')
+  await page.keyboard.down('Shift')
+  await page.mouse.click(x + 30, y)
+  await page.keyboard.up('Shift')
+  await expect(tools.locator('.cs-selection-count')).toHaveText('2')
+  await test.info().attach('vertex-selection', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+  await page.keyboard.press('2')
+  await expect(mode('2')).toHaveAttribute('aria-pressed', 'true')
+  await expect(action(page, 'Select edge')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(tools.locator('.cs-selection-count')).toHaveCount(0)
+  await page.keyboard.press('3')
+  await expect(mode('3')).toHaveAttribute('aria-pressed', 'true')
+  await mode('1').click()
+  await expect(action(page, 'Select vertex')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await page.keyboard.press('Tab')
+  await expect(mode('2')).toBeFocused()
+  await page.mouse.click(x, y)
+  await page.keyboard.press('Tab')
+  await expect(mode('Tab')).toHaveAttribute('aria-label', 'Edit mode')
+  await width(page).focus()
+  await page.keyboard.press('Tab')
+  await expect(mode('Tab')).toHaveAttribute('aria-label', 'Edit mode')
+  await action(page, 'Select edge').click()
+  await expect(mode('2')).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Escape')
+  await expect(mode('Tab')).toHaveAttribute('aria-label', 'Edit mode')
+  await mode('Tab').click()
+  await expect(mode('3')).toHaveAttribute('aria-pressed', 'true')
+  expect(await saved(page)).toEqual(initial)
+  await page.evaluate(() => window.takeoverHost.setReadOnly(true))
+  await expect(tools).toHaveCount(0)
+  await page.evaluate(() => window.takeoverHost.setReadOnly(false))
+  await expect(mode('Tab')).toHaveAttribute('aria-label', 'Edit mode')
+})
+
+test('M5 box selects visible solid features and keeps the object active', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  const initial = await saved(page)
+  const count = page.locator('[data-solid-tools] .cs-selection-count')
+  const overlay = page.locator('.cs-box-select')
+  const drag = async (
+    x: number,
+    y: number,
+    xx: number,
+    yy: number,
+    cancel = false,
+  ) => {
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(xx, yy, {steps: 3})
+    await expect(overlay).toBeVisible()
+    if (cancel) {
+      await test.info().attach('box-selection', {
+        body: await page.screenshot(),
+        contentType: 'image/png',
+      })
+      await page.keyboard.press('Escape')
+    }
+    await page.mouse.up()
+    await expect(overlay).toBeHidden()
+  }
+  await page.mouse.click(720, 490)
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('1')
+  await drag(620, 400, 825, 610)
+  await expect(count).toHaveText('6')
+  await drag(820, 463, 610, 439)
+  await expect(count).toHaveText('2')
+  await page.keyboard.down('Shift')
+  await drag(630, 435, 680, 605)
+  await page.keyboard.up('Shift')
+  await expect(count).toHaveText('3')
+  await page.keyboard.press('b')
+  await page.keyboard.down('Shift')
+  await drag(630, 435, 680, 605)
+  await page.keyboard.up('Shift')
+  await expect(count).toHaveText('1')
+  await drag(620, 400, 825, 610, true)
+  await expect(count).toHaveText('1')
+  await drag(580, 330, 620, 385)
+  await expect(count).toHaveCount(0)
+  // Just outside the silhouette but within the point's CSS-pixel tolerance.
+  await page.mouse.click(643, 448)
+  await expect(count).toHaveText('1')
+  await page.keyboard.press('2')
+  await drag(690, 440, 740, 460)
+  await expect(count).toHaveText('1')
+  await expect(action(page, 'Split edge')).toBeEnabled()
+  await page.keyboard.press('3')
+  await drag(680, 470, 750, 520)
+  await expect(count).toHaveText('1')
+  await expect(action(page, 'Inset / Extrude')).toBeEnabled()
+  await drag(620, 400, 825, 610)
+  await expect(count).toHaveText('2')
+  expect(await saved(page)).toEqual(initial)
+  await page.keyboard.press('Escape')
+  await page.evaluate(async () => {
+    const {objects} = window.takeoverHost.api
+    await objects.update({
+      objectId: 'model:Parametric box',
+      props: {scale: {x: 2, y: 0.7, z: 0.8}},
+    })
+  })
+  await action(page, 'Select vertex').click()
+  await drag(540, 390, 900, 650)
+  await expect(count).toHaveText('6')
+  await drag(540, 390, 630, 650)
+  await expect(count).toHaveText('3')
+  await page.mouse.move(720, 500)
+  await page.mouse.wheel(0, 300)
+  await page.waitForTimeout(450)
+  await drag(540, 390, 900, 650)
+  await expect(count).toHaveText('6')
+  await page.keyboard.press('Escape')
+  await page.evaluate(async () => {
+    const {modeling, objects} = window.takeoverHost.api
+    const blocker = await modeling.create({
+      name: 'Occluder',
+      base: {
+        id: 'box',
+        kind: 'box',
+        size: [4, 3, 0.25],
+        anchor: 'bottomCenter',
+      },
+    })
+    await objects.update({
+      objectId: blocker.objectId,
+      props: {position: {x: 0, y: -0.5, z: 1.5}},
+    })
+  })
+  await select(page)
+  await action(page, 'Select face').click()
+  await drag(500, 330, 940, 660)
+  await expect(count).toHaveCount(0)
+  await expect(action(page, 'Select face')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+})

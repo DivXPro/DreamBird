@@ -1,4 +1,4 @@
-/** @jest-environment jsdom */
+/* @jest-environment jsdom */
 
 import {
   BoxGeometry,
@@ -144,6 +144,30 @@ test.each([
     )
     expect(pointer('click', canvas, 70, 80)).toBe(false)
   } finally {
+    dispose()
+  }
+})
+
+test('moving focus from a button to the canvas keeps the drag until window blur', () => {
+  const {canvas, select, onRectChange, dispose} = bindTestViewport()
+  const button = document.body.appendChild(document.createElement('button'))
+  try {
+    button.focus()
+    pointer('pointerdown', canvas, 20, 30)
+    button.blur()
+    pointer('pointermove', canvas, 70, 80)
+    expect(onRectChange).toHaveBeenLastCalledWith({
+      left: 10,
+      top: 10,
+      width: 50,
+      height: 50,
+    })
+    window.dispatchEvent(new Event('blur'))
+    expect(onRectChange).toHaveBeenLastCalledWith(null)
+    pointer('pointerup', canvas, 70, 80)
+    expect(select).not.toHaveBeenCalled()
+  } finally {
+    button.remove()
     dispose()
   }
 })

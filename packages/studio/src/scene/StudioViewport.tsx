@@ -101,6 +101,11 @@ import {
 } from './menuModel'
 import {ModelingRuntime} from './modeling/runtime'
 import {
+  useSolidTools,
+  solidShortcut,
+  type SolidTools,
+} from './modeling/useSolidTools'
+import {
   modelingService,
   type ModelingServiceOptions,
 } from './modeling/agentService'
@@ -586,63 +591,122 @@ export function MainOrbitControls({
 
 function BoxSelectController({
   enabled,
+  solid,
   onRectChange,
   onSelect,
 }: {
   enabled: boolean
+  solid?: SolidTools['faces']
   onRectChange: (rect: BoxSelectRect | null) => void
   onSelect: (hits: ISheetObject<any>[], mode: BoxSelectMode) => void
 }) {
   const gl = useThree((s) => s.gl)
   const scene = useThree((s) => s.scene)
   const camera = useThree((s) => s.camera)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!enabled) return
-    const raycaster = new Raycaster()
-    const pointer = new Vector2()
-    return bindBoxSelect(
-      gl.domElement,
-      (rect, mode) => {
-        const hits = selectObjectsInBox(
-          getGizmoTargets(),
+    const canvas = gl.domElement
+    let solidMode = solid?.read()?.mode
+    const click = (event: MouseEvent) => {
+      if (
+        event.button !== 0 ||
+        event.defaultPrevented ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        isSelectSuppressed() ||
+        !solid ||
+        !solidMode ||
+        solidMode === 'face'
+      )
+        return
+      const bounds = canvas.getBoundingClientRect()
+      const radius = 8
+      const rect = {
+        left: event.clientX - bounds.left - radius,
+        top: event.clientY - bounds.top - radius,
+        width: 2 * radius,
+        height: 2 * radius,
+      }
+      if (
+        solid.pick(
+          gl,
           scene,
           camera,
-          gl,
           rect,
+          event.shiftKey ? 'toggle' : 'replace',
+          radius,
         )
-        onSelect(hits, mode)
-      },
-      onRectChange,
-      (event) => {
-        if (isSelectSuppressed()) return false
-        const bounds = gl.domElement.getBoundingClientRect()
-        if (!bounds.width || !bounds.height) return false
-        pointer.set(
-          ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
-          -((event.clientY - bounds.top) / bounds.height) * 2 + 1,
-        )
-        raycaster.setFromCamera(pointer, camera)
-        const targets = new Set(getGizmoTargets().map(([, target]) => target))
-        for (const hit of raycaster.intersectObjects(scene.children, true)) {
-          let object: Object3D | null = hit.object
-          let interactive = false
-          let visible = true
-          while (object) {
-            if (!object.visible) visible = false
-            if (
-              targets.has(object) ||
-              Object.keys((object as any).__r3f?.handlers ?? {}).length > 0
-            ) {
-              interactive = true
-            }
-            object = object.parent
+      )
+        event.stopImmediatePropagation()
+    }
+    const raycaster = new Raycaster()
+    const pointer = new Vector2()
+    const bind = () =>
+      bindBoxSelect(
+        canvas,
+        (rect, mode) => {
+          if (solid && solidMode) {
+            solid.pick(gl, scene, camera, rect, mode)
+            return
           }
-          if (visible && interactive) return false
-        }
-        return true
-      },
-    )
-  }, [enabled, gl, scene, camera, onSelect, onRectChange])
+          const hits = selectObjectsInBox(
+            getGizmoTargets(),
+            scene,
+            camera,
+            gl,
+            rect,
+          )
+          onSelect(hits, mode)
+        },
+        onRectChange,
+        (event) => {
+          if (isSelectSuppressed()) return false
+          if (solidMode) return true
+          const bounds = gl.domElement.getBoundingClientRect()
+          if (!bounds.width || !bounds.height) return false
+          pointer.set(
+            ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
+            -((event.clientY - bounds.top) / bounds.height) * 2 + 1,
+          )
+          raycaster.setFromCamera(pointer, camera)
+          const targets = new Set(getGizmoTargets().map(([, target]) => target))
+          for (const hit of raycaster.intersectObjects(scene.children, true)) {
+            let object: Object3D | null = hit.object
+            let interactive = false
+            let visible = true
+            while (object) {
+              if (!object.visible) visible = false
+              if (
+                targets.has(object) ||
+                Object.keys((object as any).__r3f?.handlers ?? {}).length > 0
+              ) {
+                interactive = true
+              }
+              object = object.parent
+            }
+            if (visible && interactive) return false
+          }
+          return true
+        },
+      )
+    // The inspector and R3F render in separate roots. Switch synchronously
+    // so a drag immediately following a toolbar click keeps its pointerdown.
+    let off = bind()
+    const unsubscribe = solid?.subscribe(() => {
+      const next = solid.read()?.mode
+      if (solidMode === next) return
+      off()
+      solidMode = next
+      off = bind()
+    })
+    if (solid) canvas.addEventListener('click', click, true)
+    return () => {
+      unsubscribe?.()
+      canvas.removeEventListener('click', click, true)
+      off()
+    }
+  }, [enabled, gl, scene, camera, onSelect, onRectChange, solid])
   return null
 }
 
@@ -1245,7 +1309,6 @@ export function StudioViewport({
     }
   }
   const placing = readOnly ? null : placementPreview
-  const [gizmoMode, setGizmoMode] = useGizmoMode(userCanEdit)
   // 正在摆姿势的 placementKey(无会话为 null):Esc/双击空白/播放自动退出都靠它
   const poseSessionKey = usePoseSessionKey()
   // 资产库拆成四个独立框体,按使用需要弹出:模型/路径走顶栏按钮,
@@ -1453,6 +1516,26 @@ export function StudioViewport({
     return studio.onSelectionChange(sync)
   }, [sheet])
 
+  const solidTools = useSolidTools(
+    solids,
+    selectionCount === 1 ? selectedPlacement : null,
+    !readOnly &&
+      !shotView &&
+      !exporting &&
+      !placing &&
+      !sketch &&
+      !drawing &&
+      !poseSessionKey &&
+      !editingPath,
+  )
+  const solidPicker = solidTools?.faces
+  const editingSolid = !!solidTools?.mode
+  const canTransformObject = useCallback(
+    () => !editingSolid && userCanEdit(),
+    [editingSolid, userCanEdit],
+  )
+  const [gizmoMode, setGizmoMode] = useGizmoMode(canTransformObject)
+
   // 路径注册表清单:每条已注册路径一个 CameraPath + 一套面板动作
   const paths = usePathsList(sheet)
 
@@ -1485,18 +1568,28 @@ export function StudioViewport({
   // Tab 进出编辑模式(Blender 同款);输入框里不抢 Tab(留给焦点跳转)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Tab' || !userCanEdit()) return
-      const target = e.target as HTMLElement | null
       if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.isContentEditable)
-      ) {
+        !userCanEdit() ||
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.composedPath().some(isEditableTarget)
+      )
+        return
+      if (solidPicker) {
+        solidShortcut(e, solidPicker, modelingCanvas.current)
         return
       }
-      e.preventDefault()
+      if (
+        e.key !== 'Tab' ||
+        e.shiftKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        e.repeat
+      )
+        return
       if (editingPathRef.current) {
+        e.preventDefault()
         exitPathEdit()
       } else if (!shotView) {
         // Tab 只在选中路径时进入编辑模式(Blender:Tab 作用于选中物;
@@ -1513,12 +1606,23 @@ export function StudioViewport({
                 getPathMeta(sheet, e.pathKey),
               ),
           )?.pathKey
-        if (selectedPath) enterPathEdit(selectedPath)
+        if (selectedPath) {
+          e.preventDefault()
+          enterPathEdit(selectedPath)
+        }
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [sheet, shotView, enterPathEdit, exitPathEdit, paths, userCanEdit])
+  }, [
+    sheet,
+    shotView,
+    enterPathEdit,
+    exitPathEdit,
+    paths,
+    userCanEdit,
+    solidPicker,
+  ])
 
   // 切镜头视角自动退出编辑模式(路径在镜头视角本就全部隐藏)
   useEffect(() => {
@@ -2294,6 +2398,7 @@ export function StudioViewport({
               />
             )}
             <TopToolbar
+              solidTools={solidTools}
               readOnly={readOnly}
               gizmoMode={gizmoMode}
               headerActions={headerActions}
@@ -2678,6 +2783,7 @@ export function StudioViewport({
             {!captureOnly && <HostFlowsDropPointCapture />}
             {!captureOnly && (
               <BoxSelectController
+                solid={solidPicker}
                 enabled={
                   !readOnly &&
                   !placing &&
@@ -2825,7 +2931,7 @@ export function StudioViewport({
               />
             </ModelingContext.Provider>
             <SelectionGizmo
-              hidden={readOnly || !!placing || exporting}
+              hidden={readOnly || !!placing || exporting || editingSolid}
               outlineOnly={shotView}
               mode={gizmoMode}
             />

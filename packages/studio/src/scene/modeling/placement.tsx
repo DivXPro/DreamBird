@@ -106,7 +106,7 @@ export function useSolidBinding(
     const key = obj.address.objectKey
     const id = JSON.stringify([key, uid ?? ''])
     const removeCheck = registerSolid(scene, key, {controller, mesh, id})
-    runtime.mounted.set(key, {scene, controller})
+    const unmount = runtime.mount(key, scene, controller, faces)
     initial.current = undefined
     const removeBody = registerBody(scene, {
       mesh,
@@ -145,8 +145,7 @@ export function useSolidBinding(
       faces.stop()
       removeBody()
       removeCheck()
-      if (runtime.mounted.get(key)?.controller === controller)
-        runtime.mounted.delete(key)
+      unmount()
       unsubscribe()
       removeMarker?.()
       unregister()

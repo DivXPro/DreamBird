@@ -64,8 +64,11 @@ export function TopologyEdit({
   const [segments, setSegments] = useState('4')
   if (!picking) return null
   const hint = (
-    <div style={{...row, opacity: 0.8}}>
-      {t('pg.modeling.multi')} · {picking.count ?? 0}
+    <div style={{padding: '4px 8px', opacity: 0.8}}>
+      <div>
+        {t('pg.modeling.multi')} · {picking.count ?? 0}
+      </div>
+      <div>{t('pg.modeling.boxPick')}</div>
     </div>
   )
   if (!picking.pinned || !picking.anchors) return hint

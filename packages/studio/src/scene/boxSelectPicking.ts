@@ -33,24 +33,11 @@ function projectedInBox(
 
 type PickMesh = {mesh: Mesh; id: number; helper: boolean}
 
-export function selectObjectsInBox<T>(
-  targets: ReadonlyArray<readonly [T, Object3D]>,
+function collectMeshes(
   scene: Scene,
   camera: Camera,
-  gl: WebGLRenderer,
-  box: BoxSelectRect,
-): T[] {
-  if (targets.length === 0) return []
-  const {width, height} = gl.domElement.getBoundingClientRect()
-  const left = Math.max(0, Math.floor(box.left))
-  const top = Math.max(0, Math.floor(box.top))
-  const right = Math.min(Math.ceil(width), Math.ceil(box.left + box.width))
-  const bottom = Math.min(Math.ceil(height), Math.ceil(box.top + box.height))
-  const pickWidth = right - left
-  const pickHeight = bottom - top
-  if (pickWidth < 1 || pickHeight < 1) return []
-
-  const ids = new Map(targets.map(([, node], index) => [node, index + 1]))
+  ids: ReadonlyMap<Object3D, number> = new Map(),
+) {
   const geometryIds = new Set<number>()
   const visibleRoots = new Map<number, Object3D>()
   const meshes: PickMesh[] = []
@@ -62,8 +49,18 @@ export function selectObjectsInBox<T>(
       ownId === undefined && (parentIsHelper || (!id && isEditorOnly(node)))
     if (node.layers.test(camera.layers)) {
       if (ownId !== undefined) visibleRoots.set(ownId, node)
-      const renderable = node as Mesh & {isLine?: boolean; isPoints?: boolean}
-      if (renderable.isMesh || renderable.isLine || renderable.isPoints) {
+      const renderable = node as Mesh & {
+        isLine?: boolean
+        isPoints?: boolean
+        isSprite?: boolean
+      }
+      if (renderable.isSprite) {
+        meshes.push({mesh: renderable, id: 0, helper: true})
+      } else if (
+        renderable.isMesh ||
+        renderable.isLine ||
+        renderable.isPoints
+      ) {
         if (id) geometryIds.add(id)
         meshes.push({mesh: renderable, id, helper})
       }
@@ -72,6 +69,20 @@ export function selectObjectsInBox<T>(
   }
   visit(scene, 0, false)
 
+  return {meshes, geometryIds, visibleRoots}
+}
+
+export function selectObjectsInBox<T>(
+  targets: ReadonlyArray<readonly [T, Object3D]>,
+  scene: Scene,
+  camera: Camera,
+  gl: WebGLRenderer,
+  box: BoxSelectRect,
+): T[] {
+  if (targets.length === 0) return []
+  const {width, height} = gl.domElement.getBoundingClientRect()
+  const ids = new Map(targets.map(([, node], index) => [node, index + 1]))
+  const {meshes, geometryIds, visibleRoots} = collectMeshes(scene, camera, ids)
   camera.updateWorldMatrix(true, false)
   const picked = new Set<number>()
   for (const [id, node] of visibleRoots) {
@@ -83,39 +94,106 @@ export function selectObjectsInBox<T>(
     }
   }
   if (geometryIds.size > 0) {
-    const crop = new Matrix4().makeScale(
-      width / pickWidth,
-      height / pickHeight,
-      1,
-    )
-    crop.setPosition(
-      (width - 2 * left) / pickWidth - 1,
-      1 - (height - 2 * top) / pickHeight,
-      0,
-    )
-    const pickCamera = new Camera().copy(camera, false)
-    pickCamera.matrixWorldAutoUpdate = false
-    pickCamera.projectionMatrix.premultiply(crop)
-    pickCamera.projectionMatrixInverse
-      .copy(pickCamera.projectionMatrix)
-      .invert()
-    const pixels = readBoxPixels(
-      gl,
-      scene,
-      pickCamera,
-      meshes,
-      pickWidth,
-      pickHeight,
-    )
-    for (let offset = 0; offset < pixels.length; offset += 4) {
-      const id =
-        pixels[offset] | (pixels[offset + 1] << 8) | (pixels[offset + 2] << 16)
-      if (id !== 0) picked.add(id)
-    }
+    for (const id of readBoxIds(gl, scene, camera, meshes, box)) picked.add(id)
   }
   return targets.flatMap(([target], index) =>
     picked.has(index + 1) ? [target] : [],
   )
+}
+
+// A feature layer supplies its own per-primitive colors. Other visible
+// surfaces still write depth, including other placements in front of the mesh.
+export function pickFeatureIds(
+  gl: WebGLRenderer,
+  scene: Scene,
+  camera: Camera,
+  mesh: Mesh,
+  layer: Object3D,
+  box: BoxSelectRect,
+  radius?: number,
+) {
+  const {meshes} = collectMeshes(scene, camera)
+  const body = meshes.find((item) => item.mesh === mesh)
+  if (
+    !body ||
+    body.helper ||
+    (!Array.isArray(mesh.material) && !mesh.material.visible)
+  )
+    return []
+  // Colored triangles replace the original surface. Points and lines need
+  // the original surface as a depth mask to reject the back of the solid.
+  if (layer.type === 'Mesh') body.helper = true
+  camera.updateWorldMatrix(true, false)
+  mesh.add(layer)
+  try {
+    return readBoxIds(gl, scene, camera, meshes, box, radius)
+  } finally {
+    mesh.remove(layer)
+  }
+}
+
+function readBoxIds(
+  gl: WebGLRenderer,
+  scene: Scene,
+  camera: Camera,
+  meshes: PickMesh[],
+  box: BoxSelectRect,
+  radius?: number,
+) {
+  const {width, height} = gl.domElement.getBoundingClientRect()
+  const left = Math.max(0, Math.floor(box.left))
+  const top = Math.max(0, Math.floor(box.top))
+  const right = Math.min(Math.ceil(width), Math.ceil(box.left + box.width))
+  const bottom = Math.min(Math.ceil(height), Math.ceil(box.top + box.height))
+  const pickWidth = right - left
+  const pickHeight = bottom - top
+  if (pickWidth < 1 || pickHeight < 1) return []
+
+  const crop = new Matrix4().makeScale(
+    width / pickWidth,
+    height / pickHeight,
+    1,
+  )
+  crop.setPosition(
+    (width - 2 * left) / pickWidth - 1,
+    1 - (height - 2 * top) / pickHeight,
+    0,
+  )
+  const pickCamera = new Camera().copy(camera, false)
+  pickCamera.matrixWorldAutoUpdate = false
+  pickCamera.projectionMatrix.premultiply(crop)
+  pickCamera.projectionMatrixInverse.copy(pickCamera.projectionMatrix).invert()
+  const pixels = readBoxPixels(
+    gl,
+    scene,
+    pickCamera,
+    meshes,
+    pickWidth,
+    pickHeight,
+  )
+  const ids = new Set<number>()
+  let nearest = 0
+  let best = radius === undefined ? Infinity : radius * radius
+  for (let offset = 0; offset < pixels.length; offset += 4) {
+    const id =
+      pixels[offset] | (pixels[offset + 1] << 8) | (pixels[offset + 2] << 16)
+    if (!id) continue
+    if (radius === undefined) {
+      ids.add(id)
+      continue
+    }
+    // readRenderTargetPixels starts at the lower left, in CSS pixels.
+    const pixel = offset / 4
+    const x = left + (pixel % pickWidth) + 0.5 - (box.left + box.width / 2)
+    const y =
+      bottom - Math.floor(pixel / pickWidth) - 0.5 - (box.top + box.height / 2)
+    const d = x * x + y * y
+    if (d <= best) {
+      best = d
+      nearest = id
+    }
+  }
+  return nearest ? [nearest] : [...ids]
 }
 
 function readBoxPixels(

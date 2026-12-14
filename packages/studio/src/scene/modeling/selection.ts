@@ -11,6 +11,14 @@ import {
   type Intersection,
 } from 'three'
 import {registerEditorOnly} from '../editorOnly'
+import type {Camera, Scene, WebGLRenderer} from 'three'
+import type {BoxSelectMode, BoxSelectRect} from '../boxSelect'
+import {
+  biasEditDepth,
+  featureKey,
+  featureLayer,
+  type Feature,
+} from './featurePicking'
 import {topologyOf} from './mesh'
 
 // A pick is valid only on this mesh and this topology epoch. Draw all triangles
@@ -28,13 +36,8 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     normal?: [number, number, number]
     localX?: number
   } | null = null
-  type Item = {
-    role: number
-    anchors: number[]
-    point: [number, number, number]
-    normal?: [number, number, number]
-  }
-  const items = new Map<string, Item>()
+  const items = new Map<string, Feature>()
+  let layer: ReturnType<typeof featureLayer>
   let clear: (() => void) | undefined
   let clearEdges: (() => void) | undefined
   const subscribers = new Set<() => void>()
@@ -44,6 +47,8 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
   }
   function stop() {
     items.clear()
+    layer?.dispose()
+    layer = undefined
     clearEdges?.()
     clearEdges = undefined
     clear?.()
@@ -80,29 +85,54 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
       state.anchors?.join() === anchors?.join()
     )
       return
+    if (pin) {
+      apply(
+        anchors && point && role !== undefined
+          ? [{role, anchors, point, normal: event?.face?.normal.toArray()}]
+          : [],
+        additive ? 'toggle' : 'replace',
+      )
+    } else refresh(false, role, anchors)
+  }
+  function apply(features: Feature[], action: BoxSelectMode | 'toggle') {
+    if (!state) return
+    if (action === 'replace') items.clear()
+    for (const feature of features) {
+      const key = featureKey(state.mode, feature)
+      if (action === 'subtract' || (action === 'toggle' && items.has(key)))
+        items.delete(key)
+      else items.set(key, feature)
+    }
+    refresh(true)
+  }
+  function pick(
+    gl: WebGLRenderer,
+    scene: Scene,
+    camera: Camera,
+    rect: BoxSelectRect,
+    action: BoxSelectMode | 'toggle',
+    radius?: number,
+  ) {
+    if (!state || (radius !== undefined && state.mode === 'face')) return false
+    if (topologyOf(mesh.geometry)?.epoch !== state.epoch) {
+      stop()
+      return false
+    }
+    layer ??= featureLayer(mesh, state.mode)
+    if (!layer) return false
+    const features = layer.pick(gl, scene, camera, rect, radius)
+    // Let the surface raycast handle clicks farther from a point or edge.
+    if (radius !== undefined && !features.length) return false
+    apply(features, action)
+    return true
+  }
+  function refresh(pin: boolean, role?: number, anchors?: number[]) {
+    if (!state) return
+    const mode = state.mode
+    const geometry = mesh.geometry
+    const topology = topologyOf(geometry)!
     clear?.()
     clear = undefined
-    if (pin) {
-      if (!additive) items.clear()
-      if (anchors && point && role !== undefined) {
-        const key =
-          mode === 'face'
-            ? String(role)
-            : mode === 'vertex'
-              ? anchors.join()
-              : [anchors.slice(0, 3).join(), anchors.slice(3).join()]
-                  .sort()
-                  .join('|')
-        if (additive && items.has(key)) items.delete(key)
-        else
-          items.set(key, {
-            role,
-            anchors,
-            point,
-            normal: event?.face?.normal.toArray(),
-          })
-      }
-    }
     const selected = Array.from(items.values())
     const active = selected.at(-1)
     const vertices = new Map<string, number[]>()
@@ -160,7 +190,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
               color,
               size: 12,
               sizeAttenuation: false,
-              depthTest: false,
+              transparent: true,
               depthWrite: false,
               toneMapped: false,
             }),
@@ -170,7 +200,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
               overlay,
               new LineBasicMaterial({
                 color,
-                depthTest: false,
+                transparent: true,
                 depthWrite: false,
                 toneMapped: false,
               }),
@@ -188,6 +218,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
                 toneMapped: false,
               }),
             )
+    if (mode !== 'face') highlight.material.onBeforeCompile = biasEditDepth
     highlight.renderOrder = 1
     highlight.raycast = () => {}
     const remove = registerEditorOnly(highlight)
@@ -203,6 +234,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
   }
   return {
     hit,
+    pick,
     stop,
     toggle(mode: Mode = 'face') {
       const active = state?.mode
@@ -232,16 +264,38 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
           toneMapped: false,
         }),
       )
-      lines.material.onBeforeCompile = (shader) => {
-        shader.vertexShader = shader.vertexShader.replace(
-          '#include <project_vertex>',
-          '#include <project_vertex>\ngl_Position.z -= 0.000002 * gl_Position.w;',
-        )
-      }
+      lines.material.onBeforeCompile = biasEditDepth
       lines.raycast = () => {}
       const remove = registerEditorOnly(lines)
       mesh.add(lines)
+      // The authored edge buffer already contains every selectable endpoint.
+      // Reuse it for the dots and release the shared geometry only once.
+      const dots =
+        mode === 'vertex'
+          ? new Points(
+              lines.geometry,
+              new PointsMaterial({
+                color: 0x122531,
+                size: 6,
+                sizeAttenuation: false,
+                depthWrite: false,
+                transparent: true,
+                toneMapped: false,
+              }),
+            )
+          : undefined
+      if (dots) {
+        dots.material.onBeforeCompile = lines.material.onBeforeCompile
+        dots.raycast = () => {}
+        mesh.add(dots)
+      }
+      const removeDots = dots && registerEditorOnly(dots)
       clearEdges = () => {
+        if (dots) {
+          mesh.remove(dots)
+          removeDots?.()
+          dots.material.dispose()
+        }
         mesh.remove(lines)
         remove()
         lines.geometry.dispose()
