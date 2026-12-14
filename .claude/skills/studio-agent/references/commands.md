@@ -775,7 +775,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Input
 
 ```json
-{"type":"object","properties":{"objectId":{"type":"string","description":"带 model: 前缀的角色 ID"},"expectedRevision":{"type":"number"},"pathId":{"type":"string","description":"带 path: 前缀的路径对象 ID"},"startMs":{"type":"number","minimum":0,"description":"片段开始时间，单位为毫秒"},"durationMs":{"type":"number","exclusiveMinimum":0,"description":"片段持续时间，单位为毫秒"},"orient":{"oneOf":[{"type":"boolean"},{"type":"null"}],"description":"是否沿路径切线转身，null 表示继承角色设置"}},"required":["objectId","pathId","startMs","durationMs"],"additionalProperties":false}
+{"type":"object","properties":{"objectId":{"type":"string","description":"带 model: 前缀的角色 ID"},"expectedRevision":{"type":"number"},"progressCurve":{"type":"array","items":{"type":"object","properties":{"time":{"type":"number","minimum":0,"maximum":1},"value":{"type":"number","minimum":0,"maximum":100},"interpolation":{"type":"string","enum":["linear","hold","bezier"]},"handles":{"type":"array","items":{"type":"number"}}},"required":["time","value","interpolation"]}},"pathId":{"type":"string","description":"带 path: 前缀的路径对象 ID"},"startMs":{"type":"number","minimum":0,"description":"片段开始时间，单位为毫秒"},"durationMs":{"type":"number","exclusiveMinimum":0,"description":"片段持续时间，单位为毫秒"},"orient":{"oneOf":[{"type":"boolean"},{"type":"null"}],"description":"是否沿路径切线转身，null 表示继承角色设置"}},"required":["objectId","pathId","startMs","durationMs"],"additionalProperties":false}
 ```
 
 ### Output
@@ -804,7 +804,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Output
 
 ```json
-{"type":"object","properties":{"clips":{"type":"array","items":{"type":"object","properties":{"clipId":{"type":"string","description":"角色路径片段 ID"},"pathId":{"oneOf":[{"type":"string","description":"带 path: 前缀的路径对象 ID"},{"type":"null"}],"description":"原路径已删除时返回 null，需指定新路径重新绑定"},"startMs":{"type":"number","minimum":0,"description":"片段开始时间，单位为毫秒"},"durationMs":{"type":"number","exclusiveMinimum":0,"description":"片段持续时间，单位为毫秒"},"orient":{"oneOf":[{"type":"boolean"},{"type":"null"}],"description":"是否沿路径切线转身，null 表示继承角色设置"}},"required":["clipId","pathId","startMs","durationMs","orient"]}}},"required":["clips"]}
+{"type":"object","properties":{"clips":{"type":"array","items":{"type":"object","properties":{"clipId":{"type":"string","description":"角色路径片段 ID"},"progressCurve":{"type":"array","items":{"type":"object","properties":{"time":{"type":"number","minimum":0,"maximum":1},"value":{"type":"number","minimum":0,"maximum":100},"interpolation":{"type":"string","enum":["linear","hold","bezier"]},"handles":{"type":"array","items":{"type":"number"}}},"required":["time","value","interpolation"]}},"pathId":{"oneOf":[{"type":"string","description":"带 path: 前缀的路径对象 ID"},{"type":"null"}],"description":"原路径已删除时返回 null，需指定新路径重新绑定"},"startMs":{"type":"number","minimum":0,"description":"片段开始时间，单位为毫秒"},"durationMs":{"type":"number","exclusiveMinimum":0,"description":"片段持续时间，单位为毫秒"},"orient":{"oneOf":[{"type":"boolean"},{"type":"null"}],"description":"是否沿路径切线转身，null 表示继承角色设置"}},"required":["clipId","pathId","startMs","durationMs","orient"]}}},"required":["clips"]}
 ```
 
 ### Errors
@@ -846,7 +846,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Input
 
 ```json
-{"type":"object","properties":{"objectId":{"type":"string","description":"带 model: 前缀的角色 ID"},"expectedRevision":{"type":"number"},"clipId":{"type":"string","description":"角色路径片段 ID"},"pathId":{"type":"string","description":"带 path: 前缀的路径对象 ID"},"startMs":{"type":"number","minimum":0,"description":"片段开始时间，单位为毫秒"},"durationMs":{"type":"number","exclusiveMinimum":0,"description":"片段持续时间，单位为毫秒"},"orient":{"oneOf":[{"type":"boolean"},{"type":"null"}],"description":"是否沿路径切线转身，null 表示继承角色设置"}},"required":["objectId","clipId"],"additionalProperties":false}
+{"type":"object","properties":{"objectId":{"type":"string","description":"带 model: 前缀的角色 ID"},"expectedRevision":{"type":"number"},"clipId":{"type":"string","description":"角色路径片段 ID"},"progressCurve":{"type":"array","items":{"type":"object","properties":{"time":{"type":"number","minimum":0,"maximum":1},"value":{"type":"number","minimum":0,"maximum":100},"interpolation":{"type":"string","enum":["linear","hold","bezier"]},"handles":{"type":"array","items":{"type":"number"}}},"required":["time","value","interpolation"]}},"pathId":{"type":"string","description":"带 path: 前缀的路径对象 ID"},"startMs":{"type":"number","minimum":0,"description":"片段开始时间，单位为毫秒"},"durationMs":{"type":"number","exclusiveMinimum":0,"description":"片段持续时间，单位为毫秒"},"orient":{"oneOf":[{"type":"boolean"},{"type":"null"}],"description":"是否沿路径切线转身，null 表示继承角色设置"}},"required":["objectId","clipId"],"additionalProperties":false}
 ```
 
 ### Output
@@ -1538,6 +1538,131 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Errors
 
 `API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `modeling.apply`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1},"expectedRevision":{"type":"integer","minimum":1},"expectedInputHash":{"type":"string","minLength":1},"ops":{"type":"array","minItems":1,"maxItems":64,"items":{"oneOf":[{"type":"object","properties":{"op":{"enum":["append"]},"modifier":{"type":"object","required":["kind","id"],"properties":{"kind":{"enum":["rectOpening","chamfer","mirror","linearArray","radialArray","sweep","bezierSweep","arcSweep","nurbsSweep","compositeSweep","loft","revolve","recipe","operation","constraint","shell","fillet","move","rotate","scale","planeCut","faceDetail","duplicateFaces","facePaint","meshEdit","edgeBevel","bevelEdges","loopCut","weld","bridge","split"]},"id":{"type":"string","minLength":1}}}},"required":["op","modifier"],"additionalProperties":false},{"type":"object","properties":{"op":{"enum":["setParam"]},"id":{"type":"string","minLength":1},"field":{"type":"string","minLength":1},"value":{"oneOf":[{"type":"number"},{"type":"string","minLength":1},{"type":"boolean"},{"type":"array"}]}},"required":["op","id","field","value"],"additionalProperties":false},{"type":"object","properties":{"op":{"enum":["setEnabled"]},"id":{"type":"string","minLength":1},"enabled":{"type":"boolean"}},"required":["op","id","enabled"],"additionalProperties":false},{"type":"object","properties":{"op":{"enum":["move"]},"id":{"type":"string","minLength":1},"direction":{"enum":[-1,1]}},"required":["op","id","direction"],"additionalProperties":false},{"type":"object","properties":{"op":{"enum":["remove"]},"id":{"type":"string","minLength":1}},"required":["op","id"],"additionalProperties":false},{"type":"object","properties":{"op":{"enum":["reselect"]},"id":{"type":"string","minLength":1},"anchors":{"type":"array","items":{"type":"number"}},"refs":{"type":"array","items":{"type":"string","minLength":1}},"parts":{"type":"array","items":{"type":"number"}},"firstSize":{"type":"number"}},"required":["op","id","anchors"],"additionalProperties":false}]}}},"required":["objectId","expectedRevision","expectedInputHash","ops"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1},"inputHash":{"type":"string","minLength":1},"revision":{"type":"integer","minimum":1},"warnings":{"type":"array","items":{"type":"string","minLength":1}},"stats":{"type":"object","properties":{"vertices":{"type":"number"},"triangles":{"type":"number"},"edges":{"type":"number"},"faces":{"type":"number"}},"required":["vertices","triangles","edges","faces"],"additionalProperties":false}},"required":["objectId","inputHash","revision","warnings","stats"],"additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `SCENE_UNAVAILABLE`, `CAPABILITY_UNAVAILABLE`, `FORBIDDEN`, `REVISION_CONFLICT`, `RESOURCE_LOAD_FAILED`
+
+## `modeling.bakeAsset`
+
+- Kind: `job`
+- State: `asset`
+- Undoable: `none`
+- Completion: `loaded`
+- Cancelable: yes
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"可编辑实体的 model: 对象 ID"},"name":{"type":"string","description":"静态模型名称"},"frame":{"type":"integer","description":"时间轴帧号，从 0 开始"}},"required":["objectId","name","frame"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"jobId":{"type":"string"}},"required":["jobId"]}
+```
+
+### Job result
+
+```json
+{"type":"object","properties":{"assetId":{"type":"string"},"name":{"type":"string","description":"静态模型名称"},"frame":{"type":"integer","description":"时间轴帧号，从 0 开始"}},"required":["assetId","name","frame"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `SCENE_UNAVAILABLE`, `CAPABILITY_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`, `FORBIDDEN`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `JOB_CANCELLED`, `STORAGE_ERROR`, `NETWORK_ERROR`, `INTERNAL_ERROR`
+
+## `modeling.capabilities`
+
+- Kind: `query`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{},"required":[],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"version":{"type":"number"},"backend":{"type":"string","minLength":1},"readOnlyReason":{"type":"string","minLength":1},"operations":{"type":"array","items":{"type":"string","minLength":1}},"modifiers":{"type":"array","items":{"type":"string","minLength":1}},"presets":{"type":"array","items":{"type":"object"}},"limits":{"type":"object"}},"required":["version","backend","operations","modifiers","presets","limits"],"additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`
+
+## `modeling.create`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `mounted`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"name":{"type":"string","minLength":1,"maxLength":120},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"base":{"oneOf":[{"type":"object","properties":{"kind":{"enum":["box"]},"id":{"enum":["box"]},"size":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"anchor":{"enum":["bottomCenter"]}},"required":["kind","id","size","anchor"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["profileExtrusion"]},"id":{"enum":["profile"]},"points":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string","minLength":1},"x":{"type":"number"},"z":{"type":"number"}},"required":["id","x","z"],"additionalProperties":false},"minItems":3,"maxItems":4096},"height":{"type":"number"},"plane":{"enum":["XZ"]}},"required":["kind","id","points","height","plane"],"additionalProperties":false}]},"expectedRevision":{"type":"integer","minimum":1}},"required":["base"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1},"inputHash":{"type":"string","minLength":1},"revision":{"type":"integer","minimum":1}},"required":["objectId","inputHash","revision"],"additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `SCENE_UNAVAILABLE`, `CAPABILITY_UNAVAILABLE`, `FORBIDDEN`, `REVISION_CONFLICT`, `RESOURCE_LOAD_FAILED`
+
+## `modeling.inspect`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"sectionHeight":{"type":"number"},"compareTo":{"type":"string","minLength":1},"objectId":{"type":"string","minLength":1},"offset":{"type":"integer","minimum":0},"limit":{"type":"integer","minimum":1,"maximum":128}},"required":["objectId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1},"inputHash":{"type":"string","minLength":1},"revision":{"type":"integer","minimum":1},"warnings":{"type":"array","items":{"type":"string","minLength":1}},"stats":{"type":"object","properties":{"vertices":{"type":"number"},"triangles":{"type":"number"},"edges":{"type":"number"},"faces":{"type":"number"}},"required":["vertices","triangles","edges","faces"],"additionalProperties":false},"analysis":{"type":"object"},"base":{"oneOf":[{"oneOf":[{"type":"object","properties":{"kind":{"enum":["box"]},"id":{"enum":["box"]},"size":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"anchor":{"enum":["bottomCenter"]}},"required":["kind","id","size","anchor"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["profileExtrusion"]},"id":{"enum":["profile"]},"points":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string","minLength":1},"x":{"type":"number"},"z":{"type":"number"}},"required":["id","x","z"],"additionalProperties":false},"minItems":3,"maxItems":4096},"height":{"type":"number"},"plane":{"enum":["XZ"]}},"required":["kind","id","points","height","plane"],"additionalProperties":false}]},{"type":"object","properties":{"kind":{"enum":["mesh"]},"id":{"enum":["mesh"]},"triangles":{"type":"number"}},"required":["kind","id","triangles"],"additionalProperties":false}]},"modifiers":{"type":"array","items":{"type":"object"}},"faces":{"type":"array","items":{"type":"object","properties":{"id":{"type":"number"},"owner":{"type":"string","minLength":1},"role":{"type":"string","minLength":1},"tags":{"type":"array","items":{"type":"string","minLength":1}},"triangles":{"type":"number"},"anchors":{"type":"array","items":{"type":"number"},"maxItems":48}},"required":["id","owner","role","triangles"],"additionalProperties":false}},"offset":{"type":"number"},"totalFaces":{"type":"number"}},"required":["objectId","inputHash","revision","warnings","stats","base","modifiers","faces","offset","totalFaces"],"additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `SCENE_UNAVAILABLE`, `CAPABILITY_UNAVAILABLE`, `FORBIDDEN`, `REVISION_CONFLICT`, `RESOURCE_LOAD_FAILED`
 
 ## `models.create`
 
@@ -3010,11 +3135,3 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Errors
 
 `API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
-
-## Native editable modeling
-
-Call `modeling.capabilities` with `{}` for backend, available modifiers, operations, limits and any read-only reason. `modeling.create` accepts `{name?, position?, expectedRevision?, base}`; base is `{id:"box",kind:"box",size:[width,height,depth],anchor:"bottomCenter"}` or `{id:"profile",kind:"profileExtrusion",points:[{id,x,z},...],height,plane:"XZ"}`. It returns `{objectId,revision,inputHash}` after mounting.
-
-`modeling.inspect` accepts `{objectId,offset?,limit?}` and returns the base, modifiers, paged faces, warnings, stats, revision and inputHash. `modeling.apply` accepts `{objectId,expectedRevision,expectedInputHash,ops}`; operations are `append`, `setParam`, `setEnabled`, `move`, `remove`, and `reselect`. The ordered batch is atomic. Use capabilities for supported modifiers and limits, and the live schema for exact fields. On a conflict, inspect again before preparing another edit.
-
-`modeling.bakeAsset` accepts `{objectId,frame,name}` and starts a job. Wait for its result `{assetId,name,frame}`; it creates a static copy and leaves the editable model intact. HTTP writes use a unique requestId, reused when retrying the same request.

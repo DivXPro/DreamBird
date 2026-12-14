@@ -18,6 +18,7 @@ import {
   serializeCharacterPathTimeline,
   updateCharacterPathClip as updateClipInTimeline,
 } from './timeline'
+import {type ProgressKey, progressRamp, validCurve} from './progress'
 import type {CharacterPathClip, CharacterPathTimeline} from './timeline'
 
 export type CharacterPathTrackObject = ISheetObject<{
@@ -29,6 +30,7 @@ export type CharacterPathClipInput = {
   pathKey: string
   startMs: number
   endMs: number
+  progressCurve?: ProgressKey[]
   orient?: CharacterPathClip['orient']
 }
 
@@ -82,6 +84,8 @@ function save(
   timeline: CharacterPathTimeline,
   path?: ReturnType<typeof pathForClip>,
 ): void {
+  if (timeline.clips.some((c) => !validCurve(c.progressCurve)))
+    throw new CharacterPathClipRangeError()
   const studio = getStudioSync()
   if (!studio) throw new Error('Studio is unavailable')
   studio.transaction(({set}) => {
@@ -116,8 +120,7 @@ export function addCharacterPathClip(
     pathKey: path.entry.pathKey,
     startMs: input.startMs,
     endMs: input.endMs,
-    startProgress: 0,
-    endProgress: 100,
+    progressCurve: input.progressCurve ?? progressRamp(),
     orient: input.orient ?? null,
   }
   const timeline = addClipToTimeline(readTimeline(object), clip)
@@ -129,7 +132,9 @@ export function updateCharacterPathClip(
   object: CharacterPathTrackObject,
   clipId: string,
   input: Pick<CharacterPathClipInput, 'startMs' | 'endMs'> &
-    Partial<Pick<CharacterPathClipInput, 'pathKey' | 'orient'>>,
+    Partial<
+      Pick<CharacterPathClipInput, 'pathKey' | 'orient' | 'progressCurve'>
+    >,
 ): CharacterPathClip {
   timingWithinSequence(object.sheet, input.startMs, input.endMs)
   const timeline = readTimeline(object)
@@ -141,6 +146,7 @@ export function updateCharacterPathClip(
       : pathForClip(object.sheet, input.pathKey)
   const clip: CharacterPathClip = {
     ...existing,
+    progressCurve: input.progressCurve ?? existing.progressCurve,
     pathId: path?.pathId ?? existing.pathId,
     pathKey: path?.entry.pathKey ?? existing.pathKey,
     startMs: input.startMs,

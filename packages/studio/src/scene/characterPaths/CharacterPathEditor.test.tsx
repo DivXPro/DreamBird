@@ -15,26 +15,19 @@ jest.mock('../CameraPath', () => ({
 }))
 
 const mockCommit = jest.fn()
-const mockEvaluate = jest.fn()
 jest.mock('./index', () => ({
   CHARACTER_PATH_EDITOR: 'characterPathBinding',
-  evaluateCharacterPath: () => mockEvaluate(),
   readScenePaths: () => [{pathKey: 'Replacement Path'}],
   readCharacterPathChoices: () => [{pathKey: 'Replacement Path'}],
   setCharacterPathBinding: (...args: unknown[]) => mockCommit(...args),
 }))
 
-test('selects a replacement directly and keeps a rejected binding open', async () => {
+test('keeps the picker open when creating a single clip conflicts with root motion', async () => {
   const {CharacterPathEditor} =
     require('./CharacterPathEditor') as typeof import('./CharacterPathEditor')
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
-  mockEvaluate.mockReturnValue({
-    status: 'missing',
-    pathId: 'Deleted Path: id',
-    pathKey: 'Deleted Path',
-  })
   mockCommit.mockReturnValue({
     ok: false,
     message: 'Walk strip uses root motion',
@@ -62,8 +55,7 @@ test('selects a replacement directly and keeps a rejected binding open', async (
     })
     await act(async () => host.querySelector('button')?.click())
     const menu = host.querySelector('[role=menu]')!
-    expect(menu.textContent).toContain('The bound path is missing')
-    expect(menu.textContent).toContain('Unbind')
+    expect(menu.textContent).not.toContain('Unbind')
     expect(menu.textContent).not.toContain('Orient along path')
     expect(menu.querySelector('select')).toBeNull()
     const replacement = [
@@ -82,25 +74,33 @@ test('selects a replacement directly and keeps a rejected binding open', async (
   }
 })
 
-test('shows only the path binding control in the detail panel', async () => {
+test('shows only the clip count and track shortcut for a populated path track', async () => {
   const {CharacterPathEditor} =
     require('./CharacterPathEditor') as typeof import('./CharacterPathEditor')
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
-  mockEvaluate.mockReturnValue({
-    status: 'active',
-    pathId: 'Pos Path: id',
-    pathKey: 'Pos Path',
-    progress: 50,
-    distance: 2.5,
-    totalLength: 5,
-  })
   const character = {
     address: {objectKey: 'Character'},
     props: {characterPathOrient: true},
     sheet: {},
-    value: {characterPathId: 'Pos Path: id', characterPathProgress: 50},
+    value: {
+      characterPathClips: JSON.stringify({
+        version: 1,
+        clips: [
+          {
+            id: 'c',
+            pathId: 'p',
+            pathKey: 'Path',
+            startMs: 0,
+            endMs: 5000,
+            startProgress: 0,
+            endProgress: 100,
+            orient: null,
+          },
+        ],
+      }),
+    },
   }
   try {
     await act(async () => {
@@ -116,12 +116,7 @@ test('shows only the path binding control in the detail panel', async () => {
       )
     })
     expect(host.querySelector('input')).toBeNull()
-    expect(host.textContent).toContain('Pos Path')
-    expect(host.textContent).not.toContain('2.50')
-    expect(host.textContent).not.toContain('5.00')
-    expect(
-      host.querySelector('[aria-label="Character path settings"]'),
-    ).not.toBeNull()
+    expect(host.querySelector('button')?.textContent).toBe('Path track (1)')
   } finally {
     await act(async () => root.unmount())
     host.remove()

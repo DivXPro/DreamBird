@@ -407,14 +407,21 @@ const {tracks} = await api.animationStrips.list({objectId})
 
 ```ts
 await api.characterPaths.bind({objectId, pathId, orient: true})
-await api.keyframes.set({
-  objectId, propPath: ['characterPathProgress'], at: 1.5, value: 40,
+const {clips} = await api.characterPathClips.list({objectId})
+await api.characterPathClips.update({
+  objectId, clipId: clips[0].clipId,
+  progressCurve: [
+    {time: 0, value: 0, interpolation: 'linear'},
+    {time: 0.4, value: 60, interpolation: 'hold'},
+    {time: 0.6, value: 60, interpolation: 'bezier'},
+    {time: 1, value: 100, interpolation: 'linear'},
+  ],
 })
 const binding = await api.characterPaths.get({objectId})
 await api.characterPaths.unbind({objectId})
 ```
 
-`objectId` 和 `pathId` 是场景快照中的带类型 ID。`orient`、`offset`、`influence` 和 `tilt` 省略时沿用当前设置。`orient` 控制角色是否沿切线转身，`offset` 按百分点取值（−100 到 100），`influence` 为 0 到 1 的跟随权重，`tilt` 控制是否跟随路径倾斜。绑定时初始化进度轨道。关键帧时间 `at` 用秒，进度值用百分比（0–100）。解除绑定保留进度关键帧。查询的 `status` 为 `unbound`、`missing` 或 `active`。
+`objectId` 和 `pathId` 是场景快照中的带类型 ID。`orient`、`offset`、`influence` 和 `tilt` 省略时沿用当前设置。`orient` 控制角色是否沿切线转身，`offset` 按百分点取值（−100 到 100），`influence` 为 0 到 1 的跟随权重，`tilt` 控制是否跟随路径倾斜。空轨道绑定时创建覆盖整个序列的片段，已存在一个片段时保留其时间和曲线。解除绑定会移除该片段，可用撤销恢复。多片段时使用 `characterPathClips.insert/update/remove`，以毫秒指定开始时间和时长。每个片段的 `progressCurve` 按局部时间 `time` 从 0 严格递增到 1，进度 `value` 为 0–100。插值作用于右侧区间，贝塞尔手柄 `handles` 按入点 X、Y、出点 X、Y 排列。移动或拉伸片段会同步调整曲线时间。`characterPaths.get` 返回播放头处的片段进度和独立偏移。查询的 `status` 为 `unbound`、`missing` 或 `active`。
 
 ## 16. Fullbody IK
 

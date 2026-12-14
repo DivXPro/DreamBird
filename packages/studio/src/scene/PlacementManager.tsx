@@ -3,7 +3,8 @@ import {editable as e, useCurrentSheet} from '@dreamerbird/r3f'
 import {getStudioSync, onChange, types as t, val} from '@dreamerbird/core'
 import type {IProject, ISheet, ISheetObject} from '@dreamerbird/core'
 import {type ObjectAddressKey, privateAPI} from '@dreamerbird/core'
-import {useVal} from '@dreamerbird/react'
+import {usePrism, useVal} from '@dreamerbird/react'
+import {migratedPathTrack, migratePathTrack} from './characterPaths/migration'
 import {translate} from '@dreamerbird/studio/i18n'
 import {
   useCancelUserEdit,
@@ -1684,6 +1685,14 @@ function PlacedModelCore({
     entry.procedural?.uid,
   )
   useModelMaterials({instance, sheetObject, slots: materialSlots, invalidate})
+  const migratedTrack = usePrism(
+    () => sheetObject && migratedPathTrack(sheetObject),
+    [sheetObject],
+  )
+  useEffect(() => {
+    if (sheetObject && migratedTrack !== undefined && !editing.readOnly)
+      migratePathTrack(sheetObject, migratedTrack)
+  }, [sheetObject, migratedTrack, editing])
   const strips = useAnimationStrips(
     sheetObject as AnimationTracksObject | undefined,
     instance,
@@ -2141,10 +2150,12 @@ function PlacedModelCore({
     if (group) {
       const influence = readFollowPathInfluence(values.characterPathInfluence)
       const path =
-        influence > 0 && (values.characterPathId || values.characterPathClips)
+        influence > 0 && (migratedTrack ?? values.characterPathClips)
           ? evaluateCharacterPathAt(
               sheetObject.sheet,
-              values,
+              migratedTrack === undefined
+                ? values
+                : {...values, characterPathClips: migratedTrack},
               timeMs,
               undefined,
               humanoidPoseProps,

@@ -1,3 +1,9 @@
+import {
+  type ProgressKey,
+  progressRamp,
+  sampleProgress,
+  validCurve,
+} from './progress'
 import {resolveTimelineDrag} from '../animationStrips/snap'
 
 export type CharacterPathClip = {
@@ -8,20 +14,19 @@ export type CharacterPathClip = {
   pathKey: string
   startMs: number
   endMs: number
-  /** 片段内进度区间(0–100),默认整条路径 0 → 100 */
-  startProgress: number
-  endProgress: number
+  progressCurve: ProgressKey[]
   orient: boolean | null
 }
 
 export type CharacterPathTimeline = {
-  version: 1
+  version: 2
+  archivedCurve?: ProgressKey[]
   clips: CharacterPathClip[]
 }
 
 export type CharacterPathTimelineState =
-  | {kind: 'empty'; document: CharacterPathTimeline}
-  | {kind: 'clips'; document: CharacterPathTimeline}
+  | {kind: 'empty'; document: CharacterPathTimeline; legacy?: boolean}
+  | {kind: 'clips'; document: CharacterPathTimeline; legacy?: boolean}
   | {kind: 'invalid'}
 
 export class CharacterPathClipOverlapError extends Error {
@@ -38,7 +43,7 @@ export class CharacterPathClipRangeError extends Error {
   }
 }
 
-const emptyTimeline = (): CharacterPathTimeline => ({version: 1, clips: []})
+const emptyTimeline = (): CharacterPathTimeline => ({version: 2, clips: []})
 
 const PARSE_CACHE_LIMIT = 64
 const parseCache = new Map<string, CharacterPathTimelineState>()
@@ -63,12 +68,7 @@ function isClip(value: unknown): value is CharacterPathClip {
     value.startMs >= 0 &&
     isFiniteNumber(value.endMs) &&
     value.endMs > value.startMs &&
-    isFiniteNumber(value.startProgress) &&
-    value.startProgress >= 0 &&
-    value.startProgress <= 100 &&
-    isFiniteNumber(value.endProgress) &&
-    value.endProgress >= 0 &&
-    value.endProgress <= 100 &&
+    validCurve(value.progressCurve) &&
     (value.orient === undefined ||
       value.orient === null ||
       typeof value.orient === 'boolean')
@@ -130,13 +130,29 @@ function parseCharacterPathTimelineUncached(
   }
   if (
     !isRecord(parsed) ||
-    parsed.version !== 1 ||
+    (parsed.version !== 1 && parsed.version !== 2) ||
     !Array.isArray(parsed.clips) ||
-    !parsed.clips.every(isClip)
-  ) {
+    (parsed.archivedCurve !== undefined && !validCurve(parsed.archivedCurve))
+  )
     return {kind: 'invalid'}
-  }
-  const clips = sortCharacterPathClips(parsed.clips.map(normalizeClip))
+  const entries =
+    parsed.version === 1
+      ? parsed.clips.map((c) => {
+          if (
+            !isRecord(c) ||
+            !isFiniteNumber(c.startProgress) ||
+            !isFiniteNumber(c.endProgress)
+          )
+            return null
+          const {startProgress, endProgress, ...clip} = c
+          return {
+            ...clip,
+            progressCurve: progressRamp(startProgress, endProgress),
+          }
+        })
+      : parsed.clips
+  if (!entries.every(isClip)) return {kind: 'invalid'}
+  const clips = sortCharacterPathClips(entries.map(normalizeClip))
   if (new Set(clips.map((clip) => clip.id)).size !== clips.length) {
     return {kind: 'invalid'}
   }
@@ -147,7 +163,8 @@ function parseCharacterPathTimelineUncached(
   }
   return {
     kind: clips.length ? 'clips' : 'empty',
-    document: {version: 1, clips},
+    legacy: parsed.version === 1,
+    document: {version: 2, clips, archivedCurve: parsed.archivedCurve},
   }
 }
 
@@ -155,7 +172,9 @@ export function serializeCharacterPathTimeline(
   timeline: CharacterPathTimeline,
 ): string {
   const clips = sortCharacterPathClips(timeline.clips)
-  return clips.length ? JSON.stringify({version: 1, clips}) : ''
+  return clips.length || timeline.archivedCurve
+    ? JSON.stringify({...timeline, clips})
+    : ''
 }
 
 export function addCharacterPathClip(
@@ -164,7 +183,7 @@ export function addCharacterPathClip(
 ): CharacterPathTimeline {
   const clips = sortCharacterPathClips([...timeline.clips, normalizeClip(clip)])
   assertNoOverlap(clips)
-  return {version: 1, clips}
+  return {...timeline, clips}
 }
 
 export function updateCharacterPathClip(
@@ -181,7 +200,7 @@ export function updateCharacterPathClip(
     ),
   )
   assertNoOverlap(clips)
-  return {version: 1, clips}
+  return {...timeline, clips}
 }
 
 export function removeCharacterPathClip(
@@ -189,7 +208,7 @@ export function removeCharacterPathClip(
   clipId: string,
 ): CharacterPathTimeline {
   return {
-    version: 1,
+    ...timeline,
     clips: timeline.clips.filter((clip) => clip.id !== clipId),
   }
 }
@@ -203,14 +222,14 @@ export function findCharacterPathClipConflict(
   )
 }
 
-/** 片段内进度(0–100);播放头正好在末端时取 endProgress */
+/** 片段内进度，末端及之后保持最后一个关键帧 */
 export function characterPathClipProgress(
   clip: CharacterPathClip,
   timeMs: number,
 ): number {
   const duration = clip.endMs - clip.startMs
   const fraction = Math.min(1, Math.max(0, (timeMs - clip.startMs) / duration))
-  return clip.startProgress + (clip.endProgress - clip.startProgress) * fraction
+  return sampleProgress(clip.progressCurve, fraction)
 }
 
 export function resolvePathClipDrag({

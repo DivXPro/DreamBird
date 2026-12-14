@@ -2,6 +2,7 @@ import {
   evaluateCharacterPath,
   setCharacterPathBinding,
 } from '../../characterPaths'
+import {migratedPathTrack} from '../../characterPaths/migration'
 import {AgentApiError} from '../errors'
 import {formatSceneObjectId} from '../objectIds'
 import {
@@ -51,7 +52,7 @@ function resolveCharacter(runtime: AgentRuntime, objectId: string) {
   const model = resolveSceneSheetObject(runtime.sheet, objectId, 'model')
   if (!model)
     throw new AgentApiError('INVALID_STATE', `模型未挂载: ${objectId}`)
-  if (typeof model.value.characterPathId !== 'string') {
+  if (typeof model.value.characterPathClips !== 'string') {
     throw new AgentApiError('INVALID_STATE', `模型不支持角色路径: ${objectId}`)
   }
   return model
@@ -138,15 +139,23 @@ export function registerCharacterPathCommands(
     execute: async (id): Promise<CharacterPathState> => {
       const model = resolveCharacter(runtime, id)
       const values = model.value
-      const evaluation = evaluateCharacterPath(runtime.sheet, values)
+      const evaluation = evaluateCharacterPath(runtime.sheet, {
+        ...values,
+        characterPathClips:
+          migratedPathTrack(model) ?? values.characterPathClips,
+      })
       return {
         status: evaluation.status,
         ...(evaluation.status !== 'unbound' && evaluation.pathKey
           ? {pathId: formatSceneObjectId('path', evaluation.pathKey)}
           : {}),
         orient:
-          values.characterPathModelOrient ?? values.characterPathOrient ?? true,
-        progress: values.characterPathProgress ?? 0,
+          evaluation.status === 'active'
+            ? evaluation.orient
+            : values.characterPathModelOrient ??
+              values.characterPathOrient ??
+              true,
+        progress: evaluation.status === 'active' ? evaluation.progress : 0,
         offset: values.characterPathOffset ?? 0,
         influence: values.characterPathInfluence ?? 1,
         tilt: values.characterPathTilt ?? false,
@@ -237,7 +246,7 @@ export function registerCharacterPathCommands(
         const pathKey = pathId
           ? resolveRegisteredPathKey(runtime.sheet, pathId)
           : ''
-        if (!pathKey && !model.value.characterPathId)
+        if (!pathKey && !model.value.characterPathClips)
           return {revision: runtime.revision}
         const result = setCharacterPathBinding(model, {
           pathKey,

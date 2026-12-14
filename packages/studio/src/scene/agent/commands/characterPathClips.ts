@@ -13,7 +13,9 @@ import {
   CharacterPathClipRangeError,
   parseCharacterPathTimeline,
 } from '../../characterPaths/timeline'
+import {type ProgressKey, validCurve} from '../../characterPaths/progress'
 import type {CharacterPathClip} from '../../characterPaths/timeline'
+import {migratedPathTrack} from '../../characterPaths/migration'
 import {AgentApiError} from '../errors'
 import {formatSceneObjectId} from '../objectIds'
 import {
@@ -34,9 +36,14 @@ import {
 
 type ClipTiming = {startMs: number; durationMs: number}
 type ClipOrientation = boolean | null
-type ClipDetails = ClipTiming & {pathId: string; orient?: ClipOrientation}
+type ClipDetails = ClipTiming & {
+  progressCurve?: ProgressKey[]
+  pathId: string
+  orient?: ClipOrientation
+}
 type ClipWrite = {objectId: string; expectedRevision?: number}
 type ClipSummary = ClipTiming & {
+  progressCurve: ProgressKey[]
   clipId: string
   pathId: SceneObjectId | null
   orient: ClipOrientation
@@ -56,7 +63,29 @@ export type CharacterPathClipsApi = {
 const objectId = {type: 'string', description: '带 model: 前缀的角色 ID'}
 const clipId = {type: 'string', description: '角色路径片段 ID'}
 const revision = {type: 'number'}
+function readCurve(value: unknown) {
+  if (value === undefined) return undefined
+  if (!validCurve(value))
+    throw new AgentApiError(
+      'INVALID_ARGUMENT',
+      '进度曲线须从 0 到 1 严格递增，进度值限于 0–100。',
+    )
+  return value
+}
 const clipProperties = {
+  progressCurve: {
+    type: 'array',
+    items: {
+      type: 'object',
+      properties: {
+        time: {type: 'number', minimum: 0, maximum: 1},
+        value: {type: 'number', minimum: 0, maximum: 100},
+        interpolation: {type: 'string', enum: ['linear', 'hold', 'bezier']},
+        handles: {type: 'array', items: {type: 'number'}},
+      },
+      required: ['time', 'value', 'interpolation'],
+    },
+  },
   pathId: {type: 'string', description: '带 path: 前缀的路径对象 ID'},
   startMs: {
     type: 'number',
@@ -99,7 +128,9 @@ function resolveCharacter(
 function readClips(
   model: CharacterPathTrackObject,
 ): readonly CharacterPathClip[] {
-  const state = parseCharacterPathTimeline(model.value.characterPathClips)
+  const state = parseCharacterPathTimeline(
+    migratedPathTrack(model) ?? model.value.characterPathClips,
+  )
   if (state.kind === 'invalid') {
     throw new AgentApiError('INVALID_STATE', '角色路径片段数据无法解析')
   }
@@ -221,6 +252,12 @@ export function registerCharacterPathClipCommands(
           startMs: clip.startMs,
           durationMs: clip.endMs - clip.startMs,
           orient: clip.orient,
+          progressCurve: clip.progressCurve.map((k) => ({
+            ...k,
+            ...(k.handles
+              ? {handles: [...k.handles] as ProgressKey['handles']}
+              : {}),
+          })),
         })),
       }
     },
@@ -306,6 +343,7 @@ export function registerCharacterPathClipCommands(
         startMs,
         endMs: startMs + durationMs,
         orient,
+        progressCurve: readCurve(args.progressCurve),
       })
       return {clipId: clip.id}
     },
@@ -324,7 +362,8 @@ export function registerCharacterPathClipCommands(
         args.pathId === undefined &&
         startMs === existing.startMs &&
         durationMs === undefined &&
-        orient === undefined
+        orient === undefined &&
+        args.progressCurve === undefined
       ) {
         return undefined
       }
@@ -351,6 +390,7 @@ export function registerCharacterPathClipCommands(
         startMs,
         endMs,
         orient,
+        progressCurve: readCurve(args.progressCurve),
       })
       return {}
     },

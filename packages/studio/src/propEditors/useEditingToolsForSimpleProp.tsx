@@ -177,7 +177,10 @@ function createPrism<T extends SerializablePrimitive>(
       contextMenuItems,
     }
 
-    const isSequencable = isPropConfSequencable(propConfig)
+    // A path clip document owns its own keyframes. Never sequence the JSON string.
+    const isSequencable =
+      propConfig.editor !== 'characterPathBinding' &&
+      isPropConfSequencable(propConfig)
 
     if (isSequencable) {
       const validSequencedTracks = val(

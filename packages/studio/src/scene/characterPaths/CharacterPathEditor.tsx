@@ -1,4 +1,6 @@
 import React from 'react'
+import {Button} from '../ui/controls'
+import {selectAnimationStrip} from '../animationStrips/stripSelection'
 import type {ISheet, ISheetObject} from '@dreamerbird/core'
 import type {PropTypeConfig_AllSimples} from '@dreamerbird/core'
 import {usePrism} from '@dreamerbird/react'
@@ -16,7 +18,6 @@ import {useProjectReadOnly, useProjectUserEditing} from '../projectUserEditing'
 import {
   CHARACTER_PATH_EDITOR,
   CHARACTER_PATH_ORIENTATION_EDITOR,
-  evaluateCharacterPath,
   readCharacterPathChoices,
   readScenePaths,
   setCharacterPathBinding,
@@ -33,7 +34,6 @@ export function CharacterPathPicker({
   label,
   placeholder,
   pathKey,
-  allowUnbind,
   missing,
   disabled,
   onPick,
@@ -43,7 +43,6 @@ export function CharacterPathPicker({
   label: string
   placeholder: string
   pathKey?: string
-  allowUnbind?: boolean
   missing?: boolean
   disabled?: boolean
   onPick: (key: string) => string | void
@@ -78,9 +77,6 @@ export function CharacterPathPicker({
       value={pathKey ? pathObjectName(pathKey) : placeholder}
       current={missing && usable.has(pathKey ?? '') ? undefined : pathKey}
       options={options}
-      action={
-        allowUnbind ? {key: '', label: t('pg.characterPath.unbind')} : undefined
-      }
       message={
         missing
           ? t('pg.characterPath.missing')
@@ -100,51 +96,40 @@ function CharacterPathRow({character}: {character: CharacterPathObject}) {
   const projectId = character.address?.projectId
   const editing = useProjectUserEditing(projectId)
   const readOnly = useProjectReadOnly(editing)
-  const {evaluation, hasClips} = usePrism(
-    () => ({
-      evaluation: evaluateCharacterPath(character.sheet, character.value),
-      hasClips:
-        parseCharacterPathTimeline(character.value.characterPathClips).kind ===
-        'clips',
-    }),
+  const timeline = usePrism(
+    () => parseCharacterPathTimeline(character.value.characterPathClips),
     [character],
   )
-  if (hasClips) {
-    return (
-      <button
-        type="button"
-        className="cs-picker-trigger"
-        onClick={() =>
-          revealAdditionalSequenceRows(character as ISheetObject<any>)
-        }
-      >
-        {t('pg.characterPath.track')}
-      </button>
-    )
+  if (timeline.kind === 'invalid')
+    return <span role="alert">{t('pg.strips.unreadable')}</span>
+  const reveal = () => {
+    const state = parseCharacterPathTimeline(character.value.characterPathClips)
+    if (state.kind === 'clips') {
+      const clips = state.document.clips
+      const time = character.sheet.sequence.position * 1000
+      const active = clips.filter((c) => c.startMs <= time).pop() ?? clips[0]!
+      selectAnimationStrip(character.address, active.id, 'path')
+    }
+    revealAdditionalSequenceRows(character as ISheetObject<any>)
   }
-  const bound = evaluation.status !== 'unbound'
-  const missing = evaluation.status === 'missing'
-  const placeholder = t(
-    missing ? 'pg.characterPath.repair' : 'pg.characterPath.bind',
-  )
+  if (timeline.kind === 'clips')
+    return (
+      <Button className="cs-picker-trigger" onClick={reveal}>
+        {t('pg.characterPath.track')} ({timeline.document.clips.length})
+      </Button>
+    )
+  const placeholder = t('pg.characterPath.bind')
   return (
     <CharacterPathPicker
       sheet={character.sheet}
       projectId={projectId}
-      label={bound ? t('pg.characterPath.settings') : placeholder}
+      label={placeholder}
       placeholder={placeholder}
-      pathKey={bound ? evaluation.pathKey : undefined}
-      allowUnbind={bound}
-      missing={missing}
       disabled={readOnly}
       onPick={(pathKey) => {
-        if (evaluation.status === 'active' && pathKey === evaluation.pathKey)
-          return
         const result = setCharacterPathBinding(character, {pathKey})
         if (!result.ok) return result.message
-        if (pathKey) {
-          revealAdditionalSequenceRows(character as ISheetObject<any>)
-        }
+        if (pathKey) reveal()
       }}
     />
   )

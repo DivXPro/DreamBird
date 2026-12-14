@@ -1145,6 +1145,26 @@ test('timeline shares selection and editable properties between transform and pa
   await duration.fill('2')
   await sidebar.getByRole('button', {name: 'Apply'}).click()
   await expect(selection).toHaveAttribute('title', /2.00s/)
+  await expect(
+    page
+      .getByTestId('DetailPanel-Object')
+      .getByText('Path Progress (%)', {exact: true}),
+  ).toHaveCount(0)
+  const expand = page.getByRole('button', {
+    name: 'Path Progress (%)',
+    exact: true,
+  })
+  await expand.click()
+  await expect(page.locator('.cs-path-key')).toHaveCount(2)
+  await sidebar.getByRole('button', {name: 'Edit curve'}).click()
+  await expect(sidebar.locator('.cs-path-graph')).toBeVisible()
+  await sidebar.getByRole('spinbutton', {name: 'End (%)'}).fill('80')
+  await sidebar.getByRole('button', {name: 'Apply'}).click()
+  await expect(sidebar.getByRole('spinbutton', {name: 'End (%)'})).toHaveValue(
+    '80',
+  )
+  await expand.click()
+  await expect(page.locator('.cs-path-key')).toHaveCount(0)
   await page
     .locator('.cs-strip-row-span')
     .filter({hasText: 'Transform clip'})

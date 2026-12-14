@@ -2,7 +2,7 @@
  * keyframes 命令(2026-10-17,Task 7):list/set/move/delete——显式关键帧
  * 读取、创建、移动和删除。
  *
- * 参数统一为 {objectId, propPath: string[]}(点路径的数组形式,如
+ * 参数统一为 `{objectId, propPath: string[]}`(点路径的数组形式,如
  * ['position','x']);propPath 必须指向简单叶子(compound/未知路径
  * INVALID_ARGUMENT)。set/move/delete 是项目命令(mutation/project、
  * undoable:single-step、completion:committed),接受 expectedRevision
@@ -213,7 +213,11 @@ function resolveSimpleLeaf(
       'Action strips use the animation track editor',
     )
   }
-  if (propPath[0] === 'characterPathClips') {
+  if (
+    ['characterPathClips', 'characterPathProgress', 'characterPathId'].includes(
+      propPath[0] ?? '',
+    )
+  ) {
     throw new AgentApiError(
       'INVALID_ARGUMENT',
       'Path clips use the path track editor',

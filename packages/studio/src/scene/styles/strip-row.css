@@ -176,3 +176,22 @@
   --cs-strip-border: var(--theatre-ui-danger, #ff7a7a);
   --cs-strip-hover: var(--cs-strip-danger-hover, rgba(255, 122, 122, 0.22));
 }
+
+.cs-strip-row-track .cs-path-key {
+  position: absolute;
+  top: 50%;
+  margin: -9px 0 0 -7px;
+  width: 14px;
+  height: 18px;
+  background: transparent;
+  padding: 0;
+  border: 0;
+  font-size: 11px;
+  cursor: ew-resize;
+  touch-action: none;
+  color: var(--theatre-text-secondary, #ccc);
+  &:hover,
+  &:focus-visible {
+    color: var(--theatre-accent, #79bcff);
+  }
+}

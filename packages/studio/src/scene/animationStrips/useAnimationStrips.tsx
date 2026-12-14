@@ -82,6 +82,7 @@ import {
   getCharacterPathChannels,
   validateCharacterPathForExport,
 } from '../characterPaths'
+import {migratedPathTrack} from '../characterPaths/migration'
 import {characterPathSequenceRows} from '../characterPaths/CharacterPathTrackRow'
 import type {CharacterPathTrackObject} from '../characterPaths/storage'
 
@@ -157,7 +158,6 @@ export function useAnimationStrips(
   )
   const state = useMemo(() => parseAnimationTracks(config), [config])
   const pathObject = object as ISheetObject<any> | undefined
-  const pathId = useVal(pathObject?.props.characterPathId) as string | undefined
   const orient = useVal(pathObject?.props.characterPathOrient) as
     | boolean
     | undefined
@@ -169,7 +169,6 @@ export function useAnimationStrips(
     | undefined
   const {position: pathBound, rotation: pathOrient} = getCharacterPathChannels(
     {
-      characterPathId: pathId,
       characterPathOrient: orient,
       characterPathModelOrient: modelOrient,
       characterPathClips: pathClips,
@@ -620,7 +619,12 @@ export function useAnimationStrips(
           throw fail('Unreadable animation tracks')
         const pathError = validateCharacterPathForExport(
           object.sheet,
-          object.value,
+          {
+            ...object.value,
+            characterPathClips:
+              migratedPathTrack(object) ??
+              (object.value as Record<string, any>).characterPathClips,
+          },
           {startMs, endMs},
         )
         if (pathError) throw fail(pathError.message)

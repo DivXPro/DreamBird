@@ -33,6 +33,8 @@ const domainOwnedProps = new Set([
   'animation',
   'animationTracks',
   'characterPathClips',
+  'characterPathProgress',
+  'characterPathId',
   'materialOverrides',
   'aimTarget',
   'pathKey',

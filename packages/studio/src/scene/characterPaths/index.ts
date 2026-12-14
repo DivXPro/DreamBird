@@ -1,4 +1,4 @@
-import {getStudioSync, types} from '@dreamerbird/core'
+import {getStudioSync, types, val} from '@dreamerbird/core'
 import type {ISheet, ISheetObject} from '@dreamerbird/core'
 import {translate} from '@dreamerbird/studio/i18n'
 import '../i18n'
@@ -10,7 +10,12 @@ import {getPathsRegistry, parsePathEntries} from '../pathRegistry'
 import type {PathEntry} from '../pathRegistry'
 import {buildCharacterPathSampler} from './sampler'
 import type {CharacterPathForward, CharacterPathSample} from './sampler'
-import {characterPathClipProgress, parseCharacterPathTimeline} from './timeline'
+import {progressRamp} from './progress'
+import {
+  characterPathClipProgress,
+  parseCharacterPathTimeline,
+  serializeCharacterPathTimeline,
+} from './timeline'
 import type {CharacterPathClip} from './timeline'
 export type {CharacterPathForward, CharacterPathSample} from './sampler'
 
@@ -30,15 +35,11 @@ export const characterPathModelOrientProp = types.boolean(false, {
 })
 
 export const characterPathPropConfig = {
-  characterPathId: types.string('', {
+  characterPathClips: types.string('', {
     label: () => translate('pg.characterPath.property'),
     editor: CHARACTER_PATH_EDITOR,
   }),
   characterPathOrient: characterPathOrientationProp(false),
-  characterPathProgress: types.number(0, {
-    range: [0, 100],
-    label: () => translate('pg.characterPath.progress'),
-  }),
   characterPathOffset: types.number(0, {
     range: [-100, 100],
     label: () => translate('pg.followPath.percentOffset'),
@@ -51,15 +52,12 @@ export const characterPathPropConfig = {
   characterPathTilt: types.boolean(false, {
     label: () => translate('pg.followPath.tilt'),
   }),
-  characterPathClips: types.string('', {hidden: true}),
 }
 
 export type CharacterPathValues = {
   [prop: string]: unknown
-  characterPathId?: string
   characterPathOrient?: boolean
   characterPathModelOrient?: boolean
-  characterPathProgress?: number
   characterPathOffset?: number
   characterPathInfluence?: number
   characterPathTilt?: boolean
@@ -82,11 +80,11 @@ export type CharacterPathEvaluation =
       status: 'active'
       pathId: string
       pathKey: string
-      /** 片段/旧绑定是否接管朝向 */
+      progress: number
       orient: boolean
       /** true = 空档保持上一段终点 */
       holding: boolean
-      clip?: CharacterPathClip
+      clip: CharacterPathClip
     } & CharacterPathSample)
 
 const validators = new WeakMap<object, CharacterPathBindingValidator>()
@@ -172,56 +170,14 @@ export function getCharacterPathChannels(
       ),
     }
   }
-  const position = Boolean(values.characterPathId)
-  return {
-    position,
-    rotation:
-      position &&
-      resolveCharacterPathOrientation(values, supportsOrientation, undefined),
-  }
+  return {position: false, rotation: false}
 }
 
 export function evaluateCharacterPath(
   sheet: ISheet,
   values: CharacterPathValues,
-  modelForward: CharacterPathForward = defaultForward,
-  supportsOrientation = true,
 ): CharacterPathEvaluation {
-  const pathId = values.characterPathId
-  if (!pathId) return {status: 'unbound'}
-  const path = readScenePaths(sheet).find(
-    (entry) => entry.characterPathId === pathId,
-  )
-  const pathKey = path?.pathKey
-  if (!pathKey) {
-    const marker = pathId.lastIndexOf(': ')
-    return {
-      status: 'missing',
-      pathId,
-      pathKey: marker > 0 ? pathId.slice(0, marker) : undefined,
-    }
-  }
-  const sampler = readSampler(sheet, pathKey)
-  if (!sampler) return {status: 'missing', pathId, pathKey}
-  const orient = resolveCharacterPathOrientation(
-    values,
-    supportsOrientation,
-    undefined,
-  )
-  return {
-    status: 'active',
-    pathId,
-    pathKey,
-    orient,
-    holding: false,
-    ...sampler.sample(
-      resolveFollowPathProgress(
-        values.characterPathProgress ?? 0,
-        values.characterPathOffset,
-      ),
-      orient ? modelForward : undefined,
-    ),
-  }
+  return evaluateCharacterPathAt(sheet, values, sheet.sequence.position * 1000)
 }
 
 function evaluatePathClip(
@@ -254,25 +210,24 @@ function evaluatePathClip(
       clipId: clip.id,
     }
   }
+  const progress = characterPathClipProgress(clip, timeMs)
   return {
     status: 'active',
+    progress,
     pathId: clip.pathId,
     pathKey,
     orient,
     holding,
     clip,
     ...sampler.sample(
-      resolveFollowPathProgress(
-        holding ? clip.endProgress : characterPathClipProgress(clip, timeMs),
-        offset,
-      ),
+      resolveFollowPathProgress(progress, offset),
       orient ? modelForward : undefined,
     ),
   }
 }
 
 /**
- * 当前时刻的路径求值:有路径片段时优先于旧单路径绑定。
+ * 视口、导出和 Agent 共用片段时间及进度曲线。
  * 片段内采样;片段间空档与末段之后保持上一段终点;第一段之前不接管。
  */
 export function evaluateCharacterPathAt(
@@ -283,14 +238,7 @@ export function evaluateCharacterPathAt(
   supportsOrientation = true,
 ): CharacterPathEvaluation {
   const timeline = parseCharacterPathTimeline(values.characterPathClips)
-  if (timeline.kind !== 'clips') {
-    return evaluateCharacterPath(
-      sheet,
-      values,
-      modelForward,
-      supportsOrientation,
-    )
-  }
+  if (timeline.kind !== 'clips') return {status: 'unbound'}
   const clips = timeline.document.clips
   let low = 0
   let high = clips.length
@@ -361,16 +309,7 @@ export function validateCharacterPathForExport(
     }
     return undefined
   }
-  const evaluation = evaluateCharacterPath(sheet, values)
-  if (evaluation.status !== 'missing') return undefined
-  return {
-    code: 'RESOURCE_LOAD_FAILED' as const,
-    pathId: evaluation.pathId,
-    pathKey: evaluation.pathKey,
-    message: `Character path "${
-      evaluation.pathKey ?? evaluation.pathId
-    }" is missing or has no usable curve. Choose another path or unbind the character.`,
-  }
+  return undefined
 }
 
 export function registerCharacterPathBindingValidator(
@@ -403,8 +342,18 @@ export function setCharacterPathBinding(
   if (!studio) return {ok: false, message: 'Studio is unavailable.'}
   const character = obj as ISheetObject<typeof characterPathPropConfig>
   const {sheet} = character
+  const state = parseCharacterPathTimeline(character.value.characterPathClips)
+  if (state.kind === 'invalid' || state.document.clips.length > 1)
+    return {ok: false, message: 'Edit the individual path clips on this track.'}
+  const existing = state.document.clips[0]
   if (!pathKey) {
-    studio.transaction(({set}) => set(character.props.characterPathId, ''))
+    if (existing)
+      studio.transaction(({set}) =>
+        set(
+          character.props.characterPathClips,
+          serializeCharacterPathTimeline({...state.document, clips: []}),
+        ),
+      )
     return {ok: true}
   }
 
@@ -428,7 +377,7 @@ export function setCharacterPathBinding(
   if (message) return {ok: false, message}
 
   const pathId = path.characterPathId || createCharacterPathId(pathKey)
-  studio.transaction(({set, sequenceProp}) => {
+  studio.transaction(({set}) => {
     if (!path.characterPathId) {
       set(
         getPathsRegistry(sheet).props.list,
@@ -439,7 +388,19 @@ export function setCharacterPathBinding(
         ),
       )
     }
-    set(character.props.characterPathId, pathId)
+    const clip: CharacterPathClip = {
+      id: existing?.id ?? createCharacterPathId('clip'),
+      pathId,
+      pathKey,
+      startMs: existing?.startMs ?? 0,
+      endMs: existing?.endMs ?? val(sheet.sequence.pointer.length) * 1000,
+      progressCurve: existing?.progressCurve ?? progressRamp(),
+      orient: orient === undefined ? existing?.orient ?? null : null,
+    }
+    set(
+      character.props.characterPathClips,
+      serializeCharacterPathTimeline({...state.document, clips: [clip]}),
+    )
     if (orient !== undefined) {
       const orientation =
         modelOrient === undefined
@@ -451,10 +412,6 @@ export function setCharacterPathBinding(
     if (influence !== undefined)
       set(character.props.characterPathInfluence, influence)
     if (tilt !== undefined) set(character.props.characterPathTilt, tilt)
-    // 绑定时就建立空的进度轨道:时间轴会立即出现「路径进度 (%)」行,
-    // 用户可以在播放头的 ◇ 上直接打第一颗关键帧。空轨道不写值,
-    // 当前静态进度仍按 Theatre 的默认回退规则生效。
-    sequenceProp(character.props.characterPathProgress)
   })
   return {ok: true}
 }

@@ -1177,12 +1177,24 @@ test.describe('agent http bridge e2e', () => {
         status: 'active',
         orient: false,
       })
-      await mustCommand('keyframes.set', {
+      const [single] = (
+        await mustCommand('characterPathClips.list', {objectId})
+      ).result.clips
+      await mustCommand('characterPathClips.update', {
+        objectId,
+        clipId: single.clipId,
+        progressCurve: [
+          {time: 0, value: 35, interpolation: 'hold'},
+          {time: 1, value: 35, interpolation: 'linear'},
+        ],
+      })
+      const blocked = await callCommand('keyframes.set', {
         objectId,
         propPath: ['characterPathProgress'],
         at: 1,
-        value: 35,
+        value: 90,
       })
+      expect(blocked.body.error.code).toBe('INVALID_ARGUMENT')
       expect((await getBinding()).progress).toBe(35)
       await mustCommand('characterPaths.unbind', {objectId})
       expect((await getBinding()).status).toBe('unbound')
@@ -1229,8 +1241,13 @@ test.describe('agent http bridge e2e', () => {
         revision: expect.any(Number),
         clipId: expect.any(String),
       })
+      const progressCurve = [
+        {time: 0, value: 0, interpolation: 'linear'},
+        {time: 1, value: 100, interpolation: 'linear'},
+      ]
       const clips = [
         {
+          progressCurve,
           clipId: first.clipId,
           pathId,
           startMs: 0,
@@ -1238,6 +1255,7 @@ test.describe('agent http bridge e2e', () => {
           orient: false,
         },
         {
+          progressCurve,
           clipId: second.clipId,
           pathId,
           startMs: 1000,

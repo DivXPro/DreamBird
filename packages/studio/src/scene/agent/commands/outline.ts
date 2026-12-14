@@ -211,6 +211,7 @@ async function transformCollection(
       kind !== 'model' ||
       !object ||
       !props ||
+      props.characterPathId ||
       getCharacterPathChannels(props).position
     ) {
       throw new AgentApiError(

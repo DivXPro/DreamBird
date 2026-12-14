@@ -1,6 +1,6 @@
 import {registerStudio} from '@dreamerbird/studio/registration'
 registerStudio()
-import theatre, {getProject, getStudioSync, val} from '@dreamerbird/core'
+import theatre, {getProject, getStudioSync, types} from '@dreamerbird/core'
 import type {ISheetObject} from '@dreamerbird/core'
 import {globals} from '@dreamerbird/studio/integration-tests/sceneCoreFixtures'
 import {privateAPI} from '@dreamerbird/core'
@@ -26,14 +26,19 @@ import {
 } from './index'
 import {buildCharacterPathSampler} from './sampler'
 import {addCharacterPathClip, updateCharacterPathClip} from './storage'
-import {CharacterPathClipOverlapError} from './timeline'
+import {migratedPathTrack, migratePathTrack} from './migration'
+import {progressRamp, setProgressKey} from './progress'
+import {
+  CharacterPathClipOverlapError,
+  parseCharacterPathTimeline,
+} from './timeline'
 
-test('detail panel exposes the path binding and keyframe controls', () => {
-  expect(characterPathPropConfig.characterPathId.editor).toBe(
+test('detail panel exposes the path track without an independent progress channel', () => {
+  expect(characterPathPropConfig.characterPathClips.editor).toBe(
     CHARACTER_PATH_EDITOR,
   )
-  expect(characterPathPropConfig.characterPathProgress.hidden).toBeFalsy()
-  expect(characterPathPropConfig.characterPathProgress.editor).toBeUndefined()
+  expect(characterPathPropConfig).not.toHaveProperty('characterPathProgress')
+  expect(characterPathPropConfig).not.toHaveProperty('characterPathId')
   expect(characterPathPropConfig.characterPathInfluence.hidden).toBeFalsy()
   expect(characterPathPropConfig.characterPathOffset.hidden).toBeFalsy()
   expect(characterPathOrientationProp(true).hidden).toBe(false)
@@ -179,12 +184,20 @@ async function setup() {
   return {project, sheet, studio, character, second, paths}
 }
 
-function progressTrack(
-  character: ISheetObject<typeof characterPathPropConfig>,
-) {
-  return privateAPI(character)
-    .template.getMapOfValidSequenceTracks_forStudio()
-    .getValue().characterPathProgress
+function firstClip(character: ISheetObject<any>) {
+  const timeline = parseCharacterPathTimeline(
+    character.value.characterPathClips,
+  )
+  if (timeline.kind !== 'clips') throw new Error('expected a path clip')
+  return timeline.document.clips[0]!
+}
+function setConstant(character: ISheetObject<any>, value: number) {
+  const clip = firstClip(character)
+  updateCharacterPathClip(character, clip.id, {
+    startMs: clip.startMs,
+    endMs: clip.endMs,
+    progressCurve: progressRamp(value, value),
+  })
 }
 
 test('ordinary models opt into orientation independently of legacy orientation values', async () => {
@@ -198,8 +211,8 @@ test('ordinary models opt into orientation independently of legacy orientation v
   })
   studio.transaction(({set}) => {
     set(model.props.characterPathOrient, true)
-    set(model.props.characterPathProgress, 25)
   })
+  setConstant(model, 25)
   expect(evaluateCharacterPath(sheet, model.value)).toMatchObject({
     status: 'active',
     orient: false,
@@ -227,18 +240,16 @@ test('ordinary models opt into orientation independently of legacy orientation v
 })
 
 test('shares geometry across characters with independent progress and channel ownership', async () => {
-  const {sheet, studio, character, second} = await setup()
+  const {sheet, character, second} = await setup()
   expect(
     setCharacterPathBinding(character, {pathKey: 'Pos Path', orient: true}),
   ).toEqual({ok: true})
   expect(
     setCharacterPathBinding(second, {pathKey: 'Pos Path', orient: false}),
   ).toEqual({ok: true})
-  studio.transaction(({set}) => {
-    set(character.props.characterPathProgress, 25)
-    set(second.props.characterPathProgress, 75)
-  })
-  expect(character.value.characterPathId).toBe(second.value.characterPathId)
+  setConstant(character, 25)
+  setConstant(second, 75)
+  expect(firstClip(character).pathId).toBe(firstClip(second).pathId)
   expect(getCharacterPathChannels(character.value)).toEqual({
     position: true,
     rotation: true,
@@ -305,36 +316,92 @@ test('blocks a conflicting binding and preserves the previous values', async () 
   ).toEqual({ok: true})
 })
 
-test('preserves progress keys across unbind and rebind, including endpoint holds', async () => {
-  const {sheet, studio, character} = await setup()
-  expect(progressTrack(character)).toBeUndefined()
-  setCharacterPathBinding(character, {pathKey: 'Pos Path', orient: true})
-  expect(typeof progressTrack(character)).toBe('string')
-  sheet.sequence.position = 2
-  studio.transaction(({set}) => set(character.props.characterPathProgress, 20))
-  sheet.sequence.position = 4
-  studio.transaction(({set}) => set(character.props.characterPathProgress, 80))
+test('retimes clip-local keys and never reactivates a global progress track', async () => {
+  const {sheet, character} = await setup()
+  setCharacterPathBinding(character, {pathKey: 'Pos Path'})
+  const clip = firstClip(character)
   expect(
     privateAPI(character)
-      .sheet.getSequence()
-      .getKeyframesOfSimpleProp(character.props.characterPathProgress),
-  ).toHaveLength(2)
-  expect(
-    setCharacterPathBinding(character, {pathKey: '', orient: true}),
-  ).toEqual({ok: true})
+      .template.getMapOfValidSequenceTracks_forStudio()
+      .getValue().characterPathProgress,
+  ).toBeUndefined()
+  updateCharacterPathClip(character, clip.id, {
+    startMs: 1000,
+    endMs: 5000,
+    progressCurve: setProgressKey(progressRamp(80, 20), 0.25, 35),
+  })
+  expect(evaluateCharacterPathAt(sheet, character.value, 2000)).toMatchObject({
+    progress: 35,
+  })
+  updateCharacterPathClip(character, clip.id, {startMs: 2000, endMs: 10000})
+  expect(evaluateCharacterPathAt(sheet, character.value, 4000)).toMatchObject({
+    progress: 35,
+  })
+  setCharacterPathBinding(character, {pathKey: ''})
   expect(evaluateCharacterPath(sheet, character.value)).toEqual({
     status: 'unbound',
   })
-  setCharacterPathBinding(character, {pathKey: 'Pos Path 2', orient: true})
-  sheet.sequence.position = 0
-  expect(evaluateCharacterPath(sheet, character.value)).toMatchObject({
-    status: 'active',
-    distance: 2,
+})
+
+test('migrates the old binding with Theatre interpolation, preserves dormant keys and removes the original track', async () => {
+  const {sheet, studio, character} = await setup()
+  setCharacterPathBinding(character, {pathKey: 'Pos Path'})
+  const clip = firstClip(character)
+  const legacy = sheet.object('Legacy', {
+    ...characterPathPropConfig,
+    characterPathId: types.string(''),
+    characterPathProgress: types.number(0),
   })
-  sheet.sequence.position = 6
-  expect(evaluateCharacterPath(sheet, character.value)).toMatchObject({
-    status: 'active',
-    distance: 8,
+  sheet.sequence.position = 2
+  studio.transaction(({set, sequenceProp}) => {
+    set(legacy.props.characterPathId, clip.pathId)
+    sequenceProp(legacy.props.characterPathProgress)
+  })
+  studio.transaction(({set}) => set(legacy.props.characterPathProgress, 20))
+  sheet.sequence.position = 5
+  studio.transaction(({set}) => set(legacy.props.characterPathProgress, 80))
+  const json = migratedPathTrack(legacy)!
+  expect(JSON.parse(json).clips[0].progressCurve).toHaveLength(4)
+  const reopened = getProject('legacy-track-' + ++projectNumber, {
+    state: JSON.parse(
+      JSON.stringify(studio.createContentOfSaveFile(sheet.address.projectId)),
+    ),
+  })
+  await reopened.ready
+  const migrated = reopened
+    .sheet('Scene')
+    .object('Legacy', characterPathPropConfig)
+  expect(migratedPathTrack(migrated)).toEqual(json)
+  migratePathTrack(migrated, json)
+  expect(migratedPathTrack(migrated)).toBeUndefined()
+  expect(migrated.value.characterPathClips).toBe(json)
+  for (const t of [0, 2, 2.2, 3, 4.85, 5, 7]) {
+    sheet.sequence.position = t
+    const result = evaluateCharacterPathAt(
+      sheet,
+      {characterPathClips: json},
+      t * 1000,
+    )
+    if (result.status !== 'active') throw new Error('missing migrated clip')
+    expect(result.progress).toBeCloseTo(legacy.value.characterPathProgress, 5)
+  }
+  studio.transaction(({set}) =>
+    set(legacy.props.characterPathClips, character.value.characterPathClips),
+  )
+  const both = migratedPathTrack(legacy)!
+  expect(JSON.parse(both).archivedCurve).toHaveLength(4)
+  migratePathTrack(legacy, both)
+  expect(migratedPathTrack(legacy)).toBeUndefined()
+  expect(legacy.value.characterPathId).toBe('')
+  expect(
+    privateAPI(legacy)
+      .sheet.getSequence()
+      .getKeyframesOfSimpleProp(legacy.props.characterPathProgress),
+  ).toEqual([])
+  expect(firstClip(legacy)).toEqual(clip)
+  setCharacterPathBinding(legacy, {pathKey: ''})
+  expect(evaluateCharacterPath(sheet, legacy.value)).toEqual({
+    status: 'unbound',
   })
 })
 
@@ -354,7 +421,7 @@ test('reports a deleted path during export even if its name has been reused', as
   })
   expect(validateCharacterPathForExport(sheet, character.value)).toMatchObject({
     code: 'RESOURCE_LOAD_FAILED',
-    pathId: val(character.props.characterPathId),
+    pathId: firstClip(character).pathId,
   })
   expect(
     setCharacterPathBinding(character, {
@@ -368,11 +435,11 @@ test('reports a deleted path during export even if its name has been reused', as
 test('undo restores the binding and the saved scene resolves it before viewport mount', async () => {
   const {project, sheet, studio, character} = await setup()
   setCharacterPathBinding(character, {pathKey: 'Pos Path', orient: false})
-  const pathId = character.value.characterPathId
-  studio.transaction(({set}) => set(character.props.characterPathProgress, 65))
+  const pathId = firstClip(character).pathId
+  setConstant(character, 65)
   setCharacterPathBinding(character, {pathKey: '', orient: false})
   studio.undo()
-  expect(character.value.characterPathId).toBe(pathId)
+  expect(firstClip(character).pathId).toBe(pathId)
   expect(evaluateCharacterPath(sheet, character.value)).toMatchObject({
     status: 'active',
     distance: 6.5,

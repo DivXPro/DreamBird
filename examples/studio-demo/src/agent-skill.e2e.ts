@@ -652,6 +652,10 @@ test.describe('agent skill e2e', () => {
     expect(clips.clips).toEqual([
       {
         clipId,
+        progressCurve: [
+          {time: 0, value: 0, interpolation: 'linear'},
+          {time: 1, value: 100, interpolation: 'linear'},
+        ],
         pathId: pathResult.pathId,
         startMs: 0,
         durationMs: 1000,

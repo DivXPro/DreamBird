@@ -420,7 +420,24 @@ test('shows path travel warnings beside only the affected track names without ad
   try {
     getStudioSync(true)!.transaction(({set}) => {
       set(actor.props.animationTracks, JSON.stringify(tracks))
-      set(actor.props.characterPathId, 'Path')
+      set(
+        actor.props.characterPathClips,
+        JSON.stringify({
+          version: 1,
+          clips: [
+            {
+              id: 'clip',
+              pathId: 'Path',
+              pathKey: 'Path',
+              startMs: 0,
+              endMs: 1000,
+              startProgress: 0,
+              endProgress: 100,
+              orient: true,
+            },
+          ],
+        }),
+      )
     })
     await act(async () =>
       root.render(
@@ -453,7 +470,7 @@ test('shows path travel warnings beside only the affected track names without ad
     })
     await act(async () => {
       getStudioSync(true)!.transaction(({set}) =>
-        set(actor.props.characterPathId, ''),
+        set(actor.props.characterPathClips, ''),
       )
       getCoreTicker().tick()
     })

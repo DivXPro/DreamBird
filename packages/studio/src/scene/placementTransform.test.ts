@@ -87,6 +87,19 @@ test('applies the resolved path, action and base channels without accumulating a
     pathKey: 'Path',
     orient: true,
     holding: false,
+    progress: 100,
+    clip: {
+      id: 'clip',
+      pathId: 'p',
+      pathKey: 'Path',
+      startMs: 0,
+      endMs: 1000,
+      orient: true,
+      progressCurve: [
+        {time: 0, value: 0, interpolation: 'linear'},
+        {time: 1, value: 100, interpolation: 'linear'},
+      ],
+    },
     ...sampler.sample(100, {x: 0, z: 1}),
   }
   const tick = (

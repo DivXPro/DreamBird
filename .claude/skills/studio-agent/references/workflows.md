@@ -394,7 +394,11 @@ Edits preserve the library asset. By default a changed strip gets its own action
 
 ## 8. Character paths
 
-For one continuous binding with a custom speed curve, call `characterPaths.bind` with `{objectId, pathId, orient}`, then keyframe `["characterPathProgress"]` in percent from 0 to 100 using seconds. Check `characterPaths.get`. Unbinding retains the progress keyframes.
+For one full-length clip, call `characterPaths.bind` with `{objectId, pathId, orient}`. Read the clip ID with `characterPathClips.list`. Edit the complete `progressCurve` with `characterPathClips.update`. Use increasing local times from 0 to 1 and progress values from 0 to 100. Each key controls the following interval with `linear`, `hold`, or `bezier` interpolation. Optional handles are [incoming X, incoming Y, outgoing X, outgoing Y]. Verify the playhead result with `characterPaths.get`. Unbinding deletes the single clip and its keys. Use `history.undo` to restore it.
+
+```bash
+node .claude/skills/studio-agent/scripts/scene-api.mjs call characterPathClips.update '{"objectId":"<model:...>","clipId":"<clip ID>","progressCurve":[{"time":0,"value":0,"interpolation":"linear"},{"time":0.5,"value":75,"interpolation":"bezier"},{"time":1,"value":100,"interpolation":"linear"}]}'
+```
 
 `characterPaths.bind` also accepts `offset` in percentage points from −100 to 100, `influence` from 0 to 1, and boolean `tilt`. Omitted options preserve existing settings. Check them with `characterPaths.get`.
 
@@ -409,7 +413,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs call characterPathClips.u
 
 Use `true` for tangent orientation on a supported humanoid, `false` to use the model rotation, and `null` to inherit its setting. On update omitted fields keep their values. A change to `startMs` alone keeps the duration. A deleted path returns `pathId: null` even if its name is reused. Select a replacement with `update` and an explicit `pathId`, or call `characterPathClips.remove` with the model and clip IDs.
 
-Clips take precedence over a single binding. Keep durations positive and intervals disjoint and within the sequence. Read back `characterPathClips.list` and check the start, gap and final movement. Use the dedicated commands for both kinds of clips. The underlying serialized fields are protected.
+On a track with multiple clips use the clip commands for all edits. Keep durations positive and intervals disjoint and within the sequence. Read back `characterPathClips.list` and check the start, gap and final movement. Use the dedicated commands for both kinds of clips. The underlying serialized fields are protected.
 
 ## 8a. Storyboard timing and lenses
 

@@ -600,7 +600,7 @@ describe('自定义路径', () => {
       tilt: true,
     })
     studio.undo()
-    expect(model.value.characterPathId).toBe('')
+    expect(model.value.characterPathClips).toBe('')
     expect(model.value.characterPathModelOrient).toBe(false)
   })
 })
