@@ -15,7 +15,7 @@ import {
   type Offset,
 } from './document'
 // Worker messages and WASM opcodes are versioned together.
-export const modelingProtocol = 9
+export const modelingProtocol = 10
 export const patchStart = 65536
 export const bevelStart = 8192
 export const profileSideStart = 512
@@ -189,10 +189,18 @@ function applyEffect(
     case 'loft':
     case 'bezierSweep':
     case 'arcSweep':
+    case 'nurbsSweep':
+    case 'compositeSweep':
     case 'revolve': {
-      op = {sweep: 14, loft: 15, bezierSweep: 16, arcSweep: 17, revolve: 18}[
-        effect.kind
-      ]
+      op = {
+        sweep: 14,
+        loft: 15,
+        bezierSweep: 16,
+        arcSweep: 17,
+        revolve: 18,
+        nurbsSweep: 19,
+        compositeSweep: 20,
+      }[effect.kind]
       const base = profileXZ(shape, size)
       const n = base.length / 2
       const segments = 'segments' in effect ? effect.segments : 0
@@ -211,7 +219,19 @@ function applyEffect(
       if (effect.kind === 'revolve') data.push(effect.radius, 0, 0)
       for (let i = 0; i < base.length; i += 2)
         data.push(base[i], 0, base[i + 1])
-      if ('path' in effect) data.push(...effect.path)
+      if (effect.kind === 'nurbsSweep') {
+        data.push(
+          effect.degree,
+          effect.weights.length,
+          0,
+          0,
+          0,
+          0,
+          ...effect.path,
+        )
+        for (const w of effect.weights) data.push(w, 0, 0)
+        for (const u of effect.knots) data.push(u, 0, 0)
+      } else if ('path' in effect) data.push(...effect.path)
       if (effect.kind === 'loft')
         for (const level of effect.levels) {
           const points = level.points ?? base
@@ -277,6 +297,18 @@ function applyEffect(
       ]
       break
     }
+    case 'shell':
+      op = 21
+      tool = [
+        faceRolesFor(packet, effect.anchors, [effect.anchors.length / 3])[0],
+        effect.thickness,
+        0,
+      ]
+      break
+    case 'fillet':
+      op = 22
+      tool = [...effect.anchors, effect.radius, effect.segments, 0]
+      break
     case 'edgeBevel':
       op = 6
       tool = [...effect.anchors, effect.width, 0, 0]
@@ -423,16 +455,17 @@ export function bindKernel(
       // (A ∪ B) − B = A − B. Avoid re-intersecting rounded coincident
       // faces. Still validate every preceding operation in stack order.
       let prior: {tool: number[]; input: Packet} | undefined
-      let features: ReturnType<typeof constructionVertices> | undefined
       for (let effect of active) {
         try {
           if (
-            patternKinds.some((k) => k === effect.kind) &&
+            (patternKinds.some((k) => k === effect.kind) ||
+              effect.kind === 'shell' ||
+              effect.kind === 'fillet') &&
             !validEffect(effect)
           )
             throw new InvalidGeometry()
           if ('refs' in effect && effect.refs) {
-            const available = (features ??= constructionVertices(shape, size))
+            const available = constructionVertices(shape, size, effect.id)
             effect = {
               ...effect,
               anchors: effect.refs.flatMap((id) => {

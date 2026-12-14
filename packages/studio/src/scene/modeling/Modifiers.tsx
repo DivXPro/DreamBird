@@ -59,6 +59,9 @@ export function TopologyEdit({
   const [inset, setInset] = useState('0')
   const [ratio, setRatio] = useState('50')
   const [width, setWidth] = useState('0.05')
+  const [thickness, setThickness] = useState('0.1')
+  const [radius, setRadius] = useState('0.1')
+  const [segments, setSegments] = useState('4')
   if (!picking) return null
   const hint = (
     <div style={{...row, opacity: 0.8}}>
@@ -129,6 +132,69 @@ export function TopologyEdit({
             </Button>
           </div>
         </>
+      )}
+      {single && picking.mode === 'face' && (
+        <div style={row}>
+          {measure('thickness', thickness, setThickness)}
+          <Button
+            type="button"
+            disabled={disabled || !validLength(Number(thickness))}
+            onClick={() =>
+              void apply(
+                appendEffect(shape, {
+                  kind: 'shell',
+                  ...referenceSelection(shape, size, anchors),
+                  thickness: Number(thickness),
+                }),
+              )
+            }
+          >
+            {t('pg.modeling.shell')}
+          </Button>
+        </div>
+      )}
+      {picking.mode === 'edge' && (
+        <div style={row}>
+          {measure('radius', radius, setRadius)}
+          <label style={{...row, flex: 1, minWidth: 0, padding: 0}}>
+            {t('pg.modeling.segments')}
+            <input
+              name="segments"
+              style={field}
+              type="number"
+              min={1}
+              max={16}
+              step={1}
+              value={segments}
+              disabled={disabled}
+              onChange={(e) => setSegments(e.target.value)}
+            />
+          </label>
+          <Button
+            type="button"
+            disabled={
+              disabled ||
+              parts.length < 1 ||
+              parts.length > 64 ||
+              !validLength(Number(radius)) ||
+              !Number.isInteger(Number(segments)) ||
+              Number(segments) < 1 ||
+              Number(segments) > 16
+            }
+            onClick={() =>
+              void apply(
+                appendEffect(shape, {
+                  kind: 'fillet',
+                  ...referenceSelection(shape, size, parts.flat()),
+                  radius: Number(radius),
+                  segments: Number(segments),
+                }),
+              )
+            }
+          >
+            {t('pg.modeling.fillet')}
+          </Button>
+        </div>
       )}
       {picking.mode === 'edge' && (
         <div style={row}>
@@ -486,6 +552,8 @@ export function Modifiers({
                   'bevelEdges',
                   'loopCut',
                   'faceDetail',
+                  'shell',
+                  'fillet',
                   'move',
                   'boolean',
                 ].includes(m.kind) && (

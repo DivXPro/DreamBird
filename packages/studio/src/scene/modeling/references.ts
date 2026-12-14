@@ -1,8 +1,9 @@
-import type {Dimensions, Shape} from './document'
+import {profileXZ, type Dimensions, type Shape, type Effect} from './document'
 
-// A construction corner has a semantic id even when its position changes.
-// Derived patches use exact welded anchors, never nearest-point recovery.
-export function constructionVertices(shape: Shape, size: Dimensions) {
+type Vertices = Map<string, number[]>
+type Repeat = Extract<Effect, {kind: 'mirror' | 'linearArray' | 'radialArray'}>
+
+function baseVertices(shape: Shape, size: Dimensions) {
   const result = new Map<string, number[]>()
   const add = (key: string, x: number, y: number, z: number) =>
     result.set(key, [x, y, z].map(Math.fround))
@@ -34,12 +35,148 @@ export function constructionVertices(shape: Shape, size: Dimensions) {
   return result
 }
 
+function loft(
+  shape: Shape,
+  size: Dimensions,
+  step: Extract<Effect, {kind: 'loft'}>,
+) {
+  const base = profileXZ(shape, size)
+  const ids =
+    shape.kind === 'profile'
+      ? shape.points.map((p) => p.id + ':0')
+      : ['box:0', 'box:1', 'box:5', 'box:4']
+  const vertices: Vertices = new Map()
+  // Levels have no persistent ids. A changed ring count invalidates the
+  // correspondence. Explicit sections also depend on the footprint slot.
+  const n = step.levels.length
+  if (2 * ids.length * (n + 1) - 4 > 16384) return vertices
+  for (let i = 0; i <= n; i++) {
+    const level = step.levels[i - 1]
+    const points = level?.points ?? base
+    if (points.length !== base.length) return new Map<string, number[]>()
+    ids.forEach((id, j) => {
+      const x = points[j * 2],
+        z = points[j * 2 + 1]
+      const p = level
+        ? [level.x + x * level.sx, level.y, level.z + z * level.sz]
+        : [x, 0, z]
+      const suffix = level?.points ? ':' + j : ''
+      vertices.set(
+        `${id}/${step.id}:loft:${i}:${n}${suffix}`,
+        p.map(Math.fround),
+      )
+    })
+  }
+  return vertices
+}
+
+// Mirror patterns.rs, including the pivot and the f32 packet boundary at
+// every step. Exact coordinates are needed for welded vertex lookups.
+function repeat(input: Vertices, step: Repeat) {
+  const vertices: Vertices = new Map()
+  const axis = 'XYZ'.indexOf(step.axis)
+  const count = step.kind === 'mirror' ? 2 : step.count
+  const start = step.kind === 'mirror' && !step.keep ? 1 : 0
+  if (input.size * (count - start) > 16384 * 3) return vertices
+  const u = (axis + 1) % 3,
+    v = (axis + 2) % 3
+  for (let i = start; i < count; i++) {
+    const angle =
+      step.kind === 'radialArray' ? step.step * i * (Math.PI / 180) : 0
+    const c = Math.cos(angle),
+      s = Math.sin(angle)
+    for (const [key, p] of input) {
+      const q = [...p]
+      if (i && step.kind === 'mirror') q[axis] += 2 * (step.offset - p[axis])
+      if (i && step.kind === 'linearArray') q[axis] += i * step.spacing
+      if (i && step.kind === 'radialArray') {
+        // Pivot lies along Z for X rotations and along X otherwise.
+        const pu = axis === 2 ? step.radius : 0
+        const pv = step.radius - pu
+        const x = p[u] - pu,
+          y = p[v] - pv
+        q[u] = pu + (x * c - y * s)
+        q[v] = pv + (y * c + x * s)
+        q[axis] = p[axis] * c + p[axis] * (1 - c)
+      }
+      vertices.set(`${key}/${step.id}:${step.kind}:${i}`, q.map(Math.fround))
+    }
+  }
+  return vertices
+}
+
+function edit(
+  input: Vertices,
+  step: Extract<Effect, {kind: 'move' | 'split'}>,
+) {
+  const vertices: Vertices = new Map()
+  if (!step.refs || !step.refs.every((key) => input.has(key))) return vertices
+  const selected = new Set(step.refs)
+  for (const [key, p] of input) {
+    const q =
+      step.kind === 'move' && selected.has(key)
+        ? p.map((x, i) => Math.fround(x + step.delta[i]))
+        : p
+    vertices.set(`${key}/${step.id}:${step.kind}`, q)
+  }
+  if (step.kind === 'split' && selected.size === 2) {
+    const [a, b] = [...selected].sort()
+    const end = input.get(b)!
+    vertices.set(
+      `${a}/${step.id}:mid`,
+      input.get(a)!.map((x, i) => Math.fround((x + end[i]) / 2)),
+    )
+  }
+  return vertices
+}
+
+// Resolve only the prefix that produced the selected geometry. Unsupported
+// topology edits break provenance and can only be picked by exact anchors.
+export function constructionVertices(
+  shape: Shape,
+  size: Dimensions,
+  before?: string,
+) {
+  const active = shape.effects?.filter((e) => e.enabled) ?? []
+  const end =
+    before === undefined
+      ? active.length
+      : active.findIndex((e) => e.id === before)
+  if (end < 0 || (shape.bevel && !shape.bevelDisabled))
+    return new Map<string, number[]>()
+  let vertices = baseVertices(shape, size)
+  for (let i = 0; i < end; i++) {
+    const step = active[i]
+    if (!vertices.size) return vertices
+    if (step.kind === 'loft' && i === 0) vertices = loft(shape, size, step)
+    else if (
+      step.kind === 'mirror' ||
+      step.kind === 'linearArray' ||
+      step.kind === 'radialArray'
+    )
+      vertices = repeat(vertices, step)
+    else if (step.kind === 'move' || step.kind === 'split')
+      vertices = edit(vertices, step)
+    else return new Map<string, number[]>()
+  }
+  // Neither picking nor replay may choose one of two coincident origins.
+  const positions = new Map<string, string>()
+  for (const [key, p] of vertices) {
+    const point = p.join()
+    const other = positions.get(point)
+    if (other) {
+      vertices.delete(other)
+      vertices.delete(key)
+    } else positions.set(point, key)
+  }
+  return vertices
+}
+
 export function referenceSelection(
   shape: Shape,
   size: Dimensions,
   anchors: number[],
 ) {
-  if (shape.effects?.some((e) => e.enabled)) return {anchors}
   const index = new Map<string, string>()
   constructionVertices(shape, size).forEach((p, k) => index.set(p.join(), k))
   const refs: string[] = []

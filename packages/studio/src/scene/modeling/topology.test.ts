@@ -1,3 +1,4 @@
+import {enableStaticMeshPicking} from '../staticMeshPicking'
 import {referenceSelection} from './references'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
@@ -5,6 +6,8 @@ import {Matrix4, Mesh, Vector3, Raycaster, Scene} from 'three'
 import {bindKernel, InvalidGeometry, patchStart, type Packet} from './kernel'
 import {
   appendEffect,
+  addOpening,
+  uniformKnots,
   box,
   decode,
   encode,
@@ -985,4 +988,172 @@ test('reject malformed curve and spin inputs without poisoning later evaluations
     solve(initialSize, appendEffect({...box, bevel: 0.05}, spin)),
   ).toThrow(InvalidGeometry)
   expect(volume(solve(initialSize))).toBeCloseTo(1)
+})
+
+test('a hollow wall keeps its outside dimensions and one open face after resize', () => {
+  const face = anchorsAt(cube(), 0, new Vector3(), 'face')!
+  const make = (thickness: number) =>
+    appendEffect(box, {
+      kind: 'shell',
+      thickness,
+      ...referenceSelection(box, initialSize, face),
+    })
+  const shape = decode(encode(make(0.1)))!
+  expect(volume(solve(initialSize, shape))).toBeCloseTo(1 - 0.8 * 0.8 * 0.9, 6)
+  expect(volume(solve({...initialSize, width: 2}, shape))).toBeCloseTo(
+    2 - 1.8 * 0.8 * 0.9,
+    6,
+  )
+  expect(() => solve(initialSize, make(0.51))).toThrow(
+    expect.objectContaining({effectId: 'op1'}),
+  )
+  expect(
+    volume(solve(initialSize, modifyStack(shape, 'op1', 'toggle'))),
+  ).toBeCloseTo(1)
+  expect(solve(initialSize, shape)).toEqual(solve(initialSize, make(0.1)))
+})
+
+test('edge profile converges to the circular fillet and a single segment cuts a chamfer', () => {
+  const round = (segments: number, anchors = bottom) =>
+    appendEffect(box, {
+      kind: 'fillet',
+      ...referenceSelection(box, initialSize, anchors),
+      segments,
+      radius: 0.1,
+    })
+  const evaluate = (segments: number) =>
+    volume(solve(initialSize, decode(encode(round(segments)))!))
+  expect(evaluate(1)).toBeCloseTo(0.995, 6)
+  expect(evaluate(8)).toBeGreaterThan(evaluate(4))
+  expect(evaluate(16)).toBeCloseTo(1 - (1 - Math.PI / 4) * 0.01, 4)
+  expect(
+    volume(solve(initialSize, round(8, [...bottom, ...right]))),
+  ).toBeLessThan(evaluate(8))
+  expect(() => solve(initialSize, round(17))).toThrow(
+    expect.objectContaining({effectId: 'op1'}),
+  )
+  const array = appendEffect(round(8), {
+    kind: 'linearArray',
+    axis: 'Z',
+    count: 64,
+    spacing: 1.5,
+  })
+  const first = solve(initialSize, array)
+  expect(volume(first)).toBeCloseTo(evaluate(8) * 64, 3)
+  expect(() =>
+    solve(
+      initialSize,
+      appendEffect(array, {
+        kind: 'linearArray',
+        axis: 'X',
+        count: 128,
+        spacing: 2,
+      }),
+    ),
+  ).toThrow(expect.objectContaining({effectId: 'op3'}))
+  expect(solve(initialSize, array).indices).toEqual(first.indices)
+})
+
+test('rational and composite sweeps agree with the reference cubic and validate the full stream', () => {
+  const path = [0, 2, 0, 2, 2, 0, 2, 4, 0]
+  const cubic = volume(
+    solve(
+      initialSize,
+      appendEffect(box, {kind: 'bezierSweep', path, segments: 32}),
+    ),
+  )
+  const nurbs = {
+    kind: 'nurbsSweep' as const,
+    path,
+    segments: 32,
+    degree: 3,
+    weights: [1, 1, 1, 1],
+    knots: uniformKnots(4, 3),
+  }
+  const composite = {
+    kind: 'compositeSweep' as const,
+    path: [...path, 2, 6, 0, 0, 6, 0, 0, 8, 0],
+    segments: 64,
+  }
+  for (const [step, expected] of [
+    [nurbs, cubic],
+    [composite, 2 * cubic],
+  ] as const) {
+    const shape = appendEffect(box, step)
+    const restored = decode(encode(shape))!
+    expect(restored).toEqual(shape)
+    expect(volume(solve(initialSize, restored))).toBeCloseTo(expected, 5)
+  }
+  expect(
+    volume(
+      solve(
+        initialSize,
+        appendEffect(box, {...nurbs, weights: [1, 1.1, 1, 1]}),
+      ),
+    ),
+  ).not.toBeCloseTo(cubic, 4)
+  for (const step of [
+    {...nurbs, knots: [0, 0, 0, 0, 0.7, 1, 1, 1]},
+    {...nurbs, weights: [0, 1, 1, 1]},
+    {...composite, segments: 5},
+    {...composite, path},
+  ]) {
+    const bad = appendEffect(box, step)
+    expect(decode(encode(bad))).toBeUndefined()
+    expect(() => solve(initialSize, bad)).toThrow(
+      expect.objectContaining({effectId: 'op1'}),
+    )
+  }
+})
+
+test('a deleted source id stays reserved while a disabled step references it', () => {
+  const shape = appendEffect(box, {
+    kind: 'move',
+    anchors: [0, 0, 0],
+    delta: [0, 0.1, 0],
+    refs: ['opening01:0/op2:mirror:0'],
+  })
+  const disabled = modifyStack(shape, 'op1', 'toggle')
+  expect(
+    addOpening(initialSize, [], true, undefined, disabled.effects).id,
+  ).toBe('opening02')
+  expect(
+    appendEffect(disabled, {kind: 'mirror', keep: true, axis: 'Z', offset: 2})
+      .effects?.[1].id,
+  ).toBe('op3')
+})
+
+test('face picks agree through indirect BVH, same-sized regeneration and multi-material fallback', () => {
+  const mesh = new Mesh()
+  const ray = new Raycaster(new Vector3(0.13, 0.27, 4), new Vector3(0, 0, -1))
+  const pick = () => ray.intersectObject(mesh, false)[0]
+  const shape = appendEffect(box, {
+    kind: 'linearArray',
+    axis: 'X',
+    spacing: 2,
+    count: 32,
+  })
+  const packet = solve(initialSize, shape)
+  bindMesh(mesh, packet)
+  const index = pick().faceIndex!
+  enableStaticMeshPicking(mesh)
+  expect(mesh.raycast).not.toBe(Mesh.prototype.raycast)
+  const selection = faceSelection(mesh, () => {})
+  selection.toggle('face')
+  selection.hit(pick(), true)
+  expect(selection.read()?.role).toBe(packet.triangleToFace[index])
+  expect(mesh.geometry.index!.array).toEqual(packet.indices)
+  bindMesh(mesh, solve({...initialSize, depth: 2}, shape))
+  const next = pick()
+  selection.hit(next, true)
+  expect(selection.read()).toBeNull()
+  expect(next.point.z).toBeCloseTo(1)
+  const material = mesh.material
+  mesh.material = [material, material]
+  mesh.geometry.addGroup(0, 3, 0)
+  mesh.geometry.addGroup(3, packet.indices.length - 3, 1)
+  selection.toggle('face')
+  selection.hit(pick(), true)
+  expect(selection.read()?.role).toBe(packet.triangleToFace[index])
+  selection.stop()
 })

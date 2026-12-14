@@ -2,7 +2,7 @@
 use super::{manifold, point, render, Manifold, Mesh, Vec3, MAX_TRIANGLES, V};
 use std::collections::{BTreeMap, BTreeSet};
 
-struct Surface<'a> {
+pub(super) struct Surface<'a> {
     m: &'a Manifold,
     roles: Vec<usize>,
     // Directed half-edges along each patch, excluding triangulation diagonals.
@@ -14,14 +14,7 @@ pub(super) fn id(x: f64) -> Option<usize> {
 }
 
 pub(super) fn modify(m: &Manifold, labels: &[usize], tool: &[V], op: u32) -> Option<Mesh> {
-    let roles: Vec<_> = m.original_idx.iter().map(|&i| labels[i]).collect();
-    let mut boundary = BTreeMap::<_, Vec<_>>::new();
-    for (i, h) in m.hs.iter().enumerate() {
-        if roles[i / 3] != roles[h.pair / 3] {
-            boundary.entry(roles[i / 3]).or_default().push(i);
-        }
-    }
-    let surface = Surface { m, roles, boundary };
+    let surface = Surface::new(m, labels);
     match op {
         7 => surface.bevel(tool),
         8 => surface.cut(tool),
@@ -60,7 +53,18 @@ impl Output {
     }
 }
 
-impl Surface<'_> {
+impl<'a> Surface<'a> {
+    pub(super) fn new(m: &'a Manifold, labels: &[usize]) -> Self {
+        let roles: Vec<_> = m.original_idx.iter().map(|&i| labels[i]).collect();
+        let mut boundary = BTreeMap::<_, Vec<_>>::new();
+        for (i, h) in m.hs.iter().enumerate() {
+            if roles[i / 3] != roles[h.pair / 3] {
+                boundary.entry(roles[i / 3]).or_default().push(i);
+            }
+        }
+        Self { m, roles, boundary }
+    }
+
     fn edge(&self, a: V, b: V) -> Option<usize> {
         let m = self.m;
         m.hs.iter()
@@ -257,6 +261,22 @@ impl Surface<'_> {
         {
             return None;
         }
+        self.chamfer(anchors, width)
+    }
+
+    pub(super) fn chamfer(&self, anchors: &[V], width: f64) -> Option<Mesh> {
+        self.clip_edges(anchors, |p, u, v| {
+            let normal = (u + v).normalize();
+            let origin = p - normal * (width * normal.cross(u).length());
+            vec![(origin, normal)]
+        })
+    }
+
+    pub(super) fn clip_edges(
+        &self,
+        anchors: &[V],
+        profile: impl Fn(Vec3, Vec3, Vec3) -> Vec<(Vec3, Vec3)>,
+    ) -> Option<Mesh> {
         let m = self.m;
         // Compute all cutting planes on the unmodified mesh. Adjacent
         // bevels then meet at their mutual intersection, independent of pick order.
@@ -275,16 +295,17 @@ impl Surface<'_> {
             if u.dot(v).abs() > 1. - 1e-8 {
                 return None;
             }
-            let normal = (u + v).normalize();
-            let origin = m.ps[h.tail] - normal * (width * normal.cross(u).length());
-            if m.ps
-                .iter()
-                .enumerate()
-                .any(|(j, x)| j != h.tail && j != h.head && (*x - origin).dot(normal) >= -1e-7)
-            {
-                return None;
+            for (origin, normal) in profile(m.ps[h.tail], u, v) {
+                // A safe local cut removes only this edge's two vertices.
+                if m.ps
+                    .iter()
+                    .enumerate()
+                    .any(|(j, x)| j != h.tail && j != h.head && (*x - origin).dot(normal) >= -1e-7)
+                {
+                    return None;
+                }
+                cuts.push((origin, normal));
             }
-            cuts.push((origin, normal));
             endpoints.extend([h.tail, h.head]);
         }
         let affected: BTreeSet<_> =
@@ -300,6 +321,10 @@ impl Surface<'_> {
         for (origin, normal) in cuts {
             let mut cap = Vec::new();
             for poly in &mut polys {
+                // Most polygons are untouched, especially with many arc segments.
+                if poly.iter().all(|&p| (p - origin).dot(normal) < -1e-9) {
+                    continue;
+                }
                 let mut clipped = Vec::new();
                 for j in 0..poly.len() {
                     let (a, b) = (poly[j], poly[(j + 1) % poly.len()]);

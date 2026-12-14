@@ -5,6 +5,7 @@ import {useT} from '@dreamerbird/studio/i18n'
 import {
   box,
   profile,
+  reservedIds,
   validLength,
   validSize,
   type Point,
@@ -47,17 +48,26 @@ export function Sketch({
   const t = useT()
   const dialog = useRef<HTMLDialogElement>(null)
   const svg = useRef<SVGSVGElement>(null)
-  const drag = useRef<number | null>(null)
+  const drag = useRef<{
+    index: number
+    pointer: number
+    before: Point[]
+    history: Point[][]
+  } | null>(null)
   const [rectangle, setRectangle] = useState(!initial)
   const [points, setPoints] = useState<Point[]>(() =>
     initial?.shape.kind === 'profile' ? initial.shape.points : [],
+  )
+  const reserved = React.useMemo(
+    () => reservedIds(initial?.shape.effects ?? []),
+    [initial],
   )
   const nextId = useRef(1)
   function point(x: number, z: number): Point {
     let id: string
     do {
       id = 'p' + nextId.current++
-    } while (points.some((p) => p.id === id))
+    } while (reserved.has(id) || points.some((p) => p.id === id))
     return {x, z, id}
   }
   const [height, setHeight] = useState(String(initial?.size.height ?? 3))
@@ -395,6 +405,7 @@ export function Sketch({
       </div>
       <svg
         ref={svg}
+        style={{touchAction: 'none'}}
         viewBox={
           projection && bounds
             ? '0 0 ' + bounds.width + ' ' + bounds.height
@@ -404,7 +415,8 @@ export function Sketch({
         role="application"
         aria-label={t('pg.modeling.draw')}
         onPointerDown={(e) => {
-          if (busy || e.button !== 0) return
+          if (busy || !e.isPrimary || e.button !== 0 || drag.current !== null)
+            return
           svg.current!.focus()
           if (projection && !frame) {
             if (camera && surfaces && mode === 'pick') {
@@ -440,33 +452,54 @@ export function Sketch({
               return
             }
             select(i)
-            drag.current = i
+            drag.current = {
+              index: i,
+              pointer: e.pointerId,
+              before: points,
+              history,
+            }
             setHistory((old) => [...old.slice(-49), points])
             svg.current!.setPointerCapture(e.pointerId)
           } else if (edge !== null) {
             const i = Number(edge) + 1
             change([...points.slice(0, i), point(x, z), ...points.slice(i)], i)
-            drag.current = i
+            drag.current = {
+              index: i,
+              pointer: e.pointerId,
+              before: points,
+              history,
+            }
             svg.current!.setPointerCapture(e.pointerId)
           } else if (!rectangle || points.length < 2) {
             change([...points, point(x, z)], points.length)
           } else select(null)
         }}
         onPointerMove={(e) => {
-          if (projection && !frame) return
+          if (
+            !e.isPrimary ||
+            (drag.current && drag.current.pointer !== e.pointerId) ||
+            (projection && !frame)
+          )
+            return
           const p = locate(e)
           setHover(p)
           if (p && !busy && drag.current !== null) {
-            const i = drag.current
+            const i = drag.current.index
             setPoints((old) => old.map((v, j) => (j === i ? {...v, ...p} : v)))
             setError('')
           }
         }}
-        onLostPointerCapture={() => {
-          drag.current = null
+        onLostPointerCapture={(e) => {
+          const op = drag.current
+          if (op && op.pointer === e.pointerId) {
+            drag.current = null
+            setPoints(op.before)
+            setHistory(op.history)
+            select(null)
+          }
         }}
-        onPointerUp={() => {
-          drag.current = null
+        onPointerUp={(e) => {
+          if (drag.current?.pointer === e.pointerId) drag.current = null
         }}
         onPointerLeave={() => setHover(undefined)}
       >

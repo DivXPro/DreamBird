@@ -157,6 +157,7 @@ export function SolidInspector({
       cuts,
       window,
       picking?.pinned ? picking.localX : undefined,
+      shape.effects,
     )
     void controller.change(wall([...cuts, next]), true).then((ok) => {
       if (ok) setActive(next.id)

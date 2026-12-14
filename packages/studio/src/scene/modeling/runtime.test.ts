@@ -13,7 +13,7 @@ function setup() {
     wasmUrl: 'test.wasm',
   })
   const answer = (id: number) =>
-    worker.onmessage({data: {id, protocol: 9, mesh: {id}}})
+    worker.onmessage({data: {id, protocol: 10, mesh: {id}}})
   return {runtime, worker, answer}
 }
 
@@ -50,7 +50,7 @@ test('watchdog rejects queued work, a terminated worker cannot answer for a new 
     await expect(next).rejects.toThrow('timed out')
     expect(worker.terminate).toHaveBeenCalledTimes(1)
     const fresh = runtime.evaluate({}, initialSize)
-    old({data: {protocol: 9, id: 1, mesh: {id: 1}}})
+    old({data: {protocol: 10, id: 1, mesh: {id: 1}}})
     answer(3)
     expect(await fresh).toEqual({id: 3})
     runtime.dispose()
@@ -81,7 +81,7 @@ test('crossing diagnostics reject only the invalid request and allow the next jo
   const bad = runtime.evaluate({}, initialSize)
   const next = runtime.evaluate({}, initialSize)
   worker.onmessage({
-    data: {id: 1, protocol: 9, invalid: true, crossing: [0, 2]},
+    data: {id: 1, protocol: 10, invalid: true, crossing: [0, 2]},
   })
   await expect(bad).rejects.toMatchObject({crossing: [0, 2]})
   answer(2)
@@ -93,12 +93,46 @@ test('crossing diagnostics reject only the invalid request and allow the next jo
 test('invalid modifier includes its stable ID and a previous protocol cannot commit a result', async () => {
   const {runtime, worker} = setup()
   const bad = runtime.evaluate({}, initialSize)
-  worker.onmessage({data: {id: 1, protocol: 9, invalid: true, effectId: 'op3'}})
+  worker.onmessage({
+    data: {id: 1, protocol: 10, invalid: true, effectId: 'op3'},
+  })
   await expect(bad).rejects.toMatchObject({effectId: 'op3'})
   expect(worker.terminate).not.toHaveBeenCalled()
   const stale = runtime.evaluate({}, initialSize)
-  worker.onmessage({data: {id: 2, protocol: 8, mesh: {id: 2}}})
+  worker.onmessage({data: {id: 2, protocol: 9, mesh: {id: 2}}})
   await expect(stale).rejects.toThrow('Invalid modeling reply')
   expect(worker.terminate).toHaveBeenCalledTimes(1)
   runtime.dispose()
+})
+
+test('120 drag samples keep the last preview, ignore late replies and never revive a cancelled edit', async () => {
+  const {runtime, worker, answer} = setup()
+  const target = {}
+  try {
+    const drags = Array.from({length: 120}, (_, i) =>
+      runtime.evaluate(target, {...initialSize, width: i + 1}, true),
+    )
+    expect(worker.postMessage).toHaveBeenCalledTimes(1)
+    answer(1)
+    expect(worker.postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({id: 120, size: {...initialSize, width: 120}}),
+    )
+    answer(120)
+    const cancelled = runtime.evaluate(target, initialSize, true)
+    runtime.cancel(target)
+    const reopened = runtime.evaluate({}, initialSize)
+    answer(121)
+    answer(1)
+    answer(120)
+    answer(122)
+    const results = await Promise.all(drags)
+    expect(results.slice(0, -1).every((r) => r === undefined)).toBe(true)
+    expect(results.at(-1)).toEqual({id: 120})
+    expect(await cancelled).toBeUndefined()
+    expect(await reopened).toEqual({id: 122})
+    expect(worker.postMessage).toHaveBeenCalledTimes(4)
+  } finally {
+    runtime.dispose()
+  }
+  expect(worker.terminate).toHaveBeenCalledTimes(1)
 })

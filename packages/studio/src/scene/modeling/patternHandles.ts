@@ -125,7 +125,9 @@ export function patternGuides(solid: Solid, step: PatternStep, axis: Axis) {
     }
     case 'sweep':
     case 'bezierSweep':
-    case 'arcSweep': {
+    case 'arcSweep':
+    case 'nurbsSweep':
+    case 'compositeSweep': {
       const path = [origin]
       for (let i = 0; i < step.path.length; i += 3) {
         const point = new Vector3().fromArray(step.path, i)
@@ -141,7 +143,56 @@ export function patternGuides(solid: Solid, step: PatternStep, axis: Axis) {
           }),
         })
       }
-      if (step.kind === 'bezierSweep' && path.length === 4) {
+      if (step.kind === 'nurbsSweep') {
+        const {degree, knots, weights} = step
+        const curve = Array.from({length: 129}, (_, sample) => {
+          if (sample === 128) return path[path.length - 1].clone()
+          const t = sample / 128
+          let basis: number[] = Array.from(
+            {length: knots.length - 1},
+            (_, i) => (knots[i] <= t && t < knots[i + 1] ? 1 : 0),
+          )
+          for (let d = 1; d <= degree; d++) {
+            basis = Array.from({length: basis.length - 1}, (_, i) => {
+              const left = knots[i + d] - knots[i]
+              const right = knots[i + d + 1] - knots[i + 1]
+              return (
+                (left ? ((t - knots[i]) / left) * basis[i] : 0) +
+                (right ? ((knots[i + d + 1] - t) / right) * basis[i + 1] : 0)
+              )
+            })
+          }
+          const point = new Vector3()
+          let denominator = 0
+          path.forEach((p, i) => {
+            const weight = basis[i] * weights[i]
+            point.addScaledVector(p, weight)
+            denominator += weight
+          })
+          return denominator
+            ? point.multiplyScalar(1 / denominator)
+            : origin.clone()
+        })
+        guides.push(curve, path)
+      } else if (step.kind === 'compositeSweep') {
+        const curve: Vector3[] = []
+        for (let i = 0; i + 3 < path.length; i += 3) {
+          const [a, b, c, d] = path.slice(i, i + 4)
+          for (let j = i === 0 ? 0 : 1; j <= 32; j++) {
+            const t = j / 32,
+              u = 1 - t
+            curve.push(
+              a
+                .clone()
+                .multiplyScalar(u ** 3)
+                .addScaledVector(b, 3 * u * u * t)
+                .addScaledVector(c, 3 * u * t * t)
+                .addScaledVector(d, t ** 3),
+            )
+          }
+        }
+        guides.push(curve, path)
+      } else if (step.kind === 'bezierSweep' && path.length === 4) {
         const [a, b, c, d] = path
         guides.push(
           Array.from({length: 65}, (_, i) => {

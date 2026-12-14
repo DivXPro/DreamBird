@@ -116,3 +116,40 @@ test('revolve radius guide follows the Y axis convention', () => {
   expect(revolve.guides[1].at(-1)!.z).toBeCloseTo(-revolve.guides[1][0].x)
   expect(revolve.move(0.2)).toMatchObject({radius: 2.2, angle: 90})
 })
+
+test('rational NURBS guide uses weights and edits local coordinates', () => {
+  const curve = controls(
+    {
+      kind: 'nurbsSweep',
+      path: [1, 1, 0, 2, 0, 0],
+      degree: 2,
+      weights: [1, 2, 1],
+      knots: [0, 0, 0, 1, 1, 1],
+      segments: 16,
+    },
+    'Z',
+  )
+  expect(curve.guides[0][64].x).toBeCloseTo(1)
+  expect(curve.guides[0][64].y).toBeCloseTo(2 / 3)
+  expect(curve.guides[0].at(-1)!.toArray()).toEqual([2, 0, 0])
+  expect(curve.move(0.3, 1)).toMatchObject({
+    path: [1, 1, 0, 2, 0, 0.3],
+    weights: [1, 2, 1],
+  })
+})
+
+test('composite guide joins cubic pieces and edits their independent controls', () => {
+  const curve = controls(
+    {
+      kind: 'compositeSweep',
+      path: [1, 0, 0, 2, 0, 0, 3, 0, 0, 4, 1, 0, 5, 1, 0, 6, 0, 0],
+      segments: 16,
+    },
+    'Y',
+  )
+  expect(curve.guides[0][32].toArray()).toEqual([3, 0, 0])
+  expect(curve.guides[0].at(-1)!.toArray()).toEqual([6, 0, 0])
+  expect(curve.move(0.2, 3)).toMatchObject({
+    path: [1, 0, 0, 2, 0, 0, 3, 0, 0, 4, 1.2, 0, 5, 1, 0, 6, 0, 0],
+  })
+})

@@ -8,6 +8,7 @@ import {
   profileXZ,
   stackConflict,
   validEffect,
+  uniformKnots,
   type Axis,
   type Dimensions,
   type Effect,
@@ -58,6 +59,23 @@ function defaults(kind: Pattern['kind'], size: Dimensions): Pattern {
         kind,
         path: [2 - Math.SQRT2, Math.SQRT2, 0, 2, 2, 0].map((v) => v * radius),
         segments: 16,
+      }
+    case 'nurbsSweep':
+      return {
+        kind,
+        path: [0, 2, 0, 2, 2, 0, 2, 4, 0].map((v) => v * radius),
+        degree: 3,
+        weights: [1, 1, 1, 1],
+        knots: uniformKnots(4, 3),
+        segments: 24,
+      }
+    case 'compositeSweep':
+      return {
+        kind,
+        path: [0, 2, 0, 2, 2, 0, 2, 4, 0, 2, 6, 0, 0, 6, 0, 0, 8, 0].map(
+          (v) => v * radius,
+        ),
+        segments: 32,
       }
     case 'revolve':
       return {kind, radius: w, angle: 360, segments: 32}
@@ -142,7 +160,7 @@ export function ModifierEditor({
     axisFields.map((k, j) =>
       num(
         k + start / 3,
-        k,
+        k + start / 3,
         values[start + j],
         (n) => update(values.map((v, i) => (i === start + j ? n : v))),
         '',
@@ -306,6 +324,150 @@ export function ModifierEditor({
           ))}
         </>
       )}
+      {draft.kind === 'nurbsSweep' && (
+        <>
+          {num(
+            'degree',
+            label('degree'),
+            draft.degree,
+            (degree) => {
+              if (
+                Number.isInteger(degree) &&
+                degree >= 2 &&
+                degree <= Math.min(5, draft.weights.length - 1)
+              )
+                set({
+                  ...draft,
+                  degree,
+                  knots: uniformKnots(draft.weights.length, degree),
+                })
+            },
+            '',
+            1,
+            2,
+            Math.min(5, draft.weights.length - 1),
+          )}
+          <div style={line}>{label('pathPoints')} · (0, 0, 0)</div>
+          {draft.weights.map((weight, i) => (
+            <div style={line} key={i}>
+              {i > 0 &&
+                triple(draft.path, (i - 1) * 3, (path) =>
+                  set({...draft, path}),
+                )}
+              {num(
+                'weight' + i,
+                label('weight') + ' ' + i,
+                weight,
+                (n) =>
+                  set({
+                    ...draft,
+                    weights: draft.weights.map((v, j) => (j === i ? n : v)),
+                  }),
+                '',
+                0.01,
+                0.001,
+                1000,
+              )}
+              {i > 0 &&
+                draft.weights.length > 3 &&
+                remove(() => {
+                  const weights = draft.weights.filter((_, j) => j !== i)
+                  const degree = Math.min(draft.degree, weights.length - 1)
+                  set({
+                    ...draft,
+                    path: draft.path.filter(
+                      (_, j) => Math.floor(j / 3) !== i - 1,
+                    ),
+                    weights,
+                    degree,
+                    knots: uniformKnots(weights.length, degree),
+                  })
+                })}
+            </div>
+          ))}
+          {draft.weights.length < 32 && (
+            <Button
+              type="button"
+              onClick={() => {
+                const p = draft.path
+                const end = p
+                  .slice(-3)
+                  .map((v, i) => 2 * v - (p[p.length - 6 + i] ?? 0))
+                const weights = [...draft.weights, 1]
+                set({
+                  ...draft,
+                  path: [...p, ...end],
+                  weights,
+                  knots: uniformKnots(weights.length, draft.degree),
+                })
+              }}
+            >
+              {label('addPoint')}
+            </Button>
+          )}
+          {draft.knots
+            .slice(draft.degree + 1, draft.weights.length)
+            .map((knot, i) =>
+              num(
+                'knot' + i,
+                label('knot') + ' ' + (i + 1),
+                knot,
+                (n) =>
+                  set({
+                    ...draft,
+                    knots: draft.knots.map((v, j) =>
+                      j === i + draft.degree + 1 ? n : v,
+                    ),
+                  }),
+                '',
+                0.01,
+                0,
+                1,
+              ),
+            )}
+        </>
+      )}
+      {draft.kind === 'compositeSweep' && (
+        <>
+          <div style={line}>{label('pathPoints')} · (0, 0, 0)</div>
+          {Array.from({length: draft.path.length / 3}, (_, i) => (
+            <div style={line} key={i}>
+              {triple(draft.path, i * 3, (path) => set({...draft, path}))}
+            </div>
+          ))}
+          {draft.path.length < 72 && (
+            <Button
+              type="button"
+              onClick={() => {
+                const p = draft.path
+                const end = p.slice(-3),
+                  previous = p.slice(-6, -3)
+                const delta = end.map((v, i) => v - previous[i])
+                set({
+                  ...draft,
+                  path: [
+                    ...p,
+                    ...[1, 2, 3].flatMap((n) =>
+                      end.map((v, i) => v + n * delta[i]),
+                    ),
+                  ],
+                  segments: Math.max(draft.segments, (p.length / 9 + 1) * 3),
+                })
+              }}
+            >
+              {label('addPiece')}
+            </Button>
+          )}
+          {draft.path.length > 18 && (
+            <Button
+              type="button"
+              onClick={() => set({...draft, path: draft.path.slice(0, -9)})}
+            >
+              {label('removePiece')}
+            </Button>
+          )}
+        </>
+      )}
       {draft.kind === 'revolve' && (
         <>
           <div style={line}>
@@ -334,7 +496,9 @@ export function ModifierEditor({
       )}
       {(draft.kind === 'bezierSweep' ||
         draft.kind === 'arcSweep' ||
-        draft.kind === 'revolve') &&
+        draft.kind === 'revolve' ||
+        draft.kind === 'nurbsSweep' ||
+        draft.kind === 'compositeSweep') &&
         num(
           'segments',
           label('segments'),
@@ -342,7 +506,7 @@ export function ModifierEditor({
           (segments) => set({...draft, segments}),
           '',
           1,
-          3,
+          draft.kind === 'compositeSweep' ? draft.path.length / 3 : 3,
           draft.kind === 'revolve' ? 128 : 64,
         )}
       {draft.kind === 'loft' && (
@@ -462,6 +626,39 @@ export function ModifierEditor({
           )}
           {num('raise', label('raise'), draft.depth, (depth) =>
             set({...draft, depth}),
+          )}
+        </>
+      )}
+      {draft.kind === 'shell' &&
+        num(
+          'thickness',
+          label('thickness'),
+          draft.thickness,
+          (thickness) => set({...draft, thickness}),
+          'm',
+          0.01,
+          0.001,
+        )}
+      {draft.kind === 'fillet' && (
+        <>
+          {num(
+            'radius',
+            label('radius'),
+            draft.radius,
+            (radius) => set({...draft, radius}),
+            'm',
+            0.01,
+            0.001,
+          )}
+          {num(
+            'segments',
+            label('segments'),
+            draft.segments,
+            (segments) => set({...draft, segments}),
+            '',
+            1,
+            1,
+            16,
           )}
         </>
       )}

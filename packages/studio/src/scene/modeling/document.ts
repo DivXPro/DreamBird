@@ -1,3 +1,5 @@
+import {validReference} from './referenceKey'
+
 export const dimensions = ['width', 'height', 'depth'] as const
 export type Dimensions = Record<(typeof dimensions)[number], number>
 export const initialSize: Dimensions = {width: 1, height: 1, depth: 1}
@@ -17,6 +19,8 @@ const generatorKinds = [
   'sweep',
   'bezierSweep',
   'arcSweep',
+  'nurbsSweep',
+  'compositeSweep',
   'loft',
   'revolve',
 ] as const
@@ -48,6 +52,15 @@ export type Pattern =
   | {kind: 'sweep'; path: number[]}
   | {kind: 'bezierSweep'; path: number[]; segments: number}
   | {kind: 'arcSweep'; path: number[]; segments: number}
+  | {
+      kind: 'nurbsSweep'
+      path: number[]
+      degree: number
+      weights: number[]
+      knots: number[]
+      segments: number
+    }
+  | {kind: 'compositeSweep'; path: number[]; segments: number}
   | {kind: 'revolve'; radius: number; angle: number; segments: number}
   | {kind: 'loft'; levels: Level[]}
 type Switch = {id: string; enabled: boolean}
@@ -59,6 +72,14 @@ export type Effect = Switch &
         operation: BooleanOp
         triangles: number[]
         source?: string
+      }
+    | {kind: 'shell'; anchors: number[]; refs?: string[]; thickness: number}
+    | {
+        kind: 'fillet'
+        anchors: number[]
+        refs?: string[]
+        radius: number
+        segments: number
       }
     | {kind: 'move'; anchors: number[]; refs?: string[]; delta: number[]}
     | {
@@ -154,10 +175,21 @@ export function modifyStack(
 }
 export const maxEffects = 32
 type NewEffect<T = Effect> = T extends Switch ? Omit<T, keyof Switch> : never
+// Disabled dependants may still name a deleted source. Never silently
+// reconnect them to an unrelated operation or opening when allocating ids.
+export function reservedIds(effects: Effect[]) {
+  const ids = new Set(effects.map((e) => e.id))
+  for (const e of effects)
+    if ('refs' in e)
+      for (const key of e.refs ?? [])
+        for (const step of key.split('/')) ids.add(step.split(':', 1)[0])
+  return ids
+}
 export function appendEffect(shape: Shape, effect: NewEffect): Shape {
   const effects = shape.effects ?? []
   let n = 1
-  while (effects.some((e) => e.id === 'op' + n)) n++
+  const reserved = reservedIds(effects)
+  while (reserved.has('op' + n)) n++
   return {
     ...shape,
     effects: [...effects, {...effect, id: 'op' + n, enabled: true}],
@@ -188,6 +220,23 @@ export function stackConflict(shape: Shape) {
   const active = shape.effects!.filter((e) => e.enabled)
   return active.slice(1).find(isGenerator)?.id
 }
+// A clamped knot vector has degree+1 copies at either end. Interior
+// knots stay editable even after the document has been serialized.
+export function uniformKnots(count: number, degree: number) {
+  if (
+    !Number.isInteger(count) ||
+    !Number.isInteger(degree) ||
+    count < 3 ||
+    count > 32 ||
+    degree < 2 ||
+    degree > 5 ||
+    degree >= count
+  )
+    return []
+  return Array.from({length: count + degree + 1}, (_, i) =>
+    Math.max(0, Math.min(1, (i - degree) / (count - degree))),
+  )
+}
 export function validEffect(effect: Effect) {
   const coords = (v: number[]) =>
     Array.isArray(v) &&
@@ -205,11 +254,7 @@ export function validEffect(effect: Effect) {
     if (
       !Array.isArray(effect.refs) ||
       effect.refs.length * 3 !== effect.anchors?.length ||
-      !effect.refs.every(
-        (k) =>
-          typeof k === 'string' &&
-          /^(box|p[0-9]{1,12}|opening[0-9]{2,12}):[0-7]$/.test(k),
-      )
+      !effect.refs.every((k) => validReference(k, maxEffects))
     )
       return false
     keys--
@@ -244,6 +289,48 @@ export function validEffect(effect: Effect) {
         Number.isFinite(effect.step) &&
         Math.abs(effect.step) >= 0.001 &&
         Math.abs(effect.step) * (effect.count - 1) < 360
+      )
+    case 'nurbsSweep': {
+      if (
+        keys !== 8 ||
+        !segments(effect.segments, 64) ||
+        !coords(effect.path) ||
+        !effect.path.every(metric)
+      )
+        return false
+      const count = 1 + effect.path.length / 3
+      const {degree, weights, knots} = effect
+      return (
+        count >= 3 &&
+        count <= 32 &&
+        Number.isInteger(degree) &&
+        degree >= 2 &&
+        degree <= 5 &&
+        degree < count &&
+        Array.isArray(weights) &&
+        weights.length === count &&
+        weights.every((w) => Number.isFinite(w) && w >= 0.001 && w <= 1000) &&
+        Array.isArray(knots) &&
+        knots.length === count + degree + 1 &&
+        knots.every((u, i) =>
+          i <= degree
+            ? u === 0
+            : i >= count
+              ? u === 1
+              : Number.isFinite(u) && u > knots[i - 1] && u < 1,
+        )
+      )
+    }
+    case 'compositeSweep':
+      return (
+        keys === 5 &&
+        segments(effect.segments, 64) &&
+        coords(effect.path) &&
+        effect.path.length >= 18 &&
+        effect.path.length <= 72 &&
+        effect.path.length % 9 === 0 &&
+        effect.segments >= effect.path.length / 3 &&
+        effect.path.every(metric)
       )
     case 'bezierSweep':
     case 'arcSweep':
@@ -298,6 +385,26 @@ export function validEffect(effect: Effect) {
         )
       )
 
+    case 'shell':
+      return (
+        keys === 5 &&
+        coords(effect.anchors) &&
+        effect.anchors.length >= 9 &&
+        effect.anchors.length <= 16384 * 9 &&
+        validLength(effect.thickness)
+      )
+    case 'fillet':
+      return (
+        keys === 6 &&
+        coords(effect.anchors) &&
+        effect.anchors.length >= 6 &&
+        effect.anchors.length <= 384 &&
+        effect.anchors.length % 6 === 0 &&
+        validLength(effect.radius) &&
+        Number.isInteger(effect.segments) &&
+        effect.segments >= 1 &&
+        effect.segments <= 16
+      )
     case 'faceDetail':
       if (effect.parts !== undefined) {
         if (
@@ -462,9 +569,12 @@ export function addOpening(
   cuts: Opening[],
   window: boolean,
   pickedX?: number,
+  effects: Effect[] = [],
 ) {
+  const reserved = reservedIds(effects)
+  for (const cut of cuts) reserved.add(cut.id)
   let n = 1
-  while (cuts.some((c) => c.id === 'opening' + String(n).padStart(2, '0'))) n++
+  while (reserved.has('opening' + String(n).padStart(2, '0'))) n++
   const cut: Opening = {
     id: 'opening' + String(n).padStart(2, '0'),
     enabled: true,
@@ -540,6 +650,8 @@ export function decode(document: string): Shape | undefined {
         'boolean',
         'move',
         'split',
+        'shell',
+        'fillet',
         'faceDetail',
         'edgeBevel',
         'bevelEdges',

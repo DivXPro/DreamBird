@@ -1,10 +1,12 @@
 //! Flat triangle streams at the ABI boundary. Weld UV/normal seams before
 //! building half-edges. All final checks run at render (f32) precision.
 mod features;
+mod fillet;
 mod patterns;
 mod regions;
 mod revolve;
 mod sections;
+mod shell;
 use crate::solid::Mesh;
 use golf_boolmesh::{prelude::*, Vec3};
 use std::collections::BTreeSet;
@@ -103,13 +105,14 @@ fn render(m: Manifold) -> Option<Mesh> {
 /// vertices (last vector is the delta). 4 = bisect both halves of a crease.
 /// 5 = inset/extrude, 6 = bevel one edge. Each edit receives one face ID per input triangle.
 /// 7 = bevel edges, 8 = loop cut, 9 = weld, 10 = bridge.
-/// 11–13 repeat a mesh. 14–18 generate from a footprint without a mesh:
-/// polyline sweep, loft, cubic sweep, circular sweep and revolve.
+/// 11–13 repeat a mesh. 14–20 generate from a footprint without a mesh:
+/// polyline sweep, loft, cubic sweep, circular sweep, revolve, NURBS and composite sweep.
+/// 21 hollows a solid through one face. 22 rounds selected edges.
 pub fn modify(a: &mut [V], b: &mut [V], op: u32) -> Option<Mesh> {
     if op == 18 && a.is_empty() {
         return revolve::generate(b);
     }
-    if matches!(op, 14..=17) && a.is_empty() {
+    if matches!(op, 14..=17 | 19 | 20) && a.is_empty() {
         return sections::generate(b, op);
     }
     let m = manifold(a)?;
@@ -123,6 +126,8 @@ pub fn modify(a: &mut [V], b: &mut [V], op: u32) -> Option<Mesh> {
         .collect::<Option<_>>()?;
     let mut groups = Vec::new();
     let mut result = match op {
+        21 => return shell::shell(&m, &labels, b),
+        22 => return fillet::fillet(&m, &labels, b),
         7..=10 => return regions::modify(&m, &labels, b, op),
         11..=13 => return patterns::repeat(a, &labels, b, op),
         5 => return features::face(&m, &labels, b),

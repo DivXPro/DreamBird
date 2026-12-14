@@ -115,7 +115,9 @@ pub(super) fn generate(data: &[V], op: u32) -> Option<Mesh> {
     let spans = match op {
         14 => rest.len(),
         15 => rest.len() / n,
-        16 | 17 if segments.fract() == 0. && (3.0..=64.).contains(&segments) => segments as usize,
+        16 | 17 | 19 | 20 if segments.fract() == 0. && (3.0..=64.).contains(&segments) => {
+            segments as usize
+        }
         _ => return None,
     };
     if !(1..=64).contains(&spans) || 2 * (n - 2) + 2 * n * spans > MAX_TRIANGLES {
@@ -125,7 +127,7 @@ pub(super) fn generate(data: &[V], op: u32) -> Option<Mesh> {
     let mut top = bottom.clone();
     let rings = if op == 14 {
         sweep(base, rest)?
-    } else if matches!(op, 16 | 17) {
+    } else if matches!(op, 16 | 17 | 19 | 20) {
         curves::sweep(base, rest, op, spans)?
     } else {
         if !rest.len().is_multiple_of(n) {
@@ -267,6 +269,113 @@ mod tests {
         assert!(curved(17, 16., &[[0.2, 0.2, 0.], [0.4, 0., 0.]]).is_none());
         // The returning arm crosses an earlier span despite locally smooth tangents.
         assert!(curved(16, 64., &[[0., 10., 0.], [10., 10., 0.], [-2., 1., 0.]]).is_none());
+    }
+
+    fn spline(degree: usize, points: &[V], weights: &[f64], knots: &[f64]) -> Vec<V> {
+        let mut payload = vec![[degree as f64, points.len() as f64, 0.]];
+        payload.extend_from_slice(points);
+        payload.extend(weights.iter().chain(knots).map(|&s| [s, 0., 0.]));
+        payload
+    }
+
+    #[test]
+    fn clamped_spline_matches_cubic_and_rational_quarter_circle() {
+        let points = [[0.; 3], CUBIC[0], CUBIC[1], CUBIC[2]];
+        let cubic = spline(3, &points, &[1.; 4], &[0., 0., 0., 0., 1., 1., 1., 1.]);
+        assert_eq!(curved(19, 24., &cubic).unwrap().indices.len(), 196);
+        let base = square();
+        let a = curves::sweep(&base[1..], &CUBIC, 16, 24).unwrap();
+        let b = curves::sweep(&base[1..], &cubic, 19, 24).unwrap();
+        for (v, w) in a.iter().flatten().zip(b.iter().flatten()) {
+            assert!(v.distance(*w) < 1e-6);
+        }
+        let arc = spline(
+            2,
+            &[[0.; 3], [0., 2., 0.], [2., 2., 0.]],
+            &[1., std::f64::consts::FRAC_1_SQRT_2, 1.],
+            &[0., 0., 0., 1., 1., 1.],
+        );
+        let rings = curves::sweep(&base[1..], &arc, 19, 32).unwrap();
+        for ring in &rings {
+            let center = ring.iter().copied().sum::<Vec3>() / 4.;
+            assert!((center.distance(Vec3::X * 2.) - 2.).abs() < 1e-6);
+        }
+        assert!(curved(19, 32., &arc).is_some());
+    }
+
+    #[test]
+    fn nonuniform_knots_and_invalid_payloads() {
+        let points = [[0.; 3], [0., 1., 0.], [0., 3., 0.], [0., 5., 0.]];
+        let data = spline(2, &points, &[1.; 4], &[0., 0., 0., 0.25, 1., 1., 1.]);
+        let rings = curves::sweep(&square()[1..], &data, 19, 16).unwrap();
+        assert!((rings[4][0].y - 1.5).abs() < 1e-6);
+        assert!(curved(19, 3., &data).is_some());
+        for (i, x) in [
+            (0, 1.),
+            (0, 4.),
+            (0, 2.5),
+            (1, 1.),
+            (5, 0.),
+            (6, 1001.),
+            (9, -1.),
+            (11, 0.1),
+            (12, 0.),
+            (12, 1.),
+            (15, 0.8),
+        ] {
+            let mut invalid = data.clone();
+            invalid[i][0] = x;
+            assert!(curved(19, 16., &invalid).is_none());
+        }
+        assert!(curved(19, 16., &data[..data.len() - 1]).is_none());
+    }
+
+    #[test]
+    fn spline_and_composite_limits() {
+        let points: Vec<_> = (0..32).map(|i| [0., i as f64, 0.]).collect();
+        let mut knots = vec![0.; 6];
+        knots.extend((1..27).map(|k| k as f64 / 27.));
+        knots.extend([1.; 6]);
+        assert!(curved(19, 64., &spline(5, &points, &[1.; 32], &knots)).is_some());
+        knots[7] = knots[6];
+        assert!(curved(19, 64., &spline(5, &points, &[1.; 32], &knots)).is_none());
+        assert!(curved(20, 24., &points[1..=24]).is_some());
+        assert!(curved(20, 27., &points[1..=27]).is_none());
+    }
+
+    #[test]
+    fn composite_preserves_smooth_and_mitered_joins() {
+        let smooth = [
+            CUBIC[0],
+            CUBIC[1],
+            CUBIC[2],
+            [2., 6., 0.],
+            [0., 6., 0.],
+            [0., 8., 0.],
+        ];
+        for segments in [6, 31, 32, 64] {
+            let mesh = curved(20, segments as f64, &smooth).unwrap();
+            assert_eq!(mesh.indices.len(), 4 + segments * 8);
+            assert!(mesh.positions.contains(&[2.5, 4., 0.5]));
+        }
+        let mut elbow = [
+            [0., 1., 0.],
+            [0., 2., 0.],
+            [0., 3., 0.],
+            [1., 3., 0.],
+            [2., 3., 0.],
+            [3., 3., 0.],
+        ];
+        let mesh = curved(20, 32., &elbow).unwrap();
+        assert!(mesh.positions.contains(&[0.5, 2.5, 0.5]));
+        assert!(mesh.positions.contains(&[-0.5, 3.5, 0.5]));
+        assert!(curved(20, 5., &elbow).is_none());
+        assert!(curved(20, 12., &elbow[..5]).is_none());
+        assert!(curved(20, 12., &CUBIC).is_none());
+        elbow[3] = [0., 2., 0.];
+        assert!(curved(20, 12., &elbow).is_none());
+        elbow[3] = [0.01, 3., 0.];
+        assert!(curved(20, 12., &elbow).is_none());
     }
 
     #[test]

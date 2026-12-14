@@ -1081,3 +1081,146 @@ test('a revolved profile supports an axis contact, partial turn, radius drag and
   expect(Number(await radius.inputValue())).toBeGreaterThan(0.5)
   await expect(page.locator('input[name=segments]')).toHaveValue('32')
 })
+
+test('shell a wall, reject a collapsed cavity, then fillet a picked edge and reopen it', async ({
+  page,
+}) => {
+  await open(page)
+  await action(page, 'Draw footprint').click()
+  await draw(page, [
+    [-2, 0],
+    [2, 0.25],
+  ])
+  await action(page, 'Extrude').click()
+  await expect(width(page)).toHaveValue('4 m')
+  await action(page, 'Select face').click()
+  await page.mouse.click(720, 395)
+  await action(page, 'Shell').click()
+  await action(page, 'Edit parameters Shell #1').click()
+  const before = await saved(page)
+  const thickness = page.locator('input[name=thickness]')
+  await thickness.fill('0.3')
+  await action(page, 'Update modifier').click()
+  await expect(page.getByRole('alert')).toContainText('Check modifier #1')
+  expect(await saved(page)).toEqual(before)
+  await thickness.fill('0.08')
+  await action(page, 'Update modifier').click()
+  await expect(action(page, 'Edit parameters Shell #1')).toBeEnabled()
+  await expect.poll(() => saved(page)).not.toEqual(before)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(before)
+  await action(page, 'Remove Shell #1').click()
+  await expect(page.locator('[data-modifier=op1]')).toHaveCount(0)
+  await action(page, 'Select edge').click()
+  await page.mouse.click(720, 215)
+  const segments = page.locator('input[name=segments]')
+  await segments.fill('17')
+  await expect(action(page, 'Fillet')).toBeDisabled()
+  await segments.fill('8')
+  await action(page, 'Fillet').click()
+  const edit = action(page, 'Edit parameters Fillet #1')
+  await expect(edit).toBeEnabled()
+  await page.evaluate(
+    (data) => sessionStorage.setItem('takeover-modeling', data),
+    await saved(page),
+  )
+  await open(page)
+  await select(page)
+  await edit.click()
+  await expect(segments).toHaveValue('8')
+  await segments.fill('1')
+  await action(page, 'Update modifier').click()
+  await expect(edit).toBeEnabled()
+  await edit.click()
+  await expect(segments).toHaveValue('1')
+})
+
+test('edit a weighted NURBS sweep and extend a composite sweep in the viewport', async ({
+  page,
+}) => {
+  await open(page)
+  await add(page).click()
+  await expect(width(page)).toHaveValue('1 m')
+  await startModifier(page, 'nurbsSweep')
+  const weight = page.locator('input[name=weight1]')
+  await weight.fill('0')
+  await expect(action(page, 'Add modifier')).toBeDisabled()
+  await weight.fill('1.1')
+  await action(page, 'Add modifier').click()
+  await action(page, 'Drag in viewport NURBS sweep #1').click()
+  await pullModifier(page, 25)
+  await action(page, 'Edit parameters NURBS sweep #1').click()
+  await expect(weight).toHaveValue('1.1')
+  await expect(page.locator('input[name=X0]')).not.toHaveValue('0')
+  await action(page, 'Cancel').click()
+  await action(page, 'Remove NURBS sweep #1').click()
+  await expect(page.locator('[data-modifier=op1]')).toHaveCount(0)
+  await startModifier(page, 'compositeSweep')
+  await action(page, 'Add piece').click()
+  await action(page, 'Add modifier').click()
+  await action(page, 'Drag in viewport Composite sweep #1').click()
+  await expect(
+    page.getByRole('combobox', {name: 'Local path (m)'}).locator('option'),
+  ).toHaveCount(9)
+  await pullModifier(page, 25)
+  await action(page, 'Edit parameters Composite sweep #1').click()
+  await expect(page.locator('input[name=X0]')).not.toHaveValue('0')
+  await expect(page.locator('input[name=Y8]')).toBeVisible()
+})
+
+test.describe('sketch interaction isolation', () => {
+  test.use({hasTouch: true})
+  test('ignore additional touches, release a drag without changing the sketch and isolate numeric input', async ({
+    page,
+  }) => {
+    await open(page)
+    const before = await saved(page)
+    await action(page, 'Draw footprint').click()
+    await action(page, 'Polygon').click()
+    const svg = page.locator('.cs-sketch svg')
+    await expect(svg).toBeVisible()
+    const p = await svg.boundingBox()
+    const x = p!.x + p!.width / 2,
+      y = p!.y + p!.height / 2
+    const points = svg.locator('circle[data-point]')
+    await page.touchscreen.tap(x - 60, y - 60)
+    await expect(points).toHaveCount(1)
+    await svg.dispatchEvent('pointerdown', {
+      pointerId: 82,
+      pointerType: 'touch',
+      isPrimary: false,
+      button: 0,
+      clientX: x + 60,
+      clientY: y,
+    })
+    await expect(points).toHaveCount(1)
+    await page.touchscreen.tap(x + 60, y - 60)
+    await page.touchscreen.tap(x + 60, y + 60)
+    await expect(points).toHaveCount(3)
+    const height = page.locator('.cs-sketch-base input')
+    await height.focus()
+    await height.press('Backspace')
+    await height.fill('2.5')
+    await expect(points).toHaveCount(3)
+    const edge = svg.locator('[data-edge="0"]')
+    const b = await edge.boundingBox()
+    const px = b!.x + b!.width / 2,
+      py = b!.y + b!.height / 2
+    await svg.evaluate((el) =>
+      el.addEventListener(
+        'gotpointercapture',
+        (event) => el.releasePointerCapture((event as PointerEvent).pointerId),
+        {once: true},
+      ),
+    )
+    await page.mouse.move(px, py)
+    await page.mouse.down()
+    await expect(points).toHaveCount(4)
+    await page.mouse.move(px, py - 30, {steps: 3})
+    await page.mouse.up()
+    await expect(points).toHaveCount(3)
+    await expect(height).toHaveValue('2.5')
+    await action(page, 'Cancel').click()
+    expect(await saved(page)).toEqual(before)
+  })
+})

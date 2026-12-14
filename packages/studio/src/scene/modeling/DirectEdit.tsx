@@ -372,7 +372,9 @@ export function DirectEdit({
               {(modifier.kind === 'loft' ||
                 modifier.kind === 'sweep' ||
                 modifier.kind === 'bezierSweep' ||
-                modifier.kind === 'arcSweep') && (
+                modifier.kind === 'arcSweep' ||
+                modifier.kind === 'nurbsSweep' ||
+                modifier.kind === 'compositeSweep') && (
                 <>
                   <select
                     className="cs-ui-input"

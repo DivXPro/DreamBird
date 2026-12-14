@@ -380,6 +380,26 @@ mod tests {
         assert!(extrude_profile(&vec![[0., 0.]; LIMIT + 1], 1.).is_err())
     }
     #[test]
+    fn sharp_tips_and_submillimeter_edges_at_render_precision() {
+        for mut p in [
+            [[0., 0.], [1., 0.], [1., 0.0001], [0., 1.]],
+            [[9999., 0.], [9999.00001, 0.], [9999., 1.], [9998., 1.]],
+        ] {
+            for _ in 0..2 {
+                assert!(matches!(
+                    extrude_profile(&p, 1.),
+                    Err(ProfileError::Degenerate)
+                ));
+                p.reverse();
+            }
+        }
+        let mut tip = [[0., 0.], [20., 0.], [0., 0.01]];
+        for _ in 0..2 {
+            assert_eq!(extrude_profile(&tip, 1.).unwrap().indices.len(), 8);
+            tip.reverse();
+        }
+    }
+    #[test]
     fn multiple_openings() {
         let size = [6., 3., 0.2];
         let door = [1., 2., 0., 0.];

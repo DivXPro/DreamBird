@@ -8,6 +8,7 @@ import {
   appendEffect,
   box,
   initialSize,
+  uniformKnots,
   maxOpenings,
   type Opening,
   type Shape,
@@ -94,7 +95,54 @@ const uncached = bindKernel(
   new WebAssembly.Instance(new WebAssembly.Module(binary)),
   0,
 )
+const rounded = appendEffect(box, {
+  kind: 'fillet',
+  anchors: bottom,
+  radius: 0.1,
+  segments: 8,
+})
 const operations = {
+  shell: measure(initialSize, (i) =>
+    appendEffect(box, {
+      kind: 'shell',
+      anchors: front,
+      thickness: 0.1 + i * 0.001,
+    }),
+  ),
+  fillet: measure(initialSize, (i) =>
+    appendEffect(box, {
+      kind: 'fillet',
+      anchors: [...bottom, ...front.slice(3, 9)],
+      radius: 0.1 + i * 0.001,
+      segments: 8,
+    }),
+  ),
+  filletArray: measure(initialSize, (i) =>
+    appendEffect(rounded, {
+      kind: 'linearArray',
+      axis: 'X',
+      count: 64,
+      spacing: 1.5 + i * 0.001,
+    }),
+  ),
+  nurbsSweep: measure(initialSize, (i) =>
+    appendEffect(box, {
+      kind: 'nurbsSweep',
+      path: [0, 2, 0, 2, 2, 0, 2, 4, 0],
+      segments: 32,
+      degree: 3,
+      weights: [1, 1 + i * 0.001, 1, 1],
+      knots: uniformKnots(4, 3),
+    }),
+  ),
+  compositeSweep: measure(initialSize, (i) =>
+    appendEffect(box, {
+      kind: 'compositeSweep',
+      path: [0, 2, 0, 2, 2, 0, 2, 4, 0, 2, 6, 0, 0, 6, 0, 0, 8, i * 0.001],
+      segments: 64,
+    }),
+  ),
+
   mirrorAfterCutCold: measure(initialSize, mirrorDrag, uncached),
   mirrorAfterCut: measure(initialSize, mirrorDrag),
   mirror: measure(initialSize, (i) =>
