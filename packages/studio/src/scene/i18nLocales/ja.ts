@@ -107,6 +107,21 @@ export const camera = {
   'pg.props.sensorHeight': 'センサー高さ',
   'pg.props.pathManual': 'なし',
   'pg.props.animation': 'アニメーション',
+  'pg.modeling.edgeOn':
+    '平面が真横を向いています。オフセットを変更するか、視点を回転してから描画してください。',
+  'pg.modeling.plane': '作業平面',
+  'pg.modeling.normal': '法線を指定',
+  'pg.modeling.pickPlane': '面を選ぶ',
+  'pg.modeling.pickHint': 'モデルの面をクリックして平面を設定します。',
+  'pg.modeling.offset': '平面オフセット',
+  'pg.modeling.bevel': '面取り幅',
+  'pg.modeling.push': '面の押し引き',
+  'pg.modeling.pushHint':
+    'ハンドルをドラッグするか符号付きの距離を入力します。正面では上にドラッグして引き出します。',
+  'pg.modeling.dragOpening': '開口をドラッグ',
+  'pg.modeling.dragHint':
+    '開口またはハンドルをドラッグします。Shift キーで微調整します。',
+  'pg.modeling.apply': '適用',
   'pg.modeling.up': '開口を上へ移動',
   'pg.modeling.down': '開口を下へ移動',
   'pg.modeling.spacing': '開口の間隔は 1 mm 以上空けてください。',

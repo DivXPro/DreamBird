@@ -113,6 +113,22 @@ export const camera = {
   'pg.props.sensorHeight': 'Sensorhöhe',
   'pg.props.pathManual': 'Keiner',
   'pg.props.animation': 'Animation',
+  'pg.modeling.edgeOn':
+    'Die Ebene ist nur als Kante sichtbar. Ändere den Versatz oder drehe vor dem Zeichnen die Ansicht.',
+  'pg.modeling.plane': 'Arbeitsebene',
+  'pg.modeling.normal': 'Eigene Normale',
+  'pg.modeling.pickPlane': 'Fläche wählen',
+  'pg.modeling.pickHint':
+    'Klicke auf eine Modellfläche, um die Ebene festzulegen.',
+  'pg.modeling.offset': 'Ebenenversatz',
+  'pg.modeling.bevel': 'Fasenbreite',
+  'pg.modeling.push': 'Drücken/Ziehen',
+  'pg.modeling.pushHint':
+    'Ziehe am Griff oder gib einen Abstand mit Vorzeichen ein. In Frontalansicht nach oben ziehen.',
+  'pg.modeling.dragOpening': 'Öffnung ziehen',
+  'pg.modeling.dragHint':
+    'Ziehe an der Öffnung oder den Griffen. Umschalt für Feineinstellung.',
+  'pg.modeling.apply': 'Anwenden',
   'pg.modeling.up': 'Öffnung nach oben verschieben',
   'pg.modeling.down': 'Öffnung nach unten verschieben',
   'pg.modeling.spacing':

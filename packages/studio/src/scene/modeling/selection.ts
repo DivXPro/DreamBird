@@ -15,6 +15,8 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     epoch: number
     role?: number
     pinned: boolean
+    point?: [number, number, number]
+    normal?: [number, number, number]
     localX?: number
   } | null = null
   let clear: (() => void) | undefined
@@ -40,15 +42,22 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
       event?.object === mesh && event.faceIndex != null
         ? topology.triangleToFace[event.faceIndex]
         : undefined
-    const localX =
+    const point =
       pin && event && role !== undefined
-        ? mesh.worldToLocal(event.point.clone()).x
+        ? mesh.worldToLocal(event.point.clone()).toArray()
         : undefined
-    if (state.role === role && state.pinned === pin && state.localX === localX)
-      return
+    const localX = point?.[0]
+    if (state.role === role && state.pinned === pin && !pin) return
     clear?.()
     clear = undefined
-    set({epoch: state.epoch, role, localX, pinned: pin && role !== undefined})
+    set({
+      epoch: state.epoch,
+      role,
+      localX,
+      point,
+      normal: event?.face?.normal.toArray(),
+      pinned: pin && role !== undefined,
+    })
     const index = geometry.index
     if (role === undefined || !index) return
     const positions: number[] = []

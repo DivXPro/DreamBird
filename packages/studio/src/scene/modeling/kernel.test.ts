@@ -361,3 +361,79 @@ test('partial horizontal overlaps at different elevations preserve each jamb and
     6,
   )
 })
+
+test('flat chamfers close all twelve box edges, including door jambs at the floor', () => {
+  const solve = bindKernel(createKernel())
+  const mesh = createSolidGroup().children[0] as Mesh
+  const size = {width: 5, height: 3, depth: 0.6}
+  const b = 0.1
+  const expected = 5 * 3 * 0.6 - 2 * (5 + 3 + 0.6) * b * b + (16 / 3) * b ** 3
+  const box = solve(size, {kind: 'box', bevel: b})
+  bindMesh(mesh, box)
+  expect(measure(mesh).volume).toBeCloseTo(expected, 5)
+  expect(box.triangleToFace).toHaveLength(44)
+  expect(box.edgeEndpoints).toHaveLength(96)
+  const openings = [
+    {
+      id: 'opening01',
+      width: 1,
+      height: 2,
+      centerX: -1,
+      bottom: 0,
+      enabled: true,
+    },
+    {
+      id: 'opening02',
+      width: 1,
+      height: 1,
+      centerX: 1,
+      bottom: 0.6,
+      enabled: true,
+    },
+  ]
+  const shape = {
+    kind: 'box' as const,
+    bevel: b,
+    openings,
+    offset: {x: 0.5, y: -0.5, z: 1},
+  }
+  expect(decode(encode(shape))).toEqual(shape)
+  bindMesh(mesh, solve(size, shape))
+  expect(mesh.position.toArray()).toEqual([0.5, -0.5, 1])
+  expect(measure(mesh).volume).toBeCloseTo(
+    expected - (2 * 0.6 - b * b) - 0.6,
+    5,
+  )
+  expect(() => solve(size, {...shape, bevel: 0.3})).toThrow()
+  expect(() =>
+    solve(size, {...shape, openings: [{...openings[0], centerX: 1.95}]}),
+  ).toThrow()
+  bindMesh(mesh, solve(size))
+  expect(mesh.position.toArray()).toEqual([0, 0, 0])
+})
+test('profile bevel preserves source edge roles and rejects collapsed corners', () => {
+  const solve = bindKernel(createKernel())
+  const mesh = createSolidGroup().children[0] as Mesh
+  const points = [
+    [0, 0],
+    [2, 0],
+    [2, 1],
+    [0, 1],
+  ].map(([x, z], i) => ({x, z, id: 'p' + i}))
+  for (const ring of [points, [...points].reverse()]) {
+    const result = solve(initialSize, {
+      kind: 'profile',
+      points: ring,
+      bevel: 0.2,
+    })
+    bindMesh(mesh, result)
+    expect(measure(mesh).volume).toBeCloseTo(2 - 2 * 0.2 ** 2, 6)
+    for (let i = 0; i < 4; i++) {
+      expect(result.triangleToFace).toContain(512 + i)
+      expect(result.triangleToFace).toContain(8192 + i)
+    }
+  }
+  expect(() =>
+    solve(initialSize, {kind: 'profile', points, bevel: 0.5}),
+  ).toThrow()
+})

@@ -9,9 +9,17 @@ import {
   type Point,
   type Solid,
 } from './document'
-import type {PerspectiveCamera} from 'three'
+import {
+  Vector2,
+  Vector3,
+  type Matrix4,
+  type Object3D,
+  type PerspectiveCamera,
+} from 'three'
 import {
   groundProjection,
+  pickPlane,
+  workplane,
   groundPlacement,
   type PlacementOrigin,
   type GroundPoint,
@@ -23,11 +31,13 @@ import {InvalidGeometry} from './kernel'
 export function Sketch({
   initial,
   camera,
+  surfaces,
   canvas,
   submit,
   close,
 }: {
   initial?: Solid
+  surfaces?: () => ReadonlySet<Object3D>
   camera?: PerspectiveCamera | null
   canvas?: HTMLCanvasElement | null
   submit: (solid: Solid, origin?: PlacementOrigin) => Promise<boolean>
@@ -64,6 +74,31 @@ export function Sketch({
   const [history, setHistory] = useState<Point[][]>([])
   const grid = scale * 0.25
   const [inScene, setInScene] = useState(false)
+  const [mode, setMode] = useState('XZ')
+  const [picked, setPicked] = useState<Matrix4>()
+  const [offset, setOffset] = useState('0')
+  const [normal, setNormal] = useState(['0', '1', '1'])
+  const n =
+    mode === 'XY'
+      ? new Vector3(0, 0, 1)
+      : mode === 'YZ'
+        ? new Vector3(1, 0, 0)
+        : mode === 'custom'
+          ? new Vector3(...normal.map(Number))
+          : new Vector3(0, 1, 0)
+  const validPlane =
+    (mode !== 'custom' || normal.every((v) => v.trim() !== '')) &&
+    offset.trim() !== '' &&
+    Number.isFinite(n.length()) &&
+    n.length() > 1e-8 &&
+    Number.isFinite(Number(offset)) &&
+    Math.abs(Number(offset)) <= 10000
+  const frame =
+    mode === 'pick'
+      ? picked
+      : validPlane
+        ? workplane(n.clone().normalize().multiplyScalar(Number(offset)), n)
+        : undefined
   const [bounds, setBounds] = useState<DOMRect>()
   useLayoutEffect(() => {
     if (!inScene || !canvas) return
@@ -79,7 +114,7 @@ export function Sketch({
   }, [canvas, inScene])
   const projection =
     inScene && camera && bounds
-      ? groundProjection(camera, bounds.width, bounds.height)
+      ? groundProjection(camera, bounds.width, bounds.height, frame)
       : null
   const project = (p: GroundPoint) =>
     projection
@@ -140,8 +175,18 @@ export function Sketch({
     setBusy(true)
     try {
       const placed = projection
-        ? groundPlacement(points, draft)
+        ? groundPlacement(
+            points,
+            draft,
+            mode === 'XZ' && Number(offset) === 0 ? undefined : frame,
+          )
         : {solid: draft, origin: undefined}
+      if (initial && placed.solid.shape.kind === 'profile')
+        placed.solid.shape = {
+          ...placed.solid.shape,
+          offset: initial.shape.offset,
+          bevel: initial.shape.bevel,
+        }
       if (await submit(placed.solid, placed.origin)) close()
       else setError(t('pg.modeling.invalid'))
     } catch (cause) {
@@ -213,7 +258,7 @@ export function Sketch({
       <div className="cs-sketch-head">
         <header>
           <strong>{t('pg.modeling.draw')}</strong>
-          <span>XZ · 0.25 m</span>
+          <span>{inScene ? t('pg.modeling.plane') : 'XZ'} · 0.25 m</span>
           {camera && canvas && (
             <button
               className="cs-ui-button"
@@ -248,6 +293,77 @@ export function Sketch({
               </button>
             ))}
         </header>
+        {projection && (
+          <div className="cs-plane">
+            <select
+              className="cs-ui-input"
+              disabled={busy || points.length > 0}
+              aria-label={t('pg.modeling.plane')}
+              value={mode}
+              onChange={(e) => {
+                setMode(e.target.value)
+                setPicked(undefined)
+                setHistory([])
+                setHover(undefined)
+                setError('')
+              }}
+            >
+              {['XZ', 'XY', 'YZ'].map((a) => (
+                <option key={a}>{a}</option>
+              ))}
+              <option value="custom">{t('pg.modeling.normal')}</option>
+              <option value="pick">{t('pg.modeling.pickPlane')}</option>
+            </select>
+            {mode === 'custom' &&
+              normal.map((v, i) => (
+                <label key={i}>
+                  {'XYZ'[i]}{' '}
+                  <input
+                    disabled={busy || points.length > 0}
+                    type="number"
+                    className="cs-ui-input"
+                    step={0.1}
+                    value={v}
+                    onChange={(e) =>
+                      setNormal(
+                        normal.map((a, j) => (i === j ? e.target.value : a)),
+                      )
+                    }
+                  />
+                </label>
+              ))}
+            {mode !== 'pick' ? (
+              <label>
+                {t('pg.modeling.offset')}{' '}
+                <input
+                  className="cs-ui-input"
+                  type="number"
+                  step={0.1}
+                  disabled={busy || points.length > 0}
+                  value={offset}
+                  onChange={(e) => setOffset(e.target.value)}
+                />{' '}
+                m
+              </label>
+            ) : picked ? (
+              <button
+                className="cs-ui-button"
+                disabled={busy || points.length > 0}
+                onClick={() => setPicked(undefined)}
+              >
+                {t('pg.modeling.pickPlane')}
+              </button>
+            ) : (
+              <span>{t('pg.modeling.pickHint')}</span>
+            )}
+            {frame && projection.edgeOn && (
+              <span role="alert">{t('pg.modeling.edgeOn')}</span>
+            )}
+            {mode !== 'pick' && !validPlane && (
+              <span role="alert">{t('pg.modeling.normal')} ≠ (0, 0, 0)</span>
+            )}
+          </div>
+        )}
         <div>
           {t(rectangle ? 'pg.modeling.rectHint' : 'pg.modeling.polyHint')}
         </div>
@@ -265,6 +381,22 @@ export function Sketch({
         onPointerDown={(e) => {
           if (busy || e.button !== 0) return
           svg.current!.focus()
+          if (projection && !frame) {
+            if (camera && surfaces && mode === 'pick') {
+              const rect = e.currentTarget.getBoundingClientRect()
+              const plane = pickPlane(
+                camera,
+                new Vector2(
+                  (2 * (e.clientX - rect.left)) / rect.width - 1,
+                  1 - (2 * (e.clientY - rect.top)) / rect.height,
+                ),
+                surfaces(),
+              )
+              setPicked(plane)
+              if (plane) setHover({x: 0, z: 0})
+            }
+            return
+          }
           const location = locate(e)
           if (!location) return
           const {x, z} = location
@@ -296,6 +428,7 @@ export function Sketch({
           } else select(null)
         }}
         onPointerMove={(e) => {
+          if (projection && !frame) return
           const p = locate(e)
           setHover(p)
           if (p && !busy && drag.current !== null) {
@@ -312,6 +445,36 @@ export function Sketch({
         }}
         onPointerLeave={() => setHover(undefined)}
       >
+        {projection && frame && mode !== 'XZ' && (
+          <g
+            pointerEvents="none"
+            stroke="#9acdc9"
+            strokeOpacity={0.22}
+            strokeWidth={1}
+          >
+            {Array.from({length: 25}, (_, i) => (i - 12) * 0.25).flatMap(
+              (value) =>
+                [true, false].map((axis) => {
+                  const at = (pos: number) =>
+                    projection.project(
+                      axis ? {x: pos, z: value} : {x: value, z: pos},
+                    )
+                  const a = at(-3),
+                    b = at(3)
+                  return a.visible && b.visible ? (
+                    <line
+                      key={String(axis) + value}
+                      x1={a.x}
+                      y1={a.y}
+                      x2={b.x}
+                      y2={b.y}
+                      strokeOpacity={value === 0 ? 0.75 : undefined}
+                    />
+                  ) : null
+                }),
+            )}
+          </g>
+        )}
         {!projection && (
           <>
             <defs>

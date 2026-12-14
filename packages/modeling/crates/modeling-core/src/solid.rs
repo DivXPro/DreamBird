@@ -4,7 +4,7 @@ use crate::BoxMesh;
 
 pub type Point = [f64; 2];
 pub const LIMIT: usize = 4096;
-const GAP: f64 = 0.001;
+pub(crate) const GAP: f64 = 0.001;
 
 #[derive(Default, Debug)]
 pub struct Mesh {
@@ -106,7 +106,7 @@ fn triangulate(p: &[Point]) -> Result<(Vec<[usize; 3]>, bool), ProfileError> {
 }
 
 #[derive(Clone, Copy)]
-enum Plane {
+pub(crate) enum Plane {
     Floor,
     Wall,
 }
@@ -119,11 +119,11 @@ impl Plane {
         .map(|x| x as f32)
     }
 }
-struct Prism {
-    plane: Plane,
-    low: f64,
-    high: f64,
-    mesh: Mesh,
+pub(crate) struct Prism {
+    pub(crate) plane: Plane,
+    pub(crate) low: f64,
+    pub(crate) high: f64,
+    pub(crate) mesh: Mesh,
 }
 impl Prism {
     fn caps(&mut self, points: &[Point], tris: &[[usize; 3]]) {
@@ -149,7 +149,7 @@ impl Prism {
         }
     }
     // a -> b has material to its left. Only emit thickness edges at corners.
-    fn side(&mut self, a: Point, b: Point, role: u32, corner: bool) {
+    pub(crate) fn side(&mut self, a: Point, b: Point, role: u32, corner: bool) {
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
         let len = dx.hypot(dy);
         let normal = self.plane.world([dy / len, -dx / len], 0.);
@@ -208,11 +208,8 @@ pub fn extrude_profile(points: &[Point], height: f64) -> Result<Mesh, ProfileErr
 pub const MAX_OPENINGS: usize = 64;
 pub type Cut = [f64; 4];
 
-/// Subtract disjoint through-openings in the XY plane.
-pub fn wall([w, h, d]: [f64; 3], cuts: &[Cut]) -> Option<Mesh> {
-    if !(1..=MAX_OPENINGS).contains(&cuts.len())
-        || ![w, h, d].iter().all(|v| (GAP..=10000.).contains(v))
-    {
+pub(crate) fn cut_bounds([w, h, d]: [f64; 3], cuts: &[Cut]) -> Option<Vec<[f64; 4]>> {
+    if cuts.len() > MAX_OPENINGS || ![w, h, d].iter().all(|v| (GAP..=10000.).contains(v)) {
         return None;
     }
     let mut bounds: Vec<[f64; 4]> = Vec::new();
@@ -235,6 +232,15 @@ pub fn wall([w, h, d]: [f64; 3], cuts: &[Cut]) -> Option<Mesh> {
         }
         bounds.push([l, r, bottom, t]);
     }
+    Some(bounds)
+}
+
+/// Subtract disjoint through-openings in the XY plane.
+pub fn wall([w, h, d]: [f64; 3], cuts: &[Cut]) -> Option<Mesh> {
+    if cuts.is_empty() {
+        return None;
+    }
+    let mut bounds = cut_bounds([w, h, d], cuts)?;
     // Distinct, unrelated boundaries may round to the same GPU coordinate.
     let round = |v: f64| v as f32 as f64;
     let mut xs = vec![round(-w / 2.), round(w / 2.)];
@@ -300,7 +306,7 @@ pub fn wall([w, h, d]: [f64; 3], cuts: &[Cut]) -> Option<Mesh> {
 // Split a vertical seam only at corners touching that seam. Walk both
 // chains bottom-up to avoid T-junctions and zero-area triangles without
 // propagating every sill and lintel across the entire wall.
-fn wall_caps(solid: &mut Prism, [x0, x1, b, t]: [f64; 4], bounds: &[[f64; 4]]) {
+pub(crate) fn wall_caps(solid: &mut Prism, [x0, x1, b, t]: [f64; 4], bounds: &[[f64; 4]]) {
     let mut p = Vec::new();
     for x in [x0, x1] {
         p.push([x, b]);

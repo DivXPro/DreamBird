@@ -10,9 +10,11 @@ export type Opening = {
   bottom: number
   enabled: boolean
 }
-export type Shape =
+export type Offset = {x: number; y: number; z: number}
+export type Shape = {offset?: Offset; bevel?: number} & (
   | {kind: 'box'; openings?: Opening[]}
   | {kind: 'profile'; points: Point[]}
+)
 export const box: Shape = {kind: 'box'}
 const common = {
   schema: 1,
@@ -51,7 +53,14 @@ export function encode(shape: Shape) {
       height: cut.height,
     }),
   )
-  return JSON.stringify({...common, base, modifiers, slots})
+  return JSON.stringify({
+    ...common,
+    base: {...base, offset: shape.offset},
+    modifiers: shape.bevel
+      ? [...modifiers, {id: 'bevel', kind: 'chamfer', width: shape.bevel}]
+      : modifiers,
+    slots,
+  })
 }
 export const boxDocument = encode(box)
 export const validLength = (n: number) =>
@@ -174,14 +183,28 @@ export function decode(document: string): Shape | undefined {
   if (typeof document !== 'string' || document.length > 262144) return
   try {
     const data = JSON.parse(document)
+    if (!Array.isArray(data.modifiers)) return
+    const last = data.modifiers.at(-1)
+    const bevel = last?.kind === 'chamfer' ? last.width : undefined
+    if (bevel !== undefined && !validLength(bevel)) return
+    const modifiers = bevel ? data.modifiers.slice(0, -1) : data.modifiers
+    const offset = data.base.offset
+    if (
+      offset !== undefined &&
+      (!offset ||
+        Object.keys(offset).length !== 3 ||
+        ![offset.x, offset.y, offset.z].every(
+          (v) => Number.isFinite(v) && Math.abs(v) <= 10000,
+        ))
+    )
+      return
     let shape: Shape
     if (data.base.kind === 'profileExtrusion') {
       if (!validPoints(data.base.points)) return
       shape = {kind: 'profile', points: data.base.points}
     } else {
-      if (!Array.isArray(data.modifiers) || data.modifiers.length > maxOpenings)
-        return
-      const openings: Opening[] = data.modifiers.map(
+      if (modifiers.length > maxOpenings) return
+      const openings: Opening[] = modifiers.map(
         ({id, enabled, width, height, centerX, bottom}: Opening) => ({
           id,
           enabled,
@@ -198,6 +221,8 @@ export function decode(document: string): Shape | undefined {
         return
       shape = openings.length ? {kind: 'box', openings} : box
     }
+    if (offset) shape = {...shape, offset}
+    if (bevel) shape = {...shape, bevel}
     if (matches(data, JSON.parse(encode(shape)))) return shape
   } catch {
     return

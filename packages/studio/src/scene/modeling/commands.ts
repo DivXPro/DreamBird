@@ -189,7 +189,8 @@ export function bindSolid(
       if (
         shape.kind === 'profile' &&
         expected !== undefined &&
-        error instanceof InvalidGeometry
+        error instanceof InvalidGeometry &&
+        error.crossing
       )
         throw error
       if (!(error instanceof InvalidGeometry))

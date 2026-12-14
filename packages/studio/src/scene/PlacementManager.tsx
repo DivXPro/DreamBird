@@ -180,7 +180,7 @@ type LoadedLibraryModel = {group: Group; animations: AnimationClip[]}
 /** 已确认但尚未提交进清单的放置:先渲染,挂载后在 effect 里一次性提交 */
 type PendingPlacementEntry = PlacementEntry & {
   pending: true
-  solid?: Seed & {canCommit: () => boolean}
+  solid?: Seed & {rotation?: Vec3; canCommit: () => boolean}
   loaded?: LoadedLibraryModel
   selectOnPersist?: boolean
 }
@@ -906,22 +906,22 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
       seed: Seed,
       canCommit: () => boolean,
       includeDemoModel: boolean,
-      origin?: Vec3,
+      origin?: Vec3 & {rotation?: Vec3},
     ) {
       // The built-in demo occupies the origin but has no PlacementEntry.
-      const position =
-        origin ??
-        findFreeSpot(
-          [
-            ...(includeDemoModel ? [{x: 0, y: 0, z: 0}] : []),
-            ...readPlacementPositions(sheet),
-            ...Array.from(
-              pendingRef.current.values(),
-              (entry) => entry.position,
-            ),
-          ],
-          includeDemoModel ? {x: -2, y: 0, z: 0} : undefined,
-        )
+      const position = origin
+        ? {x: origin.x, y: origin.y, z: origin.z}
+        : findFreeSpot(
+            [
+              ...(includeDemoModel ? [{x: 0, y: 0, z: 0}] : []),
+              ...readPlacementPositions(sheet),
+              ...Array.from(
+                pendingRef.current.values(),
+                (entry) => entry.position,
+              ),
+            ],
+            includeDemoModel ? {x: -2, y: 0, z: 0} : undefined,
+          )
       return enqueuePlacement(
         translate(
           seed.shape.kind === 'profile'
@@ -931,7 +931,7 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
         {
           position,
           procedural: {schema: 1},
-          solid: {...seed, canCommit},
+          solid: {...seed, rotation: origin?.rotation, canCommit},
           selectOnPersist: true,
         },
       )
@@ -2177,6 +2177,8 @@ function PlacedModelCore({
           if (entry.solid) {
             set(obj.props.modelingDocument, encode(entry.solid.shape))
             set(obj.props.modelingParams, entry.solid.size)
+            if (entry.solid.rotation)
+              set(obj.props.rotation, entry.solid.rotation)
           }
           if (sourceType === 'local' && entry.assetId) {
             set(

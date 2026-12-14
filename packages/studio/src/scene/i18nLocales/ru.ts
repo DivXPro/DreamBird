@@ -107,6 +107,21 @@ export const camera = {
   'pg.props.sensorHeight': 'Высота сенсора',
   'pg.props.pathManual': 'Нет',
   'pg.props.animation': 'Анимация',
+  'pg.modeling.edgeOn':
+    'Плоскость видна с ребра. Измените смещение или поверните вид перед рисованием.',
+  'pg.modeling.plane': 'Рабочая плоскость',
+  'pg.modeling.normal': 'Своя нормаль',
+  'pg.modeling.pickPlane': 'Выбрать поверхность',
+  'pg.modeling.pickHint': 'Щёлкните по грани модели, чтобы задать плоскость.',
+  'pg.modeling.offset': 'Смещение плоскости',
+  'pg.modeling.bevel': 'Ширина фаски',
+  'pg.modeling.push': 'Сдвинуть грань',
+  'pg.modeling.pushHint':
+    'Перетащите маркер или введите расстояние со знаком. Для вытягивания анфас тяните вверх.',
+  'pg.modeling.dragOpening': 'Перетащить проём',
+  'pg.modeling.dragHint':
+    'Переместите проём или маркеры. Удерживайте Shift для точной настройки.',
+  'pg.modeling.apply': 'Применить',
   'pg.modeling.up': 'Переместить проём вверх',
   'pg.modeling.down': 'Переместить проём вниз',
   'pg.modeling.spacing': 'Оставьте между проёмами не менее 1 мм.',

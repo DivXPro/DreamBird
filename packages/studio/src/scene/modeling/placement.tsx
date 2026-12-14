@@ -32,6 +32,7 @@ export function useSolidBinding(
   seed?: Seed,
 ) {
   const scene = useThree((state) => state.scene)
+  const get = useThree((state) => state.get)
   const runtime = useContext(ModelingContext)
   const initial = useRef(seed)
   const picker = useRef<FaceSelection | undefined>(undefined)
@@ -92,6 +93,11 @@ export function useSolidBinding(
     const unsubscribe = controller.subscribe(updateMarker)
     const removeCheck = registerSolid(scene, controller.isExact)
     initial.current = undefined
+    const viewport = {
+      canvas: get().gl.domElement,
+      mesh,
+      camera: () => get().camera,
+    }
     const unregister = registerDetailSection(obj, {
       title: () =>
         translate(
@@ -99,7 +105,13 @@ export function useSolidBinding(
             ? 'pg.modeling.profile'
             : 'pg.modeling.box',
         ),
-      Editor: () => <SolidInspector controller={controller} faces={faces} />,
+      Editor: () => (
+        <SolidInspector
+          controller={controller}
+          faces={faces}
+          viewport={viewport}
+        />
+      ),
     })
     return () => {
       picker.current = undefined
@@ -110,7 +122,7 @@ export function useSolidBinding(
       unregister()
       controller.dispose()
     }
-  }, [obj, group, invalidate, runtime, validSource, scene])
+  }, [obj, group, invalidate, runtime, validSource, scene, get])
   return picker
 }
 export function disposeSolid(group: Group) {

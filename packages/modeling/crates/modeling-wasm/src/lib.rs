@@ -1,6 +1,7 @@
-//! ABI 3. The worker reserves input by point count and copies one packed
+//! ABI 4. The worker reserves input by point count and copies one packed
 //! result before release. No host-provided pointers, no borrowed JS buffers.
 use modeling_core::{
+    bevel::{beveled_box, beveled_profile},
     extrude_rectangle,
     solid::{extrude_profile, wall, Cut, Mesh, Point, ProfileError, LIMIT, MAX_OPENINGS},
 };
@@ -13,7 +14,7 @@ thread_local! {
 }
 #[no_mangle]
 pub extern "C" fn abi_version() -> u32 {
-    3
+    4
 }
 #[no_mangle]
 pub extern "C" fn packet_bytes() -> usize {
@@ -79,8 +80,18 @@ pub extern "C" fn reserve_points(n: usize) -> *mut Point {
     })
 }
 #[no_mangle]
-pub extern "C" fn evaluate_profile(height: f64) -> *const u32 {
-    match INPUT.with(|p| extrude_profile(&p.borrow(), height)) {
+pub extern "C" fn evaluate_bevel(w: f64, h: f64, d: f64, width: f64) -> *const u32 {
+    emit(CUTS.with(|c| beveled_box([w, h, d], &c.borrow(), width)))
+}
+#[no_mangle]
+pub extern "C" fn evaluate_profile(height: f64, bevel: f64) -> *const u32 {
+    match INPUT.with(|p| {
+        if bevel == 0. {
+            extrude_profile(&p.borrow(), height)
+        } else {
+            beveled_profile(&p.borrow(), height, bevel)
+        }
+    }) {
         Ok(mesh) => emit(Some(mesh)),
         Err(ProfileError::Degenerate) => emit(None),
         Err(ProfileError::Crossing(a, b)) => {
@@ -124,7 +135,7 @@ fn reusable_output_slot() {
         release();
         assert!(evaluate_box(0., 2., 3.).is_null());
         assert!(reserve_points(LIMIT + 1).is_null());
-        assert!(evaluate_profile(2.).is_null());
+        assert!(evaluate_profile(2., 0.).is_null());
         assert_eq!(packet_bytes(), 0);
     }
 }

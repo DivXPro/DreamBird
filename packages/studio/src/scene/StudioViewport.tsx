@@ -81,6 +81,7 @@ import {
   readPlacementEntries,
   useGizmoMode,
   usePlacementController,
+  getPlacementSurfaces,
   usePlacementSurface,
   useSelectionGizmoTarget,
 } from './PlacementManager'
@@ -2272,6 +2273,7 @@ export function StudioViewport({
               <Sketch
                 camera={directorCamera}
                 canvas={modelingCanvas.current}
+                surfaces={getPlacementSurfaces}
                 submit={createSolid}
                 close={() => setSketch(false)}
               />

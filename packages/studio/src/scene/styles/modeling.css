@@ -121,3 +121,24 @@
   margin-top: 6px;
   padding-top: 6px;
 }
+.cs-sketch .cs-plane {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+.cs-sketch .cs-plane select {
+  padding: 5px;
+  color-scheme: dark;
+}
+.cs-sketch .cs-plane input {
+  width: 60px;
+}
+.cs-sketch.cs-direct[data-viewport] svg {
+  cursor: default;
+}
+.cs-direct .cs-sketch-head span {
+  flex: 1;
+  min-width: 150px;
+}

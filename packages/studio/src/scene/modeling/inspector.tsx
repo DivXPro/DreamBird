@@ -1,4 +1,5 @@
-import {profileSideStart} from './kernel'
+import {DirectEdit, type Viewport, type EditTarget} from './DirectEdit'
+import {profileSideStart, bevelStart} from './kernel'
 import {OpeningHandles} from './OpeningHandles'
 import type {FaceSelection} from './selection'
 import React, {useEffect, useState, useSyncExternalStore} from 'react'
@@ -22,7 +23,9 @@ import {Sketch} from './Sketch'
 export function SolidInspector({
   controller,
   faces,
+  viewport,
 }: {
+  viewport: Viewport
   controller: SolidController
   faces: FaceSelection
 }) {
@@ -36,11 +39,13 @@ export function SolidInspector({
   const faceLabel =
     role === undefined
       ? ''
-      : role >= profileSideStart
-        ? '#' + (role - profileSideStart + 1)
-        : role < 6
-          ? ['+Z', '−Z', '+X', '−X', '+Y', '−Y'][role]
-          : ['+X', '−X', '−Y', '+Y'][(role - 6) % 4]
+      : role >= bevelStart
+        ? t('pg.modeling.bevel')
+        : role >= profileSideStart
+          ? '#' + (role - profileSideStart + 1)
+          : role < 6
+            ? ['+Z', '−Z', '+X', '−X', '+Y', '−Y'][role]
+            : ['+X', '−X', '−Y', '+Y'][(role - 6) % 4]
   const locked = useProjectReadOnly(useProjectUserEditing(controller.projectId))
   const readOnly = locked || !controller.editable || status !== 'ready'
   const [draft, setDraft] = useState<{initial: Solid; revision: string}>()
@@ -65,8 +70,10 @@ export function SolidInspector({
     if (locked) {
       faces.stop()
       setDraft(undefined)
+      setDirect(undefined)
     }
   }, [locked, faces])
+  const [direct, setDirect] = useState<EditTarget>()
   const [active, setActive] = useState<string>()
   const cuts = shape.kind === 'box' ? shape.openings ?? [] : []
   const selectedId =
@@ -128,7 +135,7 @@ export function SolidInspector({
   const index = cuts.indexOf(cut)
   const wall = (openings: Opening[]): Solid => ({
     size,
-    shape: {kind: 'box', openings},
+    shape: {...shape, kind: 'box', openings},
   })
   const withCut = (opening: Opening) =>
     wall(cuts.map((c) => (c.id === opening.id ? opening : c)))
@@ -172,12 +179,44 @@ export function SolidInspector({
           {t('pg.modeling.face')}
           {role !== undefined ? ' · ' + faceLabel : ''}
         </DetailPanelButton>
+        {picking?.pinned &&
+          role !== undefined &&
+          role < bevelStart &&
+          picking.point &&
+          picking.normal && (
+            <DetailPanelButton
+              type="button"
+              disabled={readOnly}
+              onClick={() => {
+                setDirect({
+                  face: {point: picking.point!, normal: picking.normal!, role},
+                })
+                faces.stop()
+              }}
+            >
+              {t('pg.modeling.push')}
+            </DetailPanelButton>
+          )}
       </div>
+      {direct && !locked && (
+        <DirectEdit
+          controller={controller}
+          target={direct}
+          viewport={viewport}
+          close={() => setDirect(undefined)}
+        />
+      )}
       {dimensions
         .filter((k) => shape.kind === 'box' || k === 'height')
         .map((k) =>
           field(k, size[k], (v) => ({shape, size: {...size, [k]: v}})),
         )}
+      {field(
+        'bevel',
+        shape.bevel ?? 0,
+        (value) => ({shape: {...shape, bevel: value || undefined}, size}),
+        0,
+      )}
       {shape.kind === 'profile' ? (
         <div style={actions}>
           <DetailPanelButton
@@ -297,6 +336,20 @@ export function SolidInspector({
                   {t('pg.modeling.remove')}
                 </DetailPanelButton>
               </div>
+              {cut.enabled && (
+                <div style={actions}>
+                  <DetailPanelButton
+                    type="button"
+                    disabled={readOnly}
+                    onClick={() => {
+                      faces.stop()
+                      setDirect({id: cut.id})
+                    }}
+                  >
+                    {t('pg.modeling.dragOpening')}
+                  </DetailPanelButton>
+                </div>
+              )}
               {cut.enabled && (
                 <OpeningHandles
                   controller={controller}

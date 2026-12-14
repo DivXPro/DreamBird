@@ -5,7 +5,7 @@ import {
   Mesh,
   MeshStandardMaterial,
 } from 'three'
-import {profileSideStart, faceRoles, type Packet} from './kernel'
+import {bevelStart, profileSideStart, faceRoles, type Packet} from './kernel'
 
 // Each placement owns its geometry and material. Never replace the mounted
 // mesh or its slot when updating the same topology.
@@ -23,6 +23,9 @@ export function createSolidGroup() {
 }
 
 export function bindMesh(mesh: Mesh, packet: Packet) {
+  const {x, y, z} = packet.offset ?? {x: 0, y: 0, z: 0}
+  mesh.position.set(x, y, z)
+  mesh.updateMatrixWorld(true)
   const geometry = mesh.geometry
   const {positions, normals, uv, indices, triangleToFace, edgeEndpoints} =
     packet
@@ -72,6 +75,7 @@ export function faceAt(
   const current = topologyOf(geometry)
   if (current?.epoch !== epoch) return undefined
   const role = current.triangleToFace[triangle]
+  if (role >= bevelStart) return 'bevel-' + (role - bevelStart)
   if (role >= profileSideStart) return 'edge-' + (role - profileSideStart)
   if (role >= 10)
     return (

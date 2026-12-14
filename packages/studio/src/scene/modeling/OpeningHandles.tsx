@@ -1,9 +1,8 @@
 import React, {useEffect, useRef} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
+import {moveOpening, type Handle} from './operations'
 import type {SolidController} from './commands'
 import {fits, type Dimensions, type Opening} from './document'
-
-type Handle = 'move' | 'width' | 'height'
 
 // Front elevation in local metres. The numeric fields remain available for
 // keyboard input, small openings and walls with extreme aspect ratios.
@@ -70,16 +69,14 @@ export function OpeningHandles({
           (event.shiftKey ? 100 : 10)
         const dx = snap(p.x - origin.x),
           dy = snap(origin.y - p.y)
-        const next = {...cut}
-        if (kind === 'move') {
-          next.centerX += dx
-          next.bottom = Math.max(0, cut.bottom + dy)
-        } else if (kind === 'width') next.width += 2 * dx
-        else next.height += dy
+        const next = moveOpening(cut, kind, dx, dy)
         const updated = cuts.map((c) => (c.id === next.id ? next : c))
         if (fits(size, updated)) latest = updated
         void controller.change(
-          {shape: {kind: 'box', openings: latest}, size},
+          {
+            shape: {...controller.read().shape, kind: 'box', openings: latest},
+            size,
+          },
           exact,
           revision,
         )

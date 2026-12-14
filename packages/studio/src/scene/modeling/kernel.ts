@@ -5,7 +5,9 @@ import {
   fits,
   type Dimensions,
   type Shape,
+  type Offset,
 } from './document'
+export const bevelStart = 8192
 export const profileSideStart = 512
 export const faceRoles = [
   'front',
@@ -20,6 +22,7 @@ export const faceRoles = [
   'sill',
 ] as const
 export type Packet = {
+  offset?: Offset
   positions: Float32Array
   normals: Float32Array
   uv: Float32Array
@@ -36,7 +39,8 @@ type Exports = {
   reserve_openings(n: number): number
   evaluate_wall(w: number, h: number, d: number): number
   reserve_points(n: number): number
-  evaluate_profile(height: number): number
+  evaluate_profile(height: number, bevel: number): number
+  evaluate_bevel(w: number, h: number, d: number, bevel: number): number
   release(): void
 }
 export class InvalidGeometry extends Error {
@@ -60,12 +64,15 @@ function solve(
       view[i * 2] = x
       view[i * 2 + 1] = z
     })
-    return api.evaluate_profile(h)
+    return api.evaluate_profile(h, shape.bevel ?? 0)
   }
   const cuts = shape.openings ?? []
   if (!fits({width: w, height: h, depth: d}, cuts)) throw new InvalidGeometry()
   const enabled = cuts.filter((c) => c.enabled)
-  if (!enabled.length) return api.evaluate_box(w, h, d)
+  if (!enabled.length)
+    return shape.bevel
+      ? api.evaluate_bevel(w, h, d, shape.bevel)
+      : api.evaluate_box(w, h, d)
   const ptr = api.reserve_openings(enabled.length) >>> 0
   if (
     !ptr ||
@@ -77,11 +84,13 @@ function solve(
   enabled.forEach((c, i) =>
     view.set([c.width, c.height, c.centerX, c.bottom], i * 4),
   )
-  return api.evaluate_wall(w, h, d)
+  return shape.bevel
+    ? api.evaluate_bevel(w, h, d, shape.bevel)
+    : api.evaluate_wall(w, h, d)
 }
 export function bindKernel(instance: WebAssembly.Instance) {
   const api = instance.exports as unknown as Exports
-  if (api.abi_version() !== 3) throw new Error('Unsupported modeling ABI')
+  if (api.abi_version() !== 4) throw new Error('Unsupported modeling ABI')
   return (size: Dimensions, shape: Shape = box): Packet => {
     if (!validSize(size)) throw new InvalidGeometry()
     try {
@@ -115,6 +124,7 @@ export function bindKernel(instance: WebAssembly.Instance) {
         throw new Error('Invalid modeling layout')
       const data = memory.slice(ptr + 12, ptr + bytes)
       const packet = {
+        offset: shape.offset,
         positions: new Float32Array(data, 0, 3 * v),
         normals: new Float32Array(data, 12 * v, 3 * v),
         uv: new Float32Array(data, 24 * v, 2 * v),
@@ -135,6 +145,11 @@ export function bindKernel(instance: WebAssembly.Instance) {
         packet.triangleToFace.some(
           (i) =>
             i >= end &&
+            !(
+              shape.bevel &&
+              i >= bevelStart &&
+              i < bevelStart + (shape.kind === 'box' ? 20 : shape.points.length)
+            ) &&
             !(
               shape.kind === 'profile' &&
               i >= profileSideStart &&

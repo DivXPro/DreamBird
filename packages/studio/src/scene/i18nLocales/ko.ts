@@ -107,6 +107,21 @@ export const camera = {
   'pg.props.sensorHeight': '센서 높이',
   'pg.props.pathManual': '없음',
   'pg.props.animation': '애니메이션',
+  'pg.modeling.edgeOn':
+    '평면이 옆으로 보입니다. 오프셋을 조절하거나 시점을 회전한 후 그리세요.',
+  'pg.modeling.plane': '작업 평면',
+  'pg.modeling.normal': '사용자 지정 법선',
+  'pg.modeling.pickPlane': '표면 선택',
+  'pg.modeling.pickHint': '모델의 면을 클릭해 평면을 설정하세요.',
+  'pg.modeling.offset': '평면 오프셋',
+  'pg.modeling.bevel': '모따기 너비',
+  'pg.modeling.push': '면 밀기/당기기',
+  'pg.modeling.pushHint':
+    '핸들을 끌거나 양수 또는 음수 거리를 입력하세요. 정면에서는 위로 끌면 돌출됩니다.',
+  'pg.modeling.dragOpening': '개구부 드래그',
+  'pg.modeling.dragHint':
+    '개구부나 핸들을 끌어 조절하세요. Shift를 누르면 미세 조정됩니다.',
+  'pg.modeling.apply': '적용',
   'pg.modeling.up': '개구부 위로 이동',
   'pg.modeling.down': '개구부 아래로 이동',
   'pg.modeling.spacing': '개구부 사이에 1mm 이상 간격을 두세요.',

@@ -376,3 +376,141 @@ test('draw on the ground, reorder openings, reject an overlap and restore the wa
   await expect(offset).toHaveValue('1.1 m')
   await expect(toggle).toBeChecked()
 })
+
+test('push a face, move a door in the viewport, cancel a drag and reopen the chamfered wall', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  await action(page, 'Draw footprint').click()
+  await draw(page, [
+    [-2, 0],
+    [2, 0.25],
+  ])
+  await action(page, 'Extrude').click()
+  const depth = page.locator('input[name=depth]')
+  const bevel = page.locator('input[name=bevel]')
+  const offset = page.locator('input[name=centerX]')
+  await expect(depth).toHaveValue('0.25 m')
+  async function push() {
+    await action(page, 'Select face').click()
+    await page.mouse.click(720, 395)
+    await action(page, 'Push/pull').click()
+  }
+  await push()
+  await page.locator('[name=pushDistance]').fill('0.4')
+  await action(page, 'Apply').click()
+  await expect(page.locator('.cs-direct')).toHaveCount(0)
+  await expect(depth).toHaveValue('0.65 m')
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect(depth).toHaveValue('0.25 m')
+  await page.evaluate(() => window.takeoverHost.api.history.redo())
+  await expect(depth).toHaveValue('0.65 m')
+  await push()
+  const tip = (await page
+    .locator('[data-tool=push] circle')
+    .last()
+    .boundingBox())!
+  await page.mouse.move(tip.x + tip.width / 2, tip.y + tip.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(tip.x + tip.width / 2, tip.y + tip.height / 2 - 35, {
+    steps: 4,
+  })
+  await page.mouse.up()
+  await expect(page.locator('.cs-direct')).toHaveCount(0)
+  await expect(depth).not.toHaveValue('0.65 m')
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect(depth).toHaveValue('0.65 m')
+  await action(page, 'Add door').click()
+  async function drag(cancel: boolean) {
+    await action(page, 'Drag opening').click()
+    const rect = (await page.locator('[data-tool=move]').boundingBox())!
+    const x = rect.x + rect.width / 2,
+      y = rect.y + rect.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 65, y, {steps: 6})
+    await expect(offset).not.toHaveValue('0 m')
+    if (cancel) await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await expect(page.locator('.cs-direct')).toHaveCount(0)
+  }
+  await expect(offset).toHaveValue('0 m')
+  await expect(offset).toHaveJSProperty('readOnly', false)
+  const before = await saved(page)
+  await drag(true)
+  await expect(offset).toHaveValue('0 m')
+  expect(await saved(page)).toEqual(before)
+  await drag(false)
+  await expect(offset).toHaveValue('0.4 m')
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect(offset).toHaveValue('0 m')
+  await page.evaluate(() => window.takeoverHost.api.history.redo())
+  await expect(offset).toHaveValue('0.4 m')
+  async function setBevel(value: string) {
+    await expect(bevel).toHaveJSProperty('readOnly', false)
+    await bevel.focus()
+    await bevel.selectText()
+    await page.keyboard.insertText(value)
+    await expect(bevel).toHaveValue(value)
+    await bevel.press('Enter')
+  }
+  await setBevel('0.1')
+  await expect(bevel).toHaveValue('0.1 m')
+  await expect(bevel).toHaveJSProperty('readOnly', false)
+  const state = await saved(page)
+  expect(state).toContain('chamfer')
+  await setBevel('0.4')
+  await expect(page.getByRole('alert')).toBeVisible()
+  expect(await saved(page)).toEqual(state)
+  await page.evaluate(
+    (s) => sessionStorage.setItem('takeover-modeling', s),
+    state,
+  )
+  await open(page)
+  await select(page)
+  await expect(bevel).toHaveValue('0.1 m')
+  await expect(offset).toHaveValue('0.4 m')
+  await expect(depth).toHaveValue('0.65 m')
+})
+
+test('pick an existing wall as a work plane and persist the normal as object rotation', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  await action(page, 'Draw footprint').click()
+  await draw(page, [
+    [-2, 0],
+    [2, 0.25],
+  ])
+  await action(page, 'Extrude').click()
+  await expect(width(page)).toHaveValue('4 m')
+  await action(page, 'Draw footprint').click()
+  await action(page, 'Draw in viewport').click()
+  const plane = page.getByRole('combobox', {name: 'Work plane'})
+  await plane.selectOption('pick')
+  await page.mouse.click(555, 385)
+  await expect(action(page, 'Pick surface')).toBeVisible()
+  await page.mouse.click(517, 310)
+  await page.mouse.click(625, 478)
+  await page.locator('.cs-sketch input[type=number]').last().fill('0.35')
+  await action(page, 'Extrude').click()
+  await expect(page.locator('.cs-sketch')).toHaveCount(0)
+  const state = await saved(page)
+  const objects = JSON.parse(state).sheetsById.Scene.staticOverrides.byObject
+  const list = JSON.parse(objects.Placements.list)
+  expect(list[1].position.z).toBeCloseTo(0.125, 5)
+  expect(objects[list[1].key].rotation.x).toBeCloseTo(Math.PI / 2)
+  expect(objects[list[1].key].modelingParams.height).toBeCloseTo(0.35)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect
+    .poll(
+      async () =>
+        JSON.parse(
+          JSON.parse(await saved(page)).sheetsById.Scene.staticOverrides
+            .byObject.Placements.list,
+        ).length,
+    )
+    .toBe(1)
+})

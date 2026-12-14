@@ -108,6 +108,21 @@ export const camera = {
   'pg.props.sensorHeight': 'Altura do sensor',
   'pg.props.pathManual': 'Nenhuma',
   'pg.props.animation': 'Animação',
+  'pg.modeling.edgeOn':
+    'O plano está de perfil. Ajuste o deslocamento ou gire a vista antes de desenhar.',
+  'pg.modeling.plane': 'Plano de trabalho',
+  'pg.modeling.normal': 'Normal personalizada',
+  'pg.modeling.pickPlane': 'Escolher superfície',
+  'pg.modeling.pickHint': 'Clique em uma face do modelo para definir o plano.',
+  'pg.modeling.offset': 'Deslocamento do plano',
+  'pg.modeling.bevel': 'Largura do chanfro',
+  'pg.modeling.push': 'Empurrar ou puxar',
+  'pg.modeling.pushHint':
+    'Arraste a alça ou insira uma distância com sinal. De frente, arraste para cima para puxar.',
+  'pg.modeling.dragOpening': 'Arrastar abertura',
+  'pg.modeling.dragHint':
+    'Arraste a abertura ou as alças. Segure Shift para ajustes finos.',
+  'pg.modeling.apply': 'Aplicar',
   'pg.modeling.up': 'Mover abertura para cima',
   'pg.modeling.down': 'Mover abertura para baixo',
   'pg.modeling.spacing': 'Deixe pelo menos 1 mm entre as aberturas.',
