@@ -17,6 +17,7 @@ import {bindMesh} from './mesh'
 import {anchorsAt, snapshot, registerBody, resolveLinks} from './topology'
 import {snapTargets, snapGeometry} from './snap'
 import {faceSelection} from './selection'
+import {isEditorOnly, withEditorOnlyHidden} from '../editorOnly'
 
 const solve = bindKernel(
   new WebAssembly.Instance(
@@ -422,4 +423,274 @@ test('linked tools use current geometry, avoid cycles and never bind a reused na
   next()
   registerBody(scene, {...body, shape: () => toolDoc})
   expect(current).toThrow(InvalidGeometry)
+})
+
+const bottom = [-0.5, 0, 0.5, 0.5, 0, 0.5]
+const right = [0.5, 0, 0.5, 0.5, 1, 0.5]
+test('adjacent bevels intersect once and are independent of edge pick order', () => {
+  const bevel = (anchors: number[], width = 0.1) =>
+    appendEffect(box, {
+      kind: 'bevelEdges',
+      width,
+      ...referenceSelection(box, initialSize, anchors),
+    })
+  const doc = bevel([...bottom, ...right])
+  const result = solve(initialSize, decode(encode(doc))!)
+  expect(new Set(result.triangleToFace).size).toBe(8)
+  expect(volume(result)).toBeCloseTo(1 - 0.01 + 0.001 / 3, 5)
+  expect(solve(initialSize, bevel([...right, ...bottom]))).toEqual(result)
+  expect(
+    volume(solve(initialSize, modifyStack(doc, 'op1', 'toggle'))),
+  ).toBeCloseTo(1)
+  expect(() => solve(initialSize, bevel([...bottom, ...bottom]))).toThrow(
+    InvalidGeometry,
+  )
+  expect(() => solve(initialSize, bevel([...bottom, ...right], 1))).toThrow(
+    InvalidGeometry,
+  )
+  expect(decode(encode(bevel(bottom)))).toBeUndefined()
+})
+test('loop cut retains coplanar face groups, supports another cut and follows dimensions', () => {
+  const doc = appendEffect(box, {
+    kind: 'loopCut',
+    ratio: 0.25,
+    ...referenceSelection(box, initialSize, bottom),
+  })
+  const cut = solve(initialSize, decode(encode(doc))!)
+  expect(volume(cut)).toBeCloseTo(1)
+  expect(new Set(cut.triangleToFace).size).toBe(10)
+  expect(cut.edgeEndpoints.length).toBe(40)
+  expect(cut.positions).toContain(-0.25)
+  const mesh = new Mesh()
+  bindMesh(mesh, cut)
+  const selection = faceSelection(mesh, () => {})
+  selection.toggle('edge')
+  const lines = mesh.children[0]
+  expect(isEditorOnly(lines)).toBe(true)
+  withEditorOnlyHidden(() => expect(lines.visible).toBe(false))
+  expect(lines.visible).toBe(true)
+  selection.stop()
+  expect(isEditorOnly(lines)).toBe(false)
+  expect(mesh.children).toHaveLength(0)
+  const next = appendEffect(doc, {
+    kind: 'loopCut',
+    ratio: 0.5,
+    anchors: [-0.25, 0, 0.5, 0.5, 0, 0.5],
+  })
+  const twice = solve(initialSize, next)
+  expect(new Set(twice.triangleToFace).size).toBe(14)
+  expect(volume(solve({...initialSize, width: 2}, doc))).toBeCloseTo(2)
+  const mid = appendEffect(doc, {
+    kind: 'split',
+    anchors: [-0.25, 0, 0.5, -0.25, 1, 0.5],
+  })
+  expect(new Set(solve(initialSize, mid).triangleToFace).size).toBe(10)
+  expect(
+    decode(
+      encode(appendEffect(box, {kind: 'loopCut', anchors: bottom, ratio: 0})),
+    ),
+  ).toBeUndefined()
+  expect(() =>
+    solve(
+      initialSize,
+      appendEffect(box, {
+        kind: 'loopCut',
+        ratio: 0.5,
+        anchors: [-0.5, 0, 0.5, 0.5, 1, 0.5],
+      }),
+    ),
+  ).toThrow(InvalidGeometry)
+})
+test('collapse a real edge to its midpoint, reject unrelated corners and triangulation diagonals', () => {
+  const weld = (anchors: number[]) => appendEffect(box, {kind: 'weld', anchors})
+  const result = solve(initialSize, decode(encode(weld(bottom)))!)
+  expect(result.triangleToFace.length).toBe(10)
+  const vertices = new Set<string>()
+  for (let i = 0; i < result.positions.length; i += 3)
+    vertices.add(result.positions.subarray(i, i + 3).join())
+  expect(vertices.size).toBe(7)
+  expect(vertices.has('0,0,0.5')).toBe(true)
+  expect(vertices.has('-0.5,0,0.5')).toBe(false)
+  expect(vertices.has('0.5,0,0.5')).toBe(false)
+  expect(volume(result)).toBeGreaterThan(0)
+  for (const x of [-0.5, 0.5])
+    expect(() => solve(initialSize, weld([x, 0, 0.5, -x, 1, 0.5]))).toThrow(
+      InvalidGeometry,
+    )
+  expect(() => solve(initialSize, weld([-0.5, 0, 0.5, 0.5, 1, -0.5]))).toThrow(
+    InvalidGeometry,
+  )
+})
+test('bridge matching inset caps as a through hole and reject full opposite faces', () => {
+  const front = anchorsAt(cube(), 0, new Vector3(), 'face')!
+  const back = anchorsAt(cube(), 1, new Vector3(), 'face')!
+  const both = appendEffect(
+    appendEffect(box, {
+      kind: 'faceDetail',
+      inset: 0.2,
+      depth: 0,
+      anchors: front,
+    }),
+    {kind: 'faceDetail', inset: 0.2, depth: 0, anchors: back},
+  )
+  const inset = solve(initialSize, both)
+  const mesh = new Mesh()
+  bindMesh(mesh, inset)
+  const caps = [1, -1].map((z) => {
+    const ray = new Raycaster(new Vector3(0, 0.5, z * 2), new Vector3(0, 0, -z))
+    const hit = ray.intersectObject(mesh)[0]
+    return anchorsAt(
+      mesh,
+      inset.triangleToFace[hit.faceIndex!],
+      hit.point,
+      'face',
+    )!
+  })
+  expect(caps.map((c) => c.length)).toEqual([12, 12])
+  const bridge = appendEffect(both, {
+    kind: 'bridge',
+    anchors: caps.flat(),
+    firstSize: 4,
+  })
+  const result = solve(initialSize, decode(encode(bridge))!)
+  expect(volume(result)).toBeCloseTo(1 - 0.36, 5)
+  expect(
+    volume(solve(initialSize, modifyStack(bridge, 'op3', 'toggle'))),
+  ).toBeCloseTo(1)
+  expect(() =>
+    solve(
+      initialSize,
+      appendEffect(box, {
+        kind: 'bridge',
+        anchors: [...front, ...back],
+        firstSize: 4,
+      }),
+    ),
+  ).toThrow(InvalidGeometry)
+})
+
+test('extrude two coplanar patches together without an interior wall and keep their seam', () => {
+  const cut = appendEffect(box, {kind: 'loopCut', anchors: bottom, ratio: 0.5})
+  const parts = [
+    [-0.5, 0, 0.5, 0, 0, 0.5, 0, 1, 0.5, -0.5, 1, 0.5],
+    [0, 0, 0.5, 0.5, 0, 0.5, 0.5, 1, 0.5, 0, 1, 0.5],
+  ]
+  const edit = appendEffect(cut, {
+    kind: 'faceDetail',
+    anchors: parts.flat(),
+    parts: [4, 4],
+    inset: 0,
+    depth: 0.25,
+  })
+  const raised = solve(initialSize, decode(encode(edit))!)
+  expect(volume(raised)).toBeCloseTo(1.25, 5)
+  expect(raised.triangleToFace.length).toBe(32)
+  const mesh = new Mesh()
+  bindMesh(mesh, raised)
+  const roles = [-0.25, 0.25].map((x) => {
+    const hit = new Raycaster(
+      new Vector3(x, 0.5, 2),
+      new Vector3(0, 0, -1),
+    ).intersectObject(mesh)[0]
+    return raised.triangleToFace[hit.faceIndex!]
+  })
+  expect(new Set(roles).size).toBe(2)
+  const top = anchorsAt(cube(), 4, new Vector3(), 'face')!
+  const front = anchorsAt(cube(), 0, new Vector3(), 'face')!
+  expect(() =>
+    solve(
+      initialSize,
+      appendEffect(box, {
+        kind: 'faceDetail',
+        anchors: [...front, ...top],
+        parts: [4, 4],
+        inset: 0,
+        depth: 0.1,
+      }),
+    ),
+  ).toThrow(InvalidGeometry)
+  expect(
+    decode(
+      encode(
+        appendEffect(cut, {
+          kind: 'faceDetail',
+          anchors: parts.flat(),
+          parts: [3, 4],
+          inset: 0,
+          depth: 0.25,
+        }),
+      ),
+    ),
+  ).toBeUndefined()
+})
+
+test('closed bevel around the four corners of a face and a three-way corner', () => {
+  const around = [
+    ...bottom,
+    ...right,
+    0.5,
+    1,
+    0.5,
+    -0.5,
+    1,
+    0.5,
+    -0.5,
+    1,
+    0.5,
+    -0.5,
+    0,
+    0.5,
+  ]
+  const corner = [...bottom, ...right, 0.5, 0, 0.5, 0.5, 0, -0.5]
+  for (const anchors of [around, corner]) {
+    const result = solve(
+      initialSize,
+      appendEffect(box, {kind: 'bevelEdges', width: 0.1, anchors}),
+    )
+    expect(new Set(result.triangleToFace).size).toBe(6 + anchors.length / 6)
+    expect(volume(result)).toBeLessThan(1)
+    expect(volume(result)).toBeGreaterThan(0.95)
+  }
+})
+
+test('reject a broken quad strip and do not reinterpret a hidden diagonal as a loop', () => {
+  const split = appendEffect(box, {kind: 'split', anchors: right})
+  expect(() =>
+    solve(
+      initialSize,
+      appendEffect(split, {kind: 'loopCut', ratio: 0.5, anchors: bottom}),
+    ),
+  ).toThrow(InvalidGeometry)
+  expect(volume(solve(initialSize, split))).toBeCloseTo(1)
+})
+
+test('bridge across an empty gap but reject an intervening solid', () => {
+  const target = cube()
+  const translated = (x: number) => {
+    const tool = cube()
+    tool.position.x = x
+    return snapshot(target, tool)!
+  }
+  const shells = appendEffect(box, {
+    kind: 'boolean',
+    operation: 'union',
+    triangles: translated(4),
+  })
+  const points = (x: number) => [x, 0, -0.5, x, 1, -0.5, x, 0, 0.5, x, 1, 0.5]
+  const bridge = {
+    kind: 'bridge' as const,
+    anchors: [...points(0.5), ...points(3.5)],
+    firstSize: 4,
+  }
+  const result = solve(initialSize, appendEffect(shells, bridge))
+  expect(volume(result)).toBeCloseTo(5)
+  const blocked = appendEffect(shells, {
+    kind: 'boolean',
+    operation: 'union',
+    triangles: translated(2),
+  })
+  expect(volume(solve(initialSize, blocked))).toBeCloseTo(3)
+  expect(() => solve(initialSize, appendEffect(blocked, bridge))).toThrow(
+    InvalidGeometry,
+  )
 })

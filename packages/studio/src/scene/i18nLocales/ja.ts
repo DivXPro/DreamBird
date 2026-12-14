@@ -114,6 +114,11 @@ export const camera = {
   'pg.modeling.raise': '深さ',
   'pg.modeling.faceDetail': '差し込みと押し出し',
   'pg.modeling.edgeWidth': '幅',
+  'pg.modeling.bevelEdges': '複数辺の面取り',
+  'pg.modeling.loopCut': 'ループカット',
+  'pg.modeling.cutPosition': '位置',
+  'pg.modeling.weld': '中点で結合',
+  'pg.modeling.bridge': '面をブリッジ',
   'pg.modeling.edgeBevel': '辺の面取り',
   'pg.modeling.live': 'ツールをリンク',
   'pg.modeling.liveHint':

@@ -114,6 +114,11 @@ export const camera = {
   'pg.modeling.raise': 'Глубина',
   'pg.modeling.faceDetail': 'Вставка и выдавливание',
   'pg.modeling.edgeWidth': 'Ширина',
+  'pg.modeling.bevelEdges': 'Скос рёбер',
+  'pg.modeling.loopCut': 'Кольцевой разрез',
+  'pg.modeling.cutPosition': 'Позиция',
+  'pg.modeling.weld': 'Объединить в середине',
+  'pg.modeling.bridge': 'Соединить грани',
   'pg.modeling.edgeBevel': 'Снять фаску',
   'pg.modeling.live': 'Связать инструмент',
   'pg.modeling.liveHint':

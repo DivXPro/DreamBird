@@ -120,6 +120,11 @@ export const camera = {
   'pg.modeling.raise': 'Tiefe',
   'pg.modeling.faceDetail': 'Einrücken / Extrudieren',
   'pg.modeling.edgeWidth': 'Breite',
+  'pg.modeling.bevelEdges': 'Kanten fasen',
+  'pg.modeling.loopCut': 'Ringschnitt',
+  'pg.modeling.cutPosition': 'Position',
+  'pg.modeling.weld': 'In der Mitte verschmelzen',
+  'pg.modeling.bridge': 'Flächen verbinden',
   'pg.modeling.edgeBevel': 'Kante fasen',
   'pg.modeling.live': 'Werkzeug verknüpfen',
   'pg.modeling.liveHint':

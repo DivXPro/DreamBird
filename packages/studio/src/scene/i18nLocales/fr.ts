@@ -121,6 +121,11 @@ export const camera = {
   'pg.modeling.raise': 'Profondeur',
   'pg.modeling.faceDetail': 'Insérer / Extruder',
   'pg.modeling.edgeWidth': 'Largeur',
+  'pg.modeling.bevelEdges': 'Chanfreiner les arêtes',
+  'pg.modeling.loopCut': 'Coupe en boucle',
+  'pg.modeling.cutPosition': 'Position',
+  'pg.modeling.weld': 'Fusionner au milieu',
+  'pg.modeling.bridge': 'Relier les faces',
   'pg.modeling.edgeBevel': 'Chanfreiner l’arête',
   'pg.modeling.live': 'Lier l’outil',
   'pg.modeling.liveHint':

@@ -25,12 +25,17 @@ export type Effect = Switch &
     | {kind: 'move'; anchors: number[]; refs?: string[]; delta: number[]}
     | {
         kind: 'faceDetail'
+        parts?: number[]
         anchors: number[]
         refs?: string[]
         inset: number
         depth: number
       }
     | {kind: 'edgeBevel'; anchors: number[]; refs?: string[]; width: number}
+    | {kind: 'bevelEdges'; anchors: number[]; refs?: string[]; width: number}
+    | {kind: 'loopCut'; anchors: number[]; refs?: string[]; ratio: number}
+    | {kind: 'weld'; anchors: number[]; refs?: string[]}
+    | {kind: 'bridge'; anchors: number[]; refs?: string[]; firstSize: number}
     | {kind: 'split'; anchors: number[]; refs?: string[]}
   )
 export type Shape = {
@@ -148,6 +153,18 @@ function validEffect(effect: Effect) {
   }
   switch (effect.kind) {
     case 'faceDetail':
+      if (effect.parts !== undefined) {
+        if (
+          !Array.isArray(effect.parts) ||
+          effect.parts.length < 2 ||
+          effect.parts.length > 64 ||
+          !effect.parts.every((n) => Number.isInteger(n) && n >= 3) ||
+          effect.parts.reduce((sum, n) => sum + n, 0) * 3 !==
+            effect.anchors?.length
+        )
+          return false
+        keys--
+      }
       return (
         keys === 6 &&
         coords(effect.anchors) &&
@@ -181,6 +198,34 @@ function validEffect(effect: Effect) {
         effect.triangles.length <= 16384 * 9 &&
         effect.triangles.length % 9 === 0
       )
+    case 'bevelEdges':
+      return (
+        keys === 5 &&
+        coords(effect.anchors) &&
+        effect.anchors.length >= 12 &&
+        effect.anchors.length <= 384 &&
+        effect.anchors.length % 6 === 0 &&
+        validLength(effect.width)
+      )
+    case 'loopCut':
+      return (
+        keys === 5 &&
+        coords(effect.anchors) &&
+        effect.anchors.length === 6 &&
+        Number.isFinite(effect.ratio) &&
+        effect.ratio >= 0.01 &&
+        effect.ratio <= 0.99
+      )
+    case 'bridge':
+      return (
+        keys === 5 &&
+        coords(effect.anchors) &&
+        Number.isInteger(effect.firstSize) &&
+        effect.firstSize >= 3 &&
+        effect.firstSize <= 16384 &&
+        effect.anchors.length >= 3 * (effect.firstSize + 3)
+      )
+    case 'weld':
     case 'split':
       return keys === 4 && coords(effect.anchors) && effect.anchors.length === 6
     case 'move':
@@ -344,7 +389,17 @@ export function decode(document: string): Shape | undefined {
     const data = JSON.parse(document)
     if (!Array.isArray(data.modifiers)) return
     const first = data.modifiers.findIndex((m: Effect) =>
-      ['boolean', 'move', 'split', 'faceDetail', 'edgeBevel'].includes(m.kind),
+      [
+        'boolean',
+        'move',
+        'split',
+        'faceDetail',
+        'edgeBevel',
+        'bevelEdges',
+        'loopCut',
+        'weld',
+        'bridge',
+      ].includes(m.kind),
     )
     const effects: Effect[] = first < 0 ? [] : data.modifiers.slice(first)
     if (

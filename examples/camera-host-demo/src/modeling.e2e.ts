@@ -701,3 +701,121 @@ test('linked boolean refreshes on tool movement and restores after undo without 
   await expect(freeze).toHaveCount(0)
   await expect(page.locator('[data-modifier=op1] input')).toBeEnabled()
 })
+
+test('weld two corners, bevel adjacent edges and reopen a loop cut', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  await action(page, 'Draw footprint').click()
+  await draw(page, [
+    [-2, 0],
+    [2, 0.25],
+  ])
+  await action(page, 'Extrude').click()
+  await expect(width(page)).toHaveValue('4 m')
+  const op = page.locator('[data-modifier=op1]')
+  const addPick = async (x: number, y: number) => {
+    await page.keyboard.down('Shift')
+    await page.mouse.click(x, y)
+    await page.keyboard.up('Shift')
+  }
+  const undo = async () => {
+    await expect(op.getByRole('checkbox')).toBeEnabled()
+    await page.evaluate(() => window.takeoverHost.api.history.undo())
+    await expect(op).toHaveCount(0)
+    await expect(action(page, 'Select edge')).toBeEnabled()
+  }
+  await action(page, 'Select vertex').click()
+  await page.mouse.click(520, 230)
+  await addPick(920, 230)
+  await action(page, 'Weld at midpoint').click()
+  await expect(op).toContainText('Weld at midpoint')
+  await undo()
+  await action(page, 'Select edge').click()
+  await page.mouse.click(720, 215)
+  await addPick(920, 395)
+  await action(page, 'Bevel edges').click()
+  await expect(op).toContainText('Bevel edges')
+  await undo()
+  await action(page, 'Select edge').click()
+  await page.mouse.click(720, 215)
+  const ratio = page.locator('input[name=cutPosition]')
+  await ratio.fill('100')
+  await expect(action(page, 'Loop cut')).toBeDisabled()
+  await ratio.fill('35')
+  await action(page, 'Loop cut').click()
+  await expect(op).toContainText('Loop cut')
+  await expect(op.getByRole('checkbox')).toBeEnabled()
+  const data = await saved(page)
+  await page.evaluate(
+    (state) => sessionStorage.setItem('takeover-modeling', state),
+    data,
+  )
+  await open(page)
+  await select(page)
+  await expect(op.getByRole('checkbox')).toBeChecked()
+  await expect(op).toContainText('Loop cut')
+  await action(page, 'Select face').click()
+  await page.mouse.click(550, 395)
+  await addPick(890, 395)
+  await expect(
+    page.getByText(/Shift-click to toggle selection · 2/),
+  ).toBeVisible()
+  await action(page, 'Inset / Extrude').click()
+  await expect(page.locator('[data-modifier=op2] input')).toBeEnabled()
+})
+
+test('bridge the front and rear inset of a wall and undo the hole', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  await action(page, 'Draw footprint').click()
+  await draw(page, [
+    [-2, 0],
+    [2, 0.25],
+  ])
+  await action(page, 'Extrude').click()
+  await expect(width(page)).toHaveValue('4 m')
+  const turn = async (y: number) => {
+    await page.evaluate(async (angle) => {
+      await window.takeoverHost.api.objects.update({
+        objectId: 'model:Parametric box',
+        props: {rotation: {x: 0, y: angle, z: 0}},
+      })
+      await new Promise<void>((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => done())),
+      )
+    }, y)
+  }
+  const inset = async (n: number) => {
+    await action(page, 'Select face').click()
+    await page.mouse.click(720, 395)
+    await page.locator('input[name=inset]').fill('0.3')
+    await page.locator('input[name=raise]').fill('0')
+    await action(page, 'Inset / Extrude').click()
+    await expect(
+      page.locator('[data-modifier=op' + n + '] input'),
+    ).toBeEnabled()
+  }
+  await inset(1)
+  await turn(Math.PI)
+  await inset(2)
+  await action(page, 'Select face').click()
+  await page.mouse.click(720, 395)
+  await turn(0)
+  await page.keyboard.down('Shift')
+  await page.mouse.click(720, 395)
+  await page.keyboard.up('Shift')
+  await expect(
+    page.getByText(/Shift-click to toggle selection · 2/),
+  ).toBeVisible()
+  await action(page, 'Bridge faces').click()
+  const bridge = page.locator('[data-modifier=op3]')
+  await expect(bridge.getByRole('checkbox')).toBeEnabled()
+  await expect(bridge).toContainText('Bridge faces')
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect(bridge).toHaveCount(0)
+  await expect(page.locator('[data-modifier=op2] input')).toBeEnabled()
+})

@@ -116,6 +116,11 @@ export const camera = {
   'pg.modeling.raise': 'Fondo',
   'pg.modeling.faceDetail': 'Insertar / Extruir',
   'pg.modeling.edgeWidth': 'Ancho',
+  'pg.modeling.bevelEdges': 'Biselar aristas',
+  'pg.modeling.loopCut': 'Corte en bucle',
+  'pg.modeling.cutPosition': 'Posición',
+  'pg.modeling.weld': 'Fusionar en el punto medio',
+  'pg.modeling.bridge': 'Unir caras',
   'pg.modeling.edgeBevel': 'Biselar arista',
   'pg.modeling.live': 'Vincular herramienta',
   'pg.modeling.liveHint':

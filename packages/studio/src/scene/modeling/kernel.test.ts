@@ -2,8 +2,14 @@ import {faceSelection} from './selection'
 import {isEditorOnly} from '../editorOnly'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
-import type {Mesh} from 'three'
-import {BoxGeometry, Triangle, Vector3, Raycaster} from 'three'
+import {
+  Mesh,
+  LineSegments,
+  BoxGeometry,
+  Triangle,
+  Vector3,
+  Raycaster,
+} from 'three'
 import {bindKernel, faceRoles} from './kernel'
 import {boxDocument, initialSize, decode, encode, validSize} from './document'
 import {bindMesh, createSolidGroup, faceAt, topologyOf} from './mesh'
@@ -244,7 +250,12 @@ test('picking a wall patch highlights only the whole front and expires on a rebu
   pick.hit(hit, true)
   pick.hit()
   expect(pick.read()).toMatchObject({role: 0, pinned: true})
-  const overlay = mesh.children[0] as Mesh
+  const wire = mesh.children.find((child) => child instanceof LineSegments)!
+  expect(wire.geometry.attributes.position.count).toBe(
+    wall.edgeEndpoints.length,
+  )
+  expect(isEditorOnly(wire)).toBe(true)
+  const overlay = mesh.children.find((child) => child instanceof Mesh)!
   expect(overlay.geometry.attributes.position.count).toBe(
     3 * wall.triangleToFace.filter((role) => role === 0).length,
   )
@@ -254,6 +265,7 @@ test('picking a wall patch highlights only the whole front and expires on a rebu
   expect(pick.read()).toBeNull()
   expect(mesh.children).toHaveLength(0)
   expect(isEditorOnly(overlay)).toBe(false)
+  expect(isEditorOnly(wire)).toBe(false)
 })
 
 test('stacked and adjacent openings are watertight, keep their IDs and reject conflicts', () => {

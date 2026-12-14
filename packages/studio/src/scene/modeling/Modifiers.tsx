@@ -54,6 +54,7 @@ export function TopologyEdit({
   const [delta, setDelta] = useState(['0', '0', '0'])
   const [depth, setDepth] = useState('0.2')
   const [inset, setInset] = useState('0')
+  const [ratio, setRatio] = useState('50')
   const [width, setWidth] = useState('0.05')
   if (!picking) return null
   const hint = (
@@ -63,6 +64,7 @@ export function TopologyEdit({
   )
   if (!picking.pinned || !picking.anchors) return hint
   const anchors = picking.anchors
+  const parts = picking.parts ?? []
   const disabled = readOnly || (shape.effects?.length ?? 0) >= maxEffects
   const single = picking.count === 1
   const measure = (
@@ -88,7 +90,7 @@ export function TopologyEdit({
   return (
     <>
       {hint}
-      {single && picking.mode === 'face' && (
+      {picking.mode === 'face' && (
         <>
           <div style={row}>
             {measure('inset', inset, setInset)}
@@ -99,6 +101,7 @@ export function TopologyEdit({
               type="button"
               disabled={
                 disabled ||
+                parts.length > 64 ||
                 ![inset, depth].every(
                   (v) =>
                     v.trim() && (Number(v) === 0 || validLength(Number(v))),
@@ -109,7 +112,10 @@ export function TopologyEdit({
                 void apply(
                   appendEffect(shape, {
                     kind: 'faceDetail',
-                    ...referenceSelection(shape, size, anchors),
+                    ...referenceSelection(shape, size, parts.flat()),
+                    ...(single
+                      ? {}
+                      : {parts: parts.map((part) => part.length / 3)}),
                     inset: Number(inset),
                     depth: Number(depth),
                   }),
@@ -121,23 +127,96 @@ export function TopologyEdit({
           </div>
         </>
       )}
-      {single && picking.mode === 'edge' && (
+      {picking.mode === 'edge' && (
         <div style={row}>
           {measure('edgeWidth', width, setWidth)}
           <Button
             type="button"
-            disabled={disabled || !validLength(Number(width))}
+            disabled={
+              disabled || parts.length > 64 || !validLength(Number(width))
+            }
             onClick={() =>
               void apply(
                 appendEffect(shape, {
-                  kind: 'edgeBevel',
-                  ...referenceSelection(shape, size, anchors),
+                  kind: single ? 'edgeBevel' : 'bevelEdges',
+                  ...referenceSelection(shape, size, parts.flat()),
                   width: Number(width),
                 }),
               )
             }
           >
-            {t('pg.modeling.edgeBevel')}
+            {t(single ? 'pg.modeling.edgeBevel' : 'pg.modeling.bevelEdges')}
+          </Button>
+        </div>
+      )}
+      {single && picking.mode === 'edge' && (
+        <div style={row}>
+          <label style={{...row, flex: 1, minWidth: 0, padding: 0}}>
+            {t('pg.modeling.cutPosition')}
+            <input
+              name="cutPosition"
+              type="number"
+              style={field}
+              min={1}
+              max={99}
+              step={1}
+              value={ratio}
+              disabled={disabled}
+              onChange={(e) => setRatio(e.target.value)}
+            />{' '}
+            %
+          </label>
+          <Button
+            type="button"
+            disabled={disabled || !(Number(ratio) >= 1 && Number(ratio) <= 99)}
+            onClick={() =>
+              void apply(
+                appendEffect(shape, {
+                  kind: 'loopCut',
+                  ...referenceSelection(shape, size, anchors),
+                  ratio: Number(ratio) / 100,
+                }),
+              )
+            }
+          >
+            {t('pg.modeling.loopCut')}
+          </Button>
+        </div>
+      )}
+      {parts.length === 2 && picking.mode === 'vertex' && (
+        <div style={row}>
+          <Button
+            type="button"
+            disabled={disabled}
+            onClick={() =>
+              void apply(
+                appendEffect(shape, {
+                  kind: 'weld',
+                  ...referenceSelection(shape, size, anchors),
+                }),
+              )
+            }
+          >
+            {t('pg.modeling.weld')}
+          </Button>
+        </div>
+      )}
+      {parts.length === 2 && picking.mode === 'face' && (
+        <div style={row}>
+          <Button
+            type="button"
+            disabled={disabled}
+            onClick={() =>
+              void apply(
+                appendEffect(shape, {
+                  kind: 'bridge',
+                  ...referenceSelection(shape, size, parts.flat()),
+                  firstSize: parts[0].length / 3,
+                }),
+              )
+            }
+          >
+            {t('pg.modeling.bridge')}
           </Button>
         </div>
       )}

@@ -9,7 +9,7 @@ fn quad(out: &mut Vec<V>, a: Vec3, b: Vec3, c: Vec3, d: Vec3) {
 // Move the selected cap along its normal. The ring between the old and
 // inset boundary stays on the original plane. Paired internal edges never
 // generate side walls, including on triangulated, concave caps.
-pub(super) fn face(m: &Manifold, tool: &[V]) -> Option<Mesh> {
+pub(super) fn face(m: &Manifold, labels: &[usize], tool: &[V]) -> Option<Mesh> {
     let (&[inset, depth, _], anchors) = tool.split_last()?;
     if ![inset, depth]
         .iter()
@@ -33,7 +33,27 @@ pub(super) fn face(m: &Manifold, tool: &[V]) -> Option<Mesh> {
     }
     let triangles = m.hs.as_chunks::<3>().0;
     let cap: Vec<_> = m.original_idx.iter().map(|&i| selected[i]).collect();
-    let n = m.fns[cap.iter().position(|&v| v)?];
+    let first = cap.iter().position(|&v| v)?;
+    let n = m.fns[first];
+    // An extrusion is one connected planar region. Shared edges generate
+    // no walls. The cap keeps the original faces for subsequent edits.
+    let mut stack = vec![first];
+    let mut reached = vec![false; m.nf];
+    while let Some(i) = stack.pop() {
+        if reached[i] {
+            continue;
+        }
+        reached[i] = true;
+        for h in &triangles[i] {
+            let j = h.pair / 3;
+            if cap[j] && !reached[j] {
+                stack.push(j)
+            }
+        }
+    }
+    if reached != cap {
+        return None;
+    }
     let mut prev = BTreeMap::new();
     let mut next = BTreeMap::new();
 
@@ -86,35 +106,46 @@ pub(super) fn face(m: &Manifold, tool: &[V]) -> Option<Mesh> {
             );
         }
     }
+    let mut groups = vec![usize::MAX; result.len() / 3];
     for (i, t) in triangles.iter().enumerate() {
         if !cap[i] {
+            groups.push(labels[m.original_idx[i]]);
             result.extend(t.iter().map(|h| m.ps[h.tail].to_array()));
         }
     }
-    let start = result.len() / 3;
+
+    let mut caps = Vec::new();
     for (i, t) in triangles.iter().enumerate() {
         if !cap[i] {
             continue;
         }
+        caps.push(labels[m.original_idx[i]]);
         let [a, b, c] = t.each_ref().map(|h| inner[h.tail] + shift);
         if (b - a).cross(c - a).dot(n) <= 1e-12 {
             return None;
         }
         result.extend([a, b, c].map(|p| p.to_array()));
     }
-    render_cap(&mut result, start)
+    render_patches(&mut result, &groups, &caps)
 }
 
 // Splitting at the cap also prevents f32 rounding from turning a single
 // angled chamfer into several nearly coplanar selectable facets.
-fn render_cap(result: &mut [V], start: usize) -> Option<Mesh> {
+pub(super) fn render_groups(result: &mut [V], labels: &[usize]) -> Option<Mesh> {
+    render_patches(result, labels, &[])
+}
+
+fn render_patches(result: &mut [V], labels: &[usize], caps: &[usize]) -> Option<Mesh> {
     let mut rebuilt = manifold(result)?;
     let mut groups = BTreeMap::new();
     for (i, id) in rebuilt.coplanar.iter_mut().enumerate() {
-        let group = if rebuilt.original_idx[i] >= start {
-            -1
-        } else {
-            *id
+        // Preserve authored seams across subsequent edits. Geometry can
+        // further split an old group if a vertex move breaks planarity.
+        // Trailing cap triangles retain their grouping even after f32 rounding.
+        let src = rebuilt.original_idx[i];
+        let group = match labels.get(src) {
+            Some(&role) => (role, *id),
+            None => (caps.get(src - labels.len()).copied().unwrap_or(0), -1),
         };
         *id = *groups.entry(group).or_insert(i as i32);
     }
@@ -123,7 +154,7 @@ fn render_cap(result: &mut [V], start: usize) -> Option<Mesh> {
 
 // A supporting plane clips only the selected convex crease. Refuse a cut
 // if it would also remove an unrelated vertex elsewhere on the solid.
-pub(super) fn chamfer(m: &Manifold, tool: &[V]) -> Option<Mesh> {
+pub(super) fn chamfer(m: &Manifold, labels: &[usize], tool: &[V]) -> Option<Mesh> {
     let [a, b, [width, _, _]] = tool else {
         return None;
     };
@@ -151,7 +182,8 @@ pub(super) fn chamfer(m: &Manifold, tool: &[V]) -> Option<Mesh> {
     }
     let mut out = Vec::new();
     let mut cuts = Vec::new();
-    for t in m.hs.as_chunks::<3>().0 {
+    let mut groups = Vec::new();
+    for (j, t) in m.hs.as_chunks::<3>().0.iter().enumerate() {
         let mut poly = Vec::new();
         let mut exit = None;
         let mut enter = None;
@@ -176,13 +208,14 @@ pub(super) fn chamfer(m: &Manifold, tool: &[V]) -> Option<Mesh> {
             cuts.push((y, x));
         }
         for k in 2..poly.len() {
+            groups.push(labels[m.original_idx[j]]);
             out.extend([poly[0], poly[k - 1], poly[k]].map(|p| p.to_array()));
         }
     }
     if cuts.len() < 3 {
         return None;
     }
-    let start = out.len() / 3;
+
     let center = cuts.iter().map(|c| c.0).sum::<Vec3>() / (cuts.len() as f64);
     for (x, y) in cuts {
         if (x - center).cross(y - center).dot(normal) <= 0. {
@@ -190,5 +223,5 @@ pub(super) fn chamfer(m: &Manifold, tool: &[V]) -> Option<Mesh> {
         }
         out.extend([center, x, y].map(|p| p.to_array()));
     }
-    render_cap(&mut out, start)
+    render_groups(&mut out, &groups)
 }

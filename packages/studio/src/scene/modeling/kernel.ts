@@ -96,11 +96,7 @@ function solve(
 }
 // A flat rim and its inner face share vertices. Match a complete patch,
 // then pass only its triangles to the half-edge operator.
-function faceTriangles(packet: Packet, anchors: number[]) {
-  const target = new Set<string>()
-  for (let i = 0; i < anchors.length; i += 3)
-    target.add(anchors.slice(i, i + 3).join())
-  if (target.size * 3 !== anchors.length) throw new InvalidGeometry()
+function faceRolesFor(packet: Packet, anchors: number[], sizes: number[]) {
   const patches = new Map<number, Set<string>>()
   packet.triangleToFace.forEach((role, i) => {
     let patch = patches.get(role)
@@ -110,15 +106,37 @@ function faceTriangles(packet: Packet, anchors: number[]) {
       patch.add(packet.positions.subarray(v, v + 3).join())
     }
   })
-  const matches = Array.from(patches).filter(
-    ([, points]) =>
-      points.size === target.size &&
-      Array.from(points).every((p) => target.has(p)),
-  )
-  if (matches.length !== 1) throw new InvalidGeometry()
+  // Resolve the full vertex sets once, including repeated vertices on
+  // shared boundaries. Never guess when two patches match the same set.
+  const lookup = new Map<string, number | null>()
+  for (const [role, points] of patches) {
+    const key = Array.from(points).sort().join('|')
+    lookup.set(key, lookup.has(key) ? null : role)
+  }
+  let pos = 0
+  const roles = sizes.map((size) => {
+    if (!Number.isInteger(size) || size < 3 || pos + size * 3 > anchors.length)
+      throw new InvalidGeometry()
+    const points: string[] = []
+    for (let i = 0; i < size; i++, pos += 3)
+      points.push(anchors.slice(pos, pos + 3).join())
+    const role = lookup.get(points.sort().join('|'))
+    if (role == null) throw new InvalidGeometry()
+    return role
+  })
+  if (pos !== anchors.length || new Set(roles).size !== roles.length)
+    throw new InvalidGeometry()
+  return roles
+}
+function faceTriangles(
+  packet: Packet,
+  anchors: number[],
+  sizes = [anchors.length / 3],
+) {
+  const selected = new Set(faceRolesFor(packet, anchors, sizes))
   const triangles: number[] = []
   packet.triangleToFace.forEach((role, i) => {
-    if (role === matches[0][0]) triangles.push(i, 0, 0)
+    if (selected.has(role)) triangles.push(i, 0, 0)
   })
   return triangles
 }
@@ -141,18 +159,44 @@ function applyEffect(api: Exports, packet: Packet, effect: Effect) {
     case 'faceDetail':
       op = 5
       tool = [
-        ...faceTriangles(packet, effect.anchors),
+        ...faceTriangles(packet, effect.anchors, effect.parts),
         effect.inset,
         effect.depth,
         0,
       ]
       break
+    case 'bevelEdges':
+      op = 7
+      tool = [...effect.anchors, effect.width, 0, 0]
+      break
+    case 'loopCut':
+      op = 8
+      tool = [...effect.anchors, effect.ratio, 0, 0]
+      break
+    case 'weld':
+      op = 9
+      tool = effect.anchors
+      break
+    case 'bridge': {
+      op = 10
+      tool = [
+        ...faceRolesFor(packet, effect.anchors, [
+          effect.firstSize,
+          effect.anchors.length / 3 - effect.firstSize,
+        ]),
+        0,
+      ]
+      break
+    }
     case 'edgeBevel':
       op = 6
       tool = [...effect.anchors, effect.width, 0, 0]
       break
   }
-  const count = 3 * n + tool.length
+  // Region operators need explicit patch IDs to traverse a flat edge loop
+  // without mistaking the render triangulation for editable edges.
+  const prefix = op >= 3 ? n : 0
+  const count = 3 * n + prefix + tool.length
   if (n > 16384 * 3 || count % 3) throw new InvalidGeometry()
   const start = api.reserve_stream(count / 3) >>> 0
   if (!start || start % 8 || start + count * 8 > api.memory.buffer.byteLength)
@@ -161,12 +205,16 @@ function applyEffect(api: Exports, packet: Packet, effect: Effect) {
   packet.indices.forEach((v, i) => {
     for (let k = 0; k < 3; k++) view[i * 3 + k] = packet.positions[3 * v + k]
   })
-  view.set(tool, n * 3)
+  if (prefix)
+    packet.triangleToFace.forEach((role, i) => {
+      view[n * 3 + i * 3] = role
+    })
+  view.set(tool, n * 3 + prefix)
   return api.modify(op, n) >>> 0
 }
 export function bindKernel(instance: WebAssembly.Instance) {
   const api = instance.exports as unknown as Exports
-  if (api.abi_version() !== 6) throw new Error('Unsupported modeling ABI')
+  if (api.abi_version() !== 7) throw new Error('Unsupported modeling ABI')
   return (size: Dimensions, shape: Shape = box): Packet => {
     if (!validSize(size)) throw new InvalidGeometry()
     const read = (ptr: number, modified: boolean): Packet => {

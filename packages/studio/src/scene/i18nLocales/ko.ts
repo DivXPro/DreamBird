@@ -114,6 +114,11 @@ export const camera = {
   'pg.modeling.raise': '깊이',
   'pg.modeling.faceDetail': '면 삽입 및 돌출',
   'pg.modeling.edgeWidth': '너비',
+  'pg.modeling.bevelEdges': '여러 모서리 깎기',
+  'pg.modeling.loopCut': '루프 컷',
+  'pg.modeling.cutPosition': '위치',
+  'pg.modeling.weld': '중점에 병합',
+  'pg.modeling.bridge': '면 연결',
   'pg.modeling.edgeBevel': '모서리 깎기',
   'pg.modeling.live': '도구 연결',
   'pg.modeling.liveHint':

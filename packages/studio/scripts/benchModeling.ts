@@ -71,7 +71,69 @@ const positions = Array.from(cutter.indices).flatMap((index) =>
   Array.from(cutter.positions.subarray(index * 3, index * 3 + 3)),
 )
 const front = [-0.5, 0, 0.5, 0.5, 0, 0.5, 0.5, 1, 0.5, -0.5, 1, 0.5]
+const bottom = front.slice(0, 6)
+const middle = appendEffect(box, {kind: 'loopCut', anchors: bottom, ratio: 0.5})
 const operations = {
+  bevelEdges: measure(initialSize, (i) =>
+    appendEffect(box, {
+      kind: 'bevelEdges',
+      anchors: [...bottom, ...front.slice(3, 9)],
+      width: 0.1 + i * 0.001,
+    }),
+  ),
+  loopCut: measure(initialSize, (i) =>
+    appendEffect(box, {
+      kind: 'loopCut',
+      anchors: bottom,
+      ratio: 0.25 + i * 0.005,
+    }),
+  ),
+  weld: measure(initialSize, () =>
+    appendEffect(box, {kind: 'weld', anchors: bottom}),
+  ),
+  // Measure the complete stack for derived patches, including upstream work.
+  regionExtrude: measure(initialSize, (i) =>
+    appendEffect(middle, {
+      kind: 'faceDetail',
+      parts: [4, 4],
+      inset: 0,
+      depth: 0.1 + i * 0.001,
+      anchors: [
+        -0.5, 0, 0.5, 0, 0, 0.5, 0, 1, 0.5, -0.5, 1, 0.5, 0, 0, 0.5, 0.5, 0,
+        0.5, 0.5, 1, 0.5, 0, 1, 0.5,
+      ],
+    }),
+  ),
+  bridge: measure(initialSize, (i) => {
+    const inset = 0.1 + i * 0.001
+    const face = (z: number, d: number) =>
+      [
+        -0.5 + d,
+        d,
+        z,
+        0.5 - d,
+        d,
+        z,
+        0.5 - d,
+        1 - d,
+        z,
+        -0.5 + d,
+        1 - d,
+        z,
+      ].map(Math.fround)
+    let shape: Shape = box
+    const anchors: number[] = []
+    for (const z of [0.5, -0.5]) {
+      shape = appendEffect(shape, {
+        kind: 'faceDetail',
+        anchors: face(z, 0),
+        inset,
+        depth: 0,
+      })
+      anchors.push(...face(z, inset))
+    }
+    return appendEffect(shape, {kind: 'bridge', anchors, firstSize: 4})
+  }),
   faceDetail: measure(initialSize, (i) =>
     appendEffect(box, {
       kind: 'faceDetail',

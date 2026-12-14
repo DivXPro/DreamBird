@@ -20,6 +20,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     mode: Mode
     anchors?: number[]
     count?: number
+    parts?: number[][]
     epoch: number
     role?: number
     pinned: boolean
@@ -35,6 +36,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
   }
   const items = new Map<string, Item>()
   let clear: (() => void) | undefined
+  let clearEdges: (() => void) | undefined
   const subscribers = new Set<() => void>()
   function set(next: typeof state) {
     state = next
@@ -42,6 +44,8 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
   }
   function stop() {
     items.clear()
+    clearEdges?.()
+    clearEdges = undefined
     clear?.()
     clear = undefined
     if (state) set(null)
@@ -113,6 +117,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
       mode,
       pinned: !!active,
       count: selected.length,
+      parts: selected.map((item) => item.anchors),
       anchors: active
         ? Array.from(vertices.values()).flat()
         : pin
@@ -183,6 +188,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
                 toneMapped: false,
               }),
             )
+    highlight.renderOrder = 1
     highlight.raycast = () => {}
     const remove = registerEditorOnly(highlight)
     mesh.add(highlight)
@@ -203,7 +209,47 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
       stop()
       if (active === mode) return
       const current = topologyOf(mesh.geometry)
-      if (current) set({mode, epoch: current.epoch, pinned: false})
+      if (!current) return
+      // Make flat loop cuts and insets visible in edit mode. Use only
+      // authored edges, never triangle diagonals or hidden back edges.
+      const attr = mesh.geometry.getAttribute('position')
+      const positions = new Float32Array(current.edgeEndpoints.length * 3)
+      current.edgeEndpoints.forEach((v, i) => {
+        positions[3 * i] = attr.getX(v)
+        positions[3 * i + 1] = attr.getY(v)
+        positions[3 * i + 2] = attr.getZ(v)
+      })
+      const lines = new LineSegments(
+        new BufferGeometry().setAttribute(
+          'position',
+          new Float32BufferAttribute(positions, 3),
+        ),
+        new LineBasicMaterial({
+          color: 0x203746,
+          transparent: true,
+          opacity: 0.82,
+          depthWrite: false,
+          toneMapped: false,
+        }),
+      )
+      lines.material.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <project_vertex>',
+          '#include <project_vertex>\ngl_Position.z -= 0.000002 * gl_Position.w;',
+        )
+      }
+      lines.raycast = () => {}
+      const remove = registerEditorOnly(lines)
+      mesh.add(lines)
+      clearEdges = () => {
+        mesh.remove(lines)
+        remove()
+        lines.geometry.dispose()
+        lines.material.dispose()
+        invalidate()
+      }
+      invalidate()
+      set({mode, epoch: current.epoch, pinned: false})
     },
     subscribe(listener: () => void) {
       subscribers.add(listener)

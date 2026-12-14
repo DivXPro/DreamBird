@@ -115,6 +115,11 @@ export const camera = {
   'pg.modeling.raise': 'Altura',
   'pg.modeling.faceDetail': 'Inserir / Extrudar',
   'pg.modeling.edgeWidth': 'Largura',
+  'pg.modeling.bevelEdges': 'Chanfrar arestas',
+  'pg.modeling.loopCut': 'Corte em anel',
+  'pg.modeling.cutPosition': 'Posição',
+  'pg.modeling.weld': 'Fundir no ponto médio',
+  'pg.modeling.bridge': 'Conectar faces',
   'pg.modeling.edgeBevel': 'Chanfrar aresta',
   'pg.modeling.live': 'Vincular ferramenta',
   'pg.modeling.liveHint':

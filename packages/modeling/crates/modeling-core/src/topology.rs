@@ -1,6 +1,7 @@
 //! Flat triangle streams at the ABI boundary. Weld UV/normal seams before
 //! building half-edges. All final checks run at render (f32) precision.
 mod features;
+mod regions;
 use crate::solid::Mesh;
 use golf_boolmesh::{prelude::*, Vec3};
 use std::collections::BTreeSet;
@@ -97,11 +98,23 @@ fn render(m: Manifold) -> Option<Mesh> {
 
 /// 0/1/2 = union, difference, intersection. 3 = translate selected welded
 /// vertices (last vector is the delta). 4 = bisect both halves of a crease.
+/// 5 = inset/extrude, 6 = bevel one edge. Each edit receives one face ID per input triangle.
+/// 7 = bevel edges, 8 = loop cut, 9 = weld, 10 = bridge.
 pub fn modify(a: &mut [V], b: &mut [V], op: u32) -> Option<Mesh> {
     let m = manifold(a)?;
+    if a.len() != 3 * m.nf {
+        return None;
+    }
+    let (labels, b) = b.split_at_mut_checked(if op >= 3 { m.nf } else { 0 })?;
+    let labels: Vec<_> = labels
+        .iter()
+        .map(|v| regions::id(v[0]))
+        .collect::<Option<_>>()?;
+    let mut groups = Vec::new();
     let mut result = match op {
-        5 => return features::face(&m, b),
-        6 => return features::chamfer(&m, b),
+        7..=10 => return regions::modify(&m, &labels, b, op),
+        5 => return features::face(&m, &labels, b),
+        6 => return features::chamfer(&m, &labels, b),
         0..=2 => {
             let tool = manifold(b)?;
             let kind = [OpType::Add, OpType::Subtract, OpType::Intersect]
@@ -141,15 +154,18 @@ pub fn modify(a: &mut [V], b: &mut [V], op: u32) -> Option<Mesh> {
             if !missing.is_empty() {
                 return None;
             }
+            groups = labels;
             moved
         }
         4 if b.len() == 2 => {
             let mid = ((point(b[0]) + point(b[1])) * 0.5).to_array();
             let mut split = Vec::new();
-            for t in a.as_chunks::<3>().0.iter() {
+            for (t, group) in a.as_chunks::<3>().0.iter().zip(labels) {
+                groups.push(group);
                 if let Some(i) = (0..3).find(|&j| b.contains(&t[j]) && b.contains(&t[(j + 1) % 3]))
                 {
                     let c = t[(i + 2) % 3];
+                    groups.push(group);
                     split.extend([t[i], mid, c, mid, t[(i + 1) % 3], c]);
                 } else {
                     split.extend_from_slice(t);
@@ -162,7 +178,11 @@ pub fn modify(a: &mut [V], b: &mut [V], op: u32) -> Option<Mesh> {
         }
         _ => return None,
     };
-    render(manifold(&mut result)?)
+    if op < 3 {
+        render(manifold(&mut result)?)
+    } else {
+        features::render_groups(&mut result, &groups)
+    }
 }
 
 #[cfg(test)]
@@ -208,31 +228,55 @@ mod tests {
         assert!(modify(&mut cube(0.), &mut cube(1.), 0).is_some());
         assert!(modify(&mut cube(0.), &mut cube(2.)[..33], 0).is_none());
     }
+    fn edit(tool: &[V], op: u32) -> Option<Mesh> {
+        let mesh = crate::extrude_rectangle(1., 1., 1.).unwrap();
+        let mut input: Vec<_> = mesh
+            .triangle_to_face
+            .iter()
+            .map(|&r| [r as f64, 0., 0.])
+            .collect();
+        input.extend_from_slice(tool);
+        modify(&mut cube(0.), &mut input, op)
+    }
+
+    #[test]
+    fn regions_follow_real_edges() {
+        let a = [-0.5, 0., 0.5];
+        let b = [0.5, 0., 0.5];
+        let c = [0.5, 1., 0.5];
+        assert_eq!(edit(&[a, b, [0.25, 0., 0.]], 8).unwrap().edges.len(), 20);
+        assert!(edit(&[a, b, [1., 0., 0.]], 8).is_none());
+        assert_eq!(edit(&[a, b], 9).unwrap().indices.len(), 10);
+        assert!(edit(&[a, c], 9).is_none());
+        assert!(edit(&[a, b, b, c, [0.1, 0., 0.]], 7).is_some());
+        assert!(edit(&[[0., 1., 0.]], 10).is_none());
+    }
+
     #[test]
     fn welded_edits() {
-        let mut anchors = [[-0.5, 0., 0.5], [0.5, 0., 0.5]];
-        let r = modify(&mut cube(0.), &mut anchors, 4).unwrap();
+        let anchors = [[-0.5, 0., 0.5], [0.5, 0., 0.5]];
+        let r = edit(&anchors, 4).unwrap();
         assert_eq!(r.faces.len(), 14);
         assert_eq!(r.edges.len(), 13);
-        assert!(modify(&mut cube(0.), &mut [anchors[0], [0., 0.1, 0.]], 3).is_some());
-        assert!(modify(&mut cube(0.), &mut [anchors[0], [1., 0., 0.]], 3).is_none());
+        assert!(edit(&[anchors[0], [0., 0.1, 0.]], 3).is_some());
+        assert!(edit(&[anchors[0], [1., 0., 0.]], 3).is_none());
     }
 
     #[test]
     fn inset_extrude_and_chamfer() {
         let mut front = [[0., 0., 0.], [1., 0., 0.], [0.1, 0., 0.]];
-        let inset = modify(&mut cube(0.), &mut front, 5).unwrap();
+        let inset = edit(&front, 5).unwrap();
         assert_eq!(inset.edges.len(), 16);
         assert_eq!(inset.faces.iter().collect::<BTreeSet<_>>().len(), 7);
         front[2] = [0.1, 0.3, 0.];
-        let raised = modify(&mut cube(0.), &mut front, 5).unwrap();
+        let raised = edit(&front, 5).unwrap();
         assert!(raised.positions.iter().any(|v| v[2] == 0.8));
         front[2] = [0.51, 0., 0.];
-        assert!(modify(&mut cube(0.), &mut front, 5).is_none());
+        assert!(edit(&front, 5).is_none());
         let mut edge = [[-0.5, 0., 0.5], [0.5, 0., 0.5], [0.1, 0., 0.]];
-        let clipped = modify(&mut cube(0.), &mut edge, 6).unwrap();
+        let clipped = edit(&edge, 6).unwrap();
         assert!(clipped.positions.iter().all(|p| p[2] - p[1] <= 0.40001));
         edge[2][0] = 1.;
-        assert!(modify(&mut cube(0.), &mut edge, 6).is_none());
+        assert!(edit(&edge, 6).is_none());
     }
 }
