@@ -173,7 +173,9 @@ async function settleJob(
   runtime: ReturnType<typeof setup>['runtime'],
   jobId: string,
 ): Promise<JobSnapshot> {
-  for (let i = 0; i < 50; i++) {
+  // GLB encoding can outlast 50 timer turns on a busy CI runner.
+  const deadline = Date.now() + 3000
+  while (Date.now() < deadline) {
     const snapshot = runtime.jobs.get(jobId)
     if (['succeeded', 'failed', 'cancelled'].includes(snapshot.state)) {
       return snapshot

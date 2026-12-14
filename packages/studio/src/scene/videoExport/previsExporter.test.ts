@@ -35,8 +35,6 @@ const tick = jest.fn()
 
 jest.doMock('@dreamerbird/core', () => ({
   val: (value: unknown) => value,
-}))
-jest.doMock('@dreamerbird/core/coreTicker', () => ({
   getCoreTicker: () => ({tick}),
 }))
 jest.doMock('./sceneCapture', () => ({

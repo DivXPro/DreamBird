@@ -55,8 +55,6 @@ jest.mock('@dreamerbird/core', () => ({
       trackChange = undefined
     }
   },
-}))
-jest.mock('@dreamerbird/core', () => ({
   privateAPI: () => mockInternal,
 }))
 jest.mock('@dreamerbird/studio/runtime', () => ({
