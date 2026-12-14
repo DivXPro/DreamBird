@@ -906,16 +906,22 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
       seed: Seed,
       canCommit: () => boolean,
       includeDemoModel: boolean,
+      origin?: Vec3,
     ) {
       // The built-in demo occupies the origin but has no PlacementEntry.
-      const position = findFreeSpot(
-        [
-          ...(includeDemoModel ? [{x: 0, y: 0, z: 0}] : []),
-          ...readPlacementPositions(sheet),
-          ...Array.from(pendingRef.current.values(), (entry) => entry.position),
-        ],
-        includeDemoModel ? {x: -2, y: 0, z: 0} : undefined,
-      )
+      const position =
+        origin ??
+        findFreeSpot(
+          [
+            ...(includeDemoModel ? [{x: 0, y: 0, z: 0}] : []),
+            ...readPlacementPositions(sheet),
+            ...Array.from(
+              pendingRef.current.values(),
+              (entry) => entry.position,
+            ),
+          ],
+          includeDemoModel ? {x: -2, y: 0, z: 0} : undefined,
+        )
       return enqueuePlacement(
         translate(
           seed.shape.kind === 'profile'

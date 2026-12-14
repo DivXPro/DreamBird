@@ -6,6 +6,7 @@ import {
   type Dimensions,
   type Shape,
 } from './document'
+export const profileSideStart = 512
 export const faceRoles = [
   'front',
   'back',
@@ -32,15 +33,8 @@ type Exports = {
   packet_bytes(): number
   crossing_edges(): number
   evaluate_box(w: number, h: number, d: number): number
-  evaluate_opening(
-    w: number,
-    h: number,
-    d: number,
-    width: number,
-    height: number,
-    x: number,
-    sill: number,
-  ): number
+  reserve_openings(n: number): number
+  evaluate_wall(w: number, h: number, d: number): number
   reserve_points(n: number): number
   evaluate_profile(height: number): number
   release(): void
@@ -68,24 +62,26 @@ function solve(
     })
     return api.evaluate_profile(h)
   }
-  const cut = shape.opening
-  if (cut && !fits({width: w, height: h, depth: d}, cut))
-    throw new InvalidGeometry()
-  return cut?.enabled
-    ? api.evaluate_opening(
-        w,
-        h,
-        d,
-        cut.width,
-        cut.height,
-        cut.centerX,
-        cut.bottom,
-      )
-    : api.evaluate_box(w, h, d)
+  const cuts = shape.openings ?? []
+  if (!fits({width: w, height: h, depth: d}, cuts)) throw new InvalidGeometry()
+  const enabled = cuts.filter((c) => c.enabled)
+  if (!enabled.length) return api.evaluate_box(w, h, d)
+  const ptr = api.reserve_openings(enabled.length) >>> 0
+  if (
+    !ptr ||
+    ptr % 8 ||
+    ptr + 32 * enabled.length > api.memory.buffer.byteLength
+  )
+    throw new Error('Invalid opening input slot')
+  const view = new Float64Array(api.memory.buffer, ptr, enabled.length * 4)
+  enabled.forEach((c, i) =>
+    view.set([c.width, c.height, c.centerX, c.bottom], i * 4),
+  )
+  return api.evaluate_wall(w, h, d)
 }
 export function bindKernel(instance: WebAssembly.Instance) {
   const api = instance.exports as unknown as Exports
-  if (api.abi_version() !== 2) throw new Error('Unsupported modeling ABI')
+  if (api.abi_version() !== 3) throw new Error('Unsupported modeling ABI')
   return (size: Dimensions, shape: Shape = box): Packet => {
     if (!validSize(size)) throw new InvalidGeometry()
     try {
@@ -126,6 +122,10 @@ export function bindKernel(instance: WebAssembly.Instance) {
         triangleToFace: new Uint32Array(data, 32 * v + 12 * t, t),
         edgeEndpoints: new Uint32Array(data, 32 * v + 16 * t, 2 * e),
       }
+      const end =
+        shape.kind === 'box'
+          ? 6 + 4 * (shape.openings ?? []).filter((c) => c.enabled).length
+          : 6
       if (
         !packet.positions.every(Number.isFinite) ||
         !packet.normals.every(Number.isFinite) ||
@@ -134,11 +134,11 @@ export function bindKernel(instance: WebAssembly.Instance) {
         packet.edgeEndpoints.some((i) => i >= v) ||
         packet.triangleToFace.some(
           (i) =>
-            i >= faceRoles.length &&
+            i >= end &&
             !(
               shape.kind === 'profile' &&
-              i >= 16 &&
-              i < 16 + shape.points.length
+              i >= profileSideStart &&
+              i < profileSideStart + shape.points.length
             ),
         )
       )

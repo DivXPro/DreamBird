@@ -102,6 +102,7 @@ import {ModelingRuntime} from './modeling/runtime'
 import {ModelingContext} from './modeling/placement'
 import {box, initialSize, type Solid} from './modeling/document'
 import {Sketch} from './modeling/Sketch'
+import type {PlacementOrigin} from './modeling/ground'
 import {TopToolbar} from './TopToolbar'
 import {MangaViewportFrame} from './MangaViewportFrame'
 import {mangaViewportDefaults} from './mangaViewport'
@@ -1211,16 +1212,17 @@ export function StudioViewport({
   )
   const [boxBusy, setBoxBusy] = useState(false)
   useEffect(() => () => solids.dispose(), [solids])
+  const modelingCanvas = useRef<HTMLCanvasElement>(null)
   const [sketch, setSketch] = useState(false)
   useEffect(() => userEditing.onCancel(() => setSketch(false)), [userEditing])
-  async function createSolid({shape, size}: Solid) {
+  async function createSolid({shape, size}: Solid, origin?: PlacementOrigin) {
     if (!userCanEdit() || boxBusy) return false
     const canCommit = userEditing.guard()
     setBoxBusy(true)
     try {
       const mesh = await solids.evaluate(solids, size, false, shape)
       if (!mesh || !canCommit()) return false
-      await placeSolid({shape, size, mesh}, canCommit, includeDemoModel)
+      await placeSolid({shape, size, mesh}, canCommit, includeDemoModel, origin)
         .persisted
       return true
     } finally {
@@ -2267,7 +2269,12 @@ export function StudioViewport({
           <>
             <HostFlowsWiring flows={flows} onFlows={onFlows} />
             {sketch && !readOnly && (
-              <Sketch submit={createSolid} close={() => setSketch(false)} />
+              <Sketch
+                camera={directorCamera}
+                canvas={modelingCanvas.current}
+                submit={createSolid}
+                close={() => setSketch(false)}
+              />
             )}
             <TopToolbar
               readOnly={readOnly}
@@ -2631,6 +2638,7 @@ export function StudioViewport({
           </>
         )}
         <Canvas
+          ref={modelingCanvas}
           dpr={captureOnly ? 1 : [1.5, 2]}
           linear
           shadows="percentage"
@@ -2657,6 +2665,7 @@ export function StudioViewport({
                   !readOnly &&
                   !placing &&
                   !drawing &&
+                  !sketch &&
                   !poseSessionKey &&
                   !shotView &&
                   editingPath === null
@@ -2669,7 +2678,7 @@ export function StudioViewport({
               <MainOrbitControls
                 camera={directorCamera}
                 target={director.target}
-                enabled={!shotView && !drawing}
+                enabled={!shotView && !drawing && !sketch}
               />
             )}
             {!captureOnly && !shotView && isManga && (

@@ -113,6 +113,12 @@ export const camera = {
   'pg.props.sensorHeight': 'Sensorhöhe',
   'pg.props.pathManual': 'Keiner',
   'pg.props.animation': 'Animation',
+  'pg.modeling.up': 'Öffnung nach oben verschieben',
+  'pg.modeling.down': 'Öffnung nach unten verschieben',
+  'pg.modeling.spacing':
+    'Zwischen Öffnungen muss mindestens 1 mm Abstand bleiben.',
+  'pg.modeling.viewport': 'Im Ansichtsfenster zeichnen',
+  'pg.modeling.top': 'Draufsicht',
   'pg.modeling.draw': 'Grundfläche zeichnen',
   'pg.modeling.rectangle': 'Rechteck',
   'pg.modeling.profile': 'Polygon',

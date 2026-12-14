@@ -200,79 +200,136 @@ pub fn extrude_profile(points: &[Point], height: f64) -> Result<Mesh, ProfileErr
         } else {
             (j + 1) % n
         };
-        prism.side(p[a], p[b], 16 + i as u32, cross(p[prev], p[a], p[b]) != 0.);
+        prism.side(p[a], p[b], 512 + i as u32, cross(p[prev], p[a], p[b]) != 0.);
     }
     Ok(prism.mesh)
 }
 
-/// One rectangular through-cut on the XY plane. Split both caps at the same
-/// coordinates, emit only exposed sides. A sill of zero opens the lower ring.
-pub fn opening([w, h, d]: [f64; 3], [width, height, cx, sill]: [f64; 4]) -> Option<Mesh> {
-    if ![w, h, d, width, height]
-        .iter()
-        .all(|v| (GAP..=10000.).contains(v))
-        || !cx.is_finite()
-        || !sill.is_finite()
+pub const MAX_OPENINGS: usize = 64;
+pub type Cut = [f64; 4];
+
+/// Subtract disjoint through-openings in the XY plane.
+pub fn wall([w, h, d]: [f64; 3], cuts: &[Cut]) -> Option<Mesh> {
+    if !(1..=MAX_OPENINGS).contains(&cuts.len())
+        || ![w, h, d].iter().all(|v| (GAP..=10000.).contains(v))
     {
         return None;
     }
-    let (l, r, t) = (cx - width / 2., cx + width / 2., sill + height);
-    if l < -w / 2. + GAP || r > w / 2. - GAP || t > h - GAP || (sill != 0. && sill < GAP) {
-        return None;
+    let mut bounds: Vec<[f64; 4]> = Vec::new();
+    for &[width, height, cx, bottom] in cuts {
+        if ![width, height].iter().all(|v| (GAP..=10000.).contains(v))
+            || !cx.is_finite()
+            || !bottom.is_finite()
+        {
+            return None;
+        }
+        let (l, r, t) = (cx - width / 2., cx + width / 2., bottom + height);
+        if l < -w / 2. + GAP || r > w / 2. - GAP || t > h - GAP || (bottom != 0. && bottom < GAP) {
+            return None;
+        }
+        if bounds
+            .iter()
+            .any(|&[a, b, c, e]| r + GAP > a && b + GAP > l && t + GAP > c && e + GAP > bottom)
+        {
+            return None;
+        }
+        bounds.push([l, r, bottom, t]);
     }
-    let xs = [-w / 2., l, r, w / 2.];
-    let ys = if sill == 0. {
-        vec![0., t, h]
-    } else {
-        vec![0., sill, t, h]
-    };
-    if xs
-        .windows(2)
-        .chain(ys.windows(2))
-        .any(|s| s[0] as f32 >= s[1] as f32)
-    {
-        return None;
+    // Distinct, unrelated boundaries may round to the same GPU coordinate.
+    let round = |v: f64| v as f32 as f64;
+    let mut xs = vec![round(-w / 2.), round(w / 2.)];
+    let h = round(h);
+    for bound in &mut bounds {
+        *bound = bound.map(round);
+        let [l, r, b, t] = *bound;
+        if l <= xs[0] || r >= xs[1] || l >= r || b >= t || t >= h {
+            return None;
+        }
+        xs.extend([l, r]);
     }
+    xs.sort_unstable_by(f64::total_cmp);
+    xs.dedup();
     let mut solid = Prism {
         plane: Plane::Wall,
         low: -d / 2.,
         high: d / 2.,
         mesh: Mesh::default(),
     };
-    for (i, x) in xs.windows(2).enumerate() {
-        for y in ys.windows(2) {
-            if i == 1 && y[0] == sill {
-                continue;
-            }
-            let [a, b, c, e] = [[x[0], y[0]], [x[1], y[0]], [x[1], y[1]], [x[0], y[1]]];
-            solid.caps(&[a, b, c, e], &[[0, 1, 2], [0, 2, 3]]);
-            if y[0] == 0. {
-                solid.side(a, b, 5, i == 0 || (i == 2 && sill == 0.))
-            }
-            if y[1] == h {
-                solid.side(c, e, 4, i == 2)
-            }
-            if i == 0 {
-                solid.side(e, a, 3, y[1] == h)
-            }
-            if i == 2 {
-                solid.side(b, c, 2, y[0] == 0.)
-            }
-            if i == 0 && y[0] == sill {
-                solid.side(b, c, 6, true)
-            }
-            if i == 2 && y[0] == sill {
-                solid.side(e, a, 7, true)
-            }
-            if i == 1 && y[0] == t {
-                solid.side(a, b, 8, true)
-            }
-            if i == 1 && y[1] == sill {
-                solid.side(c, e, 9, true)
-            }
+    let xmin = xs[0];
+    let xmax = xs[xs.len() - 1];
+    solid.side([xmin, h], [xmin, 0.], 3, true);
+    solid.side([xmax, 0.], [xmax, h], 2, true);
+    for (i, &[l, r, b, t]) in bounds.iter().enumerate() {
+        let role = 6 + 4 * i as u32;
+        solid.side([l, b], [l, t], role, true);
+        solid.side([r, t], [r, b], role + 1, true);
+    }
+    // Each strip crosses a fixed set of openings. Only split horizontal
+    // boundaries at strip endpoints. Vertical jambs remain a single quad.
+    for pair in xs.windows(2) {
+        let (x0, x1) = (pair[0], pair[1]);
+        let mut active: Vec<_> = bounds
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|(_, [l, r, _, _])| x0 >= *l && x1 <= *r)
+            .collect();
+        active.sort_unstable_by(|a, b| a.1[2].total_cmp(&b.1[2]));
+        if active.first().is_none_or(|(_, c)| c[2] > 0.) {
+            let jamb = bounds.iter().any(|&[_, r, b, _]| b == 0. && r == x0);
+            solid.side([x0, 0.], [x1, 0.], 5, x0 == xmin || jamb);
         }
+        solid.side([x1, h], [x0, h], 4, x1 == xmax);
+        let mut base = 0.;
+        for (i, [l, r, b, t]) in active {
+            if b > base {
+                wall_caps(&mut solid, [x0, x1, base, b], &bounds);
+            }
+            let role = 6 + 4 * i as u32;
+            solid.side([x0, t], [x1, t], role + 2, x0 == l);
+            if b > 0. {
+                solid.side([x1, b], [x0, b], role + 3, x1 == r);
+            }
+            base = t;
+        }
+        wall_caps(&mut solid, [x0, x1, base, h], &bounds);
     }
     Some(solid.mesh)
+}
+
+// Split a vertical seam only at corners touching that seam. Walk both
+// chains bottom-up to avoid T-junctions and zero-area triangles without
+// propagating every sill and lintel across the entire wall.
+fn wall_caps(solid: &mut Prism, [x0, x1, b, t]: [f64; 4], bounds: &[[f64; 4]]) {
+    let mut p = Vec::new();
+    for x in [x0, x1] {
+        p.push([x, b]);
+        for &[l, r, low, high] in bounds {
+            if l == x || r == x {
+                for y in [low, high] {
+                    if y > b && y < t {
+                        p.push([x, y]);
+                    }
+                }
+            }
+        }
+        p.push([x, t]);
+    }
+    let mid = p.partition_point(|v| v[0] == x0);
+    p[..mid].sort_unstable_by(|a, b| a[1].total_cmp(&b[1]));
+    p[mid..].sort_unstable_by(|a, b| a[1].total_cmp(&b[1]));
+    let (mut left, mut right) = (0, mid);
+    let mut tris = Vec::with_capacity(p.len() - 2);
+    while left + 1 < mid || right + 1 < p.len() {
+        if right + 1 == p.len() || (left + 1 < mid && p[left + 1][1] <= p[right + 1][1]) {
+            tris.push([left, right, left + 1]);
+            left += 1;
+        } else {
+            tris.push([left, right, right + 1]);
+            right += 1;
+        }
+    }
+    solid.caps(&p, &tris);
 }
 
 #[cfg(test)]
@@ -312,9 +369,29 @@ mod tests {
             [1., 2., 0., 1.],
             [1., 1., 0., -0.1],
         ] {
-            assert!(opening([4., 3., 0.25], cut).is_none())
+            assert!(wall([4., 3., 0.25], &[cut]).is_none())
         }
         assert!(extrude_profile(&vec![[0., 0.]; LIMIT + 1], 1.).is_err())
+    }
+    #[test]
+    fn multiple_openings() {
+        let size = [6., 3., 0.2];
+        let door = [1., 2., 0., 0.];
+        for other in [
+            door,
+            [1., 1., 1., 0.2],
+            [1., 1., 1.0005, 0.2],
+            [1., 0.2, 0., 2.],
+        ] {
+            assert!(wall(size, &[door, other]).is_none());
+        }
+        let m = wall(size, &[door, [1., 1., -1.5, 0.6], [1., 0.5, 0., 2.25]]).unwrap();
+        assert!(m.faces.contains(&17));
+        assert!(wall(size, &[door; MAX_OPENINGS + 1]).is_none());
+        let row: Vec<_> = (0..MAX_OPENINGS)
+            .map(|i| [0.1, 0.5, i as f64 * 0.15 - 4.8, 0.])
+            .collect();
+        assert!(wall([12., 3., 0.25], &row).is_some());
     }
     #[test]
     fn full_budget() {

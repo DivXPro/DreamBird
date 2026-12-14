@@ -5,7 +5,7 @@ import {join} from 'node:path'
 import type {Mesh} from 'three'
 import {BoxGeometry, Triangle, Vector3, Raycaster} from 'three'
 import {bindKernel, faceRoles} from './kernel'
-import {boxDocument, initialSize, decode, validSize} from './document'
+import {boxDocument, initialSize, decode, encode, validSize} from './document'
 import {bindMesh, createSolidGroup, faceAt, topologyOf} from './mesh'
 
 const moduleBytes = readFileSync(join(__dirname, 'kernel.wasm'))
@@ -147,7 +147,16 @@ test('door and window are watertight and pass rays only inside the cut', () => {
       mesh,
       evaluate(size, {
         kind: 'box',
-        opening: {width, height: 2.25, centerX: 0, bottom: 0, enabled: true},
+        openings: [
+          {
+            id: 'opening01',
+            width,
+            height: 2.25,
+            centerX: 0,
+            bottom: 0,
+            enabled: true,
+          },
+        ],
       }),
     )
     const {area, volume} = measure(mesh)
@@ -161,7 +170,16 @@ test('door and window are watertight and pass rays only inside the cut', () => {
     mesh,
     evaluate(size, {
       kind: 'box',
-      opening: {width: 1, height: 1, centerX: 1, bottom: 1, enabled: true},
+      openings: [
+        {
+          id: 'opening01',
+          width: 1,
+          height: 1,
+          centerX: 1,
+          bottom: 1,
+          enabled: true,
+        },
+      ],
     }),
   )
   expect(measure(mesh).volume).toBeCloseTo(2.75, 6)
@@ -205,7 +223,16 @@ test('picking a wall patch highlights only the whole front and expires on a rebu
   const size = {width: 4, height: 3, depth: 0.25}
   const wall = evaluate(size, {
     kind: 'box',
-    opening: {width: 1, height: 2, centerX: 0, bottom: 0, enabled: true},
+    openings: [
+      {
+        id: 'opening01',
+        width: 1,
+        height: 2,
+        centerX: 0,
+        bottom: 0,
+        enabled: true,
+      },
+    ],
   })
   bindMesh(mesh, wall)
   const pick = faceSelection(mesh, jest.fn())
@@ -227,4 +254,110 @@ test('picking a wall patch highlights only the whole front and expires on a rebu
   expect(pick.read()).toBeNull()
   expect(mesh.children).toHaveLength(0)
   expect(isEditorOnly(overlay)).toBe(false)
+})
+
+test('stacked and adjacent openings are watertight, keep their IDs and reject conflicts', () => {
+  const size = {width: 6, height: 3, depth: 0.25}
+  const evaluate = bindKernel(createKernel())
+  const mesh = createSolidGroup().children[0] as Mesh
+  const door = {
+    id: 'opening01',
+    enabled: true,
+    width: 1,
+    height: 2,
+    centerX: 0,
+    bottom: 0,
+  }
+  const side = {...door, id: 'opening02', height: 1, centerX: 1.5, bottom: 0.75}
+  const over = {...side, id: 'opening03', bottom: 2.25, height: 0.5, centerX: 0}
+  const single = encode({kind: 'box', openings: [door]})
+  expect(encode(decode(single)!)).toEqual(single)
+  expect(
+    decode(encode({kind: 'box', openings: [door, {...side, id: door.id}]})),
+  ).toBeUndefined()
+  const hit = (x: number, y: number) =>
+    new Raycaster(new Vector3(x, y, 2), new Vector3(0, 0, -1)).intersectObject(
+      mesh,
+    ).length > 0
+  for (const openings of [
+    [door, side, over],
+    [over, door, side],
+  ]) {
+    const shape = decode(encode({kind: 'box', openings}))!
+    expect(shape).toEqual({kind: 'box', openings})
+    bindMesh(mesh, evaluate(size, shape))
+    expect(measure(mesh).volume).toBeCloseTo((18 - 3.5) * 0.25, 6)
+    expect(hit(0, 1)).toBe(false)
+    expect(hit(0, 2.125)).toBe(true)
+    expect(hit(0, 2.5)).toBe(false)
+    expect(hit(1.5, 1)).toBe(false)
+    expect(hit(1.5, 2)).toBe(true)
+  }
+  const overlapping = {...side, centerX: 0.95}
+  expect(() =>
+    evaluate(size, {kind: 'box', openings: [door, overlapping]}),
+  ).toThrow()
+  bindMesh(
+    mesh,
+    evaluate(size, {
+      kind: 'box',
+      openings: [door, {...overlapping, enabled: false}, over],
+    }),
+  )
+  expect(measure(mesh).volume).toBeCloseTo((18 - 2.5) * 0.25, 6)
+})
+
+test('64 staggered windows keep a closed shell without a wall-wide grid for every sill', () => {
+  const evaluate = bindKernel(createKernel())
+  const openings = Array.from({length: 64}, (_, i) => ({
+    id: 'opening' + String(i + 1).padStart(2, '0'),
+    enabled: true,
+    width: 1,
+    height: 1.4,
+    centerX: (i - 31.5) * 1.25,
+    bottom: 0.2 + i * 0.01,
+  }))
+  const size = {width: 81, height: 3, depth: 0.25}
+  const mesh = createSolidGroup().children[0] as Mesh
+  const packet = evaluate(size, {kind: 'box', openings})
+  expect(packet.triangleToFace.length).toBeLessThan(2500)
+  bindMesh(mesh, packet)
+  expect(measure(mesh).volume).toBeCloseTo((81 * 3 - 64 * 1.4) * 0.25, 5)
+  expect(() =>
+    evaluate(size, {
+      kind: 'box',
+      openings: [
+        ...openings,
+        {...openings[0], id: 'opening65', enabled: false},
+      ],
+    }),
+  ).toThrow()
+})
+
+test('partial horizontal overlaps at different elevations preserve each jamb and sill', () => {
+  const openings = [
+    [2, 1, 0, 0],
+    [1, 0.75, 0.5, 1.3],
+    [1.25, 0.5, -1, 1.75],
+    [1.5, 0.25, 0, 2.5],
+  ].map(([width, height, centerX, bottom], i) => ({
+    id: 'opening0' + i,
+    width,
+    height,
+    centerX,
+    bottom,
+    enabled: true,
+  }))
+  const mesh = createSolidGroup().children[0] as Mesh
+  bindMesh(
+    mesh,
+    bindKernel(createKernel())(
+      {width: 4, height: 3, depth: 0.25},
+      {kind: 'box', openings},
+    ),
+  )
+  expect(measure(mesh).volume).toBeCloseTo(
+    (12 - 2 - 0.75 - 0.625 - 0.375) * 0.25,
+    6,
+  )
 })

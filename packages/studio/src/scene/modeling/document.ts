@@ -3,6 +3,7 @@ export type Dimensions = Record<(typeof dimensions)[number], number>
 export const initialSize: Dimensions = {width: 1, height: 1, depth: 1}
 export type Point = {id: string; x: number; z: number}
 export type Opening = {
+  id: string
   width: number
   height: number
   centerX: number
@@ -10,7 +11,7 @@ export type Opening = {
   enabled: boolean
 }
 export type Shape =
-  | {kind: 'box'; opening?: Opening}
+  | {kind: 'box'; openings?: Opening[]}
   | {kind: 'profile'; points: Point[]}
 export const box: Shape = {kind: 'box'}
 const common = {
@@ -38,21 +39,18 @@ export function encode(shape: Shape) {
           height: {bind: 'height'},
           points: shape.points.map(({id, x, z}) => ({id, x, z})),
         }
-  const cut = shape.kind === 'box' ? shape.opening : undefined
-  const modifiers = cut
-    ? [
-        {
-          id: 'opening01',
-          kind: 'rectOpening',
-          enabled: cut.enabled,
-          face: {owner: 'box', role: 'front', cardinality: 'one'},
-          centerX: cut.centerX,
-          bottom: cut.bottom,
-          width: cut.width,
-          height: cut.height,
-        },
-      ]
-    : []
+  const modifiers = (shape.kind === 'box' ? shape.openings ?? [] : []).map(
+    (cut) => ({
+      id: cut.id,
+      kind: 'rectOpening',
+      enabled: cut.enabled,
+      face: {owner: 'box', role: 'front', cardinality: 'one'},
+      centerX: cut.centerX,
+      bottom: cut.bottom,
+      width: cut.width,
+      height: cut.height,
+    }),
+  )
   return JSON.stringify({...common, base, modifiers, slots})
 }
 export const boxDocument = encode(box)
@@ -63,6 +61,8 @@ export function validSize(size: Dimensions) {
 }
 export function validOpening(cut: Opening) {
   return (
+    typeof cut.id === 'string' &&
+    /^opening[0-9]{2,12}$/.test(cut.id) &&
     typeof cut.enabled === 'boolean' &&
     validLength(cut.width) &&
     validLength(cut.height) &&
@@ -71,13 +71,70 @@ export function validOpening(cut: Opening) {
     (cut.bottom === 0 || validLength(cut.bottom))
   )
 }
-export function fits(size: Dimensions, cut: Opening) {
-  return (
-    validOpening(cut) &&
-    (!cut.enabled ||
-      (Math.abs(cut.centerX) + cut.width / 2 <= size.width / 2 - 0.001 &&
-        cut.bottom + cut.height <= size.height - 0.001))
-  )
+export const maxOpenings = 64
+export function fits(size: Dimensions, cuts: Opening[]) {
+  if (cuts.length > maxOpenings) return false
+  return cuts.every((cut, i) => {
+    if (!validOpening(cut)) return false
+    if (!cut.enabled) return true
+    const left = cut.centerX - cut.width / 2,
+      right = cut.centerX + cut.width / 2
+    if (
+      left < -size.width / 2 + 0.001 ||
+      right > size.width / 2 - 0.001 ||
+      cut.bottom + cut.height > size.height - 0.001
+    )
+      return false
+    return cuts
+      .slice(0, i)
+      .every(
+        (other) =>
+          !other.enabled ||
+          right + 0.001 <= other.centerX - other.width / 2 ||
+          other.centerX + other.width / 2 + 0.001 <= left ||
+          cut.bottom + cut.height + 0.001 <= other.bottom ||
+          other.bottom + other.height + 0.001 <= cut.bottom,
+      )
+  })
+}
+
+export function addOpening(
+  size: Dimensions,
+  cuts: Opening[],
+  window: boolean,
+  pickedX?: number,
+) {
+  let n = 1
+  while (cuts.some((c) => c.id === 'opening' + String(n).padStart(2, '0'))) n++
+  const cut: Opening = {
+    id: 'opening' + String(n).padStart(2, '0'),
+    enabled: true,
+    width: Math.min(1, size.width * 0.6),
+    height: Math.min(window ? 1.2 : 2.25, size.height * (window ? 0.4 : 0.75)),
+    centerX: 0,
+    bottom: window ? Math.min(0.9, size.height * 0.3) : 0,
+  }
+  // Keep a picked point on its wall. Without a pick, try the centre and
+  // then the space on either side of each existing opening.
+  const limit = Math.max(0, (size.width - cut.width) / 2 - 0.01)
+  const centers =
+    pickedX !== undefined
+      ? [Math.max(-limit, Math.min(limit, Math.round(pickedX * 100) / 100))]
+      : [
+          0,
+          ...cuts.flatMap((c) => {
+            const step = (c.width + cut.width) / 2
+            return [0.1, 0.002].flatMap((gap) => [
+              c.centerX + step + gap,
+              c.centerX - step - gap,
+            ])
+          }),
+        ]
+  for (const centerX of centers) {
+    cut.centerX = centerX
+    if (fits(size, [...cuts, cut])) break
+  }
+  return cut
 }
 function matches(value: unknown, shape: unknown): boolean {
   if (!shape || typeof shape !== 'object') return value === shape
@@ -122,13 +179,24 @@ export function decode(document: string): Shape | undefined {
       if (!validPoints(data.base.points)) return
       shape = {kind: 'profile', points: data.base.points}
     } else {
-      const cut = data.modifiers[0]
-      if (cut) {
-        const {enabled, width, height, centerX, bottom} = cut
-        const opening = {enabled, width, height, centerX, bottom}
-        if (!validOpening(opening)) return
-        shape = {kind: 'box', opening}
-      } else shape = box
+      if (!Array.isArray(data.modifiers) || data.modifiers.length > maxOpenings)
+        return
+      const openings: Opening[] = data.modifiers.map(
+        ({id, enabled, width, height, centerX, bottom}: Opening) => ({
+          id,
+          enabled,
+          width,
+          height,
+          centerX,
+          bottom,
+        }),
+      )
+      if (
+        !openings.every(validOpening) ||
+        new Set(openings.map((c) => c.id)).size !== openings.length
+      )
+        return
+      shape = openings.length ? {kind: 'box', openings} : box
     }
     if (matches(data, JSON.parse(encode(shape)))) return shape
   } catch {

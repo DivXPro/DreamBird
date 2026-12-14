@@ -9,17 +9,28 @@ import {
   type Point,
   type Solid,
 } from './document'
+import type {PerspectiveCamera} from 'three'
+import {
+  groundProjection,
+  groundPlacement,
+  type PlacementOrigin,
+  type GroundPoint,
+} from './ground'
 import {InvalidGeometry} from './kernel'
 
-// The grid is a local orthographic XZ work plane. Only the confirmed solid
+// Orthographic and viewport modes share the sketch editing tools. Only the confirmed solid
 // enters the scene. Draft handles never participate in R3F picking or export.
 export function Sketch({
   initial,
+  camera,
+  canvas,
   submit,
   close,
 }: {
   initial?: Solid
-  submit: (solid: Solid) => Promise<boolean>
+  camera?: PerspectiveCamera | null
+  canvas?: HTMLCanvasElement | null
+  submit: (solid: Solid, origin?: PlacementOrigin) => Promise<boolean>
   close: () => void
 }) {
   const t = useT()
@@ -52,8 +63,30 @@ export function Sketch({
   const [hover, setHover] = useState<{x: number; z: number}>()
   const [history, setHistory] = useState<Point[][]>([])
   const grid = scale * 0.25
-  const x = (p: Point) => 300 + p.x * scale
-  const y = (p: Point) => 180 + p.z * scale
+  const [inScene, setInScene] = useState(false)
+  const [bounds, setBounds] = useState<DOMRect>()
+  useLayoutEffect(() => {
+    if (!inScene || !canvas) return
+    const resize = () => setBounds(canvas.getBoundingClientRect())
+    resize()
+    const observer = new ResizeObserver(resize)
+    observer.observe(canvas)
+    window.addEventListener('scroll', resize, true)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('scroll', resize, true)
+    }
+  }, [canvas, inScene])
+  const projection =
+    inScene && camera && bounds
+      ? groundProjection(camera, bounds.width, bounds.height)
+      : null
+  const project = (p: GroundPoint) =>
+    projection
+      ? projection.project(p)
+      : {x: 300 + p.x * scale, y: 180 + p.z * scale}
+  const x = (p: Point) => project(p).x
+  const y = (p: Point) => project(p).y
   useLayoutEffect(() => {
     const el = dialog.current!
     el.showModal()
@@ -78,6 +111,10 @@ export function Sketch({
     )
     const snap = (n: number) =>
       e.shiftKey ? Math.round(n * 100) / 100 : Math.round(n * 4) / 4
+    if (projection) {
+      const hit = projection.locate(p.x, p.y)
+      return hit && {x: snap(hit.x), z: snap(hit.z)}
+    }
     return {x: snap((p.x - 300) / scale), z: snap((p.y - 180) / scale)}
   }
   const draft =
@@ -102,7 +139,10 @@ export function Sketch({
     setCrossing([])
     setBusy(true)
     try {
-      if (await submit(draft)) close()
+      const placed = projection
+        ? groundPlacement(points, draft)
+        : {solid: draft, origin: undefined}
+      if (await submit(placed.solid, placed.origin)) close()
       else setError(t('pg.modeling.invalid'))
     } catch (cause) {
       setCrossing(cause instanceof InvalidGeometry ? cause.crossing ?? [] : [])
@@ -122,11 +162,32 @@ export function Sketch({
   }
   const first = points[0],
     last = points[1] ?? hover
-  const coords = points.map((p) => x(p) + ',' + y(p)).join(' ')
+  const outline: GroundPoint[] =
+    rectangle && first && last
+      ? [first, {x: last.x, z: first.z}, last, {x: first.x, z: last.z}]
+      : points
+  const base = outline.map(project)
+  const top =
+    projection && validLength(Number(height))
+      ? outline.map((p) => projection.project(p, Number(height)))
+      : []
+  const coords = (vertices: {x: number; y: number}[]) =>
+    vertices.map((p) => p.x + ',' + p.y).join(' ')
   return createPortal(
     <dialog
       ref={dialog}
       className="cs-sketch"
+      data-viewport={projection ? true : undefined}
+      style={
+        projection && bounds
+          ? {
+              left: bounds.left,
+              top: bounds.top,
+              width: bounds.width,
+              height: bounds.height,
+            }
+          : undefined
+      }
       aria-label={t('pg.modeling.draw')}
       onCancel={(e) => {
         e.preventDefault()
@@ -149,43 +210,64 @@ export function Sketch({
         }
       }}
     >
-      <header>
-        <strong>{t('pg.modeling.draw')}</strong>
-        <span>XZ · 0.25 m</span>
-        {!initial &&
-          [true, false].map((rect) => (
+      <div className="cs-sketch-head">
+        <header>
+          <strong>{t('pg.modeling.draw')}</strong>
+          <span>XZ · 0.25 m</span>
+          {camera && canvas && (
             <button
-              key={String(rect)}
               className="cs-ui-button"
-              disabled={busy}
-              aria-pressed={rectangle === rect}
+              disabled={busy || points.length > 0}
               onClick={() => {
-                if (rectangle !== rect) {
-                  setRectangle(rect)
-                  setPoints([])
-                  select(null)
-                  setHistory([])
-                  setError('')
-                }
+                setInScene(!inScene)
+                setHover(undefined)
+                setHistory([])
               }}
             >
-              {t(rect ? 'pg.modeling.rectangle' : 'pg.modeling.profile')}
+              {t(inScene ? 'pg.modeling.top' : 'pg.modeling.viewport')}
             </button>
-          ))}
-      </header>
-      <div>
-        {t(rectangle ? 'pg.modeling.rectHint' : 'pg.modeling.polyHint')}
+          )}
+          {!initial &&
+            [true, false].map((rect) => (
+              <button
+                key={String(rect)}
+                className="cs-ui-button"
+                disabled={busy}
+                aria-pressed={rectangle === rect}
+                onClick={() => {
+                  if (rectangle !== rect) {
+                    setRectangle(rect)
+                    setPoints([])
+                    select(null)
+                    setHistory([])
+                    setError('')
+                  }
+                }}
+              >
+                {t(rect ? 'pg.modeling.rectangle' : 'pg.modeling.profile')}
+              </button>
+            ))}
+        </header>
+        <div>
+          {t(rectangle ? 'pg.modeling.rectHint' : 'pg.modeling.polyHint')}
+        </div>
       </div>
       <svg
         ref={svg}
-        viewBox="0 0 600 360"
+        viewBox={
+          projection && bounds
+            ? '0 0 ' + bounds.width + ' ' + bounds.height
+            : '0 0 600 360'
+        }
         tabIndex={0}
         role="application"
         aria-label={t('pg.modeling.draw')}
         onPointerDown={(e) => {
           if (busy || e.button !== 0) return
           svg.current!.focus()
-          const {x, z} = locate(e)
+          const location = locate(e)
+          if (!location) return
+          const {x, z} = location
           const handle = (e.target as SVGElement).getAttribute('data-point')
           const edge = (e.target as SVGElement).getAttribute('data-edge')
           if (handle !== null) {
@@ -216,7 +298,7 @@ export function Sketch({
         onPointerMove={(e) => {
           const p = locate(e)
           setHover(p)
-          if (!busy && drag.current !== null) {
+          if (p && !busy && drag.current !== null) {
             const i = drag.current
             setPoints((old) => old.map((v, j) => (j === i ? {...v, ...p} : v)))
             setError('')
@@ -230,50 +312,64 @@ export function Sketch({
         }}
         onPointerLeave={() => setHover(undefined)}
       >
-        <defs>
-          <pattern
-            id="cs-grid"
-            patternUnits="userSpaceOnUse"
-            width={grid}
-            height={grid}
-            x="300"
-            y="180"
-          >
-            <path
-              d={`M ${grid} 0 H 0 V ${grid}`}
-              fill="none"
-              stroke="currentColor"
-              opacity=".18"
-            />
-          </pattern>
-        </defs>
-        <rect width={600} height={360} fill="url(#cs-grid)" />
-        <path d="M0 180 H600" stroke="#c57974" />
-        <path d="M300 0 V360" stroke="#6d94dc" />
-        <text x="580" y="174" fill="#c57974">
-          X
-        </text>
-        <text x="306" y="350" fill="#6d94dc">
-          Z
-        </text>
+        {!projection && (
+          <>
+            <defs>
+              <pattern
+                id="cs-grid"
+                patternUnits="userSpaceOnUse"
+                width={grid}
+                height={grid}
+                x="300"
+                y="180"
+              >
+                <path
+                  d={`M ${grid} 0 H 0 V ${grid}`}
+                  fill="none"
+                  stroke="currentColor"
+                  opacity=".18"
+                />
+              </pattern>
+            </defs>
+            <rect width={600} height={360} fill="url(#cs-grid)" />
+            <path d="M0 180 H600" stroke="#c57974" />
+            <path d="M300 0 V360" stroke="#6d94dc" />
+            <text x="580" y="174" fill="#c57974">
+              X
+            </text>
+            <text x="306" y="350" fill="#6d94dc">
+              Z
+            </text>
+          </>
+        )}
         <g
           fill="var(--theatre-accent,#85dfc2)"
           stroke="var(--theatre-accent,#85dfc2)"
           strokeWidth={2}
           fillOpacity={0.18}
         >
-          {rectangle ? (
-            first &&
-            last && (
-              <rect
-                x={Math.min(x(first), 300 + last.x * scale)}
-                y={Math.min(y(first), 180 + last.z * scale)}
-                width={Math.abs(first.x - last.x) * scale}
-                height={Math.abs(first.z - last.z) * scale}
-              />
-            )
-          ) : (
-            <polygon points={coords} />
+          {top.length >= 3 && top.every((p) => p.visible) && (
+            <g
+              pointerEvents="none"
+              strokeDasharray="5 4"
+              opacity={0.8}
+              strokeWidth={1.5}
+            >
+              <polygon points={coords(top)} />
+              {base.map((p, i) => (
+                <line key={i} x1={p.x} y1={p.y} x2={top[i].x} y2={top[i].y} />
+              ))}
+            </g>
+          )}
+          <polygon points={coords(base)} />
+          {projection && hover && (
+            <circle
+              pointerEvents="none"
+              cx={project(hover).x}
+              cy={project(hover).y}
+              r={4}
+              fillOpacity={1}
+            />
           )}
           {!rectangle &&
             points.length >= 3 &&
@@ -312,61 +408,63 @@ export function Sketch({
           ))}
         </g>
       </svg>
-      <div className="cs-sketch-tools">
-        <button
-          className="cs-ui-button"
-          disabled={busy || !history.length}
-          onClick={undo}
-        >
-          {t('pg.modeling.undo')}
-        </button>
-        <button
-          className="cs-ui-button"
-          disabled={busy || selected === null}
-          onClick={remove}
-        >
-          {t('pg.modeling.remove')}
-        </button>
-        <span>{hover ? `X ${hover.x} · Z ${hover.z} m` : ''}</span>
-        <label>
-          {t('pg.modeling.height')}{' '}
-          <input
-            className="cs-ui-input"
-            disabled={busy}
-            type="number"
-            step="0.05"
-            min="0.001"
-            max="10000"
-            value={height}
-            onChange={(e) => setHeight(e.target.value)}
-          />{' '}
-          m
-        </label>
-      </div>
-      {error && (
-        <div role="alert">
-          {error} {crossing.map((i) => '#' + (i + 1)).join(' × ')}
+      <div className="cs-sketch-base">
+        <div className="cs-sketch-tools">
+          <button
+            className="cs-ui-button"
+            disabled={busy || !history.length}
+            onClick={undo}
+          >
+            {t('pg.modeling.undo')}
+          </button>
+          <button
+            className="cs-ui-button"
+            disabled={busy || selected === null}
+            onClick={remove}
+          >
+            {t('pg.modeling.remove')}
+          </button>
+          <span>{hover ? `X ${hover.x} · Z ${hover.z} m` : ''}</span>
+          <label>
+            {t('pg.modeling.height')}{' '}
+            <input
+              className="cs-ui-input"
+              disabled={busy}
+              type="number"
+              step="0.05"
+              min="0.001"
+              max="10000"
+              value={height}
+              onChange={(e) => setHeight(e.target.value)}
+            />{' '}
+            m
+          </label>
         </div>
-      )}
-      <footer>
-        <span>
-          {draft &&
-            [draft.size.width, draft.size.height, draft.size.depth]
-              .map((v) => Number(v.toFixed(3)))
-              .join(' × ') + ' m'}
-        </span>
-        <button className="cs-ui-button" disabled={busy} onClick={close}>
-          {t('pg.modeling.cancel')}
-        </button>
-        <button
-          className="cs-ui-button"
-          data-primary
-          disabled={busy || !draft}
-          onClick={() => void finish()}
-        >
-          {t('pg.modeling.extrude')}
-        </button>
-      </footer>
+        {error && (
+          <div role="alert">
+            {error} {crossing.map((i) => '#' + (i + 1)).join(' × ')}
+          </div>
+        )}
+        <footer>
+          <span>
+            {draft &&
+              [draft.size.width, draft.size.height, draft.size.depth]
+                .map((v) => Number(v.toFixed(3)))
+                .join(' × ') + ' m'}
+          </span>
+          <button className="cs-ui-button" disabled={busy} onClick={close}>
+            {t('pg.modeling.cancel')}
+          </button>
+          <button
+            className="cs-ui-button"
+            data-primary
+            disabled={busy || !draft}
+            onClick={() => void finish()}
+          >
+            {t('pg.modeling.extrude')}
+          </button>
+        </footer>
+      </div>
     </dialog>,
     document.body,
   )

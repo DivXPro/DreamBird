@@ -1,3 +1,4 @@
+import {profileSideStart} from './kernel'
 import {OpeningHandles} from './OpeningHandles'
 import type {FaceSelection} from './selection'
 import React, {useEffect, useState, useSyncExternalStore} from 'react'
@@ -9,7 +10,13 @@ import {
 } from '../../runtime'
 import {useProjectReadOnly, useProjectUserEditing} from '../projectUserEditing'
 import type {SolidController} from './commands'
-import {box, dimensions, type Solid, type Opening} from './document'
+import {
+  addOpening,
+  maxOpenings,
+  dimensions,
+  type Solid,
+  type Opening,
+} from './document'
 import {Sketch} from './Sketch'
 
 export function SolidInspector({
@@ -29,9 +36,11 @@ export function SolidInspector({
   const faceLabel =
     role === undefined
       ? ''
-      : role >= 16
-        ? '#' + (role - 15)
-        : ['+Z', '−Z', '+X', '−X', '+Y', '−Y', '+X', '−X', '−Y', '+Y'][role]
+      : role >= profileSideStart
+        ? '#' + (role - profileSideStart + 1)
+        : role < 6
+          ? ['+Z', '−Z', '+X', '−X', '+Y', '−Y'][role]
+          : ['+X', '−X', '−Y', '+Y'][(role - 6) % 4]
   const locked = useProjectReadOnly(useProjectUserEditing(controller.projectId))
   const readOnly = locked || !controller.editable || status !== 'ready'
   const [draft, setDraft] = useState<{initial: Solid; revision: string}>()
@@ -58,6 +67,18 @@ export function SolidInspector({
       setDraft(undefined)
     }
   }, [locked, faces])
+  const [active, setActive] = useState<string>()
+  const cuts = shape.kind === 'box' ? shape.openings ?? [] : []
+  const selectedId =
+    picking?.pinned &&
+    role !== undefined &&
+    role >= 6 &&
+    role < profileSideStart
+      ? cuts.filter((c) => c.enabled)[Math.floor((role - 6) / 4)]?.id
+      : undefined
+  useEffect(() => {
+    if (selectedId) setActive(selectedId)
+  }, [selectedId])
   if (status === 'unsupported')
     return <div role="status">{t('pg.modeling.unsupported')}</div>
   function field(
@@ -103,23 +124,36 @@ export function SolidInspector({
       </label>
     )
   }
-  const cut = shape.kind === 'box' ? shape.opening : undefined
-  const withCut = (opening: Opening): Solid => ({
+  const cut = cuts.find((c) => c.id === active) ?? cuts[0]
+  const index = cuts.indexOf(cut)
+  const wall = (openings: Opening[]): Solid => ({
     size,
-    shape: {kind: 'box', opening},
+    shape: {kind: 'box', openings},
   })
+  const withCut = (opening: Opening) =>
+    wall(cuts.map((c) => (c.id === opening.id ? opening : c)))
   const addCut = (window: boolean) => {
-    const bottom = window ? Math.min(0.9, size.height * 0.3) : 0
-    const width = Math.min(1, size.width * 0.6),
-      height = Math.min(
-        window ? 1.2 : 2.25,
-        size.height * (window ? 0.4 : 0.75),
-      )
-    void controller.change(
-      withCut({width, height, centerX: 0, bottom, enabled: true}),
-      true,
+    const next = addOpening(
+      size,
+      cuts,
+      window,
+      picking?.pinned ? picking.localX : undefined,
     )
+    void controller.change(wall([...cuts, next]), true).then((ok) => {
+      if (ok) setActive(next.id)
+    })
   }
+  const reorder = (delta: number) => {
+    const next = cuts.slice()
+    next.splice(index, 1)
+    next.splice(index + delta, 0, cut)
+    setActive(cut.id)
+    void controller.change(wall(next), true)
+  }
+  const cannotAdd =
+    readOnly ||
+    cuts.length >= maxOpenings ||
+    !!(picking?.pinned && role !== undefined && role > 1)
   const actions: React.CSSProperties = {
     display: 'flex',
     gap: 5,
@@ -159,72 +193,138 @@ export function SolidInspector({
             {t('pg.modeling.edit')}
           </DetailPanelButton>
         </div>
-      ) : cut ? (
+      ) : (
         <>
           <div style={actions}>
-            <label
-              style={{flex: 1, display: 'flex', alignItems: 'center', gap: 5}}
-            >
-              <input
-                type="checkbox"
-                disabled={readOnly}
-                checked={cut.enabled}
-                onChange={() =>
-                  void controller.change(
-                    withCut({...cut, enabled: !cut.enabled}),
-                    true,
-                  )
-                }
-              />
-              {t('pg.modeling.opening')}
-            </label>
             <DetailPanelButton
               type="button"
-              disabled={readOnly}
-              onClick={() => void controller.change({shape: box, size}, true)}
+              disabled={cannotAdd}
+              onClick={() => addCut(false)}
             >
-              {t('pg.modeling.remove')}
+              {t('pg.modeling.door')}
+            </DetailPanelButton>
+            <DetailPanelButton
+              type="button"
+              disabled={cannotAdd}
+              onClick={() => addCut(true)}
+            >
+              {t('pg.modeling.window')}
             </DetailPanelButton>
           </div>
-          {cut.enabled && (
-            <OpeningHandles
-              controller={controller}
-              size={size}
-              cut={cut}
-              readOnly={readOnly}
-            />
+          {cuts.length > 1 && (
+            <div
+              style={{
+                ...actions,
+                display: 'grid',
+                gridTemplateColumns: 'minmax(0,1fr) 34px 34px',
+              }}
+            >
+              <select
+                aria-label={t('pg.modeling.opening')}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  background: 'var(--theatre-ui-hover,#343637)',
+                  color: 'inherit',
+                  borderRadius: 4,
+                }}
+                disabled={status !== 'ready'}
+                value={cut.id}
+                onChange={(e) => {
+                  faces.stop()
+                  setActive(e.target.value)
+                }}
+              >
+                {cuts.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.enabled ? '✓' : '○'} {t('pg.modeling.opening')} #
+                    {c.id.slice(7)}
+                  </option>
+                ))}
+              </select>
+              <DetailPanelButton
+                type="button"
+                disabled={readOnly || index === 0}
+                aria-label={t('pg.modeling.up')}
+                onClick={() => reorder(-1)}
+              >
+                ↑
+              </DetailPanelButton>
+              <DetailPanelButton
+                type="button"
+                disabled={readOnly || index === cuts.length - 1}
+                aria-label={t('pg.modeling.down')}
+                onClick={() => reorder(1)}
+              >
+                ↓
+              </DetailPanelButton>
+            </div>
           )}
-          {field('cutWidth', cut.width, (v) => withCut({...cut, width: v}))}
-          {field('cutHeight', cut.height, (v) => withCut({...cut, height: v}))}
-          {field(
-            'centerX',
-            cut.centerX,
-            (v) => withCut({...cut, centerX: v}),
-            -10000,
+          {cut && (
+            <React.Fragment key={cut.id}>
+              <div style={actions}>
+                <label
+                  style={{
+                    flex: 1,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 5,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    disabled={readOnly}
+                    checked={cut.enabled}
+                    onChange={() =>
+                      void controller.change(
+                        withCut({...cut, enabled: !cut.enabled}),
+                        true,
+                      )
+                    }
+                  />
+                  {t('pg.modeling.opening')}
+                </label>
+                <DetailPanelButton
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() =>
+                    void controller.change(
+                      wall(cuts.filter((c) => c.id !== cut.id)),
+                      true,
+                    )
+                  }
+                >
+                  {t('pg.modeling.remove')}
+                </DetailPanelButton>
+              </div>
+              {cut.enabled && (
+                <OpeningHandles
+                  controller={controller}
+                  size={size}
+                  cut={cut}
+                  cuts={cuts}
+                  readOnly={readOnly}
+                />
+              )}
+              {field('cutWidth', cut.width, (v) => withCut({...cut, width: v}))}
+              {field('cutHeight', cut.height, (v) =>
+                withCut({...cut, height: v}),
+              )}
+              {field(
+                'centerX',
+                cut.centerX,
+                (v) => withCut({...cut, centerX: v}),
+                -10000,
+              )}
+              {field(
+                'bottom',
+                cut.bottom,
+                (v) => withCut({...cut, bottom: v}),
+                0,
+              )}
+            </React.Fragment>
           )}
-          {field('bottom', cut.bottom, (v) => withCut({...cut, bottom: v}), 0)}
         </>
-      ) : (
-        <div style={actions}>
-          <DetailPanelButton
-            type="button"
-            disabled={
-              readOnly || !!(picking?.pinned && role !== undefined && role > 1)
-            }
-            onClick={() => addCut(false)}
-          >
-            {t('pg.modeling.door')}
-          </DetailPanelButton>
-          <DetailPanelButton
-            type="button"
-            disabled={
-              readOnly || !!(picking?.pinned && role !== undefined && role > 1)
-            }
-            onClick={() => addCut(true)}
-          >
-            {t('pg.modeling.window')}
-          </DetailPanelButton>
-        </div>
       )}
       {draft && !locked && (
         <Sketch
@@ -235,7 +335,8 @@ export function SolidInspector({
       )}
       {invalid && (
         <div role="alert" style={{padding: 8}}>
-          {t('pg.modeling.invalid')}
+          {t('pg.modeling.invalid')}{' '}
+          {shape.kind === 'box' && cuts.length > 0 && t('pg.modeling.spacing')}
         </div>
       )}
       {status === 'failed' && (

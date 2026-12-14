@@ -288,3 +288,91 @@ test('reject a crossing without writing history and edit a concave footprint', a
   await action(page, 'Edit footprint').click()
   await expect(page.locator('.cs-sketch circle')).toHaveCount(6)
 })
+
+test('draw on the ground, reorder openings, reject an overlap and restore the wall', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  const initial = await saved(page)
+  await action(page, 'Draw footprint').click()
+  await action(page, 'Draw in viewport').click()
+  const viewport = page.locator('.cs-sketch[data-viewport] svg')
+  await expect(viewport).toBeVisible()
+  const area = (await viewport.boundingBox())!
+  await page.mouse.click(area.x + area.width * 0.5, area.y + area.height * 0.22)
+  await expect(viewport.locator('[data-point]')).toHaveCount(0)
+  for (const [x, y] of [
+    [165, 215],
+    [410, 229],
+  ]) {
+    await page.mouse.click(
+      area.x + (area.width * x) / 600,
+      area.y + (area.height * y) / 360,
+    )
+  }
+  await expect(viewport.locator('[data-point]')).toHaveCount(2)
+  await expect(viewport.locator('polygon')).toHaveCount(2)
+  expect(await saved(page)).toEqual(initial)
+  await action(page, 'Extrude').click()
+  await expect(width(page)).toHaveValue('5 m')
+  const scene = JSON.parse(await saved(page)).sheetsById.Scene.staticOverrides
+    .byObject
+  expect(JSON.parse(scene.Placements.list)[0].position).toEqual({
+    x: -0.5,
+    y: 0,
+    z: -0.125,
+  })
+  await action(page, 'Add door').click()
+  await action(page, 'Add window').click()
+  const list = page.getByRole('combobox', {name: 'Opening'})
+  await expect(list).toHaveValue('opening02')
+  const offset = page.locator('input[name=centerX]')
+  await expect(offset).toHaveValue('1.1 m')
+  const before = await saved(page)
+  await offset.focus()
+  await expect(offset).toHaveValue('1.1')
+  await offset.selectText()
+  await page.keyboard.insertText('0')
+  await offset.press('Enter')
+  await expect(page.getByRole('alert')).toContainText('1 mm')
+  expect(await saved(page)).toEqual(before)
+  await action(page, 'Move opening up').click()
+  await expect(list.locator('option').first()).toHaveAttribute(
+    'value',
+    'opening02',
+  )
+  await expect(list).toBeEnabled()
+  await expect(list).toHaveValue('opening02')
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect(list.locator('option').first()).toHaveAttribute(
+    'value',
+    'opening01',
+  )
+  await page.evaluate(() => window.takeoverHost.api.history.redo())
+  await expect(list.locator('option').first()).toHaveAttribute(
+    'value',
+    'opening02',
+  )
+  await expect(list).toBeEnabled()
+  await list.selectOption('opening01')
+  await expect(offset).toHaveValue('0 m')
+  const toggle = page.getByRole('checkbox', {name: 'Opening'})
+  await toggle.click()
+  await expect(toggle).not.toBeChecked()
+  await expect(toggle).toBeEnabled()
+  await page.evaluate(
+    (state) => sessionStorage.setItem('takeover-modeling', state),
+    await saved(page),
+  )
+  await open(page)
+  await select(page)
+  await expect(list).toHaveValue('opening02')
+  await expect(offset).toHaveValue('1.1 m')
+  await list.selectOption('opening01')
+  await expect(toggle).not.toBeChecked()
+  await action(page, 'Remove').click()
+  await expect(list).toHaveCount(0)
+  await expect(offset).toHaveValue('1.1 m')
+  await expect(toggle).toBeChecked()
+})

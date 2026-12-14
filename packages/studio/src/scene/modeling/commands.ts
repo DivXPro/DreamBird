@@ -134,7 +134,7 @@ export function bindSolid(
     if (
       !validSize(size) ||
       !decode(document) ||
-      (shape.kind === 'box' && shape.opening && !fits(size, shape.opening))
+      (shape.kind === 'box' && !fits(size, shape.openings ?? []))
     ) {
       cancel(true)
       return false

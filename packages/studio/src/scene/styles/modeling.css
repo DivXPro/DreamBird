@@ -69,3 +69,55 @@
   margin-top: 10px;
   color: #e89a57;
 }
+
+.cs-sketch[data-viewport] {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.cs-sketch[data-viewport]::backdrop {
+  background: #0a101629;
+}
+.cs-sketch[data-viewport] svg {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  background: transparent;
+  outline: none;
+}
+.cs-sketch[data-viewport] :is(.cs-sketch-head, .cs-sketch-base) {
+  box-sizing: border-box;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(600px, 96%);
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--cs-theme-surface, #181a1d);
+  border: 1px solid var(--cs-theme-border, #373b3d);
+  box-shadow: 0 6px 24px #0004;
+  z-index: 1;
+}
+.cs-sketch[data-viewport] .cs-sketch-head {
+  top: 8px;
+}
+.cs-sketch[data-viewport] .cs-sketch-base {
+  bottom: min(8vh, 64px);
+}
+.cs-sketch[data-viewport] header {
+  margin-bottom: 4px;
+}
+.cs-sketch[data-viewport] footer {
+  margin-top: 6px;
+  padding-top: 6px;
+}

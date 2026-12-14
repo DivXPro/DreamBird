@@ -11,11 +11,13 @@ export function OpeningHandles({
   controller,
   size,
   cut,
+  cuts,
   readOnly,
 }: {
   controller: SolidController
   size: Dimensions
   cut: Opening
+  cuts: Opening[]
   readOnly: boolean
 }) {
   const t = useT()
@@ -55,7 +57,7 @@ export function OpeningHandles({
     const origin = new DOMPoint(e.clientX, e.clientY).matrixTransform(inverse)
     const revision = controller.revision()
     svg.setPointerCapture(e.pointerId)
-    let latest = cut
+    let latest = cuts
     drag.current = {
       id: e.pointerId,
       revision,
@@ -74,9 +76,10 @@ export function OpeningHandles({
           next.bottom = Math.max(0, cut.bottom + dy)
         } else if (kind === 'width') next.width += 2 * dx
         else next.height += dy
-        if (fits(size, next)) latest = next
+        const updated = cuts.map((c) => (c.id === next.id ? next : c))
+        if (fits(size, updated)) latest = updated
         void controller.change(
-          {shape: {kind: 'box', opening: latest}, size},
+          {shape: {kind: 'box', openings: latest}, size},
           exact,
           revision,
         )
@@ -117,6 +120,21 @@ export function OpeningHandles({
         stroke="currentColor"
         strokeOpacity={0.38}
       />
+      {cuts
+        .filter((c) => c.enabled && c.id !== cut.id)
+        .map((c) => (
+          <rect
+            key={c.id}
+            x={140 + (c.centerX - c.width / 2) * scale}
+            y={62 + (size.height / 2 - c.bottom - c.height) * scale}
+            width={c.width * scale}
+            height={c.height * scale}
+            stroke="currentColor"
+            strokeOpacity={0.6}
+            fill="currentColor"
+            fillOpacity={0.06}
+          />
+        ))}
       <g
         fill="var(--theatre-accent,#85dfc2)"
         pointerEvents={readOnly ? 'none' : 'auto'}

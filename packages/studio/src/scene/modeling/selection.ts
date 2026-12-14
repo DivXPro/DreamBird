@@ -11,7 +11,12 @@ import {topologyOf} from './mesh'
 // A pick is valid only on this mesh and this topology epoch. Draw all triangles
 // of the picked face, including disjoint patches around an opening.
 export function faceSelection(mesh: Mesh, invalidate: () => void) {
-  let state: {epoch: number; role?: number; pinned: boolean} | null = null
+  let state: {
+    epoch: number
+    role?: number
+    pinned: boolean
+    localX?: number
+  } | null = null
   let clear: (() => void) | undefined
   const subscribers = new Set<() => void>()
   function set(next: typeof state) {
@@ -35,10 +40,15 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
       event?.object === mesh && event.faceIndex != null
         ? topology.triangleToFace[event.faceIndex]
         : undefined
-    if (state.role === role && state.pinned === pin) return
+    const localX =
+      pin && event && role !== undefined
+        ? mesh.worldToLocal(event.point.clone()).x
+        : undefined
+    if (state.role === role && state.pinned === pin && state.localX === localX)
+      return
     clear?.()
     clear = undefined
-    set({epoch: state.epoch, role, pinned: pin && role !== undefined})
+    set({epoch: state.epoch, role, localX, pinned: pin && role !== undefined})
     const index = geometry.index
     if (role === undefined || !index) return
     const positions: number[] = []

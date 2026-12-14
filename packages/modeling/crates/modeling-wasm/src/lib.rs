@@ -1,18 +1,19 @@
-//! ABI 2. The worker reserves input by point count and copies one packed
+//! ABI 3. The worker reserves input by point count and copies one packed
 //! result before release. No host-provided pointers, no borrowed JS buffers.
 use modeling_core::{
     extrude_rectangle,
-    solid::{extrude_profile, opening, Mesh, Point, ProfileError, LIMIT},
+    solid::{extrude_profile, wall, Cut, Mesh, Point, ProfileError, LIMIT, MAX_OPENINGS},
 };
 use std::cell::RefCell;
 
 thread_local! {
     static OUTPUT: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+    static CUTS: RefCell<Vec<Cut>> = const { RefCell::new(Vec::new()) };
     static INPUT: RefCell<Vec<Point>> = const { RefCell::new(Vec::new()) };
 }
 #[no_mangle]
 pub extern "C" fn abi_version() -> u32 {
-    2
+    3
 }
 #[no_mangle]
 pub extern "C" fn packet_bytes() -> usize {
@@ -50,16 +51,20 @@ pub extern "C" fn evaluate_box(w: f64, h: f64, d: f64) -> *const u32 {
     emit(extrude_rectangle(w, h, d).map(Mesh::from))
 }
 #[no_mangle]
-pub extern "C" fn evaluate_opening(
-    w: f64,
-    h: f64,
-    d: f64,
-    width: f64,
-    height: f64,
-    cx: f64,
-    sill: f64,
-) -> *const u32 {
-    emit(opening([w, h, d], [width, height, cx, sill]))
+pub extern "C" fn reserve_openings(n: usize) -> *mut Cut {
+    CUTS.with(|slot| {
+        let mut cuts = slot.borrow_mut();
+        cuts.clear();
+        if !(1..=MAX_OPENINGS).contains(&n) {
+            return std::ptr::null_mut();
+        }
+        cuts.resize(n, [0.; 4]);
+        cuts.as_mut_ptr()
+    })
+}
+#[no_mangle]
+pub extern "C" fn evaluate_wall(w: f64, h: f64, d: f64) -> *const u32 {
+    emit(CUTS.with(|c| wall([w, h, d], &c.borrow())))
 }
 #[no_mangle]
 pub extern "C" fn reserve_points(n: usize) -> *mut Point {
@@ -102,6 +107,7 @@ pub extern "C" fn crossing_edges() -> *const u32 {
 }
 #[no_mangle]
 pub extern "C" fn release() {
+    CUTS.with(|c| c.borrow_mut().clear());
     INPUT.with(|p| p.borrow_mut().clear());
     OUTPUT.with(|o| o.borrow_mut().clear());
 }
@@ -110,7 +116,9 @@ fn reusable_output_slot() {
     for _ in 0..100 {
         assert!(!evaluate_box(1., 2., 3.).is_null());
         assert_eq!(packet_bytes(), 1068);
-        assert!(!evaluate_opening(4., 3., 0.25, 1., 2.25, 0., 0.).is_null());
+        assert!(!reserve_openings(1).is_null());
+        CUTS.with(|s| s.borrow_mut()[0] = [1., 2.25, 0., 0.]);
+        assert!(!evaluate_wall(4., 3., 0.25).is_null());
         assert!(packet_bytes() > 1068);
         release();
         release();
