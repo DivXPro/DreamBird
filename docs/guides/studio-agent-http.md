@@ -176,7 +176,7 @@ Content-Type: application/json
 
 通过 `POST /v1/commands` 调用 `pipe.validate`，参数为 `{script}`。确认预检结果后调用 `pipe.execute`，传入 `{script, expectedRevision}`。两次请求各自使用独立的 `requestId`。执行中断时检查已返回的对象和片段 ID，避免重复创建。导出任务通过 `jobIds` 返回。
 
-也可以[用命令行直接运行 .pipe 文件](scene-pipe.md#运行文件)。
+也可以[用命令行直接运行 .pipe 文件](scene-pipe.zh-CN.md#运行文件)。
 
 ### 保存生成的网格
 

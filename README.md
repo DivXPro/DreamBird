@@ -4,36 +4,38 @@
 
 <h1 align="center">DreamBird</h1>
 
+<p align="center"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
+
 <p align="center">An AI-native 3D modeling and animation workbench for the web.</p>
 
 <p align="center">
-  <a href="#语义化建模">语义化建模</a> ·
-  <a href="#人物动画与运镜">动画与运镜</a> ·
-  <a href="#运行场景-pipe">运行脚本</a> ·
-  <a href="#运行-playground">Playground</a> ·
-  <a href="docs/guides/workbench-embedding.md">嵌入 Workbench</a> ·
+  <a href="#semantic-modeling">Semantic modeling</a> ·
+  <a href="#character-animation-and-camera-movement">Animation</a> ·
+  <a href="#run-scene-pipe">Run a script</a> ·
+  <a href="#run-the-playground">Playground</a> ·
+  <a href="#embed-workbench-in-react">React</a> ·
   <a href="docs/guides/studio-agent-js-api.md">Agent API</a> ·
-  <a href="MIGRATION.md">迁移指南</a> ·
+  <a href="MIGRATION.md">Migration</a> ·
   <a href="LICENSE">Apache-2.0</a>
 </p>
 
-**用 Pipe 描述形状和动作，在 Workbench 里接着改。** 写下 `bevel("vertical", 0.38, 8)` 给竖边倒圆角，或用 `follow(route, orient=true)` 让角色沿弧线行走、随路径转身。你和 AI Agent 编辑的是同一个场景，生成的修改器、动画块和相机关键帧都能在编辑器里继续调整。
+**Describe a shape or a movement in Pipe, then refine it in Workbench.** Round every vertical edge with `bevel("vertical", 0.38, 8)` or make a character turn along a curved path with `follow(route, orient=true)`. You and your AI agent work on the same scene. Every modifier, animation clip, and camera keyframe stays editable.
 
-| 想做什么 | 脚本入口 | 示例 |
+| Task | Where to run it | Example |
 | --- | --- | --- |
-| 编辑选中的几何体 | 在「高级建模」里应用几何 Pipe，局部 Z 轴向上 | [带安装孔的法兰座](#语义化建模) |
-| 编排模型、角色、路径和镜头 | 用命令行或 `api.pipe` 执行场景 Pipe，场景 Y 轴向上 | [低机位跟拍](#人物动画与运镜) · [脚本文件](examples/pipe/character-walk.pipe) |
+| Reshape a selected solid | Geometry Pipe in **Advanced modeling**. Local Z points up. | [Flange with four mounting holes](#semantic-modeling) |
+| Direct models, characters, paths, and cameras | Scene Pipe through the CLI or `api.pipe`. World Y points up. | [Low-angle tracking shot](#character-animation-and-camera-movement) · [Script](examples/pipe/character-walk.pipe) |
 
-## 语义化建模
+## Semantic modeling
 
-![左侧为 DreamBird Pipe 脚本，右侧为生成的法兰座，方形底板有四个圆角、四个安装孔和一个带阶梯孔的中央凸台](docs/images/dreambird-semantic-modeling.png)
+![A Pipe script beside the flange it generates, with rounded corners, four mounting holes, and a stepped bore in the central hub](docs/images/dreambird-semantic-modeling-en.png)
 
-要给方形底板的四条竖边倒圆角，只需写 `bevel("vertical", 0.38, 8)`。内核按方向找边，省去了逐条查询边编号的步骤。再用 `radial(4)` 将一个圆柱绕中心复制成四个，用 `cut` 一次切出四个安装孔。
+Select edges by what they have in common. In this example, `bevel("vertical", 0.38, 8)` finds the four upright edges of the plate by direction. You can change the plate dimensions without looking up new edge IDs. Then `radial(4)` arranges four copies of a cylinder around the center, and a single `cut` drills all four holes.
 
 <details>
-<summary><strong>复制 Pipe 脚本，在 Workbench 中试做法兰座</strong></summary>
+<summary><strong>Build the flange in Workbench</strong></summary>
 
-[启动 Playground](#运行-playground)，新建并选中一个原生长方体。在属性面板打开「高级建模」，粘贴下方脚本，点击「应用」。脚本以米为单位，Z 轴向上。
+[Start the Playground](#run-the-playground), create a native box, and select it. Open **Advanced modeling** in the properties panel, paste the script, and click **Apply**. Dimensions are in meters, with Z pointing up.
 
 ```text
 hub = cyl(0.78, 0.7, 64, z0=0.25)
@@ -47,16 +49,16 @@ result = box(2.8, 2.8, 0.36)
   | cut(bolt)
 ```
 
-**试着改孔径。** 重新编辑这个修改器，把第二行的半径从 `0.15` 改为 `0.2`，四个安装孔会一起变大。整段脚本保存为一个修改器，撤销一次即可还原这次编辑。
+**Try widening the holes.** Edit the modifier and change the radius on the second line from `0.15` to `0.2`. All four holes grow together. Workbench stores the script as one modifier, so one undo restores the previous size.
 
-本例用 `box(...)` 重新构造形状。如果要加工已有几何体，用 `base` 引用上一步的结果。图中的几何由 DreamBird 的 Rust / WebAssembly 内核生成，材质与灯光在 Blender 中设置。
+This script builds a new shape with `box(...)`. To work on existing geometry, use `base` to refer to the previous result. DreamBird’s Rust/WebAssembly kernel generated the geometry in the illustration. The materials and lighting were set up in Blender.
 
 </details>
 
 <details>
-<summary><strong>用场景 Pipe 创建同一个法兰座并设置材质</strong></summary>
+<summary><strong>Create the same flange and assign a material with Scene Pipe</strong></summary>
 
-在[启用建模的宿主](#在-react-中使用)中，从 `useWorkbench()` 取得 `api`，将上面的几何脚本存为字符串 `geometry`。`solid()` 将基体和初始修改器一起提交，`material()` 设置第一个材质槽的颜色和粗糙度。
+In a [host with modeling enabled](#embed-workbench-in-react), get `api` from `useWorkbench()` and put the geometry script above into a string named `geometry`. The `solid()` command commits the base and its first modifier together. The `material()` command sets the color and roughness of the first material slot.
 
 ```js
 await api.ready
@@ -69,21 +71,21 @@ console.log(await api.modeling.inspect({objectId: objects.part}))
 
 </details>
 
-要批量修改已有模型，可以用 `modeling.inspect()` 读取面标签和版本，再用 `modeling.apply()` 提交修改器。例如，用 `selector: "top"` 选中唯一的顶面并挤出。同一次 `modeling.apply()` 中的修改可以一步撤销。
+To edit an existing model in batches, read its face labels and revision with `modeling.inspect()`, then submit modifiers with `modeling.apply()`. For example, use `selector: "top"` to extrude a unique top face. You can undo an entire `modeling.apply()` call in one step.
 
-[几何 Pipe 与预设](packages/workbench/SCENE.md#高级建模) · [语义选面与批量修改](packages/workbench/SCENE.md#原生建模-api-与静态资产) · [JavaScript 建模示例](docs/guides/studio-agent-js-api.md#原生可编辑建模)
+[Geometry Pipe and presets](packages/workbench/SCENE.md#%E9%AB%98%E7%BA%A7%E5%BB%BA%E6%A8%A1) · [Face selection and batch edits](packages/workbench/SCENE.md#%E5%8E%9F%E7%94%9F%E5%BB%BA%E6%A8%A1-api-%E4%B8%8E%E9%9D%99%E6%80%81%E8%B5%84%E4%BA%A7) · [JavaScript modeling examples](docs/guides/studio-agent-js-api.md#%E5%8E%9F%E7%94%9F%E5%8F%AF%E7%BC%96%E8%BE%91%E5%BB%BA%E6%A8%A1)
 
-## 人物动画与运镜
+## Character animation and camera movement
 
-**人物沿弧线迎面走来，在镜头前迈开大步，再转身走远。** 骨骼动画控制步态，路径动画块控制位移和朝向，相机沿自己的关键帧轨道横移。
+**The character walks toward the lens, strides past it, and turns away.** The skeletal animation supplies the gait. A path clip controls position and heading, while the camera tracks sideways on its own keyframes.
 
-![左侧俯视图中人物沿金色弧线行走，相机沿绿色直线横移。右侧是人物从斜前方走过广角镜头的动画](docs/images/dreambird-character-path.webp)
+![A top view shows the curved gold walking path and straight green camera track alongside the resulting low-angle shot](docs/images/dreambird-character-path-en.webp)
 
-左侧轨迹来自场景采样。右侧人物由 Workbench 逐帧导出，背景网格和时间标注用于说明机位。
+The overhead view uses positions sampled from the scene. Workbench exported the character on the right frame by frame. The grid and timestamps illustrate the camera movement.
 
-**[查看完整的 character-walk.pipe](examples/pipe/character-walk.pipe)** · [运行这个示例](#运行场景-pipe) · [复现浏览器测试](#验证-pipe-示例)
+**[Open character-walk.pipe](examples/pipe/character-walk.pipe)** · [Run the example](#run-scene-pipe) · [Run the browser tests](#test-the-pipe-examples)
 
-五个控制点定义弧线。`animate` 连续播放两遍行走动作，`follow` 按动作的实际时长创建路径动画块，`root_motion("auto")` 让 Workbench 协调动作自带的位移与路径位移。相机离地 14 厘米，仰拍约 25°，横移 1.8 米。
+Five control points define the arc. `animate` plays the walk twice, `follow` matches the path clip to the actual animation duration, and `root_motion("auto")` coordinates the movement in the source clip with the path. The camera sits 14 cm above the ground, tilts up about 25°, and travels 1.8 m sideways.
 
 ```pipe
 seek(0)
@@ -109,11 +111,13 @@ shot = camera()
 play()
 ```
 
-### 运行场景 Pipe
+### Run Scene Pipe
 
-场景 Pipe 从 [DreamBird 2.1.0](CHANGELOG.md#210) 起可用。请[安装同版本的 Core 和 Workbench](docs/guides/workbench-embedding.md#1-安装)，或直接运行仓库源码。请准备一个至少 3 秒的空白场景，等内置的 `Male` 模型和 `Mixamo Locomotion - Walking` 动作加载完成。场景 Pipe 的长度单位是米，时间单位是秒，旋转角度用度数表示。下面两种方式任选一种，重复执行会再创建一组对象。
+Scene Pipe requires [DreamBird 2.1.0](CHANGELOG.md#210) or later. [Install matching versions of Core and Workbench](#embed-workbench-in-react) or [run the Playground from source](#run-the-playground). Start with a blank scene at least three seconds long. Wait for the built-in `Male` model and `Mixamo Locomotion - Walking` clip to load. Scene Pipe uses meters, seconds, and degrees.
 
-**命令行**　按照 [HTTP 桥接指南](docs/guides/studio-agent-http.md#2-启动桥接) 连接 Workbench，设置 `STUDIO_API_URL` 和 `STUDIO_TOKEN`。如果使用本地 Playground，桥接的 `--cors-origin` 应与实际页面地址一致，默认是 `http://localhost:8082`。在仓库根目录运行预检，检查语法、变量引用和资产名称。预检不会修改场景。
+Choose one of the two methods below. Each run creates another set of objects.
+
+**Command line** — Connect Workbench using the [local bridge setup](docs/guides/scene-pipe.md#connect-the-local-playground) and set `STUDIO_API_URL` and `STUDIO_TOKEN`. For the local Playground, set the bridge’s `--cors-origin` to the page origin, usually `http://localhost:8082`. Run these commands from the repository root to check the connection, syntax, variable references, and asset names without modifying the scene.
 
 ```sh
 client=.claude/skills/studio-agent/scripts/scene-api.mjs
@@ -122,13 +126,13 @@ node "$client" health
 node "$client" pipe validate "$file"
 ```
 
-确认场景已连接、预检返回两个资产 ID。将下面的 `7` 换成预检返回的 `revision`。如果有人在预检之后编辑了项目，版本检查会阻止这次执行。
+Verify that the scene is connected and validation returns two asset IDs. Replace `7` with the returned `revision`. Workbench will reject the run if someone edits the project between validation and execution.
 
 ```sh
 node "$client" pipe execute "$file" --revision 7
 ```
 
-**JavaScript**　在已挂载的 Workbench 中，从 `useWorkbench()` 取得 `api`，将上面的场景脚本存为字符串 `script`。
+**JavaScript** — Get `api` from `useWorkbench()` in a mounted Workbench and store the Scene Pipe example above in a string named `script`.
 
 ```js
 await api.ready
@@ -137,27 +141,27 @@ const result = await api.pipe.execute({script, expectedRevision: plan.revision})
 console.log(result.objects, result.stripIds, result.clipIds)
 ```
 
-执行后，时间轴上会出现一条骨骼动画和一个约 2.07 秒的路径动画块。相机的 X 轴轨道有两个关键帧。`play()` 会等待序列播完或被暂停。
+The timeline now contains a skeletal animation strip and a path clip lasting about 2.07 seconds. The camera’s X track has two keyframes. The `play()` command waits until playback ends or pauses.
 
-| 想查看的效果 | 修改示例中的哪一行 |
+| Try this | Edit the script |
 | --- | --- |
-| 缩小广角镜头的取景范围 | 将 `fov(82)` 改为 `fov(50)` |
-| 让相机缓入缓出 | 将 `linear("position.x")` 改为 `curve("position.x", 0.42, 0, 0.58, 1)` |
-| 导出第 1 秒的静帧 | 用 `still(at=1, width=1280, height=720)` 替换末行 `play()` |
-| 导出行走片段 | 用 `video(start=0, end=2.067, fps=30)` 替换末行 `play()` |
+| Tighten the framing | Change `fov(82)` to `fov(50)` |
+| Ease the camera in and out | Replace `linear("position.x")` with `curve("position.x", 0.42, 0, 0.58, 1)` |
+| Export a still at one second | Replace the final `play()` with `still(at=1, width=1280, height=720)` |
+| Export the walk as a video | Replace the final `play()` with `video(start=0, end=2.067, fps=30)` |
 
-导出命令返回任务 ID。用 `api.jobs.get({jobId: result.jobIds[0]})` 查询进度，或用 `node "$client" wait "$jobId"` 等待导出完成。
+Export commands return job IDs. Check progress with `api.jobs.get({jobId: result.jobIds[0]})` or wait for completion with `node "$client" wait "$jobId"`.
 
-**执行中断时**，已提交的操作会保留，可以逐步撤销。先查看 `details.completed` 和 `details.objects`，再用 `object()` 引用已有对象继续编辑，避免重复创建。[完整命令与错误处理](docs/guides/scene-pipe.md)
+**If execution stops halfway**, committed edits remain in the scene. Undo them individually or inspect `details.completed` and `details.objects`, then use `object()` to resume without creating duplicates. [Scene Pipe commands and error handling](docs/guides/scene-pipe.md)
 
-### 用 JavaScript 分步实现
+### Build the shot step by step in JavaScript
 
-如果需要逐步控制角色和镜头，可以在另一个空白场景中依次运行下面两段代码。
+For finer control over the character and camera, start another blank scene and run the next two snippets in order, inside the same async function.
 
 <details>
-<summary><strong>示例一 · 让人物沿弧线行走</strong></summary>
+<summary><strong>1. Walk the character along an arc</strong></summary>
 
-两段代码共用同一个异步函数中的 `api` 和变量。使用自己的素材时，请选择骨架匹配的角色和动作。
+Both snippets share `api` and the variables declared below. If you bring your own assets, choose a character and animation with matching skeletons.
 
 ```js
 await api.ready
@@ -166,7 +170,7 @@ const models = await api.assets.list({kind: 'model'})
 const clips = await api.assets.list({kind: 'animation'})
 const actor = models.find(item => item.name === 'Male')
 const walk = clips.find(item => item.name === 'Mixamo Locomotion - Walking')
-if (!actor || !walk) throw new Error('未找到示例角色或行走动作')
+if (!actor || !walk) throw new Error('Example character or walking clip not found')
 
 const {objectId} = await api.models.create({
   assetId: actor.id, position: {x: 0, y: 0, z: 0},
@@ -194,14 +198,16 @@ await api.characterPathClips.insert({
 })
 ```
 
-五个控制点定义弧线，`orient: true` 让人物沿切线转身。动作从零开始，因此可以直接用 `endMs` 作为路径片段时长。进度曲线的 `time` 是片段内的相对时间，`value` 是路径百分比。[根运动与动作诊断](docs/guides/studio-agent-js-api.md#14-动画条) · [角色路径](docs/guides/studio-agent-js-api.md#15-角色路径绑定) · [全身 IK](docs/guides/studio-agent-js-api.md#16-fullbody-ik)
+Five control points define the arc. With `orient: true`, the character faces the direction of travel. The strip starts at zero, so `endMs` also gives the path duration. In the progress curve, `time` is the fraction of the clip elapsed and `value` is the percentage of the path covered.
+
+[Root motion and diagnostics](docs/guides/studio-agent-js-api.md#14-%E5%8A%A8%E7%94%BB%E6%9D%A1) · [Character paths](docs/guides/studio-agent-js-api.md#15-%E8%A7%92%E8%89%B2%E8%B7%AF%E5%BE%84%E7%BB%91%E5%AE%9A) · [Full-body IK](docs/guides/studio-agent-js-api.md#16-fullbody-ik)
 
 </details>
 
 <details>
-<summary><strong>示例二 · 用低机位广角镜头跟拍</strong></summary>
+<summary><strong>2. Track the character with a low, wide-angle camera</strong></summary>
 
-继续使用上面的 `objectId`、`stripId` 和 `endMs`。先等待动作可用，再沿 X 轴移动摄影机。动作片段使用毫秒，关键帧使用秒。
+Reuse `objectId`, `stripId`, and `endMs` from step 1. Wait for the animation to load, then move the camera along X. The JavaScript API uses milliseconds for animation strips, seconds for keyframes, and radians for camera rotation.
 
 ```js
 const sample = {objectId, stripId, timeMs: endMs / 2}
@@ -235,13 +241,13 @@ await api.sequence.seek({position: 0})
 await api.sequence.play()
 ```
 
-相机离地 14 厘米，仰拍约 25°，横滚约 −7°，以 82° 视场角横移 1.8 米。将 `rotation.z` 设为 `0` 可以拉平地平线。曲线端点使用实际写入的帧位置，以适应时间轴的网格精度。需要弧形运镜时，可改用[相机路径绑定](docs/guides/studio-agent-js-api.md#18-自定义路径与相机跟随)。
+The camera is 14 cm off the ground, tilted up about 25° and rolled about −7°. It travels 1.8 m with an 82° field of view. Set `rotation.z` to `0` to level the horizon. Reading the saved keyframe positions keeps the curve aligned with the timeline’s frame grid. For a curved camera move, [bind the camera to a path](docs/guides/studio-agent-js-api.md#18-%E8%87%AA%E5%AE%9A%E4%B9%89%E8%B7%AF%E5%BE%84%E4%B8%8E%E7%9B%B8%E6%9C%BA%E8%B7%9F%E9%9A%8F).
 
 </details>
 
-## 运行 Playground
+## Run the Playground
 
-从源码运行 DreamBird 2.0 需要 Node.js 22 或 24 和仓库指定的 pnpm 10.34.7。首次启动请在仓库根目录运行以下命令。
+Use Node.js 22 or 24 and the repository’s pinned pnpm 10.34.7. Run these commands from the repository root.
 
 ```sh
 corepack enable
@@ -249,22 +255,29 @@ pnpm install --frozen-lockfile
 pnpm playground
 ```
 
-用支持 WebGL 2 的浏览器打开 [localhost:8082](http://localhost:8082)。默认场景在本机运行，无需登录或启动 Agent 服务。仓库已包含建模用的 WASM 文件。
+Open [localhost:8082](http://localhost:8082) in a WebGL 2 browser. The starter scene runs locally without an account or Agent service. The repository includes the modeling kernel’s WebAssembly files.
 
-### 试拍 Courier 01
+### Film Courier 01
 
-![DreamBird Workbench 中的 Courier 01 双翼飞机、场景树和六秒时间轴](docs/images/dreambird-playground.png)
+![The Courier 01 biplane in DreamBird Workbench with the scene tree and six-second timeline visible](docs/images/dreambird-playground-en.png)
 
-1. **编辑飞机**　从左侧场景树选择 `Body`，把宽度从 3.22 m 改为 3.5 m，观察机身变化。机翼、起落架和云朵也可以单独选择。
-2. **播放动画**　点击时间轴上的播放键。六秒内，`Propeller` 旋转十二圈，`Key Light` 横移。拖动播放头，比较阴影的位置。
-3. **调整运镜**　选择 `Shot Camera` 查看取景。相机沿 `Dolly Arc` 移动，始终看向 `Focus`。调整路径或目标，再次播放检查构图。
-4. **保存副本**　打开顶部文件夹菜单，选择「下载项目」或按 Ctrl / ⌘ + S。项目 JSON 保存几何文档和动画轨道，本地导入的素材需另行保留。
+1. **Reshape the plane.** Select `Body` in the scene tree and change its width from 3.22 m to 3.5 m. You can also select the wings, landing gear, and clouds individually.
+2. **Play the animation.** Press Play on the timeline. Over six seconds, `Propeller` spins twelve times and `Key Light` moves sideways. Scrub the timeline to see how the shadows shift.
+3. **Frame the shot.** Select `Shot Camera`. It follows `Dolly Arc` while looking at `Focus`. Adjust the path or target and play the shot again.
+4. **Save a copy.** Choose **Download project** from the folder menu or press Ctrl / ⌘ + S. The JSON file stores geometry and animation tracks. Keep local assets separately.
 
-**已经用过旧 Playground？** 同一浏览器和站点会优先恢复本地存档。想试用新场景，先下载当前项目，再选择「项目 → 恢复示例场景」。旧的 `.theatre.json` 也能通过「打开本地场景」导入。[更多操作与同步配置](docs/guides/playground.md)
+**Returning to the Playground?** The same browser and origin restore your last local save. Download a copy before choosing **Project → Restore starter scene**. Use **Open local scene** to import older `.theatre.json` files. [Playground controls and sync settings](docs/guides/playground.md)
 
-## 在 React 中使用
+## Embed Workbench in React
 
-请使用版本一致的 `@dreamerbird/core` 和 `@dreamerbird/workbench`，参见[安装指南](docs/guides/workbench-embedding.md#1-安装)。宿主需要 React 和 React DOM 19、React Three Fiber 9、Three.js 0.185 或更高版本。下例为全屏编辑器启用原生建模。
+[Install matching versions](docs/guides/workbench-embedding.md#1-%E5%AE%89%E8%A3%85) of `@dreamerbird/core` and `@dreamerbird/workbench`. The host needs React and React DOM 19, React Three Fiber 9, and Three.js 0.185 or later.
+
+```bash
+pnpm add @dreamerbird/core@2.1.0 @dreamerbird/workbench@2.1.0 \
+  react@19 react-dom@19 'three@>=0.185' @react-three/fiber@9
+```
+
+This full-screen editor enables native modeling.
 
 ```tsx
 import {useWorkbench, WorkbenchViewport} from '@dreamerbird/workbench'
@@ -273,51 +286,51 @@ export function Editor() {
   const {ready, error, sceneProps} = useWorkbench({
     project: 'Flight',
     modeling: {enabled: true},
-    ui: {locale: 'zh-CN', projectName: 'Flight'},
+    ui: {locale: 'en', projectName: 'Flight'},
   })
   if (error) return <p role="alert">{error.message}</p>
-  if (!ready) return <p>正在加载场景…</p>
+  if (!ready) return <p>Loading scene…</p>
   return <WorkbenchViewport {...sceneProps} />
 }
 ```
 
-一个页面使用一个 Workbench 实例。桌面宿主可用 `mountWorkbench` 管理场景生命周期。只需时间轴时，从 `@dreamerbird/workbench/animation` 调用 `startWorkbench()`。[完整接入示例](examples/playground/src/main.tsx)
+Use one Workbench instance per page. Desktop hosts can manage the scene lifecycle with `mountWorkbench`. For the timeline alone, call `startWorkbench()` from `@dreamerbird/workbench/animation`. [Complete host example](examples/playground/src/main.tsx)
 
-## 代码与文档
+## Code and documentation
 
-| 模块 | 用途 | 指南 |
+| Module | What it does | Resources |
 | --- | --- | --- |
-| [Workbench](packages/workbench) | 三维视口、时间轴、角色与运镜 | [宿主集成](docs/guides/workbench-embedding.md) · [导出](packages/workbench/SCENE.md) |
-| [Core](packages/core) | 工程状态、关键帧求值与播放 | [公开 API](packages/core/etc/core.api.md) |
-| [Modeling](packages/modeling) | Rust 几何计算、WebAssembly 和 Worker | [内核与测试](packages/modeling/README.md) |
-| [Scene Pipe](examples/pipe/character-walk.pipe) | 用脚本创建模型、编排角色动作与相机、提交导出任务 | [命令参考](docs/guides/scene-pipe.md) · [示例测试](#验证-pipe-示例) |
-| [Workbench Bridge](packages/workbench-bridge) | 外部 Agent 通过 HTTP 访问已打开的场景 | [HTTP 接口](docs/guides/studio-agent-http.md) · [Skill](.claude/skills/studio-agent/SKILL.md) |
-| [Playground](examples/playground) | 完整的浏览器宿主与本地项目存储 | [示例场景源码](examples/playground/src/playgroundScene.ts) |
+| [Workbench](packages/workbench) | 3D viewport, timeline, characters, and cameras | [Embedding](docs/guides/workbench-embedding.md) · [Export](packages/workbench/SCENE.md) |
+| [Core](packages/core) | Project state, keyframe evaluation, and playback | [Public API](packages/core/etc/core.api.md) |
+| [Modeling](packages/modeling) | Rust geometry kernel, WebAssembly, and worker | [Kernel and tests](packages/modeling/README.md) |
+| [Scene Pipe](examples/pipe/character-walk.pipe) | Script models, character animation, camera movement, and exports | [Command reference](docs/guides/scene-pipe.md) · [Tests](#test-the-pipe-examples) |
+| [Workbench Bridge](packages/workbench-bridge) | Give external agents HTTP access to an open scene | [HTTP API](docs/guides/studio-agent-http.md) · [Skill](.claude/skills/studio-agent/SKILL.md) |
+| [Playground](examples/playground) | Browser host with local project storage | [Starter scene source](examples/playground/src/playgroundScene.ts) |
 
-## 验证 Pipe 示例
+## Test the Pipe examples
 
-在仓库根目录安装依赖后，可以先跑 [Pipe 单元测试](packages/workbench/src/scene/agent/commands/pipe.test.ts)。它们覆盖参数校验、资源缺失和重名、版本冲突、动作与路径的时长同步，以及执行中断后的回执。
+After installing dependencies, run the [Pipe unit tests](packages/workbench/src/scene/agent/commands/pipe.test.ts) from the repository root. They cover argument validation, missing or ambiguous assets, revision conflicts, path timing, and partial results after an error.
 
 ```sh
 pnpm exec jest --runInBand --runTestsByPath packages/workbench/src/scene/agent/commands/pipe.test.ts
 ```
 
-要在真实 Workbench 中复现示例，首次运行先安装 Chromium。Playwright 会启动独立的 Playground 和 HTTP 桥接，使用测试场景，无需手动配置令牌。
+Install Chromium before the first browser run. Playwright starts an isolated Playground and HTTP bridge with a test scene and handles the token for you.
 
 ```sh
 pnpm --filter dreambird-playground exec playwright install chromium
 pnpm test:e2e --project=chromium --grep 'scene Pipe|camera edits keep'
 ```
 
-| 浏览器用例 | 实际检查 |
+| Browser test | What it checks |
 | --- | --- |
-| [人物与跟拍](examples/playground/src/scene-pipe.e2e.ts) | 直接执行本页的场景脚本，在三个时刻核对角色与相机位置，并检查静帧和短视频导出的文件非空 |
-| [建模与材质](examples/playground/src/scene-pipe.e2e.ts) | 读取本页法兰座脚本，核对原生修改器中的脚本、材质颜色和粗糙度 |
-| [相机关键帧](examples/playground/src/scene-pipe.e2e.ts) | 设置贝塞尔曲线，检查写帧后播放头位置和旋转角度 |
-| [CLI 与 HTTP 桥接](examples/playground/src/agent-skill.e2e.ts) | 核对 README 与 `.pipe` 文件内容一致，通过命令行预检、执行并读回角色路径绑定 |
+| [Character and tracking shot](examples/playground/src/scene-pipe.e2e.ts) | Runs the scene script on this page, samples the character and camera at three times, and checks that the still and video exports contain data |
+| [Modeling and materials](examples/playground/src/scene-pipe.e2e.ts) | Reads the flange script above and checks the native modifier, material color, and roughness |
+| [Camera keyframes](examples/playground/src/scene-pipe.e2e.ts) | Applies a Bézier curve and checks the playhead and rotation after writing keyframes |
+| [CLI and HTTP bridge](examples/playground/src/agent-skill.e2e.ts) | Compares this README with the `.pipe` file, validates and executes it through the CLI, and reads back the character’s path binding |
 
 <details>
-<summary>类型检查、Playground 构建与交互测试</summary>
+<summary>Type checking, Playground build, and interaction tests</summary>
 
 ```sh
 pnpm typecheck
@@ -327,6 +340,6 @@ pnpm test:e2e --project=chromium playground.e2e.ts
 
 </details>
 
-## 许可与来源
+## License and credits
 
-DreamBird 源自 [Theatre.js](https://github.com/theatre-js/theatre)。项目代码采用 [Apache License 2.0](LICENSE)。第三方库、模型、动作与姿势素材保留各自的许可和署名，详见 [Workbench 第三方说明](packages/workbench/NOTICE.scene.md)。
+DreamBird is based on [Theatre.js](https://github.com/theatre-js/theatre) and licensed under the [Apache License 2.0](LICENSE). Third-party libraries, models, animations, and poses retain their own licenses and credits. See the [Workbench third-party notices](packages/workbench/NOTICE.scene.md).

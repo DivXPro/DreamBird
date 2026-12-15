@@ -1,12 +1,26 @@
-# 场景 Pipe
+# Scene Pipe
 
-场景 Pipe 把建模、动作、路径和运镜写进同一个文件。它在 Workbench 的当前场景中执行，创建的修改器、路径动画块、骨骼动画条和关键帧都能继续用编辑器调整。使用 [DreamBird 2.1.0 或更高版本](workbench-embedding.md#1-安装)。可通过 `api.describe().commands` 或 HTTP 的 `GET /v1/schema` 确认已注册 `pipe.validate` 和 `pipe.execute`。
+**English** · [简体中文](scene-pipe.zh-CN.md)
 
-[人物弧线行走脚本](../../examples/pipe/character-walk.pipe) · [效果与分步说明](../../README.md#人物动画与运镜) · [HTTP 桥接](studio-agent-http.md)
+Use Scene Pipe to build geometry, animate a character, and direct a camera in one file. Scripts run in the current Workbench scene. You can keep editing the resulting modifiers, path clips, animation strips, and keyframes in the editor.
 
-## 运行文件
+Use [DreamBird 2.1.0 or later](../../README.md#embed-workbench-in-react). Check `api.describe().commands` or `GET /v1/schema` for `pipe.validate` and `pipe.execute`.
 
-按照桥接指南连接 Workbench 并设置 `STUDIO_API_URL` 和 `STUDIO_TOKEN`。在仓库根目录打开终端，确认当前场景允许编辑。示例需要内置 Male 模型、匹配的 Walking 动作和至少 3 秒的时间轴。
+[Character walk script](../../examples/pipe/character-walk.pipe) · [Preview and walkthrough](../../README.md#character-animation-and-camera-movement) · [HTTP bridge](studio-agent-http.md)
+
+## Run a file
+
+### Connect the local Playground
+
+Install dependencies at the repository root, then open three terminals there. Use the same temporary token in each terminal, supplied through the environment. The browser can read `VITE_` variables, so keep production credentials out of this example and never commit the token.
+
+1. **Bridge.** Set `STUDIO_BRIDGE_TOKEN`. Run `pnpm --filter @dreamerbird/workbench-bridge build:ts`, then `node packages/workbench-bridge/dist/cli.js --port 43110 --cors-origin http://localhost:8082`.
+2. **Playground.** Set `VITE_STUDIO_AGENT_WS=ws://127.0.0.1:43110`, `VITE_STUDIO_AGENT_HTTP=http://127.0.0.1:43110`, and `VITE_STUDIO_AGENT_TOKEN`. Run `pnpm playground` and open [localhost:8082](http://localhost:8082). If the page origin differs, update the bridge’s `--cors-origin` to match.
+3. **CLI.** Set `STUDIO_API_URL=http://127.0.0.1:43110` and `STUDIO_TOKEN`. Keep this terminal open for the commands below.
+
+### Validate and execute
+
+Open an editable scene. For the example, load the built-in `Male` model and `Mixamo Locomotion - Walking` animation and allow at least three seconds on the timeline. From the repository root, check the connection and validate the file.
 
 ```sh
 client=.claude/skills/studio-agent/scripts/scene-api.mjs
@@ -15,13 +29,13 @@ node "$client" health
 node "$client" pipe validate "$file"
 ```
 
-查看预检返回的 `revision` 和 `assetIds`。假设版本为 7，执行下列命令时将 7 换为实际值。路径参数用 `-` 可以从标准输入读取脚本。
+Check the returned `revision` and `assetIds`. Replace `7` with the revision you received. To read from standard input, use `-` in place of the file path.
 
 ```sh
 node "$client" pipe execute "$file" --revision 7 --request-id character-walk-1
 ```
 
-在浏览器中，从 `useWorkbench()` 取得 `api`，直接传入文本即可。下面的例子用几何 Pipe 生成圆角底板，并用场景 Pipe 修改材质和位置。宿主需要启用原生建模。
+In a browser, get `api` from `useWorkbench()` and pass the script as a string. This example uses Geometry Pipe to round the corners of a plate and Scene Pipe to set its material and position. [Enable native modeling](../../README.md#embed-workbench-in-react) in the host first.
 
 ```js
 await api.ready
@@ -34,33 +48,42 @@ const result = await api.pipe.execute({script, expectedRevision: plan.revision})
 console.log(result.objects.part)
 ```
 
-## 写脚本
+## Write a script
 
-每条语句独占一行，也可用分号分隔。`#` 开始行注释。字符串使用 JSON 双引号，换行写作 `\n`。变量名由英文字母、数字和下划线组成，不能以数字开头，每个变量只能赋值一次。命名参数写在位置参数之后。单次最多 32,768 个 UTF-16 码元、128 个操作。脚本没有任意 JavaScript 求值、动态命令分发或文件读写指令。
+- Put each statement on a new line or separate statements with semicolons. Use `#` for line comments. Strings use JSON double quotes and `\n` for line breaks.
+- Variable names may contain ASCII letters, digits, and underscores. The first character cannot be a digit. Assign each variable once. Place named arguments after positional arguments.
+- Each script can contain up to 32,768 UTF-16 code units and 128 operations. Scripts have no commands for evaluating arbitrary JavaScript, dispatching commands dynamically, or reading and writing files.
+- Scene Pipe uses meters, seconds, and degrees, with Y pointing up. Embedded Geometry Pipe scripts use the modeling kernel’s local coordinates, with Z pointing up. The **Advanced modeling** modifier only accepts Geometry Pipe.
 
-场景坐标使用米，Y 轴向上。所有场景时间使用秒，角度使用度。内层几何脚本沿用建模内核的局部坐标约定。高级建模修改器只接受几何脚本。
+### Create or reference objects
 
-| 创建或引用 | 行为 |
+| Expression | Effect |
 | --- | --- |
-| `actor = model("Male")` | 在原点放置模型。模型、姿势和动作优先精确匹配资产 ID，其次按名称匹配，重名时须指定 ID。 |
-| `part = solid("result = box(1, 2, 3)")` | 以一米立方体为基体，将几何脚本作为初始修改器一起提交。支持 `base`，脚本上限 8,192 个码元。 |
-| `route = path([(0,0,0), (1,0,1), (2,0,0)])` | 在原点创建开放路径，至少两个三维控制点。 |
-| `shot = camera()` | 创建位于原点、旋转为零的相机。用 `active()` 激活并切换到镜头视图。 |
-| `item = object("model:…")` | 引用当前场景中已有的对象。传入上次回执或 `scene.getSnapshot` 中的真实 ID。变量只在本次执行中有效。 |
+| `actor = model("Male")` | Place a model at the origin. Models, poses, and animations match an exact asset ID first, then a name. Use an ID when names are ambiguous. |
+| `part = solid("result = box(1, 2, 3)")` | Commit a one-meter cube and a geometry script as its first modifier. The script can reference `base` and may contain up to 8,192 UTF-16 code units. |
+| `route = path([(0,0,0), (1,0,1), (2,0,0)])` | Create an open path at the origin with at least two 3D control points. |
+| `shot = camera()` | Create a camera at the origin with zero rotation. Use `active()` to select it and enter shot view. |
+| `item = object("model:…")` | Reference an existing object by its actual ID from a previous result or `scene.getSnapshot`. Variable names last for one run. |
 
-| 管道操作 | 行为 |
+### Chain operations with `|`
+
+| Operation | Effect |
 | --- | --- |
-| `position(x,y,z)`、`rotate(x,y,z)`、`scale(x,y,z)` | 设置对象支持的静态属性。已经插帧的属性用 `keyframe`。 |
-| `material("#2288cc", slot=0, metalness=0.1, roughness=0.4)` | 设置模型材质。槽序号从 0 开始，默认修改第一个槽。金属度和粗糙度可省略，取值 0 到 1。 |
-| `pose("姿势名")` | 对有匹配骨架的角色应用姿势资产。 |
-| `animate("动作名", start=0, repeat=1)` | 插入动作条，开始时间默认 0，重复次数为正整数。等待动作就绪，最多轮询 15 秒。 |
-| `follow(route, orient=true)` | 插入线性进度的角色路径片段，默认沿切线转向。起点和时长取同一变量最近一次动作的实际回执，支持 `start` 和 `duration` 覆盖。没有动作时须指定时长。 |
-| `root_motion("auto")` | 修改同一变量最近添加的动作条，支持 `auto`、`inPlace`、`apply`、`original`。 |
-| `fov(82)`、`active()` | 设置相机视场角、启用镜头视图。 |
-| `keyframe("position.x", 1, 2)` | 在第 1 秒把 X 设为 2。支持位置、旋转和缩放的单轴数值及相机 `fov`。时间按帧网格吸附，写完恢复播放头。 |
-| `linear("position.x")`、`curve("position.x", 0.2, 0, 0.8, 1)` | 为本脚本在该变量和轨道上最近写入的两个关键帧设置线性或三次贝塞尔插值。两帧须按时间递增、相邻且相连。 |
+| `position(x,y,z)`, `rotate(x,y,z)`, `scale(x,y,z)` | Set static properties supported by the object. Use `keyframe` for animated properties. |
+| `material("#2288cc", slot=0, metalness=0.1, roughness=0.4)` | Set a model material. Slots start at zero and default to the first slot. Optional metalness and roughness values range from 0 to 1. |
+| `pose("Pose name")` | Apply a pose asset to a character with a matching skeleton. |
+| `animate("Animation name", start=0, repeat=1)` | Insert an animation strip. The start time defaults to zero. The repeat count must be a positive integer. Scene Pipe waits up to 15 seconds for the animation to load. |
+| `follow(route, orient=true)` | Add a path clip with linear progress. By default the character faces the direction of travel. The clip inherits timing from the last animation inserted on this variable. Override it with `start` and `duration`. Without an animation, supply `duration`. |
+| `root_motion("auto")` | Set the last animation strip on this variable to `auto`, `inPlace`, `apply`, or `original`. |
+| `fov(82)`, `active()` | Set the camera field of view or activate the camera and enter shot view. |
+| `keyframe("position.x", 1, 2)` | Set X to 2 at one second. Animate a single position, rotation, or scale axis, or camera `fov`. Workbench snaps the time to the frame grid and restores the playhead after writing. |
+| `linear("position.x")`, `curve("position.x", 0.2, 0, 0.8, 1)` | Apply linear or cubic Bézier interpolation to the last two keys written by this script on this variable and track. The keys must be consecutive, connected, and in increasing time order. |
 
-全局命令 `length(3)` 设置序列时长，`seek(0)` 定位并暂停，`pause()` 暂停，`play()` 从当前播放头播放并等待结束或被暂停。导出指令必须放在最后。可以将人物示例末行替换为以下任意一行。
+### Control playback and export
+
+Use `length(3)` to set the sequence to three seconds, `seek(0)` to pause at the beginning, or `pause()` to stop at the current time. `play()` starts at the playhead and waits until playback ends or pauses.
+
+An export must be the last command. To export the character example, replace the final `play()` with one of these commands.
 
 ```pipe
 still(at=1, width=1280, height=720)
@@ -70,10 +93,12 @@ still(at=1, width=1280, height=720)
 video(start=0, end=2.067, fps=30, width=1280, height=720)
 ```
 
-静帧默认使用当前播放头，视频默认导出整个序列，帧率范围为 1 到 60。指定视频起点时须提供终点。宽高一起指定或一起省略。导出提交后用 `api.jobs.get({jobId: result.jobIds[0]})` 查询，或运行 `node "$client" wait "$jobId"`。任务状态为 `succeeded` 后再读取文件。
+Stills default to the current playhead. Videos default to the entire sequence and support 1–60 fps. If you specify a video start time, include the end time too. Provide both dimensions or omit both.
 
-## 预检与失败恢复
+Check the job with `api.jobs.get({jobId: result.jobIds[0]})` or run `node "$client" wait "$jobId"`. Wait for `succeeded` before reading the file.
 
-- `validate` 不写场景，检查语法、命令、参数、变量类型、资产和已有对象引用，返回 `steps`、`assetIds` 和 `revision`。实际几何求值、骨架适配、材质槽、轨道冲突和导出能力仍要在执行时验证。
-- `execute` 重新预检，按原有 Agent 命令的提交边界顺序执行。可传入 `expectedRevision` 检查并发写入。成功返回版本、变量与对象 ID 对照表 `objects`，以及按创建顺序排列的 `stripIds`、`clipIds` 和 `jobIds`。
-- 解析失败时查看 `details.line` 和 `column`。执行失败时还会返回 `command`、已完成的操作数 `completed`、已取得的 ID 和底层错误详情 `cause`。已提交操作会保留，撤销沿用各命令的历史记录。先读场景快照，再用 `object(...)` 继续编辑，避免重跑整个文件造成重复对象。
+## Validate and recover from errors
+
+- **Validate.** `validate` checks syntax, commands, arguments, variable types, assets, and existing object references without changing the scene. It returns `steps`, `assetIds`, and `revision`. Geometry evaluation, skeleton compatibility, material slots, track conflicts, and export availability are checked at execution time.
+- **Execute.** `execute` validates again and runs the underlying Agent commands in order. Each command keeps its own commit and undo behavior. Pass `expectedRevision` to check for concurrent edits. A successful result includes the revision, an `objects` map from variable names to object IDs, and `stripIds`, `clipIds`, and `jobIds` in creation order.
+- **Recover.** For parse errors, check `details.line` and `details.column`. Execution errors also identify the failing `command`, the number of `completed` operations, IDs already obtained, and the underlying `cause`. Committed changes remain in the scene. Inspect a fresh snapshot and resume with `object(...)` to avoid duplicating objects.

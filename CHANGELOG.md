@@ -1,11 +1,11 @@
-# DreamBird 更新日志
+# DreamBird changelog
 
 ## 2.1.0
 
-- 新增[场景 Pipe](docs/guides/scene-pipe.md)，支持在同一脚本中创建模型、设置材质和姿势、编排骨骼动画、根运动与角色路径，以及调整相机、关键帧曲线和导出画面。
-- JavaScript API 和 HTTP 桥接新增 `pipe.validate` 与 `pipe.execute`。Agent 命令行可直接执行 `.pipe` 文件。预检不修改场景，执行支持版本检查，失败时返回已完成的操作和对象 ID。各操作保留原有撤销记录。
-- `modeling.create` 支持传入 `recipe`，初始几何脚本与基体一起求值并提交。
-- 新增[法兰座建模](README.md#语义化建模)与[人物弧线行走和低机位跟拍](examples/pipe/character-walk.pipe)示例。浏览器测试直接执行 README 中的脚本，检查路径、机位、材质和静帧、视频导出。
+- [Scene Pipe](docs/guides/scene-pipe.md) brings modeling, materials, poses, skeletal animation, root motion, character paths, camera keyframes, interpolation, and export into a single script.
+- The JavaScript API and HTTP bridge now expose `pipe.validate` and `pipe.execute`. The Agent CLI reads `.pipe` files directly. Validation leaves the scene unchanged. Execution can check the project revision and reports completed steps and object IDs on failure. Each command keeps its existing undo behavior.
+- `modeling.create` accepts a `recipe` to evaluate and commit the initial geometry script together with the base shape.
+- The [flange](README.md#semantic-modeling) and [low-angle tracking shot](examples/pipe/character-walk.pipe) examples run directly in browser tests that check paths, camera movement, materials, and still and video exports.
 
 ## 2.0.0
 

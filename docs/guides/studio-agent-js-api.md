@@ -346,7 +346,7 @@ Schema 子集,供客户端校验与工具发现。未激活时抛 `API_NOT_READY
 | `selection`   | `get` / `pick` / `box` / `selectObject` / `selectObjects` / `clear` | 视口命中查询、单选和批量选择 |
 | `objects`     | `list` / `get` / `rename` / `update` / `delete`                                                           | 读取、静态属性更新(§4)、按类型完整删除 |
 | `models`      | `create` / `replace` / `retry`                                                                                       | 从模型资产创建到指定位置,等挂载完成(§6) |
-| `pipe` | `validate` / `execute` | [场景 Pipe](scene-pipe.md) 预检和执行，支持角色动作、路径、运镜、原生实体与导出 |
+| `pipe` | `validate` / `execute` | [场景 Pipe](scene-pipe.zh-CN.md) 预检和执行，支持角色动作、路径、运镜、原生实体与导出 |
 | `modeling` | `capabilities` / `create` / `inspect` / `apply` / `bakeAsset` | 原生可编辑实体、修改器、诊断及烘焙 |
 | `collections` | `list` / `create` / `update` / `transform` / `delete` | 持久集合和整体变换 |
 | `geometry` | `measureSeatContact` | 估算坐姿接触 |

@@ -2,6 +2,18 @@ import {readFile} from 'node:fs/promises'
 import {resolve} from 'node:path'
 import {expect, test} from '@playwright/test'
 
+async function readmeExample(language: 'pipe' | 'text') {
+  const [english, chinese] = await Promise.all(
+    ['README.md', 'README.zh-CN.md'].map((file) =>
+      readFile(resolve(__dirname, '../../..', file), 'utf8'),
+    ),
+  )
+  const fence = '```' + language + '\n'
+  const example = english.split(fence)[1].split('\n```')[0]
+  expect(chinese).toContain(fence + example + '\n```')
+  return example
+}
+
 test.beforeEach(async ({page}) => {
   await page.goto('/src/testFixtures/takeover.html?modeling&bake')
   await page.waitForFunction(() => Boolean(window.takeoverHost))
@@ -14,11 +26,7 @@ test.beforeEach(async ({page}) => {
 test('README scene Pipe drives the character and tracking camera and exports stills and video', async ({
   page,
 }) => {
-  const readme = await readFile(
-    resolve(__dirname, '../../../README.md'),
-    'utf8',
-  )
-  const script = readme.split('```pipe\n')[1].split('\n```')[0]
+  const script = await readmeExample('pipe')
   await page.waitForFunction(async () =>
     (await window.takeoverHost.api.assets.list({kind: 'animation'})).some(
       (item) => item.name === 'Mixamo Locomotion - Walking',
@@ -106,11 +114,7 @@ test('README scene Pipe drives the character and tracking camera and exports sti
 test('scene Pipe reuses native modeling recipes and material slots', async ({
   page,
 }) => {
-  const readme = await readFile(
-    resolve(__dirname, '../../../README.md'),
-    'utf8',
-  )
-  const geometry = readme.split('```text\n')[1].split('\n```')[0]
+  const geometry = await readmeExample('text')
   const script =
     'part = solid(' +
     JSON.stringify(geometry) +
