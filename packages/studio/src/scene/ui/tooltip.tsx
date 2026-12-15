@@ -5,7 +5,9 @@ export function Tooltip({
   children,
   content,
   side = 'bottom',
+  container,
 }: {
+  container?: HTMLElement | null
   children: React.ReactElement
   content: React.ReactNode
   side?: Primitive.Positioner.Props['side']
@@ -15,7 +17,7 @@ export function Tooltip({
     <Primitive.Provider delay={350}>
       <Primitive.Root>
         <Primitive.Trigger render={children} />
-        <Primitive.Portal>
+        <Primitive.Portal container={container ?? undefined}>
           <Primitive.Positioner
             className="cs-ui-positioner"
             side={side}

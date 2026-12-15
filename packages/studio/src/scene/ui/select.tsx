@@ -67,6 +67,13 @@ export function Select({
 }) {
   const items = options(children)
   const [trigger, setTrigger] = React.useState<HTMLElement | null>(null)
+  const root = trigger?.getRootNode()
+  // Keep focus and the popup in the same tree in embedded Studio hosts.
+  const container =
+    trigger?.closest('dialog') ??
+    (typeof ShadowRoot !== 'undefined' && root instanceof ShadowRoot
+      ? root
+      : undefined)
   return (
     <Primitive.Root<string>
       value={String(value)}
@@ -94,7 +101,7 @@ export function Select({
           </Primitive.Icon>
         </Primitive.Trigger>
       </Tooltip>
-      <Primitive.Portal container={trigger?.closest('dialog') ?? undefined}>
+      <Primitive.Portal container={container}>
         <Primitive.Positioner
           alignItemWithTrigger={false}
           sideOffset={5}

@@ -1097,6 +1097,22 @@ test('root motion settings round trip between the Walking strip inspector and AP
       (entry) => entry.name === 'Male',
     )
     if (!model) throw new Error('Missing catalog character')
+    const platform = await api.primitives.create({
+      kind: 'box',
+      position: {x: 0, y: -0.9, z: 0},
+    })
+    for (const [at, value] of [
+      [0, 0],
+      [1, 0.15],
+    ] as const) {
+      await api.keyframes.set({
+        objectId: platform.objectId,
+        propPath: ['position', 'x'],
+        at,
+        value,
+      })
+    }
+    await api.sequence.seek({position: 0})
     const created = await api.models.create({
       assetId: model.id,
       position: {x: 0, y: 0, z: 0},
@@ -1104,7 +1120,7 @@ test('root motion settings round trip between the Walking strip inspector and AP
     return {...created, name: model.name}
   })
   await outlineRow(page, name).click()
-  await page.getByTitle('Expand timeline').click()
+  await expandTimeline(page)
   await page
     .getByRole('toolbar', {name: 'Timeline'})
     .getByRole('button', {name: 'Add', exact: true})
@@ -1112,6 +1128,24 @@ test('root motion settings round trip between the Walking strip inspector and AP
   await page.getByRole('menuitem', {name: 'Add action strip'}).click()
   const picker = page.getByRole('dialog')
   await picker.locator('input[type=search]').fill('Walking')
+  await picker.getByRole('combobox', {name: 'Has horizontal movement'}).click()
+  await page.getByRole('option', {name: 'Has horizontal movement'}).click()
+  const card = picker.locator('.cs-asset-card').filter({
+    has: page.getByRole('button', {
+      name: 'Mixamo Locomotion - Walking',
+      exact: true,
+    }),
+  })
+  await expect(card.locator('.cs-asset-motion')).toHaveAttribute(
+    'aria-label',
+    /Source distance:/,
+  )
+  await card.locator('.cs-asset-motion').hover()
+  await expect(
+    picker
+      .locator('[data-slot=tooltip-content]')
+      .filter({hasText: 'Source distance:'}),
+  ).toBeVisible()
   await picker
     .getByRole('button', {name: 'Mixamo Locomotion - Walking', exact: true})
     .click()
@@ -1127,6 +1161,15 @@ test('root motion settings round trip between the Walking strip inspector and AP
     }, objectId)
   await expect.poll(strips).toHaveLength(1)
   expect((await strips())[0]).toMatchObject({rootMotion: {mode: 'auto'}})
+  const quick = sidebar.getByText('Quick actions', {exact: true})
+  await quick.click()
+  await expect(
+    sidebar.getByRole('button', {name: 'Walk along path'}),
+  ).toBeDisabled()
+  await sidebar.getByRole('button', {name: 'Play in place'}).click()
+  await sidebar.getByRole('button', {name: 'Cancel', exact: true}).click()
+  expect((await strips())[0]).toMatchObject({rootMotion: {mode: 'auto'}})
+  await quick.click()
   await mode.click()
   await page.getByRole('option', {name: 'In place', exact: true}).click()
   await expect.poll(strips).toMatchObject([{rootMotion: {mode: 'inPlace'}}])
@@ -1168,6 +1211,38 @@ test('root motion settings round trip between the Walking strip inspector and AP
     )
     .toBeGreaterThan(0)
   const cycleSeconds = (strip.sourceOutMs - strip.sourceInMs) / 1000
+  const inspect = () =>
+    page.evaluate(
+      async (args) => {
+        const {api} = window.takeoverHost
+        const before = await api.sequence.getState()
+        const result = await api.animationStrips.inspectRootMotion(args)
+        const after = await api.sequence.getState()
+        return {...result, unchanged: before.position === after.position}
+      },
+      {objectId, stripId: strip.id, timeMs: Math.round(cycleSeconds * 500)},
+    )
+  expect(await inspect()).toMatchObject({
+    unchanged: true,
+    status: 'ready',
+    active: true,
+    controls: {x: ['root'], z: ['root']},
+  })
+  const advanced = sidebar.getByText('Advanced extraction', {exact: true})
+  await advanced.click()
+  const bone = sidebar.getByRole('combobox', {name: 'Root bone override'})
+  await bone.fill('Hips')
+  await expect(page.getByRole('option', {name: 'mixamorigHips'})).toBeVisible()
+  await bone.press('ArrowDown')
+  await bone.press('Enter')
+  await expect
+    .poll(strips)
+    .toMatchObject([{rootMotion: {rootBone: 'mixamorigHips'}}])
+  await sidebar.getByRole('button', {name: 'Automatic detection'}).click()
+  await expect
+    .poll(async () => (await strips())[0]?.rootMotion?.rootBone)
+    .toBeUndefined()
+  await advanced.click()
   const seek = async (position: number) => {
     await page.evaluate(
       async ({position}) => {
@@ -1295,6 +1370,27 @@ test('root motion settings round trip between the Walking strip inspector and AP
       ).toBeLessThan(0.001)
     }
   }
+  await sidebar.getByRole('combobox', {name: 'Surface', exact: true}).click()
+  await page.getByRole('option', {name: 'Scene', exact: true}).click()
+  const lockSpace = sidebar.getByRole('combobox', {name: 'Lock space'})
+  await expect(lockSpace).toContainText('World')
+  await seek(cycleSeconds * 0.55)
+  const worldFeet = (await ankles())!
+  await lockSpace.click()
+  await page.getByRole('option', {name: 'Follow platform', exact: true}).click()
+  await expect.poll(strips).toMatchObject([
+    {
+      rootMotion: {
+        footPlacement: {mode: 'lock', surface: 'scene', lockSpace: 'surface'},
+      },
+    },
+  ])
+  await seek(cycleSeconds * 0.55)
+  const onPlatform = (await ankles())!
+  expect(onPlatform[0]![0]! - worldFeet[0]![0]!).toBeGreaterThan(0.005)
+  await seek(cycleSeconds * 1.3)
+  await seek(cycleSeconds * 0.55)
+  expect(distance((await ankles())![0]!, onPlatform[0]!)).toBeLessThan(0.001)
   await footMode.click()
   await page.getByRole('option', {name: 'Off', exact: true}).click()
   await expect
@@ -1321,6 +1417,60 @@ test('root motion settings round trip between the Walking strip inspector and AP
   expect(distance(pathApply, pathInPlace)).toBeLessThan(0.001)
   const pathEnd = (await seek(cycleSeconds * 2))!
   expect(distance(pathEnd, pathApply)).toBeGreaterThan(0.01)
+  expect(await inspect()).toMatchObject({
+    unchanged: true,
+    hasPath: true,
+    controls: {x: ['path'], z: ['path']},
+  })
+  await quick.click()
+  await sidebar.getByRole('button', {name: 'Walk along path'}).click()
+  await sidebar.getByRole('button', {name: 'Confirm', exact: true}).click()
+  await expect
+    .poll(inspect)
+    .toMatchObject({settings: {mode: 'auto'}, synchronization: 'distance'})
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(inspect).toMatchObject({settings: {mode: 'apply'}})
+  await page.evaluate(() => window.takeoverHost.api.history.redo())
+  await expect.poll(inspect).toMatchObject({synchronization: 'distance'})
+  await page.evaluate(() => window.takeoverHost.flushState())
+  const saved = await readCommitted(page)
+  const renderer = await page.context().newPage()
+  try {
+    await openHost(renderer, true)
+    await renderer.evaluate(
+      (content) => window.takeoverHost.applySceneState(content),
+      saved.content,
+    )
+    await expect
+      .poll(
+        () =>
+          renderer.evaluate(
+            async (args) => {
+              const {api} = window.takeoverHost
+              if (
+                !(await api.scene.getSnapshot()).objects.some(
+                  (o) => o.id === args.objectId && o.mounted,
+                )
+              )
+                return null
+              return api.animationStrips.inspectRootMotion(args)
+            },
+            {
+              objectId,
+              stripId: strip.id,
+              timeMs: Math.round(cycleSeconds * 500),
+            },
+          ),
+        {timeout: 30000},
+      )
+      .toMatchObject({
+        status: 'ready',
+        controls: {z: ['path']},
+        synchronization: 'distance',
+      })
+  } finally {
+    await renderer.close()
+  }
 })
 
 test('timeline shares selection and editable properties between transform and path strips', async ({

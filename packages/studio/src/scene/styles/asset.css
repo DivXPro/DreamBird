@@ -264,6 +264,28 @@
   @apply overflow-hidden text-ellipsis whitespace-nowrap;
 }
 
+.cs-asset-tag.cs-asset-motion {
+  top: auto;
+  bottom: 23px;
+  max-width: calc(100% - 52px);
+  color: var(--cs-theme-accent, #a8dcc8);
+  cursor: help;
+  &:focus-visible {
+    outline: 1px solid currentColor;
+  }
+}
+.cs-asset-motion-retry {
+  position: absolute;
+  left: 4px;
+  top: 5px;
+  font-size: 10px;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
 .cs-asset-animation-duration {
   position: absolute;
   bottom: 24px;

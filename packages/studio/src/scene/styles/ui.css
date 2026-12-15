@@ -251,6 +251,8 @@
   text-align: right;
 }
 .cs-ui-tooltip {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
   color: var(--cs-theme-text, #e6e8eb);
   background: var(--cs-theme-raised-surface, #25292a);
   border: 1px solid var(--cs-theme-border, #303334);

@@ -26,6 +26,25 @@ function wrap(value: number, cycle: number): number {
   return remainder < 0 ? remainder + cycle : remainder
 }
 
+export function effectiveSync(
+  strip: AnimationStrip,
+  analysis: RootAnalysis | undefined,
+  path: CharacterPathEvaluation | undefined,
+  scale: number,
+) {
+  if (
+    !analysis ||
+    strip.rootMotion?.mode === 'original' ||
+    path?.status !== 'active' ||
+    path.motion?.influence === 0 ||
+    !Number.isFinite(scale) ||
+    scale <= 0 ||
+    !(analysis.distance > 0 && analysis.speed > 0)
+  )
+    return 'manual'
+  return strip.rootMotion?.synchronization ?? 'manual'
+}
+
 /** Map absolute timeline ms to absolute source ms within the trimmed gait cycle. */
 export function matchRootTime(
   strip: AnimationStrip,
@@ -34,17 +53,12 @@ export function matchRootTime(
   path: CharacterPathEvaluation | undefined,
   scale: number,
 ): number {
-  const mode = strip.rootMotion?.synchronization
+  const mode = effectiveSync(strip, analysis, path, scale)
   if (
-    !mode ||
     mode === 'manual' ||
     path?.status !== 'active' ||
-    path.motion?.influence === 0 ||
     timeMs <= strip.startMs ||
-    timeMs >= stripEndMs(strip) ||
-    !Number.isFinite(scale) ||
-    scale <= 0 ||
-    !(analysis.distance > 0 && analysis.speed > 0)
+    timeMs >= stripEndMs(strip)
   )
     return sourceTimeAt(strip, timeMs)
 

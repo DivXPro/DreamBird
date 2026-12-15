@@ -90,14 +90,21 @@ import type {CharacterPathTrackObject} from '../characterPaths/storage'
 import {parseCharacterPathTimeline} from '../characterPaths/timeline'
 import {readFollowPathInfluence} from '../followPath'
 import {analyzeFootContacts} from '../rootMotion/contacts'
+import type {PlacementSource} from '../rootMotion/placementSample'
 import {prepareFootPass, type FootPass} from '../rootMotion/feet'
 import {registerRootMotionInfo} from '../rootMotion/registry'
 import {evaluateRootMotion, type RootMotionFrame} from '../rootMotion/evaluate'
 import {analyzeRootMotion} from '../rootMotion/analyze'
-import {speedMismatch} from '../rootMotion/matching'
+import {
+  summarizeStrip,
+  inspectFrame,
+  hasStripTravel,
+} from '../rootMotion/inspectFrame'
+import {diagnosticCodesFor, type DiagnosticCode} from '../rootMotion/inspection'
 import {playbackState, exportStrips} from '../rootMotion/playback'
 
 type AnimationStripFrame = {
+  placement?: PlacementSource
   feet?: FootPass
   path?: CharacterPathEvaluation
   motion?: RootMotionFrame
@@ -189,29 +196,48 @@ export function useAnimationStrips(
   }, [state, statuses, resources, animationId, settings])
   useLayoutEffect(() => {
     if (!object) return
-    return registerRootMotionInfo(object, (strip) => {
-      const resource = resources.get(strip.assetId)
-      if (resource?.status !== 'ready') return
-      const result = analyzeRootMotion(instance, resource.clip, strip)
-      if (!result) return
-      const feet = analyzeFootContacts(instance, resource.clip, strip)
-      const scale = modelScale * Math.abs((object.value as any).scale?.x ?? 1)
-      return {
-        ...(feet
-          ? {
-              footPlacement: {
-                leftContacts: feet.left.contacts.length,
-                rightContacts: feet.right.contacts.length,
-              },
-            }
-          : {}),
-        boneName: result.boneName,
-        kind: result.kind,
-        distance: result.distance * scale,
-        speed: result.speed * scale,
-      }
-    })
-  }, [object, resources, statuses, instance, modelScale])
+    return registerRootMotionInfo(
+      object,
+      (strip) => {
+        const resource = resources.get(strip.assetId)
+        if (resource?.status !== 'ready') return
+        return summarizeStrip(
+          instance,
+          resource.clip,
+          strip,
+          modelScale * Math.abs((object.value as any).scale?.x ?? 1),
+        )
+      },
+      (strip, timeMs) => {
+        const latest = val(object.props.animationTracks)
+        return inspectFrame(
+          {
+            object,
+            objectId: 'model:' + placementKey,
+            model: instance,
+            resource: resources.get(strip.assetId),
+            modelScale,
+            supportsOrientation: supportsPathOrientation,
+            migratedTrack,
+            state: latest === config ? state : parseAnimationTracks(latest),
+          },
+          strip,
+          timeMs,
+        )
+      },
+    )
+  }, [
+    object,
+    resources,
+    statuses,
+    instance,
+    modelScale,
+    migratedTrack,
+    supportsPathOrientation,
+    placementKey,
+    state,
+    config,
+  ])
   const orient = useVal(pathObject?.props.characterPathOrient) as
     | boolean
     | undefined
@@ -520,7 +546,7 @@ export function useAnimationStrips(
         settings &&
         settings.mode !== 'original' &&
         settings.horizontal !== 'preserve'
-      if (!overlaps && !corrects) continue
+      if (!overlaps && (!settings || settings.mode === 'original')) continue
       if (binding && corrects) continue
       if (track.kind === 'object') {
         const channels = objectChannelsFor(strip)
@@ -530,6 +556,7 @@ export function useAnimationStrips(
         ) {
           yield {
             key: 'pg.strips.pathObjectConflict',
+            stripId: strip.id,
             vars: {
               start: (strip.startMs / 1000).toFixed(2),
               end: (stripEndMs(strip) / 1000).toFixed(2),
@@ -539,48 +566,76 @@ export function useAnimationStrips(
         continue
       }
       const resource = resources.get(strip.assetId)
-      if (!resource || resource.status !== 'ready') {
-        if (overlaps) yield {key: 'pg.strips.pathCheckSource'}
-      } else if (corrects) {
-        const vars = {name: resource.clip.name || strip.assetId}
-        const analysis = analyzeRootMotion(instance, resource.clip, strip)
-        if (!analysis) yield {key: 'pg.rootMotion.unresolved', vars}
-        else if (
-          object &&
-          overlaps &&
-          paths.some((clip) => {
-            if (
-              clip.startMs >= stripEndMs(strip) ||
-              clip.endMs <= strip.startMs
-            )
-              return false
-            const values = object.value as Record<string, any>
-            const path = evaluateCharacterPathAt(
-              object.sheet,
-              {...values, characterPathClips: pathClips},
-              Math.max(strip.startMs, clip.startMs),
-            )
-            return speedMismatch(
-              analysis,
-              path,
-              modelScale * Math.abs(values.scale?.x ?? 1),
-              strip,
-            )
-          })
-        )
-          yield {key: 'pg.rootMotion.speedMismatch', vars}
-      } else if (
-        hasRootTravel(
-          instance,
-          resource.clip,
-          strip.sourceInMs / 1000,
-          strip.sourceOutMs / 1000,
-        )
-      ) {
-        yield {
-          key: 'pg.strips.pathRootConflict',
-          vars: {name: resource.clip.name || strip.assetId},
-        }
+      const clip = resource?.status === 'ready' ? resource.clip : undefined
+      const analysis = clip && analyzeRootMotion(instance, clip, strip)
+      const hasTravel =
+        overlaps &&
+        !!clip &&
+        (!corrects || !analysis) &&
+        hasStripTravel(instance, clip, strip, analysis)
+      const vars = {name: clip?.name || strip.assetId}
+      if (binding) {
+        if (!clip) yield {stripId: strip.id, key: 'pg.strips.pathCheckSource'}
+        else if (hasTravel)
+          yield {stripId: strip.id, key: 'pg.strips.pathRootConflict', vars}
+        continue
+      }
+      const feet = settings?.footPlacement
+      const hasLegs = !!(
+        feet &&
+        feet.mode !== 'off' &&
+        clip &&
+        analyzeFootContacts(instance, clip, strip)
+      )
+      const values = object?.value as Record<string, any> | undefined
+      const scale = modelScale * Math.abs(values?.scale?.x ?? 1)
+      // A path holds its last point until the next clip begins.
+      const samples =
+        overlaps && object && analysis && corrects
+          ? paths
+              .filter(
+                (entry, index) =>
+                  entry.startMs < stripEndMs(strip) &&
+                  (paths[index + 1]?.startMs ?? Infinity) > strip.startMs,
+              )
+              .map((entry) =>
+                evaluateCharacterPathAt(
+                  object.sheet,
+                  {...values, characterPathClips: pathClips},
+                  Math.max(strip.startMs, entry.startMs),
+                  undefined,
+                  supportsPathOrientation,
+                ),
+              )
+          : []
+      const codes = new Set<DiagnosticCode>()
+      for (const path of samples.length ? samples : [undefined]) {
+        for (const code of diagnosticCodesFor({
+          strip,
+          status: resource?.status ?? 'loading',
+          analysis,
+          path,
+          scale,
+          hasTravel,
+          hasLegs,
+          overlaps,
+          hasPath: pathBound,
+        }))
+          codes.add(code)
+      }
+      for (const code of codes) {
+        if (code === 'LOADING' && !overlaps) continue
+        const key: TrackPathWarning['key'] =
+          code === 'PATH_CONFLICT'
+            ? 'pg.strips.pathRootConflict'
+            : code === 'SPEED_MISMATCH'
+              ? 'pg.rootMotion.speedMismatch'
+              : code === 'ROOT_UNRESOLVED'
+                ? 'pg.rootMotion.unresolved'
+                : code === 'LOADING'
+                  ? 'pg.strips.pathCheckSource'
+                  : `pg.rootMotion.diagnostic.${code}`
+        yield {key, vars, stripId: strip.id}
       }
     }
   }
@@ -706,12 +761,24 @@ export function useAnimationStrips(
           val(object.props.animationTracks),
         )
         const clips = new Map<string, AnimationClip>()
-        const fail = (message: string, assetId?: string) =>
+        const fail = (
+          message: string,
+          assetId?: string,
+          stripId?: string,
+          details?: Record<string, unknown>,
+        ) =>
           new AgentApiError(
             'RESOURCE_LOAD_FAILED',
-            `${object.address.objectKey}: ${message}`,
+            `${object.address.objectKey}${
+              stripId ? ' / ' + stripId : ''
+            }: ${message}`,
             {
-              details: {objectKey: object.address.objectKey, assetId},
+              details: {
+                objectKey: object.address.objectKey,
+                assetId,
+                stripId,
+                ...details,
+              },
             },
           )
         if (snapshotState.kind === 'invalid')
@@ -733,27 +800,42 @@ export function useAnimationStrips(
               clip.duration,
             )
           } catch {
-            throw fail('Animation asset unavailable', values.animation)
+            throw fail(
+              `Animation asset unavailable: ${values.animation}`,
+              values.animation,
+              'implicit-action',
+            )
           }
         }
-        const pathError = validateCharacterPathForExport(
-          object.sheet,
-          {
-            ...object.value,
-            characterPathClips,
-          },
-          {startMs, endMs},
-        )
-        if (pathError) throw fail(pathError.message)
+        let pathStartMs = startMs
         const snapshot: AnimationStripSnapshot = {
           state: snapshotState,
           clips,
           characterPathClips,
+          validatePaths(fromMs) {
+            const pathError = validateCharacterPathForExport(
+              object.sheet,
+              {...values, characterPathClips},
+              {startMs: Math.min(fromMs, pathStartMs), endMs},
+            )
+            if (pathError)
+              throw fail(
+                pathError.message,
+                pathError.pathId,
+                pathError.clipId,
+                pathError,
+              )
+          },
         }
         const needed = exportStrips(snapshotState, startMs, endMs).filter(
           (strip) => strip.assetId !== inlineObjectActionId,
         )
-        const assets = new Set(needed.map((strip) => strip.assetId))
+        const assets = new Map<string, AnimationStrip[]>()
+        for (const strip of needed) {
+          const strips = assets.get(strip.assetId) ?? []
+          strips.push(strip)
+          assets.set(strip.assetId, strips)
+        }
         const poseIds = collectLibPoseIdsForProps(object, [
           'pose',
           'defaultPose',
@@ -761,22 +843,27 @@ export function useAnimationStrips(
           'gestureR',
         ])
         await Promise.all([
-          ...[...assets].map(async (assetId) => {
+          ...[...assets].map(async ([assetId, strips]) => {
+            let clip: AnimationClip
             try {
-              const clip = await load(assetId)
-              if (
-                needed.some(
-                  (strip) =>
-                    strip.assetId === assetId &&
-                    strip.sourceOutMs > clip.duration * 1000 + 0.001,
-                )
-              ) {
-                throw new Error('Animation source range exceeds clip duration')
-              }
-              if (!signal.aborted) clips.set(assetId, clip)
+              clip = await load(assetId)
             } catch {
-              throw fail(`Animation asset unavailable: ${assetId}`, assetId)
+              throw fail(
+                `Animation asset unavailable: ${assetId}`,
+                assetId,
+                strips[0]!.id,
+              )
             }
+            const invalid = strips.find(
+              (strip) => strip.sourceOutMs > clip.duration * 1000 + 0.001,
+            )
+            if (invalid)
+              throw fail(
+                `Animation source range exceeds clip duration: ${assetId}`,
+                assetId,
+                invalid.id,
+              )
+            if (!signal.aborted) clips.set(assetId, clip)
           }),
           prefetchLibPoses(poseIds, invalidate).then(() => {
             if (signal.aborted) return
@@ -786,18 +873,75 @@ export function useAnimationStrips(
             }
           }),
         ])
-        // Resolve the exact trimmed contacts for the frozen export assets before
-        // rendering any frame (including a range starting mid-plant).
+        if (signal.aborted) return snapshot
         for (const strip of needed) {
-          const feet = strip.rootMotion?.footPlacement
+          const settings = strip.rootMotion
           const clip = clips.get(strip.assetId)
-          if (clip && feet && feet.mode !== 'off')
-            analyzeFootContacts(instance, clip, strip)
+          if (!clip || !settings || settings.mode === 'original') continue
+          const completed = stripEndMs(strip) <= startMs
+          const timeMs = completed
+            ? strip.startMs
+            : Math.max(startMs, strip.startMs)
+          const inspection = inspectFrame(
+            {
+              object,
+              objectId: 'model:' + placementKey,
+              model: instance,
+              modelScale,
+              supportsOrientation: supportsPathOrientation,
+              migratedTrack: characterPathClips,
+              state: snapshotState,
+              resource: {status: 'ready', clip},
+            },
+            strip,
+            timeMs,
+          )
+          for (const warning of inspection.diagnostics) {
+            if (warning.severity === 'warning')
+              (snapshot.warnings ??= []).push(warning)
+          }
+          if (completed) continue
+
+          // A synchronized gait accumulates path travel from strip start.
+          // Missing roots and zero strides use the manual preview fallback.
+          const sync = settings.synchronization
+          const analysis = inspection.analysis
+          if (
+            (sync === 'speed' || sync === 'distance') &&
+            analysis &&
+            analysis.distance > 0 &&
+            analysis.speed > 0
+          )
+            pathStartMs = Math.min(pathStartMs, strip.startMs)
+
+          const feet = settings.footPlacement
+          const contacts = analysis?.footPlacement
+          if (
+            feet?.mode !== 'lock' ||
+            feet.strength === 0 ||
+            !contacts ||
+            !(contacts.leftContacts || contacts.rightContacts)
+          )
+            continue
+          pathStartMs = Math.min(pathStartMs, strip.startMs)
+          if (feet.surface === 'scene' && feet.lockSpace === 'surface')
+            snapshot.supportStartMs = Math.min(
+              snapshot.supportStartMs ?? startMs,
+              strip.startMs,
+            )
         }
         return snapshot
       },
     )
-  }, [object, load, invalidate, instance])
+  }, [
+    object,
+    load,
+    invalidate,
+    instance,
+    placementKey,
+    modelScale,
+    supportsPathOrientation,
+  ])
 
   return {
     state,
@@ -813,6 +957,7 @@ export function useAnimationStrips(
       timeMs: number,
       exporting: boolean,
       latestConfig: string,
+      hasTransformKeys = false,
     ): AnimationStripFrame {
       const snapshot =
         exporting && object ? getAnimationStripSnapshot(object) : undefined
@@ -842,9 +987,23 @@ export function useAnimationStrips(
         return resource?.status === 'ready' ? resource.clip : undefined
       }
       const editor = exporting ? undefined : editorRef.current?.session
-      if (frameState.kind === 'legacy' && !editor?.objectChannels.length) {
-        return path ? {...emptyFrame, path} : emptyFrame
+      const legacy =
+        frameState.kind === 'legacy' && !editor?.objectChannels.length
+      // Static supports already have the correct matrix at every touchdown.
+      if (legacy && !hasTransformKeys && !raw) return emptyFrame
+      const placement: PlacementSource = {
+        model: instance,
+        object,
+        values:
+          values && values.characterPathClips === raw
+            ? values
+            : {...values, characterPathClips: raw},
+        supportsOrientation: supportsPathOrientation,
+        modelScale,
+        state: frameState,
+        clipFor,
       }
+      if (legacy) return {...emptyFrame, path, placement}
       const hasLayer = hasSkeletalStripLayer(frameState)
       const motion =
         frameState.kind === 'tracks'
@@ -860,22 +1019,12 @@ export function useAnimationStrips(
       return {
         path,
         motion,
+        placement,
         feet:
           motion?.footOwner?.rootMotion?.footPlacement &&
           frameState.kind === 'tracks' &&
           !editor
-            ? prepareFootPass({
-                model: instance,
-                object,
-                values: {...values, characterPathClips: raw},
-                supportsOrientation: supportsPathOrientation,
-                modelScale,
-                state: frameState,
-                motion,
-                timeMs,
-                path,
-                clipFor,
-              })
+            ? prepareFootPass({...placement, motion, timeMs, path, exporting})
             : undefined,
         hasLayer,
         sampleObject() {

@@ -390,22 +390,33 @@ try {
 
 ## 14. 动画条
 
+静帧与视频导出会预检动作和路径依赖。资源缺失会导致任务失败。可降级的问题会随成功任务的 `result.warnings` 返回，条目与 `animationStrips.inspectRootMotion` 的诊断结构相同，通过 `objectId`、`stripId` 和 `code` 定位。未产生警告时省略该字段。场景地面的未命中提示只反映当前预览已实际探测的落脚点，任意时刻的只读查询不会驱动渲染或重新探测。
+
+选动作时，用 `api.assets.list({kind: 'animation'})` 或 `api.assets.get({assetId})` 读取动画条目的 `motionSummary`。查询只读取已有摘要，不下载动作文件。没有摘要表示尚未分析。`status` 为 `missingRoot`、`unknownUnits` 或 `invalid` 时，不能据此判断动作原地播放。
+
+当 `status === 'ready'` 时，`kind` 表示原地、位移、转向、跳跃或复合动作。用 `horizontal` 筛选有水平移动的动作，能同时选中带位移的复合动作。用 `vertical` 和 `turning` 检查竖直运动与转向。源动作的 `duration` 以秒计，`distance` 为水平路程（米），`displacement` 为首尾水平净位移（米），`speed` 为平均速度（米/秒），`yaw` 为转向角（弧度）。往返动作的净位移可能为零。要判断某个角色经过裁剪、重定向或重复后的实际运动，需查询片段。
+
 ```ts
 const {trackId} = await api.animationStrips.createTrack({objectId, kind: 'bone'})
 const {stripId} = await api.animationStrips.insert({
   objectId, trackId, assetId, startMs: 500, sourceInMs: 100, sourceOutMs: 600,
 })
-await api.animationStrips.updateTiming({
+const {revision} = await api.animationStrips.updateTiming({
   objectId, stripId, startMs: 800, sourceInMs: 120, sourceOutMs: 450, repeat: 2,
 })
+const sample = {objectId, stripId, timeMs: 1000}
+const {settings} = await api.animationStrips.inspectRootMotion(sample)
 await api.animationStrips.setRootMotion({
-  objectId, stripId,
+  objectId, stripId, expectedRevision: revision,
   rootMotion: {
+    ...settings,
     mode: 'auto',
     synchronization: 'distance',
-    footPlacement: {mode: 'lock', surface: 'scene', strength: 0.8},
+    footPlacement: {...settings.footPlacement, mode: 'lock', surface: 'scene', strength: 0.8},
   },
 })
+const frame = await api.animationStrips.inspectRootMotion(sample)
+console.log(frame.status, frame.controls, frame.synchronization, frame.diagnostics)
 const {tracks} = await api.animationStrips.list({objectId, includeRootMotionInfo: true})
 const strip = tracks.flatMap(track => track.strips).find(s => s.id === stripId)
 console.log(strip?.rootMotion, strip?.rootMotionInfo)
@@ -427,6 +438,22 @@ console.log(strip?.rootMotion, strip?.rootMotionInfo)
 
 `list` 总是返回已保存的配置。传入 `includeRootMotionInfo: true` 时，可分析的片段还会返回 `rootMotionInfo`，包含识别的骨骼 `boneName`、运动类型 `kind`、单次片段距离 `distance` 和平均速度 `speed`。资源仍在加载或无法识别根骨骼时可能缺少此字段。分析结果不写入项目。足部分析可用时，`rootMotionInfo.footPlacement.leftContacts` 和 `rightContacts` 分别表示左右脚检测到的接触次数。
 
+### 按场景时间检查根运动
+
+`inspectRootMotion({objectId, stripId, timeMs})` 不移动播放头、不写历史。`timeMs` 是非负有限的场景毫秒数，允许小数。时间落在片段起点到终点之间时（含起点，不含终点），`active` 为 `true`。片段不存在、属于对象轨道或时间参数无效时返回 `INVALID_ARGUMENT`。传入相机等其他类型的对象会收到 `INVALID_ID_KIND`。
+
+| 返回值 | 如何使用 |
+| --- | --- |
+| `settings`、`synchronization` | 前者回显配置，旧片段缺省时返回 `{mode: 'original'}`。后者是实际同步方式。例如请求按距离同步时，若没有有效步幅，实际为 `manual`。 |
+| `status`、`analysis`、`boneNames` | `loading` 时稍后重试，`unavailable` 时检查诊断，`ready` 时可核对分析。可用的 `analysis` 与列表中的 `rootMotionInfo` 同义。从 `boneNames` 中选择目标骨骼名称可覆盖根骨识别。 |
+| `controls.x/y/z/yaw` | 每个通道返回来源数组。可能包含初始放置 `placement`、关键帧 `keyframe`、对象动作 `object`、根位移或转向 `root`、骨骼动作 `bone`、路径 `path` 和锁定 `locked`。 |
+| `hasPath`、`pathInfluence` | 分别表示是否设置了路径和当前路径影响权重。路径部分生效时，同一通道可有多个来源。 |
+| `diagnostics[]` | 根据 `code` 和 `severity` 分类。每条包含 `objectId`、`stripId`、`startMs`、`endMs`、`params` 和建议操作 `action`。查询不会执行修复。 |
+
+例如，遇到 `ROOT_UNRESOLVED` 可检查 `settings.rootBone`，遇到 `NO_STRIDE` 可改为手动同步，遇到 `PATH_MISSING` 先检查路径绑定。`GROUND_MISSED` 只在查询时间与视口最近渲染的接触采样一致时可用，不能根据其他时间没有这条诊断断定接触正常。修复时合并要保留的设置并传入当前 `expectedRevision`，写入成功后用相同参数回读。遇到 `REVISION_CONFLICT` 时重新读取设置和版本再决定如何修改。
+
+### 播放与导出
+
 播放和导出使用相同的场景时间。水平位移按裁剪后的循环累计，片段结束后保留角色落点。新片段沿用上一个落点和朝向。建议按以下顺序选择参数。
 
 - 自由行走使用 `auto`。默认保留上下起伏和小幅摆动。对很短的挪步或折返动作，可以选择 `apply` 显式提取位移。需要固定站位时选择 `inPlace`。
@@ -442,6 +469,7 @@ console.log(strip?.rootMotion, strip?.rootMotionInfo)
 | 可选字段 | 范围与默认值 |
 | --- | --- |
 | `surface` | `plane` 使用水平地面（默认），`scene` 使用场景表面 |
+| `lockSpace` | 场景锁脚时，`world` 使用世界坐标（默认），`surface` 跟随落脚时命中的平台 |
 | `groundHeight` | 地面高度，−10000 至 10000 米，默认 0 |
 | `strength` | 贴地强度，0 至 1，默认 1 |
 | `maxPelvisOffset` | 骨盆最大偏移，0 至 1 米，默认 0.15 |
@@ -449,7 +477,11 @@ console.log(strip?.rootMotion, strip?.rootMotionInfo)
 
 贴地需要能识别骨盆和左右腿链的双足骨架。Studio 从整段动作估算脚踝速度和离地高度，再按片段裁剪范围截取接触区间。无法识别骨架或脚处于腾空期时，保留当前骨骼采样。锁点超出腿长和骨盆补偿范围时，脚可能仍有滑动。
 
-场景表面模式适合台阶和斜坡。求解器从脚踝上方 0.5 米向下探测 1.25 米，忽略角色自身、隐藏网格、蒙皮网格和坡度超过 60° 的表面。没有命中时使用 `groundHeight`。锁点固定在世界坐标中，不会跟随移动平台水平移动。导出与时间轴播放使用同一套求解逻辑。
+场景表面模式适合台阶和斜坡。求解器从脚踝上方 0.5 米向下探测 1.25 米，忽略角色自身、隐藏网格、蒙皮网格和坡度超过 60° 的表面。没有命中时使用 `groundHeight`。默认锁点固定在世界坐标中。导出与时间轴播放使用同一套求解逻辑。
+
+要让支撑脚跟随移动平台，在片段属性的「足部放置」中选择「锁定」和「场景」，将「锁定空间」设为「跟随平台」。对应的 API 设置为 `footPlacement: {mode: 'lock', surface: 'scene', lockSpace: 'surface'}`。Studio 在每只脚落地的时刻采样支撑面，随平台的位移和旋转更新脚的位置和朝向。直接跳到支撑期中间或从该帧开始导出时，也会回查落地时刻。
+
+平台应使用放置对象的变换关键帧、对象动作或路径驱动。模型内部子网格的独立动画和形变不参与历史回算。角色主体的位置仍由自己的路径、关键帧或根运动控制。长距离乘坐平台时，应让角色主体随平台移动，避免支撑脚超出腿长。平面、仅贴地或关闭时，`lockSpace` 不生效。
 
 调整足部参数时先用 `list` 读取现有配置，保留需要的根运动字段。`setRootMotion` 会替换整份设置。
 

@@ -411,7 +411,23 @@ test:e2e --grep "agent skill"`)。
 
 在 Studio 中，选中角色后从动作库选择素材，会在播放头吸附到时间轴网格的位置插入片段。轨道上的「添加片段」对话框允许指定起点和时长。`animations.apply` 用于旧场景的对象级动作，也支持 `rootMotion`。`animations.clear` 会一并清除该配置。
 
-下面的请求让骨骼片段按路径距离匹配步伐，并在脚接触场景表面时锁定水平位置。将示例 ID 换为实际值。
+静帧与视频导出会预检动作和路径依赖。资源缺失会导致任务失败。可降级的问题会随成功任务的 `result.warnings` 返回，条目与 `animationStrips.inspectRootMotion` 的诊断结构相同，通过 `objectId`、`stripId` 和 `code` 定位。未产生警告时省略该字段。场景地面的未命中提示只反映当前预览已实际探测的落脚点，任意时刻的只读查询不会驱动渲染或重新探测。
+
+选取动作时，用 `assets.list` 传入 `{"kind":"animation"}` 或用 `assets.get` 查询单个条目。可选的 `motionSummary` 仅描述源动作。查询不会触发下载。筛选带水平位移的动作时，同时检查 `status === "ready"` 和 `horizontal === true`。缺少摘要或单位未知时，保留未知状态。
+
+使用 `animationStrips.inspectRootMotion` 只读查询骨骼片段。将示例 ID 换为实际值。`timeMs` 是场景毫秒数，必须为非负有限值。片段外的查询返回 `active: false`，不会移动播放头。已删除或属于对象轨道的片段返回 `INVALID_ARGUMENT`。
+
+```json
+{
+  "requestId": "87d74bb5-f28c-42a8-a496-76169c4347e6",
+  "name": "animationStrips.inspectRootMotion",
+  "args": {"objectId": "model:Actor", "stripId": "walk", "timeMs": 1000}
+}
+```
+
+读取 `result.settings` 获取配置。若 `status` 为 `loading`，稍后以新的 `requestId` 重查。检查 `controls` 的各轴来源、实际 `synchronization`、`diagnostics[].code` 和建议操作 `action`。字段及限制见 [按场景时间检查根运动](studio-agent-js-api.md#按场景时间检查根运动)。
+
+下面的请求让骨骼片段按路径距离匹配步伐，并在脚接触场景表面时锁定水平位置。调用前把需要保留的字段从 `settings` 合并到 `rootMotion` 中，传入当前 `expectedRevision`。成功后以新的 `requestId` 查询同一时刻，核对设置和实际效果。
 
 ```json
 {
@@ -430,7 +446,7 @@ test:e2e --grep "agent skill"`)。
 ```
 
 
-`footPlacement` 默认关闭。`ground` 调整着地时的高度和朝向，`lock` 还会锁定水平位置。根运动为 `original` 时，启用贴地或锁脚会返回 `INVALID_ARGUMENT`。使用 `animationStrips.list` 并传入 `includeRootMotionInfo: true`，可在分析完成后读取 `rootMotionInfo.footPlacement` 中的 `leftContacts` 和 `rightContacts`。数值范围和默认值见 [足部贴地与锁定](studio-agent-js-api.md#足部贴地与锁定)。
+`footPlacement` 默认关闭。`ground` 调整着地时的高度和朝向，`lock` 还会锁定水平位置。根运动为 `original` 时，启用贴地或锁脚会返回 `INVALID_ARGUMENT`。移动平台上使用 `{"mode":"lock","surface":"scene","lockSpace":"surface"}`。省略 `lockSpace` 时沿用世界坐标锁定。使用 `animationStrips.list` 并传入 `includeRootMotionInfo: true`，可在分析完成后读取 `rootMotionInfo.footPlacement` 中的 `leftContacts` 和 `rightContacts`。数值范围和默认值见 [足部贴地与锁定](studio-agent-js-api.md#足部贴地与锁定)。
 
 ## 14. 路径与时间轴视图
 

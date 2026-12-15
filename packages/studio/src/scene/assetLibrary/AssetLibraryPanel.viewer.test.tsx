@@ -413,14 +413,14 @@ test('动作库按包筛选共享动作，并支持动作名搜索', async () =>
     ).toEqual(expect.arrayContaining(['Locomotion', 'Gestures Basic']))
 
     const pack = container.querySelector<HTMLButtonElement>(
-      'button[role="combobox"]',
+      'button[role="combobox"][aria-label="Animation pack"]',
     )!
     const search = container.querySelector<HTMLInputElement>(
       'input[type="search"]',
     )!
     const cards = () =>
       [walk, idle, wave].filter((entry) =>
-        container.querySelector(`[title="${entry.name}"]`),
+        container.querySelector(`[aria-label="${entry.name}"]`),
       )
     expect(cards()).toEqual([walk, idle, wave])
     const locomotionHeading = [...container.querySelectorAll('h3')].find(
@@ -439,16 +439,12 @@ test('动作库按包筛选共享动作，并支持动作名搜索', async () =>
     })
     const option = [
       ...shadow.querySelectorAll<HTMLElement>('[role="option"]'),
-    ].find(
-      (candidate) =>
-        candidate.querySelector('span')?.textContent === 'Basic Locomotion',
-    )
+    ].find((candidate) => candidate.textContent === 'Basic Locomotion')
     expect(option).toBeDefined()
-    await act(async () =>
-      option!.dispatchEvent(
-        new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}),
-      ),
-    )
+    await act(async () => {
+      option!.dispatchEvent(new MouseEvent('pointerdown', {bubbles: true}))
+      option!.click()
+    })
     expect(cards()).toEqual([walk, idle])
     await act(async () => {
       Object.getOwnPropertyDescriptor(

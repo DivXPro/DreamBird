@@ -4,6 +4,7 @@ test('foot placement is opt-in and requires an enabled root motion mode', () => 
   expect(defaultFootPlacement).toEqual({
     mode: 'off',
     surface: 'plane',
+    lockSpace: 'world',
     groundHeight: 0,
     strength: 1,
     maxPelvisOffset: 0.15,
@@ -29,6 +30,7 @@ test.each([
   null,
   {},
   {mode: 'unknown'},
+  {mode: 'lock', surface: 'scene', lockSpace: 'object'},
   {mode: 'ground', surface: 'world'},
   {mode: 'lock', strength: '1'},
   {mode: 'off', unknown: true},

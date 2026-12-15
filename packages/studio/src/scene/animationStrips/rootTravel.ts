@@ -27,8 +27,7 @@ export function hasRootTravel(
       roots.add(ancestor)
     }
   })
-  model.updateWorldMatrix(true, true)
-  const inverseModel = model.matrixWorld.clone().invert()
+  const local = new Matrix4()
   const displacement = new Vector3()
 
   return clip.tracks.some((track) => {
@@ -51,10 +50,18 @@ export function hasRootTravel(
     const start = new Vector3().fromArray(interpolant.evaluate(from))
     displacement.fromArray(interpolant.evaluate(to)).sub(start)
     if (target !== model && target.parent) {
-      const parentToModel = new Matrix4().multiplyMatrices(
-        inverseModel,
-        target.parent.matrixWorld,
-      )
+      const parentToModel = new Matrix4()
+      for (
+        let p: Object3D | null = target.parent;
+        p && p !== model;
+        p = p.parent
+      ) {
+        parentToModel.premultiply(
+          p.matrixAutoUpdate
+            ? local.compose(p.position, p.quaternion, p.scale)
+            : p.matrix,
+        )
+      }
       displacement.applyMatrix3(new Matrix3().setFromMatrix4(parentToModel))
     }
     return Math.hypot(displacement.x, displacement.z) >= 0.001

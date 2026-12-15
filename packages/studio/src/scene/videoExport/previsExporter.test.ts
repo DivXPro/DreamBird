@@ -111,6 +111,7 @@ import {
   registerAnimationStripExport,
 } from '../animationStrips/exportSession'
 import type {AnimationTrackState} from '../animationStrips/model'
+import {getExportAnimationTime} from './exportAnimationClock'
 
 function makeSequence(lengthSeconds = 2) {
   return {
@@ -546,6 +547,89 @@ describe('exact geometry at capture time', () => {
     clayColor: '#D8D8D8',
     background: 'scene',
   } as const
+
+  test('cancels during a pending shared load and permits an immediate retry', async () => {
+    const {context} = makeContext()
+    const sequence = makeSequence()
+    const object = {sheet: {sequence}} as never
+    const snapshot = {state: {kind: 'legacy' as const}, clips: new Map()}
+    let finish!: () => void
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    const unregister = registerAnimationStripExport(object, async () => {
+      await pending
+      return snapshot
+    })
+    const args = {
+      context,
+      sequence: sequence as never,
+      camera: new PerspectiveCamera(),
+      options,
+      timeMs: 1100,
+    }
+    try {
+      const task = startStillExport(args)
+      task.abort()
+      await expect(task.done).rejects.toMatchObject({code: 'JOB_CANCELLED'})
+      expect(sequence.pause).not.toHaveBeenCalled()
+      expect(getAnimationStripSnapshot(object)).toBeUndefined()
+      unregister()
+      await startStillExport(args).done
+    } finally {
+      unregister()
+      finish()
+      await pending
+    }
+    expect(draw).toHaveBeenCalledTimes(1)
+    expect(getAnimationStripSnapshot(object)).toBeUndefined()
+  })
+
+  test.each(['abort', 'failure'])(
+    'releases active animation snapshots and resumes playback after %s',
+    async (outcome) => {
+      const {context} = makeContext('always')
+      const sequence = makeSequence()
+      sequence.pointer.playing = true
+      const object = {sheet: {sequence}} as never
+      const snapshot = {state: {kind: 'legacy' as const}, clips: new Map()}
+      const unregister = registerAnimationStripExport(
+        object,
+        async () => snapshot,
+      )
+      const controller = new AbortController()
+      try {
+        draw.mockImplementationOnce(() => {
+          expect(getAnimationStripSnapshot(object)).toBe(snapshot)
+          expect(getExportAnimationTime()).toBe(1.25)
+          if (outcome === 'failure') throw new Error('failed to render')
+        })
+        const task = startVideoExport({
+          context,
+          sequence: sequence as never,
+          camera: new PerspectiveCamera(),
+          options,
+          range: {startMs: 1250, endMs: 1750},
+          fps: 4,
+          signal: controller.signal,
+          onProgress(progress) {
+            if (progress > 0) controller.abort()
+          },
+        })
+        if (outcome === 'abort')
+          await expect(task.done).rejects.toMatchObject({code: 'JOB_CANCELLED'})
+        else await expect(task.done).rejects.toThrow('failed to render')
+        expect(draw).toHaveBeenCalledTimes(1)
+        expect(getAnimationStripSnapshot(object)).toBeUndefined()
+        expect(getExportAnimationTime()).toBeNull()
+        expect(sequence.play).toHaveBeenCalledTimes(1)
+        expect(sequence.position).toBe(0.5)
+        expect(context.getFrameloop()).toBe('always')
+      } finally {
+        unregister()
+      }
+    },
+  )
 
   test('a seek during geometry evaluation prevents capture and restores the original time', async () => {
     const {context} = makeContext()

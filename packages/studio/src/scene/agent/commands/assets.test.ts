@@ -296,6 +296,69 @@ describe('assets.list / assets.get', () => {
     })
   })
 
+  test('animation list/get share source metadata, omitting stale or absent summaries without loading blobs', async () => {
+    const {motionFingerprint} =
+      require('../../assetLibrary/motionSummary') as typeof import('../../assetLibrary/motionSummary')
+    const entry = {
+      id: 'clip',
+      kind: 'animation' as const,
+      name: 'clip',
+      rig: 'mixamo',
+      blobId: 'blob',
+      contentHash: 'hash',
+      duration: 2,
+      createdAt: 1,
+    }
+    const motionSummary = {
+      version: 1,
+      fingerprint: motionFingerprint(entry),
+      duration: 2,
+      status: 'ready',
+      kind: 'travel',
+      horizontal: true,
+      vertical: false,
+      turning: false,
+      boneName: 'Hips',
+      distance: 3,
+      displacement: 0,
+      speed: 1.5,
+      yaw: 0,
+    } as const
+    const ready = {...entry, motionSummary}
+    const stale = {...ready, id: 'replaced', contentHash: 'other'}
+    const legacy = {...entry, id: 'legacy'}
+    const {registry, library} = setup({
+      writable: false,
+      catalogEntries: [ready, stale, legacy],
+    })
+    const load = jest.spyOn(library, 'getBlobUrl')
+    const output = (name: string) =>
+      registry.describe().commands.find((command) => command.name === name)!
+        .outputSchema
+    expect(output('assets.list').items).toEqual(output('assets.get'))
+    expect(
+      output('assets.get').properties?.motionSummary?.properties?.kind?.enum,
+    ).toContain('complex')
+    const entries = (await registry.execute(
+      'assets.list',
+      {kind: 'animation'},
+      ctx(),
+    )) as LibraryEntry[]
+    expect(entries).toEqual(
+      expect.arrayContaining([
+        ready,
+        legacy,
+        {...entry, id: 'replaced', contentHash: 'other'},
+      ]),
+    )
+    for (const item of entries)
+      await expect(
+        registry.execute('assets.get', {assetId: item.id}, ctx()),
+      ).resolves.toEqual(item)
+    expect(load).not.toHaveBeenCalled()
+    expect(stale.motionSummary).toBe(motionSummary)
+  })
+
   test('list 的 kind 非法 → INVALID_ARGUMENT', async () => {
     const {registry} = setup()
     await expect(

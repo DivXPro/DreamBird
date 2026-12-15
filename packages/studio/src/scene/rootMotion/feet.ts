@@ -1,88 +1,34 @@
+import {reportMissedGround} from './registry'
 import {FootPlacementModifier, SkeletonRig} from '@dreamerbird/threeik'
 import type {FootPlacementTarget} from '@dreamerbird/threeik'
-import type {ISheetObject} from '@dreamerbird/core'
-import {Group, Matrix4, Quaternion, Vector3} from 'three'
-import type {AnimationClip, Bone, Object3D} from 'three'
-import {sampleObjectActions} from '../animationStrips/actionSampling'
-import type {
-  AnimationTrackState,
-  AnimationStrip,
-} from '../animationStrips/model'
-import {evaluateCharacterPathAt} from '../characterPaths'
+import {Matrix4, Quaternion, Vector3} from 'three'
+import type {Group, Bone, Object3D} from 'three'
+import type {AnimationStrip} from '../animationStrips/model'
+import {
+  samplePlacementAt,
+  type Keyed,
+  type PlacementSource,
+} from './placementSample'
 import type {CharacterPathEvaluation} from '../characterPaths'
-import {sampleProgress, type ProgressKey} from '../characterPaths/progress'
-import {readFollowPathInfluence} from '../followPath'
-import {createPlacementTransform} from '../placementTransform'
 import {analyzeFootContacts, type FootTrack} from './contacts'
-import {evaluateRootMotion, type RootMotionFrame} from './evaluate'
+import type {RootMotionFrame} from './evaluate'
 import {footPlant} from './plant'
-import {groundAt} from './ground'
+import {groundAt, type SurfaceSamplers} from './ground'
 import {defaultFootPlacement} from './types'
 
 const up = new Vector3(0, 1, 0)
-type Keyed = Parameters<ReturnType<typeof createPlacementTransform>>[9]
-type Values = Parameters<ReturnType<typeof createPlacementTransform>>[1]
 export type FootPass = (
   actor: Group,
   surfaces: ReadonlySet<Object3D>,
   keyed: Keyed,
+  samplers?: SurfaceSamplers,
 ) => void
 
-/** Sample placement keys at touchdown without changing the sequence playhead. */
-function atContact(
-  object: ISheetObject<any>,
-  values: Values,
-  timeMs: number,
-): Values {
-  const result = {...values}
-  const at = (pointer: any, current: number) => {
-    const keys = object.sheet.sequence.getKeyframes(pointer)
-    if (!keys.length) return current
-    const last = keys[keys.length - 1]!.position
-    if (!last || keys.length === 1) return Number(keys[0]!.value)
-    const curve: ProgressKey[] = keys.map((k) => ({
-      time: k.position / last,
-      value: Number(k.value),
-      handles: k.handles,
-      interpolation: !k.connectedRight || k.type === 'hold' ? 'hold' : 'bezier',
-    }))
-    const time = timeMs / (1000 * last)
-    return time <= curve[0]!.time
-      ? curve[0]!.value
-      : sampleProgress(curve, time)
-  }
-  for (const key of ['position', 'rotation', 'scale'] as const) {
-    const value = values[key]
-    if (value) {
-      const prop = object.props[key]
-      result[key] = {
-        x: at(prop.x, value.x),
-        y: at(prop.y, value.y),
-        z: at(prop.z, value.z),
-      }
-    }
-  }
-  for (const key of [
-    'characterPathInfluence',
-    'characterPathOffset',
-  ] as const) {
-    const value = values[key]
-    if (typeof value === 'number') result[key] = at(object.props[key], value)
-  }
-  return result
-}
-
-type Frame = {
-  model: Object3D
-  object?: ISheetObject<any>
-  values: Values
-  supportsOrientation: boolean
-  modelScale: number
-  state: Extract<AnimationTrackState, {kind: 'tracks'}>
+type Frame = PlacementSource & {
+  exporting?: boolean
   motion: RootMotionFrame
   timeMs: number
   path?: CharacterPathEvaluation
-  clipFor: (id: string) => AnimationClip | undefined
 }
 
 function createRig(root: Object3D, pelvis: string) {
@@ -120,53 +66,10 @@ function anchor(
   foot: FootTrack,
   timeMs: number,
 ) {
-  const {
-    model,
-    object,
-    state,
-    values,
-    clipFor,
-    modelScale,
-    supportsOrientation,
-  } = frame
-  const props = object ? atContact(object, values, timeMs) : values
-  const influence = readFollowPathInfluence(props.characterPathInfluence)
-  const path =
-    object && influence > 0 && props.characterPathClips
-      ? evaluateCharacterPathAt(
-          object.sheet,
-          props,
-          timeMs,
-          undefined,
-          supportsOrientation,
-        )
-      : undefined
-  const motion = evaluateRootMotion(
-    model,
-    state.document,
-    clipFor,
-    timeMs,
-    path,
-    modelScale * Math.abs(props.scale?.x ?? 1),
-  )
+  const {transform, motion} = samplePlacementAt(frame, actor, keyed, timeMs)
   const sample = motion?.samples.get(strip)
   if (!sample) return
-  const group = new Group()
-  group.rotation.order = actor.rotation.order
-  createPlacementTransform()(
-    group,
-    props,
-    sampleObjectActions(state, timeMs),
-    path,
-    influence,
-    supportsOrientation,
-    false,
-    motion,
-    modelScale,
-    keyed,
-  )
-  const transform = group.matrixWorld
-  if (actor.parent) transform.premultiply(actor.parent.matrixWorld)
+  const {modelScale} = frame
   const pose = foot.sampleAnkle(sample.sourceMs)
   sample.analysis.correctModelPoint(
     pose.position,
@@ -202,11 +105,12 @@ export function prepareFootPass(frame: Frame): FootPass | undefined {
   if (!contacts) return
   const settings = {...defaultFootPlacement, ...configured}
   const scale = modelScale * Math.abs(values.scale?.x ?? 1)
-  return (actor, surfaces, keyed) => {
+  return (actor, surfaces, keyed, samplers) => {
     const targets: FootPlacementTarget[] = []
     const worldScale =
       (modelScale * actor.getWorldScale(new Vector3()).length()) / Math.sqrt(3)
     if (!(worldScale > 1e-7)) return
+    let missed = false
     for (const foot of [contacts.left, contacts.right]) {
       const plant = footPlant(
         foot,
@@ -230,12 +134,18 @@ export function prepareFootPass(frame: Frame): FootPass | undefined {
         settings.groundHeight,
         actor,
         settings.surface === 'scene' ? surfaces : undefined,
+        locked && settings.lockSpace === 'surface' && samplers
+          ? {samplers, timeMs: plant.anchorMs}
+          : undefined,
       )
+      if (surface.point) position.copy(surface.point)
+      else if (settings.surface === 'scene' && plant.weight > 0) missed = true
       position.y = surface.height + foot.soleHeight * worldScale
       const rotation =
         locked?.rotation ?? joint.getWorldQuaternion(new Quaternion())
       rotation.premultiply(
-        new Quaternion().setFromUnitVectors(up, surface.normal),
+        surface.rotation ??
+          new Quaternion().setFromUnitVectors(up, surface.normal),
       )
       targets.push({
         hip: foot.hip,
@@ -246,6 +156,8 @@ export function prepareFootPass(frame: Frame): FootPass | undefined {
         weight: plant.weight * settings.strength,
       })
     }
+    if (!frame.exporting && frame.object && settings.surface === 'scene')
+      reportMissedGround(frame.object, strip, timeMs, missed)
     solve(model, contacts.pelvis, targets, settings.maxPelvisOffset)
   }
 }

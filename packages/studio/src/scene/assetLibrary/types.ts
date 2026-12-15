@@ -1,3 +1,4 @@
+import type {MotionSummary} from './motionSummary'
 import type {WritableLibrarySource} from './source'
 
 /** 骨架族 id(rigIdOf 生成);无骨架模型为 'static' */
@@ -71,6 +72,7 @@ export type AnimationEntry = {
   blobId: string
   contentHash: string
   duration: number
+  motionSummary?: MotionSummary
   createdAt: number
   packs?: string[]
   aliases?: Array<{id: string; name: string}>

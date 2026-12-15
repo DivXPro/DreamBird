@@ -3,6 +3,8 @@ import {
   Bone,
   BoxGeometry,
   Group,
+  Matrix4,
+  Quaternion,
   Mesh,
   Vector3,
   VectorKeyframeTrack,
@@ -12,7 +14,8 @@ import {createStripSampler} from '../animationStrips/sampler'
 import type {AnimationStrip, AnimationTracks} from '../animationStrips/model'
 import {evaluateRootMotion} from './evaluate'
 import {footPlant} from './plant'
-import {groundAt} from './ground'
+import {groundAt, type SurfaceSamplers} from './ground'
+import type {Object3D} from 'three'
 import {prepareFootPass} from './feet'
 import type {FootPlacementSettings} from './types'
 import type {CharacterPathEvaluation} from '../characterPaths'
@@ -47,7 +50,12 @@ function character() {
   const update = createPlacementTransform()
   const world = () =>
     model.getObjectByName('LeftFoot')!.getWorldPosition(new Vector3())
-  const render = (timeMs: number, footPlacement: FootPlacementSettings) => {
+  const render = (
+    timeMs: number,
+    footPlacement: FootPlacementSettings,
+    surfaces: ReadonlySet<Object3D> = new Set(),
+    samplers?: SurfaceSamplers,
+  ) => {
     const strip: AnimationStrip = {
       id: 's',
       assetId: 'walk',
@@ -82,9 +90,12 @@ function character() {
     sampler.resetBase()
     sampler.applyFrame(document, clipFor, timeMs, motion)
     update(actor, {}, undefined, undefined, 0, true, true, motion)
-    pass?.(actor, new Set(), undefined)
+    pass?.(actor, surfaces, undefined, samplers)
     return {
       pos: world(),
+      rotation: model
+        .getObjectByName('LeftFoot')!
+        .getWorldQuaternion(new Quaternion()),
       actor: actor.position.clone(),
       sample: motion.samples.get(strip)!,
       strip,
@@ -203,3 +214,102 @@ test.each(['distance', 'speed'] as const)(
     }
   },
 )
+
+test('locks to the support at touchdown across yaw, lift and translation without advancing the actor', () => {
+  const {render, dispose} = character()
+  const platform = new Group().add(new Mesh(new BoxGeometry(0.28, 0.1, 0.12)))
+  const surfaces = new Set([platform])
+  const initial = new Matrix4()
+  const samplers = new Map<Object3D, (time: number) => Matrix4>([
+    [
+      platform,
+      (ms) => {
+        expect(ms).toBe(0)
+        return initial
+      },
+    ],
+  ])
+  const settings = {
+    mode: 'lock',
+    surface: 'scene',
+    lockSpace: 'surface',
+  } as const
+  function sample(time: number) {
+    platform.rotation.y = ((Math.PI / 2) * time) / 750
+    platform.position.set(
+      (0.12 * time) / 750,
+      (0.05 * time) / 750,
+      (0.02 * time) / 750,
+    )
+    platform.updateMatrixWorld(true)
+    return render(time, settings, surfaces, samplers)
+  }
+  try {
+    const current = sample(750)
+    expect(current.pos.x).toBeCloseTo(0.12, 5)
+    expect(current.pos.y).toBeCloseTo(0.2, 5)
+    expect(current.pos.z).toBeCloseTo(0.12, 5)
+    expect(current.rotation.angleTo(platform.quaternion)).toBeLessThan(0.001)
+    expect(current.actor.z).toBeCloseTo(0.15)
+    const fixed = render(
+      750,
+      {mode: 'lock', surface: 'scene'},
+      surfaces,
+      samplers,
+    )
+    expect(fixed.pos.x).toBeCloseTo(-0.1)
+    expect(fixed.pos.z).toBeCloseTo(0)
+    expect(sample(0).pos.x).toBeCloseTo(-0.1)
+    sample(350)
+    expect(sample(750).pos.distanceTo(current.pos)).toBeLessThan(1e-5)
+    expect(initial.equals(new Matrix4())).toBe(true)
+    const plane = render(
+      750,
+      {...settings, surface: 'plane'},
+      surfaces,
+      samplers,
+    )
+    expect(plane.pos.distanceTo(fixed.pos)).toBeLessThan(1e-5)
+  } finally {
+    dispose()
+  }
+})
+
+test('chooses the nearest surface at touchdown, ignores later arrivals and preserves the platform transform', () => {
+  const scene = new Group(),
+    actor = new Group()
+  const base = new Mesh(new BoxGeometry(2, 0.1, 2))
+  const platform = new Group().add(new Mesh(new BoxGeometry(1, 0.2, 1)))
+  const intruder = new Mesh(new BoxGeometry(1, 0.4, 1))
+  const otherScene = new Mesh(new BoxGeometry(1, 0.6, 1))
+  scene.add(actor, base, platform, intruder)
+  platform.position.set(3, 0.25, 0)
+  platform.rotation.z = Math.PI / 6
+  platform.scale.set(1, 2, 1)
+  scene.updateMatrixWorld(true)
+  const before = platform.matrixWorld.clone()
+  const surfaces = new Set([base, platform, intruder, otherScene])
+  const samplers = new Map<Object3D, () => Matrix4>([
+    [platform, () => new Matrix4()],
+    [intruder, () => new Matrix4().makeTranslation(4, 0, 0)],
+  ])
+  const hit = () =>
+    groundAt(new Vector3(0, 0.1, 0), -1, actor, surfaces, {
+      samplers,
+      timeMs: 120,
+    })
+  const support = hit()
+  expect(
+    support.point!.distanceTo(new Vector3(0, 0.1, 0).applyMatrix4(before)),
+  ).toBeLessThan(1e-6)
+  expect(support.normal.x).toBeCloseTo(-0.5)
+  expect(support.rotation!.angleTo(platform.quaternion)).toBeLessThan(1e-5)
+  expect(platform.matrixWorld.equals(before)).toBe(true)
+  platform.visible = false
+  expect(hit().height).toBeCloseTo(0.05)
+  platform.visible = true
+  samplers.set(platform, () => new Matrix4().makeScale(1, 0, 1))
+  expect(hit().height).toBeCloseTo(0.05)
+  base.visible = false
+  expect(hit().height).toBe(-1)
+})

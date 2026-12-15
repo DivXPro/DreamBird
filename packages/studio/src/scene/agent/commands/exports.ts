@@ -9,6 +9,7 @@
  * 导出命令做同步前置校验并返回可取消的 jobId。Blob 仅在 JS 任务结果里,
  * HTTP 桥接适配为 FileDescriptor。
  */
+import {rootMotionDiagnosticsSchema} from './rootMotion'
 import {val} from '@dreamerbird/core'
 import {AgentApiError} from '../errors'
 import {parseSceneObjectId} from '../objectIds'
@@ -270,6 +271,7 @@ const fileDescriptorSchema: JsonSchema = {
   description:
     'HTTP:导出文件描述(经 GET /v1/files/:id 下载);JS 结果为 StillExportResult/VideoExportResult(blob 不序列化)',
   properties: {
+    warnings: rootMotionDiagnosticsSchema,
     fileId: {type: 'string', description: '桥接临时文件 id'},
     fileName: {type: 'string'},
     mimeType: {type: 'string'},

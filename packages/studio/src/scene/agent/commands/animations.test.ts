@@ -290,6 +290,110 @@ describe('animations 命令注册', () => {
   })
 })
 
+test('inspectRootMotion reports unloaded legacy strips without touching playback or history', async () => {
+  const {registry, runtime, mountFoo, sheet, fakeStudio, library} = setup()
+  const {registerAnimationStripCommands} =
+    require('./animationStrips') as typeof StripCommands
+  registerAnimationStripCommands(registry, runtime)
+  runtime.markReady()
+  const name = 'animationStrips.inspectRootMotion'
+  const schema = registry
+    .describe()
+    .commands.find((command) => command.name === name)
+  expect(schema).toMatchObject({
+    kind: 'query',
+    stateDomain: 'project',
+    undoable: 'none',
+    acceptsExpectedRevision: false,
+    inputSchema: {
+      required: ['objectId', 'stripId', 'timeMs'],
+      additionalProperties: false,
+      properties: {timeMs: {minimum: 0}},
+    },
+    outputSchema: {
+      properties: {
+        status: {enum: ['ready', 'loading', 'unavailable']},
+        controls: {required: ['x', 'y', 'z', 'yaw']},
+        diagnostics: {type: 'array'},
+      },
+    },
+    errorCodes: expect.arrayContaining([
+      'INVALID_ARGUMENT',
+      'INVALID_ID_KIND',
+      'OBJECT_NOT_FOUND',
+    ]),
+  })
+  const actor = mountFoo()
+  const strip = {
+    id: 'walk',
+    assetId: 'anim-1',
+    startMs: 300,
+    sourceInMs: 0,
+    sourceOutMs: 500,
+  }
+  const animationTracks = JSON.stringify({
+    version: 2,
+    tracks: [
+      {id: 'a', kind: 'bone', strips: [strip]},
+      {
+        id: 'b',
+        kind: 'object',
+        strips: [{...strip, id: 'turn', objectChannels: ['quaternion']}],
+      },
+    ],
+  })
+  actor.initialValue = {...actor.value, animationTracks}
+  const args = {objectId: 'model:Foo', stripId: strip.id, timeMs: 350.5}
+  const inspect = (override = {}) =>
+    registry.execute(name, {...args, ...override}, ctx())
+  const position = sheet.sequence.position
+  const revision = runtime.revision
+  const result = await inspect()
+  expect(result).toMatchObject({
+    ...args,
+    settings: {mode: 'original'},
+    active: true,
+    status: 'loading',
+    diagnostics: [
+      {
+        code: 'LOADING',
+        action: 'wait',
+        severity: 'info',
+        objectId: args.objectId,
+        stripId: args.stripId,
+        startMs: 300,
+        endMs: 800,
+        params: {name: strip.assetId},
+      },
+    ],
+  })
+  await expect(inspect()).resolves.toEqual(result)
+  await expect(inspect({timeMs: 0})).resolves.toMatchObject({active: false})
+  await expect(inspect({timeMs: 800})).resolves.toMatchObject({active: false})
+  for (const invalid of [
+    ...[-1, NaN, Infinity, undefined, '350'].map((timeMs) => ({timeMs})),
+    {stripId: 'removed'},
+    {stripId: 'turn'},
+    {expectedRevision: revision},
+    {rootMotion: {mode: 'apply'}},
+  ]) {
+    await expect(inspect(invalid)).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+    })
+  }
+  await expect(inspect({objectId: 'camera:Foo'})).rejects.toMatchObject({
+    code: 'INVALID_ID_KIND',
+  })
+  await expect(inspect({objectId: 'model:missing'})).rejects.toMatchObject({
+    code: 'OBJECT_NOT_FOUND',
+  })
+  expect(sheet.sequence.position).toBe(position)
+  expect(runtime.revision).toBe(revision)
+  expect(actor.value.animationTracks).toBe(animationTracks)
+  expect(fakeStudio.transaction).not.toHaveBeenCalled()
+  expect(library.getEntry).not.toHaveBeenCalled()
+})
+
 test('animation strips expose transient analysis, validate root motion and commit settings once', async () => {
   const {registry, runtime, mountFoo, calls, fakeStudio} = setup()
   const {registerAnimationStripCommands} =
@@ -336,6 +440,18 @@ test('animation strips expose transient analysis, validate root motion and commi
     tracks: [{strips: [{rootMotionInfo: info}]}, tracks[1]],
   })
   expect(analyze).toHaveBeenCalledTimes(1)
+  await expect(
+    registry.execute(
+      'animationStrips.inspectRootMotion',
+      {objectId, stripId: strip.id, timeMs: 0},
+      ctx(),
+    ),
+  ).resolves.toMatchObject({
+    active: true,
+    status: 'ready',
+    analysis: info,
+    diagnostics: [],
+  })
   const set = (stripId: string, rootMotion: unknown) =>
     registry.execute(
       'animationStrips.setRootMotion',
@@ -367,10 +483,33 @@ test('animation strips expose transient analysis, validate root motion and commi
   await expect(
     set('walk', {mode: 'auto', footPlacement: {mode: 'ground', strength: 2}}),
   ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+  await expect(
+    set('walk', {
+      mode: 'apply',
+      footPlacement: {mode: 'lock', surface: 'scene', lockSpace: 'invalid'},
+    }),
+  ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
   const rootMotion = {
     mode: 'apply',
-    footPlacement: {mode: 'lock', surface: 'scene', strength: 0.8},
+    footPlacement: {
+      mode: 'lock',
+      surface: 'scene',
+      lockSpace: 'surface',
+      strength: 0.8,
+    },
   }
+  await expect(
+    registry.execute(
+      'animationStrips.setRootMotion',
+      {
+        objectId,
+        stripId: 'walk',
+        rootMotion,
+        expectedRevision: runtime.revision - 1,
+      },
+      ctx(),
+    ),
+  ).rejects.toMatchObject({code: 'REVISION_CONFLICT'})
   await set('walk', rootMotion)
   expect(fakeStudio.transaction).toHaveBeenCalledTimes(1)
   expect(JSON.parse(calls[0]!.value as string).tracks[0].strips[0]).toEqual({
@@ -446,6 +585,13 @@ describe('animations.apply', () => {
             footPlacement: {mode: 'ground', blendMs: 501},
           },
         },
+        ctx(),
+      ),
+    ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+    await expect(
+      registry.execute(
+        'animations.apply',
+        {...args, rootMoton: {mode: 'apply'}},
         ctx(),
       ),
     ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})

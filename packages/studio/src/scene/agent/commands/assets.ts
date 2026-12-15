@@ -23,6 +23,8 @@ import {hashBytes} from '../../assetLibrary/hash'
 import {importModelFile} from '../../assetLibrary/importModelFile'
 import {importModelFiles} from '../../assetLibrary/importModelFiles'
 import {storeModelAsset} from '../../assetLibrary/importPipeline'
+import {motionSummaryVersion} from '../../assetLibrary/motionSummary'
+import {getCachedMotionSummary} from '../../assetLibrary/motionSummaryCache'
 import {meshStats, rigIdOf} from '../../assetLibrary/rig'
 import {LibraryError} from '../../assetLibrary/source'
 import type {Library} from '../../assetLibrary/library'
@@ -56,6 +58,52 @@ export type AssetsApi = {
 
 const ENTRY_KINDS = ['model', 'pose', 'animation'] as const
 
+const motionSummarySchema: JsonSchema = {
+  type: 'object',
+  description:
+    '动画源素材摘要，只读已有分析，不加载二进制资源。缺省表示尚未分析。',
+  required: [
+    'version',
+    'fingerprint',
+    'duration',
+    'status',
+    'kind',
+    'horizontal',
+    'vertical',
+    'turning',
+  ],
+  properties: {
+    version: {type: 'integer', enum: [motionSummaryVersion]},
+    fingerprint: {type: 'string'},
+    duration: {type: 'number', description: '源片段时长（秒）'},
+    status: {
+      type: 'string',
+      enum: ['ready', 'missingRoot', 'unknownUnits', 'invalid'],
+    },
+    kind: {
+      type: 'string',
+      enum: ['still', 'travel', 'turn', 'jump', 'complex', 'unknown'],
+    },
+    horizontal: {type: 'boolean'},
+    vertical: {type: 'boolean'},
+    turning: {type: 'boolean'},
+    boneName: {type: 'string'},
+    distance: {type: 'number', description: '水平路程（米）'},
+    displacement: {type: 'number', description: '首尾水平净位移（米）'},
+    speed: {type: 'number', description: '平均速度（米/秒）'},
+    yaw: {type: 'number', description: '转向角（弧度）'},
+  },
+}
+
+function describeAsset(entry: LibraryEntry): LibraryEntry {
+  if (entry.kind !== 'animation') return entry
+  const summary = getCachedMotionSummary(entry)
+  const result = {...entry}
+  if (summary) result.motionSummary = {...summary}
+  else delete result.motionSummary
+  return result
+}
+
 /** LibraryEntry 通用形状(list/get/rename 输出) */
 const libraryEntrySchema: JsonSchema = {
   type: 'object',
@@ -65,6 +113,7 @@ const libraryEntrySchema: JsonSchema = {
     kind: {enum: ENTRY_KINDS},
     name: {type: 'string'},
     rig: {type: 'string'},
+    motionSummary: motionSummarySchema,
     duration: {
       type: 'number',
       description: '动画素材时长（秒），为 0 时插入片段会解析实际时长',
@@ -334,7 +383,7 @@ export function registerAssetCommands(
     },
     execute: async (args) => {
       runtime.assertActive()
-      return runtime.library.listEntries(args.kind)
+      return (await runtime.library.listEntries(args.kind)).map(describeAsset)
     },
   })
 
@@ -361,7 +410,7 @@ export function registerAssetCommands(
           },
         )
       }
-      return entry
+      return describeAsset(entry)
     },
   })
 

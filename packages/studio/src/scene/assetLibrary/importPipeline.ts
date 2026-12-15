@@ -5,6 +5,11 @@ import {createGLTFLoader} from './gltfLoader'
 import {createResourceUrlModifier} from './gltfResourceSet'
 import {exportAnimationGLB, exportModelGLB} from './exportGLB'
 import {hashBytes} from './hash'
+import {
+  motionFingerprint,
+  measureMotion,
+  type MotionSummary,
+} from './motionSummary'
 import {animatedPoseChannels, extractGlbPose} from './glbPose'
 import type {Library} from './library'
 import {collectBoneNames, meshStats, rigIdOf} from './rig'
@@ -91,6 +96,7 @@ export type ImportItem =
       rig: string
       contentHash: string
       duration: number
+      motionSummary?: MotionSummary
       glb: ArrayBuffer
     }
   | {
@@ -264,6 +270,11 @@ export async function planImport(
     }
     const rig = rigIdOf(loaded.root)
 
+    // exportModel may bake a scale calibration into loaded.root. Capture
+    // source measurements first, while the original glTF basis is intact.
+    const motion = loaded.animations.map((clip) =>
+      measureMotion(loaded.root, clip, /\.gl(?:tf|b)$/i.test(file.name)),
+    )
     if (cls !== 'animations-only') {
       let glb: ArrayBuffer | undefined
       try {
@@ -327,7 +338,7 @@ export async function planImport(
       }
     }
 
-    for (const clip of loaded.animations) {
+    for (const [index, clip] of loaded.animations.entries()) {
       let glb: ArrayBuffer
       try {
         glb = await deps.exportAnimation(loaded.root, clip)
@@ -364,6 +375,10 @@ export async function planImport(
         rig,
         contentHash,
         duration: clip.duration,
+        motionSummary: {
+          ...motion[index],
+          fingerprint: motionFingerprint({contentHash, rig}),
+        },
         glb,
       })
     }
@@ -445,6 +460,7 @@ export async function executeImport(
             blobId,
             contentHash: item.contentHash,
             duration: item.duration,
+            ...(item.motionSummary && {motionSummary: item.motionSummary}),
             createdAt: Date.now(),
           }),
         )

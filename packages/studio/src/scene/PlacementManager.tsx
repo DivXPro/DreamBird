@@ -61,6 +61,8 @@ import {animationTracksProp} from './animationStrips/storage'
 import type {AnimationTracksObject} from './animationStrips/storage'
 import {parseAnimationTracks} from './animationStrips/model'
 import type {FootPass} from './rootMotion/feet'
+import {samplePlacementAt} from './rootMotion/placementSample'
+import type {SurfaceSampler} from './rootMotion/ground'
 import {useAnimationStrips} from './animationStrips/useAnimationStrips'
 import {
   characterPathModelOrientProp,
@@ -336,6 +338,8 @@ export function getRegistry(sheet: ISheet) {
  * 想让人能把模型摞在已有模型上,就把对应分组登记进来。
  */
 const placementSurfaces = new Set<Object3D>()
+// Each placement refreshes its sampler before the shared foot pass.
+const surfaceSamplers = new WeakMap<Object3D, SurfaceSampler>()
 
 /** 把 ref 指向的分组登记为落点表面,卸载时自动移除 */
 export function usePlacementSurface(ref: React.RefObject<Object3D | null>) {
@@ -345,6 +349,7 @@ export function usePlacementSurface(ref: React.RefObject<Object3D | null>) {
     placementSurfaces.add(obj)
     return () => {
       placementSurfaces.delete(obj)
+      surfaceSamplers.delete(obj)
     }
   }, [ref])
 }
@@ -1706,7 +1711,7 @@ function PlacedModelCore({
   )
   const keyed = usePrism(() => {
     if (!sheetObject) return
-    const {position, rotation} = sheetObject.props
+    const {position, rotation, scale} = sheetObject.props
     const has = (pointer: any) =>
       sheetObject.sheet.sequence.getKeyframes(pointer).length > 0
     return {
@@ -1714,6 +1719,9 @@ function PlacedModelCore({
       y: has(position.y),
       z: has(position.z),
       yaw: has(rotation.y),
+      otherTransform: [rotation.x, rotation.z, scale.x, scale.y, scale.z].some(
+        has,
+      ),
     }
   }, [sheetObject])
   const hasSkeletalStripLayer = strips.hasLayer()
@@ -2148,6 +2156,7 @@ function PlacedModelCore({
   const footPass = useRef<FootPass | undefined>(undefined)
   useFrame((_, delta) => {
     footPass.current = undefined
+    if (groupRef.current) surfaceSamplers.delete(groupRef.current)
     if (!sheetObject) return
     const exportTime = getExportAnimationTime()
     const playing = val(sheet.sequence.pointer.playing)
@@ -2159,6 +2168,8 @@ function PlacedModelCore({
       timeMs,
       exporting,
       values.animationTracks ?? '',
+      keyed &&
+        (keyed.x || keyed.y || keyed.z || keyed.yaw || keyed.otherTransform),
     )
     const objectValues = group ? frame.sampleObject() : undefined
     const bonesLocked = !exporting && poseModeActive && frame.hasLayer
@@ -2190,6 +2201,19 @@ function PlacedModelCore({
         modelScale,
         keyed,
       )
+      const source = frame.placement
+      if (source) {
+        // Reuse a simultaneous two-foot touchdown only within this frame.
+        let lastMs = NaN
+        let matrix: typeof group.matrixWorld
+        surfaceSamplers.set(group, (ms) => {
+          if (ms !== lastMs) {
+            matrix = samplePlacementAt(source, group, keyed, ms).transform
+            lastMs = ms
+          }
+          return matrix
+        })
+      }
       if (sampled) footPass.current = frame.feet
       poseDirty.current = false
     }
@@ -2203,7 +2227,7 @@ function PlacedModelCore({
     const pass = footPass.current
     footPass.current = undefined
     if (pass && groupRef.current)
-      pass(groupRef.current, placementSurfaces, keyed)
+      pass(groupRef.current, placementSurfaces, keyed, surfaceSamplers)
   }, -1.9)
 
   // pending 条目:对象已由 e.group 建好后,一次性提交清单。

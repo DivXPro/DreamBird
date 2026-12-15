@@ -10,6 +10,7 @@ import {
   Mesh,
   MeshBasicMaterial,
 } from 'three'
+import {storedMotionSummary} from './motionSummary'
 import {executeImport, planImport} from './importPipeline'
 import type {ImportDeps} from './importPipeline'
 import {Library} from './library'
@@ -225,6 +226,38 @@ describe('planImport', () => {
 })
 
 describe('executeImport', () => {
+  it('persists source measurements before model calibration and leaves uncalibrated FBX units unknown', async () => {
+    const walk = new AnimationClip('walk', 1, [
+      new VectorKeyframeTrack('Hips.position', [0, 1], [0, 1, 0, 0, 1, 2]),
+    ])
+    const backend = memoryBackend()
+    const deps = depsFor({
+      'metric.glb': {root: skinnedModel('Hips'), animations: [walk]},
+      'uncalibrated.fbx': {
+        root: skinnedModel('Hips'),
+        animations: [new AnimationClip('other', 1, walk.tracks)],
+      },
+    })
+    deps.exportModel = async (root) => {
+      root.scale.multiplyScalar(10)
+      return new ArrayBuffer(1)
+    }
+    const plan = await planImportZh(
+      [file('metric.glb'), file('uncalibrated.fbx')],
+      backend,
+      deps,
+    )
+    await executeImport(plan, [], new Library({sources: [backend]}))
+    const entries = await backend.listEntries('animation')
+    const summaries = entries.map(
+      (a) => a.kind === 'animation' && storedMotionSummary(a),
+    )
+    expect(summaries).toMatchObject([
+      {kind: 'travel', status: 'ready', distance: 2, duration: 1},
+      {kind: 'unknown', status: 'unknownUnits'},
+    ])
+  })
+
   it('按 choices 丢弃 similar 模型,其余落库并触发事件', async () => {
     const backend = memoryBackend()
     const lib = new Library({sources: [backend]})

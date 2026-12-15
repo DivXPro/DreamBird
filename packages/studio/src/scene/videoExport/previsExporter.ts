@@ -15,6 +15,7 @@ import type {ISequence} from '@dreamerbird/core'
 import type {PerspectiveCamera, Scene} from 'three'
 import {updateCameraLens} from '../cameraLens'
 import {AgentApiError} from '../agent/errors'
+import type {RootMotionDiagnostic} from '../rootMotion/inspection'
 import {prepareAnimationStripExport} from '../animationStrips/exportSession'
 import type {ExportSink} from './sinks'
 import {setExportAnimationTime} from './exportAnimationClock'
@@ -96,6 +97,7 @@ function createFrameSession(
   sequence: ISequence,
   signal: AbortSignal,
 ) {
+  const warnings: RootMotionDiagnostic[] = []
   let locked = false
   let restoreStrips: (() => void) | undefined
   let previous:
@@ -119,6 +121,7 @@ function createFrameSession(
       startMs,
       endMs,
       signal,
+      (items) => warnings.push(...items),
     )
     assertNotAborted(signal)
     previous = {
@@ -200,7 +203,7 @@ function createFrameSession(
       }
     }
   }
-  return {begin, seekFrame, restore: () => (restoration ??= rewind())}
+  return {begin, seekFrame, warnings, restore: () => (restoration ??= rewind())}
 }
 
 export async function withExactFrame<T>(
@@ -319,6 +322,7 @@ export function startStillExport(
       assertNotAborted(combined.signal)
       args.onProgress?.(1)
       return {
+        ...(session.warnings.length ? {warnings: session.warnings} : {}),
         blob,
         fileName: `${filenameStem()}.png`,
         mimeType: 'image/png',
@@ -505,6 +509,7 @@ export function startVideoExport(
       })
       args.onProgress?.(1)
       return {
+        ...(session.warnings.length ? {warnings: session.warnings} : {}),
         blob,
         fileName,
         mimeType: encoded.mimeType,

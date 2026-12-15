@@ -4,6 +4,7 @@ import {
   isRootMotionSettings,
   rootMotionOptions,
 } from '../../rootMotion/types'
+import {controlSources, diagnosticCodes} from '../../rootMotion/inspection'
 import type {RootMotionSettings} from '../../rootMotion/types'
 import {AgentApiError} from '../errors'
 import type {JsonSchema} from '../types'
@@ -20,6 +21,12 @@ const footPlacementSchema: JsonSchema = {
       type: 'string',
       enum: footPlacementOptions.surface,
       description: '默认 plane，也可使用场景表面 scene',
+    },
+    lockSpace: {
+      type: 'string',
+      enum: footPlacementOptions.lockSpace,
+      description:
+        '场景锁脚时生效。world 固定在世界坐标（默认），surface 跟随落脚时命中的移动平台。',
     },
     groundHeight: {
       type: 'number',
@@ -65,6 +72,92 @@ export const rootMotionSchema: JsonSchema = {
       footPlacement: {properties: {mode: {enum: ['ground', 'lock']}}},
     },
   },
+}
+
+const string = {type: 'string'}
+const number = {type: 'number'}
+export const rootMotionInfoSchema: JsonSchema = {
+  type: 'object',
+  required: ['boneName', 'distance', 'speed', 'kind'],
+  properties: {
+    boneName: string,
+    distance: number,
+    speed: number,
+    kind: string,
+    footPlacement: {
+      type: 'object',
+      required: ['leftContacts', 'rightContacts'],
+      properties: {
+        leftContacts: {type: 'integer', minimum: 0},
+        rightContacts: {type: 'integer', minimum: 0},
+      },
+    },
+  },
+}
+
+const sources = {type: 'array', items: {type: 'string', enum: controlSources}}
+const diagnosticProperties = {
+  code: {type: 'string', enum: diagnosticCodes},
+  severity: {type: 'string', enum: ['info', 'warning', 'error']},
+  objectId: string,
+  stripId: string,
+  startMs: number,
+  endMs: number,
+  action: {
+    type: 'string',
+    enum: [
+      'wait',
+      'checkAsset',
+      'chooseRoot',
+      'useManual',
+      'bindPath',
+      'matchDistance',
+      'useAuto',
+      'checkRig',
+      'checkGround',
+    ],
+  },
+  params: {type: 'object', properties: {name: string}, required: ['name']},
+}
+const inspectionProperties = {
+  objectId: string,
+  stripId: string,
+  timeMs: number,
+  active: {type: 'boolean', description: '指定时刻是否在该片段内'},
+  status: {type: 'string', enum: ['ready', 'loading', 'unavailable']},
+  settings: {
+    ...rootMotionSchema,
+    description: '已保存的设置，旧片段缺省时返回 original',
+  },
+  boneNames: {type: 'array', items: string},
+  hasPath: {type: 'boolean'},
+  pathInfluence: number,
+  controls: {
+    type: 'object',
+    description: '各位置轴与朝向的实际控制来源，允许多个来源共同生效',
+    properties: {x: sources, y: sources, z: sources, yaw: sources},
+    required: ['x', 'y', 'z', 'yaw'],
+  },
+  synchronization: {
+    type: 'string',
+    enum: rootMotionOptions.synchronization,
+    description: '实际生效的同步方式',
+  },
+  diagnostics: {
+    type: 'array',
+    items: {
+      type: 'object',
+      properties: diagnosticProperties,
+      required: Object.keys(diagnosticProperties),
+    },
+  },
+}
+export const rootMotionDiagnosticsSchema: JsonSchema =
+  inspectionProperties.diagnostics
+export const rootMotionInspectionSchema: JsonSchema = {
+  type: 'object',
+  properties: {...inspectionProperties, analysis: rootMotionInfoSchema},
+  required: Object.keys(inspectionProperties),
 }
 
 export function readRootMotion(value: unknown): RootMotionSettings {

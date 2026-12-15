@@ -6,6 +6,7 @@
  * 边界与默认值,保证 Agent / UI 两个入口语义一致。
  */
 import {AgentApiError} from '../agent/errors'
+import type {RootMotionDiagnostic} from '../rootMotion/inspection'
 import type {Vec3} from '../agent/types'
 import {
   requireFiniteNumber,
@@ -100,6 +101,7 @@ export type VideoExportArgs = ExportRenderArgs & {
 
 /** 静帧导出结果(JS 侧带 Blob;HTTP 桥接投影为 FileDescriptor) */
 export type StillExportResult = {
+  warnings?: RootMotionDiagnostic[]
   blob: Blob
   fileName: string
   mimeType: 'image/png'
@@ -112,6 +114,7 @@ export type StillExportResult = {
 
 /** 视频导出结果(JS 侧带 Blob;HTTP 桥接投影为 FileDescriptor) */
 export type VideoExportResult = {
+  warnings?: RootMotionDiagnostic[]
   blob: Blob
   fileName: string
   mimeType: string

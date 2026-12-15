@@ -323,6 +323,11 @@ const FACADE_COMMANDS: ReadonlyArray<{
     },
   },
   {
+    path: 'animationStrips.inspectRootMotion',
+    command: 'animationStrips.inspectRootMotion',
+    args: {objectId: 'model:M', stripId: 'strip', timeMs: 100},
+  },
+  {
     path: 'animationStrips.setRootMotion',
     command: 'animationStrips.setRootMotion',
     args: {objectId: 'model:M', stripId: 'strip', rootMotion: {mode: 'apply'}},

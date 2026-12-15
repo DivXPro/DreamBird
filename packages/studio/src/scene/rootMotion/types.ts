@@ -1,11 +1,13 @@
 export const footPlacementOptions = {
   mode: ['off', 'ground', 'lock'],
   surface: ['plane', 'scene'],
+  lockSpace: ['world', 'surface'],
 } as const
 
 export type FootPlacementSettings = {
   mode: (typeof footPlacementOptions.mode)[number]
   surface?: (typeof footPlacementOptions.surface)[number]
+  lockSpace?: (typeof footPlacementOptions.lockSpace)[number]
   groundHeight?: number
   strength?: number
   maxPelvisOffset?: number
@@ -15,6 +17,7 @@ export type FootPlacementSettings = {
 export const defaultFootPlacement: Required<FootPlacementSettings> = {
   mode: 'off',
   surface: 'plane',
+  lockSpace: 'world',
   groundHeight: 0,
   strength: 1,
   maxPelvisOffset: 0.15,
@@ -64,7 +67,7 @@ function isFootPlacementSettings(
 ): value is FootPlacementSettings {
   if (!hasMode(value)) return false
   return Object.entries(value).every(([key, v]) => {
-    if (key === 'mode' || key === 'surface') {
+    if (key === 'mode' || key === 'surface' || key === 'lockSpace') {
       return footPlacementOptions[key].some((option) => option === v)
     }
     if (!Object.prototype.hasOwnProperty.call(footPlacementRanges, key))

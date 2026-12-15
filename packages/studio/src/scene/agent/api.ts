@@ -346,6 +346,8 @@ export function createStudioApi(
     },
     animationStrips: {
       list: (args) => invoke('animationStrips.list', args),
+      inspectRootMotion: (args) =>
+        invoke('animationStrips.inspectRootMotion', args),
       createTrack: (args) => invoke('animationStrips.createTrack', args),
       removeTrack: (args) => invoke('animationStrips.removeTrack', args),
       insert: (args) => invoke('animationStrips.insert', args),

@@ -103,6 +103,7 @@ export type {PrimitiveKind} from './scene/primitives'
 export type {MaterialsApi} from './scene/agent/commands/materials'
 export type {MaterialSlot, MaterialValues} from './scene/materials/types'
 export type {AssetsApi} from './scene/agent/commands/assets'
+export type {MotionSummary} from './scene/assetLibrary/motionSummary'
 export type {
   GeneratedModelMesh,
   SaveModelArgs,
@@ -131,6 +132,15 @@ export type {
   ActionDetails,
 } from './scene/agent/commands/actions'
 export type {AnimationStripsApi} from './scene/agent/commands/animationStrips'
+export type {
+  RootMotionInspection,
+  RootMotionDiagnostic,
+} from './scene/rootMotion/inspection'
+export type {RootMotionInfo} from './scene/rootMotion/registry'
+export type {
+  RootMotionSettings,
+  FootPlacementSettings,
+} from './scene/rootMotion/types'
 export type {
   AnimationTrack,
   AnimationTrackKind,

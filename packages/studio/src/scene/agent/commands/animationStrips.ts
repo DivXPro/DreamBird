@@ -26,7 +26,8 @@ import {
 import type {AnimationTracksObject} from '../../animationStrips/storage'
 import {readAnimationDuration} from '../../animationStrips/assetDuration'
 import type {AnimationEntry} from '../../assetLibrary/types'
-import {getRootMotionInfo} from '../../rootMotion/registry'
+import {getRootMotionInfo, inspectRootMotion} from '../../rootMotion/registry'
+import type {RootMotionInspection} from '../../rootMotion/inspection'
 import type {RootMotionInfo} from '../../rootMotion/registry'
 import type {RootMotionSettings} from '../../rootMotion/types'
 import {AgentApiError} from '../errors'
@@ -42,7 +43,12 @@ import {
   requireString,
 } from '../validation'
 import {resolveModelRig} from './animations'
-import {readRootMotion, rootMotionSchema} from './rootMotion'
+import {
+  readRootMotion,
+  rootMotionSchema,
+  rootMotionInfoSchema,
+  rootMotionInspectionSchema,
+} from './rootMotion'
 
 type ListedTrack = Omit<AnimationTrack, 'strips'> & {
   strips: (AnimationStrip & {rootMotionInfo?: RootMotionInfo})[]
@@ -53,6 +59,11 @@ export type AnimationStripsApi = {
     objectId: string
     includeRootMotionInfo?: boolean
   }): Promise<{tracks: ListedTrack[]}>
+  inspectRootMotion(args: {
+    objectId: string
+    stripId: string
+    timeMs: number
+  }): Promise<RootMotionInspection>
   createTrack(args: {
     objectId: string
     kind: AnimationTrackKind
@@ -234,6 +245,14 @@ export function findStrip(object: AnimationTracksObject, stripId: string) {
   return found
 }
 
+function findBoneStrip(object: AnimationTracksObject, stripId: string) {
+  const found = findStrip(object, stripId)
+  if (found.track.kind === 'object') {
+    throw new AgentApiError('INVALID_ARGUMENT', '只有骨骼动画条支持根运动')
+  }
+  return found
+}
+
 async function animationAsset(runtime: AgentRuntime, assetId: string) {
   const entry = await runtime.library.getEntry(assetId)
   if (!entry)
@@ -342,24 +361,7 @@ export function registerAnimationStripCommands(
                     sourceDurationMs: number,
                     actionId: string,
                     rootMotion: rootMotionSchema,
-                    rootMotionInfo: {
-                      type: 'object',
-                      required: ['boneName', 'distance', 'speed', 'kind'],
-                      properties: {
-                        boneName: string,
-                        distance: number,
-                        speed: number,
-                        kind: string,
-                        footPlacement: {
-                          type: 'object',
-                          required: ['leftContacts', 'rightContacts'],
-                          properties: {
-                            leftContacts: {type: 'integer', minimum: 0},
-                            rightContacts: {type: 'integer', minimum: 0},
-                          },
-                        },
-                      },
-                    },
+                    rootMotionInfo: rootMotionInfoSchema,
                   },
                 },
               },
@@ -396,6 +398,54 @@ export function registerAnimationStripCommands(
         }
       }
       return {tracks: result}
+    },
+  })
+
+  const inspectInput = {
+    objectId: {type: 'string', minLength: 1},
+    stripId: {type: 'string', minLength: 1},
+    timeMs: {
+      type: 'number',
+      minimum: 0,
+      description: '场景时间（毫秒），允许在片段范围外查询',
+    },
+  }
+  registry.register({
+    name: 'animationStrips.inspectRootMotion',
+    kind: 'query',
+    stateDomain: 'project',
+    undoable: 'none',
+    inputSchema: {
+      type: 'object',
+      properties: inspectInput,
+      required: Object.keys(inspectInput),
+      additionalProperties: false,
+    },
+    outputSchema: rootMotionInspectionSchema,
+    errorCodes: [
+      'API_DISPOSED',
+      'API_NOT_READY',
+      'INVALID_ARGUMENT',
+      'INVALID_ID_KIND',
+      'INVALID_STATE',
+      'OBJECT_NOT_FOUND',
+      'SCENE_UNAVAILABLE',
+    ],
+    validate: (value) => {
+      const args = requireKnownFields(value, inspectInput)
+      const timeMs = requireFiniteNumber(args.timeMs, 'timeMs')
+      if (timeMs < 0)
+        throw new AgentApiError('INVALID_ARGUMENT', 'timeMs 不能为负数')
+      return {
+        objectId: requireString(args, 'objectId'),
+        stripId: requireString(args, 'stripId'),
+        timeMs,
+      }
+    },
+    execute: async ({objectId, stripId, timeMs}) => {
+      const object = resolveAnimationModel(runtime, objectId)
+      const {strip} = findBoneStrip(object, stripId)
+      return inspectRootMotion(object, strip, timeMs)
     },
   })
 
@@ -617,13 +667,7 @@ export function registerAnimationStripCommands(
       const stripId = requireString(args, 'stripId')
       const rootMotion = readRootMotion(args.rootMotion)
       return (object) => {
-        const {track, strip} = findStrip(object, stripId)
-        if (track.kind === 'object') {
-          throw new AgentApiError(
-            'INVALID_ARGUMENT',
-            '只有骨骼动画条支持根运动',
-          )
-        }
+        const {strip} = findBoneStrip(object, stripId)
         commitAnimationStripRootMotion(object, strip, rootMotion)
       }
     },

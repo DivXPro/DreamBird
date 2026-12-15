@@ -170,6 +170,7 @@ function isFileDescriptor(value: unknown): value is BridgeFileDescriptor {
 }
 
 const EXPORT_METADATA_KEYS = [
+  'warnings',
   'width',
   'height',
   'renderMode',

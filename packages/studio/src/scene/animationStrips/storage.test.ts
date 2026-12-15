@@ -195,6 +195,7 @@ test('root motion updates are atomic, undoable and reject stale or object strips
     footPlacement: {
       mode: 'lock',
       surface: 'scene',
+      lockSpace: 'surface',
       strength: 0.8,
       maxPelvisOffset: 0.12,
       groundHeight: -0.4,

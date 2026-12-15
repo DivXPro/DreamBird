@@ -40,7 +40,14 @@
 .cs-strip-row-warning {
   @apply inline-flex flex-none items-center;
   color: var(--cs-color-warning, #f3cc66);
-  cursor: help;
+  cursor: pointer;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+
+  &:focus-visible {
+    outline: 1px solid currentColor;
+  }
 }
 
 .cs-strip-row-track-name {

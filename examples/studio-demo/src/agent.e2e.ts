@@ -403,6 +403,7 @@ test.describe('agent http bridge e2e', () => {
       'animations.clear',
       'animations.getStatus',
       'animationStrips.setRootMotion',
+      'animationStrips.inspectRootMotion',
       'sequence.setLength',
       'keyframes.set',
       'sequence.seek',
@@ -581,11 +582,15 @@ test.describe('agent http bridge e2e', () => {
     )
     expect(clipEntry, '导入管线应从注入剪辑的 GLB 提取出动画条目').toBeTruthy()
 
-    expect(clipEntry).toMatchObject({duration: 0.5})
+    expect(clipEntry).toMatchObject({
+      duration: 0.5,
+      motionSummary: {version: 1, duration: 0.5},
+    })
     const assetInfo = (
       await mustCommand('assets.get', {assetId: clipEntry!.id})
     ).result
     expect(assetInfo.duration).toBe(0.5)
+    expect(clipEntry).toMatchObject({motionSummary: assetInfo.motionSummary})
 
     const animApplied = (
       await mustCommand('animations.apply', {
@@ -663,9 +668,36 @@ test.describe('agent http bridge e2e', () => {
         stripId: automatic.stripId,
         rootMotion: {mode: 'inPlace'},
       })
-      expect((await listed())[0].strips[0].rootMotion).toEqual({
-        mode: 'inPlace',
+      const settings = (await listed())[0].strips[0].rootMotion
+      expect(settings).toEqual({mode: 'inPlace'})
+      const inspectName = 'animationStrips.inspectRootMotion'
+      const sample = {objectId, stripId: automatic.stripId, timeMs: 750}
+      const beforeInspection = (await mustCommand('sequence.getState', {}))
+        .result.position
+      await expect
+        .poll(
+          async () => (await mustCommand(inspectName, sample)).result.status,
+          {timeout: 30_000, intervals: [250, 500, 1_000]},
+        )
+        .toBe('ready')
+      const inspection = (await mustCommand(inspectName, sample)).result
+      expect(inspection).toMatchObject({
+        ...sample,
+        active: true,
+        settings,
+        synchronization: 'manual',
+        analysis: {boneName: 'mixamorigHips'},
+        controls: {x: expect.any(Array), yaw: expect.any(Array)},
+        diagnostics: expect.any(Array),
       })
+      expect(
+        (await mustCommand('sequence.getState', {})).result.position,
+      ).toEqual(beforeInspection)
+      const invalidTime = await callCommand(inspectName, {
+        ...sample,
+        timeMs: -1,
+      })
+      expect(invalidTime.body.error.code).toBe('INVALID_ARGUMENT')
       await mustCommand('history.undo', {})
       expect(await listed()).toEqual(beforeConflict)
       const boneChannel = {kind: 'bone', boneName: 'mixamorigHips'}
@@ -843,6 +875,11 @@ test.describe('agent http bridge e2e', () => {
         objectId,
         stripId: clip.stripId,
       })
+      const deleted = await callCommand(inspectName, {
+        ...sample,
+        stripId: clip.stripId,
+      })
+      expect(deleted.body.error.code).toBe('INVALID_ARGUMENT')
       await mustCommand('animationStrips.removeTrack', {
         objectId,
         trackId: first.trackId,
@@ -1439,7 +1476,7 @@ test.describe('agent http bridge e2e', () => {
     ).toBe(false)
   })
 
-  test('agent api: 视频导出(任务 + 文件下载)', async ({page}) => {
+  test('agent api: 视频导出(任务 + 文件下载)', async ({page}, testInfo) => {
     await bootScene(page)
 
     // 能力探测与 exportRuntime 的 pickMimeType 同一候选集;环境无可用
@@ -1488,8 +1525,28 @@ test.describe('agent http bridge e2e', () => {
       assetId: await asset('animation', 'Mixamo Locomotion - Walking'),
       startMs: 0,
       sourceOutMs: 200,
-      rootMotion: {mode: 'apply', footPlacement: {mode: 'lock'}},
+      rootMotion: {
+        mode: 'apply',
+        footPlacement: {mode: 'lock', surface: 'scene', lockSpace: 'surface'},
+      },
     })
+    const platform = (
+      await mustCommand('primitives.create', {
+        kind: 'box',
+        position: {x: 0, y: -0.9, z: 0},
+      })
+    ).result
+    for (const [at, value] of [
+      [0, 0],
+      [0.2, 0.05],
+    ] as const) {
+      await mustCommand('keyframes.set', {
+        objectId: platform.objectId,
+        propPath: ['position', 'x'],
+        at,
+        value,
+      })
+    }
 
     const camera = (
       await mustCommand('cameras.create', {fromCurrentView: true})
@@ -1544,5 +1601,7 @@ test.describe('agent http bridge e2e', () => {
     const bytes = await download.arrayBuffer()
     expect(bytes.byteLength).toBeGreaterThan(0)
     expect(bytes.byteLength).toBe(file.size)
+    expect(file).toMatchObject({durationMs: 200, fps: 30})
+    await writeFile(testInfo.outputPath(file.fileName), new Uint8Array(bytes))
   })
 })

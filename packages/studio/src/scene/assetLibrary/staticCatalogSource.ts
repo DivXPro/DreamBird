@@ -19,6 +19,8 @@ import {LibraryError} from './source'
 import type {LibrarySource} from './source'
 import {buildBuiltinPoseEntries, builtinPoseRig} from './seedBuiltinPoses'
 import {seedAssetsManifest} from './seedAssetsManifest'
+import {seedMotionSummaries} from './seedMotionSummaries'
+import {motionFingerprint, motionSummaryVersion} from './motionSummary'
 import type {SeedAssetsManifest, SeedModelAsset} from './seedAssetsManifest'
 import type {
   AnimationEntry,
@@ -129,6 +131,35 @@ export class StaticCatalogSource implements LibrarySource {
         contentHash: a.contentHash,
         duration: a.duration,
         createdAt: 0,
+      }
+      const fingerprint = motionFingerprint(entry)
+      const measurement = seedMotionSummaries[fingerprint]
+      if (measurement && entry.duration > 0) {
+        const [
+          kind,
+          horizontal,
+          vertical,
+          turning,
+          boneName,
+          distance,
+          displacement,
+          yaw,
+        ] = measurement
+        entry.motionSummary = {
+          version: motionSummaryVersion,
+          fingerprint,
+          status: 'ready',
+          duration: entry.duration,
+          kind,
+          horizontal,
+          vertical,
+          turning,
+          boneName,
+          distance,
+          displacement,
+          yaw,
+          speed: distance / entry.duration,
+        }
       }
       if (a.aliases?.length) {
         entry.aliases = a.aliases.map((alias) => {

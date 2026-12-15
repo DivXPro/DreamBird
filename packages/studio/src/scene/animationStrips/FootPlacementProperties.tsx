@@ -69,7 +69,7 @@ export function FootPlacementProperties({
   const active = current.mode !== 'off'
   const update = (patch: Partial<FootPlacementSettings>) =>
     onChange({...current, ...patch})
-  const choice = (field: 'mode' | 'surface') => (
+  const choice = (field: keyof typeof footPlacementOptions) => (
     <label>
       {t(`pg.rootMotion.${field === 'mode' ? 'footMode' : field}`)}
       <Select
@@ -80,7 +80,11 @@ export function FootPlacementProperties({
       >
         {footPlacementOptions[field].map((item) => (
           <SelectItem key={item} value={item}>
-            {t(`pg.rootMotion.${item}`)}
+            {t(
+              `pg.rootMotion.${
+                field === 'lockSpace' ? 'lockSpace.' : ''
+              }${item}`,
+            )}
           </SelectItem>
         ))}
       </Select>
@@ -93,6 +97,9 @@ export function FootPlacementProperties({
       {active && (
         <>
           {choice('surface')}
+          {current.mode === 'lock' &&
+            current.surface === 'scene' &&
+            choice('lockSpace')}
           {current.surface === 'plane' && (
             <NumberSetting
               field="groundHeight"

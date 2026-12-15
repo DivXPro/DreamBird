@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  * @jest-environment-options {"customExportConditions":["node","node-addons"]}
  */
+import {samplePlacementAt} from '../rootMotion/placementSample'
 import theatre, {
   getProject,
   getStudioSync,
@@ -70,6 +71,7 @@ import {
   registerAnimationStripActionOpener,
   openAnimationStripAction,
   selectAnimationStrip,
+  animationStripSelectionB,
 } from './stripSelection'
 import {
   prepareActionSession,
@@ -450,12 +452,18 @@ test('shows path travel warnings beside only the affected track names without ad
     const message = (name: string) =>
       translate('pg.strips.pathRootConflict', {name})
     expect(still).toBeNull()
-    expect(move?.getAttribute('title')).toBe(
+    expect(move?.getAttribute('aria-label')).toBe(
       [message('Walk'), message('Run')].join('\n'),
     )
-    expect(move?.getAttribute('aria-label')).toBe(move?.getAttribute('title'))
+    expect(move?.tagName).toBe('BUTTON')
+    for (const stripId of ['b', 'c', 'd', 'b']) {
+      await act(async () => {
+        ;(move as HTMLButtonElement).click()
+      })
+      expect(animationStripSelectionB.prism.getValue()).toMatchObject({stripId})
+    }
     expect(move?.querySelector('svg')).toBeTruthy()
-    expect(other?.getAttribute('title')).toBe(message('Walk'))
+    expect(other?.getAttribute('aria-label')).toBe(message('Walk'))
     expect(container.textContent).not.toContain(message('Walk'))
     const [actorRow] = prism(() =>
       calculateSequenceEditorTree(privateAPI(sheet), getStudio()),
@@ -603,7 +611,7 @@ test('uses current configuration and action preview live, and samples both layer
     try {
       const begin = await prepareAnimationStripExport(
         sheet.sequence,
-        0,
+        750,
         2500,
         new AbortController().signal,
       )
@@ -624,6 +632,16 @@ test('uses current configuration and action preview live, and samples both layer
           )
           expect(frame.hasLayer).toBe(true)
           expect(frame.sampleObject()?.position?.x).toBe(objectX)
+          // A support sampled before the exported range must still come
+          // from the frozen strip, even after clearing the live tracks.
+          const past = samplePlacementAt(
+            frame.placement!,
+            instance,
+            undefined,
+            250,
+          )
+          expect(past.transform.elements[12]).toBeCloseTo(2)
+
           expect(
             frame.apply(
               () => bone.scale.setScalar(2),
@@ -729,7 +747,9 @@ test('filters action cards before setting the timing of a new bone clip', async 
     const dialog = container.querySelector('dialog')!
     expect(dialog.querySelector('[name="start"]')).toBeNull()
     const pack = dialog.querySelector<HTMLButtonElement>(
-      'button[role="combobox"]',
+      `button[role="combobox"][aria-label="${translate(
+        'pg.lib.animationPack',
+      )}"]`,
     )!
     const search = dialog.querySelector<HTMLInputElement>('input[type=search]')!
     const assetCard = () =>
@@ -1149,6 +1169,7 @@ test('edits repeats and moves a clip from the requested track, then opens the ac
       'Time',
       'Action',
       'Root motion',
+      'Quick actions',
       'Foot placement',
       'Advanced extraction',
     ])

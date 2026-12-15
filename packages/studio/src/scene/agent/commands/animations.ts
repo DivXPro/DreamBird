@@ -24,7 +24,12 @@ import type {AgentCommandRegistry} from '../registry'
 import type {AgentRuntime} from '../runtime'
 import {getAnimationLoadStatus} from '../runtime/animationStatus'
 import type {AgentErrorDto, JsonSchema} from '../types'
-import {requireFiniteNumber, requireObject, requireString} from '../validation'
+import {
+  requireFiniteNumber,
+  requireKnownFields,
+  requireObject,
+  requireString,
+} from '../validation'
 import {rigIdOf} from '../../assetLibrary/rig'
 import type {AnimationEntry} from '../../assetLibrary/types'
 import type {PlacementEntry} from '../../PlacementManager'
@@ -76,6 +81,13 @@ const objectIdProperty: JsonSchema = {
 const expectedRevisionProperty: JsonSchema = {
   type: 'number',
   description: '乐观并发:读取场景时的 revision',
+}
+
+const applyProperties = {
+  objectId: objectIdProperty,
+  assetId: {type: 'string', description: '动画资产条目 id'},
+  rootMotion: rootMotionSchema,
+  expectedRevision: expectedRevisionProperty,
 }
 
 const revisionOutput: JsonSchema = {
@@ -182,12 +194,7 @@ export function registerAnimationCommands(
     completion: 'committed',
     inputSchema: {
       type: 'object',
-      properties: {
-        objectId: objectIdProperty,
-        assetId: {type: 'string', description: '动画资产条目 id'},
-        rootMotion: rootMotionSchema,
-        expectedRevision: expectedRevisionProperty,
-      },
+      properties: applyProperties,
       required: ['objectId', 'assetId'],
       additionalProperties: false,
     },
@@ -203,7 +210,7 @@ export function registerAnimationCommands(
       'SCENE_UNAVAILABLE',
     ],
     validate: (value) => {
-      const args = requireObject(value)
+      const args = requireKnownFields(value, applyProperties)
       return {
         objectId: requireString(args, 'objectId'),
         assetId: requireString(args, 'assetId'),

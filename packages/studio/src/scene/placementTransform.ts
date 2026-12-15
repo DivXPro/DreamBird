@@ -13,6 +13,37 @@ const up = new Vector3(0, 1, 0)
 const zero = {x: 0, y: 0, z: 0}
 const one = {x: 1, y: 1, z: 1}
 
+// Shared by evaluation and inspection. Resolve authored overrides before
+// blending in a path, retaining independent control of each translation axis.
+export function placementAuthority(
+  path: CharacterPathEvaluation | undefined,
+  influence: number,
+  object: ActionEditorObjectValues | undefined,
+  keyed: {x: boolean; y: boolean; z: boolean; yaw: boolean} | undefined,
+  hasMotion: boolean,
+) {
+  const active = path?.status === 'active' && influence > 0
+  const missing =
+    path?.status === 'missing' && path.clipId === undefined && influence > 0
+  const pathYaw = active && path.orient
+  const objectPosition =
+    Boolean(object?.position) && (hasMotion || (!active && !missing))
+  const objectYaw = Boolean(object?.quaternion) && (hasMotion || !pathYaw)
+  const controlled = (axis: 'x' | 'y' | 'z') =>
+    objectPosition || Boolean(keyed?.[axis])
+  return {
+    active,
+    missing,
+    pathYaw,
+    objectPosition,
+    objectYaw,
+    x: controlled('x'),
+    y: controlled('y'),
+    z: controlled('z'),
+    yaw: objectYaw || Boolean(keyed?.yaw),
+  }
+}
+
 export function createPlacementTransform() {
   const pathTransform = {position: new Vector3(), quaternion: new Quaternion()}
   const rotation = new Euler()
@@ -34,11 +65,16 @@ export function createPlacementTransform() {
     modelScale = 1,
     keyed?: {x: boolean; y: boolean; z: boolean; yaw: boolean},
   ) {
-    const active = path?.status === 'active' && influence > 0
-    const missing =
-      path?.status === 'missing' && path.clipId === undefined && influence > 0
+    const authority = placementAuthority(
+      path,
+      influence,
+      object,
+      keyed,
+      !!motion,
+    )
+    const {active, missing} = authority
     const ownsRotation = active
-      ? path.orient
+      ? authority.pathYaw
       : missing &&
         (values.characterPathModelOrient ??
           (supportsOrientation && (values.characterPathOrient ?? true)))
@@ -71,20 +107,20 @@ export function createPlacementTransform() {
         .multiply(scale)
         .multiplyScalar(modelScale)
         .applyQuaternion(heading)
-      if (keyed?.x || object?.position) offset.x = 0
-      if (keyed?.y || object?.position) offset.y = 0
-      if (keyed?.z || object?.position) offset.z = 0
+      if (authority.x) offset.x = 0
+      if (authority.y) offset.y = 0
+      if (authority.z) offset.z = 0
       position = offset.add(origin)
       if (!object?.position && anchor?.position && values.position) {
         if (keyed?.x) offset.x = values.position.x
         if (keyed?.y) offset.y = values.position.y
         if (keyed?.z) offset.z = values.position.z
       }
-      if (!keyed?.yaw && !object?.quaternion && d.yaw)
+      if (!authority.yaw && d.yaw)
         heading.multiply(turn.setFromAxisAngle(up, d.yaw))
       quaternion = heading
     }
-    if (active) {
+    if (active && path?.status === 'active') {
       pathTransform.position.copy(position)
       if (path.orient) {
         rotation.set(

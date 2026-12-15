@@ -1,3 +1,5 @@
+import {Button} from '../ui/controls'
+import type {DiagnosticCode} from '../rootMotion/inspection'
 import {Warning} from '@phosphor-icons/react'
 import {useVal} from '@dreamerbird/react'
 import {val} from '@dreamerbird/dataverse'
@@ -444,12 +446,14 @@ function tracksForKind(
 }
 
 export type TrackPathWarning = {
+  stripId?: string
   key:
     | 'pg.strips.pathRootConflict'
     | 'pg.strips.pathObjectConflict'
     | 'pg.strips.pathCheckSource'
     | 'pg.rootMotion.unresolved'
     | 'pg.rootMotion.speedMismatch'
+    | `pg.rootMotion.diagnostic.${DiagnosticCode}`
   vars?: Record<string, string>
 }
 
@@ -488,14 +492,35 @@ export function AnimationStripHeader({
           {trackName}
         </span>
         {warning && (
-          <span
+          <Button
             className="cs-strip-row-warning"
-            role="img"
+            onMouseDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation()
+              const ids = [
+                ...new Set(
+                  pathWarnings.flatMap((w) => (w.stripId ? [w.stripId] : [])),
+                ),
+              ]
+              if (!ids.length) return
+              const selection = animationStripSelectionB.prism.getValue()
+              const index =
+                selection?.kind === 'animation' &&
+                selection.objectAddressKey ===
+                  animationObjectAddressKey(object.address)
+                  ? ids.indexOf(selection.stripId)
+                  : -1
+              selectAnimationStrip(
+                object.address,
+                ids[(index + 1) % ids.length],
+              )
+              getStudioSync()?.setSelection([object])
+            }}
             aria-label={warning}
             title={warning}
           >
             <Warning size={14} weight="fill" aria-hidden="true" />
-          </span>
+          </Button>
         )}
       </div>
       <SequenceRowIconButton
