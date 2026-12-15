@@ -2531,6 +2531,13 @@ test('M14 oblique plane, deformation cage and direct shell share cancel and sing
   )
   await page.keyboard.press('Enter')
   await expect(page.locator('[data-modifier=op1]')).toContainText('Shell')
+  // The preview also shows a modifier row. Undo only after the exact worker
+  // result has been written to the document and the gesture has finished.
+  await expect(page.locator('[data-gesture=H]')).toHaveCount(0)
+  expect((await getModel()).modifiers).toMatchObject([
+    {kind: 'shell', thickness: 0.1},
+  ])
+  expect(await saved(page)).not.toEqual(before)
   await page.evaluate(() => window.takeoverHost.api.history.undo())
   await expect.poll(() => saved(page)).toEqual(before)
 })
