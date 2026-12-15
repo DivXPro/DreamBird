@@ -2,7 +2,7 @@ import {pointerEventsAutoInNormalMode} from '@dreamerbird/studio/css'
 import useChordial from '@dreamerbird/studio/uiComponents/chordial/useChodrial'
 import React from 'react'
 import styled from 'styled-components'
-import logo from '@dreamerbird/studio/assets/logo.png'
+import logo from '@dreamerbird/studio/assets/logo.svg'
 import DropdownChevron from '@dreamerbird/studio/uiComponents/icons/DropdownChevron'
 import BaseMenu from '@dreamerbird/studio/uiComponents/simpleContextMenu/ContextMenu/BaseMenu'
 import {useT} from '@dreamerbird/studio/i18n'
@@ -22,9 +22,11 @@ const Container = styled.div`
 `
 
 const Logo = styled.img`
-  width: 16px;
-  height: 15px;
-  filter: var(--theatre-ui-logo-filter, none);
+  width: 20px;
+  height: 20px;
+  /* Studio controls its theme independently of the browser favicon. */
+  color-scheme: only light;
+  filter: var(--theatre-ui-logo-filter, invert(1));
 `
 
 const appButtonTitle = 'Theatre.js 0.8'
@@ -61,7 +63,7 @@ const AppButton: React.FC<{}> = () => {
   return (
     <>
       <Container className="cs-studio-app-button" ref={s.targetRef}>
-        <Logo src={logo} />
+        <Logo src={logo} alt="Theatre" />
         <DropdownChevron />
       </Container>
     </>

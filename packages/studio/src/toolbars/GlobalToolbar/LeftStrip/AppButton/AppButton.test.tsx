@@ -5,7 +5,7 @@ import React, {act} from 'react'
 import {createRoot} from 'react-dom/client'
 
 Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true})
-jest.doMock('@dreamerbird/studio/assets/logo.png', () => 'logo.png')
+jest.doMock('@dreamerbird/studio/assets/logo.svg', () => 'logo.svg')
 
 test('the app menu uses the host language without offering language choices', async () => {
   const {default: AppButton} = await import('./AppButton')
@@ -17,6 +17,10 @@ test('the app menu uses the host language without offering language choices', as
   try {
     setLanguage('en', {explicit: true})
     act(() => root.render(<AppButton />))
+
+    const logo = container.querySelector('img')
+    expect(logo?.getAttribute('src')).toBe('logo.svg')
+    expect(logo?.alt).toBe('Theatre')
 
     const chordial = findChodrialByDomNode(container.firstElementChild)
     const invoke = chordial?.atom.get().optsFn().invoke

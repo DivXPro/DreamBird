@@ -1,4 +1,4 @@
-import {cp} from 'node:fs/promises'
+import {cp, readFile} from 'node:fs/promises'
 import {homedir} from 'node:os'
 import {resolve} from 'node:path'
 import {defineConfig, loadEnv} from 'vite'
@@ -31,6 +31,24 @@ export default defineConfig(({mode}) => {
     },
     plugins: [
       react(),
+      {
+        name: 'studio-favicon',
+        async transformIndexHtml() {
+          const logo = await readFile(
+            resolve(__dirname, '../../packages/studio/src/assets/logo.svg'),
+          )
+          return [
+            {
+              tag: 'link',
+              attrs: {
+                rel: 'icon',
+                type: 'image/svg+xml',
+                href: 'data:image/svg+xml;base64,' + logo.toString('base64'),
+              },
+            },
+          ]
+        },
+      },
       {
         name: 'studio-scene-catalog',
         apply: 'build',

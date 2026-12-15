@@ -24,7 +24,7 @@
   "--theatre-ui-axis-y": "#4b753c",
   "--theatre-ui-axis-z": "#3d639c",
   "--theatre-ui-label-shadow": "transparent",
-  "--theatre-ui-logo-filter": "brightness(0)",
+  "--theatre-ui-logo-filter": "none",
   "--theatre-panel-bg": "var(--theatre-ui-surface)",
   "--theatre-panel-bg-95": "rgba(248, 250, 249, 0.95)",
   "--theatre-panel-bg-80": "rgba(248, 250, 249, 0.8)",
