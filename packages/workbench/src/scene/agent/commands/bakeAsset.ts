@@ -1,3 +1,4 @@
+import {topologyOf} from '../../modeling/mesh'
 import {privateAPI, val} from '@dreamerbird/core'
 import type {WritableLibrarySource} from '../../assetLibrary/source'
 import {snapshotBody, saveBody} from '../../modeling/bake'
@@ -145,6 +146,15 @@ export function registerBakeAssetCommand(
               signal,
               () => {
                 check()
+                const packet = topologyOf(solid.mesh.geometry)
+                if (
+                  packet?.wires ||
+                  (packet?.editable && !packet.editable.diagnostics.solid)
+                )
+                  throw new AgentApiError(
+                    'INVALID_STATE',
+                    '模型入库需要闭合实体，请先分离独立点边并修复开放或非流形区域',
+                  )
                 return snapshotBody(solid.mesh)
               },
               key,

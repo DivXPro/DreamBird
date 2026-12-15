@@ -76,7 +76,8 @@ fn frame(data: &[V], mode: usize) -> Option<(&[V], Mat3, Vec<Vec3>)> {
 }
 
 pub(super) fn transform(input: &mut [V], labels: &[usize], tool: &[V], op: u32) -> Option<Mesh> {
-    let closed = super::boundary::Surface::new(input)?.is_closed();
+    let mut surface = super::boundary::Surface::new(input)?;
+    let closed = surface.is_closed();
     let (op, tool, radius) = if (43..=45).contains(&op) {
         let (&[r, 0., 0.], args) = tool.split_last()? else {
             return None;
@@ -117,9 +118,9 @@ pub(super) fn transform(input: &mut [V], labels: &[usize], tool: &[V], op: u32) 
     let mut weights = BTreeMap::new();
     let mut budget = 16_777_216usize;
     if radius > 0. {
-        for p in &*input {
+        for p in &surface.points {
             let k = key(p);
-            if selected.contains_key(&k) || weights.contains_key(&k) {
+            if selected.contains_key(&k) {
                 continue;
             }
             budget = budget.checked_sub(anchors.len())?;
@@ -137,75 +138,77 @@ pub(super) fn transform(input: &mut [V], labels: &[usize], tool: &[V], op: u32) 
         }
     }
     let (s, c) = amount.to_radians().sin_cos();
-    let mut output = input.to_vec();
     let mut changed = false;
-    for (old, new) in input
+    let mut constrained = vec![false; surface.points.len()];
+    for (vertex, p) in surface.points.iter_mut().enumerate() {
+        let k = key(p);
+        let (center, weight) = if let Some(&center) = selected.get(&k) {
+            missing.remove(&k);
+            constrained[vertex] = true;
+            (center, 1.)
+        } else if let Some(&(center, w)) = weights.get(&k) {
+            if w <= 0. {
+                continue;
+            }
+            (center, w)
+        } else {
+            continue;
+        };
+        let original = *p;
+        if op == 3 {
+            for i in 0..3 {
+                p[i] += last[i] * weight;
+            }
+        } else {
+            let offset = basis * (super::point(*p) - center);
+            let mut next = offset;
+            if op == 23 {
+                let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+                let (s, c) = if weight == 1. {
+                    (s, c)
+                } else {
+                    (amount * weight).to_radians().sin_cos()
+                };
+                next[u] = offset[u] * c - offset[v] * s;
+                next[v] = offset[u] * s + offset[v] * c;
+            } else {
+                for i in 0..3 {
+                    // 4..=6 exclude X, Y, Z respectively for planar scaling.
+                    if axis == 3 || axis == i || (axis >= 4 && axis - 4 != i) {
+                        next[i] *= if weight == 1. {
+                            amount
+                        } else {
+                            1. + (amount - 1.) * weight
+                        };
+                    }
+                }
+            }
+            // Preserve untouched coordinates exactly on the legacy path.
+            if mode == 0 {
+                for i in 0..3 {
+                    if next[i] != offset[i] {
+                        p[i] = center[i] + next[i];
+                    }
+                }
+            } else {
+                *p = (center + inverse * next).to_array();
+            }
+        }
+        *p = p.map(|x| (x as f32) as f64);
+        changed |= *p != original;
+    }
+    let mut output: Vec<_> = surface.corners.iter().map(|&i| surface.points[i]).collect();
+    for ((old, new), ids) in input
         .as_chunks::<3>()
         .0
         .iter()
-        .zip(output.as_chunks_mut::<3>().0.iter_mut())
+        .zip(output.as_chunks::<3>().0.iter())
+        .zip(surface.corners.as_chunks::<3>().0.iter())
     {
-        let mut count = 0;
-        for p in new.iter_mut() {
-            let k = key(p);
-            let (center, weight) = if let Some(&center) = selected.get(&k) {
-                missing.remove(&k);
-                count += 1;
-                (center, 1.)
-            } else if let Some(&(center, w)) = weights.get(&k) {
-                if w <= 0. {
-                    continue;
-                }
-                (center, w)
-            } else {
-                continue;
-            };
-            let original = *p;
-            if op == 3 {
-                for i in 0..3 {
-                    p[i] += last[i] * weight;
-                }
-            } else {
-                let offset = basis * (super::point(*p) - center);
-                let mut next = offset;
-                if op == 23 {
-                    let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
-                    let (s, c) = if weight == 1. {
-                        (s, c)
-                    } else {
-                        (amount * weight).to_radians().sin_cos()
-                    };
-                    next[u] = offset[u] * c - offset[v] * s;
-                    next[v] = offset[u] * s + offset[v] * c;
-                } else {
-                    for i in 0..3 {
-                        // 4..=6 exclude X, Y, Z respectively for planar scaling.
-                        if axis == 3 || axis == i || (axis >= 4 && axis - 4 != i) {
-                            next[i] *= if weight == 1. {
-                                amount
-                            } else {
-                                1. + (amount - 1.) * weight
-                            };
-                        }
-                    }
-                }
-                // Preserve untouched coordinates exactly on the legacy path.
-                if mode == 0 {
-                    for i in 0..3 {
-                        if next[i] != offset[i] {
-                            p[i] = center[i] + next[i];
-                        }
-                    }
-                } else {
-                    *p = (center + inverse * next).to_array();
-                }
-            }
-            *p = p.map(|x| (x as f32) as f64);
-            changed |= *p != original;
-        }
+        let complete = ids.iter().all(|&i| constrained[i]);
         // A complete face can rotate past 90 degrees. A partially constrained
         // triangle must not fold over its stationary neighbours.
-        if count != 3 && normal(old).dot(normal(new)) <= 0. {
+        if !complete && normal(old).dot(normal(new)) <= 0. {
             return None;
         }
     }

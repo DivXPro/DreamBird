@@ -20,13 +20,16 @@ import {xrayFeatureIds} from './xrayPicking'
 
 export type Feature = {
   role?: number
+  /** Persistent editable topology identity, distinct even at equal positions. */
+  elementId?: number
   anchors: number[]
   point: [number, number, number]
   normal?: [number, number, number]
 }
 
-export function featureKey(mode: Mode, {role, anchors}: Feature) {
+export function featureKey(mode: Mode, {role, anchors, elementId}: Feature) {
   if (mode === 'face') return String(role)
+  if (elementId !== undefined) return `id:${elementId}`
   if (mode === 'vertex') return anchors.join()
   return [anchors.slice(0, 3).join(), anchors.slice(3).join()].sort().join('|')
 }
@@ -41,6 +44,10 @@ export function featureLayer(
 ) {
   const {geometry} = mesh
   const topology = topologyOf(geometry)!
+  const identities = topology as typeof topology & {
+    vertexIds?: Uint32Array
+    edgeIds?: Uint32Array
+  }
   const position = geometry.getAttribute('position')
   let indices = mode === 'face' ? topology.indices : topology.edgeEndpoints
   const isolated = topology.wires?.isolated
@@ -50,6 +57,12 @@ export function featureLayer(
     indices.set(isolated, topology.edgeEndpoints.length)
   }
   const stride = mode === 'vertex' ? 1 : mode === 'edge' ? 2 : 3
+  const elementId = (id: number) =>
+    mode === 'vertex'
+      ? identities.vertexIds?.[indices[id - 1]]
+      : mode === 'edge'
+        ? identities.edgeIds?.[id - 1]
+        : topology.triangleToFace[id - 1]
   if (indices.length / stride > 0xffffff) return
   const xyz = new Float32Array(indices.length * 3)
   const colors = new Uint8Array(xyz.length)
@@ -72,6 +85,7 @@ export function featureLayer(
       if (
         !visible({
           role: topology.triangleToFace[id - 1],
+          elementId: elementId(id),
           anchors,
           point: [0, 0, 0],
         })
@@ -121,7 +135,11 @@ export function featureLayer(
         const anchors = Array.from(xyz.subarray(start, start + stride * 3))
         if (mode === 'edge')
           point.lerp(new Vector3().fromArray(anchors, 3), 0.5)
-        const feature = {anchors, point: point.toArray()}
+        const feature = {
+          anchors,
+          point: point.toArray(),
+          elementId: elementId(id),
+        }
         features.set(featureKey(mode, feature), feature)
       }
     }
@@ -161,6 +179,7 @@ export function featureLayer(
             : featureKey(mode, {
                 anchors: Array.from(xyz.subarray(start, start + stride * 3)),
                 point: [0, 0, 0],
+                elementId: elementId(id),
               })
         if (wanted.delete(key)) first.set(key, id)
       }

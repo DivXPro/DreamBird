@@ -1,3 +1,13 @@
+import {
+  editTopology,
+  topologyFromPacket,
+  topologyShape,
+  type EditableCommand,
+} from './editable'
+import {independent} from './meshSources'
+import {meshObjectCommand} from './meshObjects'
+import type {TopologyOp, TopologyReport} from '../agent/commands/topology'
+import {formatSceneObjectId} from '../agent/objectIds'
 import {Vector3, Euler} from 'three'
 import {workplane, type PlacementOrigin} from './ground'
 import {primitiveAdjustment} from './primitiveModel'
@@ -95,7 +105,226 @@ export function modelingService(latest: () => ModelingServiceOptions) {
       inputHash: stamp ? hashString(hash + ':' + stamp) : hash,
     }
   }
+  async function apply({
+    solid,
+    guard,
+    key,
+    expectedInputHash,
+  }: Request & {key: string; expectedInputHash: string}) {
+    const check = writeGuard(guard)
+    check()
+    const {controller, inputHash: currentHash} = get(key)
+    if (currentHash !== expectedInputHash)
+      throw new AgentApiError('REVISION_CONFLICT', 'Solid changed', {
+        details: {currentHash},
+      })
+    const previous = controller.read()
+    for (const k of dimensions) {
+      const field = 'modelingParams.' + k
+      if (
+        previous.size[k] !== solid.size[k] &&
+        isPropSequenced(controller.object, field)
+      )
+        throw new AgentApiError(
+          'INVALID_STATE',
+          'Use keyframes.set for animated dimensions',
+          {details: {key, field}},
+        )
+    }
+    try {
+      const ok = await controller.change(
+        solid,
+        true,
+        controller.revision(),
+        () => {
+          check()
+          if (mounted(key).controller !== controller)
+            throw new AgentApiError('REVISION_CONFLICT', 'Placement replaced')
+        },
+      )
+      if (!ok) {
+        check()
+        if (controller.read().invalid)
+          throw new InvalidGeometry(
+            undefined,
+            controller.read().failedStep,
+            controller.read().detail,
+          )
+        throw new AgentApiError(
+          'REVISION_CONFLICT',
+          'Solid changed while applying edits',
+        )
+      }
+    } catch (error) {
+      geometryError(error)
+    }
+  }
+  function topologyError(error: unknown): never {
+    if (error instanceof AgentApiError) throw error
+    const detail = error instanceof Error ? error.message : String(error)
+    const match = /command (\d+):/.exec(detail)
+    if (!match && /protocol|timed out|wasm|worker|fetch/i.test(detail))
+      return geometryError(error)
+    throw new AgentApiError('INVALID_ARGUMENT', detail, {
+      details: {
+        reason: 'INVALID_TOPOLOGY',
+        field: match ? 'ops' : 'topology',
+        ...(match ? {index: Number(match[1])} : {}),
+      },
+    })
+  }
+  function controlMesh({mesh, controller}: ReturnType<typeof get>) {
+    try {
+      return controller.read().shape.editable ?? topologyFromPacket(mesh)
+    } catch (e) {
+      return topologyError(e)
+    }
+  }
+  async function inspectTopology(key: string, signal?: AbortSignal) {
+    const target = get(key)
+    const record = controlMesh(target)
+    try {
+      const {mesh, diagnostics} = await editTopology(
+        record,
+        [{op: 'validate'}],
+        record.generation,
+        {...latest().runtime.config, signal},
+      )
+      const current = get(key)
+      if (
+        current.inputHash !== target.inputHash ||
+        current.controller !== target.controller
+      )
+        throw new AgentApiError(
+          'REVISION_CONFLICT',
+          'Object changed during topology inspection',
+        )
+      return {mesh, diagnostics}
+    } catch (error) {
+      signal?.throwIfAborted()
+      return topologyError(error)
+    }
+  }
+  async function applyTopology({
+    key,
+    expectedInputHash,
+    expectedGeneration,
+    ops,
+    guard,
+    signal,
+  }: {
+    key: string
+    expectedInputHash: string
+    expectedGeneration: number
+    ops: TopologyOp[]
+    guard: () => void
+    signal?: AbortSignal
+  }): Promise<TopologyReport> {
+    const check = writeGuard(guard)
+    check()
+    const current = get(key)
+    const previous = current.controller.read()
+    if (
+      !previous.shape.editable &&
+      (!independent(previous.shape) ||
+        dimensions.some((k) =>
+          isPropSequenced(current.controller.object, 'modelingParams.' + k),
+        ))
+    )
+      throw new AgentApiError(
+        'INVALID_STATE',
+        'Cannot convert a linked or animated base to an editable mesh',
+      )
+    const record = controlMesh(current)
+    const assertCurrent = () => {
+      signal?.throwIfAborted()
+      check()
+      const target = get(key)
+      if (
+        target.controller !== current.controller ||
+        target.inputHash !== expectedInputHash ||
+        record.generation !== expectedGeneration
+      )
+        throw new AgentApiError(
+          'REVISION_CONFLICT',
+          'Topology changed. Inspect again.',
+          {
+            details: {
+              field: 'expectedGeneration',
+              currentGeneration: record.generation,
+              currentHash: target.inputHash,
+            },
+          },
+        )
+    }
+    assertCurrent()
+    const first = ops[0]
+    if (first.op === 'separate') {
+      const created: string[] = []
+      const remaps: Record<string, number>[] = []
+      const selection = 'selection' in first ? first.selection : undefined
+      const ok = await meshObjectCommand(
+        [mounted(key)],
+        selection ? 'selected' : 'loose',
+        undefined,
+        {
+          selection,
+          created,
+          remaps,
+          guard: () => {
+            signal?.throwIfAborted()
+            check()
+            return mounted(key).controller === current.controller
+          },
+        },
+      )
+      if (!ok) {
+        assertCurrent()
+        throw new AgentApiError(
+          'INVALID_STATE',
+          'Select only this static object and a separable subset or multiple components.',
+        )
+      }
+      return {
+        created: created.map((key) => formatSceneObjectId('model', key)),
+        remaps,
+      }
+    }
+    let result
+    let shape
+    try {
+      result = await editTopology(
+        record,
+        ops as EditableCommand[],
+        expectedGeneration,
+        {...latest().runtime.config, signal},
+      )
+      shape = topologyShape(result.mesh, previous.shape)
+    } catch (error) {
+      assertCurrent()
+      return topologyError(error)
+    }
+    assertCurrent()
+    await apply({
+      key,
+      solid: {...previous, shape},
+      expectedInputHash,
+      guard: () => {
+        signal?.throwIfAborted()
+        check()
+      },
+    })
+    const {
+      mesh: {generation},
+      selection,
+      remap,
+      diagnostics,
+    } = result
+    return {generation, selection, remap, diagnostics}
+  }
   return {
+    inspectTopology,
+    applyTopology,
     capabilities,
     writeGuard,
     get,
@@ -251,60 +480,7 @@ export function modelingService(latest: () => ModelingServiceOptions) {
         return geometryError(error)
       }
     },
-    async apply({
-      solid,
-      guard,
-      key,
-      expectedInputHash,
-    }: Request & {key: string; expectedInputHash: string}) {
-      const check = writeGuard(guard)
-      check()
-      const {controller, inputHash: currentHash} = get(key)
-      if (currentHash !== expectedInputHash)
-        throw new AgentApiError('REVISION_CONFLICT', 'Solid changed', {
-          details: {currentHash},
-        })
-      const previous = controller.read()
-      for (const k of dimensions) {
-        const field = 'modelingParams.' + k
-        if (
-          previous.size[k] !== solid.size[k] &&
-          isPropSequenced(controller.object, field)
-        )
-          throw new AgentApiError(
-            'INVALID_STATE',
-            'Use keyframes.set for animated dimensions',
-            {details: {key, field}},
-          )
-      }
-      try {
-        const ok = await controller.change(
-          solid,
-          true,
-          controller.revision(),
-          () => {
-            check()
-            if (mounted(key).controller !== controller)
-              throw new AgentApiError('REVISION_CONFLICT', 'Placement replaced')
-          },
-        )
-        if (!ok) {
-          check()
-          if (controller.read().invalid)
-            throw new InvalidGeometry(
-              undefined,
-              controller.read().failedStep,
-              controller.read().detail,
-            )
-          throw new AgentApiError(
-            'REVISION_CONFLICT',
-            'Solid changed while applying edits',
-          )
-        }
-      } catch (error) {
-        geometryError(error)
-      }
-    },
+    apply,
   }
 }
 export type ModelingHandlers = ReturnType<typeof modelingService>

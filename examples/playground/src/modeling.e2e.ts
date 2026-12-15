@@ -3,6 +3,73 @@ import {captureFailedModel} from '../devEnv/modeling-evidence'
 
 test.afterEach(captureFailedModel)
 
+test('editable mesh creates a point and preserves it through history and reload', async ({
+  page,
+}) => {
+  await open(page)
+  await command(page, 'add', 'add.editableMesh')
+  await expect.poll(() => saved(page)).toContain('editable')
+  await page.locator('[data-tool-menu=modeling]').click()
+  await page.locator('[data-command="mesh.editableTopology"]').click()
+  const panel = page.locator('[data-editable-topology]')
+  await expect(panel).toBeVisible()
+  await panel.getByLabel('X', {exact: true}).fill('2')
+  await panel.getByRole('button', {name: 'Add point'}).click()
+  await expect(panel).toHaveCount(0)
+  await expect.poll(() => saved(page)).toContain('\\"position\\":[2,0,0]')
+  const edited = await saved(page)
+  expect(edited).toContain('vertices')
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).not.toEqual(edited)
+  await page.evaluate(() => window.takeoverHost.api.history.redo())
+  await expect.poll(() => saved(page)).toEqual(edited)
+  await page.evaluate(
+    (state) => sessionStorage.setItem('takeover-modeling', state),
+    edited,
+  )
+  await open(page)
+  expect(await saved(page)).toEqual(edited)
+})
+
+test('editable points support transform and duplicate shortcuts', async ({
+  page,
+}) => {
+  await open(page)
+  await command(page, 'add', 'add.editableMesh')
+  await expect.poll(() => saved(page)).toContain('editable')
+  await command(page, 'modeling', 'mesh.editableTopology')
+  const panel = page.locator('[data-editable-topology]')
+  await panel.getByRole('button', {name: 'Add point'}).click()
+  await expect(panel).toHaveCount(0)
+  await command(page, 'modeling', 'mesh.editableTopology')
+  await panel.getByLabel('X', {exact: true}).fill('1')
+  await panel.getByRole('button', {name: 'Add point'}).click()
+  await expect(panel).toHaveCount(0)
+  await page.keyboard.press('a')
+  const count = page.locator('.cs-selection-count')
+  await expect(count).toHaveText('2')
+  for (const [key, value] of [
+    ['g', 'x1'],
+    ['r', 'z90'],
+    ['s', '2'],
+    ['Shift+d', 'y1'],
+  ] as const) {
+    await page.keyboard.press(key)
+    await page.keyboard.type(value)
+    const gesture = page.locator('[data-model-panel][data-gesture]')
+    await expect(gesture).toHaveAttribute('data-status', 'ready')
+    await page.keyboard.press('Enter')
+    await expect(gesture).toHaveCount(0)
+    await expect(count).toHaveText('2')
+  }
+  const state = await saved(page)
+  expect(state).toContain('editable')
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).not.toEqual(state)
+  await page.evaluate(() => window.takeoverHost.api.history.redo())
+  await expect.poll(() => saved(page)).toEqual(state)
+})
+
 const fixture = '/src/testFixtures/takeover.html'
 const box = 'Parametric box'
 async function open(page: Page, enabled = true) {
@@ -71,6 +138,107 @@ function saved(page: Page) {
     JSON.stringify(window.takeoverHost.getCommittedSceneState()),
   )
 }
+
+test('M23 E03 E05 mixed face and attached wire transform and delete in one undo', async ({
+  page,
+}) => {
+  await open(page)
+  const {objectId} = await page.evaluate(() =>
+    window.takeoverHost.api.modeling.create({base: {kind: 'mesh'}}),
+  )
+  const inspect = () =>
+    page.evaluate(
+      (objectId) =>
+        window.takeoverHost.api.modeling.inspect({objectId, topology: true}),
+      objectId,
+    )
+  const empty = await inspect()
+  await page.evaluate(
+    ({objectId, empty}) =>
+      window.takeoverHost.api.modeling.apply({
+        objectId,
+        expectedRevision: empty.revision,
+        expectedInputHash: empty.inputHash,
+        expectedGeneration: empty.topology!.mesh.generation,
+        ops: [
+          ...[
+            [0, 0, 0],
+            [2, 0, 0],
+            [2, 1, 0],
+            [0, 1, 0],
+          ].map((position) => ({op: 'createVertex' as const, position})),
+          {op: 'fill', vertices: [1, 2, 3, 4]},
+          {op: 'createVertex', position: [0, 0, 1]},
+          {op: 'connect', vertices: [1, 10]},
+          {
+            op: 'transform',
+            selection: {vertices: [1], edges: [11], faces: [9]},
+            matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1],
+          },
+        ],
+      }),
+    {objectId, empty},
+  )
+  const before = await inspect()
+  expect(
+    before.topology!.mesh.vertices.find((v) => v.id === 1)?.position,
+  ).toEqual([1, 0, 0])
+  expect(
+    before.topology!.mesh.edges.find((e) => e.id === 11)?.vertices,
+  ).toEqual([1, 10])
+  await page.evaluate(
+    ({objectId, before}) =>
+      window.takeoverHost.api.modeling.apply({
+        objectId,
+        expectedRevision: before.revision,
+        expectedInputHash: before.inputHash,
+        expectedGeneration: before.topology!.mesh.generation,
+        ops: [
+          {
+            op: 'delete',
+            mode: 'vertices',
+            selection: {vertices: [1], edges: [11], faces: [9]},
+          },
+        ],
+      }),
+    {objectId, before},
+  )
+  expect((await inspect()).topology!.mesh.vertices).toHaveLength(0)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect
+    .poll(async () => (await inspect()).topology!.mesh)
+    .toEqual(before.topology!.mesh)
+})
+
+test('M23 E10 convert a legacy box, reopen and restore the original stack', async ({
+  page,
+}) => {
+  await open(page)
+  await add(page)
+  await expect(width(page)).toHaveValue('1 m')
+  const original = await saved(page)
+  const reopen = async (state: string) => {
+    await page.evaluate(
+      (data) => sessionStorage.setItem('takeover-modeling', data),
+      state,
+    )
+    await open(page)
+    await select(page)
+    expect(await saved(page)).toEqual(state)
+  }
+  await reopen(original)
+  await command(page, 'modeling', 'mesh.convert')
+  await action(page, 'Convert to editable mesh').click()
+  await expect.poll(() => saved(page)).toContain('editableSource')
+  const converted = await saved(page)
+  await reopen(converted)
+  await command(page, 'modeling', 'mesh.convert')
+  await action(page, 'Restore original modifier stack').click()
+  await expect.poll(() => saved(page)).toEqual(original)
+  await width(page).fill('2')
+  await width(page).press('Enter')
+  await expect(width(page)).toHaveValue('2 m')
+})
 
 test('native box edits, history, serialization, reload and read-only rendering', async ({
   page,
@@ -206,6 +374,12 @@ test('a future solid is preserved as a read-only placeholder', async ({
   expect(await saved(page)).toContain('solid-v2')
 })
 
+// Quick tools can have the same name. These tests edit the inspector inputs.
+function inspectorAction(page: Page, name: string) {
+  return page
+    .getByTestId('DetailPanel-Object')
+    .getByRole('button', {name, exact: true})
+}
 function action(page: Page, name: string) {
   return page.getByRole('button', {name, exact: true})
 }
@@ -660,13 +834,13 @@ test('multi-pick two corners, bevel a crease and extrude a flat inset', async ({
   await page.mouse.click(720, 395)
   await page.locator('input[name=inset]').fill('0.25')
   await page.locator('input[name=raise]').fill('0')
-  await action(page, 'Inset / Extrude').click()
+  await inspectorAction(page, 'Inset / Extrude').click()
   await expect(op).toBeEnabled()
   await action(page, 'Select face').click()
   await page.mouse.click(720, 395)
   await page.locator('input[name=inset]').fill('0')
   await page.locator('input[name=raise]').fill('0.3')
-  await action(page, 'Inset / Extrude').click()
+  await inspectorAction(page, 'Inset / Extrude').click()
   await expect(page.locator('[data-modifier=op2] input')).toBeEnabled()
   const state = await saved(page)
   await page.evaluate(
@@ -765,7 +939,7 @@ test('weld two corners, bevel adjacent edges and reopen a loop cut', async ({
   await action(page, 'Select vertex').click()
   await page.mouse.click(520, 230)
   await addPick(920, 230)
-  await action(page, 'Weld at midpoint').click()
+  await inspectorAction(page, 'Weld at midpoint').click()
   await expect(op).toContainText('Weld at midpoint')
   await undo()
   await action(page, 'Select edge').click()
@@ -778,9 +952,9 @@ test('weld two corners, bevel adjacent edges and reopen a loop cut', async ({
   await page.mouse.click(720, 215)
   const ratio = page.locator('input[name=cutPosition]')
   await ratio.fill('100')
-  await expect(action(page, 'Loop cut')).toBeDisabled()
+  await expect(inspectorAction(page, 'Loop cut')).toBeDisabled()
   await ratio.fill('35')
-  await action(page, 'Loop cut').click()
+  await inspectorAction(page, 'Loop cut').click()
   await expect(op).toContainText('Loop cut')
   await expect(op.getByRole('checkbox')).toBeEnabled()
   const data = await saved(page)
@@ -798,7 +972,7 @@ test('weld two corners, bevel adjacent edges and reopen a loop cut', async ({
   await expect(
     page.getByText(/Shift-click to toggle selection · 2/),
   ).toBeVisible()
-  await action(page, 'Inset / Extrude').click()
+  await inspectorAction(page, 'Inset / Extrude').click()
   await expect(page.locator('[data-modifier=op2] input')).toBeEnabled()
 })
 
@@ -830,7 +1004,7 @@ test('bridge the front and rear inset of a wall and undo the hole', async ({
     await page.mouse.click(720, 395)
     await page.locator('input[name=inset]').fill('0.3')
     await page.locator('input[name=raise]').fill('0')
-    await action(page, 'Inset / Extrude').click()
+    await inspectorAction(page, 'Inset / Extrude').click()
     await expect(
       page.locator('[data-modifier=op' + n + '] input'),
     ).toBeEnabled()
@@ -847,7 +1021,7 @@ test('bridge the front and rear inset of a wall and undo the hole', async ({
   await expect(
     page.getByText(/Shift-click to toggle selection · 2/),
   ).toBeVisible()
-  await action(page, 'Bridge faces').click()
+  await inspectorAction(page, 'Bridge faces').click()
   const bridge = page.locator('[data-modifier=op3]')
   await expect(bridge.getByRole('checkbox')).toBeEnabled()
   await expect(bridge).toContainText('Bridge faces')
@@ -1157,9 +1331,9 @@ test('shell a wall, reject a collapsed cavity, then fillet a picked edge and reo
   await page.mouse.click(720, 215)
   const segments = page.locator('input[name=segments]')
   await segments.fill('17')
-  await expect(action(page, 'Fillet')).toBeDisabled()
+  await expect(inspectorAction(page, 'Fillet')).toBeDisabled()
   await segments.fill('8')
-  await action(page, 'Fillet').click()
+  await inspectorAction(page, 'Fillet').click()
   const edit = action(page, 'Edit parameters Fillet #1')
   await expect(edit).toBeEnabled()
   await page.evaluate(
@@ -1850,6 +2024,9 @@ test('M5 gestures preview, cancel, transform, cut and replay with one undo each'
   await press('Enter')
   await expect(op).toContainText('Plane cut')
   await expect(op.getByRole('checkbox')).toBeEnabled()
+  // The inspector can display a preview one render before the transaction lands.
+  await expect(modal).toHaveCount(0)
+  await expect.poll(() => saved(page)).toContain('planeCut')
   const savedCut = await saved(page)
   await page.evaluate(
     (data) => sessionStorage.setItem('takeover-modeling', data),
@@ -3050,7 +3227,7 @@ test('M16 proportional editing, GG slide and F9 subdivision use the same selecti
   expect(await saved(page)).toEqual(initial)
 })
 
-async function selectTwoSolids(page: Page) {
+async function selectTwoSolids(page: Page, mixed = false) {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
   await page.evaluate(async () => {
@@ -3066,6 +3243,71 @@ async function selectTwoSolids(page: Page) {
   await expect(
     page.getByText('Right solid', {exact: true}).first(),
   ).toBeVisible()
+  if (mixed) {
+    // Fixture from a saved mesh. The two triangles have different UV values
+    // for the shared corners and a wire attached to the first face.
+    const state = JSON.parse(await saved(page))
+    const right = state.sheetsById.Scene.staticOverrides.byObject['Right solid']
+    const document = JSON.parse(right.modelingDocument)
+    document.base = {
+      id: 'mesh',
+      kind: 'mesh',
+      editable: {
+        version: 1,
+        generation: 7,
+        nextId: 14,
+        vertices: [
+          [-0.5, 0, 0],
+          [0.5, 0, 0],
+          [0.5, 1, 0],
+          [-0.5, 1, 0],
+          [0.5, 1, 0.4],
+        ].map((position, i) => ({id: i + 1, position})),
+        edges: [
+          [1, 2],
+          [2, 3],
+          [3, 1],
+          [3, 4],
+          [4, 1],
+          [3, 5],
+        ].map((vertices, i) => ({id: 6 + i, vertices, seam: i === 2})),
+        faces: [
+          {
+            id: 12,
+            vertices: [1, 2, 3],
+            uv: [
+              [0, 0],
+              [1, 0],
+              [1, 1],
+            ],
+            material: 7,
+            tags: ['ink'],
+            source: 'wall',
+          },
+          {
+            id: 13,
+            vertices: [1, 3, 4],
+            uv: [
+              [2, 0],
+              [3, 1],
+              [2, 1],
+            ],
+            material: 9,
+            tags: ['panel'],
+          },
+        ],
+      },
+    }
+    right.modelingDocument = JSON.stringify(document)
+    await page.evaluate(
+      (s) => sessionStorage.setItem('takeover-modeling', s),
+      JSON.stringify(state),
+    )
+    await open(page)
+    await expect(
+      page.getByText('Right solid', {exact: true}).first(),
+    ).toBeVisible()
+  }
   const initial = await saved(page)
   await page.mouse.move(470, 355)
   await page.mouse.down()
@@ -3545,10 +3787,12 @@ for (const [mode, amount] of [
       expect(moved).toContain('wires')
       await press('p')
       const split = page.locator('[data-mesh-objects=separate]')
-      await expect(split).toContainText('loose vertices or edges')
+      await expect(
+        split.getByRole('button', {name: 'By selection'}),
+      ).toBeEnabled()
       await expect(
         split.getByRole('button', {name: 'By loose parts'}),
-      ).toBeDisabled()
+      ).toBeEnabled()
       await press('Escape')
       await expect(split).toHaveCount(0)
       expect(await saved(page)).toBe(moved)
@@ -3567,6 +3811,57 @@ for (const [mode, amount] of [
     },
   )
 }
+
+test('M23 E08 E09 join and separate a connected wire with UV and material seams', async ({
+  page,
+}) => {
+  const {press} = await selectTwoSolids(page, true)
+  const documents = () =>
+    page.evaluate(() => {
+      const objects =
+        window.takeoverHost.getCommittedSceneState().sheetsById.Scene
+          .staticOverrides.byObject
+      return JSON.parse(String(objects.Placements.list)).map(
+        ({key}: {key: string}) =>
+          JSON.parse(String(objects[key].modelingDocument)).base,
+      )
+    })
+  const before = await documents()
+  await press('Tab')
+  await press('Control+j')
+  const join = page.locator('[data-model-panel][data-mesh-objects=join]')
+  await join.locator('[data-primary]').click()
+  await expect(join).toHaveCount(0)
+  const [joined] = await documents()
+  expect(joined.sources.parts).toHaveLength(2)
+  expect(joined.editable.vertices).toHaveLength(13)
+  expect(joined.editable.edges).toHaveLength(18)
+  expect(joined.editable.faces).toHaveLength(8)
+  const faces = joined.editable.faces as {
+    tags?: string[]
+    uv?: number[][]
+    vertices: number[]
+  }[]
+  const a = faces.find((f) => f.tags?.includes('ink'))!
+  const b = faces.find((f) => f.tags?.includes('panel'))!
+  expect(a).toMatchObject({source: 'wall', material: 7})
+  expect(b).toMatchObject({material: 9})
+  expect(a.vertices[0]).toEqual(b.vertices[0])
+  expect(a.uv?.[0]).toEqual([0, 0])
+  expect(b.uv?.[0]).toEqual([2, 0])
+  expect(
+    joined.editable.edges.filter((e: {seam?: boolean}) => e.seam),
+  ).toHaveLength(1)
+  const savedJoin = await saved(page)
+  await press('Tab')
+  await press('p')
+  const separate = page.locator('[data-mesh-objects=separate]')
+  await separate.getByRole('button', {name: 'By loose parts'}).click()
+  await expect(separate).toHaveCount(0)
+  await expect.poll(documents).toEqual(expect.arrayContaining(before))
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toBe(savedJoin)
+})
 
 test('M22 join, reload and separate restore both original editable modifier stacks', async ({
   page,
@@ -3687,7 +3982,7 @@ test('grouped creation, nested Escape and the contextual face tools preserve the
   ).toHaveCount(4)
   await expect(
     menu.getByRole('group', {name: 'Modeling'}).getByRole('menuitem'),
-  ).toHaveCount(3)
+  ).toHaveCount(4)
   await menu.getByRole('menuitem', {name: 'Create primitive'}).click()
   const draft = page.locator(
     '[data-model-panel=toolbar][data-primitive-creation]',
@@ -3916,4 +4211,129 @@ test('viewport toolbars share one center, control size and settings group across
     }
   }
   await expect(settings.getByLabel('Orientation')).toContainText('Local')
+})
+
+test('editable plate is built, extruded and its top restored through the viewport', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  await command(page, 'add', 'add.editableMesh')
+  await expect.poll(() => saved(page)).toContain('editable')
+  const panel = page.locator('[data-editable-topology]')
+  for (const [x, y, z] of [
+    [0, 0, 0],
+    [2, 0, 0],
+    [2, 0, 1],
+    [0, 0, 1],
+  ]) {
+    await command(page, 'modeling', 'mesh.editableTopology')
+    for (const [axis, value] of [
+      ['X', x],
+      ['Y', y],
+      ['Z', z],
+    ] as const)
+      await panel.getByLabel(axis, {exact: true}).fill(String(value))
+    await panel.getByRole('button', {name: 'Add point'}).click()
+    await expect(panel).toHaveCount(0)
+  }
+  const before = await saved(page)
+  await command(page, 'modeling', 'mesh.editableTopology')
+  await page.keyboard.press('Escape')
+  await expect(panel).toHaveCount(0)
+  expect(await saved(page)).toBe(before)
+  await page.keyboard.press('a')
+  await expect(page.locator('.cs-selection-count')).toHaveText('4')
+  await page.keyboard.press('f')
+  await panel.getByRole('button', {name: 'Fill', exact: true}).click()
+  await expect(panel).toHaveCount(0)
+  const flat = await saved(page)
+  await page.mouse.move(720, 500)
+  await page.keyboard.press('g')
+  const preview = page.locator('[data-model-panel][data-gesture="G"]')
+  await expect(preview).toBeVisible()
+  await page.keyboard.press('x')
+  await page.keyboard.down('Control')
+  await page.mouse.move(746, 501, {steps: 3})
+  await expect(preview).toHaveAttribute('data-status', 'ready')
+  await expect(preview.locator('output')).toHaveText('0.2 / 0 / 0 m')
+  await page.keyboard.press('Escape')
+  await page.keyboard.up('Control')
+  await expect(preview).toHaveCount(0)
+  expect(await saved(page)).toBe(flat)
+  await expect(page.locator('.cs-selection-count')).toHaveText('1')
+  await command(page, 'modeling', 'mesh.editableTopology')
+  await panel.getByLabel('Y', {exact: true}).fill('0.2')
+  await panel.getByRole('button', {name: 'Extrude by vector'}).click()
+  await expect(panel).toHaveCount(0)
+  const topology = () =>
+    page.evaluate(() => {
+      const objects =
+        window.takeoverHost.getCommittedSceneState().sheetsById.Scene
+          .staticOverrides.byObject
+      const key = JSON.parse(String(objects.Placements.list))[0].key
+      return JSON.parse(String(objects[key].modelingDocument)).base.editable
+    })
+  await expect.poll(async () => (await topology()).faces.length).toBe(6)
+  expect((await topology()).vertices).toHaveLength(8)
+  expect((await topology()).edges).toHaveLength(12)
+  await page.keyboard.press('x')
+  await panel.getByRole('button', {name: 'Delete faces, keep edges'}).click()
+  await expect(panel).toHaveCount(0)
+  await expect.poll(async () => (await topology()).faces.length).toBe(5)
+  expect((await topology()).edges).toHaveLength(12)
+  await page.keyboard.press('2')
+  await page.mouse.click(845, 536)
+  await page.keyboard.down('Shift')
+  await page.mouse.click(1001, 561)
+  await page.mouse.click(875, 586)
+  await page.mouse.click(720, 561)
+  await page.keyboard.up('Shift')
+  await expect(page.locator('.cs-selection-count')).toHaveText('4')
+  await page.keyboard.press('f')
+  await panel.getByRole('button', {name: 'Fill', exact: true}).click()
+  await expect(panel).toHaveCount(0)
+  await expect.poll(async () => (await topology()).faces.length).toBe(6)
+  expect((await topology()).vertices).toHaveLength(8)
+  expect((await topology()).edges).toHaveLength(12)
+  const restored = await topology()
+  const positions = new Map<number, number[]>(
+    restored.vertices.map((v: {id: number; position: number[]}) => [
+      v.id,
+      v.position,
+    ]),
+  )
+  const bounds = [0, 1, 2].map((axis) => {
+    const values = Array.from(positions.values(), (p) => p[axis])
+    return Math.max(...values) - Math.min(...values)
+  })
+  expect(bounds[0]).toBeCloseTo(2)
+  expect(bounds[1]).toBeCloseTo(0.2)
+  expect(bounds[2]).toBeCloseTo(1)
+  let volume = 0
+  for (const face of restored.faces as {vertices: number[]}[]) {
+    const a = positions.get(face.vertices[0])!
+    for (let i = 1; i + 1 < face.vertices.length; i++) {
+      const b = positions.get(face.vertices[i])!,
+        c = positions.get(face.vertices[i + 1])!
+      volume +=
+        (a[0] * (b[1] * c[2] - b[2] * c[1]) +
+          a[1] * (b[2] * c[0] - b[0] * c[2]) +
+          a[2] * (b[0] * c[1] - b[1] * c[0])) /
+        6
+    }
+  }
+  expect(Math.abs(volume)).toBeCloseTo(0.4)
+  for (const edge of restored.edges) {
+    const [a, b] = edge.vertices
+    expect(
+      restored.faces.filter((face: {vertices: number[]}) =>
+        face.vertices.some(
+          (v, i) =>
+            (v === a && face.vertices[(i + 1) % face.vertices.length] === b) ||
+            (v === b && face.vertices[(i + 1) % face.vertices.length] === a),
+        ),
+      ),
+    ).toHaveLength(2)
+  }
 })

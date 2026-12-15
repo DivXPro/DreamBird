@@ -35,6 +35,8 @@ import {bindMesh} from './mesh'
 import {faceSelection} from './selection'
 import {ModelingRuntime} from './runtime'
 import {meshParts} from './meshParts'
+import {editableParts} from './editableParts'
+import {topologyShape, type EditableRecord} from './editable'
 import {meshObjectCommand} from './meshObjects'
 
 const studio = getWorkbench()!
@@ -490,11 +492,10 @@ test.each([true, false])(
   },
 )
 
-test('join never discards loose wire vertices or live modifiers', async () => {
+test('join never discards live modifiers', async () => {
   const {members, registry, dispose} = await setup(2)
   try {
     const shapes = [
-      {...box, wires: {vertices: [[2, 2, 2]], edges: []}},
       appendEffect(box, {
         kind: 'constraint',
         source: JSON.stringify(['Peer', 'peer1']),
@@ -512,6 +513,278 @@ test('join never discards loose wire vertices or live modifiers', async () => {
       expect(readRegistry(registry)).toHaveLength(2)
       expect(members[1].controller.read().shape).toEqual(shape)
     }
+  } finally {
+    dispose()
+  }
+})
+
+const markedWire: EditableRecord = {
+  version: 1,
+  generation: 3,
+  nextId: 24,
+  vertices: [
+    {
+      id: 1,
+      position: [0, 0, 0],
+      color: [0.1, 0.4, 0.9, 1],
+      weights: [0.25, 0.75],
+    },
+    {id: 2, position: [1, 0, 0]},
+    {id: 3, position: [1, 1, 0]},
+    {id: 4, position: [1, 1, 1]},
+  ],
+  edges: [
+    {id: 5, vertices: [1, 2]},
+    {id: 6, vertices: [2, 3]},
+    {id: 7, vertices: [3, 1], sharp: true},
+    {id: 8, vertices: [3, 4], crease: 0.75, seam: true},
+  ],
+  faces: [
+    {
+      id: 22,
+      vertices: [1, 2, 3],
+      material: 11,
+      source: 'wall',
+      tags: ['front'],
+      smooth: true,
+      uv: [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+      ],
+      normals: [
+        [0, 0, 1],
+        [0, 0, 1],
+        [0, 0, 1],
+      ],
+      colors: [
+        [1, 0, 0, 1],
+        [0, 1, 0, 1],
+        [0, 0, 1, 1],
+      ],
+    },
+  ],
+}
+
+test('join assigns IDs per source, preserves reflected corners and keeps coincident shells separate', () => {
+  const original = topologyShape(markedWire)
+  const packet = solve(initialSize, original)
+  const a = {...source, roles: [22], packet}
+  const joined = editableParts(
+    [a, {...a, world: new Matrix4().makeScale(-2, 1, 1)}],
+    'join',
+  )!
+  const mesh = joined.shapes[0].editable!
+  expect(mesh.vertices).toHaveLength(8)
+  expect(mesh.vertices[0].position).toEqual(mesh.vertices[4].position)
+  expect(mesh.vertices[5].position).toEqual([-2, 0, 0])
+  expect(mesh.vertices[4].weights).toEqual([0.25, 0.75])
+  expect(joined.remaps[0][1]).toBe(1)
+  expect(joined.remaps[1][1]).toBe(24)
+  expect(joined.selected).toEqual([22, joined.remaps[1][22]])
+  expect(mesh.edges[7]).toMatchObject({crease: 0.75, seam: true})
+  expect(mesh.faces[1]).toMatchObject({
+    material: 11,
+    source: 'wall',
+    tags: ['front'],
+    smooth: true,
+    uv: [
+      [1, 1],
+      [1, 0],
+      [0, 0],
+    ],
+    colors: [
+      [0, 0, 1, 1],
+      [0, 1, 0, 1],
+      [1, 0, 0, 1],
+    ],
+  })
+  const parts = editableParts(
+    [{...a, packet: replay(joined.shapes[0])}],
+    'loose',
+  )!
+  expect(parts.shapes.map((shape) => shape.editable!.edges.length)).toEqual([
+    4, 4,
+  ])
+  expect(parts.shapes[0].editable!.faces).toEqual(markedWire.faces)
+  expect(original.editable).toEqual(markedWire)
+})
+
+test('separating a face duplicates only the shared endpoint of its wire and rejects stale selections', async () => {
+  const {members, objects, registry, props, sheet, stops, dispose} =
+    await setup()
+  try {
+    const shape = topologyShape(markedWire)
+    expect(
+      await members[0].controller.change({shape, size: initialSize}, true),
+    ).toBe(true)
+    const before = objects[0].value.modelingDocument
+    expect(
+      await meshObjectCommand(members, 'selected', undefined, {
+        selection: {faces: [22, 23]},
+      }),
+    ).toBe(false)
+    expect(
+      await meshObjectCommand(members, 'selected', undefined, {
+        selection: {faces: [22]},
+        guard: () => false,
+      }),
+    ).toBe(false)
+    expect(objects[0].value.modelingDocument).toBe(before)
+    const created: string[] = []
+    const remaps: Record<string, number>[] = []
+    expect(
+      await meshObjectCommand(members, 'selected', undefined, {
+        selection: {faces: [22]},
+        created,
+        remaps,
+      }),
+    ).toBe(true)
+    const [, other] = readRegistry(registry)
+    expect(created).toEqual([other.key])
+    const part = sheet.object(other.key, props)
+    stops.push(part.onValuesChange(() => {}))
+    const rest = decode(objects[0].value.modelingDocument)!.editable!
+    expect(rest.edges).toEqual(markedWire.edges.slice(-1))
+    expect(rest.vertices.map((v) => v.id)).toEqual([3, 4])
+    expect(decode(part.value.modelingDocument)!.editable!.faces).toEqual(
+      markedWire.faces,
+    )
+    expect(remaps.map((m) => m[3])).toEqual([3, 3])
+    studio.undo()
+    expect(objects[0].value.modelingDocument).toBe(before)
+    expect(readRegistry(registry)).toHaveLength(1)
+  } finally {
+    dispose()
+  }
+})
+
+test('legacy wire and isolated point join in world space, restore the whole source on selection after reload', async () => {
+  const {members, objects, registry, props, sheet, stops, reload, dispose} =
+    await setup(2)
+  try {
+    const shape = {
+      ...box,
+      wires: {
+        vertices: [
+          [1, 1, 0],
+          [2, 1, 0],
+          [3, 1, 0],
+        ],
+        edges: [[0, 1]],
+      },
+    }
+    expect(
+      await members[1].controller.change({shape, size: initialSize}, true),
+    ).toBe(true)
+    expect(await meshObjectCommand(members, 'join')).toBe(true)
+    const document = objects[0].value.modelingDocument
+    const joined = decode(document)!
+    const record = joined.editable!
+    expect(record.vertices.slice(-3).map((v) => v.position)).toEqual([
+      [4, 1, 0],
+      [5, 1, 0],
+      [6, 1, 0],
+    ])
+    expect(record.edges).toHaveLength(25)
+    const ids = new Set(joined.sources!.parts[1].elements!)
+    reload(0)
+    const selection = {
+      vertices: record.vertices.filter((v) => ids.has(v.id)).map((v) => v.id),
+    }
+    expect(
+      await meshObjectCommand([members[0]], 'selected', undefined, {selection}),
+    ).toBe(true)
+    const [, other] = readRegistry(registry)
+    const part = sheet.object(other.key, props)
+    stops.push(part.onValuesChange(() => {}))
+    expect(objects[0].value.modelingDocument).toBe(encode(box))
+    expect(part.value.modelingDocument).toBe(encode(shape))
+    expect(part.value.position).toEqual({x: 3, y: 2, z: 0})
+    studio.undo()
+    expect(objects[0].value.modelingDocument).toBe(document)
+  } finally {
+    dispose()
+  }
+})
+
+test('isolated editable points can join a wire-only placement without welding, then split by connected component', async () => {
+  const {members, objects, registry, props, sheet, stops, reload, dispose} =
+    await setup(2)
+  try {
+    const point = topologyShape({
+      ...markedWire,
+      vertices: [{id: 1, position: [3, 0, 0]}],
+      edges: [],
+      faces: [],
+    })
+    const wire = topologyShape({
+      ...markedWire,
+      vertices: markedWire.vertices.slice(0, 2),
+      edges: markedWire.edges.slice(0, 1),
+      faces: [],
+    })
+    for (const [i, shape] of [point, wire].entries()) {
+      expect(
+        await members[i].controller.change({shape, size: initialSize}, true),
+      ).toBe(true)
+    }
+    expect(await meshObjectCommand(members, 'join')).toBe(true)
+    const document = objects[0].value.modelingDocument
+    const joined = decode(document)!
+    const record = joined.editable!
+    expect(record.vertices.map((v) => v.position)).toEqual([
+      [3, 0, 0],
+      [3, 0, 0],
+      [4, 0, 0],
+    ])
+    expect(record.edges[0].vertices).toEqual([24, 25])
+    const bad = JSON.parse(document)
+    bad.base.sources.parts[1].elements[0] = 1
+    expect(decode(JSON.stringify(bad))).toBeUndefined()
+    reload(0)
+    expect(await meshObjectCommand([members[0]], 'loose')).toBe(true)
+    expect(objects[0].value.modelingDocument).toBe(encode(point))
+    const [, other] = readRegistry(registry)
+    const part = sheet.object(other.key, props)
+    stops.push(part.onValuesChange(() => {}))
+    expect(part.value.modelingDocument).toBe(encode(wire))
+  } finally {
+    dispose()
+  }
+})
+
+test('a local edit on a mixed join invalidates source restoration and remains authoritative', async () => {
+  const {members, objects, registry, props, sheet, stops, dispose} =
+    await setup(2)
+  try {
+    const shape = topologyShape(markedWire)
+    expect(
+      await members[1].controller.change({shape, size: initialSize}, true),
+    ).toBe(true)
+    expect(await meshObjectCommand(members, 'join')).toBe(true)
+    const edited = decode(objects[0].value.modelingDocument)!
+    edited.editable!.vertices.at(-1)!.position[2] = 2
+    edited.editable!.generation++
+    expect(
+      await members[0].controller.change(
+        {shape: edited, size: initialSize},
+        true,
+      ),
+    ).toBe(true)
+    expect(await meshObjectCommand([members[0]], 'loose')).toBe(true)
+    const [, other] = readRegistry(registry)
+    const part = sheet.object(other.key, props)
+    stops.push(part.onValuesChange(() => {}))
+    const result = decode(part.value.modelingDocument)!
+    expect(result.sources).toBeUndefined()
+    expect(result.editable!.vertices.at(-1)!.position).toEqual([4, 1, 2])
+    expect(result.editable!.edges.at(-1)).toMatchObject({
+      crease: 0.75,
+      seam: true,
+    })
+    expect(result.editable!.faces[0].material).toBe(11)
+    expect(part.value.position).toEqual(objects[0].value.position)
   } finally {
     dispose()
   }

@@ -1,3 +1,14 @@
+import type {EditableResult} from '../../modeling/editable'
+import {
+  generation,
+  topologyBatch,
+  topologyNames,
+  topologyOperations,
+  topologyReportSchema,
+  topologySchema,
+  type TopologyOp,
+  type TopologyReport,
+} from './topology'
 import {primitiveKinds} from '../../modeling/primitiveModel'
 import {recipes, operationFromFields} from '../../modeling/recipes'
 import {
@@ -34,6 +45,7 @@ import type {JsonSchema, SceneObjectId, Vec3} from '../types'
 import {
   optionalPlacementName,
   requireKnownFields,
+  requireBoolean,
   requireString,
   requireVec3,
 } from '../validation'
@@ -62,6 +74,7 @@ export type ModelingCapabilities = {
   readOnlyReason?: string
   primitives: readonly string[]
   operations: readonly string[]
+  topologyOperations: readonly string[]
   modifiers: readonly string[]
   presets: ReturnType<typeof operationFromFields>[]
   limits: typeof limits
@@ -89,6 +102,7 @@ export type ModelingFace = {
 type Report = {warnings: string[]; stats: ModelingStats}
 export type ModelingInspection = ModelingReceipt &
   Report & {
+    topology?: Pick<EditableResult, 'mesh' | 'diagnostics'>
     analysis?: Record<string, unknown>
     base: ReturnType<typeof inspectBase>
     offset: number
@@ -108,6 +122,7 @@ type Create = {
   expectedRevision?: number
 }
 type Inspect = {
+  topology?: boolean
   sectionHeight?: number
   compareTo?: SceneObjectId
   objectId: SceneObjectId
@@ -118,15 +133,17 @@ type Apply = {
   objectId: SceneObjectId
   expectedRevision: number
   expectedInputHash: string
-  ops: ModelingOp[]
-}
+} & (
+  | {ops: ModelingOp[]; expectedGeneration?: never}
+  | {ops: TopologyOp[]; expectedGeneration: number}
+)
 export type ModelingApi = {
   capabilities(): Promise<ModelingCapabilities>
   create(
     args: Create & {base: ModelingBase; recipe?: string},
   ): Promise<ModelingReceipt>
   inspect(args: Inspect): Promise<ModelingInspection>
-  apply(args: Apply): Promise<ModelingReceipt & Report>
+  apply(args: Apply): Promise<ModelingReceipt & Report & TopologyReport>
   bakeAsset(args: BakeAssetArgs): Promise<{jobId: string}>
 }
 
@@ -142,6 +159,7 @@ function object(
 }
 const baseSchema: JsonSchema = {
   oneOf: [
+    object({kind: {enum: ['mesh']}}),
     object(
       {
         kind: {enum: ['primitive']},
@@ -196,6 +214,10 @@ const createProps = {
   expectedRevision: revision,
 }
 const inspectProps = {
+  topology: {
+    type: 'boolean',
+    description: '校验并返回可编辑控制网格和持久元素 ID',
+  },
   sectionHeight: number,
   compareTo: text,
   objectId: text,
@@ -203,6 +225,11 @@ const inspectProps = {
   limit: {type: 'integer', minimum: 1, maximum: limits.maxFacePage},
 }
 const applyProps = {
+  expectedGeneration: {
+    ...generation,
+    description:
+      '拓扑批处理必填，取自 inspect({topology:true}) 的 topology.mesh.generation',
+  },
   objectId: text,
   expectedRevision: revision,
   expectedInputHash: text,
@@ -212,6 +239,7 @@ const applyProps = {
     maxItems: maxBatch,
     items: {
       oneOf: [
+        ...topologyOperations,
         object({
           op: {enum: ['append']},
           modifier: {
@@ -247,6 +275,11 @@ const applyProps = {
       ],
     },
   },
+}
+function batchKind(names: readonly string[], maxItems = maxBatch): JsonSchema {
+  return {
+    properties: {ops: {maxItems, items: {properties: {op: {enum: names}}}}},
+  }
 }
 const receipt = {objectId: text, inputHash: text, revision}
 const report = {
@@ -313,6 +346,12 @@ function validateEdit<T>(fn: () => T, currentHash?: string): T {
 export function initialSolid(base: unknown, recipe?: unknown) {
   return validateEdit(() => {
     const solid = createSolid(base)
+    if (solid.shape.editable && recipe !== undefined)
+      throw new ModelingEditError({
+        field: 'recipe',
+        reason:
+          'Geometry Pipe requires a solid base. Use a box base with a mesh() constructor.',
+      })
     return recipe === undefined
       ? solid
       : applyEdits(solid, [
@@ -366,7 +405,9 @@ function facePage(
   return page.map(([id, triangles]) => {
     let owner: string = shape.kind
     let role: string
-    if (id >= patchStart) {
+    if (mesh.editable) {
+      role = 'face-' + id
+    } else if (id >= patchStart) {
       owner = 'result'
       role = 'patch-' + (id - patchStart)
     } else if (id >= bevelStart) {
@@ -421,7 +462,8 @@ function reportFor(
   return {
     warnings,
     stats: {
-      vertices: mesh.positions.length / 3,
+      vertices:
+        mesh.editable?.mesh.vertices.length ?? mesh.positions.length / 3,
       triangles: mesh.indices.length / 3,
       edges: mesh.edgeEndpoints.length / 2,
       faces: counts.size,
@@ -460,6 +502,7 @@ export function registerModelingCommands(
         readOnlyReason: text,
         primitives: strings,
         operations: strings,
+        topologyOperations: strings,
         modifiers: strings,
         presets: {type: 'array', items: {type: 'object'}},
         limits: {type: 'object'},
@@ -469,6 +512,7 @@ export function registerModelingCommands(
         'backend',
         'primitives',
         'operations',
+        'topologyOperations',
         'modifiers',
         'presets',
         'limits',
@@ -489,6 +533,7 @@ export function registerModelingCommands(
         version: modelingProtocol,
         primitives: [...primitiveKinds],
         operations: [...operations],
+        topologyOperations: [...topologyNames],
         modifiers: [...supportedModifiers],
         presets: recipes.map((r, i) => operationFromFields(i, r.fields)),
         limits: {...limits},
@@ -556,6 +601,7 @@ export function registerModelingCommands(
       limit: number
       height?: number
       peer?: string
+      topology?: boolean
     },
     ModelingInspection
   >({
@@ -569,6 +615,7 @@ export function registerModelingCommands(
         ...receipt,
         ...report,
         analysis: {type: 'object'},
+        topology: topologySchema,
         base: {
           oneOf: [
             baseSchema,
@@ -635,6 +682,10 @@ export function registerModelingCommands(
       return {
         height,
         peer,
+        topology:
+          args.topology === undefined
+            ? false
+            : requireBoolean(args, 'topology'),
         key: modelKey(args),
         offset:
           args.offset === undefined ? 0 : integer(args.offset, 'offset', 0),
@@ -644,7 +695,7 @@ export function registerModelingCommands(
             : integer(args.limit, 'limit', 1, limits.maxFacePage),
       }
     },
-    async execute({key, offset, limit, height, peer}, {signal}) {
+    async execute({key, offset, limit, height, peer, topology}, {signal}) {
       const api = service()
       if (peer) await api.ensure(peer, signal)
       await api.ensure(key, signal)
@@ -652,6 +703,9 @@ export function registerModelingCommands(
         height !== undefined || peer
           ? await api.analyze(key, height ?? 0, peer)
           : undefined
+      const inspected = topology
+        ? await api.inspectTopology(key, signal)
+        : undefined
       signal?.throwIfAborted()
       runtime.assertCurrent()
       const current = api.get(key)
@@ -662,6 +716,7 @@ export function registerModelingCommands(
         revision: runtime.revision,
         inputHash: current.inputHash,
         ...(analysis ? {analysis} : {}),
+        ...(inspected ? {topology: inspected} : {}),
         base: inspectBase(solid),
         modifiers: modifiers(solid.shape),
         faces: facePage(solid.shape, current.mesh, counts, offset, limit),
@@ -677,16 +732,35 @@ export function registerModelingCommands(
       expectedRevision: number
       expectedInputHash: string
       ops: unknown
+      expectedGeneration?: number
     },
-    ModelingReceipt & Report
+    ModelingReceipt & Report & TopologyReport
   >({
     name: 'modeling.apply',
     kind: 'mutation',
     stateDomain: 'project',
     undoable: 'single-step',
     completion: 'committed',
-    inputSchema: object(applyProps),
-    outputSchema: object({...receipt, ...report}),
+    inputSchema: {
+      ...object(applyProps, [
+        'objectId',
+        'expectedRevision',
+        'expectedInputHash',
+        'ops',
+      ]),
+      oneOf: [
+        {...batchKind(operations), not: {required: ['expectedGeneration']}},
+        {
+          ...batchKind(topologyNames.filter((op) => op !== 'separate')),
+          required: ['expectedGeneration'],
+        },
+        {...batchKind(['separate'], 1), required: ['expectedGeneration']},
+      ],
+    },
+    outputSchema: object({...receipt, ...report, ...topologyReportSchema}, [
+      ...Object.keys(receipt),
+      ...Object.keys(report),
+    ]),
     errorCodes: errors,
     validate(value) {
       const args = requireKnownFields(value, applyProps)
@@ -694,10 +768,17 @@ export function registerModelingCommands(
         key: modelKey(args),
         expectedRevision: integer(args.expectedRevision, 'expectedRevision', 1),
         expectedInputHash: requireString(args, 'expectedInputHash'),
+        expectedGeneration:
+          args.expectedGeneration === undefined
+            ? undefined
+            : integer(args.expectedGeneration, 'expectedGeneration', 0),
         ops: args.ops,
       }
     },
-    async execute({key, expectedRevision, expectedInputHash, ops}) {
+    async execute(
+      {key, expectedRevision, expectedInputHash, expectedGeneration, ops},
+      {signal},
+    ) {
       const api = service()
       const check = guard(expectedRevision)
       check()
@@ -711,6 +792,26 @@ export function registerModelingCommands(
             suggestion: '重新调用 modeling.inspect 后重试。',
           },
         })
+      if (expectedGeneration !== undefined) {
+        const batch = validateEdit(() => topologyBatch(ops), current.inputHash)
+        const topology = await api.applyTopology({
+          key,
+          expectedInputHash,
+          expectedGeneration,
+          ops: batch,
+          guard: check,
+          signal,
+        })
+        const revision = await runtime.nextRevision()
+        const result = api.get(key)
+        return {
+          objectId: formatSceneObjectId('model', key),
+          revision,
+          inputHash: result.inputHash,
+          ...reportFor(result),
+          ...topology,
+        }
+      }
       const edits = editSteps(current.controller.read(), ops, (objectId) =>
         api.constraint(key, modelKey({objectId})),
       )

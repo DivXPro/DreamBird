@@ -89,3 +89,28 @@ video(start=0, end=2.067, fps=30, width=1280, height=720)
 - `validate` 不写场景，检查语法、命令、参数、变量类型、资产和已有对象引用，返回 `steps`、`assetIds` 和 `revision`。实际几何求值、骨架适配、材质槽、轨道冲突和导出能力仍要在执行时验证。
 - `execute` 重新预检，按原有 Agent 命令的提交边界顺序执行。可传入 `expectedRevision` 检查并发写入。成功返回版本、变量与对象 ID 对照表 `objects`，以及按创建顺序排列的 `stripIds`、`clipIds` 和 `jobIds`。
 - 解析失败时查看 `details.line` 和 `column`。执行失败时还会返回 `command`、已完成的操作数 `completed`、已取得的 ID 和底层错误详情 `cause`。已提交操作会保留，撤销沿用各命令的历史记录。先读场景快照，再用 `object(...)` 继续编辑，避免重跑整个文件造成重复对象。
+
+## 用命名顶点制作薄板
+
+先检查当前宿主返回的 `modeling.capabilities()` 中，`topologyOperations` 是否包含 `fill`。[薄板示例](../../examples/pipe/plate.pipe) 属于**几何 Pipe**。可以直接粘贴到高级建模编辑器，在 `modeling.create` 的长方体基体上用 `recipe` 执行，或像下面这样交给 Scene Pipe。
+
+```js
+const geometry = `result = mesh()
+  | vertex("a", 0, 0, 0)
+  | vertex("b", 2, 0, 0)
+  | vertex("c", 2, 1, 0)
+  | vertex("d", 0, 1, 0)
+  | face(["a", "b", "c", "d"])
+  | extrude("all", 0.2)`
+const script = `plate = solid(${JSON.stringify(geometry)})`
+const {revision} = await api.pipe.validate({script})
+const {objects} = await api.pipe.execute({script, expectedRevision: revision})
+const plate = await api.modeling.inspect({
+  objectId: objects.plate, topology: true, sectionHeight: 0.1,
+})
+console.log(plate.topology.mesh.faces.length, plate.analysis.metrics.volume)
+```
+
+结果有六个面，在 Z 向上的几何坐标系中尺寸为 2 × 1 × 0.2 米，体积为 0.4 立方米。几何 Pipe 要求把最终结果赋给 `result`。每次调用 `mesh()` 都有独立的名称表。顶点需要唯一名称和三个坐标。可选的 `connect("a","b")` 创建一条边。`face` 会复用已有边、补齐缺边。按简单共面多边形的边界顺序传入顶点名，每个顶点只写一次。挤出独立面会同时生成底面。
+
+构造阶段结束时，所有点和边都必须属于面。整个脚本要返回有效闭合实体。几何求值失败不会留下空对象。Scene Pipe 在执行时求值，先前已成功的步骤会保留。要保存开放面或独立点，请用 `modeling.create({base:{kind:"mesh"}})` 和 `modeling.apply`。每次拓扑批处理只提交一次，使用局部 **Y 向上**的坐标。提交前用 `modeling.inspect({objectId,topology:true})` 获取最新的 `revision`、`inputHash`、`topology.mesh.generation` 和持久元素 ID。前三项分别传给 `expectedRevision`、`expectedInputHash`、`expectedGeneration`。发生冲突时重新读取并构造批次。

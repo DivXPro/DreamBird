@@ -4,6 +4,7 @@ use super::{normal, point, regions::id, Mesh, Vec3, MAX_TRIANGLES, PATCH, V};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct Surface {
+    pub(super) mesh: crate::editable::EditableMesh,
     pub(super) points: Vec<V>,
     pub(super) corners: Vec<usize>,
     /// Directed vertex pair -> source corner at the tail.
@@ -23,80 +24,40 @@ fn next(i: usize) -> usize {
 
 impl Surface {
     pub(super) fn new(soup: &mut [V]) -> Option<Self> {
-        if !(3..=3 * MAX_TRIANGLES).contains(&soup.len()) || !soup.len().is_multiple_of(3) {
-            return None;
-        }
-        let mut points = Vec::new();
-        let mut vertices = BTreeMap::new();
-        let mut corners = Vec::with_capacity(soup.len());
-        for p in &mut *soup {
-            if p.iter().any(|x| !(-100000.0..=100000.0).contains(x)) {
-                return None;
-            }
-            *p = p.map(|x| x as f32 as f64 + 0.);
-            corners.push(*vertices.entry(key(*p)).or_insert_with(|| {
-                points.push(*p);
-                points.len() - 1
-            }));
-        }
+        let mesh = super::editing_surface(soup)?;
+        // Dense packet views preserve source triangle and corner indices.
+        let points: Vec<_> = mesh.vertices().values().map(|v| v.position).collect();
+        let vertices = points
+            .iter()
+            .enumerate()
+            .map(|(i, &p)| (key(p), i))
+            .collect();
+        let corners: Vec<_> = mesh.loops().values().map(|l| l.vertex.0).collect();
         let mut edges = BTreeMap::new();
-        let mut normals = Vec::with_capacity(soup.len() / 3);
-        for (t, triangle) in soup.as_chunks::<3>().0.iter().enumerate() {
-            let n = normal(triangle);
-            if n.length_squared() < 1e-24 {
-                return None;
-            }
-            normals.push(n);
-            for i in 3 * t..3 * t + 3 {
-                if edges.insert((corners[i], corners[next(i)]), i).is_some() {
-                    return None;
-                }
-            }
-        }
         let mut rim = BTreeMap::new();
-        let mut start = vec![0; points.len()];
-        let mut degree = vec![0usize; points.len()];
-        for (&(a, b), &i) in &edges {
-            degree[a] += 1;
-            if !rim.contains_key(&a) {
-                start[a] = i;
-            }
-            if let Some(&j) = edges.get(&(b, a)) {
-                // A planar patch cannot cap its own exterior, even when
-                // another disconnected island still has an open rim.
-                let (u, v) = (normals[i / 3], normals[j / 3]);
-                if i < j && u.dot(v) < 0. && u.cross(v) == Vec3::ZERO {
+        for &edge in mesh.edges().keys() {
+            let radial = mesh.edge_loops(edge);
+            for corner in &radial {
+                let i = corner.0;
+                let (a, b) = (corners[i], corners[next(i)]);
+                edges.insert((a, b), i);
+                if radial.len() == 1 && rim.insert(b, a).is_some() {
                     return None;
                 }
-            } else {
-                if rim.insert(b, a).is_some() {
+            }
+            if let [a, b] = radial.as_slice() {
+                let face_normal = |i: usize| normal(&soup[i / 3 * 3..][..3]);
+                let (u, v) = (face_normal(a.0), face_normal(b.0));
+                if u.dot(v) < 0. && u.cross(v) == Vec3::ZERO {
                     return None;
                 }
-                start[b] = next(i);
             }
         }
-        // A vertex must have exactly one fan. Start at the unmatched
-        // incoming edge on the rim, or anywhere on a closed one-ring.
-        for (v, &first) in start.iter().enumerate() {
-            let mut i = first;
-            loop {
-                degree[v] -= 1;
-                let Some(&pair) = edges.get(&(corners[next(i)], v)) else {
-                    break;
-                };
-                i = next(pair);
-                if i == first {
-                    break;
-                }
-            }
-            if degree[v] != 0 {
-                return None;
-            }
-        }
-        if rim.is_empty() && super::manifold(soup)?.nf != soup.len() / 3 {
+        if rim.is_empty() && super::closed_backend(soup)?.nf != soup.len() / 3 {
             return None;
         }
         Some(Self {
+            mesh,
             points,
             corners,
             edges,
@@ -218,23 +179,30 @@ impl Surface {
                     .iter()
                     .map(|&p| self.vertex(p))
                     .collect::<Option<BTreeSet<_>>>()?;
-                for (i, v) in self.corners.iter().enumerate() {
-                    if selected.contains(v) {
-                        skip.insert(labels[i / 3]);
+                for v in selected {
+                    for edge in self.mesh.vertex_edges(crate::editable::VertexId(v)) {
+                        for l in self.mesh.edge_loops(edge) {
+                            skip.insert(labels[self.mesh.loops()[&l].face.0]);
+                        }
                     }
                 }
             }
             31 if tool.len().is_multiple_of(2) => {
                 for &[a, b] in tool.as_chunks::<2>().0 {
-                    let (a, b) = (self.vertex(a)?, self.vertex(b)?);
-                    let face = |x, y| self.edges.get(&(x, y)).map(|&i| labels[i / 3]);
-                    let (left, right) = (face(a, b), face(b, a));
-                    // Neither a missing edge nor a triangulation diagonal is selectable.
-                    if left == right {
+                    use crate::editable::VertexId;
+                    let edge = self
+                        .mesh
+                        .edge_between(VertexId(self.vertex(a)?), VertexId(self.vertex(b)?))?;
+                    let radial = self.mesh.edge_loops(edge);
+                    let roles: BTreeSet<_> = radial
+                        .iter()
+                        .map(|l| labels[self.mesh.loops()[l].face.0])
+                        .collect();
+                    // A diagonal inside the same authored patch is hidden.
+                    if roles.len() != radial.len() {
                         return None;
                     }
-                    skip.extend(left);
-                    skip.extend(right);
+                    skip.extend(roles);
                 }
             }
             32 => {

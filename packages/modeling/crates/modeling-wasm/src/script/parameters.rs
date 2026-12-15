@@ -5,6 +5,10 @@ use serde_json::Value;
 
 pub(super) fn check(name: &str, a: &Args) -> Result<(), String> {
     let positional: &[&str] = match name {
+        "mesh" => &[],
+        "vertex" => &["name", "x", "y", "z"],
+        "connect" => &["a", "b"],
+        "face" => &["vertices"],
         "box" | "cube" => &["x", "y", "z"],
         "cyl" | "cylinder" => &["r", "h", "segs"],
         "cone" => &["r", "top", "h", "segs"],

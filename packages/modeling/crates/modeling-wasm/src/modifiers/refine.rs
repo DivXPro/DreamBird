@@ -120,15 +120,14 @@ fn refine(m: &mut PolyMesh, threshold: Option<f64>) -> Result<(), String> {
     let mut next = m.verts.clone();
     let mut stars: Vec<Star> = (0..next.len()).map(|_| Star::default()).collect();
     let center_start = next.len();
-    let mut edge_faces = BTreeMap::<_, Vec<usize>>::new();
+    let edge_faces = m.build_adjacency().edge_faces;
     let mut normals = Vec::with_capacity(m.faces.len());
     for (i, f) in m.faces.iter().enumerate() {
         let center = f.verts.iter().map(|&v| m.verts[v]).sum::<Vec3>() / f.verts.len() as f64;
         next.push(center);
         normals.push(m.face_normal(i));
-        for (a, b) in edges(f) {
-            stars[a].face_sum += center;
-            edge_faces.entry(edge_key(a, b)).or_default().push(i);
+        for &v in &f.verts {
+            stars[v].face_sum += center;
         }
     }
     if next.len() + edge_faces.len() > 3 * MAX_TRIANGLES {

@@ -6,6 +6,48 @@ import type {Member} from './multiEdit'
 import type {FaceSelection} from './selection'
 import type {Mode} from './topology'
 
+// Picking IDs are one-based offsets into the current feature buffer. Resolve
+// each editable ID once, preserving active order even across packet rebuilds.
+function editableIds(p: Packet, mode: Mode) {
+  if (mode === 'face') return p.triangleToFace
+  if (mode === 'edge') return p.edgeIds!
+  return [...p.edgeEndpoints, ...(p.wires?.isolated ?? [])].map(
+    (i) => p.vertexIds![i],
+  )
+}
+
+function slotIndex(packet: Packet, mode: Mode) {
+  const slots = new Map<number, number>()
+  editableIds(packet, mode).forEach((id, i) => {
+    if (!slots.has(id)) slots.set(id, i + 1)
+  })
+  return slots
+}
+
+export function editableSlots(packet: Packet, mode: Mode, ids: number[]) {
+  if (!packet.editable) return []
+  const slots = slotIndex(packet, mode)
+  return ids.flatMap((id) => slots.get(id) ?? [])
+}
+
+function editableResult(
+  before: Packet,
+  after: Packet,
+  pick: Selection,
+  duplicate: boolean,
+): Selection {
+  const prev = editableIds(before, pick.mode)
+  const slots = slotIndex(after, pick.mode)
+  if (duplicate) {
+    for (const id of prev) slots.delete(id)
+    return {...pick, ids: [...slots.values()]}
+  }
+  return {
+    ...pick,
+    ids: pick.ids.flatMap((slot) => slots.get(prev[slot - 1]) ?? []),
+  }
+}
+
 export type Selection = NonNullable<ReturnType<FaceSelection['capture']>>
 const vertex = (p: Packet, i: number) =>
   p.positions.subarray(i * 3, i * 3 + 3).join()
@@ -200,6 +242,8 @@ export function continuation(
       if (revision === from.revision) return from.pick
       const after = controller.packet()!
       if (custom) return custom(packet, after, from.pick)
+      if (packet.editable && after.editable)
+        return editableResult(packet, after, from.pick, !!duplicateDelta)
       const {mode} = from.pick
       if (duplicateDelta && mode !== 'face' && after.wires) {
         const kind = mode === 'edge' ? 'edges' : 'vertices'

@@ -102,3 +102,28 @@ Check the job with `api.jobs.get({jobId: result.jobIds[0]})` or run `node "$clie
 - **Validate.** `validate` checks syntax, commands, arguments, variable types, assets, and existing object references without changing the scene. It returns `steps`, `assetIds`, and `revision`. Geometry evaluation, skeleton compatibility, material slots, track conflicts, and export availability are checked at execution time.
 - **Execute.** `execute` validates again and runs the underlying Agent commands in order. Each command keeps its own commit and undo behavior. Pass `expectedRevision` to check for concurrent edits. A successful result includes the revision, an `objects` map from variable names to object IDs, and `stripIds`, `clipIds`, and `jobIds` in creation order.
 - **Recover.** For parse errors, check `details.line` and `details.column`. Execution errors also identify the failing `command`, the number of `completed` operations, IDs already obtained, and the underlying `cause`. Committed changes remain in the scene. Inspect a fresh snapshot and resume with `object(...)` to avoid duplicating objects.
+
+## Build a plate from named vertices
+
+Check that `modeling.capabilities().topologyOperations` includes `fill` on the connected host. The [plate example](../../examples/pipe/plate.pipe) is a **Geometry Pipe** program. Paste it into the Advanced modeling editor, pass it as `modeling.create`'s `recipe` on a box base, or wrap it for Scene Pipe as shown below.
+
+```js
+const geometry = `result = mesh()
+  | vertex("a", 0, 0, 0)
+  | vertex("b", 2, 0, 0)
+  | vertex("c", 2, 1, 0)
+  | vertex("d", 0, 1, 0)
+  | face(["a", "b", "c", "d"])
+  | extrude("all", 0.2)`
+const script = `plate = solid(${JSON.stringify(geometry)})`
+const {revision} = await api.pipe.validate({script})
+const {objects} = await api.pipe.execute({script, expectedRevision: revision})
+const plate = await api.modeling.inspect({
+  objectId: objects.plate, topology: true, sectionHeight: 0.1,
+})
+console.log(plate.topology.mesh.faces.length, plate.analysis.metrics.volume)
+```
+
+The result has six faces, dimensions of 2 × 1 × 0.2 m in the Z-up recipe frame and a volume of 0.4 m³. Geometry Pipe requires a `result` binding. Each `mesh()` starts a new set of names. Give every vertex a unique name and three coordinates. Optional `connect("a","b")` creates one edge. A `face` reuses existing edges and creates the missing ones. Supply the vertex names once each in boundary order around a simple planar polygon. Extruding an isolated face also creates a bottom.
+
+Every point and edge must belong to a face before leaving the constructor. The recipe must end with a valid closed solid. A failing recipe leaves no placement. Scene Pipe checks the geometry at execution and preserves earlier successful steps. To save an open surface or isolated points, use `modeling.create({base:{kind:"mesh"}})` and `modeling.apply`. Each topology batch commits once and uses local **Y-up** coordinates. Read `modeling.inspect({objectId,topology:true})` before each batch. Reuse its `revision`, `inputHash` and `topology.mesh.generation` as `expectedRevision`, `expectedInputHash` and `expectedGeneration`. Use persistent element IDs from that mesh. On conflict, inspect again and rebuild the batch.

@@ -179,7 +179,12 @@ test('locking discards a live property draft while Agent edits and native copy s
     })
     expect(val(x)).toBe(99)
 
+    // An unsequenced property creates its first key immediately.
     await act(async () => keyframeButton.click())
+    expect(keyframeButton.dataset.keyframeState).toBe('on')
+    expect(sequence.getKeyframes(x)).toMatchObject([{position: 0, value: 99}])
+    await act(async () => keyframeButton.click())
+    expect(sequence.getKeyframes(x)).toEqual([])
     expect(keyframeButton.dataset.keyframeState).toBe('off')
     await act(async () => keyframeButton.click())
     expect(sequence.getKeyframes(x)).toMatchObject([{position: 0, value: 99}])

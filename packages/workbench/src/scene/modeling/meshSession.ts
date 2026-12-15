@@ -58,7 +58,7 @@ export function meshEditSession(
     const pick = faces.read()
     const prior = previous?.[index]
     let effect: MeshEditEffect | undefined = prior
-    if (!edit && pick?.pinned) {
+    if (!shape.editable && !edit && pick?.pinned) {
       const parts = pick.parts ?? []
       const anchors =
         edgeEdit(op) || faceEdit(op) ? parts.flat() : pick.anchors ?? []
@@ -78,6 +78,7 @@ export function meshEditSession(
   const targets = frames.filter((f) => f.effect !== undefined)
   const valid =
     targets.length > 0 &&
+    frames.every((f) => !f.shape.editable) &&
     (!edit || previous?.[0] === edit) &&
     frames.every((f) => f.controller.isExact() && !f.controller.inspecting())
   const current = () => valid && frames.every((f) => f.current())

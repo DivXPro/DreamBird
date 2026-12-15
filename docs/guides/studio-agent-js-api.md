@@ -693,3 +693,40 @@ const propPath = ['modelingParams', 'height']
 await api.keyframes.set({objectId: wall.objectId, propPath, at: 0, value: 3})
 await api.keyframes.set({objectId: wall.objectId, propPath, at: 2, value: 4})
 ```
+
+### 可编辑网格
+
+用 `(await api.modeling.capabilities()).topologyOperations` 检查宿主支持的命令。以下代码先在空对象中创建四个点，再按顺序构面并挤出。坐标和位移用物体局部坐标表示，单位为米，Y 向上。对应的 Z 向上几何脚本见[薄板示例](scene-pipe.zh-CN.md#用命名顶点制作薄板)。
+
+```js
+const {objectId} = await api.modeling.create({base: {kind: 'mesh'}})
+const inspect = () => api.modeling.inspect({objectId, topology: true})
+const edit = (view, ops) => api.modeling.apply({
+  objectId, ops,
+  expectedRevision: view.revision,
+  expectedInputHash: view.inputHash,
+  expectedGeneration: view.topology.mesh.generation,
+})
+const points = [[0,0,0], [2,0,0], [2,0,-1], [0,0,-1]]
+await edit(await inspect(), points.map(position => ({op: 'createVertex', position})))
+const outline = await inspect()
+const vertices = outline.topology.mesh.vertices.map(v => v.id)
+const filled = await edit(outline, [{op: 'fill', vertices}])
+const face = filled.selection.faces[0]
+await edit(await inspect(), [{op: 'extrude', face, delta: [0, 0.2, 0]}])
+console.log((await inspect()).topology.diagnostics)
+```
+
+`inspect({objectId,topology:true})` 校验并返回完整的控制网格和诊断，读取不会改写工程。使用 `topology.mesh` 中的持久 ID 指定元素。分页语义面、渲染三角形和坐标不能替代这些 ID。对尚未转换的模型，首次拓扑写入使用当前求值结果作为控制网格，保存原始文档作为来源。存在实时依赖或动画尺寸的基体无法直接转换。已有可编辑网格按基体 ID 编辑，保留其后续修改器。
+
+每个批次包含 1 至 64 个拓扑操作，成功时只提交一次。参数修改器操作另开批次并省略 `expectedGeneration`。失败时查看 `details.index` 指示的操作下标，从 0 开始。遇到 `REVISION_CONFLICT` 应重新读取并核对 ID。普通拓扑批次返回新代次 `generation`、`diagnostics`、本次操作新增的 `selection` 和旧 ID 到新 ID 列表的 `remap`。批量建点后请重新读取完整结果。
+
+| 操作 | 参数和行为 |
+| --- | --- |
+| `createVertex`、`connect` | 分别传 `position: [x,y,z]` 和 `vertices: [a,b]`。重合点独立存在。 |
+| `fill` | 传有序 `vertices` 或闭合环 `edges`，二选一。简单共面环的首点无需重复。 |
+| `extrude` | 传 `face` 和 `delta: [x,y,z]`。挤出独立面会封底。 |
+| `delete` | 传 `selection` 和 `mode`。可选 `vertices`、`edges`、`faces`、`onlyFaces`、`onlyEdgesAndFaces`、`loose`。仅删面保留边点。清理孤立元素可传空选区。 |
+| `duplicate`、`transform` | 传 `selection`，其中 `vertices`、`edges`、`faces` 为 ID 数组。复制默认在原位生成新 ID。可用列主序 4 × 4 仿射 `matrix` 同时移动副本。`transform` 必须传入该矩阵。 |
+| `merge` | 传 `vertices`，默认焊接至首点。按距离合并时同时传 `distance`。 |
+| `separate` | 单独提交，先用 `api.selection.selectObject({objectId})` 单选该静态对象。传 `selection` 分离选区，或传 `mode: 'loose'` 按连通块拆分。读取 `created` 和 `remaps` 确认新对象和 ID 对应关系。 |

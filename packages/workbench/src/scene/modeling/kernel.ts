@@ -1,3 +1,5 @@
+import type {EditableRequest, EditableResult} from './editable'
+import {projectTopology, indexedTopology} from './editablePacket'
 import {operationCode} from './recipes'
 import {appendWires, isWires} from './wires'
 import {
@@ -19,7 +21,7 @@ import {
   type Offset,
 } from './document'
 // Worker messages and WASM opcodes are versioned together.
-export const modelingProtocol = 20
+export const modelingProtocol = 21
 export const patchStart = 65536
 export const bevelStart = 8192
 export const profileSideStart = 512
@@ -51,6 +53,9 @@ export type GeometryRequest = {
   peer?: number[]
 }
 export type Packet = {
+  editable?: EditableResult
+  vertexIds?: Uint32Array
+  edgeIds?: Uint32Array
   wires?: {vertices: number; edges: number; isolated: Uint32Array}
   caps?: number[]
   remap?: [number, number][]
@@ -72,6 +77,7 @@ type Exports = {
   packet_bytes(): number
   crossing_edges(): number
   evaluate_mesh(): number
+  evaluate_editable(): number
   evaluate_box(w: number, h: number, d: number): number
   reserve_openings(n: number): number
   evaluate_wall(w: number, h: number, d: number): number
@@ -543,6 +549,37 @@ function replay(
   }
 }
 
+function runEdit(
+  api: Exports,
+  request:
+    | EditableRequest
+    | {
+        mesh: EditableRequest['mesh']
+        expectedGeneration: number
+        commands: (Effect & {op: string})[]
+      },
+): EditableResult {
+  const encoded = new TextEncoder().encode(JSON.stringify(request))
+  bytes(api, encoded.length).set(encoded)
+  return JSON.parse(
+    new TextDecoder().decode(response(api, !!api.evaluate_editable())),
+  )
+}
+export function bindTopology(instance: WebAssembly.Instance) {
+  const api = instance.exports as unknown as Exports
+  if (
+    api.abi_version() !== modelingProtocol ||
+    typeof api.evaluate_editable !== 'function'
+  )
+    throw new Error('Unsupported modeling ABI')
+  return (request: EditableRequest) => {
+    try {
+      return runEdit(api, request)
+    } finally {
+      api.release()
+    }
+  }
+}
 export function bindKernel(
   instance: WebAssembly.Instance,
   cacheBytes = 8 * 1024 * 1024,
@@ -635,8 +672,59 @@ export function bindKernel(
       const conflict = stackConflict(shape)
       if (conflict) throw new InvalidGeometry(undefined, conflict)
       const {effects, wires, ...base} = shape
+      if (wires && request)
+        throw new InvalidGeometry(
+          undefined,
+          undefined,
+          'Separate loose points and edges before solid export',
+        )
       if (base.bevelDisabled) base.bevel = undefined
-      const active = effects?.filter((e) => e.enabled) ?? []
+      let active = effects?.filter((e) => e.enabled) ?? []
+      if (base.editable) {
+        if (base.kind !== 'mesh' || wires) throw new InvalidGeometry()
+        let result = runEdit(api, {
+          mesh: base.editable,
+          commands: [{op: 'inspect'}],
+          expectedGeneration: base.editable.generation,
+        })
+        // Evaluate the loose graph together with its faces. Generated copies
+        // are a transient projection and never become the editable base.
+        while (active.length) {
+          const effect = active[0]
+          if (
+            effect.kind !== 'mirror' &&
+            effect.kind !== 'linearArray' &&
+            effect.kind !== 'radialArray'
+          )
+            break
+          if (!validEffect(effect))
+            throw new InvalidGeometry(undefined, effect.id)
+          try {
+            result = runEdit(api, {
+              mesh: result.mesh,
+              expectedGeneration: result.mesh.generation,
+              commands: [{...effect, op: effect.kind}],
+            })
+          } catch (error) {
+            if (error instanceof InvalidGeometry)
+              throw new InvalidGeometry(undefined, effect.id, error.detail)
+            throw error
+          }
+          active = active.slice(1)
+        }
+        const projected = projectTopology(result)
+        projected.offset = shape.offset
+        if (!active.length && !request) return projected
+        if (projected.wires || !result.diagnostics.solid)
+          throw new InvalidGeometry(
+            undefined,
+            active[0]?.id,
+            'A closed solid without loose elements is required',
+          )
+        base.data = indexedTopology(projected)
+        delete base.editable
+        delete base.editableSource
+      }
       const stage = replay(
         api,
         prefix,

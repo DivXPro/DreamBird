@@ -1,0 +1,7 @@
+result = mesh()
+  | vertex("a", 0, 0, 0)
+  | vertex("b", 2, 0, 0)
+  | vertex("c", 2, 1, 0)
+  | vertex("d", 0, 1, 0)
+  | face(["a", "b", "c", "d"])
+  | extrude("all", 0.2)

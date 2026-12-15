@@ -74,7 +74,7 @@ export function TopologyEdit({
   const [thickness, setThickness] = useState('0.1')
   const [radius, setRadius] = useState('0.1')
   const [segments, setSegments] = useState('4')
-  if (!picking) return null
+  if (!picking || shape.editable) return null
   const hint = (
     <div className="cs-model-hint">
       <div>

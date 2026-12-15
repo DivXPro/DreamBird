@@ -117,6 +117,7 @@ import {
 } from './modeling/agentService'
 import {ModelingContext} from './modeling/placement'
 import {box, initialSize, type Solid} from './modeling/document'
+import {emptyTopology, topologyShape} from './modeling/editable'
 import {Sketch} from './modeling/Sketch'
 import {ViewportOperators} from './modeling/ViewportOperators'
 import {PrimitiveCreation} from './modeling/PrimitiveCreation'
@@ -1403,6 +1404,19 @@ export function WorkbenchViewport({
       else setFallbackError(message)
     }
   }
+  async function addEditableMesh() {
+    try {
+      await createSolid({
+        shape: topologyShape(emptyTopology()),
+        size: initialSize,
+      })
+    } catch (cause) {
+      if (!userCanEdit()) return
+      const message = t('pg.modeling.failed')
+      if (onError) onError({source: 'state', code: 'unknown', message, cause})
+      else setFallbackError(message)
+    }
+  }
   const placing = readOnly ? null : placementPreview
   // 正在摆姿势的 placementKey(无会话为 null):Esc/双击空白/播放自动退出都靠它
   const poseSessionKey = usePoseSessionKey()
@@ -2668,6 +2682,9 @@ export function WorkbenchViewport({
               }
               onSketch={modeling?.enabled ? startSketch : undefined}
               onAddBox={modeling?.enabled ? addBox : undefined}
+              onAddEditableMesh={
+                modeling?.enabled ? addEditableMesh : undefined
+              }
               onCreatePrimitive={modeling?.enabled ? startPrimitive : undefined}
               boxBusy={boxBusy}
               onToggleModelLibrary={handleToggleModel}

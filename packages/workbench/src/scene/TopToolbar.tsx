@@ -160,8 +160,22 @@ function SolidModeButtons({
     if (items.length) sections.push({id: group, label, icon, items})
   }
   const utilities = actions
-    .filter((a) => a.id === 'tools.geometry' || a.id === 'tools.recipe')
-    .map((a) => ({...a, icon: a.id === 'tools.geometry' ? ChartBar : Code}))
+    .filter(
+      (a) =>
+        a.id === 'tools.geometry' ||
+        a.id === 'tools.recipe' ||
+        a.id === 'mesh.editableTopology' ||
+        a.id === 'mesh.convert',
+    )
+    .map((a) => ({
+      ...a,
+      icon:
+        a.id === 'tools.geometry'
+          ? ChartBar
+          : a.id === 'mesh.editableTopology' || a.id === 'mesh.convert'
+            ? CubeTransparent
+            : Code,
+    }))
   const operations = actions.filter(
     (item) =>
       !item.toolGroup &&
@@ -262,6 +276,7 @@ export function TopToolbar({
   onToggleCharacterNames,
   onToggleModelLibrary,
   onAddBox,
+  onAddEditableMesh,
   onCreatePrimitive,
   onSketch,
   boxBusy,
@@ -293,6 +308,7 @@ export function TopToolbar({
   onToggleCharacterNames: () => void
   onToggleModelLibrary: () => void
   onAddBox?: () => void
+  onAddEditableMesh?: () => void
   onCreatePrimitive?: () => void
   onSketch?: () => void
   boxBusy?: boolean
@@ -330,6 +346,14 @@ export function TopToolbar({
   const creationDisabled =
     readOnly || libraryDisabled || boxBusy || !!poseSessionKey || exporting
   const meshActions: MenuAction[] = []
+  if (onAddEditableMesh)
+    meshActions.push({
+      id: 'add.editableMesh',
+      label: t('pg.modeling.mesh.base'),
+      icon: CubeTransparent,
+      disabled: creationDisabled || shotView,
+      run: onAddEditableMesh,
+    })
   for (const action of createActions) {
     if (action.id === 'add.box' && onAddBox)
       meshActions.push({

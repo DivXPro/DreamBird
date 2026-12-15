@@ -1,3 +1,4 @@
+import {emptyTopology, topologyShape} from './editable'
 import {
   primitiveKinds,
   defaultSegments,
@@ -12,6 +13,7 @@ import {
   decode,
   faceEdit,
   dimensions,
+  initialSize,
   encode,
   maxEffects,
   maxOpenings,
@@ -67,6 +69,7 @@ export const supportedModifiers = [
 ] as const
 
 export type ModelingBase =
+  | {kind: 'mesh'}
   | {
       kind: 'primitive'
       primitive: PrimitiveKind
@@ -150,7 +153,7 @@ function check(
 
 // Both the in-process API and the JSON bridge accept only bounded, plain data.
 // Copy inputs without invoking getters, exposing live arrays or executing toJSON.
-function copyInput(input: unknown) {
+export function copyInput(input: unknown) {
   let remaining = 262144
   function copy(value: unknown, depth: number): unknown {
     check(
@@ -217,6 +220,10 @@ function fromProfile(points: Point[], height: number) {
 
 export function createSolid(input: unknown): Solid {
   const base = copyInput(input) as ModelingBase
+  if (base.kind === 'mesh') {
+    fields(base, ['kind'])
+    return {size: {...initialSize}, shape: topologyShape(emptyTopology())}
+  }
   if (base.kind === 'primitive') {
     const kind = base.primitive
     check(primitiveKinds.includes(kind), 'primitive')
@@ -271,7 +278,13 @@ export function inspectBase({
   size: {width, height, depth},
 }: Solid): ModelingBase | {id: 'mesh'; kind: 'mesh'; triangles: number} {
   if (shape.kind === 'mesh')
-    return {id: 'mesh', kind: 'mesh', triangles: shape.data[1].length}
+    return {
+      id: 'mesh',
+      kind: 'mesh',
+      triangles:
+        shape.editable?.faces.reduce((n, f) => n + f.vertices.length - 2, 0) ??
+        shape.data[1].length,
+    }
   return shape.kind === 'box'
     ? {
         kind: 'box',

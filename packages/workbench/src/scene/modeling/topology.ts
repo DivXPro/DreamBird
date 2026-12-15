@@ -154,7 +154,13 @@ export function snapshot(
     return
   const det = matrix.determinant()
   if (!Number.isFinite(det) || !det) return
-  const index = topologyOf(tool.geometry)!.indices
+  const topology = topologyOf(tool.geometry)!
+  if (
+    topology.wires ||
+    (topology.editable && !topology.editable.diagnostics.solid)
+  )
+    return
+  const index = topology.indices
   const position = tool.geometry.getAttribute('position')
   if (index.length > 16384 * 3) return
   const triangles: number[] = []

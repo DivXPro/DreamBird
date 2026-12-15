@@ -22,6 +22,8 @@ import {
 import {continuation} from './continuation'
 import {duplicateFaces} from './duplicate'
 import {meshParts, type MeshCommand} from './meshParts'
+import {editableParts} from './editableParts'
+import type {ElementSet} from './editable'
 import type {Member} from './multiEdit'
 import type {PreparedEdit} from './commands'
 
@@ -68,6 +70,12 @@ export async function meshObjectCommand(
   members: Member[],
   mode: MeshCommand,
   delta?: [number, number, number],
+  options: {
+    selection?: ElementSet
+    guard?: () => boolean
+    created?: string[]
+    remaps?: Record<string, number>[]
+  } = {},
 ): Promise<boolean> {
   const studio = getWorkbenchSync()
   if (!studio || !members.length) return false
@@ -89,6 +97,7 @@ export async function meshObjectCommand(
     world: world(member),
     roles: member.faces.selectedRoles(),
     pick: member.faces.read(),
+    ids: member.faces.selectedElementIds(),
     values: JSON.stringify(member.controller.object.value),
     value: member.controller.object.value as Record<string, unknown>,
     material: material(member.controller.object.value),
@@ -101,6 +110,7 @@ export async function meshObjectCommand(
       JSON.stringify(source.materialOverrides),
   )
   const current = () =>
+    (options.guard?.() ?? true) &&
     (duplicate || registry.value.list === beforeList) &&
     sheet.sequence.position === time &&
     studio.selection.length === members.length &&
@@ -117,18 +127,21 @@ export async function meshObjectCommand(
         faces.read() === before.pick &&
         world(member).equals(before.world) &&
         JSON.stringify(value) === before.values &&
-        (duplicate ||
-          (!controller.read().shape.wires?.vertices.length &&
-            staticSource(member)))
+        (duplicate || staticSource(member))
       )
     })
   let prepared: PreparedEdit | undefined
   try {
     if (!current() || !members.every((m) => m.controller.canPaste()))
       return false
+    const editable =
+      snapshots.some((s) => s.packet.editable || s.packet.wires) ||
+      !!options.selection
     if (
-      (duplicate || mode === 'selected') &&
-      (faces.read()?.mode !== 'face' || !faces.read()?.pinned)
+      (duplicate && (faces.read()?.mode !== 'face' || !faces.read()?.pinned)) ||
+      (mode === 'selected' &&
+        !options.selection &&
+        (!faces.read()?.pinned || (!editable && faces.read()?.mode !== 'face')))
     )
       return false
     if (
@@ -140,6 +153,8 @@ export async function meshObjectCommand(
     let solids: Solid[]
     let restored: MeshSource[] | undefined
     let selected: number[] = []
+    let remaps: Record<string, number>[] = []
+    let created: string[] = []
     const resume = duplicate
       ? continuation(members)
       : continuation([members[0]], (_before, after, pick) => {
@@ -149,6 +164,20 @@ export async function meshObjectCommand(
             after.triangleToFace.forEach((role, index) => {
               if (wanted.delete(role)) ids.push(index + 1)
             })
+          if (pick.mode === 'edge')
+            after.edgeIds?.forEach((id, i) => {
+              if (wanted.delete(id)) ids.push(i + 1)
+            })
+          if (pick.mode === 'vertex' && after.vertexIds) {
+            const endpoints = after.edgeEndpoints
+            endpoints.forEach((v, i) => {
+              if (wanted.delete(after.vertexIds![v])) ids.push(i + 1)
+            })
+            after.wires?.isolated.forEach((v, i) => {
+              if (wanted.delete(after.vertexIds![v]))
+                ids.push(endpoints.length + i + 1)
+            })
+          }
           return {...pick, ids}
         })
     if (duplicate) {
@@ -161,15 +190,17 @@ export async function meshObjectCommand(
       if (next === shape) return false
       solids = [{shape: next, size}]
     } else {
-      const result = meshParts(
+      const result = (editable ? editableParts : meshParts)(
         snapshots.map((s) => ({
           ...s,
+          selection: options.selection,
           tint: bakeTint ? new Color(s.material!.color) : undefined,
         })),
         mode,
       )
       if (!result) return false
       selected = result.selected
+      if ('remaps' in result) remaps = result.remaps as Record<string, number>[]
       if (mode === 'join') {
         const joined = result.shapes[0]
         const parts = members.map(({controller}, i): MeshSource => {
@@ -183,6 +214,9 @@ export async function meshObjectCommand(
             rotation: value.rotation as Offset,
             scale: value.scale as Offset,
             roles: result.originalRoles[i],
+            ...(editable
+              ? {elements: result.originalRoles[i].map((id) => remaps[i][id])}
+              : {}),
             ...(bakeTint ? {color: material!.color} : {}),
           }
         })
@@ -197,11 +231,29 @@ export async function meshObjectCommand(
         )
         if (restored) {
           const roles = restored[0].roles
-          selected = snapshots[0].roles
-            .filter(
-              (role) => role >= patchStart && role < patchStart + roles.length,
+          if (restored[0].elements) {
+            remaps = restored.map((part) =>
+              Object.fromEntries(
+                part.elements!.map((id, i) => [id, part.roles[i]]),
+              ),
             )
-            .map((role) => roles[role - patchStart])
+            const original = decode(restored[0].document)!
+            const legacyRoles = new Map(
+              shape.editable?.faces.map((f) => [f.id, Number(f.source)]),
+            )
+            selected = snapshots[0].ids
+              .filter((id) => id in remaps[0])
+              .map((id) =>
+                original.editable ? remaps[0][id] : legacyRoles.get(id) ?? -1,
+              )
+          } else {
+            selected = snapshots[0].roles
+              .filter(
+                (role) =>
+                  role >= patchStart && role < patchStart + roles.length,
+              )
+              .map((role) => roles[role - patchStart])
+          }
         }
       }
       solids = restored
@@ -311,6 +363,7 @@ export async function meshObjectCommand(
           color: part?.color,
         }
       })
+      created = added.map((p) => p.objectKey)
       // The new objects are not mounted yet. Write their static values by
       // address, together with the registry, the active edit and any removals.
       getWorkbench().transaction((api) => {
@@ -358,6 +411,8 @@ export async function meshObjectCommand(
     edit.finish()
     if (mode === 'join') studio.setSelection([obj])
     resume()
+    options.created?.push(...created)
+    options.remaps?.push(...remaps)
     return true
   } catch {
     return false

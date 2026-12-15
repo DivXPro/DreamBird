@@ -947,7 +947,9 @@ export function usePlacementController(project: IProject, sheet: ISheet) {
           : translate(
               seed.shape.kind === 'profile'
                 ? 'pg.modeling.profile'
-                : 'pg.modeling.box',
+                : seed.shape.editable
+                  ? 'pg.modeling.mesh.base'
+                  : 'pg.modeling.box',
             )
       return enqueuePlacement(
         label,

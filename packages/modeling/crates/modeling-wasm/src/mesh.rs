@@ -2,7 +2,10 @@
 //! texture channels live on corners so a seam never disconnects the solid.
 pub use glam::DVec3 as Vec3;
 use glam::{DMat3, DQuat};
+pub use modeling_core::editable::incidence::edge_key;
+use modeling_core::editable::incidence::{edge_faces, ring_edges};
 use std::collections::BTreeMap;
+mod editable;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Material {
@@ -18,7 +21,7 @@ impl Default for Material {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Plane {
     point: Vec3,
     normal: Vec3,
@@ -28,7 +31,7 @@ impl Plane {
         self.normal.dot(p - self.point)
     }
 }
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SurfaceRef {
     pub id: u32,
     pub same_sense: bool,
@@ -39,7 +42,7 @@ impl SurfaceRef {
     }
 }
 
-#[derive(Default, Clone, Debug)]
+#[derive(Default, Clone, Debug, PartialEq)]
 pub struct Face {
     pub verts: Vec<usize>,
     pub tags: Vec<String>,
@@ -65,14 +68,11 @@ impl Face {
         self.uvs.reverse();
         self.colors.reverse();
     }
-    fn edges(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
-        self.verts
-            .iter()
-            .copied()
-            .zip(self.verts.iter().copied().cycle().skip(1))
+    pub(crate) fn edges(&self) -> impl Iterator<Item = (usize, usize)> + '_ {
+        ring_edges(&self.verts)
     }
 }
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct PolyMesh {
     pub verts: Vec<Vec3>,
     pub faces: Vec<Face>,
@@ -85,9 +85,6 @@ pub struct PolyMesh {
 }
 pub struct Adjacency {
     pub edge_faces: BTreeMap<(usize, usize), Vec<usize>>,
-}
-pub fn edge_key(a: usize, b: usize) -> (usize, usize) {
-    (a.min(b), a.max(b))
 }
 pub fn rotation(deg: Vec3) -> DQuat {
     DQuat::from_rotation_z(deg.z.to_radians())
@@ -223,13 +220,9 @@ impl PolyMesh {
             })
     }
     pub fn build_adjacency(&self) -> Adjacency {
-        let mut edge_faces = BTreeMap::<_, Vec<_>>::new();
-        for (i, face) in self.faces.iter().enumerate() {
-            for (a, b) in face.edges() {
-                edge_faces.entry(edge_key(a, b)).or_default().push(i)
-            }
+        Adjacency {
+            edge_faces: edge_faces(self.faces.iter().map(|face| face.verts.as_slice())),
         }
-        Adjacency { edge_faces }
     }
     pub fn face_centroid(&self, fi: usize) -> Vec3 {
         let f = &self.faces[fi];

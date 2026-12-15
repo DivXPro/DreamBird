@@ -1,4 +1,4 @@
-//! ABI 20. The worker reserves input by point count and copies one packed
+//! ABI 21. The worker reserves input by point count and copies one packed
 //! result before release. No host-provided pointers, no borrowed JS buffers.
 use modeling_core::{
     bevel::{beveled_box, beveled_profile},
@@ -7,6 +7,23 @@ use modeling_core::{
 };
 use std::cell::RefCell;
 mod args;
+mod editable;
+
+/// ABI 21 reuses the bounded recipe request and response slots.
+#[no_mangle]
+pub extern "C" fn evaluate_editable() -> u32 {
+    match recipe::REQUEST.with_borrow(|data| editable::evaluate(data)) {
+        Ok(bytes) => {
+            recipe::response(bytes);
+            1
+        }
+        Err(reason) => {
+            recipe::response(reason.into_bytes());
+            0
+        }
+    }
+}
+
 mod boolean;
 mod formats;
 mod lineage;
@@ -30,7 +47,7 @@ thread_local! {
 }
 #[no_mangle]
 pub extern "C" fn abi_version() -> u32 {
-    20
+    21
 }
 #[no_mangle]
 pub extern "C" fn packet_bytes() -> usize {

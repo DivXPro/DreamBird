@@ -37,6 +37,7 @@ services:
       - /app/packages/theatric/node_modules
       - /app/packages/core/node_modules
       - /app/packages/workbench/node_modules
+      - /app/packages/workbench-bridge/node_modules
       - /app/packages/sync-server/node_modules
       - /app/packages/sync-server/prisma/client-generated/node_modules
       - /app/packages/app/node_modules

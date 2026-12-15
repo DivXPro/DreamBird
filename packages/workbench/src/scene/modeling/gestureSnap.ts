@@ -23,6 +23,7 @@ export function gestureTargets(
   project: (v: Vector3) => Vector2,
   camera: Camera,
   canvas: HTMLCanvasElement,
+  selected?: ReadonlySet<number>,
 ) {
   const targets = new Map<string, {point: Vector3; screen: Vector2}>()
   const inverse = matrix.clone().invert()
@@ -36,12 +37,15 @@ export function gestureTargets(
       skip.add(anchors.slice(i, i + 3).join())
     const {positions, edgeEndpoints, indices} = packet
     const point = (i: number) => new Vector3().fromArray(positions, 3 * i)
-    const free = (i: number) => !skip.has(point(i).toArray().join())
+    const free = (i: number) =>
+      selected && packet.vertexIds
+        ? !selected.has(packet.vertexIds[i])
+        : !skip.has(point(i).toArray().join())
     if (kind === 'vertex') {
       const add = (i: number) => {
         const p = point(i)
         const key = p.toArray().join()
-        if (!skip.has(key) && !targets.has(key))
+        if (free(i) && !targets.has(key))
           targets.set(key, {point: p, screen: project(p)})
       }
       edgeEndpoints.forEach(add)

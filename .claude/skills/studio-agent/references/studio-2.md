@@ -115,3 +115,31 @@ A native untrimmed strip can restore the original keys and handles. A trim, repe
 | Source action keys | `actions.get` then `actions.setKeyframe` in local source milliseconds |
 | Character travel along a path | `characterPathClips.update` with the clip's `progressCurve` |
 | Walking motion versus path movement | `animationStrips.inspectRootMotion` then `animationStrips.setRootMotion`, see [animation strips](workflows.md#7-animation-strips) |
+
+## Editable topology
+
+Use the CLI helper above. Read `modeling.capabilities` first. Check `topologyOperations` and `readOnlyReason`. Work in local Y-up metres. Request `topology:true` to validate the control mesh without writing it. Use the vertex, edge and face IDs in `topology.mesh`. Reinspect after each batch. Coincident vertices retain distinct IDs until an explicit merge.
+
+```js
+const part = call('modeling.create', {base: {kind: 'mesh'}})
+const readMesh = () => call('modeling.inspect', {objectId: part.objectId, topology: true})
+function updateMesh(view, ops) {
+  return call('modeling.apply', {
+    objectId: part.objectId, expectedRevision: view.revision,
+    expectedInputHash: view.inputHash, expectedGeneration: view.topology.mesh.generation,
+    ops,
+  })
+}
+const corners = [[0,0,0], [2,0,0], [2,0,-1], [0,0,-1]]
+updateMesh(readMesh(), corners.map(position => ({op: 'createVertex', position})))
+const outline = readMesh()
+const ids = outline.topology.mesh.vertices.map(v => v.id)
+const surface = updateMesh(outline, [{op: 'fill', vertices: ids}])
+updateMesh(readMesh(), [{op: 'extrude', face: surface.selection.faces[0], delta: [0,0.2,0]}])
+console.log(readMesh().topology.diagnostics)
+```
+
+- A topology batch accepts 1–64 operations and commits once. Send modifier operations separately without `expectedGeneration`. On a stale revision, hash or generation, inspect again and resolve all IDs before retrying. Check the zero-based `details.index` for a rejected operation.
+- Use `connect` for two vertices, `fill` for ordered coplanar vertices or a closed edge loop, and `delete` with `mode: 'onlyFaces'` to preserve a boundary. Use `duplicate` for in-place copies and inspect `remap` before moving them with a column-major affine `transform`. Use `merge` only when welding is intended. For separation, first use `call('selection.selectObject', {objectId: part.objectId})` to select the static object. Submit `separate` alone. Verify `created` and `remaps`.
+- The first topology write to a parametric object converts its evaluated geometry to an editable base with the earlier document retained as source. Keep using modifier operations when the user needs to adjust the original live stack.
+- For a complete solid in one create command, set a box base and pass Geometry Pipe in `recipe`. For instance, use `result = mesh() | vertex("a",0,0,0) | vertex("b",2,0,0) | vertex("c",0,1,0) | face(["a","b","c"]) | extrude("all",0.2)`. Geometry Pipe uses Z-up metres. Scene Pipe accepts this code as a quoted string in `part = solid(...)`. A failed geometry recipe leaves no object. Earlier Scene Pipe steps remain committed.

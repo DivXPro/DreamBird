@@ -50,10 +50,42 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
   let visibleTriangles: number[] | undefined
   let visibleVertices: Set<string> | undefined
   let visibleEdges: Set<string> | undefined
-  const visible = (mode: Mode, feature: Feature) => {
-    const vertices: string[] = []
+  // Coordinate keys are retained only for legacy packets. Distinct IDs at
+  // identical locations cannot leak visibility or connectivity to each other.
+  let cachedEpoch = -1
+  const byId = new Map<number, string[]>()
+  const edgeByPair = new Map<string, string>()
+  const keyOf = (id: number) => 'id:' + id
+  const pairKey = (a: string, b: string) => [a, b].sort().join('|')
+  function featureVertices(mode: Mode, feature: Feature) {
+    const topology = topologyOf(mesh.geometry)
+    if (topology?.editable) {
+      if (cachedEpoch !== topology.epoch) {
+        cachedEpoch = topology.epoch
+        byId.clear()
+        edgeByPair.clear()
+        for (const e of topology.editable.mesh.edges) {
+          const pair = e.vertices.map(keyOf)
+          byId.set(e.id, pair)
+          edgeByPair.set(pairKey(pair[0], pair[1]), keyOf(e.id))
+        }
+        for (const f of topology.editable.mesh.faces)
+          byId.set(f.id, f.vertices.map(keyOf))
+      }
+      if (mode === 'vertex' && feature.elementId !== undefined)
+        return [keyOf(feature.elementId)]
+      const ids = byId.get(
+        (mode === 'face' ? feature.role : feature.elementId) ?? -1,
+      )
+      if (ids) return ids
+    }
+    const keys: string[] = []
     for (let i = 0; i < feature.anchors.length; i += 3)
-      vertices.push(feature.anchors.slice(i, i + 3).join())
+      keys.push(feature.anchors.slice(i, i + 3).join())
+    return keys
+  }
+  const visible = (mode: Mode, feature: Feature) => {
+    const vertices = featureVertices(mode, feature)
     if (vertices.some((v) => hiddenVertices.has(v))) return false
     if (
       mode === 'vertex' &&
@@ -75,11 +107,12 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
       return false
     if (mode === 'edge' && hiddenEdges.has(featureKey('edge', feature)))
       return false
-    if (mode === 'face' && hiddenEdges.size && vertices.length === 3)
-      for (let i = 0; i < vertices.length; i++)
-        for (let j = i + 1; j < vertices.length; j++)
-          if (hiddenEdges.has([vertices[i], vertices[j]].sort().join('|')))
-            return false
+    if (mode === 'face' && hiddenEdges.size) {
+      for (let i = 0; i < vertices.length; i++) {
+        const pair = pairKey(vertices[i], vertices[(i + 1) % vertices.length])
+        if (hiddenEdges.has(edgeByPair.get(pair) ?? pair)) return false
+      }
+    }
     return true
   }
   const makeLayer = (mode: Mode) =>
@@ -89,6 +122,9 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
       originalIndex ? (f) => visible(mode, f) : undefined,
     )
   let layer: ReturnType<typeof featureLayer>
+  // Consecutive clicks at one location cycle the same peer list. A new
+  // topology or visibility mask disposes the layer and invalidates it.
+  let cycle: {key: string; peers: Feature[]} | undefined
   let clear: (() => void) | undefined
   let clearEdges: (() => void) | undefined
   const subscribers = new Set<() => void>()
@@ -113,6 +149,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     items.clear()
     layer?.dispose()
     layer = undefined
+    cycle = undefined
     clearEdges?.()
     clearEdges = undefined
     clear?.()
@@ -153,6 +190,18 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
       state.anchors?.join() === anchors?.join()
     )
       return
+    if (pin && anchors && topology.editable && mode !== 'face') {
+      layer ??= makeLayer(mode)
+      const matches = layer
+        ?.all()
+        .filter(
+          (f) =>
+            featureKey(mode, {...f, elementId: undefined}) ===
+            featureKey(mode, {anchors, point: [0, 0, 0]}),
+        )
+      if (matches?.length === 1) apply(matches, additive ? 'toggle' : 'replace')
+      return
+    }
     if (pin) {
       apply(
         anchors && point && role !== undefined
@@ -207,6 +256,33 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     layer ??= makeLayer(state.mode)
     if (!layer) return false
     const features = layer.pick(gl, scene, camera, rect, radius, xray)
+    if (
+      radius !== undefined &&
+      features.length === 1 &&
+      action === 'replace' &&
+      currentTopology()?.editable
+    ) {
+      // A depth buffer can report only one of several coincident elements.
+      // Keep the first pick and cycle subsequent clicks over visible peers.
+      const mode = state.mode
+      const samePlace = (f: Feature) => {
+        const parts: string[] = []
+        for (let i = 0; i < f.anchors.length; i += 3)
+          parts.push(f.anchors.slice(i, i + 3).join())
+        return parts.sort().join('|')
+      }
+      const key = samePlace(features[0])
+      const active = Array.from(items.values()).at(-1)
+      if (active && samePlace(active) === key) {
+        if (cycle?.key !== key)
+          cycle = {key, peers: layer.all().filter((f) => samePlace(f) === key)}
+        const {peers} = cycle
+        const index = peers.findIndex(
+          (f) => featureKey(mode, f) === featureKey(mode, active),
+        )
+        if (index >= 0) features[0] = peers[(index + 1) % peers.length]
+      }
+    }
     // Let the surface raycast handle clicks farther from a point or edge.
     if (radius !== undefined && !features.length) return false
     apply(
@@ -220,12 +296,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     layer ??= makeLayer(state.mode)
     if (!layer) return false
     const all = layer.all()
-    const vertices = (feature: Feature) => {
-      const keys: string[] = []
-      for (let i = 0; i < feature.anchors.length; i += 3)
-        keys.push(feature.anchors.slice(i, i + 3).join())
-      return keys
-    }
+    const vertices = (feature: Feature) => featureVertices(state!.mode, feature)
     const reached = new Set(seeds.flatMap(vertices))
     const topology = currentTopology()!
     const attr = mesh.geometry.getAttribute('position')
@@ -234,8 +305,12 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
       const anchors = Array.from(
         topology.edgeEndpoints.slice(i, i + 2),
       ).flatMap((v) => [attr.getX(v), attr.getY(v), attr.getZ(v)])
-      if (visible('edge', {anchors, point: [0, 0, 0]}))
-        links.push([anchors.slice(0, 3).join(), anchors.slice(3).join()])
+      const feature: Feature = {
+        anchors,
+        elementId: topology.edgeIds?.[i / 2],
+        point: [0, 0, 0],
+      }
+      if (visible('edge', feature)) links.push(featureVertices('edge', feature))
     }
     // Face interiors can include triangulation vertices absent from the cage.
     for (const feature of all)
@@ -387,17 +462,38 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
         (v) => [attr.getX(v), attr.getY(v), attr.getZ(v)],
       )
       if (isolated) {
-        for (const v of [anchors.slice(0, 3), anchors.slice(3)])
-          if (visible('vertex', {anchors: v, point: [0, 0, 0]}))
-            isolated.set(v.join(), v)
+        for (const j of [0, 1]) {
+          const v = anchors.slice(3 * j, 3 * j + 3)
+          const feature: Feature = {
+            anchors: v,
+            elementId: current.vertexIds?.[current.edgeEndpoints[i + j]],
+            point: [0, 0, 0],
+          }
+          if (visible('vertex', feature))
+            isolated.set(featureKey('vertex', feature), v)
+        }
       }
-      if (!originalIndex || visible('edge', {anchors, point: [0, 0, 0]}))
+      if (
+        !originalIndex ||
+        visible('edge', {
+          anchors,
+          elementId: current.edgeIds?.[i / 2],
+          point: [0, 0, 0],
+        })
+      )
         coords.push(...anchors)
     }
     const loose: number[] = []
     for (const i of current.wires?.isolated ?? []) {
       const anchors = [attr.getX(i), attr.getY(i), attr.getZ(i)]
-      if (!originalIndex || visible('vertex', {anchors, point: [0, 0, 0]}))
+      if (
+        !originalIndex ||
+        visible('vertex', {
+          anchors,
+          elementId: current.vertexIds?.[i],
+          point: [0, 0, 0],
+        })
+      )
         loose.push(...anchors)
     }
     const positions = new Float32Array(coords)
@@ -494,7 +590,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
         else if (state.mode === 'edge')
           hiddenEdges.add(featureKey('edge', feature))
         else if (state.mode === 'vertex')
-          hiddenVertices.add(feature.anchors.join())
+          hiddenVertices.add(featureKey('vertex', feature))
       }
     }
     renderVisibility(topology)
@@ -526,24 +622,33 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     mesh.geometry.setIndex(indices)
     visibleVertices = new Set()
     visibleEdges = new Set()
-    for (let i = 0; i < indices.length; i += 3) {
-      const keys = indices
-        .slice(i, i + 3)
-        .map((v) => [attr.getX(v), attr.getY(v), attr.getZ(v)].join())
-      keys.forEach((key) => visibleVertices!.add(key))
-      for (let j = 0; j < 3; j++)
-        visibleEdges.add([keys[j], keys[(j + 1) % 3]].sort().join('|'))
+    const key = (v: number) =>
+      topology.vertexIds
+        ? keyOf(topology.vertexIds[v])
+        : [attr.getX(v), attr.getY(v), attr.getZ(v)].join()
+    const addEdge = (a: string, b: string) => {
+      const pair = pairKey(a, b)
+      visibleEdges!.add(edgeByPair.get(pair) ?? pair)
     }
-    // Hiding a polygon must not hide unrelated wire components.
+    for (let i = 0; i < indices.length; i += 3) {
+      const keys = indices.slice(i, i + 3).map(key)
+      keys.forEach((k) => visibleVertices!.add(k))
+      for (let j = 0; j < 3; j++) addEdge(keys[j], keys[(j + 1) % 3])
+    }
     if (hiddenFaces.size && topology.wires) {
-      const {vertices, edges} = topology.wires
-      const key = (v: number) =>
-        [attr.getX(v), attr.getY(v), attr.getZ(v)].join()
-      for (let i = attr.count - vertices; i < attr.count; i++)
-        visibleVertices.add(key(i))
+      for (const v of topology.wires.isolated) visibleVertices.add(key(v))
       const ends = topology.edgeEndpoints
-      for (let i = ends.length - edges * 2; i < ends.length; i += 2)
-        visibleEdges.add([key(ends[i]), key(ends[i + 1])].sort().join('|'))
+      for (
+        let i = ends.length - topology.wires.edges * 2;
+        i < ends.length;
+        i += 2
+      ) {
+        const a = key(ends[i]),
+          b = key(ends[i + 1])
+        visibleVertices.add(a)
+        visibleVertices.add(b)
+        addEdge(a, b)
+      }
     }
     // A lone isolated vertex/edge can remain selectable without a face.
     if (!hiddenFaces.size) {
@@ -557,6 +662,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     }
     layer?.dispose()
     layer = undefined
+    cycle = undefined
     clearEdges?.()
     showEdges(state.mode)
   }
@@ -601,6 +707,26 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
           ),
         ),
       )
+    },
+    selectedElementIds() {
+      return Array.from(items.values()).flatMap((item) => {
+        const id = state?.mode === 'face' ? item.role : item.elementId
+        return id === undefined ? [] : [id]
+      })
+    },
+    selectElementIds(mode: Mode, ids: number[]) {
+      if (!state || state.mode !== mode || !currentTopology()) return false
+      layer ??= makeLayer(mode)
+      if (!layer) return false
+      const wanted = new Set(ids)
+      apply(
+        layer.all().filter((item) => {
+          const id = mode === 'face' ? item.role : item.elementId
+          return id !== undefined && wanted.has(id)
+        }),
+        'replace',
+      )
+      return true
     },
     selectRoles(roles: number[]) {
       if (!state || !currentTopology() || state.mode !== 'face') return false

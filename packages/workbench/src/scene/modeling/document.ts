@@ -1,3 +1,5 @@
+import {validTopology} from './editableRecord'
+import type {EditableRecord} from './editable'
 import {hasFileAccess, validOperation, type Operation} from './recipes'
 import {isWires, type Wires} from './wires'
 import {validSources, type MeshSources} from './meshSources'
@@ -282,6 +284,8 @@ export function validMesh(data: IndexedMesh) {
   )
 }
 export type Shape = {
+  editable?: EditableRecord
+  editableSource?: string
   wires?: Wires
   sources?: MeshSources
   offset?: Offset
@@ -905,7 +909,14 @@ export function validEffect(effect: Effect) {
 export function encode(shape: Shape) {
   const base =
     shape.kind === 'mesh'
-      ? {kind: 'mesh', id: 'mesh', data: shape.data, sources: shape.sources}
+      ? {
+          kind: 'mesh',
+          id: 'mesh',
+          data: shape.editable ? undefined : shape.data,
+          sources: shape.sources,
+          editable: shape.editable,
+          editableSource: shape.editableSource,
+        }
       : shape.kind === 'box'
         ? {
             id: 'box',
@@ -1101,8 +1112,25 @@ export function decode(document: string): Shape | undefined {
       return
     let shape: Shape
     if (data.base.kind === 'mesh') {
-      if (base.length || !validMesh(data.base.data)) return
-      shape = {kind: 'mesh', data: data.base.data}
+      if (base.length) return
+      if (data.base.editable !== undefined) {
+        if (!validTopology(data.base.editable) || data.base.wires !== undefined)
+          return
+        shape = {kind: 'mesh', data: [[], [], []], editable: data.base.editable}
+        const source = data.base.editableSource
+        if (source !== undefined) {
+          if (
+            typeof source !== 'string' ||
+            JSON.parse(source)?.base?.editable !== undefined ||
+            !decode(source)
+          )
+            return
+          shape.editableSource = source
+        }
+      } else {
+        if (!validMesh(data.base.data)) return
+        shape = {kind: 'mesh', data: data.base.data}
+      }
       if (data.base.sources !== undefined) {
         if (!validSources(data.base.sources, decode)) return
         shape.sources = data.base.sources

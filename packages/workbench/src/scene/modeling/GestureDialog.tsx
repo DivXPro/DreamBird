@@ -24,8 +24,9 @@ import React, {useLayoutEffect, useRef, useState} from 'react'
 import {Vector2, Vector3} from 'three'
 import {operator} from './operators'
 import {previewSession, type ToolStatus} from './useToolPreview'
-import {changeTogether} from './commands'
-import {groupEdits, type MeshGesture} from './multiEdit'
+import {changeTogether, topologyOptions} from './commands'
+import {groupEdits, type GestureEdit, type MeshGesture} from './multiEdit'
+import {resolveEditableGesture} from './editableGesture'
 import {useT} from '@dreamerbird/workbench/i18n'
 import {
   axes,
@@ -157,16 +158,45 @@ export function GestureDialog({
       if (next === 'saving') g.faces.stop()
       report(next)
     }
+    let pending: AbortController | undefined
     const session = previewSession<ReturnType<typeof solveGesture>>(
       current,
       () => {
+        pending?.abort()
         for (const m of members)
           if (m.controller.revision() === m.revision) m.controller.cancel()
       },
-      async ({solid, step}, exact, active) => {
-        const edits = g.members
-          ? groupEdits(g, solid, step)
-          : [{controller, solid, revision: g.revision}]
+      async ({solid, step, motion}, exact, active) => {
+        const edits: GestureEdit[] = g.members
+          ? groupEdits(g, solid, step, motion)
+          : [{controller, solid, revision: g.revision, motion}]
+        if (edits.some((e) => e.motion)) {
+          pending?.abort()
+          const request = (pending = new AbortController())
+          try {
+            await Promise.all(
+              edits.map(async (edit, i) => {
+                if (!edit.motion) return
+                edit.solid = await resolveEditableGesture(
+                  members[i],
+                  edit.motion,
+                  {
+                    ...topologyOptions(edit.controller.object),
+                    signal: request.signal,
+                  },
+                )
+              }),
+            )
+          } catch {
+            request.abort()
+            if (active())
+              for (const m of members)
+                if (m.controller.revision() === m.revision)
+                  m.controller.cancel()
+            return false
+          }
+          if (!active() || !current()) return false
+        }
         if (g.transform && !g.duplicate) {
           for (const edit of edits) {
             const member = members.find((m) => m.controller === edit.controller)
@@ -182,7 +212,11 @@ export function GestureDialog({
         if (!edits.length)
           for (const m of members)
             if (m.controller.revision() === m.revision) m.controller.cancel()
-        const ok = await changeTogether(edits, exact, active)
+        const ok = await changeTogether(
+          edits,
+          exact,
+          () => active() && current(),
+        )
         committed = ok && exact
         if (committed) resultStep = step
         return ok
@@ -202,7 +236,8 @@ export function GestureDialog({
       const {solid} = solved
       const invalid =
         (next.digits && !Number.isFinite(Number(next.digits))) ||
-        ((tool === 'P' || g.duplicate) && solid.shape === g.shape)
+        ((tool === 'P' || (g.duplicate && !g.editable)) &&
+          solid.shape === g.shape)
       session.preview(invalid ? undefined : solved)
     }
     typeValue.current = (digits) => update({...inputRef.current, digits})
@@ -254,6 +289,8 @@ export function GestureDialog({
         e.metaKey ||
         e.altKey ||
         (e.ctrlKey &&
+          e.key !== 'Escape' &&
+          e.key !== 'Enter' &&
           e.key !== 'Control' &&
           e.key !== 'Shift' &&
           !axes.some((a) => a === e.key.toUpperCase()))
@@ -283,6 +320,7 @@ export function GestureDialog({
         name === 'G' &&
         tool === 'G' &&
         !g.duplicate &&
+        !members.some((m) => m.editable) &&
         !g.wirePick &&
         !e.repeat &&
         !session.frozen() &&
@@ -370,7 +408,8 @@ export function GestureDialog({
     el.addEventListener('pointermove', move)
     el.addEventListener('click', choose)
     el.addEventListener('contextmenu', context)
-    if (fixed || tool === 'K' || tool === 'L') update(inputRef.current)
+    if (fixed || tool === 'K' || tool === 'L' || (g.duplicate && g.editable))
+      update(inputRef.current)
     return () => {
       unsubscribers.forEach((off) => off())
       session.dispose()

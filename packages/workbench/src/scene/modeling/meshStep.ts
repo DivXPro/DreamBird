@@ -36,6 +36,7 @@ export function applyMeshStep(
   refs: ReturnType<typeof meshReferences>,
   step: MeshStep,
 ): Shape {
+  if (shape.editable) return shape
   switch (step.tool) {
     case 'E':
     case 'I':

@@ -21,7 +21,9 @@ const studioDeferred = defer<IWorkbenchInternal>()
 
 export async function getWorkbench(): Promise<IWorkbench> {
   if (!initState.called) {
-    throw new Error(`Call init({workbench: true}) before using getWorkbench().`)
+    throw new Error(
+      `DreamBird has not been initialized. Call init({workbench: true}) before using getWorkbench().`,
+    )
   }
   return (await studioDeferred.promise).publicApi
 }

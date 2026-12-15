@@ -85,6 +85,12 @@ export function bindMesh(mesh: Mesh, packet: Packet) {
   geometry.computeBoundingSphere()
   bindWires(mesh, packet)
   topology.set(geometry, {
+    editable: packet.editable,
+    vertexIds: packet.vertexIds,
+    edgeIds: packet.edgeIds,
+    normals: packet.normals,
+    uv: packet.uv,
+    colors: packet.colors,
     wires: packet.wires,
     tags: packet.tags,
     origins: packet.origins,
@@ -181,6 +187,12 @@ const topology = new WeakMap<
     Packet,
     | 'triangleToFace'
     | 'edgeEndpoints'
+    | 'editable'
+    | 'vertexIds'
+    | 'edgeIds'
+    | 'normals'
+    | 'uv'
+    | 'colors'
     | 'wires'
     | 'tags'
     | 'origins'
@@ -199,6 +211,7 @@ export function faceAt(
   const current = topologyOf(geometry)
   if (current?.epoch !== epoch) return undefined
   const role = current.triangleToFace[triangle]
+  if (current.editable) return 'patch-' + role
   if (role >= patchStart) return 'patch-' + (role - patchStart)
   if (role >= bevelStart) return 'bevel-' + (role - bevelStart)
   if (role >= profileSideStart) return 'edge-' + (role - profileSideStart)

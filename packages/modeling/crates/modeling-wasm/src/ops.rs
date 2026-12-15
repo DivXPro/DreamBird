@@ -116,6 +116,27 @@ pub(crate) fn extrude_faces(
     if selected.is_empty() || depth == 0. || !depth.is_finite() {
         return Err("Invalid extrusion".into());
     }
+    if let &[fi] = selected.as_slice() {
+        let f = mesh.faces.get(fi).ok_or("Invalid extrusion face")?;
+        if triangles + 3 * f.verts.len() - 2 > MAX_TRIANGLES {
+            // A profile without neighbours gains a bottom in addition to its walls.
+            let neighbours = mesh.build_adjacency();
+            let isolated = f
+                .edges()
+                .all(|(a, b)| neighbours.edge_faces[&edge_key(a, b)].len() == 1);
+            if isolated || triangles + 2 * f.verts.len() > MAX_TRIANGLES {
+                return Err("Extrusion exceeds triangle limit".into());
+            }
+        }
+        let normal = direction.unwrap_or_else(|| mesh.face_normal(fi));
+        let delta = normal
+            .try_normalize()
+            .ok_or("Invalid extrusion direction")?
+            * depth;
+        return mesh
+            .extrude_polygon(fi, delta, id)
+            .map_err(|e| format!("Invalid extrusion: {e:?}"));
+    }
     let mut boundary = BTreeMap::new();
     let mut normals = BTreeMap::new();
     for &fi in &selected {

@@ -505,3 +505,23 @@ test:e2e --grep "agent skill"`)。
 ```
 
 用 `keyframes.inspect` 查询当前帧和曲线，按实际相邻帧时间调用 `keyframes.setCurve`。使用 `animationStrips.packTransform` 将模型变换帧打包，使用 `animationStrips.unpackTransform` 恢复。默认禁止有损重采样。项目写入可带 `expectedRevision`。参见[完整 Skill 示例](../../.claude/skills/studio-agent/references/studio-2.md)和 [JS 调用示例](studio-agent-js-api.md#属性关键帧与物体动画块)。
+
+### 可编辑网格
+
+在 `GET /v1/schema` 检查 `modeling.inspect` 的 `topology` 和 `modeling.apply` 的 `expectedGeneration`。用不同的请求 ID 依次向 `POST /v1/commands` 发送以下请求。第二步使用第一步返回的对象 ID。
+
+```json
+{"requestId":"mesh-1","name":"modeling.create","args":{"base":{"kind":"mesh"}}}
+```
+
+```json
+{"requestId":"mesh-2","name":"modeling.inspect","args":{"objectId":"<objectId>","topology":true}}
+```
+
+下面示例中的版本号、哈希和代次要替换为第二步返回的 `result.revision`、`result.inputHash` 和 `result.topology.mesh.generation`。
+
+```json
+{"requestId":"mesh-3","name":"modeling.apply","args":{"objectId":"<objectId>","expectedRevision":7,"expectedInputHash":"<inputHash>","expectedGeneration":0,"ops":[{"op":"createVertex","position":[0,0,0]},{"op":"createVertex","position":[2,0,0]}]}}
+```
+
+每次 `apply` 一次性提交整个批次。传输失败时用相同的请求 ID 和参数重试。HTTP 409 表示版本、输入或代次已改变，重新检查后用新的请求 ID 提交。重新调用 `inspect` 获取持久 ID 和拓扑诊断，再按 [JS API 操作表](studio-agent-js-api.md#可编辑网格) 连边、构面或挤出。[几何 Pipe](scene-pipe.zh-CN.md#用命名顶点制作薄板) 脚本由 `modeling.create` 的 `recipe` 或 Scene Pipe 的 `solid(...)` 执行。

@@ -1,3 +1,5 @@
+import {decode as decodeSource} from './document'
+import {topologyFromPacket, topologyShape} from './editable'
 import {ToolOptions, ToolCancel, ToolIcon} from './ModelToolbar'
 import {ChartBar, Code} from '@phosphor-icons/react'
 import {ModelPanel} from './ModelPanel'
@@ -7,6 +9,7 @@ import {useT} from '@dreamerbird/workbench/i18n'
 import {RepeatEdit} from './RepeatEdit'
 import {MeshObjectDialog} from './MeshObjectDialog'
 import {MeshEdit} from './MeshEdit'
+import {EditableTopologyPanel} from './EditableTopologyPanel'
 import {Knife} from './Knife'
 import {ProfileDraw} from './ProfileDraw'
 import {SurfaceTools} from './SurfaceTools'
@@ -37,6 +40,18 @@ type Props = {
 
 export function ModelTool({request, faces, members, ...props}: Props) {
   switch (request.group) {
+    case 'convertTopology':
+      return (
+        <ConvertTopology controller={props.controller} close={props.close} />
+      )
+    case 'editableTopology':
+      return (
+        <EditableTopologyPanel
+          controller={props.controller}
+          faces={faces}
+          close={props.close}
+        />
+      )
     case 'repeatEdit':
       return (
         <RepeatEdit {...props} members={members} faces={faces} {...request} />
@@ -288,6 +303,65 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
         !(edit && request.group === 'recipe') && (
           <ToolCancel disabled={saving} onClick={close} />
         )}
+    </ModelPanel>
+  )
+}
+
+// Conversion is an explicit history entry. Merely opening an older document
+// never serializes a new base or changes a parametric modifier.
+function ConvertTopology({
+  controller,
+  close,
+}: Pick<Props, 'controller' | 'close'>) {
+  const t = useT()
+  const [source] = useState(() => ({
+    ...controller.read(),
+    revision: controller.revision(),
+    time: controller.object.sheet.sequence.position,
+    packet: controller.packet(),
+  }))
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const restore = source.shape.editableSource
+  async function run() {
+    if (busy) return
+    setBusy(true)
+    try {
+      if (
+        !source.packet ||
+        source.packet !== controller.packet() ||
+        !controller.canPaste() ||
+        controller.object.sheet.sequence.position !== source.time
+      )
+        throw Error('Stale conversion')
+      const shape = restore
+        ? decodeSource(restore)
+        : topologyShape(topologyFromPacket(source.packet), source.shape)
+      if (
+        !shape ||
+        !(await controller.change(
+          {shape, size: source.size},
+          true,
+          source.revision,
+        ))
+      )
+        throw Error('Conversion failed')
+      close()
+    } catch {
+      setBusy(false)
+      setFailed(true)
+    }
+  }
+  const label = t(
+    restore ? 'pg.modeling.mesh.restoreSource' : 'pg.modeling.mesh.convert',
+  )
+  return (
+    <ModelPanel dock="toolbar" aria-label={label}>
+      {failed && <span role="alert">{t('pg.modeling.mesh.unavailable')}</span>}
+      <Button disabled={busy} onClick={run}>
+        {label}
+      </Button>
+      <ToolCancel disabled={busy} onClick={close} />
     </ModelPanel>
   )
 }

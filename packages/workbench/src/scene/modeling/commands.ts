@@ -21,6 +21,14 @@ import {
 } from './document'
 import {InvalidGeometry, type GeometryRequest, type Packet} from './kernel'
 import type {ModelingRuntime} from './runtime'
+import type {ModelingConfig} from './runtime'
+
+const topologyConfigs = new WeakMap<ISheetObject<any>, ModelingConfig>()
+/** Trusted host resources for independent editable-topology workers. */
+export function topologyOptions(object: ISheetObject<any>) {
+  const config = topologyConfigs.get(object)
+  return {wasmUrl: config?.wasmUrl, workerFactory: config?.workerFactory}
+}
 
 type State = Solid & {
   status: 'loading' | 'ready' | 'unsupported' | 'failed' | 'saving'
@@ -152,6 +160,7 @@ export function bindSolid(
   seed?: Seed,
   resolve?: ResolveLinks,
 ) {
+  topologyConfigs.set(obj, runtime.config)
   const target = {}
   const editing = getProjectUserEditing(obj.address.projectId)
   const listeners = new Set<() => void>()
@@ -770,6 +779,8 @@ export function bindSolid(
       rebuild(obj.value)
     },
     dispose() {
+      if (topologyConfigs.get(obj) === runtime.config)
+        topologyConfigs.delete(obj)
       closed = true
       generation++
       stop()

@@ -1,4 +1,6 @@
-import {expect, test} from '@playwright/test'
+import {readFileSync} from 'node:fs'
+import {resolve} from 'node:path'
+import {expect, test, type Page} from '@playwright/test'
 import {captureFailedModel} from '../devEnv/modeling-evidence'
 
 test.afterEach(captureFailedModel)
@@ -35,21 +37,7 @@ const base: {
 test('M4 UI, JS and HTTP produce equivalent native models and reject stale or read-only writes', async ({
   page,
 }) => {
-  await page.goto('/src/testFixtures/takeover.html?modeling&bridge&bake')
-  await page.waitForFunction(() => Boolean(window.takeoverHost))
-  await page.evaluate(() => window.takeoverHost.api.ready)
-  await expect(page.locator('.cs-first-screen')).toHaveCount(0, {
-    timeout: 60_000,
-  })
-  await expect
-    .poll(async () => {
-      const response = await fetch(`${origin}/v1/health`, {
-        headers: {Authorization: `Bearer ${token}`},
-      })
-      return (await response.json()).result?.scene
-    })
-    .toBe('connected')
-
+  await openBridge(page)
   const before = await page.evaluate(() =>
     window.takeoverHost.api.scene.getSnapshot(),
   )
@@ -197,4 +185,293 @@ test('M4 UI, JS and HTTP produce equivalent native models and reject stale or re
   const httpBake = await command('m4-readonly-bake', 'modeling.bakeAsset', bake)
   expect(httpBake.status).toBe(403)
   expect(httpBake.body.error.code).toBe('FORBIDDEN')
+})
+
+async function openBridge(page: Page) {
+  await page.goto('/src/testFixtures/takeover.html?modeling&bridge&bake')
+  await page.waitForFunction(() => Boolean(window.takeoverHost))
+  await page.evaluate(() => window.takeoverHost.api.ready)
+  await expect(page.locator('.cs-first-screen')).toHaveCount(0, {
+    timeout: 60_000,
+  })
+  await expect
+    .poll(async () => {
+      const response = await fetch(`${origin}/v1/health`, {
+        headers: {Authorization: `Bearer ${token}`},
+      })
+      return (await response.json()).result?.scene
+    })
+    .toBe('connected')
+}
+
+test('M23 E11 UI vertices, JS fill, HTTP extrusion and Geometry Pipe agree', async ({
+  page,
+}) => {
+  await openBridge(page)
+  const caps = await page.evaluate(() =>
+    window.takeoverHost.api.modeling.capabilities(),
+  )
+  expect(caps.topologyOperations).toEqual(
+    expect.arrayContaining(['fill', 'createVertex', 'merge', 'separate']),
+  )
+  const before = await page.evaluate(() =>
+    window.takeoverHost.api.scene.getSnapshot(),
+  )
+  await page.locator('[data-tool-menu=add]').click()
+  await page.locator('[data-command="add.editableMesh"]').click()
+  const points = [
+    [0, 0, 0],
+    [2, 0, 0],
+    [2, 0, -1],
+    [0, 0, -1],
+  ]
+  for (const position of points) {
+    await page.locator('[data-tool-menu=modeling]').click()
+    await page.locator('[data-command="mesh.editableTopology"]').click()
+    const panel = page.locator('[data-editable-topology]')
+    for (const [i, value] of position.entries())
+      await panel.getByLabel('XYZ'[i], {exact: true}).fill(String(value))
+    await panel.getByRole('button', {name: 'Add point'}).click()
+    await expect(panel).toHaveCount(0)
+  }
+  const after = await page.evaluate(() =>
+    window.takeoverHost.api.scene.getSnapshot(),
+  )
+  const objectId = after.objects.find(
+    (o) => !before.objects.some((b) => b.id === o.id),
+  )!.id
+  const inspect = () =>
+    page.evaluate(
+      (objectId) =>
+        window.takeoverHost.api.modeling.inspect({objectId, topology: true}),
+      objectId,
+    )
+  const ui = await inspect()
+  expect(ui.topology!.mesh.vertices.map((v) => v.position)).toEqual(points)
+  const filled = await page.evaluate(
+    ({ui, objectId}) => {
+      const mesh = ui.topology!.mesh
+      const vertices = mesh.vertices.map((v) => v.id)
+      return window.takeoverHost.api.modeling.apply({
+        objectId,
+        expectedRevision: ui.revision,
+        expectedInputHash: ui.inputHash,
+        expectedGeneration: mesh.generation,
+        ops: [
+          ...vertices.map((v, i) => ({
+            op: 'connect' as const,
+            vertices: [v, vertices[(i + 1) % vertices.length]],
+          })),
+          {op: 'fill', vertices},
+        ],
+      })
+    },
+    {ui, objectId},
+  )
+  expect(filled.stats).toEqual({vertices: 4, edges: 4, faces: 1, triangles: 2})
+  const face = filled.selection!.faces![0]
+  const header = {
+    objectId,
+    expectedInputHash: filled.inputHash,
+    expectedRevision: filled.revision,
+    expectedGeneration: filled.generation,
+  }
+  const extrude = {op: 'extrude', face, delta: [0, 0.2, 0]}
+  const stale = await command('m23-stale', 'modeling.apply', {
+    ...header,
+    expectedGeneration: ui.topology!.mesh.generation,
+    ops: [extrude],
+  })
+  expect(stale.status, JSON.stringify(stale.body)).toBe(409)
+  const rejected = await command('m23-bad', 'modeling.apply', {
+    ...header,
+    ops: [extrude, {op: 'connect', vertices: [999, 998]}],
+  })
+  expect(rejected.body.error).toMatchObject({
+    code: 'INVALID_ARGUMENT',
+    details: {index: 1},
+  })
+  expect((await inspect()).inputHash).toBe(filled.inputHash)
+  const applied = await command('m23-plate', 'modeling.apply', {
+    ...header,
+    ops: [extrude],
+  })
+  expect(applied.status, JSON.stringify(applied.body)).toBe(200)
+  expect(applied.body.result.stats).toEqual({
+    vertices: 8,
+    edges: 12,
+    faces: 6,
+    triangles: 12,
+  })
+  const recipe = readFileSync(
+    resolve(__dirname, '../../pipe/plate.pipe'),
+    'utf8',
+  )
+  const [agent, pipe] = await page.evaluate(
+    async ({recipe, objectId}) => {
+      const api = window.takeoverHost.api
+      const script = 'plate = solid(' + JSON.stringify(recipe) + ')'
+      const plan = await api.pipe.validate({script})
+      const result = await api.pipe.execute({
+        script,
+        expectedRevision: plan.revision,
+      })
+      return Promise.all(
+        [objectId, result.objects.plate].map((objectId) =>
+          api.modeling.inspect({objectId, topology: true, sectionHeight: 0.1}),
+        ),
+      )
+    },
+    {recipe, objectId},
+  )
+  for (const model of [agent, pipe]) {
+    const {mesh, diagnostics} = model.topology!
+    expect(diagnostics.solid).toBe(true)
+    expect([
+      mesh.vertices.length,
+      mesh.edges.length,
+      mesh.faces.length,
+    ]).toEqual([8, 12, 6])
+    expect(mesh.faces.every((f) => f.vertices.length === 4)).toBe(true)
+    expect((model.analysis!.metrics as {volume: number}).volume).toBeCloseTo(
+      0.4,
+    )
+    for (const [axis, extent] of [2, 0.2, 1].entries()) {
+      const coordinates = mesh.vertices.map((v) => v.position[axis])
+      expect(Math.max(...coordinates) - Math.min(...coordinates)).toBeCloseTo(
+        extent,
+      )
+    }
+  }
+})
+
+test('M23 duplicate, weld and separate return persistent element IDs', async ({
+  page,
+}) => {
+  await openBridge(page)
+  const {objectId} = await page.evaluate(() =>
+    window.takeoverHost.api.modeling.create({base: {kind: 'mesh'}}),
+  )
+  let seq = 0
+  async function apply(ops: unknown[]) {
+    const head = await page.evaluate(
+      (objectId) =>
+        window.takeoverHost.api.modeling.inspect({objectId, topology: true}),
+      objectId,
+    )
+    const response = await command('m23-part-' + ++seq, 'modeling.apply', {
+      objectId,
+      expectedRevision: head.revision,
+      expectedInputHash: head.inputHash,
+      expectedGeneration: head.topology!.mesh.generation,
+      ops,
+    })
+    expect(response.status, JSON.stringify(response.body)).toBe(200)
+    return response.body.result
+  }
+  const point = await apply([{op: 'createVertex', position: [0, 0, 0]}])
+  const id = point.selection.vertices[0]
+  const dup = await apply([{op: 'duplicate', selection: {vertices: [id]}}])
+  const copy = dup.selection.vertices[0]
+  expect(dup.remap[id]).toEqual([id, copy])
+  const joined = await apply([{op: 'merge', vertices: [id, copy]}])
+  expect(joined.remap[copy]).toEqual([id])
+  expect(joined.stats.vertices).toBe(1)
+  const other = await apply([{op: 'createVertex', position: [2, 1, 0]}])
+  await page.evaluate(
+    (objectId) => window.takeoverHost.api.selection.selectObject({objectId}),
+    objectId,
+  )
+  const split = await apply([{op: 'separate', selection: other.selection}])
+  expect(split.created).toHaveLength(1)
+  expect(split.remaps).toHaveLength(2)
+  expect(split.stats.vertices).toBe(1)
+})
+
+test('M23 E02 keep cube edges, undo and redo, reopen and fill the same boundary', async ({
+  page,
+}) => {
+  await openBridge(page)
+  const {objectId} = await page.evaluate(
+    (base) =>
+      window.takeoverHost.api.modeling.create({
+        base: {...base, size: [1, 1, 1]},
+      }),
+    base,
+  )
+  const inspect = () =>
+    page.evaluate(
+      (objectId) =>
+        window.takeoverHost.api.modeling.inspect({objectId, topology: true}),
+      objectId,
+    )
+  const original = await inspect()
+  const cube = original.topology!.mesh
+  expect([cube.vertices.length, cube.edges.length, cube.faces.length]).toEqual([
+    8, 12, 6,
+  ])
+  const high = Math.max(...cube.vertices.map((v) => v.position[1]))
+  const upper = new Set(
+    cube.vertices.filter((v) => v.position[1] === high).map((v) => v.id),
+  )
+  const cap = cube.faces.find((f) => f.vertices.every((v) => upper.has(v)))!
+  const ring = cube.edges
+    .filter((e) => e.vertices.every((v) => upper.has(v)))
+    .map((e) => e.id)
+  expect(ring).toHaveLength(4)
+  const header = (view: typeof original) => ({
+    objectId,
+    expectedRevision: view.revision,
+    expectedInputHash: view.inputHash,
+    expectedGeneration: view.topology!.mesh.generation,
+  })
+  await page.evaluate(
+    ({header, face}) =>
+      window.takeoverHost.api.modeling.apply({
+        ...header,
+        ops: [{op: 'delete', mode: 'onlyFaces', selection: {faces: [face]}}],
+      }),
+    {header: header(original), face: cap.id},
+  )
+  const open = await inspect()
+  expect(open.topology!.diagnostics.solid).toBe(false)
+  expect(open.topology!.mesh.vertices).toEqual(cube.vertices)
+  expect(open.topology!.mesh.edges).toEqual(cube.edges)
+  expect(open.topology!.mesh.faces).toEqual(
+    cube.faces.filter((f) => f.id !== cap.id),
+  )
+  expect(open.topology!.diagnostics.boundary).toEqual(
+    expect.arrayContaining(ring),
+  )
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect
+    .poll(async () => (await inspect()).inputHash)
+    .toBe(original.inputHash)
+  await page.evaluate(() => window.takeoverHost.api.history.redo())
+  await expect
+    .poll(async () => (await inspect()).inputHash)
+    .toBe(open.inputHash)
+  await page.evaluate(() =>
+    sessionStorage.setItem(
+      'takeover-modeling',
+      JSON.stringify(window.takeoverHost.getCommittedSceneState()),
+    ),
+  )
+  await openBridge(page)
+  await expect
+    .poll(async () => (await inspect().catch(() => undefined))?.inputHash)
+    .toBe(open.inputHash)
+  const restored = await inspect()
+  expect(restored.topology).toEqual(open.topology)
+  const result = await command('m23-refill', 'modeling.apply', {
+    ...header(restored),
+    ops: [{op: 'fill', edges: ring}],
+  })
+  expect(result.status, JSON.stringify(result.body)).toBe(200)
+  const closed = await inspect()
+  expect(closed.topology!.diagnostics.solid).toBe(true)
+  expect(closed.topology!.mesh.faces).toHaveLength(6)
+  expect(closed.topology!.mesh.edges).toEqual(cube.edges)
+  expect(closed.topology!.mesh.vertices).toEqual(cube.vertices)
+  expect(closed.topology!.mesh.faces.map((f) => f.id)).not.toContain(cap.id)
 })

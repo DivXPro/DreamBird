@@ -1,6 +1,7 @@
 //! Local metres, right-handed Y-up, front +Z. Quad order is part of solid-v1.
 //! Split corners at hard edges only when producing the render packet.
 pub mod bevel;
+pub mod editable;
 pub mod solid;
 pub mod topology;
 #[repr(C)]

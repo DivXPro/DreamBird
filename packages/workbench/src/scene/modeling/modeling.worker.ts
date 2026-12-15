@@ -1,11 +1,14 @@
+import type {EditableRequest} from './editable'
 import {
   type GeometryRequest,
   bindKernel,
+  bindTopology,
   InvalidGeometry,
   modelingProtocol,
 } from './kernel'
 import type {Dimensions, Shape} from './document'
 
+let edit: ReturnType<typeof bindTopology> | undefined
 let evaluate: ReturnType<typeof bindKernel> | undefined
 self.onmessage = async ({
   data,
@@ -13,6 +16,7 @@ self.onmessage = async ({
   protocol: number
   id: number
   url: string
+  topology?: EditableRequest
   request?: GeometryRequest
   shape: Shape
   size: Dimensions
@@ -28,6 +32,11 @@ self.onmessage = async ({
         await response.arrayBuffer(),
       )
       evaluate = bindKernel(instance)
+      edit = bindTopology(instance)
+    }
+    if (data.topology && edit) {
+      self.postMessage({id, protocol, result: edit(data.topology)})
+      return
     }
     const mesh = evaluate(size, data.shape, data.request)
     self.postMessage(

@@ -149,3 +149,34 @@ fn bounds_depth_and_calls_and_recovers_from_truncation() {
     }
     assert_eq!(evaluate(text).unwrap().select("tag:x\"#雪").len(), 1);
 }
+
+#[test]
+fn plate_from_named_vertices_is_a_closed_prism() {
+    let code = include_str!("../../../../../../examples/pipe/plate.pipe");
+    for script in [
+        code.to_owned(),
+        code.replace("| face", "| connect(\"a\", \"b\") | face"),
+    ] {
+        let plate = evaluate(&script).unwrap();
+        assert_eq!((plate.verts.len(), plate.faces.len()), (8, 6));
+        assert_eq!(plate.bounds(), (Vec3::ZERO, Vec3::new(2., 1., 0.2)));
+        assert!((plate.signed_volume() - 0.4).abs() < 1e-9);
+        crate::poly::validate_closed(&plate).unwrap();
+    }
+}
+
+#[test]
+fn named_mesh_rejects_ambiguous_connections_and_loose_geometry() {
+    let start = "result = mesh() | vertex('a',0,0,0) | vertex('b',1,0,0) | vertex('c',0,1,0) | ";
+    for invalid in [
+        "vertex('a',1,1,1)",
+        "vertex('d',1,1,1) | face(['a','b','c'])",
+        "vertex('d',1,1,1) | connect('b','d') | face(['a','b','c'])",
+        "connect('a','b') | connect('b','a')",
+        "face(['a','b','unknown'])",
+        "face(['a','b','a'])",
+        "vertex('d',1,1,1) | face(['a','b','d','c'])",
+    ] {
+        assert!(evaluate(&format!("{start}{invalid}")).is_err(), "{invalid}");
+    }
+}

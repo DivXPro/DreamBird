@@ -1,3 +1,4 @@
+import type {EditableRecord} from './editable'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {
@@ -258,5 +259,46 @@ test('M18 capture keeps the pick order and only one representative per face', ()
   faces.resume('face', [5, 1], false)
   expect(faces.capture()?.ids).toEqual([5, 1])
   expect(faces.selectedRoles()).toEqual([2, 0])
+  faces.stop()
+})
+
+test('editable clicks cycle coincident points, linked selection and hiding stay inside one component', () => {
+  const {faces, mesh, scene, camera} = fixture()
+  const editable: EditableRecord = {
+    version: 1,
+    generation: 0,
+    nextId: 7,
+    vertices: [
+      [0, 0, 0],
+      [1, 0, 0],
+      [0, 0, 0],
+      [0, 1, 0],
+    ].map((position, i) => ({id: i + 1, position})),
+    edges: [
+      {id: 5, vertices: [1, 2]},
+      {id: 6, vertices: [3, 4]},
+    ],
+    faces: [],
+  }
+  bindMesh(
+    mesh,
+    solve(initialSize, {kind: 'mesh', data: [[], [], []], editable}),
+  )
+  faces.toggle('vertex')
+  read.mockImplementation((_target, _x, _y, _width, _height, pixels) => {
+    pixels[0] = 1
+  })
+  faces.pick(gl, scene, camera, center, 'replace', 8)
+  expect(faces.selectedElementIds()).toEqual([1])
+  faces.pick(gl, scene, camera, center, 'replace', 8)
+  expect(faces.selectedElementIds()).toEqual([3])
+  faces.linked()
+  expect(faces.selectedElementIds()).toEqual([3, 4])
+  faces.visibility('hide')
+  faces.select('all')
+  expect(faces.selectedElementIds()).toEqual([1, 2])
+  faces.visibility('unhide')
+  faces.select('all')
+  expect(faces.selectedElementIds()).toEqual([1, 2, 3, 4])
   faces.stop()
 })

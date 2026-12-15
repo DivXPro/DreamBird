@@ -2,6 +2,7 @@
 //! Interpret expressions while parsing. Only the explicit geometry dispatch
 //! below can act on a mesh, and no statement can interact with the host.
 mod lexer;
+mod mesh;
 mod parameters;
 #[cfg(test)]
 mod tests;
@@ -315,7 +316,11 @@ impl<'s> Recipe<'s> {
             }
             Token::Name(name) if self.peek() == &Token::Symbol(b'(') => {
                 let args = self.arguments(name, depth)?;
-                let m = primitives::create(name, &args)?;
+                let m = if name == "mesh" {
+                    self.mesh(depth)?
+                } else {
+                    primitives::create(name, &args)?
+                };
                 self.charge(mesh_cost(&m, 1)?)?;
                 Ok(Item::Part(m))
             }

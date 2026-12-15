@@ -23,13 +23,12 @@ export function MeshObjectDialog({
   const [error, fail] = useState(false)
   const [busy, mark] = useState(false)
   const choice = initialOp === 'separate'
-  const hasWires =
-    initialOp !== 'duplicate' &&
-    members.some(({controller}) => !!controller.read().shape.wires)
+  const pick = members[0].faces.read()
+  const packet = members[0].controller.packet()
   const canSeparate =
-    members[0].faces.read()?.mode === 'face' && members[0].faces.read()?.pinned
+    pick?.pinned && (pick.mode === 'face' || packet?.editable || packet?.wires)
   async function run(mode: MeshCommand) {
-    if (busy || hasWires) return
+    if (busy) return
     mark(true)
     const ok = await meshObjectCommand(members, mode, [
       Number(delta[0]),
@@ -63,9 +62,7 @@ export function MeshObjectDialog({
         <ToolIcon icon={CubeFocus} label={label(initialOp)} />
         {members.length > 1 && ' × ' + members.length}
         {initialOp !== 'duplicate' && (
-          <div className="cs-context-hint">
-            {label(hasWires ? 'looseWarning' : 'bakeNotice')}
-          </div>
+          <div className="cs-context-hint">{label('bakeNotice')}</div>
         )}
         {initialOp === 'duplicate' &&
           delta.map((value, i) => (
@@ -90,21 +87,21 @@ export function MeshObjectDialog({
             <>
               <Button
                 type="button"
-                disabled={busy || hasWires || !canSeparate}
+                disabled={busy || !canSeparate}
                 onClick={() => void run('selected')}
               >
                 {label('selected')}
               </Button>
               <Button
                 type="button"
-                disabled={busy || hasWires}
+                disabled={busy}
                 onClick={() => void run('loose')}
               >
                 {label('loose')}
               </Button>
             </>
           ) : (
-            <ToolApply type="submit" disabled={busy || hasWires} />
+            <ToolApply type="submit" disabled={busy} />
           )}
           <ToolCancel disabled={busy} onClick={close} />
         </div>

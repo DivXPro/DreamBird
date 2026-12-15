@@ -13,6 +13,7 @@ mod sections;
 mod shell;
 use crate::solid::Mesh;
 use golf_boolmesh::{prelude::*, Vec3};
+#[cfg(test)]
 use std::collections::BTreeSet;
 
 pub const MAX_TRIANGLES: usize = 16384;
@@ -31,8 +32,10 @@ fn normal(t: &[V]) -> Vec3 {
     (point(t[1]) - point(t[0])).cross(point(t[2]) - point(t[0]))
 }
 
-fn manifold(soup: &mut [V]) -> Option<Manifold> {
-    if !(12..=3 * MAX_TRIANGLES).contains(&soup.len()) || !soup.len().is_multiple_of(3) {
+// The packet is the precision boundary. Both open edits and closed CSG
+// consume the same welded radial graph. Only the latter needs a volume.
+fn editing_surface(soup: &mut [V]) -> Option<crate::editable::EditableMesh> {
+    if !(3..=3 * MAX_TRIANGLES).contains(&soup.len()) || !soup.len().is_multiple_of(3) {
         return None;
     }
     for x in soup.iter_mut().flatten() {
@@ -41,22 +44,51 @@ fn manifold(soup: &mut [V]) -> Option<Manifold> {
         }
         *x = (*x as f32) as f64 + 0.;
     }
-    let mut directed = BTreeSet::new();
-    let mut volume = 0.;
-    let origin = point(soup[0]);
-    for tri in soup.as_chunks::<3>().0.iter() {
-        let n = normal(tri);
-        if n.length_squared() < 1e-24 {
-            return None;
-        }
-        volume += (point(tri[0]) - origin).dot(n);
-        for j in 0..3 {
-            if !directed.insert((tri[j].map(f64::to_bits), tri[(j + 1) % 3].map(f64::to_bits))) {
-                return None;
-            }
-        }
+    if soup
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .any(|t| normal(t).length_squared() < 1e-24)
+    {
+        return None;
     }
-    if volume <= 0. || directed.iter().any(|(a, b)| !directed.contains(&(*b, *a))) {
+    let mesh = crate::editable::EditableMesh::from_soup(soup).ok()?;
+    let report = mesh.diagnostics();
+    if !report.non_manifold_edges.is_empty()
+        || !report.inconsistent_edges.is_empty()
+        || !report.non_manifold_vertices.is_empty()
+    {
+        return None;
+    }
+    Some(mesh)
+}
+
+pub(crate) fn valid_solid(soup: &mut [V]) -> bool {
+    manifold(soup).is_some()
+}
+
+fn manifold(soup: &mut [V]) -> Option<Manifold> {
+    let mesh = editing_surface(soup)?;
+    if mesh.edges().len() * 2 != soup.len() {
+        return None;
+    }
+    closed_backend(soup)
+}
+
+// The boolean backend may merge near-coincident positions. Guard its
+// resulting one-rings too, even though the exact input passed validation.
+fn closed_backend(soup: &[V]) -> Option<Manifold> {
+    if soup.len() < 12 {
+        return None;
+    }
+    let origin = point(soup[0]);
+    let volume: f64 = soup
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|t| (point(t[0]) - origin).dot(normal(t)))
+        .sum();
+    if volume <= 0. {
         return None;
     }
     let m = Manifold::new(soup.as_flattened(), &(0..soup.len()).collect::<Vec<_>>()).ok()?;

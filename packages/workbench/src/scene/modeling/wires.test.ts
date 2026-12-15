@@ -229,3 +229,9 @@ test('X-ray box selection hits an isolated point and a loose edge off the surfac
   }
   faces.stop()
 })
+
+test('solid export never silently drops legacy loose geometry', () => {
+  expect(() => solve(initialSize, {...box, wires}, {format: 'stl'})).toThrow(
+    /loose/i,
+  )
+})

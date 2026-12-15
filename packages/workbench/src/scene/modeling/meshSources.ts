@@ -10,7 +10,9 @@ export type MeshSource = {
   rotation: Offset
   scale: Offset
   color?: string
-  // Original face roles, in the order they were assigned joined patch IDs.
+  // M22 stores face roles. Editable sources store all original IDs and the
+  // corresponding IDs in the joined mesh, including wires and isolated points.
+  elements?: number[]
   roles: number[]
 }
 export type MeshSources = {parts: MeshSource[]; stamp: number}
@@ -35,10 +37,15 @@ export function validSources(
     sources.parts.length > 64
   )
     return false
+  const joined = new Set<number>()
   return sources.parts.every((part) => {
     if (
       !part ||
-      Object.keys(part).length !== (part.color === undefined ? 7 : 8) ||
+      Object.keys(part).length !==
+        (part.color === undefined ? 7 : 8) +
+          Number(part.elements !== undefined) ||
+      (part.elements === undefined) !==
+        (sources.parts[0]?.elements === undefined) ||
       typeof part.key !== 'string' ||
       !part.key ||
       part.key in Object.prototype ||
@@ -63,11 +70,34 @@ export function validSources(
       !part.roles.every((n) => Number.isSafeInteger(n) && n >= 0)
     )
       return false
+    if (part.elements !== undefined) {
+      if (
+        !Array.isArray(part.elements) ||
+        part.elements.length !== part.roles.length ||
+        new Set(part.roles).size !== part.roles.length ||
+        part.roles.some((id) => id <= 0 || id >= 0xffffffff)
+      )
+        return false
+      for (const id of part.elements) {
+        if (
+          !Number.isInteger(id) ||
+          id <= 0 ||
+          id >= 0xffffffff ||
+          joined.has(id)
+        )
+          return false
+        joined.add(id)
+      }
+    }
     try {
       // Reject nesting before decode recurses into an embedded document.
       if (JSON.parse(part.document).base.sources !== undefined) return false
       const shape = decode(part.document)
-      return !!shape && !shape.wires?.vertices.length && independent(shape)
+      return (
+        !!shape &&
+        (!!part.elements || (!shape.wires && !shape.editable)) &&
+        independent(shape)
+      )
     } catch {
       return false
     }
@@ -78,7 +108,7 @@ export function validSources(
 // checked separately because placement translation can safely be propagated.
 export function meshStamp(shape: Shape, parts: MeshSource[]) {
   const text = JSON.stringify([
-    shape.kind === 'mesh' && shape.data,
+    shape.editable ?? (shape.kind === 'mesh' && shape.data),
     shape.offset,
     parts,
   ])
@@ -120,16 +150,35 @@ export function translatedSources(
   // Partial face selections or additional islands need geometry separation.
   // Separating by selection puts the selected island last. Validate by
   // original patch ranges, leaving the active placement on its original part.
-  const bySource = [...islands].sort((a, b) => a[0] - b[0])
-  let start = patchStart
-  for (const [i, part] of sources.parts.entries()) {
-    const end = start + part.roles.length
-    if (
-      bySource[i].length !== part.roles.length ||
-      bySource[i].some((role) => role < start || role >= end)
+  if (shape.editable) {
+    // A partial selection can contain all faces but omit a loose point or
+    // shared edge. Require exact IDs before restoring a parameter stack.
+    const groups = new Map(
+      islands.map((ids) => [Math.min(...ids), new Set(ids)]),
     )
-      return
-    start = end
+    if (groups.size !== islands.length) return
+    for (const {elements} of sources.parts) {
+      if (!elements) return
+      const group = groups.get(Math.min(...elements))
+      if (
+        !group ||
+        group.size !== elements.length ||
+        !elements.every((id) => group.has(id))
+      )
+        return
+    }
+  } else {
+    const bySource = [...islands].sort((a, b) => a[0] - b[0])
+    let start = patchStart
+    for (const [i, part] of sources.parts.entries()) {
+      const end = start + part.roles.length
+      if (
+        bySource[i].length !== part.roles.length ||
+        bySource[i].some((role) => role < start || role >= end)
+      )
+        return
+      start = end
+    }
   }
   const now = value.position as Offset
   return sources.parts.map((part) => ({

@@ -1,3 +1,4 @@
+import {editableSelection, type Motion} from './editableGesture'
 import {groupPlaneEdits} from './groupPlaneCut'
 import {Matrix3, Vector3, type Camera, type Vector2} from 'three'
 import {readSettings} from '../viewportSettings'
@@ -55,6 +56,8 @@ export function groupSelection(members: Member[]) {
     resume: () => {},
     selectedRoles: () => [],
     selectRoles: () => false,
+    selectedElementIds: () => [],
+    selectElementIds: () => false,
     visibility: (action) =>
       pickers.map((f) => f.visibility(action)).some(Boolean),
     linked: () => pickers.map((f) => f.linked()).some(Boolean),
@@ -128,9 +131,15 @@ export function beginGroupGesture(
   if (transform && selected.length > 1) {
     let weight = 0
     shared = new Vector3()
-    for (const {faces} of selected) {
+    for (const {controller, faces} of selected) {
       faces.mesh.updateWorldMatrix(true, false)
-      const anchors = faces.read()!.anchors!
+      const record = controller.read().shape.editable
+      const pick = faces.read()!
+      const anchors = record
+        ? editableSelection(record, pick.mode, faces.selectedElementIds())
+            ?.anchors
+        : pick.anchors
+      if (!anchors?.length) return
       shared.addScaledVector(
         centroid(anchors).applyMatrix4(faces.mesh.matrixWorld),
         anchors.length,
@@ -170,12 +179,23 @@ export function beginGroupGesture(
 
 // Solve the drag once (including snapping). Conjugate that same transform into
 // every other mesh's frozen local frame, retaining its own topology references.
-export function groupEdits(g: MeshGesture, primary: Solid, step?: MeshStep) {
-  const effect = primary.shape.effects!.at(-1)!
+export type GestureEdit = {
+  controller: SolidController
+  revision: string
+  solid: Solid
+  motion?: Motion
+}
+export function groupEdits(
+  g: MeshGesture,
+  primary: Solid,
+  step?: MeshStep,
+  motion?: Motion,
+): GestureEdit[] {
+  const effect = motion ?? primary.shape.effects!.at(-1)!
   if (effect.kind === 'planeCut') return groupPlaneEdits(g, effect)
   return g.members!.map(
     ({controller, revision, refs, shape, size, origin, basis, pick}, i) => {
-      if (!i) return {controller, revision, solid: primary}
+      if (!i) return {controller, revision, solid: primary, motion}
       // Repeat the numeric operation, never the primary mesh's anchors,
       // face partitions, effect id or active pivot.
       if (step && step.tool !== 'G') {
@@ -223,6 +243,8 @@ export function groupEdits(g: MeshGesture, primary: Solid, step?: MeshStep) {
                     factor: effect.factor,
                   }),
             }
+      if (shape.editable)
+        return {controller, revision, solid: {size, shape}, motion: op}
       return {
         controller,
         revision,

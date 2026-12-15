@@ -95,6 +95,8 @@ export type Action = Descriptor & {
 export type Label = (key: string) => string
 
 export type ToolRequest =
+  | {group: 'convertTopology'}
+  | {group: 'editableTopology'}
   | {group: 'repeatEdit'; edit: Effect; repeat?: boolean}
   | {
       group: 'meshObjects'

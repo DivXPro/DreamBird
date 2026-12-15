@@ -1,3 +1,4 @@
+import {editableSelection, editablePivot, type Motion} from './editableGesture'
 import {duplicateSelection, selectedWires} from './duplicate'
 import {meshReferences, applyMeshStep, type MeshStep} from './meshStep'
 import {Matrix3, Vector2, Vector3, type Camera} from 'three'
@@ -37,7 +38,16 @@ export function beginGesture(
   )
     return
   const {shape, size} = controller.read()
-  if (tool !== 'P' && (shape.effects?.length ?? 0) >= maxEffects) return
+  if (
+    !shape.editable &&
+    tool !== 'P' &&
+    (shape.effects?.length ?? 0) >= maxEffects
+  )
+    return
+  const editable =
+    shape.editable &&
+    editableSelection(shape.editable, pick.mode, faces.selectedElementIds())
+  if (shape.editable && (!editable || !'GRS'.includes(tool))) return
   const mesh = faces.mesh
   mesh.updateWorldMatrix(true, false)
   camera.updateWorldMatrix(true, false)
@@ -52,21 +62,26 @@ export function beginGesture(
     .setFromMatrix4(camera.matrixWorldInverse)
     .multiply(basis)
   const packet = controller.packet()!
-  const selection = transform
-    ? selectionPivot(
-        pick.anchors!,
-        pick.parts ?? [],
-        inverse,
-        settings,
-        pick.mode === 'vertex' ? packet : undefined,
-      )
-    : {
-        center:
-          tool === 'K'
-            ? mesh.geometry.boundingBox!.getCenter(new Vector3())
-            : centroid(pick.anchors!),
-        selectionPivot: undefined,
-      }
+  // A downstream modifier may discard element identities. Never substitute
+  // its render offsets for a missing persistent handle on the editable base.
+  if (editable && !packet.editable) return
+  const selection = editable
+    ? editablePivot(editable, inverse, settings)
+    : transform
+      ? selectionPivot(
+          pick.anchors!,
+          pick.parts ?? [],
+          inverse,
+          settings,
+          pick.mode === 'vertex' ? packet : undefined,
+        )
+      : {
+          center:
+            tool === 'K'
+              ? mesh.geometry.boundingBox!.getCenter(new Vector3())
+              : centroid(pick.anchors!),
+          selectionPivot: undefined,
+        }
   const center = sharedCenter?.clone().applyMatrix4(inverse) ?? selection.center
   const origin =
     sharedCenter && settings.pivot !== 'individual'
@@ -76,7 +91,9 @@ export function beginGesture(
   const start = mouse?.clone() ?? pivot.clone().add(new Vector2(80, 0))
   const world = center.clone().applyMatrix4(matrix)
   const ndc = world.clone().project(camera)
-  const refs = meshReferences(mesh, pick, tool)
+  const refs = editable
+    ? {anchors: editable.anchors}
+    : meshReferences(mesh, pick, tool)
   const normal = pick.normal && new Vector3().fromArray(pick.normal)
   const axis: Axis | undefined = tool === 'K' ? 'X' : undefined
   const {targets, surface} = gestureTargets(
@@ -88,15 +105,18 @@ export function beginGesture(
     proj.project,
     camera,
     canvas,
+    editable?.selected,
   )
   return {
     matrix,
     packet,
-    wirePick: packet?.wires
-      ? selectedWires(packet, faces.capture())
-      : undefined,
+    editable,
+    wirePick:
+      !editable && packet?.wires
+        ? selectedWires(packet, faces.capture())
+        : undefined,
     canvas,
-    settings,
+    settings: editable ? {...settings, proportional: false} : settings,
     transform,
     origin,
     basis,
@@ -195,25 +215,37 @@ export function solveGesture(g: Gesture, input: GestureInput) {
         ? roundStep(n, step * (fine && g.transform ? 0.1 : 1))
         : n
   const meters = (v: Vector3) => proj.axisDrag(center, v).distance(d)
-  const update = (effect: Parameters<typeof appendEffect>[1]): Solid => ({
-    size,
-    shape: appendEffect(shape, effect),
-  })
-  const meshStep = (step: MeshStep) => ({
-    step,
-    size,
-    shape:
-      g.duplicate && step.tool === 'G'
-        ? duplicateSelection(g, step.delta)
-        : applyMeshStep(shape, pick, refs, step),
-  })
+  const update = (
+    effect: Parameters<typeof appendEffect>[1],
+  ): Solid & {motion?: Motion} => {
+    if (g.editable && (effect.kind === 'rotate' || effect.kind === 'scale'))
+      return {size, shape, motion: effect}
+    return {size, shape: appendEffect(shape, effect)}
+  }
+  const meshStep = (step: MeshStep) =>
+    g.editable && step.tool === 'G'
+      ? {
+          step,
+          size,
+          shape,
+          motion: {kind: 'move' as const, anchors: [], delta: step.delta},
+        }
+      : {
+          step,
+          size,
+          shape:
+            g.duplicate && step.tool === 'G'
+              ? duplicateSelection(g, step.delta)
+              : applyMeshStep(shape, pick, refs, step),
+        }
   const result = (
-    {step, ...solid}: Solid & {step?: MeshStep},
+    {step, motion, ...solid}: Solid & {step?: MeshStep; motion?: Motion},
     value: string,
     target?: Vector2,
     statusValue = value,
   ) => ({
     solid,
+    motion,
     step,
     value,
     statusValue,

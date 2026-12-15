@@ -1,3 +1,5 @@
+import {independent} from './meshSources'
+import {isPropSequenced} from '../agent/propAccess'
 import {useSyncExternalStore} from 'react'
 import {useT} from '@dreamerbird/workbench/i18n'
 import {patchSettings, useViewportSettings} from '../viewportSettings'
@@ -6,7 +8,7 @@ import type {FaceSelection} from './selection'
 import type {SolidController} from './commands'
 import {repeatActions} from './repeat'
 import {lastMeshBatch} from './meshSession'
-import {addOpening} from './document'
+import {addOpening, dimensions} from './document'
 import {
   adjustment,
   hasRoom,
@@ -123,6 +125,66 @@ export function useSolidActions(tools?: SolidTools) {
     actions.push(...selectionActions(label, faces))
     actions.push(...repeatActions(tools, label))
     const editing = faces.read()
+    const editableTopology = !!controller.read().shape.editable
+    const currentShape = controller.read().shape
+    if (
+      !tools.multi &&
+      !editing &&
+      (!editableTopology || currentShape.editableSource) &&
+      independent(currentShape) &&
+      controller.canPaste?.() &&
+      !dimensions.some((k) =>
+        isPropSequenced(controller.object, 'modelingParams.' + k),
+      )
+    ) {
+      actions.push({
+        id: 'mesh.convert',
+        label: label(editableTopology ? 'mesh.restoreSource' : 'mesh.convert'),
+        run: () => tools.open({group: 'convertTopology'}),
+      })
+    }
+    if (!tools.multi && controller.read().shape.editable)
+      actions.push({
+        id: 'mesh.editableTopology',
+        label: label('mesh.base'),
+        run: () => tools.open({group: 'editableTopology'}),
+      })
+    if (!tools.multi && editableTopology && pinned) {
+      const open = () => tools.open({group: 'editableTopology'})
+      if (
+        (pinned.mode === 'vertex' && (pinned.count ?? 0) >= 2) ||
+        (pinned.mode === 'edge' && (pinned.count ?? 0) >= 3)
+      )
+        actions.push({
+          id: 'mesh.topologyFill',
+          label: label(
+            pinned.mode === 'vertex' && pinned.count === 2
+              ? 'mesh.connect'
+              : 'fill',
+          ),
+          chord: 'F',
+          run: open,
+        })
+      if (pinned.mode === 'vertex' && (pinned.count ?? 0) >= 2)
+        actions.push({
+          id: 'mesh.topologyMerge',
+          label: label('weld'),
+          chord: 'M',
+          run: open,
+        })
+      actions.push({
+        id: 'mesh.topologyDelete',
+        label: label(
+          pinned.mode === 'vertex'
+            ? 'deleteVertices'
+            : pinned.mode === 'edge'
+              ? 'deleteEdges'
+              : 'mesh.onlyFaces',
+        ),
+        chord: 'X',
+        run: open,
+      })
+    }
     const meshCommand = (
       initialOp: 'join' | 'separate' | 'loose' | 'duplicate',
       chord?: string,
@@ -138,7 +200,8 @@ export function useSolidActions(tools?: SolidTools) {
       if (!tools.multi) {
         meshCommand('separate', 'P')
         meshCommand('loose')
-        if (pinned?.mode === 'face') meshCommand('duplicate')
+        if (pinned?.mode === 'face' && !editableTopology)
+          meshCommand('duplicate')
         if (pinned)
           actions.push({
             id: 'mesh.duplicateMove',
@@ -175,6 +238,7 @@ export function useSolidActions(tools?: SolidTools) {
           })
       }
       if (
+        !editableTopology &&
         tools.members &&
         tools.members.every((m) => hasRoom(m.controller.read().shape))
       )
@@ -186,7 +250,7 @@ export function useSolidActions(tools?: SolidTools) {
         })
     }
     const canvas = tools.viewport?.canvas
-    if (canvas && faces.read())
+    if (canvas && faces.read() && !editableTopology)
       actions.push({
         id: 'transform.proportional',
         label: label('proportional'),
@@ -205,6 +269,14 @@ export function useSolidActions(tools?: SolidTools) {
         tools.room,
         tools.start,
         participants,
+      ).filter(
+        (action) =>
+          !editableTopology ||
+          [
+            'transform.translate',
+            'transform.rotate',
+            'transform.resize',
+          ].includes(action.id),
       ),
     )
     if (tools.members && picks && participants) {
@@ -216,7 +288,7 @@ export function useSolidActions(tools?: SolidTools) {
             !controller.inspecting() &&
             faces.read() === picks[i],
         )
-      if (tools.room) {
+      if (tools.room && !editableTopology) {
         actions.push(
           ...meshEditActions(label, participants, (request) => {
             if (fresh()) tools.open(request)
@@ -235,7 +307,7 @@ export function useSolidActions(tools?: SolidTools) {
           },
         })
     }
-    if (tools.viewport && !tools.multi)
+    if (tools.viewport && !tools.multi && !editableTopology)
       actions.push(
         ...modelActions(label, controller, faces, tools.viewport, tools.open),
       )

@@ -73,7 +73,7 @@ pub(super) fn modify(a: &mut [V], labels: &[usize], tool: &[V], op: u32) -> Opti
         36 => dissolve_seams(&s, labels, &edges, &BTreeSet::new()),
         38 if amount > 0. && ids.len() >= 2 => merge(&s, labels, &ids, amount),
         39 if (1.0..=8.0).contains(&amount) && amount.fract() == 0. => {
-            subdivide(&s, labels, &edges, amount as usize)
+            subdivide(s, labels, &edges, amount as usize)
         }
         40 | 41 if amount != 0. && amount.abs() < 1. => {
             slide(&s, labels, &vertices, &edges, amount, a)
@@ -85,28 +85,31 @@ pub(super) fn modify(a: &mut [V], labels: &[usize], tool: &[V], op: u32) -> Opti
 // Both half-edges share the same cuts, even at f32 rounding boundaries.
 // Split the child containing each original side, so a triangle can have
 // two or three selected sides without introducing a centre vertex.
-fn subdivide(s: &Surface, labels: &[usize], edges: &[Edge], cuts: usize) -> Option<Mesh> {
-    let mut points = s.points.clone();
-    let mut spans = BTreeMap::new();
+fn subdivide(mut s: Surface, labels: &[usize], edges: &[Edge], cuts: usize) -> Option<Mesh> {
+    use crate::editable::VertexId;
     let mut total = labels.len();
+    let mut requests = Vec::with_capacity(edges.len());
     for &(x, y) in edges {
         let (a, b) = edge(x, y);
-        total += cuts * (side(s, a, b).is_some() as usize + side(s, b, a).is_some() as usize);
+        total += cuts * (side(&s, a, b).is_some() as usize + side(&s, b, a).is_some() as usize);
         if total > MAX_TRIANGLES {
             return None;
         }
-        let mut span = vec![a];
-        for k in 1..=cuts {
-            span.push(points.len());
-            points.push(
-                point(points[a])
-                    .lerp(point(points[b]), k as f64 / (cuts + 1) as f64)
-                    .to_array(),
-            );
-        }
-        span.push(b);
-        spans.insert((a, b), span);
+        requests.push((VertexId(a), VertexId(b)));
     }
+    let result = s.mesh.subdivide_edges(&requests, cuts).ok()?;
+    let points: Vec<_> = s.mesh.vertices().values().map(|v| v.position).collect();
+    let spans: BTreeMap<_, _> = requests
+        .into_iter()
+        .zip(result)
+        .map(|((a, b), span)| {
+            (
+                (a.0, b.0),
+                span.into_iter().map(|v| v.0).collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    // Reproduce historical child triangle order for saved patch references.
     let mut out = Vec::with_capacity(3 * total);
     let mut groups = Vec::with_capacity(total);
     let mut children = Vec::new();
