@@ -1,30 +1,25 @@
 //! Native patterns retain the Studio convention of disjoint copies, arbitrary
-//! angular steps and local pivots. Sculta owns all polygon transformations.
+//! angular steps and local pivots.
+use crate::mesh::{rotation, PolyMesh, Vec3};
 use modeling_core::topology::MAX_TRIANGLES;
-use sculta_core::{
-    math::Vec3,
-    ops::{array_linear_bounded, mirror_mesh},
-    PolyMesh,
-};
-
 const AXES: [Vec3; 3] = [Vec3::X, Vec3::Z, Vec3::new(0., -1., 0.)];
 
 fn span(vertices: &[Vec3], axis: Vec3) -> (f64, f64) {
     vertices
         .iter()
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
-            let d = Vec3::from_array(p.to_f32_array().map(f64::from)).dot(axis);
+            let d = Vec3::from_array(p.as_vec3().to_array().map(f64::from)).dot(axis);
             (lo.min(d), hi.max(d))
         })
 }
 
 // Equal steps are rigid transforms. Testing (0,j-i) covers every (i,j).
 fn check_gap(a: &[Vec3], b: &[Vec3], pivot: Vec3, angles: Vec3) -> Result<(), String> {
-    let rotate = |p: Vec3| p.rotate_euler_xyz_deg(angles.x, angles.y, angles.z);
+    let rotate = |p: Vec3| rotation(angles) * p;
     let separated = AXES
         .into_iter()
         .chain(AXES.map(rotate))
-        .chain([(pivot - rotate(pivot)).normalized()])
+        .chain([(pivot - rotate(pivot)).normalize_or_zero()])
         .any(|axis| {
             let (amin, amax) = span(a, axis);
             let (bmin, bmax) = span(b, axis);
@@ -57,7 +52,7 @@ pub(super) fn apply(base: &PolyMesh, op: u32, tool: &[[f64; 3]]) -> Result<PolyM
         return Err("Pattern exceeds triangle limit".into());
     }
     // Orient the complete pattern frame, including the radial pivot. Work
-    // in that frame so Sculta's mirror, rotations and gap tests share axes.
+    // in that frame so mirroring, rotations and gap tests share axes.
     // Old tools with zero tilt take exactly the original path.
     let a = AXES[(axis + 1) % 3] * first;
     let b = AXES[(axis + 2) % 3] * second;
@@ -73,7 +68,8 @@ pub(super) fn apply(base: &PolyMesh, op: u32, tool: &[[f64; 3]]) -> Result<PolyM
     let direction = AXES[axis];
     let mut result = match op {
         11 if count <= 2 => {
-            let mut mirrored = mirror_mesh(base, ['x', 'z', 'y'][axis], false, 0)?;
+            let mut mirrored = base.clone();
+            mirrored.scale(Vec3::ONE - direction.abs() * 2.);
             mirrored.translate(direction * (2. * value));
             if count == 1 {
                 mirrored
@@ -85,8 +81,12 @@ pub(super) fn apply(base: &PolyMesh, op: u32, tool: &[[f64; 3]]) -> Result<PolyM
             }
         }
         12 if count >= 2 && value.abs() >= 0.001 => {
-            let result =
-                array_linear_bounded(base, count, direction * value, false, MAX_TRIANGLES, 0)?;
+            let mut result = base.clone();
+            for i in 1..count {
+                let mut copy = base.clone();
+                copy.translate(direction * (value * i as f64));
+                result.append_mesh(&copy);
+            }
             for copy in result.verts.chunks_exact(base.verts.len()).skip(1) {
                 check_gap(&base.verts, copy, Vec3::ZERO, Vec3::ZERO)?;
             }
@@ -121,7 +121,7 @@ pub(super) fn apply(base: &PolyMesh, op: u32, tool: &[[f64; 3]]) -> Result<PolyM
     // solid-v1 construction paths and saved welded anchors use f32 after
     // each native pattern. Keep the polygons and their attributes in place.
     for v in &mut result.verts {
-        *v = Vec3::from_array(v.to_f32_array().map(|x| f64::from(x + 0.)));
+        *v = Vec3::from_array(v.as_vec3().to_array().map(|x| f64::from(x + 0.)));
     }
     result.placement_count = base.placement_count.max(1).saturating_mul(count);
     Ok(result)
@@ -130,29 +130,29 @@ pub(super) fn apply(base: &PolyMesh, op: u32, tool: &[[f64; 3]]) -> Result<PolyM
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mesh::make_box;
     use crate::poly;
-    use sculta_core::primitives::make_box;
     #[test]
     fn tilted_frames_rotate_direction_normal_and_radial_pivot() {
         let base = make_box(1., 1., 1., 0);
         let n = base.verts.len();
         let run = |op, tool: [[f64; 3]; 2]| apply(&base, op, &tool);
         // Studio X tilted 30° around Y and 45° around Z.
-        let a = AXES[0]
-            .rotate_euler_xyz_deg(0., 0., 30.)
-            .rotate_euler_xyz_deg(0., -45., 0.);
+        let a = rotation(Vec3::Y * -45.) * rotation(Vec3::Z * 30.) * AXES[0];
         let linear = run(12, [[0., 2., 3.], [0., 30., 45.]]).unwrap();
         let mirror = run(11, [[0., 2., 3.], [0., 30., 45.]]).unwrap();
         for (i, &v) in base.verts.iter().enumerate() {
-            assert!((linear.verts[n + i] - v - a * 3.).len_sq() < 1e-12);
-            assert!((mirror.verts[n + i] - v - a * (2. * (3. - v.dot(a)))).len_sq() < 1e-12);
+            assert!((linear.verts[n + i] - v - a * 3.).length_squared() < 1e-12);
+            assert!(
+                (mirror.verts[n + i] - v - a * (2. * (3. - v.dot(a)))).length_squared() < 1e-12
+            );
         }
         // Rotating Y around Studio Z by +90 gives -X and pivots about +Y.
         let radial = run(13, [[1., 2., 3.], [90., 90., 0.]]).unwrap();
         let pivot = AXES[1] * 3.;
         for (i, &v) in base.verts.iter().enumerate() {
-            let expected = (v - pivot).rotate_euler_xyz_deg(-90., 0., 0.) + pivot;
-            assert!((radial.verts[n + i] - expected).len_sq() < 1e-12);
+            let expected = rotation(Vec3::X * -90.) * (v - pivot) + pivot;
+            assert!((radial.verts[n + i] - expected).length_squared() < 1e-12);
         }
         assert!(run(12, [[0., 2., 1.1], [0., 45., 0.]]).is_err());
         assert!(run(11, [[0., 1., 1.], [0., f64::NAN, 0.]]).is_err());

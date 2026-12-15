@@ -4,8 +4,8 @@ mod faces;
 mod indexed;
 use super::references::{self, Origins};
 use super::{lineage, poly, recipe, Mesh, OUTPUT, STREAM};
+use crate::mesh::{PolyMesh, Vec3};
 use modeling_core::topology::{self, PATCH};
-use sculta_core::{math::Vec3, PolyMesh};
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
@@ -249,9 +249,9 @@ impl Frame {
             return Err("Invalid constraint".into());
         }
         let axis = axis as usize;
-        let b = self.model.aabb();
-        let lo = [b.min.x, b.min.z, -b.max.y][axis];
-        let hi = [b.max.x, b.max.z, -b.min.y][axis];
+        let (min_pt, max_pt) = self.model.bounds();
+        let lo = [min_pt.x, min_pt.z, -max_pt.y][axis];
+        let hi = [max_pt.x, max_pt.z, -min_pt.y][axis];
         let (a, b) = (min[axis], max[axis]);
         if a > b {
             return Err("Invalid bounds".into());
@@ -292,13 +292,6 @@ impl Frame {
         // Skip potentially large opaque resources. Charge for both the
         // indexed view and the owned polygons, including spilled corner data.
         let m = &self.model;
-        if m.render_meta.is_some()
-            || m.materials
-                .iter()
-                .any(|x| x.base_color_tex.is_some() || x.emissive_tex.is_some())
-        {
-            return usize::MAX;
-        }
         let view = &self.view;
         1024 + self.origins.cost()
             + self.caps.capacity() * 4

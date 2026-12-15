@@ -19,3 +19,12 @@ The covered source is available at
 https://static.crates.io/crates/golf_boolmesh/golf_boolmesh-0.3.0.crate .
 Its dependency glam 0.32.1 is used under MIT, see LICENSE.modeling-glam.
 Redistribute the notices and covered-source access with the WASM.
+
+The modeling kernel uses glam 0.32.1 directly as well. Its JSON support
+includes serde_json 1.0.157, serde_core 1.0.230, itoa 1.0.19, memchr 2.8.4
+and zmij 1.0.23 under MIT.
+
+Cargo.lock additionally records serde 1.0.230, serde_derive 1.0.230,
+proc-macro2 1.0.107, quote 1.0.47, syn 3.0.10 and unicode-ident 1.0.27.
+These are outside the current wasm32 dependency tree. See
+LICENSE.modeling-json for the MIT texts and Unicode License v3.

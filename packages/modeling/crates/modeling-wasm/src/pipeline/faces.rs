@@ -1,12 +1,12 @@
 //! Resolve saved face selections directly on the current frame. Never select
 //! a subset of a patch, or guess between coincident or equally tagged faces.
 use super::{recipe, Frame};
-use crate::{lineage, poly};
-use modeling_core::topology::{self, PATCH};
-use sculta_core::{
+use crate::poly;
+use crate::{
+    mesh::{FaceSelector, Material, PolyMesh, Vec3},
     ops::{extrude_faces, inset_faces},
-    FaceSelector, Material, PolyMesh,
 };
+use modeling_core::topology::{self, PATCH};
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Frame {
@@ -87,15 +87,11 @@ impl Frame {
         let rgba = [color[0] as f32, color[1] as f32, color[2] as f32, 1.];
         let mat = if material == 1. {
             if model.materials.is_empty() {
-                model.add_material(Material {
-                    color: [1., 1., 1., 1.],
-                    ..Default::default()
-                });
+                model.add_material(Material::default());
             }
             Some(model.add_material(Material {
                 name: "Surface".into(),
                 color: rgba,
-                ..Default::default()
             }))
         } else {
             None
@@ -148,9 +144,9 @@ impl Frame {
                 let original = *index;
                 *index = *vertices.entry(original).or_insert_with(|| {
                     let new = model.verts.len();
-                    model.verts.push(
-                        self.model.verts[original] + sculta_core::math::Vec3::new(dx, -dz, dy),
-                    );
+                    model
+                        .verts
+                        .push(self.model.verts[original] + Vec3::new(dx, -dz, dy));
                     new
                 });
             }
@@ -204,19 +200,11 @@ impl Frame {
         let (flat, caps) = if polygons.len() == 1 {
             let mut source = self.model.clone();
             let id = mark(&mut source, &self.roles, &selected)?;
-            let mut model = inset_faces(&source, &FaceSelector::Op(id), inset, 0., id)?;
-            // Re-project authored UVs and vertex colors onto split faces.
-            // Sculta emits the rim quads followed by the inner polygon.
+            let model = inset_faces(&source, &FaceSelector::Op(id), inset, 0., id)?;
+            // The inset emits the rim quads followed by the inner polygon.
             let edges = source.faces[first].verts.len();
             if model.faces.len() != source.faces.len() + edges {
                 return Err("Invalid inset".into());
-            }
-            if source.faces[first].colors.len() + source.faces[first].uvs.len() > 0 {
-                lineage::inherit(&self.model, &mut model);
-                for face in &mut model.faces[first..first + edges] {
-                    face.add_tag("rim");
-                }
-                model.faces[first + edges].add_tag("inner");
             }
             let mut roles = self.roles.clone();
             roles.splice(first..first, std::iter::repeat_n(u32::MAX, edges));
@@ -303,7 +291,7 @@ pub(super) fn renumber(roles: &[u32]) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sculta_core::primitives::make_box;
+    use crate::mesh::make_box;
 
     #[test]
     fn duplicate_keeps_the_source_and_returns_only_the_copy() {

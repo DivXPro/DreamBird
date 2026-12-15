@@ -60,7 +60,7 @@ fn evaluate(bytes: &[u8]) -> Result<Frame, String> {
             face.add_tag(name);
         }
         for &vi in &face.verts {
-            let [x, y, z] = model.verts[vi].to_f32_array();
+            let [x, y, z] = model.verts[vi].as_vec3().to_array();
             let &(uv, rgb) = corners
                 .get(&(role, key([x, z, -y])))
                 .ok_or("Missing corner")?;

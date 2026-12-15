@@ -40,8 +40,8 @@ export type DrawDraft = {
   knots: number[]
 }
 
-// Keep all interactive coordinates in the object's Y-up frame. Sculta's
-// operation fields are Z-up while native path generators already use Y-up.
+// Keep all interactive coordinates in the object's Y-up frame. Recipe
+// fields are Z-up while native path generators already use Y-up.
 function section(points: number[][], y = 0): Section {
   return {y, points: points.map(([x, v]) => new Vector3(x, y, -v))}
 }

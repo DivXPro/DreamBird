@@ -1,14 +1,14 @@
-//! Studio uses Y-up render packets. Sculta uses Z-up welded polygons.
+//! Workbench uses Y-up render packets and Z-up welded polygons.
 //! The two frames differ by a proper rotation, so winding never changes.
+use crate::mesh::{edge_key, MeshInvariants, PolyMesh, Vec3};
 use modeling_core::topology::PATCH;
 use modeling_core::{
     solid::{Mesh, LIMIT},
     topology::MAX_TRIANGLES,
 };
-use sculta_core::{math::Vec3, mesh::edge_key, FaceSelector, MeshInvariants, PolyMesh};
 use std::collections::BTreeMap;
 
-// Sculta may tessellate a clipped face. Keep its polygons intact but hide
+// Booleans may tessellate a clipped face. Keep its polygons intact but hide
 // their interior diagonals from picking, including the annulus of a hole.
 pub(super) fn patches(model: &PolyMesh, group: impl Fn(usize) -> u32, tolerance: f64) -> Vec<u32> {
     let mut neighbours = vec![Vec::new(); model.faces.len()];
@@ -60,7 +60,7 @@ fn edges([a, b, c]: [usize; 3]) -> [(usize, usize); 3] {
     [(a, b), (b, c), (c, a)]
 }
 
-// Sculta Face has one ring. If a connected patch has holes, branches or
+// Each face has one ring. If a connected patch has holes, branches or
 // several loops, keep its triangles rather than capping any openings.
 fn ring(boundary: &[(usize, usize)]) -> Option<Vec<usize>> {
     if !(3..=LIMIT).contains(&boundary.len()) {
@@ -111,7 +111,7 @@ pub(super) fn indexed_input(
         }
         let [a, b, c] = tri.map(|v| mesh.verts[v]);
         let n = (b - a).cross(c - a);
-        if n.len_sq() < 1e-24 {
+        if n.length_squared() < 1e-24 {
             return Err("Degenerate Studio triangle".into());
         }
         for edge in edges(tri) {
@@ -120,7 +120,7 @@ pub(super) fn indexed_input(
             }
         }
         triangles.push(tri);
-        normals.push(n.normalized());
+        normals.push(n.normalize_or_zero());
     }
 
     // Bound the angular error against the seed, never the last triangle.
@@ -178,25 +178,12 @@ pub(super) fn indexed_input(
         }
     }
     mesh.compact_unused_verts();
-    // Match Sculta's geometric selectors, and keep tags stable after deformation.
-    for (selector, name) in [
-        (FaceSelector::Top, "top"),
-        (FaceSelector::Bottom, "bottom"),
-        (FaceSelector::Front, "front"),
-        (FaceSelector::Back, "back"),
-        (FaceSelector::Left, "left"),
-        (FaceSelector::Right, "right"),
-        (FaceSelector::Sides, "side"),
-    ] {
-        for fi in selector.select(&mesh) {
-            mesh.faces[fi].add_tag(name);
-        }
-    }
+    mesh.tag_directions();
     Ok((mesh, roles))
 }
 
-// Both Material.color and Face.colors are display sRGB in Sculta.
-// Three's vertex colors are linear, as in Sculta's glTF exporter.
+// Both Material.color and Face.colors are display sRGB.
+// Three's vertex colors are linear.
 fn linear(c: f32) -> f32 {
     let c = c.clamp(0., 1.);
     if c <= 0.04045 {
@@ -230,35 +217,24 @@ pub(super) fn project_mesh(
     surface: bool,
 ) -> Result<(Mesh, Vec<[f32; 3]>), String> {
     debug_assert_eq!(mesh.faces.len(), roles.len());
-    if !(1..=MAX_TRIANGLES).contains(&mesh.faces.len()) || mesh.verts.len() > MAX_TRIANGLES * 3 {
-        return Err("Invalid Sculta mesh size".into());
-    }
-    let mut count = 0;
-    for f in &mesh.faces {
-        let n = f.verts.len();
-        if !(3..=LIMIT).contains(&n) || f.verts.iter().any(|&v| v >= mesh.verts.len()) {
-            return Err("Invalid Sculta polygon".into());
-        }
-        count += n - 2;
-        if count > MAX_TRIANGLES {
-            return Err("Sculta triangle limit exceeded".into());
-        }
-    }
+    let count = crate::ops::triangle_count(mesh)?;
     // Validate the triangles at packet precision. A valid f64 edge may
     // collapse when its endpoints land on the same f32 GPU coordinate.
-    let mut rendered = PolyMesh::new();
+    let mut rendered = Vec::with_capacity(mesh.verts.len());
+    let mut soup = Vec::with_capacity(3 * count);
+    let mut volume6 = 0.;
+    let origin = mesh.verts[0];
     let mut rounded = BTreeMap::new();
     let mut vertex = Vec::with_capacity(mesh.verts.len());
     for &v in &mesh.verts {
         if !in_bounds(v) {
-            return Err("Invalid Sculta vertex".into());
+            return Err("Invalid vertex".into());
         }
-        let p = v.to_f32_array().map(|x| x + 0.);
-        vertex.push(
-            *rounded
-                .entry(p.map(f32::to_bits))
-                .or_insert_with(|| rendered.add_vert(Vec3::from_array(p.map(f64::from)))),
-        );
+        let p = v.as_vec3().to_array().map(|x| x + 0.);
+        vertex.push(*rounded.entry(p.map(f32::to_bits)).or_insert_with(|| {
+            rendered.push(Vec3::from_array(p.map(f64::from)));
+            rendered.len() - 1
+        }));
     }
     let mut result = Mesh::default();
     let mut colors = Vec::new();
@@ -274,7 +250,7 @@ pub(super) fn project_mesh(
             } else {
                 Vec3::Y
             })
-            .normalized();
+            .normalize_or_zero();
         let bitangent = normal.cross(tangent);
         let material = mesh
             .materials
@@ -294,13 +270,13 @@ pub(super) fn project_mesh(
             };
             let shading = normals[offsets[fi] + i];
             if !shading.is_finite()
-                || shading.len_sq() < 1e-18
+                || shading.length_squared() < 1e-18
                 || ![uv[0], uv[1], r, g, b].iter().all(|x| x.is_finite())
             {
-                return Err("Invalid Sculta corner attributes".into());
+                return Err("Invalid corner attributes".into());
             }
             result.positions.push(studio(p));
-            result.normals.push(studio(shading.normalized()));
+            result.normals.push(studio(shading.normalize_or_zero()));
             result.uv.push(uv);
             colors.push([r, g, b].map(linear));
             let j = (i + 1) % n;
@@ -316,34 +292,31 @@ pub(super) fn project_mesh(
         }
         let tris = mesh.triangulate_face_corners(fi);
         if tris.len() != n - 2 {
-            return Err("Sculta polygon could not be triangulated".into());
+            return Err("Polygon could not be triangulated".into());
         }
         for t in tris {
             let ids = t.map(|i| vertex[face.verts[i]]);
-            let [a, b, c] = ids.map(|i| rendered.verts[i]);
+            let [a, b, c] = ids.map(|i| rendered[i]);
             if (b - a).cross(c - a).dot(normal) <= 0. {
-                return Err("Collapsed or reversed Sculta triangle".into());
+                return Err("Collapsed or reversed triangle".into());
             }
-            rendered.add_face(ids.to_vec(), 0, None);
+            volume6 += (a - origin).dot((b - a).cross(c - a));
+            soup.extend([a, b, c].map(|p| p.to_array()));
             result.indices.push(t.map(|i| first + i as u32));
             result.faces.push(roles[fi]);
         }
     }
+    // The same half-edge check used by the editor also rejects two
+    // otherwise closed shells that meet at just one welded vertex.
+    if !modeling_core::topology::valid_surface(&mut soup) {
+        return Err("Invalid modeling surface".into());
+    }
     if surface && !seen.is_empty() {
-        let mut soup = result
-            .indices
-            .iter()
-            .flatten()
-            .map(|&v| result.positions[v as usize].map(f64::from))
-            .collect::<Vec<_>>();
-        if !modeling_core::topology::valid_surface(&mut soup) {
-            return Err("Invalid editing surface".into());
-        }
         result
             .edges
             .extend(seen.into_values().map(|(_, pair)| pair));
-    } else {
-        validate_closed(&rendered)?;
+    } else if !seen.is_empty() || volume6 <= 0. {
+        return Err("Expected a closed, oriented solid".into());
     }
     Ok((result, colors))
 }
@@ -355,7 +328,7 @@ pub(super) fn validate_closed(mesh: &PolyMesh) -> Result<(), String> {
         || inv.degenerate_faces != 0
         || inv.signed_volume <= 0.
     {
-        return Err("Sculta output must be a closed, oriented solid".into());
+        return Err("Modeling output must be a closed, oriented solid".into());
     }
     Ok(())
 }
@@ -363,8 +336,13 @@ pub(super) fn validate_closed(mesh: &PolyMesh) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mesh::FaceSelector;
+    use crate::{
+        mesh::{make_box, Material},
+        modifiers::unwrap,
+        ops::extrude_faces,
+    };
     use modeling_core::{extrude_rectangle, solid::wall};
-    use sculta_core::{ops::extrude_faces, primitives::make_box, uv::unwrap_lscm, Material};
 
     fn import(mesh: &Mesh) -> PolyMesh {
         let soup: Vec<_> = mesh
@@ -383,8 +361,8 @@ mod tests {
         assert_eq!((mesh.verts.len(), mesh.faces.len()), (8, 6));
         assert!(mesh.faces.iter().all(|f| f.verts.len() == 4));
         assert_eq!(MeshInvariants::compute(&mesh).size, [2., 4., 3.]);
-        let top = FaceSelector::Top.select(&mesh)[0];
-        let front = FaceSelector::Front.select(&mesh)[0];
+        let top = mesh.select("top")[0];
+        let front = mesh.select("front")[0];
         assert!(mesh.faces[top].has_tag("top"));
         assert!(mesh.faces[front].has_tag("front"));
         assert_eq!(mesh.face_centroid(top).z, 3.);
@@ -397,7 +375,7 @@ mod tests {
         assert_eq!(pkt.normals[4 * front], [0., 0., 1.]);
         assert_eq!(pkt.faces[2 * top], PATCH + top as u32);
         assert_eq!(import(&pkt).signed_volume(), 24.);
-        let taller = extrude_faces(&mesh, &FaceSelector::Top, 1., None, 1).unwrap();
+        let taller = extrude_faces(&mesh, &FaceSelector::Indices(vec![top]), 1., None, 1).unwrap();
         let (pkt, _) = output(&taller).unwrap();
         assert_eq!(import(&pkt).signed_volume(), 32.);
     }
@@ -414,7 +392,7 @@ mod tests {
         let door = wall([4., 3., 1.], &[[1., 2., 0., 0.]]).unwrap();
         let mesh = import(&door);
         // The door also has a downward-facing lintel above the floor.
-        assert_eq!(FaceSelector::MinZ.select(&mesh).len(), 2);
+        assert_eq!(mesh.select("min_z").len(), 2);
         output(&mesh).unwrap();
     }
 
@@ -427,7 +405,7 @@ mod tests {
             ..Default::default()
         });
         mesh.faces[0].colors = vec![[0., 0., 1., 1.]; 4];
-        unwrap_lscm(&mut mesh, 45., 0.01).unwrap();
+        unwrap(&mut mesh, 45., 0.01).unwrap();
         let (pkt, colors) = output(&mesh).unwrap();
         assert_eq!(colors.len(), pkt.positions.len());
         assert_eq!(colors[0], [0., 0., 1.]);
@@ -464,5 +442,14 @@ mod tests {
             .faces
             .resize(MAX_TRIANGLES, too_many.faces[0].clone());
         assert!(output(&too_many).is_err());
+    }
+
+    #[test]
+    fn rejects_disconnected_fans_at_one_welded_corner() {
+        let mut pair = make_box(1., 1., 1., 0);
+        let mut other = pair.clone();
+        other.translate(Vec3::ONE);
+        pair.append_mesh(&other);
+        assert!(output(&pair).is_err());
     }
 }

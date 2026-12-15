@@ -107,7 +107,7 @@ export function deformHandles(
   const depth = Math.abs(size.dot(side))
   const amount = params.amount as number
 
-  // Sample the bounding box rails using Sculta's centered twist and bend.
+  // Sample the bounding box rails using the kernel's centered twist and bend.
   // t is the signed fractional distance along the longitudinal axis.
   function sample(t: number, offset: number, lateral: number, value = amount) {
     const angle = (value * Math.PI) / 180

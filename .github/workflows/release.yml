@@ -51,6 +51,9 @@ jobs:
           pnpm cli build
           pnpm --filter @dreamerbird/workbench-bridge run build:ts
 
+      - name: Verify the bundled modeling kernel
+        run: node scripts/check-modeling-abi.mjs
+
       - name: Typecheck
         run: pnpm typecheck
 

@@ -59,6 +59,7 @@
     "LICENSE.scene-apache",
     "LICENSE.modeling-mpl",
     "LICENSE.modeling-glam",
+    "LICENSE.modeling-json",
     "NOTICE.scene.md"
   ],
   "scripts": {

@@ -31,6 +31,9 @@ jobs:
       - run: pnpm run build:ts
       - run: pnpm exec tsc -p packages/modeling/tsconfig.json
       - run: pnpm --filter @dreamerbird/workbench build:scene
+      - name: Test the Rust modeling workspace
+        working-directory: packages/modeling
+        run: cargo test --workspace --locked
       - run: node scripts/check-modeling-abi.mjs
       - run: node --test examples/playground/devEnv/check-modeling.test.mjs
       - run:

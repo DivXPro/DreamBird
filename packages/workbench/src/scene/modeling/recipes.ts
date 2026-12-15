@@ -1,4 +1,4 @@
-// Values are Sculta expressions, so profiles and vectors remain editable.
+// Values are recipe expressions, so profiles and vectors remain editable.
 export type Recipe = {
   group: string
   name: string

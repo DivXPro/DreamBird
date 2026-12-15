@@ -107,6 +107,7 @@ try {
     'LICENSE.fullbody-pose-maker',
     'LICENSE.modeling-mpl',
     'LICENSE.modeling-glam',
+    'LICENSE.modeling-json',
     'LICENSE.scene-apache',
     'NOTICE.scene.md',
   ]) {

@@ -40,7 +40,24 @@ assert(
   ),
   'Packaged WASM differs from the Workbench source asset',
 )
-const {instance} = await WebAssembly.instantiate(bytes)
+// Older assets also identify as ABI 20. Guard the replacement separately
+// so an old bundle cannot pass solely by matching the wire protocol.
+assert.doesNotMatch(
+  read('packages/modeling/Cargo.lock'),
+  /^name = "sculta-(?:core|lang)"$/m,
+  'Legacy modeling dependency in Cargo.lock',
+)
+assert.doesNotMatch(
+  bytes.toString('latin1'),
+  /sculta[-_](?:core|lang)/i,
+  'Legacy modeling runtime in the packaged asset',
+)
+const {instance, module: kernel} = await WebAssembly.instantiate(bytes)
+assert.deepEqual(
+  WebAssembly.Module.imports(kernel),
+  [],
+  'Unexpected host import',
+)
 assert.equal(rust, source, 'Rust ABI differs from TypeScript source')
 assert.equal(built, source, 'Built protocol differs from TypeScript source')
 assert.equal(

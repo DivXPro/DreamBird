@@ -270,8 +270,13 @@ test('Playground keeps a continuous modeling session editable after reload', asy
   await page.reload()
   await expectScene(project(page)).toBeVisible()
   await expectScene(page.locator('.cs-first-screen')).toHaveCount(0)
-  await page.mouse.click(720, 500)
-  await expectScene(page.locator('[data-modifier=op3]')).toBeVisible()
+  // The scene can be visible before the worker restores the pickable mesh.
+  await expect(async () => {
+    await page.mouse.click(720, 500)
+    await expect(page.locator('[data-modifier=op3]')).toBeVisible({
+      timeout: 2000,
+    })
+  }).toPass({timeout: 60_000})
   await page.keyboard.press('Tab')
   await page.keyboard.press('a')
   await expect(page.locator('.cs-selection-count')).toHaveText('11')

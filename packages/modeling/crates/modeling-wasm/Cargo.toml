@@ -10,6 +10,6 @@ crate-type = ["cdylib"]
 
 [dependencies]
 modeling-core = { path = "../modeling-core" }
-sculta-core = { path = "../../vendor/sculta/crates/sculta-core" }
-sculta-lang = { path = "../../vendor/sculta/crates/sculta-lang" }
+glam = "=0.32.1"
+golf_boolmesh = "=0.3.0"
 serde_json = "1"

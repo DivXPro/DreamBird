@@ -1,9 +1,7 @@
 // Each stage has its own bounded scene and variables. Keep lineage, UVs,
 // analytic surfaces and materials between adjacent stages of one evaluation.
 use super::{pipeline, poly};
-use sculta_core::{export, features, import, render, spatial, MeshInvariants, PolyMesh, Scene};
-use sculta_lang::{eval_script, Dialect};
-use serde_json::json;
+use crate::{formats, mesh::PolyMesh, reports, script};
 use std::cell::RefCell;
 
 const LIMIT: usize = modeling_core::topology::MAX_TRIANGLES;
@@ -41,34 +39,13 @@ pub(super) fn names() -> Option<Vec<String>> {
 pub(super) fn response(bytes: Vec<u8>) {
     RESPONSE.with(|b| *b.borrow_mut() = bytes)
 }
-fn scene() -> Scene {
-    let mut s = Scene::new();
-    s.allow_fs_import = false;
-    s.max_faces_per_part = LIMIT;
-    s.max_statements = 64;
-    s
-}
 fn run(base: PolyMesh, code: &str) -> Result<PolyMesh, String> {
     if code.is_empty() || code.len() > 32768 || code.contains('\0') {
         return Err("Invalid recipe length".into());
     }
-    let mut s = scene();
-    // An open input can be solidified, but a stage may only return a solid.
-    s.set_part("base", base).map_err(|e| e.to_string())?;
-    s.strict_manifold = true;
-    eval_script(&mut s, Dialect::Pipe, code)?;
-    if s.unit != Default::default() {
-        return Err("Studio recipes use metres".into());
-    }
-    let result = s.get_part("result").map_err(|e| e.to_string())?;
-    if !s
-        .get_invariants("result")
-        .map_err(|e| e.to_string())?
-        .is_valid_solid()
-    {
-        return Err("Expected a closed solid named result".into());
-    }
-    Ok((**result).clone())
+    let result = script::run(base, code)?;
+    poly::validate_closed(&result)?;
+    Ok(result)
 }
 pub(super) fn evaluate(base: &PolyMesh, asset: usize, format: usize) -> Result<PolyMesh, String> {
     REQUEST.with(|r| {
@@ -78,7 +55,7 @@ pub(super) fn evaluate(base: &PolyMesh, asset: usize, format: usize) -> Result<P
         let base = if asset == 0 {
             base.clone()
         } else {
-            import::import_mesh_bytes(
+            formats::import(
                 bytes,
                 ["glb", "obj", "stl"].get(format).ok_or("Invalid format")?,
             )?
@@ -88,37 +65,27 @@ pub(super) fn evaluate(base: &PolyMesh, asset: usize, format: usize) -> Result<P
 }
 
 // Output never accepts a path or URL. Reports use metres in the local
-// Sculta frame (x, -z, y). Peer vertices are already in the same frame.
+// Z-up frame (x, -z, y). Peer vertices are already in the same frame.
 fn artifact(m: &PolyMesh, kind: usize, height: f64, other: &[[f64; 3]]) -> Result<Vec<u8>, String> {
     match kind {
         0 => {
             if !height.is_finite() {
                 return Err("Invalid section height".into());
             }
-            let mut scene = scene();
-            scene
-                .set_part("result", m.clone())
-                .map_err(|e| e.to_string())?;
-            let mut report = json!({
-                "metrics":MeshInvariants::compute(m),
-                "features":features::extract_features(m),
-                "section":spatial::section_z(m,height),
-            });
-            if !other.is_empty() {
+            let peer = if other.is_empty() {
+                None
+            } else {
                 if !other.len().is_multiple_of(3) || other.len() > LIMIT * 3 {
                     return Err("Invalid peer".into());
                 }
-                let peer = poly::input(other, &(0..other.len() / 3).collect::<Vec<_>>())?;
-                report["clearance"] = json!(spatial::clearance(m, &peer));
-                report["contact"] = json!(spatial::classify_contact(m, &peer, 0.02, None).0);
-                scene.set_part("peer", peer).map_err(|e| e.to_string())?;
-            }
-            report["lint"] = json!(scene.lint(Default::default()));
-            serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())
+                Some(poly::input(
+                    other,
+                    &(0..other.len() / 3).collect::<Vec<_>>(),
+                )?)
+            };
+            reports::report(m, height, peer.as_ref())
         }
-        1 => render::render_blueprint_svg_string(m, "DreamBird Workbench").map(String::into_bytes),
-        2 => render::render_quad_png_bytes(m, 1024),
-        3..=7 => export::export_mesh_bytes(m, ["obj", "stl", "3mf", "step", "glb"][kind - 3]),
+        1..=7 => formats::output(m, kind),
         _ => Err("Invalid output format".into()),
     }
 }

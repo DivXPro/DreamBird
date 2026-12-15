@@ -3,7 +3,7 @@ import type {Packet} from './kernel'
 import {box, validSize, type Dimensions, type Solid} from './document'
 import {validOperation, segmentedPrimitives, type Operation} from './recipes'
 
-/** Sculta primitives exposed by the creation tool. */
+/** Procedural primitives exposed by the creation tool. */
 export const primitiveKinds = [
   'cyl',
   'cone',

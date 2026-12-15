@@ -1,8 +1,8 @@
 //! Construction paths travel with the frame. Track actual welded vertices,
 //! never predict where another operator will put a corner.
 use super::{Mesh, CUTS, INPUT};
+use crate::mesh::Vec3;
 use modeling_core::topology::MAX_TRIANGLES;
-use sculta_core::math::Vec3;
 use std::collections::{BTreeMap, BTreeSet};
 
 type Key = [u32; 3];
@@ -105,7 +105,7 @@ impl Origins {
             .collect()
     }
 
-    // Sculta preserves vertex order within every rigid copy, even when it
+    // The kernel preserves vertex order within every rigid copy, even when it
     // reverses polygon winding. Transform uses the very same deformed source
     // as attribute transfer.
     pub fn duplicate(

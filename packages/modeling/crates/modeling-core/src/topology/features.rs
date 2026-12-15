@@ -7,7 +7,7 @@ pub(super) fn quad(out: &mut Vec<V>, a: Vec3, b: Vec3, c: Vec3, d: Vec3) {
 }
 
 // Studio's connected inset follows the outer boundary and any holes as
-// one region. Return the preserved cap roles so Sculta can extrude them.
+// one region. Return the preserved cap roles for the subsequent extrusion.
 pub fn inset_region(
     view: &Mesh,
     roles: &std::collections::BTreeSet<u32>,

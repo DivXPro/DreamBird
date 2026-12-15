@@ -1,22 +1,33 @@
 # Workbench 几何内核
 
-DreamBird 私有 Rust 工作区，负责参数化长方体、单环轮廓挤出、矩形开口、倒角、拓扑编辑、实体布尔运算、镜像、阵列、扫掠、放样和旋转成型。使用右手系，局部 +Y 向上，+Z 为正面，尺寸范围 0.001 到 10,000 米。对象变换由 Workbench 处理。操作说明见 [Workbench 场景指南](../workbench/SCENE.md#原生建模试用)。
+DreamBird 私有 Rust 工作区，负责参数化长方体、单环轮廓挤出、矩形开口、倒角、拓扑编辑、实体布尔运算、镜像、阵列、扫掠、放样和旋转成型。Workbench 使用右手系，局部 +Y 向上，+Z 为正面，尺寸范围 0.001 到 10,000 米。对象变换由 Workbench 处理。操作说明见 [Workbench 场景指南](../workbench/SCENE.md#原生建模试用)。
 
 ## 编译与验证
 
-`modeling-wasm` 通过 Cargo 本地路径使用 `vendor/sculta` 中的 `sculta-core` 和 `sculta-lang`。这两个 crate 保留独立工作区，构建内核无需克隆外部 Git 仓库。修改内核与它们的接口时，分别测试两个工作区。
+`modeling-core` 处理基础几何和半边拓扑。`modeling-wasm` 的 `mesh` 模块维护焊接顶点、面、角点属性和面来源，`script` 解析 Workbench 的 Pipe 表达式。`primitives`、`ops` 和 `modifiers` 执行建模操作，`reports` 与 `formats` 直接读取同一网格。布尔运算使用 `golf_boolmesh`。构建只需要本工作区和 Cargo.lock 锁定的 crates.io 包。
 
 在仓库根执行以下命令。常规 Workbench 构建直接使用已提交的 WASM，只有修改内核才需要 Rust。当前产物使用 rustc 1.100.1 构建。修改 ABI 时同步更新 Workbench 下的 `scene/modeling/kernel.ts` 和握手版本。
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo test --locked --manifest-path packages/modeling/Cargo.toml
-cargo test --locked --workspace --manifest-path packages/modeling/vendor/sculta/Cargo.toml --target-dir packages/modeling/target/vendor
+cargo test --workspace --locked --manifest-path packages/modeling/Cargo.toml
+cargo clippy --workspace --locked --all-targets --manifest-path packages/modeling/Cargo.toml -- -D warnings
 sh packages/modeling/build.sh
 pnpm exec jest --runInBand packages/workbench/src/scene/modeling
 pnpm --filter @dreamerbird/workbench build:scene
+node scripts/check-modeling-abi.mjs
 pnpm --filter dreambird-playground test:e2e modeling.e2e.ts
 ```
+
+## 脚本兼容范围
+
+`operation` 的预设、Agent 编辑和自定义 `recipe` 都通过本地解释器进入同一个求值管线。可用操作和参数见 [函数签名](crates/modeling-wasm/src/script/parameters.rs)。脚本支持数值表达式、元组、列表、变量、命名参数、管道、检查点和回滚。旧工程中超出此范围的自定义命令会报告步骤错误。保留原脚本文本，按报错定位后再调整。没有外部解释器回退路径。
+
+- 内核的多边形网格以米为单位，Z 向上。输出到 Workbench 和 GLB 时映射为 (x, z, -y)，Y 向上，3MF 标注米制单位，STEP 输出按毫米换算。
+- 脚本最多 64 条语句、128 次调用、32 层表达式嵌套，另按中间数据量限制求值开销。单步脚本不能加载外部文件。GLB 支持内嵌缓冲区和三角形图元，不读取外部 URI、稀疏访问器或压缩网格。
+- 文字使用内置 5×7 字形，支持可打印 ASCII。齿轮为梯形齿，螺纹为三角形牙型。分段数量受三角形预算约束。
+- UV 展开按面法向分区投影。体素重构生成网格单元的边界。减面会在无法继续安全折叠边时提前停止。
+- 壁厚、对称性属于采样估计。接触判断可能受共面和退化几何影响。比较网格时限制实际计算的三角形对数。STEP 输出平面分片和闭合壳，支持独立实体与封闭空腔。
 
 ## 几何与文档
 
@@ -38,7 +49,7 @@ Workbench 将绘制平面的切向量、法向量和副切向量组成右手局�
 `solid-v1` 的修改器分三阶段执行。先合并启用的开口，再求值可选倒角，最后按列表顺序执行最多 32 个 `boolean`、`move`、`split`、`faceDetail`、`edgeBevel`、`bevelEdges`、`loopCut`、`weld`、`bridge`、`mirror`、`linearArray`、`radialArray`、`sweep`、`bezierSweep`、`arcSweep`、`nurbsSweep`、`compositeSweep`、`loft`、`revolve`、`shell`、`fillet`、`rotate`、`scale`、`planeCut`、`constraint`、`operation` 或 `recipe`。停用项保留数据。基础尺寸与修改器沿用同一事务，失败时恢复已提交网格。文档上限沿用 262144 个 UTF-16 码元，包含工具体快照。
 
 - 选择使用当前网格代次的真实棱边和面组。基础角点用长方体角位、轮廓点或开口 ID 加角位标识。镜像和阵列把操作 ID、类型和副本序号追加到引用路径上。放样记录层号、总层数和自定义截面的顶点序号。带引用的移动与拆边会延续这些路径。求值只解析目标操作之前的启用项，删除来源后仍有引用的 ID 不会分配给新操作、开口或草图点。没有完整语义映射时保存精确局部顶点坐标。上游操作使锚点失效时拒绝重算。不要用最近点替换丢失的锚点。
-- 通过目标网格世界矩阵的逆矩阵乘工具网格世界矩阵生成局部快照。负行列式时调换绕序。每个三角形保存九个坐标，独立于原工具体生命周期。布尔工具快照仅保存几何。目标保留 Sculta 输出的面属性，能唯一追溯到原面的角点可插值恢复 UV。布尔结果的连通共面片从面号 65536 起编号。面号只在当前求值结果中有效。
+- 通过目标网格世界矩阵的逆矩阵乘工具网格世界矩阵生成局部快照。负行列式时调换绕序。每个三角形保存九个坐标，独立于原工具体生命周期。布尔工具快照仅保存几何。目标保留可追溯的面属性，能唯一追溯到原面的角点可插值恢复 UV。布尔结果的连通共面片从面号 65536 起编号。面号只在当前求值结果中有效。
 - 布尔修改器可选 `source` 关联同一场景中的原生实体。Workbench 按对象键和创建标识定位工具，校验依赖环，根据相对矩阵和网格代次更新求值输入。自动更新只替换渲染缓存，不改文档或撤销历史。工具缺失时使用初始快照，冻结时把当前快照写入文档并移除关联。
 - 面操作按唯一语义标签或焊接顶点集合定位面组。多面内插与挤出用 `parts` 记录各面顶点数，单面省略此字段。选区须共面且连通。内核只沿选区边界生成内插环和侧壁，沿法线向外挤出。纯内插保留中心面组。单边倒角沿相邻两面等距退让，切面只能裁掉所选棱边的两个端点。长度单位为米，非零值范围为 0.001 到 10000。
 - Rust 在 f32 渲染精度下焊接位置，检查有限坐标、退化面、有向边配对、正总体积和单一顶点邻域。移动拒绝翻转的三角形，边细分同步分割两个相邻面。每个输入和中间网格上限为 16384 个三角形。空集、开边、仅点接触的并集等无有效实体的情况拒绝提交。当前校验不涵盖所有全局自交情况。
@@ -99,14 +110,14 @@ M17 在 Workbench 层协调多对象编辑。每个实体按自己的选区生�
 
 ### M13 统一求值
 
-每一步成功后，Rust 的 `pipeline::Frame` 持有 Sculta `PolyMesh`、Workbench 面号映射和供拾取及半边操作使用的索引网格。Workbench 局部坐标 `(x, y, z)` 对应 Sculta 的 `(x, -z, y)`。基础体和截面生成器创建初始多边形。布尔、镜像、阵列、约束和 Pipe 直接对多边形求值。半边编辑继续调用 `modeling-core`，在 Rust 内将结果按面区恢复为多边形。带孔面区可由多个多边形组成，仍共享一个拾取编号，内部三角化边不参与选边。一个修改器栈只在最终输出时读取一次网格包。颜色存在时在末尾追加 V 组线性 RGB，含头部共 `4 × (3 + 11V + 4T + 2E)` 字节。响应槽返回 JSON 数组 `[tags,origins,caps,remap]`。`tags` 按面号记录标签，`origins` 将每个可追踪点的一处渲染顶点索引映射到构造路径。`caps` 和 `remap` 分别提供顶面编号和顶点索引映射，供编辑后续选使用。
+每一步成功后，Rust 的 `pipeline::Frame` 持有 `mesh::PolyMesh`、Workbench 面号映射和供拾取及半边操作使用的索引网格。Workbench 局部坐标 `(x, y, z)` 对应内核的 `(x, -z, y)`。基础体和截面生成器创建初始多边形。布尔、镜像、阵列、约束和 Pipe 直接对多边形求值。半边编辑继续调用 `modeling-core`，在 Rust 内将结果按面区恢复为多边形。带孔面区可由多个多边形组成，仍共享一个拾取编号，内部三角化边不参与选边。一个修改器栈只在最终输出时读取一次网格包。颜色存在时在末尾追加 V 组线性 RGB，含头部共 `4 × (3 + 11V + 4T + 2E)` 字节。响应槽返回 JSON 数组 `[tags,origins,caps,remap]`。`tags` 按面号记录标签，`origins` 将每个可追踪点的一处渲染顶点索引映射到构造路径。`caps` 和 `remap` 分别提供顶面编号和顶点索引映射，供编辑后续选使用。
 
 `lineage` 按有向边界和切分位置匹配面来源，保留标签、材质、可用的解析曲面、UV 和顶点色。面切分时在可唯一定位的源三角形上插值。变形后不再适用的解析曲面会被清除。新增面或来源有歧义的面采用默认属性。单面 `faceDetail` 和 `shell` 可使用唯一的 `selector`，缺失或多义时拒绝求值。多面仍使用分组锚点。
 
-- op 0–2 将工具快照焊接成闭合多边形网格，与当前模型一起传给 Sculta 的 `boolean_op`。连续使用同一工具时按修改器顺序执行，每一步读取上一步的结果。取回多边形和面属性后，通过相邻面法向划分可拾取的面区。错误或空结果拒绝提交。
-- op 5 调用 Sculta 的 `inset_faces` 处理单多边形内插。带孔面和多面内插沿公共边界处理，避免生成内墙。两种结果都由 `extrude_faces` 挤出。Workbench 组合操作先留平面边框，再沿法线拉出侧壁，对应 Pipe 的内插后挤出。
-- op 6、7、22 共用半边支撑平面与裁剪实现。它们保留选定端点、单边切面和分段圆角的不同约束。op 14–20 共用截面封盖与侧壁生成，保留放样点序、扫掠初始朝向和旋转轴极点。Pipe 中按边选择器倒角、自动对齐放样、带扭转扫掠仍由 Sculta 按脚本参数执行。
-- op 11–13 用 Sculta 的 `mirror_mesh`、`array_linear_bounded` 和多边形刚体变换生成副本。Workbench 环形阵列支持自定义轴心、负角度和不满一圈的角度范围。每个副本有独立面号，同一副本内的带孔面区保留原分组。副本接触或无法确认分离时拒绝提交。每步生成副本后沿用 `solid-v1` 的 f32 顶点精度，确保旧文档的角点引用可以精确匹配。
+- op 0–2 将工具快照焊接成闭合多边形网格，与当前模型一起传给 `boolean::combine`。连续使用同一工具时按修改器顺序执行，每一步读取上一步的结果。取回多边形和面属性后，通过相邻面法向划分可拾取的面区。错误或空结果拒绝提交。
+- op 5 调用 `ops::inset_faces` 处理单多边形内插。带孔面和多面内插沿公共边界处理，避免生成内墙。两种结果都由 `extrude_faces` 挤出。Workbench 组合操作先留平面边框，再沿法线拉出侧壁，对应 Pipe 的内插后挤出。
+- op 6、7、22 共用半边支撑平面与裁剪实现。它们保留选定端点、单边切面和分段圆角的不同约束。op 14–20 共用截面封盖与侧壁生成，保留放样点序、扫掠初始朝向和旋转轴极点。Pipe 中按边选择器倒角、自动对齐放样、带扭转扫掠由内核按脚本参数执行。
+- op 11–13 通过多边形反射、平移和旋转生成副本。Workbench 环形阵列支持自定义轴心、负角度和不满一圈的角度范围。每个副本有独立面号，同一副本内的带孔面区保留原分组。副本接触或无法确认分离时拒绝提交。每步生成副本后沿用 `solid-v1` 的 f32 顶点精度，确保旧文档的角点引用可以精确匹配。
 - op 26 读取 `[axis,mode,gap]`、参照实体在目标局部坐标中的最小点和最大点。模式依次是正向分隔、负向分隔、中心对齐、最小值对齐、最大值对齐。约束平移当前几何，后续步骤读取平移后的模型。约束和关联布尔共用依赖检查、精确输出调度及缺失参照时的快照机制。
 - op 27 同时服务 `operation` 和 `recipe`。预设按名称和类型化参数保存，执行时由同一份模板生成 Pipe 表达式。脚本和可选的内嵌网格通过 `reserve_recipe` 写入，顺序是网格字节、UTF-8 代码。调用 `modify(27,assetBytes,format,0,false)`，格式编号依次对应 GLB、OBJ、STL。每步创建独立的 Pipe 场景，上一步多边形或本步内嵌网格作为 `base`。变量和脚本检查点只在本步有效。每段代码最多 8192 个 UTF-16 码元、64 条语句。禁用文件系统导入。输出须为米制闭合实体 `result`，最多 16384 个三角形。
 
@@ -122,7 +133,7 @@ M17 在 Workbench 层协调多对象编辑。每个实体按自己的选区生�
 
 每个 Worker 的 `bindKernel` 按尺寸、基础形状和已启用的修改器逐步匹配输入，包含已解析的工具三角形、约束边界、原始锚点和构造路径。Rust 通过 `checkpoint` 保存不可变帧，`restore` 校验序号和令牌，`trim_prefix` 从首个变化处截断。结构化预设和脚本都可以出现在缓存前缀中。最后一步总是重新计算，返回的 ArrayBuffer 可转移至主线程。
 
-默认预算为 8 MiB，按多边形、角点属性、索引网格、引用表和缓存键等估算，跳过带有大型不透明资源的帧。传入第二个参数 `0` 可关闭缓存。缓存不写入场景或撤销历史。
+默认预算为 8 MiB，按多边形、角点属性、索引网格、引用表和缓存键等估算。传入第二个参数 `0` 可关闭缓存。缓存不写入场景或撤销历史。
 
 ### M13 回归检查
 

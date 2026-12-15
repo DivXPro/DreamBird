@@ -6,13 +6,21 @@ use modeling_core::{
     solid::{extrude_profile, wall, Cut, Mesh, Point, ProfileError, LIMIT, MAX_OPENINGS},
 };
 use std::cell::RefCell;
+mod args;
 mod boolean;
+mod formats;
 mod lineage;
+mod mesh;
+mod modifiers;
+mod ops;
 mod patterns;
 mod pipeline;
 mod poly;
+mod primitives;
 mod recipe;
 mod references;
+mod reports;
+mod script;
 
 thread_local! {
     static STREAM: RefCell<Vec<[f64;3]>> = const { RefCell::new(Vec::new()) };

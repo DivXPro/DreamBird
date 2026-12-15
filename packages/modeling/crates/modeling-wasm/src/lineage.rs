@@ -1,21 +1,17 @@
 //! Recover face and corner attributes after a Studio topology operation.
 //! Compare at the f32 precision of the indexed view, including both sides of
 //! UV and normal seams.
-use sculta_core::{
-    bvh4::Bvh4,
-    math::{Aabb, Vec3},
-    AnalyticSurface, Material, PolyMesh, SurfaceRef,
-};
+use crate::mesh::{Material, PolyMesh, SurfaceRef, Vec3};
 use std::collections::BTreeMap;
 
 fn rounded(p: Vec3) -> Vec3 {
-    Vec3::from_array(p.to_f32_array().map(|x| f64::from(x + 0.)))
+    Vec3::from_array(p.as_vec3().to_array().map(|x| f64::from(x + 0.)))
 }
 
 // Normalize the starting corner, but never discard winding or adjacency.
 fn ring(points: impl Iterator<Item = Vec3>) -> (Vec<[u32; 3]>, usize) {
     let mut key: Vec<_> = points
-        .map(|p| p.to_f32_array().map(|c| (c + 0.).to_bits()))
+        .map(|p| p.as_vec3().to_array().map(|c| (c + 0.).to_bits()))
         .collect();
     let start = (0..key.len()).min_by_key(|&i| key[i]).unwrap_or(0);
     key.rotate_left(start);
@@ -42,7 +38,6 @@ struct Triangle {
     face: usize,
     corners: [usize; 3],
     points: [Vec3; 3],
-    bounds: Aabb,
 }
 
 impl Triangle {
@@ -50,7 +45,7 @@ impl Triangle {
         let [a, b, c] = self.points;
         let (u, v, w) = (b - a, c - a, p - a);
         let cross = u.cross(v);
-        let n = cross.normalized();
+        let n = cross.normalize_or_zero();
         if n.dot(normal) < 1. - 1e-8 {
             return None;
         }
@@ -68,8 +63,8 @@ impl Triangle {
         if n.dot(w).abs() > 1e-10 + error * f64::from(f32::EPSILON) {
             return None;
         }
-        let x = w.cross(v).dot(cross) / cross.len_sq();
-        let y = u.cross(w).dot(cross) / cross.len_sq();
+        let x = w.cross(v).dot(cross) / cross.length_squared();
+        let y = u.cross(w).dot(cross) / cross.length_squared();
         let weights = [1. - x - y, x, y];
         weights.iter().all(|&w| w >= -1e-6).then_some(Sample {
             corners: self.corners,
@@ -78,11 +73,65 @@ impl Triangle {
     }
 }
 
+// A median split on the widest axis keeps the depth bounded even when
+// most triangles share the same centroid. Leaves refer to contiguous
+// ranges in the permuted triangle array.
+struct Index {
+    min: Vec3,
+    max: Vec3,
+    start: usize,
+    end: usize,
+    children: Option<Box<[Index; 2]>>,
+}
+impl Index {
+    fn build(tris: &mut [Triangle], start: usize) -> Self {
+        let (min, max) = tris
+            .iter()
+            .flat_map(|t| t.points)
+            .fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), p| {
+                (lo.min(p), hi.max(p))
+            });
+        let end = start + tris.len();
+        let children = if tris.len() > 8 {
+            let axis = (max - min).max_position();
+            let center = |t: &Triangle| t.points.iter().map(|p| p[axis]).sum::<f64>();
+            let mid = tris.len() / 2;
+            tris.select_nth_unstable_by(mid, |a, b| center(a).total_cmp(&center(b)));
+            let (left, right) = tris.split_at_mut(mid);
+            Some(Box::new([
+                Self::build(left, start),
+                Self::build(right, start + mid),
+            ]))
+        } else {
+            None
+        };
+        Self {
+            min,
+            max,
+            start,
+            end,
+            children,
+        }
+    }
+    fn search(&self, p: Vec3, eps: f64, hits: &mut Vec<usize>) {
+        if hits.len() > 512 || (p + eps).cmplt(self.min).any() || (p - eps).cmpgt(self.max).any() {
+            return;
+        }
+        if let Some(children) = &self.children {
+            for child in children.iter() {
+                child.search(p, eps, hits);
+            }
+        } else {
+            hits.extend(self.start..self.end);
+        }
+    }
+}
+
 // Build only if an oriented ring changed. Search by triangle rather than
 // scanning every polygon per new vertex or triangulating an n-gon repeatedly.
 struct Splits {
     tris: Vec<Triangle>,
-    index: Bvh4,
+    index: Index,
 }
 impl Splits {
     fn new(source: &PolyMesh) -> Self {
@@ -90,19 +139,14 @@ impl Splits {
         for (fi, f) in source.faces.iter().enumerate() {
             for corners in source.triangulate_face_corners(fi) {
                 let points = corners.map(|i| rounded(source.verts[f.verts[i]]));
-                let mut bounds = Aabb::empty();
-                for p in points {
-                    bounds.include(p);
-                }
                 tris.push(Triangle {
                     face: fi,
                     corners,
                     points,
-                    bounds,
                 });
             }
         }
-        let index = Bvh4::build(tris.len(), |i| tris[i].bounds, |i| tris[i].bounds.center());
+        let index = Index::build(&mut tris, 0);
         Self { tris, index }
     }
     fn find(&self, points: &[Vec3], normal: Vec3) -> Option<(usize, Vec<Sample>)> {
@@ -112,14 +156,14 @@ impl Splits {
         let midpoints =
             (0..points.len()).map(|i| (points[i] + points[(i + 1) % points.len()]) * 0.5);
         for (i, p) in points.iter().copied().chain(midpoints).enumerate() {
-            let eps = 1e-10 + p.len() * f64::from(f32::EPSILON);
-            self.index
-                .query_aabb(&Aabb { min: p, max: p }, eps, &mut hits);
+            let eps = 1e-10 + p.length() * f64::from(f32::EPSILON);
+            hits.clear();
+            self.index.search(p, eps, &mut hits);
             if hits.len() > 512 {
                 return None;
             }
             for &id in &hits {
-                let t = &self.tris[id as usize];
+                let t = &self.tris[id];
                 if i > 0 && !matches.contains_key(&t.face) {
                     continue;
                 }
@@ -178,7 +222,7 @@ pub(super) fn inherit(source: &PolyMesh, next: &mut PolyMesh) {
             .and_modify(|slot| *slot = None)
             .or_insert(Some((fi, start)));
     }
-    // Cloning also preserves Sculta's private next_lineage counter, which
+    // Cloning also preserves the mesh's lineage counter, which
     // must remain ahead of all inherited IDs when new faces are allocated.
     let mut result = source.clone();
     result.verts = std::mem::take(&mut next.verts);
@@ -214,7 +258,7 @@ pub(super) fn inherit(source: &PolyMesh, next: &mut PolyMesh) {
                     .fold(Vec3::ZERO, |sum, j| {
                         sum + (points[j] - points[0]).cross(points[j + 1] - points[0])
                     })
-                    .normalized();
+                    .normalize_or_zero();
                 splits
                     .get_or_insert_with(|| Splits::new(source))
                     .find(&points, normal)
@@ -235,13 +279,11 @@ pub(super) fn inherit(source: &PolyMesh, next: &mut PolyMesh) {
             }
             face.surface = src.surface.and_then(|sr| {
                 let s = *source.surfaces.get(sr.id as usize)?;
-                // A split chord of a tessellated cylinder need not lie on
-                // the analytic surface even if the original corners do.
+                // New corners must still lie on the original support plane.
                 if !exact.contains_key(&key)
-                    && !matches!(s, AnalyticSurface::Plane { .. })
                     && points
                         .iter()
-                        .any(|&p| s.signed_distance(p).abs() > 1e-7 * (1. + p.len()))
+                        .any(|&p| s.signed_distance(p).abs() > 1e-7 * (1. + p.length()))
                 {
                     return None;
                 }
@@ -257,7 +299,6 @@ pub(super) fn inherit(source: &PolyMesh, next: &mut PolyMesh) {
                     result.add_material(Material {
                         name: "Studio".into(),
                         color: [1.; 4],
-                        ..Default::default()
                     })
                 });
             }
@@ -270,8 +311,8 @@ pub(super) fn inherit(source: &PolyMesh, next: &mut PolyMesh) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mesh::make_box;
     use crate::poly;
-    use sculta_core::primitives::make_box;
     fn painted() -> PolyMesh {
         let mut m = make_box(2., 2., 2., 7);
         m.smooth_angle_deg = Some(61.);
