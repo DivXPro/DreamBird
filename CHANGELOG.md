@@ -1,5 +1,12 @@
 # DreamBird 更新日志
 
+## 2.1.0
+
+- 新增[场景 Pipe](docs/guides/scene-pipe.md)，支持在同一脚本中创建模型、设置材质和姿势、编排骨骼动画、根运动与角色路径，以及调整相机、关键帧曲线和导出画面。
+- JavaScript API 和 HTTP 桥接新增 `pipe.validate` 与 `pipe.execute`。Agent 命令行可直接执行 `.pipe` 文件。预检不修改场景，执行支持版本检查，失败时返回已完成的操作和对象 ID。各操作保留原有撤销记录。
+- `modeling.create` 支持传入 `recipe`，初始几何脚本与基体一起求值并提交。
+- 新增[法兰座建模](README.md#语义化建模)与[人物弧线行走和低机位跟拍](examples/pipe/character-walk.pipe)示例。浏览器测试直接执行 README 中的脚本，检查路径、机位、材质和静帧、视频导出。
+
 ## 2.0.0
 
 - Theatre 更名为 DreamBird，Studio 与 Camera Studio 合并为 Workbench。包名改为 `@dreamerbird/workbench` 和 `@dreamerbird/workbench-bridge`。公开 API 有不兼容变更，升级步骤见[迁移指南](MIGRATION.md)。旧 `.theatre.json` 工程仍可导入。

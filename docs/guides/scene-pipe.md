@@ -1,6 +1,6 @@
 # 场景 Pipe
 
-场景 Pipe 把建模、动作、路径和运镜写进同一个文件。它在 Workbench 的当前场景中执行，创建的修改器、路径动画块、骨骼动画条和关键帧都能继续用编辑器调整。需要包含 `pipe.validate` 和 `pipe.execute` 的源码构建。可通过 `api.describe().commands` 或 HTTP 的 `GET /v1/schema` 检查。
+场景 Pipe 把建模、动作、路径和运镜写进同一个文件。它在 Workbench 的当前场景中执行，创建的修改器、路径动画块、骨骼动画条和关键帧都能继续用编辑器调整。使用 [DreamBird 2.1.0 或更高版本](workbench-embedding.md#1-安装)。可通过 `api.describe().commands` 或 HTTP 的 `GET /v1/schema` 确认已注册 `pipe.validate` 和 `pipe.execute`。
 
 [人物弧线行走脚本](../../examples/pipe/character-walk.pipe) · [效果与分步说明](../../README.md#人物动画与运镜) · [HTTP 桥接](studio-agent-http.md)
 

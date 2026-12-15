@@ -111,7 +111,7 @@ play()
 
 ### 运行场景 Pipe
 
-使用 `2.0` 分支的源码构建。已发布的 npm `2.0.0` 尚未包含 `api.pipe`。请准备一个至少 3 秒的空白场景，等内置的 `Male` 模型和 `Mixamo Locomotion - Walking` 动作加载完成。场景 Pipe 的长度单位是米，时间单位是秒，旋转角度用度数表示。下面两种方式任选一种，重复执行会再创建一组对象。
+场景 Pipe 从 [DreamBird 2.1.0](CHANGELOG.md#210) 起可用。请[安装同版本的 Core 和 Workbench](docs/guides/workbench-embedding.md#1-安装)，或直接运行仓库源码。请准备一个至少 3 秒的空白场景，等内置的 `Male` 模型和 `Mixamo Locomotion - Walking` 动作加载完成。场景 Pipe 的长度单位是米，时间单位是秒，旋转角度用度数表示。下面两种方式任选一种，重复执行会再创建一组对象。
 
 **命令行**　按照 [HTTP 桥接指南](docs/guides/studio-agent-http.md#2-启动桥接) 连接 Workbench，设置 `STUDIO_API_URL` 和 `STUDIO_TOKEN`。如果使用本地 Playground，桥接的 `--cors-origin` 应与实际页面地址一致，默认是 `http://localhost:8082`。在仓库根目录运行预检，检查语法、变量引用和资产名称。预检不会修改场景。
 
