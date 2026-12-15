@@ -96,6 +96,9 @@ function request(
     const url = new URL(options.path, baseUrl)
     const req = http.request(
       {
+        // Each test owns a temporary listener. Do not retain idle sockets
+        // across requests while Node 20 is closing that listener.
+        agent: false,
         hostname: url.hostname,
         port: url.port,
         path: url.pathname + url.search,
@@ -301,6 +304,7 @@ describe('upload size limit', () => {
       const url = new URL('/v1/files', baseUrl)
       const req = http.request(
         {
+          agent: false,
           hostname: url.hostname,
           port: url.port,
           path: url.pathname,
