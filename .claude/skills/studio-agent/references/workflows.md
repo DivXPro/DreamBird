@@ -473,3 +473,27 @@ scene view.setShotView '{"on":false}'
 ```
 
 Each `cameras.navigate` call pauses playback and commits one undoable edit at the playhead. Animated channels receive keys there. Supply `expectedRevision` for guarded writes. Use `dolly` with signed `delta` in scene units (positive moves forward), `pan` with `deltaX` and `deltaY` in scene units (right and up), or `orbit` with `deltaTheta` and `deltaPhi` in radians (world Y and local X). An aim target keeps control of the camera's orientation. Unlocking preserves the edit. Restore the prior view when requested.
+
+## Scene Pipe
+
+Use the CLI with a UTF-8 script file or `-` for stdin. Confirm the scene, asset IDs, rig compatibility and timeline length first. For the example below, supply the actual revision returned by validation in `$revision`.
+
+```bash
+node .claude/skills/studio-agent/scripts/scene-api.mjs pipe validate walk.pipe
+node .claude/skills/studio-agent/scripts/scene-api.mjs pipe execute walk.pipe --revision "$revision" --request-id "$requestId"
+```
+
+```pipe
+actor = model("Male")
+route = path([(-1,0,0), (0,0,0.4), (1,0,0)])
+actor | animate("Mixamo Locomotion - Walking", repeat=2)
+  | follow(route, orient=true) | root_motion("auto")
+shot = camera() | position(-0.9,0.14,1.58) | rotate(24.64,0,-6.88) | fov(82)
+  | keyframe("position.x",0,-0.9) | keyframe("position.x",2.067,0.9)
+  | linear("position.x") | active()
+still(at=1)
+```
+
+Times use seconds, angles use degrees and positions use Y-up meters. Prefer exact asset IDs to ambiguous names. Use `object("model:…")` with a real ID for an existing object. Use `solid("result = box(1,2,3)") | material("#2288cc")` on the right of an assignment for a new native model. Only geometry recipes belong in modeling modifiers.
+
+Validation checks the entire script and resolves assets without writes. Execution rechecks the script, then commits individual commands. On failure read `details.completed`, `line`, `command`, `objects`, `stripIds`, `clipIds` and the current snapshot before resuming. Avoid replaying completed mutations. Verify each exported `jobIds` entry with `wait`. A final `play()` waits for playback to stop. For long sequences, finish the script with scene edits and control playback separately.

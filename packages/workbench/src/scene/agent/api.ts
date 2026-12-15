@@ -35,6 +35,7 @@ import type {SelectionApi} from './commands/selection'
 import type {ModelsApi} from './commands/models'
 import type {PrimitivesApi} from './commands/primitives'
 import type {ModelingApi} from './commands/modeling'
+import type {PipeApi} from './commands/pipe'
 import type {MaterialsApi} from './commands/materials'
 import type {AssetsApi} from './commands/assets'
 import type {PosesApi, PosesSessionApi} from './commands/poses'
@@ -76,6 +77,7 @@ export type WorkbenchApi = {
   readonly models: ModelsApi
   readonly primitives: PrimitivesApi
   readonly modeling: ModelingApi
+  readonly pipe: PipeApi
   readonly materials: MaterialsApi
   readonly assets: AssetsApi
   readonly poses: PosesApi & {readonly session: PosesSessionApi & PoseIkApi}
@@ -302,6 +304,10 @@ export function createWorkbenchApi(
     },
     primitives: {
       create: (args) => invoke('primitives.create', args),
+    },
+    pipe: {
+      validate: (args) => invoke('pipe.validate', args),
+      execute: (args) => invoke('pipe.execute', args),
     },
     modeling: {
       capabilities: () => invoke('modeling.capabilities', undefined),

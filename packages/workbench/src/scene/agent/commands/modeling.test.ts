@@ -398,3 +398,20 @@ test('invalid primitive and workplane options fail before placement', async () =
   }
   expect(service.create).not.toHaveBeenCalled()
 })
+
+test('an initial geometry recipe is committed together with the base', async () => {
+  const {execute, service, current} = harness()
+  const recipe = 'result = box(2, 1, 1)'
+  await expect(
+    execute('create', {base, recipe: ' '.repeat(12)}),
+  ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+  expect(service.create).not.toHaveBeenCalled()
+  await expect(execute('create', {base, recipe})).resolves.toMatchObject({
+    revision: 2,
+  })
+  expect(current().shape.effects).toMatchObject([
+    {kind: 'recipe', code: recipe},
+  ])
+  expect(service.create).toHaveBeenCalledTimes(1)
+  expect(service.apply).not.toHaveBeenCalled()
+})

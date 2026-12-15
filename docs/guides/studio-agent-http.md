@@ -172,6 +172,12 @@ Content-Type: application/json
 - 项目写命令可选 `args.expectedRevision`(取自已读快照的 `revision`),不匹配返回
   `REVISION_CONFLICT` 且不执行写入——冲突后重新读取再改,不盲目覆盖。
 
+### 执行场景 Pipe
+
+通过 `POST /v1/commands` 调用 `pipe.validate`，参数为 `{script}`。确认预检结果后调用 `pipe.execute`，传入 `{script, expectedRevision}`。两次请求各自使用独立的 `requestId`。执行中断时检查已返回的对象和片段 ID，避免重复创建。导出任务通过 `jobIds` 返回。
+
+也可以[用命令行直接运行 .pipe 文件](scene-pipe.md#运行文件)。
+
 ### 保存生成的网格
 
 将模型名称和网格数据直接传给 `POST /v1/commands`。下面是一个三角面的最小请求，多零件模型把各零件放在同一个 `meshes` 数组里。

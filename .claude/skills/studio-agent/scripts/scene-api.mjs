@@ -6,6 +6,8 @@
  *   scene-api.mjs health
  *   scene-api.mjs schema [command]
  *   scene-api.mjs call <name> <json-args|--args-file path|-> [--request-id id]
+ *   scene-api.mjs pipe validate <path|-> [--request-id id]
+ *   scene-api.mjs pipe execute <path|-> [--revision n] [--request-id id]
  *   scene-api.mjs upload <path> [--mime type]
  *   scene-api.mjs job <jobId>
  *   scene-api.mjs wait <jobId> [--interval-ms n] [--timeout-ms n]
@@ -310,6 +312,8 @@ const HELP = `scene-api — Workbench Agent HTTP 客户端
   scene-api.mjs health
   scene-api.mjs schema [command]
   scene-api.mjs call <name> <json-args|--args-file path|-> [--request-id id]
+  scene-api.mjs pipe validate <path|-> [--request-id id]
+  scene-api.mjs pipe execute <path|-> [--revision n] [--request-id id]
   scene-api.mjs upload <path> [--mime type]
   scene-api.mjs job <jobId>
   scene-api.mjs wait <jobId> [--interval-ms n] [--timeout-ms n]
@@ -345,6 +349,37 @@ async function main() {
     case 'schema': {
       const {positional} = parseFlags(rest)
       result = await cmdSchema(positional[0])
+      break
+    }
+    case 'pipe': {
+      const {flags, positional} = parseFlags(rest, {
+        valueFlags: ['request-id', 'revision'],
+      })
+      const [action, file] = positional
+      if (
+        positional.length !== 2 ||
+        !file ||
+        !['validate', 'execute'].includes(action)
+      )
+        throw usage('pipe requires: <validate|execute> <path|->')
+      const revision = flags.revision
+      if (
+        revision !== undefined &&
+        (action !== 'execute' ||
+          !/^[1-9][0-9]*$/.test(revision) ||
+          !Number.isSafeInteger(Number(revision)))
+      )
+        throw usage('--revision requires pipe execute and a positive integer')
+      const script = await readArgsFile(file)
+      result = await cmdCall(
+        'pipe.' + action,
+        JSON.stringify({
+          script,
+          expectedRevision:
+            revision === undefined ? undefined : Number(revision),
+        }),
+        flags['request-id'],
+      )
       break
     }
     case 'call': {

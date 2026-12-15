@@ -1,7 +1,7 @@
 {
   "name": "dreambird-monorepo",
   "private": true,
-  "description": "DreamBird 3D modeling and animation workbench",
+  "description": "An AI-native 3D modeling and animation workbench for the web.",
   "license": "Apache-2.0",
   "version": "0.7.0",
   "scripts": {

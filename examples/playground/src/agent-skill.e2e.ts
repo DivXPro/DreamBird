@@ -972,3 +972,38 @@ test('Workbench 2.0 skill selects native solids and round-trips motion curves th
   await call('history.undo')
   expect(await call('keyframes.list', target)).toEqual([])
 })
+
+test('scene Pipe CLI validates and executes the README file through the HTTP bridge', async ({
+  page,
+}) => {
+  await page.goto('/src/testFixtures/takeover.html?modeling&bridge&bake')
+  await waitSceneConnected()
+  await expect(page.locator('.cs-first-screen')).toHaveCount(0, {
+    timeout: 60000,
+  })
+  const file = path.resolve(__dirname, '../../pipe/character-walk.pipe')
+  const script = await readFile(file, 'utf8')
+  expect(
+    await readFile(path.resolve(__dirname, '../../../README.md'), 'utf8'),
+  ).toContain('```pipe\n' + script + '```')
+  const plan = await skillJson(['pipe', 'validate', file])
+  expect(plan.assetIds).toHaveLength(2)
+  const result = await skillJson([
+    'pipe',
+    'execute',
+    file,
+    '--revision',
+    String(plan.revision),
+  ])
+  expect(result.objects.actor).toMatch(/^model:/)
+  expect(result.objects.route).toMatch(/^path:/)
+  expect(result.objects.shot).toMatch(/^camera:/)
+  const {clips} = await skillJson([
+    'call',
+    'characterPathClips.list',
+    JSON.stringify({objectId: result.objects.actor}),
+  ])
+  expect(clips).toMatchObject([
+    {clipId: result.clipIds[0], pathId: result.objects.route, orient: true},
+  ])
+})

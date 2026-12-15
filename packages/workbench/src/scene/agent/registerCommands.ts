@@ -12,6 +12,7 @@ import type {AgentCommandRegistry} from './registry'
 import type {AgentRuntime} from './runtime'
 // Task 4:场景查询与选择(scene.getSnapshot / objects.list / objects.get)
 import {registerSceneCommands} from './commands/scene'
+import {registerPipeCommands} from './commands/pipe'
 import {registerSeatContactCommands} from './commands/seatContact'
 import {registerOutlineCommands} from './commands/outline'
 import {registerWorkspaceCommands} from './commands/workspace'
@@ -100,6 +101,7 @@ export function registerAllAgentCommands(
   registerProjectCommands(registry, runtime)
   // Task 13
   registerExportCommands(registry, runtime)
+  registerPipeCommands(registry, runtime)
 
   const names = registry.describe().commands.map((command) => command.name)
   if (new Set(names).size !== names.length) {

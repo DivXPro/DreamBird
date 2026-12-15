@@ -3,7 +3,7 @@
 > 面向宿主应用与页内自动化(Agent)开发者。`@dreamerbird/workbench` 除了嵌入
 > 编辑器 UI(见 [workbench-embedding.md](./workbench-embedding.md)),还暴露
 > 一个稳定的浏览器 JS 命令面，包括 `scene / selection / objects / models /
-> primitives / modeling / materials / assets / poses / animations / animationStrips /
+> primitives / modeling / pipe / materials / assets / poses / animations / animationStrips /
 > actions / characterPaths / characterPathClips / collections / geometry / cameras / anchors / paths / sequence / keyframes / history /
 > view / ui / project / exports / jobs`。
 >
@@ -85,15 +85,15 @@ await api.objects.update({
   任意深层合并。**如果该属性已经建轨(有序列轨道),静态更新返回 `INVALID_STATE`**
   ——此时值由时间轴驱动,改静态值没有意义。
 
-- 要做动画,必须显式走 `keyframes.*` 建轨/写帧:
+- 用 `keyframes.set` 给单个属性写入关键帧。位置需要分别指定 X、Y 或 Z 分量。下例只修改 X 轴。
 
 ```ts
 // 首次建轨与写值合并为一步(历史里也只呈现一步)
 await api.keyframes.set({
   objectId: 'model:Y Bot',
-  propPath: ['position'],
+  propPath: ['position', 'x'],
   at: 0,
-  value: {x: 2, y: 0, z: -1},
+  value: 2,
   snap: true, // 可选:吸附到网格
 })
 ```
@@ -346,6 +346,7 @@ Schema 子集,供客户端校验与工具发现。未激活时抛 `API_NOT_READY
 | `selection`   | `get` / `pick` / `box` / `selectObject` / `selectObjects` / `clear` | 视口命中查询、单选和批量选择 |
 | `objects`     | `list` / `get` / `rename` / `update` / `delete`                                                           | 读取、静态属性更新(§4)、按类型完整删除 |
 | `models`      | `create` / `replace` / `retry`                                                                                       | 从模型资产创建到指定位置,等挂载完成(§6) |
+| `pipe` | `validate` / `execute` | [场景 Pipe](scene-pipe.md) 预检和执行，支持角色动作、路径、运镜、原生实体与导出 |
 | `modeling` | `capabilities` / `create` / `inspect` / `apply` / `bakeAsset` | 原生可编辑实体、修改器、诊断及烘焙 |
 | `collections` | `list` / `create` / `update` / `transform` / `delete` | 持久集合和整体变换 |
 | `geometry` | `measureSeatContact` | 估算坐姿接触 |

@@ -1,6 +1,6 @@
 ---
 name: studio-agent
-description: Use when an agent needs to inspect or operate a DreamBird Workbench scene through its HTTP API, including viewport picking and multi-selection, snapping, editable primitives on workplanes, keyframe curves, transform strips, models, procedural low/mid-poly models, assets, poses, gestures, animation strips, timed character path clips, custom Bézier paths, camera Follow Path constraints, timeline views, camera lenses, frame-accurate storyboard timing, Fullbody IK, manga viewport, camera view, locking a camera to the view, camera navigation, sequence keyframes, and exports.
+description: Use when an agent needs to inspect or operate a DreamBird Workbench scene through its HTTP API, including scene Pipe scripts, viewport picking and multi-selection, snapping, editable primitives on workplanes, keyframe curves, transform strips, models, procedural low/mid-poly models, assets, poses, gestures, animation strips, timed character path clips, custom Bézier paths, camera Follow Path constraints, timeline views, camera lenses, frame-accurate storyboard timing, Fullbody IK, manga viewport, camera view, locking a camera to the view, camera navigation, sequence keyframes, and exports.
 ---
 
 # DreamBird Workbench Agent
@@ -18,6 +18,8 @@ Require `STUDIO_API_URL` and `STUDIO_TOKEN` from the deployer. The token is read
 3. Run `call scene.getSnapshot '{}'` and use the returned typed IDs (`model:`, `camera:`, `anchor:`, `path:` prefixes) — never invent IDs.
 
 ## Decide before writing
+
+- For a multi-step scene script, check for `pipe.validate` and `pipe.execute` in the schema. Use the [scene Pipe workflow](references/workflows.md#scene-pipe) to validate a file, execute against the returned revision and inspect partial results.
 
 - Change a static object: `objects.update`.
 - Animate a property over time: `keyframes.set`. Use `keyframes.inspect` to distinguish a static value, an animated value between keys and a key at the playhead. Use `keyframes.setCurve` for a connected numeric segment.

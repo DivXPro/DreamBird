@@ -259,6 +259,7 @@ pending | running | succeeded | failed | cancelled
 | 命名空间 | 方法 | 语义 |
 |---|---|---|
 | `scene` | `getSnapshot` | 返回项目 revision、带类型对象清单、当前求值属性、挂载与资源状态；无副作用 |
+| `pipe` | `validate / execute` | 预检场景脚本、按顺序调用已注册的领域命令。执行支持 expectedRevision，返回对象、片段和导出任务 ID。各命令保留原有撤销边界，失败时报告已执行部分 |
 | `selection` | `get`、`selectObject`、`clear` | 管理 Theatre 对象选择；清空时同时清理相关会话选择 |
 | `objects` | `list`、`get`、`update`、`rename`、`delete` | 读取、静态属性更新、修改实例显示名和按类型执行完整删除清理。改名保留对象 ID、资产和轨道 |
 | `collections` | `list`、`create`、`update`、`delete`、`transform` | 读写原生集合。新建或调整成员名单时保留独立实例和现有集合归属。解散组仅移除集合。静态模型组支持单步撤销的世界坐标相对变换 |

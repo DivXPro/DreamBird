@@ -1,0 +1,227 @@
+import {AgentApiError} from '../errors'
+import {AgentCommandRegistry} from '../registry'
+import type {AgentRuntime} from '../runtime'
+import {registerPipeCommands} from './pipe'
+
+function setup() {
+  const registry = new AgentCommandRegistry()
+  const controller = new AbortController()
+  const runtime = {
+    revision: 1,
+    assertCurrent: jest.fn(),
+    assertRevision(revision: number) {
+      if (revision !== runtime.revision)
+        throw new AgentApiError('REVISION_CONFLICT', 'stale')
+    },
+    sheet: {
+      sequence: {closestGridPosition: (n: number) => Math.round(n * 30) / 30},
+    },
+  }
+  const calls: [string, unknown][] = []
+  const handlers: Record<string, (args: unknown) => unknown> = {
+    'assets.list': () => [
+      {id: 'male', name: 'Male'},
+      {id: 'walk', name: 'Walk'},
+    ],
+    'models.create': () => ({
+      objectId: 'model:actor',
+      revision: ++runtime.revision,
+    }),
+    'animationStrips.insert': () => ({
+      stripId: 'walk1',
+      startMs: 500,
+      endMs: 2625,
+      revision: ++runtime.revision,
+    }),
+    'animationStrips.inspectRootMotion': () => ({status: 'ready'}),
+    'paths.create': () => ({pathId: 'path:line', revision: ++runtime.revision}),
+    'characterPathClips.insert': () => ({
+      clipId: 'path1',
+      revision: ++runtime.revision,
+    }),
+    'animationStrips.setRootMotion': () => ({revision: ++runtime.revision}),
+    'poses.apply': () => ({revision: ++runtime.revision}),
+    'exports.startVideo': () => ({jobId: 'video1'}),
+  }
+  registerPipeCommands(registry, runtime as unknown as AgentRuntime)
+  for (const name of Object.keys(handlers)) {
+    registry.register({
+      name,
+      kind: 'mutation',
+      stateDomain: 'session',
+      undoable: 'none',
+      inputSchema: {},
+      outputSchema: {},
+      errorCodes: [],
+      validate: (v) => v,
+      async execute(args) {
+        calls.push([name, args])
+        return handlers[name](args)
+      },
+    })
+  }
+  const run = (script: string, validate = false, expectedRevision?: number) =>
+    registry.execute(
+      validate ? 'pipe.validate' : 'pipe.execute',
+      validate ? {script} : {script, expectedRevision},
+      {requestId: 'pipe', signal: controller.signal},
+    )
+  return {run, calls, handlers, runtime, controller}
+}
+
+const walk = [
+  'actor = model("Male") # existing asset',
+  'route = path([(0,0,0),(1,.5,-1e-2)])',
+  'actor | pose("walk") | animate("Walk", start=0.5, repeat=2)',
+  '  | follow(route, orient=false) | root_motion("inPlace")',
+  'video(fps=24)',
+].join('\n')
+
+test('validation resolves assets but never writes, execution chains exact clip timing and revisions', async () => {
+  const {run, calls} = setup()
+  await expect(run(walk, true)).resolves.toEqual({
+    revision: 1,
+    steps: 7,
+    assetIds: ['male', 'walk'],
+  })
+  expect(calls.map(([name]) => name)).toEqual([
+    'assets.list',
+    'assets.list',
+    'assets.list',
+  ])
+  await expect(run(walk, false, 1)).resolves.toMatchObject({
+    objects: {actor: 'model:actor', route: 'path:line'},
+    stripIds: ['walk1'],
+    clipIds: ['path1'],
+    jobIds: ['video1'],
+    revision: 7,
+  })
+  expect(calls).toContainEqual([
+    'animationStrips.insert',
+    {
+      assetId: 'walk',
+      objectId: 'model:actor',
+      repeat: 2,
+      startMs: 500,
+      expectedRevision: 4,
+    },
+  ])
+  expect(calls).toContainEqual([
+    'characterPathClips.insert',
+    expect.objectContaining({
+      orient: false,
+      startMs: 500,
+      durationMs: 2125,
+      expectedRevision: 5,
+    }),
+  ])
+  expect(calls).toContainEqual([
+    'animationStrips.setRootMotion',
+    {
+      objectId: 'model:actor',
+      stripId: 'walk1',
+      rootMotion: {mode: 'inPlace'},
+      expectedRevision: 6,
+    },
+  ])
+  expect(calls).toContainEqual(['exports.startVideo', {fps: 24}])
+})
+
+test.each([
+  'a = camera()',
+  'a | animate("Walk", repeat=0)',
+  'a | root_motion("auto")',
+  'a | follow(unknown, duration=1)',
+  'a | follow(a, duration=1)',
+  'a | animate("Walk", repeat=1, repeat=2)',
+  'a | position(0, 0, 1e400)',
+  'a | material("#ffffff", typo=0)',
+  'a | active()',
+  'play() | pause()',
+  'a | keyframe("position", 0, 1)',
+  'a | linear("position.x")',
+  'a | keyframe("position.x",0,1) | keyframe("position.x",0.001,2) | linear("position.x")',
+  'video(); play()',
+  'video(start=2,end=1)',
+  'still(width=640)',
+  'video(fps=0)',
+  'a | pose(fetch("x"))',
+  'window.alert("x")',
+  '__proto__ = camera()',
+  'eval("js")',
+  'a | pipe.execute("play()")',
+  'a | pose("bad)',
+  'a | pose([[[[[0]]]]])',
+  'pause();'.repeat(128),
+])('rejects %s before any writes', async (tail) => {
+  const {run, calls} = setup()
+  await expect(run('a = model("Male")\n' + tail)).rejects.toMatchObject({
+    code: 'INVALID_ARGUMENT',
+    details: {line: 2},
+  })
+  expect(calls.every(([name]) => name === 'assets.list')).toBe(true)
+})
+
+test('missing and ambiguous assets never leave a partial scene', async () => {
+  const {run, handlers, calls} = setup()
+  await expect(
+    run('a=model("Male") | animate("missing")'),
+  ).rejects.toMatchObject({code: 'ASSET_NOT_FOUND'})
+  handlers['assets.list'] = () => [
+    {id: 'first', name: 'Same'},
+    {id: 'second', name: 'Same'},
+  ]
+  await expect(run('a=model("Same")')).rejects.toMatchObject({
+    code: 'INVALID_ARGUMENT',
+  })
+  expect(calls.every(([name]) => name === 'assets.list')).toBe(true)
+  await expect(run('a=model("first")', true)).resolves.toMatchObject({
+    assetIds: ['first'],
+  })
+})
+
+test('aborted, stale and oversized requests never invoke domains', async () => {
+  const {run, controller, calls} = setup()
+  await expect(run('play()', false, 2)).rejects.toMatchObject({
+    code: 'REVISION_CONFLICT',
+  })
+  await expect(run(' '.repeat(32769))).rejects.toMatchObject({
+    code: 'PAYLOAD_TOO_LARGE',
+  })
+  controller.abort()
+  await expect(run('play()')).rejects.toMatchObject({code: 'JOB_CANCELLED'})
+  expect(calls).toEqual([])
+})
+
+test('fails closed if a competing write lands during preflight', async () => {
+  const {run, runtime, handlers, calls} = setup()
+  handlers['assets.list'] = () => {
+    runtime.revision++
+    return [{id: 'male', name: 'Male'}]
+  }
+  await expect(run('a=model("Male")')).rejects.toMatchObject({
+    code: 'REVISION_CONFLICT',
+  })
+  expect(calls).toHaveLength(1)
+})
+
+test('unavailable animation returns partial receipts without exporting or repeating the script', async () => {
+  const {run, handlers, calls} = setup()
+  handlers['animationStrips.inspectRootMotion'] = () => ({
+    status: 'unavailable',
+    diagnostics: ['missing rig'],
+  })
+  await expect(run(walk)).rejects.toMatchObject({
+    code: 'RESOURCE_LOAD_FAILED',
+    retryable: false,
+    details: {
+      completed: 3,
+      command: 'animate',
+      line: 3,
+      objects: {actor: 'model:actor', route: 'path:line'},
+      stripIds: ['walk1'],
+      cause: ['missing rig'],
+    },
+  })
+  expect(calls.some(([name]) => name === 'exports.startVideo')).toBe(false)
+})

@@ -552,6 +552,8 @@ const FACADE_COMMANDS: ReadonlyArray<{
     command: 'primitives.create',
     args: {kind: 'box', position: {x: 0, y: 0, z: 0}},
   },
+  {path: 'pipe.validate', command: 'pipe.validate', args: {script: 'play()'}},
+  {path: 'pipe.execute', command: 'pipe.execute', args: {script: 'play()'}},
   {path: 'modeling.capabilities', command: 'modeling.capabilities'},
   {
     path: 'modeling.create',

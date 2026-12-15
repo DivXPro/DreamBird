@@ -9,6 +9,7 @@ import {
 } from '../../modeling/document'
 import {
   editSteps,
+  applyEdits,
   createSolid,
   inspectBase,
   maxBatch,
@@ -121,7 +122,9 @@ type Apply = {
 }
 export type ModelingApi = {
   capabilities(): Promise<ModelingCapabilities>
-  create(args: Create & {base: ModelingBase}): Promise<ModelingReceipt>
+  create(
+    args: Create & {base: ModelingBase; recipe?: string},
+  ): Promise<ModelingReceipt>
   inspect(args: Inspect): Promise<ModelingInspection>
   apply(args: Apply): Promise<ModelingReceipt & Report>
   bakeAsset(args: BakeAssetArgs): Promise<{jobId: string}>
@@ -185,6 +188,11 @@ const createProps = {
     description: '工作平面法线，局部 +Y 沿此方向，需要同时指定 position',
   },
   base: baseSchema,
+  recipe: {
+    ...text,
+    maxLength: 8192,
+    description: '可选的初始几何 Pipe 脚本，与基体一同求值并提交',
+  },
   expectedRevision: revision,
 }
 const inspectProps = {
@@ -299,6 +307,21 @@ function validateEdit<T>(fn: () => T, currentHash?: string): T {
       },
     })
   }
+}
+// Evaluate the initial modifier with the base before placing anything in the
+// scene. Invalid geometry must not leave an empty placeholder in the project.
+export function initialSolid(base: unknown, recipe?: unknown) {
+  return validateEdit(() => {
+    const solid = createSolid(base)
+    return recipe === undefined
+      ? solid
+      : applyEdits(solid, [
+          {
+            op: 'append',
+            modifier: {kind: 'recipe', id: 'op1', enabled: true, code: recipe},
+          },
+        ])
+  })
 }
 function countFaces(mesh: Packet) {
   const counts = new Map<number, number>()
@@ -510,7 +533,7 @@ export function registerModelingCommands(
           args.expectedRevision === undefined
             ? undefined
             : integer(args.expectedRevision, 'expectedRevision', 1),
-        solid: validateEdit(() => createSolid(args.base)),
+        solid: initialSolid(args.base, args.recipe),
       }
     },
     async execute({expectedRevision, ...args}) {

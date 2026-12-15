@@ -6,6 +6,8 @@
  */
 export const EXPECTED_AGENT_COMMANDS = [
   'scene.getSnapshot',
+  'pipe.validate',
+  'pipe.execute',
   'selection.selectObjects',
   'selection.pick',
   'selection.box',

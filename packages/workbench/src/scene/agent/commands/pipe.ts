@@ -1,0 +1,111 @@
+import {AGENT_API_ERROR_CODES, AgentApiError} from '../errors'
+import {maxScriptLength, parseScenePipe} from '../pipe/parser'
+import {runScenePipe} from '../pipe/runner'
+import type {AgentCommandRegistry} from '../registry'
+import type {AgentRuntime} from '../runtime'
+import type {JsonSchema, SceneObjectId} from '../types'
+import {requireKnownFields, requireString} from '../validation'
+
+type Script = {script: string}
+type Execute = Script & {expectedRevision?: number}
+export type PipePlan = {
+  revision: number
+  steps: number
+  assetIds: string[]
+}
+export type PipeResult = PipePlan & {
+  objects: Record<string, SceneObjectId>
+  stripIds: string[]
+  clipIds: string[]
+  jobIds: string[]
+}
+export type PipeApi = {
+  validate(args: Script): Promise<PipePlan>
+  execute(args: Execute): Promise<PipeResult>
+}
+
+const script: JsonSchema = {
+  type: 'string',
+  minLength: 1,
+  maxLength: maxScriptLength,
+  description:
+    'Scene Pipe · actor = model("Male") | animate("Mixamo Locomotion - Walking", repeat=2) | root_motion("auto")',
+}
+const revision = {type: 'integer', minimum: 1}
+const ids = {type: 'array', items: {type: 'string'}}
+const plan = {revision, steps: {type: 'integer'}, assetIds: ids}
+function output(properties: Record<string, JsonSchema>): JsonSchema {
+  return {
+    type: 'object',
+    properties,
+    required: Object.keys(properties),
+    additionalProperties: false,
+  }
+}
+export function registerPipeCommands(
+  registry: AgentCommandRegistry,
+  runtime: AgentRuntime,
+) {
+  const metadata = {
+    stateDomain: 'project',
+    undoable: 'none',
+    errorCodes: AGENT_API_ERROR_CODES,
+  } as const
+  registry.register<Script, PipePlan>({
+    ...metadata,
+    name: 'pipe.validate',
+    kind: 'query',
+    inputSchema: output({script}),
+    outputSchema: output(plan),
+    validate(value) {
+      const args = requireKnownFields(value, {script})
+      return {script: requireString(args, 'script')}
+    },
+    execute: ({script}, context) =>
+      runScenePipe(registry, runtime, context, parseScenePipe(script), false),
+  })
+  const properties = {script, expectedRevision: revision}
+  registry.register<Execute, PipeResult>({
+    ...metadata,
+    name: 'pipe.execute',
+    kind: 'mutation',
+    completion: 'committed',
+    inputSchema: {
+      type: 'object',
+      properties,
+      required: ['script'],
+      additionalProperties: false,
+    },
+    outputSchema: output({
+      ...plan,
+      objects: {type: 'object', additionalProperties: {type: 'string'}},
+      stripIds: ids,
+      clipIds: ids,
+      jobIds: ids,
+    }),
+    validate(value) {
+      const args = requireKnownFields(value, properties)
+      const {expectedRevision} = args
+      if (
+        expectedRevision !== undefined &&
+        (typeof expectedRevision !== 'number' ||
+          !Number.isSafeInteger(expectedRevision) ||
+          expectedRevision < 1)
+      )
+        throw new AgentApiError(
+          'INVALID_ARGUMENT',
+          'expectedRevision 必须为正整数',
+        )
+      return {script: requireString(args, 'script'), expectedRevision}
+    },
+    execute: ({script, expectedRevision}, context) =>
+      runScenePipe(
+        registry,
+        runtime,
+        context,
+        parseScenePipe(script),
+        true,
+        expectedRevision,
+      ),
+  })
+}

@@ -65,6 +65,7 @@ export type {WorkbenchSession} from './scene/session'
 // 内部接线口(activate/dispose/bindSceneHandlers/getActiveAgentRuntime)
 // 与 objectResolver 等内部实现不公开
 export type {WorkbenchApi} from './scene/agent/api'
+export type {PipeApi, PipePlan, PipeResult} from './scene/agent/commands/pipe'
 export {AgentApiError, AGENT_API_ERROR_CODES} from './scene/agent/errors'
 export type {AgentApiErrorCode} from './scene/agent/errors'
 export type {

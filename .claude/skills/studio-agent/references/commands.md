@@ -1770,7 +1770,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Input
 
 ```json
-{"type":"object","properties":{"name":{"type":"string","minLength":1,"maxLength":120},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"normal":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"工作平面法线，局部 +Y 沿此方向，需要同时指定 position"},"base":{"oneOf":[{"type":"object","properties":{"kind":{"enum":["primitive"]},"primitive":{"enum":["cyl","cone","sphere","icosphere","torus","pipe","gear","thread","text3d"]},"size":{"type":"number","description":"直径或文字厚度，米"},"height":{"type":"number"},"segments":{"type":"integer","minimum":0,"maximum":128,"description":"icosphere 为 0–4，thread 为 1–128，其余为 3–128，text3d 不支持"},"text":{"type":"string","minLength":1,"description":"仅 text3d"}},"required":["kind","primitive","size","height"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["box"]},"id":{"enum":["box"]},"size":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"anchor":{"enum":["bottomCenter"]}},"required":["kind","id","size","anchor"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["profileExtrusion"]},"id":{"enum":["profile"]},"points":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string","minLength":1},"x":{"type":"number"},"z":{"type":"number"}},"required":["id","x","z"],"additionalProperties":false},"minItems":3,"maxItems":4096},"height":{"type":"number"},"plane":{"enum":["XZ"]}},"required":["kind","id","points","height","plane"],"additionalProperties":false}]},"expectedRevision":{"type":"integer","minimum":1}},"required":["base"],"additionalProperties":false}
+{"type":"object","properties":{"name":{"type":"string","minLength":1,"maxLength":120},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"normal":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"工作平面法线，局部 +Y 沿此方向，需要同时指定 position"},"base":{"oneOf":[{"type":"object","properties":{"kind":{"enum":["primitive"]},"primitive":{"enum":["cyl","cone","sphere","icosphere","torus","pipe","gear","thread","text3d"]},"size":{"type":"number","description":"直径或文字厚度，米"},"height":{"type":"number"},"segments":{"type":"integer","minimum":0,"maximum":128,"description":"icosphere 为 0–4，thread 为 1–128，其余为 3–128，text3d 不支持"},"text":{"type":"string","minLength":1,"description":"仅 text3d"}},"required":["kind","primitive","size","height"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["box"]},"id":{"enum":["box"]},"size":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"anchor":{"enum":["bottomCenter"]}},"required":["kind","id","size","anchor"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["profileExtrusion"]},"id":{"enum":["profile"]},"points":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string","minLength":1},"x":{"type":"number"},"z":{"type":"number"}},"required":["id","x","z"],"additionalProperties":false},"minItems":3,"maxItems":4096},"height":{"type":"number"},"plane":{"enum":["XZ"]}},"required":["kind","id","points","height","plane"],"additionalProperties":false}]},"recipe":{"type":"string","minLength":1,"maxLength":8192,"description":"可选的初始几何 Pipe 脚本，与基体一同求值并提交"},"expectedRevision":{"type":"integer","minimum":1}},"required":["base"],"additionalProperties":false}
 ```
 
 ### Output
@@ -2325,6 +2325,53 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Errors
 
 `API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `PATH_POINT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `pipe.execute`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `none`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"script":{"type":"string","minLength":1,"maxLength":32768,"description":"Scene Pipe · actor = model(\"Male\") | animate(\"Mixamo Locomotion - Walking\", repeat=2) | root_motion(\"auto\")"},"expectedRevision":{"type":"integer","minimum":1}},"required":["script"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"integer","minimum":1},"steps":{"type":"integer"},"assetIds":{"type":"array","items":{"type":"string"}},"objects":{"type":"object","additionalProperties":{"type":"string"}},"stripIds":{"type":"array","items":{"type":"string"}},"clipIds":{"type":"array","items":{"type":"string"}},"jobIds":{"type":"array","items":{"type":"string"}}},"required":["revision","steps","assetIds","objects","stripIds","clipIds","jobIds"],"additionalProperties":false}
+```
+
+### Errors
+
+`API_NOT_READY`, `API_DISPOSED`, `SCENE_UNAVAILABLE`, `COMMAND_NOT_FOUND`, `CAPABILITY_UNAVAILABLE`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `ASSET_NOT_FOUND`, `PATH_POINT_NOT_FOUND`, `KEYFRAME_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `JOB_NOT_FOUND`, `JOB_NOT_CANCELABLE`, `JOB_CANCELLED`, `FILE_NOT_FOUND`, `PAYLOAD_TOO_LARGE`, `UNAUTHORIZED`, `FORBIDDEN`, `STORAGE_ERROR`, `NETWORK_ERROR`, `RESOURCE_LOAD_FAILED`, `PARTIAL_FAILURE`, `INTERNAL_ERROR`
+
+## `pipe.validate`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"script":{"type":"string","minLength":1,"maxLength":32768,"description":"Scene Pipe · actor = model(\"Male\") | animate(\"Mixamo Locomotion - Walking\", repeat=2) | root_motion(\"auto\")"}},"required":["script"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"integer","minimum":1},"steps":{"type":"integer"},"assetIds":{"type":"array","items":{"type":"string"}}},"required":["revision","steps","assetIds"],"additionalProperties":false}
+```
+
+### Errors
+
+`API_NOT_READY`, `API_DISPOSED`, `SCENE_UNAVAILABLE`, `COMMAND_NOT_FOUND`, `CAPABILITY_UNAVAILABLE`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `ASSET_NOT_FOUND`, `PATH_POINT_NOT_FOUND`, `KEYFRAME_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `JOB_NOT_FOUND`, `JOB_NOT_CANCELABLE`, `JOB_CANCELLED`, `FILE_NOT_FOUND`, `PAYLOAD_TOO_LARGE`, `UNAUTHORIZED`, `FORBIDDEN`, `STORAGE_ERROR`, `NETWORK_ERROR`, `RESOURCE_LOAD_FAILED`, `PARTIAL_FAILURE`, `INTERNAL_ERROR`
 
 ## `poses.apply`
 
