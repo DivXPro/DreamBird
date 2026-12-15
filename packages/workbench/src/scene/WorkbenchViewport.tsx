@@ -1,3 +1,4 @@
+import {HiddenObjects, useTreeVisibility} from './outlineVisibility'
 import {LockSimple, LockSimpleOpen} from '@phosphor-icons/react'
 import {flushSync} from 'react-dom'
 import {isMouseWheel, type CameraNavigation} from './cameraViewNavigation'
@@ -278,6 +279,22 @@ function InitialLoadProbe({
   return <>{children}</>
 }
 
+function SceneSheet({
+  sheet,
+  hidden,
+  children,
+}: {
+  sheet: ISheet
+  hidden: ReadonlySet<string>
+  children: React.ReactNode
+}) {
+  return (
+    <SheetProvider sheet={sheet}>
+      <HiddenObjects.Provider value={hidden}>{children}</HiddenObjects.Provider>
+    </SheetProvider>
+  )
+}
+
 let demoModelUrl: Promise<string> | undefined
 
 function Model({
@@ -287,6 +304,7 @@ function Model({
   selectLocked?: boolean
   dracoDecoderPath?: string
 }) {
+  const hidden = useContext(HiddenObjects)
   demoModelUrl ??= import('./demoModelUrl').then((module) => module.default)
   const url = use(demoModelUrl)
   const {nodes} = useGLTF(url, dracoDecoderPath) as any
@@ -334,12 +352,14 @@ function Model({
       <e.group
         ref={thingyGroupRef}
         theatreKey="Thingy"
+        visible={!hidden.has('Thingy')}
         objRef={thingyObjRef}
         onClick={selectThingy}
         rotation={[Math.PI / 13.5, -Math.PI / 5.8, Math.PI / 5.6]}
       >
         <e.mesh
           theatreKey="Thingy / Debris 2"
+          visible={!hidden.has('Thingy / Debris 2')}
           objRef={debris2ObjRef}
           ref={debris2Ref}
           receiveShadow
@@ -349,6 +369,7 @@ function Model({
         />
         <e.mesh
           theatreKey="Thingy / Debris 1"
+          visible={!hidden.has('Thingy / Debris 1')}
           objRef={debris1ObjRef}
           ref={debris1Ref}
           geometry={nodes.planet003.geometry}
@@ -1086,6 +1107,7 @@ export function WorkbenchViewport({
 
   // project 来自 props(T9):宿主经 sceneProps 注入,bootstrap 已解析
   const sheet = project.sheet('Scene')
+  const hiddenObjects = useTreeVisibility(sheet)
   const userEditing = getProjectUserEditing(sheet.address.projectId)
   const userCanEdit = useCallback(
     () => !captureOnly && !userEditing.readOnly,
@@ -3020,7 +3042,7 @@ export function WorkbenchViewport({
             setSelectedPathPoint(null)
           }}
         >
-          <SheetProvider sheet={sheet}>
+          <SceneSheet sheet={sheet} hidden={hiddenObjects}>
             <ExportRenderContextBridge
               isolated={captureOnly}
               ready={!captureOnly || firstScreenReady}
@@ -3091,7 +3113,7 @@ export function WorkbenchViewport({
                 key={entry.pathKey}
                 metaKey={entry.pathKey}
                 color={PATH_LINE_COLOR}
-                hidden={shotView}
+                hidden={shotView || hiddenObjects.has(entry.pathKey)}
                 editing={editingPath === entry.pathKey}
                 gizmoMode={gizmoMode}
                 selectedKey={
@@ -3120,6 +3142,7 @@ export function WorkbenchViewport({
             <EnvLighting />
             <e.directionalLight
               theatreKey="Key Light"
+              visible={!hiddenObjects.has('Key Light')}
               castShadow
               intensity={1.4}
               position={[10, 20, 10]}
@@ -3199,7 +3222,7 @@ export function WorkbenchViewport({
               />
             )}
             {!captureOnly && <GroundGrid shotView={shotView} />}
-          </SheetProvider>
+          </SceneSheet>
         </Canvas>
         {!captureOnly && (
           <div

@@ -70,6 +70,8 @@ export const messages = {
   'keyframes.add': 'Keyframe hinzufügen',
   'keyframes.remove': 'Keyframe entfernen',
 
+  'outline.hide': 'Ausblenden',
+  'outline.show': 'Einblenden',
   'outline.ctx.copy': 'Kopieren',
   'outline.ctx.paste': 'Einfügen',
   'outline.ctx.rename': 'Umbenennen',

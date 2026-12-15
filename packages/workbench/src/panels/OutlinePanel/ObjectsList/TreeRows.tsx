@@ -1,0 +1,218 @@
+import React, {createContext, useContext} from 'react'
+import styled from 'styled-components'
+import {Eye, EyeSlash} from '@phosphor-icons/react'
+import type Sheet from '@dreamerbird/core/sheets/Sheet'
+import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
+import type {ObjectAddressKey} from '@dreamerbird/core/types/public'
+import {selectedObjectKeys} from '../outlineOps/stateOps'
+import {useVal} from '@dreamerbird/react'
+import getWorkbench from '../../../getWorkbench'
+import {outlineSelection} from '../../../selectors'
+import {translate} from '../../../i18n'
+import {
+  getProjectUserEditing,
+  useProjectReadOnly,
+} from '../../../projectUserEditing'
+import {
+  moveRows,
+  parseTreeLayout,
+  selectRows,
+  treeRegistry,
+} from '../outlineOps/treeLayout'
+
+export type TreeInteraction = {
+  anchor?: string
+  dragging?: {keys: string[]; canDrop: () => boolean}
+}
+type TreeState = {
+  primitives: Map<string, string>
+  order: string[]
+  membership: Map<string, string>
+  hidden: Set<string>
+  interaction: TreeInteraction
+}
+export const TreeRows = createContext<TreeState | null>(null)
+
+const EyeButton = styled.button`
+  position: sticky;
+  right: 0;
+  display: grid;
+  place-items: center;
+  flex: 0 0 22px;
+  height: 22px;
+  margin-left: auto;
+  padding: 0;
+  color: inherit;
+  opacity: 0.65;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  &:hover,
+  &:focus-visible {
+    background: var(--theatre-input-bg);
+    opacity: 1;
+  }
+`
+
+export function useTreeRow(
+  sheet: Sheet,
+  objects: SheetObject[],
+  group?: string,
+) {
+  const tree = useContext(TreeRows)
+  const {projectId, sheetId, sheetInstanceId} = sheet.address
+  const readOnly = useProjectReadOnly(projectId)
+  const selected = useVal(outlineSelection)
+  const keys = objects.map((o) => String(o.address.objectKey))
+  const key = keys[0]
+  const active =
+    objects.length > 0 && objects.every((o) => selected.includes(o))
+  const hidden = keys.length > 0 && keys.every((k) => tree?.hidden.has(k))
+  const label = translate(hidden ? 'outline.show' : 'outline.hide')
+  const targets = () => (!group && active ? selectedObjectKeys(sheet) : keys)
+  const select = (e: React.MouseEvent<HTMLDivElement>) => {
+    const toggle = e.ctrlKey || e.metaKey
+    const current = selectedObjectKeys(sheet)
+    const visible = e.shiftKey
+      ? Array.from(
+          e.currentTarget
+            .closest('[data-tree-rows]')
+            ?.querySelectorAll<HTMLElement>('[data-object-key]') ?? [],
+        )
+          .filter((row) => row.getClientRects().length)
+          .map((row) => row.dataset.objectKey!)
+      : []
+    const next = group
+      ? !toggle
+        ? keys
+        : active
+          ? current.filter((k) => !keys.includes(k))
+          : [...new Set([...current, ...keys])]
+      : selectRows(
+          visible,
+          current,
+          tree?.interaction.anchor,
+          key,
+          toggle,
+          e.shiftKey,
+        )
+    if (tree && !e.shiftKey) tree.interaction.anchor = key
+
+    getWorkbench().transaction(({stateEditors}) => {
+      stateEditors.studio.historic.panels.outline.selection.set(
+        next.flatMap((k) => {
+          const obj = sheet.getObject(k as ObjectAddressKey)
+          return obj ? [{...obj.address, type: 'SheetObject' as const}] : []
+        }),
+      )
+    })
+  }
+  const eye = tree && keys.length > 0 && !readOnly && (
+    <EyeButton
+      type="button"
+      title={label}
+      aria-label={label}
+      onClick={(e) => {
+        e.stopPropagation()
+        if (getProjectUserEditing(projectId).readOnly) return
+        const registry = treeRegistry(sheet.publicApi)
+        const layout = parseTreeLayout(registry.value.layout)
+        const updated = new Set(layout.hidden)
+        for (const k of targets()) hidden ? updated.delete(k) : updated.add(k)
+        getWorkbench().transaction(({set}) =>
+          set(
+            registry.props.layout,
+            JSON.stringify({...layout, hidden: [...updated]}),
+          ),
+        )
+      }}
+    >
+      {hidden ? <EyeSlash size={15} /> : <Eye size={15} />}
+    </EyeButton>
+  )
+  const drag: React.HTMLAttributes<HTMLDivElement> =
+    !tree || readOnly
+      ? {}
+      : {
+          draggable: !group,
+          onDragStart(e) {
+            if (group) return
+            const moving = new Set(targets())
+            tree.interaction.dragging = {
+              keys: tree.order.filter((k) => moving.has(k)),
+              canDrop: getProjectUserEditing(projectId).guard(),
+            }
+            e.dataTransfer.setData('text/plain', key)
+            e.dataTransfer.effectAllowed = 'move'
+          },
+          onDragEnd() {
+            tree.interaction.dragging = undefined
+          },
+          onDragOver(e) {
+            if (
+              !tree.interaction.dragging ||
+              (!group && tree.interaction.dragging.keys.includes(key))
+            )
+              return
+            e.preventDefault()
+            e.dataTransfer.dropEffect = 'move'
+            const rect = e.currentTarget.getBoundingClientRect()
+            e.currentTarget.dataset.drop = group
+              ? 'inside'
+              : e.clientY < rect.top + rect.height / 2
+                ? 'before'
+                : 'after'
+          },
+          onDragLeave(e) {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+              delete e.currentTarget.dataset.drop
+          },
+          onDrop(e) {
+            const where = e.currentTarget.dataset.drop
+            delete e.currentTarget.dataset.drop
+            const drag = tree.interaction.dragging
+            tree.interaction.dragging = undefined
+            if (!drag?.canDrop() || !where) return
+            e.preventDefault()
+            e.stopPropagation()
+            const collectionId = group ?? tree.membership.get(key)
+            const registry = treeRegistry(sheet.publicApi)
+            const layout = parseTreeLayout(registry.value.layout)
+            const order = group
+              ? tree.order
+              : moveRows(tree.order, drag.keys, key, where === 'after')
+            getWorkbench().transaction(({stateEditors, set}) => {
+              const outline =
+                stateEditors.studio.historic.projects.stateByProjectId.outline
+              for (const objectKey of drag.keys) {
+                const previous = tree.membership.get(objectKey)
+                if (previous === collectionId) continue
+                if (collectionId)
+                  outline.addCollectionMember({
+                    projectId,
+                    sheetId,
+                    sheetInstanceId,
+                    collectionId,
+                    objectKey,
+                  })
+                else if (previous)
+                  outline.removeCollectionMember({
+                    projectId,
+                    collectionId: previous,
+                    objectKey,
+                  })
+              }
+              set(registry.props.layout, JSON.stringify({...layout, order}))
+            })
+          },
+        }
+  return {
+    select,
+    active,
+    hidden,
+    eye,
+    drag,
+    primitive: tree?.primitives.get(key),
+  }
+}

@@ -70,6 +70,8 @@ export const messages = {
   'keyframes.add': 'Ajouter une image clé',
   'keyframes.remove': 'Retirer l’image clé',
 
+  'outline.hide': 'Masquer',
+  'outline.show': 'Afficher',
   'outline.ctx.copy': 'Copier',
   'outline.ctx.paste': 'Coller',
   'outline.ctx.rename': 'Renommer',

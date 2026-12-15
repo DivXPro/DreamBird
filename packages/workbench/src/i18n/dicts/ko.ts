@@ -64,6 +64,8 @@ export const messages = {
   'keyframes.next': '다음 키프레임',
   'keyframes.add': '키프레임 추가',
   'keyframes.remove': '키프레임 제거',
+  'outline.hide': '숨기기',
+  'outline.show': '표시',
   'outline.ctx.copy': '복사',
   'outline.ctx.paste': '붙여넣기',
   'outline.ctx.rename': '이름 바꾸기',

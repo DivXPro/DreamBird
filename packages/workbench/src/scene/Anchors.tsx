@@ -1,3 +1,4 @@
+import {useObjectVisible} from './outlineVisibility'
 // packages/workbench/src/scene/Anchors.tsx
 /**
  * 独立锚点(空物体):顶栏按钮添加,浅蓝轴线交叉(Blender Plain
@@ -215,6 +216,7 @@ function AnchorObject({
     }
   }, [anchorKey])
   // 锚点有自己的选中高亮(轴心圆点变橙),不再画包围盒
+  const shown = useObjectVisible(anchorKey)
   useSelectionGizmoTarget(objRef, nodeRef, true, {boxHighlight: false})
   useEffect(() => registerEditorOnly(nodeRef.current), [])
 
@@ -393,7 +395,7 @@ function AnchorObject({
       objRef={setObjRef}
       ref={nodeRef}
       position={[0, 1, 0]}
-      visible={!shotView}
+      visible={!shotView && shown}
       additionalProps={anchorPropsFor(anchorKey)}
       onClick={select}
       onContextMenu={(event) => {

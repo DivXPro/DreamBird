@@ -4,7 +4,23 @@ import type {
   SheetInstanceId,
 } from '@dreamerbird/core/types/public'
 import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
+import type Sheet from '@dreamerbird/core/sheets/Sheet'
+import {val} from '@dreamerbird/dataverse'
+import {outlineSelection} from '../../../selectors'
 import getWorkbench from '@dreamerbird/workbench/getWorkbench'
+
+export function selectedObjectKeys(sheet: Sheet): string[] {
+  return val(outlineSelection).flatMap((item) =>
+    'sheet' in item && item.sheet === sheet ? [item.address.objectKey] : [],
+  )
+}
+
+export function menuTargets(object: SheetObject): string[] {
+  const selected = selectedObjectKeys(object.sheet)
+  return selected.includes(object.address.objectKey)
+    ? selected
+    : [object.address.objectKey]
+}
 
 /** 显示名写入;空串/纯空白 = 清除(spec §3) */
 export function setObjectDisplayName(
@@ -19,23 +35,32 @@ export function setObjectDisplayName(
   })
 }
 
-export function createEmptyCollection(
+export function createCollection(
   projectId: ProjectId,
   sheetId: SheetId,
   sheetInstanceId: SheetInstanceId,
   id: string,
   name: string,
+  members: string[] = [],
 ): void {
   getWorkbench().transaction(({stateEditors}) => {
-    stateEditors.studio.historic.projects.stateByProjectId.outline.addCollection(
-      {
+    const outline =
+      stateEditors.studio.historic.projects.stateByProjectId.outline
+    outline.addCollection({
+      projectId,
+      sheetId,
+      sheetInstanceId,
+      id,
+      name,
+    })
+    for (const objectKey of members)
+      outline.addCollectionMember({
         projectId,
         sheetId,
         sheetInstanceId,
-        id,
-        name,
-      },
-    )
+        collectionId: id,
+        objectKey,
+      })
   })
 }
 
@@ -63,29 +88,20 @@ export function deleteCollection(projectId: ProjectId, id: string): void {
   })
 }
 
-export function moveObjectToCollection(
-  projectId: ProjectId,
-  sheetId: SheetId,
-  sheetInstanceId: SheetInstanceId,
-  collectionId: string,
-  objectKey: string,
-): void {
+export function moveObjectsToCollection(
+  object: SheetObject,
+  collectionId?: string,
+) {
+  const {projectId, sheetId, sheetInstanceId} = object.address
+  const keys = menuTargets(object)
   getWorkbench().transaction(({stateEditors}) => {
-    stateEditors.studio.historic.projects.stateByProjectId.outline.addCollectionMember(
-      {projectId, sheetId, sheetInstanceId, collectionId, objectKey},
-    )
-  })
-}
-
-export function removeObjectFromCollection(
-  projectId: ProjectId,
-  collectionId: string,
-  objectKey: string,
-): void {
-  getWorkbench().transaction(({stateEditors}) => {
-    stateEditors.studio.historic.projects.stateByProjectId.outline.removeCollectionMember(
-      {projectId, collectionId, objectKey},
-    )
+    const outline =
+      stateEditors.studio.historic.projects.stateByProjectId.outline
+    for (const objectKey of keys) {
+      const address = {projectId, sheetId, sheetInstanceId, objectKey}
+      if (collectionId) outline.addCollectionMember({...address, collectionId})
+      else outline.removeObjectFromAllCollections(address)
+    }
   })
 }
 

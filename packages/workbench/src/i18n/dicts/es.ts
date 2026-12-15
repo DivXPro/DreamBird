@@ -66,6 +66,8 @@ export const messages = {
   'keyframes.next': 'Fotograma clave siguiente',
   'keyframes.add': 'Añadir fotograma clave',
   'keyframes.remove': 'Eliminar fotograma clave',
+  'outline.hide': 'Ocultar',
+  'outline.show': 'Mostrar',
   'outline.ctx.copy': 'Copiar',
   'outline.ctx.paste': 'Pegar',
   'outline.ctx.rename': 'Cambiar nombre',

@@ -66,6 +66,8 @@ export const messages = {
   'keyframes.next': 'Следующий ключевой кадр',
   'keyframes.add': 'Добавить ключевой кадр',
   'keyframes.remove': 'Удалить ключевой кадр',
+  'outline.hide': 'Скрыть',
+  'outline.show': 'Показать',
   'outline.ctx.copy': 'Копировать',
   'outline.ctx.paste': 'Вставить',
   'outline.ctx.rename': 'Переименовать',

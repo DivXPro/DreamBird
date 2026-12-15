@@ -26,10 +26,10 @@ import {
   nextDefaultCollectionName,
 } from './collectOutlineMenuItems'
 import {
-  createEmptyCollection,
+  createCollection,
   deleteOutlineObject,
-  moveObjectToCollection,
-  removeObjectFromCollection,
+  menuTargets,
+  moveObjectsToCollection,
   setObjectDisplayName,
 } from './stateOps'
 import {setPendingCollectionRename} from './pendingCollectionRename'
@@ -98,27 +98,10 @@ export function useOutlineObjectMenu(sheetObject: SheetObject) {
           setRenameGuard(() => canRename)
         },
         onDelete: () => deleteOutlineObject(sheetObject),
-        onMoveToCollection: (collectionId) => {
-          moveObjectToCollection(
-            projectId,
-            address.sheetId,
-            address.sheetInstanceId,
-            collectionId,
-            address.objectKey,
-          )
-        },
-        onRemoveFromCollection: () => {
-          if (currentCollectionId) {
-            removeObjectFromCollection(
-              projectId,
-              currentCollectionId,
-              address.objectKey,
-            )
-          }
-        },
+        onMoveToCollection: (collectionId) =>
+          moveObjectsToCollection(sheetObject, collectionId),
+        onRemoveFromCollection: () => moveObjectsToCollection(sheetObject),
         onStartNewCollection: () => {
-          // 立即建空集合(默认名),名字输入发生在集合行自己挂载时
-          // (pendingCollectionRename 登记认领),不在对象行输入
           const allCollections =
             val(
               getWorkbench().atomP.historic.projects.stateByProjectId[projectId]
@@ -131,12 +114,13 @@ export function useOutlineObjectMenu(sheetObject: SheetObject) {
           )
           const id = generateNonSecure(10)
           const canRename = getProjectUserEditing(projectId).guard()
-          createEmptyCollection(
+          createCollection(
             projectId,
             address.sheetId,
             address.sheetInstanceId,
             id,
             nextDefaultCollectionName(collections, translate),
+            menuTargets(sheetObject),
           )
           setPendingCollectionRename(projectId, id, canRename)
         },
