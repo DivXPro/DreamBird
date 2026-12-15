@@ -10,6 +10,6 @@ crate-type = ["cdylib"]
 
 [dependencies]
 modeling-core = { path = "../modeling-core" }
-sculta-core = { git = "https://github.com/wrong-nebula/sculta.git", rev = "ad920b892b0e4db71b7876c4367418a1d02ffeca" }
-sculta-lang = { git = "https://github.com/wrong-nebula/sculta.git", rev = "ad920b892b0e4db71b7876c4367418a1d02ffeca" }
+sculta-core = { path = "../../vendor/sculta/crates/sculta-core" }
+sculta-lang = { path = "../../vendor/sculta/crates/sculta-lang" }
 serde_json = "1"

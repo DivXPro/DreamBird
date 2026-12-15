@@ -1,5 +1,6 @@
 [workspace]
 members = ["crates/modeling-core", "crates/modeling-wasm"]
+exclude = ["vendor/sculta"]
 resolver = "2"
 
 [profile.release]

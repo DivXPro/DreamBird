@@ -67,7 +67,6 @@ dependencies = [
 [[package]]
 name = "sculta-core"
 version = "0.4.6"
-source = "git+https://github.com/wrong-nebula/sculta.git?rev=ad920b892b0e4db71b7876c4367418a1d02ffeca#ad920b892b0e4db71b7876c4367418a1d02ffeca"
 dependencies = [
  "serde",
  "serde_json",
@@ -78,7 +77,6 @@ dependencies = [
 [[package]]
 name = "sculta-lang"
 version = "0.4.6"
-source = "git+https://github.com/wrong-nebula/sculta.git?rev=ad920b892b0e4db71b7876c4367418a1d02ffeca#ad920b892b0e4db71b7876c4367418a1d02ffeca"
 dependencies = [
  "sculta-core",
 ]

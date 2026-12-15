@@ -4,11 +4,14 @@ DreamBird 私有 Rust 工作区，负责参数化长方体、单环轮廓挤出�
 
 ## 编译与验证
 
+`modeling-wasm` 通过 Cargo 本地路径使用 `vendor/sculta` 中的 `sculta-core` 和 `sculta-lang`。这两个 crate 保留独立工作区，构建内核无需克隆外部 Git 仓库。修改内核与它们的接口时，分别测试两个工作区。
+
 在仓库根执行以下命令。常规 Workbench 构建直接使用已提交的 WASM，只有修改内核才需要 Rust。当前产物使用 rustc 1.100.1 构建。修改 ABI 时同步更新 Workbench 下的 `scene/modeling/kernel.ts` 和握手版本。
 
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo test --locked --manifest-path packages/modeling/Cargo.toml
+cargo test --locked --workspace --manifest-path packages/modeling/vendor/sculta/Cargo.toml --target-dir packages/modeling/target/vendor
 sh packages/modeling/build.sh
 pnpm exec jest --runInBand packages/workbench/src/scene/modeling
 pnpm --filter @dreamerbird/workbench build:scene

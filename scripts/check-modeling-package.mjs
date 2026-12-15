@@ -118,13 +118,14 @@ try {
   }
   const notice = read(join(workbench, 'NOTICE.scene.md'))
   const lock = read(join(repo, 'packages/modeling/Cargo.lock'))
+  // Cargo omits "source" for path dependencies, including vendored crates.
+  const missingNotices = []
   for (const [, name, release] of lock.matchAll(
-    /name = "([^"]+)"\nversion = "([^"]+)"\nsource = /g,
+    /\[\[package\]\]\nname = "([^"]+)"\nversion = "([^"]+)"/g,
   )) {
-    assert(
-      notice.includes(name + ' ' + release),
-      'Review license and source notice for ' + name + ' ' + release,
-    )
+    if (name === 'modeling-core' || name === 'modeling-wasm') continue
+    const dependency = name + ' ' + release
+    if (!notice.includes(dependency)) missingNotices.push(dependency)
   }
   const wasm = readFileSync(join(modeling, 'kernel.wasm'))
   assert(
@@ -168,6 +169,11 @@ try {
   ])
   run(['exec', 'vite', 'build', '--minify', 'false', '--logLevel', 'warn'])
   await browserCheck(dir, version, abi)
+  assert.equal(
+    missingNotices.length,
+    0,
+    'Review license and source notices for ' + missingNotices.join(', '),
+  )
 } finally {
   rmSync(dir, {recursive: true, force: true})
 }
