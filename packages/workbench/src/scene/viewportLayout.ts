@@ -7,6 +7,9 @@ const SEQUENCE_PANEL_SELECTOR = '[data-panel-id="sequenceEditor"]'
 const DETAIL_PANEL_SELECTOR = '.cs-studio-inspector'
 const OUTLINE_PANEL_SELECTOR = '.cs-studio-outline'
 const GAP_PX = 12
+// Keep the toolbar breakpoint independent of panel visibility. Allow for the
+// maximum inspector width (layout.css), its outer inset and the gap on each side.
+const CENTERED_TOOLS_MIN_WIDTH = 570 + 2 * (344 + 2 * GAP_PX)
 const SHELF_WIDTH = 34 // 24px button, padding and border
 // The navigation gizmo can extend 52px from its center on hover.
 const GIZMO_INSET = 52 + GAP_PX
@@ -242,12 +245,8 @@ export function useViewportLayout(
         viewport &&
         viewport.right - stack.right >= SHELF_WIDTH + 2 * GAP_PX
       )
-      const available =
-        viewport &&
-        (detailRect?.height ? detailRect.left : viewport.right) -
-          (outlineRect?.height ? outlineRect.right : viewport.left) -
-          2 * GAP_PX
-      const narrow = !!stack || (available !== undefined && available < 570)
+      const narrow =
+        !!stack || (!!viewport && viewport.width < CENTERED_TOOLS_MIN_WIDTH)
       scene?.toggleAttribute('data-tools-compact', narrow)
       const header = toolbar?.getBoundingClientRect()
       const headerBottom =

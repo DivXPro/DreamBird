@@ -1,5 +1,34 @@
 import {expect, test} from '@playwright/test'
 
+test('toolbar stays centered when the inspector collapses or hides', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await page.goto('/src/testFixtures/cameraRegression.html')
+  await page.locator('.cs-studio-outline').getByText('Key Light').click()
+  const toggle = page.locator('.cs-studio-inspector-toggle')
+  const toolbar = page.locator('.cs-toolbar-bar')
+  const centered = async () => {
+    await expect
+      .poll(() =>
+        toolbar.evaluate((el) => {
+          const viewport = el.closest('.cs-editor')!.getBoundingClientRect()
+          const bar = el.getBoundingClientRect()
+          return Math.abs(bar.left + bar.right - viewport.left - viewport.right)
+        }),
+      )
+      .toBeLessThan(2)
+  }
+  await expect(toggle).toBeVisible()
+  await centered()
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await centered()
+  await page.keyboard.press('Alt+Shift+Backslash')
+  await expect(toggle).toBeHidden()
+  await centered()
+})
+
 test('camera side panels collapse independently to matching headers', async ({
   page,
 }) => {
