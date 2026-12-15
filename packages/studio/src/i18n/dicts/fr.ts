@@ -25,7 +25,7 @@ export const messages = {
   'workspace.inspector.expand': 'Développer les propriétés',
   'workspace.reconnecting': 'Reconnexion…',
   'workspace.timeline.emptyHint':
-    'Cliquez sur le losange à côté d’une propriété pour ajouter une piste',
+    'Cliquez sur le losange à côté d’une propriété pour insérer une image clé',
   'property.addTrack': 'Ajouter à la chronologie',
   'property.makeStatic': 'Rendre statique',
   'property.reset': 'Rétablir la valeur par défaut',
@@ -65,6 +65,8 @@ export const messages = {
   'workspace.cameraSensor': 'Caméra',
   'workspace.cameraConstraints': 'Contraintes',
 
+  'keyframes.previous': 'Image clé précédente',
+  'keyframes.next': 'Image clé suivante',
   'keyframes.add': 'Ajouter une image clé',
   'keyframes.remove': 'Retirer l’image clé',
 

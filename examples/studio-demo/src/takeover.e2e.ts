@@ -758,6 +758,40 @@ test('outline scrolls long object names with its horizontal scrollbar', async ({
     .toBeGreaterThan(0)
 })
 
+test('keyframe connectors use the same curve grid and allow overshoot and hold', async ({
+  page,
+}) => {
+  await openHost(page)
+  await addAnchor(page)
+  await expandTimeline(page)
+  await page.evaluate(async (target) => {
+    const {api} = window.takeoverHost
+    await api.keyframes.set({...target, at: 0, value: 0})
+    await api.keyframes.set({...target, at: 1, value: 1.234})
+  }, positionX)
+  const left = await center(page.locator('[data-pos="0"]').first())
+  const right = await center(page.locator('[data-pos="1"]').first())
+  const open = () => page.mouse.click((left.x + right.x) / 2, right.y)
+  const editor = page.locator('[data-curve-editor=keyframe]')
+  await open()
+  const input = editor.locator('input')
+  await expect(input).toBeVisible()
+  const original = await input.inputValue()
+  await expect(editor.getByRole('button', {name: 'Quad In Out'})).toBeVisible()
+  await input.fill('Back Out')
+  await editor.getByRole('button', {name: 'Back Out', exact: true}).click()
+  await expect(editor).toHaveCount(0)
+  await open()
+  await expect(input).toHaveValue('0.175, 0.885, 0.320, 1.275')
+  await input.fill('Hold')
+  await expect(editor.locator('[data-curve-handle]')).toHaveCount(0)
+  await input.press('Escape')
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await open()
+  await expect(input).toHaveValue(original)
+  await input.press('Escape')
+})
+
 test('takeover cancels an in-flight keyframe drag before mouseup', async ({
   page,
 }) => {
@@ -1047,6 +1081,95 @@ test('explicit capture and external Agent updates coexist with a read-only playh
   expect(await viewerState()).toEqual(moved)
 })
 
+test('track names open scoped menus, cancel on takeover and undo deletion', async ({
+  page,
+}) => {
+  await openHost(page)
+  await page.evaluate(async () => {
+    const {api} = window.takeoverHost
+    const {objectId} = await api.primitives.create({
+      kind: 'box',
+      position: {x: 0, y: 0, z: 0},
+    })
+    const propPath = ['position', 'x']
+    await api.keyframes.set({objectId, propPath, at: 0, value: 0})
+    await api.keyframes.set({objectId, propPath, at: 1, value: 2})
+    await api.sequence.seek({position: 0})
+  })
+  await outlineRow(page, 'box').click()
+  const field = (axis: string) =>
+    page
+      .getByTestId('DetailPanel-Object')
+      .locator('[data-animation-state]')
+      .filter({has: page.locator('[data-axis=' + axis + ']')})
+      .first()
+  const color = (axis: string) =>
+    field(axis).evaluate((el) => getComputedStyle(el).backgroundColor)
+  await expect(field('x')).toHaveAttribute('data-animation-state', 'keyed')
+  await expect(field('y')).toHaveAttribute('data-animation-state', 'static')
+  const vector = page
+    .getByTestId('DetailPanel-Object')
+    .getByRole('button', {name: 'Position · Insert keyframe', exact: true})
+  await vector.click()
+  await expect(field('y')).toHaveAttribute('data-animation-state', 'keyed')
+  await expect(field('z')).toHaveAttribute('data-animation-state', 'keyed')
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect(field('y')).toHaveAttribute('data-animation-state', 'static')
+  await expect(field('x')).toHaveAttribute('data-animation-state', 'keyed')
+  await page.mouse.move(460, 380)
+  const keyed = await color('x')
+  const neutral = await color('y')
+  await page.evaluate(() =>
+    window.takeoverHost.api.sequence.seek({position: 0.5}),
+  )
+  await expect(field('x')).toHaveAttribute('data-animation-state', 'animated')
+  expect(new Set([neutral, keyed, await color('x')]).size).toBe(3)
+  await expandTimeline(page)
+  const tracks = page.locator('[data-sequence-editor-tracks]')
+  const actor = tracks
+    .locator('[data-track-menu]')
+    .filter({hasText: 'box'})
+    .first()
+  await expect(
+    actor.getByRole('button', {name: 'Add', exact: true}),
+  ).toHaveCount(0)
+  await actor.click({button: 'right'})
+  await expect(page.getByRole('menuitem', {name: /Add transform/})).toHaveCount(
+    0,
+  )
+  const addTrack = page.getByRole('menuitem', {
+    name: 'Convert transform keys to strip',
+  })
+  await expect(addTrack).toBeVisible()
+  await expect(
+    page.getByRole('menuitem', {name: 'Add bone action track'}),
+  ).toHaveCount(0)
+  await addTrack.click()
+  const track = tracks.getByText('Transform track 1', {exact: true})
+  await track.click({button: 'right'})
+  const remove = page.getByRole('menuitem', {
+    name: 'Delete track and its strips',
+  })
+  await expect(remove).toBeVisible()
+  await expect(addTrack).toHaveCount(0)
+  await setReadOnly(page, true)
+  await expect(remove).toHaveCount(0)
+  await setReadOnly(page, false)
+  await track.click({button: 'right'})
+  await remove.click()
+  await expect(track).toHaveCount(0)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect(track).toBeVisible()
+  await page.locator('.cs-strip-row-span').first().click({button: 'right'})
+  await page.getByRole('menuitem', {name: 'Restore keyframes'}).click()
+  await expect(track).toHaveCount(0)
+  await expect(field('x')).toHaveAttribute('data-animation-state', 'animated')
+  await page.evaluate(() =>
+    window.takeoverHost.api.sequence.seek({position: 1}),
+  )
+  await expect(field('x')).toHaveAttribute('data-animation-state', 'keyed')
+})
+
 test('timeline creates an action strip at the playhead and edits it in the sidebar', async ({
   page,
 }) => {
@@ -1056,10 +1179,13 @@ test('timeline creates an action strip at the playhead and edits it in the sideb
     const models = await api.assets.list({kind: 'model'})
     const model = models.find((entry) => entry.name === 'Male')
     if (!model) throw new Error('Missing catalog character')
-    await api.models.create({assetId: model.id, position: {x: 0, y: 0, z: 0}})
-    return model.name
+    const created = await api.models.create({
+      assetId: model.id,
+      position: {x: 0, y: 0, z: 0},
+    })
+    return {...created, name: model.name}
   })
-  await outlineRow(page, actor).click()
+  await outlineRow(page, actor.name).click()
   await page.getByTitle('Expand timeline').click()
   const toolbar = page.getByRole('toolbar', {name: 'Timeline'})
   await toolbar.getByTitle('Next frame').click()
@@ -1075,9 +1201,128 @@ test('timeline creates an action strip at the playhead and edits it in the sideb
   const selected = page.locator('.cs-strip-row-span[aria-pressed=true]')
   await expect(selected).toHaveCount(1)
   await expect(sidebar.locator('input[name=start]')).toHaveValue('0.067')
-  await sidebar.locator('input[name=repeat]').fill('3')
-  await sidebar.getByRole('button', {name: 'Apply'}).click()
+  await expect(sidebar.locator('[type=submit]')).toHaveCount(0)
+  const repeat = sidebar.locator('input[name=repeat]')
+  const panel = page.locator('[data-sequence-editor-sidebar]')
+  await expect
+    .poll(async () => {
+      const sidebarBox = await panel.boundingBox()
+      const repeatBox = await repeat.boundingBox()
+      return !!(
+        sidebarBox &&
+        repeatBox &&
+        repeatBox.y + repeatBox.height <= sidebarBox.y + sidebarBox.height
+      )
+    })
+    .toBe(true)
+  await repeat.fill('2')
+  await expect(selected).toContainText('×2')
+  await repeat.fill('3')
   await expect(selected).toContainText('×3')
+  await expect(repeat).toBeFocused()
+  await repeat.press('Escape')
+  await expect(repeat).toHaveValue('1')
+  await expect(selected).not.toContainText('×3')
+  await repeat.fill('9999')
+  await expect(sidebar.getByRole('alert')).toBeVisible()
+  await repeat.press('Tab')
+  await expect(sidebar.getByRole('alert')).toHaveCount(0)
+  await expect(repeat).toHaveValue('1')
+  await repeat.fill('2')
+  await repeat.fill('3')
+  await repeat.press('Enter')
+  await expect(selected).toContainText('×3')
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect(repeat).toHaveValue('1')
+  await page.evaluate(() => window.takeoverHost.api.history.redo())
+  await expect(repeat).toHaveValue('3')
+  const grip = sidebar.locator('label:has(input[name=repeat]) > span')
+  await grip.hover()
+  const box = (await grip.boundingBox())!
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2 - 10, box.y + box.height / 2, {
+    steps: 4,
+  })
+  await expect(selected).toContainText('×2')
+  await page.mouse.up()
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect(repeat).toHaveValue('3')
+  const readClip = () =>
+    page.evaluate(async (objectId) => {
+      const {tracks} = await window.takeoverHost.api.animationStrips.list({
+        objectId,
+      })
+      return tracks.flatMap((track) => track.strips)[0]!
+    }, actor.objectId)
+  const original = await readClip()
+  const selector = sidebar.getByRole('button', {
+    name: 'Playback curve',
+    exact: true,
+  })
+  const editor = page.locator('[data-curve-editor=playback]')
+  const input = editor.locator('input')
+  await selector.click()
+  const option = editor.getByRole('button', {name: 'Quad In Out', exact: true})
+  const preset = [0.455, 0.03, 0.515, 0.955]
+  await expect(editor.getByRole('button', {name: /Back|Hold/})).toHaveCount(0)
+  await option.hover()
+  await expect.poll(readClip).toEqual({...original, playbackCurve: preset})
+  await input.hover()
+  await expect.poll(readClip).toEqual(original)
+  await option.click()
+  await expect(editor).toHaveCount(0)
+  await expect.poll(readClip).toEqual({...original, playbackCurve: preset})
+  await expect(selected.locator('.cs-strip-curve-mark')).toBeVisible()
+
+  await selector.click()
+  await input.fill('0.1, 1.2, 0.6, 0.9')
+  await expect(input).toHaveAttribute('aria-invalid', 'true')
+  await expect.poll(readClip).toEqual({...original, playbackCurve: preset})
+  await input.fill('0.1, 0.2, 0.6, 0.9')
+  await expect
+    .poll(readClip)
+    .toEqual({...original, playbackCurve: [0.1, 0.2, 0.6, 0.9]})
+  await input.press('Escape')
+  await expect.poll(readClip).toEqual({...original, playbackCurve: preset})
+
+  const point = editor.locator('[data-curve-handle="1"]')
+  const dragPoint = async () => {
+    await selector.click()
+    await point.hover()
+    const pos = (await point.boundingBox())!
+    await page.mouse.down()
+    await page.mouse.move(pos.x - 12, pos.y - 18, {steps: 6})
+    await expect(selector).toContainText('Custom')
+  }
+  await dragPoint()
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  await expect(editor).toHaveCount(0)
+  await expect(selector).toContainText('Quad In Out')
+  await expect.poll(readClip).toEqual({...original, playbackCurve: preset})
+  await dragPoint()
+  await page.mouse.up()
+  await input.press('Enter')
+  await expect(editor).toHaveCount(0)
+  await expect.poll(readClip).not.toEqual({...original, playbackCurve: preset})
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(readClip).toEqual({...original, playbackCurve: preset})
+  await page.evaluate(
+    async ({objectId, strip}) => {
+      const {startMs, sourceInMs, sourceOutMs, id: stripId} = strip
+      await window.takeoverHost.api.animationStrips.updateTiming({
+        objectId,
+        stripId,
+        startMs,
+        sourceInMs,
+        sourceOutMs,
+        playbackCurve: [0, 0, 1, 1],
+      })
+    },
+    {objectId: actor.objectId, strip: original},
+  )
+  await expect.poll(readClip).toEqual(original)
+  await expect(selected.locator('.cs-strip-curve-mark')).toHaveCount(0)
   await selected.click({button: 'right'})
   await expect(page.getByRole('menuitem', {name: 'Edit action'})).toBeVisible()
   await page.getByRole('menuitem', {name: 'Strip properties'}).click()
@@ -1127,6 +1372,36 @@ test('root motion settings round trip between the Walking strip inspector and AP
     .click()
   await page.getByRole('menuitem', {name: 'Add action strip'}).click()
   const picker = page.getByRole('dialog')
+  await expect(picker.getByRole('combobox')).toHaveCount(2)
+  const viewport = page.viewportSize()!
+  for (const width of [viewport.width, 540, 375]) {
+    await page.setViewportSize({...viewport, width})
+    const layout = await picker.evaluate((dialog) => {
+      const [motion, pack] = Array.from(
+        dialog.querySelectorAll('[role=combobox]'),
+        (el) => el.getBoundingClientRect(),
+      )
+      const search = dialog
+        .querySelector('input[type=search]')!
+        .getBoundingClientRect()
+      const card = dialog.querySelector('.cs-animation-card')!
+      return {
+        paired: motion.top === pack.top && motion.right < pack.left,
+        inline: search.right < motion.left && search.bottom > motion.top,
+        fits:
+          dialog.scrollWidth <= dialog.clientWidth &&
+          pack.right <= dialog.getBoundingClientRect().right,
+        clipped: card.scrollHeight > card.clientHeight,
+      }
+    })
+    expect(layout).toEqual({
+      paired: true,
+      inline: width === viewport.width,
+      fits: true,
+      clipped: false,
+    })
+  }
+  await page.setViewportSize(viewport)
   await picker.locator('input[type=search]').fill('Walking')
   await picker.getByRole('combobox', {name: 'Has horizontal movement'}).click()
   await page.getByRole('option', {name: 'Has horizontal movement'}).click()
@@ -1167,7 +1442,8 @@ test('root motion settings round trip between the Walking strip inspector and AP
     sidebar.getByRole('button', {name: 'Walk along path'}),
   ).toBeDisabled()
   await sidebar.getByRole('button', {name: 'Play in place'}).click()
-  await sidebar.getByRole('button', {name: 'Cancel', exact: true}).click()
+  await expect.poll(strips).toMatchObject([{rootMotion: {mode: 'inPlace'}}])
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
   expect((await strips())[0]).toMatchObject({rootMotion: {mode: 'auto'}})
   await quick.click()
   await mode.click()
@@ -1192,7 +1468,7 @@ test('root motion settings round trip between the Walking strip inspector and AP
     .getByRole('option', {name: 'Apply root motion', exact: true})
     .click()
   await sidebar.locator('input[name=repeat]').fill('2')
-  await sidebar.getByRole('button', {name: 'Apply', exact: true}).click()
+  await sidebar.locator('input[name=repeat]').press('Tab')
   const strip = (await strips())[0]!
   await expect
     .poll(
@@ -1302,6 +1578,13 @@ test('root motion settings round trip between the Walking strip inspector and AP
   const unlocked = await sampleFeet()
   await footMode.click()
   await page.getByRole('option', {name: 'Lock', exact: true}).click()
+  const strength = sidebar.locator('input[name=strength]')
+  await strength.fill('0.5')
+  await expect
+    .poll(strips)
+    .toMatchObject([{rootMotion: {footPlacement: {strength: 0.5}}}])
+  await strength.press('Escape')
+  await expect(strength).toHaveValue('1')
   await expect
     .poll(strips)
     .toMatchObject([{rootMotion: {footPlacement: {mode: 'lock'}}}])
@@ -1424,7 +1707,9 @@ test('root motion settings round trip between the Walking strip inspector and AP
   })
   await quick.click()
   await sidebar.getByRole('button', {name: 'Walk along path'}).click()
-  await sidebar.getByRole('button', {name: 'Confirm', exact: true}).click()
+  await expect(
+    sidebar.getByRole('button', {name: 'Confirm', exact: true}),
+  ).toHaveCount(0)
   await expect
     .poll(inspect)
     .toMatchObject({settings: {mode: 'auto'}, synchronization: 'distance'})
@@ -1484,30 +1769,30 @@ test('timeline shares selection and editable properties between transform and pa
       (entry) => entry.name === 'Male',
     )
     if (!model) throw new Error('Missing catalog character')
-    await api.models.create({assetId: model.id, position: {x: 0, y: 0, z: 0}})
+    const {objectId} = await api.models.create({
+      assetId: model.id,
+      position: {x: 0, y: 0, z: 0},
+    })
+    const propPath = ['scale', 'x']
+    await api.keyframes.set({objectId, propPath, at: 0, value: 1})
+    await api.keyframes.set({objectId, propPath, at: 1, value: 2})
+    await api.sequence.seek({position: 0})
     return model.name
   })
   await outlineRow(page, name).click()
-  await expect(page.getByTitle('Expand timeline')).toBeVisible()
+  await expandTimeline(page)
   const toolbar = page.getByRole('toolbar', {name: 'Timeline'})
   const add = toolbar.getByRole('button', {name: 'Add', exact: true})
   const dialog = page.getByRole('dialog')
   const sidebar = page.locator('[data-studio-strip-properties]')
   await add.click()
-  await page.getByRole('menuitem', {name: 'Add transform strip'}).click()
-  await dialog.getByRole('checkbox', {name: 'Scale'}).check()
-  const timing = dialog.locator('.cs-strip-timing-number').last()
+  await page
+    .getByRole('menuitem', {name: 'Convert transform keys to strip'})
+    .click()
   const transparent = 'rgba(0, 0, 0, 0)'
-  await timing.locator('input').hover()
-  await expect(timing).toHaveCSS('border-top-color', transparent)
-  expect(
-    await timing
-      .locator('.noFocus')
-      .evaluate((node) => getComputedStyle(node, '::after').borderTopColor),
-  ).toBe(transparent)
-  await timing.locator('input').focus()
-  await expect(timing).not.toHaveCSS('border-top-color', transparent)
-  await dialog.getByRole('button', {name: 'Add transform strip'}).click()
+  await expect(
+    sidebar.getByRole('button', {name: 'Restore keyframes'}),
+  ).toBeVisible()
   await expect(sidebar.locator('[name=repeat]')).toHaveValue('1')
   await sidebar.locator('[name=repeat]').hover()
   await expect(sidebar.locator('[name=repeat]')).toHaveCSS(
@@ -1522,6 +1807,8 @@ test('timeline shares selection and editable properties between transform and pa
   await dialog.getByRole('button', {name: 'Add path clip'}).click()
   const selection = page.locator('.cs-strip-row-span[aria-pressed=true]')
   await expect(selection).toHaveCount(1)
+  const panel = page.locator('[data-sequence-editor-sidebar]')
+  await expect(panel).toHaveJSProperty('scrollTop', 0)
   const duration = sidebar.getByRole('spinbutton', {name: 'Duration (s)'})
   await duration.fill('5')
   await setReadOnly(page, true)
@@ -1529,23 +1816,48 @@ test('timeline shares selection and editable properties between transform and pa
   await setReadOnly(page, false)
   await expect(duration).toHaveValue('1')
   await duration.fill('2')
-  await sidebar.getByRole('button', {name: 'Apply'}).click()
+  await expect(sidebar.locator('[type=submit]')).toHaveCount(0)
   await expect(selection).toHaveAttribute('title', /2.00s/)
   await expect(
     page
       .getByTestId('DetailPanel-Object')
-      .getByText('Path Progress (%)', {exact: true}),
+      .getByText(/^Path progress( offset)? \(%\)$/i),
   ).toHaveCount(0)
+  await expect(
+    page
+      .getByTestId('DetailPanel-Object')
+      .getByText('Path influence', {exact: true}),
+  ).toBeVisible()
   const expand = page.getByRole('button', {
     name: 'Path Progress (%)',
     exact: true,
   })
+  await page
+    .locator('.cs-strip-row-track-name')
+    .filter({hasText: 'Path track'})
+    .click({button: 'right'})
+  await expect(
+    page.getByRole('menuitem', {name: 'Add path clip'}),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('menuitem', {name: 'Delete track and its strips'}),
+  ).toHaveCount(0)
+  await page.keyboard.press('Escape')
   await expand.click()
   await expect(page.locator('.cs-path-key')).toHaveCount(2)
   await sidebar.getByRole('button', {name: 'Edit curve'}).click()
   await expect(sidebar.locator('.cs-path-graph')).toBeVisible()
   await sidebar.getByRole('spinbutton', {name: 'End (%)'}).fill('80')
-  await sidebar.getByRole('button', {name: 'Apply'}).click()
+  await sidebar.getByRole('spinbutton', {name: 'End (%)'}).press('Tab')
+  await expect(sidebar.locator('.cs-path-graph')).toBeVisible()
+  await expect(sidebar.getByRole('spinbutton', {name: 'End (%)'})).toHaveValue(
+    '80',
+  )
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect(sidebar.getByRole('spinbutton', {name: 'End (%)'})).toHaveValue(
+    '100',
+  )
+  await page.evaluate(() => window.takeoverHost.api.history.redo())
   await expect(sidebar.getByRole('spinbutton', {name: 'End (%)'})).toHaveValue(
     '80',
   )
@@ -1557,6 +1869,11 @@ test('timeline shares selection and editable properties between transform and pa
     .click()
   await expect(selection).toHaveCount(1)
   await expect(sidebar.locator('[name=repeat]')).toHaveValue('1')
+  await expect(panel).toHaveJSProperty('scrollTop', 0)
+  await page.setViewportSize({width: 390, height: 780})
+  await expect
+    .poll(() => panel.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    .toBe(true)
 })
 
 test('draw, close, subdivide and time a custom path in the viewport', async ({
@@ -2200,4 +2517,29 @@ test('path inspector follows point selection, collapses and restores object prop
   await expect(
     editor.getByRole('spinbutton', {name: 'X', exact: true}),
   ).toHaveCount(0)
+})
+
+test('camera controls and shot frame stay clear of narrow panels', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 390, height: 800})
+  await openHost(page)
+  await page.evaluate(() =>
+    window.takeoverHost.api.cameras.create({
+      transform: {position: {x: 0, y: 0, z: 5}, rotation: {x: 0, y: 0, z: 0}},
+    }),
+  )
+  await page.keyboard.press('Numpad0')
+  const frame = page.locator('.cs-camera-frame')
+  await expect(frame).toBeVisible()
+  const dock = (await page
+    .locator('.cs-stacked-panels .cs-side-panels')
+    .boundingBox())!
+  const controls = (await page.locator('.cs-camera-controls').boundingBox())!
+  expect(controls.y).toBeGreaterThan(dock.y + dock.height)
+  expect((await frame.boundingBox())!.y).toBeGreaterThan(
+    controls.y + controls.height,
+  )
+  await page.getByRole('button', {name: 'Lock Camera to View'}).click()
+  await expect(frame).toHaveAttribute('data-locked', 'true')
 })

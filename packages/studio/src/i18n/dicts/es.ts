@@ -23,7 +23,7 @@ export const messages = {
   'workspace.inspector.expand': 'Expandir propiedades',
   'workspace.reconnecting': 'Reconectando…',
   'workspace.timeline.emptyHint':
-    'Pulsa el rombo junto a una propiedad para añadir una pista',
+    'Pulsa el rombo junto a una propiedad para insertar un fotograma clave',
   'property.addTrack': 'Añadir a la línea de tiempo',
   'property.makeStatic': 'Convertir en valor estático',
   'property.reset': 'Restablecer valor predeterminado',
@@ -62,6 +62,8 @@ export const messages = {
   'workspace.lens': 'Lente',
   'workspace.cameraSensor': 'Cámara',
   'workspace.cameraConstraints': 'Restricciones',
+  'keyframes.previous': 'Fotograma clave anterior',
+  'keyframes.next': 'Fotograma clave siguiente',
   'keyframes.add': 'Añadir fotograma clave',
   'keyframes.remove': 'Eliminar fotograma clave',
   'outline.ctx.copy': 'Copiar',

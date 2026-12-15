@@ -1,6 +1,7 @@
-import React, {useEffect, useState} from 'react'
+import React from 'react'
+import type {IScrub, ProjectId} from '@dreamerbird/core'
 import {useT} from '@dreamerbird/studio/i18n'
-import {Input} from '../ui/controls'
+import {ClipNumber} from './ClipNumber'
 import {Select, SelectItem} from '../ui/select'
 import {
   defaultFootPlacement,
@@ -10,65 +11,39 @@ import {
 } from '../rootMotion/types'
 
 type NumericField = keyof typeof footPlacementRanges
-function NumberSetting({
-  field,
-  value,
-  disabled,
-  onCommit,
-}: {
-  field: NumericField
-  value: number
-  disabled: boolean
-  onCommit: (value: number) => void
-}) {
-  const t = useT()
-  const [draft, setDraft] = useState(String(value))
-  useEffect(() => setDraft(String(value)), [value])
-  const {minimum: min, maximum: max} = footPlacementRanges[field]
-  const number = Number(draft)
-  const valid =
-    draft.trim() !== '' &&
-    Number.isFinite(number) &&
-    number >= min &&
-    number <= max
-  return (
-    <label>
-      {t(`pg.rootMotion.${field}`)}
-      <Input
-        type="number"
-        aria-label={t(`pg.rootMotion.${field}`)}
-        aria-invalid={!valid}
-        min={min}
-        max={max}
-        step="any"
-        value={draft}
-        disabled={disabled}
-        onChange={(event) => setDraft(event.currentTarget.value)}
-        onBlur={() => {
-          if (valid) {
-            if (number !== value) onCommit(number)
-          } else setDraft(String(value))
-        }}
-      />
-    </label>
-  )
-}
 export function FootPlacementProperties({
+  projectId,
   settings,
   disabled,
   contacts,
   onChange,
 }: {
+  projectId: ProjectId
   settings?: FootPlacementSettings
   disabled: boolean
   contacts?: {leftContacts: number; rightContacts: number}
-  onChange: (settings: FootPlacementSettings) => void
+  onChange: (settings: FootPlacementSettings, preview?: IScrub) => void
 }) {
   const t = useT()
   const current = {...defaultFootPlacement, ...settings}
   const active = current.mode !== 'off'
   const update = (patch: Partial<FootPlacementSettings>) =>
     onChange({...current, ...patch})
+  const number = (field: NumericField) => (
+    <ClipNumber
+      key={field}
+      projectId={projectId}
+      name={field}
+      label={t(`pg.rootMotion.${field}`)}
+      value={current[field]}
+      disabled={disabled}
+      min={footPlacementRanges[field].minimum}
+      max={footPlacementRanges[field].maximum}
+      onPreview={(next, preview) =>
+        onChange({...current, [field]: next}, preview)
+      }
+    />
+  )
   const choice = (field: keyof typeof footPlacementOptions) => (
     <label>
       {t(`pg.rootMotion.${field === 'mode' ? 'footMode' : field}`)}
@@ -100,25 +75,8 @@ export function FootPlacementProperties({
           {current.mode === 'lock' &&
             current.surface === 'scene' &&
             choice('lockSpace')}
-          {current.surface === 'plane' && (
-            <NumberSetting
-              field="groundHeight"
-              value={current.groundHeight}
-              disabled={disabled}
-              onCommit={(value) => update({groundHeight: value})}
-            />
-          )}
-          {(['strength', 'maxPelvisOffset', 'blendMs'] as const).map(
-            (field) => (
-              <NumberSetting
-                key={field}
-                field={field}
-                value={current[field]}
-                disabled={disabled}
-                onCommit={(value) => update({[field]: value})}
-              />
-            ),
-          )}
+          {current.surface === 'plane' && number('groundHeight')}
+          {(['strength', 'maxPelvisOffset', 'blendMs'] as const).map(number)}
           {contacts ? (
             <div className="cs-root-motion-analysis">
               <div>

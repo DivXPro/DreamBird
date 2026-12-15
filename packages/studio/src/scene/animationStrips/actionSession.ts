@@ -71,6 +71,7 @@ export function readActionStrip(
   const state = parseAnimationTracks(val(object.props.animationTracks))
   if (state.kind !== 'tracks') return
   const found = findAnimationStrip(state.document, stripId)
+  if (found?.strip.transformKeys) return
   return found && {...found, document: state.document}
 }
 

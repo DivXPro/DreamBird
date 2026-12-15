@@ -48,7 +48,7 @@ test('shows analysis and commits a mode for a legacy strip', () => {
   const node = document.createElement('div')
   document.body.appendChild(node)
   const root = createRoot(node)
-  const object = {} as any
+  const object = {address: {}} as any
   const strip = {id: 's', repeat: 3} as any
   act(() =>
     root.render(
@@ -82,7 +82,7 @@ test('enables foot placement and clears it when switching to original', () => {
   const node = document.createElement('div')
   document.body.appendChild(node)
   const root = createRoot(node)
-  const object = {} as any
+  const object = {address: {}} as any
   const strip = {id: 's', rootMotion: {mode: 'auto'}} as any
   const render = () =>
     root.render(
@@ -181,7 +181,7 @@ test('shows analyzed contacts and rejects out-of-range numeric drafts', () => {
   act(() =>
     root.render(
       <RootMotionProperties
-        object={{} as any}
+        object={{address: {}} as any}
         strip={strip}
         readOnly={false}
         canEdit={() => true}
@@ -212,11 +212,11 @@ test('shows analyzed contacts and rejects out-of-range numeric drafts', () => {
   mockContacts = undefined
 })
 
-test('previews quick changes without writing until confirmation', () => {
+test('applies a quick preset as one edit without confirmation', () => {
   const node = document.createElement('div')
   document.body.appendChild(node)
   const root = createRoot(node)
-  const object = {} as any
+  const object = {address: {}} as any
   const strip = {
     id: 'quick',
     rootMotion: {mode: 'apply', horizontal: 'linear'},
@@ -240,11 +240,7 @@ test('previews quick changes without writing until confirmation', () => {
   const before = commitAnimationStripRootMotion.mock.calls.length
   act(() => button('pg.rootMotion.walkPath').click())
   expect(node.textContent).toContain('pg.rootMotion.manualConflict')
-  expect(commitAnimationStripRootMotion).toHaveBeenCalledTimes(before)
-  act(() => button('pg.rootMotion.cancel').click())
-  expect(commitAnimationStripRootMotion).toHaveBeenCalledTimes(before)
-  act(() => button('pg.rootMotion.walkPath').click())
-  act(() => button('pg.rootMotion.confirm').click())
+  expect(button('pg.rootMotion.confirm')).toBeUndefined()
   expect(commitAnimationStripRootMotion).toHaveBeenLastCalledWith(
     object,
     strip,
@@ -271,7 +267,7 @@ test('marks an invalid root override and prevents edits in read-only mode', () =
   act(() =>
     root.render(
       <RootMotionProperties
-        object={{} as any}
+        object={{address: {}} as any}
         strip={strip}
         readOnly={true}
         canEdit={() => false}

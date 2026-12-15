@@ -91,6 +91,29 @@
   margin: 4px 0;
   background: var(--cs-theme-border, #303334);
 }
+[data-track-menu]:focus-visible {
+  outline: 1px solid var(--theatre-accent, #a8dcc8);
+  outline-offset: -1px;
+}
+[data-track-menu].cs-strip-row-header:is(:hover, [data-popup-open]) {
+  background: var(--theatre-ui-hover, #ffffff0a);
+}
+.cs-track-menu.cs-ui-popup {
+  min-width: min(188px, var(--available-width));
+  border-radius: 6px;
+}
+.cs-track-menu .cs-ui-item {
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+.cs-track-menu .cs-ui-item[data-destructive] {
+  color: var(--theatre-ui-danger, #e7a0a0);
+}
+.cs-track-menu .cs-ui-item[data-destructive][data-highlighted] {
+  background: var(--theatre-ui-danger-surface, rgba(220, 90, 90, 0.12));
+  box-shadow: none;
+}
 .cs-ui-group-label {
   padding: 6px 10px;
   font-size: 11px;
@@ -98,9 +121,9 @@
 }
 .cs-toolbar-button.cs-tool-menu-trigger {
   width: auto;
-  padding-inline: 9px;
-  gap: 6px;
-  font: 13px var(--cs-theme-font-family, var(--theatre-font-family, sans-serif));
+  padding-inline: 5px;
+  gap: 2px;
+  font: inherit;
   white-space: nowrap;
 }
 .cs-toolbar-button.cs-tool-menu-trigger[data-popup-open] {
@@ -137,10 +160,6 @@
 .cs-ui-check[data-disabled] {
   opacity: 0.5;
   cursor: default;
-}
-.cs-viewport-settings-strip [data-slot='select-trigger'] {
-  display: flex;
-  min-width: 56px;
 }
 .cs-model-inspector .cs-ui-button {
   flex-grow: 1;
@@ -214,14 +233,6 @@
   z-index: 10001;
   pointer-events: auto;
   outline: none;
-}
-[data-model-dialog].cs-sketch:not([data-viewport]) {
-  inset: 0;
-  height: fit-content;
-  overflow: auto;
-}
-.cs-operator-shelf button[data-quick-tool] {
-  color: var(--cs-theme-accent, #a8dcc8);
 }
 @media (prefers-reduced-motion: reduce) {
   .cs-ui-popup {

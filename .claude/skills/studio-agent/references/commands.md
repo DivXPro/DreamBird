@@ -851,7 +851,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Output
 
 ```json
-{"type":"object","properties":{"clips":{"type":"array","items":{"type":"object","properties":{"clipId":{"type":"string","description":"角色路径片段 ID"},"progressCurve":{"type":"array","items":{"type":"object","properties":{"time":{"type":"number","minimum":0,"maximum":1},"value":{"type":"number","minimum":0,"maximum":100},"interpolation":{"type":"string","enum":["linear","hold","bezier"]},"handles":{"type":"array","items":{"type":"number"}}},"required":["time","value","interpolation"]}},"pathId":{"oneOf":[{"type":"string","description":"带 path: 前缀的路径对象 ID"},{"type":"null"}],"description":"原路径已删除时返回 null，需指定新路径重新绑定"},"startMs":{"type":"number","minimum":0,"description":"片段开始时间，单位为毫秒"},"durationMs":{"type":"number","exclusiveMinimum":0,"description":"片段持续时间，单位为毫秒"},"orient":{"oneOf":[{"type":"boolean"},{"type":"null"}],"description":"是否沿路径切线转身，null 表示继承角色设置"}},"required":["clipId","pathId","startMs","durationMs","orient"]}}},"required":["clips"]}
+{"type":"object","properties":{"clips":{"type":"array","items":{"type":"object","properties":{"clipId":{"type":"string","description":"角色路径片段 ID"},"progressCurve":{"type":"array","items":{"type":"object","properties":{"time":{"type":"number","minimum":0,"maximum":1},"value":{"type":"number","description":"进度值为 0–100，已迁移的跨圈片段可保留范围外的进度值。"},"interpolation":{"type":"string","enum":["linear","hold","bezier"]},"handles":{"type":"array","items":{"type":"number"}}},"required":["time","value","interpolation"]}},"pathId":{"oneOf":[{"type":"string","description":"带 path: 前缀的路径对象 ID"},{"type":"null"}],"description":"原路径已删除时返回 null，需指定新路径重新绑定"},"startMs":{"type":"number","minimum":0,"description":"片段开始时间，单位为毫秒"},"durationMs":{"type":"number","exclusiveMinimum":0,"description":"片段持续时间，单位为毫秒"},"orient":{"oneOf":[{"type":"boolean"},{"type":"null"}],"description":"是否沿路径切线转身，null 表示继承角色设置"}},"required":["clipId","pathId","startMs","durationMs","orient"]}}},"required":["clips"]}
 ```
 
 ### Errors
@@ -893,7 +893,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Input
 
 ```json
-{"type":"object","properties":{"objectId":{"type":"string","description":"带 model: 前缀的角色 ID"},"expectedRevision":{"type":"number"},"clipId":{"type":"string","description":"角色路径片段 ID"},"progressCurve":{"type":"array","items":{"type":"object","properties":{"time":{"type":"number","minimum":0,"maximum":1},"value":{"type":"number","minimum":0,"maximum":100},"interpolation":{"type":"string","enum":["linear","hold","bezier"]},"handles":{"type":"array","items":{"type":"number"}}},"required":["time","value","interpolation"]}},"pathId":{"type":"string","description":"带 path: 前缀的路径对象 ID"},"startMs":{"type":"number","minimum":0,"description":"片段开始时间，单位为毫秒"},"durationMs":{"type":"number","exclusiveMinimum":0,"description":"片段持续时间，单位为毫秒"},"orient":{"oneOf":[{"type":"boolean"},{"type":"null"}],"description":"是否沿路径切线转身，null 表示继承角色设置"}},"required":["objectId","clipId"],"additionalProperties":false}
+{"type":"object","properties":{"objectId":{"type":"string","description":"带 model: 前缀的角色 ID"},"expectedRevision":{"type":"number"},"clipId":{"type":"string","description":"角色路径片段 ID"},"progressCurve":{"type":"array","items":{"type":"object","properties":{"time":{"type":"number","minimum":0,"maximum":1},"value":{"type":"number","description":"进度值为 0–100，已迁移的跨圈片段可保留范围外的进度值。"},"interpolation":{"type":"string","enum":["linear","hold","bezier"]},"handles":{"type":"array","items":{"type":"number"}}},"required":["time","value","interpolation"]}},"pathId":{"type":"string","description":"带 path: 前缀的路径对象 ID"},"startMs":{"type":"number","minimum":0,"description":"片段开始时间，单位为毫秒"},"durationMs":{"type":"number","exclusiveMinimum":0,"description":"片段持续时间，单位为毫秒"},"orient":{"oneOf":[{"type":"boolean"},{"type":"null"}],"description":"是否沿路径切线转身，null 表示继承角色设置"}},"required":["objectId","clipId"],"additionalProperties":false}
 ```
 
 ### Output
@@ -917,7 +917,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Input
 
 ```json
-{"type":"object","properties":{"objectId":{"type":"string","description":"带 model: 前缀的角色 ID"},"expectedRevision":{"type":"number"},"pathId":{"type":"string","description":"带 path: 前缀的路径对象 ID"},"orient":{"type":"boolean","description":"是否沿路径切向转身，省略时沿用当前设置"},"offset":{"type":"number","minimum":-100,"maximum":100,"description":"路径进度偏移，单位为百分点"},"influence":{"type":"number","minimum":0,"maximum":1,"description":"路径对位置和朝向的影响权重"},"tilt":{"type":"boolean","description":"跟随路径坡度与控制点倾斜"}},"required":["objectId","pathId"],"additionalProperties":false}
+{"type":"object","properties":{"objectId":{"type":"string","description":"带 model: 前缀的角色 ID"},"expectedRevision":{"type":"number"},"pathId":{"type":"string","description":"带 path: 前缀的路径对象 ID"},"orient":{"type":"boolean","description":"是否沿路径切向转身，省略时沿用当前设置"},"influence":{"type":"number","minimum":0,"maximum":1,"description":"路径对位置和朝向的影响权重"},"tilt":{"type":"boolean","description":"跟随路径坡度与控制点倾斜"}},"required":["objectId","pathId"],"additionalProperties":false}
 ```
 
 ### Output
@@ -946,7 +946,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Output
 
 ```json
-{"type":"object","properties":{"status":{"type":"string","enum":["unbound","missing","active"]},"pathId":{"type":"string","description":"带 path: 前缀的路径对象 ID"},"orient":{"type":"boolean"},"offset":{"type":"number","minimum":-100,"maximum":100,"description":"路径进度偏移，单位为百分点"},"influence":{"type":"number","minimum":0,"maximum":1,"description":"路径对位置和朝向的影响权重"},"tilt":{"type":"boolean","description":"跟随路径坡度与控制点倾斜"},"progress":{"type":"number","description":"当前时间轴求值的路径进度（0–100）"}},"required":["status","orient","progress","offset","influence","tilt"]}
+{"type":"object","properties":{"status":{"type":"string","enum":["unbound","missing","active"]},"pathId":{"type":"string","description":"带 path: 前缀的路径对象 ID"},"orient":{"type":"boolean"},"influence":{"type":"number","minimum":0,"maximum":1,"description":"路径对位置和朝向的影响权重"},"tilt":{"type":"boolean","description":"跟随路径坡度与控制点倾斜"},"progress":{"type":"number","description":"当前路径动画片段的进度（%）"}},"required":["status","orient","progress","influence","tilt"]}
 ```
 
 ### Errors

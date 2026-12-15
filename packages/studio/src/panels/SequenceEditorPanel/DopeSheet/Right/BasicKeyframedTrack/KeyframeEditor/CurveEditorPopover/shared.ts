@@ -35,6 +35,7 @@ export function handlesFromCssCubicBezierArgs(
   if (!str || str?.length > MAX_REASONABLE_BEZIER_STRING) return null
   const args = str.split(',')
   if (args.length !== 4) return null
+  if (args.some((arg) => !arg.trim())) return null
   const nums = args.map((arg) => {
     return Number(arg.trim())
   })
@@ -126,3 +127,17 @@ export function areEasingsSimilar(
   }
   return totalDiff < options.threshold
 }
+
+// Playback must not overshoot either end of the source or jump at a hold.
+export const PLAYBACK_PRESETS = [
+  ...EASING_PRESETS.filter(
+    ({label, value}) =>
+      label !== 'linear' &&
+      label !== 'In Out' &&
+      handlesFromCssCubicBezierArgs(value)?.every((v) => v >= 0 && v <= 1),
+  ),
+  {label: 'Ease Out', value: '0,0,0.58,1'},
+  {label: 'In Out', value: '0.42,0,0.58,1'},
+  {label: 'Ease In', value: '0.42,0,1,1'},
+  {label: 'linear', value: '0.25,0.25,0.75,0.75'},
+]

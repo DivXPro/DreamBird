@@ -257,3 +257,39 @@ test('clamps strip edits to source and sequence boundaries', () => {
   expect(clampStripEditPosition(walking, 'end', 9999, 5000, 8000)).toBe(5800)
   expect(clampStripEditPosition(walking, 'end', 9999, 5000, 3500)).toBe(3500)
 })
+
+test('playback easing remaps each trimmed cycle without changing its boundaries', () => {
+  const clip = {
+    ...walking,
+    repeat: 2,
+    playbackCurve: [1 / 3, 0, 2 / 3, 1 / 3] as [number, number, number, number],
+  }
+  const doc = addStrip({kind: 'legacy'}, clip, 'track', 5000, 8000)
+  const state = parseAnimationTracks(JSON.stringify(doc))
+  if (state.kind !== 'tracks') throw new Error('Expected tracks')
+  expect(stripEndMs(clip)).toBe(7000)
+  for (const ms of [5500, 2500])
+    expect(evaluateStrips(state.document, ms)[0]!.sourceTimeMs).toBeCloseTo(950)
+  expect(sourceTimeAt(clip, 4000)).toBe(200)
+  expect(sourceTimeAt(clip, 7000)).toBe(3200)
+  expect(evaluateStrips(doc, 7000)).toEqual([])
+  expect(editStrip(doc, clip, 'move', 500, 5000, 8000).playbackCurve).toEqual(
+    clip.playbackCurve,
+  )
+  for (const playbackCurve of [
+    [0, 1],
+    [-1, 0, 0, 1],
+    [0, 0, 0, 1.2],
+    [0, 0, '0', 1],
+    null,
+  ]) {
+    expect(
+      parseAnimationTracks(
+        JSON.stringify({
+          version: 2,
+          tracks: [{id: 'track', strips: [{...clip, playbackCurve}]}],
+        }),
+      ).kind,
+    ).toBe('invalid')
+  }
+})

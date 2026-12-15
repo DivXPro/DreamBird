@@ -22,22 +22,17 @@ const AdditionalRowBody = styled.div`
 const LeftSheetObjectRow: React.FC<{
   leaf: SequenceEditorTree_SheetObject
 }> = ({leaf}) => {
-  const headerActions = leaf.additionalRows.flatMap(({content}) => {
-    const action = content.renderObjectHeader?.()
-    return action
-      ? [
-          <React.Fragment key={`object-action:${content.id}`}>
-            {action}
-          </React.Fragment>,
-        ]
-      : []
-  })
   return (
     <AnyCompositeRow
       leaf={leaf}
       label={leaf.sheetObject.address.objectKey}
       isCollapsed={leaf.isCollapsed}
-      headerActions={headerActions.length ? headerActions : undefined}
+      wrapHeader={(header) =>
+        leaf.additionalRows.reduce(
+          (row, {content}) => content.renderObjectHeader?.(row) ?? row,
+          header,
+        )
+      }
       toggleSelect={() => {
         // set selection to this sheet object on click
         getStudio().transaction(({stateEditors}) => {

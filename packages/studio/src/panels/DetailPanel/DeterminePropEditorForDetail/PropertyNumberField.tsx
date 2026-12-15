@@ -1,7 +1,23 @@
 import React from 'react'
-import styled from 'styled-components'
+import styled, {css} from 'styled-components'
+
+export const animationFieldCSS = css`
+  &[data-animation-state='animated'],
+  &:has(+ .cs-dimension-key[data-animation-state='animated']) {
+    --animation-fill: color-mix(in srgb, var(--theatre-input-bg), #58ac73 35%);
+  }
+  &[data-animation-state='keyed'],
+  &:has(+ .cs-dimension-key[data-animation-state='keyed']) {
+    --animation-fill: color-mix(
+      in srgb,
+      var(--theatre-input-bg),
+      var(--theatre-ui-keyframe-selected, #e0c917) 39%
+    );
+  }
+`
 
 const Field = styled.div`
+  ${animationFieldCSS};
   position: relative;
   display: flex;
   align-items: center;
@@ -13,7 +29,7 @@ const Field = styled.div`
   border-radius: 5px;
   background: color-mix(
     in srgb,
-    var(--theatre-input-bg),
+    var(--animation-fill, var(--theatre-input-bg)),
     var(--theatre-text-primary) var(--field-tint, 5%)
   );
 
@@ -69,10 +85,13 @@ const Axis = styled.span`
 
 export const PropertyNumberField = React.forwardRef<
   HTMLDivElement,
-  React.PropsWithChildren<{axis?: string}>
->(function PropertyNumberField({axis, children}, ref) {
+  React.PropsWithChildren<{
+    axis?: string
+    animationState?: 'static' | 'animated' | 'keyed'
+  }>
+>(function PropertyNumberField({axis, children, animationState}, ref) {
   return (
-    <Field ref={ref}>
+    <Field ref={ref} data-animation-state={animationState}>
       {axis && (
         <Axis aria-hidden="true" data-axis={axis}>
           {axis.toUpperCase()}

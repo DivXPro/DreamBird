@@ -44,27 +44,6 @@
   }
 }
 
-.cs-strip-dialog.cs-strip-asset-dialog {
-  width: min(460px, calc(100vw - 24px));
-
-  .cs-asset-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    max-height: min(52vh, 460px);
-    margin-bottom: 8px;
-  }
-
-  .cs-asset-pack-toggle {
-    padding: 4px 0;
-    border: 0;
-    background: none;
-  }
-
-  .cs-asset-animation-filters,
-  .cs-asset-grid {
-    padding-inline: 18px;
-  }
-}
-
 .cs-strip-dialog.cs-strip-add-dialog {
   .cs-strip-add-fields {
     padding: 14px 18px;
@@ -236,6 +215,103 @@
       );
       color: var(--cs-theme-accent, var(--theatre-accent, #b7e0d0));
       font-weight: 600;
+    }
+  }
+}
+
+/* The asset picker has a larger canvas than the timing form that follows it. */
+.cs-strip-dialog.cs-strip-asset-dialog {
+  width: min(760px, calc(100vw - 24px));
+  border-radius: 12px;
+  max-height: calc(100dvh - 24px);
+
+  &[open] {
+    display: flex;
+    flex-direction: column;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 18px 20px 0;
+    border-bottom: 0;
+
+    strong {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-weight: 600;
+      svg {
+        flex: none;
+        color: var(--cs-theme-accent, #a8dcc8);
+      }
+    }
+    span {
+      max-width: 44%;
+      svg {
+        vertical-align: -2px;
+        margin-right: 5px;
+      }
+    }
+  }
+
+  .cs-strip-asset-content:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .cs-asset-animation-filters {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1.1fr);
+    padding: 16px 20px;
+    &[data-has-packs='false'] {
+      grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    }
+    .cs-animation-search {
+      grid-column: auto;
+    }
+  }
+
+  .cs-animation-grid {
+    flex: 0 1 auto;
+    min-height: min(116px, 22vh);
+    height: min(54vh, 460px);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    padding: 12px 20px 18px;
+    background: var(--cs-theme-recessed-surface, #141718);
+  }
+
+  footer {
+    padding: 11px 20px;
+  }
+
+  @media (max-width: 660px) {
+    header {
+      padding: 14px 14px 0;
+    }
+    .cs-asset-animation-filters {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      padding: 12px 14px;
+      .cs-animation-search {
+        grid-column: 1 / -1;
+      }
+      &[data-has-packs='false'] {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+    .cs-animation-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      padding-inline: 14px;
+    }
+    footer {
+      padding: 10px 14px;
+    }
+  }
+  @media (max-width: 470px) {
+    .cs-animation-grid {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 }

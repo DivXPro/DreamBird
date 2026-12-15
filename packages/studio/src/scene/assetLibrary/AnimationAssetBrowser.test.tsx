@@ -70,6 +70,8 @@ test('horizontal filter offers explicit small batches without loading automatica
     select.value = 'moving'
     select.dispatchEvent(new Event('change', {bubbles: true}))
   })
+  expect(node.querySelector('output')?.textContent).toBe('1 / 7')
+  expect(node.textContent).not.toContain('pg.lib.animationNoResults')
   expect(node.textContent).toContain('item0')
   expect(node.textContent).not.toContain('item1')
   expect(load).not.toHaveBeenCalled()
@@ -83,6 +85,39 @@ test('horizontal filter offers explicit small batches without loading automatica
   expect(load).toHaveBeenCalledTimes(5)
   act(() => root.unmount())
   node.remove()
+})
+
+test('combining filters without a search shows an empty result and count', () => {
+  summaries.clear()
+  summaries.set('walk', {horizontal: true})
+  summaries.set('idle', {horizontal: false})
+  const node = document.createElement('div')
+  const root = createRoot(node)
+  const entries = [
+    {...entry('walk'), packs: ['Travel']},
+    {...entry('idle'), packs: ['Standing']},
+  ]
+  act(() =>
+    root.render(
+      <AnimationAssetBrowser
+        entries={entries}
+        renderCard={(e: any) => <div key={e.id}>{e.name}</div>}
+      />,
+    ),
+  )
+  const [motion, pack] = node.querySelectorAll('select')
+  expect(node.querySelector('output')?.textContent).toBe('2')
+  act(() => {
+    motion.value = 'moving'
+    motion.dispatchEvent(new Event('change', {bubbles: true}))
+    pack.value = 'pack:Standing'
+    pack.dispatchEvent(new Event('change', {bubbles: true}))
+  })
+  expect(node.querySelector('output')?.textContent).toBe('0 / 2')
+  expect(node.querySelector('[role="status"]')?.textContent).toBe(
+    'pg.lib.animationNoResults',
+  )
+  act(() => root.unmount())
 })
 
 test('card distinguishes unknown units from unanalysed and failed', () => {

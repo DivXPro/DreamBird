@@ -204,11 +204,6 @@
 .cs-topology-row [data-model-command] {
   flex-basis: 32%;
 }
-.cs-sketch .cs-primitive-input {
-  width: 70px;
-  min-height: 28px;
-  padding: 4px;
-}
 @container (max-width: 335px) {
   .cs-model-modes button > svg {
     display: none;
@@ -220,11 +215,188 @@
   color: var(--cs-theme-surface, #181a1d);
 }
 
-.cs-sketch [data-primitive-kind] {
-  width: auto;
-  min-width: 108px;
+.cs-modifier-fields {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 8px 8px;
+  border: 0;
+  font-size: 12px;
 }
-.cs-sketch [data-primitive-plane] {
-  width: auto;
-  min-width: 78px;
+.cs-modifier-fields > button[data-slot='select-trigger'] {
+  flex: none;
+  justify-content: space-between;
+  min-height: 34px;
+  padding-inline: 10px;
+  margin-bottom: 4px;
+  font-weight: 500;
+  font-size: 13px;
+}
+.cs-modifier-number,
+.cs-modifier-angles,
+.cs-modifier-value {
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex: 1 1 0;
+}
+.cs-modifier-fields > :is(.cs-modifier-row, .cs-modifier-number) {
+  display: grid;
+  flex: none;
+  grid-template-columns: 26% minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  color: var(--cs-theme-secondary-text, #c1c5c7);
+  overflow-wrap: anywhere;
+}
+.cs-modifier-axes,
+.cs-modifier-value {
+  box-sizing: border-box;
+  min-height: 32px;
+  background: var(--cs-theme-input-background, #2d3032);
+  border-radius: var(--cs-theme-radius, 5px);
+  color: var(--cs-theme-text, #e6e8eb);
+  font-variant-numeric: tabular-nums;
+}
+.cs-modifier-axes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 3px;
+  gap: 3px;
+}
+.cs-modifier-axis {
+  display: grid;
+  place-items: center;
+  color: var(--cs-theme-secondary-text, #c1c5c7);
+  cursor: pointer;
+  border-radius: 4px;
+  font-weight: 600;
+  user-select: none;
+}
+.cs-modifier-axis:not([data-disabled]):hover {
+  background: var(--cs-theme-hover-background, #383c3f);
+}
+.cs-modifier-axes .cs-modifier-axis[data-checked] {
+  background: var(--cs-theme-accent, #a8dcc8);
+  color: var(--cs-theme-surface, #181a1d);
+}
+.cs-modifier-axis:focus-visible,
+.cs-modifier-value:focus-within {
+  outline: 1px solid var(--cs-theme-accent, #a8dcc8);
+  outline-offset: 1px;
+}
+.cs-modifier-value {
+  padding-inline: 9px;
+  font-size: 13px;
+}
+.cs-modifier-value > span {
+  font-size: 12px;
+  color: var(--cs-theme-secondary-text, #c1c5c7);
+}
+.cs-modifier-fields [data-axis] {
+  font-weight: 600;
+  color: color-mix(in srgb, var(--axis-color) 68%, currentColor);
+}
+.cs-modifier-fields [data-axis='X'] {
+  --axis-color: #ef676d;
+}
+.cs-modifier-fields [data-axis='Y'] {
+  --axis-color: #83c760;
+}
+.cs-modifier-fields [data-axis='Z'] {
+  --axis-color: #599cfb;
+}
+.cs-modifier-fields .cs-modifier-value input.cs-ui-input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  min-height: 0;
+  height: 30px;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  appearance: textfield;
+}
+.cs-modifier-value input::-webkit-inner-spin-button,
+.cs-modifier-value input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.cs-modifier-count {
+  padding: 0;
+  gap: 0;
+}
+.cs-modifier-count input {
+  text-align: center;
+}
+.cs-modifier-fields .cs-modifier-count button.cs-ui-button {
+  flex: none;
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  background: transparent;
+}
+.cs-modifier-fields .cs-tool-actions {
+  padding-top: 12px;
+  margin-top: 6px;
+  gap: 10px;
+}
+.cs-modifier-fields .cs-tool-actions button.cs-ui-button {
+  min-height: 32px;
+}
+.cs-modifier-fields .cs-tool-actions button[data-primary] {
+  background: var(--cs-theme-accent, #a8dcc8);
+  color: var(--cs-theme-surface, #181a1d);
+  font-weight: 600;
+}
+.cs-modifier-fields .cs-tool-actions button[data-primary] svg {
+  color: inherit;
+}
+
+.cs-modifier-points {
+  --point-columns: 3;
+  display: grid;
+  gap: 6px;
+}
+.cs-modifier-points[data-weighted] {
+  --point-columns: 4;
+}
+.cs-modifier-point {
+  display: grid;
+  align-items: center;
+  gap: 5px;
+  grid-template-columns: 2ch repeat(var(--point-columns), minmax(0, 1fr));
+  color: var(--cs-theme-secondary-text, #c1c5c7);
+  text-align: center;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.cs-modifier-points:has(.cs-modifier-action) .cs-modifier-point {
+  grid-template-columns: 2ch repeat(var(--point-columns), minmax(0, 1fr)) 24px;
+}
+.cs-modifier-point .cs-modifier-number > span:first-child {
+  display: none;
+}
+.cs-modifier-point .cs-modifier-value {
+  padding-inline: 3px;
+}
+.cs-modifier-point .cs-modifier-value input {
+  text-align: center;
+}
+.cs-modifier-fields .cs-modifier-axis[data-disabled] {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.cs-creation-vector {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }

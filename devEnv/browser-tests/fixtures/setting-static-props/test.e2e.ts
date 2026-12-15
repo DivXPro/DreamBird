@@ -17,9 +17,9 @@ test.describe('setting-static-props', () => {
       exact: true,
     })
     const propertyName = detailPanel.getByText('position', {exact: true})
-    const leafKeyframes = detailPanel.locator('[data-keyframe-state]')
+    const keyframeButtons = detailPanel.locator('[data-keyframe-state]')
     await expect(detailPanel.getByText('Props', {exact: true})).toHaveCount(0)
-    await expect(leafKeyframes).toHaveCount(0)
+    await expect(keyframeButtons).toHaveCount(1)
     await expect(expandPosition).toHaveAttribute('aria-expanded', 'false')
     await expect(detailPanel.getByRole('textbox')).toHaveCount(2)
     const positionX = detailPanel.getByRole('textbox', {
@@ -45,7 +45,7 @@ test.describe('setting-static-props', () => {
     await menu.getByRole('menuitem', {name: 'Add animation tracks'}).click()
     await expect(page.getByTitle('x', {exact: true})).toBeVisible()
     await expect(expandPosition.locator('..').locator('svg')).toHaveCount(1)
-    await expect(leafKeyframes).toHaveCount(0)
+    await expect(keyframeButtons).toHaveCount(1)
 
     const animatedPosition = await propertyName.boundingBox()
     expect(animatedPosition?.x).toBe(staticPosition?.x)
@@ -54,7 +54,7 @@ test.describe('setting-static-props', () => {
     await expect(expandPosition).toHaveAttribute('aria-expanded', 'true')
     await expect(detailPanel.getByText('X', {exact: true})).toBeVisible()
     await expect(detailPanel.getByRole('textbox')).toHaveCount(2)
-    await expect(leafKeyframes).toHaveCount(2)
+    await expect(keyframeButtons).toHaveCount(3)
   })
 
   test('drags a number from the axis label, field edge and value', async ({
@@ -101,19 +101,15 @@ test.describe('setting-static-props', () => {
     ).toBeVisible()
     await page.keyboard.press('Escape')
 
-    const addTrack = detailPanel.getByRole('button', {
-      name: 'position X · Add to timeline',
-    })
-    await expect(addTrack).toHaveAttribute('data-keyframe-state', 'unsequenced')
-    await addTrack.focus()
-    await page.keyboard.press('Enter')
-
     const addKeyframe = detailPanel.getByRole('button', {
       name: 'position X · Insert keyframe',
     })
-    await expect(addKeyframe).toHaveAttribute('data-keyframe-state', 'off')
-    await expect(addKeyframe).toBeFocused()
-    await page.keyboard.press('Space')
+    await expect(addKeyframe).toHaveAttribute(
+      'data-keyframe-state',
+      'unsequenced',
+    )
+    await addKeyframe.focus()
+    await page.keyboard.press('Enter')
 
     const removeKeyframe = detailPanel.getByRole('button', {
       name: 'position X · Delete keyframe',

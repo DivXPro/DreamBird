@@ -178,11 +178,7 @@ const NextPrevKeyframeCursors: React.FC<
   const readOnly = useProjectReadOnly(props.projectId)
   const compact = props.detailLabel !== undefined
   const action = t(
-    props.cur.type === 'unsequenced'
-      ? 'property.addTrack'
-      : props.cur.type === 'on'
-        ? 'keyframes.remove'
-        : 'keyframes.add',
+    props.cur.type === 'on' ? 'keyframes.remove' : 'keyframes.add',
   )
   const prevPresence = usePresence(props.prev?.itemKey)
   const curPresence = usePresence(

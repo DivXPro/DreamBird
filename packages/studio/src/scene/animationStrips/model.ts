@@ -1,3 +1,9 @@
+import {
+  isTransformKeys,
+  transformChannel,
+  type TransformCurve,
+} from './transformKeys'
+import {isPlaybackCurve, remapCycle, type PlaybackCurve} from './playbackCurve'
 import {defaultRootMotion, isRootMotionSettings} from '../rootMotion/types'
 import type {RootMotionSettings} from '../rootMotion/types'
 
@@ -11,6 +17,10 @@ export type AnimationStrip = {
   sourceInMs: number
   sourceOutMs: number
   repeat?: number
+  playbackCurve?: PlaybackCurve
+  transformKeys?: TransformCurve[]
+  /** Distance to a single key when its one-frame strip must start before it. */
+  transformOffsetMs?: number
   objectChannels?: ObjectAnimationChannel[]
   sourceDurationMs?: number
   actionId?: string
@@ -41,7 +51,7 @@ export type AnimationTrackState =
 export type AnimationStripEdit = 'move' | 'start' | 'end'
 export type AnimationStripTiming = Pick<
   AnimationStrip,
-  'startMs' | 'sourceInMs' | 'sourceOutMs' | 'repeat'
+  'startMs' | 'sourceInMs' | 'sourceOutMs' | 'repeat' | 'playbackCurve'
 >
 
 type AnimationContribution = {
@@ -81,9 +91,13 @@ export function sourceTimeAt(strip: AnimationStrip, sceneMs: number): number {
   const cycleMs = strip.sourceOutMs - strip.sourceInMs
   const elapsed = Math.max(0, sceneMs - strip.startMs)
   const boundary = Math.round(elapsed / cycleMs) * cycleMs
+  if (Math.abs(elapsed - boundary) <= timeToleranceMs) return strip.sourceInMs
+  const offset = elapsed % cycleMs
   return (
     strip.sourceInMs +
-    (Math.abs(elapsed - boundary) <= timeToleranceMs ? 0 : elapsed % cycleMs)
+    (strip.playbackCurve
+      ? cycleMs * remapCycle(strip.playbackCurve, offset / cycleMs)
+      : offset)
   )
 }
 
@@ -169,6 +183,24 @@ function isStrip(value: unknown): value is AnimationStrip {
       (typeof value.repeat === 'number' &&
         Number.isSafeInteger(value.repeat) &&
         value.repeat >= 1)) &&
+    (value.playbackCurve === undefined ||
+      isPlaybackCurve(value.playbackCurve)) &&
+    (value.transformOffsetMs === undefined ||
+      (value.transformKeys !== undefined &&
+        isTime(value.transformOffsetMs) &&
+        isTime(value.sourceDurationMs) &&
+        !before(value.sourceDurationMs, value.transformOffsetMs))) &&
+    (value.transformKeys === undefined ||
+      (isTransformKeys(value.transformKeys) &&
+        !value.actionId &&
+        isTime(value.sourceDurationMs) &&
+        value.assetId === inlineObjectActionId &&
+        Array.isArray(value.objectChannels) &&
+        value.transformKeys.every((curve) =>
+          (value.objectChannels as unknown[]).includes(
+            transformChannel(curve.property),
+          ),
+        ))) &&
     (value.objectChannels === undefined ||
       (Array.isArray(value.objectChannels) &&
         value.objectChannels.length > 0 &&
@@ -201,6 +233,7 @@ function isTrack(value: unknown): value is AnimationTrack {
   return (
     new Set(strips.map((strip) => strip.id)).size === strips.length &&
     strips.every((strip, index) => {
+      if (value.kind !== 'object' && strip.transformKeys) return false
       if (value.kind === 'object' && strip.rootMotion !== undefined)
         return false
       const previous = strips[index - 1]
@@ -247,6 +280,17 @@ export function objectChannelsFor(
   return strip.objectChannels ?? objectAnimationChannels
 }
 
+export function ownsTransformAxis(
+  strip: AnimationStrip,
+  {property, axis}: Pick<TransformCurve, 'property' | 'axis'>,
+) {
+  if (strip.transformKeys)
+    return strip.transformKeys.some(
+      (c) => c.property === property && c.axis === axis,
+    )
+  return objectChannelsFor(strip).includes(transformChannel(property))
+}
+
 export function availableTrack(
   tracks: readonly AnimationTrack[],
   kind: AnimationTrackKind,
@@ -274,6 +318,21 @@ function findConflict(
       if (other.id === strip.id) continue
       const startMs = Math.max(other.startMs, strip.startMs)
       const endMs = Math.min(stripEndMs(other), stripEndMs(strip))
+      // A packed curve holds its endpoints outside the strip. Only another
+      // writer of the same axis conflicts, even when their time spans differ.
+      if (
+        target.kind === 'object' &&
+        track.kind === 'object' &&
+        (strip.transformKeys || other.transformKeys)
+      ) {
+        if (
+          strip.transformKeys
+            ? strip.transformKeys.some((c) => ownsTransformAxis(other, c))
+            : other.transformKeys!.some((c) => ownsTransformAxis(strip, c))
+        )
+          return {group: 'transform', startMs, endMs}
+        if (track.id !== target.id) continue
+      }
       if (!before(startMs, endMs)) continue
       const group =
         track.id === target.id
@@ -376,6 +435,7 @@ function validateStrip(
 ): void {
   if (
     !isStrip(strip) ||
+    (track.kind !== 'object' && strip.transformKeys !== undefined) ||
     (track.kind === 'object' && strip.rootMotion !== undefined) ||
     !isTime(assetDurationMs) ||
     !isTime(sequenceLengthMs) ||

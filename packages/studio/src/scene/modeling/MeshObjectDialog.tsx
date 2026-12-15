@@ -1,4 +1,6 @@
-import {ModelDialog} from '../ui/dialog'
+import {CubeFocus} from '@phosphor-icons/react'
+import {ToolApply, ToolCancel, ToolIcon} from './ModelToolbar'
+import {ModelPanel} from './ModelPanel'
 import {Button, Input} from '../ui/controls'
 import React, {useState} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
@@ -41,29 +43,29 @@ export function MeshObjectDialog({
     }
   }
   return (
-    <ModelDialog
+    <ModelPanel
+      dock="toolbar"
       focusInput
       data-mesh-objects={initialOp}
       aria-label={label(initialOp)}
       className="cs-gesture cs-operator-menu cs-operator-adjust"
-      style={{position: 'fixed', maxWidth: 340, margin: 'auto', inset: 0}}
       onDismiss={() => {
         if (!busy) close()
       }}
       onKeyDown={(e) => e.stopPropagation()}
     >
       <form
-        style={{display: 'grid', gap: 10, padding: 12}}
         onSubmit={(e) => {
           e.preventDefault()
           void run(choice ? (canSeparate ? 'selected' : 'loose') : initialOp)
         }}
       >
-        <strong>
-          {label(initialOp)} {members.length > 1 && ' × ' + members.length}
-        </strong>
+        <ToolIcon icon={CubeFocus} label={label(initialOp)} />
+        {members.length > 1 && ' × ' + members.length}
         {initialOp !== 'duplicate' && (
-          <span>{label(hasWires ? 'looseWarning' : 'bakeNotice')}</span>
+          <div className="cs-context-hint">
+            {label(hasWires ? 'looseWarning' : 'bakeNotice')}
+          </div>
         )}
         {initialOp === 'duplicate' &&
           delta.map((value, i) => (
@@ -102,15 +104,11 @@ export function MeshObjectDialog({
               </Button>
             </>
           ) : (
-            <Button data-primary disabled={busy || hasWires}>
-              {t('pg.modeling.apply')}
-            </Button>
+            <ToolApply type="submit" disabled={busy || hasWires} />
           )}
-          <Button type="button" disabled={busy} onClick={close}>
-            {t('pg.modeling.cancel')}
-          </Button>
+          <ToolCancel disabled={busy} onClick={close} />
         </div>
       </form>
-    </ModelDialog>
+    </ModelPanel>
   )
 }

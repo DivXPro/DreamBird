@@ -1,3 +1,13 @@
+import {
+  ArrowClockwise,
+  ArrowFatUp,
+  CircleDashed,
+  Clock,
+  MagnifyingGlass,
+  Path,
+  PersonSimple,
+  PersonSimpleWalk,
+} from '@phosphor-icons/react'
 import {useT} from '@dreamerbird/studio/i18n'
 import React, {useEffect, useRef, useState} from 'react'
 import {
@@ -61,23 +71,39 @@ export function AnimationAssetBrowser({
     if (group) group.push(entry)
     else groups.set(groupName, [entry])
   }
+  const matches = [...groups.values()].reduce(
+    (total, group) => total + group.length,
+    0,
+  )
   const untried = pending.filter((entry) => !batchAttempted.has(entry.id))
   const batch = (untried.length ? untried : pending).slice(0, 5)
   return (
     <>
-      <div className="cs-asset-animation-filters">
-        <Input
-          ref={searchRef}
-          type="search"
-          aria-label={t('pg.lib.animationSearch')}
-          placeholder={t('pg.lib.animationSearch')}
-          value={query}
-          onChange={(event) => setQuery(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key !== 'Escape') event.stopPropagation()
-          }}
-        />
+      <div
+        className="cs-asset-animation-filters"
+        data-has-packs={packs.length > 0}
+      >
+        <div className="cs-animation-search">
+          <MagnifyingGlass size={16} aria-hidden="true" />
+          <Input
+            ref={searchRef}
+            type="search"
+            aria-label={t('pg.lib.animationSearch')}
+            placeholder={t('pg.lib.animationSearch')}
+            value={query}
+            onChange={(event) => setQuery(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape') event.stopPropagation()
+            }}
+          />
+          <output aria-label={t('pg.lib.title.animation')}>
+            {matches === entries.length
+              ? matches
+              : `${matches} / ${entries.length}`}
+          </output>
+        </div>
         <Select
+          className={horizontal ? 'cs-animation-filter-active' : undefined}
           aria-label={t('pg.motion.filter')}
           value={horizontal ? 'moving' : 'all'}
           onValueChange={(value) => setHorizontal(value === 'moving')}
@@ -87,6 +113,7 @@ export function AnimationAssetBrowser({
         </Select>
         {packs.length > 0 && (
           <Select
+            className={selectedPack ? 'cs-animation-filter-active' : undefined}
             aria-label={t('pg.lib.animationPack')}
             value={selectedPack ? `pack:${selectedPack}` : 'all'}
             onValueChange={(value) =>
@@ -132,7 +159,7 @@ export function AnimationAssetBrowser({
               })}
         </Button>
       )}
-      <div className="cs-asset-grid">
+      <div className="cs-asset-grid cs-animation-grid">
         {[...groups].map(([groupName, group]) => {
           const expanded = Boolean(
             selectedPack || search || !collapsedPacks.has(groupName),
@@ -145,7 +172,7 @@ export function AnimationAssetBrowser({
                   {search ? (
                     label
                   ) : (
-                    <button
+                    <Button
                       className="cs-asset-pack-toggle"
                       type="button"
                       aria-expanded={expanded}
@@ -159,7 +186,7 @@ export function AnimationAssetBrowser({
                       }
                     >
                       {label}
-                    </button>
+                    </Button>
                   )}
                 </h3>
               )}
@@ -167,11 +194,13 @@ export function AnimationAssetBrowser({
             </React.Fragment>
           )
         })}
-        {search && groups.size === 0 && (
-          <p className="cs-asset-pack-heading" role="status">
-            {t('pg.lib.animationNoResults')}
-          </p>
-        )}
+        {(search || horizontal || selectedPack) &&
+          groups.size === 0 &&
+          pending.length === 0 && (
+            <p className="cs-asset-pack-heading" role="status">
+              {t('pg.lib.animationNoResults')}
+            </p>
+          )}
       </div>
     </>
   )
@@ -183,6 +212,15 @@ export function animationAssetLabel(entry: AnimationEntry): string {
   return pack && entry.name.startsWith(prefix)
     ? entry.name.slice(prefix.length)
     : entry.name
+}
+
+const motionIcons = {
+  still: PersonSimple,
+  travel: PersonSimpleWalk,
+  turn: ArrowClockwise,
+  jump: ArrowFatUp,
+  complex: Path,
+  unknown: CircleDashed,
 }
 
 export function AnimationAssetCard({
@@ -231,6 +269,7 @@ export function AnimationAssetCard({
     }
   }, [visible, entry, attempt])
   const summary = getCachedMotionSummary(entry)
+  const MotionIcon = motionIcons[summary?.kind ?? 'unknown']
   const motionLabel = t(
     `pg.motion.${
       summary
@@ -265,17 +304,16 @@ export function AnimationAssetCard({
   return (
     <div
       ref={cardRef}
-      className="cs-asset-card"
+      className="cs-asset-card cs-animation-card"
       data-disabled={Boolean(disabled)}
       onContextMenu={onContextMenu}
     >
-      <div className="cs-asset-thumb" aria-hidden="true">
-        🎬
-      </div>
-      <div className="cs-asset-label" title={entry.name}>
-        {animationAssetLabel(entry)}
+      <div className="cs-animation-name">
+        <MotionIcon size={18} aria-hidden="true" />
+        <span>{animationAssetLabel(entry)}</span>
       </div>
       <div className="cs-asset-animation-duration">
+        <Clock size={12} aria-hidden="true" />
         {entry.duration.toFixed(2)}s
       </div>
       <Button
@@ -286,11 +324,7 @@ export function AnimationAssetCard({
         onClick={onPick}
       />
       <Tooltip content={detail} container={cardRef.current?.closest('dialog')}>
-        <span
-          className="cs-asset-tag cs-asset-motion"
-          tabIndex={0}
-          aria-label={detail}
-        >
+        <span className="cs-asset-motion" tabIndex={0} aria-label={detail}>
           {motionLabel}
         </span>
       </Tooltip>
@@ -304,7 +338,7 @@ export function AnimationAssetCard({
       )}
       {onRenameRig ? (
         <Button
-          className="cs-asset-tag cs-asset-animation-rig"
+          className="cs-asset-animation-rig"
           type="button"
           title={rigTitle}
           onClick={onRenameRig}
@@ -312,7 +346,7 @@ export function AnimationAssetCard({
           {rigName}
         </Button>
       ) : (
-        <span className="cs-asset-tag" title={rigTitle}>
+        <span className="cs-asset-animation-rig" title={rigTitle}>
           {rigName}
         </span>
       )}

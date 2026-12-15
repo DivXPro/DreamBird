@@ -1,3 +1,4 @@
+import {ToolApply} from './ModelToolbar'
 import {Button, Input, Checkbox} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
 import React from 'react'
@@ -195,14 +196,7 @@ export function PatternControls({
           disabled={busy}
           defaultValue={active.value}
         />
-        <Button
-          type="submit"
-          className="cs-ui-button"
-          data-primary
-          disabled={busy}
-        >
-          {label('apply')}
-        </Button>
+        <ToolApply type="submit" disabled={busy} />
       </form>
     </>
   )

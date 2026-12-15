@@ -3,7 +3,7 @@
  * 跟着 Theatre 静态值走:一次修改一个事务,撤销/同步/另存都复用原生机制。
  */
 import {getStudioSync, val} from '@dreamerbird/core'
-import type {ISheet, ISheetObject} from '@dreamerbird/core'
+import type {IScrub, ISheet, ISheetObject} from '@dreamerbird/core'
 import {getPathsRegistry} from '../pathRegistry'
 import {
   createCharacterPathId,
@@ -83,9 +83,27 @@ function save(
   object: CharacterPathTrackObject,
   timeline: CharacterPathTimeline,
   path?: ReturnType<typeof pathForClip>,
+  preview?: IScrub,
 ): void {
-  if (timeline.clips.some((c) => !validCurve(c.progressCurve)))
+  // Only a migrated clip (or a restored migrated curve) can span a seam.
+  if (
+    timeline.clips.some(
+      (c) =>
+        !validCurve(
+          c.progressCurve,
+          c.unwrapped || c.progressCurve === timeline.archivedCurve,
+        ),
+    )
+  )
     throw new CharacterPathClipRangeError()
+  const serialized = serializeCharacterPathTimeline(timeline)
+  if (preview) {
+    // Numeric edits never rebind paths or allocate a path ID.
+    if (path) throw new CharacterPathClipRangeError()
+    return preview.capture(({set}) =>
+      set(object.props.characterPathClips, serialized),
+    )
+  }
   const studio = getStudioSync()
   if (!studio) throw new Error('Studio is unavailable')
   studio.transaction(({set}) => {
@@ -101,10 +119,7 @@ function save(
         ),
       )
     }
-    set(
-      object.props.characterPathClips,
-      serializeCharacterPathTimeline(timeline),
-    )
+    set(object.props.characterPathClips, serialized)
   })
 }
 
@@ -135,6 +150,7 @@ export function updateCharacterPathClip(
     Partial<
       Pick<CharacterPathClipInput, 'pathKey' | 'orient' | 'progressCurve'>
     >,
+  preview?: IScrub,
 ): CharacterPathClip {
   timingWithinSequence(object.sheet, input.startMs, input.endMs)
   const timeline = readTimeline(object)
@@ -154,7 +170,7 @@ export function updateCharacterPathClip(
     orient: input.orient === undefined ? existing.orient : input.orient,
   }
   const next = updateClipInTimeline(timeline, clipId, clip)
-  save(object, next, path)
+  save(object, next, path, preview)
   return clip
 }
 

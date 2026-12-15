@@ -1,6 +1,9 @@
-import {getStudioSync, val} from '@dreamerbird/core'
+import {getStudioSync, val, type IScrub} from '@dreamerbird/core'
 import {Atom} from '@dreamerbird/dataverse'
 import {Button, Input} from '../ui/controls'
+import {X, Trash} from '@phosphor-icons/react'
+import {ClipSidebar} from '../animationStrips/ClipSidebar'
+import {ClipNumber} from '../animationStrips/ClipNumber'
 import {ProgressEditor} from './ProgressEditor'
 import {progressRamp} from './progress'
 import type {Pointer} from '@dreamerbird/dataverse'
@@ -9,6 +12,7 @@ import {
   PortalContext,
   revealAdditionalSequenceRows,
   SequenceRowIconButton,
+  TrackMenu,
   useContextMenu,
   useDrag,
   useRefAndState,
@@ -27,6 +31,7 @@ import {AnimationStripDialog} from '../animationStrips/AnimationStripDialog'
 import {pathObjectName} from '../CameraPath'
 import {
   useCancelUserEdit,
+  useUserEditDialog,
   useProjectReadOnly,
   useProjectUserEditing,
 } from '../projectUserEditing'
@@ -51,17 +56,6 @@ import {
 } from './timeline'
 import type {CharacterPathClip} from './timeline'
 
-const PlusIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path
-      d="M12 5v14M5 12h14"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-    />
-  </svg>
-)
-
 const snapRadiusPx = 8
 const expandedRows = new WeakMap<CharacterPathTrackObject, Atom<boolean>>()
 function expansion(object: CharacterPathTrackObject) {
@@ -79,46 +73,6 @@ function timelineLeft(leftPadding: number, positionMs: number) {
   }px)`
 }
 
-function AddCharacterPathClipButton({
-  object,
-  supportsOrientation,
-}: {
-  object: CharacterPathTrackObject
-  supportsOrientation: boolean
-}) {
-  const t = useT()
-  const editing = useProjectUserEditing(object.address?.projectId)
-  const readOnly = useProjectReadOnly(editing)
-  const [open, setOpen] = useState(false)
-  useCancelUserEdit(
-    editing,
-    useCallback(() => setOpen(false), []),
-  )
-  return (
-    <>
-      <SequenceRowIconButton
-        type="button"
-        aria-label={t('pg.characterPath.addClip')}
-        title={t('pg.characterPath.addClip')}
-        disabled={readOnly}
-        onClick={(event) => {
-          event.stopPropagation()
-          if (!editing.readOnly) setOpen((current) => !current)
-        }}
-      >
-        <PlusIcon />
-      </SequenceRowIconButton>
-      {open && !readOnly && (
-        <CharacterPathClipDialog
-          object={object}
-          supportsOrientation={supportsOrientation}
-          onClose={() => setOpen(false)}
-        />
-      )}
-    </>
-  )
-}
-
 function CharacterPathTrackHeader({
   object,
   supportsOrientation,
@@ -128,41 +82,52 @@ function CharacterPathTrackHeader({
 }) {
   const t = useT()
   const expanded = useVal(expansion(object).pointer)
+  const editing = useProjectUserEditing(object.address.projectId)
+  const addDialog = useUserEditDialog(editing)
   return (
-    <div className="cs-strip-row-header">
-      <SequenceRowIconButton
-        type="button"
-        aria-expanded={expanded}
-        aria-label={t('pg.characterPath.progress')}
-        onClick={(e) => {
-          e.stopPropagation()
-          expansion(object).set(!expanded)
-        }}
+    <>
+      <TrackMenu
+        projectId={object.address.projectId}
+        label={t('pg.characterPath.track')}
+        groups={[[{label: t('pg.characterPath.addClip'), run: addDialog.show}]]}
       >
-        {expanded ? '▾' : '▸'}
-      </SequenceRowIconButton>
-      <span
-        className="cs-strip-row-track-name"
-        title={t('pg.characterPath.track')}
-      >
-        {t('pg.characterPath.track')}
-      </span>
-      <AddCharacterPathClipButton
-        object={object}
-        supportsOrientation={supportsOrientation}
-      />
-    </div>
+        <div className="cs-strip-row-header">
+          <SequenceRowIconButton
+            type="button"
+            aria-expanded={expanded}
+            aria-label={t('pg.characterPath.progress')}
+            onClick={(e) => {
+              e.stopPropagation()
+              expansion(object).set(!expanded)
+            }}
+          >
+            {expanded ? '▾' : '▸'}
+          </SequenceRowIconButton>
+          <span
+            className="cs-strip-row-track-name"
+            title={t('pg.characterPath.track')}
+          >
+            {t('pg.characterPath.track')}
+          </span>
+        </div>
+      </TrackMenu>
+      {addDialog.open && (
+        <CharacterPathClipDialog
+          object={object}
+          supportsOrientation={supportsOrientation}
+          onClose={addDialog.close}
+        />
+      )}
+    </>
   )
 }
 
 function CharacterPathTrack({
   object,
   layout,
-  supportsOrientation,
 }: {
   object: CharacterPathTrackObject
   layout: Pointer<SequenceEditorPanelLayout>
-  supportsOrientation: boolean
 }) {
   const state = parseCharacterPathTimeline(
     useVal(object.props.characterPathClips),
@@ -197,7 +162,6 @@ function CharacterPathTrack({
             object={object}
             layout={layout}
             clip={clip}
-            supportsOrientation={supportsOrientation}
             name={pathObjectName(path?.pathKey ?? clip.pathKey)}
             missing={missing}
             selected={selectedId === clip.id}
@@ -220,7 +184,6 @@ function PathClipSpan({
   object,
   layout,
   clip,
-  supportsOrientation,
   name,
   missing,
   selected,
@@ -230,7 +193,6 @@ function PathClipSpan({
   object: CharacterPathTrackObject
   layout: Pointer<SequenceEditorPanelLayout>
   clip: CharacterPathClip
-  supportsOrientation: boolean
   name: string
   missing: boolean
   selected: boolean
@@ -246,11 +208,6 @@ function PathClipSpan({
     snapMs?: number | null
   } | null>(null)
   const [editError, setEditError] = useState('')
-  const [dialogOpen, setDialogOpen] = useState(false)
-  useCancelUserEdit(
-    editing,
-    useCallback(() => setDialogOpen(false), []),
-  )
   const active = useRef<{cancel: () => void} | null>(null)
   const contextCancel = useRef<(() => void) | undefined>(undefined)
   const cancelEdit = useCallback(() => {
@@ -266,16 +223,6 @@ function PathClipSpan({
       displayName: name,
       items: () => [
         {type: 'normal', label: t('pg.strips.properties'), callback: onSelect},
-        {
-          type: 'normal',
-          label: t('pg.characterPath.editClip'),
-          callback: () => {
-            if (!editing.readOnly) {
-              onSelect()
-              setDialogOpen(true)
-            }
-          },
-        },
         {
           type: 'normal',
           label: t('pg.characterPath.copy'),
@@ -427,10 +374,7 @@ function PathClipSpan({
         }}
         onDoubleClick={(event) => {
           event.stopPropagation()
-          if (!editing.readOnly) {
-            onSelect()
-            setDialogOpen(true)
-          }
+          onSelect()
         }}
         style={{
           left: timelineLeft(leftPadding, displayed.startMs),
@@ -470,27 +414,17 @@ function PathClipSpan({
         />
       )}
       {!readOnly && contextMenu}
-      {dialogOpen && !readOnly && (
-        <CharacterPathClipDialog
-          object={object}
-          clip={clip}
-          supportsOrientation={supportsOrientation}
-          onClose={() => setDialogOpen(false)}
-        />
-      )}
     </>
   )
 }
 
 export function CharacterPathClipDialog({
-  inline = false,
   object,
   clip,
   supportsOrientation,
   onClose,
 }: {
   object: CharacterPathTrackObject
-  inline?: boolean
   clip?: CharacterPathClip
   supportsOrientation: boolean
   onClose: () => void
@@ -516,29 +450,51 @@ export function CharacterPathClipDialog({
       supportsOrientation ? object.props.characterPathOrient : undefined,
     ) ?? true
   const sequenceLength = useVal(object.sheet.sequence.pointer.length)
-  const [pathKey, setPathKey] = useState(() => {
-    if (currentPathKey) return currentPathKey
+  const [newPathKey, setPathKey] = useState(() => {
     return choices.length === 1 ? choices[0]!.pathKey : ''
   })
   const [start, setStart] = useState(() => {
     const sequence = object.sheet.sequence
-    const seconds = clip
-      ? clip.startMs / 1000
-      : sequence.closestGridPosition(sequence.position)
-    return String(Number(seconds.toFixed(9)))
+    return String(
+      Number(sequence.closestGridPosition(sequence.position).toFixed(9)),
+    )
   })
-  const [duration, setDuration] = useState(() =>
-    clip
-      ? String(Number(((clip.endMs - clip.startMs) / 1000).toFixed(9)))
-      : '1',
-  )
-  const [progressCurve, setCurve] = useState(
-    () => clip?.progressCurve ?? progressRamp(),
-  )
-  const [orient, setOrient] = useState(clip?.orient ?? null)
+  const [duration, setDuration] = useState('1')
+  const [newCurve, setCurve] = useState(progressRamp)
+  const [newOrient, setOrient] = useState<CharacterPathClip['orient']>(null)
   const [error, setError] = useState('')
-  const startMs = start.trim() ? Number(start) * 1000 : NaN
-  const endMs = startMs + Number(duration) * 1000
+  const pathKey = currentPathKey ?? newPathKey
+  const startMs = clip?.startMs ?? (start.trim() ? Number(start) * 1000 : NaN)
+  const endMs = clip?.endMs ?? startMs + Number(duration) * 1000
+  const progressCurve = clip?.progressCurve ?? newCurve
+  const orient = clip ? clip.orient : newOrient
+  function report(cause: unknown) {
+    setError(
+      cause === null
+        ? ''
+        : cause instanceof CharacterPathClipOverlapError
+          ? t('pg.characterPath.overlap')
+          : t('pg.characterPath.timeRange'),
+    )
+  }
+  function update(
+    patch: Partial<Parameters<typeof updateCharacterPathClip>[2]>,
+    preview?: IScrub,
+  ) {
+    if (!clip || !canCommit()) return
+    try {
+      updateCharacterPathClip(
+        object,
+        clip.id,
+        {startMs, endMs, ...patch},
+        preview,
+      )
+      setError('')
+    } catch (cause) {
+      if (preview) throw cause
+      report(cause)
+    }
+  }
   const validPath = choices.some((entry) => entry.pathKey === pathKey)
   const validTime =
     Number.isFinite(startMs) &&
@@ -572,33 +528,30 @@ export function CharacterPathClipDialog({
         : '')
   const form = (
     <form
-      data-studio-strip-properties={inline ? '' : undefined}
-      onChange={() => setError('')}
+      data-studio-strip-properties={clip ? '' : undefined}
+      aria-label={title}
+      onChange={clip ? undefined : () => setError('')}
+      onKeyDown={(event) => {
+        if (clip && event.key === 'Escape' && !event.defaultPrevented) {
+          event.stopPropagation()
+          onClose()
+        }
+      }}
       onSubmit={(event) => {
         event.preventDefault()
-        if (!validPath || !validTime || overlap || !canCommit()) return
+        if (clip || !validPath || !validTime || overlap || !canCommit()) return
         try {
-          if (clip) {
-            updateCharacterPathClip(object, clip.id, {
-              pathKey: pathKey === boundPathKey ? undefined : pathKey,
-              startMs,
-              endMs,
-              progressCurve,
-              orient: supportsOrientation ? orient : undefined,
-            })
-          } else {
-            const added = addCharacterPathClip(object, {
-              pathKey,
-              startMs,
-              endMs,
-              progressCurve,
-              orient: supportsOrientation ? orient : undefined,
-            })
-            getStudioSync()?.setSelection([object])
-            selectAnimationStrip(object.address, added.id, 'path')
-            revealAdditionalSequenceRows(object)
-          }
-          if (!inline) onClose()
+          const added = addCharacterPathClip(object, {
+            pathKey,
+            startMs,
+            endMs,
+            progressCurve,
+            orient: supportsOrientation ? orient : undefined,
+          })
+          getStudioSync()?.setSelection([object])
+          selectAnimationStrip(object.address, added.id, 'path')
+          revealAdditionalSequenceRows(object)
+          onClose()
         } catch (cause) {
           setError(
             cause instanceof CharacterPathClipOverlapError
@@ -613,15 +566,32 @@ export function CharacterPathClipDialog({
       }}
     >
       <header>
-        <strong>{inline ? pathObjectName(currentPathKey ?? '') : title}</strong>
-        {inline ? (
+        <strong title={pathKey}>
+          {clip ? pathObjectName(pathKey) : title}
+        </strong>
+        {clip && (
+          <Button
+            className="cs-clip-remove"
+            title={t('pg.characterPath.removeClip')}
+            aria-label={t('pg.characterPath.removeClip')}
+            disabled={readOnly}
+            onClick={() => {
+              if (!canCommit()) return
+              removeCharacterPathClip(object, clip.id)
+              onClose()
+            }}
+          >
+            <Trash size={14} />
+          </Button>
+        )}
+        {clip ? (
           <Button
             type="button"
             className="close"
             aria-label={t('pg.strips.closeProperties')}
             onClick={onClose}
           >
-            ×
+            <X size={14} />
           </Button>
         ) : (
           <span title={object.address.objectKey}>
@@ -629,6 +599,7 @@ export function CharacterPathClipDialog({
           </span>
         )}
       </header>
+      {clip && validationMessage && <div role="alert">{validationMessage}</div>}
       <fieldset disabled={readOnly} className="cs-path-clip-fields">
         <div className="cs-path-picker-field">
           <span>{t('pg.characterPath.path')}</span>
@@ -640,40 +611,82 @@ export function CharacterPathClipDialog({
             pathKey={pathKey}
             missing={Boolean(pathKey) && !validPath}
             onPick={(key) => {
-              setPathKey(key)
-              setError('')
+              if (clip) {
+                if (key !== boundPathKey) update({pathKey: key})
+              } else {
+                setPathKey(key)
+                setError('')
+              }
             }}
           />
         </div>
-        <div className="cs-path-clip-timing">
-          <label>
-            {t('pg.characterPath.clipStart')}
-            <Input
-              required
-              type="number"
-              min="0"
-              max={sequenceLength}
-              step="any"
-              value={start}
-              onChange={(event) => setStart(event.currentTarget.value)}
+        {clip ? (
+          <div className="cs-clip-pair">
+            <ClipNumber
+              projectId={object.address.projectId}
+              name="start"
+              label={t('pg.characterPath.clipStart')}
+              value={startMs / 1000}
+              disabled={readOnly}
+              onError={report}
+              onPreview={(seconds, preview) =>
+                update(
+                  {
+                    startMs: seconds * 1000,
+                    endMs: seconds * 1000 + (endMs - startMs),
+                  },
+                  preview,
+                )
+              }
             />
-          </label>
-          <label>
-            {t('pg.characterPath.clipDuration')}
-            <Input
-              required
-              type="number"
-              min="0"
-              step="any"
-              value={duration}
-              onChange={(event) => setDuration(event.currentTarget.value)}
+            <ClipNumber
+              projectId={object.address.projectId}
+              name="duration"
+              label={t('pg.characterPath.clipDuration')}
+              value={(endMs - startMs) / 1000}
+              disabled={readOnly}
+              onError={report}
+              onPreview={(seconds, preview) =>
+                update({endMs: startMs + seconds * 1000}, preview)
+              }
             />
-          </label>
-        </div>
+          </div>
+        ) : (
+          <div className="cs-path-clip-timing">
+            <label>
+              {t('pg.characterPath.clipStart')}
+              <Input
+                required
+                type="number"
+                min="0"
+                max={sequenceLength}
+                step="any"
+                value={start}
+                onChange={(event) => setStart(event.currentTarget.value)}
+              />
+            </label>
+            <label>
+              {t('pg.characterPath.clipDuration')}
+              <Input
+                required
+                type="number"
+                min="0"
+                step="any"
+                value={duration}
+                onChange={(event) => setDuration(event.currentTarget.value)}
+              />
+            </label>
+          </div>
+        )}
         <ProgressEditor
           object={object}
           keys={progressCurve}
-          onChange={setCurve}
+          onChange={clip ? (keys) => update({progressCurve: keys}) : setCurve}
+          onPreview={
+            clip
+              ? (keys, preview) => update({progressCurve: keys}, preview)
+              : undefined
+          }
           startMs={startMs}
           endMs={endMs}
           readOnly={readOnly}
@@ -692,8 +705,11 @@ export function CharacterPathClipDialog({
               allowInheritance
               projectId={object.address?.projectId}
               onPick={(value) => {
-                setOrient(value)
-                setError('')
+                if (clip) update({orient: value})
+                else {
+                  setOrient(value)
+                  setError('')
+                }
               }}
             />
             {orient === null && (
@@ -709,38 +725,26 @@ export function CharacterPathClipDialog({
             )}
           </div>
         )}
-        {validationMessage && <div role="alert">{validationMessage}</div>}
+        {!clip && validationMessage && (
+          <div role="alert">{validationMessage}</div>
+        )}
       </fieldset>
-      <footer>
-        {!inline && (
+      {!clip && (
+        <footer>
           <Button type="button" onClick={onClose}>
             {t('pg.characterPath.cancel')}
           </Button>
-        )}
-        {clip && (
           <Button
-            disabled={readOnly}
-            onClick={() => {
-              if (!canCommit()) return
-              removeCharacterPathClip(object, clip.id)
-              clearAnimationStripSelection()
-              onClose()
-            }}
+            type="submit"
+            disabled={readOnly || !validPath || !validTime || overlap}
           >
-            {t('pg.characterPath.removeClip')}
+            {t('pg.characterPath.addClip')}
           </Button>
-        )}
-        <Button
-          type="submit"
-          disabled={readOnly || !validPath || !validTime || overlap}
-        >
-          {t(clip ? 'pg.strips.apply' : 'pg.characterPath.addClip')}
-        </Button>
-      </footer>
+        </footer>
+      )}
     </form>
   )
-  if (inline)
-    return <div className="cs-strip-properties cs-strip-sidebar">{form}</div>
+  if (clip) return <ClipSidebar>{form}</ClipSidebar>
   return (
     <AnimationStripDialog
       label={title}
@@ -764,7 +768,6 @@ function PathClipSidebar(props: {
     <CharacterPathClipDialog
       {...props}
       key={String(readOnly)}
-      inline
       onClose={clearAnimationStripSelection}
     />
   )
@@ -793,7 +796,7 @@ export function characterPathSequenceRows(
           if (!clip) return null
           return (
             <PathClipSidebar
-              key={JSON.stringify([selection.objectAddressKey, clip])}
+              key={JSON.stringify([selection.objectAddressKey, clip.id])}
               object={object}
               clip={clip}
               supportsOrientation={supportsOrientation}
@@ -807,11 +810,7 @@ export function characterPathSequenceRows(
           />
         ),
         renderTrack: (layout) => (
-          <CharacterPathTrack
-            object={object}
-            layout={layout}
-            supportsOrientation={supportsOrientation}
-          />
+          <CharacterPathTrack object={object} layout={layout} />
         ),
       },
       ...(val(expansion(object).pointer)

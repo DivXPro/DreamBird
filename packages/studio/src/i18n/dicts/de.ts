@@ -25,7 +25,7 @@ export const messages = {
   'workspace.inspector.expand': 'Eigenschaften ausklappen',
   'workspace.reconnecting': 'Verbindung wird wiederhergestellt…',
   'workspace.timeline.emptyHint':
-    'Raute neben einer Eigenschaft anklicken, um eine Spur hinzuzufügen',
+    'Auf die Raute neben einer Eigenschaft klicken, um einen Keyframe einzufügen',
   'property.addTrack': 'Zur Zeitleiste hinzufügen',
   'property.makeStatic': 'In statischen Wert umwandeln',
   'property.reset': 'Auf Standardwert zurücksetzen',
@@ -65,6 +65,8 @@ export const messages = {
   'workspace.cameraSensor': 'Kamera',
   'workspace.cameraConstraints': 'Zwangsbedingungen',
 
+  'keyframes.previous': 'Vorheriger Keyframe',
+  'keyframes.next': 'Nächster Keyframe',
   'keyframes.add': 'Keyframe hinzufügen',
   'keyframes.remove': 'Keyframe entfernen',
 

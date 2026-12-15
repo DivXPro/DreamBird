@@ -7,20 +7,18 @@ import {val} from '@dreamerbird/dataverse'
 import React from 'react'
 import {useMemo, useRef} from 'react'
 import usePopover from '@dreamerbird/studio/uiComponents/Popover/usePopover'
-import BasicPopover from '@dreamerbird/studio/uiComponents/Popover/BasicPopover'
 import CurveEditorPopover, {
   isConnectionEditingInCurvePopover,
+  EasingPopover,
 } from './CurveEditorPopover/CurveEditorPopover'
 import type {ISingleKeyframeEditorProps} from './SingleKeyframeEditor'
 import type {IConnectorThemeValues} from '@dreamerbird/studio/panels/SequenceEditorPanel/DopeSheet/Right/keyframeRowUI/ConnectorLine'
 import {ConnectorLine} from '@dreamerbird/studio/panels/SequenceEditorPanel/DopeSheet/Right/keyframeRowUI/ConnectorLine'
-import {COLOR_POPOVER_BACK} from './CurveEditorPopover/colors'
 import {usePrism} from '@dreamerbird/react'
 import type {KeyframeConnectionWithAddress} from '@dreamerbird/studio/panels/SequenceEditorPanel/DopeSheet/selections'
 import {copyableKeyframesFromSelection} from '@dreamerbird/studio/panels/SequenceEditorPanel/DopeSheet/selections'
 import {selectedKeyframeConnections} from '@dreamerbird/studio/panels/SequenceEditorPanel/DopeSheet/selections'
 
-import styled from 'styled-components'
 import type {BasicKeyframe} from '@dreamerbird/core'
 import {__private} from '@dreamerbird/core'
 import {isProjectReadOnly} from '@dreamerbird/studio/projectUserEditing'
@@ -28,13 +26,6 @@ import {isProjectReadOnly} from '@dreamerbird/studio/projectUserEditing'
 const {keyframeUtils} = __private
 
 const POPOVER_MARGIN = 5
-
-const EasingPopover = styled(BasicPopover)`
-  --popover-outer-stroke: transparent;
-  --popover-inner-stroke: ${COLOR_POPOVER_BACK};
-  border-radius: 2px;
-  padding: 0;
-`
 
 type IBasicKeyframeConnectorProps = ISingleKeyframeEditorProps
 

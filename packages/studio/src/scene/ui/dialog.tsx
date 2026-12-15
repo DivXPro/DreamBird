@@ -7,12 +7,14 @@ export function ModelDialog({
   onKeyDown,
   focusInput,
   dismissOnOutside,
+  finalFocus,
   ref,
   ...props
 }: React.ComponentPropsWithRef<'div'> & {
   onDismiss?: () => void
   focusInput?: boolean
   dismissOnOutside?: boolean
+  finalFocus?: () => boolean
 }) {
   const popup = React.useRef<HTMLDivElement>(null)
   const mergeRef = React.useCallback(
@@ -41,6 +43,7 @@ export function ModelDialog({
           data-model-dialog=""
           {...props}
           ref={mergeRef}
+          finalFocus={finalFocus}
           initialFocus={() => {
             const input = focusInput && popup.current?.querySelector('input')
             if (input) {

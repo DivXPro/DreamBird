@@ -18,13 +18,6 @@
   }
 }
 
-.cs-strip-row-object-actions {
-  @apply flex items-center justify-end flex-none;
-  gap: 2px;
-  @apply h-full;
-  padding-right: 24px;
-}
-
 .cs-strip-row-header-status {
   @apply min-w-0 overflow-hidden;
   color: var(--cs-theme-muted-text, var(--theatre-text-muted, #888));
@@ -62,14 +55,6 @@
   @apply block;
 }
 
-.cs-strip-remove-track {
-  &:hover:not(:disabled) {
-    color: var(--theatre-ui-danger, #e7a0a0);
-    background: var(--theatre-ui-danger-surface, rgba(220, 90, 90, 0.12));
-    border-color: var(--theatre-ui-danger, rgba(220, 90, 90, 0.18));
-  }
-}
-
 .cs-strip-row-track {
   @apply relative h-full;
 }
@@ -103,6 +88,7 @@
 }
 
 .cs-strip-row-span {
+  container: strip-block / inline-size;
   @apply absolute;
   top: 50%;
   height: 26px;
@@ -165,13 +151,49 @@
 }
 
 .cs-strip-row-span[aria-pressed='true'] {
-  --cs-strip-text: var(--cs-theme-accent, #f3cc66);
-  --cs-strip-background: var(
-    --cs-theme-selected-background,
-    rgba(243, 204, 102, 0.14)
-  );
-  --cs-strip-border: var(--cs-theme-selected-border, #f3cc66);
-  --cs-strip-hover: var(--cs-theme-hover-background, rgba(243, 204, 102, 0.2));
+  --cs-strip-fill: var(--cs-theme-accent, var(--theatre-accent, #a8dcc8));
+  --cs-strip-label-shadow: none;
+  --cs-strip-text: var(--theatre-ui-on-accent, #102c25);
+  --cs-strip-background: var(--cs-strip-fill);
+  --cs-strip-border: color-mix(in srgb, var(--cs-strip-fill), white 24%);
+  --cs-strip-hover: color-mix(in srgb, var(--cs-strip-fill), white 8%);
+  z-index: 1;
+  box-shadow:
+    0 1px 4px #0004,
+    inset 0 0 0 1px #0001;
+
+  .cs-strip-row-label {
+    font-weight: 600;
+  }
+  &:focus-visible {
+    outline-color: var(--cs-strip-fill);
+    outline-offset: 1px;
+  }
+  &[data-error] {
+    box-shadow: inset 0 0 0 1px currentColor;
+  }
+}
+.cs-strip-curve-mark {
+  display: none;
+}
+@container strip-block (min-width: 70px) {
+  .cs-strip-curve-mark {
+    display: block;
+    position: absolute;
+    pointer-events: none;
+    left: 6px;
+    top: 6px;
+    width: 13px;
+    height: 12px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    opacity: 0.85;
+  }
+  .cs-strip-curve-mark + .cs-strip-row-label {
+    left: 22px;
+    right: 6px;
+  }
 }
 
 .cs-strip-row-span[data-error] {

@@ -1,6 +1,8 @@
 import React, {useState} from 'react'
 import {useVal} from '@dreamerbird/react'
 import {useT} from '@dreamerbird/studio/i18n'
+import type {IScrub} from '@dreamerbird/core'
+import {ClipNumber} from '../animationStrips/ClipNumber'
 import {Button, Input} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
 import {
@@ -15,6 +17,7 @@ export function ProgressEditor({
   object,
   keys,
   onChange,
+  onPreview,
   startMs,
   endMs,
   archive,
@@ -23,6 +26,7 @@ export function ProgressEditor({
   object: CharacterPathTrackObject
   keys: ProgressKey[]
   onChange: (keys: ProgressKey[]) => void
+  onPreview?: (keys: ProgressKey[], preview: IScrub) => void
   startMs: number
   endMs: number
   archive?: ProgressKey[]
@@ -34,6 +38,10 @@ export function ProgressEditor({
   const inside = position >= startMs && position <= endMs && endMs > startMs
   const time = inside ? (position - startMs) / (endMs - startMs) : 0
   const value = sampleProgress(keys, time)
+  // Keep migrated curves visible across the seam of a closed path.
+  const min = keys.reduce((n, k) => Math.min(n, k.value), 0)
+  const max = keys.reduce((n, k) => Math.max(n, k.value), 100)
+  const y = (v: number) => 85 - (80 * (v - min)) / (max - min)
   const current = keys.findIndex((k) => Math.abs(k.time - time) < 1e-8)
   const index = Math.min(
     keys.length - 2,
@@ -44,40 +52,56 @@ export function ProgressEditor({
     onChange(keys.map((key, i) => (i === at ? {...key, ...patch} : key)))
   const toggle = () => {
     if (current < 0)
-      onChange(setProgressKey(keys, time, Math.max(0, Math.min(100, value))))
+      onChange(setProgressKey(keys, time, Math.max(min, Math.min(max, value))))
     else if (current > 0 && current < keys.length - 1)
       onChange(keys.filter((_, i) => i !== current))
   }
   const percent = (
-    label: string,
+    name: 'from' | 'to' | 'current',
     at: number,
     number: number,
     disabled = false,
-  ) => (
-    <label>
-      {label}
-      <Input
-        type="number"
-        min={0}
-        max={100}
-        step="any"
-        disabled={disabled}
-        value={disabled ? '' : Number(number.toFixed(5))}
-        onChange={(e) => {
-          const next = Number(e.currentTarget.value)
-          if (next >= 0 && next <= 100) onChange(setProgressKey(keys, at, next))
-        }}
+  ) =>
+    onPreview && !disabled ? (
+      <ClipNumber
+        name={name}
+        projectId={object.address.projectId}
+        label={t(`pg.characterPath.${name}`)}
+        value={number}
+        min={min}
+        max={max}
+        precision={5}
+        disabled={readOnly}
+        onPreview={(v, preview) =>
+          onPreview(setProgressKey(keys, at, v), preview)
+        }
       />
-    </label>
-  )
+    ) : (
+      <label>
+        {t(`pg.characterPath.${name}`)}
+        <Input
+          type="number"
+          min={min}
+          max={max}
+          step="any"
+          disabled={disabled}
+          value={disabled ? '' : Number(number.toFixed(5))}
+          onChange={(e) => {
+            const next = Number(e.currentTarget.value)
+            if (next >= min && next <= max)
+              onChange(setProgressKey(keys, at, next))
+          }}
+        />
+      </label>
+    )
   return (
     <div className="cs-path-progress">
       <div className="cs-path-clip-timing">
-        {percent(t('pg.characterPath.from'), 0, keys[0]!.value)}
-        {percent(t('pg.characterPath.to'), 1, keys[keys.length - 1]!.value)}
+        {percent('from', 0, keys[0]!.value)}
+        {percent('to', 1, keys[keys.length - 1]!.value)}
       </div>
       <div className="cs-path-current">
-        {percent(t('pg.characterPath.current'), time, value, !inside)}
+        {percent('current', time, value, !inside)}
         <Button
           aria-label={t('pg.characterPath.key')}
           title={t('pg.characterPath.key')}
@@ -115,7 +139,7 @@ export function ProgressEditor({
               stroke="var(--theatre-accent,#79bcff)"
               strokeWidth="1.6"
               points={Array.from({length: 201}, (_, i) =>
-                [i + 5, 85 - sampleProgress(keys, i / 200) * 0.8].join(','),
+                [i + 5, y(sampleProgress(keys, i / 200))].join(','),
               ).join(' ')}
             />
             {inside && (
@@ -129,7 +153,7 @@ export function ProgressEditor({
               <circle
                 key={k.time}
                 cx={5 + k.time * 200}
-                cy={85 - k.value * 0.8}
+                cy={y(k.value)}
                 r={3}
                 fill="currentColor"
               />
@@ -157,6 +181,30 @@ export function ProgressEditor({
                 const at = h >= 2 ? index : index + 1
                 const handles = keys[at]!.handles ?? defaultHandles
                 const label = ['X₂', 'Y₂', 'X₁', 'Y₁'][h]
+                if (onPreview)
+                  return (
+                    <ClipNumber
+                      key={h}
+                      name={label!}
+                      label={label!}
+                      projectId={object.address.projectId}
+                      value={handles[h]!}
+                      min={h % 2 ? -Infinity : 0}
+                      max={h % 2 ? undefined : 1}
+                      disabled={readOnly}
+                      precision={5}
+                      onPreview={(v, preview) => {
+                        const next: typeof handles = [...handles]
+                        next[h] = v
+                        onPreview(
+                          keys.map((key, n) =>
+                            n === at ? {...key, handles: next} : key,
+                          ),
+                          preview,
+                        )
+                      }}
+                    />
+                  )
                 return (
                   <label key={h}>
                     {label}

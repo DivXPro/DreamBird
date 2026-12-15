@@ -175,6 +175,7 @@ export function useModalGrab(editing: ProjectUserEditing) {
             (mode !== 'translate' || settings.snapTarget === 'increment'),
         })
         setTransformStatus(canvas, {
+          modal: true,
           mode,
           axis: result.axis,
           value: valid ? result.value : digits,

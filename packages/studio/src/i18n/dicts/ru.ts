@@ -23,7 +23,7 @@ export const messages = {
   'workspace.inspector.expand': 'Развернуть свойства',
   'workspace.reconnecting': 'Повторное подключение…',
   'workspace.timeline.emptyHint':
-    'Нажмите на ромб рядом со свойством, чтобы добавить дорожку',
+    'Нажмите на ромб рядом со свойством, чтобы вставить ключевой кадр',
   'property.addTrack': 'Добавить на шкалу времени',
   'property.makeStatic': 'Сделать статическим',
   'property.reset': 'Сбросить значение',
@@ -62,6 +62,8 @@ export const messages = {
   'workspace.lens': 'Объектив',
   'workspace.cameraSensor': 'Камера',
   'workspace.cameraConstraints': 'Ограничения',
+  'keyframes.previous': 'Предыдущий ключевой кадр',
+  'keyframes.next': 'Следующий ключевой кадр',
   'keyframes.add': 'Добавить ключевой кадр',
   'keyframes.remove': 'Удалить ключевой кадр',
   'outline.ctx.copy': 'Копировать',

@@ -1,3 +1,4 @@
+import {ToolApply, ToolButton, ToolHint} from './ModelToolbar'
 import {Button, Input, Checkbox, Disclosure} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
 import {
@@ -14,7 +15,7 @@ import {
 } from '@phosphor-icons/react'
 import {meshReferences, applyMeshStep, type MeshStep} from './meshStep'
 import {operationGroup, quickKinds} from './modifierTools'
-import {hasRoom, operator, toolsFor} from './operators'
+import {hasRoom, operator, toolsFor, type ToolRequest} from './operators'
 import {BooleanPick, BooleanPreview} from './BooleanPick'
 import {ConstraintTools} from './ConstraintTools'
 import {GeometryTools, type RecipeAsset} from './GeometryTools'
@@ -319,9 +320,12 @@ export function TopologyEdit({
   )
 }
 
+type CreateRequest = Extract<ToolRequest, {group: 'pattern' | 'recipe'}>
+
 export function Modifiers({
   controller,
   inspect,
+  create,
   failedStep,
   activeId,
   drag,
@@ -334,6 +338,7 @@ export function Modifiers({
 }: Props & {
   controller: SolidController
   inspect: (id: string, reselect: boolean) => void
+  create: (request: CreateRequest) => void
   failedStep?: string
   activeId?: string
   size: Dimensions
@@ -343,11 +348,14 @@ export function Modifiers({
   const [draft, setDraft] = useState<{
     revision: string
     id: string
-    asset?: RecipeAsset
   }>()
   const editor = draft?.revision === revision ? draft.id : undefined
   const setEditor = (id?: string) => setDraft(id ? {id, revision} : undefined)
   const close = () => setEditor(undefined)
+  const start = (request: CreateRequest) => {
+    close()
+    create(request)
+  }
   const editing = shape.effects?.find((e) => e.id === editor)
   const t = useT()
   const [error, setError] = useState(false)
@@ -363,7 +371,7 @@ export function Modifiers({
         <Button
           type="button"
           disabled={readOnly || (shape.effects?.length ?? 0) >= maxEffects}
-          onClick={() => setEditor(editor === 'new' ? undefined : 'new')}
+          onClick={() => start({group: 'pattern'})}
         >
           <Shapes size={16} aria-hidden />
           {t('pg.modeling.generator')}
@@ -371,7 +379,7 @@ export function Modifiers({
         <Button
           type="button"
           disabled={readOnly || (shape.effects?.length ?? 0) >= maxEffects}
-          onClick={() => setEditor(editor === 'recipe' ? undefined : 'recipe')}
+          onClick={() => start({group: 'recipe'})}
         >
           <SlidersHorizontal size={16} aria-hidden />
           {t('pg.modeling.recipe')}
@@ -382,7 +390,7 @@ export function Modifiers({
         revision={revision}
         viewport={viewport}
         disabled={readOnly || (shape.effects?.length ?? 0) >= maxEffects}
-        onAsset={(asset) => setDraft({revision, id: 'recipe', asset})}
+        onAsset={(asset) => start({group: 'recipe', asset})}
       />
       <ConstraintTools
         controller={controller}
@@ -391,24 +399,18 @@ export function Modifiers({
         readOnly={readOnly}
         apply={apply}
       />
-      {editing?.kind === 'recipe' ||
-      editing?.kind === 'operation' ||
-      editor === 'recipe' ? (
+      {editing?.kind === 'recipe' || editing?.kind === 'operation' ? (
         <RecipeEditor
-          key={editor + (draft?.asset ? 'asset' : '')}
+          key={editor}
           shape={shape}
-          editing={
-            editing?.kind === 'operation' || editing?.kind === 'recipe'
-              ? editing
-              : undefined
-          }
-          asset={editing?.kind === 'recipe' ? editing.asset : draft?.asset}
+          editing={editing}
+          asset={editing.kind === 'recipe' ? editing.asset : undefined}
           readOnly={readOnly}
           run={run}
           close={close}
         />
       ) : (
-        (editing || editor === 'new') && (
+        editing && (
           <ModifierEditor
             key={editor}
             shape={shape}
@@ -669,11 +671,11 @@ export function BooleanTools({
   readOnly,
   run,
   initialOp,
-  modal,
+  standalone,
 }: Omit<Props, 'apply'> & {
   controller: SolidController
   initialOp?: BooleanOp
-  modal?: boolean
+  standalone?: boolean
   run: (shape?: Shape) => void
 }) {
   const t = useT()
@@ -714,7 +716,7 @@ export function BooleanTools({
       )}
       <Disclosure
         data-boolean-tools
-        defaultOpen={modal}
+        defaultOpen={standalone}
         onOpenChange={refresh}
         className="cs-model-section"
         label={t('pg.modeling.boolean')}
@@ -736,7 +738,7 @@ export function BooleanTools({
             ))}
           </Select>
         </div>
-        {!modal && (
+        {!standalone && (
           <BooleanPick
             viewport={viewport}
             disabled={readOnly}
@@ -761,8 +763,9 @@ export function BooleanTools({
               </SelectItem>
             ))}
           </Select>
-          <Button
-            type="button"
+          <ToolButton
+            icon={Eye}
+            label={t('pg.modeling.previewStep')}
             disabled={
               readOnly || !source || (shape.effects?.length ?? 0) >= maxEffects
             }
@@ -771,18 +774,13 @@ export function BooleanTools({
                 viewport.operands().find((item) => item.key === source),
               )
             }
-          >
-            {t('pg.modeling.previewStep')}
-          </Button>
-          <Button
-            type="button"
+          />
+          <ToolApply
             disabled={
               readOnly || !source || (shape.effects?.length ?? 0) >= maxEffects
             }
             onClick={start}
-          >
-            {t('pg.modeling.apply')}
-          </Button>
+          />
         </div>
         <label style={row}>
           <Checkbox
@@ -792,9 +790,9 @@ export function BooleanTools({
           />
           {t('pg.modeling.live')}
         </label>
-        <div style={{...row, opacity: 0.75, lineHeight: 1.4}}>
+        <ToolHint>
           {t(linked ? 'pg.modeling.liveHint' : 'pg.modeling.snapshot')}
-        </div>
+        </ToolHint>
       </Disclosure>
     </>
   )

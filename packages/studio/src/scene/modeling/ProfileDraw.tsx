@@ -1,4 +1,12 @@
-import {ModelDialog} from '../ui/dialog'
+import {
+  ToolOptions,
+  ToolHint,
+  ToolApply,
+  ToolCancel,
+  ToolButton,
+} from './ModelToolbar'
+import {Plus, Minus, Trash, StackPlus} from '@phosphor-icons/react'
+import {CreationCanvas, ModelPanel} from './ModelPanel'
 import {Button, Input, Checkbox} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
 import React, {useLayoutEffect, useRef, useState} from 'react'
@@ -210,13 +218,12 @@ export function ProfileDraw({
     step = 0.1,
     disabled = false,
   ) => (
-    <label style={{display: 'flex', alignItems: 'center', gap: 4}}>
+    <label className="cs-creation-number">
       {title}
       <Input
         name={name}
         type="number"
         className="cs-ui-input"
-        style={{width: 65}}
         step={step}
         disabled={busy || disabled}
         value={Number.isFinite(value) ? value : ''}
@@ -237,17 +244,11 @@ export function ProfileDraw({
       : sections.some((s) => s.points.length < 3)) ||
     (tool === 'sweep' && path.length < (draft.closed ? 3 : 2))
   return (
-    <ModelDialog
+    <ModelPanel
+      dock="toolbar"
+      className="cs-operator-menu cs-operator-adjust cs-creation-settings"
       data-profile-draw
-      data-viewport
-      className="cs-sketch"
       aria-label={label('viewport')}
-      style={{
-        left: rect.left,
-        top: rect.top,
-        width: rect.width,
-        height: rect.height,
-      }}
       onDismiss={() => {
         if (!busy) cancel()
       }}
@@ -255,10 +256,13 @@ export function ProfileDraw({
         e.stopPropagation()
         if (
           e.key === 'Enter' &&
+          !e.nativeEvent.isComposing &&
           e.target instanceof HTMLInputElement &&
           status === 'ready'
-        )
+        ) {
+          e.preventDefault()
           commit()
+        }
         if (
           e.key === 'Delete' &&
           !(e.target instanceof HTMLInputElement) &&
@@ -269,376 +273,367 @@ export function ProfileDraw({
           remove(index)
       }}
     >
-      <svg
-        onPointerDown={down}
-        onPointerMove={pointerMove}
-        onPointerUp={() => {
-          drag.current = null
-        }}
-        onPointerCancel={cancel}
-        onLostPointerCapture={() => {
-          drag.current = null
-        }}
-      >
-        <g strokeWidth={2} stroke={activeColor} fill="none">
-          {!curve &&
-            sections.map(
-              (s, i) =>
-                i !== section &&
-                s.points.length > 1 && (
-                  <polygon
-                    key={i}
-                    points={pathString(s.points)}
-                    strokeDasharray="5 4"
-                    opacity={0.72}
-                    pointerEvents="none"
-                  />
-                ),
+      <CreationCanvas bounds={rect}>
+        <svg
+          onPointerDown={down}
+          onPointerMove={pointerMove}
+          onPointerUp={() => {
+            drag.current = null
+          }}
+          onPointerCancel={cancel}
+          onLostPointerCapture={() => {
+            drag.current = null
+          }}
+        >
+          <g strokeWidth={2} stroke={activeColor} fill="none">
+            {!curve &&
+              sections.map(
+                (s, i) =>
+                  i !== section &&
+                  s.points.length > 1 && (
+                    <polygon
+                      key={i}
+                      points={pathString(s.points)}
+                      strokeDasharray="5 4"
+                      opacity={0.72}
+                      pointerEvents="none"
+                    />
+                  ),
+              )}
+            {!drawingPath && tool === 'sweep' && (
+              <polyline points={pathString(path)} strokeDasharray="5 4" />
             )}
-          {!drawingPath && tool === 'sweep' && (
-            <polyline points={pathString(path)} strokeDasharray="5 4" />
-          )}
-          {guide && (
+            {guide && (
+              <polyline
+                points={pathString(guide)}
+                stroke="#ffbc72"
+                strokeWidth={3}
+              />
+            )}
             <polyline
-              points={pathString(guide)}
-              stroke="#ffbc72"
-              strokeWidth={3}
+              strokeDasharray={curve ? '5 4' : undefined}
+              points={pathString(
+                closed && points.length > 2 ? [...points, points[0]] : points,
+              )}
             />
-          )}
-          <polyline
-            strokeDasharray={curve ? '5 4' : undefined}
-            points={pathString(
-              closed && points.length > 2 ? [...points, points[0]] : points,
-            )}
-          />
-          {points.length < limit &&
-            points.map((p, i) => {
-              if (i === points.length - 1 && (!closed || points.length < 3))
-                return
-              const a = project(p),
-                b = project(points[(i + 1) % points.length])
-              if (!Number.isFinite(a.x + a.y + b.x + b.y)) return
-              // Give even a perfectly horizontal or vertical edge a real
-              // screen-space hit area, independent of its visible stroke.
-              const delta = b.sub(a)
+            {points.length < limit &&
+              points.map((p, i) => {
+                if (i === points.length - 1 && (!closed || points.length < 3))
+                  return
+                const a = project(p),
+                  b = project(points[(i + 1) % points.length])
+                if (!Number.isFinite(a.x + a.y + b.x + b.y)) return
+                // Give even a perfectly horizontal or vertical edge a real
+                // screen-space hit area, independent of its visible stroke.
+                const delta = b.sub(a)
+                return (
+                  <rect
+                    key={i}
+                    data-edge={i}
+                    transform={`translate(${a.x} ${a.y}) rotate(${
+                      (delta.angle() * 180) / Math.PI
+                    })`}
+                    y={-6}
+                    width={delta.length()}
+                    height={12}
+                    stroke="none"
+                    fill="transparent"
+                    cursor="copy"
+                  />
+                )
+              })}
+            {points.map((p, i) => {
+              const v = project(p)
+              if (!Number.isFinite(v.x + v.y)) return
               return (
-                <rect
+                <circle
                   key={i}
-                  data-edge={i}
-                  transform={`translate(${a.x} ${a.y}) rotate(${
-                    (delta.angle() * 180) / Math.PI
-                  })`}
-                  y={-6}
-                  width={delta.length()}
-                  height={12}
-                  stroke="none"
-                  fill="transparent"
-                  cursor="copy"
+                  data-draw-point={i}
+                  cx={v.x}
+                  cy={v.y}
+                  r={i === index ? 8 : 6}
+                  fill={i === index ? activeColor : '#203133'}
+                  cursor={curve && i === 0 ? 'default' : 'grab'}
                 />
               )
             })}
-          {points.map((p, i) => {
-            const v = project(p)
-            if (!Number.isFinite(v.x + v.y)) return
-            return (
-              <circle
-                key={i}
-                data-draw-point={i}
-                cx={v.x}
-                cy={v.y}
-                r={i === index ? 8 : 6}
-                fill={i === index ? activeColor : '#203133'}
-                cursor={curve && i === 0 ? 'default' : 'grab'}
-              />
-            )
-          })}
-        </g>
-      </svg>
-      <div
-        className="cs-sketch-head"
-        style={{width: 'min(800px,96%)', maxHeight: '38%', overflow: 'auto'}}
+          </g>
+        </svg>
+      </CreationCanvas>
+      <Select
+        className="cs-ui-input"
+        name="drawTool"
+        aria-label={label('generator')}
+        disabled={busy}
+        value={tool}
+        onValueChange={(nextValue) => {
+          drafts.current[tool] = draft
+          const selected = nextValue as DrawTool
+          const next =
+            drafts.current[selected] ?? startDrawing(initial, selected, editId)
+          choose(activeSection(next))
+          update(next)
+        }}
       >
-        <header>
-          <strong>{label('viewport')}</strong>
-          <Select
-            className="cs-ui-input"
-            name="drawTool"
-            aria-label={label('generator')}
-            disabled={busy}
-            value={tool}
-            onValueChange={(nextValue) => {
-              drafts.current[tool] = draft
-              const selected = nextValue as DrawTool
-              const next =
-                drafts.current[selected] ??
-                startDrawing(initial, selected, editId)
-              choose(activeSection(next))
-              update(next)
-            }}
-          >
-            {drawTools.map((key) => (
-              <SelectItem key={key} value={key}>
-                {label(key === 'extrude2d' ? 'extrude' : key)}
-              </SelectItem>
-            ))}
-          </Select>
-          <span aria-live="polite">
-            {status === 'pending' || busy
-              ? label('evaluating')
-              : points.length < required
-                ? label('addPoint') + ' · ' + points.length + ' / ' + required
-                : ''}
-          </span>
-          <Button className="cs-ui-button" disabled={busy} onClick={cancel}>
-            {label('cancel')}
-          </Button>
-          <Button
-            className="cs-ui-button"
-            data-primary
-            disabled={status !== 'ready'}
-            onClick={commit}
-          >
-            {label('apply')}
-          </Button>
-        </header>
-        <div className="cs-sketch-tools">
-          {!curve && (
-            <Select
-              className="cs-ui-input"
-              name="drawSection"
-              aria-label={label('section')}
-              disabled={busy}
-              value={section}
-              onValueChange={(nextValue) => choose(Number(nextValue))}
-            >
-              {sections.map((_, i) => (
-                <SelectItem key={i} value={i}>
-                  {sectionName(i)}
-                </SelectItem>
-              ))}
-              {tool === 'sweep' && (
-                <SelectItem value={-1}>{label('recipeField.path')}</SelectItem>
-              )}
-            </Select>
-          )}
-          {(tool === 'extrude2d' || tool === 'loft') && (
-            <>
-              <Button
-                className="cs-ui-button"
-                data-add-section
-                disabled={
-                  busy || sections.length >= (tool === 'loft' ? 64 : 33)
-                }
-                onClick={addSection}
-              >
-                {tool === 'loft'
-                  ? label('addSection')
-                  : '+ ' + label('recipeField.holes')}
-              </Button>
-              {section > 0 && (
-                <Button
-                  className="cs-ui-button"
-                  disabled={busy}
-                  onClick={() => {
-                    choose(section - 1)
-                    update({
-                      ...draft,
-                      sections: sections.filter((_, i) => i !== section),
-                    })
-                  }}
-                >
-                  {label('remove')} {sectionName(section)}
-                </Button>
-              )}
-            </>
-          )}
-          {tool === 'extrude2d' &&
-            input('drawHeight', label('height'), draft.height, (height) =>
-              update({...draft, height}),
-            )}
-          {tool === 'loft' &&
-            input('sectionHeight', 'Y', loop.y, (y) =>
-              update({
-                ...draft,
-                sections: sections.map((s, i) =>
-                  i === section
-                    ? {y, points: s.points.map((p) => p.clone().setY(y))}
-                    : s,
-                ),
-              }),
-            )}
-          {tool === 'sweep' && (
-            <>
-              <label>
-                <Checkbox
-                  name="closed"
-                  style={{width: 'auto'}}
-                  disabled={busy}
-                  checked={draft.closed}
-                  onCheckedChange={(isChecked) =>
-                    update({...draft, closed: isChecked})
-                  }
-                />
-                {label('recipeField.closed')}
-              </label>
-              {input(
-                'angle',
-                label('twist') + ' °',
-                draft.angle,
-                (angle) => update({...draft, angle}),
-                1,
-              )}
-              {input(
-                'scaleEnd',
-                label('recipeField.scaleEnd'),
-                draft.scaleEnd,
-                (scaleEnd) => update({...draft, scaleEnd}),
-              )}
-            </>
-          )}
-          {(curve || tool === 'loft') &&
-            input(
-              'segments',
-              label('segments'),
-              draft.segments,
-              (segments) => update({...draft, segments}),
-              1,
-            )}
-          {tool === 'nurbsSweep' && (
-            <>
-              {input(
-                'degree',
-                label('degree'),
-                draft.degree,
-                (degree) =>
-                  update({
-                    ...draft,
-                    degree,
-                    knots: uniformKnots(path.length, degree),
-                  }),
-                1,
-              )}
-              {input('weight', label('weight'), draft.weights[index], (value) =>
-                update({
-                  ...draft,
-                  weights: draft.weights.map((w, i) =>
-                    i === index ? value : w,
-                  ),
-                }),
-              )}
-            </>
-          )}
-        </div>
+        {drawTools.map((key) => (
+          <SelectItem key={key} value={key}>
+            {label(key === 'extrude2d' ? 'extrude' : key)}
+          </SelectItem>
+        ))}
+      </Select>
+      <ToolHint>
+        <span aria-live="polite">
+          {status === 'pending' || busy
+            ? label('evaluating')
+            : points.length < required
+              ? label('addPoint') + ' · ' + points.length + ' / ' + required
+              : ''}
+        </span>
         {miss ? (
           <div role="alert">{label('edgeOn')}</div>
         ) : (
           status === 'invalid' &&
           !incomplete && <div role="alert">{label('rejected')}</div>
         )}
-      </div>
-      <div
-        className="cs-sketch-base"
-        style={{
-          width: 'min(800px,96%)',
-          bottom: 8,
-          maxHeight: '34%',
-          overflow: 'auto',
-        }}
-      >
-        <div className="cs-sketch-tools">
-          {drawingPath && (
-            <>
-              <Select
-                name="drawPlane"
-                aria-label={label('plane')}
-                className="cs-ui-input"
-                disabled={busy}
-                value={normal}
-                onValueChange={(nextValue) => {
-                  setNormal(nextValue as Normal)
-                  setOffset(0)
-                  setMiss(false)
-                }}
-              >
-                {axes.map((a) => (
-                  <SelectItem key={a} value={a}>
-                    {planes[a]}
-                  </SelectItem>
-                ))}
-              </Select>
-              {input(
-                'drawOffset',
-                axis.toUpperCase() + ' ' + label('offset'),
-                offset,
-                setOffset,
-              )}
-            </>
+      </ToolHint>
+      {!curve && (
+        <Select
+          className="cs-ui-input"
+          name="drawSection"
+          aria-label={label('section')}
+          disabled={busy}
+          value={section}
+          onValueChange={(nextValue) => choose(Number(nextValue))}
+        >
+          {sections.map((_, i) => (
+            <SelectItem key={i} value={i}>
+              {sectionName(i)}
+            </SelectItem>
+          ))}
+          {tool === 'sweep' && (
+            <SelectItem value={-1}>{label('recipeField.path')}</SelectItem>
           )}
-          <Button
+        </Select>
+      )}
+      {(tool === 'extrude2d' || tool === 'loft') && (
+        <>
+          <ToolButton
             className="cs-ui-button"
-            data-add-point
-            disabled={busy || points.length >= limit}
-            onClick={() => {
-              const p = points[points.length - 1]?.clone() ?? new Vector3()
-              p[axis] = drawingPath ? offset : loop.y
-              if (points.length) p[axis === 'x' ? 'z' : 'x'] += 0.1
-              insert(p)
-            }}
-          >
-            {label('addPoint')}
-          </Button>
-          {point && (
-            <>
-              <Select
-                className="cs-ui-input"
-                aria-label={label('controlPoint')}
-                value={index}
-                onValueChange={(nextValue) => select(Number(nextValue))}
-                disabled={busy}
-              >
-                {points.map((_, i) => (
-                  <SelectItem key={i} value={i}>
-                    #{i + 1}
-                  </SelectItem>
-                ))}
-              </Select>
-              {axes
-                .filter((a) => drawingPath || a !== 'y')
-                .map((a) => (
-                  <React.Fragment key={a}>
-                    {input(
-                      'point' + a.toUpperCase(),
-                      a.toUpperCase(),
-                      point[a],
-                      (value) => {
-                        const p = point.clone()
-                        p[a] = value
-                        move(index, p)
-                      },
-                      0.01,
-                      curve && index === 0,
-                    )}
-                  </React.Fragment>
-                ))}
-              <Button
-                className="cs-ui-button"
-                disabled={busy || (curve && index === 0)}
-                onClick={() => remove(index)}
-              >
-                {label('remove')}
-              </Button>
-              <Button
-                data-clear-points
-                className="cs-ui-button"
-                disabled={busy}
-                onClick={() => remove(curve ? 1 : 0, points.length)}
-              >
-                {label('remove')} × {points.length - (curve ? 1 : 0)}
-              </Button>
-            </>
+            data-add-section
+            disabled={busy || sections.length >= (tool === 'loft' ? 64 : 33)}
+            onClick={addSection}
+            icon={StackPlus}
+            label={
+              tool === 'loft'
+                ? label('addSection')
+                : '+ ' + label('recipeField.holes')
+            }
+          />
+          {section > 0 && (
+            <ToolButton
+              className="cs-ui-button"
+              disabled={busy}
+              onClick={() => {
+                choose(section - 1)
+                update({
+                  ...draft,
+                  sections: sections.filter((_, i) => i !== section),
+                })
+              }}
+              icon={Minus}
+              label={label('remove') + ' ' + sectionName(section)}
+            />
           )}
-        </div>
-      </div>
-    </ModelDialog>
+        </>
+      )}
+      <ToolOptions
+        secondary={
+          <>
+            {tool === 'extrude2d' &&
+              input('drawHeight', label('height'), draft.height, (height) =>
+                update({...draft, height}),
+              )}
+            {tool === 'loft' &&
+              input('sectionHeight', 'Y', loop.y, (y) =>
+                update({
+                  ...draft,
+                  sections: sections.map((s, i) =>
+                    i === section
+                      ? {y, points: s.points.map((p) => p.clone().setY(y))}
+                      : s,
+                  ),
+                }),
+              )}
+          </>
+        }
+      >
+        {(point || curve || tool === 'sweep' || tool === 'loft') && (
+          <>
+            {tool === 'sweep' && (
+              <>
+                <label>
+                  <Checkbox
+                    name="closed"
+                    style={{width: 'auto'}}
+                    disabled={busy}
+                    checked={draft.closed}
+                    onCheckedChange={(isChecked) =>
+                      update({...draft, closed: isChecked})
+                    }
+                  />
+                  {label('recipeField.closed')}
+                </label>
+                {input(
+                  'angle',
+                  label('twist') + ' °',
+                  draft.angle,
+                  (angle) => update({...draft, angle}),
+                  1,
+                )}
+                {input(
+                  'scaleEnd',
+                  label('recipeField.scaleEnd'),
+                  draft.scaleEnd,
+                  (scaleEnd) => update({...draft, scaleEnd}),
+                )}
+              </>
+            )}
+            {(curve || tool === 'loft') &&
+              input(
+                'segments',
+                label('segments'),
+                draft.segments,
+                (segments) => update({...draft, segments}),
+                1,
+              )}
+            {tool === 'nurbsSweep' && (
+              <>
+                {input(
+                  'degree',
+                  label('degree'),
+                  draft.degree,
+                  (degree) =>
+                    update({
+                      ...draft,
+                      degree,
+                      knots: uniformKnots(path.length, degree),
+                    }),
+                  1,
+                )}
+                {input(
+                  'weight',
+                  label('weight'),
+                  draft.weights[index],
+                  (value) =>
+                    update({
+                      ...draft,
+                      weights: draft.weights.map((w, i) =>
+                        i === index ? value : w,
+                      ),
+                    }),
+                )}
+              </>
+            )}
+            {drawingPath && (
+              <>
+                <Select
+                  name="drawPlane"
+                  aria-label={label('plane')}
+                  className="cs-ui-input"
+                  disabled={busy}
+                  value={normal}
+                  onValueChange={(nextValue) => {
+                    setNormal(nextValue as Normal)
+                    setOffset(0)
+                    setMiss(false)
+                  }}
+                >
+                  {axes.map((a) => (
+                    <SelectItem key={a} value={a}>
+                      {planes[a]}
+                    </SelectItem>
+                  ))}
+                </Select>
+                {input(
+                  'drawOffset',
+                  axis.toUpperCase() + ' ' + label('offset'),
+                  offset,
+                  setOffset,
+                )}
+              </>
+            )}
+            {point && (
+              <>
+                {axes
+                  .filter((a) => drawingPath || a !== 'y')
+                  .map((a) => (
+                    <React.Fragment key={a}>
+                      {input(
+                        'point' + a.toUpperCase(),
+                        a.toUpperCase(),
+                        point[a],
+                        (value) => {
+                          const p = point.clone()
+                          p[a] = value
+                          move(index, p)
+                        },
+                        0.01,
+                        curve && index === 0,
+                      )}
+                    </React.Fragment>
+                  ))}
+                <Button
+                  data-clear-points
+                  className="cs-ui-button"
+                  disabled={busy}
+                  onClick={() => remove(curve ? 1 : 0, points.length)}
+                >
+                  {label('remove')} × {points.length - (curve ? 1 : 0)}
+                </Button>
+              </>
+            )}
+          </>
+        )}
+      </ToolOptions>
+      <ToolButton
+        className="cs-ui-button"
+        data-add-point
+        disabled={busy || points.length >= limit}
+        onClick={() => {
+          const p = points[points.length - 1]?.clone() ?? new Vector3()
+          p[axis] = drawingPath ? offset : loop.y
+          if (points.length) p[axis === 'x' ? 'z' : 'x'] += 0.1
+          insert(p)
+        }}
+        icon={Plus}
+        label={label('addPoint')}
+      />
+      {point && (
+        <>
+          <Select
+            className="cs-ui-input"
+            aria-label={label('controlPoint')}
+            value={index}
+            onValueChange={(nextValue) => select(Number(nextValue))}
+            disabled={busy}
+          >
+            {points.map((_, i) => (
+              <SelectItem key={i} value={i}>
+                #{i + 1}
+              </SelectItem>
+            ))}
+          </Select>
+          <ToolButton
+            className="cs-ui-button"
+            disabled={busy || (curve && index === 0)}
+            onClick={() => remove(index)}
+            icon={Trash}
+            label={label('remove')}
+          />
+        </>
+      )}
+      <ToolApply disabled={status !== 'ready'} onClick={commit} />
+      <ToolCancel disabled={busy} onClick={cancel} />
+    </ModelPanel>
   )
 }

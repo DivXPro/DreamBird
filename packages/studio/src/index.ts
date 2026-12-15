@@ -131,6 +131,7 @@ export type {
   ActionValue,
   ActionDetails,
 } from './scene/agent/commands/actions'
+export type {PlaybackCurve} from './scene/animationStrips/playbackCurve'
 export type {AnimationStripsApi} from './scene/agent/commands/animationStrips'
 export type {
   RootMotionInspection,

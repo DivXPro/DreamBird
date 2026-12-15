@@ -158,3 +158,14 @@ test('compares scene speeds over the overlapping clip range, including both legs
   }
   expect(speedMismatch(analysis, {...path, clip}, 1)).toBe(true)
 })
+
+test('path sync owns gait phase while a path is active and falls back to the clip curve', () => {
+  const eased: AnimationStrip = {
+    ...strip,
+    playbackCurve: [1 / 3, 0, 2 / 3, 1 / 3],
+  }
+  expect(matchRootTime(eased, analysis, 1250, path, 2)).toBeCloseTo(325)
+  expect(
+    matchRootTime(eased, analysis, 1250, {status: 'unbound'}, 2),
+  ).toBeCloseTo(262.5)
+})

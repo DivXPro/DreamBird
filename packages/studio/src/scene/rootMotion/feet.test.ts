@@ -313,3 +313,26 @@ test('chooses the nearest surface at touchdown, ignores later arrivals and prese
   base.visible = false
   expect(hit().height).toBe(-1)
 })
+
+test('an eased contact spanning a loop resolves to its original scene-time anchor', () => {
+  const {render, dispose} = character()
+  try {
+    const {sample, strip} = render(200, {mode: 'off'})
+    strip.playbackCurve = [1 / 3, 0, 2 / 3, 1 / 3]
+    const foot = {
+      contacts: [
+        {startMs: 0, endMs: 100},
+        {startMs: 640, endMs: 1000},
+      ],
+    }
+    for (const ms of [900, 1100]) {
+      const sourceMs = 1000 * ((ms % 1000) / 1000) ** 2
+      expect(
+        footPlant(foot, strip, {...sample, sourceMs}, ms, undefined, 1, 0)
+          ?.anchorMs,
+      ).toBeCloseTo(800, 2)
+    }
+  } finally {
+    dispose()
+  }
+})

@@ -1,4 +1,6 @@
-/** @jest-environment jsdom */
+/*
+ * @jest-environment jsdom
+ */
 
 import React, {act, useRef} from 'react'
 import {createRoot} from 'react-dom/client'
@@ -30,7 +32,7 @@ test('positions the navigation gizmo below a short inspector in a narrow viewpor
   outline.className = 'cs-studio-outline'
   outline.getBoundingClientRect = () => rect(12, 64, 146, 430)
   const inspector = document.createElement('div')
-  inspector.dataset.testid = 'DetailPanel-Object'
+  inspector.className = 'cs-studio-inspector'
   inspector.getBoundingClientRect = () => rect(202, 64, 306, 120)
   shadow.append(outline, inspector)
 

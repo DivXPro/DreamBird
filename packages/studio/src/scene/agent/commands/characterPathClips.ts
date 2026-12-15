@@ -63,9 +63,9 @@ export type CharacterPathClipsApi = {
 const objectId = {type: 'string', description: '带 model: 前缀的角色 ID'}
 const clipId = {type: 'string', description: '角色路径片段 ID'}
 const revision = {type: 'number'}
-function readCurve(value: unknown) {
+function readCurve(value: unknown, unwrapped = false) {
   if (value === undefined) return undefined
-  if (!validCurve(value))
+  if (!validCurve(value, unwrapped))
     throw new AgentApiError(
       'INVALID_ARGUMENT',
       '进度曲线须从 0 到 1 严格递增，进度值限于 0–100。',
@@ -100,6 +100,21 @@ const clipProperties = {
   orient: {
     oneOf: [{type: 'boolean'}, {type: 'null'}],
     description: '是否沿路径切线转身，null 表示继承角色设置',
+  },
+}
+// Imported progress can run past 100% on a closed path. Let an agent
+// round-trip those keys without loosening validation for ordinary clips.
+const editableCurve = {
+  ...clipProperties.progressCurve,
+  items: {
+    ...clipProperties.progressCurve.items,
+    properties: {
+      ...clipProperties.progressCurve.items.properties,
+      value: {
+        type: 'number',
+        description: '进度值为 0–100，已迁移的跨圈片段可保留范围外的进度值。',
+      },
+    },
   },
 }
 const errors = [
@@ -220,6 +235,7 @@ export function registerCharacterPathClipCommands(
             properties: {
               clipId,
               ...clipProperties,
+              progressCurve: editableCurve,
               pathId: {
                 oneOf: [clipProperties.pathId, {type: 'null'}],
                 description: '原路径已删除时返回 null，需指定新路径重新绑定',
@@ -351,7 +367,7 @@ export function registerCharacterPathClipCommands(
 
   registerEdit(
     'update',
-    {clipId, ...clipProperties},
+    {clipId, ...clipProperties, progressCurve: editableCurve},
     ['clipId'],
     (args, model) => {
       const existing = findClip(model, requireString(args, 'clipId'))
@@ -390,7 +406,7 @@ export function registerCharacterPathClipCommands(
         startMs,
         endMs,
         orient,
-        progressCurve: readCurve(args.progressCurve),
+        progressCurve: readCurve(args.progressCurve, existing.unwrapped),
       })
       return {}
     },

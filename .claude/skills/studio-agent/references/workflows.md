@@ -410,7 +410,7 @@ For one full-length clip, call `characterPaths.bind` with `{objectId, pathId, or
 node .claude/skills/studio-agent/scripts/scene-api.mjs call characterPathClips.update '{"objectId":"<model:...>","clipId":"<clip ID>","progressCurve":[{"time":0,"value":0,"interpolation":"linear"},{"time":0.5,"value":75,"interpolation":"bezier"},{"time":1,"value":100,"interpolation":"linear"}]}'
 ```
 
-`characterPaths.bind` also accepts `offset` in percentage points from −100 to 100, `influence` from 0 to 1, and boolean `tilt`. Omitted options preserve existing settings. Check them with `characterPaths.get`.
+`characterPaths.bind` also accepts `influence` from 0 to 1 and boolean `tilt`. Omitted options preserve existing settings. Check them with `characterPaths.get`.
 
 For timed segments use typed model and path IDs from `scene.getSnapshot`, `paths.create` or `paths.createPreset`. The following four-second example holds the first endpoint for two seconds. Choose paths that join spatially if the movement must be continuous.
 

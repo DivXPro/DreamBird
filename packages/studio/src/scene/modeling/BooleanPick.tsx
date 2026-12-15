@@ -1,4 +1,5 @@
-import {ModelDialog} from '../ui/dialog'
+import {ToolApply, ToolCancel} from './ModelToolbar'
+import {ModelPanel} from './ModelPanel'
 import {Button, Checkbox} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
 import {confirmOnEnter} from './modalInput'
@@ -126,10 +127,10 @@ export function BooleanPreview({
     )
   }, [operation, linked, triangles])
   return (
-    <ModelDialog
+    <ModelPanel
+      dock="toolbar"
       aria-label={t('pg.modeling.boolean')}
       className="cs-model-preview"
-      style={previewDialogStyle(viewport)}
       onKeyDown={confirmOnEnter(commit)}
       onDismiss={() => {
         cancel()
@@ -157,27 +158,13 @@ export function BooleanPreview({
       {status === 'invalid' && (
         <div role="alert">{t('pg.modeling.failed')}</div>
       )}
-      <Button type="button" onClick={cancel}>
-        {t('pg.modeling.cancel')}
-      </Button>
-      <Button
-        type="button"
+      <ToolApply
         disabled={
           status === 'idle' || status === 'invalid' || status === 'saving'
         }
-        data-primary
         onClick={commit}
-      >
-        {t('pg.modeling.apply')}
-      </Button>
-    </ModelDialog>
+      />
+      <ToolCancel onClick={cancel} />
+    </ModelPanel>
   )
-}
-
-export function previewDialogStyle(viewport: Viewport): React.CSSProperties {
-  const rect = viewport.canvas.getBoundingClientRect()
-  return {
-    left: rect.left + 12,
-    top: rect.top + 12,
-  }
 }

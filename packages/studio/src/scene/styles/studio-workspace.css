@@ -43,7 +43,11 @@
 }
 
 :host([data-studio-workspace]) .cs-studio-outline {
-  --outliner-top: var(--theatre-studio-panel-top);
+  --outliner-top: var(--cs-tool-header-bottom, var(--theatre-studio-panel-top));
+  max-height: min(
+    var(--outliner-available-height),
+    max(0px, var(--cs-tool-footer-top, 100%) - var(--outliner-top))
+  );
   left: var(--theatre-studio-panel-inset);
   width: var(--theatre-studio-sidebar-width);
   padding: 0;
@@ -81,13 +85,18 @@
   box-shadow:
     0 1px 1px var(--theatre-shadow-color),
     0 2px 6px rgba(0, 0, 0, 0.15);
-  --inspector-top: var(--theatre-studio-panel-top);
+  --inspector-top: var(
+    --cs-tool-header-bottom,
+    var(--theatre-studio-panel-top)
+  );
+  max-height: max(
+    0px,
+    min(var(--timeline-top) - 12px, var(--cs-tool-footer-top, 100%)) -
+      var(--inspector-top)
+  );
   width: min(
     var(--theatre-studio-inspector-width),
-    calc(
-      100% - var(--theatre-studio-sidebar-width) - 3 *
-        var(--theatre-studio-panel-inset)
-    )
+    calc(100% - 2 * var(--theatre-studio-panel-inset))
   );
 }
 
@@ -99,7 +108,9 @@
 }
 
 :host([data-studio-workspace]) .cs-studio-global-toolbar {
-  top: calc(var(--theatre-studio-panel-top) + 1px);
+  top: calc(
+    var(--cs-tool-header-bottom, var(--theatre-studio-panel-top)) + 1px
+  );
   height: var(--theatre-studio-project-row-height);
   align-items: center;
   z-index: 2;
@@ -186,4 +197,44 @@
 :host([data-studio-workspace]) .cs-studio-app-button {
   @apply flex-none;
   border-radius: var(--cs-theme-radius, 5px) 0 0 var(--cs-theme-radius, 5px);
+}
+
+/* Keep the same panel subtree across resizes so focus, drafts and scroll
+   positions are retained. Only the expanded body scrolls inside the dock. */
+.cs-side-panels {
+  display: contents;
+}
+:host([data-studio-workspace]) .cs-stacked-panels {
+  --cs-stack-width: min(344px, 100% - 2 * var(--theatre-studio-panel-inset));
+  --theatre-studio-sidebar-width: var(--cs-stack-width);
+}
+:host([data-studio-workspace]) .cs-stacked-panels .cs-side-panels {
+  --cs-stack-top: var(--cs-tool-header-bottom, var(--theatre-studio-panel-top));
+  position: fixed;
+  left: var(--theatre-studio-panel-inset);
+  top: var(--cs-stack-top);
+  width: var(--cs-stack-width);
+  max-height: max(
+    0px,
+    min(
+      max(184px, 50% - var(--cs-stack-top) - 24px),
+      var(--cs-stack-end) - 12px - var(--cs-stack-top),
+      var(--cs-tool-footer-top, 100%) - var(--cs-stack-top)
+    )
+  );
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 1;
+}
+:host([data-studio-workspace])
+  .cs-stacked-panels
+  .cs-side-panels
+  :is(.cs-studio-outline, .cs-studio-inspector) {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  min-height: calc(var(--theatre-studio-project-row-height) + 2px);
+  max-height: none;
 }

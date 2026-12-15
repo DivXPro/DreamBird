@@ -17,7 +17,10 @@ export function progressRamp(start = 0, end = 100): ProgressKey[] {
   ]
 }
 
-export function validCurve(input: unknown): input is ProgressKey[] {
+export function validCurve(
+  input: unknown,
+  unwrapped = false,
+): input is ProgressKey[] {
   return (
     Array.isArray(input) &&
     input.length >= 2 &&
@@ -29,8 +32,7 @@ export function validCurve(input: unknown): input is ProgressKey[] {
         Number.isFinite(key.time) &&
         (!i || key.time > input[i - 1].time) &&
         Number.isFinite(key.value) &&
-        key.value >= 0 &&
-        key.value <= 100 &&
+        (unwrapped || (key.value >= 0 && key.value <= 100)) &&
         ['linear', 'hold', 'bezier'].includes(key.interpolation) &&
         (key.handles === undefined ||
           (Array.isArray(key.handles) &&

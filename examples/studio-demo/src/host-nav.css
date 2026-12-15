@@ -117,29 +117,6 @@ body[data-theme='light'] {
   padding-top: 4px;
 }
 
-/* The Playground adds project actions to Studio's output tray. Leave the top
-   row clear for the expanded mesh and pose tools on laptop-sized screens. */
-@media (min-width: 1201px) and (max-width: 1660px) {
-  body:has(.pg-project) .cs-toolbar-position {
-    inset-inline: var(--theatre-studio-panel-inset);
-  }
-
-  body:has(.pg-project) :is(.cs-editor, [data-studio-workspace]) {
-    --theatre-studio-panel-top: calc(
-      var(--theatre-studio-top, 0px) + var(--theatre-studio-panel-inset) +
-        var(--theatre-studio-tool-size) + 2 *
-        var(--theatre-studio-tool-tray-padding) + 10px
-    );
-  }
-}
-
-@media (max-width: 1040px) {
-  .cs-editor .cs-toolbar-bar:has(.pg-project) {
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-}
-
 .pg-button {
   padding: 6px 12px;
   font: inherit;

@@ -11,6 +11,7 @@
 import React from 'react'
 import {act} from 'react'
 import ReactDOM from 'react-dom/client'
+import type * as ToolbarModule from './TopToolbar'
 import type {GizmoMode} from './PlacementManager'
 import type {ViewportRenderMode} from './mangaViewport'
 // 模块加载即把 pg.* 词条注入 i18n 单例;tips 断言依赖英文词典
@@ -36,7 +37,7 @@ jest.doMock('react-merge-refs', () => ({
     }
   },
 }))
-const {TopToolbar} = require('./TopToolbar') as typeof import('./TopToolbar')
+const {TopToolbar} = require('./TopToolbar') as typeof ToolbarModule
 
 it('shows a separate pose mode tray and defaults to local on each session', () => {
   const {el, unmount} = renderToolbar({})
@@ -131,8 +132,21 @@ describe('TopToolbar 分组', () => {
       '[role="toolbar"][aria-label="Viewport actions"]',
     )!
     expect(actions).not.toBeNull()
-    expect(actions.querySelectorAll('button')).toHaveLength(12)
-    expect(actions.contains(modeButton(el, 'Rotate'))).toBe(true)
+    for (const name of [
+      'Select',
+      'Move',
+      'Rotate',
+      'Scale',
+      'Add',
+      'Manga mode',
+      'Character names',
+      'Camera view',
+      'Export',
+    ]) {
+      expect(actions.contains(modeButton(el, name))).toBe(true)
+    }
+    expect(actions.querySelector('[data-tool-menu="modeling"]')).toBeNull()
+    expect(el.querySelector('[data-selection-bar]')).toBeNull()
     unmount()
   })
 

@@ -25,8 +25,7 @@ export const zhCN: Messages = {
   'workspace.inspector.collapse': '收起属性面板',
   'workspace.inspector.expand': '展开属性面板',
   'workspace.reconnecting': '正在重新连接',
-  'workspace.timeline.emptyHint':
-    '选中模型后点击「添加」，或点击属性旁的菱形按钮创建动画通道',
+  'workspace.timeline.emptyHint': '点击属性旁的菱形按钮插入关键帧',
   'property.addTrack': '为属性创建动画通道',
   'property.makeStatic': '转为静态值',
   'property.reset': '恢复默认值',
@@ -63,6 +62,8 @@ export const zhCN: Messages = {
   'workspace.lens': '镜头',
   'workspace.cameraSensor': '摄像机',
   'workspace.cameraConstraints': '约束',
+  'keyframes.previous': '上一关键帧',
+  'keyframes.next': '下一关键帧',
   'keyframes.add': '插入关键帧',
   'keyframes.remove': '删除关键帧',
   'outline.ctx.copy': '复制',

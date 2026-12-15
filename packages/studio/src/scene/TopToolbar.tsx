@@ -11,7 +11,8 @@
  *
  * 图标使用 Phosphor，样式见 styles/chrome.css。
  */
-import {selectionIcons, groupIcons} from './modeling/toolIcons'
+import {ViewportPanel, type ViewportPanelProps} from './ViewportPanel'
+import {selectionIcons, groupIcons, quickIcons} from './modeling/toolIcons'
 import {ToolMenu, type MenuAction, type MenuSection} from './ui/dropdown-menu'
 import {Button} from './ui/controls'
 import {Tooltip} from './ui/tooltip'
@@ -172,58 +173,85 @@ function SolidModeButtons({
   ]
   const toggle = actions.find((item) => item.chord === 'Tab')
   return (
-    <div className="cs-toolbar-group" data-solid-tools="">
-      <ToolbarBtn
-        aria-keyshortcuts="Tab"
-        tip={t(mode ? 'pg.modeling.objectMode' : 'pg.modeling.editMode')}
-        hint={mode ? 'Tab · Esc' : 'Tab'}
-        disabled={!toggle}
-        onClick={toggle?.run}
-      >
-        {mode ? <Cube size={18} /> : <CubeFocus size={18} />}
-      </ToolbarBtn>
-      {mode &&
-        selectionModes.map((item, index) => {
-          const Icon = selectionIcons[item]
-          const shortcut = String(index + 1)
-          const active = mode === item
-          return (
-            <ToolbarBtn
-              key={item}
-              tip={t('pg.modeling.' + item) + ' · ' + shortcut}
-              hint={t('pg.modeling.multi')}
-              aria-keyshortcuts={shortcut}
-              aria-pressed={active}
-              className={active ? 'selected' : undefined}
-              disabled={!toggle}
-              onClick={actions.find((a) => a.id === 'select.' + item)?.run}
-            >
-              <Icon size={19} weight={active ? 'fill' : 'regular'} />
-              {active && count > 0 && (
-                <span className="cs-selection-count">{count}</span>
-              )}
-            </ToolbarBtn>
-          )
-        })}
-      {(groups.length > 0 || utilities.length > 0 || sections.length > 0) && (
-        <ToolMenu
-          name="modeling"
-          label={t('pg.toolbar.modeling')}
-          groups={[groups, sections, utilities]}
-        />
-      )}
-      {mode && !tools.inspecting && operations.length > 0 && (
-        <ToolMenu
-          name="edit"
-          label={t('pg.modeling.editMode')}
-          groups={editGroups}
-        />
-      )}
+    <div className="cs-toolbar-tray" data-solid-tools="">
+      <div className="cs-toolbar-group">
+        <ToolbarBtn
+          aria-keyshortcuts="Tab"
+          tip={t(mode ? 'pg.modeling.objectMode' : 'pg.modeling.editMode')}
+          hint={mode ? 'Tab · Esc' : 'Tab'}
+          disabled={!toggle}
+          onClick={toggle?.run}
+        >
+          {mode ? <Cube size={18} /> : <CubeFocus size={18} />}
+        </ToolbarBtn>
+        {mode &&
+          selectionModes.map((item, index) => {
+            const Icon = selectionIcons[item]
+            const shortcut = String(index + 1)
+            const active = mode === item
+            return (
+              <ToolbarBtn
+                key={item}
+                tip={t('pg.modeling.' + item) + ' · ' + shortcut}
+                hint={t('pg.modeling.multi')}
+                aria-keyshortcuts={shortcut}
+                aria-pressed={active}
+                className={active ? 'selected' : undefined}
+                disabled={!toggle}
+                onClick={actions.find((a) => a.id === 'select.' + item)?.run}
+              >
+                <Icon size={19} weight={active ? 'fill' : 'regular'} />
+                {active && count > 0 && (
+                  <span className="cs-selection-count">{count}</span>
+                )}
+              </ToolbarBtn>
+            )
+          })}
+      </div>
+      <div className="cs-toolbar-group">
+        {mode &&
+          !tools.inspecting &&
+          actions
+            .filter((action) => quickIcons[action.id])
+            .map((action) => {
+              const Icon = quickIcons[action.id]
+              return (
+                <ToolbarBtn
+                  key={action.id}
+                  data-quick-tool={action.id}
+                  tip={action.label}
+                  hint={action.chord}
+                  onClick={action.run}
+                >
+                  <Icon size={15} aria-hidden />
+                </ToolbarBtn>
+              )
+            })}
+        {(groups.length > 0 || utilities.length > 0 || sections.length > 0) && (
+          <ToolMenu
+            name="modeling"
+            icon={SquaresFour}
+            hint={t('pg.toolbar.modeling')}
+            label={t('pg.toolbar.modeling')}
+            groups={[groups, sections, utilities]}
+          />
+        )}
+        {mode && !tools.inspecting && operations.length > 0 && (
+          <ToolMenu
+            name="edit"
+            icon={CubeFocus}
+            hint={t('pg.modeling.editMode')}
+            label={t('pg.modeling.editMode')}
+            groups={editGroups}
+          />
+        )}
+      </div>
     </div>
   )
 }
 
 export function TopToolbar({
+  viewport,
   solidTools,
   readOnly = false,
   gizmoMode,
@@ -253,6 +281,7 @@ export function TopToolbar({
   headerActions,
   onCloseScene,
 }: {
+  viewport?: ViewportPanelProps
   solidTools?: SolidTools
   readOnly?: boolean
   /** 变换模式组的当前模式,与对象右键菜单同源，G/R/S 仅启动临时变换 */
@@ -379,230 +408,251 @@ export function TopToolbar({
     return onPoseManipulatorModeChange(setPoseMode)
   }, [])
 
-  return (
+  const selection = solidTools &&
+    !solidTools.request &&
+    !solidTools.gesture && (
+      <SolidModeButtons tools={solidTools} {...solidActions} />
+    )
+  const toolbar = (settings?: React.ReactNode, panel?: React.ReactNode) => (
     <div className="cs-toolbar-position">
-      <div
-        className="cs-toolbar-bar"
-        role="toolbar"
-        aria-label={t('pg.toolbar.actions')}
-      >
-        {poseSessionKey && (
-          <div
-            className="cs-toolbar-tray cs-toolbar-pose-modes"
-            role="group"
-            aria-label={t('pg.posebar.mode')}
-          >
-            <ToolbarBtn
-              tip={t('pg.posebar.local')}
-              aria-pressed={editMode === 'local'}
-              className={editMode === 'local' ? 'selected' : undefined}
-              onClick={() => setPoseEditMode('local')}
-            >
-              <Crosshair size={18} aria-hidden="true" />
-            </ToolbarBtn>
-            <ToolbarBtn
-              tip={t('pg.posebar.fullbody')}
-              disabled={!fullbodyAvailable}
-              aria-pressed={editMode === 'fullbody'}
-              className={editMode === 'fullbody' ? 'selected' : undefined}
-              onClick={() => setPoseEditMode('fullbody')}
-            >
-              <PersonSimple size={18} aria-hidden="true" />
-            </ToolbarBtn>
-          </div>
-        )}
+      <div className="cs-toolbar-stack">
         <div
-          className="cs-toolbar-tray"
-          role="group"
-          aria-label={t('pg.toolbar.editing')}
+          className="cs-toolbar-bar"
+          role="toolbar"
+          aria-label={t('pg.toolbar.actions')}
         >
-          {solidTools && (
-            <SolidModeButtons tools={solidTools} {...solidActions} />
+          {poseSessionKey && (
+            <div
+              className="cs-toolbar-tray cs-toolbar-pose-modes"
+              role="group"
+              aria-label={t('pg.posebar.mode')}
+            >
+              <ToolbarBtn
+                tip={t('pg.posebar.local')}
+                aria-pressed={editMode === 'local'}
+                className={editMode === 'local' ? 'selected' : undefined}
+                onClick={() => setPoseEditMode('local')}
+              >
+                <Crosshair size={18} aria-hidden="true" />
+              </ToolbarBtn>
+              <ToolbarBtn
+                tip={t('pg.posebar.fullbody')}
+                disabled={!fullbodyAvailable}
+                aria-pressed={editMode === 'fullbody'}
+                className={editMode === 'fullbody' ? 'selected' : undefined}
+                onClick={() => setPoseEditMode('fullbody')}
+              >
+                <PersonSimple size={18} aria-hidden="true" />
+              </ToolbarBtn>
+            </div>
           )}
-          {!solidTools?.mode && (
-            <div className="cs-toolbar-group">
-              {GIZMO_MODES.map(({mode, tipKey, hintKey, Icon}) => (
-                <ToolbarBtn
-                  key={mode}
-                  className={
-                    (
+          <div
+            className="cs-toolbar-tray"
+            role="group"
+            aria-label={t('pg.toolbar.editing')}
+          >
+            {!solidTools?.mode && (
+              <div className="cs-toolbar-group">
+                {GIZMO_MODES.map(({mode, tipKey, hintKey, Icon}) => (
+                  <ToolbarBtn
+                    key={mode}
+                    className={
+                      (
+                        poseSessionKey
+                          ? mode ===
+                            (poseMode === 'move' ? 'translate' : 'rotate')
+                          : gizmoMode === mode
+                      )
+                        ? 'selected'
+                        : undefined
+                    }
+                    aria-pressed={
                       poseSessionKey
                         ? mode ===
                           (poseMode === 'move' ? 'translate' : 'rotate')
                         : gizmoMode === mode
-                    )
-                      ? 'selected'
-                      : undefined
-                  }
-                  aria-pressed={
-                    poseSessionKey
-                      ? mode === (poseMode === 'move' ? 'translate' : 'rotate')
-                      : gizmoMode === mode
-                  }
-                  disabled={
-                    readOnly ||
-                    (!!poseSessionKey &&
-                      (mode === 'translate'
-                        ? !poseModes.move
-                        : mode === 'rotate'
-                          ? !poseModes.rotate
-                          : true))
-                  }
-                  onClick={() => {
-                    if (!poseSessionKey) onSelectGizmoMode(mode)
-                    else if (mode === 'translate')
-                      setPoseManipulatorMode('move')
-                    else if (mode === 'rotate') setPoseManipulatorMode('rotate')
-                  }}
-                  tip={t(tipKey)}
-                  hint={t(
-                    poseSessionKey && mode === 'translate'
-                      ? 'pg.posebar.move.hint'
-                      : poseSessionKey && mode === 'rotate'
-                        ? 'pg.posebar.rotate.hint'
-                        : hintKey,
-                  )}
-                >
-                  <Icon size={18} />
-                </ToolbarBtn>
-              ))}
-            </div>
-          )}
-          <div className="cs-toolbar-group">
-            <ToolMenu
-              name="add"
-              label={t('pg.toolbar.add')}
-              icon={Plus}
-              disabled={readOnly}
-              groups={[sceneActions, meshActions]}
-              groupLabels={[
-                t('pg.toolbar.sceneObjects'),
-                t('pg.toolbar.modeling'),
-              ]}
-            />
-          </div>
-          <div
-            className="cs-toolbar-group"
-            role="group"
-            aria-label={t('pg.toolbar.render')}
-          >
-            <ToolbarBtn
-              role="switch"
-              aria-label={t('pg.toolbar.render.manga')}
-              aria-checked={mangaEnabled}
-              className={mangaEnabled ? 'selected' : undefined}
-              onClick={() =>
-                onSelectRenderMode(mangaEnabled ? 'original' : 'line')
-              }
-              tip={t('pg.toolbar.render.manga')}
-              hint={t('pg.toolbar.render.manga.hint')}
-            >
-              <svg
-                width={18}
-                height={18}
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                strokeLinecap="round"
-                aria-hidden
-              >
-                <circle cx={5} cy={5} r={2.5} />
-                <circle cx={5} cy={12} r={1.6} />
-                <circle cx={5} cy={19} r={0.8} />
-                <circle cx={12} cy={5} r={1.6} />
-                <circle cx={12} cy={12} r={0.8} />
-                <circle cx={19} cy={5} r={0.8} />
-                <path d="M12 19h.01M19 12h.01M19 19h.01" />
-              </svg>
-            </ToolbarBtn>
-            <ToolbarBtn
-              role="switch"
-              aria-checked={characterNamesVisible}
-              className={characterNamesVisible ? 'selected' : undefined}
-              onClick={onToggleCharacterNames}
-              tip={characterNamesLabel}
-            >
-              <IdentificationBadge size={18} />
-            </ToolbarBtn>
-          </div>
-        </div>
-        <div
-          className="cs-toolbar-tray"
-          role="group"
-          aria-label={t('pg.toolbar.output')}
-        >
-          <div className="cs-toolbar-group">
-            <ToolbarBtn
-              onClick={onToggleShotView}
-              disabled={!hasCamera || viewLocked}
-              aria-keyshortcuts="Numpad0"
-              aria-pressed={shotView && hasCamera}
-              className={shotView && hasCamera ? 'selected' : undefined}
-              tip={t('pg.toolbar.cameraView')}
-              hint={
-                !hasCamera
-                  ? t('pg.toolbar.cameraView.disabled')
-                  : shotView
-                    ? t('pg.toolbar.cameraView.hide')
-                    : t('pg.toolbar.cameraView.show')
-              }
-            >
-              <FrameCorners size={18} />
-            </ToolbarBtn>
-            {exporting ? (
-              <ToolbarBtn
-                className="danger"
-                onClick={onStopExport}
-                tip={t('pg.toolbar.stopExport')}
-                hint={t('pg.toolbar.export.esc')}
-              >
-                <Stop size={18} />
-              </ToolbarBtn>
-            ) : (
+                    }
+                    disabled={
+                      readOnly ||
+                      (!!poseSessionKey &&
+                        (mode === 'translate'
+                          ? !poseModes.move
+                          : mode === 'rotate'
+                            ? !poseModes.rotate
+                            : true))
+                    }
+                    onClick={() => {
+                      if (!poseSessionKey) onSelectGizmoMode(mode)
+                      else if (mode === 'translate')
+                        setPoseManipulatorMode('move')
+                      else if (mode === 'rotate')
+                        setPoseManipulatorMode('rotate')
+                    }}
+                    tip={t(tipKey)}
+                    hint={t(
+                      poseSessionKey && mode === 'translate'
+                        ? 'pg.posebar.move.hint'
+                        : poseSessionKey && mode === 'rotate'
+                          ? 'pg.posebar.rotate.hint'
+                          : hintKey,
+                    )}
+                  >
+                    <Icon size={18} />
+                  </ToolbarBtn>
+                ))}
+              </div>
+            )}
+            <div className="cs-toolbar-group">
               <ToolMenu
-                name="export"
-                align="end"
-                icon={Export}
-                label={t('pg.toolbar.exportMenu')}
-                disabled={exportDisabled}
-                hint={
-                  !hasCamera ? t('pg.toolbar.cameraView.disabled') : undefined
-                }
-                groups={[
-                  [
-                    {
-                      id: 'export.image',
-                      icon: Image,
-                      label: t('pg.toolbar.exportImage'),
-                      run: onExportImage,
-                    },
-                    {
-                      id: 'export.video',
-                      icon: VideoCamera,
-                      label: t('pg.toolbar.export'),
-                      run: onExportVideo,
-                    },
-                  ],
+                name="add"
+                hint={t('pg.toolbar.add')}
+                label={t('pg.toolbar.add')}
+                icon={Plus}
+                disabled={readOnly}
+                groups={[sceneActions, meshActions]}
+                groupLabels={[
+                  t('pg.toolbar.sceneObjects'),
+                  t('pg.toolbar.modeling'),
                 ]}
               />
-            )}
-          </div>
-          {onCloseScene && (
-            <div className="cs-toolbar-group">
+            </div>
+            <div
+              className="cs-toolbar-group"
+              role="group"
+              aria-label={t('pg.toolbar.render')}
+            >
               <ToolbarBtn
-                onClick={onCloseScene}
-                tip={t('pg.toolbar.closeScene')}
+                role="switch"
+                aria-label={t('pg.toolbar.render.manga')}
+                aria-checked={mangaEnabled}
+                className={mangaEnabled ? 'selected' : undefined}
+                onClick={() =>
+                  onSelectRenderMode(mangaEnabled ? 'original' : 'line')
+                }
+                tip={t('pg.toolbar.render.manga')}
+                hint={t('pg.toolbar.render.manga.hint')}
               >
-                <SignOut size={18} />
+                <svg
+                  width={18}
+                  height={18}
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  aria-hidden
+                >
+                  <circle cx={5} cy={5} r={2.5} />
+                  <circle cx={5} cy={12} r={1.6} />
+                  <circle cx={5} cy={19} r={0.8} />
+                  <circle cx={12} cy={5} r={1.6} />
+                  <circle cx={12} cy={12} r={0.8} />
+                  <circle cx={19} cy={5} r={0.8} />
+                  <path d="M12 19h.01M19 12h.01M19 19h.01" />
+                </svg>
+              </ToolbarBtn>
+              <ToolbarBtn
+                role="switch"
+                aria-checked={characterNamesVisible}
+                className={characterNamesVisible ? 'selected' : undefined}
+                onClick={onToggleCharacterNames}
+                tip={characterNamesLabel}
+              >
+                <IdentificationBadge size={18} />
               </ToolbarBtn>
             </div>
-          )}
-          {headerActions && (
-            <div className="cs-toolbar-group">{headerActions}</div>
-          )}
+          </div>
+          <div
+            className="cs-toolbar-tray"
+            role="group"
+            aria-label={t('pg.toolbar.output')}
+          >
+            <div className="cs-toolbar-group">
+              <ToolbarBtn
+                onClick={onToggleShotView}
+                disabled={!hasCamera || viewLocked}
+                aria-keyshortcuts="Numpad0"
+                aria-pressed={shotView && hasCamera}
+                className={shotView && hasCamera ? 'selected' : undefined}
+                tip={t('pg.toolbar.cameraView')}
+                hint={
+                  !hasCamera
+                    ? t('pg.toolbar.cameraView.disabled')
+                    : shotView
+                      ? t('pg.toolbar.cameraView.hide')
+                      : t('pg.toolbar.cameraView.show')
+                }
+              >
+                <FrameCorners size={18} />
+              </ToolbarBtn>
+              {exporting ? (
+                <ToolbarBtn
+                  className="danger"
+                  onClick={onStopExport}
+                  tip={t('pg.toolbar.stopExport')}
+                  hint={t('pg.toolbar.export.esc')}
+                >
+                  <Stop size={18} />
+                </ToolbarBtn>
+              ) : (
+                <ToolMenu
+                  name="export"
+                  align="end"
+                  icon={Export}
+                  label={t('pg.toolbar.exportMenu')}
+                  disabled={exportDisabled}
+                  hint={
+                    !hasCamera ? t('pg.toolbar.cameraView.disabled') : undefined
+                  }
+                  groups={[
+                    [
+                      {
+                        id: 'export.image',
+                        icon: Image,
+                        label: t('pg.toolbar.exportImage'),
+                        run: onExportImage,
+                      },
+                      {
+                        id: 'export.video',
+                        icon: VideoCamera,
+                        label: t('pg.toolbar.export'),
+                        run: onExportVideo,
+                      },
+                    ],
+                  ]}
+                />
+              )}
+            </div>
+            {onCloseScene && (
+              <div className="cs-toolbar-group">
+                <ToolbarBtn
+                  onClick={onCloseScene}
+                  tip={t('pg.toolbar.closeScene')}
+                >
+                  <SignOut size={18} />
+                </ToolbarBtn>
+              </div>
+            )}
+            {headerActions && (
+              <div className="cs-toolbar-group">{headerActions}</div>
+            )}
+          </div>
+          {!solidTools && settings}
         </div>
+        {selection && (
+          <div
+            className="cs-context-bar"
+            data-selection-bar=""
+            role="toolbar"
+            aria-label={t('pg.toolbar.modeling')}
+          >
+            {selection}
+            {settings}
+          </div>
+        )}
+        {panel}
       </div>
     </div>
   )
+  return <ViewportPanel viewport={viewport}>{toolbar}</ViewportPanel>
 }

@@ -15,6 +15,8 @@ export type CharacterPathClip = {
   startMs: number
   endMs: number
   progressCurve: ProgressKey[]
+  /** Migrated progress can cross the seam of a closed path. */
+  unwrapped?: true
   orient: boolean | null
 }
 
@@ -68,7 +70,8 @@ function isClip(value: unknown): value is CharacterPathClip {
     value.startMs >= 0 &&
     isFiniteNumber(value.endMs) &&
     value.endMs > value.startMs &&
-    validCurve(value.progressCurve) &&
+    (value.unwrapped === undefined || value.unwrapped === true) &&
+    validCurve(value.progressCurve, value.unwrapped === true) &&
     (value.orient === undefined ||
       value.orient === null ||
       typeof value.orient === 'boolean')
@@ -132,7 +135,8 @@ function parseCharacterPathTimelineUncached(
     !isRecord(parsed) ||
     (parsed.version !== 1 && parsed.version !== 2) ||
     !Array.isArray(parsed.clips) ||
-    (parsed.archivedCurve !== undefined && !validCurve(parsed.archivedCurve))
+    (parsed.archivedCurve !== undefined &&
+      !validCurve(parsed.archivedCurve, true))
   )
     return {kind: 'invalid'}
   const entries =
@@ -171,7 +175,12 @@ function parseCharacterPathTimelineUncached(
 export function serializeCharacterPathTimeline(
   timeline: CharacterPathTimeline,
 ): string {
-  const clips = sortCharacterPathClips(timeline.clips)
+  const clips = sortCharacterPathClips(timeline.clips).map((clip) => {
+    const unwrapped = clip.progressCurve.some(
+      (k) => k.value < 0 || k.value > 100,
+    )
+    return {...clip, unwrapped: unwrapped || undefined}
+  })
   return clips.length || timeline.archivedCurve
     ? JSON.stringify({...timeline, clips})
     : ''

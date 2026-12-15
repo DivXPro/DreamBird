@@ -120,15 +120,21 @@ export const contextMenuShownContext = createContext<
   ReturnType<typeof useLockSet>
 >([false, () => () => {}])
 
-const DetailPanel: React.FC<{sequenceDockTop?: number}> = ({
+type DetailPanelProps = {
+  sequenceDockTop?: number
+  compactInspector?: {collapsed: boolean; toggle: () => void}
+}
+const DetailPanel: React.FC<DetailPanelProps> = ({
   sequenceDockTop,
+  compactInspector,
 }) => {
   const pin = useVal(getStudio().atomP.ahistoric.pinDetails) !== false
   const hidden = useVal(getStudio().ephemeralAtom.pointer.hiddenPanels.details)
   const view = useVal(detailPanelView.prism)
-  const [collapsed, setCollapsed] = useState(false)
+  const [wideCollapsed, setWideCollapsed] = useState(false)
+  const collapsed = compactInspector?.collapsed ?? wideCollapsed
   useLayoutEffect(() => {
-    if (view) setCollapsed(false)
+    if (view) setWideCollapsed(false)
   }, [view])
   const t = useT()
   const toggleLabel = t(
@@ -206,7 +212,10 @@ const DetailPanel: React.FC<{sequenceDockTop?: number}> = ({
               aria-expanded={!collapsed}
               aria-label={toggleLabel}
               title={toggleLabel}
-              onClick={() => setCollapsed((value) => !value)}
+              onClick={
+                compactInspector?.toggle ??
+                (() => setWideCollapsed((value) => !value))
+              }
             >
               <ChevronDown />
             </InspectorToggle>
@@ -222,12 +231,18 @@ const DetailPanel: React.FC<{sequenceDockTop?: number}> = ({
     // 无选中物体时不显示面板(项目行选中也不再弹 ProjectDetails 空面板,
     // 2026-10-16 用户定夺:整块去掉,Export to JSON 入口随之移除)
     return null
-  }, [view, showDetailsPanel, hidden, sequenceDockTop, collapsed, toggleLabel])
+  }, [
+    view,
+    showDetailsPanel,
+    hidden,
+    sequenceDockTop,
+    collapsed,
+    toggleLabel,
+    compactInspector,
+  ])
 }
 
-export default function DetailPanelWithContext(props: {
-  sequenceDockTop?: number
-}) {
+export default function DetailPanelWithContext(props: DetailPanelProps) {
   const lockSet = useLockSet()
 
   return (

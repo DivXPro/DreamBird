@@ -217,9 +217,12 @@ function resolveSimpleLeaf(
     )
   }
   if (
-    ['characterPathClips', 'characterPathProgress', 'characterPathId'].includes(
-      propPath[0] ?? '',
-    )
+    [
+      'characterPathClips',
+      'characterPathProgress',
+      'characterPathOffset',
+      'characterPathId',
+    ].includes(propPath[0] ?? '')
   ) {
     throw new AgentApiError(
       'INVALID_ARGUMENT',

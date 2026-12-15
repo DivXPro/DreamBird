@@ -38,10 +38,6 @@
   }
 }
 
-.cs-track-add-menu {
-  min-width: 188px;
-}
-
 .cs-picker-trigger,
 .cs-picker-popover .cs-picker-item {
   display: flex;

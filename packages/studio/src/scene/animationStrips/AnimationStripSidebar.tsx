@@ -2,6 +2,7 @@ import {val} from '@dreamerbird/dataverse'
 import {useT} from '@dreamerbird/studio/i18n'
 import React from 'react'
 import {useAnimationEntriesById} from '../assetLibrary/library'
+import {ClipSidebar} from './ClipSidebar'
 import {AnimationStripProperties} from './AnimationStripProperties'
 import {findAnimationStrip, objectChannelsFor} from './model'
 import type {
@@ -103,11 +104,8 @@ function AnimationStripSidebar({
       : strip.sourceDurationMs ?? strip.sourceOutMs
 
   return (
-    <div className="cs-strip-properties cs-strip-sidebar">
+    <ClipSidebar key={strip.id}>
       <AnimationStripProperties
-        key={`${strip.id}:${strip.startMs}:${strip.sourceInMs}:${
-          strip.sourceOutMs
-        }:${strip.repeat ?? 1}`}
         object={object}
         strip={strip}
         skeletal={!isObjectTrack}
@@ -125,6 +123,6 @@ function AnimationStripSidebar({
           )
         }
       />
-    </div>
+    </ClipSidebar>
   )
 }

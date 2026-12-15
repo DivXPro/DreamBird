@@ -1,3 +1,4 @@
+import {remapCycle} from '../animationStrips/playbackCurve'
 import type {AnimationStrip} from '../animationStrips/model'
 import type {CharacterPathEvaluation} from '../characterPaths'
 import type {FootTrack} from './contacts'
@@ -97,15 +98,22 @@ export function footPlant(
   const earliest = active
     ? Math.max(strip.startMs, path.clip.startMs)
     : strip.startMs
-  let anchorMs = full ? earliest : Math.max(earliest, timeMs - (source - lower))
+  if (full) return {weight, anchorMs: earliest}
+  let anchorMs: number
   if (
-    !full &&
     active &&
     scale > 0 &&
     sample.analysis.distance > 0 &&
     (sync === 'speed' || sync === 'distance')
   ) {
     anchorMs = pathEntry(strip, sample, timeMs, path, scale, lower, upper)
+  } else {
+    const elapsed = strip.playbackCurve
+      ? duration *
+        (remapCycle(strip.playbackCurve, (source - start) / duration, true) -
+          remapCycle(strip.playbackCurve, (lower - start) / duration, true))
+      : source - lower
+    anchorMs = Math.max(earliest, timeMs - elapsed)
   }
   return {weight, anchorMs}
 }

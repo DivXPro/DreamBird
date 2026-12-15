@@ -39,7 +39,11 @@ import {
   usePoseSession,
 } from '../poseMode/poseSession'
 import {resolveControlSpec} from '../poseMode/controlSpec'
-import {sampleObjectActions, toBonePose} from './actionSampling'
+import {
+  samplePropertyStrips,
+  sampleObjectActions,
+  toBonePose,
+} from './actionSampling'
 import {
   createStripActionSession,
   readActionStrip,
@@ -49,7 +53,7 @@ import {
   type TrackPathWarning,
   AnimationStripHeader,
   AddAnimationTrackControl,
-  AnimationStripObjectActions,
+  transformMenu,
   AnimationStripToolbar,
   AnimationStripTrack,
 } from './AnimationStripRow'
@@ -104,6 +108,7 @@ import {diagnosticCodesFor, type DiagnosticCode} from '../rootMotion/inspection'
 import {playbackState, exportStrips} from '../rootMotion/playback'
 
 type AnimationStripFrame = {
+  properties?: ReturnType<typeof samplePropertyStrips>
   placement?: PlacementSource
   feet?: FootPass
   path?: CharacterPathEvaluation
@@ -679,10 +684,10 @@ export function useAnimationStrips(
           countsAsTrack: latest.kind === 'invalid',
           isHeaderVisible: () =>
             latest.kind === 'invalid' || Boolean(editorError),
+          propertyActions: (path) => transformMenu(object, path),
           renderToolbar: () => (
             <AddAnimationTrackControl
               key={animationObjectAddressKey(object.address)}
-              toolbar
               object={object}
               rig={rig}
               canAddBone={rig !== null}
@@ -690,8 +695,9 @@ export function useAnimationStrips(
               supportsOrientation={supportsPathOrientation}
             />
           ),
-          renderObjectHeader: () => (
-            <AnimationStripObjectActions
+          renderObjectHeader: (header) => (
+            <AddAnimationTrackControl
+              header={header}
               rig={rig}
               object={object}
               canAddBone={rig !== null}
@@ -1004,6 +1010,12 @@ export function useAnimationStrips(
         clipFor,
       }
       if (legacy) return {...emptyFrame, path, placement}
+      const properties = samplePropertyStrips(
+        frameState,
+        timeMs,
+        object,
+        values ?? {},
+      )
       const hasLayer = hasSkeletalStripLayer(frameState)
       const motion =
         frameState.kind === 'tracks'
@@ -1013,10 +1025,11 @@ export function useAnimationStrips(
               clipFor,
               timeMs,
               path,
-              modelScale * Math.abs(values?.scale?.x ?? 1),
+              modelScale * Math.abs(properties.values.scale?.x ?? 1),
             )
           : undefined
       return {
+        properties,
         path,
         motion,
         placement,
@@ -1029,7 +1042,12 @@ export function useAnimationStrips(
         hasLayer,
         sampleObject() {
           if (!editor?.objectChannels.length) {
-            return sampleObjectActions(frameState, timeMs)
+            return sampleObjectActions(
+              frameState,
+              timeMs,
+              object,
+              properties.values,
+            )
           }
           const values = editor.getSnapshot().values.object
           return {

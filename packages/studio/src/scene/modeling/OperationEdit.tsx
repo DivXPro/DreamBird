@@ -1,4 +1,13 @@
-import {ModelDialog} from '../ui/dialog'
+import {Plus, Minus, FlipHorizontal} from '@phosphor-icons/react'
+import {
+  ModelToolbar,
+  ToolHint,
+  ToolApply,
+  ToolCancel,
+  ToolButton,
+  ToolOptions,
+} from './ModelToolbar'
+import {ModelPanel, LastOperation} from './ModelPanel'
 import {Button, Input} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
 import React, {useLayoutEffect, useRef, useState} from 'react'
@@ -213,10 +222,182 @@ export function OperationEdit({
       (h.index === undefined ? '' : ' ' + (h.index + 1))
     )
   }
+
+  const controls = (
+    <div className="cs-sketch-head">
+      <div className="cs-sketch-tools">
+        {edit ? (
+          <strong>
+            {primitive >= 0 ? primitiveNames()[primitive] : label(op)}
+          </strong>
+        ) : (
+          <Select
+            name="operationTool"
+            aria-label={label('dragModifier')}
+            value={op}
+            onValueChange={(value) => {
+              const next = choices.find((k) => k === value)
+              if (!next) return
+              select(0)
+              add(false)
+              adjust(toolDefaults(next, base.box))
+            }}
+          >
+            {choices.map((k) => (
+              <SelectItem key={k} value={k}>
+                {label(k)}
+              </SelectItem>
+            ))}
+          </Select>
+        )}
+      </div>
+      <div className="cs-sketch-tools">
+        {params.axis !== undefined && (
+          <label>
+            <Select
+              aria-label={label('axis')}
+              value={String(params.axis)}
+              onValueChange={(nextValue) => patch({axis: nextValue})}
+            >
+              <SelectItem value="x">X</SelectItem>
+              <SelectItem value="z">Y</SelectItem>
+              <SelectItem value="y">−Z</SelectItem>
+            </Select>
+          </label>
+        )}
+        {(points || op === 'lattice') &&
+          axes.map((a) => (
+            <Button
+              key={a}
+              aria-pressed={a === axis}
+              onClick={() => setAxis(a)}
+            >
+              {a}
+            </Button>
+          ))}
+        {active && (
+          <>
+            <Select
+              aria-label={label('controlPoint')}
+              value={index}
+              onValueChange={(nextValue) => select(Number(nextValue))}
+            >
+              {handles.map((_, i) => (
+                <SelectItem value={i} key={i}>
+                  {handleLabel(i)}
+                </SelectItem>
+              ))}
+            </Select>
+            <Input
+              type="number"
+              aria-label={handleLabel(index)}
+              value={numeric?.raw ?? Number(active.value.toFixed(8))}
+              onBlur={() => setNumeric(undefined)}
+              step={active.step ?? 0.01}
+              onChange={(e) => {
+                const change = numeric?.change ?? active.change
+                setNumeric({raw: e.target.value, change})
+                if (Number.isFinite(e.target.valueAsNumber))
+                  adjust(change(e.target.valueAsNumber))
+                else preview(undefined)
+              }}
+            />
+          </>
+        )}
+        {(wheelField || op === 'text3d') && (
+          <ToolOptions
+            secondary={
+              <>
+                {wheelField && (
+                  <label>
+                    {label('recipeField.' + wheelField)}{' '}
+                    <Input
+                      type="number"
+                      step="1"
+                      min={minCount}
+                      max={maxCount}
+                      value={Number(params[wheelField])}
+                      onChange={(e) => {
+                        const n = e.target.valueAsNumber
+                        if (
+                          Number.isInteger(n) &&
+                          n >= minCount &&
+                          n <= maxCount
+                        )
+                          patch({[wheelField]: n})
+                      }}
+                    />
+                  </label>
+                )}
+                {op === 'text3d' && (
+                  <Input
+                    aria-label={label('recipeField.text')}
+                    maxLength={128}
+                    value={String(params.text)}
+                    onChange={(e) => patch({text: e.target.value})}
+                  />
+                )}
+              </>
+            }
+          />
+        )}
+        {points && pointsKey && (
+          <>
+            <ToolButton
+              icon={Plus}
+              label={label('addPoint')}
+              aria-pressed={adding}
+              onClick={() => add(!adding)}
+            />
+            <ToolButton
+              icon={Minus}
+              label={label('remove')}
+              disabled={
+                active?.index === undefined ||
+                points.length <= (op === 'cut' ? 1 : 2)
+              }
+              onClick={() => {
+                select(0)
+                patch({
+                  [pointsKey]: points.filter((_, i) => i !== active?.index),
+                })
+              }}
+            />
+          </>
+        )}
+        {op === 'bisect' && (
+          <>
+            <ToolButton
+              icon={FlipHorizontal}
+              label={label('flipSide')}
+              aria-pressed={Boolean(params.clear)}
+              onClick={() => patch({clear: !params.clear})}
+            />
+          </>
+        )}
+
+        <ToolApply
+          disabled={busy || status === 'idle' || status === 'invalid'}
+          onClick={commit}
+        />
+        <ToolCancel disabled={busy} onClick={cancel} />
+        <ToolHint>
+          {op === 'bisect' && <span>{label('drawCut')}</span>}
+          {status === 'invalid' ? (
+            <span role="alert">{label('rejected')}</span>
+          ) : status === 'pending' ? (
+            <span>{label('evaluating')}</span>
+          ) : null}
+        </ToolHint>
+      </div>
+    </div>
+  )
   return (
-    <ModelDialog
+    <ModelPanel
+      dock="viewport"
       className="cs-sketch cs-gesture cs-operation-edit"
       data-viewport
+      data-adjust-last={edit?.id}
       data-operation={op}
       data-status={status}
       aria-label={label('dragModifier')}
@@ -316,156 +497,11 @@ export function OperationEdit({
           )
         })}
       </svg>
-      <div className="cs-sketch-head">
-        <div className="cs-sketch-tools">
-          {edit ? (
-            <strong>
-              {primitive >= 0 ? primitiveNames()[primitive] : label(op)}
-            </strong>
-          ) : (
-            choices.map((k) => (
-              <Button
-                key={k}
-                data-tool={k}
-                aria-pressed={k === op}
-                onClick={() => {
-                  select(0)
-                  add(false)
-                  adjust(toolDefaults(k, base.box))
-                }}
-              >
-                {label(k)}
-              </Button>
-            ))
-          )}
-          <Button
-            data-primary
-            disabled={busy || status === 'idle' || status === 'invalid'}
-            onClick={commit}
-          >
-            {label('apply')} ↵
-          </Button>
-          <Button disabled={busy} onClick={cancel}>
-            {label('cancel')} Esc
-          </Button>
-        </div>
-        <div className="cs-sketch-tools">
-          {params.axis !== undefined && (
-            <label>
-              {label('axis')}{' '}
-              <Select
-                value={String(params.axis)}
-                onValueChange={(nextValue) => patch({axis: nextValue})}
-              >
-                <SelectItem value="x">X</SelectItem>
-                <SelectItem value="z">Y</SelectItem>
-                <SelectItem value="y">−Z</SelectItem>
-              </Select>
-            </label>
-          )}
-          {(points || op === 'lattice') &&
-            axes.map((a) => (
-              <Button
-                key={a}
-                aria-pressed={a === axis}
-                onClick={() => setAxis(a)}
-              >
-                {a}
-              </Button>
-            ))}
-          {active && (
-            <>
-              <Select
-                aria-label={label('controlPoint')}
-                value={index}
-                onValueChange={(nextValue) => select(Number(nextValue))}
-              >
-                {handles.map((_, i) => (
-                  <SelectItem value={i} key={i}>
-                    {handleLabel(i)}
-                  </SelectItem>
-                ))}
-              </Select>
-              <Input
-                type="number"
-                aria-label={handleLabel(index)}
-                value={numeric?.raw ?? Number(active.value.toFixed(8))}
-                onBlur={() => setNumeric(undefined)}
-                step={active.step ?? 0.01}
-                onChange={(e) => {
-                  const change = numeric?.change ?? active.change
-                  setNumeric({raw: e.target.value, change})
-                  if (Number.isFinite(e.target.valueAsNumber))
-                    adjust(change(e.target.valueAsNumber))
-                  else preview(undefined)
-                }}
-              />
-            </>
-          )}
-          {wheelField && (
-            <label>
-              {label('recipeField.' + wheelField)}{' '}
-              <Input
-                type="number"
-                step="1"
-                min={minCount}
-                max={maxCount}
-                value={Number(params[wheelField])}
-                onChange={(e) => {
-                  const n = e.target.valueAsNumber
-                  if (Number.isInteger(n) && n >= minCount && n <= maxCount)
-                    patch({[wheelField]: n})
-                }}
-              />
-            </label>
-          )}
-          {op === 'text3d' && (
-            <Input
-              aria-label={label('recipeField.text')}
-              maxLength={128}
-              value={String(params.text)}
-              onChange={(e) => patch({text: e.target.value})}
-            />
-          )}
-          {points && pointsKey && (
-            <>
-              <Button aria-pressed={adding} onClick={() => add(!adding)}>
-                {label('addPoint')}
-              </Button>
-              <Button
-                disabled={
-                  active?.index === undefined ||
-                  points.length <= (op === 'cut' ? 1 : 2)
-                }
-                onClick={() => {
-                  select(0)
-                  patch({
-                    [pointsKey]: points.filter((_, i) => i !== active?.index),
-                  })
-                }}
-              >
-                {label('remove')}
-              </Button>
-            </>
-          )}
-          {op === 'bisect' && (
-            <>
-              <Button
-                aria-pressed={Boolean(params.clear)}
-                onClick={() => patch({clear: !params.clear})}
-              >
-                {label('flipSide')}
-              </Button>
-              <span>{label('drawCut')}</span>
-            </>
-          )}
-          {status === 'invalid' ? (
-            <span role="alert">{label('rejected')}</span>
-          ) : status === 'pending' ? (
-            <span>{label('evaluating')}</span>
-          ) : null}
-        </div>
-      </div>
-    </ModelDialog>
+      {edit ? (
+        <LastOperation>{controls}</LastOperation>
+      ) : (
+        <ModelToolbar label={label(op)}>{controls}</ModelToolbar>
+      )}
+    </ModelPanel>
   )
 }

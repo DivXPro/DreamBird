@@ -12,12 +12,18 @@ export type ViewportSettings = {
 }
 
 export type TransformStatus = {
-  mode: 'translate' | 'rotate' | 'scale'
-  axis?: string
-  value: string
   snap?: boolean
   fine?: boolean
-}
+} & (
+  | {
+      mode: 'translate' | 'rotate' | 'scale'
+      modal?: boolean
+      axis?: string
+      value: string
+    }
+  // Mesh gestures render their measurement beside the pointer.
+  | {mode: 'gesture'; fixed: boolean}
+)
 
 // The Studio chrome and R3F live in separate React roots. Scope transient
 // workspace state to their common canvas, outside the project undo history.

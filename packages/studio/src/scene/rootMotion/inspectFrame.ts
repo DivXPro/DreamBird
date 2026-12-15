@@ -1,7 +1,10 @@
 import {PropertyBinding} from 'three'
 import type {AnimationClip, Bone, Object3D} from 'three'
 import type {ISheetObject} from '@dreamerbird/core'
-import {sampleObjectActions} from '../animationStrips/actionSampling'
+import {
+  sampleObjectActions,
+  samplePropertyStrips,
+} from '../animationStrips/actionSampling'
 import type {
   AnimationStrip,
   AnimationTrackState,
@@ -121,10 +124,18 @@ export function inspectFrame(
   } = source
   const frame = inspectionBase(objectId, strip, timeMs)
   const values = object.value as Record<string, any>
-  const props = atContact(
-    object,
-    {...values, characterPathClips: migratedTrack ?? values.characterPathClips},
+  const {values: props, owned} = samplePropertyStrips(
+    state,
     timeMs,
+    object,
+    atContact(
+      object,
+      {
+        ...values,
+        characterPathClips: migratedTrack ?? values.characterPathClips,
+      },
+      timeMs,
+    ),
   )
   const scale = modelScale * Math.abs(props.scale?.x ?? 1)
   const path = props.characterPathClips
@@ -148,6 +159,7 @@ export function inspectFrame(
     y: !!props.position && has(object.props.position.y),
     z: !!props.position && has(object.props.position.z),
     yaw: !!props.rotation && has(object.props.rotation.y),
+    ...owned,
   }
   const clip = resource?.status === 'ready' ? resource.clip : undefined
   const analysis = clip && analyzeRootMotion(model, clip, strip)
@@ -172,7 +184,7 @@ export function inspectFrame(
   const authority = placementAuthority(
     path,
     influence,
-    sampleObjectActions(state, timeMs),
+    sampleObjectActions(state, timeMs, object, props),
     keyed,
     rootEnabled,
   )

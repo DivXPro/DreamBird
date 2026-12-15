@@ -15,6 +15,7 @@ import type {ModelingRuntime} from './runtime'
 it('previews, places, and cancels the creation gesture', async () => {
   const host = document.createElement('div')
   document.body.appendChild(host)
+  host.className = 'cs-editor'
   const canvas = document.createElement('canvas')
   canvas.getBoundingClientRect = () =>
     ({left: 0, top: 0, width: 800, height: 600}) as DOMRect
@@ -48,6 +49,13 @@ it('previews, places, and cancels the creation gesture', async () => {
   const overlay = document.querySelector(
     '[data-primitive-overlay]',
   ) as SVGElement
+  expect(host.contains(overlay)).toBe(true)
+  expect(overlay.querySelector('button, input')).toBeNull()
+  expect(
+    host.querySelector('[data-model-panel="toolbar"] [data-primitive-kind]'),
+  ).toBeTruthy()
+  const status = host.querySelector('[role="status"]')!
+  const initialHint = status.textContent
   ;(overlay as any).setPointerCapture = () => {}
   await act(async () => {
     overlay.dispatchEvent(
@@ -68,7 +76,8 @@ it('previews, places, and cancels the creation gesture', async () => {
       }),
     )
   })
-  const confirm = document.querySelector(
+  expect(status.textContent).not.toBe(initialHint)
+  const confirm = host.querySelector(
     '[data-primitive-confirm]',
   ) as HTMLButtonElement
   expect(confirm.disabled).toBe(false)
@@ -79,14 +88,18 @@ it('previews, places, and cancels the creation gesture', async () => {
   expect(submit.mock.calls[0][1]).toMatchObject({y: 1})
   expect(close).toHaveBeenCalledTimes(1)
   await act(async () => {
-    document
-      .querySelector('[data-model-dialog]')!
-      .dispatchEvent(
-        new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}),
-      )
+    overlay.dispatchEvent(
+      new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
   })
   expect(close).toHaveBeenCalledTimes(2)
   expect(submit.mock.calls[0][2]()).toBe(false)
   await act(async () => root.unmount())
+  expect(host.querySelector('[role=toolbar]')).toBeNull()
+  expect(host.querySelector('[data-creation-canvas]')).toBeNull()
   host.remove()
 })

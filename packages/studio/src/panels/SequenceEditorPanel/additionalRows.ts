@@ -1,7 +1,7 @@
 import type {ISequence, ISheetObject} from '@dreamerbird/core'
 import {Atom, val} from '@dreamerbird/dataverse'
 import type {Pointer} from '@dreamerbird/dataverse'
-import type {ReactNode} from 'react'
+import type {ReactElement, ReactNode} from 'react'
 import type {SequenceEditorPanelLayout} from './layout/layout'
 import {createStudioSheetItemKey} from '@dreamerbird/studio/utils/createStudioSheetItemKey'
 import {setCollapsedSheetItem} from './DopeSheet/setCollapsedSheetObjectOrCompoundProp'
@@ -14,7 +14,10 @@ export type AdditionalSequenceRow = {
    * Additional rows can contribute actions to their sheet-object row without
    * taking an extra row of their own.
    */
-  renderObjectHeader?(): ReactNode
+  renderObjectHeader?(header: ReactElement): ReactElement
+  propertyActions?(
+    path: readonly (string | number)[],
+  ): {label: string; run: () => void}[]
   renderToolbar?(): ReactNode
   /** When false, keep the registration but do not reserve a timeline row. */
   isHeaderVisible?(): boolean

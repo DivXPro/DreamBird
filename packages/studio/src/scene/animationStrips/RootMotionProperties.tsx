@@ -1,3 +1,4 @@
+import type {IScrub} from '@dreamerbird/core'
 import {FootPlacementProperties} from './FootPlacementProperties'
 import React, {useEffect, useRef, useState} from 'react'
 import {Combobox} from '@base-ui/react/combobox'
@@ -25,8 +26,10 @@ export function RootMotionProperties({
   const settings: RootMotionSettings = strip.rootMotion ?? {mode: 'original'}
   const inspection = useRootMotionInspection(object, strip)
   const info = inspection.analysis
-  const [pending, setPending] = useState<RootMotionSettings | null>(null)
-  useEffect(() => setPending(null), [strip.id, strip.rootMotion])
+  const applyPreset = (next: RootMotionSettings) => {
+    if (!readOnly && canEdit())
+      commitAnimationStripRootMotion(object, strip, next)
+  }
   const [bone, setBone] = useState(settings.rootBone ?? '')
   const boneRef = useRef(bone)
   const committedBone = useRef(settings.rootBone ?? '')
@@ -38,12 +41,13 @@ export function RootMotionProperties({
     committedBone.current = value
     setBone(value)
   }, [settings.rootBone, strip.id])
-  const update = (patch: Partial<RootMotionSettings>) => {
+  const update = (patch: Partial<RootMotionSettings>, preview?: IScrub) => {
     if (readOnly || !canEdit()) return
     const next = {...settings, ...patch}
     if (next.rootBone === undefined) delete next.rootBone
     if (next.mode === 'original') delete next.footPlacement
-    commitAnimationStripRootMotion(object, strip, next)
+    if (preview) commitAnimationStripRootMotion(object, strip, next, preview)
+    else commitAnimationStripRootMotion(object, strip, next)
   }
   const choice = (field: keyof typeof rootMotionOptions, fallback: string) => (
     <label>
@@ -67,16 +71,94 @@ export function RootMotionProperties({
   return (
     <details open>
       <summary>{t('pg.rootMotion.title')}</summary>
-      {inspection && (
-        <div className="cs-root-motion-analysis" role="status">
-          <div>
-            <span>{t('pg.rootMotion.currentControls')}</span>
-            <output>
-              {inspection.active
-                ? t('pg.rootMotion.active')
-                : t('pg.rootMotion.inactive')}
-            </output>
+      {choice('mode', 'original')}
+      {choice('synchronization', 'manual')}
+      <div className="cs-root-motion-analysis" role="status">
+        {inspection.diagnostics.map((diagnostic) => (
+          <div className="cs-root-motion-diagnostic" key={diagnostic.code}>
+            {t(
+              `pg.rootMotion.diagnostic.${diagnostic.code}`,
+              diagnostic.params,
+            )}
           </div>
+        ))}
+      </div>
+      <details className="cs-motion-actions">
+        <summary>{t('pg.rootMotion.quickActions')}</summary>
+        <div className="cs-motion-presets">
+          <Button
+            disabled={readOnly || !inspection?.hasPath}
+            onClick={() =>
+              applyPreset({
+                ...settings,
+                mode: 'auto',
+                horizontal: 'auto',
+                rotation: 'auto',
+                synchronization:
+                  info && info.distance > 0 && info.speed > 0
+                    ? 'distance'
+                    : 'manual',
+              })
+            }
+          >
+            {t('pg.rootMotion.walkPath')}
+          </Button>
+          {!inspection?.hasPath && (
+            <div className="hint">{t('pg.rootMotion.bindPath')}</div>
+          )}
+          <Button
+            disabled={readOnly}
+            onClick={() =>
+              applyPreset({
+                ...settings,
+                mode: 'apply',
+                horizontal: 'auto',
+                rotation: 'auto',
+                synchronization: 'manual',
+              })
+            }
+          >
+            {t('pg.rootMotion.useAction')}
+          </Button>
+          <Button
+            disabled={readOnly}
+            onClick={() =>
+              applyPreset({
+                ...settings,
+                mode: 'inPlace',
+                horizontal: 'auto',
+                rotation: 'auto',
+                synchronization: 'manual',
+              })
+            }
+          >
+            {t('pg.rootMotion.playInPlace')}
+          </Button>
+          <Button
+            disabled={readOnly}
+            onClick={() => applyPreset({mode: 'auto'})}
+          >
+            {t('pg.rootMotion.reset')}
+          </Button>
+          {(settings.horizontal ||
+            settings.rotation ||
+            settings.synchronization ||
+            settings.rootBone ||
+            settings.footPlacement) && (
+            <div className="hint">{t('pg.rootMotion.manualConflict')}</div>
+          )}
+        </div>
+      </details>
+      <details>
+        <summary>
+          {t('pg.rootMotion.currentControls')} ·{' '}
+          {t(
+            inspection.active
+              ? 'pg.rootMotion.active'
+              : 'pg.rootMotion.inactive',
+          )}
+        </summary>
+        <div className="cs-root-motion-analysis">
           {(['x', 'y', 'z', 'yaw'] as const).map((axis) => (
             <div key={axis}>
               <span>
@@ -95,151 +177,40 @@ export function RootMotionProperties({
             <span>{t('pg.rootMotion.synchronization')}</span>
             <output>{t(`pg.rootMotion.${inspection.synchronization}`)}</output>
           </div>
-          {inspection.diagnostics.map((diagnostic) => (
-            <div className="cs-root-motion-diagnostic" key={diagnostic.code}>
-              {t(
-                `pg.rootMotion.diagnostic.${diagnostic.code}`,
-                diagnostic.params,
-              )}
-            </div>
-          ))}
         </div>
-      )}
-      <details className="cs-motion-actions">
-        <summary>{t('pg.rootMotion.quickActions')}</summary>
-        <Button
-          disabled={readOnly || !inspection?.hasPath}
-          onClick={() =>
-            setPending({
-              ...settings,
-              mode: 'auto',
-              horizontal: 'auto',
-              rotation: 'auto',
-              synchronization:
-                info && info.distance > 0 && info.speed > 0
-                  ? 'distance'
-                  : 'manual',
-            })
-          }
-        >
-          {t('pg.rootMotion.walkPath')}
-        </Button>
-        {!inspection?.hasPath && (
-          <div className="hint">{t('pg.rootMotion.bindPath')}</div>
-        )}
-        <Button
-          disabled={readOnly}
-          onClick={() =>
-            setPending({
-              ...settings,
-              mode: 'apply',
-              horizontal: 'auto',
-              rotation: 'auto',
-              synchronization: 'manual',
-            })
-          }
-        >
-          {t('pg.rootMotion.useAction')}
-        </Button>
-        <Button
-          disabled={readOnly}
-          onClick={() =>
-            setPending({
-              ...settings,
-              mode: 'inPlace',
-              horizontal: 'auto',
-              rotation: 'auto',
-              synchronization: 'manual',
-            })
-          }
-        >
-          {t('pg.rootMotion.playInPlace')}
-        </Button>
-        <Button disabled={readOnly} onClick={() => setPending({mode: 'auto'})}>
-          {t('pg.rootMotion.reset')}
-        </Button>
-        {pending && (
-          <div role="group" aria-label={t('pg.rootMotion.changes')}>
-            <div>{t('pg.rootMotion.changes')}</div>
-            {Object.keys({...settings, ...pending})
-              .filter(
-                (key) =>
-                  settings[key as keyof RootMotionSettings] !==
-                  pending[key as keyof RootMotionSettings],
-              )
-              .map((key) => (
-                <div key={key}>
-                  {t(`pg.rootMotion.${key === 'rootBone' ? 'bone' : key}`)}:{' '}
-                  {pending[key as keyof RootMotionSettings] === undefined
-                    ? '—'
-                    : key === 'rootBone'
-                      ? pending.rootBone
-                      : typeof pending[key as keyof RootMotionSettings] ===
-                          'object'
-                        ? t('pg.rootMotion.footPlacement')
-                        : t(
-                            `pg.rootMotion.${
-                              pending[key as keyof RootMotionSettings]
-                            }`,
-                          )}
-                </div>
-              ))}
-            {(settings.horizontal ||
-              settings.rotation ||
-              settings.synchronization ||
-              settings.rootBone ||
-              settings.footPlacement) && (
-              <div>{t('pg.rootMotion.manualConflict')}</div>
-            )}
-            <Button
-              disabled={readOnly}
-              onClick={() => {
-                if (canEdit())
-                  commitAnimationStripRootMotion(object, strip, pending)
-                setPending(null)
-              }}
-            >
-              {t('pg.rootMotion.confirm')}
-            </Button>
-            <Button onClick={() => setPending(null)}>
-              {t('pg.rootMotion.cancel')}
-            </Button>
+        {info && (
+          <div className="cs-root-motion-analysis">
+            <div>
+              <span>{t('pg.rootMotion.kind')}</span>
+              <output>{t(`pg.rootMotion.${info.kind}`)}</output>
+            </div>
+            <div>
+              <span>{t('pg.rootMotion.detectedBone')}</span>
+              <output>{info.boneName}</output>
+            </div>
+            <div>
+              <span>{t('pg.rootMotion.distance')}</span>
+              <output>{info.distance.toFixed(2)} m</output>
+            </div>
+            <div>
+              <span>{t('pg.rootMotion.speed')}</span>
+              <output>{info.speed.toFixed(2)} m/s</output>
+            </div>
+            <div>
+              <span>{t('pg.rootMotion.repeatDistance')}</span>
+              <output>
+                {(info.distance * (strip.repeat ?? 1)).toFixed(2)} m
+              </output>
+            </div>
           </div>
         )}
       </details>
-      {choice('mode', 'original')}
-      {choice('synchronization', 'manual')}
-      {info && (
-        <div className="cs-root-motion-analysis">
-          <div>
-            <span>{t('pg.rootMotion.kind')}</span>
-            <output>{t(`pg.rootMotion.${info.kind}`)}</output>
-          </div>
-          <div>
-            <span>{t('pg.rootMotion.detectedBone')}</span>
-            <output>{info.boneName}</output>
-          </div>
-          <div>
-            <span>{t('pg.rootMotion.distance')}</span>
-            <output>{info.distance.toFixed(2)} m</output>
-          </div>
-          <div>
-            <span>{t('pg.rootMotion.speed')}</span>
-            <output>{info.speed.toFixed(2)} m/s</output>
-          </div>
-          <div>
-            <span>{t('pg.rootMotion.repeatDistance')}</span>
-            <output>
-              {(info.distance * (strip.repeat ?? 1)).toFixed(2)} m
-            </output>
-          </div>
-        </div>
-      )}
       <FootPlacementProperties
+        projectId={object.address.projectId}
         settings={settings.footPlacement}
         disabled={readOnly || settings.mode === 'original'}
         contacts={info?.footPlacement}
-        onChange={(footPlacement) => update({footPlacement})}
+        onChange={(footPlacement, preview) => update({footPlacement}, preview)}
       />
       <details>
         <summary>{t('pg.rootMotion.advanced')}</summary>
@@ -285,7 +256,16 @@ export function RootMotionProperties({
                 }
               }}
               onKeyDown={(event) => {
-                if (event.key !== 'Escape' || boneOpen) event.stopPropagation()
+                event.stopPropagation()
+                if (event.nativeEvent.isComposing || boneOpen) return
+                if (event.key === 'Escape' || event.key === 'Enter') {
+                  event.preventDefault()
+                  if (event.key === 'Escape') {
+                    boneRef.current = committedBone.current
+                    setBone(committedBone.current)
+                  }
+                  event.currentTarget.blur()
+                }
               }}
             />
             <Combobox.Portal

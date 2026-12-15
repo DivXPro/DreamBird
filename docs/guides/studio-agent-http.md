@@ -402,7 +402,7 @@ test:e2e --grep "agent skill"`)。
 | --- | --- |
 | 动画条 | 用 `animationStrips.createTrack` 创建 `bone` 或 `object` 轨道。将结果中的 `trackId` 传给 `animationStrips.insert`，并提供动画 `assetId` 或对象 `objectChannels`。用 `animationStrips.list` 核对，或用 `updateTiming`、`moveToTrack`、`remove` 和 `removeTrack` 继续编辑。 |
 | 根运动 | 插入骨骼片段时可传 `rootMotion`，默认 `{"mode":"auto"}`。用 `animationStrips.setRootMotion` 传入 `objectId`、`stripId` 和完整的 `rootMotion` 配置。用 `animationStrips.list` 传入 `objectId` 和 `includeRootMotionInfo: true` 查询片段的配置与已完成的分析。对象变换片段不支持根运动。 |
-| 角色沿路径移动 | 用 `characterPaths.bind` 传入 `objectId`、`pathId` 和可选的 `orient`、`offset`（百分点）、`influence`、`tilt`。用 `characterPathClips.list` 取得片段 ID，调用 `characterPathClips.update` 编辑 `progressCurve`，局部时间从 0 到 1，进度值为 0–100。多片段使用 `insert` 和 `remove`。用 `characterPaths.get` 回读，用 `characterPaths.unbind` 解除绑定。 |
+| 角色沿路径移动 | 用 `characterPaths.bind` 传入 `objectId`、`pathId` 和可选的 `orient`、`influence`、`tilt`。用 `characterPathClips.list` 取得片段 ID，调用 `characterPathClips.update` 编辑 `progressCurve`，局部时间从 0 到 1，进度值为 0–100。多片段使用 `insert` 和 `remove`。用 `characterPaths.get` 回读，用 `characterPaths.unbind` 解除绑定。 |
 | Fullbody IK 编辑 | 用 `poses.session.start` 传入模型 `objectId`，再用 `poses.session.listIkPoints` 发现控制点 ID。用 `poses.session.setIkTarget` 提交 `pointId` 及世界空间 `position` 和/或 `quaternion`，最后调用 `commit` 保存或 `cancel` 放弃。 |
 | 漫画视口 | `view.setRendering` 可局部更新 `mode`、`castShadow`、`shadingPreset`、`characterNamesVisible`。`view.getRendering` 返回完整状态。 |
 | 静帧导出 | `exports.captureStill` 接受可选的 `cameraId`、`timeMs`、尺寸和渲染参数。收到任务 ID 后轮询 `GET /v1/jobs/:id`，成功后用 `GET /v1/files/:id` 下载 PNG。 |

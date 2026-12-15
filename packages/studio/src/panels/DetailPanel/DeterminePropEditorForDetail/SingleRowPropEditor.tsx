@@ -1,7 +1,10 @@
 import type * as propTypes from '@dreamerbird/core/types/public'
 import type {Prism} from '@dreamerbird/dataverse'
 import React from 'react'
-import type {useEditingToolsForSimplePropInDetailsPanel} from '@dreamerbird/studio/propEditors/useEditingToolsForSimpleProp'
+import {
+  type useEditingToolsForSimplePropInDetailsPanel,
+  propertyAnimationState,
+} from '@dreamerbird/studio/propEditors/useEditingToolsForSimpleProp'
 import styled from 'styled-components'
 import {pointerEventsAutoInNormalMode} from '@dreamerbird/studio/css'
 import {propNameTextCSS} from '@dreamerbird/studio/propEditors/utils/propNameTextCSS'
@@ -11,7 +14,7 @@ import {useVal} from '@dreamerbird/react'
 import useChordial from '@dreamerbird/studio/uiComponents/chordial/useChodrial'
 import type {$FixMe} from '@dreamerbird/core/types/public'
 import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
-import {PropertyNumberField} from './PropertyNumberField'
+import {PropertyNumberField, animationFieldCSS} from './PropertyNumberField'
 
 const Container = styled.div`
   display: grid;
@@ -67,6 +70,15 @@ const PropNameContainer = styled.div<{
 `
 
 const InputContainer = styled.div`
+  ${animationFieldCSS};
+  &[data-animation-state]:not([data-animation-state='static']) {
+    border-radius: 5px;
+    background: var(--animation-fill);
+    --theatre-ui-input: var(--animation-fill);
+    :is(input, select, [role='combobox']) {
+      background-color: var(--animation-fill);
+    }
+  }
   display: flex;
   align-items: center;
   min-width: 0;
@@ -94,6 +106,7 @@ export function SingleRowPropEditor({
   any,
   any
 > | null {
+  const animationState = propertyAnimationState(editingTools)
   const isHighlighted = useVal(isPropHighlightedD)
 
   const {targetRef} = useChordial(() => {
@@ -115,9 +128,15 @@ export function SingleRowPropEditor({
         {editingTools.controlIndicators}
       </Left>
 
-      <InputContainer>
+      <InputContainer
+        data-animation-state={
+          propConfig.type === 'number' ? undefined : animationState
+        }
+      >
         {propConfig.type === 'number' ? (
-          <PropertyNumberField>{children}</PropertyNumberField>
+          <PropertyNumberField animationState={animationState}>
+            {children}
+          </PropertyNumberField>
         ) : (
           children
         )}

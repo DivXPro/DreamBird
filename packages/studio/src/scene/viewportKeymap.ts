@@ -1,3 +1,8 @@
+export function activeModelPanel(root: ParentNode = document) {
+  const panels = root.querySelectorAll<HTMLElement>('[data-model-panel]')
+  return panels.item(panels.length - 1) ?? null
+}
+
 // Chords are physical keys. Keep IME, typing, dialog controls and browser
 // accelerators out of the viewport unless a mode explicitly owns the chord.
 export function viewportChord(event: KeyboardEvent) {
@@ -10,6 +15,7 @@ export function viewportChord(event: KeyboardEvent) {
     document.querySelector(
       'dialog[open], [data-model-dialog], [role=alertdialog], .cs-ui-popup[data-open]',
     ) ||
+    activeModelPanel() ||
     event
       .composedPath()
       .some(

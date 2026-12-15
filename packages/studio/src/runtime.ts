@@ -8,6 +8,7 @@ import type {ITransactionPrivateApi} from './StudioStore/StudioStore'
 import StudioDetailPanelButton from './uiComponents/DetailPanelButton'
 import StudioToolbarIconButton from './uiComponents/toolbar/ToolbarIconButton'
 import StudioToolbarSwitchSelectContainer from './uiComponents/toolbar/ToolbarSwitchSelectContainer'
+export {TrackMenu} from './panels/SequenceEditorPanel/DopeSheet/Left/TrackMenu'
 export {timelineControls} from './panels/SequenceEditorPanel/timelineControls'
 export {
   getProjectUserEditing,
@@ -80,3 +81,11 @@ export {default as BasicNumberInput} from './uiComponents/form/BasicNumberInput'
 export {default as useRefAndState} from './utils/useRefAndState'
 export {PropertyNumberField} from './panels/DetailPanel/DeterminePropEditorForDetail/PropertyNumberField'
 export {registerDetailSection} from './propEditors/detailSections'
+export {
+  CurveEditor,
+  EasingPopover,
+} from './panels/SequenceEditorPanel/DopeSheet/Right/BasicKeyframedTrack/KeyframeEditor/CurveEditorPopover/CurveEditorPopover'
+export {
+  PLAYBACK_PRESETS,
+  handlesFromCssCubicBezierArgs,
+} from './panels/SequenceEditorPanel/DopeSheet/Right/BasicKeyframedTrack/KeyframeEditor/CurveEditorPopover/shared'

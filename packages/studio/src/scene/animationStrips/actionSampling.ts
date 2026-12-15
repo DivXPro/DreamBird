@@ -1,3 +1,10 @@
+import type {ISheetObject} from '@dreamerbird/core'
+import {
+  axes,
+  hasPropertyKeys,
+  originOf,
+  sampleNumericKeys,
+} from './transformKeys'
 import {Euler, PropertyBinding, Quaternion, Vector3} from 'three'
 import type {AnimationClip, Object3D} from 'three'
 import {sampleActionEditorChannels} from '../actionEditor/keys'
@@ -7,7 +14,11 @@ import type {
   ActionEditorXYZ,
 } from '../actionEditor/keys'
 import type {BonePose, BonePoseTransform} from './composer'
-import {editableActionFor, forEachStripContribution} from './model'
+import {
+  editableActionFor,
+  forEachStripContribution,
+  sourceTimeAt,
+} from './model'
 import type {AnimationTrackState} from './model'
 
 const zero = {x: 0, y: 0, z: 0}
@@ -50,9 +61,59 @@ export function applyRootTransform(
   if (scale) target.scale.set(scale.x, scale.y, scale.z)
 }
 
+type Keyed = {x: boolean; y: boolean; z: boolean; yaw: boolean}
+export function samplePropertyStrips<T extends RootTransformProps>(
+  state: AnimationTrackState,
+  ms: number,
+  object: ISheetObject<any> | undefined,
+  base: T,
+) {
+  let values = base
+  const owned: Partial<Keyed> = {}
+  // Packed curves retain the endpoint holds of the original property tracks.
+  // A new property key takes over just its own axis, including during export.
+  if (state.kind === 'tracks') {
+    for (const track of state.document.tracks) {
+      if (track.kind !== 'object') continue
+      for (const strip of track.strips) {
+        if (!strip.transformKeys) continue
+        const seconds =
+          originOf(strip.transformKeys) + sourceTimeAt(strip, ms) / 1000
+        for (const {property, axis, keys} of strip.transformKeys) {
+          if (hasPropertyKeys(object, property, axis)) continue
+          const fallback = property === 'scale' ? 1 : 0
+          const vector = values[property] ?? {
+            x: fallback,
+            y: fallback,
+            z: fallback,
+          }
+          values = {
+            ...values,
+            [property]: {...vector, [axis]: sampleNumericKeys(keys, seconds)},
+          }
+          if (property === 'position') owned[axis] = true
+          if (property === 'rotation' && axis === 'y') owned.yaw = true
+        }
+      }
+    }
+  }
+  return {values, owned}
+}
+
+export function mergeKeyed(
+  keyed: Keyed | undefined,
+  owned: Partial<Keyed> | undefined,
+) {
+  return owned
+    ? {x: false, y: false, z: false, yaw: false, ...keyed, ...owned}
+    : keyed
+}
+
 export function sampleObjectActions(
   state: AnimationTrackState,
   sceneTimeMs: number,
+  actor?: ISheetObject<any>,
+  base?: RootTransformProps,
 ): ActionEditorObjectValues | undefined {
   if (state.kind !== 'tracks') return
   const {document} = state
@@ -64,7 +125,37 @@ export function sampleObjectActions(
       const action = editableActionFor(document, strip)
       if (!action?.channels.length) return
       const {object} = sampleActionEditorChannels(action.channels, sourceTimeMs)
-      Object.assign((result ??= {}), object)
+      const resolved = {...object}
+      // Old vector actions may coexist with property tracks. Keyed axes win.
+      if (actor && base) {
+        for (const property of ['position', 'scale'] as const) {
+          const vector = object[property]
+          const value = base[property]
+          if (!vector || !value) continue
+          const keyed = axes.filter((axis) =>
+            hasPropertyKeys(actor, property, axis),
+          )
+          if (keyed.length === axes.length) delete resolved[property]
+          else if (keyed.length) {
+            const copy = {...vector}
+            for (const axis of keyed) copy[axis] = value[axis]
+            resolved[property] = copy
+          }
+        }
+        if (object.quaternion && base.rotation) {
+          const keyed = axes.filter((axis) =>
+            hasPropertyKeys(actor, 'rotation', axis),
+          )
+          if (keyed.length === axes.length) delete resolved.quaternion
+          else if (keyed.length) {
+            const q = new Quaternion().copy(object.quaternion)
+            const rotation = new Euler().setFromQuaternion(q)
+            for (const axis of keyed) rotation[axis] = base.rotation[axis]
+            resolved.quaternion = q.setFromEuler(rotation)
+          }
+        }
+      }
+      Object.assign((result ??= {}), resolved)
     },
     'object',
   )

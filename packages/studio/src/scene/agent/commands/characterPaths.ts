@@ -17,6 +17,7 @@ import {
   requireBoolean,
   requireFiniteNumber,
   requireObject,
+  requireKnownFields,
   requireString,
 } from '../validation'
 
@@ -25,7 +26,6 @@ export type CharacterPathState = {
   pathId?: SceneObjectId
   orient: boolean
   progress: number
-  offset: number
   influence: number
   tilt: boolean
 }
@@ -36,7 +36,6 @@ export type CharacterPathsApi = {
     objectId: string
     pathId: string
     orient?: boolean
-    offset?: number
     influence?: number
     tilt?: boolean
     expectedRevision?: number
@@ -60,12 +59,6 @@ function resolveCharacter(runtime: AgentRuntime, objectId: string) {
 
 const objectId = {type: 'string', description: '带 model: 前缀的角色 ID'}
 const expectedRevision = {type: 'number'}
-const offset: JsonSchema = {
-  type: 'number',
-  minimum: -100,
-  maximum: 100,
-  description: '路径进度偏移，单位为百分点',
-}
 const influence: JsonSchema = {
   type: 'number',
   minimum: 0,
@@ -124,15 +117,14 @@ export function registerCharacterPathCommands(
         status: {type: 'string', enum: ['unbound', 'missing', 'active']},
         pathId: {type: 'string', description: '带 path: 前缀的路径对象 ID'},
         orient: {type: 'boolean'},
-        offset,
         influence,
         tilt,
         progress: {
           type: 'number',
-          description: '当前时间轴求值的路径进度（0–100）',
+          description: '当前路径动画片段的进度（%）',
         },
       },
-      required: ['status', 'orient', 'progress', 'offset', 'influence', 'tilt'],
+      required: ['status', 'orient', 'progress', 'influence', 'tilt'],
     },
     errorCodes: errors,
     validate: (value) => requireString(requireObject(value), 'objectId'),
@@ -156,7 +148,6 @@ export function registerCharacterPathCommands(
               values.characterPathOrient ??
               true,
         progress: evaluation.status === 'active' ? evaluation.progress : 0,
-        offset: values.characterPathOffset ?? 0,
         influence: values.characterPathInfluence ?? 1,
         tilt: values.characterPathTilt ?? false,
       }
@@ -164,6 +155,24 @@ export function registerCharacterPathCommands(
   })
 
   for (const bind of [true, false]) {
+    const properties = {
+      objectId,
+      expectedRevision,
+      ...(bind
+        ? {
+            pathId: {
+              type: 'string',
+              description: '带 path: 前缀的路径对象 ID',
+            },
+            orient: {
+              type: 'boolean',
+              description: '是否沿路径切向转身，省略时沿用当前设置',
+            },
+            influence,
+            tilt,
+          }
+        : {}),
+    }
     registry.register({
       name: bind ? 'characterPaths.bind' : 'characterPaths.unbind',
       kind: 'mutation',
@@ -172,25 +181,7 @@ export function registerCharacterPathCommands(
       completion: 'committed',
       inputSchema: {
         type: 'object',
-        properties: {
-          objectId,
-          expectedRevision,
-          ...(bind
-            ? {
-                pathId: {
-                  type: 'string',
-                  description: '带 path: 前缀的路径对象 ID',
-                },
-                orient: {
-                  type: 'boolean',
-                  description: '是否沿路径切向转身，省略时沿用当前设置',
-                },
-                offset,
-                influence,
-                tilt,
-              }
-            : {}),
-        },
+        properties,
         required: bind ? ['objectId', 'pathId'] : ['objectId'],
         additionalProperties: false,
       },
@@ -201,7 +192,7 @@ export function registerCharacterPathCommands(
       },
       errorCodes: errors,
       validate: (value) => {
-        const args = requireObject(value)
+        const args = requireKnownFields(value, properties)
         const id = requireString(args, 'objectId')
         const revision =
           args.expectedRevision === undefined
@@ -217,7 +208,6 @@ export function registerCharacterPathCommands(
               : requireBoolean(args, 'orient'),
           options: bind
             ? {
-                offset: optionalBoundedNumber(args, 'offset', -100, 100),
                 influence: optionalBoundedNumber(args, 'influence', 0, 1),
                 tilt:
                   args.tilt === undefined
@@ -229,14 +219,13 @@ export function registerCharacterPathCommands(
       },
       execute: async ({id, revision, pathId, orient, options}) => {
         const model = resolveCharacter(runtime, id)
-        const {offset, influence, tilt} = options
+        const {influence, tilt} = options
         const orientProp =
           model.value.characterPathModelOrient === undefined
             ? 'characterPathOrient'
             : 'characterPathModelOrient'
         assertStaticPropsWritable(model, {
           ...(orient === undefined ? {} : {[orientProp]: orient}),
-          ...(offset === undefined ? {} : {characterPathOffset: offset}),
           ...(influence === undefined
             ? {}
             : {characterPathInfluence: influence}),

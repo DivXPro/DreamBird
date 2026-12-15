@@ -25,17 +25,52 @@ test('时间轴模式切换和选中对象过滤保持轨道与曲线一致', as
   await outline.getByText('Key Light', {exact: true}).click()
   await inspector
     .getByRole('button', {
-      name: /强度 · 为属性创建动画通道|intensity · Add to timeline/i,
+      name: /强度 · 插入关键帧|intensity · Insert keyframe/i,
     })
     .click()
+  const keyed = inspector.locator('[data-animation-state="keyed"]')
+  await expect(keyed).toHaveCount(1)
+  await inspector.locator('[data-keyframe-state="on"]').click()
+  await expect(keyed).toHaveCount(0)
+  await expect(
+    inspector.locator('[data-animation-state="animated"]'),
+  ).toHaveCount(0)
   await bar.getByRole('button', {name: /^(关键帧|Keyframes)$/i}).click()
   await curves.click()
   await expect(graph).toBeVisible()
+  const intensity = tracks
+    .locator('[data-track-menu]')
+    .filter({hasText: /强度|intensity/i})
+    .last()
+  await expect(intensity.locator('button')).toHaveCount(0)
+  await intensity.click({button: 'right'})
   await expect(
-    tracks.getByRole('button', {
-      name: /隐藏动画曲线|Hide animation curve/i,
-    }),
+    page.getByRole('menuitem', {name: /隐藏动画曲线|Hide animation curve/i}),
   ).toBeVisible()
+  await page
+    .getByRole('menuitem', {name: /插入关键帧|Insert keyframe/i})
+    .click()
+  await expect(inspector.locator('[data-keyframe-state="on"]')).toBeVisible()
+  await intensity.press('Shift+F10')
+  await expect(
+    page.getByRole('menuitem', {name: /删除关键帧|Delete keyframe/i}),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('menuitem', {name: /上一关键帧|Previous keyframe/i}),
+  ).toBeDisabled()
+  await expect(
+    page.getByRole('menuitem', {name: /下一关键帧|Next keyframe/i}),
+  ).toBeDisabled()
+  await page.keyboard.press('Escape')
+  await bar.locator('[data-timeline-next-frame]').click()
+  await expect(
+    inspector.locator('[data-animation-state="animated"]'),
+  ).toHaveCount(1)
+  await intensity.click({button: 'right'})
+  await page
+    .getByRole('menuitem', {name: /上一关键帧|Previous keyframe/i})
+    .click()
+  await expect(bar).toContainText('00:00:00 / 00:10:00')
   await view.click()
   await onlySelected.click()
   await outline.getByText('Debris 2', {exact: true}).click()
@@ -60,10 +95,9 @@ test('关键帧范围、播放头定位和完整时间范围分别调整视图',
   const inspector = page.getByTestId('DetailPanel-Object')
   await inspector
     .getByRole('button', {
-      name: /强度 · 为属性创建动画通道|intensity · Add to timeline/i,
+      name: /强度 · 插入关键帧|intensity · Insert keyframe/i,
     })
     .click()
-  await inspector.locator('[data-keyframe-state="off"]').click()
   await expect(inspector.locator('[data-keyframe-state="on"]')).toBeVisible()
   await view.click()
   await page

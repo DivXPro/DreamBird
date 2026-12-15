@@ -2,6 +2,9 @@
  * @jest-environment jsdom
  * @jest-environment-options {"customExportConditions":["node","node-addons"]}
  */
+import {togglePropertyKeyframe} from '../../runtime'
+import {samplePropertyStrips} from './actionSampling'
+import {unpackTransform, packTransform} from './transformConversion'
 import {samplePlacementAt} from '../rootMotion/placementSample'
 import theatre, {
   getProject,
@@ -46,7 +49,7 @@ import {characterPathPropConfig} from '../characterPaths'
 import {CharacterPathClipDialog} from '../characterPaths/CharacterPathTrackRow'
 import {
   AnimationStripHeader,
-  AnimationStripObjectActions,
+  AddAnimationTrackControl,
   AnimationStripTrack,
   AnimationStripToolbar,
 } from './AnimationStripRow'
@@ -83,6 +86,20 @@ import {useAnimationStrips} from './useAnimationStrips'
 Object.assign(globalThis, {
   IS_REACT_ACT_ENVIRONMENT: true,
   indexedDB: new IDBFactory(),
+  DOMRect: globalThis.DOMRect ?? {
+    fromRect({x = 0, y = 0, width = 0, height = 0}: DOMRectInit = {}) {
+      return {
+        x,
+        y,
+        width,
+        height,
+        top: y,
+        left: x,
+        right: x + width,
+        bottom: y + height,
+      }
+    },
+  },
   TextDecoder,
   TextEncoder,
 })
@@ -151,7 +168,7 @@ test('hides an empty object until it is selected, then exposes its row actions',
     {
       id: 'object-actions',
       isHeaderVisible: () => false,
-      renderObjectHeader: () => <span>Object actions</span>,
+      renderObjectHeader: (header) => header,
       renderHeader: () => null,
       renderTrack: () => null,
     },
@@ -243,7 +260,7 @@ test('does not leak selection across projects with the same sheet and object nam
       {
         id: 'object-actions',
         isHeaderVisible: () => false,
-        renderObjectHeader: () => <span>Object actions</span>,
+        renderObjectHeader: (header) => header,
         renderHeader: () => null,
         renderTrack: () => null,
       },
@@ -711,6 +728,36 @@ test('protects an open action editor from Agent edits before the first local cha
   }
 })
 
+async function openTrackMenu(container: HTMLElement) {
+  const name = container.querySelector<HTMLElement>('[data-track-menu]')!
+  expect(name).toBeTruthy()
+  await act(async () => {
+    name.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        button: 2,
+        clientX: 16,
+        clientY: 16,
+        bubbles: true,
+        cancelable: true,
+      }),
+    )
+  })
+  const menu = document.querySelector<HTMLElement>('[role="menu"]')!
+  expect(menu).toBeTruthy()
+  return menu
+}
+
+async function chooseTrackAction(menu: HTMLElement, label: string) {
+  const item = Array.from(
+    menu.querySelectorAll<HTMLElement>('[role="menuitem"]'),
+  ).find((item) => item.textContent === label)
+  expect(item).toBeDefined()
+  await act(async () => {
+    item!.click()
+    getCoreTicker().tick()
+  })
+}
+
 test('filters action cards before setting the timing of a new bone clip', async () => {
   const scrollIntoView = HTMLElement.prototype.scrollIntoView
   HTMLElement.prototype.scrollIntoView = () => {}
@@ -743,7 +790,11 @@ test('filters action cards before setting the timing of a new bone clip', async 
         </I18nProvider>,
       ),
     )
-    await act(async () => container.querySelector('button')!.click())
+    expect(container.querySelector('button')).toBeNull()
+    await chooseTrackAction(
+      await openTrackMenu(container),
+      translate('pg.strips.addClip'),
+    )
     const dialog = container.querySelector('dialog')!
     expect(dialog.querySelector('[name="start"]')).toBeNull()
     const pack = dialog.querySelector<HTMLButtonElement>(
@@ -868,14 +919,23 @@ test('filters action cards before setting the timing of a new bone clip', async 
   }
 })
 
-test('adds both track kinds and inserts a repeated object clip with only the chosen channel', async () => {
+test('converts property keys into an object strip and restores the original curve without overwriting keys', async () => {
   setLanguage('en')
   const project = getProject('animation-strip-object-editor')
   await project.ready
   const actor = project.sheet('Scene').object('Actor', {
+    position: {x: t.number(0), y: t.number(0), z: t.number(0)},
     animationTracks: animationTracksProp,
     ...characterPathPropConfig,
   })
+  const sequence = actor.sheet.sequence
+  const x = actor.props.position.x
+  const getKeys = () => sequence.getKeyframes(x)
+  togglePropertyKeyframe(privateAPI(actor), x)
+  sequence.position = 1
+  getStudioSync()!.transaction(({set}) => set(x, 10))
+  const original = getKeys()
+  expect(original).toHaveLength(2)
   const stop = onChange(actor.props.animationTracks, () => {})
   const container = document.body.appendChild(document.createElement('div'))
   const root = createRoot(container)
@@ -888,7 +948,10 @@ test('adds both track kinds and inserts a repeated object clip with only the cho
     await act(async () =>
       root.render(
         <I18nProvider>
-          <AnimationStripObjectActions
+          <AddAnimationTrackControl
+            header={<div>Actor</div>}
+            rig={null}
+            supportsOrientation={false}
             object={actor}
             canAddBone={false}
             canAddPath
@@ -896,64 +959,36 @@ test('adds both track kinds and inserts a repeated object clip with only the cho
         </I18nProvider>,
       ),
     )
-    expect(container.querySelectorAll('button')).toHaveLength(1)
-    await act(async () => {
-      container.querySelector('button')!.click()
-      getCoreTicker().tick()
-    })
-    const objectMenu = document.querySelector<HTMLElement>('[role="menu"]')!
-    expect(objectMenu).toBeTruthy()
-    expect(objectMenu.textContent).toContain(
-      translate('pg.strips.addObjectTrack'),
-    )
+    expect(container.querySelector('button')).toBeNull()
+    const objectMenu = await openTrackMenu(container)
+    expect(objectMenu.textContent).toContain(translate('pg.strips.toStrip'))
     expect(objectMenu.textContent).toContain(
       translate('pg.characterPath.addClip'),
     )
     expect(objectMenu.textContent).not.toContain(
       translate('pg.strips.addBoneTrack'),
     )
-    await act(async () => {
-      Array.from(
-        objectMenu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-      )
-        .find(
-          (item) =>
-            item.textContent?.includes(translate('pg.strips.addObjectTrack')),
-        )!
-        .click()
-      getCoreTicker().tick()
-    })
+    await chooseTrackAction(objectMenu, translate('pg.strips.toStrip'))
     const [track] = read()
     expect(track.kind).toBe('object')
     expect(document.querySelector('[role="menu"]')).toBeNull()
     await act(async () =>
       root.render(
         <I18nProvider>
-          <AnimationStripObjectActions object={actor} canAddBone canAddPath />
+          <AddAnimationTrackControl
+            header={<div>Actor</div>}
+            object={actor}
+            canAddBone
+            canAddPath
+            supportsOrientation={false}
+            rig={null}
+          />
         </I18nProvider>,
       ),
     )
-    const addTrack = container.querySelector<HTMLButtonElement>(
-      '[aria-haspopup="menu"]',
-    )!
-    expect(addTrack).toBeTruthy()
-    await act(async () => {
-      addTrack.click()
-      getCoreTicker().tick()
-    })
-    const boneMenu = document.querySelector<HTMLElement>('[role="menu"]')!
+    const boneMenu = await openTrackMenu(container)
     expect(boneMenu.textContent).toContain(translate('pg.strips.addBoneTrack'))
-    await act(async () => {
-      Array.from(
-        boneMenu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-      )
-        .find(
-          (item) =>
-            item.textContent?.includes(translate('pg.strips.addBoneTrack')),
-        )!
-        .click()
-      getCoreTicker().tick()
-    })
+    await chooseTrackAction(boneMenu, translate('pg.strips.addBoneTrack'))
     expect(read().map(({kind}) => kind)).toEqual(['object', 'bone'])
     expect(document.querySelector('[role="menu"]')).toBeNull()
     await act(async () =>
@@ -964,46 +999,77 @@ test('adds both track kinds and inserts a repeated object clip with only the cho
       ),
     )
     expect(container.textContent).toContain('Track status')
-    await act(async () =>
-      root.render(
-        <I18nProvider>
-          <AnimationStripHeader
-            object={actor}
-            trackId={track.id}
-            trackKind="object"
-            rig={null}
-          />
-        </I18nProvider>,
+    const strip = track.strips[0]!
+    expect(getKeys()).toHaveLength(0)
+    expect(strip.transformKeys).toEqual([
+      {property: 'position', axis: 'x', keys: original},
+    ])
+    const sample = () =>
+      samplePropertyStrips(
+        parseAnimationTracks(val(actor.props.animationTracks)),
+        500,
+        actor,
+        {position: {x: 7, y: 8, z: 9}},
+      )
+    expect(sample().values.position.x).toBeCloseTo(5, 3)
+    expect(sample().values.position.y).toBe(8)
+    togglePropertyKeyframe(privateAPI(actor), x)
+    expect(sample().values.position.x).toBe(7)
+    expect(unpackTransform(actor, strip)).toBe(false)
+    togglePropertyKeyframe(privateAPI(actor), x)
+    expect(unpackTransform(actor, strip)).toBe(true)
+    expect(getKeys()).toEqual(original)
+    expect(read().map((t) => t.kind)).toEqual(['bone'])
+    expect(packTransform(actor, ['scale'])).toBeUndefined()
+    expect(packTransform(actor, ['position', 'x'])).toBeTruthy()
+    const packed = read().find((t) => t.kind === 'object')!.strips[0]!
+    const loop = {...packed, repeat: 2}
+    getStudioSync()!.transaction(({set}) =>
+      set(
+        actor.props.animationTracks,
+        JSON.stringify({
+          version: 2,
+          tracks: [{id: 'loop', kind: 'object', strips: [loop]}],
+        }),
       ),
     )
-    await act(async () => container.querySelector('button')!.click())
-    const form = container.querySelector('dialog form')!
-    const position = form.querySelector<HTMLInputElement>(
-      'input[value="position"]',
-    )!
-    await act(async () => position.click())
-    const repeat = form.querySelector<HTMLInputElement>('[name="repeat"]')!
-    await act(async () => repeat.focus())
-    await setNumber(repeat, '3')
-    await act(async () => repeat.blur())
-    await act(async () => {
-      form.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}))
-      getCoreTicker().tick()
-    })
-    expect(container.querySelector('dialog')).toBeNull()
-    expect(read()[0].strips).toEqual([
-      expect.objectContaining({
-        startMs: 0,
-        sourceInMs: 0,
-        repeat: 3,
-        objectChannels: ['position'],
-      }),
-    ])
+    expect(unpackTransform(actor, loop)).toBe(true)
+    expect(getKeys().length).toBeGreaterThan(3)
+    expect(getKeys().find((key) => key.position === 1)?.value).toBe(0)
+    expect(getKeys().slice(-1)[0]?.value).toBe(10)
   } finally {
     await act(async () => root.unmount())
     container.remove()
     stop()
   }
+})
+
+test('single end-frame keys restore in place and different axes can be packed independently', async () => {
+  const project = getProject('animation-strip-last-frame')
+  await project.ready
+  const actor = project.sheet('Scene').object('Actor', {
+    animationTracks: animationTracksProp,
+    position: {x: t.number(4), y: t.number(2), z: t.number(0)},
+  })
+  const sequence = actor.sheet.sequence
+  sequence.position = val(sequence.pointer.length)
+  const {x, y} = actor.props.position
+  togglePropertyKeyframe(privateAPI(actor), x)
+  togglePropertyKeyframe(privateAPI(actor), y)
+  const original = sequence.getKeyframes(x)
+  expect(packTransform(actor, ['position', 'x'])).toBeTruthy()
+  expect(packTransform(actor, ['position', 'y'])).toBeTruthy()
+  const state = parseAnimationTracks(val(actor.props.animationTracks))
+  if (state.kind !== 'tracks') throw new Error('Missing strips')
+  expect(state.document.tracks).toHaveLength(2)
+  const strip = state.document.tracks[0]!.strips[0]!
+  expect(unpackTransform(actor, strip)).toBe(true)
+  expect(sequence.getKeyframes(x)).toEqual(original)
+  expect(sequence.getKeyframes(y)).toHaveLength(0)
+  getStudio().undo()
+  expect(sequence.getKeyframes(x)).toHaveLength(0)
+  getStudio().redo()
+  expect(sequence.getKeyframes(x)).toEqual(original)
 })
 
 test('opens the path clip dialog from the combined object track menu', async () => {
@@ -1020,7 +1086,10 @@ test('opens the path clip dialog from the combined object track menu', async () 
     await act(async () =>
       root.render(
         <I18nProvider>
-          <AnimationStripObjectActions
+          <AddAnimationTrackControl
+            header={<div>Actor</div>}
+            rig={null}
+            supportsOrientation={false}
             object={actor}
             canAddBone={false}
             canAddPath
@@ -1028,21 +1097,10 @@ test('opens the path clip dialog from the combined object track menu', async () 
         </I18nProvider>,
       ),
     )
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>('button')!.click()
-      getCoreTicker().tick()
-    })
-    const item = Array.from(
-      document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
-    ).find(
-      (candidate) =>
-        candidate.textContent?.includes(translate('pg.characterPath.addClip')),
-    )!
-    expect(item).toBeDefined()
-    await act(async () => {
-      item.click()
-      getCoreTicker().tick()
-    })
+    await chooseTrackAction(
+      await openTrackMenu(container),
+      translate('pg.characterPath.addClip'),
+    )
     const dialog = document.querySelector(
       `dialog[aria-label="${translate('pg.characterPath.addClip')}"]`,
     )
@@ -1165,11 +1223,10 @@ test('edits repeats and moves a clip from the requested track, then opens the ac
         (summary) => summary.textContent,
       ),
     ).toEqual([
-      'Clip',
       'Time',
-      'Action',
       'Root motion',
       'Quick actions',
+      expect.stringContaining('Current controls'),
       'Foot placement',
       'Advanced extraction',
     ])
@@ -1180,30 +1237,44 @@ test('edits repeats and moves a clip from the requested track, then opens the ac
     expect(
       Array.from(actionFields.querySelectorAll('input'), ({name}) => name),
     ).toEqual(['sourceIn', 'sourceOut', 'repeat'])
-    await setNumber(
-      form.querySelector<HTMLInputElement>('[name="repeat"]')!,
-      '3',
-    )
+    expect(form.querySelector('[type=submit]')).toBeNull()
+    const repeat = form.querySelector<HTMLInputElement>('[name=repeat]')!
+    await act(async () => repeat.focus())
+    await setNumber(repeat, '2')
+    await setNumber(repeat, '3')
+    await act(async () => {
+      getCoreTicker().tick()
+    })
+    expect(read()[1].strips[0].repeat).toBe(3)
     expect(form.querySelector<HTMLInputElement>('[name="end"]')!.value).toBe(
       '2.5',
     )
     await act(async () => {
-      form.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}))
+      repeat.blur()
       getCoreTicker().tick()
     })
-    expect(read()[1].strips[0].repeat).toBe(3)
-    const destination =
-      container.querySelector<HTMLSelectElement>('[name="track"]')!
-    expect(Array.from(destination.options, ({value}) => value)).toEqual([
+    const destination = container.querySelector<HTMLButtonElement>(
+      '[data-name="track"]',
+    )!
+    await act(async () => {
+      destination.focus()
+      destination.dispatchEvent(
+        new MouseEvent('mousedown', {button: 0, bubbles: true}),
+      )
+      destination.click()
+    })
+    expect(destination.getAttribute('aria-expanded')).toBe('true')
+    const options = [...document.querySelectorAll<HTMLElement>('[role=option]')]
+    expect(options.map((option) => option.dataset.value)).toEqual([
       firstTrackId,
       secondTrackId,
     ])
     expect(
-      destination.querySelector(`option[value="${objectTrackId}"]`),
-    ).toBeNull()
+      options.some((option) => option.dataset.value === objectTrackId),
+    ).toBe(false)
     await act(async () => {
-      destination.value = firstTrackId
-      destination.dispatchEvent(new Event('change', {bubbles: true}))
+      options[0]!.dispatchEvent(new MouseEvent('pointerdown', {bubbles: true}))
+      options[0]!.click()
       getCoreTicker().tick()
     })
     expect(read()[1].strips).toEqual([])
@@ -1449,15 +1520,10 @@ test('selects a strip, edits its duration, and shows a guide only while snapped'
     )!
     expect(form).toBeTruthy()
     const end = form.querySelector<HTMLInputElement>('[name="end"]')!
+    await act(async () => end.focus())
+    await setNumber(end, '1.75')
     await act(async () => {
-      Object.getOwnPropertyDescriptor(
-        HTMLInputElement.prototype,
-        'value',
-      )!.set!.call(end, '1.75')
-      end.dispatchEvent(new Event('input', {bubbles: true}))
-    })
-    await act(async () => {
-      form.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true}))
+      end.blur()
       getCoreTicker().tick()
     })
     expect(

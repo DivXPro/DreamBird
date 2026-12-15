@@ -1,5 +1,22 @@
-import {ModelDialog} from '../ui/dialog'
-import {Button} from '../ui/controls'
+import {
+  ArrowsOutCardinal,
+  ArrowClockwise,
+  ArrowsOut,
+  CornersOut,
+  BoundingBox,
+  Scissors,
+  ArrowsOutLineVertical,
+  CubeFocus,
+} from '@phosphor-icons/react'
+import {
+  ModelToolbar,
+  ToolHint,
+  ToolIcon,
+  ToolApply,
+  ToolCancel,
+} from './ModelToolbar'
+import {ModelPanel} from './ModelPanel'
+import {Button, Input, Slider} from '../ui/controls'
 import {transformWires} from './duplicate'
 import {patchSettings, setTransformStatus} from '../viewportSettings'
 import {editNumber} from '../viewportKeymap'
@@ -19,6 +36,16 @@ import {
   type GestureInput,
 } from './gesture'
 
+const gestureIcons: Partial<Record<MeshGesture['tool'], typeof CubeFocus>> = {
+  G: ArrowsOutCardinal,
+  R: ArrowClockwise,
+  S: ArrowsOut,
+  B: CornersOut,
+  I: BoundingBox,
+  K: Scissors,
+  E: ArrowsOutLineVertical,
+}
+
 // The input and projection stay relative to the start of the gesture.
 // Preview packets can change the object offset or replace the entire mesh.
 export function GestureDialog({
@@ -30,6 +57,7 @@ export function GestureDialog({
 }) {
   const t = useT()
   const {controller, tool, pivot, rect} = g
+  const typeValue = useRef<(digits: string) => void>(() => {})
   const [popup, setPopup] = useState<HTMLDivElement | null>(null)
   const proportional = g.transform && !g.duplicate && g.settings.proportional
   const [input, set] = useState<GestureInput>({
@@ -50,22 +78,29 @@ export function GestureDialog({
     'pg.modeling.' +
       (g.duplicate ? 'mesh.duplicateMove' : operator(tool).label),
   )
+  const companion = proportional
+    ? 'proportional'
+    : tool === 'B'
+      ? 'segments'
+      : tool === 'E'
+        ? 'inset'
+        : tool === 'I'
+          ? 'raise'
+          : undefined
   const [result, setResult] = useState(() => solveGesture(g, input))
+  const bevelRadius = result.step?.tool === 'B' ? result.step.radius : 0
   const local = input.local ?? g.settings.orientation === 'local'
   const inverse = gestureBasis(g, input).clone().invert()
+  const fixed = 'TJF'.includes(tool)
   useLayoutEffect(() => {
-    if (!g.transform) return
-    const axis = input.plane
-      ? axes.filter((a) => a !== input.plane).join('')
-      : input.axis
     setTransformStatus(g.canvas, {
-      mode: tool === 'G' ? 'translate' : tool === 'R' ? 'rotate' : 'scale',
-      axis: axis && axis + (local ? '′' : ''),
-      value: result.statusValue,
+      mode: 'gesture',
+      fixed,
       snap: input.snap,
       fine: input.fine,
     })
-  }, [g, tool, input, local, result.statusValue])
+  }, [g.canvas, fixed, input.snap, input.fine])
+  useLayoutEffect(() => () => setTransformStatus(g.canvas, null), [g.canvas])
   const axis = input.axis
   const radius =
     input.radius &&
@@ -170,7 +205,7 @@ export function GestureDialog({
         ((tool === 'P' || g.duplicate) && solid.shape === g.shape)
       session.preview(invalid ? undefined : solved)
     }
-    const fixed = 'TJF'.includes(tool)
+    typeValue.current = (digits) => update({...inputRef.current, digits})
     function adjust(step: number) {
       const prev = inputRef.current
       if (prev.radius !== undefined) {
@@ -212,6 +247,9 @@ export function GestureDialog({
     }
     const key = (e: KeyboardEvent) => {
       if (
+        (!e.composedPath().includes(el) &&
+          e.target !== document.body &&
+          e.target !== window) ||
         e.isComposing ||
         e.metaKey ||
         e.altKey ||
@@ -224,7 +262,12 @@ export function GestureDialog({
       const prev = inputRef.current
       const name = e.key.toUpperCase()
       const constraint = axes.find((k) => k === name)
-      if (e.key === 'Tab') return
+      if (
+        e.key === 'Tab' ||
+        (e.target instanceof HTMLInputElement &&
+          !['Escape', 'Enter'].includes(e.key))
+      )
+        return
       if (
         e.key === 'Enter' &&
         e.target instanceof HTMLButtonElement &&
@@ -268,7 +311,14 @@ export function GestureDialog({
         })
     }
     const move = (e: PointerEvent) => {
-      if (e.target !== el && !(e.target instanceof SVGElement)) return
+      if (
+        e.target !== el &&
+        !(
+          e.target instanceof SVGElement &&
+          e.target.closest('svg')?.parentElement === el
+        )
+      )
+        return
       const prev = inputRef.current
       if (prev.digits || fixed) return
       update({
@@ -286,7 +336,8 @@ export function GestureDialog({
       else if (
         action === 'apply' ||
         e.target === el ||
-        e.target instanceof SVGElement
+        (e.target instanceof SVGElement &&
+          e.target.closest('svg')?.parentElement === el)
       )
         accept()
       else {
@@ -321,7 +372,6 @@ export function GestureDialog({
     el.addEventListener('contextmenu', context)
     if (fixed || tool === 'K' || tool === 'L') update(inputRef.current)
     return () => {
-      if (g.transform) setTransformStatus(g.canvas, null)
       unsubscribers.forEach((off) => off())
       session.dispose()
       view.removeEventListener('keydown', key, true)
@@ -333,9 +383,10 @@ export function GestureDialog({
       el.removeEventListener('click', choose)
       el.removeEventListener('contextmenu', context)
     }
-  }, [popup, g, controller, rect, tool, constrained, proportional])
+  }, [popup, g, controller, rect, tool, constrained, proportional, fixed])
   return (
-    <ModelDialog
+    <ModelPanel
+      dock="viewport"
       className="cs-sketch cs-gesture"
       data-viewport
       data-gesture={tool}
@@ -393,87 +444,108 @@ export function GestureDialog({
           />
         )}
       </svg>
-      <div className="cs-sketch-head">
-        <div className="cs-sketch-tools">
-          <strong>{label}</strong>
-          {g.duplicate && <span>{t('pg.modeling.mesh.duplicateHelp')}</span>}
-          {constrained &&
-            axes.map((a) => (
-              <Button
-                key={a}
-                data-action={a}
-                aria-pressed={input.plane ? input.plane !== a : axis === a}
-              >
-                {a}
-              </Button>
-            ))}
-          {input.plane && (
-            <span data-plane={input.plane}>Shift+{input.plane}</span>
-          )}
-          {g.transform && (axis || input.plane) && (
-            <span data-orientation={local ? 'local' : 'global'}>
-              {t(local ? 'pg.viewport.local' : 'pg.viewport.global')}
-            </span>
-          )}
-          <output>{result.value}</output>
-          {(proportional || 'BEI'.includes(tool)) && (
-            <>
-              <span>
-                {t(
-                  'pg.modeling.' +
-                    (proportional
-                      ? 'proportional'
-                      : tool === 'B'
-                        ? 'segments'
-                        : tool === 'E'
-                          ? 'inset'
-                          : 'raise'),
-                )}
-              </span>
-              <Button data-action="less" aria-label="− ↓">
-                −
-              </Button>
-              <output>
-                {tool === 'B'
-                  ? input.segments
-                  : (input.radius ?? input.companion ?? 0) + ' m'}
-              </output>
-              <Button data-action="more" aria-label="+ ↑">
-                +
-              </Button>
-            </>
-          )}
-          {input.snap && (
-            <span>
-              {t(
-                g.transform
-                  ? 'pg.viewport.' +
-                      (tool === 'G' ? g.settings.snapTarget : 'increment')
-                  : 'pg.modeling.snapGrid',
-              )}
-            </span>
-          )}
-          <Button
-            data-action="apply"
-            data-primary
-            disabled={status !== 'ready'}
-          >
-            {t('pg.modeling.apply')} ↵
-          </Button>
-          <Button data-action="cancel">{t('pg.modeling.cancel')} Esc</Button>
+      {result.value && (status === 'ready' || status === 'pending') && (
+        <div
+          aria-hidden
+          className="cs-gesture-measure"
+          style={{
+            left: input.cursor.x,
+            top: Math.max(12, Math.min(rect.height - 12, input.cursor.y)),
+          }}
+          data-flip={input.cursor.x > rect.width / 2 || undefined}
+        >
+          {tool === 'G' ? result.statusValue + ' m' : result.statusValue}
         </div>
-        {status === 'invalid' ? (
-          <div role="alert">{t('pg.modeling.rejected')}</div>
-        ) : (
-          <span>
-            Ctrl · {t('pg.modeling.snap')}　Shift × 0.1　
-            {status === 'pending' &&
-            (input.digits || tool === 'K' || tool === 'L')
-              ? t('pg.modeling.evaluating')
-              : ''}
+      )}
+      <ModelToolbar label={label}>
+        <ToolIcon label={label} icon={gestureIcons[tool] ?? CubeFocus} />
+        {'EI'.includes(tool) && (
+          <span className="cs-gesture-label">
+            {t(tool === 'E' ? 'pg.modeling.extrude' : 'pg.modeling.inset')}
           </span>
         )}
-      </div>
-    </ModelDialog>
+        {constrained &&
+          axes.map((a) => (
+            <Button
+              key={a}
+              data-action={a}
+              aria-pressed={input.plane ? input.plane !== a : axis === a}
+            >
+              {a}
+            </Button>
+          ))}
+        {input.plane && (
+          <span data-plane={input.plane}>Shift+{input.plane}</span>
+        )}
+        {g.transform && (axis || input.plane) && (
+          <span data-orientation={local ? 'local' : 'global'}>
+            {t(local ? 'pg.viewport.local' : 'pg.viewport.global')}
+          </span>
+        )}
+        {tool === 'B' ? (
+          <>
+            <Slider
+              aria-label={label}
+              min={0}
+              max={Math.max(1, bevelRadius)}
+              step={0.001}
+              value={bevelRadius}
+              onValueChange={(v) => typeValue.current(String(v))}
+            />
+            <Input
+              type="number"
+              step={0.01}
+              min={0}
+              aria-label={t('pg.modeling.radius')}
+              value={input.digits || bevelRadius}
+              onChange={(e) => typeValue.current(e.currentTarget.value)}
+            />{' '}
+            m
+          </>
+        ) : (
+          <output>{result.value}</output>
+        )}
+        {companion && (
+          <>
+            <span className="cs-companion-label">
+              {t('pg.modeling.' + companion)}
+            </span>
+            <Button data-action="less" aria-label="− ↓">
+              −
+            </Button>
+            <output aria-label={t('pg.modeling.' + companion)}>
+              {tool === 'B'
+                ? input.segments
+                : (input.radius ?? input.companion ?? 0) + ' m'}
+            </output>
+            <Button data-action="more" aria-label="+ ↑">
+              +
+            </Button>
+          </>
+        )}
+        {input.snap && (
+          <span>
+            {t(
+              g.transform
+                ? 'pg.viewport.' +
+                    (tool === 'G' ? g.settings.snapTarget : 'increment')
+                : 'pg.modeling.snapGrid',
+            )}
+          </span>
+        )}
+        <ToolApply data-action="apply" disabled={status !== 'ready'} />
+        <ToolCancel data-action="cancel" />
+        <ToolHint>
+          {g.duplicate && <span>{t('pg.modeling.mesh.duplicateHelp')}</span>}
+          {status === 'invalid' && (
+            <div role="alert">{t('pg.modeling.rejected')}</div>
+          )}
+          {status === 'pending' &&
+            (input.digits || tool === 'K' || tool === 'L') && (
+              <span>{t('pg.modeling.evaluating')}</span>
+            )}
+        </ToolHint>
+      </ModelToolbar>
+    </ModelPanel>
   )
 }

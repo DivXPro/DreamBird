@@ -23,7 +23,7 @@ export const messages = {
   'workspace.inspector.expand': 'Expandir propriedades',
   'workspace.reconnecting': 'Reconectando…',
   'workspace.timeline.emptyHint':
-    'Clique no losango ao lado de uma propriedade para adicionar uma faixa',
+    'Clique no losango ao lado de uma propriedade para inserir um quadro-chave',
   'property.addTrack': 'Adicionar à linha do tempo',
   'property.makeStatic': 'Tornar estático',
   'property.reset': 'Restaurar valor padrão',
@@ -62,6 +62,8 @@ export const messages = {
   'workspace.lens': 'Lente',
   'workspace.cameraSensor': 'Câmera',
   'workspace.cameraConstraints': 'Restrições',
+  'keyframes.previous': 'Quadro-chave anterior',
+  'keyframes.next': 'Próximo quadro-chave',
   'keyframes.add': 'Adicionar quadro-chave',
   'keyframes.remove': 'Excluir quadro-chave',
   'outline.ctx.copy': 'Copiar',

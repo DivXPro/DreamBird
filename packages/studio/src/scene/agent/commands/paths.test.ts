@@ -552,7 +552,7 @@ describe('自定义路径', () => {
     ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
   })
 
-  test('普通模型绑定路径时保存朝向、偏移、权重和倾斜设置', async () => {
+  test('普通模型绑定路径时保存朝向、权重和倾斜设置，拒绝独立进度偏移', async () => {
     const {registry, runtime, sheet, seedPlacementAt} = await setup()
     registerCharacterPathCommands(registry, runtime)
     seedPlacementAt({x: 0, y: 0, z: 0})
@@ -572,7 +572,6 @@ describe('自定义路径', () => {
     ).resolves.toMatchObject({
       status: 'unbound',
       orient: false,
-      offset: 0,
       influence: 1,
       tilt: false,
     })
@@ -584,9 +583,16 @@ describe('自定义路径', () => {
         ctx(),
       ),
     ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+    await expect(
+      registry.execute(
+        'characterPaths.bind',
+        {objectId, pathId, offset: 25},
+        ctx(),
+      ),
+    ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
     await registry.execute(
       'characterPaths.bind',
-      {objectId, pathId, orient: true, offset: 25, influence: 0.5, tilt: true},
+      {objectId, pathId, orient: true, influence: 0.5, tilt: true},
       ctx(),
     )
     await expect(
@@ -595,10 +601,12 @@ describe('自定义路径', () => {
       status: 'active',
       pathId,
       orient: true,
-      offset: 25,
       influence: 0.5,
       tilt: true,
     })
+    await expect(
+      registry.execute('characterPaths.get', {objectId}, ctx()),
+    ).resolves.not.toHaveProperty('offset')
     studio.undo()
     expect(model.value.characterPathClips).toBe('')
     expect(model.value.characterPathModelOrient).toBe(false)

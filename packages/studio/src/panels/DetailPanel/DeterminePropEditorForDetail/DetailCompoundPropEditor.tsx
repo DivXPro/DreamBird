@@ -21,7 +21,10 @@ import {whatPropIsHighlighted} from '@dreamerbird/studio/panels/SequenceEditorPa
 import {deriver} from '@dreamerbird/studio/utils/derive-utils'
 import NumberPropEditor from '@dreamerbird/studio/propEditors/simpleEditors/NumberPropEditor'
 import type {IDetailSimplePropEditorProps} from './DetailSimplePropEditor'
-import {useEditingToolsForSimplePropInDetailsPanel} from '@dreamerbird/studio/propEditors/useEditingToolsForSimpleProp'
+import {
+  useEditingToolsForSimplePropInDetailsPanel,
+  propertyAnimationState,
+} from '@dreamerbird/studio/propEditors/useEditingToolsForSimpleProp'
 import {usePrism} from '@dreamerbird/react'
 import {val} from '@dreamerbird/dataverse'
 import {HiOutlineChevronRight} from 'react-icons/hi'
@@ -30,7 +33,14 @@ import {collapsedMap} from './collapsedMap'
 import useChordial from '@dreamerbird/studio/uiComponents/chordial/useChodrial'
 import {__private} from '@dreamerbird/core'
 import {usePropLabel, useT} from '@dreamerbird/studio/i18n'
-import {KeyframeControlSlot} from '@dreamerbird/studio/propEditors/NextPrevKeyframeCursors'
+import {createStudioSheetItemKey} from '@dreamerbird/studio/utils/createStudioSheetItemKey'
+import {
+  findPropertyKeyframeAtPosition,
+  togglePropertyKeyframes,
+} from '@dreamerbird/studio/propEditors/propertyKeyframes'
+import NextPrevKeyframeCursors, {
+  KeyframeControlSlot,
+} from '@dreamerbird/studio/propEditors/NextPrevKeyframeCursors'
 import {PropertyNumberField} from './PropertyNumberField'
 
 const {isPropConfigComposite} = __private.propTypeUtils
@@ -205,6 +215,7 @@ function VectorComponentEditor<TPropTypeConfig extends PropTypeConfig_Number>({
   return (
     <PropertyNumberField
       axis={axis}
+      animationState={propertyAnimationState(editingTools)}
       ref={(field) => {
         targetRef.current = field
       }}
@@ -236,6 +247,57 @@ export type ICompoundPropDetailEditorProps<
   visualIndentation: number
 }
 
+function VectorKeyframeButton({
+  obj,
+  axes,
+  label,
+  pointer,
+}: {
+  obj: SheetObject
+  axes: string[]
+  label: string
+  pointer: Pointer<Record<string, number>>
+}) {
+  const current = usePrism(() => {
+    const sequence = obj.sheet.getSequence()
+    const at = val(sequence.positionPrism)
+    const snapped = sequence.closestGridPosition(at)
+    const tracks = axes.map((axis) =>
+      sequence.publicApi.getKeyframes(pointer[axis]!),
+    )
+    if (tracks.every((keys) => !keys.length)) return 'unsequenced' as const
+    const keys = tracks.map((keys) =>
+      findPropertyKeyframeAtPosition(keys, at, snapped),
+    )
+    return keys.every(Boolean) ? keys[0]!.position : ('off' as const)
+  }, [obj, pointer, axes])
+  const toggle = () =>
+    togglePropertyKeyframes(
+      obj,
+      axes.map((axis) => pointer[axis]!),
+    )
+  return (
+    <NextPrevKeyframeCursors
+      projectId={obj.address.projectId}
+      detailLabel={label}
+      cur={
+        typeof current === 'number'
+          ? {
+              type: 'on',
+              itemKey:
+                createStudioSheetItemKey.forCompoundPropAggregateKeyframe(
+                  obj,
+                  getPointerParts(pointer).path,
+                  current,
+                ),
+              toggle,
+            }
+          : {type: current, toggle}
+      }
+    />
+  )
+}
+
 function CompoundPropHeader<
   TPropTypeConfig extends PropTypeConfig_Compound<any>,
 >({
@@ -255,6 +317,20 @@ function CompoundPropHeader<
 }) {
   const t = useT()
   const pathToProp = getPointerParts(pointerToProp).path
+  const axes = useMemo(
+    () =>
+      isVector
+        ? Object.entries(propConfig.props)
+            .filter(
+              ([, conf]) =>
+                !conf.hidden &&
+                conf.type === 'number' &&
+                __private.propTypeUtils.isPropConfSequencable(conf),
+            )
+            .map(([key]) => key)
+        : [],
+    [isVector, propConfig],
+  )
   const tools = useEditingToolsForCompoundProp(
     pointerToProp as $FixMe,
     obj,
@@ -281,6 +357,16 @@ function CompoundPropHeader<
       <PropName $isHighlighted={isPropHighlightedD} ref={targetRef}>
         <span>{label}</span>
       </PropName>
+      {axes.length > 0 && (
+        <KeyframeControlSlot>
+          <VectorKeyframeButton
+            obj={obj}
+            pointer={pointerToProp as Pointer<Record<string, number>>}
+            axes={axes}
+            label={label}
+          />
+        </KeyframeControlSlot>
+      )}
       {!isVector && (
         <KeyframeControlSlot>{tools.controlIndicators}</KeyframeControlSlot>
       )}

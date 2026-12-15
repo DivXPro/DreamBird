@@ -1,7 +1,10 @@
 import getStudio from '@dreamerbird/studio/getStudio'
 import {usePrism, useVal} from '@dreamerbird/react'
 import {val} from '@dreamerbird/dataverse'
-import React, {useEffect, useState} from 'react'
+import React, {useEffect, useLayoutEffect, useState} from 'react'
+import {detailPanelView} from '@dreamerbird/studio/panels/DetailPanel/DetailPanelPortal'
+import {outlineSelection} from '@dreamerbird/studio/selectors'
+import {__private} from '@dreamerbird/core'
 import styled, {createGlobalStyle} from 'styled-components'
 import PanelsRoot from './PanelsRoot'
 import GlobalToolbar from '@dreamerbird/studio/toolbars/GlobalToolbar/GlobalToolbar'
@@ -57,7 +60,36 @@ export default function UIRoot(props: {
   containerShadow: ShadowRoot & HTMLElement
 }) {
   const studio = getStudio()
-  const [outlineCollapsed, setOutlineCollapsed] = useState(false)
+  const [wideOutlineCollapsed, setWideOutlineCollapsed] = useState(false)
+  const [stacked, setStacked] = useState(false)
+  // Measure the actual Studio host, including embedded editors. Keep a
+  // usable canvas between the two minimum widths (216 + 306 + 3 gaps).
+  useLayoutEffect(() => {
+    const host = props.containerShadow.host
+    if (!host || typeof ResizeObserver === 'undefined') return
+    const resize = new ResizeObserver(([entry]) => {
+      if (entry) setStacked(entry.contentRect.width < 720)
+    })
+    resize.observe(host)
+    return () => resize.disconnect()
+  }, [props.containerShadow])
+  const [openPanel, setOpenPanel] = useState<'outline' | 'inspector' | null>(
+    'outline',
+  )
+  const inspected = usePrism(() => {
+    if (!stacked || val(studio.ephemeralAtom.pointer.hiddenPanels.details))
+      return
+    return (
+      val(detailPanelView.prism)?.title ??
+      outlineSelection.getValue().find(__private.instanceTypes.isSheetObject)
+    )
+  }, [stacked, studio])
+  useLayoutEffect(() => {
+    if (stacked) setOpenPanel(inspected ? 'inspector' : 'outline')
+  }, [stacked, inspected])
+  const outlineCollapsed = stacked
+    ? openPanel !== 'outline'
+    : wideOutlineCollapsed
   const [portalLayerRef, portalLayer] = useRefAndState<HTMLDivElement>(
     undefined as $IntentionalAny,
   )
@@ -115,6 +147,7 @@ export default function UIRoot(props: {
                   className={[
                     visiblityState === 'everythingIsHidden' && 'invisible',
                     sidePanelsHidden && 'hide-side-panels',
+                    stacked && 'cs-stacked-panels',
                   ]
                     .filter(Boolean)
                     .join(' ')}
@@ -126,11 +159,28 @@ export default function UIRoot(props: {
                     <ChordialOverlay />
                     <GlobalToolbar
                       outlineCollapsed={outlineCollapsed}
-                      onToggleOutline={() =>
-                        setOutlineCollapsed((value) => !value)
+                      onToggleOutline={() => {
+                        if (stacked)
+                          setOpenPanel(outlineCollapsed ? 'outline' : null)
+                        else setWideOutlineCollapsed((value) => !value)
+                      }}
+                    />
+                    <PanelsRoot
+                      outlineCollapsed={outlineCollapsed}
+                      compactInspector={
+                        stacked
+                          ? {
+                              collapsed: openPanel !== 'inspector',
+                              toggle: () =>
+                                setOpenPanel(
+                                  openPanel === 'inspector'
+                                    ? null
+                                    : 'inspector',
+                                ),
+                            }
+                          : undefined
                       }
                     />
-                    <PanelsRoot outlineCollapsed={outlineCollapsed} />
                     <Notifier />
                   </StudioRootContext.Provider>
                 </Container>
@@ -146,6 +196,8 @@ export default function UIRoot(props: {
     portalLayer,
     rootElement,
     outlineCollapsed,
+    stacked,
+    openPanel,
     sidePanelsHidden,
   ])
 

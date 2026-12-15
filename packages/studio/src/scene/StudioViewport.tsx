@@ -117,7 +117,6 @@ import {Sketch} from './modeling/Sketch'
 import {ViewportOperators} from './modeling/ViewportOperators'
 import {PrimitiveCreation} from './modeling/PrimitiveCreation'
 import type {PrimitiveKind as ModelingPrimitiveKind} from './modeling/primitiveModel'
-import {ViewportPanel} from './ViewportPanel'
 import {ViewportCursor, CursorMarker} from './ViewportCursor'
 import {grabInProgress} from './modalGrab'
 import {viewportChord} from './viewportKeymap'
@@ -2559,25 +2558,7 @@ export function StudioViewport({
         )}
         {!captureOnly && (
           <>
-            {workspaceVisible && (
-              <>
-                <CursorMarker marker={cursorMarker} />
-                <ViewportPanel
-                  canvas={viewportCanvas}
-                  mode={
-                    poseSessionKey
-                      ? 'pose'
-                      : editingPath
-                        ? 'path'
-                        : solidTools?.mode
-                          ? solidTools.mode + 'Mode'
-                          : selectionCount > 0
-                            ? 'object'
-                            : undefined
-                  }
-                />
-              </>
-            )}
+            {workspaceVisible && <CursorMarker marker={cursorMarker} />}
             <HostFlowsWiring flows={flows} onFlows={onFlows} />
             {sketch && !readOnly && (
               <Sketch
@@ -2621,6 +2602,7 @@ export function StudioViewport({
               />
             )}
             <TopToolbar
+              viewport={workspaceVisible ? {canvas: viewportCanvas} : undefined}
               solidTools={solidTools}
               readOnly={readOnly}
               gizmoMode={gizmoMode}

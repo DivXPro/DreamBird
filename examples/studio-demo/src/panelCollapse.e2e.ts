@@ -56,11 +56,11 @@ test('camera side panels collapse independently to matching headers', async ({
   await expect(empty).toBeVisible()
   await inspector
     .getByRole('button', {
-      name: /强度 · 为属性创建动画通道|intensity · Add to timeline/i,
+      name: /强度 · 插入关键帧|intensity · Insert keyframe/i,
     })
     .click()
   await expect(empty).toBeHidden()
-  await expect(inspector.locator('[data-keyframe-state="off"]')).toHaveCount(1)
+  await expect(inspector.locator('[data-keyframe-state="on"]')).toHaveCount(1)
 })
 
 test('model picker fits its results and reuses the collapsed outline space', async ({
@@ -92,4 +92,47 @@ test('model picker fits its results and reuses the collapsed outline space', asy
   await expect
     .poll(() => grid.evaluate((el) => el.scrollHeight > el.clientHeight))
     .toBe(true)
+})
+
+test('narrow panels share a column without changing the wide layout', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 720, height: 800})
+  await page.goto('/src/testFixtures/cameraRegression.html')
+  const outline = page.locator('.cs-studio-outline')
+  const inspector = page.getByTestId('DetailPanel-Object')
+  const left = page.locator('.cs-studio-outline-toggle')
+  const right = inspector.locator('.cs-studio-inspector-toggle')
+  await outline.getByText('Key Light', {exact: true}).click()
+  await expect(right).toBeVisible()
+  expect((await outline.boundingBox())!.width).toBeGreaterThanOrEqual(216)
+  expect((await inspector.boundingBox())!.width).toBeGreaterThanOrEqual(306)
+  await right.click()
+
+  for (const width of [390, 320]) {
+    await page.setViewportSize({width, height: 800})
+    await expect(left).toHaveAttribute('aria-expanded', 'false')
+    await expect(right).toHaveAttribute('aria-expanded', 'true')
+    const a = (await outline.boundingBox())!
+    const b = (await inspector.boundingBox())!
+    expect(b.y).toBeGreaterThan(a.y + a.height)
+    expect(b.x).toBe(a.x)
+    expect(b.width).toBe(a.width)
+    expect(b.width).toBeGreaterThanOrEqual(Math.min(306, width - 24))
+    expect(b.x + b.width).toBeLessThanOrEqual(width - 12)
+    expect(
+      await inspector
+        .locator('#theatre-inspector-content')
+        .evaluate((body) => body.scrollWidth <= body.clientWidth),
+    ).toBe(true)
+  }
+
+  await left.click()
+  await expect(right).toHaveAttribute('aria-expanded', 'false')
+  await outline.getByText('Debris 2', {exact: true}).click()
+  await expect(right).toHaveAttribute('aria-expanded', 'true')
+  await expect(left).toHaveAttribute('aria-expanded', 'false')
+  await page.setViewportSize({width: 960, height: 800})
+  await expect(left).toHaveAttribute('aria-expanded', 'true')
+  await expect(right).toHaveAttribute('aria-expanded', 'false')
 })

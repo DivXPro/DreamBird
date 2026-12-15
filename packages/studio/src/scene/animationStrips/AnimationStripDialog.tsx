@@ -1,3 +1,4 @@
+import {FilmStrip, User} from '@phosphor-icons/react'
 import {getStudioSync} from '@dreamerbird/core'
 import {revealAdditionalSequenceRows} from '../../runtime'
 import {selectAnimationStrip} from './stripSelection'
@@ -15,9 +16,7 @@ import {Button} from '../ui/controls'
 import {resolveAnimationDuration} from './assetDuration'
 import {animationStripErrorMessage} from './AnimationStripProperties'
 import {StudioNumberField} from './StudioNumberField'
-import {insertAnimationStrip, insertObjectAnimationStrip} from './storage'
-import {objectAnimationChannels} from './model'
-import type {AnimationTrackKind, ObjectAnimationChannel} from './model'
+import {insertAnimationStrip} from './storage'
 import type {AnimationTracksObject} from './storage'
 
 export function AnimationStripDialog({
@@ -80,31 +79,22 @@ export function AnimationStripDialog({
   )
 }
 
-const channelLabels: Record<ObjectAnimationChannel, string> = {
-  position: 'pg.strips.channelPosition',
-  quaternion: 'pg.strips.channelQuaternion',
-  scale: 'pg.strips.channelScale',
-}
-
 export function AddAnimationStripDialog({
   object,
   trackId,
   trackName,
   rig,
-  trackKind = 'bone',
   onClose,
 }: {
   object: AnimationTracksObject
   trackId?: string
   trackName?: string
   rig: string | null
-  trackKind?: AnimationTrackKind
   onClose: () => void
 }) {
   const t = useT()
   const editing = useProjectUserEditing(object.address?.projectId)
   const [canCommit] = useState(() => editing.guard())
-  const isObjectTrack = trackKind === 'object'
   const entries = useLibraryEntries('animation')
   const compatible = entries.filter(
     (entry): entry is AnimationEntry =>
@@ -118,22 +108,19 @@ export function AddAnimationStripDialog({
     const sequence = object.sheet.sequence
     return Number(sequence.closestGridPosition(sequence.position).toFixed(9))
   })
-  const [duration, setDuration] = useState(isObjectTrack ? 1 : 0)
+  const [duration, setDuration] = useState(0)
   const [repeat, setRepeat] = useState(1)
-  const [channels, setChannels] = useState<ObjectAnimationChannel[]>([])
   const [error, setError] = useState('')
   const [resolvingDuration, setResolvingDuration] = useState(false)
   const [resolvedDuration, setResolvedDuration] = useState(0)
   const asset = compatible.find((entry) => entry.id === assetId)
-  const choosingAction = !isObjectTrack && !asset
+  const choosingAction = !asset
   const assetDuration = asset?.duration || resolvedDuration
   const canAdd =
     Number.isFinite(duration) &&
     duration > 0 &&
-    (isObjectTrack ? channels.length > 0 : Boolean(asset && assetDuration > 0))
-  const label = t(
-    isObjectTrack ? 'pg.strips.addObjectClip' : 'pg.strips.addClip',
-  )
+    Boolean(asset && assetDuration > 0)
+  const label = t('pg.strips.addClip')
   const finish = (id: string) => {
     getStudioSync()?.setSelection([object])
     selectAnimationStrip(object.address, id)
@@ -160,11 +147,9 @@ export function AddAnimationStripDialog({
     }
   }
   useEffect(() => {
-    if (!isObjectTrack) {
-      const field = choosingAction ? searchRef : startRef
-      field.current?.focus()
-    }
-  }, [choosingAction, isObjectTrack])
+    const field = choosingAction ? searchRef : startRef
+    field.current?.focus()
+  }, [choosingAction])
   useEffect(() => {
     if (!asset || asset.kind !== 'animation' || asset.duration > 0) {
       setResolvingDuration(false)
@@ -203,47 +188,49 @@ export function AddAnimationStripDialog({
       }
     >
       <header>
-        <strong>{label}</strong>
+        <strong>
+          {choosingAction && <FilmStrip size={19} aria-hidden="true" />}
+          {label}
+        </strong>
         <span>
+          {choosingAction && <User size={14} aria-hidden="true" />}
           {object.address.objectKey}
           {trackName && ' · ' + trackName}
         </span>
       </header>
-      {!isObjectTrack && (
-        <div hidden={!choosingAction}>
-          {compatible.length === 0 ? (
-            <p className="cs-strip-empty-actions" role="status">
-              {t('pg.strips.noActionsHint')}
-            </p>
-          ) : (
-            <AnimationAssetBrowser
-              entries={compatible}
-              searchRef={searchRef}
-              renderCard={(entry) => (
-                <AnimationAssetCard
-                  key={entry.id}
-                  entry={entry}
-                  rigLabel={rigAliases[entry.rig]}
-                  onPick={() => {
-                    if (!canCommit()) return
-                    setAssetId(entry.id)
-                    setResolvedDuration(0)
-                    setDuration(entry.duration > 0 ? entry.duration : 0)
-                    setError('')
-                    if (!trackId && entry.duration > 0)
-                      insertAction(entry, entry.duration)
-                  }}
-                />
-              )}
-            />
-          )}
-          <footer>
-            <Button type="button" onClick={onClose}>
-              {t('pg.strips.cancel')}
-            </Button>
-          </footer>
-        </div>
-      )}
+      <div className="cs-strip-asset-content" hidden={!choosingAction}>
+        {compatible.length === 0 ? (
+          <p className="cs-strip-empty-actions" role="status">
+            {t('pg.strips.noActionsHint')}
+          </p>
+        ) : (
+          <AnimationAssetBrowser
+            entries={compatible}
+            searchRef={searchRef}
+            renderCard={(entry) => (
+              <AnimationAssetCard
+                key={entry.id}
+                entry={entry}
+                rigLabel={rigAliases[entry.rig]}
+                onPick={() => {
+                  if (!canCommit()) return
+                  setAssetId(entry.id)
+                  setResolvedDuration(0)
+                  setDuration(entry.duration > 0 ? entry.duration : 0)
+                  setError('')
+                  if (!trackId && entry.duration > 0)
+                    insertAction(entry, entry.duration)
+                }}
+              />
+            )}
+          />
+        )}
+        <footer>
+          <Button type="button" onClick={onClose}>
+            {t('pg.strips.cancel')}
+          </Button>
+        </footer>
+      </div>
       {!choosingAction && (
         <form
           onChange={() => setError('')}
@@ -257,11 +244,7 @@ export function AddAnimationStripDialog({
               ...(repeat !== 1 ? {repeat} : {}),
             }
             try {
-              if (isObjectTrack) {
-                finish(
-                  insertObjectAnimationStrip(object, trackId, timing, channels),
-                )
-              } else if (asset) {
+              if (asset) {
                 finish(
                   insertAnimationStrip(
                     object,
@@ -287,29 +270,6 @@ export function AddAnimationStripDialog({
                 </Button>
               </div>
             )}
-            {isObjectTrack ? (
-              <fieldset>
-                <legend>{t('pg.strips.channels')}</legend>
-                {objectAnimationChannels.map((channel) => (
-                  <label key={channel}>
-                    <input
-                      type="checkbox"
-                      value={channel}
-                      checked={channels.includes(channel)}
-                      onChange={(event) => {
-                        const checked = event.currentTarget.checked
-                        setChannels((current) =>
-                          checked
-                            ? [...current, channel]
-                            : current.filter((entry) => entry !== channel),
-                        )
-                      }}
-                    />
-                    {t(channelLabels[channel])}
-                  </label>
-                ))}
-              </fieldset>
-            ) : null}
             {(!resolvingDuration || trackId) && (
               <section>
                 <StudioNumberField

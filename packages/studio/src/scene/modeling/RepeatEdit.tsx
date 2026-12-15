@@ -1,5 +1,7 @@
-import {ModelDialog} from '../ui/dialog'
-import {Button, Input} from '../ui/controls'
+import {CubeFocus} from '@phosphor-icons/react'
+import {ToolApply, ToolCancel, ToolIcon} from './ModelToolbar'
+import {ModelPanel} from './ModelPanel'
+import {Input} from '../ui/controls'
 import React, {useLayoutEffect, useRef, useState} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
 import type {Viewport} from './DirectEdit'
@@ -92,22 +94,15 @@ export function RepeatEdit({
     else if (status === 'saving') faces.stop()
   }, [faces, status])
   if (!session) return null
-  const rect = viewport.canvas.getBoundingClientRect()
   const title = t('pg.modeling.' + (repeat ? 'repeatLast' : 'adjustLast'))
   return (
-    <ModelDialog
+    <ModelPanel
+      dock={repeat ? 'toolbar' : 'last'}
       className="cs-gesture cs-operator-menu cs-operator-adjust"
       aria-label={title}
       data-adjust-last={repeat ? undefined : edit.id}
       data-repeat-last={repeat ? edit.id : undefined}
       data-status={status}
-      style={{
-        position: 'fixed',
-        bottom: 'auto',
-        left: rect.left + 16,
-        top: rect.top + 16,
-        margin: 0,
-      }}
       onDismiss={() => {
         session.cancel()
       }}
@@ -124,10 +119,16 @@ export function RepeatEdit({
       }}
     >
       <div style={{display: 'grid', gap: 8, padding: 8, minWidth: 210}}>
-        <strong>
-          {title}
-          {members && ' × ' + members.length}
-        </strong>
+        {repeat ? (
+          <ToolIcon label={title} icon={CubeFocus} />
+        ) : (
+          members && (
+            <strong>
+              {title}
+              {members && ' × ' + members.length}
+            </strong>
+          )
+        )}
         {!repeat &&
           Object.entries(values).map(([key, value]) => (
             <label key={key}>
@@ -157,20 +158,14 @@ export function RepeatEdit({
         )}
         <div className="cs-sketch-tools" style={{display: 'flex', gap: 6}}>
           {!repeat && (
-            <Button
-              type="button"
-              data-primary
+            <ToolApply
               disabled={status !== 'ready' && status !== 'pending'}
               onClick={session.commit}
-            >
-              {t('pg.modeling.apply')}
-            </Button>
+            />
           )}
-          <Button type="button" onClick={session.cancel}>
-            {t('pg.modeling.cancel')}
-          </Button>
+          <ToolCancel onClick={session.cancel} />
         </div>
       </div>
-    </ModelDialog>
+    </ModelPanel>
   )
 }

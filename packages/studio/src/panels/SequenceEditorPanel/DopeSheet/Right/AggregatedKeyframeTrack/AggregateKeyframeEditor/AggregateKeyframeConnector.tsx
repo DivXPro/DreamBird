@@ -9,11 +9,11 @@ import type {CommitOrDiscardOrRecapture} from '@dreamerbird/studio/StudioStore/S
 import getStudio from '@dreamerbird/studio/getStudio'
 import useDrag from '@dreamerbird/studio/uiComponents/useDrag'
 import type {IAggregateKeyframeEditorUtils} from './useAggregateKeyframeEditorUtils'
-import CurveEditorPopover from '@dreamerbird/studio/panels/SequenceEditorPanel/DopeSheet/Right/BasicKeyframedTrack/KeyframeEditor/CurveEditorPopover/CurveEditorPopover'
+import CurveEditorPopover, {
+  EasingPopover,
+} from '@dreamerbird/studio/panels/SequenceEditorPanel/DopeSheet/Right/BasicKeyframedTrack/KeyframeEditor/CurveEditorPopover/CurveEditorPopover'
 import {useAggregateKeyframeEditorUtils} from './useAggregateKeyframeEditorUtils'
 import type {IAggregateKeyframeEditorProps} from './AggregateKeyframeEditor'
-import styled from 'styled-components'
-import BasicPopover from '@dreamerbird/studio/uiComponents/Popover/BasicPopover'
 import {
   copyableKeyframesFromSelection,
   keyframesWithPaths,
@@ -27,10 +27,6 @@ import {isProjectReadOnly} from '@dreamerbird/studio/projectUserEditing'
 const {keyframeUtils} = __private
 
 const POPOVER_MARGIN_PX = 5
-const EasingPopoverWrapper = styled(BasicPopover)`
-  --popover-outer-stroke: transparent;
-  --popover-inner-stroke: rgba(26, 28, 30, 0.97);
-`
 export const AggregateCurveEditorPopover: React.FC<
   IAggregateKeyframeEditorProps & {
     closePopover: (reason: string) => void
@@ -40,7 +36,7 @@ export const AggregateCurveEditorPopover: React.FC<
   const {allConnections} = useAggregateKeyframeEditorUtils(props)
 
   return (
-    <EasingPopoverWrapper
+    <EasingPopover
       showPopoverEdgeTriangle={false}
       // @ts-ignore @todo
       ref={ref}
@@ -51,7 +47,7 @@ export const AggregateCurveEditorPopover: React.FC<
         onRequestClose={props.closePopover}
         canEdit={props.canEdit}
       />
-    </EasingPopoverWrapper>
+    </EasingPopover>
   )
 })
 

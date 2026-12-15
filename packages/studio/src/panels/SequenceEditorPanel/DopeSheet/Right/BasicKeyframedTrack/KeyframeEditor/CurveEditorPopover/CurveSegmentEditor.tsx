@@ -62,23 +62,22 @@ const HitZone = styled.circle`
 
 type ICurveSegmentEditorProps = {
   onCurveChange: (newHandles: CubicBezierHandles) => void
-  onCancelCurveChange: () => void
-  curveConnection: KeyframeConnectionWithAddress
+  projectId: KeyframeConnectionWithAddress['projectId']
+  easing: CubicBezierHandles
+  hold?: boolean
   backgroundConnections: Array<KeyframeConnectionWithAddress>
 }
 
 const CurveSegmentEditor: React.FC<ICurveSegmentEditorProps> = (props) => {
-  const {
-    curveConnection: {left, right},
-    backgroundConnections,
-  } = props
+  const {easing, backgroundConnections} = props
+  const [x1, y1, x2, y2] = easing
   // Calculations towards keeping the handles in the viewbox. The extremum space
   // of this editor vertically scales to keep the handles in the viewbox of the
   // SVG. This produces a nice "stretching space" effect while you are dragging
   // the handles.
   // Demo: https://user-images.githubusercontent.com/11082236/164542544-f1f66de2-f62e-44dd-b4cb-05b5f6e73a52.mp4
-  const minY = Math.min(0, 1 - right.handles[1], 1 - left.handles[3])
-  const maxY = Math.max(1, 1 - right.handles[1], 1 - left.handles[3])
+  const minY = Math.min(0, 1 - y2, 1 - y1)
+  const maxY = Math.max(1, 1 - y2, 1 - y1)
   const h = Math.max(1, maxY - minY)
 
   const toExtremumSpace = (y: number) => (y - minY) / h
@@ -91,27 +90,23 @@ const CurveSegmentEditor: React.FC<ICurveSegmentEditorProps> = (props) => {
   const [refLeft, nodeLeft] = useRefAndState<SVGCircleElement | null>(null)
   useKeyframeDrag(nodeSVG, nodeLeft, props, (dx, dy) => {
     // TODO - document this
-    const handleX = clamp(left.handles[2] + dx * viewboxToElWidthRatio, 0, 1)
-    const handleY = left.handles[3] - dy * viewboxToElHeightRatio
-    return [handleX, handleY, right.handles[0], right.handles[1]]
+    const handleX = clamp(x1 + dx * viewboxToElWidthRatio, 0, 1)
+    const handleY = y1 - dy * viewboxToElHeightRatio
+    return [handleX, handleY, x2, y2]
   })
 
   const [refRight, nodeRight] = useRefAndState<SVGCircleElement | null>(null)
   useKeyframeDrag(nodeSVG, nodeRight, props, (dx, dy) => {
     // TODO - document this
-    const handleX = clamp(right.handles[0] + dx * viewboxToElWidthRatio, 0, 1)
-    const handleY = right.handles[1] - dy * viewboxToElHeightRatio
-    return [left.handles[2], left.handles[3], handleX, handleY]
+    const handleX = clamp(x2 + dx * viewboxToElWidthRatio, 0, 1)
+    const handleY = y2 - dy * viewboxToElHeightRatio
+    return [x1, y1, handleX, handleY]
   })
 
-  const curvePathDAttrValue = (connection: KeyframeConnectionWithAddress) =>
-    `M0 ${toExtremumSpace(1)} C${connection.left.handles[2]} ${toExtremumSpace(
-      1 - connection.left.handles[3],
-    )} ${connection.right.handles[0]} ${toExtremumSpace(
-      1 - connection.right.handles[1],
-    )} 1 ${toExtremumSpace(0)}`
-
-  const holdPointsAttrValue = `0,100 100,100 100,0`
+  const curvePathDAttrValue = ([a, b, c, d]: CubicBezierHandles) =>
+    `M0 ${toExtremumSpace(1)} C${a} ${toExtremumSpace(
+      1 - b,
+    )} ${c} ${toExtremumSpace(1 - d)} 1 ${toExtremumSpace(0)}`
 
   return (
     <svg
@@ -180,14 +175,14 @@ const CurveSegmentEditor: React.FC<ICurveSegmentEditorProps> = (props) => {
         fill="url(#dot-background-pattern-2)"
       />
 
-      {!left.type || left.type === 'bezier' ? (
+      {!props.hold ? (
         <>
           {/* Line from right end of curve to right handle */}
           <line
             x1={0}
             y1={toExtremumSpace(1)}
-            x2={left.handles[2]}
-            y2={toExtremumSpace(1 - left.handles[3])}
+            x2={x1}
+            y2={toExtremumSpace(1 - y1)}
             stroke={CONTROL_COLOR}
             strokeWidth="0.01"
           />
@@ -195,14 +190,14 @@ const CurveSegmentEditor: React.FC<ICurveSegmentEditorProps> = (props) => {
           <line
             x1={1}
             y1={toExtremumSpace(0)}
-            x2={right.handles[0]}
-            y2={toExtremumSpace(1 - right.handles[1])}
+            x2={x2}
+            y2={toExtremumSpace(1 - y2)}
             stroke={CONTROL_COLOR}
             strokeWidth="0.01"
           />
           {/* Curve "shadow": the low-opacity filled area between the curve and the diagonal */}
           <path
-            d={curvePathDAttrValue(props.curveConnection)}
+            d={curvePathDAttrValue(easing)}
             stroke="none"
             fill="url('#myGradient')"
             opacity="0.1"
@@ -211,7 +206,12 @@ const CurveSegmentEditor: React.FC<ICurveSegmentEditorProps> = (props) => {
           {backgroundConnections.map((connection, i) => (
             <path
               key={connection.objectKey + '/' + connection.left.id}
-              d={curvePathDAttrValue(connection)}
+              d={curvePathDAttrValue([
+                connection.left.handles[2],
+                connection.left.handles[3],
+                connection.right.handles[0],
+                connection.right.handles[1],
+              ])}
               stroke={
                 BACKGROUND_CURVE_COLORS[i % BACKGROUND_CURVE_COLORS.length]
               }
@@ -221,7 +221,7 @@ const CurveSegmentEditor: React.FC<ICurveSegmentEditorProps> = (props) => {
           ))}
           {/* The curve */}
           <path
-            d={curvePathDAttrValue(props.curveConnection)}
+            d={curvePathDAttrValue(easing)}
             stroke="url('#myGradient')"
             strokeWidth="0.02"
           />
@@ -247,27 +247,23 @@ const CurveSegmentEditor: React.FC<ICurveSegmentEditorProps> = (props) => {
           {/* Right handle and hit zone */}
           <HitZone
             ref={refLeft}
-            cx={left.handles[2]}
-            cy={toExtremumSpace(1 - left.handles[3])}
+            data-curve-handle="1"
+            cx={x1}
+            cy={toExtremumSpace(1 - y1)}
             fill={CURVE_START_COLOR}
             opacity={0.2}
           />
-          <Circle
-            cx={left.handles[2]}
-            cy={toExtremumSpace(1 - left.handles[3])}
-          />
+          <Circle cx={x1} cy={toExtremumSpace(1 - y1)} />
           {/* Left handle and hit zone */}
           <HitZone
             ref={refRight}
-            cx={right.handles[0]}
-            cy={toExtremumSpace(1 - right.handles[1])}
+            data-curve-handle="2"
+            cx={x2}
+            cy={toExtremumSpace(1 - y2)}
             fill={CURVE_END_COLOR}
             opacity={0.2}
           />
-          <Circle
-            cx={right.handles[0]}
-            cy={toExtremumSpace(1 - right.handles[1])}
-          />
+          <Circle cx={x2} cy={toExtremumSpace(1 - y2)} />
         </>
       ) : (
         <>
@@ -328,15 +324,14 @@ function useKeyframeDrag(
 
             props.onCurveChange(setHandles(dx, dy))
           },
-          onDragEnd(dragHappened) {
+          onDragEnd() {
             setFrozen(false)
-            props.onCancelCurveChange()
           },
         }
       },
     }),
-    [svgNode, props.onCurveChange, props.onCancelCurveChange],
+    [svgNode, props.onCurveChange],
   )
 
-  useDrag(node, {...handlers, projectId: props.curveConnection.projectId})
+  useDrag(node, {...handlers, projectId: props.projectId})
 }

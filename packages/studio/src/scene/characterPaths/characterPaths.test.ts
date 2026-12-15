@@ -40,7 +40,7 @@ test('detail panel exposes the path track without an independent progress channe
   expect(characterPathPropConfig).not.toHaveProperty('characterPathProgress')
   expect(characterPathPropConfig).not.toHaveProperty('characterPathId')
   expect(characterPathPropConfig.characterPathInfluence.hidden).toBeFalsy()
-  expect(characterPathPropConfig.characterPathOffset.hidden).toBeFalsy()
+  expect(characterPathPropConfig).not.toHaveProperty('characterPathOffset')
   expect(characterPathOrientationProp(true).hidden).toBe(false)
   expect(characterPathOrientationProp(false).hidden).toBe(true)
 })
@@ -225,7 +225,6 @@ test('ordinary models opt into orientation independently of legacy orientation v
     setCharacterPathBinding(model, {
       pathKey: 'Pos Path',
       orient: true,
-      offset: 25,
       influence: 0.25,
       tilt: true,
     }),
@@ -238,7 +237,7 @@ test('ordinary models opt into orientation independently of legacy orientation v
   expect(evaluateCharacterPath(sheet, model.value)).toMatchObject({
     status: 'active',
     orient: true,
-    distance: 5,
+    distance: 2.5,
   })
 })
 
@@ -608,4 +607,123 @@ test('export validates the clip at the start of a gap and every clip reached by 
       endMs: 5000,
     }),
   ).toMatchObject({clipId: second.id})
+})
+
+test('folds a saved constant offset into the clip without losing handles or closed-path laps', async () => {
+  const {sheet, studio} = await setup()
+  const points = withClosed(corner, true)
+  const legacy = sheet.object('Legacy Offset', {
+    ...characterPathPropConfig,
+    characterPathOffset: types.number(0),
+  })
+  studio.transaction(({set}) => {
+    set(getPathMeta(sheet, 'Pos Path').props.points, JSON.stringify(points))
+    set(legacy.props.characterPathOffset, 25)
+  })
+  const curve = progressRamp(10, 100)
+  curve[0]!.interpolation = 'bezier'
+  curve[0]!.handles = [0.5, 1, 0.6, 0.2]
+  addCharacterPathClip(legacy, {
+    pathKey: 'Pos Path',
+    startMs: 1000,
+    endMs: 4000,
+    progressCurve: curve,
+  })
+  const json = migratedPathTrack(legacy)!
+  expect(JSON.parse(json).clips[0].progressCurve).toEqual(
+    curve.map((k) => ({...k, value: k.value + 25})),
+  )
+  expect(firstClip(legacy).progressCurve).toEqual(curve)
+  const path = evaluateCharacterPathAt(sheet, {characterPathClips: json}, 4000)
+  if (path.status !== 'active') throw new Error('missing clip')
+  const sampler = buildCharacterPathSampler(points, IDENTITY_PATH_TRANSFORM)!
+  expect(path.progress).toBe(125)
+  expect(path.position.distanceTo(sampler.sample(25).position)).toBeCloseTo(
+    0,
+    5,
+  )
+  expect(path.motion?.distanceBetween(1000, 4000)).toBeCloseTo(
+    sampler.distanceAt(125) - sampler.distanceAt(35),
+    5,
+  )
+  migratePathTrack(legacy, json)
+  expect(migratedPathTrack(legacy)).toBeUndefined()
+  expect(legacy.value.characterPathOffset).toBe(0)
+  expect(validateCharacterPathForExport(sheet, legacy.value)).toBeUndefined()
+})
+
+test('bakes animated offsets into each clip and preserves movement during gaps, including after reopening', async () => {
+  const {sheet, studio} = await setup()
+  const legacy = sheet.object('Legacy Motion', {
+    ...characterPathPropConfig,
+    characterPathOffset: types.number(0),
+  })
+  addCharacterPathClip(legacy, {
+    pathKey: 'Pos Path',
+    startMs: 1000,
+    endMs: 2000,
+    progressCurve: [
+      {time: 0, value: 30, interpolation: 'hold'},
+      {time: 1, value: 65, interpolation: 'linear'},
+    ],
+  })
+  addCharacterPathClip(legacy, {
+    pathKey: 'Pos Path 2',
+    startMs: 3000,
+    endMs: 5000,
+    progressCurve: progressRamp(45, 25),
+  })
+  studio.transaction(({sequenceProp}) =>
+    sequenceProp(legacy.props.characterPathOffset),
+  )
+  for (const [at, v] of [
+    [1, -10],
+    [2.5, 20],
+    [4, -15],
+  ] as const) {
+    sheet.sequence.position = at
+    studio.transaction(({set}) => set(legacy.props.characterPathOffset, v))
+  }
+  const reopened = getProject('legacy-offset-' + ++projectNumber, {
+    state: JSON.parse(
+      JSON.stringify(studio.createContentOfSaveFile(sheet.address.projectId)),
+    ),
+  })
+  await reopened.ready
+  const migrated = reopened
+    .sheet('Scene')
+    .object('Legacy Motion', characterPathPropConfig)
+  const json = migratedPathTrack(migrated)!
+  expect(JSON.parse(json).clips).toHaveLength(3)
+  expect(migratedPathTrack(migrated)).toBe(json)
+  expect(
+    evaluateCharacterPathAt(sheet, {characterPathClips: json}, 900).status,
+  ).toBe('unbound')
+  migratePathTrack(migrated, json)
+  expect(migratedPathTrack(migrated)).toBeUndefined()
+  const left = evaluateCharacterPathAt(sheet, migrated.value, 1999.99)
+  const right = evaluateCharacterPathAt(sheet, migrated.value, 2000)
+  if (left.status !== 'active' || right.status !== 'active')
+    throw new Error('missing path at hold boundary')
+  expect(right.progress - left.progress).toBeCloseTo(35, 2)
+  for (const frame of [30, 32, 48, 60, 63, 75, 89, 90, 113, 120, 150, 180]) {
+    sheet.sequence.position = frame / 30
+    const before = evaluateCharacterPathAt(
+      sheet,
+      legacy.value,
+      (frame * 1000) / 30,
+    )
+    const after = evaluateCharacterPathAt(
+      sheet,
+      migrated.value,
+      (frame * 1000) / 30,
+    )
+    if (before.status !== 'active' || after.status !== 'active')
+      throw new Error('missing path')
+    expect(after.progress).toBeCloseTo(
+      before.progress + legacy.value.characterPathOffset,
+      5,
+    )
+    expect(after.pathId).toBe(before.pathId)
+  }
 })

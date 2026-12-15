@@ -89,24 +89,39 @@
   background: transparent;
   outline: none;
 }
-.cs-sketch[data-viewport] :is(.cs-sketch-head, .cs-sketch-base) {
-  box-sizing: border-box;
+/* Only the second row changes ownership during a preview. */
+.cs-editor:has(> [data-model-panel]:not([data-model-panel='last']))
+  :is(.cs-viewport-panel, .cs-operator-shelf) {
+  visibility: hidden;
+}
+[data-model-panel] {
+  outline: none;
+  pointer-events: auto;
+  font-variant-numeric: tabular-nums;
+}
+.cs-editor > [data-model-panel],
+.cs-editor > [data-creation-canvas] {
+  outline: none;
+  --tool-left: var(--cs-camera-label-left, 12px);
+  --tool-right: var(--cs-tools-right, 12px);
+  --tool-bottom: var(--cs-tools-bottom, 12px);
+  z-index: 12;
+}
+.cs-editor > [data-creation-canvas]:not([data-viewport]) {
   position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(600px, 96%);
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: var(--cs-theme-surface, #181a1d);
-  border: 1px solid var(--cs-theme-border, #373b3d);
-  box-shadow: 0 6px 24px #0004;
-  z-index: 1;
+  inset: 12px var(--tool-right) var(--tool-bottom) var(--tool-left);
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
 }
-.cs-sketch[data-viewport] .cs-sketch-head {
-  top: 8px;
-}
-.cs-sketch[data-viewport] .cs-sketch-base {
-  bottom: min(8vh, 64px);
+.cs-editor > [data-creation-canvas]:not([data-viewport]) > svg {
+  height: 100%;
+  max-height: none;
+  margin: 0;
 }
 .cs-sketch[data-viewport] header {
   margin-bottom: 4px;
@@ -115,28 +130,9 @@
   margin-top: 6px;
   padding-top: 6px;
 }
-.cs-sketch .cs-plane {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin: 8px 0;
-}
-.cs-sketch .cs-plane [data-slot='select-trigger'] {
-  padding: 5px;
-  color-scheme: var(--cs-color-scheme, dark);
-}
-.cs-sketch .cs-plane input {
-  width: 60px;
-}
 .cs-sketch.cs-direct[data-viewport] > svg {
   cursor: default;
 }
-.cs-direct .cs-sketch-head span {
-  flex: 1;
-  min-width: 150px;
-}
-
 .cs-gesture output {
   color: var(--cs-theme-accent, #a8dcc8);
   font-variant-numeric: tabular-nums;
@@ -215,18 +211,18 @@
 .cs-operator-shelf {
   position: absolute;
   z-index: 9;
-  left: var(--cs-camera-label-left, 12px);
-  top: 66px;
+  left: var(--cs-shelf-left, var(--cs-camera-label-left, 12px));
+  --shelf-top: var(--cs-shelf-top, var(--cs-toolbar-bottom, 56px));
+  top: var(--shelf-top);
   display: grid;
   gap: 4px;
   color: var(--cs-theme-secondary-text, #c1c5c7);
   scrollbar-width: thin;
   overflow: auto;
-  /* Leave room for the viewport status above an expanded timeline. */
   box-sizing: border-box;
   max-height: min(
     55vh,
-    max(76px, calc(100% - var(--cs-tools-bottom, 12px) - 98px))
+    max(0px, calc(100% - var(--cs-tools-bottom, 12px) - var(--shelf-top)))
   );
 }
 .cs-operator-shelf button,
@@ -240,6 +236,12 @@
   padding: 7px;
   color: inherit;
   cursor: pointer;
+}
+.cs-operator-shelf button {
+  width: var(--theatre-studio-tool-size);
+  height: var(--theatre-studio-tool-size);
+  padding: 0;
+  border-radius: 4px;
 }
 .cs-operator-shelf button:hover,
 .cs-toolbar-button.cs-tool-menu-trigger:hover:not(:disabled) {
@@ -311,27 +313,74 @@
 .cs-operator-menu label:focus-within {
   border-color: var(--cs-theme-accent, #a8dcc8);
 }
-.cs-operator-menu [role='status'],
+.cs-operator-menu [role='status']:where(:not(.cs-creation-hint)),
 .cs-operator-adjust strong {
   display: block;
   padding: 8px 12px;
 }
-.cs-operator-adjust {
-  top: auto;
-  bottom: 20vh;
-  left: min(24vw, calc(100vw - 352px));
-  max-height: 66vh;
+.cs-editor > [data-model-panel='last'],
+.cs-sketch > .cs-last-operation {
+  position: absolute;
+  inset: auto auto var(--tool-bottom, 12px) var(--tool-left, 12px);
+  width: min(314px, 100% - var(--tool-left, 12px) - var(--tool-right, 12px));
+  max-height: calc(100% - var(--tool-bottom, 12px) - 76px);
+  box-sizing: border-box;
+  padding: 0;
+  background: var(--cs-theme-surface, #181a1d);
+  border: 1px solid var(--cs-theme-border, #303334);
+  border-radius: var(--cs-theme-radius, 8px);
+  box-shadow: 0 2px 8px #0003;
+  overflow: auto;
+  scrollbar-width: thin;
 }
-@media (max-width: 850px) {
-  .cs-operator-adjust {
-    left: 8px;
-  }
+.cs-base-adjust {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
 }
-
-.cs-viewport-panel-toggle,
-.cs-viewport-panel,
-.cs-viewport-settings-strip,
-.cs-viewport-status {
+.cs-tool-actions {
+  flex-wrap: wrap;
+  border-top: 1px solid var(--cs-theme-border, #303334);
+  padding-top: 10px;
+  margin-top: 4px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.cs-tool-actions button.cs-ui-button {
+  padding-inline: 14px;
+}
+.cs-last-operation > .cs-model-heading {
+  width: 100%;
+  padding: 9px 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  color: var(--cs-theme-text, #e6e8eb);
+  font: inherit;
+  font-weight: 600;
+  background: var(--cs-theme-raised-surface, #232627);
+  cursor: pointer;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.cs-last-operation .cs-model-heading span {
+  margin-right: auto;
+}
+.cs-last-operation kbd {
+  font: inherit;
+  color: var(--cs-theme-secondary-text, #b7bfbc);
+}
+.cs-last-operation .cs-sketch-head {
+  padding: 10px;
+}
+.cs-editor[data-tools-compact] > :is([data-model-panel], [data-viewport]) {
+  --tool-left: 12px;
+  --tool-right: 12px;
+}
+.cs-viewport-panel {
   position: absolute;
   z-index: 9;
   color: var(--cs-theme-text, #e8eaed);
@@ -344,36 +393,15 @@
   color-scheme: var(--cs-color-scheme, dark);
   font-variant-numeric: tabular-nums;
   box-shadow: 0 2px 8px #0003;
-}
-.cs-viewport-panel-toggle,
-.cs-viewport-settings-strip {
-  top: 66px;
-  height: 32px;
-  border-radius: var(--cs-theme-radius, 8px);
-}
-.cs-viewport-panel-toggle {
-  right: calc(var(--cs-tools-right, 12px) + 116px);
-  width: 32px;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-}
-.cs-viewport-settings-strip {
-  right: calc(var(--cs-tools-right, 12px) + 154px);
-  display: flex;
-  padding: 2px;
-  gap: 2px;
-  max-width: calc(
-    100% - var(--cs-camera-label-left, 12px) - var(--cs-tools-right, 12px) -
-      155px
-  );
-}
-.cs-viewport-panel {
-  right: var(--cs-tools-right, 12px);
-  top: 104px;
+  top: calc(100% + var(--cs-tool-row-gap));
+  right: 0;
+  pointer-events: auto;
   accent-color: var(--cs-theme-accent, #a8dcc8);
-  width: min(244px, calc(100% - var(--cs-tools-right, 12px) - 12px));
-  max-height: calc(100% - 130px - var(--cs-tools-bottom, 12px));
+  width: min(244px, 100%);
+  max-height: calc(
+    var(--cs-viewport-height, 100dvh) - var(--cs-toolbar-bottom, 56px) -
+      var(--cs-tools-bottom, 12px)
+  );
   overflow: auto;
   padding: 10px 12px;
 }
@@ -398,8 +426,7 @@
 }
 .cs-viewport-panel [data-slot='select-trigger'],
 .cs-viewport-panel input[type='number'],
-.cs-viewport-panel button,
-.cs-viewport-settings-strip :is(button) {
+.cs-viewport-panel button {
   color: inherit;
   font: inherit;
   background: var(--cs-theme-hover-background, #25292a);
@@ -414,32 +441,27 @@
   box-sizing: border-box;
   min-height: 27px;
 }
-.cs-viewport-panel button,
-.cs-viewport-settings-strip :is(button) {
+.cs-viewport-panel button {
   cursor: pointer;
 }
-.cs-viewport-settings-strip :is(button) {
-  max-width: 112px;
+.cs-editor
+  .cs-toolbar-stack
+  .cs-viewport-settings-strip
+  [data-slot='select-trigger'] {
+  height: var(--theatre-studio-tool-size);
   padding: 0 5px;
-  font-size: 12px;
+  max-width: 108px;
   color: var(--cs-theme-secondary-text, #c1c5c7);
-  background: var(--cs-theme-surface, #181a1d);
-  border-color: transparent;
+  font: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
 }
-.cs-viewport-settings-strip button[aria-pressed] {
-  display: grid;
-  place-items: center;
-  min-width: 28px;
-}
-.cs-viewport-panel-toggle:hover,
-.cs-viewport-settings-strip :is(button):hover {
+.cs-editor
+  .cs-toolbar-stack
+  .cs-viewport-settings-strip
+  [data-slot='select-trigger']:is(:hover, [data-popup-open]) {
   background: var(--cs-theme-hover-background, #25292a);
-}
-.cs-viewport-panel-toggle[aria-expanded='true'],
-.cs-viewport-settings-strip button[aria-pressed='true'] {
-  background: var(--cs-theme-selected-background, #202c27);
-  color: var(--cs-theme-accent, #a8dcc8);
-  border-color: var(--cs-theme-selected-border, #3b5148);
 }
 .cs-viewport-panel small {
   display: block;
@@ -447,28 +469,6 @@
   font-size: 12px;
   margin-top: 8px;
 }
-.cs-viewport-status {
-  left: var(--cs-camera-label-left, 12px);
-  bottom: var(--cs-tools-bottom, 12px);
-  max-width: calc(
-    100% - var(--cs-camera-label-left, 12px) - var(--cs-tools-right, 12px)
-  );
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 4px 8px;
-  font-size: 11px;
-  pointer-events: none;
-}
-@media (max-width: 1010px) {
-  .cs-viewport-settings-strip {
-    display: none;
-  }
-  .cs-viewport-panel-toggle {
-    right: var(--cs-tools-right, 12px);
-  }
-}
-
 :is(
     .cs-operator-shelf,
     .cs-viewport-panel,
@@ -481,40 +481,7 @@
   outline-offset: 1px;
 }
 
-.cs-model-preview {
-  position: fixed;
-  margin: 0;
-  right: auto;
-  bottom: auto;
-  color-scheme: var(--cs-color-scheme, dark);
-  accent-color: var(--cs-theme-accent, #a8dcc8);
-  background: var(--cs-theme-surface, #181a1d);
-  color: var(--cs-theme-text, #e6e8eb);
-  border: 1px solid var(--cs-theme-border, #303334);
-  border-radius: var(--cs-theme-radius, 10px);
-  box-shadow: 0 6px 24px #0004;
-  font: 12px/1.4
-    var(--cs-theme-font-family, var(--theatre-font-family, sans-serif));
-  padding: 12px;
-  min-width: 220px;
-  max-width: calc(100vw - 32px);
-  max-height: calc(100vh - 64px);
-  box-sizing: border-box;
-  overflow: auto;
-}
-.cs-model-preview[data-model-dialog] {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.cs-model-preview > label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.cs-model-preview > .cs-ui-input,
-.cs-model-preview > label .cs-ui-input,
+.cs-model-preview input.cs-ui-input,
 .cs-operator-adjust input[type='number'] {
   color-scheme: var(--cs-color-scheme, dark);
   background: var(--cs-theme-input-background, #2d3032);
@@ -529,7 +496,8 @@
   align-items: center;
   grid-template-columns: 40% minmax(0, 1fr);
 }
-.cs-operator-adjust:not(.cs-gesture) > button {
+.cs-operator-adjust:not(.cs-gesture) > button,
+.cs-last-operation > div > button.cs-ui-button {
   margin: 4px 8px 8px;
   width: calc(100% - 16px);
 }

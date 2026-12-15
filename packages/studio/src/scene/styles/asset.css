@@ -115,24 +115,68 @@
 }
 
 .cs-asset-animation-filters {
-  @apply grid;
-  gap: 6px;
-  padding: 8px 12px;
-  border-bottom: 1px solid
-    var(--cs-theme-border, var(--theatre-panel-border, #1f1f1f));
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px;
+  border-bottom: 1px solid var(--cs-theme-border, #303334);
 
-  .cs-ui-input,
-  .cs-ui-select-trigger {
-    @apply min-w-0 w-full;
-    min-height: 34px;
-    padding: 5px 9px;
+  &[data-has-packs='false'] {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .cs-ui-input::placeholder {
-    color: var(
-      --cs-theme-secondary-text,
-      var(--theatre-text-secondary, #cccccc)
-    );
+  .cs-ui-select-trigger {
+    min-height: 36px;
+    padding-inline: 10px;
+    border-radius: 6px;
+    &:hover {
+      border-color: var(--cs-theme-secondary-text, #9ca7a3);
+    }
+  }
+
+  .cs-animation-filter-active {
+    border-color: var(--cs-theme-selected-border, #3b5148);
+    background: var(--cs-theme-selected-background, #202c27);
+    color: var(--cs-theme-accent, #a8dcc8);
+  }
+}
+
+.cs-asset-animation-filters .cs-animation-search {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 36px;
+  box-sizing: border-box;
+  gap: 8px;
+  padding-inline: 10px;
+  color: var(--cs-theme-secondary-text, #b7bfbc);
+  border-radius: 6px;
+  border: 1px solid var(--cs-theme-border, #303334);
+  background: var(--cs-theme-recessed-surface, #141718);
+  &:focus-within {
+    border-color: var(--cs-theme-accent, #a8dcc8);
+    box-shadow: 0 0 0 2px var(--cs-theme-selected-background, #202c27);
+  }
+  svg,
+  output {
+    flex: none;
+  }
+  output {
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+  input.cs-ui-input {
+    min-width: 0;
+    flex: 1;
+    padding: 0;
+    min-height: 32px;
+    outline: none;
+    background: transparent;
+    border: 0;
+    &::placeholder {
+      color: var(--cs-theme-secondary-text, #b7bfbc);
+    }
   }
 }
 
@@ -264,34 +308,129 @@
   @apply overflow-hidden text-ellipsis whitespace-nowrap;
 }
 
-.cs-asset-tag.cs-asset-motion {
-  top: auto;
-  bottom: 23px;
-  max-width: calc(100% - 52px);
-  color: var(--cs-theme-accent, #a8dcc8);
-  cursor: help;
-  &:focus-visible {
-    outline: 1px solid currentColor;
+.cs-asset-grid.cs-animation-grid {
+  grid-auto-rows: max-content;
+  grid-template-columns: minmax(0, 1fr);
+  overscroll-behavior: contain;
+  .cs-asset-pack-heading {
+    margin-top: 4px;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  .cs-asset-pack-toggle {
+    background: none;
+    border: 0;
+    padding: 3px 0;
+    &:hover {
+      color: var(--cs-theme-text, #fff);
+    }
+  }
+  [role='status'] {
+    padding-block: 28px;
+    text-align: center;
+    font-weight: 400;
   }
 }
-.cs-asset-motion-retry {
-  position: absolute;
-  left: 4px;
-  top: 5px;
-  font-size: 10px;
-  max-width: 40%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
 
-.cs-asset-animation-duration {
-  position: absolute;
-  bottom: 24px;
-  left: 6px;
-  font-size: 10px;
-  color: var(--cs-theme-muted-text, var(--theatre-text-muted, #888888));
+.cs-asset-card.cs-animation-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px 8px;
+  box-sizing: border-box;
+  padding: 12px;
+  height: auto;
+  min-width: 0;
+  border-radius: 7px;
+  font-size: 12px;
+  background: var(--cs-theme-raised-surface, #222526);
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
+
+  &:hover:not([data-disabled='true']),
+  &:focus-within {
+    background: var(--cs-theme-hover-background, #292e2d);
+    border-color: var(--cs-theme-selected-border, #48685b);
+  }
+
+  .cs-animation-name {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    svg {
+      flex: none;
+      color: var(--cs-theme-accent, #a8dcc8);
+    }
+  }
+
+  .cs-animation-name span,
+  .cs-asset-animation-rig,
+  .cs-asset-motion,
+  .cs-asset-motion-retry {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+
+  .cs-asset-animation-duration,
+  .cs-asset-animation-rig {
+    color: var(--cs-theme-secondary-text, #b7bfbc);
+    font-size: 11px;
+  }
+
+  .cs-asset-animation-duration {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cs-asset-animation-rig,
+  .cs-asset-motion-retry {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: start;
+    max-width: 100%;
+    border: 0;
+    padding: 0;
+    background: none;
+  }
+
+  .cs-asset-motion-retry {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    justify-self: end;
+  }
+
+  button.cs-asset-animation-rig,
+  .cs-asset-motion-retry {
+    position: relative;
+    cursor: pointer;
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  .cs-asset-motion {
+    position: relative;
+    grid-column: 3;
+    grid-row: 2;
+    max-width: 8em;
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 11px;
+    background: var(--cs-theme-selected-background, #202c27);
+    color: var(--cs-theme-accent, #a8dcc8);
+    cursor: help;
+    &:focus-visible {
+      outline: 1px solid currentColor;
+    }
+  }
 }
 
 :is(.cs-asset-panel, .cs-strip-asset-dialog) .cs-asset-animation-pick {
@@ -311,12 +450,6 @@
   &:disabled {
     pointer-events: none;
   }
-}
-
-.cs-asset-animation-rig {
-  border: 0;
-  cursor: pointer;
-  font-family: inherit;
 }
 
 .cs-asset-overlay {

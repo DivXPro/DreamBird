@@ -1,12 +1,18 @@
+import {unpackTransform, needsBake} from './transformConversion'
+import {PlaybackCurveEditor} from './PlaybackCurveEditor'
 import {RootMotionProperties} from './RootMotionProperties'
 import {useT} from '@dreamerbird/studio/i18n'
-import React, {useCallback, useRef, useState} from 'react'
+import React, {useState} from 'react'
+import {X} from '@phosphor-icons/react'
+import {Button} from '../ui/controls'
+import {Select, SelectItem} from '../ui/select'
+import {ClipNumber} from './ClipNumber'
+import {useProjectReadOnly, useProjectUserEditing} from '../projectUserEditing'
 import {
-  useCancelUserEdit,
-  useProjectReadOnly,
-  useProjectUserEditing,
-} from '../projectUserEditing'
-import {AnimationStripOverlapError, stripEndMs} from './model'
+  inlineObjectActionId,
+  AnimationStripOverlapError,
+  stripEndMs,
+} from './model'
 import type {AnimationStrip} from './model'
 import {commitAnimationStripTiming, moveAnimationStripToTrack} from './storage'
 import type {AnimationTracksObject} from './storage'
@@ -22,8 +28,6 @@ const actionFields = [
   ['repeat', 'pg.strips.repeat'],
 ] as const
 
-const fields = [...clipFields, ...actionFields] as const
-
 export function animationStripErrorMessage(
   t: ReturnType<typeof useT>,
   error: unknown,
@@ -32,18 +36,6 @@ export function animationStripErrorMessage(
     return t('pg.strips.overlap')
   }
   return t('pg.strips.rangeError')
-}
-
-function seconds(ms: number) {
-  return Number.isFinite(ms) ? Number((ms / 1000).toFixed(9)).toString() : ''
-}
-
-function compactSeconds(value: string) {
-  return value ? String(Number(Number(value).toFixed(3))) : ''
-}
-
-function milliseconds(value: string) {
-  return value.trim() === '' ? NaN : Number(value) * 1000
 }
 
 export function AnimationStripProperties({
@@ -74,247 +66,185 @@ export function AnimationStripProperties({
   const t = useT()
   const editing = useProjectUserEditing(object.address?.projectId)
   const readOnly = useProjectReadOnly(editing)
-  const original = {
-    start: seconds(strip.startMs),
-    end: seconds(stripEndMs(strip)),
-    sourceIn: seconds(strip.sourceInMs),
-    sourceOut: seconds(strip.sourceOutMs),
-    repeat: String(strip.repeat ?? 1),
-  }
-  const [draft, setDraft] = useState(original)
   const [error, setError] = useState('')
-  const originalRef = useRef(original)
-  originalRef.current = original
-  const draftGuard = useRef<(() => boolean) | null>(null)
-  const discardDraft = useCallback(() => {
-    draftGuard.current = null
-    setDraft(originalRef.current)
-    setError('')
-  }, [])
-  useCancelUserEdit(editing, discardDraft)
-  const updateDraft: typeof setDraft = (update) => {
-    if (editing.readOnly) return
-    draftGuard.current ??= editing.guard()
-    setDraft(update)
+  const repeat = strip.repeat ?? 1
+  const values = {
+    start: strip.startMs / 1000,
+    end: stripEndMs(strip) / 1000,
+    sourceIn: strip.sourceInMs / 1000,
+    sourceOut: strip.sourceOutMs / 1000,
+    repeat,
   }
-  const startMs =
-    draft.start === original.start ? strip.startMs : milliseconds(draft.start)
-  const sourceInMs =
-    draft.sourceIn === original.sourceIn
-      ? strip.sourceInMs
-      : milliseconds(draft.sourceIn)
-  const sourceOutMs =
-    draft.sourceOut === original.sourceOut
-      ? strip.sourceOutMs
-      : milliseconds(draft.sourceOut)
-  const repeat = Number(draft.repeat)
-  const duration = compactSeconds(seconds((sourceOutMs - sourceInMs) * repeat))
-  const dirty = fields.some(([key]) => draft[key] !== original[key])
+  const field = ([key, label]: (
+    | typeof clipFields
+    | typeof actionFields
+  )[number]) => (
+    <ClipNumber
+      key={key}
+      projectId={object.address.projectId}
+      name={key}
+      value={values[key]}
+      label={t(label)}
+      disabled={readOnly}
+      integer={key === 'repeat'}
+      min={key === 'repeat' ? 1 : 0}
+      onError={(cause) =>
+        setError(cause ? animationStripErrorMessage(t, cause) : '')
+      }
+      onPreview={(next, preview) => {
+        const ms = next * 1000
+        const count = key === 'repeat' ? next : repeat
+        commitAnimationStripTiming(
+          object,
+          strip,
+          {
+            startMs: key === 'start' ? ms : strip.startMs,
+            sourceInMs: key === 'sourceIn' ? ms : strip.sourceInMs,
+            sourceOutMs:
+              key === 'end'
+                ? strip.sourceInMs + (ms - strip.startMs) / repeat
+                : key === 'sourceOut'
+                  ? ms
+                  : strip.sourceOutMs,
+            repeat: count === 1 ? undefined : count,
+          },
+          assetDurationMs,
+          preview,
+        )
+      }}
+    />
+  )
 
   return (
     <form
       data-studio-strip-properties=""
       aria-label={t('pg.strips.properties')}
+      onSubmit={(event) => event.preventDefault()}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') {
+        if (event.key === 'Escape' && !event.defaultPrevented) {
           event.stopPropagation()
-          if (dirty) discardDraft()
-          else onClose()
-        }
-      }}
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault()
-        if (!draftGuard.current?.()) return
-        try {
-          commitAnimationStripTiming(
-            object,
-            strip,
-            {
-              startMs,
-              sourceInMs,
-              sourceOutMs,
-              repeat: repeat === 1 ? undefined : repeat,
-            },
-            assetDurationMs,
-          )
-          setError('')
-        } catch (error) {
-          setError(animationStripErrorMessage(t, error))
+          onClose()
         }
       }}
     >
       <header>
-        <div className="title">
-          <strong title={name}>{name}</strong>
-        </div>
-        <button
+        <strong title={name}>{name}</strong>
+        <output>
+          {t('pg.strips.duration', {
+            seconds: Number((values.end - values.start).toFixed(3)),
+          })}
+        </output>
+        <Button
           className="close"
-          type="button"
           onClick={onClose}
           aria-label={t('pg.strips.closeProperties')}
         >
-          ×
-        </button>
+          <X size={14} />
+        </Button>
       </header>
+      {error && <div role="alert">{error}</div>}
       <details open>
-        <summary>{t('pg.strips.clipSection')}</summary>
+        <summary>{t('pg.strips.time')}</summary>
+        <fieldset
+          className="cs-clip-pair"
+          disabled={readOnly}
+          aria-label={t('pg.strips.time')}
+        >
+          {clipFields.map(field)}
+        </fieldset>
+        <fieldset
+          className="cs-clip-pair"
+          disabled={readOnly}
+          aria-label={t('pg.strips.actionSection')}
+        >
+          {actionFields.map(field)}
+        </fieldset>
+      </details>
+      <PlaybackCurveEditor
+        projectId={object.address.projectId}
+        value={strip.playbackCurve}
+        disabled={readOnly}
+        synchronized={
+          strip.rootMotion?.mode !== 'original' &&
+          (strip.rootMotion?.synchronization ?? 'manual') !== 'manual'
+        }
+        onChange={(playbackCurve, preview) => {
+          if (editing.readOnly) return
+          const {startMs, sourceInMs, sourceOutMs} = strip
+          commitAnimationStripTiming(
+            object,
+            strip,
+            {startMs, sourceInMs, sourceOutMs, playbackCurve},
+            assetDurationMs,
+            preview,
+          )
+        }}
+      />
+      <div className="cs-clip-meta">
         {trackName && tracks.length < 2 && (
-          <div className="track">
-            <span>{t('pg.strips.moveToTrack')}</span>
-            <span title={trackName}>{trackName}</span>
-          </div>
+          <span title={trackName}>{trackName}</span>
         )}
         {trackId && tracks.length > 1 && (
-          <label className="track-select">
-            {t('pg.strips.moveToTrack')}
-            <select
-              name="track"
-              value={trackId}
-              disabled={readOnly || dirty}
-              onChange={(event) => {
+          <Select
+            name="track"
+            aria-label={t('pg.strips.moveToTrack')}
+            value={trackId}
+            disabled={readOnly}
+            onValueChange={(id) => {
+              if (editing.readOnly || id === trackId) return
+              try {
+                moveAnimationStripToTrack(object, strip, id, assetDurationMs)
+                setError('')
+              } catch (cause) {
+                setError(animationStripErrorMessage(t, cause))
+              }
+            }}
+          >
+            {tracks.map((track) => (
+              <SelectItem key={track.id} value={track.id}>
+                {track.name}
+              </SelectItem>
+            ))}
+          </Select>
+        )}
+        {strip.assetId === inlineObjectActionId &&
+          (strip.transformKeys || strip.actionId) && (
+            <Button
+              type="button"
+              disabled={readOnly}
+              onClick={() => {
                 if (editing.readOnly) return
-                try {
-                  moveAnimationStripToTrack(
-                    object,
-                    strip,
-                    event.currentTarget.value,
-                    assetDurationMs,
-                  )
-                  setError('')
-                } catch (error) {
-                  setError(animationStripErrorMessage(t, error))
-                }
+                if (unpackTransform(object, strip)) onClose()
+                else setError(t('pg.strips.restoreConflict'))
               }}
             >
-              {tracks.map((track) => (
-                <option key={track.id} value={track.id}>
-                  {track.name}
-                </option>
-              ))}
-            </select>
-          </label>
+              {t(needsBake(strip) ? 'pg.strips.bakeKeys' : 'pg.strips.toKeys')}
+            </Button>
+          )}
+        {!strip.transformKeys && onEditAction && (
+          <Button
+            disabled={readOnly}
+            onClick={() => {
+              if (!editing.readOnly) onEditAction(strip)
+            }}
+          >
+            {t('pg.strips.editAction')}
+          </Button>
         )}
         {hint && (
           <div className="hint" role="status">
             {hint}
           </div>
         )}
-      </details>
-      <details open>
-        <summary>{t('pg.strips.time')}</summary>
-        <fieldset disabled={readOnly} aria-label={t('pg.strips.time')}>
-          {clipFields.map(([field, label]) => (
-            <Field
-              key={field}
-              field={field}
-              label={t(label)}
-              draft={draft}
-              setDraft={updateDraft}
-              setError={setError}
-            />
-          ))}
-        </fieldset>
-      </details>
-      <details open>
-        <summary>{t('pg.strips.actionSection')}</summary>
-        <fieldset disabled={readOnly} aria-label={t('pg.strips.actionSection')}>
-          {actionFields.map(([field, label]) => (
-            <Field
-              key={field}
-              field={field}
-              label={t(label)}
-              draft={draft}
-              setDraft={updateDraft}
-              setError={setError}
-            />
-          ))}
-        </fieldset>
-      </details>
+      </div>
       {skeletal && (
         <RootMotionProperties
           object={object}
           strip={strip}
-          readOnly={readOnly || dirty}
+          readOnly={readOnly}
           canEdit={() => editing.guard()()}
         />
       )}
-      {error && <div role="alert">{error}</div>}
-      <footer>
-        <output>{t('pg.strips.duration', {seconds: duration || '—'})}</output>
-        {onEditAction && (
-          <button
-            type="button"
-            disabled={readOnly || dirty}
-            onClick={() => {
-              if (!editing.readOnly) onEditAction(strip)
-            }}
-          >
-            {t('pg.strips.editAction')}
-          </button>
-        )}
-        <button type="submit" disabled={readOnly || !dirty}>
-          {t('pg.strips.apply')}
-        </button>
-      </footer>
     </form>
-  )
-}
-
-function Field({
-  field,
-  label,
-  draft,
-  setDraft,
-  setError,
-}: {
-  field: (typeof fields)[number][0]
-  label: string
-  draft: Record<(typeof fields)[number][0], string>
-  setDraft: React.Dispatch<
-    React.SetStateAction<Record<(typeof fields)[number][0], string>>
-  >
-  setError: React.Dispatch<React.SetStateAction<string>>
-}) {
-  const [focused, setFocused] = useState(false)
-  return (
-    <label>
-      {label}
-      <input
-        type="number"
-        step={field === 'repeat' ? '1' : 'any'}
-        min={field === 'repeat' ? '1' : '0'}
-        name={field}
-        value={
-          focused || field === 'repeat'
-            ? draft[field]
-            : compactSeconds(draft[field])
-        }
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        onChange={(event) => {
-          const value = event.currentTarget.value
-          setError('')
-          setDraft((current) => {
-            const next = {...current, [field]: value}
-            const nextRepeat = Number(next.repeat)
-            if (field === 'end') {
-              next.sourceOut = seconds(
-                (milliseconds(next.end) - milliseconds(next.start)) /
-                  nextRepeat +
-                  milliseconds(next.sourceIn),
-              )
-            } else {
-              next.end = seconds(
-                milliseconds(next.start) +
-                  (milliseconds(next.sourceOut) - milliseconds(next.sourceIn)) *
-                    nextRepeat,
-              )
-            }
-            return next
-          })
-        }}
-      />
-    </label>
   )
 }

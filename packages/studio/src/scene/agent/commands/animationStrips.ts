@@ -1,3 +1,4 @@
+import {isPlaybackCurve} from '../../animationStrips/playbackCurve'
 import {val} from '@dreamerbird/core'
 import {
   AnimationStripOverlapError,
@@ -81,6 +82,7 @@ export type AnimationStripsApi = {
       startMs: number
       sourceInMs?: number
       repeat?: number
+      playbackCurve?: AnimationStrip['playbackCurve']
       expectedRevision?: number
     } & (
       | {
@@ -140,6 +142,14 @@ const channelSchema = {
   items: {type: 'string', enum: channels},
 }
 const timingProperties = {
+  playbackCurve: {
+    type: 'array',
+    minItems: 4,
+    maxItems: 4,
+    items: {type: 'number', minimum: 0, maximum: 1},
+    description:
+      '每轮播放的三次贝塞尔控制点 [x1,y1,x2,y2]。省略时保留原曲线，[0,0,1,1] 恢复线性播放。',
+  },
   startMs: {type: 'number', description: '场景时间，毫秒'},
   sourceInMs: {type: 'number', description: '素材入点，毫秒'},
   sourceOutMs: {type: 'number', description: '素材出点，毫秒'},
@@ -208,7 +218,22 @@ function readTiming(
   ) {
     throw new AgentApiError('INVALID_ARGUMENT', '动画条时间范围或重复次数无效')
   }
-  return {startMs, sourceInMs, sourceOutMs, repeat}
+  const timing: AnimationStripTiming = {
+    startMs,
+    sourceInMs,
+    sourceOutMs,
+    repeat,
+  }
+  if (args.playbackCurve !== undefined) {
+    if (!isPlaybackCurve(args.playbackCurve))
+      throw new AgentApiError(
+        'INVALID_ARGUMENT',
+        '播放曲线需要四个 0 到 1 之间的控制点坐标',
+      )
+    const [x1, y1, x2, y2] = args.playbackCurve
+    timing.playbackCurve = x1 === y1 && x2 === y2 ? undefined : [x1, y1, x2, y2]
+  }
+  return timing
 }
 
 function findTrack(object: AnimationTracksObject, trackId: string) {

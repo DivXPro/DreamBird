@@ -1,5 +1,13 @@
-import {ModelDialog} from '../ui/dialog'
-import {Button, Input} from '../ui/controls'
+import {ArrowsOutCardinal} from '@phosphor-icons/react'
+import {
+  ModelToolbar,
+  ToolHint,
+  ToolApply,
+  ToolCancel,
+  ToolIcon,
+} from './ModelToolbar'
+import {ModelPanel} from './ModelPanel'
+import {Input} from '../ui/controls'
 import type {FaceSelection} from './selection'
 import type {operands} from './topology'
 import React, {
@@ -285,7 +293,8 @@ export function DirectEdit({
   const top =
     current && project(current.centerX, current.bottom + current.height)
   return (
-    <ModelDialog
+    <ModelPanel
+      dock="viewport"
       className="cs-sketch cs-direct"
       data-viewport
       aria-label={label}
@@ -377,9 +386,9 @@ export function DirectEdit({
           )}
         </g>
       </svg>
-      <div ref={toolbar} className="cs-sketch-head">
-        <header>
-          <strong>{label}</strong>
+      <ModelToolbar ref={toolbar} label={label}>
+        <ToolIcon icon={ArrowsOutCardinal} label={label} />
+        <ToolHint>
           <span>
             {modifier
               ? t('pg.modeling.modifierHint')
@@ -387,17 +396,7 @@ export function DirectEdit({
                 ? t('pg.modeling.pushHint')
                 : t('pg.modeling.dragHint')}
           </span>
-          <Button
-            className="cs-ui-button"
-            disabled={busy}
-            onClick={() => {
-              cancel()
-              close()
-            }}
-          >
-            {t('pg.modeling.cancel')}
-          </Button>
-        </header>
+        </ToolHint>
         <div className="cs-sketch-tools">
           {modifier && model && active ? (
             <PatternControls
@@ -426,14 +425,7 @@ export function DirectEdit({
                 onChange={(e) => setDistance(e.target.value)}
               />
               m
-              <Button
-                className="cs-ui-button"
-                data-primary
-                disabled={busy}
-                onClick={apply}
-              >
-                {t('pg.modeling.apply')}
-              </Button>
+              <ToolApply disabled={busy} onClick={apply} />
             </>
           ) : (
             current && (
@@ -446,6 +438,13 @@ export function DirectEdit({
               </span>
             )
           )}
+          <ToolCancel
+            disabled={busy}
+            onClick={() => {
+              cancel()
+              close()
+            }}
+          />
           {(error || state.invalid) && (
             <div role="alert">
               {state.failedStep &&
@@ -461,7 +460,7 @@ export function DirectEdit({
             </div>
           )}
         </div>
-      </div>
-    </ModelDialog>
+      </ModelToolbar>
+    </ModelPanel>
   )
 }

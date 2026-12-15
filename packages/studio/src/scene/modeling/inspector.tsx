@@ -62,7 +62,7 @@ function DimensionKeyframe({
   const internal = privateAPI(object)
   const pointer = object.props.modelingParams[name]
   const sequence = internal.sheet.getSequence()
-  const {onKey, interpolated} = usePrism(() => {
+  const {onKey, interpolated, animated} = usePrism(() => {
     const position = val(sequence.positionPrism)
     const keys = sequence.publicApi.getKeyframes(pointer)
     const current = findPropertyKeyframeAtPosition(
@@ -74,6 +74,7 @@ function DimensionKeyframe({
     const next = keys.find((key) => key.position > position)
     return {
       onKey: !!current,
+      animated: keys.length > 0,
       interpolated: !current && !!next && !!previous?.connectedRight,
     }
   }, [sequence, pointer])
@@ -83,7 +84,10 @@ function DimensionKeyframe({
     ' ' +
     label
   return (
-    <span className="cs-dimension-key">
+    <span
+      className="cs-dimension-key"
+      data-animation-state={onKey ? 'keyed' : animated ? 'animated' : 'static'}
+    >
       {interpolated && (
         <span
           title={t('pg.modeling.interpolated')}
@@ -332,6 +336,7 @@ export function SolidInspector({
         )}
       {tool && !locked && (
         <ModelTool
+          key={tool.group}
           request={tool}
           viewport={viewport}
           controller={controller}
@@ -546,6 +551,7 @@ export function SolidInspector({
         </>
       )}
       <Modifiers
+        create={setTool}
         controller={controller}
         inspect={inspection.inspect}
         activeId={

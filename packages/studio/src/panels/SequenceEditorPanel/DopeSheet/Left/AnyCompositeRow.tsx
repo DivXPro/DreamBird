@@ -6,7 +6,8 @@ import type {
 } from '@dreamerbird/studio/panels/SequenceEditorPanel/layout/tree'
 import type {VoidFn} from '@dreamerbird/core/types/public'
 import {useT} from '@dreamerbird/studio/i18n'
-import React, {useCallback, useRef} from 'react'
+import React from 'react'
+import useRefAndState from '@dreamerbird/studio/utils/useRefAndState'
 import {HiOutlineChevronRight} from 'react-icons/hi'
 import styled, {css} from 'styled-components'
 import {usePropHighlightMouseEnter} from './usePropHighlightMouseEnter'
@@ -146,16 +147,6 @@ const LeftRowHead_Label = styled.span`
   }
 `
 
-const LeftRowHead_Actions = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex: 0 0 auto;
-  gap: 2px;
-  height: 100%;
-  margin-left: auto;
-`
-
 const LeftRowHead_Icon = styled.button<{$isCollapsed: boolean}>`
   display: flex;
   align-items: center;
@@ -204,13 +195,12 @@ const AnyCompositeRow: React.FC<{
     | SequenceEditorTree_PropWithChildren
     | SequenceEditorTree_SheetObject
   label: React.ReactNode
-  headerRef?: {current: HTMLDivElement | null}
   toggleSelect?: VoidFn
   toggleCollapsed: VoidFn
   isSelected?: boolean
   isSelectable?: boolean
   isCollapsed: boolean
-  headerActions?: React.ReactNode
+  wrapHeader?: (header: React.ReactElement) => React.ReactElement
   children?: React.ReactNode
 }> = ({
   leaf,
@@ -221,62 +211,53 @@ const AnyCompositeRow: React.FC<{
   toggleSelect,
   toggleCollapsed,
   isCollapsed,
-  headerActions,
-  headerRef,
+  wrapHeader,
 }) => {
   const t = useT()
   const hasChildren = Array.isArray(children) && children.length > 0
 
-  const rowHeaderRef = useRef<HTMLDivElement | null>(null)
-
-  usePropHighlightMouseEnter(rowHeaderRef.current, leaf)
-
-  const setHeaderNode = useCallback(
-    (node: HTMLDivElement | null) => {
-      rowHeaderRef.current = node
-      if (headerRef) headerRef.current = node
-    },
-    [headerRef],
+  const [setHeaderNode, headerNode] = useRefAndState<HTMLDivElement | null>(
+    null,
   )
+  usePropHighlightMouseEnter(headerNode, leaf)
 
-  return leaf.shouldRender ? (
-    <LeftRowContainer $depth={leaf.depth}>
-      <LeftRowHeader
-        ref={setHeaderNode}
-        style={{
-          height: leaf.nodeHeight + 'px',
-        }}
-        $isSelectable={isSelectable === true}
-        $isSelected={isSelected === true}
-        onClick={toggleSelect}
-        $isEven={leaf.n % 2 === 0}
-      >
-        <LeftRowHead_Icon
-          type="button"
-          aria-label={t(
-            isCollapsed ? 'workspace.track.expand' : 'workspace.track.collapse',
-          )}
-          aria-expanded={!isCollapsed}
-          $isCollapsed={isCollapsed}
-          onClick={(event) => {
-            event.stopPropagation()
-            toggleCollapsed()
-          }}
-        >
-          <HiOutlineChevronRight />
-        </LeftRowHead_Icon>
-        <LeftRowHead_Label
-          title={typeof label === 'string' ? label : undefined}
-        >
-          {label}
-        </LeftRowHead_Label>
-        {headerActions && (
-          <LeftRowHead_Actions>{headerActions}</LeftRowHead_Actions>
+  if (!leaf.shouldRender) return null
+  const header = (
+    <LeftRowHeader
+      ref={setHeaderNode}
+      style={{
+        height: leaf.nodeHeight + 'px',
+      }}
+      $isSelectable={isSelectable === true}
+      $isSelected={isSelected === true}
+      onClick={toggleSelect}
+      $isEven={leaf.n % 2 === 0}
+    >
+      <LeftRowHead_Icon
+        type="button"
+        aria-label={t(
+          isCollapsed ? 'workspace.track.expand' : 'workspace.track.collapse',
         )}
-      </LeftRowHeader>
+        aria-expanded={!isCollapsed}
+        $isCollapsed={isCollapsed}
+        onClick={(event) => {
+          event.stopPropagation()
+          toggleCollapsed()
+        }}
+      >
+        <HiOutlineChevronRight />
+      </LeftRowHead_Icon>
+      <LeftRowHead_Label title={typeof label === 'string' ? label : undefined}>
+        {label}
+      </LeftRowHead_Label>
+    </LeftRowHeader>
+  )
+  return (
+    <LeftRowContainer $depth={leaf.depth}>
+      {wrapHeader ? wrapHeader(header) : header}
       {hasChildren && <LeftRowChildren>{children}</LeftRowChildren>}
     </LeftRowContainer>
-  ) : null
+  )
 }
 
 export default AnyCompositeRow

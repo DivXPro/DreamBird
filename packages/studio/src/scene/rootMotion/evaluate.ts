@@ -56,7 +56,11 @@ export function motionAt(
   )
   if (!elapsed || duration <= 0) return identity()
   let cycles = Math.floor((elapsed + 1e-6) / duration)
-  const remainder = Math.max(0, elapsed - cycles * duration)
+  // Count complete strides in scene time, then sample the same eased phase as the pose.
+  const remainder = elapsed - cycles * duration
+  const sourceMs = strip.playbackCurve
+    ? sourceTimeAt(strip, timeMs)
+    : strip.sourceInMs + remainder
   const settings = strip.rootMotion
   function at(time: number) {
     const sample = analysis.sample(time)
@@ -69,7 +73,7 @@ export function motionAt(
       yaw: settings?.rotation === 'preserve' ? 0 : sample.yaw,
     }
   }
-  if (!cycles) return at(strip.sourceInMs + remainder)
+  if (!cycles) return at(sourceMs)
   let result = identity()
   let stride = at(strip.sourceOutMs)
   while (cycles > 0) {
@@ -77,9 +81,7 @@ export function motionAt(
     cycles = Math.floor(cycles / 2)
     if (cycles) stride = compose(stride, stride)
   }
-  return remainder > 0
-    ? compose(result, at(strip.sourceInMs + remainder))
-    : result
+  return remainder > 1e-6 ? compose(result, at(sourceMs)) : result
 }
 
 type Interval = {start: number; end: number; layers: AnimationStrip[]}

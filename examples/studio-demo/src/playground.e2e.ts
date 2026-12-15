@@ -152,6 +152,15 @@ test('Playground keeps a continuous modeling session editable after reload', asy
   await answerReplace(page, true)
   await expectScene(menu).toBeHidden()
   await expectScene(page.locator('.cs-first-screen')).toHaveCount(0)
+  // Include the host's project and exit actions in the compact row budget.
+  await page.setViewportSize({width: 390, height: 800})
+  const row = page.locator('.cs-toolbar-bar')
+  await expect(row.getByTestId('playground-project')).toBeInViewport()
+  await expect(row.locator('.cs-viewport-panel-toggle')).toBeInViewport()
+  await expect
+    .poll(() => row.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    .toBe(true)
+  await page.setViewportSize({width: 1440, height: 900})
   await page.locator('[data-tool-menu=add]').click()
   await page.locator('[data-command="add.box"]').click()
   await expectScene(page.locator('input[name=width]')).toHaveValue('1 m')
@@ -167,7 +176,7 @@ test('Playground keeps a continuous modeling session editable after reload', asy
     ['i', '0.06'],
   ]) {
     await page.keyboard.press(key)
-    const dialog = page.locator('[data-model-dialog][data-gesture]')
+    const dialog = page.locator('[data-model-panel][data-gesture]')
     await expect(dialog).toBeVisible()
     await page.keyboard.type(digits)
     await expectScene(dialog).toHaveAttribute('data-status', 'ready')

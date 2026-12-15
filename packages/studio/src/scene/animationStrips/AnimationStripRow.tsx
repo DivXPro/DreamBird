@@ -1,32 +1,31 @@
+import {
+  canPackTransform,
+  packTransform,
+  unpackTransform,
+  needsBake,
+} from './transformConversion'
+import {playbackCurvePath} from './playbackCurve'
 import {Button} from '../ui/controls'
 import type {DiagnosticCode} from '../rootMotion/inspection'
 import {Warning} from '@phosphor-icons/react'
-import {useVal} from '@dreamerbird/react'
+import {useVal, usePrism} from '@dreamerbird/react'
 import {val} from '@dreamerbird/dataverse'
 import type {Pointer} from '@dreamerbird/dataverse'
-import {useT} from '@dreamerbird/studio/i18n'
+import {useT, translate} from '@dreamerbird/studio/i18n'
 import {
   type SequenceEditorPanelLayout,
-  PortalContext,
+  TrackMenu,
   revealAdditionalSequenceRows,
   SequenceRowIconButton,
   useContextMenu,
   useDrag,
   useRefAndState,
 } from '../../runtime'
-import React, {
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-} from 'react'
-import {createPortal} from 'react-dom'
+import React, {useCallback, useEffect, useRef, useState} from 'react'
 import {animationAssetLabel} from '../assetLibrary/AnimationAssetBrowser'
 import {useAnimationEntriesById} from '../assetLibrary/library'
 import {CharacterPathClipDialog} from '../characterPaths/CharacterPathTrackRow'
 import type {CharacterPathTrackObject} from '../characterPaths/storage'
-import {getUiConfig} from '../uiConfig'
 import {
   useCancelUserEdit,
   useProjectReadOnly,
@@ -70,17 +69,6 @@ const PlusIcon = () => (
   </svg>
 )
 
-const CloseIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path
-      d="m6 6 12 12M18 6 6 18"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-    />
-  </svg>
-)
-
 const snapRadiusPx = 8
 
 function timelineLeft(leftPadding: number, positionMs: number) {
@@ -89,130 +77,28 @@ function timelineLeft(leftPadding: number, positionMs: number) {
   }px)`
 }
 
-function TrackAddMenuContents({
-  canAddBone,
-  canAddPath,
-  unreadable,
-  menuRef,
-  style,
-  close,
-  addTrack,
-  addClip,
-  addPath,
-}: {
-  canAddBone: boolean
-  canAddPath: boolean
-  unreadable: boolean
-  menuRef: React.RefObject<HTMLDivElement | null>
-  style: React.CSSProperties
-  close: (restoreFocus?: boolean) => void
-  addClip: (kind: AnimationTrackKind) => void
-  addTrack: (kind: AnimationTrackKind) => void
-  addPath: () => void
-}) {
-  const t = useT()
-
-  useEffect(() => {
-    menuRef.current
-      ?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')
-      ?.focus({preventScroll: true})
-  }, [])
-
-  const moveFocus = (event: React.KeyboardEvent) => {
-    if (event.key === 'Escape' || event.key === 'Tab') {
-      event.preventDefault()
-      event.stopPropagation()
-      close(event.key === 'Escape')
-      return
-    }
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-    const items = Array.from(
-      menuRef.current?.querySelectorAll<HTMLButtonElement>(
-        '[role="menuitem"]:not(:disabled)',
-      ) ?? [],
-    )
-    if (!items.length) return
-    event.preventDefault()
-    event.stopPropagation()
-    const current = items.indexOf(document.activeElement as HTMLButtonElement)
-    const delta = event.key === 'ArrowDown' ? 1 : -1
-    items[(current + delta + items.length) % items.length]?.focus()
-  }
-
-  return (
-    <div
-      className="cs-picker-popover cs-track-add-menu"
-      ref={menuRef}
-      style={style}
-      role="menu"
-      aria-label={t('pg.strips.addMenu')}
-      onKeyDown={moveFocus}
-    >
-      {canAddBone && (
-        <button
-          className="cs-picker-item"
-          type="button"
-          role="menuitem"
-          tabIndex={-1}
-          disabled={unreadable}
-          onClick={() => addClip('bone')}
-        >
-          <span className="cs-picker-label">{t('pg.strips.addClip')}</span>
-        </button>
-      )}
-      {canAddPath && (
-        <button
-          className="cs-picker-item"
-          type="button"
-          role="menuitem"
-          tabIndex={-1}
-          onClick={addPath}
-        >
-          <span className="cs-picker-label">
-            {t('pg.characterPath.addClip')}
-          </span>
-        </button>
-      )}
-      <button
-        className="cs-picker-item"
-        type="button"
-        role="menuitem"
-        tabIndex={-1}
-        disabled={unreadable}
-        onClick={() => addClip('object')}
-      >
-        <span className="cs-picker-label">{t('pg.strips.addObjectClip')}</span>
-      </button>
-      <div className="cs-picker-separator" role="separator" />
-      {canAddBone && (
-        <button
-          className="cs-picker-item"
-          type="button"
-          role="menuitem"
-          tabIndex={-1}
-          disabled={unreadable}
-          onClick={() => addTrack('bone')}
-        >
-          <span className="cs-picker-label">{t('pg.strips.addBoneTrack')}</span>
-        </button>
-      )}
-      <button
-        className="cs-picker-item"
-        type="button"
-        role="menuitem"
-        tabIndex={-1}
-        disabled={unreadable}
-        onClick={() => addTrack('object')}
-      >
-        <span className="cs-picker-label">{t('pg.strips.addObjectTrack')}</span>
-      </button>
-    </div>
-  )
+export function transformMenu(
+  object: AnimationTracksObject,
+  path?: readonly (string | number)[],
+) {
+  if (!canPackTransform(object, path)) return []
+  return [
+    {
+      label: translate('pg.strips.toStrip'),
+      run: () => {
+        const id = packTransform(object, path)
+        if (!id) return
+        getStudioSync()?.setSelection([object])
+        selectAnimationStrip(object.address, id)
+        revealAdditionalSequenceRows(object)
+      },
+    },
+  ]
 }
 
 export function AddAnimationTrackControl({
   rig,
-  toolbar,
+  header,
   object,
   canAddBone,
   canAddPath,
@@ -223,145 +109,78 @@ export function AddAnimationTrackControl({
   canAddPath: boolean
   supportsOrientation: boolean
   rig: string | null
-  toolbar?: boolean
+  header?: React.ReactElement
 }) {
   const t = useT()
-  const portalLayer = useContext(PortalContext)
   const editing = useProjectUserEditing(object.address?.projectId)
   const readOnly = useProjectReadOnly(editing)
   const state = parseAnimationTracks(useVal(object.props.animationTracks))
   const unreadable = state.kind === 'invalid'
-  const triggerRef = useRef<HTMLButtonElement>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
-  const menuGuard = useRef<(() => boolean) | null>(null)
-  const [dialog, setDialog] = useState<AnimationTrackKind | 'path' | null>(null)
+  const [dialog, setDialog] = useState<'bone' | 'path' | null>(null)
   useCancelUserEdit(
     editing,
     useCallback(() => setDialog(null), []),
   )
-  const [position, setPosition] = useState<{top: number; left: number} | null>(
-    null,
-  )
-  const open = position !== null && !readOnly
-
-  const closeMenu = useCallback((restoreFocus = false) => {
-    menuGuard.current = null
-    setPosition(null)
-    if (restoreFocus) triggerRef.current?.focus()
-  }, [])
-
-  useCancelUserEdit(editing, closeMenu)
-
-  const openMenu = (trigger: HTMLButtonElement) => {
-    if (editing.readOnly) return
-    menuGuard.current = editing.guard()
-    triggerRef.current = trigger
-    const rect = trigger.getBoundingClientRect()
-    if (!rect) return
-    const menuWidth = 188
-    const itemCount = Number(canAddPath) + 2 * Number(canAddBone) + 2
-    const menuHeight = 10 + itemCount * 28 + 9
-    const left = Math.max(
-      6,
-      Math.min(rect.left, window.innerWidth - menuWidth - 6),
-    )
-    const below = rect.bottom + 4
-    const top =
-      below + menuHeight <= window.innerHeight
-        ? below
-        : Math.max(6, rect.top - menuHeight - 4)
-    setPosition({top, left})
+  const addTrack = (kind: AnimationTrackKind) => {
+    addAnimationTrack(object, kind)
+    revealAdditionalSequenceRows(object)
   }
-
-  useEffect(() => {
-    if (!open) return
-    const onPointerDown = (event: PointerEvent) => {
-      const path = event.composedPath()
-      if (
-        (menuRef.current && path.includes(menuRef.current)) ||
-        (triggerRef.current && path.includes(triggerRef.current))
-      ) {
-        return
-      }
-      closeMenu()
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        closeMenu(true)
-      }
-    }
-    const onViewportChange = () => closeMenu()
-    document.addEventListener('pointerdown', onPointerDown, true)
-    document.addEventListener('keydown', onKeyDown)
-    window.addEventListener('resize', onViewportChange)
-    window.addEventListener('scroll', onViewportChange, true)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown, true)
-      document.removeEventListener('keydown', onKeyDown)
-      window.removeEventListener('resize', onViewportChange)
-      window.removeEventListener('scroll', onViewportChange, true)
-    }
-  }, [open, closeMenu])
-
-  const runGuarded = (action: () => void) => {
-    if (!menuGuard.current?.()) return
-    closeMenu()
-    action()
-  }
-
+  const label = t('pg.strips.addMenu')
+  const conversions = usePrism(() => transformMenu(object), [object, label])
   return (
     <>
-      <SequenceRowIconButton
-        className={toolbar ? 'cs-timeline-add' : undefined}
-        ref={triggerRef}
-        type="button"
-        aria-label={t('pg.strips.addMenu')}
-        title={t('pg.strips.addMenu')}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        disabled={(unreadable && !canAddPath) || readOnly}
-        onClick={(event) => {
-          event.stopPropagation()
-          if (open) closeMenu()
-          else openMenu(event.currentTarget)
-        }}
+      <TrackMenu
+        projectId={object.address.projectId}
+        label={header ? object.address.objectKey : label}
+        toolbar={!header}
+        groups={[
+          [
+            ...(canAddBone
+              ? [
+                  {
+                    label: t('pg.strips.addClip'),
+                    run: unreadable ? undefined : () => setDialog('bone'),
+                  },
+                ]
+              : []),
+            ...(canAddPath
+              ? [
+                  {
+                    label: t('pg.characterPath.addClip'),
+                    run: () => setDialog('path'),
+                  },
+                ]
+              : []),
+          ],
+          [
+            ...(canAddBone
+              ? [
+                  {
+                    label: t('pg.strips.addBoneTrack'),
+                    run: unreadable ? undefined : () => addTrack('bone'),
+                  },
+                ]
+              : []),
+          ],
+          conversions,
+        ]}
       >
-        <PlusIcon />
-        {toolbar && t('pg.strips.addMenu')}
-      </SequenceRowIconButton>
-      {open &&
-        createPortal(
-          <TrackAddMenuContents
-            canAddBone={canAddBone}
-            canAddPath={canAddPath}
-            unreadable={unreadable}
-            menuRef={menuRef}
-            style={{
-              position: 'fixed',
-              top: position.top,
-              left: position.left,
-              zIndex: getUiConfig().zIndexBase + 1000,
-            }}
-            close={closeMenu}
-            addClip={(kind) => runGuarded(() => setDialog(kind))}
-            addTrack={(kind) => {
-              if (!unreadable) {
-                runGuarded(() => {
-                  addAnimationTrack(object, kind)
-                  revealAdditionalSequenceRows(object)
-                })
-              }
-            }}
-            addPath={() => runGuarded(() => setDialog('path'))}
-          />,
-          portalLayer ?? getUiConfig().portalContainer ?? document.body,
+        {header ?? (
+          <SequenceRowIconButton
+            className="cs-timeline-add"
+            type="button"
+            aria-label={label}
+            title={label}
+          >
+            <PlusIcon />
+            {label}
+          </SequenceRowIconButton>
         )}
+      </TrackMenu>
       {dialog && dialog !== 'path' && !readOnly && (
         <AddAnimationStripDialog
           object={object}
           rig={rig}
-          trackKind={dialog}
           onClose={() => setDialog(null)}
         />
       )}
@@ -373,36 +192,6 @@ export function AddAnimationTrackControl({
         />
       )}
     </>
-  )
-}
-
-export function AnimationStripObjectActions({
-  object,
-  canAddBone,
-  rig = null,
-  canAddPath = false,
-  supportsOrientation = false,
-}: {
-  object: AnimationTracksObject
-  canAddBone: boolean
-  rig?: string | null
-  canAddPath?: boolean
-  supportsOrientation?: boolean
-}) {
-  return (
-    <div
-      className="cs-strip-row-object-actions"
-      onClick={(event) => event.stopPropagation()}
-      onDoubleClick={(event) => event.stopPropagation()}
-    >
-      <AddAnimationTrackControl
-        rig={rig}
-        object={object}
-        canAddBone={canAddBone}
-        canAddPath={canAddPath}
-        supportsOrientation={supportsOrientation}
-      />
-    </div>
   )
 }
 
@@ -486,83 +275,74 @@ export function AnimationStripHeader({
     ...new Set(pathWarnings.map(({key, vars}) => t(key, vars))),
   ].join('\n')
   return (
-    <div className="cs-strip-row-header">
-      <div className="cs-strip-row-track-label">
-        <span className="cs-strip-row-track-name" title={trackName}>
-          {trackName}
-        </span>
-        {warning && (
-          <Button
-            className="cs-strip-row-warning"
-            onMouseDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation()
-              const ids = [
-                ...new Set(
-                  pathWarnings.flatMap((w) => (w.stripId ? [w.stripId] : [])),
-                ),
-              ]
-              if (!ids.length) return
-              const selection = animationStripSelectionB.prism.getValue()
-              const index =
-                selection?.kind === 'animation' &&
-                selection.objectAddressKey ===
-                  animationObjectAddressKey(object.address)
-                  ? ids.indexOf(selection.stripId)
-                  : -1
-              selectAnimationStrip(
-                object.address,
-                ids[(index + 1) % ids.length],
-              )
-              getStudioSync()?.setSelection([object])
-            }}
-            aria-label={warning}
-            title={warning}
-          >
-            <Warning size={14} weight="fill" aria-hidden="true" />
-          </Button>
-        )}
-      </div>
-      <SequenceRowIconButton
-        type="button"
-        aria-label={t(
-          trackKind === 'object'
-            ? 'pg.strips.addObjectClip'
-            : 'pg.strips.addClip',
-        )}
-        title={t(
-          trackKind === 'object'
-            ? 'pg.strips.addObjectClip'
-            : 'pg.strips.addClip',
-        )}
-        disabled={readOnly}
-        onClick={addDialog.show}
+    <>
+      <TrackMenu
+        projectId={object.address.projectId}
+        label={trackName}
+        groups={[
+          trackKind === 'bone'
+            ? [{label: t('pg.strips.addClip'), run: addDialog.show}]
+            : [],
+          [
+            {
+              label: t('pg.strips.removeTrack'),
+              destructive: true,
+              run: () => removeAnimationTrack(object, trackId),
+            },
+          ],
+        ]}
       >
-        <PlusIcon />
-      </SequenceRowIconButton>
-      <SequenceRowIconButton
-        className="cs-strip-remove-track"
-        type="button"
-        aria-label={t('pg.strips.removeTrack')}
-        title={t('pg.strips.removeTrack')}
-        disabled={readOnly}
-        onClick={() => {
-          if (!editing.readOnly) removeAnimationTrack(object, trackId)
-        }}
-      >
-        <CloseIcon />
-      </SequenceRowIconButton>
+        <div className="cs-strip-row-header">
+          <div className="cs-strip-row-track-label">
+            <span className="cs-strip-row-track-name" title={trackName}>
+              {trackName}
+            </span>
+            {warning && (
+              <Button
+                className="cs-strip-row-warning"
+                onMouseDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  const ids = [
+                    ...new Set(
+                      pathWarnings.flatMap((w) =>
+                        w.stripId ? [w.stripId] : [],
+                      ),
+                    ),
+                  ]
+                  if (!ids.length) return
+                  const selection = animationStripSelectionB.prism.getValue()
+                  const index =
+                    selection?.kind === 'animation' &&
+                    selection.objectAddressKey ===
+                      animationObjectAddressKey(object.address)
+                      ? ids.indexOf(selection.stripId)
+                      : -1
+                  selectAnimationStrip(
+                    object.address,
+                    ids[(index + 1) % ids.length],
+                  )
+                  getStudioSync()?.setSelection([object])
+                }}
+                aria-label={warning}
+                title={warning}
+              >
+                <Warning size={14} weight="fill" aria-hidden="true" />
+              </Button>
+            )}
+          </div>
+        </div>
+      </TrackMenu>
       {addDialog.open && !readOnly && (
         <AddAnimationStripDialog
           object={object}
           trackId={trackId}
           trackName={trackName}
-          trackKind={trackKind}
           rig={rig}
           onClose={addDialog.close}
         />
       )}
-    </div>
+    </>
   )
 }
 
@@ -699,13 +479,14 @@ function Strip({
       : status === 'loading'
         ? t('pg.strips.loading')
         : ''
-  const editAction =
-    onEditAction &&
-    (() => {
-      if (editing.readOnly) return
-      onSelect()
-      onEditAction(strip)
-    })
+  const editAction = strip.transformKeys
+    ? undefined
+    : onEditAction &&
+      (() => {
+        if (editing.readOnly) return
+        onSelect()
+        onEditAction(strip)
+      })
 
   const [contextMenu, closeContextMenu] = useContextMenu(
     readOnly ? null : node,
@@ -719,6 +500,23 @@ function Strip({
                 type: 'normal' as const,
                 label: t('pg.strips.editAction'),
                 callback: editAction,
+              },
+            ]
+          : []),
+        ...(strip.assetId === inlineObjectActionId &&
+        (strip.transformKeys || strip.actionId)
+          ? [
+              {
+                type: 'normal' as const,
+                label: t(
+                  needsBake(strip) ? 'pg.strips.bakeKeys' : 'pg.strips.toKeys',
+                ),
+                callback: () => {
+                  if (editing.readOnly) return
+                  if (unpackTransform(object, strip))
+                    clearAnimationStripSelection()
+                  else setEditError(t('pg.strips.restoreConflict'))
+                },
               },
             ]
           : []),
@@ -890,6 +688,18 @@ function Strip({
           }
         }}
       >
+        {displayed.playbackCurve && (
+          <svg
+            className="cs-strip-curve-mark"
+            viewBox="-1 -1 102 102"
+            aria-hidden
+          >
+            <path
+              d={playbackCurvePath(displayed.playbackCurve)}
+              vectorEffect="non-scaling-stroke"
+            />
+          </svg>
+        )}
         <div className="cs-strip-row-label">{label}</div>
         {error && <span className="cs-strip-row-error-badge">!</span>}
       </div>

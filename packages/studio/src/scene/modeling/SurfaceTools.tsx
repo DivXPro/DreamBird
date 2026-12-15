@@ -1,6 +1,7 @@
+import {ToolApply, ToolCancel, ToolOptions} from './ModelToolbar'
 import {ColorField} from '../ui/color-field'
-import {ModelDialog} from '../ui/dialog'
-import {Button, Input, Checkbox, Slider} from '../ui/controls'
+import {ModelPanel} from './ModelPanel'
+import {Input, Checkbox, Slider} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
 import {confirmOnEnter} from './modalInput'
 import React, {useLayoutEffect, useState, useSyncExternalStore} from 'react'
@@ -166,41 +167,46 @@ export function SurfaceTools({
     }
   }
   return (
-    <ModelDialog
+    <ModelPanel
+      dock="toolbar"
+      data-surface-tools
       aria-label={t('pg.modeling.recipeGroup.surface')}
       className="cs-gesture cs-model-preview"
       onKeyDown={confirmOnEnter(commit)}
       onDismiss={() => {
         cancel()
       }}
-      style={{
-        left: viewport.canvas.getBoundingClientRect().left + 16,
-        top: viewport.canvas.getBoundingClientRect().top + 16,
-      }}
     >
-      <div data-surface-tools style={{display: 'grid', gap: 8}}>
-        <Select
-          aria-label={t('pg.modeling.recipeGroup.surface')}
-          className="cs-ui-input cs-model-field"
-          value={recipe.name}
-          disabled={!!edit}
-          onValueChange={(nextValue) => {
-            const i = recipes.findIndex((r) => r.name === nextValue)
-            update(i, {...recipes[i].fields}, color)
-          }}
-        >
-          {names.map((name) => {
-            return (
-              <SelectItem
-                key={name}
-                value={name}
-                disabled={name === 'mat' && !picked}
-              >
-                {t('pg.modeling.surface.' + name)}
-              </SelectItem>
-            )
-          })}
-        </Select>
+      <Select
+        aria-label={t('pg.modeling.recipeGroup.surface')}
+        className="cs-ui-input cs-model-field"
+        value={recipe.name}
+        disabled={!!edit}
+        onValueChange={(nextValue) => {
+          const i = recipes.findIndex((r) => r.name === nextValue)
+          update(i, {...recipes[i].fields}, color)
+        }}
+      >
+        {names.map((name) => {
+          return (
+            <SelectItem
+              key={name}
+              value={name}
+              disabled={name === 'mat' && !picked}
+            >
+              {t('pg.modeling.surface.' + name)}
+            </SelectItem>
+          )
+        })}
+      </Select>
+      <ToolOptions
+        key={recipe.name}
+        defaultOpen={
+          recipe.name === 'unwrap' ||
+          recipe.name === 'mat' ||
+          recipe.name === 'vcolor'
+        }
+      >
         {recipe.name === 'mat' || recipe.name === 'vcolor' ? (
           <ColorField
             aria-label={t('pg.modeling.recipeField.color')}
@@ -280,23 +286,17 @@ export function SurfaceTools({
             />
           </svg>
         )}
-        {status === 'invalid' && (
-          <span role="alert">{t('pg.modeling.rejected')}</span>
-        )}
-        <div className="cs-sketch-tools" style={{display: 'flex', gap: 6}}>
-          <Button
-            type="button"
-            data-primary
-            disabled={status !== 'ready' && status !== 'pending'}
-            onClick={commit}
-          >
-            {t('pg.modeling.apply')}
-          </Button>
-          <Button type="button" onClick={cancel}>
-            {t('pg.modeling.cancel')}
-          </Button>
-        </div>
+      </ToolOptions>
+      {status === 'invalid' && (
+        <span role="alert">{t('pg.modeling.rejected')}</span>
+      )}
+      <div className="cs-sketch-tools" style={{display: 'flex', gap: 6}}>
+        <ToolApply
+          disabled={status !== 'ready' && status !== 'pending'}
+          onClick={commit}
+        />
+        <ToolCancel onClick={cancel} />
       </div>
-    </ModelDialog>
+    </ModelPanel>
   )
 }

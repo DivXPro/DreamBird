@@ -3,7 +3,7 @@ import type {ISheet, ISheetObject} from '@dreamerbird/core'
 import {translate} from '@dreamerbird/studio/i18n'
 import '../i18n'
 import {getPathMeta} from '../CameraPath'
-import {readFollowPathInfluence, resolveFollowPathProgress} from '../followPath'
+import {readFollowPathInfluence} from '../followPath'
 import {parsePathPoints} from '../pathModel'
 import type {PathTransform, Vec3Like} from '../pathModel'
 import {getPathsRegistry, parsePathEntries} from '../pathRegistry'
@@ -40,10 +40,6 @@ export const characterPathPropConfig = {
     editor: CHARACTER_PATH_EDITOR,
   }),
   characterPathOrient: characterPathOrientationProp(false),
-  characterPathOffset: types.number(0, {
-    range: [-100, 100],
-    label: () => translate('pg.followPath.percentOffset'),
-  }),
   characterPathInfluence: types.number(1, {
     range: [0, 1],
     nudgeMultiplier: 0.01,
@@ -58,7 +54,6 @@ export type CharacterPathValues = {
   [prop: string]: unknown
   characterPathOrient?: boolean
   characterPathModelOrient?: boolean
-  characterPathOffset?: number
   characterPathInfluence?: number
   characterPathTilt?: boolean
   characterPathClips?: string
@@ -193,7 +188,6 @@ function evaluatePathClip(
   modelForward: CharacterPathForward,
   holding: boolean,
   orient: boolean,
-  offset: number | undefined,
 ): CharacterPathEvaluation {
   const path = readScenePaths(sheet).find(
     (entry) => entry.characterPathId === clip.pathId,
@@ -225,10 +219,7 @@ function evaluatePathClip(
     orient,
     holding,
     clip,
-    ...sampler.sample(
-      resolveFollowPathProgress(progress, offset),
-      orient ? modelForward : undefined,
-    ),
+    ...sampler.sample(progress, orient ? modelForward : undefined),
   }
 }
 
@@ -262,11 +253,9 @@ export function evaluateCharacterPathAt(
     modelForward,
     timeMs >= clip.endMs,
     resolveCharacterPathOrientation(values, supportsOrientation, clip.orient),
-    values.characterPathOffset,
   )
   if (evaluation.status === 'active') {
     // Resolve earlier path geometry lazily, only for synchronized strips.
-    const offset = values.characterPathOffset
     evaluation.motion = {
       firstStartMs: clips[0]!.startMs,
       influence: readFollowPathInfluence(values.characterPathInfluence),
@@ -284,12 +273,7 @@ export function evaluateCharacterPathAt(
           const sampler = readSampler(sheet, path.pathKey)
           if (!sampler) continue
           const at = (time: number) =>
-            sampler.distanceAt(
-              resolveFollowPathProgress(
-                characterPathClipProgress(segment, time),
-                offset,
-              ),
-            )
+            sampler.distanceAt(characterPathClipProgress(segment, time))
           distance += at(endMs) - at(startMs)
         }
         return distance
@@ -331,7 +315,6 @@ export function validateCharacterPathForExport(
         defaultForward,
         false,
         false,
-        values.characterPathOffset,
       )
       if (evaluation.status !== 'missing') continue
       const start = (clip.startMs / 1000).toFixed(2)
@@ -366,13 +349,11 @@ export function setCharacterPathBinding(
   {
     pathKey,
     orient,
-    offset,
     influence,
     tilt,
   }: {
     pathKey: string
     orient?: boolean
-    offset?: number
     influence?: number
     tilt?: boolean
   },
@@ -447,7 +428,6 @@ export function setCharacterPathBinding(
           : obj.props.characterPathModelOrient
       set(orientation, orient)
     }
-    if (offset !== undefined) set(character.props.characterPathOffset, offset)
     if (influence !== undefined)
       set(character.props.characterPathInfluence, influence)
     if (tilt !== undefined) set(character.props.characterPathTilt, tilt)

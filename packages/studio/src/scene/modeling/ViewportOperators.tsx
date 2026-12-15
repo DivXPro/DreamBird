@@ -5,12 +5,6 @@ import {grabInProgress} from '../modalGrab'
 import React, {useLayoutEffect, useState} from 'react'
 import {
   MagnifyingGlass,
-  ArrowsOutLineVertical,
-  BoundingBox,
-  CornersOut,
-  LineSegment,
-  Intersect,
-  Unite,
   Plus,
   CaretDown,
   CaretUp,
@@ -53,14 +47,6 @@ const icons: Record<string, typeof Cube> = {
   'tools.deform': groupIcons.deform,
   'tools.surface': groupIcons.surface,
   'operator.adjust': SlidersHorizontal,
-}
-const quickIcons: Record<string, typeof Cube> = {
-  'mesh.extrude': ArrowsOutLineVertical,
-  'mesh.inset': BoundingBox,
-  'mesh.bevel': CornersOut,
-  'mesh.loopcut': LineSegment,
-  'mesh.bridge_faces': Unite,
-  'mesh.merge_center': Intersect,
 }
 // Only observe a pinned selection. Hovering vertices must not rebuild Studio.
 export function ViewportOperators({
@@ -108,7 +94,8 @@ export function ViewportOperators({
           target !== document.body &&
           !(
             target instanceof HTMLElement &&
-            target.closest('[data-solid-tools],.cs-operator-shelf')
+            (target.closest('[data-solid-tools],.cs-operator-shelf') ||
+              (chord === 'F9' && target.closest('.cs-toolbar-bar')))
           ))
       )
         return
@@ -213,25 +200,6 @@ export function ViewportOperators({
         >
           {shelf ? <CaretUp size={16} /> : <CaretDown size={16} />}
         </Button>
-        {editing &&
-          actions
-            .filter((action) => quickIcons[action.id])
-            .map((action) => {
-              const Icon = quickIcons[action.id]
-              const label =
-                action.label + (action.chord ? ' · ' + action.chord : '')
-              return (
-                <Button
-                  key={action.id}
-                  data-quick-tool={action.id}
-                  title={label}
-                  aria-label={label}
-                  onClick={action.run}
-                >
-                  <Icon size={18} aria-hidden />
-                </Button>
-              )
-            })}
         {shelf &&
           [
             ...(!editing
@@ -314,13 +282,18 @@ function Palette({
       ?.querySelector('[aria-selected=true]')
       ?.scrollIntoView({block: 'nearest'})
   }, [active?.id, popup])
+  // Base UI resolves the return target before the next panel is mounted.
+  // Only a dismissed menu should return focus to its previous trigger.
+  const executed = React.useRef(false)
   const run = (a: Action) => {
+    executed.current = true
     close()
     a.run()
   }
   return (
     <ModelDialog
       ref={setPopup}
+      finalFocus={() => !executed.current}
       focusInput
       dismissOnOutside
       className="cs-operator-menu"

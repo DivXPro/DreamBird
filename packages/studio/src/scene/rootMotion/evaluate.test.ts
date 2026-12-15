@@ -275,7 +275,7 @@ test.each([2250, 3500])(
       repeat: 1,
       rootMotion: {mode: 'inPlace'},
     }
-    const document = layers(walk, mask)
+    const document = layers({...walk, playbackCurve: [0.42, 0, 0.58, 1]}, mask)
     const assets = new Set(
       exportStrips({kind: 'tracks', document}, time, time).map(
         (s) => s.assetId,
@@ -312,6 +312,23 @@ test('legacy playback remains unchanged and explicitly opted-in standalone actio
   try {
     sampler.applyFrame(document, clipFor, 500)
     expect(root.position.z).toBeCloseTo(1)
+  } finally {
+    sampler.dispose()
+  }
+})
+
+test('eased strides keep the hand pose and accumulated root motion in phase across seeks', () => {
+  const {model, frame, clipFor, hand} = rig()
+  const sampler = createStripSampler(model)
+  const document = layers({...walk, playbackCurve: [1 / 3, 0, 2 / 3, 1 / 3]})
+  try {
+    for (const ms of [1500, 500, 2500]) {
+      const motion = frame(document, ms)!
+      expect(motion.displacement.z).toBeCloseTo(2 * Math.floor(ms / 1000) + 0.5)
+      sampler.applyFrame(document, clipFor, ms, motion)
+      expect(hand.position.x).toBeCloseTo(0.25)
+    }
+    expect(frame(document, 3000)!.displacement.z).toBeCloseTo(6)
   } finally {
     sampler.dispose()
   }

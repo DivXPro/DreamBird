@@ -29,7 +29,7 @@ export const en: Messages = {
   'workspace.inspector.expand': 'Expand properties',
   'workspace.reconnecting': 'Reconnecting…',
   'workspace.timeline.emptyHint':
-    'Click the diamond next to a property to add a track',
+    'Click the diamond next to a property to insert a keyframe',
   'property.addTrack': 'Add to timeline',
   'property.makeStatic': 'Make static',
   'property.reset': 'Reset to default',
@@ -68,6 +68,8 @@ export const en: Messages = {
   'workspace.lens': 'Lens',
   'workspace.cameraSensor': 'Camera',
   'workspace.cameraConstraints': 'Constraints',
+  'keyframes.previous': 'Previous keyframe',
+  'keyframes.next': 'Next keyframe',
   'keyframes.add': 'Insert keyframe',
   'keyframes.remove': 'Delete keyframe',
   'outline.ctx.copy': 'Copy',

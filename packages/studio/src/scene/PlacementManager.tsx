@@ -63,6 +63,7 @@ import {parseAnimationTracks} from './animationStrips/model'
 import type {FootPass} from './rootMotion/feet'
 import {samplePlacementAt} from './rootMotion/placementSample'
 import type {SurfaceSampler} from './rootMotion/ground'
+import {mergeKeyed} from './animationStrips/actionSampling'
 import {useAnimationStrips} from './animationStrips/useAnimationStrips'
 import {
   characterPathModelOrientProp,
@@ -1691,14 +1692,20 @@ function PlacedModelCore({
     entry.procedural?.uid,
   )
   useModelMaterials({instance, sheetObject, slots: materialSlots, invalidate})
+  const migrationReadOnly = useProjectReadOnly(editing)
   const migratedTrack = usePrism(
     () => sheetObject && migratedPathTrack(sheetObject),
     [sheetObject],
   )
   useEffect(() => {
-    if (sheetObject && migratedTrack !== undefined && !editing.readOnly)
+    if (
+      sheetObject &&
+      migratedTrack !== undefined &&
+      !migrationReadOnly &&
+      !editing.readOnly
+    )
       migratePathTrack(sheetObject, migratedTrack)
-  }, [sheetObject, migratedTrack, editing])
+  }, [sheetObject, migratedTrack, editing, migrationReadOnly])
   const strips = useAnimationStrips(
     sheetObject as AnimationTracksObject | undefined,
     instance,
@@ -2191,7 +2198,7 @@ function PlacedModelCore({
       const influence = readFollowPathInfluence(values.characterPathInfluence)
       updateTransform(
         group,
-        values,
+        frame.properties?.values ?? values,
         objectValues,
         frame.path,
         influence,
@@ -2199,7 +2206,7 @@ function PlacedModelCore({
         childrenChanged || poseDirty.current || poseModeActive,
         frame.motion,
         modelScale,
-        keyed,
+        mergeKeyed(keyed, frame.properties?.owned),
       )
       const source = frame.placement
       if (source) {

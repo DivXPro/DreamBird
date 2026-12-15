@@ -1,4 +1,6 @@
-import {ModelDialog} from '../ui/dialog'
+import {ToolOptions, ToolCancel, ToolIcon} from './ModelToolbar'
+import {ChartBar, Code} from '@phosphor-icons/react'
+import {ModelPanel} from './ModelPanel'
 import {Button, Input} from '../ui/controls'
 import React, {useState} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
@@ -95,8 +97,10 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
     stamp: controller.linkStamp(),
   }))
   const {shape, size, revision} = source
-  const [asset, setAsset] = useState<RecipeAsset>()
+  const [imported, setImported] = useState<RecipeAsset>()
+  const asset = request.group === 'recipe' ? request.asset : imported
   const [draft, setDraft] = useState<Solid>({shape, size})
+  const [saving, setSaving] = useState(false)
   const [failed, fail] = useState(false)
   const edit = 'edit' in request ? request.edit : undefined
   const sketch = request.group === 'base' && shape.kind === 'profile'
@@ -105,8 +109,10 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
     controller.object.sheet.sequence.position === source.time &&
     controller.linkStamp() === source.stamp
   const submit = async (solid: Solid) => {
-    if (!current() || !controller.isExact()) return false
+    if (saving || !current() || !controller.isExact()) return false
+    setSaving(true)
     const ok = await controller.change(solid, true, revision)
+    setSaving(false)
     if (ok) {
       source.resume?.()
       close()
@@ -132,32 +138,44 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
             : request.group),
   )
   return (
-    <ModelDialog
+    <ModelPanel
+      dock={edit || request.group === 'base' ? 'last' : 'toolbar'}
       className="cs-operator-menu cs-operator-adjust"
       data-adjust-last={
         edit?.id ?? (request.group === 'base' ? 'base' : undefined)
       }
       data-operator-form={request.group}
       aria-label={title}
-      onDismiss={() => {
-        close()
+      aria-busy={saving}
+      onDismiss={saving ? undefined : close}
+      onKeyDown={(e) => {
+        e.stopPropagation()
+        if (
+          e.key === 'Enter' &&
+          !e.nativeEvent.isComposing &&
+          request.group === 'base' &&
+          e.target instanceof HTMLInputElement &&
+          validSize(draft.size)
+        ) {
+          e.preventDefault()
+          void submit(draft)
+        }
       }}
-      onKeyDown={(e) => e.stopPropagation()}
       onContextMenu={(e) => {
-        if (e.defaultPrevented) return
+        if (e.defaultPrevented || saving) return
         e.preventDefault()
         close()
       }}
     >
-      <strong>{title}</strong>
       {request.group === 'base' && (
-        <div style={{display: 'grid', gap: 6, padding: 8}}>
+        <div className="cs-base-adjust">
           {[...dimensions, 'bevel' as const].map((key) => (
             <label key={key} className="cs-adjust-dimension">
               {t('pg.modeling.' + key)}
               <Input
                 className="cs-ui-input cs-model-field"
                 type="number"
+                disabled={saving}
                 name={key}
                 min={key === 'bevel' ? 0 : 0.001}
                 step="any"
@@ -182,18 +200,24 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
               />
             </label>
           ))}
-          <Button
-            type="button"
-            data-primary
-            disabled={!validSize(draft.size)}
-            onClick={() => void submit(draft)}
-          >
-            {t('pg.modeling.apply')}
-          </Button>
+          <div className="cs-tool-actions">
+            <Button type="button" disabled={saving} onClick={close}>
+              {t('pg.modeling.cancel')}
+            </Button>
+            <Button
+              type="button"
+              data-primary
+              disabled={saving || !validSize(draft.size)}
+              onClick={() => void submit(draft)}
+            >
+              {t('pg.modeling.apply')}
+            </Button>
+          </div>
         </div>
       )}
       {request.group === 'pattern' && (
         <ModifierEditor
+          toolbar={!edit}
           initial={request.edit}
           initialPattern={request.initialOp}
           shape={shape}
@@ -205,7 +229,7 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
       )}
       {request.group === 'boolean' && (
         <BooleanTools
-          modal
+          standalone
           controller={controller}
           viewport={viewport}
           shape={shape}
@@ -216,7 +240,7 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
       )}
       {request.group === 'constraint' && (
         <ConstraintTools
-          modal
+          standalone
           controller={controller}
           viewport={viewport}
           shape={shape}
@@ -226,32 +250,44 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
           edit={request.edit}
         />
       )}
-      {request.group === 'geometry' && !asset && (
-        <GeometryTools
-          expanded
-          viewport={viewport}
-          controller={controller}
-          revision={revision}
-          disabled={!current() || !hasRoom(shape)}
-          onAsset={setAsset}
-        />
-      )}
-      {(request.group === 'recipe' || asset) && (
-        <RecipeEditor
-          shape={shape}
-          editing={request.group === 'recipe' ? request.edit : undefined}
-          asset={edit?.kind === 'recipe' ? edit.asset : asset}
-          readOnly={!current()}
-          run={run}
-          close={close}
-        />
+      {(request.group === 'geometry' || request.group === 'recipe') && (
+        <>
+          {!edit && (
+            <ToolIcon
+              icon={asset || request.group === 'recipe' ? Code : ChartBar}
+              label={title}
+            />
+          )}
+          <ToolOptions label={title} defaultOpen>
+            {request.group === 'geometry' && !asset && (
+              <GeometryTools
+                expanded
+                viewport={viewport}
+                controller={controller}
+                revision={revision}
+                disabled={!current() || !hasRoom(shape)}
+                onAsset={setImported}
+              />
+            )}
+            {(request.group === 'recipe' || asset) && (
+              <RecipeEditor
+                shape={shape}
+                editing={request.group === 'recipe' ? request.edit : undefined}
+                asset={edit?.kind === 'recipe' ? edit.asset : asset}
+                readOnly={!current()}
+                run={run}
+                close={close}
+              />
+            )}
+          </ToolOptions>
+        </>
       )}
       {failed && <div role="alert">{t('pg.modeling.rejected')}</div>}
-      {!asset && request.group !== 'recipe' && request.group !== 'pattern' && (
-        <Button type="button" onClick={close}>
-          {t('pg.modeling.cancel')}
-        </Button>
-      )}
-    </ModelDialog>
+      {request.group !== 'base' &&
+        request.group !== 'pattern' &&
+        !(edit && request.group === 'recipe') && (
+          <ToolCancel disabled={saving} onClick={close} />
+        )}
+    </ModelPanel>
   )
 }

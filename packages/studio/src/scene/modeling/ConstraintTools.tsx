@@ -1,5 +1,7 @@
-import {ModelDialog} from '../ui/dialog'
-import {Button, Input, Slider, Disclosure} from '../ui/controls'
+import {Eye} from '@phosphor-icons/react'
+import {ToolApply, ToolCancel, ToolButton} from './ModelToolbar'
+import {ModelPanel} from './ModelPanel'
+import {Input, Slider, Disclosure} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
 import {confirmOnEnter} from './modalInput'
 import React, {useEffect, useState} from 'react'
@@ -7,7 +9,7 @@ import type {SolidController} from './commands'
 import {useToolPreview} from './useToolPreview'
 import {useT} from '@dreamerbird/studio/i18n'
 import type {Viewport} from './DirectEdit'
-import {BooleanPick, previewDialogStyle} from './BooleanPick'
+import {BooleanPick} from './BooleanPick'
 import {appendEffect, validEffect, type Shape, type Axis} from './document'
 import {constraintModes, hasRoom} from './operators'
 import {relativeBounds, type Constraint} from './topology'
@@ -20,7 +22,7 @@ export function ConstraintTools({
   apply,
   initialOp,
   edit: initial,
-  modal,
+  standalone,
 }: {
   controller: SolidController
   viewport: Viewport
@@ -28,7 +30,7 @@ export function ConstraintTools({
   readOnly: boolean
   initialOp?: Constraint['mode']
   edit?: Constraint
-  modal?: boolean
+  standalone?: boolean
   apply: (shape: Shape) => Promise<boolean>
 }) {
   const t = useT()
@@ -89,7 +91,7 @@ export function ConstraintTools({
   return (
     <Disclosure
       data-constraint-tools
-      defaultOpen={modal}
+      defaultOpen={standalone}
       onOpenChange={() => setTools(viewport.operands())}
       className="cs-model-section"
       label={t('pg.modeling.constraint')}
@@ -97,11 +99,10 @@ export function ConstraintTools({
       {draft && (
         <ConstraintPreview
           controller={controller}
-          viewport={viewport}
           draft={draft}
           close={() => {
             setDraft(undefined)
-            if (!modal) edit('')
+            if (!standalone) edit('')
           }}
         />
       )}
@@ -117,7 +118,7 @@ export function ConstraintTools({
           minWidth: 0,
         }}
       >
-        {!modal && !!constraints.length && (
+        {!standalone && !!constraints.length && (
           <Select
             aria-label={t('pg.modeling.constraint')}
             className="cs-ui-input cs-model-field"
@@ -151,7 +152,7 @@ export function ConstraintTools({
             </SelectItem>
           ))}
         </Select>
-        {!modal && (
+        {!standalone && (
           <BooleanPick
             viewport={viewport}
             disabled={readOnly}
@@ -199,15 +200,13 @@ export function ConstraintTools({
             onChange={(e) => setGap(e.target.value)}
           />
         </label>
-        <Button
-          type="button"
+        <ToolButton
+          icon={Eye}
+          label={t('pg.modeling.previewStep')}
           disabled={!source || readOnly || (!id && !hasRoom(shape))}
           onClick={() => void submit(true)}
-        >
-          {t('pg.modeling.previewStep')}
-        </Button>
-        <Button
-          type="button"
+        />
+        <ToolApply
           onClick={() => void submit(false)}
           disabled={
             !source ||
@@ -216,9 +215,7 @@ export function ConstraintTools({
             Math.abs(+gap) > 10000 ||
             (!id && !hasRoom(shape))
           }
-        >
-          {t('pg.modeling.apply')}
-        </Button>
+        />
         {failed && <div role="alert">{t('pg.modeling.linkError')}</div>}
       </fieldset>
     </Disclosure>
@@ -226,13 +223,11 @@ export function ConstraintTools({
 }
 
 function ConstraintPreview({
-  viewport,
   controller,
   draft,
   close,
 }: {
   controller: SolidController
-  viewport: Viewport
   draft: {shape: Shape; id: string; gap: number}
   close: () => void
 }) {
@@ -259,10 +254,10 @@ function ConstraintPreview({
     )
   }, [gap])
   return (
-    <ModelDialog
+    <ModelPanel
+      dock="toolbar"
       aria-label={t('pg.modeling.constraint')}
       className="cs-model-preview"
-      style={previewDialogStyle(viewport)}
       onKeyDown={confirmOnEnter(commit)}
       onDismiss={() => {
         cancel()
@@ -289,19 +284,13 @@ function ConstraintPreview({
       {status === 'invalid' && (
         <div role="alert">{t('pg.modeling.failed')}</div>
       )}
-      <Button type="button" onClick={cancel}>
-        {t('pg.modeling.cancel')}
-      </Button>
-      <Button
-        type="button"
+      <ToolApply
         disabled={
           status === 'idle' || status === 'invalid' || status === 'saving'
         }
-        data-primary
         onClick={commit}
-      >
-        {t('pg.modeling.apply')}
-      </Button>
-    </ModelDialog>
+      />
+      <ToolCancel onClick={cancel} />
+    </ModelPanel>
   )
 }

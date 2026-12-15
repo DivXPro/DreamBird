@@ -23,7 +23,7 @@ export const messages = {
   'workspace.inspector.expand': 'プロパティを展開する',
   'workspace.reconnecting': '再接続中…',
   'workspace.timeline.emptyHint':
-    'プロパティの横のひし形をクリックしてトラックを追加',
+    'プロパティの横のひし形をクリックしてキーフレームを挿入',
   'property.addTrack': 'タイムラインに追加',
   'property.makeStatic': '固定値に変換',
   'property.reset': '初期値に戻す',
@@ -61,6 +61,8 @@ export const messages = {
   'workspace.lens': 'レンズ',
   'workspace.cameraSensor': 'カメラ',
   'workspace.cameraConstraints': 'コンストレイント',
+  'keyframes.previous': '前のキーフレーム',
+  'keyframes.next': '次のキーフレーム',
   'keyframes.add': 'キーフレームを追加',
   'keyframes.remove': 'キーフレームを削除',
   'outline.ctx.copy': 'コピー',

@@ -1,12 +1,14 @@
-import {ModelDialog} from '../ui/dialog'
-import {Button, Input} from '../ui/controls'
+import {CubeFocus} from '@phosphor-icons/react'
+import {ToolApply, ToolCancel, ToolIcon} from './ModelToolbar'
+import {ModelPanel} from './ModelPanel'
+import {Input} from '../ui/controls'
 import React, {useLayoutEffect, useRef, useState} from 'react'
 import {useT} from '@dreamerbird/studio/i18n'
 import {editNumber} from '../viewportKeymap'
+import type {Viewport} from './DirectEdit'
 import type {Member} from './multiEdit'
 import type {ToolRequest} from './operators'
 import type {FaceSelection} from './selection'
-import type {Viewport} from './DirectEdit'
 import type {SolidController} from './commands'
 import {continuation} from './continuation'
 import {meshEditSession} from './meshSession'
@@ -15,16 +17,16 @@ import type {ToolStatus} from './useToolPreview'
 export function MeshEdit({
   controller,
   members,
-  faces,
   viewport,
+  faces,
   initialOp: op,
   edit,
   close,
 }: Extract<ToolRequest, {group: 'meshEdit'}> & {
   members?: Member[]
+  viewport: Viewport
   controller: SolidController
   faces: FaceSelection
-  viewport: Viewport
   close: () => void
 }) {
   const t = useT()
@@ -81,24 +83,51 @@ export function MeshEdit({
     if (status === 'ready' || status === 'invalid') faces.showPreviewEdges()
     else if (status === 'saving') faces.stop()
   }, [faces, status])
+  // GG belongs to the canvas, even though its numeric field is docked.
   const mouse = useRef<number | undefined>(undefined)
-  const rect = viewport.canvas.getBoundingClientRect()
+  useLayoutEffect(() => {
+    if (!slide || edit) return
+    const canvas = viewport.canvas
+    const move = (e: PointerEvent) => {
+      if (typed.current || e.buttons || frozen()) return
+      const dx = e.clientX - (mouse.current ?? e.clientX)
+      mouse.current = e.clientX
+      if (!dx) return
+      const step = e.ctrlKey ? 10 : 1000
+      const next =
+        Math.round((Number(value) + dx / (e.shiftKey ? 2000 : 200)) * step) /
+        step
+      update(String(Math.min(0.999, Math.max(-0.999, next))))
+    }
+    const leave = () => {
+      mouse.current = undefined
+    }
+    const confirm = (e: PointerEvent) => {
+      if (e.button !== 0 || frozen()) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      commit()
+    }
+    canvas.addEventListener('pointermove', move)
+    canvas.addEventListener('pointerleave', leave)
+    canvas.addEventListener('pointerdown', confirm, true)
+    return () => {
+      canvas.removeEventListener('pointermove', move)
+      canvas.removeEventListener('pointerleave', leave)
+      canvas.removeEventListener('pointerdown', confirm, true)
+    }
+  })
+
   const label = t('pg.modeling.' + op)
   return (
-    <ModelDialog
+    <ModelPanel
+      dock={edit ? 'last' : 'toolbar'}
       className="cs-gesture cs-operator-menu cs-operator-adjust"
       data-mesh-edit={op}
       data-mesh-targets={source.session.count}
       data-status={status}
       data-adjust-last={edit?.id}
       aria-label={label}
-      style={{
-        position: 'fixed',
-        bottom: 'auto',
-        left: rect.left + 16,
-        top: rect.top + 16,
-        margin: 0,
-      }}
       onDismiss={() => {
         cancel()
       }}
@@ -125,18 +154,6 @@ export function MeshEdit({
           update(next)
         }
       }}
-      onPointerMove={(e) => {
-        if (!slide || typed.current || e.target !== e.currentTarget) return
-        if (mouse.current === undefined) mouse.current = e.clientX
-        const dx = e.clientX - mouse.current
-        mouse.current = e.clientX
-        if (!dx) return
-        const step = e.ctrlKey ? 10 : 1000
-        const next =
-          Math.round((Number(value) + dx / (e.shiftKey ? 2000 : 200)) * step) /
-          step
-        update(String(Math.min(0.999, Math.max(-0.999, next))))
-      }}
       onWheel={(e) => {
         if (cuts && !(e.target instanceof HTMLInputElement))
           update(
@@ -145,20 +162,19 @@ export function MeshEdit({
             ),
           )
       }}
-      onClick={(e) => {
-        if (
-          e.target === e.currentTarget &&
-          (e.clientX > e.currentTarget.getBoundingClientRect().right ||
-            e.clientY > e.currentTarget.getBoundingClientRect().bottom)
-        )
-          commit()
-      }}
     >
       <div style={{display: 'grid', gap: 8, padding: 8, minWidth: 210}}>
-        <strong>
-          {label}
-          {members && ' × ' + source.session.count}
-        </strong>
+        {!edit ? (
+          <>
+            <ToolIcon icon={CubeFocus} label={label} />
+            {members && ' × ' + source.session.count}
+          </>
+        ) : (
+          <strong>
+            {label}
+            {members && ' × ' + source.session.count}
+          </strong>
+        )}
         {(slide || distance || cuts) && (
           <label>
             {t(
@@ -180,7 +196,7 @@ export function MeshEdit({
                 typed.current = e.target.value
                 update(e.target.value)
               }}
-              style={{width: 90, marginLeft: 8}}
+              style={edit ? {width: 90, marginLeft: 8} : undefined}
             />
           </label>
         )}
@@ -188,19 +204,13 @@ export function MeshEdit({
           <span role="alert">{t('pg.modeling.rejected')}</span>
         )}
         <div className="cs-sketch-tools" style={{display: 'flex', gap: 6}}>
-          <Button
-            type="button"
-            data-primary
+          <ToolApply
             disabled={status !== 'ready' && status !== 'pending'}
             onClick={commit}
-          >
-            {t('pg.modeling.apply')}
-          </Button>
-          <Button type="button" onClick={cancel}>
-            {t('pg.modeling.cancel')}
-          </Button>
+          />
+          <ToolCancel onClick={cancel} />
         </div>
       </div>
-    </ModelDialog>
+    </ModelPanel>
   )
 }

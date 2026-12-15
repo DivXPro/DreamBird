@@ -68,11 +68,19 @@ export function useSolidTools(
     },
     [mounts],
   )
-  const ready = useSyncExternalStore(
-    subscribe,
-    () =>
-      !!mounts?.every(({controller}) => controller.read().status === 'ready'),
-  )
+  // The dimensions are published optimistically. Keep the owning form until
+  // the exact kernel reply has been written into the history transaction.
+  const availability = useSyncExternalStore(subscribe, () => {
+    if (!mounts) return 'unavailable'
+    let saving = false
+    for (const {controller} of mounts) {
+      const {status} = controller.read()
+      if (status === 'saving') saving = true
+      else if (status !== 'ready') return 'unavailable'
+    }
+    return saving ? 'saving' : 'ready'
+  })
+  const ready = availability === 'ready'
   const selectionHasRoom = () =>
     !!mounts?.every(
       ({controller, faces}) =>
@@ -97,14 +105,19 @@ export function useSolidTools(
   const controller = mount?.controller
   const mouse = useRef<Vector2 | undefined>(undefined)
   const [session, setSession] = useState<MeshGesture>()
-  const [modal, setModal] = useState<{
+  const [activeTool, setActiveTool] = useState<{
     faces: FaceSelection
     request: ToolRequest
   }>()
-  const request = modal?.faces === faces ? modal?.request : undefined
+  const request = activeTool?.faces === faces ? activeTool?.request : undefined
   useLayoutEffect(() => {
-    if (!ready || !enabled || modal?.faces !== faces) setModal(undefined)
-  }, [enabled, ready, modal, faces])
+    if (
+      availability === 'unavailable' ||
+      !enabled ||
+      activeTool?.faces !== faces
+    )
+      setActiveTool(undefined)
+  }, [enabled, availability, activeTool, faces])
   const gesture = session?.faces === faces ? session : undefined
   const start = useCallback(
     (tool: Tool, duplicate?: boolean) => {
@@ -178,7 +191,8 @@ export function useSolidTools(
       canvas.removeEventListener('pointermove', track)
     }
   }, [faces, controller, canvasRef, enabled, ready, gesture, start])
-  if (!enabled || !faces || !ready) return
+  if (!enabled || !faces || (!ready && !(request && availability === 'saving')))
+    return
   return {
     mode: gesture?.pick.mode ?? mode,
     multi: !!group,
@@ -195,12 +209,12 @@ export function useSolidTools(
     gesture,
     request,
     open: (request?: ToolRequest) =>
-      setModal(request ? {faces, request} : undefined),
+      setActiveTool(request ? {faces, request} : undefined),
     start,
     close: (slide?: 'vertexSlide' | 'edgeSlide') => {
       setSession(undefined)
       if (slide && faces.read()?.pinned && selectionHasRoom())
-        setModal({faces, request: {group: 'meshEdit', initialOp: slide}})
+        setActiveTool({faces, request: {group: 'meshEdit', initialOp: slide}})
     },
   }
 }

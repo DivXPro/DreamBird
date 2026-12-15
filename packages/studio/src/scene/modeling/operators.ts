@@ -125,7 +125,11 @@ export type ToolRequest =
   | {group: 'boolean'; initialOp: BooleanOp}
   | {group: 'constraint'; initialOp?: Constraint['mode']; edit?: Constraint}
   | {group: 'geometry'}
-  | {group: 'recipe'; edit?: Extract<Effect, {kind: 'operation' | 'recipe'}>}
+  | {
+      group: 'recipe'
+      asset?: Extract<Effect, {kind: 'recipe'}>['asset']
+      edit?: Extract<Effect, {kind: 'operation' | 'recipe'}>
+    }
   | {group: 'opening'; id: string}
   | {group: 'base'}
 

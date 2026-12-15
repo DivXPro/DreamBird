@@ -1,5 +1,5 @@
 import {getStudioSync, types as t, val} from '@dreamerbird/core'
-import type {ISheetObject} from '@dreamerbird/core'
+import type {IScrub, ISheetObject} from '@dreamerbird/core'
 import {isRootMotionSettings} from '../rootMotion/types'
 import type {RootMotionSettings} from '../rootMotion/types'
 import {isActionEditorChannels} from '../actionEditor/keys'
@@ -29,19 +29,21 @@ export const animationTracksProp = t.string('', {hidden: true})
 export type AnimationTracksObject = ISheetObject<{animationTracks: string}>
 
 let nextId = 0
-function createId(): string {
+export function createId(): string {
   return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${++nextId}`
 }
 
-function save(object: AnimationTracksObject, document: AnimationTracks | null) {
+function save(
+  object: AnimationTracksObject,
+  document: AnimationTracks | null,
+  preview?: IScrub,
+) {
+  const value = document ? JSON.stringify({...document, version: 2}) : ''
+  const pointer = object.props.animationTracks
+  if (preview) return preview.capture(({set}) => set(pointer, value))
   const studio = getStudioSync()
   if (!studio) throw new Error('Studio is unavailable')
-  studio.transaction(({set}) => {
-    set(
-      object.props.animationTracks,
-      document ? JSON.stringify({...document, version: 2}) : '',
-    )
-  })
+  studio.transaction(({set}) => set(pointer, value))
 }
 
 function readDocument(object: AnimationTracksObject): AnimationTracks {
@@ -205,9 +207,20 @@ export function commitAnimationStripTiming(
   original: AnimationStrip,
   timing: AnimationStripTiming,
   durationMs: number,
+  preview?: IScrub,
 ): void {
-  commitStripUpdate(object, original, (document, current, sequenceLengthMs) =>
-    updateStripTiming(document, current, timing, durationMs, sequenceLengthMs),
+  commitStripUpdate(
+    object,
+    original,
+    (document, current, sequenceLengthMs) =>
+      updateStripTiming(
+        document,
+        current,
+        timing,
+        durationMs,
+        sequenceLengthMs,
+      ),
+    preview,
   )
 }
 
@@ -215,16 +228,22 @@ export function commitAnimationStripRootMotion(
   object: AnimationTracksObject,
   original: AnimationStrip,
   rootMotion: RootMotionSettings,
+  preview?: IScrub,
 ): void {
-  commitStripUpdate(object, original, (document, current) => {
-    if (
-      findAnimationStrip(document, current.id)?.track.kind === 'object' ||
-      !isRootMotionSettings(rootMotion)
-    ) {
-      throw new Error('Invalid skeletal root motion settings')
-    }
-    return {...current, rootMotion}
-  })
+  commitStripUpdate(
+    object,
+    original,
+    (document, current) => {
+      if (
+        findAnimationStrip(document, current.id)?.track.kind === 'object' ||
+        !isRootMotionSettings(rootMotion)
+      ) {
+        throw new Error('Invalid skeletal root motion settings')
+      }
+      return {...current, rootMotion}
+    },
+    preview,
+  )
 }
 
 function commitStripUpdate(
@@ -235,6 +254,7 @@ function commitStripUpdate(
     current: AnimationStrip,
     sequenceLengthMs: number,
   ) => AnimationStrip,
+  preview?: IScrub,
 ): void {
   const document = readDocument(object)
   const found = findAnimationStrip(document, original.id)
@@ -251,12 +271,16 @@ function commitStripUpdate(
   const strips = track.strips
     .map((strip) => (strip.id === current.id ? updated : strip))
     .sort((left, right) => left.startMs - right.startMs)
-  save(object, {
-    ...document,
-    tracks: document.tracks.map((entry) =>
-      entry === track ? {...track, strips} : entry,
-    ),
-  })
+  save(
+    object,
+    {
+      ...document,
+      tracks: document.tracks.map((entry) =>
+        entry === track ? {...track, strips} : entry,
+      ),
+    },
+    preview,
+  )
 }
 
 export function moveAnimationStripToTrack(
@@ -370,6 +394,8 @@ export function removeAnimationStrip(
   const document = readDocument(object)
   const found = findAnimationStrip(document, stripId)
   if (!found) return
+  if (found.strip.transformKeys && found.track.strips.length === 1)
+    return removeAnimationTrack(object, found.track.id)
   save(object, {
     ...document,
     tracks: document.tracks.map((track) =>

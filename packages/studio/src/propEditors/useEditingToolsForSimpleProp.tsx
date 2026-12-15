@@ -183,6 +183,7 @@ function createPrism<T extends SerializablePrimitive>(
       isPropConfSequencable(propConfig)
 
     if (isSequencable) {
+      const toggle = () => togglePropertyKeyframe(obj, pointerToProp)
       const validSequencedTracks = val(
         obj.template.getMapOfValidSequenceTracks_forStudio(),
       )
@@ -254,7 +255,11 @@ function createPrism<T extends SerializablePrimitive>(
           }
         }
 
-        const toggle = () => togglePropertyKeyframe(obj, pointerToProp)
+        contextMenuItems.unshift({
+          type: 'normal',
+          label: nearbyKeyframes.cur ? 'keyframes.remove' : 'keyframes.add',
+          callback: toggle,
+        })
         const controls: NearbyKeyframesControls = {
           cur: nearbyKeyframes.cur
             ? {
@@ -330,7 +335,17 @@ function createPrism<T extends SerializablePrimitive>(
         label: 'property.addTrack',
         callback: addTrack,
       })
-      common.keyframeControls = {cur: {type: 'unsequenced', toggle: addTrack}}
+      contextMenuItems.unshift({
+        type: 'normal',
+        label: 'keyframes.add',
+        callback: () => togglePropertyKeyframe(obj, pointerToProp),
+      })
+      common.keyframeControls = {
+        cur: {
+          type: 'unsequenced',
+          toggle: () => togglePropertyKeyframe(obj, pointerToProp),
+        },
+      }
     }
 
     if (typeof staticOverride !== 'undefined') {
@@ -418,6 +433,14 @@ export function useEditingToolsForSimplePropInDetailsPanel<
     createAsset: async () => null,
     contextMenuItems: [],
   }
+}
+
+export function propertyAnimationState<T extends SerializablePrimitive>(
+  tools: EditingTools<T>,
+) {
+  if (tools.type !== 'Sequenced') return 'static'
+  const {cur, prev, next} = tools.nearbyKeyframes
+  return cur ? 'keyed' : prev || next ? 'animated' : 'static'
 }
 
 type Shade =

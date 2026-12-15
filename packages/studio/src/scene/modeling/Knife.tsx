@@ -1,5 +1,12 @@
-import {ModelDialog} from '../ui/dialog'
-import {Button} from '../ui/controls'
+import {
+  ModelToolbar,
+  ToolHint,
+  ToolIcon,
+  ToolApply,
+  ToolCancel,
+} from './ModelToolbar'
+import {ModelPanel} from './ModelPanel'
+import {Knife as KnifeIcon} from '@phosphor-icons/react'
 import React, {useLayoutEffect, useRef, useState} from 'react'
 import {Vector2} from 'three'
 import {useT} from '@dreamerbird/studio/i18n'
@@ -118,7 +125,8 @@ export function Knife({
   }
 
   return (
-    <ModelDialog
+    <ModelPanel
+      dock="viewport"
       ref={dialog}
       className="cs-sketch cs-gesture"
       data-viewport
@@ -189,34 +197,25 @@ export function Knife({
           />
         )}
       </svg>
-      <div className="cs-sketch-head">
-        <div className="cs-sketch-tools">
-          <strong>{t('pg.modeling.knife')}</strong>
-          <output>{steps.length}</output>
-          <Button
-            data-action="apply"
-            data-primary
-            disabled={!accept}
-            onClick={commit}
-          >
-            {t('pg.modeling.apply')} ↵
-          </Button>
-          <Button data-action="cancel" onClick={cancel}>
-            {t('pg.modeling.cancel')} Esc
-          </Button>
-        </div>
-        {invalid ? (
-          <div role="alert">{t('pg.modeling.rejected')}</div>
-        ) : (
-          <span>
-            {t(
-              status === 'pending'
-                ? 'pg.modeling.evaluating'
-                : 'pg.modeling.knifeHelp',
-            )}
-          </span>
-        )}
-      </div>
-    </ModelDialog>
+      <ModelToolbar label={t('pg.modeling.knife')}>
+        <ToolIcon label={t('pg.modeling.knife')} icon={KnifeIcon} />
+        <output>{steps.length}</output>
+        <ToolApply data-action="apply" disabled={!accept} onClick={commit} />
+        <ToolCancel data-action="cancel" onClick={cancel} />
+        <ToolHint>
+          {invalid ? (
+            <div role="alert">{t('pg.modeling.rejected')}</div>
+          ) : (
+            <span>
+              {t(
+                status === 'pending'
+                  ? 'pg.modeling.evaluating'
+                  : 'pg.modeling.knifeHelp',
+              )}
+            </span>
+          )}
+        </ToolHint>
+      </ModelToolbar>
+    </ModelPanel>
   )
 }
