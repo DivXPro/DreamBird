@@ -38,6 +38,7 @@ import type {ColorRepresentation} from 'three'
 import {createPathArrows, MAX_PATH_ARROWS} from './pathArrows'
 import {createPathMarkerSizer, PATH_MARKER_SIZE_PX} from './pathMarker'
 import {createPathStroke} from './pathStroke'
+import {screenLineRaycast} from './viewportPicking'
 import {PATH_WIDTH_PX} from './pathStyle'
 import {registerEditorOnly} from './editorOnly'
 import {useModalGrab, type ModalGrabStart} from './modalGrab'
@@ -314,7 +315,9 @@ export function readPathPoints(
 // ---------------------------------------------------------------------------
 // 场景组件
 
-function makePathLine(): Line<BufferGeometry, LineBasicMaterial> {
+function makePathLine(
+  canvas: HTMLCanvasElement,
+): Line<BufferGeometry, LineBasicMaterial> {
   const geo = new BufferGeometry()
   geo.setAttribute(
     'position',
@@ -324,8 +327,7 @@ function makePathLine(): Line<BufferGeometry, LineBasicMaterial> {
     geo,
     new LineBasicMaterial({color: 0xffffff, toneMapped: false}),
   )
-  // 顶点随名单重写,包围球会重算(Line raycast 粗测依赖它);
-  // 渲染剔除与 drawRange 零填充缓冲的包围球不配合,frustumCulled 直接关掉更稳
+  line.raycast = screenLineRaycast(canvas, 6)
   line.frustumCulled = false
   return line
 }
@@ -429,7 +431,8 @@ export function CameraPath({
   useKeepPointsPropStatic(meta)
   const curve = useMemo(() => buildCurve(entries), [entries])
 
-  const line = useMemo(makePathLine, [])
+  const canvas = useThree((s) => s.gl.domElement)
+  const line = useMemo(() => makePathLine(canvas), [canvas])
   const marker = useMemo(makeProgressMarker, [])
   const handleLineL = useMemo(makeHandleLine, [])
   const handleLineR = useMemo(makeHandleLine, [])
@@ -463,7 +466,6 @@ export function CameraPath({
   const invalidate = useThree((s) => s.invalidate)
   const transform = useTransformScrub(userEditing, invalidate)
   const {scrubRef, cancel: cancelDrag} = transform
-  const canvas = useThree((s) => s.gl.domElement)
   // Blender 式模态抓取:G 键抓控制点 / 按住手柄圆点直接拖,共用一套
   const {
     start: startGrab,
@@ -480,7 +482,7 @@ export function CameraPath({
   const pathRoot = useMemo(() => new Group(), [])
 
   const inverse = useMemo(() => new Matrix4(), [])
-  useEffect(() => {
+  useLayoutEffect(() => {
     const reg: RegisteredPath = {entries, sampler: null, matrix: new Matrix4()}
     const apply = () => {
       const tr = readPathTransform(meta)
@@ -563,15 +565,13 @@ export function CameraPath({
     }
   }, [line, pathRoot, metaKey])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const attr = line.geometry.getAttribute('position') as BufferAttribute
     const count = buildLinePositions(entries, attr.array as Float32Array)
     line.geometry.setDrawRange(0, count)
     attr.needsUpdate = true
     strokes.path.sync()
-    // 顶点是固定长缓冲就地重写,Line raycast 缓存的包围球不会自己更新;
-    // 不重算的话平移/加点后射线粗测还在旧位置,点选/右键间歇性漏判
-    line.geometry.computeBoundingSphere()
+    line.geometry.boundingSphere = null
     line.visible = !hidden && count > 0
     arrows.line.visible = line.visible && editing
     invalidate()
@@ -670,6 +670,22 @@ export function CameraPath({
   })
 
   const prepareMarkers = useMemo(createPathMarkerSizer, [])
+  const getView = useThree((state) => state.get)
+  const resizeEditMarkers = (resize: ReturnType<typeof prepareMarkers>) => {
+    for (const node of pointNodesRef.current.values()) {
+      resize(node, POINT_SIZE_PX)
+    }
+    resize(handleNodesRef.current.left, HANDLE_SIZE_PX)
+    resize(handleNodesRef.current.right, HANDLE_SIZE_PX)
+  }
+  // 按需渲染时，指针事件可能早于下一帧。新挂载的手柄若保留单位
+  // 矩阵，会在世界原点挡住其他控制点。
+  useLayoutEffect(() => {
+    if (hidden || !editing) return
+    const {camera, size} = getView()
+    resizeEditMarkers(prepareMarkers(pathRoot, camera, size.height))
+    pathRoot.updateMatrixWorld(true)
+  })
   useFrame(({camera, size}) => {
     if (hidden) return
     const resize = prepareMarkers(pathRoot, camera, size.height)
@@ -684,11 +700,7 @@ export function CameraPath({
       size.height,
     )
     strokes.arrows.sync()
-    for (const node of pointNodesRef.current.values()) {
-      resize(node, POINT_SIZE_PX)
-    }
-    resize(handleNodesRef.current.left, HANDLE_SIZE_PX)
-    resize(handleNodesRef.current.right, HANDLE_SIZE_PX)
+    resizeEditMarkers(resize)
   })
 
   type Side = 'left' | 'right'
@@ -898,7 +910,7 @@ export function CameraPath({
     <>
       {/* 路径的一切可视内容都挂在变换分组下,组内一律局部坐标;
           世界位置 = 分组的位置/旋转/缩放(路径对象的变换属性) */}
-      <primitive object={pathRoot}>
+      <primitive object={pathRoot} visible={!hidden && entries.length > 0}>
         <primitive
           object={line}
           onClick={handlePathClick}

@@ -2106,6 +2106,21 @@ test('a blank path can be populated, saved and sampled after reopening', async (
   await renderer.close()
 })
 
+async function waitForPathMount(page: Page, pathId: string) {
+  // waitForFunction in Playwright 1.36 treats an unresolved Promise as truthy.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        async (id) =>
+          (await window.takeoverHost.api.scene.getSnapshot()).objects.some(
+            (object) => object.id === id && object.mounted,
+          ),
+        pathId,
+      ),
+    )
+    .toBe(true)
+}
+
 test('path origin and progress stay eight CSS pixels across zoom and path scaling', async ({
   page,
 }) => {
@@ -2119,13 +2134,7 @@ test('path origin and progress stay eight CSS pixels across zoom and path scalin
       ],
     }),
   )
-  await page.waitForFunction(
-    async (id) =>
-      (await window.takeoverHost.api.scene.getSnapshot()).objects.some(
-        (object) => object.id === id && object.mounted,
-      ),
-    pathId,
-  )
+  await waitForPathMount(page, pathId)
   await page.evaluate(async (pathId) => {
     const {api} = window.takeoverHost
     await api.objects.update({
@@ -2222,6 +2231,81 @@ async function drawStraightPath(page: Page) {
   return {first: xs[0]!, middle: xs[1]!, last: xs[2]!, y, start}
 }
 
+test('object picking passes through a camera and starts a box on a surface', async ({
+  page,
+}) => {
+  await openHost(page)
+  const {box, shot} = await page.evaluate(async () => {
+    const {api} = window.takeoverHost
+    const box = await api.primitives.create({
+      kind: 'box',
+      position: {x: 0, y: 0.7, z: 0},
+    })
+    // Put the camera origin directly on the director's center ray, in front of the box.
+    const shot = await api.cameras.create({
+      transform: {
+        position: {x: 0, y: 0.9 + (2 * 0.8) / 4.5, z: 2},
+        rotation: {x: 0, y: 0, z: 0},
+      },
+    })
+    await api.selection.clear()
+    return {box: box.objectId, shot: shot.objectId}
+  })
+  const selection = () =>
+    page.evaluate(
+      async () => (await window.takeoverHost.api.selection.get()).objectIds,
+    )
+  const {x, y} = await center(page.locator('.cs-editor canvas'))
+  await page.mouse.click(x, y)
+  await expect.poll(selection).toEqual([box])
+  await page.evaluate(() => window.takeoverHost.api.selection.clear())
+  await page.mouse.move(x + 20, y - 6)
+  await page.mouse.down()
+  await page.mouse.move(x + 35, y - 22, {steps: 3})
+  await expect(page.locator('.cs-box-select')).toBeVisible()
+  await page.mouse.up()
+  await expect.poll(selection).toContain(box)
+  await page.evaluate(
+    (objectId) => window.takeoverHost.api.objects.delete({objectId}),
+    box,
+  )
+  await page.mouse.click(x, y)
+  await expect.poll(selection).toEqual([shot])
+  // The unpainted interior of the shot frame must not catch clicks.
+  await page.mouse.click(x + 38, y)
+  await expect.poll(selection).toEqual([])
+})
+
+test('path picking follows the visible stroke for clicks and box selection', async ({
+  page,
+}) => {
+  const {first, middle, y} = await drawStraightPath(page)
+  await page.keyboard.press('Tab')
+  const selection = () =>
+    page.evaluate(
+      async () => (await window.takeoverHost.api.selection.get()).objectIds,
+    )
+  const selected = await selection()
+  expect(selected[0]).toMatch(/^path:/)
+  const x = Math.round((first + middle) / 2)
+  await page.mouse.click(x, y + 14)
+  await expect.poll(selection).toEqual([])
+  await page.mouse.click(x, y + 4)
+  await expect.poll(selection).toEqual(selected)
+  await page.evaluate(() => window.takeoverHost.api.selection.clear())
+  const drag = async (cx: number, cy: number) => {
+    await page.mouse.move(cx - 12, cy - 8)
+    await page.mouse.down()
+    await page.mouse.move(cx + 12, cy + 8, {steps: 3})
+    await expect(page.locator('.cs-box-select')).toBeVisible()
+    await page.mouse.up()
+  }
+  await drag(first + 20, y - 36)
+  await expect.poll(selection).toEqual([])
+  await drag(middle + 50, y)
+  await expect.poll(selection).toEqual(selected)
+})
+
 test.describe('path stroke on a high density display', () => {
   test.use({deviceScaleFactor: 2})
 
@@ -2235,13 +2319,7 @@ test.describe('path stroke on a high density display', () => {
         at: {x: 0, y: 1.5, z: 0},
       }),
     )
-    await page.waitForFunction(
-      async (id) =>
-        (await window.takeoverHost.api.scene.getSnapshot()).objects.some(
-          (object) => object.id === id && object.mounted,
-        ),
-      pathId,
-    )
+    await waitForPathMount(page, pathId)
     await page.evaluate(
       (pathId) => window.takeoverHost.api.paths.session.startEditing({pathId}),
       pathId,
@@ -2436,6 +2514,9 @@ test('path context menu targets the clicked point or segment', async ({
   }
   const rightClick = (x: number) => page.mouse.click(x, y, {button: 'right'})
   await rightClick(middle)
+  await expect(
+    page.locator('.cs-path-inspector').getByText('P2', {exact: true}),
+  ).toBeVisible()
   await expect(item(/Delete path/)).toHaveCount(0)
   await expect(free).not.toBeChecked()
   await free.click()

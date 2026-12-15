@@ -35,7 +35,8 @@ import React, {
   useSyncExternalStore,
 } from 'react'
 import type {MutableRefObject} from 'react'
-import {Canvas, useStore, useThree} from '@react-three/fiber'
+import {Canvas, events, useStore, useThree} from '@react-three/fiber'
+import {viewportHits, visibleInViewport} from './viewportPicking'
 import {
   getLanguage,
   I18nContext,
@@ -88,6 +89,7 @@ import {
 } from './PlacementManager'
 import {
   bindBoxSelect,
+  mergeObjectSelection,
   type BoxSelectMode,
   type BoxSelectRect,
 } from './boxSelect'
@@ -627,6 +629,11 @@ export function MainOrbitControls({
   )
 }
 
+const viewportEvents: typeof events = (store) => ({
+  ...events(store),
+  filter: viewportHits,
+})
+
 function BoxSelectController({
   enabled,
   solid,
@@ -685,8 +692,6 @@ function BoxSelectController({
       )
         event.stopImmediatePropagation()
     }
-    const raycaster = new Raycaster()
-    const pointer = new Vector2()
     const bind = () =>
       bindBoxSelect(
         canvas,
@@ -705,35 +710,6 @@ function BoxSelectController({
           onSelect(hits, mode)
         },
         onRectChange,
-        (event) => {
-          if (isSelectSuppressed()) return false
-          if (solidMode) return true
-          const bounds = gl.domElement.getBoundingClientRect()
-          if (!bounds.width || !bounds.height) return false
-          pointer.set(
-            ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
-            -((event.clientY - bounds.top) / bounds.height) * 2 + 1,
-          )
-          raycaster.setFromCamera(pointer, camera)
-          const targets = new Set(getGizmoTargets().map(([, target]) => target))
-          for (const hit of raycaster.intersectObjects(scene.children, true)) {
-            let object: Object3D | null = hit.object
-            let interactive = false
-            let visible = true
-            while (object) {
-              if (!object.visible) visible = false
-              if (
-                targets.has(object) ||
-                Object.keys((object as any).__r3f?.handlers ?? {}).length > 0
-              ) {
-                interactive = true
-              }
-              object = object.parent
-            }
-            if (visible && interactive) return false
-          }
-          return true
-        },
         grabInProgress,
       )
     // The inspector and R3F render in separate roots. Switch synchronously
@@ -1072,13 +1048,7 @@ export function StudioViewport({
       const studio = getStudioSync()
       if (!studio) return
       const current = studio.selection
-      const hitSet = new Set<ISheetObject<any> | ISheet>(hits)
-      const next =
-        mode === 'replace'
-          ? hits
-          : mode === 'subtract'
-            ? current.filter((item) => !hitSet.has(item))
-            : [...new Set([...current, ...hits])]
+      const next = mergeObjectSelection(current, hits, mode)
       if (
         next.length !== current.length ||
         next.some((item, index) => item !== current[index])
@@ -2957,6 +2927,7 @@ export function StudioViewport({
           </>
         )}
         <Canvas
+          events={viewportEvents}
           ref={bindCanvas}
           dpr={captureOnly ? 1 : [1.5, 2]}
           linear
@@ -3243,6 +3214,7 @@ function ExitPathEditOnEmptyClick({
       raycaster.setFromCamera(ndc, camera)
       const hits = raycaster.intersectObjects(scene.children, true)
       for (const h of hits) {
+        if (!visibleInViewport(h.object)) continue
         let o: Object3D | null = h.object
         while (o) {
           const handlers = (o as any).__r3f?.handlers

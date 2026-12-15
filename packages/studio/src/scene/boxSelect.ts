@@ -10,6 +10,18 @@ export type BoxSelectRect = {
 
 export type BoxSelectMode = 'add' | 'subtract' | 'replace'
 
+/** Shared by viewport gestures and explicit Agent selection. Preserve active order. */
+export function mergeObjectSelection<T>(
+  current: readonly T[],
+  hits: T[],
+  mode: BoxSelectMode,
+): T[] {
+  if (mode === 'replace') return hits
+  if (mode === 'add') return [...new Set([...current, ...hits])]
+  const remove = new Set(hits)
+  return current.filter((item) => !remove.has(item))
+}
+
 const MIN_DRAG_PX = 3
 
 type ActiveDrag = {
@@ -46,18 +58,26 @@ function dragRect(
   }
 }
 
+// Window capture records a possible box before the canvas controls see the
+// press. A handle that actually starts a drag owns it until release.
+export function claimGizmoDrag(canvas: HTMLCanvasElement) {
+  canvas.dispatchEvent(new Event('studio-gizmo-drag-start'))
+}
+
 export function bindBoxSelect(
   canvas: HTMLCanvasElement,
   select: (rect: BoxSelectRect, mode: BoxSelectMode) => void,
   onRectChange: (rect: BoxSelectRect | null) => void,
-  canStartDirect: (event: PointerEvent) => boolean = () => true,
   transforming: () => boolean = () => false,
 ): () => void {
   const view = canvas.ownerDocument.defaultView!
   let pointerOverCanvas = canvas.matches(':hover')
   let armed = false
   let active: ActiveDrag | null = null
-  let pending: {drag: ActiveDrag; event: PointerEvent} | null = null
+  let pending: ActiveDrag | null = null
+  const clearPending = () => {
+    pending = null
+  }
   let suppressClickButton: number | null = null
   let suppressContextMenu = false
   let previousCursor = ''
@@ -135,15 +155,12 @@ export function bindBoxSelect(
       ) {
         const {x, y} = localPoint(canvas, event)
         pending = {
-          event,
-          drag: {
-            pointerId: event.pointerId,
-            button: event.button,
-            startX: x,
-            startY: y,
-            direct: true,
-            shiftKey: event.shiftKey,
-          },
+          pointerId: event.pointerId,
+          button: event.button,
+          startX: x,
+          startY: y,
+          direct: true,
+          shiftKey: event.shiftKey,
         }
       }
       return
@@ -165,15 +182,15 @@ export function bindBoxSelect(
     suppressClickButton = event.button
   }
   const onPointerMove = (event: PointerEvent) => {
-    if (pending?.drag.pointerId === event.pointerId) {
-      const box = dragRect(pending.drag, canvas, event)
+    if (pending?.pointerId === event.pointerId) {
+      const box = dragRect(pending, canvas, event)
       if (!box) return
-      if (!canStartDirect(pending.event)) {
+      if (transforming()) {
         pending = null
         return
       }
       previousCursor = canvas.style.cursor
-      active = pending.drag
+      active = pending
       pending = null
       suppressClickButton = active.button
       canvas.style.cursor = 'crosshair'
@@ -183,9 +200,12 @@ export function bindBoxSelect(
     onRectChange(dragRect(active, canvas, event))
   }
   const onPointerUp = (event: PointerEvent) => {
-    if (pending?.drag.pointerId === event.pointerId) pending = null
+    if (pending?.pointerId === event.pointerId) pending = null
     if (!active || active.pointerId !== event.pointerId) return
-    consume(event)
+    // A direct press reached orbit/transform controls. Let them release
+    // their document listeners, then swallow the synthetic click below.
+    if (active.direct) event.preventDefault()
+    else consume(event)
     const box = dragRect(active, canvas, event)
     const mode = active.direct
       ? active.shiftKey
@@ -198,7 +218,7 @@ export function bindBoxSelect(
     if (box) select(box, mode)
   }
   const onPointerCancel = (event: PointerEvent) => {
-    if (pending?.drag.pointerId === event.pointerId) pending = null
+    if (pending?.pointerId === event.pointerId) pending = null
     if (active?.pointerId === event.pointerId) finish()
   }
   const onClick = (event: MouseEvent) => {
@@ -224,6 +244,7 @@ export function bindBoxSelect(
     pointerOverCanvas = false
     finish()
   }
+  canvas.addEventListener('studio-gizmo-drag-start', clearPending)
   const handlers = {
     pointerover: onPointerOver,
     pointerout: onPointerOut,
@@ -241,6 +262,7 @@ export function bindBoxSelect(
     view.addEventListener(type, handler as EventListener, true)
   }
   return () => {
+    canvas.removeEventListener('studio-gizmo-drag-start', clearPending)
     for (const [type, handler] of Object.entries(handlers)) {
       view.removeEventListener(type, handler as EventListener, true)
     }

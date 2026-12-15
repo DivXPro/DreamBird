@@ -10,7 +10,7 @@ import {
   Vector3,
 } from 'three'
 import type {WebGLRenderer} from 'three'
-import {bindBoxSelect} from './boxSelect'
+import {bindBoxSelect, claimGizmoDrag} from './boxSelect'
 import type {BoxSelectMode, BoxSelectRect} from './boxSelect'
 import {selectObjectsInBox} from './boxSelectPicking'
 import {registerEditorOnly} from './editorOnly'
@@ -97,7 +97,7 @@ test('picks a visible mesh by its pixels even when its origin is outside the box
   }
 })
 
-function bindTestViewport(canStart = () => true, transforming = () => false) {
+function bindTestViewport(transforming = () => false) {
   const container = document.createElement('div')
   const canvas = container.appendChild(document.createElement('canvas'))
   document.body.appendChild(container)
@@ -111,13 +111,7 @@ function bindTestViewport(canStart = () => true, transforming = () => false) {
   } as DOMRect)
   const select = jest.fn<void, [BoxSelectRect, BoxSelectMode]>()
   const onRectChange = jest.fn()
-  const off = bindBoxSelect(
-    canvas,
-    select,
-    onRectChange,
-    canStart,
-    transforming,
-  )
+  const off = bindBoxSelect(canvas, select, onRectChange, transforming)
   return {
     canvas,
     select,
@@ -143,7 +137,10 @@ test.each([
       width: 50,
       height: 50,
     })
+    const release = jest.fn()
+    document.addEventListener('pointerup', release, {once: true})
     expect(pointer('pointerup', canvas, 70, 80, 0, shift)).toBe(false)
+    expect(release).toHaveBeenCalledTimes(1)
     expect(select).toHaveBeenCalledWith(
       {left: 10, top: 10, width: 50, height: 50},
       mode,
@@ -193,10 +190,11 @@ test('Escape cancels a direct drag without changing selection', () => {
   }
 })
 
-test('ordinary clicks and drags starting on an object pass through', () => {
-  const {canvas, select, dispose} = bindTestViewport(() => false)
+test('a gizmo can claim the drag before the first move', () => {
+  const {canvas, select, dispose} = bindTestViewport()
   try {
     expect(pointer('pointerdown', canvas, 20, 30)).toBe(true)
+    claimGizmoDrag(canvas)
     expect(pointer('pointermove', canvas, 70, 80)).toBe(true)
     expect(pointer('pointerup', canvas, 70, 80)).toBe(true)
     expect(pointer('click', canvas, 70, 80)).toBe(true)
@@ -326,10 +324,7 @@ test('B outside the viewport leaves ordinary clicks alone', () => {
 
 test('box selection and modal transforms cannot both own the same pointer', () => {
   let transforming = true
-  const {canvas, select, dispose} = bindTestViewport(
-    () => true,
-    () => transforming,
-  )
+  const {canvas, select, dispose} = bindTestViewport(() => transforming)
   try {
     pointer('pointerover', canvas, 20, 60)
     key('KeyB')

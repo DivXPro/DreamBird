@@ -1742,7 +1742,11 @@ test('M5 box selects visible solid features and keeps the object active', async 
   await page.keyboard.press('3')
   await drag(680, 470, 750, 520)
   await expect(count).toHaveText('1')
-  await expect(action(page, 'Inset / Extrude')).toBeEnabled()
+  await expect(
+    page
+      .getByTestId('DetailPanel-Object')
+      .getByRole('button', {name: 'Inset / Extrude', exact: true}),
+  ).toBeEnabled()
   await drag(620, 400, 825, 610)
   await expect(count).toHaveText('2')
   expect(await saved(page)).toEqual(initial)

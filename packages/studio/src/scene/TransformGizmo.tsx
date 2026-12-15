@@ -12,6 +12,7 @@ import {
 } from 'three'
 import type {Object3D} from 'three'
 import {registerEditorOnly} from './editorOnly'
+import {claimGizmoDrag} from './boxSelect'
 import type {ModalGrabStart} from './modalGrab'
 import {identityDelta, roundStep, type TransformMode} from './modalTransform'
 import type {useTransformScrub} from './useTransformScrub'
@@ -153,6 +154,7 @@ export function TransformGizmo({
   const begin = () => {
     const start = prepare()
     if (!start || !transform.start()) return
+    claimGizmoDrag(canvas)
     suppress()
     const p = pointer.current
     const screen = new Vector2(p?.x, p?.y)

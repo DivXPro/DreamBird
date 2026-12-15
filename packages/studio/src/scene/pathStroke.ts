@@ -5,8 +5,15 @@ import type {
   InterleavedBufferAttribute,
   Line,
   LineBasicMaterial,
+  Object3D,
 } from 'three'
 import {LineMaterial, LineSegments2, LineSegmentsGeometry} from 'three-stdlib'
+
+const strokes = new WeakMap<Object3D, LineSegments2>()
+
+export function getPathStroke(source: Object3D) {
+  return strokes.get(source)
+}
 
 export function createPathStroke(
   source: Line<BufferGeometry, LineBasicMaterial>,
@@ -53,7 +60,9 @@ export function createPathStroke(
   function attach() {
     source.material.visible = false
     source.add(stroke)
+    strokes.set(source, stroke)
     return () => {
+      strokes.delete(source)
       source.remove(stroke)
       source.material.visible = true
       geometry.dispose()

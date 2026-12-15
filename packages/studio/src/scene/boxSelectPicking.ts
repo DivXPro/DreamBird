@@ -10,6 +10,7 @@ import {
 import type {Material, Mesh, Object3D, Scene, WebGLRenderer} from 'three'
 import type {BoxSelectRect} from './boxSelect'
 import {isEditorOnly} from './editorOnly'
+import {getPathStroke} from './pathStroke'
 
 // A face pick must be centred on one CSS pixel. At an integer pointer
 // position all four neighbouring pixel centres are outside a radius of 0.5.
@@ -256,11 +257,16 @@ function readBoxPixels(
     for (const {mesh, id, helper} of meshes) {
       const original = mesh.material
       originals.push({mesh, material: original})
-      mesh.material = helper
-        ? hidden
-        : Array.isArray(original)
-          ? original.map((material) => materialFor(material, id))
-          : materialFor(original, id)
+      // LineSegments2 的顶点是着色器展开前的单位矩形。ID 渲染改用
+      // 父节点的真实折线及 drawRange，否则原点旁的空白也会被选中。
+      if (helper || (mesh.parent && getPathStroke(mesh.parent) === mesh)) {
+        mesh.material = hidden
+        continue
+      }
+      const source = getPathStroke(mesh)?.material ?? original
+      mesh.material = Array.isArray(source)
+        ? source.map((material) => materialFor(material, id))
+        : materialFor(source, id)
     }
     gl.shadowMap.enabled = false
     gl.setRenderTarget(target)

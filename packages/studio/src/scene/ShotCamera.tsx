@@ -36,7 +36,6 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
-  PlaneGeometry,
   Vector3,
 } from 'three'
 import type {Group, PerspectiveCamera as PerspectiveCameraImpl} from 'three'
@@ -47,7 +46,8 @@ import './i18n'
 import {registerEditorOnly} from './editorOnly'
 import {useMangaViewport} from './MangaViewportFrame'
 import type {MangaViewportOptions, ViewportRenderMode} from './mangaViewport'
-import {useSelectionGizmoTarget} from './PlacementManager'
+import {isSelectSuppressed, useSelectionGizmoTarget} from './PlacementManager'
+import {FRUSTUM_GROUP, screenLineRaycast} from './viewportPicking'
 import {
   getPathMeta,
   samplePathFrame,
@@ -103,11 +103,6 @@ const FRUSTUM_DISPLAY_LENGTH = 0.75
 const FRUSTUM_HIGHLIGHT = 0xffb020
 const FRUSTUM_ORIGIN_RADIUS = FRUSTUM_DISPLAY_LENGTH * 0.03
 const FRUSTUM_ORIGIN_RIM = FRUSTUM_ORIGIN_RADIUS * 1.3
-/** 视锥线拾取:Three 的 Line raycast 默认阈值是 1 个世界单位,近距离会
- *  把旁边的模型也罩进去。这里按点击距离缩放成约 6px 的窄带。 */
-const FRUSTUM_LINE_PICK_RATIO = 0.006
-const FRUSTUM_LINE_PICK_MIN = 0.004
-const frustumPickOrigin = new Vector3()
 
 /**
  * 运镜驱动属性,挂在 Shot Camera 对象上(模块级常量:
@@ -154,7 +149,7 @@ function pathBindingOptions(): {[key: string]: string} {
  * pathBindingOptions),选「手动」= 解绑。moveMode 是双属性时代的
  * 历史属性,隐藏保留只为兼容已持久化的状态值,不再显示也不再读写。
  *
- * label 用函数形式(() => translate(...)):studio 属性面板每次渲染
+ * label 采用函数形式，Studio 属性面板每次渲染
  * 都会现调(resolvePropLabel),所以语言切换后这两个标签跟着热改,
  * 不再需要刷新页面。箭头函数在模块级定义,引用稳定,满足 deep-equal。
  * moveMode 已 hidden(双属性时代遗留),不再显示,硬编码留着无碍。
@@ -239,43 +234,16 @@ const shotCameraAdditionalProps = {
 }
 
 /** 视锥线:取景框 4 段 + 从相机原点出发的侧棱 4 段 */
-function makeFrustumLines(): LineSegments {
+function makeFrustumLines(canvas: HTMLCanvasElement): LineSegments {
   const geo = new BufferGeometry()
   geo.setAttribute('position', new BufferAttribute(new Float32Array(16 * 3), 3))
   const lines = new LineSegments(
     geo,
     new LineBasicMaterial({color: FRUSTUM_COLOR, toneMapped: false}),
   )
-  // 顶点按 fov/aspect 重写,包围球留给射线拾取时计算
   lines.frustumCulled = false
-  // 只收紧本对象的线拾取阈值;共享 raycaster 的参数同步恢复。
-  const baseRaycast = lines.raycast
-  lines.raycast = (raycaster, intersects) => {
-    const threshold = raycaster.params.Line.threshold
-    const distance = raycaster.ray.origin.distanceTo(
-      lines.getWorldPosition(frustumPickOrigin),
-    )
-    raycaster.params.Line.threshold = Math.max(
-      FRUSTUM_LINE_PICK_MIN,
-      distance * FRUSTUM_LINE_PICK_RATIO,
-    )
-    try {
-      baseRaycast.call(lines, raycaster, intersects)
-    } finally {
-      raycaster.params.Line.threshold = threshold
-    }
-  }
+  lines.raycast = screenLineRaycast(canvas, 4, true)
   return lines
-}
-
-/** 取景框内部可点选,不绘制填充色 */
-function makeFrustumPickPlane(): Mesh {
-  const plane = new Mesh(
-    new PlaneGeometry(1, 1),
-    new MeshBasicMaterial({side: DoubleSide, visible: false}),
-  )
-  plane.position.z = -FRUSTUM_DISPLAY_LENGTH
-  return plane
 }
 
 /**
@@ -301,10 +269,9 @@ function makeUpTriangle(): Mesh {
   return tri
 }
 
-/** 按相机当前 fov/aspect 重写视锥顶点、拾取面尺寸和上方三角 */
+/** 按相机当前 fov/aspect 重写视锥顶点和上方三角 */
 function updateFrustum(
   lines: LineSegments,
-  pickPlane: Mesh,
   up: Mesh,
   cam: PerspectiveCameraImpl,
 ) {
@@ -338,7 +305,6 @@ function updateFrustum(
   }
   attr.needsUpdate = true
   lines.geometry.boundingSphere = null
-  pickPlane.scale.set(2 * w, 2 * h, 1)
   // 上方三角:宽取矩形宽的一半,高 = 宽的一半(高宽比 1:2),
   // 底边与矩形上边之间留 1/8 底宽的间距
   up.position.set(0, h + w * 0.125, z)
@@ -421,8 +387,8 @@ export function ShotCamera({
   }, [cameraKey])
   const aimPositionRef = useRef(new Vector3())
   const frustumRoot = useRef<Group>(null!)
-  const frustum = useMemo(makeFrustumLines, [])
-  const frustumPickPlane = useMemo(makeFrustumPickPlane, [])
+  const canvas = useThree((state) => state.gl.domElement)
+  const frustum = useMemo(() => makeFrustumLines(canvas), [canvas])
   const upTriangle = useMemo(makeUpTriangle, [])
 
   // Agent 运行时登记(2026-10-17,Task 10):objRef 填充即「相机
@@ -573,7 +539,6 @@ export function ShotCamera({
   const aimTargetId = useObjPropScalar<string>(cameraObjRef, 'aimTarget', '')
   const aimObj = aimTargetId ? resolveAimTarget(aimTargetId) : null
   const tracking = aimObj !== null
-  const canvas = useThree((state) => state.gl.domElement)
   const invalidateView = useThree((state) => state.invalidate)
   const frameHeight = frame?.height
   useLayoutEffect(() => {
@@ -745,7 +710,7 @@ export function ShotCamera({
     if (!camera) return
     camera.aspect = CAMERA_FRAME_ASPECT
     updateCameraLens(camera)
-    if (!shotView) updateFrustum(frustum, frustumPickPlane, upTriangle, camera)
+    if (!shotView) updateFrustum(frustum, upTriangle, camera)
   })
 
   // 调试/自动化验证挂钩:浏览器里直接读 three 相机本体(只写活动相机的)
@@ -757,6 +722,7 @@ export function ShotCamera({
   const select =
     (objRef: MutableRefObject<ISheetObject<any> | undefined>) =>
     (event: ThreeEvent<MouseEvent>) => {
+      if (isSelectSuppressed()) return
       event.stopPropagation()
       const studio = getStudioSync()
       if (studio && objRef.current) {
@@ -793,14 +759,13 @@ export function ShotCamera({
         additionalProps={shotCameraAdditionalProps}
       >
         <group
-          name="shot-camera-frustum"
+          name={FRUSTUM_GROUP}
           ref={frustumRoot}
           visible={!shotView}
           onClick={shotView ? undefined : select(cameraObjRef)}
           onContextMenu={shotView ? undefined : contextMenu(cameraObjRef)}
         >
           <primitive object={frustum} />
-          <primitive object={frustumPickPlane} />
           <primitive object={upTriangle} />
           <Billboard name="shot-camera-origin">
             <mesh>
