@@ -15,6 +15,10 @@ const Container = styled.div`
   align-items: center;
   position: relative;
   ${pointerEventsAutoInNormalMode};
+  /* Chordial resolves menu targets from HTML elements. */
+  & svg {
+    pointer-events: none;
+  }
   &:hover {
     --chevron-down: 1;
     background: var(--theatre-ui-hover, rgba(255, 255, 255, 0.08));

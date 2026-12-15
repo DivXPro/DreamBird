@@ -20,6 +20,10 @@ test('the Dream Bird menu uses the host language without offering language choic
       container.querySelector('svg[role="img"][aria-label="Dream Bird"]'),
     ).not.toBeNull()
 
+    for (const icon of container.querySelectorAll('svg')) {
+      expect(getComputedStyle(icon).pointerEvents).toBe('none')
+    }
+
     const chordial = findChodrialByDomNode(container.firstElementChild)
     const invoke = chordial?.atom.get().optsFn().invoke
     if (!invoke || typeof invoke === 'function') {
