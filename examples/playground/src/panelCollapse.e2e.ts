@@ -208,3 +208,26 @@ test('outline selection, order, grouping and visibility stay in sync', async ({
   await light.dragTo(group)
   await expect(group.getByRole('button', {name: 'Hide'})).toBeVisible()
 })
+
+test('native Tab navigation skips the viewport toolbar in both directions', async ({
+  page,
+}) => {
+  await page.goto('/src/testFixtures/cameraRegression.html')
+  const stack = page.locator('.cs-toolbar-stack')
+  await expect(stack.locator('[data-tool-menu="add"]')).toBeVisible()
+  await stack.evaluate((el) => {
+    const before = document.createElement('input')
+    const after = document.createElement('input')
+    before.id = 'before-tools'
+    after.id = 'after-tools'
+    el.before(before)
+    el.after(after)
+    before.focus()
+  })
+  await page.keyboard.press('Tab')
+  await expect(page.locator('#after-tools')).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(page.locator('#before-tools')).toBeFocused()
+  await stack.locator('[data-tool-menu="add"]').click()
+  await expect(page.locator('[data-tool-menu-content="add"]')).toBeVisible()
+})

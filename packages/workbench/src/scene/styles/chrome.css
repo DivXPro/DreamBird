@@ -1,14 +1,17 @@
+.cs-editor {
+  /* Reserve the wider panel on both sides even when the inspector is hidden. */
+  --cs-toolbar-inset: calc(
+    var(--theatre-studio-inspector-width) + 2 * var(--theatre-studio-panel-inset)
+  );
+}
+.cs-editor[data-tools-compact] {
+  --cs-toolbar-inset: var(--theatre-studio-panel-inset);
+}
 .cs-toolbar-position {
   @apply absolute z-10 flex justify-center pointer-events-none;
   top: var(--theatre-studio-panel-inset);
-  /* Reserve the wider panel on both sides even when the inspector is hidden. */
-  inset-inline: calc(
-    var(--theatre-studio-inspector-width) + 2 * var(--theatre-studio-panel-inset)
-  );
+  inset-inline: var(--cs-toolbar-inset);
   container: studio-tools / inline-size;
-}
-.cs-editor[data-tools-compact] .cs-toolbar-position {
-  inset-inline: var(--theatre-studio-panel-inset);
 }
 /* Shield the inert row from clicks that could otherwise commit a gesture. */
 .cs-editor:has(> [data-model-panel] .cs-context-bar) .cs-toolbar-position {

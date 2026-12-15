@@ -92,6 +92,7 @@ function ToolbarBtn({
     >
       <Button
         type="button"
+        tabIndex={-1}
         aria-label={tip}
         className={['cs-toolbar-button', className].filter(Boolean).join(' ')}
         {...props}
@@ -350,6 +351,7 @@ export function TopToolbar({
         disabled: creationDisabled || shotView,
       })
   }
+  const modelingActions: MenuAction[] = []
   for (const action of solidActions.actions) {
     const icon =
       action.id === 'tools.import'
@@ -359,7 +361,8 @@ export function TopToolbar({
           : action.id === 'opening.window'
             ? SquaresFour
             : undefined
-    if (icon) meshActions.push({...action, icon, disabled: creationDisabled})
+    if (icon)
+      modelingActions.push({...action, icon, disabled: creationDisabled})
   }
   const sceneActions: MenuAction[] = [
     {
@@ -420,7 +423,7 @@ export function TopToolbar({
           role="toolbar"
           aria-label={t('pg.toolbar.actions')}
         >
-          <div className="cs-toolbar-tools">
+          <div className="cs-toolbar-tools" tabIndex={-1}>
             {poseSessionKey && (
               <div
                 className="cs-toolbar-tray cs-toolbar-pose-modes"
@@ -508,9 +511,10 @@ export function TopToolbar({
                   label={t('pg.toolbar.add')}
                   icon={Plus}
                   disabled={readOnly}
-                  groups={[sceneActions, meshActions]}
+                  groups={[sceneActions, meshActions, modelingActions]}
                   groupLabels={[
                     t('pg.toolbar.sceneObjects'),
+                    t('pg.modeling.addMenu'),
                     t('pg.toolbar.modeling'),
                   ]}
                 />

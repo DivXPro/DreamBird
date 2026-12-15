@@ -91,6 +91,7 @@ export type Action = Descriptor & {
   toolGroup?: ToolRequest['group']
   gesture?: Tool
   active?: boolean
+  searchOnly?: boolean
 }
 export type Label = (key: string) => string
 
@@ -161,6 +162,7 @@ export function creationActions(
     ...primitiveKinds.map((kind, i) => ({
       id: 'add.' + kind,
       label: names[i],
+      searchOnly: true,
       run: () => create('primitive', kind),
     })),
   ]

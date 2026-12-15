@@ -147,6 +147,7 @@ export function ToolMenu({
       <Tooltip content={hint ?? label}>
         <DropdownMenuTrigger
           data-slot="dropdown-menu-trigger"
+          tabIndex={-1}
           data-tool-menu={name}
           className="cs-toolbar-button cs-tool-menu-trigger"
           aria-label={label}

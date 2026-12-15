@@ -5,7 +5,6 @@ import {grabInProgress} from '../modalGrab'
 import React, {useLayoutEffect, useState} from 'react'
 import {
   MagnifyingGlass,
-  Plus,
   CaretDown,
   CaretUp,
   ArrowsOutCardinal,
@@ -201,34 +200,24 @@ export function ViewportOperators({
           {shelf ? <CaretUp size={16} /> : <CaretDown size={16} />}
         </Button>
         {shelf &&
-          [
-            ...(!editing
-              ? [
-                  {
-                    id: 'add',
-                    label: label('addMenu'),
-                    chord: 'Shift+A',
-                    run: add,
-                  },
-                ]
-              : []),
-            ...commands.filter((c) => icons[c.id]),
-          ].map((c) => {
-            const Icon = c.id === 'add' ? Plus : icons[c.id]
-            return (
-              <Button
-                type="button"
-                key={c.id}
-                data-operator={c.id}
-                title={c.label + (c.chord ? ' · ' + c.chord : '')}
-                aria-pressed={'active' in c ? c.active : undefined}
-                aria-label={c.label}
-                onClick={c.run}
-              >
-                <Icon size={18} />
-              </Button>
-            )
-          })}
+          commands
+            .filter((c) => icons[c.id])
+            .map((c) => {
+              const Icon = icons[c.id]
+              return (
+                <Button
+                  type="button"
+                  key={c.id}
+                  data-operator={c.id}
+                  title={c.label + (c.chord ? ' · ' + c.chord : '')}
+                  aria-pressed={'active' in c ? c.active : undefined}
+                  aria-label={c.label}
+                  onClick={c.run}
+                >
+                  <Icon size={18} />
+                </Button>
+              )
+            })}
       </div>
       {menu && <Palette entries={list} menu={menu} close={close} />}
     </>
@@ -248,11 +237,11 @@ function Palette({
   const [popup, setPopup] = useState<HTMLDivElement | null>(null)
   const [query, type] = useState('')
   const [selected, select] = useState(0)
+  const term = query.trim().toLowerCase()
   const filtered = entries.filter((c) =>
-    [c.label, c.id, c.chord ?? '']
-      .join(' ')
-      .toLowerCase()
-      .includes(query.toLowerCase().trim()),
+    term
+      ? [c.label, c.id, c.chord ?? ''].join(' ').toLowerCase().includes(term)
+      : !c.searchOnly,
   )
   const active = filtered[selected] ?? filtered[0]
   const title = t(

@@ -3673,6 +3673,39 @@ test('modeling controls follow the Workbench theme and fit the narrow inspector'
   expect(await saved(page)).toEqual(before)
 })
 
+test('the top add menu owns mesh creation and search opens primitive presets', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  const shelf = page.locator('.cs-operator-shelf')
+  await shelf.locator('[aria-keyshortcuts="T"]').click()
+  await expect(shelf).toHaveAttribute('data-operator-shelf', '')
+  await expect(shelf.locator('[data-operator="add"]')).toHaveCount(0)
+  await page.keyboard.press('Shift+a')
+  const palette = page.locator('[data-command-menu=add]')
+  await expect(palette.getByRole('option')).toHaveCount(3)
+  await palette.getByRole('combobox').fill('gear')
+  await page.keyboard.press('Enter')
+  const tool = page.locator('[data-primitive-creation]')
+  await expect(tool.locator('[data-primitive-kind]')).toHaveAttribute(
+    'data-value',
+    'gear',
+  )
+  await page.keyboard.press('Escape')
+  await expect(tool).toHaveCount(0)
+  await page.locator('[data-tool-menu=add]').click()
+  const mesh = page
+    .locator('[data-tool-menu-content=add]')
+    .getByRole('group', {name: 'Add mesh'})
+  await expect(mesh.getByRole('menuitem')).toHaveCount(3)
+  await mesh.locator('[data-command="add.primitive"]').click()
+  await expect(tool.locator('[data-primitive-kind]')).toHaveAttribute(
+    'data-value',
+    'cyl',
+  )
+})
+
 test('grouped creation, nested Escape and the contextual face tools preserve the draft boundary', async ({
   page,
 }) => {
@@ -3686,7 +3719,7 @@ test('grouped creation, nested Escape and the contextual face tools preserve the
     menu.getByRole('group', {name: 'Scene objects'}).getByRole('menuitem'),
   ).toHaveCount(4)
   await expect(
-    menu.getByRole('group', {name: 'Modeling'}).getByRole('menuitem'),
+    menu.getByRole('group', {name: 'Add mesh'}).getByRole('menuitem'),
   ).toHaveCount(3)
   await menu.getByRole('menuitem', {name: 'Create primitive'}).click()
   const draft = page.locator(

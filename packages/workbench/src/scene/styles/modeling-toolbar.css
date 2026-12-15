@@ -36,7 +36,7 @@
   inset: calc(
       var(--theatre-studio-panel-inset, 12px) + var(--cs-context-offset, 0px)
     )
-    var(--tool-right, 12px) var(--tool-bottom, 12px) var(--tool-left, 12px);
+    var(--cs-toolbar-inset, 12px) var(--tool-bottom, 12px);
   pointer-events: none;
   z-index: 2;
   color-scheme: var(--cs-color-scheme, dark);
