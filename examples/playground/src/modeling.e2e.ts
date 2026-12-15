@@ -3853,6 +3853,9 @@ test('M23 E08 E09 join and separate a connected wire with UV and material seams'
     joined.editable.edges.filter((e: {seam?: boolean}) => e.seam),
   ).toHaveLength(1)
   const savedJoin = await saved(page)
+  // Re-enter through the viewport after the join panel releases focus.
+  await page.mouse.click(590, 500)
+  await expect(action(page, 'Select face')).toBeEnabled()
   await press('Tab')
   await press('p')
   const separate = page.locator('[data-mesh-objects=separate]')

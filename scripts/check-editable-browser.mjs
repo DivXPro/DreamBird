@@ -296,6 +296,20 @@ try {
       check(faces.read()?.count === 1, 'pick')
       faces.stop()
       camera.position.set(1, 0.5, 4)
+      // Ordinary camera motion does not synchronously read a pick buffer.
+      const orbit = []
+      for (let i = 0; i < 130; i++) {
+        await new Promise(requestAnimationFrame)
+        const t = performance.now()
+        if (i >= 10) orbit.push(t - last)
+        last = t
+        const angle = 0.45 * Math.sin(i / 30)
+        camera.position.set(1 + 4 * Math.sin(angle), 0.5, 4 * Math.cos(angle))
+        camera.lookAt(1, 0.5, 0)
+        gl.render(scene, camera)
+      }
+      camera.position.set(1, 0.5, 4)
+      camera.lookAt(1, 0.5, 0)
       const doubles = await edit(emptyTopology(), [
         create([1, 0.5, 0]),
         create([1, 0.5, 0]),
@@ -319,6 +333,8 @@ try {
       faces.stop()
       gl.dispose()
       return {
+        orbitFps: 120000 / orbit.reduce((a, b) => a + b),
+        orbitP95: p95(orbit),
         abortMs,
         inspectWorkerP95: p95(roundTrips),
         gridBindP95: p95(gridBind),
