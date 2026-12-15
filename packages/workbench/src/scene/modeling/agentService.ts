@@ -10,6 +10,7 @@ import type {TopologyOp, TopologyReport} from '../agent/commands/topology'
 import {formatSceneObjectId} from '../agent/objectIds'
 import {Vector3, Euler} from 'three'
 import {workplane, type PlacementOrigin} from './ground'
+import {pointPath} from './pointPath'
 import {primitiveAdjustment} from './primitiveModel'
 import {privateAPI} from '@dreamerbird/core'
 import {hashString} from '../assetLibrary/hash'
@@ -292,16 +293,32 @@ export function modelingService(latest: () => ModelingServiceOptions) {
     }
     let result
     let shape
+    const path =
+      first.op === 'polyline'
+        ? first.points.map((point) => ({
+            point: new Vector3(...(point as [number, number, number])),
+          }))
+        : undefined
+    const expanded = path
+      ? pointPath(
+          record,
+          first.op === 'polyline' && first.closed ? [...path, path[0]] : path,
+          true,
+        )
+      : undefined
     try {
       result = await editTopology(
         record,
-        ops as EditableCommand[],
+        expanded?.commands ?? (ops as EditableCommand[]),
         expectedGeneration,
         {...latest().runtime.config, signal},
       )
       shape = topologyShape(result.mesh, previous.shape)
     } catch (error) {
       assertCurrent()
+      if (expanded && error instanceof Error) {
+        error = new Error(error.message.replace(/command \d+:/, 'command 0:'))
+      }
       return topologyError(error)
     }
     assertCurrent()
@@ -320,7 +337,14 @@ export function modelingService(latest: () => ModelingServiceOptions) {
       remap,
       diagnostics,
     } = result
-    return {generation, selection, remap, diagnostics}
+    return {
+      generation,
+      selection: expanded
+        ? {...selection, vertices: expanded.vertices}
+        : selection,
+      remap,
+      diagnostics,
+    }
   }
   return {
     inspectTopology,

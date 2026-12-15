@@ -180,3 +180,135 @@ fn named_mesh_rejects_ambiguous_connections_and_loose_geometry() {
         assert!(evaluate(&format!("{start}{invalid}")).is_err(), "{invalid}");
     }
 }
+
+const PANEL: &str = r#"
+    panel = mesh() | vertex('a',0,0,0) | vertex('b',1,0,0)
+        | vertex('c',1,1,0) | vertex('d',0,1,0)
+        | polyline(['a','b','c','d'],closed=true,edges=['ab','bc','cd','da'])
+        | face(edges=['bc','cd','da','ab'],name='panel') | validate()
+"#;
+
+#[test]
+fn named_parts_survive_branches_and_preserve_tags() {
+    let source = format!(
+        "{PANEL}
+        pair = panel | duplicate(faces=['panel'],offset=[0,0,1])
+        top = pair | separate(faces=['copy_panel'])
+        bottom = pair | delete('faces',faces=['copy_panel'])
+    "
+    );
+    let bottom = evaluate(&format!("{source}result = bottom")).unwrap();
+    assert_eq!(bottom, evaluate(&format!("{PANEL}result = panel")).unwrap());
+    let top = evaluate(&format!(
+        "{source}result = top | transform(edges=['copy_ab'],offset=[0,-1,0])"
+    ))
+    .unwrap();
+    assert_eq!(top.select("tag:copy_panel"), vec![0]);
+    assert_eq!(top.bounds(), (Vec3::new(0., -1., 1.), Vec3::ONE));
+    let pair = evaluate(&format!("{source}result = pair")).unwrap();
+    assert_eq!((pair.verts.len(), pair.faces.len()), (8, 2));
+}
+
+#[test]
+fn named_extrusion_validates_and_tracks_the_cap() {
+    let source = format!(
+        "{PANEL}result = panel
+        | extrude(face='panel', delta=[0,0,2], name='cap')
+        | transform(faces=['cap'],matrix=[1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,1,1])
+        | validate(solid=true)"
+    );
+    let solid = evaluate(&source).unwrap();
+    assert_eq!((solid.verts.len(), solid.faces.len()), (8, 6));
+    assert!((solid.signed_volume() - 3.).abs() < 1e-9);
+    let cap = evaluate(&format!("{source} | separate(['cap'])")).unwrap();
+    assert_eq!(cap.bounds(), (Vec3::new(0., 0., 3.), Vec3::new(1., 1., 3.)));
+}
+
+#[test]
+fn welded_names_redirect_and_deleted_names_are_reusable() {
+    for merge in ["weld(['a','near'])", "merge(['a','near'],distance=.02)"] {
+        let result = evaluate(&format!(
+            "{PANEL}result = panel
+            | vertex('near',0,0,.01) | {merge}
+            | transform(vertices=['near'],offset=[-.25,0,0])
+            | delete('onlyFaces',faces=['panel'])
+            | face(['a','b','c','d'],name='panel')
+            | vertex('e',2,2,0) | connect('e','d',name='wire')
+            | delete('loose') | validate()"
+        ))
+        .unwrap();
+        assert_eq!(result.verts.len(), 4);
+        assert_eq!(result.bounds().0.x, -0.25);
+    }
+}
+
+#[test]
+fn slide_and_proportional_transform_use_named_selections() {
+    let m = evaluate(&format!(
+        "{PANEL}result = panel
+        | transform(vertices=['a'],offset=[0,0,1],radius=2,falloff='linear',connected=true)"
+    ))
+    .unwrap();
+    assert_eq!(
+        m.verts.iter().map(|v| v.z).collect::<Vec<_>>(),
+        [1., 0.5, 0., 0.5]
+    );
+    let v = evaluate(&format!(
+        "{PANEL}result = panel | slide(vertices=['a'],factor=.25)"
+    ))
+    .unwrap();
+    assert_eq!(v.verts[0], Vec3::new(0., 0.25, 0.));
+    let e = evaluate(&format!(
+        "{PANEL}result = panel | slide(edges=['ab'],factor=.25)"
+    ))
+    .unwrap();
+    assert_eq!(e.bounds().0.y, 0.25);
+}
+
+#[test]
+fn invalid_topology_arguments_do_not_cross_the_polygon_boundary() {
+    for op in [
+        "validate(solid=true)",
+        "delete('bad',faces=['panel'])",
+        "delete('onlyFaces',faces=['panel']) | separate(['panel'])",
+        "duplicate(faces=['panel'],offset=[0,0,1]) | duplicate(faces=['panel'])",
+        "duplicate(faces=['panel'],prefix='')",
+        "separate(faces=[])",
+        "transform(vertices=['a'],offset=[1,2,3],matrix=[1])",
+        "transform(vertices=['a'],offset=[1,2,3],connected=true)",
+        "transform(vertices=['a'],offset=[1,2,3],radius=1,falloff='oops')",
+        "transform(vertices=['a','a'],offset=[1,2,3])",
+        "transform(vertices=['a'],matrix=[1])",
+        "slide(edges=['ab'],vertices=['a'],factor=.5)",
+        "extrude(face='panel',delta=[0,0,0])",
+        "extrude(face='panel',depth=1)",
+        "face(['a','b','c'],edges=['ab','bc','cd'])",
+        "scale(2) | separate(faces=['panel'])",
+        "polyline(['a','c'],edges=[])",
+        "weld(['a','b'])",
+        "merge(['a','b'],distance=-1)",
+        "delete('faces',faces=base)",
+        "validate(unknown=true)",
+    ] {
+        assert!(
+            evaluate(&format!("{PANEL}result = panel | {op}")).is_err(),
+            "{op}"
+        );
+    }
+}
+
+#[test]
+fn sliding_plate_example_forms_a_closed_sheared_prism() {
+    let plate = evaluate(include_str!(
+        "../../../../../../examples/pipe/sliding-plate.pipe"
+    ))
+    .unwrap();
+    assert_eq!((plate.verts.len(), plate.faces.len()), (8, 6));
+    assert_eq!(
+        plate.bounds(),
+        (Vec3::new(0.2, 0.25, 0.), Vec3::new(2.4, 1., 0.2))
+    );
+    assert!((plate.signed_volume() - 0.3).abs() < 1e-9);
+    assert_eq!(plate.select("tag:cap").len(), 1);
+    crate::poly::validate_closed(&plate).unwrap();
+}

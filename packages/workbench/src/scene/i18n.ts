@@ -24,6 +24,8 @@ import {modelNameMessages} from './i18nLocales/modelNames'
 import {pathMessages} from './i18nLocales/paths'
 import {pickerMessages} from './i18nLocales/pickers'
 import {meshEditMessages} from './i18nLocales/meshEdit'
+import {pointPlacementMessages} from './i18nLocales/pointPlacement'
+import {proportionalMessages} from './i18nLocales/proportional'
 import {viewportMessages} from './i18nLocales/viewport'
 
 export const en: Messages = {
@@ -1123,6 +1125,10 @@ export function registerSceneMessages(): void {
     registerMessages(locale, messages)
   }
   for (const [locale, messages] of Object.entries(meshEditMessages))
+    registerMessages(locale, messages)
+  for (const [locale, messages] of Object.entries(pointPlacementMessages))
+    registerMessages(locale, messages)
+  for (const [locale, messages] of Object.entries(proportionalMessages))
     registerMessages(locale, messages)
   for (const [locale, messages] of Object.entries(viewportMessages)) {
     registerMessages(locale, messages)

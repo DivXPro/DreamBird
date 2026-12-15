@@ -1,6 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react'
 import {useT} from '@dreamerbird/workbench/i18n'
-import {Button, Input} from '../ui/controls'
+import {EditableTopologyActions} from './EditableTopologyActions'
 import {ModelPanel} from './ModelPanel'
 import {ToolCancel} from './ModelToolbar'
 import {editTopology, topologyShape, type EditableCommand} from './editable'
@@ -8,13 +8,19 @@ import {topologyOptions, type SolidController} from './commands'
 import type {FaceSelection} from './selection'
 import {continuation, editableSlots} from './continuation'
 import type {Mode} from './topology'
+import type {Viewport} from './DirectEdit'
+import {PointPlacement} from './PointPlacement'
 
 export function EditableTopologyPanel({
   controller,
+  viewport,
+  intent,
   faces,
   close,
 }: {
   controller: SolidController
+  viewport: Viewport
+  intent?: 'fill' | 'merge' | 'delete'
   faces: FaceSelection
   close: () => void
 }) {
@@ -27,8 +33,7 @@ export function EditableTopologyPanel({
     mode: faces.read()?.mode,
     ids: faces.selectedElementIds(),
   }))
-  const [position, setPosition] = useState(['0', '0', '0'])
-  const [distance, setDistance] = useState('0.001')
+  const [drawing, setDrawing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
   const abort = useRef<AbortController | undefined>(undefined)
@@ -37,32 +42,32 @@ export function EditableTopologyPanel({
     undefined,
   )
   const [resume] = useState(() =>
-    continuation([{controller, faces}], (_before, after, pick) => {
-      const next = nextSelection.current
-      return next
-        ? {
-            ...pick,
-            mode: next.mode,
-            ids: editableSlots(after, next.mode, next.ids),
-          }
-        : {...pick, ids: []}
-    }),
+    continuation(
+      [{controller, faces}],
+      (_before, after, pick) => {
+        const next = nextSelection.current
+        return next
+          ? {
+              ...pick,
+              mode: next.mode,
+              ids: editableSlots(after, next.mode, next.ids),
+            }
+          : {...pick, ids: []}
+      },
+      'vertex',
+    ),
   )
   useEffect(() => () => abort.current?.abort(), [])
-  const selection =
-    source.mode === 'vertex'
-      ? {vertices: source.ids}
-      : source.mode === 'edge'
-        ? {edges: source.ids}
-        : {faces: source.ids}
-  const run = async (command: EditableCommand) => {
+  const run = async (commands: EditableCommand[], vertices?: number[]) => {
+    const command = commands[commands.length - 1]
     const mesh = source.shape.editable
-    if (!mesh || busy) return
+    if (!mesh || busy || !command) return
+    setFailed(false)
     setBusy(true)
     const request = new AbortController()
     abort.current = request
     try {
-      const result = await editTopology(mesh, [command], mesh.generation, {
+      const result = await editTopology(mesh, commands, mesh.generation, {
         ...topologyOptions(controller.object),
         signal: request.signal,
       })
@@ -82,7 +87,7 @@ export function EditableTopologyPanel({
       )
       if (!ok) throw new Error('commit failed')
       const mode =
-        command.op === 'createVertex' || command.op === 'merge'
+        vertices || command.op === 'createVertex' || command.op === 'merge'
           ? 'vertex'
           : command.op === 'connect'
             ? 'edge'
@@ -94,19 +99,15 @@ export function EditableTopologyPanel({
           command.op === 'extrude'
             ? [command.face]
             : mode === 'vertex'
-              ? result.selection.vertices
+              ? vertices ?? result.selection.vertices
               : mode === 'edge'
                 ? result.selection.edges
                 : result.selection.faces
         if (ids?.length) {
           nextSelection.current = {mode, ids}
-          if (!source.mode) {
-            faces.toggle(mode)
-            faces.selectElementIds(mode, ids)
-          }
         }
       }
-      if (source.mode) resume()
+      if (source.mode || nextSelection.current) resume()
       close()
     } catch {
       if (!request.signal.aborted) {
@@ -116,194 +117,47 @@ export function EditableTopologyPanel({
       setCommitting(false)
     }
   }
-  const coords = position.map(Number)
   const dismiss = () => {
     if (committing) return
     abort.current?.abort()
     close()
   }
+  if (drawing && source.shape.editable)
+    return (
+      <PointPlacement
+        mesh={source.shape.editable}
+        faceId={
+          source.mode === 'face' && source.ids.length === 1
+            ? source.ids[0]
+            : undefined
+        }
+        viewport={viewport}
+        busy={busy}
+        committing={committing}
+        failed={failed}
+        submit={run}
+        dismiss={dismiss}
+      />
+    )
   return (
     <ModelPanel
       dock="toolbar"
-      className="cs-operator-menu"
+      className="cs-operator-menu cs-editable-toolbar"
       onDismiss={dismiss}
       data-editable-topology
       aria-label={t('pg.modeling.mesh.base')}
     >
-      {position.map((value, i) => (
-        <label key={i}>
-          {'XYZ'[i]} (m){' '}
-          <Input
-            type="number"
-            step="any"
-            aria-label={'XYZ'[i]}
-            value={value}
-            disabled={busy}
-            onChange={(e) =>
-              setPosition(
-                position.map((v, j) => (i === j ? e.target.value : v)),
-              )
-            }
-          />
-        </label>
-      ))}
-      <div className="cs-sketch-tools" style={{flexWrap: 'wrap'}}>
-        <Button
-          type="button"
-          disabled={
-            busy ||
-            position.some((v) => !v.trim()) ||
-            coords.some((v) => !Number.isFinite(v))
-          }
-          onClick={() => void run({op: 'createVertex', position: coords})}
-        >
-          {t('pg.modeling.addPoint')}
-        </Button>
-        {source.mode === 'vertex' && source.ids.length === 2 && (
-          <Button
-            type="button"
-            disabled={busy}
-            onClick={() => void run({op: 'connect', vertices: source.ids})}
-          >
-            {t('pg.modeling.mesh.connect')}
-          </Button>
-        )}
-        {((source.mode === 'vertex' && source.ids.length >= 3) ||
-          (source.mode === 'edge' && source.ids.length >= 3)) && (
-          <Button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              void run(
-                source.mode === 'vertex'
-                  ? {op: 'fill', vertices: source.ids}
-                  : {op: 'fill', edges: source.ids},
-              )
-            }
-          >
-            {t('pg.modeling.fill')}
-          </Button>
-        )}
-        {source.mode === 'face' && source.ids.length === 1 && (
-          <Button
-            type="button"
-            disabled={
-              busy ||
-              position.some((v) => !v.trim()) ||
-              coords.some((v) => !Number.isFinite(v))
-            }
-            onClick={() =>
-              void run({op: 'extrude', face: source.ids[0], delta: coords})
-            }
-          >
-            {t('pg.modeling.mesh.extrudeVector')}
-          </Button>
-        )}
-        {source.ids.length > 0 && source.mode && (
-          <Button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              void run({
-                op: 'delete',
-                mode:
-                  source.mode === 'vertex'
-                    ? 'vertices'
-                    : source.mode === 'edge'
-                      ? 'edges'
-                      : 'onlyFaces',
-                selection,
-              })
-            }
-          >
-            {t(
-              'pg.modeling.' +
-                (source.mode === 'vertex'
-                  ? 'deleteVertices'
-                  : source.mode === 'edge'
-                    ? 'deleteEdges'
-                    : 'mesh.onlyFaces'),
-            )}
-          </Button>
-        )}
-        {source.mode === 'face' && source.ids.length > 0 && (
-          <Button
-            type="button"
-            disabled={busy}
-            onClick={() => void run({op: 'delete', mode: 'faces', selection})}
-          >
-            {t('pg.modeling.deleteFaces')}
-          </Button>
-        )}
-        {source.mode === 'edge' && source.ids.length > 0 && (
-          <Button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              void run({op: 'delete', mode: 'onlyEdgesAndFaces', selection})
-            }
-          >
-            {t('pg.modeling.mesh.onlyEdgesAndFaces')}
-          </Button>
-        )}
-        <Button
-          type="button"
-          disabled={busy}
-          onClick={() => void run({op: 'delete', mode: 'loose', selection: {}})}
-        >
-          {t('pg.modeling.mesh.cleanLoose')}
-        </Button>
-        {source.ids.length > 0 && source.mode && (
-          <Button
-            type="button"
-            disabled={busy}
-            onClick={() => void run({op: 'duplicate', selection})}
-          >
-            {t('pg.modeling.mesh.duplicateElements')}
-          </Button>
-        )}
-        {source.mode === 'vertex' && source.ids.length >= 2 && (
-          <>
-            <Button
-              type="button"
-              disabled={busy}
-              onClick={() => void run({op: 'merge', vertices: source.ids})}
-            >
-              {t('pg.modeling.weld')}
-            </Button>
-            <label>
-              {t('pg.modeling.mergeThreshold')}{' '}
-              <Input
-                type="number"
-                step="any"
-                min="0"
-                value={distance}
-                disabled={busy}
-                onChange={(e) => setDistance(e.target.value)}
-              />
-            </label>
-            <Button
-              type="button"
-              disabled={
-                busy ||
-                !distance.trim() ||
-                !Number.isFinite(Number(distance)) ||
-                Number(distance) < 0
-              }
-              onClick={() =>
-                void run({
-                  op: 'merge',
-                  vertices: source.ids,
-                  distance: Number(distance),
-                })
-              }
-            >
-              {t('pg.modeling.mergeDistance')}
-            </Button>
-          </>
-        )}
-        <ToolCancel disabled={committing} onClick={dismiss} />
-      </div>
+      <EditableTopologyActions
+        source={source}
+        busy={busy}
+        intent={intent}
+        run={(command) => run([command])}
+        startDrawing={() => {
+          setFailed(false)
+          setDrawing(true)
+        }}
+      />
+      <ToolCancel disabled={committing} onClick={dismiss} />
       {failed && <span role="alert">{t('pg.modeling.mesh.unavailable')}</span>}
     </ModelPanel>
   )

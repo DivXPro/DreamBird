@@ -6,7 +6,12 @@ import {bindMesh} from './mesh'
 import {box, decode, encode, initialSize, type Shape} from './document'
 import {faceSelection} from './selection'
 import {applyMeshStep, meshReferences, type MeshStep} from './meshStep'
-import {resultSelection, type Selection} from './continuation'
+import {
+  resultSelection,
+  continuation,
+  followSelectionHistory,
+  type Selection,
+} from './continuation'
 import type {Mode} from './topology'
 
 const solve = bindKernel(
@@ -89,3 +94,48 @@ test.each([
     expect(edit('edge').apply(step)).toMatchObject({mode, count, pinned: true})
   },
 )
+
+test('a first drawing transaction restores object mode and then the editable selection on redo', () => {
+  let revision = 'empty'
+  let status = 'ready'
+  let notify = () => {}
+  const controller = {
+    revision: () => revision,
+    isExact: () => status === 'ready',
+    packet: () => solve(initialSize),
+    object: {sheet: {sequence: {position: 0}}},
+    linkStamp: () => '',
+    read: () => ({status}),
+    subscribe: (cb: () => void) => {
+      notify = cb
+      return () => {}
+    },
+  }
+  const faces = {capture: () => null, resume: jest.fn(), stop: jest.fn()}
+  const members = [{controller, faces}] as unknown as Parameters<
+    typeof continuation
+  >[0]
+  const stop = followSelectionHistory(members)
+  const resume = continuation(
+    members,
+    (_a, _b, pick) => ({...pick, ids: [1, 2, 3]}),
+    'vertex',
+  )
+  revision = 'drawn'
+  notify()
+  resume()
+  expect(faces.resume).toHaveBeenLastCalledWith('vertex', [1, 2, 3], false)
+  const travel = (next: string) => {
+    status = 'loading'
+    revision = next
+    notify()
+    status = 'ready'
+    notify()
+  }
+  travel('empty')
+  expect(faces.stop).toHaveBeenCalledTimes(1)
+  travel('drawn')
+  expect(faces.resume).toHaveBeenCalledTimes(2)
+  expect(faces.resume).toHaveBeenLastCalledWith('vertex', [1, 2, 3], false)
+  stop()
+})

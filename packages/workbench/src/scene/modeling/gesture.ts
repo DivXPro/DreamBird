@@ -1,4 +1,9 @@
-import {editableSelection, editablePivot, type Motion} from './editableGesture'
+import {
+  editableSelection,
+  editablePivot,
+  polygonNormal,
+  type Motion,
+} from './editableGesture'
 import {duplicateSelection, selectedWires} from './duplicate'
 import {meshReferences, applyMeshStep, type MeshStep} from './meshStep'
 import {Matrix3, Vector2, Vector3, type Camera} from 'three'
@@ -47,7 +52,8 @@ export function beginGesture(
   const editable =
     shape.editable &&
     editableSelection(shape.editable, pick.mode, faces.selectedElementIds())
-  if (shape.editable && (!editable || !'GRS'.includes(tool))) return
+  if (shape.editable && (!editable || !'GRSE'.includes(tool))) return
+  if (editable && tool === 'E' && editable.selection.faces?.length !== 1) return
   const mesh = faces.mesh
   mesh.updateWorldMatrix(true, false)
   camera.updateWorldMatrix(true, false)
@@ -66,7 +72,9 @@ export function beginGesture(
   // its render offsets for a missing persistent handle on the editable base.
   if (editable && !packet.editable) return
   const selection = editable
-    ? editablePivot(editable, inverse, settings)
+    ? tool === 'E'
+      ? {center: editable.active, selectionPivot: undefined}
+      : editablePivot(editable, inverse, settings)
     : transform
       ? selectionPivot(
           pick.anchors!,
@@ -94,7 +102,11 @@ export function beginGesture(
   const refs = editable
     ? {anchors: editable.anchors}
     : meshReferences(mesh, pick, tool)
-  const normal = pick.normal && new Vector3().fromArray(pick.normal)
+  const normal =
+    editable && tool === 'E'
+      ? polygonNormal(editable.anchors)
+      : pick.normal && new Vector3().fromArray(pick.normal)
+  if (tool === 'E' && !normal?.lengthSq()) return
   const axis: Axis | undefined = tool === 'K' ? 'X' : undefined
   const {targets, surface} = gestureTargets(
     tool === 'G' ? settings.snapTarget : 'increment',
@@ -116,7 +128,7 @@ export function beginGesture(
         ? selectedWires(packet, faces.capture())
         : undefined,
     canvas,
-    settings: editable ? {...settings, proportional: false} : settings,
+    settings,
     transform,
     origin,
     basis,
@@ -160,7 +172,9 @@ export type GestureInput = {
   digits: string
   snap: boolean
   fine: boolean
+  slide?: Vector2
   radius?: number
+  influence?: Gesture['settings']['influence']
   segments?: number
   companion?: number
 }
@@ -222,22 +236,35 @@ export function solveGesture(g: Gesture, input: GestureInput) {
       return {size, shape, motion: effect}
     return {size, shape: appendEffect(shape, effect)}
   }
-  const meshStep = (step: MeshStep) =>
-    g.editable && step.tool === 'G'
-      ? {
-          step,
-          size,
-          shape,
-          motion: {kind: 'move' as const, anchors: [], delta: step.delta},
-        }
-      : {
-          step,
-          size,
-          shape:
-            g.duplicate && step.tool === 'G'
-              ? duplicateSelection(g, step.delta)
-              : applyMeshStep(shape, pick, refs, step),
-        }
+  const meshStep = (step: MeshStep) => {
+    if (g.editable && step.tool === 'G')
+      return {
+        step,
+        size,
+        shape,
+        motion: {
+          kind: 'move' as const,
+          anchors: [],
+          delta: step.delta,
+          radius: step.radius,
+        },
+      }
+    if (g.editable && step.tool === 'E')
+      return {
+        step,
+        size,
+        shape,
+        motion: {kind: 'extrude' as const, depth: step.depth},
+      }
+    return {
+      step,
+      size,
+      shape:
+        g.duplicate && step.tool === 'G'
+          ? duplicateSelection(g, step.delta)
+          : applyMeshStep(shape, pick, refs, step),
+    }
+  }
   const result = (
     {step, motion, ...solid}: Solid & {step?: MeshStep; motion?: Motion},
     value: string,
@@ -250,6 +277,7 @@ export function solveGesture(g: Gesture, input: GestureInput) {
     value,
     statusValue,
     target,
+    influence: input.influence,
   })
   const format = (n: number, suffix = 'm') =>
     (direct ? digits : Number(n.toFixed(4))) + ' ' + suffix
@@ -258,9 +286,20 @@ export function solveGesture(g: Gesture, input: GestureInput) {
   const inverse = basis.clone().invert()
   const line = axis ? unit(axis) : undefined
   const dx = (d.x - d.y) * 0.005
-  const falloff = g.settings.proportional
-    ? {radius: input.radius ?? g.settings.radius ?? 1}
-    : {}
+  const falloff =
+    g.settings.proportional && !g.duplicate
+      ? {radius: input.radius ?? g.settings.radius ?? 1}
+      : {}
+  if (tool === 'G' && input.slide && g.editable) {
+    const distance = (cursor.x - input.slide.x) / (fine ? 2000 : 200)
+    const factor = direct
+      ? Number(digits)
+      : Math.max(-0.999, Math.min(0.999, scalar(0.25 + distance)))
+    return result(
+      {size, shape, motion: {kind: 'slide', factor}},
+      display(factor),
+    )
+  }
   if (tool === 'G') {
     const delta = line
       ? line

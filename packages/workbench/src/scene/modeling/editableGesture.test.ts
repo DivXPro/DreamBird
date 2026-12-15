@@ -46,6 +46,8 @@ beforeEach(() =>
     snapTarget: 'increment',
     snap: false,
     step: 0.25,
+    proportional: false,
+    influence: undefined,
   }),
 )
 function fixture(mode: Mode, ids: number[]) {
@@ -114,7 +116,7 @@ function fixture(mode: Mode, ids: number[]) {
       shape = next
       packet = render(initialSize, shape)
     },
-    gesture(tool: 'G' | 'R' | 'S') {
+    gesture(tool: 'G' | 'R' | 'S' | 'E') {
       return beginGesture(tool, controller, faces, canvas, camera)!
     },
   }
@@ -132,7 +134,7 @@ async function resolve(g: Gesture, params: Partial<GestureInput> = {}) {
   const {shape} = await resolveEditableGesture(
     g,
     result.motion!,
-    {signal: new AbortController().signal},
+    {signal: new AbortController().signal, influence: result.influence},
     run,
   )
   expect(shape.effects).toBeUndefined()
@@ -248,7 +250,7 @@ test('a stale selection and late preview cannot write a coordinate effect', asyn
   expect(source.gesture('G')).toBeUndefined()
   const valid = fixture('face', [14])
   expect(
-    beginGesture('E', valid.controller, valid.faces, canvas, camera),
+    beginGesture('I', valid.controller, valid.faces, canvas, camera),
   ).toBeUndefined()
   const g = valid.gesture('G')
   const abort = new AbortController()
@@ -270,3 +272,159 @@ test('selection slots follow persistent IDs across repeated corners and isolated
   expect(editableSlots(packet, 'edge', [12, 8])).toEqual([5, 1])
   expect(editableSlots(packet, 'face', [14])).toEqual([1])
 })
+
+test('E uses signed depth and keeps the original face ID on the cap', async () => {
+  patchSettings(canvas, {pivot: 'cursor', cursor: [8, 2, 1]})
+  const source = fixture('face', [14])
+  const gesture = source.gesture('E')
+  expect(gesture.center.toArray()).toEqual([1, 0.5, 0])
+  const resume = continuation([source])
+  const shape = await resolve(gesture, {digits: '-0.75'})
+  const {vertices, faces} = shape.editable!
+  expect(faces).toHaveLength(6)
+  const cap = faces.find((f) => f.id === 14)!
+  expect(cap.material).toBe(5)
+  expect(
+    cap.vertices.map((id) => vertices.find((v) => v.id === id)!.position[2]),
+  ).toEqual([-0.75, -0.75, -0.75, -0.75])
+  expect(source.record.faces).toHaveLength(1)
+  source.replace(shape)
+  resume()
+  expect((source.faces.resume as jest.Mock).mock.calls[0][1]).toEqual(
+    editableSlots(source.controller.packet()!, 'face', [14]),
+  )
+})
+
+test('E drag projects against the frozen local face normal even with nonuniform scale', async () => {
+  const source = fixture('face', [14])
+  source.faces.mesh.rotation.y = Math.PI / 3
+  source.faces.mesh.scale.set(2, 1, 0.75)
+  const g = source.gesture('E')
+  const cursor = g.proj
+    .project(g.center.clone().add(new Vector3(0, 0, 0.5)))
+    .sub(g.pivot)
+    .add(g.start)
+  source.faces.mesh.rotation.y = 0
+  const shape = await resolve(g, {digits: '', cursor})
+  expect(shape.editable!.vertices.at(-1)!.position[2]).toBeCloseTo(0.5)
+  expect(fixture('face', [14, 14]).gesture('E')).toBeUndefined()
+  expect(fixture('edge', [8]).gesture('E')).toBeUndefined()
+})
+
+test('GG slides editable edge endpoints along their neighboring edges and accepts typed factors', async () => {
+  const g = fixture('edge', [8]).gesture('G')
+  const shape = await resolve(g, {slide: g.start, digits: '0.5'})
+  expect(shape.editable!.vertices.slice(0, 2).map((v) => v.position)).toEqual([
+    [0, 0.5, 0],
+    [2, 0.5, 0],
+  ])
+  await expect(resolve(g, {slide: g.start, digits: '1'})).rejects.toThrow()
+})
+
+test('GG mouse offset follows one persistent vertex and ignores proportional settings', async () => {
+  patchSettings(canvas, {proportional: true})
+  const g = fixture('vertex', [5]).gesture('G')
+  const shape = await resolve(g, {
+    slide: g.start,
+    cursor: g.start.clone().add(new Vector2(50, 0)),
+    digits: '',
+  })
+  expect(shape.editable!.vertices[4].position).toEqual([2, 0, 0])
+  expect(shape.editable!.vertices[6].position).toEqual([0, 0, 0])
+})
+
+test('O move responds to radius and connected falloff without selecting coincident IDs', async () => {
+  patchSettings(canvas, {proportional: true})
+  const g = fixture('vertex', [1]).gesture('G')
+  const shape = await resolve(g, {
+    axis: 'Z',
+    radius: 4,
+    influence: {connected: true, falloff: 'linear'},
+  })
+  const zs = shape.editable!.vertices.map((v) => v.position[2])
+  expect(zs[0]).toBe(1)
+  expect(zs[1]).toBeCloseTo(0.5)
+  expect(zs[3]).toBeCloseTo(0.75)
+  expect(zs[6]).toBe(0)
+  const all = await resolve(g, {axis: 'Z', radius: 1})
+  expect(all.editable!.vertices[6].position[2]).toBe(1)
+  expect(all.editable!.vertices[1].position[2]).toBe(0)
+})
+
+test.each(['R', 'S'] as const)(
+  'O %s passes falloff to the affine transform',
+  async (tool) => {
+    patchSettings(canvas, {proportional: true})
+    const g = fixture('edge', [8]).gesture(tool)
+    const shape = await resolve(g, {
+      axis: tool === 'R' ? 'Z' : 'X',
+      digits: tool === 'R' ? '10' : '1.2',
+      radius: 2,
+    })
+    const p = shape.editable!.vertices[2].position
+    expect(p[0]).toBeCloseTo(
+      tool === 'R' ? 1 + Math.cos(Math.PI / 36) - Math.sin(Math.PI / 36) : 2.1,
+    )
+  },
+)
+
+test('individual origins cannot apply overlapping proportional transforms twice', async () => {
+  patchSettings(canvas, {pivot: 'individual', proportional: true})
+  const source = fixture('edge', [8, 12])
+  await expect(resolve(source.gesture('S'), {radius: 2})).rejects.toThrow(
+    'Overlapping proportional origins',
+  )
+  expect(source.record.generation).toBe(0)
+})
+
+test.each(['E', 'GG'] as const)(
+  'multi-object %s resolves every member against its own persistent IDs',
+  async (name) => {
+    const members =
+      name === 'E'
+        ? [fixture('face', [14]), fixture('face', [14])]
+        : [fixture('edge', [8]), fixture('edge', [10])]
+    if (name === 'E') {
+      const source = members[1]
+      source.replace(
+        topologyShape({
+          ...source.record,
+          faces: [{id: 14, vertices: [4, 3, 2, 1]}],
+        }),
+      )
+    }
+    const g = beginGroupGesture(
+      name === 'E' ? 'E' : 'G',
+      members,
+      groupSelection(members),
+      canvas,
+      camera,
+    )!
+    const solved = solveGesture(g, {
+      ...input,
+      digits: '0.25',
+      slide: name === 'GG' ? g.start : undefined,
+    })
+    const shapes = await Promise.all(
+      groupEdits(g, solved.solid, solved.step, solved.motion).map(
+        async (e, i) => {
+          const {shape} = await resolveEditableGesture(
+            g.members![i],
+            e.motion!,
+            {signal: new AbortController().signal},
+            run,
+          )
+          return shape.editable!
+        },
+      ),
+    )
+    if (name === 'E') {
+      expect(shapes.map((s) => s.vertices.at(-1)!.position[2])).toEqual([
+        0.25, -0.25,
+      ])
+    } else {
+      expect(shapes.map((s) => s.vertices[0].position[1])).toEqual([0.25, 0])
+      expect(shapes.map((s) => s.vertices[2].position[1])).toEqual([1, 0.75])
+    }
+  },
+)

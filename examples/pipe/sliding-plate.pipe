@@ -1,0 +1,12 @@
+outline = mesh()
+  | vertex("a", 0, 0, 0)
+  | vertex("b", 2, 0, 0)
+  | vertex("c", 2, 1, 0)
+  | vertex("d", 0, 1, 0)
+  | polyline(["a","b","c","d"], closed=true, edges=["front","right","back","left"])
+  | face(edges=["front","right","back","left"], name="panel")
+result = outline
+  | slide(edges=["front"], factor=0.25)
+  | transform(edges=["front"], offset=[0.4,0,0], radius=1.5, falloff="linear", connected=true)
+  | extrude(face="panel", delta=[0,0,0.2], name="cap")
+  | validate(solid=true)

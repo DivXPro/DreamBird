@@ -150,7 +150,8 @@ export function useSolidActions(tools?: SolidTools) {
         run: () => tools.open({group: 'editableTopology'}),
       })
     if (!tools.multi && editableTopology && pinned) {
-      const open = () => tools.open({group: 'editableTopology'})
+      const open = (intent: 'fill' | 'merge' | 'delete') => () =>
+        tools.open({group: 'editableTopology', intent})
       if (
         (pinned.mode === 'vertex' && (pinned.count ?? 0) >= 2) ||
         (pinned.mode === 'edge' && (pinned.count ?? 0) >= 3)
@@ -163,14 +164,14 @@ export function useSolidActions(tools?: SolidTools) {
               : 'fill',
           ),
           chord: 'F',
-          run: open,
+          run: open('fill'),
         })
       if (pinned.mode === 'vertex' && (pinned.count ?? 0) >= 2)
         actions.push({
           id: 'mesh.topologyMerge',
           label: label('weld'),
           chord: 'M',
-          run: open,
+          run: open('merge'),
         })
       actions.push({
         id: 'mesh.topologyDelete',
@@ -182,7 +183,7 @@ export function useSolidActions(tools?: SolidTools) {
               : 'mesh.onlyFaces',
         ),
         chord: 'X',
-        run: open,
+        run: open('delete'),
       })
     }
     const meshCommand = (
@@ -250,7 +251,7 @@ export function useSolidActions(tools?: SolidTools) {
         })
     }
     const canvas = tools.viewport?.canvas
-    if (canvas && faces.read() && !editableTopology)
+    if (canvas && faces.read())
       actions.push({
         id: 'transform.proportional',
         label: label('proportional'),
@@ -261,6 +262,14 @@ export function useSolidActions(tools?: SolidTools) {
       })
     const picks = tools.members?.map((m) => m.faces.read())
     const participants = picks?.flatMap((p) => (p?.pinned ? [p] : []))
+    const editingBase = tools.members
+      ? tools.members.some(
+          (m) => m.faces.read()?.pinned && m.controller.read().shape.editable,
+        )
+      : editableTopology
+    const singleFaces = (participants ?? [pinned]).every(
+      (pick) => pick?.mode === 'face' && pick.count === 1,
+    )
     actions.push(
       ...gestureActions(
         label,
@@ -271,7 +280,8 @@ export function useSolidActions(tools?: SolidTools) {
         participants,
       ).filter(
         (action) =>
-          !editableTopology ||
+          !editingBase ||
+          (action.gesture === 'E' && singleFaces) ||
           [
             'transform.translate',
             'transform.rotate',
@@ -288,7 +298,7 @@ export function useSolidActions(tools?: SolidTools) {
             !controller.inspecting() &&
             faces.read() === picks[i],
         )
-      if (tools.room && !editableTopology) {
+      if (tools.room && !editingBase) {
         actions.push(
           ...meshEditActions(label, participants, (request) => {
             if (fresh()) tools.open(request)

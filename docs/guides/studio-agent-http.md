@@ -525,3 +525,7 @@ test:e2e --grep "agent skill"`)。
 ```
 
 每次 `apply` 一次性提交整个批次。传输失败时用相同的请求 ID 和参数重试。HTTP 409 表示版本、输入或代次已改变，重新检查后用新的请求 ID 提交。重新调用 `inspect` 获取持久 ID 和拓扑诊断，再按 [JS API 操作表](studio-agent-js-api.md#可编辑网格) 连边、构面或挤出。[几何 Pipe](scene-pipe.zh-CN.md#用命名顶点制作薄板) 脚本由 `modeling.create` 的 `recipe` 或 Scene Pipe 的 `solid(...)` 执行。
+
+`modeling.apply` 也支持 `transform` 的 `proportional: {radius, falloff, connected}`（半径 0.001–10000；默认 `smooth`、`false`），以及 `slide`（`selection` 仅选顶点或边，`factor` 严格介于 -1 和 1 且不为零，符号决定方向）。连续点链先批量建点，重新 inspect 后用持久 ID 逐对 `connect`。
+
+连续点链也可单独提交 `{"op":"polyline","points":[[0,0,0],[1,0,0],[1,1,0]],"closed":true}`。每次 2–32 个点，闭合至少 3 个；返回 `selection.vertices`，供后续构面。相邻重合点之间不建边。

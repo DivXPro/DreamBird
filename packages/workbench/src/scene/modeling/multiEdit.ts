@@ -191,6 +191,13 @@ export function groupEdits(
   step?: MeshStep,
   motion?: Motion,
 ): GestureEdit[] {
+  if (motion?.kind === 'slide')
+    return g.members!.map(({controller, revision, size, shape}) => ({
+      controller,
+      revision,
+      solid: {size, shape},
+      motion,
+    }))
   const effect = motion ?? primary.shape.effects!.at(-1)!
   if (effect.kind === 'planeCut') return groupPlaneEdits(g, effect)
   return g.members!.map(
@@ -199,6 +206,13 @@ export function groupEdits(
       // Repeat the numeric operation, never the primary mesh's anchors,
       // face partitions, effect id or active pivot.
       if (step && step.tool !== 'G') {
+        if (shape.editable && step.tool === 'E')
+          return {
+            controller,
+            revision,
+            solid: {size, shape},
+            motion: {kind: 'extrude', depth: step.depth},
+          }
         return {
           controller,
           revision,

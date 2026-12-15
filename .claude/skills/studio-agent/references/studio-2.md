@@ -143,3 +143,21 @@ console.log(readMesh().topology.diagnostics)
 - Use `connect` for two vertices, `fill` for ordered coplanar vertices or a closed edge loop, and `delete` with `mode: 'onlyFaces'` to preserve a boundary. Use `duplicate` for in-place copies and inspect `remap` before moving them with a column-major affine `transform`. Use `merge` only when welding is intended. For separation, first use `call('selection.selectObject', {objectId: part.objectId})` to select the static object. Submit `separate` alone. Verify `created` and `remaps`.
 - The first topology write to a parametric object converts its evaluated geometry to an editable base with the earlier document retained as source. Keep using modifier operations when the user needs to adjust the original live stack.
 - For a complete solid in one create command, set a box base and pass Geometry Pipe in `recipe`. For instance, use `result = mesh() | vertex("a",0,0,0) | vertex("b",2,0,0) | vertex("c",0,1,0) | face(["a","b","c"]) | extrude("all",0.2)`. Geometry Pipe uses Z-up metres. Scene Pipe accepts this code as a quoted string in `part = solid(...)`. A failed geometry recipe leaves no object. Earlier Scene Pipe steps remain committed.
+
+Proportional `transform` accepts `proportional: {radius, falloff, connected}`: radius 0.001–10000, falloff `smooth` (default), `linear` or `constant`, and connected defaults to false. `slide` accepts a vertex-only or edge-only selection and a signed factor strictly between -1 and 1, excluding zero; its sign chooses the side. For point chains, create vertices, reinspect their IDs, then connect adjacent pairs.
+
+Alternatively submit `polyline` alone with `points` (2–32 local coordinate triples) and optional `closed` (requires at least 3 points). The returned `selection.vertices` contains the new vertex IDs in input order. No edge is created between consecutive coincident points.
+
+### Named geometry in Scene Pipe
+
+Use a Z-up Geometry Pipe recipe inside Scene Pipe's `solid(...)` for a reproducible shape. Bind `result` and use names from the same mesh. For example, after naming a boundary edge `front` and its face `panel`, continue the recipe with
+
+```text
+result = outline
+  | slide(edges=["front"], factor=0.25)
+  | transform(edges=["front"], offset=[0.4,0,0], radius=1.5, falloff="linear", connected=true)
+  | extrude(face="panel", delta=[0,0,0.2], name="cap")
+  | validate(solid=true)
+```
+
+See `examples/pipe/sliding-plate.pipe` for the complete outline. Validate the Scene Pipe script before execution. To edit an existing object in place, use Y-up local coordinates and current element IDs with `modeling.apply`. Map recipe coordinates (x, y, z) to (x, z, −y).

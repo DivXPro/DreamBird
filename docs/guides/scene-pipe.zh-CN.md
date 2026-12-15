@@ -114,3 +114,39 @@ console.log(plate.topology.mesh.faces.length, plate.analysis.metrics.volume)
 结果有六个面，在 Z 向上的几何坐标系中尺寸为 2 × 1 × 0.2 米，体积为 0.4 立方米。几何 Pipe 要求把最终结果赋给 `result`。每次调用 `mesh()` 都有独立的名称表。顶点需要唯一名称和三个坐标。可选的 `connect("a","b")` 创建一条边。`face` 会复用已有边、补齐缺边。按简单共面多边形的边界顺序传入顶点名，每个顶点只写一次。挤出独立面会同时生成底面。
 
 构造阶段结束时，所有点和边都必须属于面。整个脚本要返回有效闭合实体。几何求值失败不会留下空对象。Scene Pipe 在执行时求值，先前已成功的步骤会保留。要保存开放面或独立点，请用 `modeling.create({base:{kind:"mesh"}})` 和 `modeling.apply`。每次拓扑批处理只提交一次，使用局部 **Y 向上**的坐标。提交前用 `modeling.inspect({objectId,topology:true})` 获取最新的 `revision`、`inputHash`、`topology.mesh.generation` 和持久元素 ID。前三项分别传给 `expectedRevision`、`expectedInputHash`、`expectedGeneration`。发生冲突时重新读取并构造批次。
+
+### 按名称编辑拓扑
+
+[滑移板示例](../../examples/pipe/sliding-plate.pipe) 先将前边向后滑移四分之一，再向右移动 0.4 米。后边处于线性衰减半径的一半处，随之向右移动 0.2 米。最后挤出平行四边形，得到体积 0.3 立方米的闭合实体。将文件内容作为几何脚本字符串传给 `solid(...)`。
+
+```pipe
+outline = mesh()
+  | vertex("a", 0, 0, 0)
+  | vertex("b", 2, 0, 0)
+  | vertex("c", 2, 1, 0)
+  | vertex("d", 0, 1, 0)
+  | polyline(["a","b","c","d"], closed=true, edges=["front","right","back","left"])
+  | face(edges=["front","right","back","left"], name="panel")
+result = outline
+  | slide(edges=["front"], factor=0.25)
+  | transform(edges=["front"], offset=[0.4,0,0], radius=1.5, falloff="linear", connected=true)
+  | extrude(face="panel", delta=[0,0,0.2], name="cap")
+  | validate(solid=true)
+```
+
+在常规多边形修改器之前使用 `mesh()` 的拓扑命令。用 `vertices`、`edges`、`faces` 按名称选择。中间网格可保存到变量供多个分支使用。转换为多边形后，可以用 `tag:cap` 选取同名面。
+
+| 操作 | 行为 |
+| --- | --- |
+| `connect("a","b",name="front")`、`polyline(["a","b","c"])` | 按顺序连接已有顶点。闭环使用 `closed=true`，不重复首点。可选的边名数量须与线段数一致。 |
+| `face(["a","b","c"],name="panel")` | 按顺序填写一个共面环，也可传入闭合边环。 |
+| `duplicate(faces=["panel"],offset=[0,0,1],prefix="copy_")` | 副本使用新 ID 和名称前缀。省略变换可原地复制。 |
+| `weld(["a","near"])`、`merge(["a","near"],distance=0.01)` | 焊接至首点或按距离合并，名称跟随保留的顶点。 |
+| `delete("onlyFaces",faces=["panel"])` | 仅删除面，保留轮廓。其余模式为 `vertices`、`edges`、`faces`、`onlyEdgesAndFaces` 和 `loose`。全局清理用 `delete("loose")`。 |
+| `transform(vertices=["a"],offset=[0,0,1])` | 可传位移或列主序的 16 个数值组成的仿射矩阵。比例半径范围为 0.001 到 10000 米。支持平滑、线性和恒定衰减。仅连通模式按沿边最短距离计算。 |
+| `slide(vertices=["a"],factor=0.25)` | 单独选点或选边。系数绝对值须大于 0 且小于 1，边界边用正数。分叉或方向不明确的选区可能被拒绝。 |
+| `extrude(face="panel",delta=[0,0,1],name="cap")` | 按向量挤出一个面并重命名移动后的顶面。 |
+| `separate(faces=["cap"])` | 返回选区形成的新网格值，可用另一变量保留原件。需要分离场景对象时使用 Agent 的分离命令。 |
+| `validate()`、`validate(solid=true)` | 分别检查可编辑几何或要求当前结果为闭合实体。 |
+
+向可编辑场景对象连续建点时，单独提交 `modeling.apply` 操作 `{op:"polyline",points:[[0,0,0],[2,0,0],[0,1,0]],closed:true}`。坐标使用物体局部 Y 向上体系，返回的 `selection.vertices` 按输入顺序排列。填面前重新读取版本。

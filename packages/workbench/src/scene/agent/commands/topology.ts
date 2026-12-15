@@ -13,6 +13,7 @@ export type Separate =
 export type TopologyOp =
   | Exclude<EditableCommand, {op: 'inspect' | 'validate'}>
   | Separate
+  | {op: 'polyline'; points: number[][]; closed?: boolean}
 export type TopologyReport = Partial<
   Pick<EditableResult, 'selection' | 'remap' | 'diagnostics'>
 > & {
@@ -135,6 +136,18 @@ function operation(
   }
 }
 export const topologyOperations = [
+  operation(
+    'polyline',
+    {
+      points: {type: 'array', items: vector(3), minItems: 2, maxItems: 32},
+      closed: {enum: [false]},
+    },
+    ['points'],
+  ),
+  operation('polyline', {
+    points: {type: 'array', items: vector(3), minItems: 3, maxItems: 32},
+    closed: {enum: [true]},
+  }),
   operation('createVertex', {position: vector(3)}),
   operation('connect', {vertices: {...ids, minItems: 2, maxItems: 2}}),
   operation('fill', {vertices: {...ids, minItems: 3}}),
@@ -159,7 +172,40 @@ export const topologyOperations = [
     {vertices: {...ids, minItems: 2}, distance: {...num, minimum: 0}},
     ['vertices'],
   ),
-  operation('transform', {selection, matrix: vector(16)}),
+  operation(
+    'transform',
+    {
+      selection,
+      matrix: vector(16),
+      proportional: {
+        type: 'object',
+        properties: {
+          radius: {type: 'number', minimum: 0.001, maximum: 10000},
+          falloff: {enum: ['smooth', 'linear', 'constant']},
+          connected: {type: 'boolean'},
+        },
+        required: ['radius'],
+        additionalProperties: false,
+      },
+    },
+    ['selection', 'matrix'],
+  ),
+  ...(['vertices', 'edges'] as const).map((kind) =>
+    operation('slide', {
+      selection: {
+        type: 'object',
+        properties: {[kind]: {...ids, minItems: 1}},
+        required: [kind],
+        additionalProperties: false,
+      },
+      factor: {
+        oneOf: [
+          {type: 'number', exclusiveMinimum: -1, exclusiveMaximum: 0},
+          {type: 'number', exclusiveMinimum: 0, exclusiveMaximum: 1},
+        ],
+      },
+    }),
+  ),
   operation('separate', {selection}),
   operation('separate', {mode: {enum: ['loose']}}),
 ]
@@ -170,6 +216,8 @@ export const topologyNames = Array.from(
 // The bridge advertises JSON Schema but delegates validation to each command.
 // Interpret just the closed structures above. Rust checks geometry and live IDs.
 function matches(value: unknown, schema: JsonSchema): boolean {
+  if (schema.oneOf)
+    return schema.oneOf.filter((s) => matches(value, s)).length === 1
   if (schema.enum) return schema.enum.some((entry) => value === entry)
   switch (schema.type) {
     case 'array':
@@ -186,8 +234,12 @@ function matches(value: unknown, schema: JsonSchema): boolean {
         Number.isFinite(value) &&
         (schema.type === 'number' || Number.isSafeInteger(value)) &&
         value >= (schema.minimum ?? -Infinity) &&
-        value <= (schema.maximum ?? Infinity)
+        value <= (schema.maximum ?? Infinity) &&
+        value > (schema.exclusiveMinimum ?? -Infinity) &&
+        value < (schema.exclusiveMaximum ?? Infinity)
       )
+    case 'boolean':
+      return typeof value === 'boolean'
     case 'object':
       return (
         !!value &&
@@ -217,7 +269,8 @@ export function topologyBatch(input: unknown): TopologyOp[] {
   for (const [index, op] of ops.entries()) {
     if (
       !topologyOperations.some((schema) => matches(op, schema)) ||
-      (op.op === 'separate' && ops.length !== 1)
+      ((op.op === 'separate' || op.op === 'polyline') && ops.length !== 1) ||
+      (op.op === 'polyline' && op.closed === true && op.points.length < 3)
     )
       throw new AgentApiError(
         'INVALID_ARGUMENT',

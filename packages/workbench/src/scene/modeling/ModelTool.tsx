@@ -47,6 +47,8 @@ export function ModelTool({request, faces, members, ...props}: Props) {
     case 'editableTopology':
       return (
         <EditableTopologyPanel
+          viewport={props.viewport}
+          intent={request.intent}
           controller={props.controller}
           faces={faces}
           close={props.close}

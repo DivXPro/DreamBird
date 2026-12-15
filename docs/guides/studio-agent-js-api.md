@@ -723,10 +723,14 @@ console.log((await inspect()).topology.diagnostics)
 
 | 操作 | 参数和行为 |
 | --- | --- |
+| `polyline` | 单独提交 `{op: "polyline", points: [[x,y,z], ...], closed?: boolean}`，输入 2–32 个局部坐标；闭合时至少 3 个。返回的 `selection.vertices` 按输入顺序列出新点 ID，便于后续构面。相邻重合点之间不建边。 |
 | `createVertex`、`connect` | 分别传 `position: [x,y,z]` 和 `vertices: [a,b]`。重合点独立存在。 |
 | `fill` | 传有序 `vertices` 或闭合环 `edges`，二选一。简单共面环的首点无需重复。 |
 | `extrude` | 传 `face` 和 `delta: [x,y,z]`。挤出独立面会封底。 |
 | `delete` | 传 `selection` 和 `mode`。可选 `vertices`、`edges`、`faces`、`onlyFaces`、`onlyEdgesAndFaces`、`loose`。仅删面保留边点。清理孤立元素可传空选区。 |
 | `duplicate`、`transform` | 传 `selection`，其中 `vertices`、`edges`、`faces` 为 ID 数组。复制默认在原位生成新 ID。可用列主序 4 × 4 仿射 `matrix` 同时移动副本。`transform` 必须传入该矩阵。 |
+| `slide` | 传 `selection: {vertices: [...]}` 或 `{edges: [...]}`，以及 `factor`（-1 到 1，不含端点和零）；正负值选择相反方向。 |
 | `merge` | 传 `vertices`，默认焊接至首点。按距离合并时同时传 `distance`。 |
 | `separate` | 单独提交，先用 `api.selection.selectObject({objectId})` 单选该静态对象。传 `selection` 分离选区，或传 `mode: 'loose'` 按连通块拆分。读取 `created` 和 `remaps` 确认新对象和 ID 对应关系。 |
+
+`transform` 可选 `proportional: {radius, falloff, connected}`，半径范围 0.001–10000，`falloff` 为 `smooth`（默认）、`linear` 或 `constant`，`connected` 默认 `false`。连续点链可多次提交 `createVertex`，读取持久 ID 后用 `connect` 依次连接。

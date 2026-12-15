@@ -2,7 +2,9 @@
 //! Versioned JSON transport for editable topology. Persistent IDs are kept
 //! separate from runtime handles and are never inferred from coordinates.
 use modeling_core::editable::attributes::EditableAttributes;
-use modeling_core::editable::{DeleteMode, EdgeId, EditRemap, EditableMesh, FaceId, VertexId};
+use modeling_core::editable::{
+    DeleteMode, EdgeId, EditRemap, EditableMesh, FaceId, Falloff, Proportional, VertexId,
+};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 mod pattern;
@@ -38,6 +40,28 @@ fn vector<const N: usize>(v: &Value) -> R<[f64; N]> {
             .ok_or("invalid number")?;
     }
     Ok(out)
+}
+fn proportional(v: &Value) -> R<Proportional> {
+    fields(v, &["radius", "falloff", "connected"])?;
+    let radius = v["radius"].as_f64().ok_or("invalid proportional radius")?;
+    let falloff = match v.get("falloff") {
+        None => Falloff::Smooth,
+        Some(value) => match value.as_str() {
+            Some("smooth") => Falloff::Smooth,
+            Some("linear") => Falloff::Linear,
+            Some("constant") => Falloff::Constant,
+            _ => return Err("invalid proportional falloff".into()),
+        },
+    };
+    let connected = match v.get("connected") {
+        None => false,
+        Some(value) => value.as_bool().ok_or("invalid connected option")?,
+    };
+    Ok(Proportional {
+        radius,
+        falloff,
+        connected,
+    })
 }
 fn translation_only(m: &[f64; 16]) -> bool {
     [m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]] == [1., 0., 0., 0., 1., 0., 0., 0., 1.]
@@ -617,34 +641,43 @@ pub(crate) fn evaluate(input: &[u8]) -> R<Vec<u8>> {
                         state.mesh.weld(first, rest).map_err(err)?
                     }
                 }
-                "transform" => {
+                "transform" | "slide" => {
                     let (v, e, f) = state.selection(&c["selection"])?;
-                    let mut affected: BTreeSet<_> = v.iter().copied().collect();
-                    for edge in &e {
-                        affected.extend(state.mesh.edges()[edge].vertices);
-                    }
-                    for face in &f {
-                        affected.extend(state.mesh.face_vertices(*face));
-                    }
-                    let loops: Vec<_> = state
-                        .mesh
-                        .loops()
-                        .iter()
-                        .filter_map(|(&id, l)| {
-                            if affected.contains(&l.vertex) {
-                                Some(id)
-                            } else {
-                                None
+                    let (r, reset_normals) = if op == "slide" {
+                        fields(c, &["op", "selection", "factor"])?;
+                        if !f.is_empty() {
+                            return Err("slide requires vertices or edges".into());
+                        }
+                        let factor = c["factor"].as_f64().ok_or("invalid slide factor")?;
+                        (state.mesh.slide(&v, &e, factor).map_err(err)?, true)
+                    } else {
+                        let matrix = vector(&c["matrix"])?;
+                        if let Some(options) = c.get("proportional") {
+                            (
+                                state
+                                    .mesh
+                                    .transform_proportional(
+                                        &v,
+                                        &e,
+                                        &f,
+                                        matrix,
+                                        proportional(options)?,
+                                    )
+                                    .map_err(err)?,
+                                true,
+                            )
+                        } else {
+                            (
+                                state.mesh.transform(&v, &e, &f, matrix).map_err(err)?,
+                                !translation_only(&matrix),
+                            )
+                        }
+                    };
+                    if reset_normals {
+                        for face in &r.changed_faces {
+                            for corner in state.mesh.face_loops(*face) {
+                                state.attrs.loop_normal.remove(&corner);
                             }
-                        })
-                        .collect();
-                    let r = state
-                        .mesh
-                        .transform(&v, &e, &f, vector(&c["matrix"])?)
-                        .map_err(err)?;
-                    if !translation_only(&vector(&c["matrix"])?) {
-                        for l in loops {
-                            state.attrs.loop_normal.remove(&l);
                         }
                     }
                     r
@@ -779,6 +812,82 @@ mod tests {
             serde_json::from_slice(&evaluate(&serde_json::to_vec(&request).unwrap()).unwrap())
                 .unwrap();
         assert_eq!(result["diagnostics"]["solid"], false);
+    }
+
+    #[test]
+    fn proportional_then_slide_reopens_the_same_polygon_and_attributes() {
+        let mut mesh = triangle_record();
+        mesh["faces"][0]["normals"] = json!([[0., 0., 1.], [0., 0., 1.], [0., 0., 1.]]);
+        mesh["faces"][0]["uv"] = json!([[0., 0.], [1., 0.], [0., 1.]]);
+        let run = |record: &Value, command: Value| -> Value {
+            let request = json!({"mesh":record,"expectedGeneration":record["generation"],"commands":[command]});
+            serde_json::from_slice(&evaluate(&serde_json::to_vec(&request).unwrap()).unwrap())
+                .unwrap()
+        };
+        let first = run(
+            &mesh,
+            json!({
+                "op":"transform","selection":{"vertices":[1]},
+                "matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,2,1],
+                "proportional":{"radius":2, "connected":true}
+            }),
+        );
+        assert_eq!(
+            first["mesh"]["vertices"][0]["position"],
+            json!([0., 0., 2.])
+        );
+        assert_eq!(
+            first["mesh"]["vertices"][1]["position"],
+            json!([1., 0., 1.])
+        );
+        assert!(first["mesh"]["faces"][0].get("normals").is_none());
+        let next = run(
+            &first["mesh"],
+            json!({"op":"slide","selection":{"edges":[4]},"factor":0.5}),
+        );
+        assert_eq!(next["mesh"]["generation"], 2);
+        assert_eq!(next["mesh"]["nextId"], 8);
+        assert_eq!(
+            next["mesh"]["vertices"][0]["position"],
+            json!([0., 0.5, 1.5])
+        );
+        assert_eq!(
+            next["mesh"]["vertices"][1]["position"],
+            json!([0.5, 0.5, 1.])
+        );
+        assert_eq!(next["mesh"]["edges"], mesh["edges"]);
+        assert_eq!(next["mesh"]["faces"], first["mesh"]["faces"]);
+        assert_eq!(next["mesh"]["faces"][0]["uv"], mesh["faces"][0]["uv"]);
+        assert_eq!(next["remap"], json!({}));
+    }
+
+    #[test]
+    fn malformed_deformations_report_the_failing_command() {
+        let mesh = triangle_record();
+        let reject = |command: Value| {
+            let request =
+                json!({"mesh":mesh,"expectedGeneration":0,"commands":[{"op":"inspect"},command]});
+            let error = evaluate(&serde_json::to_vec(&request).unwrap()).unwrap_err();
+            assert!(error.starts_with("command 1:"), "{error}");
+        };
+        for options in [
+            json!({}),
+            json!({"radius":0}),
+            json!({"radius":1,"falloff":"cubic"}),
+            json!({"radius":1,"connected":0}),
+            json!({"radius":1,"extra":true}),
+        ] {
+            reject(json!({"op":"transform","selection":{"vertices":[1]},
+                "matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,2,1], "proportional":options}));
+        }
+        for selection in [
+            json!({"faces":[7]}),
+            json!({"vertices":[99]}),
+            json!({"vertices":[1],"edges":[4]}),
+        ] {
+            reject(json!({"op":"slide","selection":selection,"factor":0.25}));
+        }
+        reject(json!({"op":"slide","selection":{"edges":[4]},"factor":1}));
     }
 
     #[test]

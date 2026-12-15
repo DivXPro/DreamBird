@@ -751,10 +751,15 @@ export function registerModelingCommands(
       oneOf: [
         {...batchKind(operations), not: {required: ['expectedGeneration']}},
         {
-          ...batchKind(topologyNames.filter((op) => op !== 'separate')),
+          ...batchKind(
+            topologyNames.filter(
+              (op) => op !== 'separate' && op !== 'polyline',
+            ),
+          ),
           required: ['expectedGeneration'],
         },
         {...batchKind(['separate'], 1), required: ['expectedGeneration']},
+        {...batchKind(['polyline'], 1), required: ['expectedGeneration']},
       ],
     },
     outputSchema: object({...receipt, ...report, ...topologyReportSchema}, [

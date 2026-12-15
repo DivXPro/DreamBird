@@ -24,6 +24,7 @@ const MAX_WORK: usize = 64 * 1024 * 1024;
 enum Item {
     Data(Value),
     Part(PolyMesh),
+    Editable(Box<mesh::NamedMesh>),
 }
 
 impl Item {
@@ -51,6 +52,7 @@ impl Item {
     fn part(self) -> Result<PolyMesh, String> {
         match self {
             Self::Part(m) => Ok(m),
+            Self::Editable(m) => m.into_poly(),
             _ => Err("Expected a mesh".into()),
         }
     }
@@ -256,9 +258,19 @@ impl<'s> Recipe<'s> {
             }
             self.pos += 1;
             if op == b'|' {
-                let mesh = current.part()?;
                 let name = self.name()?;
                 let args = self.arguments(name, depth)?;
+                if mesh::signature(name, &args).is_some() {
+                    let Item::Editable(editable) = &mut current else {
+                        return Err(format!("{name} requires an editable mesh()"));
+                    };
+                    editable
+                        .apply(name, &args, self.work_left)
+                        .map_err(|e| format!("{name}: {e}"))?;
+                    self.charge(editable.cost())?;
+                    continue;
+                }
+                let mesh = current.part()?;
                 self.check_solves(name, &args, &mesh)?;
                 let m = match name {
                     "move" | "translate" | "scale" | "rotate" | "on" | "tag" | "mirror"
@@ -316,11 +328,10 @@ impl<'s> Recipe<'s> {
             }
             Token::Name(name) if self.peek() == &Token::Symbol(b'(') => {
                 let args = self.arguments(name, depth)?;
-                let m = if name == "mesh" {
-                    self.mesh(depth)?
-                } else {
-                    primitives::create(name, &args)?
-                };
+                if name == "mesh" {
+                    return Ok(Item::Editable(Box::default()));
+                }
+                let m = primitives::create(name, &args)?;
                 self.charge(mesh_cost(&m, 1)?)?;
                 Ok(Item::Part(m))
             }
@@ -329,6 +340,7 @@ impl<'s> Recipe<'s> {
                     self.charge(match &*item {
                         Item::Data(v) => data_cost(v, 0)?,
                         Item::Part(m) => mesh_cost(m, 1)?,
+                        Item::Editable(m) => m.cost(),
                     })?;
                     return Ok((*item).clone());
                 }
@@ -361,11 +373,11 @@ impl<'s> Recipe<'s> {
             let item = self.expr(depth + 1, 0)?;
             let value = match item {
                 Item::Data(v) => v,
-                Item::Part(m) => {
+                part => {
                     if args.tool.is_some() {
                         return Err("Only one tool mesh is allowed".into());
                     }
-                    args.tool = Some(m);
+                    args.tool = Some(part.part()?);
                     Value::Null
                 }
             };
@@ -384,7 +396,7 @@ impl<'s> Recipe<'s> {
                 break;
             }
         }
-        parameters::check(name, &args)?;
+        parameters::check(name, &mut args)?;
         Ok(args)
     }
 }

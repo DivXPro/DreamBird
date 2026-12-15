@@ -3,12 +3,18 @@
 use super::Args;
 use serde_json::Value;
 
-pub(super) fn check(name: &str, a: &Args) -> Result<(), String> {
+pub(super) fn check(name: &str, a: &mut Args) -> Result<(), String> {
+    if let Some((positional, named_only)) = super::mesh::signature(name, a) {
+        check_arguments(name, a, positional, named_only)?;
+        // Resolve positional selectors once. Index zero can mean e.g. a
+        // vertex list, a face list, a delete mode or a slide factor.
+        for (key, value) in positional.iter().zip(a.pos.drain(..)) {
+            a.named.insert((*key).to_owned(), value);
+        }
+        return Ok(());
+    }
     let positional: &[&str] = match name {
         "mesh" => &[],
-        "vertex" => &["name", "x", "y", "z"],
-        "connect" => &["a", "b"],
-        "face" => &["vertices"],
         "box" | "cube" => &["x", "y", "z"],
         "cyl" | "cylinder" => &["r", "h", "segs"],
         "cone" => &["r", "top", "h", "segs"],
@@ -72,6 +78,15 @@ pub(super) fn check(name: &str, a: &Args) -> Result<(), String> {
         },
         _ => &[],
     };
+    check_arguments(name, a, positional, named_only)
+}
+
+fn check_arguments(
+    name: &str,
+    a: &Args,
+    positional: &[&str],
+    named_only: &[&str],
+) -> Result<(), String> {
     let Some(remaining) = positional.get(a.pos.len()..) else {
         return Err(format!("Too many arguments to {name}"));
     };

@@ -127,3 +127,39 @@ console.log(plate.topology.mesh.faces.length, plate.analysis.metrics.volume)
 The result has six faces, dimensions of 2 × 1 × 0.2 m in the Z-up recipe frame and a volume of 0.4 m³. Geometry Pipe requires a `result` binding. Each `mesh()` starts a new set of names. Give every vertex a unique name and three coordinates. Optional `connect("a","b")` creates one edge. A `face` reuses existing edges and creates the missing ones. Supply the vertex names once each in boundary order around a simple planar polygon. Extruding an isolated face also creates a bottom.
 
 Every point and edge must belong to a face before leaving the constructor. The recipe must end with a valid closed solid. A failing recipe leaves no placement. Scene Pipe checks the geometry at execution and preserves earlier successful steps. To save an open surface or isolated points, use `modeling.create({base:{kind:"mesh"}})` and `modeling.apply`. Each topology batch commits once and uses local **Y-up** coordinates. Read `modeling.inspect({objectId,topology:true})` before each batch. Reuse its `revision`, `inputHash` and `topology.mesh.generation` as `expectedRevision`, `expectedInputHash` and `expectedGeneration`. Use persistent element IDs from that mesh. On conflict, inspect again and rebuild the batch.
+
+### Named topology operations
+
+[Sliding plate](../../examples/pipe/sliding-plate.pipe) moves the front edge a quarter of the way toward the back, then moves it 0.4 m to the right. The back edge lies halfway along the linear falloff and moves 0.2 m. Extruding the resulting parallelogram produces a closed 0.3 m³ solid. Run this file as the geometry string inside `solid(...)`.
+
+```pipe
+outline = mesh()
+  | vertex("a", 0, 0, 0)
+  | vertex("b", 2, 0, 0)
+  | vertex("c", 2, 1, 0)
+  | vertex("d", 0, 1, 0)
+  | polyline(["a","b","c","d"], closed=true, edges=["front","right","back","left"])
+  | face(edges=["front","right","back","left"], name="panel")
+result = outline
+  | slide(edges=["front"], factor=0.25)
+  | transform(edges=["front"], offset=[0.4,0,0], radius=1.5, falloff="linear", connected=true)
+  | extrude(face="panel", delta=[0,0,0.2], name="cap")
+  | validate(solid=true)
+```
+
+Keep topology edits in the `mesh()` chain before ordinary polygon modifiers. Select by name with `vertices`, `edges` or `faces`. Bind intermediate meshes to reuse a shape in multiple branches. Named faces become selectable with `tag:cap` after conversion to polygons.
+
+| Operation | Behavior |
+| --- | --- |
+| `connect("a","b",name="front")`, `polyline(["a","b","c"])` | Connect existing vertices in order. For a closed loop set `closed=true` and omit the repeated first vertex. Optional edge names must match the number of segments. |
+| `face(["a","b","c"],name="panel")` | Fill one ordered planar loop. Alternatively pass a closed ring of named edges. |
+| `duplicate(faces=["panel"],offset=[0,0,1],prefix="copy_")` | Assign new IDs and prefix copied names. Omit the transform to duplicate in place. |
+| `weld(["a","near"])`, `merge(["a","near"],distance=0.01)` | Weld into the first point or merge within a distance. Resolved names follow surviving vertices. |
+| `delete("onlyFaces",faces=["panel"])` | Keep boundary edges. Other modes are `vertices`, `edges`, `faces`, `onlyEdgesAndFaces` and `loose`. Use `delete("loose")` for global cleanup. |
+| `transform(vertices=["a"],offset=[0,0,1])` | Accepts an offset or a column-major affine matrix of 16 numbers. Optional radius in metres ranges from 0.001 to 10,000. Falloff is smooth, linear or constant. Connected mode measures distance along edges. |
+| `slide(vertices=["a"],factor=0.25)` | Select vertices or edges separately. The signed factor must be nonzero and strictly inside (−1, 1). Use a positive value for a boundary edge. Branching or ambiguous selections can fail. |
+| `extrude(face="panel",delta=[0,0,1],name="cap")` | Extrude one face by a vector and rename the moving cap. |
+| `separate(faces=["cap"])` | Return the selected region as a new mesh value. Keep the original in another binding. Use the Agent operation to create separate scene objects. |
+| `validate()`, `validate(solid=true)` | Check editable geometry or require a closed solid at this step. |
+
+For a persistent editable object, use `modeling.apply` with the separate operation `{op:"polyline",points:[[0,0,0],[2,0,0],[0,1,0]],closed:true}`. Here points are local Y-up positions. The response includes `selection.vertices` in creation order. Read the latest revision before filling the loop.

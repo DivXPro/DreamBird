@@ -12,11 +12,13 @@ import {
   ModelToolbar,
   ToolHint,
   ToolIcon,
+  ToolOptions,
   ToolApply,
   ToolCancel,
 } from './ModelToolbar'
 import {ModelPanel} from './ModelPanel'
-import {Button, Input, Slider} from '../ui/controls'
+import {Button, Checkbox, Input, Slider} from '../ui/controls'
+import type {Influence} from './editable'
 import {transformWires} from './duplicate'
 import {patchSettings, setTransformStatus} from '../viewportSettings'
 import {editNumber} from '../viewportKeymap'
@@ -59,8 +61,19 @@ export function GestureDialog({
   const t = useT()
   const {controller, tool, pivot, rect} = g
   const typeValue = useRef<(digits: string) => void>(() => {})
+  const setInfluence = useRef<(patch: Influence) => void>(() => {})
   const [popup, setPopup] = useState<HTMLDivElement | null>(null)
   const proportional = g.transform && !g.duplicate && g.settings.proportional
+  const allEditable = (g.members ?? [g]).every((m) => m.editable)
+  const [separateOrigins] = useState(
+    () =>
+      proportional &&
+      (tool === 'R' || tool === 'S') &&
+      g.settings.pivot === 'individual' &&
+      (g.members ?? [g]).some((m) => (m.editable?.islands().length ?? 0) > 1),
+  )
+  const normalExtrusion =
+    tool === 'E' && (g.members ?? [g]).some((m) => m.editable)
   const [input, set] = useState<GestureInput>({
     axis: g.axis,
     digits: '',
@@ -68,6 +81,8 @@ export function GestureDialog({
     snap: g.transform && g.settings.snap,
     fine: false,
     segments: 4,
+    // A mixed group shares the legacy smooth, spatial falloff.
+    influence: allEditable ? g.settings.influence : {},
     radius: proportional ? g.settings.radius ?? 1 : undefined,
   })
   const [status, report] = useState<ToolStatus>('idle')
@@ -75,19 +90,30 @@ export function GestureDialog({
   const closeRef = useRef(close)
   closeRef.current = close
   const constrained = 'GRSK'.includes(tool)
+  const slideOp = input.slide
+    ? g.pick.mode === 'edge'
+      ? 'edgeSlide'
+      : 'vertexSlide'
+    : undefined
   const label = t(
     'pg.modeling.' +
-      (g.duplicate ? 'mesh.duplicateMove' : operator(tool).label),
+      (slideOp ??
+        (g.duplicate
+          ? 'mesh.duplicateMove'
+          : normalExtrusion
+            ? 'extrude'
+            : operator(tool).label)),
   )
-  const companion = proportional
-    ? 'proportional'
-    : tool === 'B'
-      ? 'segments'
-      : tool === 'E'
-        ? 'inset'
-        : tool === 'I'
-          ? 'raise'
-          : undefined
+  const companion =
+    proportional && !input.slide
+      ? 'proportional'
+      : tool === 'B'
+        ? 'segments'
+        : tool === 'E' && !normalExtrusion
+          ? 'inset'
+          : tool === 'I'
+            ? 'raise'
+            : undefined
   const [result, setResult] = useState(() => solveGesture(g, input))
   const bevelRadius = result.step?.tool === 'B' ? result.step.radius : 0
   const local = input.local ?? g.settings.orientation === 'local'
@@ -166,7 +192,7 @@ export function GestureDialog({
         for (const m of members)
           if (m.controller.revision() === m.revision) m.controller.cancel()
       },
-      async ({solid, step, motion}, exact, active) => {
+      async ({solid, step, motion, influence}, exact, active) => {
         const edits: GestureEdit[] = g.members
           ? groupEdits(g, solid, step, motion)
           : [{controller, solid, revision: g.revision, motion}]
@@ -183,6 +209,7 @@ export function GestureDialog({
                   {
                     ...topologyOptions(edit.controller.object),
                     signal: request.signal,
+                    influence,
                   },
                 )
               }),
@@ -241,6 +268,12 @@ export function GestureDialog({
       session.preview(invalid ? undefined : solved)
     }
     typeValue.current = (digits) => update({...inputRef.current, digits})
+    setInfluence.current = (patch) => {
+      const prev = inputRef.current
+      const influence = {...prev.influence, ...patch}
+      patchSettings(g.canvas, {influence})
+      update({...prev, influence})
+    }
     function adjust(step: number) {
       const prev = inputRef.current
       if (prev.radius !== undefined) {
@@ -256,7 +289,7 @@ export function GestureDialog({
           ...prev,
           segments: Math.min(16, Math.max(1, (prev.segments ?? 4) + step)),
         })
-      if (tool === 'E' || tool === 'I')
+      if ((tool === 'E' && !normalExtrusion) || tool === 'I')
         update({
           ...prev,
           companion: Math.max(
@@ -271,7 +304,12 @@ export function GestureDialog({
         })
     }
     const wheel = (e: WheelEvent) => {
-      if ((!proportional && !'BEI'.includes(tool)) || !e.deltaY) return
+      if (
+        (inputRef.current.radius === undefined &&
+          (!'BEI'.includes(tool) || normalExtrusion)) ||
+        !e.deltaY
+      )
+        return
       e.preventDefault()
       adjust(-Math.sign(e.deltaY))
     }
@@ -300,6 +338,11 @@ export function GestureDialog({
       const name = e.key.toUpperCase()
       const constraint = axes.find((k) => k === name)
       if (
+        (e.key === 'Escape' &&
+          el.querySelector('.cs-context-options[data-open]')) ||
+        ((e.key === ' ' || e.key === 'Enter') &&
+          e.target instanceof Element &&
+          e.target.closest('.cs-context-options,[data-tool-settings]')) ||
         e.key === 'Tab' ||
         (e.target instanceof HTMLInputElement &&
           !['Escape', 'Enter'].includes(e.key))
@@ -320,18 +363,28 @@ export function GestureDialog({
         name === 'G' &&
         tool === 'G' &&
         !g.duplicate &&
-        !members.some((m) => m.editable) &&
+        !prev.slide &&
         !g.wirePick &&
         !e.repeat &&
         !session.frozen() &&
         g.pick.mode !== 'face'
       ) {
-        slide = g.pick.mode === 'edge' ? 'edgeSlide' : 'vertexSlide'
-        cancel()
+        if (allEditable) {
+          update({
+            slide: prev.cursor,
+            cursor: prev.cursor,
+            digits: '',
+            fine: prev.fine,
+            snap: prev.snap,
+          })
+        } else if (members.every((m) => !m.editable)) {
+          slide = g.pick.mode === 'edge' ? 'edgeSlide' : 'vertexSlide'
+          cancel()
+        }
       } else if (fixed) return
       else if (name === 'ARROWUP' || name === 'ARROWDOWN')
         adjust(name === 'ARROWUP' ? 1 : -1)
-      else if (constraint && constrained) {
+      else if (constraint && constrained && !prev.slide) {
         if (!e.repeat) constrain(constraint, e.shiftKey)
       } else if (e.key === 'Control' || e.key === 'Shift')
         update({...prev, snap: snapping(e.ctrlKey), fine: e.shiftKey})
@@ -422,13 +475,24 @@ export function GestureDialog({
       el.removeEventListener('click', choose)
       el.removeEventListener('contextmenu', context)
     }
-  }, [popup, g, controller, rect, tool, constrained, proportional, fixed])
+  }, [
+    popup,
+    g,
+    controller,
+    rect,
+    tool,
+    constrained,
+    normalExtrusion,
+    allEditable,
+    fixed,
+  ])
   return (
     <ModelPanel
       dock="viewport"
       className="cs-sketch cs-gesture"
       data-viewport
       data-gesture={tool}
+      data-mesh-edit={slideOp}
       data-duplicate={g.duplicate || undefined}
       data-mesh-targets={g.members?.length}
       data-status={status}
@@ -493,7 +557,9 @@ export function GestureDialog({
           }}
           data-flip={input.cursor.x > rect.width / 2 || undefined}
         >
-          {tool === 'G' ? result.statusValue + ' m' : result.statusValue}
+          {tool === 'G' && !input.slide
+            ? result.statusValue + ' m'
+            : result.statusValue}
         </div>
       )}
       <ModelToolbar label={label}>
@@ -503,7 +569,9 @@ export function GestureDialog({
             {t(tool === 'E' ? 'pg.modeling.extrude' : 'pg.modeling.inset')}
           </span>
         )}
+        {slideOp && <span className="cs-gesture-label">{label}</span>}
         {constrained &&
+          !input.slide &&
           axes.map((a) => (
             <Button
               key={a}
@@ -562,12 +630,41 @@ export function GestureDialog({
             </Button>
           </>
         )}
+        {input.radius !== undefined && allEditable && (
+          <ToolOptions>
+            <label>
+              <Checkbox
+                checked={!!input.influence?.connected}
+                onCheckedChange={(connected) =>
+                  setInfluence.current({connected})
+                }
+              />
+              {t('pg.modeling.connectedOnly')}
+            </label>
+            <div role="group" aria-label={t('pg.modeling.falloff')}>
+              {(['smooth', 'linear', 'constant'] as const).map((falloff) => (
+                <Button
+                  key={falloff}
+                  data-falloff={falloff}
+                  aria-pressed={
+                    (input.influence?.falloff ?? 'smooth') === falloff
+                  }
+                  onClick={() => setInfluence.current({falloff})}
+                >
+                  {t('pg.modeling.falloff.' + falloff)}
+                </Button>
+              ))}
+            </div>
+          </ToolOptions>
+        )}
         {input.snap && (
           <span>
             {t(
               g.transform
                 ? 'pg.viewport.' +
-                    (tool === 'G' ? g.settings.snapTarget : 'increment')
+                    (tool === 'G' && !input.slide
+                      ? g.settings.snapTarget
+                      : 'increment')
                 : 'pg.modeling.snapGrid',
             )}
           </span>
@@ -577,7 +674,13 @@ export function GestureDialog({
         <ToolHint>
           {g.duplicate && <span>{t('pg.modeling.mesh.duplicateHelp')}</span>}
           {status === 'invalid' && (
-            <div role="alert">{t('pg.modeling.rejected')}</div>
+            <div role="alert">
+              {t(
+                separateOrigins
+                  ? 'pg.modeling.sharedPivotRequired'
+                  : 'pg.modeling.rejected',
+              )}
+            </div>
           )}
           {status === 'pending' &&
             (input.digits || tool === 'K' || tool === 'L') && (

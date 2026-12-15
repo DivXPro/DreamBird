@@ -60,7 +60,70 @@ test('invalid batches fail before dispatch and never read accessors', () => {
     ],
     [{op: 'setParam', id: 'box', field: 'width', value: 2}],
     [{op: 'validate'}],
+    [{op: 'slide', selection: {vertices: [1], edges: [2]}, factor: 0.5}],
+    [{op: 'slide', selection: {vertices: [1]}, factor: 1}],
+    [{op: 'slide', selection: {vertices: [1]}, factor: 0}],
+    [{op: 'polyline', points: [[0, 0, 0]]}],
+    [{op: 'polyline', points: Array(33).fill([0, 0, 0])}],
+    [
+      {
+        op: 'polyline',
+        points: [
+          [0, 0, 0],
+          [1, 0, 0],
+        ],
+        closed: true,
+      },
+    ],
+    [
+      {
+        op: 'polyline',
+        points: [
+          [0, 0, 0],
+          [1, 0, 0],
+        ],
+      },
+      {op: 'createVertex', position: [0, 0, 0]},
+    ],
+    [
+      {
+        op: 'transform',
+        selection: {vertices: [1]},
+        matrix: Array(16).fill(0),
+        proportional: {radius: 0},
+      },
+    ],
   ])
     expect(() => topologyBatch(ops)).toThrow()
   expect(read).toBe(false)
+})
+
+test('accepts proportional transforms and signed slides', () => {
+  expect(
+    topologyBatch([
+      {
+        op: 'transform',
+        selection: {vertices: [1]},
+        matrix: Array(16).fill(0),
+        proportional: {radius: 2, falloff: 'linear', connected: true},
+      },
+      {op: 'slide', selection: {edges: [2]}, factor: -0.5},
+    ]),
+  ).toHaveLength(2)
+})
+
+test('accepts a standalone point chain', () => {
+  expect(
+    topologyBatch([
+      {
+        op: 'polyline',
+        points: [
+          [0, 0, 0],
+          [1, 0, 0],
+          [1, 1, 0],
+        ],
+        closed: true,
+      },
+    ]),
+  ).toHaveLength(1)
 })

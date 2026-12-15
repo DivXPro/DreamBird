@@ -96,7 +96,7 @@ export type Label = (key: string) => string
 
 export type ToolRequest =
   | {group: 'convertTopology'}
-  | {group: 'editableTopology'}
+  | {group: 'editableTopology'; intent?: 'fill' | 'merge' | 'delete'}
   | {group: 'repeatEdit'; edit: Effect; repeat?: boolean}
   | {
       group: 'meshObjects'

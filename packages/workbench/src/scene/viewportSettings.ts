@@ -1,3 +1,4 @@
+import type {Influence} from './modeling/editable'
 import {useSyncExternalStore} from 'react'
 
 export type ViewportSettings = {
@@ -7,6 +8,7 @@ export type ViewportSettings = {
   snap: boolean
   snapTarget: 'increment' | 'vertex' | 'edge' | 'face'
   proportional?: boolean
+  influence?: Influence
   radius?: number
   step: number
 }

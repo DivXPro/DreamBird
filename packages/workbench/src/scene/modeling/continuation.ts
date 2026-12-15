@@ -199,7 +199,12 @@ export function resultSelection(
   return result
 }
 
-type Side = {revision: string; pick: Selection; stamp: string}
+type Side = {
+  revision: string
+  pick: Selection
+  stamp: string
+  objectMode?: boolean
+}
 type Transition = {from: Side; to: Side; time: number}
 const histories = new WeakMap<SolidController, Transition[]>()
 function restore(faces: FaceSelection, pick: Selection) {
@@ -208,9 +213,14 @@ function restore(faces: FaceSelection, pick: Selection) {
 export function continuation(
   members: Member[],
   custom?: (before: Packet, after: Packet, pick: Selection) => Selection,
+  initialMode?: Mode,
 ) {
   const frames = members.flatMap(({controller, faces}) => {
-    const pick = faces.capture()
+    // The first drawing transaction can start in object mode. Preserve this
+    // distinction so undo leaves edit mode and redo selects the new vertices.
+    const current = faces.capture()
+    const pick =
+      current ?? (initialMode && {mode: initialMode, ids: [], xray: false})
     const packet = controller.packet()
     if (!pick || !packet) return []
     return [
@@ -222,6 +232,7 @@ export function continuation(
         from: {
           revision: controller.revision(),
           pick,
+          objectMode: !current,
           stamp: controller.linkStamp(),
         },
       },
@@ -324,10 +335,15 @@ export function followSelectionHistory(members: Member[]) {
               : to.revision === prev && from.revision === next
                 ? from
                 : undefined
-          if (side && side.stamp === c.linkStamp()) return side.pick
+          if (side && side.stamp === c.linkStamp())
+            return side.objectMode ? null : side.pick
         }
       })
       loading.clear()
+      if (picks.length === 1 && picks[0] === null) {
+        members[0].faces.stop()
+        return
+      }
       if (picks.some((p) => !p || p.mode !== picks[0]?.mode)) return
       members.forEach((m, j) => restore(m.faces, picks[j]!))
     }),

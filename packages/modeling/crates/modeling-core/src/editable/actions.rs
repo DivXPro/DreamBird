@@ -5,6 +5,9 @@ use crate::topology::MAX_TRIANGLES;
 use golf_boolmesh::Vec3;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod deform;
+pub use deform::{Falloff, Proportional};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeleteMode {
     Vertices,
@@ -307,46 +310,6 @@ impl EditableMesh {
         })
     }
 
-    /// Apply an affine, column-major transform in local space. Shared endpoints
-    /// appear only once in the expanded selection, also for mixed selections.
-    pub fn transform(
-        &mut self,
-        vs: &[VertexId],
-        es: &[EdgeId],
-        fs: &[FaceId],
-        matrix: [f64; 16],
-    ) -> Result<EditRemap, MeshError> {
-        let selected = self.expanded(vs, es, fs)?;
-        if !matrix.iter().all(|v| v.is_finite())
-            || [matrix[3], matrix[7], matrix[11], matrix[15]] != [0., 0., 0., 1.]
-        {
-            return Err(MeshError::InvalidInput);
-        }
-        self.edit(|mesh| {
-            let mut affected = BTreeSet::new();
-            for v in selected.vertices {
-                affected.extend(mesh.vertex_faces(v));
-                let position = &mut mesh.vertices.get_mut(&v).unwrap().position;
-                let [x, y, z] = *position;
-                *position = std::array::from_fn(|i| {
-                    matrix[i] * x + matrix[i + 4] * y + matrix[i + 8] * z + matrix[i + 12]
-                });
-                if !position.iter().all(|v| v.is_finite()) {
-                    return Err(MeshError::InvalidInput);
-                }
-            }
-            for &f in &affected {
-                mesh.triangulate(f)?;
-            }
-            Ok(EditRemap {
-                changed_faces: affected,
-                ..Default::default()
-            })
-        })
-    }
-}
-
-impl EditableMesh {
     /// Explicitly redirect each selected vertex to keep, retaining its position.
     /// A degenerate wire may disappear, but no face can silently lose a corner.
     pub fn weld(&mut self, keep: VertexId, others: &[VertexId]) -> Result<EditRemap, MeshError> {
@@ -748,6 +711,207 @@ mod tests {
                 [p[0] + 1., p[1] + 2., p[2] + 3.]
             );
         }
+    }
+
+    #[test]
+    fn proportional_uses_original_positions_and_shortest_authored_paths() {
+        let mut mesh = EditableMesh::default();
+        let [a, b, c, loose, border] = [
+            [0., 0., 0.],
+            [1., 0., 0.],
+            [1., 1., 0.],
+            [1., 0., 0.],
+            [4., 0., 0.],
+        ]
+        .map(|p| mesh.add_vertex(p).unwrap());
+        mesh.add_edge(a, b).unwrap();
+        mesh.add_edge(b, c).unwrap();
+        let mut options = Proportional {
+            radius: 4.,
+            connected: true,
+            falloff: Falloff::Smooth,
+        };
+        let mut path = mesh.clone();
+        path.transform_proportional(&[a], &[], &[], SHIFT, options)
+            .unwrap();
+        assert_eq!(path.vertices[&a].position, [1., 2., 3.]);
+        assert_eq!(path.vertices[&b].position[0], 1.84375);
+        assert_eq!(path.vertices[&c].position, [1.5, 2., 1.5]);
+        assert_eq!(path.vertices[&loose].position, [1., 0., 0.]);
+        options.connected = false;
+        options.falloff = Falloff::Linear;
+        let mut linear = mesh.clone();
+        linear
+            .transform_proportional(&[a], &[], &[], SHIFT, options)
+            .unwrap();
+        assert_eq!(linear.vertices[&loose].position, [1.75, 1.5, 2.25]);
+        assert_eq!(
+            linear.vertices[&b].position,
+            linear.vertices[&loose].position
+        );
+        options.falloff = Falloff::Constant;
+        mesh.transform_proportional(&[a], &[], &[], SHIFT, options)
+            .unwrap();
+        assert_eq!(mesh.vertices[&border].position, [4., 0., 0.]);
+        assert_eq!(mesh.vertices[&c].position, [2., 3., 3.]);
+    }
+
+    #[test]
+    fn proportional_rotation_follows_an_arc_about_offset_pivot() {
+        let mut mesh = EditableMesh::default();
+        let a = mesh.add_vertex([3., 2., 0.]).unwrap();
+        let b = mesh.add_vertex([4., 2., 0.]).unwrap();
+        let options = Proportional {
+            radius: 2.,
+            connected: false,
+            falloff: Falloff::Linear,
+        };
+        for angle in [180_f64, -90., 150.] {
+            let (s, c) = angle.to_radians().sin_cos();
+            let matrix = [
+                c,
+                s,
+                0.,
+                0.,
+                -s,
+                c,
+                0.,
+                0.,
+                0.,
+                0.,
+                1.,
+                0.,
+                3. - 3. * c + 2. * s,
+                2. - 3. * s - 2. * c,
+                0.,
+                1.,
+            ];
+            let mut test = mesh.clone();
+            test.transform_proportional(&[a], &[], &[], matrix, options)
+                .unwrap();
+            let (s, c) = (angle.to_radians() * 0.5).sin_cos();
+            let target = Vec3::new(3. + c, 2. + s, 0.);
+            assert!(target.distance(Vec3::from_array(test.vertices[&b].position)) < 1e-12);
+        }
+    }
+
+    #[test]
+    fn proportional_mixed_selection_moves_once_and_rejects_foldovers() {
+        let (mut mesh, vs, f) = plate();
+        let edge = mesh.edge_between(vs[0], vs[1]).unwrap();
+        let mut options = Proportional {
+            radius: 0.5,
+            connected: false,
+            falloff: Falloff::Smooth,
+        };
+        let original = mesh.clone();
+        assert_eq!(
+            mesh.transform_proportional(&[], &[edge], &[], SHIFT, options),
+            Err(MeshError::FaceCollapse)
+        );
+        for radius in [f64::NAN, 0., 10001.] {
+            options.radius = radius;
+            assert!(mesh
+                .transform_proportional(&vs, &[], &[], SHIFT, options)
+                .is_err());
+        }
+        assert_eq!(mesh, original);
+        options.radius = 1.;
+        mesh.transform_proportional(&vs, &[edge], &[f], SHIFT, options)
+            .unwrap();
+        assert_eq!(mesh.vertices[&vs[0]].position, [1., 2., 3.]);
+    }
+
+    #[test]
+    fn slides_follow_wire_endpoints_and_polygon_sides_without_changing_ids() {
+        let (mesh, [a, b, _, _], f) = plate();
+        for (factor, point) in [(0.5, [0., 0.5, 0.]), (-0.5, [1., 0., 0.])] {
+            let mut test = mesh.clone();
+            let r = test.slide(&[a], &[], factor).unwrap();
+            assert_eq!(r.changed_faces, BTreeSet::from([f]));
+            assert_eq!(test.vertices[&a].position, point);
+            assert_eq!(test.face_loops(f), mesh.face_loops(f));
+        }
+        let mut test = mesh.clone();
+        let edge = test.edge_between(a, b).unwrap();
+        test.slide(&[], &[edge], 0.5).unwrap();
+        assert_eq!(test.vertices[&a].position, [0., 0.5, 0.]);
+        assert_eq!(test.vertices[&b].position, [2., 0.5, 0.]);
+        let end = test.add_vertex([0., 0.5, 2.]).unwrap();
+        let wire = test.add_edge(a, end).unwrap();
+        test.slide(&[end], &[], 0.25).unwrap();
+        assert_eq!(test.vertices[&end].position, [0., 0.5, 1.5]);
+        assert!(test.slide(&[], &[wire], 0.25).is_err());
+    }
+
+    #[test]
+    fn edge_slide_propagates_over_shared_rails_and_respects_stored_side() {
+        let mut mesh = EditableMesh::default();
+        let [a, b, c, d, e, f] = [
+            [0., 0., 0.],
+            [1., 0., 0.],
+            [2., 0., 0.],
+            [0., 1., 0.],
+            [1., 1., 0.],
+            [2., 1., 0.],
+        ]
+        .map(|p| mesh.add_vertex(p).unwrap());
+        let ab = mesh.add_edge(b, a).unwrap();
+        let bc = mesh.add_edge(b, c).unwrap();
+        mesh.fill(&[a, b, e, d]).unwrap();
+        mesh.fill(&[b, c, f, e]).unwrap();
+        let be = mesh.edge_between(b, e).unwrap();
+        for t in [0.25, -0.25] {
+            let mut test = mesh.clone();
+            test.slide(&[], &[be], t).unwrap();
+            assert_eq!(test.vertices[&b].position, [1. - t, 0., 0.]);
+            assert_eq!(test.vertices[&e].position, [1. - t, 1., 0.]);
+        }
+        mesh.slide(&[], &[ab, bc], 0.25).unwrap();
+        for v in [a, b, c] {
+            assert_eq!(mesh.vertices[&v].position[1], 0.25);
+        }
+    }
+
+    #[test]
+    fn closed_solid_edges_slide_on_either_side_and_non_manifold_edges_do_not() {
+        let (mut mesh, [a, b, _, _], f) = plate();
+        mesh.extrude(f, [0., 0., 1.]).unwrap();
+        for &edge in mesh.edges.keys() {
+            for t in [0.25, -0.25] {
+                let mut test = mesh.clone();
+                test.slide(&[], &[edge], t).unwrap();
+                assert!(test.solid_soup().is_ok());
+                assert_eq!(counts(&test), (8, 12, 6));
+            }
+        }
+        let third = mesh.add_vertex([1., -1., 0.]).unwrap();
+        mesh.add_face(&[a, b, third]).unwrap();
+        let edge = mesh.edge_between(a, b).unwrap();
+        let before = mesh.clone();
+        assert_eq!(
+            mesh.slide(&[], &[edge], 0.25),
+            Err(MeshError::AmbiguousBoundary)
+        );
+        assert_eq!(mesh, before);
+    }
+
+    #[test]
+    fn unsafe_ambiguous_and_stale_slides_are_atomic() {
+        let (mut mesh, [a, b, c, d], _) = plate();
+        let ab = mesh.edge_between(a, b).unwrap();
+        let bc = mesh.edge_between(b, c).unwrap();
+        let bd = mesh.add_edge(b, d).unwrap();
+        let before = mesh.clone();
+        for factor in [-1., 0., 1., f64::NAN] {
+            assert!(mesh.slide(&[a], &[], factor).is_err());
+        }
+        assert!(mesh.slide(&[VertexId(usize::MAX)], &[], 0.5).is_err());
+        assert!(mesh.slide(&[a], &[bc], 0.5).is_err());
+        assert!(mesh.slide(&[], &[ab], -0.5).is_err());
+        assert!(mesh.slide(&[], &[bc, ab], 0.5).is_err());
+        assert!(mesh.slide(&[], &[ab, bc, bd], 0.5).is_err());
+        assert_eq!(mesh, before);
     }
 
     #[test]

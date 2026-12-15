@@ -34,6 +34,10 @@ export type EditableRecord = {
     colors?: number[][]
   }[]
 }
+export type Influence = {
+  falloff?: 'smooth' | 'linear' | 'constant'
+  connected?: boolean
+}
 export type EditableCommand =
   | {op: 'inspect' | 'validate'}
   | {op: 'createVertex'; position: number[]}
@@ -53,7 +57,13 @@ export type EditableCommand =
     }
   | {op: 'duplicate'; selection: ElementSet; matrix?: number[]}
   | {op: 'merge'; vertices: number[]; distance?: number}
-  | {op: 'transform'; selection: ElementSet; matrix: number[]}
+  | {op: 'slide'; selection: ElementSet; factor: number}
+  | {
+      op: 'transform'
+      selection: ElementSet
+      matrix: number[]
+      proportional?: Influence & {radius: number}
+    }
 export type EditableRequest = {
   mesh: EditableRecord
   commands: EditableCommand[]

@@ -422,3 +422,17 @@
     }
   }
 }
+
+/* Coordinates share one unit and the same control sizes as gesture tools. */
+.cs-editor .cs-editable-toolbar .cs-context-bar .cs-editable-axis {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--cs-theme-text-muted, #b2b5b8);
+}
+.cs-editor .cs-editable-toolbar .cs-editable-axis input.cs-ui-input {
+  width: clamp(40px, 5vw, 62px);
+}
+.cs-editable-toolbar .cs-editable-unit {
+  color: var(--cs-theme-text-muted, #b2b5b8);
+}

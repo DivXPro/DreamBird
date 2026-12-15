@@ -212,7 +212,14 @@ test('M23 E11 UI vertices, JS fill, HTTP extrusion and Geometry Pipe agree', asy
     window.takeoverHost.api.modeling.capabilities(),
   )
   expect(caps.topologyOperations).toEqual(
-    expect.arrayContaining(['fill', 'createVertex', 'merge', 'separate']),
+    expect.arrayContaining([
+      'fill',
+      'createVertex',
+      'merge',
+      'transform',
+      'slide',
+      'separate',
+    ]),
   )
   const before = await page.evaluate(() =>
     window.takeoverHost.api.scene.getSnapshot(),
@@ -277,6 +284,33 @@ test('M23 E11 UI vertices, JS fill, HTTP extrusion and Geometry Pipe agree', asy
     expectedGeneration: filled.generation,
   }
   const extrude = {op: 'extrude', face, delta: [0, 0.2, 0]}
+  const invalidSlide = await command('m23-invalid-slide', 'modeling.apply', {
+    ...header,
+    ops: [
+      {
+        op: 'slide',
+        selection: {vertices: [ui.topology!.mesh.vertices[0].id]},
+        factor: 0,
+      },
+    ],
+  })
+  expect(invalidSlide.status).toBe(422)
+  const invalidProportional = await command(
+    'm23-invalid-proportional',
+    'modeling.apply',
+    {
+      ...header,
+      ops: [
+        {
+          op: 'transform',
+          selection: {vertices: [ui.topology!.mesh.vertices[0].id]},
+          matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+          proportional: {radius: 0},
+        },
+      ],
+    },
+  )
+  expect(invalidProportional.status).toBe(422)
   const stale = await command('m23-stale', 'modeling.apply', {
     ...header,
     expectedGeneration: ui.topology!.mesh.generation,
@@ -474,4 +508,103 @@ test('M23 E02 keep cube edges, undo and redo, reopen and fill the same boundary'
   expect(closed.topology!.mesh.edges).toEqual(cube.edges)
   expect(closed.topology!.mesh.vertices).toEqual(cube.vertices)
   expect(closed.topology!.mesh.faces.map((f) => f.id)).not.toContain(cap.id)
+})
+
+test('Editable polyline, slide and proportional transform agree across HTTP and named Pipe', async ({
+  page,
+}) => {
+  await openBridge(page)
+  const {objectId} = await page.evaluate(() =>
+    window.takeoverHost.api.modeling.create({base: {kind: 'mesh'}}),
+  )
+  const inspect = () =>
+    page.evaluate(
+      (objectId) =>
+        window.takeoverHost.api.modeling.inspect({objectId, topology: true}),
+      objectId,
+    )
+  let seq = 0
+  const apply = async (ops: unknown[]) => {
+    const head = await inspect()
+    const response = await command(
+      'editable-chain-' + ++seq,
+      'modeling.apply',
+      {
+        objectId,
+        expectedRevision: head.revision,
+        expectedInputHash: head.inputHash,
+        expectedGeneration: head.topology!.mesh.generation,
+        ops,
+      },
+    )
+    expect(response.status, JSON.stringify(response.body)).toBe(200)
+    return response.body.result
+  }
+  const points = [
+    [0, 0, 0],
+    [2, 0, 0],
+    [2, 0, -1],
+    [0, 0, -1],
+  ]
+  const empty = await inspect()
+  const refused = await command('editable-short-loop', 'modeling.apply', {
+    objectId,
+    expectedRevision: empty.revision,
+    expectedInputHash: empty.inputHash,
+    expectedGeneration: empty.topology!.mesh.generation,
+    ops: [{op: 'polyline', points: points.slice(0, 2), closed: true}],
+  })
+  expect(refused.status).toBe(422)
+  expect((await inspect()).inputHash).toBe(empty.inputHash)
+  const chain = await apply([{op: 'polyline', points, closed: true}])
+  const outline = (await inspect()).topology!.mesh
+  expect(outline.edges).toHaveLength(4)
+  expect(chain.selection.vertices).toEqual(outline.vertices.map((v) => v.id))
+  await apply([{op: 'fill', vertices: chain.selection.vertices}])
+  const flat = (await inspect()).topology!.mesh
+  const selection = {edges: [outline.edges[0].id]}
+  await apply([
+    {op: 'slide', selection, factor: 0.25},
+    {
+      op: 'transform',
+      selection,
+      matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0.4, 0, 0, 1],
+      proportional: {radius: 1.5, falloff: 'linear', connected: true},
+    },
+    {op: 'extrude', face: flat.faces[0].id, delta: [0, 0.2, 0]},
+  ])
+  const recipe = readFileSync(
+    resolve(__dirname, '../../pipe/sliding-plate.pipe'),
+    'utf8',
+  )
+  const views = await page.evaluate(
+    async ({recipe, objectId}) => {
+      const api = window.takeoverHost.api
+      const script = 'panel = solid(' + JSON.stringify(recipe) + ')'
+      const plan = await api.pipe.validate({script})
+      const result = await api.pipe.execute({
+        script,
+        expectedRevision: plan.revision,
+      })
+      return Promise.all(
+        [objectId, result.objects.panel].map((objectId) =>
+          api.modeling.inspect({objectId, topology: true, sectionHeight: 0.1}),
+        ),
+      )
+    },
+    {recipe, objectId},
+  )
+  for (const view of views) {
+    expect(view.topology!.diagnostics.solid).toBe(true)
+    expect((view.analysis!.metrics as {volume: number}).volume).toBeCloseTo(
+      0.3,
+      5,
+    )
+    const coords = view.topology!.mesh.vertices.map((v) => v.position)
+    expect(coords).toHaveLength(8)
+    for (const [i, span] of [2.2, 0.2, 0.75].entries()) {
+      const axis = coords.map((p) => p[i])
+      expect(Math.max(...axis) - Math.min(...axis)).toBeCloseTo(span, 5)
+    }
+  }
 })
