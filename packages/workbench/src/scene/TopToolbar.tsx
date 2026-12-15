@@ -11,6 +11,7 @@
  *
  * 图标使用 Phosphor，样式见 styles/chrome.css。
  */
+import {transformOperators} from './viewportKeymap'
 import {ViewportPanel, type ViewportPanelProps} from './ViewportPanel'
 import {selectionIcons, groupIcons, quickIcons} from './modeling/toolIcons'
 import {ToolMenu, type MenuAction, type MenuSection} from './ui/dropdown-menu'
@@ -18,6 +19,8 @@ import {Button} from './ui/controls'
 import {Tooltip} from './ui/tooltip'
 import React, {useEffect, useState} from 'react'
 import {
+  MagnifyingGlass,
+  SlidersHorizontal,
   ArrowClockwise,
   ArrowsOut,
   ArrowsOutCardinal,
@@ -105,6 +108,7 @@ function ToolbarBtn({
 
 const GIZMO_MODES: ReadonlyArray<{
   mode: GizmoMode
+  gesture?: keyof typeof transformOperators
   tipKey: string
   hintKey: string
   Icon: typeof ArrowsOutCardinal
@@ -117,18 +121,21 @@ const GIZMO_MODES: ReadonlyArray<{
   },
   {
     mode: 'translate',
+    gesture: 'G',
     tipKey: 'pg.gizmo.translate',
     hintKey: 'pg.gizmo.translate.hint',
     Icon: ArrowsOutCardinal,
   },
   {
     mode: 'rotate',
+    gesture: 'R',
     tipKey: 'pg.gizmo.rotate',
     hintKey: 'pg.gizmo.rotate.hint',
     Icon: ArrowClockwise,
   },
   {
     mode: 'scale',
+    gesture: 'S',
     tipKey: 'pg.gizmo.scale',
     hintKey: 'pg.gizmo.scale.hint',
     Icon: ArrowsOut,
@@ -163,16 +170,20 @@ function SolidModeButtons({
   const utilities = actions
     .filter((a) => a.id === 'tools.geometry' || a.id === 'tools.recipe')
     .map((a) => ({...a, icon: a.id === 'tools.geometry' ? ChartBar : Code}))
+  const adjust = actions.find((item) => item.id === 'operator.adjust')
+  if (!mode && adjust) utilities.push({...adjust, icon: SlidersHorizontal})
   const operations = actions.filter(
     (item) =>
       !item.toolGroup &&
       !item.id.startsWith('object.') &&
-      !item.id.startsWith('select.') &&
+      (!item.id.startsWith('select.') || item.id === 'select.xray') &&
       !item.id.startsWith('opening.'),
   )
   const editGroups = [
     operations.filter((item) => item.gesture || item.id === 'mesh.knife'),
-    operations.filter((item) => !item.gesture && item.id !== 'mesh.knife'),
+    operations
+      .filter((item) => !item.gesture && item.id !== 'mesh.knife')
+      .map((item) => ({...item, checked: item.active})),
   ]
   const toggle = actions.find((item) => item.chord === 'Tab')
   return (
@@ -253,6 +264,7 @@ function SolidModeButtons({
 
 export function TopToolbar({
   viewport,
+  onSearch,
   solidTools,
   readOnly = false,
   gizmoMode,
@@ -282,6 +294,7 @@ export function TopToolbar({
   headerActions,
   onCloseScene,
 }: {
+  onSearch?: () => void
   viewport?: ViewportPanelProps
   solidTools?: SolidTools
   readOnly?: boolean
@@ -454,7 +467,30 @@ export function TopToolbar({
               role="group"
               aria-label={t('pg.toolbar.editing')}
             >
-              {!solidTools?.mode && (
+              {solidTools?.mode ? (
+                <div className="cs-toolbar-group">
+                  {GIZMO_MODES.map(({gesture, Icon}) => {
+                    if (!gesture) return null
+                    const command = transformOperators[gesture]
+                    const action = solidActions.actions.find(
+                      (item) => item.gesture === gesture,
+                    )
+                    return (
+                      <ToolbarBtn
+                        key={gesture}
+                        data-quick-tool={command.id}
+                        aria-keyshortcuts={command.chord}
+                        tip={t('pg.modeling.' + command.label)}
+                        hint={command.chord}
+                        disabled={readOnly || !action}
+                        onClick={action?.run}
+                      >
+                        <Icon size={18} />
+                      </ToolbarBtn>
+                    )
+                  })}
+                </div>
+              ) : (
                 <div className="cs-toolbar-group">
                   {GIZMO_MODES.map(({mode, tipKey, hintKey, Icon}) => (
                     <ToolbarBtn
@@ -506,6 +542,17 @@ export function TopToolbar({
                 </div>
               )}
               <div className="cs-toolbar-group">
+                {onSearch && (
+                  <ToolbarBtn
+                    data-operator="search"
+                    aria-keyshortcuts="F3"
+                    tip={t('pg.modeling.searchTools')}
+                    hint="F3"
+                    onClick={onSearch}
+                  >
+                    <MagnifyingGlass size={18} />
+                  </ToolbarBtn>
+                )}
                 <ToolMenu
                   name="add"
                   label={t('pg.toolbar.add')}

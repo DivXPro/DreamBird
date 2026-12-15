@@ -2637,7 +2637,7 @@ test('M15 mode-aware commands, context menu, plane scale, F9 adjustment and undo
   await menu.locator('[data-operator="add.box"]').click()
   await expect(width(page)).toHaveValue('1 m')
   const before = await saved(page)
-  await page.locator('[data-operator="search"]').click()
+  await page.locator('.cs-toolbar-bar [data-operator="search"]').click()
   await menu.locator('input').fill('mesh.bend')
   await press('Enter')
   await expect(
@@ -2649,18 +2649,19 @@ test('M15 mode-aware commands, context menu, plane scale, F9 adjustment and undo
   ).toHaveCount(0)
   expect(await saved(page)).toEqual(before)
   await width(page).focus()
-  await press('t')
-  await expect(page.locator('[data-operator-shelf]')).toHaveCount(0)
+  await press('F3')
+  await expect(menu).toHaveCount(0)
   await press('Escape')
   await page.mouse.click(720, 500)
   await press('Tab')
   await page.mouse.click(720, 500)
   await expect(page.locator('.cs-selection-count')).toHaveText('1')
-  await press('t')
   await expect(
-    page.locator('[data-operator-shelf] [data-operator="transform.resize"]'),
-  ).toBeVisible()
-  await press('t')
+    page.locator('[data-quick-tool="transform.resize"]'),
+  ).toBeEnabled()
+  await press('F3')
+  await expect(menu).toHaveAttribute('data-command-menu', 'search')
+  await press('Escape')
   await page.mouse.click(720, 500, {button: 'right'})
   await expect(menu).toHaveAttribute('data-command-menu', 'context')
   await expect(menu.locator('[data-operator="mesh.shell"]')).toHaveCount(1)
@@ -2988,6 +2989,51 @@ test('M16 Knife accepts a stroke and undoes just one step', async ({page}) => {
   await page.evaluate(() => window.takeoverHost.api.history.undo())
   await expect(op).toHaveCount(0)
   expect(await saved(page)).toEqual(initial)
+})
+
+test('Tab exposes selection transforms for vertices, edges and faces in the top toolbar', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  await add(page)
+  await expect(width(page)).toHaveValue('1 m')
+  const initial = await saved(page)
+  await page.mouse.click(720, 500)
+  await page.keyboard.press('Tab')
+  const buttons = page.locator(
+    '.cs-toolbar-bar [data-quick-tool^="transform."]',
+  )
+  await expect(buttons).toHaveCount(3)
+  for (const [mode, key] of [
+    ['1', 'G'],
+    ['2', 'R'],
+    ['3', 'S'],
+  ]) {
+    await page.keyboard.press(mode)
+    await page.keyboard.press('Alt+a')
+    await expect(buttons.first()).toBeDisabled()
+    await page.mouse.click(720, 500)
+    await expect(page.locator('.cs-selection-count')).toHaveText('1')
+    await page.locator(`.cs-toolbar-bar [aria-keyshortcuts="${key}"]`).click()
+    const gesture = page.locator(`[data-model-panel][data-gesture="${key}"]`)
+    await expect(gesture).toBeVisible()
+    if (key !== 'S') {
+      await page.keyboard.press('Escape')
+      expect(await saved(page)).toEqual(initial)
+    }
+  }
+  await page.keyboard.type('0.8')
+  await expect(page.locator('[data-gesture=S]')).toHaveAttribute(
+    'data-status',
+    'ready',
+  )
+  await page.keyboard.press('Enter')
+  await expect.poll(() => saved(page)).not.toEqual(initial)
+  await page.keyboard.press('Tab')
+  await expect(buttons).toHaveCount(0)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(initial)
 })
 
 test('M16 proportional editing, GG slide and F9 subdivision use the same selection', async ({
@@ -3678,10 +3724,10 @@ test('the top add menu owns mesh creation and search opens primitive presets', a
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  const shelf = page.locator('.cs-operator-shelf')
-  await shelf.locator('[aria-keyshortcuts="T"]').click()
-  await expect(shelf).toHaveAttribute('data-operator-shelf', '')
-  await expect(shelf.locator('[data-operator="add"]')).toHaveCount(0)
+  await expect(page.locator('.cs-operator-shelf')).toHaveCount(0)
+  await expect(
+    page.locator('.cs-toolbar-bar [aria-keyshortcuts="F3"]'),
+  ).toBeVisible()
   await page.keyboard.press('Shift+a')
   const palette = page.locator('[data-command-menu=add]')
   await expect(palette.getByRole('option')).toHaveCount(3)
@@ -3897,14 +3943,14 @@ test('viewport toolbars share one center, control size and settings group across
             fits: [a, b].every((row) => row.scrollWidth <= row.clientWidth),
             squareButtons: buttons.every((item) => {
               const rect = item.getBoundingClientRect()
-              return rect.width === 24 && rect.height === 24
+              return rect.width === 38 && rect.height === 38
             }),
           }
         }),
       )
       .toEqual({
         centered: true,
-        heights: [32, 32],
+        heights: [46, 46],
         gap: 6,
         fits: true,
         squareButtons: true,
@@ -3923,13 +3969,6 @@ test('viewport toolbars share one center, control size and settings group across
         .toBeGreaterThanOrEqual(10)
     }
     if (w === 390) {
-      const dock = page.locator('.cs-side-panels')
-      const shelf = page.locator('.cs-operator-shelf')
-      await expect(shelf).toBeInViewport({ratio: 1})
-      const bounds = (await dock.boundingBox())!
-      expect((await shelf.boundingBox())!.y).toBeGreaterThanOrEqual(
-        bounds.y + bounds.height,
-      )
       await expect(page.locator('.cs-viewport-hud')).toBeHidden()
       const toggle = settings.locator('.cs-viewport-panel-toggle')
       await expect(toggle).not.toHaveAttribute('data-custom-transform', 'true')

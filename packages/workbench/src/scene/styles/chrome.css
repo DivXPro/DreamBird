@@ -82,6 +82,14 @@
   @apply flex flex-none items-center;
   gap: var(--cs-tool-gap);
 }
+/* Keep viewport settings visible while the modeling tools scroll. */
+.cs-toolbar-tray[data-solid-tools] {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-inline: contain;
+}
 .cs-toolbar-group:empty {
   display: none;
 }
@@ -172,7 +180,7 @@
     --cs-tool-gap: 2px;
   }
 }
-/* Fit all twelve 24px actions at 320px, keeping the output divider. */
+/* Keep the output divider on narrow screens. */
 @container studio-tools (max-width: 332px) {
   .cs-toolbar-bar {
     --cs-tool-gap: 0px;

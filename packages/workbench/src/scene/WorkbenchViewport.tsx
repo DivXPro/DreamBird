@@ -1375,6 +1375,7 @@ export function WorkbenchViewport({
   const [boxBusy, setBoxBusy] = useState(false)
   useEffect(() => () => solids.dispose(), [solids])
   const pickRef = useRef<PickViewport | null>(null)
+  const searchRef = useRef<() => void>(null)
   const modelingCanvas = useRef<HTMLCanvasElement>(null)
   const [viewportCanvas, setViewportCanvas] =
     useState<HTMLCanvasElement | null>(null)
@@ -2653,6 +2654,7 @@ export function WorkbenchViewport({
             )}
             {modeling?.enabled && canUseModeling && !boxBusy && (
               <ViewportOperators
+                searchRef={searchRef}
                 key={selectedPlacement?.address.objectKey ?? ''}
                 tools={solidTools}
                 canvas={modelingCanvas}
@@ -2671,6 +2673,16 @@ export function WorkbenchViewport({
               />
             )}
             <TopToolbar
+              onSearch={
+                modeling?.enabled &&
+                canUseModeling &&
+                !boxBusy &&
+                !solidTools?.gesture &&
+                !solidTools?.inspecting &&
+                !solidTools?.request
+                  ? () => searchRef.current?.()
+                  : undefined
+              }
               viewport={workspaceVisible ? {canvas: viewportCanvas} : undefined}
               solidTools={solidTools}
               readOnly={readOnly}

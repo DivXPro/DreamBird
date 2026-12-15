@@ -225,9 +225,7 @@
   background: transparent;
   cursor: pointer;
 }
-.cs-editor
-  :is(.cs-toolbar-button, .cs-context-bar button, .cs-operator-shelf button)
-  > svg:first-child,
+.cs-editor :is(.cs-toolbar-button, .cs-context-bar button) > svg:first-child,
 .cs-context-icon > svg {
   width: var(--cs-tool-icon);
   height: var(--cs-tool-icon);
