@@ -1,6 +1,6 @@
 import type {IExtension} from '@dreamerbird/core'
 import theatre from '@dreamerbird/core'
-import {startStudio} from '@dreamerbird/studio/animation'
+import {startWorkbench} from '@dreamerbird/workbench/animation'
 import '@dreamerbird/core'
 import {extensionButton} from '../useExtensionButton'
 
@@ -29,7 +29,7 @@ const ext1: IExtension = {
   panes: [],
 }
 
-void startStudio({usePersistentStorage: false})
+void startWorkbench({usePersistentStorage: false})
 
 let currentStep = -1
 
@@ -46,11 +46,11 @@ extensionButton(
 
 const steps = [
   function step1() {
-    const studio = theatre.getStudioSync()!
+    const studio = theatre.getWorkbenchSync()!
     studio.extend(ext1)
   },
   function step2() {
-    const studio = theatre.getStudioSync()!
+    const studio = theatre.getWorkbenchSync()!
     studio.extend(
       {
         ...ext1,
@@ -78,7 +78,7 @@ const steps = [
     )
   },
   function step3() {
-    const studio = theatre.getStudioSync()!
+    const studio = theatre.getWorkbenchSync()!
     studio.extend(
       {
         ...ext1,

@@ -4,7 +4,7 @@ export type $FixMe = any
 export type $IntentionalAny = any
 
 /** temporary any type until we move all of studio's types to core */
-export type $____FixmeStudio = any
+export type $____FixmeWorkbench = any
 
 export type VoidFn = () => void
 

@@ -1,13 +1,13 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import {getStudio} from '@dreamerbird/core'
-import {startStudio} from '@dreamerbird/studio/animation'
+import {getWorkbench} from '@dreamerbird/core'
+import {startWorkbench} from '@dreamerbird/workbench/animation'
 import extension from '@dreamerbird/r3f/dist/extension'
 import App from './App/App'
 
 if (process.env.NODE_ENV === 'development' && typeof window !== 'undefined') {
-  void startStudio({usePersistentStorage: false})
-    .then(() => getStudio())
+  void startWorkbench({usePersistentStorage: false})
+    .then(() => getWorkbench())
     .then((studio) => studio.extend(extension))
 }
 

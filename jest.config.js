@@ -8,7 +8,7 @@ module.exports = {
   moduleNameMapper: {
     // Jest 29.3 lacks package imports. Use Base UI's browser target for client tests.
     '^#prehydration/slider/thumb$':
-      '<rootDir>/packages/studio/node_modules/@base-ui/react/internals/prehydrationScript.stub.js',
+      '<rootDir>/packages/workbench/node_modules/@base-ui/react/internals/prehydrationScript.stub.js',
     ...require('./devEnv/getAliasesFromTsConfig').getAliasesFromTsConfigForJest(),
     '\\.(css|svg|png|glb)$': 'identity-obj-proxy',
     '\\.glb\\?url$': 'identity-obj-proxy',
@@ -33,7 +33,7 @@ module.exports = {
     // 必须在最前:transform 段用 esbuild define 把 import.meta.glob 指到
     // 本文件在 globalThis 上安装的 stub,setup 顺序保证测试模块求值前已就位
     './devEnv/jestBrowserEnvStubs.js',
-    './packages/studio/src/integration-tests/setupIntegrationTestEnv.ts',
+    './packages/workbench/src/integration-tests/setupIntegrationTestEnv.ts',
   ],
   automock: false,
   transform: {

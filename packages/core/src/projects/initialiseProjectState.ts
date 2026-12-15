@@ -1,12 +1,12 @@
-// import type {Studio} from '@dreamerbird/studio/Studio'
+// import type {Studio} from '@dreamerbird/workbench/Studio'
 import delay from '@dreamerbird/utils/delay'
 import type Project from './Project'
 import type {OnDiskState} from '@dreamerbird/core/types/private/core'
 import {globals} from '@dreamerbird/core/globals'
 import {val} from '@dreamerbird/dataverse'
-import type {$____FixmeStudio} from '@dreamerbird/core/types/public'
+import type {$____FixmeWorkbench} from '@dreamerbird/core/types/public'
 
-type Studio = $____FixmeStudio
+type Studio = $____FixmeWorkbench
 
 /**
  * @remarks
@@ -29,7 +29,7 @@ export default async function initialiseProjectState(
   const projectId = project.address.projectId
 
   studio.ephemeralAtom.setByPointer(
-    (p: $____FixmeStudio) => p.coreByProject[projectId],
+    (p: $____FixmeWorkbench) => p.coreByProject[projectId],
     {
       lastExportedObject: null,
       loadingState: {type: 'loading'},
@@ -60,7 +60,7 @@ export default async function initialiseProjectState(
   }
 
   function useInitialState() {
-    studio.transaction(({stateEditors}: $____FixmeStudio) => {
+    studio.transaction(({stateEditors}: $____FixmeWorkbench) => {
       stateEditors.coreByProject.historic.setProjectState({
         projectId,
         state: {
@@ -71,7 +71,7 @@ export default async function initialiseProjectState(
       })
     }, false)
     studio.ephemeralAtom.setByPointer(
-      (p: $____FixmeStudio) => p.coreByProject[projectId].loadingState,
+      (p: $____FixmeWorkbench) => p.coreByProject[projectId].loadingState,
       {
         type: 'loaded',
       },
@@ -79,7 +79,7 @@ export default async function initialiseProjectState(
   }
 
   function useOnDiskState(state: OnDiskState) {
-    studio.transaction(({stateEditors}: $____FixmeStudio) => {
+    studio.transaction(({stateEditors}: $____FixmeWorkbench) => {
       stateEditors.coreByProject.historic.setProjectState({
         projectId,
         state,
@@ -87,7 +87,7 @@ export default async function initialiseProjectState(
     }, false)
 
     studio.ephemeralAtom.setByPointer(
-      (p: $____FixmeStudio) => p.coreByProject[projectId].loadingState,
+      (p: $____FixmeWorkbench) => p.coreByProject[projectId].loadingState,
       {
         type: 'loaded',
       },
@@ -96,7 +96,7 @@ export default async function initialiseProjectState(
 
   function useBrowserState() {
     studio.ephemeralAtom.setByPointer(
-      (p: $____FixmeStudio) => p.coreByProject[projectId].loadingState,
+      (p: $____FixmeWorkbench) => p.coreByProject[projectId].loadingState,
       {
         type: 'loaded',
       },
@@ -105,7 +105,7 @@ export default async function initialiseProjectState(
 
   function browserStateIsNotBasedOnDiskState(onDiskState: OnDiskState) {
     studio.ephemeralAtom.setByPointer(
-      (p: $____FixmeStudio) => p.coreByProject[projectId].loadingState,
+      (p: $____FixmeWorkbench) => p.coreByProject[projectId].loadingState,
       {
         type: 'browserStateIsNotBasedOnDiskState',
         onDiskState,

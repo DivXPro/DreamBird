@@ -39,7 +39,7 @@ export const __private = {
  * Returns a project of the given id, or creates one if it doesn't already exist.
  *
  * @remarks
- * If \@dreamerbird/studio is also loaded, then the state of the project will be managed by the studio.
+ * If \@dreamerbird/workbench is also loaded, then the state of the project will be managed by the studio.
  *
  * [Learn more about exporting](https://www.theatrejs.com/docs/latest/manual/projects#state)
  *
@@ -66,9 +66,9 @@ export function getProject(id: string, config: IProjectConfig = {}): IProject {
     if (process.env.NODE_ENV !== 'production') {
       if (!deepEqual(config, existingProject.config)) {
         throw new Error(
-          `You seem to have called Theatre.getProject("${id}", config) twice, with different config objects. ` +
+          `You seem to have called DreamBird.getProject("${id}", config) twice, with different config objects. ` +
             `This is disallowed because changing the config of a project on the fly can lead to hard-to-debug issues.\n\n` +
-            `You can fix this by either calling Theatre.getProject() once per projectId,` +
+            `You can fix this by either calling DreamBird.getProject() once per projectId,` +
             ` or calling it multiple times but with the exact same config.`,
         )
       }
@@ -77,7 +77,7 @@ export function getProject(id: string, config: IProjectConfig = {}): IProject {
   }
 
   if (process.env.NODE_ENV !== 'production') {
-    validateName(id, 'projectName in Theatre.getProject(projectName)', true)
+    validateName(id, 'projectName in DreamBird.getProject(projectName)', true)
     validateProjectIdOrThrow(id)
   }
 

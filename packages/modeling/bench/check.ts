@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {Vector3, Ray} from 'three'
-import type {Packet} from '../../studio/src/scene/modeling/kernel'
+import type {Packet} from '../../workbench/src/scene/modeling/kernel'
 
 // Compare geometry without imposing a winding-independent triangulation order.
 export function check(mesh: Packet, volume: number, door: boolean) {

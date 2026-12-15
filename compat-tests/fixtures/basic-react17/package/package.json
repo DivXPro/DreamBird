@@ -6,7 +6,7 @@
   },
   "dependencies": {
     "@dreamerbird/core": "0.0.1-COMPAT.1",
-    "@dreamerbird/studio": "0.0.1-COMPAT.1",
+    "@dreamerbird/workbench": "0.0.1-COMPAT.1",
     "parcel-bundler": "^1.12.5",
     "react": "^17.0.2",
     "react-dom": "^17.0.2",

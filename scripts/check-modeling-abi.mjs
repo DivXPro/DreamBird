@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs'
 const read = (path) =>
   readFileSync(new URL('../' + path, import.meta.url), 'utf8')
 const source = Number(
-  read('packages/studio/src/scene/modeling/kernel.ts').match(
+  read('packages/workbench/src/scene/modeling/kernel.ts').match(
     /modelingProtocol\s*=\s*(\d+)/,
   )?.[1],
 )
@@ -14,7 +14,7 @@ const rust = Number(
   )?.[1],
 )
 const built = Number(
-  read('packages/studio/dist/scene/modeling/kernel.js').match(
+  read('packages/workbench/dist/scene/modeling/kernel.js').match(
     /modelingProtocol\s*=\s*(\d+)/,
   )?.[1],
 )
@@ -25,7 +25,7 @@ for (const value of [source, rust, built])
   )
 const bytes = readFileSync(
   new URL(
-    '../packages/studio/dist/scene/modeling/kernel.wasm',
+    '../packages/workbench/dist/scene/modeling/kernel.wasm',
     import.meta.url,
   ),
 )
@@ -33,12 +33,12 @@ assert(
   bytes.equals(
     readFileSync(
       new URL(
-        '../packages/studio/src/scene/modeling/kernel.wasm',
+        '../packages/workbench/src/scene/modeling/kernel.wasm',
         import.meta.url,
       ),
     ),
   ),
-  'Packaged WASM differs from the Studio source asset',
+  'Packaged WASM differs from the Workbench source asset',
 )
 const {instance} = await WebAssembly.instantiate(bytes)
 assert.equal(rust, source, 'Rust ABI differs from TypeScript source')

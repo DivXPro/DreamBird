@@ -2,13 +2,13 @@ import ReactDOM from 'react-dom'
 import './index.css'
 import reportWebVitals from './reportWebVitals'
 import theatre, {getProject} from '@dreamerbird/core'
-import {startStudio} from '@dreamerbird/studio/animation'
+import {startWorkbench} from '@dreamerbird/workbench/animation'
 import React from 'react'
 import App from './App'
 
-void startStudio()
-  // render only once the studio has attached, so App can use getStudioSync()
-  .then(() => theatre.getStudio())
+void startWorkbench()
+  // render only once the studio has attached, so App can use getWorkbenchSync()
+  .then(() => theatre.getWorkbench())
   .then(() => {
     ReactDOM.render(
       <React.StrictMode>

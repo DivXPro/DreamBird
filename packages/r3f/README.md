@@ -1,58 +1,40 @@
 # @dreamerbird/r3f
 
-A [Theatre.js](https://github.com/AriaMinaei/theatre) extension for [THREE.js](https://threejs.org/) with [React Three Fiber](https://github.com/pmndrs/react-three-fiber).
-
-**Here be dragons! 🐉** `@dreamerbird/r3f` is pre-release software, the API, the internal logic, and even the package name can and will drastically change at any time, without warning.
+The DreamBird extension for [Three.js](https://threejs.org/) and [React Three Fiber](https://github.com/pmndrs/react-three-fiber).
 
 ## Quickstart
 
-```bash
-# r3f and its deps
-yarn add react
-yarn add three
-yarn add @react-three/fiber
-
-# Theatre.js
-yarn add @dreamerbird/core
-yarn add @dreamerbird/studio
-
-yarn add @dreamerbird/r3f
-```
+Use matching builds of Core, Workbench and the R3F adapter. Initialize the editor once in your client entry point before rendering the canvas.
 
 ```tsx
-import React from 'react';
-import { Canvas } from 'react-three-fiber';
-import {editable as e, SheetProvider, extension} from '@dreamerbird/r3f';
-import studio from '@dreamerbird/studio';
+import {Canvas} from '@react-three/fiber'
+import {getProject, getWorkbench} from '@dreamerbird/core'
+import {editable as e, SheetProvider} from '@dreamerbird/r3f'
+import extension from '@dreamerbird/r3f/dist/extension'
+import {startWorkbench} from '@dreamerbird/workbench/animation'
 
-studio.extend(extension)
-studio.initialize()
+await startWorkbench()
+const workbench = await getWorkbench()
+workbench.extend(extension)
+const sheet = getProject('Flight').sheet('Scene')
 
 export default function App() {
   return (
     <Canvas>
-      <SheetProvider
-        sheet={getProject('Playground - R3F').sheet('R3F-Canvas')}
-      >
-          <ambientLight intensity={0.5} />
-          {/* Mark objects as editable. */}
-          {/* Properties in the code are used as initial values and reset points in the editor. */}
-          <e.spotLight
-            position={[10, 10, 10]}
-            angle={0.15}
-            penumbra={1}
-            theatreKey="Spotlight"
-          />
-          <e.pointLight theatreKey="PointLight" />
-          <e.mesh theatreKey="Box">
-            <boxBufferGeometry />
-            <meshStandardMaterial color="orange" />
-          </e.mesh>
+      <SheetProvider sheet={sheet}>
+        <ambientLight intensity={0.5} />
+        <e.pointLight theatreKey="Light" position={[3, 3, 3]} />
+        <e.mesh theatreKey="Box">
+          <boxGeometry />
+          <meshStandardMaterial color="orange" />
+        </e.mesh>
       </SheetProvider>
     </Canvas>
-  );
+  )
 }
 ```
+
+Keep existing `theatreKey` values when migrating scenes. They identify the objects in saved projects.
 
 ## Why
 
@@ -87,7 +69,7 @@ Provider component you need to wrap any scene with that you use editable compone
 
 #### Props
 
-`sheet: TheatreSheetObject`: A function that returns the Theatre.js sheet associated with the scene.
+`sheet: TheatreSheetObject`: A function that returns the DreamBird sheet associated with the scene.
 
 ## Object types
 

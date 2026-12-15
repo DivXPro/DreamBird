@@ -21,7 +21,7 @@ const repo = fileURLToPath(new URL('..', import.meta.url))
 const read = (path) => readFileSync(path, 'utf8')
 const json = (path) => JSON.parse(read(path))
 const workspace = (name) => join(repo, 'packages', name.split('/')[1])
-const version = json(join(repo, 'packages/studio/package.json')).version
+const version = json(join(repo, 'packages/workbench/package.json')).version
 for (const name of publishablePackages) {
   const manifest = json(join(workspace(name), 'package.json'))
   assert.equal(manifest.name, name)
@@ -38,7 +38,7 @@ const run = (args, cwd = dir) =>
 try {
   const dependencies = {}
   const overrides = {}
-  for (const local of ['dataverse', 'core', 'react', 'r3f', 'studio']) {
+  for (const local of ['dataverse', 'core', 'react', 'r3f', 'workbench']) {
     const name = '@dreamerbird/' + local
     assert(publishablePackages.includes(name), name)
     run(
@@ -63,7 +63,7 @@ try {
     'vite',
   ]) {
     dependencies[pkg] = json(
-      join(repo, 'examples/studio-demo/node_modules', pkg, 'package.json'),
+      join(repo, 'examples/playground/node_modules', pkg, 'package.json'),
     ).version
   }
   writeFileSync(
@@ -87,18 +87,18 @@ try {
         assert.equal(resolved, version, dep)
     }
   }
-  const studio = join(dir, 'node_modules/@dreamerbird/studio')
-  const manifest = json(join(studio, 'package.json'))
-  assert.equal(manifest.license, 'AGPL-3.0-only')
+  const workbench = join(dir, 'node_modules/@dreamerbird/workbench')
+  const manifest = json(join(workbench, 'package.json'))
+  assert.equal(manifest.license, 'Apache-2.0')
   assert.equal(manifest.version, version)
   for (const entry of Object.values(manifest.exports)) {
     for (const file of typeof entry === 'string'
       ? [entry]
       : Object.values(entry)) {
-      assert(existsSync(join(studio, file.replace(/\*$/, ''))), file)
+      assert(existsSync(join(workbench, file.replace(/\*$/, ''))), file)
     }
   }
-  const modeling = join(studio, 'dist/scene/modeling')
+  const modeling = join(workbench, 'dist/scene/modeling')
   assert(!readdirSync(modeling).some((file) => file.includes('.test.')))
   for (const file of ['modeling.worker.js', 'runtime.d.ts', 'kernel.js'])
     assert(existsSync(join(modeling, file)), file)
@@ -111,12 +111,12 @@ try {
     'NOTICE.scene.md',
   ]) {
     assert.equal(
-      read(join(studio, file)),
+      read(join(workbench, file)),
       read(join(workspace(manifest.name), file)),
       file,
     )
   }
-  const notice = read(join(studio, 'NOTICE.scene.md'))
+  const notice = read(join(workbench, 'NOTICE.scene.md'))
   const lock = read(join(repo, 'packages/modeling/Cargo.lock'))
   for (const [, name, release] of lock.matchAll(
     /name = "([^"]+)"\nversion = "([^"]+)"\nsource = /g,
@@ -222,7 +222,7 @@ async function browserCheck(dir, version, abi) {
         ]),
       )
       console.log(mode, result)
-      assert.equal(result.studio, version)
+      assert.equal(result.workbench, version)
       assert.equal(result.version, abi)
       return result
     }

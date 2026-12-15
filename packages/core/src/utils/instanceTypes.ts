@@ -12,7 +12,7 @@ import type SheetTemplate from '@dreamerbird/core/sheets/SheetTemplate'
 import type {$IntentionalAny} from '@dreamerbird/core/types/public'
 
 /**
- * Since \@dreamerbird/core and \@dreamerbird/studio are separate bundles,
+ * Since \@dreamerbird/core and \@dreamerbird/workbench are separate bundles,
  * they cannot use `x instanceof Y` to detect object types.
  *
  * The functions in this module are supposed to be a replacement for that.

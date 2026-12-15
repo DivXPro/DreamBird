@@ -8,7 +8,7 @@ import useRefAndState from './useRefAndState'
 import type {IScrub} from '@dreamerbird/core'
 import type {PerspectiveCamera as PerspectiveCameraImpl} from 'three'
 import type {ISheet} from '@dreamerbird/core'
-import {getStudioSync, types} from '@dreamerbird/core'
+import {getWorkbenchSync, types} from '@dreamerbird/core'
 import type {ISheetObject} from '@dreamerbird/core'
 import {useThree} from '@react-three/fiber'
 import type {$IntentionalAny} from '../../types'
@@ -17,7 +17,7 @@ import type {$IntentionalAny} from '../../types'
 const camLabel =
   (key: string): (() => string) =>
   () =>
-    getStudioSync()?.i18n.t(key) ?? key
+    getWorkbenchSync()?.i18n.t(key) ?? key
 
 const camConf = {
   transform: types.compound(
@@ -166,7 +166,7 @@ function usePassValuesFromOrbitControlsToTheatre(
         // This currentScrub will continue being used and will be scheduled again onEnd
         clearTimeout(currentScrub.scheduledCommit?.timer)
       } else {
-        const studio = getStudioSync(true)!
+        const studio = getWorkbenchSync(true)!
         // start new scrub
         currentScrub = {
           scrub: studio.scrub(),

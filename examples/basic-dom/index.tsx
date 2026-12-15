@@ -1,12 +1,12 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import theatre, {getProject} from '@dreamerbird/core'
-import {startStudio} from '@dreamerbird/studio/animation'
+import {startWorkbench} from '@dreamerbird/workbench/animation'
 import {Scene} from './Scene'
 
-void startStudio()
-  // render only once the studio has attached, so Scene can use getStudioSync()
-  .then(() => theatre.getStudio())
+void startWorkbench()
+  // render only once the studio has attached, so Scene can use getWorkbenchSync()
+  .then(() => theatre.getWorkbench())
   .then(() => {
     ReactDOM.createRoot(document.getElementById('root')!).render(
       <Scene project={getProject('Sample project')} />,

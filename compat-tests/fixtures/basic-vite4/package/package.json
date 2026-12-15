@@ -7,7 +7,7 @@
   },
   "dependencies": {
     "@dreamerbird/core": "0.0.1-COMPAT.1",
-    "@dreamerbird/studio": "0.0.1-COMPAT.1"
+    "@dreamerbird/workbench": "0.0.1-COMPAT.1"
   },
   "browserslist": {
     "production": [">0.2%", "not dead", "not op_mini all"],

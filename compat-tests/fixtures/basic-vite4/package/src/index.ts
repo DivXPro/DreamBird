@@ -7,10 +7,10 @@ async function main(): Promise<void> {
   try {
     if (import.meta.env.MODE === 'development') {
       // 1.0 API: the studio bundle registers itself through this side-effect
-      // import, and init() must be called before getStudio()
-      const {startStudio} = await import('@dreamerbird/studio/animation')
-      await startStudio({usePersistentStorage: false})
-      await theatre.getStudio()
+      // import, and init() must be called before getWorkbench()
+      const {startWorkbench} = await import('@dreamerbird/workbench/animation')
+      await startWorkbench({usePersistentStorage: false})
+      await theatre.getWorkbench()
     }
 
     // the compat-test harness (compat-tests/utils/testUtils.ts) listens for

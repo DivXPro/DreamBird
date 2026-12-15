@@ -9,4 +9,4 @@
 compat-tests/fixtures/*/package/
 examples/dom-cra/
 examples/r3f-cra/
-examples/studio-demo/public/draco/
+examples/playground/public/draco/

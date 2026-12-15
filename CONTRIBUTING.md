@@ -1,4 +1,4 @@
-# Contributing to Theatre.js
+# Contributing to DreamBird
 
 ## Development workflow
 
@@ -14,14 +14,14 @@ pnpm install
 ### Hacking with `playground`
 
 Run `pnpm playground` from the repository root and open
-[http://localhost:8082](http://localhost:8082). This starts the Studio demo in
-`examples/studio-demo`. See the [Playground guide](docs/guides/playground.md)
+[http://localhost:8082](http://localhost:8082). This starts the Workbench demo in
+`examples/playground`. See the [Playground guide](docs/guides/playground.md)
 for controls and storage options.
 
 ### Hacking with `examples/`
 
-Alongside the Studio demo, the [`examples/`](./examples) folder contains a few
-small projects that use Theatre.js with [parcel](https://parceljs.org),
+Alongside the Workbench demo, the [`examples/`](./examples) folder contains a few
+small projects that use DreamBird with [parcel](https://parceljs.org),
 [Create react app](create-react-app.dev), and other build tools. This means that
 some examples require building packages before running them.
 
@@ -54,8 +54,8 @@ $ pnpm test --watch
 
 ### Running end-to-end tests
 
-Install Chromium with `pnpm --filter studio-demo exec playwright install chromium`.
-Run `pnpm test:e2e` for the Studio scene. Run `pnpm test:browser` for the
+Install Chromium with `pnpm --filter dreambird-playground exec playwright install chromium`.
+Run `pnpm test:e2e` for the Workbench scene. Run `pnpm test:browser` for the
 [isolated browser tests](devEnv/browser-tests) covering extensions, storage,
 properties, R3F and sync. Playwright starts and stops the fixture server on
 port 5200 for those tests.
@@ -117,16 +117,16 @@ The [monorepo](https://en.wikipedia.org/wiki/Monorepo) consists of:
 
 - `@dreamerbird/core` – The core animation library at
   [`./packages/core`](./packages/core).
-- `@dreamerbird/studio` – The visual editor at
-  [`./packages/studio`](./packages/studio).
+- `@dreamerbird/workbench` – The visual editor at
+  [`./packages/workbench`](./packages/workbench).
 - `@dreamerbird/dataverse` – The reactive dataflow library at
   [`./packages/dataverse`](./packages/dataverse).
-- `@dreamerbird/react` – Utilities for using Theatre.js with React at
+- `@dreamerbird/react` – Utilities for using DreamBird with React at
   [`./packages/react`](./packages/react).
 - `@dreamerbird/r3f` – The react-three-fiber extension at
   [`./packages/r3f`](./packages/r3f).
-- `studio-demo` – The [Playground](#hacking-with-playground), located at
-  [`./examples/studio-demo`](./examples/studio-demo).
+- `dreambird-playground` – The [Playground](#hacking-with-playground), located at
+  [`./examples/playground`](./examples/playground).
 - `examples/` \* A bunch of [examples](#hacking-with-examples) at
   [./examples](./examples).
 
@@ -138,7 +138,7 @@ dev-related files, like bundle configuration, lint setup, etc.
 These commands are available at the root workspace:
 
 ```sh
-# Run the Studio playground
+# Run the Workbench playground
 $ pnpm playground
 
 # Run all the tests.
@@ -164,8 +164,8 @@ $ pnpm cli build
 
 ```
 
-> Yarn passes all extra parameters to the internal scripts. So, for example, if
-> you wish to run the tests in watch mode, you can run `yarn test --watch`.
+> pnpm passes all extra parameters to the internal scripts. So, for example, if
+> you wish to run the tests in watch mode, you can run `pnpm test --watch`.
 
 ## Documentation
 
@@ -174,8 +174,8 @@ can explore the API if your editor is configured to display TSDoc comments.
 
 Other references
 
-- [Documentation: https://www.theatrejs.com/docs](https://www.theatrejs.com/docs)
-- [API docs: https://www.theatrejs.com/docs/latest/api](https://www.theatrejs.com/docs/latest/api)
+- [Workbench integration](docs/guides/workbench-embedding.md)
+- [Agent API](docs/guides/studio-agent-js-api.md)
 
 ## What to contribute
 
@@ -184,7 +184,7 @@ You can contribute with:
 - Bug fixes
 - Feature suggestions
 - Features implementations
-- [Documentation](https://github.com/theatre-js/website/) (or write/record
+- [Documentation](docs/) (or write/record
   tutorials of your own which we'll showcase)
 - Create examples projects for your own particular dev stack (eg. using
   Pixie/Vue/THREE.js/Babylon/etc)
@@ -196,10 +196,10 @@ ideas.
 ### Helping with outstanding issues
 
 Feel free to chime in on any
-[issue](https://github.com/theatre-js/theatre/issues). We have labeled some with
-["Help wanted"](https://github.com/theatre-js/theatre/issues?q=is%3Aissue+is%3Aopen+sort%3Aupdated-desc+label%3A%22help+wanted%22)
+[issue](https://github.com/DivXPro/theatre/issues). We have labeled some with
+["Help wanted"](https://github.com/DivXPro/theatre/issues?q=is%3Aissue+is%3Aopen+sort%3Aupdated-desc+label%3A%22help+wanted%22)
 or
-["Good first issue"](https://github.com/theatre-js/theatre/issues?q=is%3Aissue+is%3Aopen+sort%3Aupdated-desc+label%3A%22good+first+issue%22)
+["Good first issue"](https://github.com/DivXPro/theatre/issues?q=is%3Aissue+is%3Aopen+sort%3Aupdated-desc+label%3A%22good+first+issue%22)
 if you're just getting started with the codebase.
 
 ## Sending pull requests

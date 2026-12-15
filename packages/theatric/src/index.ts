@@ -3,9 +3,9 @@ import type {
   IProjectConfig,
   ISheetObject,
   UnknownShorthandCompoundProps,
-  IStudio,
+  IWorkbench,
 } from '@dreamerbird/core'
-import {val, getStudioSync} from '@dreamerbird/core'
+import {val, getWorkbenchSync} from '@dreamerbird/core'
 import {getProject} from '@dreamerbird/core'
 import type {Pointer} from '@dreamerbird/dataverse'
 import {isPointer} from '@dreamerbird/dataverse'
@@ -24,19 +24,19 @@ type OmitMatching<T extends object, V> = Omit<T, KeysMatching<T, V>>
 // That way we can treeshake our own, and the user can give us theirs, if they want to.
 
 if (process.env.NODE_ENV === 'development') {
-  void import('@dreamerbird/studio/animation').then(({startStudio}) =>
-    startStudio(),
+  void import('@dreamerbird/workbench/animation').then(({startWorkbench}) =>
+    startWorkbench(),
   )
 }
 
 // Just to be able to treeshake studio out of the bundle
-const maybeTransaction: IStudio['transaction'] =
+const maybeTransaction: IWorkbench['transaction'] =
   process.env.NODE_ENV === 'development'
-    ? (...args: Parameters<IStudio['transaction']>) => {
+    ? (...args: Parameters<IWorkbench['transaction']>) => {
         // the studio loads asynchronously; edits that land before it has
         // attached can't be transacted (same as production, where this whole
         // function is a no-op)
-        const studio = getStudioSync()
+        const studio = getWorkbenchSync()
         if (!studio) return
         return studio.transaction(...args)
       }
@@ -350,7 +350,7 @@ function selectObjectIfNecessary(obj: ISheetObject) {
   if (process.env.NODE_ENV === 'development') {
     // the studio loads asynchronously; it may not have attached yet when the
     // first object is created
-    const studio = getStudioSync()
+    const studio = getWorkbenchSync()
     if (!studio) return
     if (studio.selection.length === 0) {
       studio.setSelection([obj])

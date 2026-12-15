@@ -9,7 +9,7 @@ import type {$IntentionalAny} from '@dreamerbird/core/types/public'
  *
  * When a project is created without `config.state`, core gives the studio a
  * 1s grace period to attach, then throws. Studio loading (dynamic import on
- * a cold dev server) can exceed 1s, so when `init({studio: true})` has been
+ * a cold dev server) can exceed 1s, so when `init({workbench: true})` has been
  * called, core must suppress that throw entirely — the studio is expected
  * and will attach whenever it finishes loading.
  */
@@ -72,10 +72,10 @@ describe('Project empty-state guard vs init()', () => {
     expect(transaction).toHaveBeenCalledTimes(1)
   })
 
-  test('does not throw when init({studio: true}) was called, even if the studio has not attached within 1s', async () => {
+  test('does not throw when init({workbench: true}) was called, even if the studio has not attached within 1s', async () => {
     const {default: theatre, getProject} = require('../index')
 
-    await theatre.init({studio: true})
+    await theatre.init({workbench: true})
     getProject('project awaiting studio')
 
     // let the init-opts microtask land (in a browser it always runs long
@@ -96,7 +96,7 @@ describe('Project empty-state guard vs init()', () => {
   test('still throws after the grace period when init() was called without the studio', async () => {
     const {default: theatre, getProject} = require('../index')
 
-    await theatre.init({studio: false})
+    await theatre.init({workbench: false})
     getProject('project with studio disabled')
 
     await Promise.resolve()
@@ -104,15 +104,15 @@ describe('Project empty-state guard vs init()', () => {
     expect(() => jest.advanceTimersByTime(5000)).toThrow(/is empty/)
   })
 
-  test('warns after 5s when init({studio: true}) was called but the studio never loads', async () => {
+  test('warns after 5s when init({workbench: true}) was called but the studio never loads', async () => {
     const {default: theatre} = require('../index')
     const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {})
 
-    await theatre.init({studio: true})
+    await theatre.init({workbench: true})
     jest.advanceTimersByTime(6000)
 
     expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining('createStudio() from @dreamerbird/studio'),
+      expect.stringContaining('createWorkbench() from @dreamerbird/workbench'),
     )
     warnSpy.mockRestore()
   })

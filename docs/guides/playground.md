@@ -1,6 +1,6 @@
-# Theatre 2.0 Playground
+# DreamBird Playground
 
-Run these commands from the repository root to start the Studio scene editor.
+Run these commands from the repository root to start the Workbench scene editor.
 
 ```sh
 pnpm install
@@ -8,22 +8,25 @@ pnpm playground
 ```
 
 Open [http://localhost:8082](http://localhost:8082). The app lives in
-`examples/studio-demo` and opens one built-in starter scene. The current scene
+`examples/playground` and opens one built-in starter scene. The current scene
 autosaves in IndexedDB. The same browser restores it on the next visit. Browser
 storage is local to that browser and can be cleared with its site data. Assets
 are stored locally as well.
 
-The starter is a product shot of a retro camera. Select its body, lens or stand
-in the scene tree to edit the native solids. Select the shot camera and play the
-six-second timeline to follow the curved camera path. The geometry panel exports
-the selected solid in GLB, OBJ, STL, STEP and 3MF formats.
+The starter scene, **Courier 01**, is a biplane made from editable solids.
+Select `Body` in the scene tree to adjust its width, or edit the wing dimensions
+and materials. Play the six-second timeline to spin `Propeller` and move
+`Key Light`. Select `Shot Camera` to preview the move along `Dolly Arc`, then
+move `Focus` to change its aim. Returning users can download a backup and choose
+**Restore starter scene** to load the biplane.
 
 The folder button on the top toolbar opens **Project**. Its dot shows whether
 the browser is saving, has saved, or encountered an error. Expand **Performance
 & geometry** for the kernel, frame rate and selected solid's topology.
 
 - **Download project** (Ctrl/Cmd+S) saves the committed scene as
-  `.theatre.json`, including native modeling documents and animation tracks.
+  `.dreambird.json`, including native modeling documents and animation tracks.
+  The importer also accepts previous `.theatre.json` projects.
   Imported assets stay in this browser. Keep their source files separately.
 - **Open local scene** (Ctrl/Cmd+O), **New blank project** and **Restore starter
   scene** replace the current browser project after confirmation. Download a
@@ -51,7 +54,7 @@ VITE_STUDIO_STATE_URL=/api/scene pnpm playground
 The demo server stores its snapshot in `~/.camera-host-demo/scene.json` by
 default. `STUDIO_DEMO_STATE_FILE` selects another file. A host can instead set
 `VITE_STUDIO_STATE_URL` to its own compatible endpoint. See the
-[embedding guide](studio-embedding.md#http-快照与增量协议) for the protocol and
+[embedding guide](workbench-embedding.md#http-快照与增量协议) for the protocol and
 conflict handling. This remote mode is a separate configuration from the local
 browser scene. Local replacement actions are hidden in remote mode.
 
@@ -60,4 +63,4 @@ For future automation and integrations, the
 [HTTP agent guide](studio-agent-http.md) describe the available interfaces. The
 web Playground runs in a browser. The same demo also has an Electron host with
 native menus and desktop integration. See the
-[desktop instructions](studio-embedding.md) for its build and launch commands.
+[desktop instructions](workbench-embedding.md) for its build and launch commands.

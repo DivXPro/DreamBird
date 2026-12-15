@@ -1,16 +1,16 @@
 // Copied to an independent Vite project by check-modeling-package.mjs.
 import {
-  mountStudio,
-  STUDIO_VERSION,
-  type StudioApi,
-  type StudioDesktopOptions,
+  mountWorkbench,
+  WORKBENCH_VERSION,
+  type WorkbenchApi,
+  type WorkbenchDesktopOptions,
   type ModelingConfig,
-} from '@dreamerbird/studio'
+} from '@dreamerbird/workbench'
 
 const mode = location.search.slice(1)
 const host = {saveScene() {}, sceneClosed() {}, saveExport() {}}
 const config: ModelingConfig = {enabled: mode !== 'off'}
-const options: StudioDesktopOptions = {
+const options: WorkbenchDesktopOptions = {
   scene: {includeDemoModel: false},
   assets: {includeBuiltinPoses: false},
   storage: {namespace: 'modeling-smoke'},
@@ -19,17 +19,17 @@ const options: StudioDesktopOptions = {
 if (mode !== 'legacy') options.modeling = config
 
 async function run() {
-  const desk = mountStudio(document.getElementById('root')!, host, options)
+  const desk = mountWorkbench(document.getElementById('root')!, host, options)
   const saved = sessionStorage.getItem('scene')
   await desk.openScene({
     projectId: 'Consumer',
     initialState: saved ? JSON.parse(saved) : undefined,
   })
-  const api: StudioApi = desk.api!
+  const api: WorkbenchApi = desk.api!
   await api.ready
   const {modeling, jobs, assets} = api
   const {version, readOnlyReason} = await modeling.capabilities()
-  const info = {version, readOnlyReason, studio: STUDIO_VERSION}
+  const info = {version, readOnlyReason, workbench: WORKBENCH_VERSION}
   if (mode === 'legacy') return info
   if (mode === 'create') {
     const {objectId} = await modeling.create({

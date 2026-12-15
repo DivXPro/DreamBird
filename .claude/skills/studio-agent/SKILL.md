@@ -1,11 +1,11 @@
 ---
 name: studio-agent
-description: Use when an agent needs to inspect or operate a Theatre Studio scene through its HTTP API, including viewport picking and multi-selection, snapping, editable primitives on workplanes, keyframe curves, transform strips, models, procedural low/mid-poly models, assets, poses, gestures, animation strips, timed character path clips, custom Bézier paths, camera Follow Path constraints, timeline views, camera lenses, frame-accurate storyboard timing, Fullbody IK, manga viewport, camera view, locking a camera to the view, camera navigation, sequence keyframes, and exports.
+description: Use when an agent needs to inspect or operate a DreamBird Workbench scene through its HTTP API, including viewport picking and multi-selection, snapping, editable primitives on workplanes, keyframe curves, transform strips, models, procedural low/mid-poly models, assets, poses, gestures, animation strips, timed character path clips, custom Bézier paths, camera Follow Path constraints, timeline views, camera lenses, frame-accurate storyboard timing, Fullbody IK, manga viewport, camera view, locking a camera to the view, camera navigation, sequence keyframes, and exports.
 ---
 
-# Theatre Studio Agent
+# DreamBird Workbench Agent
 
-Use `scripts/scene-api.mjs` for every scene operation. Do not click Studio DOM controls or guess object IDs.
+Use `scripts/scene-api.mjs` for every scene operation. Do not click Workbench DOM controls or guess object IDs.
 
 All examples run from the repository root. If your current directory differs, resolve the skill's own directory first and invoke the script by absolute path. stdout is machine-readable JSON only; errors go to stderr as a JSON envelope with a non-zero exit code.
 
@@ -30,7 +30,7 @@ Require `STUDIO_API_URL` and `STUDIO_TOKEN` from the deployer. The token is read
 - To change the timeline display, use `sequence.getView`, `sequence.setView` and `sequence.frameView`. See [Timeline view](references/workflows.md#4a-timeline-view).
 - For timed movement, multiple paths or per-clip orientation use `characterPathClips.insert`, `update`, `list` and `remove`. Use `progressCurve` on each clip for pacing. For a single full-length clip, `characterPaths.bind` creates the clip. See [Character paths](references/workflows.md#8-character-paths).
 - For a DreamLoom shot, set the project camera lens through `objects.update` with numeric millimetres and an explicit `sensorFit`. Follow [Storyboard timing and lenses](references/workflows.md#8a-storyboard-timing-and-lenses).
-- Match body poses and hand gestures to the humanoid model's rig. Studio exposes default pose and gesture controls on humanoid models.
+- Match body poses and hand gestures to the humanoid model's rig. Workbench exposes default pose and gesture controls on humanoid models.
 - Check a seated character with `geometry.measureSeatContact` using `characterId` and `seatId` from the snapshot. The signed world-Y distance is in scene units; negative means sampled penetration, positive means a gap. `no_surface` is inconclusive. The tool estimates the seat from the most widely supported upward-facing height on the chair and samples hips-weighted skinned vertices. Unusual shapes or broad bases may select another surface; inspect the returned points, verify visually, and recheck after each pose or timeline change.
 - Edit Fullbody IK: start a pose session, list its control points, set a world-space target, then commit or cancel.
 - Preview a shot with `cameras.setActive` and `view.setShotView`. To move the camera, follow [Lock camera to view](references/workflows.md#11-lock-camera-to-view). Check `view.getState`, use `view.setCameraLock` and `cameras.navigate`, then verify the transform. The `view.orbit`, `view.pan`, and `view.dolly` commands control the director view only.

@@ -114,7 +114,7 @@
 
 - Studio 支持按项目动态切换只读模式。Agent 接管时丢弃未提交的输入和拖拽，用户仍可选择对象、查看属性和浏览时间轴。
 - Camera Studio 在本地保存用户的观察视角和活动机位。Agent 可以在独立实例中用临时摄像头或正式机位按指定时间取帧，用户可继续播放和拖动播放头。
-- 宿主可以读取并原地应用已提交的场景快照，保留用户视角、有效选中项和播放头。[Agent 接管接入指南](docs/guides/studio-embedding.md#agent-接管与后台取帧)
+- 宿主可以读取并原地应用已提交的场景快照，保留用户视角、有效选中项和播放头。[Agent 接管接入指南](docs/guides/workbench-embedding.md#agent-接管与后台取帧)
 
 ## 1.4.3
 
@@ -134,7 +134,7 @@
 
 ## 1.4.0
 
-- Studio 和 Camera Studio 新增浅色主题。宿主可通过 `data-theme` 即时切换工具栏、场景树、属性面板、时间轴和浮层。主题切换期间保留场景和编辑状态。[主题接入指南](docs/guides/studio-embedding.md#宿主控制工作台主题)
+- Studio 和 Camera Studio 新增浅色主题。宿主可通过 `data-theme` 即时切换工具栏、场景树、属性面板、时间轴和浮层。主题切换期间保留场景和编辑状态。[主题接入指南](docs/guides/workbench-embedding.md#宿主控制工作台主题)
 - 工作台的外观和语言由宿主管理。网页和桌面示例移除了编辑器设置入口，Electron 示例在启动时读取系统语言，并实时同步系统外观。
 
 ## 1.3.0
@@ -145,7 +145,7 @@
 
 ## 1.2.0
 
-- 新增 Camera Studio 单机桌面接入入口 `mountCameraStudioDesktop()` 和 Electron 示例。宿主可通过内部 JS API 和 IPC 加载场景、处理关闭通知、保存图片和视频、切换语言。接入步骤见 [单机桌面接入指南](docs/guides/studio-embedding.md#单机桌面接入)。
+- 新增 Camera Studio 单机桌面接入入口 `mountCameraStudioDesktop()` 和 Electron 示例。宿主可通过内部 JS API 和 IPC 加载场景、处理关闭通知、保存图片和视频、切换语言。接入步骤见 [单机桌面接入指南](docs/guides/workbench-embedding.md#单机桌面接入)。
 - 嵌入式宿主可自定义工作台主题和 Studio 工具栏标识。Camera Studio 新增漫画渲染模式、网点阴影预设和视口人物名称开关。
 - 时间轴新增角色动画片段与运镜路径相关操作。Agent API 新增动画片段、角色路径绑定、Fullbody IK 目标和视口渲染设置命令。
 - 改进视频导出，支持 H.264 与 MediaRecorder 回退路径。
@@ -154,7 +154,7 @@
 
 - Camera Studio 宿主可用 `HttpPatchAdapter` 从服务器加载场景，并通过 HTTP JSON Patch 保存增量。示例接口支持 ETag 版本校验、幂等提交和 WebSocket 版本通知。
 - 宿主管理场景时，Studio 在内存中保留未保存编辑。空闲标签页收到远端更新后重新加载，编辑中的标签页会提示版本变化并保留本地编辑。
-- 宿主可配置场景资产的上传与读取接口。接入步骤见 [Camera Studio 嵌入指南](docs/guides/studio-embedding.md#5-场景状态接管)。
+- 宿主可配置场景资产的上传与读取接口。接入步骤见 [Camera Studio 嵌入指南](docs/guides/workbench-embedding.md#5-场景状态接管)。
 
 ## 1.0.0
 

@@ -1,12 +1,12 @@
-// import type {Studio} from '@dreamerbird/studio/Studio'
+// import type {Studio} from '@dreamerbird/workbench/Studio'
 import projectsSingleton from './projects/projectsSingleton'
 import {privateAPI} from './privateAPIs'
 import * as coreExports from './coreExports'
 import {getCoreRafDriver} from './coreTicker'
-import type {IStudioInternal} from '@dreamerbird/core/types/public'
+import type {IWorkbenchInternal} from '@dreamerbird/core/types/public'
 import {env} from './env'
 
-type Studio = IStudioInternal
+type Studio = IWorkbenchInternal
 
 export type CoreBits = {
   projectsP: typeof projectsSingleton.atom.pointer.projects
@@ -30,7 +30,7 @@ export default class CoreBundle {
   getBitsForStudio(studio: Studio, callback: (bits: CoreBits) => void) {
     if (this._studio) {
       throw new Error(
-        `@dreamerbird/core is already attached to @dreamerbird/studio`,
+        `@dreamerbird/core is already attached to @dreamerbird/workbench`,
       )
     }
     this._studio = studio

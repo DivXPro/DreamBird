@@ -1,6 +1,6 @@
 # sync-server
 
-A self-hostable state server for Theatre.js collaboration. It exposes
+A self-hostable state server for DreamBird collaboration. It exposes
 `@dreamerbird/saaz` through tRPC (WebSocket), so multiple browsers connected to
 one server see each other's edits in real time.
 
@@ -10,7 +10,7 @@ The default `.env.example` template runs the server standalone:
 
 ```bash
 cp .env.example .env
-yarn cli dev start
+pnpm cli dev start
 ```
 
 - `AUTH_DISABLED=true` — the server lets requests through without access tokens,
@@ -20,10 +20,12 @@ yarn cli dev start
   `SYNC_SERVER_STATE_DIR=/absolute/path`. This is single-process local
   persistence; a shared database for multi-instance deployments is future work.
 
-Point the studio at it with a direct `ws://` url:
+Connect Workbench with a direct `ws://` url:
 
 ```js
-theatre.init({studio: true, serverUrl: 'ws://localhost:3001'})
+import {startWorkbench} from '@dreamerbird/workbench/animation'
+
+await startWorkbench({serverUrl: 'ws://localhost:3001'})
 ```
 
 A `ws://`/`wss://` `serverUrl` connects straight to the sync-server, skipping

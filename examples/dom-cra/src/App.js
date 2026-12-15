@@ -30,13 +30,13 @@ const Box = ({id, sheet, selectedObject}) => {
     let firstOnDragCalled = false
     return {
       onDragStart() {
-        scrub = theatre.getStudioSync().scrub()
+        scrub = theatre.getWorkbenchSync().scrub()
         initial = obj.value
         firstOnDragCalled = false
       },
       onDrag(x, y) {
         if (!firstOnDragCalled) {
-          theatre.getStudioSync().setSelection([obj])
+          theatre.getWorkbenchSync().setSelection([obj])
           firstOnDragCalled = true
         }
         scrub.capture(({set}) => {
@@ -59,7 +59,7 @@ const Box = ({id, sheet, selectedObject}) => {
   return (
     <div
       onClick={() => {
-        theatre.getStudioSync().setSelection([obj])
+        theatre.getWorkbenchSync().setSelection([obj])
       }}
       ref={setDivRef}
       style={{
@@ -86,7 +86,7 @@ const App = ({project}) => {
   const [selection, _setSelection] = useState([])
 
   useLayoutEffect(() => {
-    return theatre.getStudioSync().onSelectionChange((newSelection) => {
+    return theatre.getWorkbenchSync().onSelectionChange((newSelection) => {
       _setSelection(newSelection)
     })
   })

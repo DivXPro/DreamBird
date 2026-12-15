@@ -1,49 +1,22 @@
-# Theatre.js - Core
+# DreamBird Core
 
-Theatre.js is an animation library for high-fidelity motion graphics. It is designed to help you express detailed animation, enabling you to create intricate movement, and convey nuance.
+`@dreamerbird/core` evaluates keyframes and plays saved projects. Use the same project, sheet and object identifiers as the authoring host.
 
-Theatre.js can be used both programmatically _and_ visually.
+```ts
+import {getProject} from '@dreamerbird/core'
+import state from './flight.dreambird.json'
 
-You can use Theatre.js to:
+const project = getProject('Flight', {state})
+const sheet = project.sheet('Scene')
+const light = sheet.object('Key Light', {position: {x: 0, y: 11, z: 7}})
+const unsubscribe = light.onValuesChange(({position}) => {
+  console.log(position.x)
+})
+await project.ready
+await sheet.sequence.play()
+unsubscribe()
+```
 
-* Animate 3D objects made with THREE.js or other 3D libraries
-  
-  ![s](https://raw.githubusercontent.com/AriaMinaei/theatre-docs/main/docs/.vuepress/public/preview-3d-short.gif)
+To edit a scene, use a matching build of `@dreamerbird/workbench`. For an animation-only editor, call `startWorkbench()` from `@dreamerbird/workbench/animation` before calling `getWorkbench()` from Core.
 
-  <sub>Art by [drei.lu](https://sketchfab.com/models/91964c1ce1a34c3985b6257441efa500)</sub>
-
-* Animate HTML/SVG via React or other libraries
-
-  ![s](https://raw.githubusercontent.com/AriaMinaei/theatre-docs/main/docs/.vuepress/public/preview-dom.gif)
-
-* Design micro-interactions
-
-  ![s](https://raw.githubusercontent.com/AriaMinaei/theatre-docs/main/docs/.vuepress/public/preview-micro-interaction.gif)
-
-* Choreograph generative interactive art
-
-  ![s](https://raw.githubusercontent.com/AriaMinaei/theatre-docs/main/docs/.vuepress/public/preview-generative.gif)
-
-* Or animate any other JS variable
-
-  ![s](https://raw.githubusercontent.com/AriaMinaei/theatre-docs/main/docs/.vuepress/public/preview-console.gif)
-
-## Documentation and Tutorials
-
-You can find the documentation and video tutorials [here](https://theatrejs.com/docs/latest).
-
-## Community
-
-Join us on [Discord](https://discord.gg/bm9f8F9Y9N), follow the updates on [twitter](https://twitter.com/AriaMinaei) or write us an [email](mailto:hello@theatrejs.com).
-
-## `@dreamerbird/core`
-
-Theatre.js comes in two packages: `@dreamerbird/core` (the library) and `@dreamerbird/studio` (the editor). This package is the core library.
-
-## Bundle size
-
-`@dreamerbird/core` is currently around 20KiB compressed with all its dependencies.
-
-## License
-
-Apache 2.0
+[API report](etc/core.api.md) · [Apache-2.0](LICENSE)

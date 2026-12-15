@@ -1,8 +1,8 @@
 import theatre from '@dreamerbird/core'
-import {startStudio} from '@dreamerbird/studio/animation'
+import {startWorkbench} from '@dreamerbird/workbench/animation'
 import {getProject} from '@dreamerbird/core'
 
-void startStudio({usePersistentStorage: false})
+void startWorkbench({usePersistentStorage: false})
 
 const project = getProject('sample project')
 const sheet = project.sheet('sample sheet')
@@ -14,5 +14,5 @@ const obj = sheet.object('sample object', {
 })
 
 if (new URLSearchParams(location.search).has('selectObject')) {
-  void project.ready.then(() => theatre.getStudioSync()!.setSelection([obj]))
+  void project.ready.then(() => theatre.getWorkbenchSync()!.setSelection([obj]))
 }

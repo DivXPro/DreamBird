@@ -1,4 +1,4 @@
-# Theatre Studio Agent Errors
+# DreamBird Workbench Agent Errors
 
 How failures arrive and what to do next. Every failure — domain or transport — reaches you the same way: a JSON envelope on stderr and a non-zero exit code:
 
@@ -13,7 +13,7 @@ Exit code 2 means a local usage problem (`USAGE`, invalid flag, missing env var)
 `API_NOT_READY`, `API_DISPOSED`, `SCENE_UNAVAILABLE`
 
 1. Run `node .claude/skills/studio-agent/scripts/scene-api.mjs health`.
-2. `scene: "connected"` means the Studio page is attached; `scene: "unavailable"` means no page is connected — wait and re-check, or ask the deployer to open/refresh the Studio page.
+2. `scene: "connected"` means the Workbench page is attached; `scene: "unavailable"` means no page is connected — wait and re-check, or ask the deployer to open/refresh the Workbench page.
 3. `API_DISPOSED` means the page was torn down mid-session: abandon in-flight assumptions, re-run `health` until a fresh scene connects, then re-read state (`scene.getSnapshot`) before any write. Old command results and job outcomes are not trustworthy across a dispose.
 
 ## Contract: unknown command, missing capability

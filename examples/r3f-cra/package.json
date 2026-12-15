@@ -21,7 +21,7 @@
     "web-vitals": "^1.0.1"
   },
   "devDependencies": {
-    "@dreamerbird/studio": "workspace:*"
+    "@dreamerbird/workbench": "workspace:*"
   },
   "scripts": {
     "start": "react-scripts start",

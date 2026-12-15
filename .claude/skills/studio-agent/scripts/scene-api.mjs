@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Studio Agent HTTP 客户端(零依赖,Node >= 18 内置模块)。
+ * Workbench Agent HTTP 客户端(零依赖,Node >= 18 内置模块)。
  *
  * 用法:
  *   scene-api.mjs health
@@ -304,7 +304,7 @@ async function cmdDownload(fileId, output, force) {
   return {fileId, output, size}
 }
 
-const HELP = `scene-api — Studio Agent HTTP 客户端
+const HELP = `scene-api — Workbench Agent HTTP 客户端
 
 用法:
   scene-api.mjs health

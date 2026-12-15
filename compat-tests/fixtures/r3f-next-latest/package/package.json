@@ -11,7 +11,7 @@
     "three": "^0.187.0",
     "@dreamerbird/core": "0.0.1-COMPAT.1",
     "@dreamerbird/r3f": "0.0.1-COMPAT.1",
-    "@dreamerbird/studio": "0.0.1-COMPAT.1",
+    "@dreamerbird/workbench": "0.0.1-COMPAT.1",
     "@dreamerbird/theatric": "0.0.1-COMPAT.1",
     "next": "latest",
     "react": "^19.2.0",

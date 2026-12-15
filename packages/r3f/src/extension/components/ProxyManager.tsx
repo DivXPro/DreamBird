@@ -8,7 +8,7 @@ import TransformControls from './TransformControls'
 import shallow from 'zustand/shallow'
 import type {Material, Mesh, Object3D} from 'three'
 import {MeshBasicMaterial, MeshPhongMaterial} from 'three'
-import {getStudioSync, type IScrub} from '@dreamerbird/core'
+import {getWorkbenchSync, type IScrub} from '@dreamerbird/core'
 import {useSelected} from './useSelected'
 import {useVal} from '@dreamerbird/react'
 import {getEditorSheetObject} from '../editorStuff'
@@ -238,7 +238,7 @@ const ProxyManager: FC<ProxyManagerProps> = ({orbitControlsRef}) => {
             }}
             onDraggingChange={(event) => {
               if (event.value) {
-                const studio = getStudioSync(true)!
+                const studio = getWorkbenchSync(true)!
                 scrub.current = studio.scrub()
               } else {
                 scrub.current.commit()

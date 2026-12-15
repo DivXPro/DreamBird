@@ -49,7 +49,7 @@ jobs:
       - name: Build all packages
         run: |
           pnpm cli build
-          pnpm --filter @dreamerbird/studio-bridge run build:ts
+          pnpm --filter @dreamerbird/workbench-bridge run build:ts
 
       - name: Typecheck
         run: pnpm typecheck
@@ -59,7 +59,7 @@ jobs:
         # failures (docker-compose check, studio integration tests); the
         # release gate covers the packages this workflow ships plus the
         # agent API surface.
-        run: pnpm test packages/studio/src/scene packages/studio/src/i18n packages/studio-bridge --runInBand
+        run: pnpm test packages/workbench/src/scene packages/workbench/src/i18n packages/workbench-bridge --runInBand
 
       - name: Publish packages whose version is missing from npm
         id: publish

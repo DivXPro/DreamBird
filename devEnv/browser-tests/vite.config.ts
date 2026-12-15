@@ -11,5 +11,5 @@ export default defineConfig({
   server: {hmr: false},
   resolve: {alias: getAliasesFromTsConfigForRollup()},
   define: definedGlobals,
-  optimizeDeps: {exclude: ['@dreamerbird/core', '@dreamerbird/studio']},
+  optimizeDeps: {exclude: ['@dreamerbird/core', '@dreamerbird/workbench']},
 })

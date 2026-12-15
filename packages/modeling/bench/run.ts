@@ -8,8 +8,8 @@ import {REVISION} from 'three'
 import {
   bindKernel,
   modelingProtocol,
-} from '../../studio/src/scene/modeling/kernel'
-import type {Solid} from '../../studio/src/scene/modeling/document'
+} from '../../workbench/src/scene/modeling/kernel'
+import type {Solid} from '../../workbench/src/scene/modeling/document'
 import {reference} from './reference'
 import {check} from './check'
 
@@ -22,7 +22,7 @@ mkdirSync(out, {recursive: true})
 function save(name: string, data: unknown) {
   writeFileSync(join(out, name + '.json'), JSON.stringify(data, null, 2) + '\n')
 }
-const bytes = readFileSync('packages/studio/src/scene/modeling/kernel.wasm')
+const bytes = readFileSync('packages/workbench/src/scene/modeling/kernel.wasm')
 function cgroup(name: string) {
   try {
     return readFileSync('/sys/fs/cgroup/' + name, 'utf8').trim()

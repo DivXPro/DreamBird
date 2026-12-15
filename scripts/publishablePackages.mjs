@@ -9,10 +9,10 @@ export const publishablePackages = [
   '@dreamerbird/dataverse',
   '@dreamerbird/saaz',
   '@dreamerbird/core',
-  '@dreamerbird/studio',
+  '@dreamerbird/workbench',
   '@dreamerbird/react',
   '@dreamerbird/r3f',
   '@dreamerbird/theatric',
   '@dreamerbird/browser-bundles',
-  '@dreamerbird/studio-bridge',
+  '@dreamerbird/workbench-bridge',
 ]

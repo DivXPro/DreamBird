@@ -1,45 +1,43 @@
 /**
- * The library providing the runtime functionality of Theatre.js.
+ * The library providing the runtime functionality of DreamBird.
  *
  * @packageDocumentation
  */
 
 export * from './coreExports'
-export * from './studioIntegration'
+export * from './workbenchIntegration'
 import {defer} from '@dreamerbird/utils/defer'
 import CoreBundle from './CoreBundle'
 import {globalVariableNames} from './globals'
 import {initState} from './initState'
 import type {
-  IStudio,
-  IStudioBundle,
-  IStudioInternal,
+  IWorkbench,
+  IWorkbenchBundle,
+  IWorkbenchInternal,
   InitOpts,
 } from './types/public'
 
-const studioDeferred = defer<IStudioInternal>()
+const studioDeferred = defer<IWorkbenchInternal>()
 
-export async function getStudio(): Promise<IStudio> {
+export async function getWorkbench(): Promise<IWorkbench> {
   if (!initState.called) {
-    throw new Error(
-      `You seem to have called getStudio() before init(). The studio has not been initialized; make sure to call init() (e.g. theatre.init({studio: true})) before using the studio.`,
-    )
+    throw new Error(`Call init({workbench: true}) before using getWorkbench().`)
   }
   return (await studioDeferred.promise).publicApi
 }
 
-export function getStudioSync(
+export function getWorkbenchSync(
   errorIfNotReady: boolean = false,
-): IStudio | undefined {
+): IWorkbench | undefined {
   if (studioDeferred.status !== 'resolved') {
-    if (errorIfNotReady) throw new Error(`Studio is not ready yet.`)
+    if (errorIfNotReady) throw new Error(`Workbench is not ready yet.`)
     return undefined
   }
   return studioDeferred.currentValue!.publicApi
 }
 
 /**
- * Initializes Theatre.js with the given options.
+ * Initializes DreamBird with the given options.
  *
  * This is safe to call multiple times; only the first call has any effect.
  */
@@ -50,23 +48,23 @@ export async function init(opts?: InitOpts) {
   initState.called = true
   initState.optsDeferred.resolve(opts)
 
-  if (opts?.studio && typeof window !== 'undefined') {
-    // An explicit Studio start must follow a host-managed Core initialization.
+  if (opts?.workbench && typeof window !== 'undefined') {
+    // An explicit Workbench start must follow a host-managed Core initialization.
     setTimeout(() => {
       if (studioDeferred.status !== 'resolved') {
         console.warn(
-          `theatre.init({studio: true}) was called, but @dreamerbird/studio has not loaded. ` +
-            `Call startStudio() from @dreamerbird/studio/animation or createStudio() from @dreamerbird/studio.`,
+          `init({workbench: true}) was called, but @dreamerbird/workbench has not loaded. ` +
+            `Call startWorkbench() from @dreamerbird/workbench/animation or createWorkbench() from @dreamerbird/workbench.`,
         )
       }
     }, 5000)
   }
 }
 
-const theatre = {getStudio, getStudioSync, init}
-export default theatre
+const dreamBird = {getWorkbench, getWorkbenchSync, init}
+export default dreamBird
 
-type StudioBundle = IStudioBundle
+type StudioBundle = IWorkbenchBundle
 
 registerCoreBundle()
 
@@ -106,7 +104,7 @@ function registerCoreBundle() {
       For example, an article might embed two separate interactive graphics that
       are made by different teams (and even different tech stacks -- one in JS, the other in clojurescript).
 
-      If both of those graphics use Theatre.js, our current setup makes them conflict with one another.
+      If both of those graphics use DreamBird, our current setup makes them conflict with one another.
 
       ----------------------
       --------------------
@@ -114,7 +112,7 @@ function registerCoreBundle() {
       -------.
 
       |   /\_/\   |
-      |  ( o.o )  |      --------> graphic1 made with JS+Theatre.js
+      |  ( o.o )  |      --------> graphic1 made with JS+DreamBird
       |   > ^ <   |
 
       ## ---
@@ -124,7 +122,7 @@ function registerCoreBundle() {
       -------.
 
       |    __      _   |
-      |  o'')}____//   | --------> graphic2 made with clojurescript+Theatre.js
+      |  o'')}____//   | --------> graphic2 made with clojurescript+DreamBird
       |  `_/      )    |
       |  (_(_/-(_/     |
       
@@ -137,7 +135,7 @@ function registerCoreBundle() {
       */
       throw new Error(
         `It seems that the module '@dreamerbird/core' is loaded more than once. This could have two possible causes:\n` +
-          `1. You might have two separate versions of Theatre.js in node_modules.\n` +
+          `1. You might have two separate versions of DreamBird in node_modules.\n` +
           `2. Or this might be a bundling misconfiguration, in case you're using a bundler like Webpack/ESBuild/Rollup.\n\n` +
           `Note that it **is okay** to import '@dreamerbird/core' multiple times. But those imports should point to the same module.`,
       )

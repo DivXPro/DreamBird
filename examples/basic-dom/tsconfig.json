@@ -11,6 +11,6 @@
   "files": ["index.tsx", "Scene.tsx", "useDrag.ts"],
   "references": [
     {"path": "../../packages/core"},
-    {"path": "../../packages/studio"}
+    {"path": "../../packages/workbench"}
   ]
 }

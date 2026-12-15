@@ -2,14 +2,14 @@ import ReactDOM from 'react-dom/client'
 import './index.css'
 import reportWebVitals from './reportWebVitals'
 import theatre from '@dreamerbird/core'
-import {startStudio} from '@dreamerbird/studio/animation'
+import {startWorkbench} from '@dreamerbird/workbench/animation'
 import extension from '@dreamerbird/r3f/dist/extension'
 import React from 'react'
 import App from './App'
 
 if (process.env.NODE_ENV === 'development' && typeof window !== 'undefined') {
-  void startStudio({usePersistentStorage: false})
-    .then(() => theatre.getStudio())
+  void startWorkbench({usePersistentStorage: false})
+    .then(() => theatre.getWorkbench())
     .then((studio) => {
       studio.extend(extension)
     })

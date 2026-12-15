@@ -1,28 +1,28 @@
-# Studio Agent JS API(浏览器命令面)
+# Workbench Agent JS API(浏览器命令面)
 
-> 面向宿主应用与页内自动化(Agent)开发者。`@dreamerbird/studio` 除了嵌入
-> 编辑器 UI(见 [studio-embedding.md](./studio-embedding.md)),还暴露
+> 面向宿主应用与页内自动化(Agent)开发者。`@dreamerbird/workbench` 除了嵌入
+> 编辑器 UI(见 [workbench-embedding.md](./workbench-embedding.md)),还暴露
 > 一个稳定的浏览器 JS 命令面，包括 `scene / selection / objects / models /
 > primitives / modeling / materials / assets / poses / animations / animationStrips /
 > actions / characterPaths / characterPathClips / collections / geometry / cameras / anchors / paths / sequence / keyframes / history /
 > view / ui / project / exports / jobs`。
 >
 > 升级已有宿主请参考[迁移指南](../../MIGRATION.md)。命令面有契约覆盖测试
-> (`packages/studio/src/scene/agent/contractCoverage.test.ts`)兜底,缺少或多出
+> (`packages/workbench/src/scene/agent/contractCoverage.test.ts`)兜底,缺少或多出
 > 命令都会失败。
 
 ## 1. 拿到 api:首帧稳定的门面
 
-`useStudio` 返回的句柄上带 `api` 字段:
+`useWorkbench` 返回的句柄上带 `api` 字段:
 
 ```tsx
-import {useStudio, StudioViewport} from '@dreamerbird/studio'
+import {useWorkbench, WorkbenchViewport} from '@dreamerbird/workbench'
 
 export function CameraPage() {
-  const {ready, error, sceneProps, api} = useStudio({project: 'Space'})
+  const {ready, error, sceneProps, api} = useWorkbench({project: 'Space'})
   if (error) return <div>加载失败:{error.message}</div>
   if (!ready) return null
-  return <StudioViewport {...sceneProps} />
+  return <WorkbenchViewport {...sceneProps} />
 }
 ```
 
@@ -32,7 +32,7 @@ api 对象」的订阅漂移。它的内部会话会随场景挂载/卸载换代
 
 ## 2. 就绪:await api.ready
 
-`api.ready` 是一个 promise,在 **project + studio + Scene Runtime**(StudioViewport
+`api.ready` 是一个 promise,在 **project + studio + Scene Runtime**(WorkbenchViewport
 绑定完整 handlers)全部就位后兑现。命令调用内部也会先等 ready,所以两种写法都行:
 
 ```ts
@@ -50,7 +50,7 @@ const snapshot = await api.scene.getSnapshot()
 ## 3. 查询快照:scene.getSnapshot 与 revision
 
 ```ts
-import type {SceneSnapshot} from '@dreamerbird/studio'
+import type {SceneSnapshot} from '@dreamerbird/workbench'
 
 const snapshot: SceneSnapshot = await api.scene.getSnapshot()
 // snapshot.revision —— 当前会话内单调递增的项目版本
@@ -110,7 +110,7 @@ await api.keyframes.set({
 不匹配时**不执行写入**,返回 `REVISION_CONFLICT`:
 
 ```ts
-import {AgentApiError} from '@dreamerbird/studio'
+import {AgentApiError} from '@dreamerbird/workbench'
 
 const snapshot = await api.scene.getSnapshot()
 try {
@@ -157,7 +157,7 @@ await api.poses.apply({objectId, assetId: poseEntry.id})
 
 ## 7. 资产操作不可撤销
 
-`history.undo` / `history.redo` 只覆盖 **Theatre 项目状态**(对象、属性、关键帧、
+`history.undo` / `history.redo` 只覆盖 **DreamBird 项目状态**(对象、属性、关键帧、
 路径、相机绑定等)。资产条目(`assets.importModel` / `rename` / `delete`)和
 `poses.saveCurrent` 不属于 undo 体系,`undoable: 'none'`:
 
@@ -170,7 +170,7 @@ await api.history.undo()
 await api.assets.delete({assetId: 'asset-1'})
 ```
 
-同理,`project.exportState()` 只导出 Theatre 项目存档,**不含**资产、活动相机、
+同理,`project.exportState()` 只导出 DreamBird 项目存档,**不含**资产、活动相机、
 相机视图、编辑会话或导出任务;需要完整工作区恢复时,项目存档与资产一致性要分别处理。
 
 ## 8. 长任务:jobs.get / jobs.cancel
@@ -178,8 +178,8 @@ await api.assets.delete({assetId: 'asset-1'})
 无法在请求周期内完成的操作返回任务句柄,`{jobId}` 不等于成功:
 
 ```ts
-import type {JobSnapshot} from '@dreamerbird/studio'
-import type {VideoExportResult} from '@dreamerbird/studio'
+import type {JobSnapshot} from '@dreamerbird/workbench'
+import type {VideoExportResult} from '@dreamerbird/workbench'
 
 const {jobId} = await api.exports.startVideo() // 缺省用当前活动相机
 
@@ -228,8 +228,8 @@ const {jobId} = await api.exports.captureFrame({camera: {taskId}, timeMs: 500})
 `api.exports.releaseCaptureTask({taskId})`，也可用 `api.jobs.cancel({jobId})` 中止当前
 取帧。临时摄像头保存在后台会话内存中。
 
-宿主需用 `scene.captureOnly` 挂载独立的 Studio 实例并提供已提交快照。挂载方式
-和最小示例见[集成指南](./studio-embedding.md#agent-接管与后台取帧)。
+宿主需用 `scene.captureOnly` 挂载独立的 Workbench 实例并提供已提交快照。挂载方式
+和最小示例见[集成指南](./workbench-embedding.md#agent-接管与后台取帧)。
 
 模型导入同理:
 
@@ -251,7 +251,7 @@ async function importPicked(file: File): Promise<void> {
 ## 9. dispose / remount:会话生命周期
 
 - **卸载宿主组件**(路由切走)= 会话拆解:挂起的 `ready`、在途命令、挂载等待与
-  在途任务全部以 `API_DISPOSED` 结束;`window.__studioApi`(若开启)被摘除。
+  在途任务全部以 `API_DISPOSED` 结束;`window.__workbenchApi`(若开启)被摘除。
 - **重挂**(路由切回)= 自动激活新会话:`api` 门面是同一个对象,`api.ready` 返回新
   的 promise 并重新兑现;revision 从 1 重计,**不要复用旧会话的 revision**。
 - **重挂间隙**(React StrictMode 双跑、handlers 换绑的竞态窗口):旧代次的调用以
@@ -259,7 +259,7 @@ async function importPicked(file: File): Promise<void> {
   永久性终结只有 `API_DISPOSED`。
 
 ```ts
-import {AgentApiError} from '@dreamerbird/studio'
+import {AgentApiError} from '@dreamerbird/workbench'
 
 async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
   try {
@@ -281,30 +281,30 @@ async function withRetry<T>(fn: () => Promise<T>): Promise<T> {
 ## 10. 全局暴露:agent.exposeGlobal
 
 浏览器默认**不挂**任何 window 全局。显式开启后,场景首次 ready 时把门面挂到
-`window.__studioApi`,会话拆解时删除:
+`window.__workbenchApi`,会话拆解时删除:
 
 ```tsx
-const {api} = useStudio({
+const {api} = useWorkbench({
   project: 'Space',
   agent: {exposeGlobal: true},
 })
-// 场景 ready 后:window.__studioApi === api(同一对象)
+// 场景 ready 后:window.__workbenchApi === api(同一对象)
 ```
 
 适合 DevTools 手搓调试与页内脚本桥接;生产宿主建议直接用 hook 返回的 `api`,
 类型完整且不依赖全局:
 
 ```ts
-import type {StudioApi} from '@dreamerbird/studio'
+import type {WorkbenchApi} from '@dreamerbird/workbench'
 
-const globalApi = (window as unknown as {__studioApi?: StudioApi})
-  .__studioApi
+const globalApi = (window as unknown as {__workbenchApi?: WorkbenchApi})
+  .__workbenchApi
 ```
 
 ## 11. 命令清单与元数据:api.describe()
 
 ```ts
-import type {RegistryDescription} from '@dreamerbird/studio'
+import type {RegistryDescription} from '@dreamerbird/workbench'
 
 const schema: RegistryDescription = api.describe()
 // schema.apiVersion === 1
@@ -365,10 +365,10 @@ Schema 子集,供客户端校验与工具发现。未激活时抛 `API_NOT_READY
 | `paths.session` | `startEditing` / `exitEditing` / `selectPoint`                                               | 路径编辑态与控制点选择 |
 | `sequence`    | `getState` / `play` / `pause` / `seek` / `seekFrame` / `setLength` / `getView` / `setView` / `frameView`                                           | 播放、暂停、定位(可选网格吸附)、时长 |
 | `keyframes`   | `list` / `inspect` / `set` / `setCurve` / `move` / `delete`                                                             | 显式关键帧(§4) |
-| `history`     | `undo` / `redo`                                                                                | 只管 Theatre 项目历史(§7) |
+| `history`     | `undo` / `redo`                                                                                | 只管 DreamBird 项目历史(§7) |
 | `view`        | `getState` / `getWorkspace` / `setWorkspace` / `getRendering` / `setRendering` / `setShotView` / `setCameraLock` / `setPipVisible` / `orbit` / `pan` / `dolly` / `reset`             | 相机视图和导演视角。旧版 `setPipVisible` 与 `setShotView` 控制同一视图，`pipVisible` 与 `shotView` 同步 |
-| `ui`          | `hide` / `restore` / `setLeftStripHidden` / `openPanel` / `closePanel` / `setGizmoMode`        | Studio 与 StudioViewport UI 操作 |
-| `project`     | `exportState`                                                                                  | 导出 Theatre 项目存档(不含资产与会话,§7) |
+| `ui`          | `hide` / `restore` / `setLeftStripHidden` / `openPanel` / `closePanel` / `setGizmoMode`        | Workbench 与 WorkbenchViewport UI 操作 |
+| `project`     | `exportState`                                                                                  | 导出 DreamBird 项目存档(不含资产与会话,§7) |
 | `exports`     | `captureStill` / `startVideo` / `createCaptureTask` / `updateCaptureTask` / `orbitCaptureTask` / `panCaptureTask` / `dollyCaptureTask` / `captureFrame` / `releaseCaptureTask` | 静帧、视频及独立取景任务(§8) |
 | `jobs`        | `get` / `cancel`                                                                               | 查询或取消长任务(§8) |
 
@@ -524,11 +524,11 @@ console.log(strip?.rootMotion, strip?.rootMotionInfo)
 | `maxPelvisOffset` | 骨盆最大偏移，0 至 1 米，默认 0.15 |
 | `blendMs` | 接触过渡时长，0 至 500 毫秒，默认 60 |
 
-贴地需要能识别骨盆和左右腿链的双足骨架。Studio 从整段动作估算脚踝速度和离地高度，再按片段裁剪范围截取接触区间。无法识别骨架或脚处于腾空期时，保留当前骨骼采样。锁点超出腿长和骨盆补偿范围时，脚可能仍有滑动。
+贴地需要能识别骨盆和左右腿链的双足骨架。Workbench 从整段动作估算脚踝速度和离地高度，再按片段裁剪范围截取接触区间。无法识别骨架或脚处于腾空期时，保留当前骨骼采样。锁点超出腿长和骨盆补偿范围时，脚可能仍有滑动。
 
 场景表面模式适合台阶和斜坡。求解器从脚踝上方 0.5 米向下探测 1.25 米，忽略角色自身、隐藏网格、蒙皮网格和坡度超过 60° 的表面。没有命中时使用 `groundHeight`。默认锁点固定在世界坐标中。导出与时间轴播放使用同一套求解逻辑。
 
-要让支撑脚跟随移动平台，在片段属性的「足部放置」中选择「锁定」和「场景」，将「锁定空间」设为「跟随平台」。对应的 API 设置为 `footPlacement: {mode: 'lock', surface: 'scene', lockSpace: 'surface'}`。Studio 在每只脚落地的时刻采样支撑面，随平台的位移和旋转更新脚的位置和朝向。直接跳到支撑期中间或从该帧开始导出时，也会回查落地时刻。
+要让支撑脚跟随移动平台，在片段属性的「足部放置」中选择「锁定」和「场景」，将「锁定空间」设为「跟随平台」。对应的 API 设置为 `footPlacement: {mode: 'lock', surface: 'scene', lockSpace: 'surface'}`。Workbench 在每只脚落地的时刻采样支撑面，随平台的位移和旋转更新脚的位置和朝向。直接跳到支撑期中间或从该帧开始导出时，也会回查落地时刻。
 
 平台应使用放置对象的变换关键帧、对象动作或路径驱动。模型内部子网格的独立动画和形变不参与历史回算。角色主体的位置仍由自己的路径、关键帧或根运动控制。长距离乘坐平台时，应让角色主体随平台移动，避免支撑脚超出腿长。平面、仅贴地或关闭时，`lockSpace` 不生效。
 

@@ -9,7 +9,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/theatre-js/theatre",
+    "url": "https://github.com/DivXPro/theatre",
     "directory": "packages/dataverse"
   },
   "main": "dist/index.js",

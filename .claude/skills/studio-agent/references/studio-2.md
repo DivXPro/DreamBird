@@ -1,4 +1,4 @@
-# Studio 2.0 editing recipes
+# Workbench 2.0 editing recipes
 
 Follow [setup](../SKILL.md#setup) first. Check the live schema for the commands used below. Run the JavaScript snippets in order in one Node session started with `node --input-type=module` and stdin from the repository root. Choose the steps that match the request. The helper uses only the bundled CLI. Keep the request ID and original arguments for any transport retry.
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Studio Agent 命令参考生成器(零依赖,Node >= 18)。
+ * Workbench Agent 命令参考生成器(零依赖,Node >= 18)。
  *
  * 用法(与 scene-api.mjs 配套):
  *   scene-api.mjs schema | schema-to-markdown.mjs > references/commands.md
@@ -111,7 +111,7 @@ async function main() {
   validateSchema(schema)
 
   const header = [
-    '# Theatre Studio Agent 命令参考',
+    '# DreamBird Workbench Agent 命令参考',
     '',
     `> 由 schema-to-markdown.mjs 生成,请勿手改。API version: \`${String(schema.apiVersion)}\`。`,
     '',

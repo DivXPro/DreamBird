@@ -18,7 +18,7 @@
     "@testing-library/user-event": "^14.5.2",
     "@dreamerbird/core": "0.0.1-COMPAT.1",
     "@dreamerbird/r3f": "0.0.1-COMPAT.1",
-    "@dreamerbird/studio": "0.0.1-COMPAT.1",
+    "@dreamerbird/workbench": "0.0.1-COMPAT.1",
     "@types/jest": "^29.5.3",
     "@types/node": "^20.4.5",
     "@types/react": "^19.2.18",

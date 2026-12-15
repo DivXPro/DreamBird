@@ -8,7 +8,7 @@ export type $FixMe = any
 /** For `any`s that we don't care about */
 export type $IntentionalAny = any
 
-export type $____FixmeStudio = any
+export type $____FixmeWorkbench = any
 
 /** temporary any type until we move all of studio's types to core */
 
@@ -249,16 +249,16 @@ export type IProjectConfig = {
   }
 }
 /**
- * A Theatre.js project
+ * A DreamBird project
  */
 
 export interface IProject {
   readonly type: 'Theatre_Project_PublicAPI'
   /**
-   * If `@dreamerbird/studio` is used, this promise would resolve when studio has loaded
+   * If `@dreamerbird/workbench` is used, this promise would resolve when Workbench has loaded
    * the state of the project into memory.
    *
-   * If `@dreamerbird/studio` is not used, this promise is already resolved.
+   * If `@dreamerbird/workbench` is not used, this promise is already resolved.
    */
   readonly ready: Promise<void>
   /**
@@ -592,7 +592,7 @@ export interface ISequence {
    * @remarks
    * The grid's unit length is `1 / subUnitsPerUnit`, so with the default
    * 30 sub-units per unit the grid positions are multiples of `1/30`.
-   * Theatre's own keyframe writes snap to this same grid, so values
+   * DreamBird’s own keyframe writes snap to this same grid, so values
    * returned by this method land exactly on positions where keyframes
    * can be written.
    *
@@ -1183,7 +1183,7 @@ export type ToolConfig =
 export type ToolsetConfig = Array<ToolConfig>
 
 /**
- * A Theatre.js Studio extension. You can define one either
+ * A DreamBird Workbench extension. You can define one either
  * in a separate package, or within your project.
  */
 /** i18n 词条:平铺点分键 → 文案;`{var}` 占位由 t() 插值 */
@@ -1191,7 +1191,7 @@ export type I18nMessages = {[key: string]: string}
 export type I18nVars = Record<string, string | number>
 
 /** studio.i18n 命名空间:宿主命令式接入(非 React 环境也可直接用) */
-export interface IStudioI18nAPI {
+export interface IWorkbenchI18nAPI {
   /** 取词条:当前语言 → 回退链 → key 原文;查不到永不抛错 */
   t(key: string, vars?: I18nVars): string
   getLanguage(): string
@@ -1250,7 +1250,7 @@ export interface IExtension {
   toolbars?: {
     [key in 'global' | string]: (
       set: (config: ToolsetConfig) => void,
-      studio: IStudio,
+      studio: IWorkbench,
     ) => () => void
   }
 
@@ -1279,10 +1279,10 @@ export type PaneInstance<ClassName extends string> = {
   definition: PaneClassDefinition
 }
 
-export type StudioPanelVisibility = {outline?: boolean; details?: boolean}
+export type WorkbenchPanelVisibility = {outline?: boolean; details?: boolean}
 
 /** Logo content. Accepts JSX elements created with different React type versions. */
-export type StudioLogo =
+export type WorkbenchLogo =
   | ReactNode
   | {
       readonly type: unknown
@@ -1290,7 +1290,7 @@ export type StudioLogo =
       readonly key: string | null
     }
 
-export interface IStudioUI {
+export interface IWorkbenchUI {
   /**
    * Temporarily hides the studio
    */
@@ -1314,9 +1314,9 @@ export interface IStudioUI {
    * Replaces the toolbar logo and its built-in menu with host-provided content.
    * Omit the logo to restore the default. This setting is local to the UI.
    */
-  setLogo(logo?: StudioLogo): void
+  setLogo(logo?: WorkbenchLogo): void
 
-  setPanelVisibility(visibility: StudioPanelVisibility): void
+  setPanelVisibility(visibility: WorkbenchPanelVisibility): void
 
   /**
    * Synchronously switches whether user-initiated Studio interactions may edit
@@ -1334,7 +1334,7 @@ export interface IStudioUI {
 }
 
 export interface InitOpts {
-  studio?: boolean
+  workbench?: boolean
   /**
    * The local storage key to use to persist the state.
    *
@@ -1362,7 +1362,7 @@ export interface InitOpts {
    * @example
    * ```ts
    * theatre.init({
-   *   studio: true,
+   *   workbench: true,
    *   workspaceButton: {
    *     team: 'Camera',
    *     name: 'Playground',
@@ -1404,28 +1404,21 @@ export interface IWorkspaceButtonConfig {
 }
 
 /**
- * This is the public api of Theatre's studio. It is exposed through:
+ * The public API for DreamBird Workbench.
  *
  * @example
- * Basic usage:
+ * Start an animation-only editor and wait for its project state.
  * ```ts
- * import theatre from '@dreamerbird/core'
+ * import {getWorkbench} from '@dreamerbird/core'
+ * import {startWorkbench} from '@dreamerbird/workbench/animation'
  *
- * theatre.init({studio: true})
- * ```
- *
- * @example
- * Usage with **tree-shaking**:
- * ```ts
- * import theatre from '@dreamerbird/core'
- *
- * if (process.env.NODE_ENV !== 'production') {
- *   theatre.init({studio: true})
- * }
+ * await startWorkbench()
+ * const workbench = await getWorkbench()
+ * await workbench.initialized
  * ```
  */
-export interface IStudio {
-  readonly ui: IStudioUI
+export interface IWorkbench {
+  readonly ui: IWorkbenchUI
 
   /**
    * studio 初始化收尾完成的承诺(持久化/同步状态恢复落库后才解析)。
@@ -1438,7 +1431,7 @@ export interface IStudio {
    * i18n:取词条、切语言、注入词典。宿主应用可注册自己的语言/覆盖
    * studio 内置词条(见 IExtension.i18n 扩展点)。
    */
-  readonly i18n: IStudioI18nAPI
+  readonly i18n: IWorkbenchI18nAPI
 
   /**
    * Runs an undo-able transaction. Creates a single undo level for all
@@ -1612,7 +1605,7 @@ export interface IStudio {
    * It is useful if you'd like to have sheets/objects that are present only when
    * studio is present.
    */
-  getStudioProject(): IProject
+  getWorkbenchProject(): IProject
 
   /**
    * Creates a JSON object that contains the state of the project. You can use this
@@ -1655,11 +1648,11 @@ export interface IStudio {
 }
 
 /**
- * The studio bundle object that `@dreamerbird/studio` registers on the shared
+ * The studio bundle object that `@dreamerbird/workbench` registers on the shared
  * global. Core discovers it during `registerCoreBundle()` and hands over its
  * `CoreBundle` so the studio can pull core's bits.
  */
-export interface IStudioBundle {
+export interface IWorkbenchBundle {
   readonly type: 'Theatre_StudioBundle'
   registerCoreBundle(coreBundle: CoreBundle): void
 }
@@ -1667,11 +1660,11 @@ export interface IStudioBundle {
 /**
  * The studio instance core stores once the studio attaches. Core only touches
  * `initialize()` (to pass `init()` opts) and `publicApi` (to resolve
- * `getStudio()`); the concrete studio implements this structurally.
+ * `getWorkbench()`); the concrete studio implements this structurally.
  */
-export interface IStudioInternal {
+export interface IWorkbenchInternal {
   initialize(opts?: InitOpts): Promise<void>
-  readonly publicApi: IStudio
+  readonly publicApi: IWorkbench
 }
 
 /**

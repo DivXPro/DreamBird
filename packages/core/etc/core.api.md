@@ -14,7 +14,7 @@ import { ReactNode } from 'react';
 import { Ticker } from '@dreamerbird/dataverse';
 
 // @public (undocumented)
-export type $____FixmeStudio = any;
+export type $____FixmeWorkbench = any;
 
 // @public
 export type $FixMe = any;
@@ -59,6 +59,14 @@ export type DeepPartialOfSerializableValue<T extends SerializableValue> = T exte
     [K in keyof T]?: DeepPartialOfSerializableValue<Exclude<T[K], undefined>>;
 } : T;
 
+// @public (undocumented)
+const dreamBird: {
+    getWorkbench: typeof getWorkbench;
+    getWorkbenchSync: typeof getWorkbenchSync;
+    init: typeof init;
+};
+export default dreamBird;
+
 // Warning: (ae-forgotten-export) The symbol "PathToProp$1" needs to be exported by the entry point index.d.ts
 // Warning: (ae-forgotten-export) The symbol "PathToProp_Encoded" needs to be exported by the entry point index.d.ts
 //
@@ -79,10 +87,10 @@ export function getCoreTicker(): Ticker;
 export function getProject(id: string, config?: IProjectConfig): IProject;
 
 // @public
-export function getStudio(): Promise<IStudio>;
+export function getWorkbench(): Promise<IWorkbench>;
 
 // @public (undocumented)
-export function getStudioSync(errorIfNotReady?: boolean): IStudio | undefined;
+export function getWorkbenchSync(errorIfNotReady?: boolean): IWorkbench | undefined;
 
 // @public (undocumented)
 export type HistoricPositionalSequence = {
@@ -131,7 +139,7 @@ export interface IExtension {
     outlineObjectMenu?: (object: ISheetObject<UnknownShorthandCompoundProps>) => OutlineObjectMenuContribution | undefined;
     panes?: Array<PaneClassDefinition>;
     toolbars?: {
-        [key in 'global' | string]: (set: (config: ToolsetConfig) => void, studio: IStudio) => () => void;
+        [key in 'global' | string]: (set: (config: ToolsetConfig) => void, studio: IWorkbench) => () => void;
     };
 }
 
@@ -156,9 +164,9 @@ export interface InitOpts {
     rafDriver?: IRafDriver | undefined;
     // (undocumented)
     serverUrl?: string | undefined;
-    // (undocumented)
-    studio?: boolean;
     usePersistentStorage?: boolean;
+    // (undocumented)
+    workbench?: boolean;
     workspaceButton?: IWorkspaceButtonConfig;
 }
 
@@ -278,8 +286,18 @@ export interface ISheetObject<Props extends UnknownShorthandCompoundProps = Unkn
     readonly value: PropsValue<Props>;
 }
 
+// @public (undocumented)
+export interface ITransactionAPI {
+    forgetObject(object: ISheetObject): void;
+    forgetSheet(sheet: ISheet): void;
+    sequenceProp<V>(pointer: Pointer<V>): void;
+    set<V>(pointer: Pointer<V>, value: V): void;
+    unsequenceProp<V>(pointer: Pointer<V>): void;
+    unset<V>(pointer: Pointer<V>): void;
+}
+
 // @public
-export interface IStudio {
+export interface IWorkbench {
     clearPersistentStorage(persistenceKey?: string): void;
     createContentOfSaveFile(projectId: string): OnDiskState;
     createPane<PaneClass extends string>(paneClass: PaneClass): PaneInstance<PaneClass>;
@@ -291,8 +309,8 @@ export interface IStudio {
     extension: IExtension, opts?: {
         reconfigure?: boolean;
     }): void;
-    getStudioProject(): IProject;
-    readonly i18n: IStudioI18nAPI;
+    getWorkbenchProject(): IProject;
+    readonly i18n: IWorkbenchI18nAPI;
     readonly initialized: Promise<void>;
     onSelectionChange(fn: (s: Array<ISheetObject<{}> | ISheet>) => void): VoidFunction;
     redo(): void;
@@ -301,12 +319,12 @@ export interface IStudio {
     setSelection(selection: Array<ISheetObject<any> | ISheet>): void;
     transaction(fn: (api: ITransactionAPI) => void): void;
     // (undocumented)
-    readonly ui: IStudioUI;
+    readonly ui: IWorkbenchUI;
     undo(): void;
 }
 
 // @public
-export interface IStudioBundle {
+export interface IWorkbenchBundle {
     // Warning: (ae-forgotten-export) The symbol "CoreBundle" needs to be exported by the entry point index.d.ts
     //
     // (undocumented)
@@ -316,7 +334,7 @@ export interface IStudioBundle {
 }
 
 // @public
-export interface IStudioI18nAPI {
+export interface IWorkbenchI18nAPI {
     // (undocumented)
     getLanguage(): string;
     getRegisteredLanguages(): string[];
@@ -329,15 +347,15 @@ export interface IStudioI18nAPI {
 }
 
 // @public
-export interface IStudioInternal {
+export interface IWorkbenchInternal {
     // (undocumented)
     initialize(opts?: InitOpts): Promise<void>;
     // (undocumented)
-    readonly publicApi: IStudio;
+    readonly publicApi: IWorkbench;
 }
 
 // @public (undocumented)
-export interface IStudioUI {
+export interface IWorkbenchUI {
     hide(): void;
     readonly isHidden: boolean;
     isProjectReadOnly(projectId: string): boolean;
@@ -345,20 +363,10 @@ export interface IStudioUI {
     renderToolset(toolsetId: string, htmlNode: HTMLElement): () => void;
     restore(): void;
     setLeftStripHidden(hidden: boolean): void;
-    setLogo(logo?: StudioLogo): void;
+    setLogo(logo?: WorkbenchLogo): void;
     // (undocumented)
-    setPanelVisibility(visibility: StudioPanelVisibility): void;
+    setPanelVisibility(visibility: WorkbenchPanelVisibility): void;
     setProjectReadOnly(projectId: string, readOnly: boolean): void;
-}
-
-// @public (undocumented)
-export interface ITransactionAPI {
-    forgetObject(object: ISheetObject): void;
-    forgetSheet(sheet: ISheet): void;
-    sequenceProp<V>(pointer: Pointer<V>): void;
-    set<V>(pointer: Pointer<V>, value: V): void;
-    unsequenceProp<V>(pointer: Pointer<V>): void;
-    unset<V>(pointer: Pointer<V>): void;
 }
 
 // @public
@@ -533,6 +541,8 @@ export interface PropTypeConfig_Image extends ISimplePropType<'image', Asset> {
 // @public (undocumented)
 export interface PropTypeConfig_Number extends ISimplePropType<'number', number> {
     // (undocumented)
+    dragSnapStep?: number;
+    // (undocumented)
     nudgeFn: NumberNudgeFn;
     nudgeMultiplier: number | undefined;
     // (undocumented)
@@ -647,27 +657,6 @@ export type StrictRecord<Key extends string, V> = {
     [K in Key]?: V;
 };
 
-// @public
-export type StudioLogo = ReactNode | {
-    readonly type: unknown;
-    readonly props: unknown;
-    readonly key: string | null;
-};
-
-// @public (undocumented)
-export type StudioPanelVisibility = {
-    outline?: boolean;
-    details?: boolean;
-};
-
-// @public (undocumented)
-const theatre: {
-    getStudio: typeof getStudio;
-    getStudioSync: typeof getStudioSync;
-    init: typeof init;
-};
-export default theatre;
-
 // @public (undocumented)
 export type ToolConfig = ToolConfigIcon | ToolConfigSwitch | ToolConfigFlyoutMenu;
 
@@ -734,14 +723,27 @@ export type VoidFn = () => void;
 // @public
 export type WithoutSheetInstance<T extends SheetAddress> = Omit<T, 'sheetInstanceId'>;
 
+// @public
+export type WorkbenchLogo = ReactNode | {
+    readonly type: unknown;
+    readonly props: unknown;
+    readonly key: string | null;
+};
+
+// @public (undocumented)
+export type WorkbenchPanelVisibility = {
+    outline?: boolean;
+    details?: boolean;
+};
+
 // Warnings were encountered during analysis:
 //
 // dist/index.d.ts:133:9 - (ae-forgotten-export) The symbol "TrackData" needs to be exported by the entry point index.d.ts
-// dist/index.d.ts:2639:5 - (ae-forgotten-export) The symbol "propTypeUtils" needs to be exported by the entry point index.d.ts
-// dist/index.d.ts:2640:5 - (ae-forgotten-export) The symbol "ids" needs to be exported by the entry point index.d.ts
-// dist/index.d.ts:2641:5 - (ae-forgotten-export) The symbol "instanceTypes" needs to be exported by the entry point index.d.ts
-// dist/index.d.ts:2642:5 - (ae-forgotten-export) The symbol "keyframeUtils" needs to be exported by the entry point index.d.ts
-// dist/index.d.ts:2730:5 - (ae-forgotten-export) The symbol "Deferred" needs to be exported by the entry point index.d.ts
+// dist/index.d.ts:2636:5 - (ae-forgotten-export) The symbol "propTypeUtils" needs to be exported by the entry point index.d.ts
+// dist/index.d.ts:2637:5 - (ae-forgotten-export) The symbol "ids" needs to be exported by the entry point index.d.ts
+// dist/index.d.ts:2638:5 - (ae-forgotten-export) The symbol "instanceTypes" needs to be exported by the entry point index.d.ts
+// dist/index.d.ts:2639:5 - (ae-forgotten-export) The symbol "keyframeUtils" needs to be exported by the entry point index.d.ts
+// dist/index.d.ts:2727:5 - (ae-forgotten-export) The symbol "Deferred" needs to be exported by the entry point index.d.ts
 
 // (No @packageDocumentation comment for this package)
 

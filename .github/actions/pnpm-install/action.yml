@@ -34,7 +34,7 @@ runs:
     - name: Download playwright
       if: steps.cache-playwright-browsers.outputs.cache-hit != 'true'
       shell: bash
-      run: pnpm --filter studio-demo exec playwright install --with-deps
+      run: pnpm --filter dreambird-playground exec playwright install --with-deps
 
     # prisma client 生成在源码树(packages/*/prisma/client-generated,不入
     # git 也不入任何缓存),每次都必须补跑——yarn 时代缓存命中跳过

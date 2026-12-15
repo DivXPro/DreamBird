@@ -1,4 +1,4 @@
-// studio 冒烟/组件测试在 node 环境经包根 `import {StudioViewport}`
+// studio 冒烟/组件测试在 node 环境经包根 `import {WorkbenchViewport}`
 // 静态求值整条浏览器模块链,这里补齐两样 jest 没有、模块求值期可能碰
 // 的东西。全部「仅在不存在时安装」,jsdom 测试环境不受影响。
 //
@@ -11,7 +11,7 @@
 globalThis.__jestGlobStub = () => ({})
 //
 // 2) document:纯 node 环境的兜底——模块链求值期若碰 DOM(如未来的
-//    模块顶层样式注入),给个最小真值即可不崩。当前 StudioViewport 链已
+//    模块顶层样式注入),给个最小真值即可不崩。当前 WorkbenchViewport 链已
 //    无顶层 DOM 访问(T10 摘掉画布底色),jsdom 环境自带 document 也
 //    不会走到这里。
 if (typeof globalThis.document === 'undefined') {

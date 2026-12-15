@@ -30,7 +30,7 @@ const packagesToBuild = [
   '@dreamerbird/dataverse',
   '@dreamerbird/saaz',
   '@dreamerbird/core',
-  '@dreamerbird/studio',
+  '@dreamerbird/workbench',
   '@dreamerbird/react',
   '@dreamerbird/r3f',
   '@dreamerbird/theatric',
@@ -46,7 +46,7 @@ const workspaceLocationsByName: Record<string, string> = {
   '@dreamerbird/dataverse': 'packages/dataverse',
   '@dreamerbird/saaz': 'packages/saaz',
   '@dreamerbird/core': 'packages/core',
-  '@dreamerbird/studio': 'packages/studio',
+  '@dreamerbird/workbench': 'packages/workbench',
   '@dreamerbird/react': 'packages/react',
   '@dreamerbird/r3f': 'packages/r3f',
   '@dreamerbird/theatric': 'packages/theatric',
@@ -337,7 +337,7 @@ prog
   .action(async () => {
     const packagesToPublish = [
       '@dreamerbird/core',
-      '@dreamerbird/studio',
+      '@dreamerbird/workbench',
       '@dreamerbird/dataverse',
       '@dreamerbird/saaz',
       '@dreamerbird/react',
@@ -423,7 +423,7 @@ prog
         version = getNewVersionName(workspaceData.name, latestCommitHash)
         assignedVersionByPackageName[workspaceData.name] = version
         // Normally we don't have to override the package versions in dependencies because pnpm would already convert
-        // all the "workspace:*" versions to a fixed version before publishing. However, packages like @dreamerbird/studio
+        // all the "workspace:*" versions to a fixed version before publishing. However, packages like @dreamerbird/workbench
         // have a peerDependency on @dreamerbird/core set to "*" (meaning they would work with any version of @dreamerbird/core).
         // This is not the desired behavior in pre-release versions, so here, we'll fix those "*" versions to the set version.
         for (const deps of [dependencies, peerDependencies, devDependencies]) {

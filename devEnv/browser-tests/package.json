@@ -1,5 +1,5 @@
 {
-  "name": "studio-browser-tests",
+  "name": "workbench-browser-tests",
   "private": true,
   "scripts": {
     "test:e2e": "playwright test"
@@ -7,7 +7,7 @@
   "devDependencies": {
     "@dreamerbird/core": "workspace:*",
     "@dreamerbird/r3f": "workspace:*",
-    "@dreamerbird/studio": "workspace:*",
+    "@dreamerbird/workbench": "workspace:*",
     "@playwright/test": "^1.36.2",
     "@react-three/drei": "^10.7.8",
     "@react-three/fiber": "^9.7.0",

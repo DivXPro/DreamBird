@@ -37,14 +37,14 @@ const Box: React.FC<{
     let firstOnDragCalled = false
     return {
       onDragStart() {
-        const studio = theatre.getStudioSync()!
+        const studio = theatre.getWorkbenchSync()!
         scrub = studio.scrub()
         initial = obj.value
         firstOnDragCalled = false
       },
       onDrag(x, y) {
         if (!firstOnDragCalled) {
-          const studio = theatre.getStudioSync()!
+          const studio = theatre.getWorkbenchSync()!
           studio.setSelection([obj])
           firstOnDragCalled = true
         }
@@ -68,7 +68,7 @@ const Box: React.FC<{
   return (
     <div
       onClick={() => {
-        const studio = theatre.getStudioSync()!
+        const studio = theatre.getWorkbenchSync()!
         studio.setSelection([obj])
       }}
       ref={setDivRef}
@@ -96,7 +96,7 @@ export const Scene: React.FC<{project: IProject}> = ({project}) => {
   const [selection, _setSelection] = useState<Array<ISheetObject>>([])
 
   useLayoutEffect(() => {
-    const studio = theatre.getStudioSync()!
+    const studio = theatre.getWorkbenchSync()!
     return studio.onSelectionChange((newSelection) => {
       _setSelection(
         newSelection.filter(

@@ -18,7 +18,7 @@ fullSchema.parse(env)
 
 export const definedGlobals: Record<string, string> = {
   // json-touch-patch (an unmaintained package) reads this value. We patch it to just 'Set', becauce
-  // this is only used in `@dreamerbird/studio`, which only supports evergreen browsers
+  // this is only used in `@dreamerbird/workbench`, which only supports evergreen browsers
   'global.Set': 'Set',
 }
 

@@ -1,10 +1,10 @@
-import {startStudio} from '@dreamerbird/studio/animation'
-import {getProject, getStudioSync} from '@dreamerbird/core'
+import {startWorkbench} from '@dreamerbird/workbench/animation'
+import {getProject, getWorkbenchSync} from '@dreamerbird/core'
 
 const params = new URLSearchParams(window.location.search)
 const serverUrl = params.get('serverUrl') ?? 'ws://localhost:3000'
 
-void startStudio({serverUrl})
+void startWorkbench({serverUrl})
 
 const project = getProject('Syncing project')
 const sheet = project.sheet('sheet')
@@ -20,7 +20,7 @@ obj.onValuesChange((values) => {
   valueEl.textContent = String(currentX)
 })
 document.querySelector('#sync-plus')!.addEventListener('click', () => {
-  const scrub = getStudioSync()!.scrub()
+  const scrub = getWorkbenchSync()!.scrub()
   scrub.capture(({set}) => {
     set(obj.props.x, currentX + 1)
   })

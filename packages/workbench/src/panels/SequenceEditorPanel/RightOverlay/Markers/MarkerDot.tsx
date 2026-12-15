@@ -1,0 +1,312 @@
+import type {Pointer} from '@dreamerbird/dataverse'
+import {val} from '@dreamerbird/dataverse'
+import {useVal} from '@dreamerbird/react'
+import getWorkbench from '@dreamerbird/workbench/getWorkbench'
+import {
+  lockedCursorCssVarName,
+  useCssCursorLock,
+} from '@dreamerbird/workbench/uiComponents/PointerEventsHandler'
+import useContextMenu from '@dreamerbird/workbench/uiComponents/simpleContextMenu/useContextMenu'
+import useRefAndState from '@dreamerbird/workbench/utils/useRefAndState'
+import React, {useMemo, useRef} from 'react'
+import styled from 'styled-components'
+import {useLockFrameStampPosition} from '@dreamerbird/workbench/panels/SequenceEditorPanel/FrameStampPositionProvider'
+import type {SequenceEditorPanelLayout} from '@dreamerbird/workbench/panels/SequenceEditorPanel/layout/layout'
+import type {SheetAddress} from '@dreamerbird/core/types/public'
+import useDrag from '@dreamerbird/workbench/uiComponents/useDrag'
+import type {DragOpts} from '@dreamerbird/workbench/uiComponents/useDrag'
+import type {CommitOrDiscardOrRecapture} from '@dreamerbird/workbench/StudioStore/StudioStore'
+import type {StudioHistoricStateSequenceEditorMarker} from '@dreamerbird/core/types/private'
+import {zIndexes} from '@dreamerbird/workbench/panels/SequenceEditorPanel/SequenceEditorPanel'
+import DopeSnap from '@dreamerbird/workbench/panels/SequenceEditorPanel/RightOverlay/DopeSnap'
+import {absoluteDims} from '@dreamerbird/workbench/utils/absoluteDims'
+import {DopeSnapHitZoneUI} from '@dreamerbird/workbench/panels/SequenceEditorPanel/RightOverlay/DopeSnapHitZoneUI'
+import {
+  snapToAll,
+  snapToNone,
+} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Right/KeyframeSnapTarget'
+import usePopover from '@dreamerbird/workbench/uiComponents/Popover/usePopover'
+import BasicPopover from '@dreamerbird/workbench/uiComponents/Popover/BasicPopover'
+import MarkerEditorPopover from './MarkerEditorPopover'
+import type {SequenceMarkerId} from '@dreamerbird/core/types/public'
+
+const MARKER_SIZE_W_PX = 12
+const MARKER_SIZE_H_PX = 12
+const MARKER_HOVER_SIZE_W_PX = MARKER_SIZE_W_PX * 2
+const MARKER_HOVER_SIZE_H_PX = MARKER_SIZE_H_PX * 2
+
+const MarkerDotContainer = styled.div`
+  position: absolute;
+  // below the sequence ruler "top bar"
+  top: 18px;
+  z-index: ${() => zIndexes.marker};
+`
+
+const MarkerVisualDotSVGContainer = styled.div`
+  position: absolute;
+  ${absoluteDims(MARKER_SIZE_W_PX, MARKER_SIZE_H_PX)}
+  pointer-events: none;
+`
+
+// Attempted to optimize via memo + inline svg rather than background-url
+const MarkerVisualDot = React.memo(() => (
+  <MarkerVisualDotSVGContainer
+    children={
+      <svg
+        width="100%"
+        height="100%"
+        viewBox="0 0 12 12"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <path
+          d="M12 5H0V7H2.71973L5.96237 10.2426L9.20501 7H12V5Z"
+          fill="var(--theatre-ui-accent, #40AAA4)"
+        />
+      </svg>
+    }
+  />
+))
+
+const HitZone = styled.div`
+  z-index: 1;
+  cursor: ew-resize;
+
+  ${DopeSnapHitZoneUI.CSS}
+
+  // :not dragging marker to ensure that markers don't snap to other markers
+  // this works because only one marker track (so this technique is not used by keyframes...)
+  #pointer-root.draggingPositionInSequenceEditor:not(.draggingMarker) & {
+    ${DopeSnapHitZoneUI.CSS_WHEN_SOMETHING_DRAGGING}
+  }
+
+  // "All instances of this component <Mark/> inside #pointer-root when it has the .draggingPositionInSequenceEditor class"
+  // ref: https://styled-components.com/docs/basics#pseudoelements-pseudoselectors-and-nesting
+  #pointer-root.draggingPositionInSequenceEditor:not(.draggingMarker) &,
+  #pointer-root.draggingPositionInSequenceEditor
+    &.${DopeSnapHitZoneUI.BEING_DRAGGED_CLASS} {
+    pointer-events: auto;
+    cursor: var(${lockedCursorCssVarName});
+  }
+
+  &:hover
+    + ${MarkerVisualDotSVGContainer},
+    // notice , "or" in CSS
+    &.${DopeSnapHitZoneUI.BEING_DRAGGED_CLASS}
+    + ${MarkerVisualDotSVGContainer} {
+    ${absoluteDims(MARKER_HOVER_SIZE_W_PX, MARKER_HOVER_SIZE_H_PX)}
+  }
+`
+
+type IMarkerDotProps = {
+  layoutP: Pointer<SequenceEditorPanelLayout>
+  markerId: SequenceMarkerId
+}
+
+const MarkerDot: React.FC<IMarkerDotProps> = ({layoutP, markerId}) => {
+  const sheetAddress = useVal(layoutP.sheet.address)
+  const marker = useVal(
+    getWorkbench().atomP.historic.projects.stateByProjectId[
+      sheetAddress.projectId
+    ].stateBySheetId[sheetAddress.sheetId].sequenceEditor.markerSet.byId[
+      markerId
+    ],
+  )
+  if (!marker) {
+    // 1/10 maybe this is normal if React tries to re-render this with
+    // out of date data. (e.g. Suspense / Transition stuff?)
+    return null
+  }
+
+  // check marker in viewable bounds
+  const clippedSpaceWidth = useVal(layoutP.clippedSpace.width)
+  const clippedSpaceFromUnitSpace = useVal(layoutP.clippedSpace.fromUnitSpace)
+  const clippedSpaceMarkerX = clippedSpaceFromUnitSpace(marker.position)
+
+  const outsideClipDims =
+    clippedSpaceMarkerX <= 0 || clippedSpaceMarkerX > clippedSpaceWidth
+
+  // If outside the clip space, we want to hide the marker dot. We
+  // hide the dot by translating it far away and scaling it to 0.
+  // This method of hiding does not cause reflow/repaint.
+  const translateX = outsideClipDims ? -10000 : clippedSpaceMarkerX
+  const scale = outsideClipDims ? 0 : 1
+
+  return (
+    <MarkerDotContainer
+      style={{
+        transform: `translateX(${translateX}px) scale(${scale})`,
+      }}
+    >
+      <MarkerDotVisible marker={marker} layoutP={layoutP} />
+    </MarkerDotContainer>
+  )
+}
+
+export default MarkerDot
+
+type IMarkerDotVisibleProps = {
+  layoutP: Pointer<SequenceEditorPanelLayout>
+  marker: StudioHistoricStateSequenceEditorMarker
+}
+
+const MarkerDotVisible: React.FC<IMarkerDotVisibleProps> = ({
+  layoutP,
+  marker,
+}) => {
+  const sheetAddress = useVal(layoutP.sheet.address)
+
+  const [markRef, markNode] = useRefAndState<HTMLDivElement | null>(null)
+
+  const [contextMenu] = useMarkerContextMenu(markNode, {
+    sheetAddress,
+    markerId: marker.id,
+  })
+
+  const [isDragging] = useDragMarker(markNode, {
+    layoutP,
+    marker,
+  })
+
+  const {
+    node: popoverNode,
+    toggle: togglePopover,
+    close: closePopover,
+  } = usePopover(
+    {debugName: 'MarkerPopover'},
+    (canEdit) => (
+      <BasicPopover showPopoverEdgeTriangle={true}>
+        <MarkerEditorPopover
+          marker={marker}
+          layoutP={layoutP}
+          onRequestClose={closePopover}
+          canEdit={canEdit}
+        />
+      </BasicPopover>
+    ),
+    sheetAddress.projectId,
+  )
+
+  return (
+    <>
+      {contextMenu}
+      {popoverNode}
+      <HitZone
+        title={marker.label ? `Marker: ${marker.label}` : 'Marker'}
+        ref={markRef}
+        onClick={(e) => {
+          togglePopover(e, markRef.current!)
+        }}
+        {...DopeSnapHitZoneUI.reactProps({
+          isDragging,
+          position: marker.position,
+        })}
+      />
+      <MarkerVisualDot />
+    </>
+  )
+}
+
+function useMarkerContextMenu(
+  node: HTMLElement | null,
+  options: {
+    sheetAddress: SheetAddress
+    markerId: SequenceMarkerId
+  },
+) {
+  return useContextMenu(node, {
+    projectId: options.sheetAddress.projectId,
+    items() {
+      return [
+        {
+          type: 'normal',
+          label: 'Remove marker',
+          callback: () => {
+            getWorkbench().transaction(({stateEditors}) => {
+              stateEditors.studio.historic.projects.stateByProjectId.stateBySheetId.sequenceEditor.removeMarker(
+                {
+                  sheetAddress: options.sheetAddress,
+                  markerId: options.markerId,
+                },
+              )
+            })
+          },
+        },
+      ]
+    },
+  })
+}
+
+function useDragMarker(
+  node: HTMLDivElement | null,
+  props: {
+    layoutP: Pointer<SequenceEditorPanelLayout>
+    marker: StudioHistoricStateSequenceEditorMarker
+  },
+): [isDragging: boolean] {
+  const propsRef = useRef(props)
+  propsRef.current = props
+
+  const useDragOpts = useMemo<DragOpts>(() => {
+    return {
+      debugName: `MarkerDot/useDragMarker (${props.marker.id})`,
+      onDragStart(_event) {
+        const {layoutP, marker: markerAtStartOfDrag} = propsRef.current
+        const sequence = val(layoutP.sheet).getSequence()
+        const toUnitSpace = val(layoutP.scaledSpace.toUnitSpace)
+        let tempTransaction: CommitOrDiscardOrRecapture | undefined
+
+        snapToAll()
+
+        return {
+          onDrag(dx, _dy, event) {
+            const original = markerAtStartOfDrag
+            const newPosition = Math.max(
+              // check if our event hoversover a [data-pos] element
+              DopeSnap.checkIfMouseEventSnapToPos(event, {
+                ignore: node,
+              }) ??
+                // if we don't find snapping target, check the distance dragged + original position
+                original.position + toUnitSpace(dx),
+              // sanitize to minimum of zero
+              0,
+            )
+
+            tempTransaction?.discard()
+            tempTransaction = getWorkbench()!.tempTransaction(
+              ({stateEditors}) => {
+                stateEditors.studio.historic.projects.stateByProjectId.stateBySheetId.sequenceEditor.replaceMarkers(
+                  {
+                    sheetAddress: sequence.address,
+                    markers: [{...original, position: newPosition}],
+                    snappingFunction: sequence.closestGridPosition,
+                  },
+                )
+              },
+            )
+          },
+          onDragEnd(dragHappened) {
+            if (dragHappened) tempTransaction?.commit()
+            else tempTransaction?.discard()
+
+            snapToNone()
+          },
+        }
+      },
+    }
+  }, [node, props.marker.id])
+
+  const [isDragging] = useDrag(node, {
+    ...useDragOpts,
+    projectId: () => val(propsRef.current.layoutP.sheet.address.projectId),
+  })
+
+  useLockFrameStampPosition(isDragging, props.marker.position)
+  useCssCursorLock(
+    isDragging,
+    'draggingPositionInSequenceEditor draggingMarker',
+    'ew-resize',
+  )
+
+  return [isDragging]
+}

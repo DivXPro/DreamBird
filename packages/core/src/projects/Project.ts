@@ -6,7 +6,7 @@ import type {
 import type TheatreProject from '@dreamerbird/core/projects/TheatreProject'
 import type Sheet from '@dreamerbird/core/sheets/Sheet'
 import SheetTemplate from '@dreamerbird/core/sheets/SheetTemplate'
-// import type {Studio} from '@dreamerbird/studio/Studio'
+// import type {Studio} from '@dreamerbird/workbench/Studio'
 import type {ProjectAddress} from '@dreamerbird/core/types/public'
 import type {Pointer} from '@dreamerbird/dataverse'
 import {PointerProxy} from '@dreamerbird/dataverse'
@@ -26,12 +26,12 @@ import type {
 
 import type {
   $IntentionalAny,
-  $____FixmeStudio,
+  $____FixmeWorkbench,
 } from '@dreamerbird/core/types/public'
 import {InvalidArgumentError} from '@dreamerbird/utils/errors'
 import userReadableTypeOfValue from '@dreamerbird/utils/userReadableTypeOfValue'
 
-type Studio = $____FixmeStudio
+type Studio = $____FixmeWorkbench
 
 type ICoreAssetStorage = {
   /** Returns a URL for the provided asset ID */
@@ -143,7 +143,7 @@ export default class Project {
 
     if (config.state) {
       setTimeout(() => {
-        // The user has provided config.state but in case @dreamerbird/studio is loaded,
+        // The user has provided config.state but in case @dreamerbird/workbench is loaded,
         // let's give it one tick to attach itself
         if (!this._studio) {
           this._studioReadyDeferred.resolve(undefined)
@@ -165,19 +165,19 @@ export default class Project {
           if (!this._studio) {
             throw new Error(
               `Argument config.state in Theatre.getProject("${id}", config) is empty. This is fine ` +
-                `while you are using @dreamerbird/core along with @dreamerbird/studio. But since @dreamerbird/studio ` +
+                `while you are using @dreamerbird/core along with @dreamerbird/workbench. But since @dreamerbird/workbench ` +
                 `is not loaded, the state of project "${id}" will be empty.\n\n` +
-                `To fix this, you need to add @dreamerbird/studio into the bundle and export ` +
+                `To fix this, you need to add @dreamerbird/workbench into the bundle and export ` +
                 `the project's state. Learn how to do that at https://www.theatrejs.com/docs/latest/manual/projects#state\n`,
             )
           }
         }, 1000)
-        // If init({studio: true}) was called, the studio is on its way — it
+        // If init({workbench: true}) was called, the studio is on its way — it
         // will attach itself once loaded, so don't treat the empty state as
         // an error. Studio loading can exceed the 1s grace period above
         // (e.g. cold dev servers), so this is not a race the timer can win.
         void initState.optsDeferred.promise.then((opts) => {
-          if (opts?.studio) clearTimeout(emptyStateTimer)
+          if (opts?.workbench) clearTimeout(emptyStateTimer)
         })
       }
     }
@@ -215,7 +215,7 @@ export default class Project {
         // asset storage has to be initialized after the pointers are set
         await studio
           .createAssetStorage(this, this.config.assets?.baseUrl)
-          .then((assetStorage: $____FixmeStudio) => {
+          .then((assetStorage: $____FixmeWorkbench) => {
             this.assetStorage = assetStorage
             this._assetStorageReadyDeferred.resolve(undefined)
           })
@@ -223,7 +223,7 @@ export default class Project {
         this._attachedReady = true
         this._studioReadyDeferred.resolve(undefined)
       })
-      .catch((err: $____FixmeStudio) => {
+      .catch((err: $____FixmeWorkbench) => {
         console.error(err)
         throw err
       })

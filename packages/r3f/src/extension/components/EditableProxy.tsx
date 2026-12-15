@@ -11,7 +11,7 @@ import type {Helper} from '../../main/editableFactoryConfigUtils'
 import {invalidate, useFrame, useThree} from '@react-three/fiber'
 import {useDragDetector} from './DragDetector'
 import useExtensionStore from '../useExtensionStore'
-import {getStudioSync} from '@dreamerbird/core'
+import {getWorkbenchSync} from '@dreamerbird/core'
 
 export interface EditableProxyProps {
   storeKey: string
@@ -129,7 +129,7 @@ const EditableProxy: React.FC<EditableProxyProps> = ({storeKey, object}) => {
             if (!theatreObject) {
               console.log('no Theatre.js object for', storeKey)
             } else {
-              const studio = getStudioSync(true)!
+              const studio = getWorkbenchSync(true)!
               studio.setSelection([theatreObject])
             }
           }
@@ -177,7 +177,7 @@ const EditableProxy: React.FC<EditableProxyProps> = ({storeKey, object}) => {
                   if (!theatreObject) {
                     console.log('no Theatre.js object for', storeKey)
                   } else {
-                    const studio = getStudioSync(true)!
+                    const studio = getWorkbenchSync(true)!
                     studio.setSelection([theatreObject])
                   }
                 }

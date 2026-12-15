@@ -1,5 +1,5 @@
 import type {ISheet, ISheetObject} from '@dreamerbird/core'
-import {types, getStudioSync} from '@dreamerbird/core'
+import {types, getWorkbenchSync} from '@dreamerbird/core'
 
 let sheet: ISheet | undefined = undefined
 let sheetObject: ISheetObject<typeof editorSheetObjectConfig> | undefined =
@@ -9,7 +9,7 @@ let sheetObject: ISheetObject<typeof editorSheetObjectConfig> | undefined =
 const editorLabel =
   (key: string): (() => string) =>
   () =>
-    getStudioSync()?.i18n.t(key) ?? key
+    getWorkbenchSync()?.i18n.t(key) ?? key
 
 const editorSheetObjectConfig = {
   viewport: types.compound(
@@ -71,7 +71,7 @@ const editorSheetObjectConfig = {
 
 export function getEditorSheet(): ISheet {
   if (!sheet) {
-    sheet = getStudioSync(true)!.getStudioProject().sheet('R3F UI')
+    sheet = getWorkbenchSync(true)!.getWorkbenchProject().sheet('R3F UI')
   }
   return sheet
 }

@@ -1,4 +1,4 @@
-// Fixture-scoped comparison backend, never imported by Studio. Both paths
+// Fixture-scoped comparison backend, never imported by Workbench. Both paths
 // consume the editor's document types and validation, and return owned buffers.
 import {ShapeUtils, Vector2} from 'three'
 import {
@@ -6,8 +6,8 @@ import {
   validPoints,
   validSize,
   type Solid,
-} from '../../studio/src/scene/modeling/document'
-import type {Packet} from '../../studio/src/scene/modeling/kernel'
+} from '../../workbench/src/scene/modeling/document'
+import type {Packet} from '../../workbench/src/scene/modeling/kernel'
 
 type P = [number, number]
 const f = Math.fround
@@ -15,7 +15,12 @@ const turn = ([x, y]: P, b: P, c: P) =>
   (b[0] - x) * (c[1] - y) - (b[1] - y) * (c[0] - x)
 
 export function reference({shape, size}: Solid): Packet {
-  if (!validSize(size) || shape.effects?.length || shape.bevel)
+  if (
+    shape.kind === 'mesh' ||
+    !validSize(size) ||
+    shape.effects?.length ||
+    shape.bevel
+  )
     throw Error('unsupported')
   const floor = shape.kind === 'profile'
   const {width, height, depth} = size

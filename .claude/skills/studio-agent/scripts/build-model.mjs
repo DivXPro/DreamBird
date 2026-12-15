@@ -965,7 +965,7 @@ async function readRecipe(path) {
   }
 }
 
-const HELP = `build-model — Studio low/mid-poly model recipe builder
+const HELP = `build-model — Workbench low/mid-poly model recipe builder
 
 用法:
   build-model.mjs <recipe.json|-> [--out model.json]

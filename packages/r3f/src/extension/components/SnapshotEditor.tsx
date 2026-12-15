@@ -9,7 +9,7 @@ import root from 'react-shadow/styled-components'
 import ProxyManager from './ProxyManager'
 import {useVal} from '@dreamerbird/react'
 import styled, {createGlobalStyle, StyleSheetManager} from 'styled-components'
-import {getStudioSync, type ISheet} from '@dreamerbird/core'
+import {getWorkbenchSync, type ISheet} from '@dreamerbird/core'
 import useSnapshotEditorCamera from './useSnapshotEditorCamera'
 import {getEditorSheet, getEditorSheetObject} from '../editorStuff'
 import type {$IntentionalAny} from '../../types'
@@ -151,7 +151,7 @@ const SnapshotEditor: React.FC<{paneId: string}> = (props) => {
   }, [])
 
   const onPointerMissed = useCallback(() => {
-    const studio = getStudioSync(true)!
+    const studio = getWorkbenchSync(true)!
     // This callback runs when the user clicks in an empty space inside a SnapshotEditor.
     // We'll try to set the current selection to the nearest sheet _if_ at least one object
     // belonging to R3F was selected previously.
@@ -169,7 +169,7 @@ const SnapshotEditor: React.FC<{paneId: string}> = (props) => {
 
   useEffect(() => {
     if (!toolsContainer) return
-    const studio = getStudioSync(true)!
+    const studio = getWorkbenchSync(true)!
 
     return studio.ui.renderToolset('snapshot-editor', toolsContainer)
   }, [toolsContainer])
@@ -195,7 +195,7 @@ const SnapshotEditor: React.FC<{paneId: string}> = (props) => {
                     maxWidth={Math.min(bounds.width * 0.3, 250)}
                     minimized={referenceWindowVisibility === 'minimized'}
                     onToggleMinified={() => {
-                      const studio = getStudioSync(true)!
+                      const studio = getWorkbenchSync(true)!
                       studio.transaction(({set}) => {
                         set(
                           getEditorSheetObject()!.props.viewport

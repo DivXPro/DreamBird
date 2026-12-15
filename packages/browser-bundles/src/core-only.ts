@@ -1,4 +1,4 @@
 import * as core from '@dreamerbird/core'
 
 // @ts-ignore
-window.Theatre = core
+window.DreamBird = core

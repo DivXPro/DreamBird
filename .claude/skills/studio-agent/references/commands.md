@@ -1,4 +1,4 @@
-# Theatre Studio Agent 命令参考
+# DreamBird Workbench Agent 命令参考
 
 > 由 schema-to-markdown.mjs 生成,请勿手改。API version: `1`。
 
@@ -2603,7 +2603,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Output
 
 ```json
-{"type":"object","properties":{"projectId":{"type":"string"},"content":{"type":"object","description":"Theatre 项目存档(深拷贝)"}},"required":["projectId","content"]}
+{"type":"object","properties":{"projectId":{"type":"string"},"content":{"type":"object","description":"DreamBird 项目存档(深拷贝)"}},"required":["projectId","content"]}
 ```
 
 ### Errors

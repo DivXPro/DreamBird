@@ -1,4 +1,4 @@
-name: Studio modeling
+name: Workbench modeling
 
 on:
   push:
@@ -22,7 +22,7 @@ jobs:
       - uses: pnpm/action-setup@v4
       - run: pnpm install --frozen-lockfile
       - run:
-          pnpm --filter studio-demo exec playwright install --with-deps
+          pnpm --filter dreambird-playground exec playwright install --with-deps
           chromium
       - name: Check browser test discovery
         run: |
@@ -30,22 +30,22 @@ jobs:
           pnpm test:browser --list
       - run: pnpm run build:ts
       - run: pnpm exec tsc -p packages/modeling/tsconfig.json
-      - run: pnpm --filter @dreamerbird/studio build:scene
+      - run: pnpm --filter @dreamerbird/workbench build:scene
       - run: node scripts/check-modeling-abi.mjs
-      - run: node --test examples/studio-demo/devEnv/check-modeling.test.mjs
+      - run: node --test examples/playground/devEnv/check-modeling.test.mjs
       - run:
           pnpm exec jest --runInBand --forceExit
-          packages/studio/src/scene/modeling
-          packages/studio/src/scene/videoExport
-          packages/studio/src/panels/OutlinePanel/outlineOps/clipboard.test.ts
-          packages/studio/src/scene/agent/commands/modeling.test.ts
-          packages/studio/src/scene/agent/commands/bakeAsset.test.ts
+          packages/workbench/src/scene/modeling
+          packages/workbench/src/scene/videoExport
+          packages/workbench/src/panels/OutlinePanel/outlineOps/clipboard.test.ts
+          packages/workbench/src/scene/agent/commands/modeling.test.ts
+          packages/workbench/src/scene/agent/commands/bakeAsset.test.ts
       - name: Verify Playground project persistence
         run: |
-          pnpm exec tsx --test examples/studio-demo/src/playgroundStore.test.ts
+          pnpm exec tsx --test examples/playground/src/playgroundStore.test.ts
           pnpm test:e2e:ci playground.e2e.ts
       - name: Check discovery and run modeling regressions in Chromium
-        working-directory: examples/studio-demo
+        working-directory: examples/playground
         run: |
           pnpm exec playwright test -c devEnv/playwright.config.ts --grep 'M(4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21|22) |path tools allow direct drag, undo, shared gizmos and modal G/R/S' --list --reporter=json > "$RUNNER_TEMP/modeling-list.json"
           node devEnv/check-modeling.mjs "$RUNNER_TEMP/modeling-list.json" --list
@@ -56,5 +56,5 @@ jobs:
         with:
           name: modeling-diagnostics
           path: |
-            examples/studio-demo/test-results
+            examples/playground/test-results
             ${{ runner.temp }}/modeling-*.json

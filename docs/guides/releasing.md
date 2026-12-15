@@ -4,9 +4,9 @@
 
 ## 发布范围
 
-`scripts/publishablePackages.mjs` 是唯一清单。当前包含 9 个包：dataverse、saaz、core、studio、react、r3f、theatric、browser-bundles、studio-bridge。
+`scripts/publishablePackages.mjs` 是唯一清单。当前包含 9 个包：dataverse、saaz、core、workbench、react、r3f、theatric、browser-bundles、workbench-bridge。
 
-场景编辑器和原生建模内核随 `@dreamerbird/studio` 分发。完成仓库构建后，运行 `node scripts/check-modeling-package.mjs`，在独立宿主中验证安装包、公开类型、Worker、WASM 和静态副本。具体环境和结果见[建模包验收](../verification/2026-12-14-m4-packaging.md)。
+场景编辑器和原生建模内核随 `@dreamerbird/workbench` 分发。完成仓库构建后，运行 `node scripts/check-modeling-package.mjs`，在独立宿主中验证安装包、公开类型、Worker、WASM 和静态副本。具体环境和结果见[建模包验收](../verification/2026-12-14-m4-packaging.md)。
 
 标了 `private: true` 的包发布脚本会直接报错，不会静默跳过。
 

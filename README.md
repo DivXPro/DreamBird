@@ -1,122 +1,84 @@
-<h1 align="center">
-  <a href="https://github.com/theatre-js/theatre#gh-dark-mode-only"><img src="https://raw.githubusercontent.com/theatre-js/theatre-docs/main/docs/.vuepress/public/public/theatrejs-logo-white.svg" alt="Theatre.js" width="200"></a><a href="https://github.com/theatre-js/theatre#gh-light-mode-only"><img src="https://raw.githubusercontent.com/theatre-js/theatre-docs/main/docs/.vuepress/public/public/theatrejs-logo-black.svg" alt="Theatre.js" width="200"></a>
-</h1>
-<p align="center">Motion Design, for the web</p>
 <p align="center">
- <a href="#"><img alt="GitHub branch checks state" src="https://img.shields.io/github/checks-status/theatre-js/theatre/main?label=build"></a>
- <a href="https://discord.gg/Tku4CJKf4B"><img src="https://img.shields.io/discord/870988717190426644?label=Discord" alt="Join us on Discord"></a>
- <a href="https://twitter.com/theatre_js">
-   <img alt="Follow Theatre.js on Twitter" src="https://img.shields.io/twitter/url?label=%40theatre_js&url=https%3A%2F%2Ftwitter.com%2Ftheatre_js">
- </a>
- <a href="https://www.youtube.com/channel/UCsp9XOCs8v2twyq5kMLzS2Q">
-  <img src="https://img.shields.io/youtube/channel/views/UCsp9XOCs8v2twyq5kMLzS2Q?label=YouTube&style=social" alt="Watch on YouTube">
- </a>
- 
+  <img src="examples/playground/public/playground.svg" width="80" alt="" />
 </p>
 
-> **1.0**:本 fork 的 npm scope 为 `@dreamerbird/*`。从 0.7 升级见 [MIGRATION.md](MIGRATION.md)。
+<h1 align="center">DreamBird</h1>
 
-> **This is a community fork** of [theatre-js/theatre](https://github.com/theatre-js/theatre),
-> which paused public development at 0.7.x. This fork continues toward a 1.0 release
-> published under the `@dreamerbird` npm scope. Apache-2.0 license and original
-> attribution are preserved. See `docs/superpowers/specs/2026-08-21-theatre-1.0-release-design.md`.
+<p align="center">在浏览器里搭建三维场景、制作动画、设计镜头。</p>
 
-Theatre.js is an animation library for high-fidelity motion graphics. It is
-designed to help you express detailed animation, enabling you to create
-intricate movement, and convey nuance.
+<p align="center">
+  <a href="#运行-playground">快速开始</a> ·
+  <a href="docs/guides/workbench-embedding.md">嵌入 Workbench</a> ·
+  <a href="docs/guides/studio-agent-js-api.md">Agent API</a> ·
+  <a href="MIGRATION.md">迁移指南</a> ·
+  <a href="LICENSE">Apache-2.0</a>
+</p>
 
-Theatre.js can be used both programmatically _and_ visually.
+![DreamBird Workbench 中的 Courier 01 双翼飞机、场景树和六秒时间轴](docs/images/dreambird-playground.png)
 
----
+**DreamBird Workbench** 把建模、角色姿势、关键帧和摄像机放在同一个工作区。你可以在视口里修改几何体，在时间轴上调节运动，再从镜头视角输出静帧或视频。应用也可以单独使用 Core 播放动画，或通过 Agent API 操作同一份场景。
 
-You can use Theatre.js to:
+## 运行 Playground
 
-- Animate 3D objects made with THREE.js or other 3D libraries
+当前为 `2.0` 开发分支。使用 Node.js 22 或 24 和仓库指定的 pnpm 10.34.7。首次启动请在仓库根目录运行以下命令。
 
-  ![s](https://raw.githubusercontent.com/AriaMinaei/theatre-docs/main/docs/.vuepress/public/preview-3d-short.gif)
+```sh
+corepack enable
+pnpm install --frozen-lockfile
+pnpm playground
+```
 
-  <sub>Art by
-  [drei.lu](https://sketchfab.com/models/91964c1ce1a34c3985b6257441efa500)</sub>
+用支持 WebGL 2 的浏览器打开 [localhost:8082](http://localhost:8082)。默认场景在本机运行，无需登录或启动 Agent 服务。仓库已包含建模用的 WASM 文件。
 
-- Animate HTML/SVG via React or other libraries
+### 试拍 Courier 01
 
-  ![s](https://raw.githubusercontent.com/AriaMinaei/theatre-docs/main/docs/.vuepress/public/preview-dom.gif)
+1. **编辑飞机**　从左侧场景树选择 `Body`，把宽度从 3.22 m 改为 3.5 m，观察机身变化。机翼、起落架和云朵也可以单独选择。
+2. **播放动画**　点击时间轴上的播放键。六秒内，`Propeller` 旋转十二圈，`Key Light` 横移。拖动播放头，比较阴影的位置。
+3. **调整运镜**　选择 `Shot Camera` 查看取景。相机沿 `Dolly Arc` 移动，始终看向 `Focus`。调整路径或目标，再次播放检查构图。
+4. **保存副本**　打开顶部文件夹菜单，选择「下载项目」或按 Ctrl / ⌘ + S。项目 JSON 保存几何文档和动画轨道，本地导入的素材需另行保留。
 
-- Design micro-interactions
+**已经用过旧 Playground？** 同一浏览器和站点会优先恢复本地存档。想试用新场景，先下载当前项目，再选择「项目 → 恢复示例场景」。旧的 `.theatre.json` 也能通过「打开本地场景」导入。[更多操作与同步配置](docs/guides/playground.md)
 
-  ![s](https://raw.githubusercontent.com/AriaMinaei/theatre-docs/main/docs/.vuepress/public/preview-micro-interaction.gif)
+## 在 React 中使用
 
-- Choreograph generative interactive art
+在同一工作区使用同一提交构建的 `@dreamerbird/core` 和 `@dreamerbird/workbench`。宿主需要 React 和 React DOM 19、React Three Fiber 9、Three.js 0.185 或更高版本。下例为全屏编辑器启用原生建模。
 
-  ![s](https://raw.githubusercontent.com/AriaMinaei/theatre-docs/main/docs/.vuepress/public/preview-generative.gif)
+```tsx
+import {useWorkbench, WorkbenchViewport} from '@dreamerbird/workbench'
 
-- Or animate any other JS variable
+export function Editor() {
+  const {ready, error, sceneProps} = useWorkbench({
+    project: 'Flight',
+    modeling: {enabled: true},
+    ui: {locale: 'zh-CN', projectName: 'Flight'},
+  })
+  if (error) return <p role="alert">{error.message}</p>
+  if (!ready) return <p>正在加载场景…</p>
+  return <WorkbenchViewport {...sceneProps} />
+}
+```
 
-  ![s](https://raw.githubusercontent.com/AriaMinaei/theatre-docs/main/docs/.vuepress/public/preview-console.gif)
+一个页面使用一个 Workbench 实例。桌面宿主可用 `mountWorkbench` 管理场景生命周期。只需时间轴时，从 `@dreamerbird/workbench/animation` 调用 `startWorkbench()`。[完整接入示例](examples/playground/src/main.tsx)
 
-## Web Playground
+## 代码与文档
 
-From the repository root, install dependencies with `pnpm install`, then run
-`pnpm playground` and open [http://localhost:8082](http://localhost:8082).
-The Playground opens the Studio scene editor in `examples/studio-demo`. See the
-[Playground guide](docs/guides/playground.md) for controls, persistence and
-remote configuration.
+| 模块 | 用途 | 指南 |
+| --- | --- | --- |
+| [Workbench](packages/workbench) | 三维视口、时间轴、角色与运镜 | [宿主集成](docs/guides/workbench-embedding.md) · [导出](packages/workbench/SCENE.md) |
+| [Core](packages/core) | 工程状态、关键帧求值与播放 | [公开 API](packages/core/etc/core.api.md) |
+| [Modeling](packages/modeling) | Rust 几何计算、WebAssembly 和 Worker | [内核与测试](packages/modeling/README.md) |
+| [Workbench Bridge](packages/workbench-bridge) | 外部 Agent 通过 HTTP 访问已打开的场景 | [HTTP 接口](docs/guides/studio-agent-http.md) · [Skill](.claude/skills/studio-agent/SKILL.md) |
+| [Playground](examples/playground) | 完整的浏览器宿主与本地项目存储 | [示例场景源码](examples/playground/src/playgroundScene.ts) |
 
-## Documentation and Tutorials
+## 开发检查
 
-The docs are at [theatrejs.com/docs](https://www.theatrejs.com/docs):
+```sh
+pnpm typecheck
+pnpm --filter dreambird-playground build
+pnpm --filter dreambird-playground exec playwright install chromium
+pnpm test:e2e --project=chromium playground.e2e.ts
+```
 
-- [Video tutorials](https://www.youtube.com/channel/UCsp9XOCs8v2twyq5kMLzS2Q)
-  - [Crash course](https://www.youtube.com/watch?v=icR9EIS1q34)
-  - [Animating with music](https://www.youtube.com/watch?v=QoS4gMxwq_4)
-  - [Yuri Artiukh](https://twitter.com/akella)'s
-    [stream](https://youtu.be/qmRqgFbNprM?t=3462) with a section on using
-    Theatre.js with THREE.js
-  - \<Add your own tutorials here\>
+## 许可与来源
 
-## Community and support
-
-Join our friendly community on [Discord](https://discord.gg/bm9f8F9Y9N), follow
-the updates on [twitter](https://twitter.com/theatre_js) or write us an
-[email](mailto:hello@theatrejs.com).
-
-## Development and contributing
-
-If you want to change the source of Theatre, have a look at the guide
-[here](./CONTRIBUTING.md).
-
-### Proposing fixes and changes
-
-You can always get help with bugfixes or discuss changes with our community on
-[Discord](https://discord.gg/bm9f8F9Y9N), or directly open an issue on Github.
-
-### Helping with outstanding issues
-
-Feel free to chime in on any
-[issue](https://github.com/AriaMinaei/theatre/issues). We have also labeled some
-issues with
-["Help wanted"](https://github.com/AriaMinaei/theatre/issues?q=is%3Aissue+is%3Aopen+sort%3Aupdated-desc+label%3A%22help+wanted%22)
-or
-["Good first issue"](https://github.com/AriaMinaei/theatre/issues?q=is%3Aissue+is%3Aopen+sort%3Aupdated-desc+label%3A%22good+first+issue%22)
-if you're just getting started with the codebase.
-
-### Helping with documentation
-
-The documentation website's repo is
-[here](https://github.com/theatre-js/theatre-docs/).
-
-### Writing/recording tutorials
-
-If you make tutorials or video content about Theatre, tell us to showcase it
-here :)
-
-## License
-
-Your use of Theatre.js is governed under the Apache License Version 2.0:
-
-- Theatre's core (`@dreamerbird/core`) is released under the Apache License. Same
-  goes for most packages in this repository.
-- The studio (`@dreamerbird/studio`) is released under the AGPL 3.0 License. This is
-  the package that you use to edit your animations, setup your scenes, etc. You
-  only use the studio during design/development. Your project's final bundle
-  only includes `@dreamerbird/core`, so only the Apache License applies.
+DreamBird 源自 [Theatre.js](https://github.com/theatre-js/theatre)。项目代码采用 [Apache License 2.0](LICENSE)。第三方库、模型、动作与姿势素材保留各自的许可和署名，详见 [Workbench 第三方说明](packages/workbench/NOTICE.scene.md)。

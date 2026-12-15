@@ -10,5 +10,5 @@
     "composite": true
   },
   "include": ["./src/**/*"],
-  "references": [{"path": "../core"}, {"path": "../studio"}]
+  "references": [{"path": "../core"}, {"path": "../workbench"}]
 }

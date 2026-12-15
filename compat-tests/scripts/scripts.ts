@@ -264,7 +264,7 @@ async function startVerdaccio(port: number): Promise<{close: () => void}> {
 
 const packagesToPublish = [
   '@dreamerbird/core',
-  '@dreamerbird/studio',
+  '@dreamerbird/workbench',
   '@dreamerbird/dataverse',
   '@dreamerbird/react',
   '@dreamerbird/browser-bundles',
@@ -308,7 +308,7 @@ async function writeVersionsToPackageJSONs(
     let {dependencies, peerDependencies, devDependencies} = originalJson
 
     // Normally we don't have to override the package versions in dependencies because yarn would already convert
-    // all the "workspace:*" versions to a fixed version before publishing. However, packages like @dreamerbird/studio
+    // all the "workspace:*" versions to a fixed version before publishing. However, packages like @dreamerbird/workbench
     // have a peerDependency on @dreamerbird/core set to "*" (meaning they would work with any version of @dreamerbird/core).
     // This is not the desired behavior in pre-release versions, so here, we'll fix those "*" versions to the set version.
     for (const deps of [dependencies, peerDependencies, devDependencies]) {

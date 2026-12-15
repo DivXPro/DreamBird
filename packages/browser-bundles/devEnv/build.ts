@@ -33,8 +33,8 @@ function createBundles() {
 
   void esbuild.build({
     ...esbuildConfig,
-    entryPoints: [path.join(pathToPackage, 'src/core-and-studio.ts')],
-    outfile: path.join(pathToPackage, 'dist/core-and-studio.js'),
+    entryPoints: [path.join(pathToPackage, 'src/core-and-workbench.ts')],
+    outfile: path.join(pathToPackage, 'dist/core-and-workbench.js'),
     format: 'iife',
     minifyIdentifiers: false,
     minifySyntax: true,

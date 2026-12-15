@@ -11,7 +11,7 @@
  * tests pin the ability to open one, validate it, and reject future versions.
  *
  * The `createContentOfSaveFile` round-trip is covered in
- * `packages/studio/src/integration-tests/createContentOfSaveFile.test.ts`
+ * `packages/workbench/src/integration-tests/createContentOfSaveFile.test.ts`
  * (where that studio-only API lives), using the same committed fixture.
  */
 import * as fs from 'node:fs'

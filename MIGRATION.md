@@ -1,34 +1,40 @@
-# 迁移到 Theatre 2.0 开发分支
+# 从 Theatre 升级到 DreamBird 2.0
 
-Studio 现在直接提供三维编辑器。请使用同一提交构建的 Core、Studio 和 R3F。React 宿主需要 React 19 和 Fiber 9。详细配置见[嵌入指南](docs/guides/studio-embedding.md)。
+请从同一提交构建 Core、Workbench 和 R3F。宿主需要 React 19、React DOM 19、Fiber 9 和 Three.js 0.185 或更高版本。[查看嵌入指南](docs/guides/workbench-embedding.md)
 
-| 1.x 或早期 2.0 用法 | 2.0 用法 |
+## 项目文件和本地存档
+
+沿用原来的站点来源、项目 ID 和资源命名空间。Playground 会先查找已有的 IndexedDB 存档，包括已保存的空白场景。只有首次访问或主动恢复示例时才加载 Courier 01。
+
+下载的新文件使用 `.dreambird.json`。旧 `.theatre.json` 仍可直接导入，工程格式保持 `0.4.0`。换域名、端口或浏览器前先下载项目并另存导入的本地素材。自定义宿主切换项目时先检查 `hasTemporaryChanges()`，等待 `flushState()` 完成，卸载视图后再调用 `resetWorkbench()`。
+
+## 包与公开 API
+
+| 旧入口 | DreamBird 2.0 |
 | --- | --- |
-| `@dreamerbird/camera-studio`、`@dreamerbird/studio/scene` | `@dreamerbird/studio` |
-| `useCameraStudio`、`CameraScene` | `useStudio`、`StudioViewport` |
-| `mountCameraStudioDesktop` | `mountStudio` |
-| `initCameraStudio`、`disposeCameraStudio`、`resetCameraStudio` | `createStudio`、`disposeStudio`、`resetStudio` |
-| `window.__cameraStudioApi` | 优先使用句柄的 `api`。仅在启用 `agent.exposeGlobal` 后提供 `window.__studioApi` |
-| 副作用导入 Studio 后调用 Core 初始化 | 纯动画宿主从 `@dreamerbird/studio/animation` 导入并调用 `await startStudio(options)`。三维宿主使用上面的工作区入口即可 |
+| `@dreamerbird/studio`、`@dreamerbird/studio/scene`、`@dreamerbird/camera-studio` | `@dreamerbird/workbench` |
+| `useStudio`、`StudioViewport` 或 `useCameraStudio`、`CameraScene` | `useWorkbench`、`WorkbenchViewport` |
+| `mountStudio`、`mountCameraStudioDesktop` | `mountWorkbench` |
+| `createStudio`、`disposeStudio`、`resetStudio` | `createWorkbench`、`disposeWorkbench`、`resetWorkbench` |
+| `StudioHandle`、`StudioConfig`、`StudioApi` | `WorkbenchHandle`、`WorkbenchConfig`、`WorkbenchApi` |
+| `setStudioLocale`、`STUDIO_VERSION` | `setWorkbenchLocale`、`WORKBENCH_VERSION` |
+| `startStudio` | 从 `@dreamerbird/workbench/animation` 导入 `startWorkbench` |
+| Core 的 `init({studio: true})`、`getStudio()`、`getStudioSync()` | `init({workbench: true})`、`getWorkbench()`、`getWorkbenchSync()` |
+| `core-and-studio.js`、`window.Theatre` | `core-and-workbench.js`、`window.DreamBird` |
+| `window.__studioApi`、`window.__cameraStudioApi` | 首选句柄的 `api`，仅在启用 `agent.exposeGlobal` 后提供 `window.__workbenchApi` |
 
-旧入口、别名和内部 `/runtime` 子路径已移除。场景数据格式、资产存储键与 Agent 命令保持不变。不要将初始化选项中的 `studio` 字段传给 `startStudio`。切换宿主管理的项目时，先等待保存成功，卸载当前视图后调用 `resetStudio()`。桌面宿主可直接等待 `closeScene()` 完成后再打开下一个项目。
+这些入口没有旧名别名。三维宿主调用 `useWorkbench` 或 `mountWorkbench` 即可。纯动画宿主调用 `await startWorkbench(options)`，无需另外初始化 Core。单独导入包不会打开编辑器。
 
-## Studio Bridge 和宿主示例
+## Workbench Bridge 和宿主示例
 
-请同时升级浏览器端 Studio 和 Node.js 端 [Studio Bridge](docs/guides/studio-agent-http.md)。WebSocket 必须协商 `studio-v1`，旧客户端需要升级。外部 Agent 的 HTTP 路径仍为 `/v1`。旧包名、命令和环境变量均无别名。
-
-| 旧名称 | 2.0 名称 |
+| 旧入口 | DreamBird 2.0 |
 | --- | --- |
-| `@dreamerbird/camera-studio-bridge`、`camera-studio-bridge` 命令 | `@dreamerbird/studio-bridge`、`studio-bridge` 命令 |
-| `createCameraStudioBridge`、`CameraStudioBridge`、`CameraStudioBridgeConfig` | `createStudioBridge`、`StudioBridge`、`StudioBridgeConfig` |
-| `camera-studio-v1` | `studio-v1` |
-| `CAMERA_STUDIO_BRIDGE_*` | `STUDIO_BRIDGE_*`，CLI 默认读取 `STUDIO_BRIDGE_TOKEN` |
-| `CAMERA_STUDIO_API_URL`、`CAMERA_STUDIO_TOKEN` | `STUDIO_API_URL`、`STUDIO_TOKEN` |
-| `.claude/skills/camera-studio-agent` | [`.claude/skills/studio-agent`](.claude/skills/studio-agent/SKILL.md) |
-| `examples/camera-host-demo`、独立静态 UI 演示 | [`examples/studio-demo`](examples/studio-demo)，运行 `pnpm --filter studio-demo dev` |
-| `VITE_CAMERA_STUDIO_*`、`CAMERA_HOST_DEMO_STATE_FILE` | `VITE_STUDIO_*`、`STUDIO_DEMO_STATE_FILE` |
+| `@dreamerbird/studio-bridge`、`@dreamerbird/camera-studio-bridge` | [`@dreamerbird/workbench-bridge`](docs/guides/studio-agent-http.md)，命令为 `workbench-bridge` |
+| `createStudioBridge`、`StudioBridge`、`StudioBridgeConfig` | `createWorkbenchBridge`、`WorkbenchBridge`、`WorkbenchBridgeConfig` |
+| `examples/studio-demo`、`examples/camera-host-demo` | [`examples/playground`](examples/playground)，运行 `pnpm playground` |
+| Electron 示例的 `window.studioDesktop` | `window.workbenchDesktop` |
 
-更新环境变量后重新构建示例。示例沿用原有的场景文件位置、资产命名空间和 Electron 页面来源，已有存档无需搬迁。自定义 Electron 宿主若复用示例的 IPC，请同时将主进程和 preload 的频道前缀从 `camera-studio:` 改为 `studio:`。
+现有 2.0 的 HTTP 路径 `/v1`、WebSocket 子协议 `studio-v1`、`STUDIO_*` 和 `VITE_STUDIO_*` 环境变量、[studio-agent](.claude/skills/studio-agent/SKILL.md) 以及 Electron 的 `studio:` IPC 频道保持不变。更早的 camera-studio 宿主需要把 `CAMERA_STUDIO_*`、`VITE_CAMERA_STUDIO_*` 分别改为 `STUDIO_*`、`VITE_STUDIO_*`，将 `CAMERA_HOST_DEMO_STATE_FILE` 改为 `STUDIO_DEMO_STATE_FILE`，同步调整子协议和 IPC 频道。
 
 下文仅适用于历史版本 0.7 到 1.0 的迁移。
 

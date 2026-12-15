@@ -67,7 +67,8 @@ test('description states the trigger intent', () => {
   )
   const lower = description.toLowerCase()
   for (const keyword of [
-    'studio',
+    'dreambird',
+    'workbench',
     'http',
     'scene',
     'model',
@@ -191,7 +192,7 @@ test('docs carry no real tokens, eval(, or placeholder debt', () => {
 
 // Task 4 验收:assets.delete 后 history.undo 不恢复资产——SKILL 必须明示,
 // 否则 Agent 会按直觉依赖撤销。文档级断言与行为级 E2E
-// (examples/studio-demo/src/agent-skill.e2e.ts)互相对照。
+// (examples/playground/src/agent-skill.e2e.ts)互相对照。
 test('errors.md states asset operations bypass history.undo', () => {
   const content = readDoc(docPaths.errors)
   const section = content.match(
@@ -231,7 +232,7 @@ test('commands.md marks assets.delete and history.undo as Undoable: none', () =>
   }
 })
 
-test('Studio 2.0 recipes use registered selection, workspace and animation commands', () => {
+test('Workbench 2.0 recipes use registered selection, workspace and animation commands', () => {
   const reference = readDoc(docPaths.commands)
   const guide = readDoc(docPaths.studio2)
   const skill = readDoc(docPaths.skill)

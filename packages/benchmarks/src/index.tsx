@@ -13,7 +13,7 @@ const driver = createRafDriver({name: 'BenchmarkRafDriver'})
 
 setCoreRafDriver(driver)
 
-// theatre.init({studio: true, })
+// theatre.init({workbench: true, })
 
 /**
  * This test will create a project with `numberOfInstances` instances of the same sheet. Each instance

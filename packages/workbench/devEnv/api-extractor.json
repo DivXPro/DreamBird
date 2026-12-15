@@ -1,0 +1,13 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/api-extractor/v7/api-extractor.schema.json",
+  "extends": "../../../devEnv/api-extractor-base.json",
+  "projectFolder": "..",
+  "mainEntryPointFilePath": "<projectFolder>/dist/index.d.ts",
+  "apiReport": {
+    "reportFileName": "workbench.api.md",
+    "enabled": true
+  },
+  "docModel": {
+    "enabled": false
+  }
+}

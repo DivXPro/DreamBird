@@ -116,7 +116,7 @@ fn artifact(m: &PolyMesh, kind: usize, height: f64, other: &[[f64; 3]]) -> Resul
             report["lint"] = json!(scene.lint(Default::default()));
             serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())
         }
-        1 => render::render_blueprint_svg_string(m, "Theatre Studio").map(String::into_bytes),
+        1 => render::render_blueprint_svg_string(m, "DreamBird Workbench").map(String::into_bytes),
         2 => render::render_quad_png_bytes(m, 1024),
         3..=7 => export::export_mesh_bytes(m, ["obj", "stl", "3mf", "step", "glb"][kind - 3]),
         _ => Err("Invalid output format".into()),

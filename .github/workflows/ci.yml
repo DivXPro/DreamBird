@@ -80,7 +80,7 @@ jobs:
           node-version: ${{ matrix.node-version }}
       - uses: ./.github/actions/pnpm-install
 
-      - name: Run Studio end-to-end tests
+      - name: Run Workbench end-to-end tests
         run: pnpm test:e2e:ci
       - name: Run isolated browser tests
         run: pnpm test:browser

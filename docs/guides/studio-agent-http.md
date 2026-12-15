@@ -1,8 +1,8 @@
-# Studio Agent HTTP 桥接(部署与调用指南)
+# Workbench Agent HTTP 桥接(部署与调用指南)
 
-> 面向把 Studio 嵌入自己应用的宿主开发者与外部 Agent 运维方。浏览器里的命
+> 面向把 Workbench 嵌入自己应用的宿主开发者与外部 Agent 运维方。浏览器里的命
 > 令面本身见 [studio-agent-js-api.md](./studio-agent-js-api.md),
-> 嵌入编辑器 UI 见[宿主指南](./studio-embedding.md)。升级已有部署请参考[迁移表](../../MIGRATION.md#studio-bridge-和宿主示例)。
+> 嵌入编辑器 UI 见[宿主指南](./workbench-embedding.md)。升级已有部署请参考[迁移表](../../MIGRATION.md#workbench-bridge-和宿主示例)。
 >
 > 本文回答一个问题:**外部进程如何只经 HTTP 驱动浏览器里的场景**——桥接进程怎么
 > 起、凭据怎么注、文件怎么传、任务怎么轮询、断连是什么语义,附完整 curl 示例
@@ -14,11 +14,11 @@
 外部 Agent
    │  HTTP + Bearer Token(本文的全部内容)
    ▼
-@dreamerbird/studio-bridge   ← Node 进程,默认只听 127.0.0.1:43110
+@dreamerbird/workbench-bridge   ← Node 进程,默认只听 127.0.0.1:43110
    │  内部 WebSocket:命令 / 结果 / 任务进度
    │  内部 HTTP:文件字节
    ▼
-浏览器页面(StudioApi)
+浏览器页面(WorkbenchApi)
 ```
 
 浏览器配置里有**两个地址**,职责不同、缺一不可:
@@ -35,9 +35,9 @@
 ### 2.1 程序化
 
 ```ts
-import {createStudioBridge} from '@dreamerbird/studio-bridge'
+import {createWorkbenchBridge} from '@dreamerbird/workbench-bridge'
 
-const bridge = await createStudioBridge({
+const bridge = await createWorkbenchBridge({
   host: '127.0.0.1', // 缺省 127.0.0.1
   port: 43110, // 缺省 43110;0 = 系统分配,返回值带实际端口
   token: process.env.STUDIO_BRIDGE_TOKEN, // 见 §3;也可用 authenticate 回调
@@ -54,14 +54,14 @@ await bridge.close() // 幂等:场景会话、HTTP、任务投影、临时文件
 ### 2.2 CLI
 
 ```bash
-pnpm --filter @dreamerbird/studio-bridge build:ts   # 先产出 dist
+pnpm --filter @dreamerbird/workbench-bridge build:ts   # 先产出 dist
 STUDIO_BRIDGE_TOKEN='<由部署方提供>' \
-  node packages/studio-bridge/dist/cli.js \
+  node packages/workbench-bridge/dist/cli.js \
   --port 43110 \
   --cors-origin http://localhost:3000
 ```
 
-或安装后的 bin:`studio-bridge --port 43110 ...`。参数:
+或安装后的 bin:`workbench-bridge --port 43110 ...`。参数:
 
 - `--host <host>`(默认 127.0.0.1)、`--port <port>`(0 = 系统分配);
 - `--token-env <name>`:token 的**环境变量名**(默认
@@ -87,7 +87,7 @@ STUDIO_BRIDGE_TOKEN='<由部署方提供>' \
 页面**默认不连桥接**;宿主显式给三个值才启动桥接客户端:
 
 ```tsx
-useStudio({
+useWorkbench({
   project: 'Space',
   agent: {
     bridge: {
@@ -99,7 +99,7 @@ useStudio({
 })
 ```
 
-`examples/studio-demo` 是可直接跑的范例:三个环境变量
+`examples/playground` 是可直接跑的范例:三个环境变量
 `VITE_STUDIO_AGENT_WS` / `VITE_STUDIO_AGENT_HTTP` /
 `VITE_STUDIO_AGENT_TOKEN` 齐全才连接,缺一就保持默认(不连桥接), demo 照常
 可用。注意 `corsOrigins` 是**桥接(服务端)配置**,浏览器配置没有、也不需要这个字
@@ -275,8 +275,8 @@ HTTP 上它会被嗅探。远程部署请把桥接放在反向代理(TLS 终止 
 
 ## 11. 完整 curl 工作流(验收级)
 
-以下序列就是 `examples/studio-demo` 端到端测试
-(`pnpm --filter studio-demo test:e2e`)走的那条主流程,全程纯 HTTP:
+以下序列就是 `examples/playground` 端到端测试
+(`pnpm --filter dreambird-playground test:e2e`)走的那条主流程,全程纯 HTTP:
 
 ```bash
 export STUDIO_API_URL=http://127.0.0.1:43110
@@ -337,7 +337,7 @@ curl -X POST "$STUDIO_API_URL/v1/commands" -H "$AUTH" \
     "requestId": "agent-…-0011", "name": "cameras.bindPath",
     "args": {"objectId": "<camera:…>", "pathId": "<path:…>"}}'
 
-# 8. 项目存档导出(只含 Theatre 项目状态,不含资产与会话状态)
+# 8. 项目存档导出(只含 DreamBird 项目状态,不含资产与会话状态)
 curl -X POST "$STUDIO_API_URL/v1/commands" -H "$AUTH" \
   -H "Content-Type: application/json" -d '{
     "requestId": "agent-…-0012", "name": "project.exportState", "args": {}}'
@@ -391,7 +391,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema
 下的 `commands.md` 由它生成(`scripts/schema-to-markdown.mjs`),供离线阅读,以运行
 时输出为准。工作流配方与错误恢复规则见同目录的 `workflows.md` 与 `errors.md`;
 SKILL 的端到端验收(真实浏览器 + 真实桥接,全程经该 CLI 驱动)是
-`examples/studio-demo/src/agent-skill.e2e.ts`(`pnpm --filter studio-demo
+`examples/playground/src/agent-skill.e2e.ts`(`pnpm --filter dreambird-playground
 test:e2e --grep "agent skill"`)。
 
 ## 13. 编辑动画条、角色路径、Fullbody IK 和漫画视口
@@ -409,7 +409,7 @@ test:e2e --grep "agent skill"`)。
 
 动画条和角色路径绑定修改可用 `expectedRevision` 防止覆盖并发编辑。IK 预览和漫画视口设置是会话状态，Agent 可在写入后直接回读。参数语义和 JS 示例见 [Agent JS API 指南](studio-agent-js-api.md#14-动画条)。
 
-在 Studio 中，选中角色后从动作库选择素材，会在播放头吸附到时间轴网格的位置插入片段。轨道上的「添加片段」对话框允许指定起点和时长。`animations.apply` 用于旧场景的对象级动作，也支持 `rootMotion`。`animations.clear` 会一并清除该配置。
+在 Workbench 中，选中角色后从动作库选择素材，会在播放头吸附到时间轴网格的位置插入片段。轨道上的「添加片段」对话框允许指定起点和时长。`animations.apply` 用于旧场景的对象级动作，也支持 `rootMotion`。`animations.clear` 会一并清除该配置。
 
 静帧与视频导出会预检动作和路径依赖。资源缺失会导致任务失败。可降级的问题会随成功任务的 `result.warnings` 返回，条目与 `animationStrips.inspectRootMotion` 的诊断结构相同，通过 `objectId`、`stripId` 和 `code` 定位。未产生警告时省略该字段。场景地面的未命中提示只反映当前预览已实际探测的落脚点，任意时刻的只读查询不会驱动渲染或重新探测。
 

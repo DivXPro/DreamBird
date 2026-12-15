@@ -8,7 +8,7 @@
   "references": [
     {"path": "../../packages/dataverse"},
     {"path": "../browser-tests"},
-    {"path": "../../examples/studio-demo"},
+    {"path": "../../examples/playground"},
     {"path": "../../packages/benchmarks"},
     {"path": "../../packages/react"},
     {"path": "../../packages/r3f"},
@@ -17,11 +17,11 @@
     {"path": "../../devEnv"},
     {"path": "../../packages/app"},
     {"path": "../../packages/core"},
-    {"path": "../../packages/studio"},
-    {"path": "../../packages/studio/tsconfig.scene.json"},
+    {"path": "../../packages/workbench"},
+    {"path": "../../packages/workbench/tsconfig.scene.json"},
     {"path": "../../packages/sync-server"},
     {"path": "../../packages/saaz"},
     {"path": "../../packages/utils"},
-    {"path": "../../packages/studio-bridge"}
+    {"path": "../../packages/workbench-bridge"}
   ]
 }

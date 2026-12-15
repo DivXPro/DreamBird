@@ -1,4 +1,4 @@
-# Theatre Studio Agent Workflows
+# DreamBird Workbench Agent Workflows
 
 End-to-end recipes over `scripts/scene-api.mjs`. Every example runs from the repository root; if your current directory differs, resolve the skill directory and use the script's absolute path.
 
@@ -138,7 +138,7 @@ Read the group and object summaries again to verify the membership, names, and p
 
 Goal: put a placed model into a library pose with a hand gesture.
 
-Use a humanoid model and choose pose and gesture assets that match its rig. In Studio, the model's **Default pose** button opens the pose picker modal. Default pose and hand gesture controls are available on humanoid models. Check the viewport after choosing a default pose.
+Use a humanoid model and choose pose and gesture assets that match its rig. In Workbench, the model's **Default pose** button opens the pose picker modal. Default pose and hand gesture controls are available on humanoid models. Check the viewport after choosing a default pose.
 
 Prerequisite reads:
 
@@ -379,7 +379,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs call animationStrips.setR
 - Omit `trackId` to reuse the first available track of the same kind or create one in the same undo step. To choose a track explicitly, use an ID from `list` or `createTrack` with kind `bone` or `object`. Verify the returned `trackId`, `stripId`, `startMs` and `endMs`.
 - The end is `startMs + (sourceOutMs - sourceInMs) * repeat`. Repeat is a positive integer and defaults to one on insert. For `updateTiming` pass the model ID, strip ID and all three time fields. Omit `repeat` to preserve it. `moveToTrack` retains timing and requires the same track kind. `removeTrack` deletes every strip on that track.
 - Adjacent ranges may touch. Overlaps within a track or on the same channel across tracks are rejected. All bone strips share one channel. On conflict read the tracks again and adjust the timing or channels. Keep the end inside the sequence.
-- Studio's **Add** menu offers **Add action strip**, **Add transform strip** and **Add path clip**. Selecting an action from the library places it at the snapped playhead. The bone track's **Add action strip** button opens a searchable picker with animation pack filters and a timing form. Selecting a strip displays its properties in the sidebar. **Clear property animation** on a property group removes its child tracks and retains the evaluated values at the playhead. Use the API commands above for automation.
+- Workbench's **Add** menu offers **Add action strip**, **Add transform strip** and **Add path clip**. Selecting an action from the library places it at the snapped playhead. The bone track's **Add action strip** button opens a searchable picker with animation pack filters and a timing form. Selecting a strip displays its properties in the sidebar. **Clear property animation** on a property group removes its child tracks and retains the evaluated values at the playhead. Use the API commands above for automation.
 
 ## 7a. Action keyframes
 

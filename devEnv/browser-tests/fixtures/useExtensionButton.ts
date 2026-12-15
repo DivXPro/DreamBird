@@ -12,7 +12,7 @@ export function useExtensionButton(
   const id = useMemo(() => 'useExtensionButton#' + idCounter++, [])
   useEffect(() => {
     // the studio attaches asynchronously after init() — wait for it
-    void theatre.getStudio().then((studio) => {
+    void theatre.getWorkbench().then((studio) => {
       studio.extend({
         id: id,
         toolbars: {
@@ -42,7 +42,7 @@ export function extensionButton(
 ) {
   const id = 'useExtensionButton#' + idCounter++
   // the studio attaches asynchronously after init() — wait for it
-  void theatre.getStudio().then((studio) => {
+  void theatre.getWorkbench().then((studio) => {
     studio.extend({
       id: id,
       toolbars: {

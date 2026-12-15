@@ -1,7 +1,7 @@
 # The docker-compose file is only used to *test* the repo on a local linux vm. You don't have
 # to use docker or know docker to develop the repo.
 version: '3.8'
-name: theatre-monorepo
+name: dreambird-monorepo
 services:
   node:
     image: mcr.microsoft.com/playwright:v1.40.0-jammy
@@ -25,7 +25,7 @@ services:
       - /app/compat-tests/node_modules
       - /app/devEnv/browser-tests/node_modules
       - /app/examples/basic-dom/node_modules
-      - /app/examples/studio-demo/node_modules
+      - /app/examples/playground/node_modules
       - /app/examples/dom-cra/node_modules
       - /app/examples/r3f-cra/node_modules
       - /app/packages/benchmarks/node_modules
@@ -36,7 +36,7 @@ services:
       - /app/packages/react/node_modules
       - /app/packages/theatric/node_modules
       - /app/packages/core/node_modules
-      - /app/packages/studio/node_modules
+      - /app/packages/workbench/node_modules
       - /app/packages/sync-server/node_modules
       - /app/packages/sync-server/prisma/client-generated/node_modules
       - /app/packages/app/node_modules

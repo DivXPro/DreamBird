@@ -1,5 +1,5 @@
 import type {IScrub} from '@dreamerbird/core'
-import {getStudioSync} from '@dreamerbird/core'
+import {getWorkbenchSync} from '@dreamerbird/core'
 import React, {useLayoutEffect, useMemo, useState} from 'react'
 import type {ISheet, ISheetObject, IProject} from '@dreamerbird/core'
 import type {UseDragOpts} from './useDrag'
@@ -37,13 +37,13 @@ const Box: React.FC<{
     let firstOnDragCalled = false
     return {
       onDragStart() {
-        scrub = getStudioSync(true)!.scrub()
+        scrub = getWorkbenchSync(true)!.scrub()
         initial = obj.value
         firstOnDragCalled = false
       },
       onDrag(x, y) {
         if (!firstOnDragCalled) {
-          getStudioSync(true)!.setSelection([obj])
+          getWorkbenchSync(true)!.setSelection([obj])
           firstOnDragCalled = true
         }
         scrub!.capture(({set}) => {
@@ -66,7 +66,7 @@ const Box: React.FC<{
   return (
     <div
       onClick={() => {
-        getStudioSync(true)!.setSelection([obj])
+        getWorkbenchSync(true)!.setSelection([obj])
       }}
       ref={setDivRef}
       style={{
@@ -93,7 +93,7 @@ export const Scene: React.FC<{project: IProject}> = ({project}) => {
   const [selection, _setSelection] = useState<Array<ISheetObject>>([])
 
   useLayoutEffect(() => {
-    return getStudioSync(true)!.onSelectionChange((newSelection) => {
+    return getWorkbenchSync(true)!.onSelectionChange((newSelection) => {
       _setSelection(
         newSelection.filter(
           (s): s is ISheetObject => s.type === 'Theatre_SheetObject_PublicAPI',

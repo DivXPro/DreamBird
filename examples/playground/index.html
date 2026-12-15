@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <link rel="icon" href="./playground.svg" type="image/svg+xml" />
+    <title>DreamBird Playground</title>
+    <style>
+      /* 页面底色是宿主的视觉决定(库不替宿主页面着色) */
+      html,
+      body {
+        min-height: 100vh;
+        margin: 0;
+        padding: 0;
+        background: var(--studio-host-background, #171717);
+      }
+      .pg-brand {
+        display: grid;
+        min-height: 100dvh;
+        place-content: center;
+        justify-items: center;
+        gap: 20px;
+        box-sizing: border-box;
+        color: #edf3f1;
+        font:
+          600 21px/1.2 system-ui,
+          sans-serif;
+        letter-spacing: -0.5px;
+        background: radial-gradient(ellipse at 50% 44%, #22302e, #141618 60%);
+      }
+      .pg-brand span {
+        color: #a8dcc8;
+        font-weight: 400;
+      }
+      .pg-brand[aria-busy]::after {
+        content: '';
+        width: 48px;
+        height: 2px;
+        background: #a8dcc8;
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .pg-brand[aria-busy]::after {
+          animation: loading 1.2s ease-in-out infinite alternate;
+        }
+        @keyframes loading {
+          from {
+            transform: scaleX(0.3);
+            opacity: 0.3;
+          }
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div class="pg-brand" role="status" aria-busy="true">
+        <img src="./playground.svg" alt="" width="64" height="64" />
+        <div>DreamBird <span>Playground</span></div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
