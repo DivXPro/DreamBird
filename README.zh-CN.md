@@ -269,7 +269,7 @@ pnpm playground
 请使用版本一致的 `@dreamerbird/core` 和 `@dreamerbird/workbench`，参见[安装指南](docs/guides/workbench-embedding.md#1-安装)。宿主需要 React 和 React DOM 19、React Three Fiber 9、Three.js 0.185 或更高版本。
 
 ```bash
-pnpm add @dreamerbird/core@2.1.0 @dreamerbird/workbench@2.1.0 \
+pnpm add @dreamerbird/core@2.1.1 @dreamerbird/workbench@2.1.1 \
   react@19 react-dom@19 'three@>=0.185' @react-three/fiber@9
 ```
 

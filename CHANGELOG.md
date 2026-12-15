@@ -1,5 +1,12 @@
 # DreamBird changelog
 
+## 2.1.1
+
+- Right-click a native solid and choose **Export model** to download GLB or OBJ. Geometry reports remain available in the inspector.
+- Modeling tools now share the centered top toolbar. F3 opens command search, and Tab switches to mesh editing with move, rotate, and scale actions for the current selection.
+- The scene tree supports multiple selection, grouping, reordering, visibility controls, and object type icons.
+- Shift-dragging keeps the manipulator aligned with the object.
+
 ## 2.1.0
 
 - [Scene Pipe](docs/guides/scene-pipe.md) brings modeling, materials, poses, skeletal animation, root motion, character paths, camera keyframes, interpolation, and export into a single script.
