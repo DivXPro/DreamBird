@@ -11,20 +11,39 @@ name: Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing stable version tag to retry (vX.Y.Z)
+        type: string
+        required: true
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 
 env:
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
 jobs:
   release:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
+      - name: Validate stable version
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]
       - uses: actions/checkout@v4
+        with:
+          # Manual retries build the original tag, never the dispatch branch.
+          ref: ${{ github.event_name == 'push' && github.sha || format('refs/tags/{0}', inputs.tag) }}
 
       - name: Use Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20.9
+          node-version: 24
           registry-url: 'https://registry.npmjs.org'
 
       - name: Set up pnpm
@@ -68,4 +87,4 @@ jobs:
         id: publish
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: node scripts/stable-release.mjs
+        run: node scripts/stable-release.mjs --tag "$RELEASE_TAG"

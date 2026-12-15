@@ -7,11 +7,11 @@ global.__THEATREJS__FORCE_CONNECT_CORE_AND_STUDIO = true
 // exercised in tests. Lock release happens when the callback resolves (the
 // `finally` below), matching the real LockManager semantics.
 //
-// Node ≥21 有全局 navigator,Node ≤20(CI 用的 20.9)没有——这套 setup 也跑在
-// node 环境的测试(bridge/studio)里,没有就先造一个空壳再装 polyfill。
+// Node 20 lacks a navigator. Base UI reads userAgent at import time when
+// a navigator exists, including when the lock shim creates it here.
 const navHolder = globalThis as {navigator?: unknown}
 if (!navHolder.navigator) {
-  navHolder.navigator = {}
+  navHolder.navigator = {userAgent: ''}
 }
 if (!(navHolder.navigator as {locks?: unknown}).locks) {
   const held = new Map<string, {mode: string}>()
