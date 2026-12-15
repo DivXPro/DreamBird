@@ -202,21 +202,6 @@ const SceneName = styled.div`
   display: none;
 `
 
-const Header = styled.div`
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  min-height: 35px;
-  margin: 0 -5px 5px;
-  padding: 0 10px;
-  color: var(--theatre-text-primary);
-  font-weight: 600;
-  background: var(--theatre-panel-bg-95);
-  border-bottom: 1px solid var(--theatre-panel-border);
-`
-
 const OutlinePanel: React.FC<{
   sequenceDockTop?: number
   collapsed?: boolean
@@ -275,7 +260,6 @@ const OutlinePanel: React.FC<{
         id={outlineContentId}
         hidden={collapsed}
       >
-        <Header>{t('workspace.objects')}</Header>
         <PersistenceStatusBanner />
         <OutlineTree label={t('workspace.objects')} />
       </Content>

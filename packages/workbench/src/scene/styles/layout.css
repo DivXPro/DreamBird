@@ -33,8 +33,8 @@
     100% - 2 * var(--theatre-studio-panel-inset)
   );
   --theatre-studio-inspector-width: clamp(306px, 24vw, 344px);
-  --theatre-studio-tool-size: 24px;
-  --cs-tool-icon: 16px;
+  --theatre-studio-tool-size: 38px;
+  --cs-tool-icon: 18px;
   --cs-tool-row-gap: 6px;
   --cs-tool-gap: 4px;
   --cs-tool-height: calc(
