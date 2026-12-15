@@ -1,6 +1,6 @@
 {
   "name": "@dreamerbird/saaz",
-  "version": "1.9.14",
+  "version": "2.0.0",
   "license": "Apache-2.0",
   "author": {
     "name": "Aria Minaei",
@@ -9,7 +9,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/DivXPro/theatre",
+    "url": "https://github.com/DivXPro/DreamBird",
     "directory": "packages/saaz"
   },
   "main": "dist/index.js",

@@ -1,6 +1,6 @@
 # Studio 2.0 第一阶段验收
 
-以 [v1.9.14](https://github.com/DivXPro/theatre/tree/be27df6dbc1b18f1060d5b91e68ab8d16c1d4c5b) 的 Camera Studio 为交互和视觉基准。目标是让同一份视口、面板、时间轴和场景会话在 Studio 内运行。开发分支沿用原版本号，禁止将本次验证包作为 1.9.14 发布。
+以 [v1.9.14](https://github.com/DivXPro/DreamBird/tree/be27df6dbc1b18f1060d5b91e68ab8d16c1d4c5b) 的 Camera Studio 为交互和视觉基准。目标是让同一份视口、面板、时间轴和场景会话在 Studio 内运行。开发分支沿用原版本号，禁止将本次验证包作为 1.9.14 发布。
 
 ## 界面基线
 

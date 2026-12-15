@@ -10,9 +10,10 @@
 
 ## 1. 安装
 
-### 2.0 开发分支
+### DreamBird 2.0
 
-本指南对应工作区源码。2.0 尚未发布。外部项目请使用同一提交打包的 Core、Workbench 和依赖，1.x 项目请查阅对应版本的指南。
+Core 和 Workbench 需要使用相同版本。在 npm 上提供对应版本前，请从同一提交构建各个包。1.x 项目请先查看[迁移指南](../../MIGRATION.md)。
+
 三维工作区直接从 `@dreamerbird/workbench` 导入。React 使用 `useWorkbench` 和 `WorkbenchViewport`，桌面使用 `mountWorkbench`，自行管理生命周期的宿主使用 `createWorkbench`。导入模块不会自动启动编辑器。纯动画项目可以调用 `@dreamerbird/workbench/animation` 的 `startWorkbench(options)`，跳过三维资源加载。两种用法共用同一个编辑器，Core 的持久化和同步选项在首次启动时确定。
 
 同一页只挂载一个工作区。手动管理会话时，先 `await disposeWorkbench(session)` 等待最后一次保存，之后可以按原配置重新挂载。切换项目或更换初始快照前，在所有视图卸载后执行 `await resetWorkbench()`。这会清除该项目的选中项和相关撤销记录。若保存失败，先重试保存再切换。宿主用 `applySceneState` 替换快照后，旧快照上的编辑也将退出撤销记录。
@@ -27,7 +28,8 @@ Workbench 已包含三维场景和 R3F 适配层的依赖。宿主还需提供�
 | `@react-three/fiber` | `^9.0.0`  |
 
 ```bash
-pnpm add react@19 react-dom@19 'three@>=0.185' @react-three/fiber@9
+pnpm add @dreamerbird/core@2.0.0 @dreamerbird/workbench@2.0.0 \
+  react@19 react-dom@19 'three@>=0.185' @react-three/fiber@9
 ```
 
 其余运行时库随发行包安装。通过 `assets.baseUrl` 配置内置素材地址，Draco 文件仍由宿主提供。

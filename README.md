@@ -20,7 +20,7 @@
 
 ## 运行 Playground
 
-当前为 `2.0` 开发分支。使用 Node.js 22 或 24 和仓库指定的 pnpm 10.34.7。首次启动请在仓库根目录运行以下命令。
+从源码运行 DreamBird 2.0 需要 Node.js 22 或 24 和仓库指定的 pnpm 10.34.7。首次启动请在仓库根目录运行以下命令。
 
 ```sh
 corepack enable
@@ -41,7 +41,7 @@ pnpm playground
 
 ## 在 React 中使用
 
-在同一工作区使用同一提交构建的 `@dreamerbird/core` 和 `@dreamerbird/workbench`。宿主需要 React 和 React DOM 19、React Three Fiber 9、Three.js 0.185 或更高版本。下例为全屏编辑器启用原生建模。
+请使用版本一致的 `@dreamerbird/core` 和 `@dreamerbird/workbench`，参见[安装指南](docs/guides/workbench-embedding.md#1-安装)。宿主需要 React 和 React DOM 19、React Three Fiber 9、Three.js 0.185 或更高版本。下例为全屏编辑器启用原生建模。
 
 ```tsx
 import {useWorkbench, WorkbenchViewport} from '@dreamerbird/workbench'

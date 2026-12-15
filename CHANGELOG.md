@@ -1,4 +1,11 @@
-# Theatre.js changelog
+# DreamBird 更新日志
+
+## 2.0.0
+
+- Theatre 更名为 DreamBird，Studio 与 Camera Studio 合并为 Workbench。包名改为 `@dreamerbird/workbench` 和 `@dreamerbird/workbench-bridge`。公开 API 有不兼容变更，升级步骤见[迁移指南](MIGRATION.md)。旧 `.theatre.json` 工程仍可导入。
+- 新增原生建模工具，支持在工作平面绘制、编辑拓扑、推拉、倒角、布尔运算和修改器。视口与 Agent 共用建模命令，几何运算由 Rust 编译的 WebAssembly 内核执行。
+- 统一路径动画与角色根运动控制。支持在时间轴调整片段曲线，在属性面板直接插帧，并在导出时采样动画。
+- 更新视口选择、上下文工具栏与显示菜单。Playground 使用可编辑的 Courier 01 双翼飞机场景，支持本地保存、恢复和下载工程。
 
 ## 1.9.14
 
