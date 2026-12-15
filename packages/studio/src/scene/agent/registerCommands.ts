@@ -14,6 +14,7 @@ import type {AgentRuntime} from './runtime'
 import {registerSceneCommands} from './commands/scene'
 import {registerSeatContactCommands} from './commands/seatContact'
 import {registerOutlineCommands} from './commands/outline'
+import {registerWorkspaceCommands} from './commands/workspace'
 import {registerSelectionCommands} from './commands/selection'
 // Task 5 + Task 14:静态属性更新(objects.update)与统一删除(objects.delete)
 import {registerObjectCommands} from './commands/objects'
@@ -63,6 +64,7 @@ export function registerAllAgentCommands(
   registerSceneCommands(registry, runtime)
   registerSeatContactCommands(registry, runtime)
   registerSelectionCommands(registry, runtime)
+  registerWorkspaceCommands(registry, runtime)
   // Task 5 + Task 14
   registerObjectCommands(registry, runtime)
   registerOutlineCommands(registry, runtime)

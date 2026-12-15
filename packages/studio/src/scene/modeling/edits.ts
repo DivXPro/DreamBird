@@ -1,3 +1,10 @@
+import {
+  primitiveKinds,
+  defaultSegments,
+  primitiveSolid,
+  segmentRange,
+  type PrimitiveKind,
+} from './primitiveModel'
 import type {OperationValue} from './recipes'
 import type {Constraint} from './topology'
 import {hashString} from '../assetLibrary/hash'
@@ -60,6 +67,14 @@ export const supportedModifiers = [
 ] as const
 
 export type ModelingBase =
+  | {
+      kind: 'primitive'
+      primitive: PrimitiveKind
+      size: number
+      height: number
+      segments?: number
+      text?: string
+    }
   | {
       id: 'box'
       kind: 'box'
@@ -202,6 +217,38 @@ function fromProfile(points: Point[], height: number) {
 
 export function createSolid(input: unknown): Solid {
   const base = copyInput(input) as ModelingBase
+  if (base.kind === 'primitive') {
+    const kind = base.primitive
+    check(primitiveKinds.includes(kind), 'primitive')
+    fields(
+      base,
+      ['kind', 'primitive', 'size', 'height'],
+      kind === 'text3d' ? ['text'] : ['segments'],
+    )
+    const segments = base.segments ?? defaultSegments(kind)
+    const {minSegments, maxSegments} = segmentRange(kind)
+    check(
+      Number.isInteger(segments) &&
+        segments >= minSegments &&
+        segments <= maxSegments,
+      'segments',
+    )
+    if (base.text !== undefined)
+      check(typeof base.text === 'string' && base.text.length > 0, 'text')
+    try {
+      return primitiveSolid(
+        kind,
+        {width: base.size, depth: base.size, height: base.height},
+        segments,
+        base.text,
+      )
+    } catch {
+      throw new ModelingEditError({
+        field: 'base',
+        reason: 'invalid primitive parameters',
+      })
+    }
+  }
   if (base.kind === 'box') {
     fields(base, ['id', 'kind', 'anchor', 'size'])
     check(base.id === 'box', 'id')

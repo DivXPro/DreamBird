@@ -233,6 +233,8 @@ function setup(options: SetupOptions = {}) {
 }
 
 const COMMAND_NAMES = [
+  'keyframes.inspect',
+  'keyframes.setCurve',
   'keyframes.list',
   'keyframes.set',
   'keyframes.move',
@@ -240,7 +242,7 @@ const COMMAND_NAMES = [
 ] as const
 
 describe('keyframes 命令注册', () => {
-  test('四个命令全部注册', () => {
+  test('关键帧命令全部注册', () => {
     const {registry} = setup()
     for (const name of COMMAND_NAMES) {
       expect(registry.has(name)).toBe(true)
@@ -729,4 +731,35 @@ describe('会话生命周期', () => {
       ),
     ).rejects.toMatchObject({code: 'API_DISPOSED'})
   })
+})
+
+test('曲线读回相邻关键帧，非法控制点和不存在的区间不产生事务', async () => {
+  const {mountFoo, registry, fakeStudio} = setup({tracks: true})
+  mountFoo()
+  const target = {objectId: 'model:Foo', propPath: ['position', 'x']}
+  await expect(
+    registry.execute('keyframes.inspect', target, ctx()),
+  ).resolves.toMatchObject({
+    sequenced: true,
+    currentKey: 0,
+    keys: [
+      {position: 0, curve: [0.5, 0.5, 0.5, 0.5]},
+      {position: 2, curve: null},
+    ],
+  })
+  const change = {...target, from: 0, to: 2, curve: 'hold'}
+  for (const patch of [
+    {curve: [0, 0, 1.01, 1]},
+    {curve: [0, Infinity, 1, 1]},
+    {to: 0},
+    {extra: true},
+  ]) {
+    await expect(
+      registry.execute('keyframes.setCurve', {...change, ...patch}, ctx()),
+    ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+  }
+  await expect(
+    registry.execute('keyframes.setCurve', {...change, to: 1}, ctx()),
+  ).rejects.toMatchObject({code: 'INVALID_STATE'})
+  expect(fakeStudio.transaction).not.toHaveBeenCalled()
 })

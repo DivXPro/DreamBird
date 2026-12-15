@@ -291,6 +291,45 @@ const FACADE_COMMANDS: ReadonlyArray<{
 }> = [
   {path: 'scene.getSnapshot', command: 'scene.getSnapshot'},
   {
+    path: 'keyframes.setCurve',
+    command: 'keyframes.setCurve',
+    args: {
+      objectId: 'model:M',
+      propPath: ['position', 'x'],
+      from: 0,
+      to: 1,
+      curve: 'hold',
+    },
+  },
+  {
+    path: 'keyframes.inspect',
+    command: 'keyframes.inspect',
+    args: {objectId: 'model:M', propPath: ['position', 'x']},
+  },
+  {
+    path: 'animationStrips.unpackTransform',
+    command: 'animationStrips.unpackTransform',
+    args: {objectId: 'model:M', stripId: 'strip'},
+  },
+  {
+    path: 'animationStrips.packTransform',
+    command: 'animationStrips.packTransform',
+    args: {objectId: 'model:M'},
+  },
+  {path: 'view.setWorkspace', command: 'view.setWorkspace', args: {snap: true}},
+  {path: 'view.getWorkspace', command: 'view.getWorkspace'},
+  {
+    path: 'selection.box',
+    command: 'selection.box',
+    args: {x: 0, y: 0, width: 1, height: 1},
+  },
+  {path: 'selection.pick', command: 'selection.pick', args: {x: 0.5, y: 0.5}},
+  {
+    path: 'selection.selectObjects',
+    command: 'selection.selectObjects',
+    args: {objectIds: ['model:M']},
+  },
+  {
     path: 'geometry.measureSeatContact',
     command: 'geometry.measureSeatContact',
     args: {characterId: 'model:Person', seatId: 'model:Chair'},

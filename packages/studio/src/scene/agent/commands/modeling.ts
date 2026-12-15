@@ -1,3 +1,4 @@
+import {primitiveKinds} from '../../modeling/primitiveModel'
 import {recipes, operationFromFields} from '../../modeling/recipes'
 import {
   maxEffects,
@@ -58,6 +59,7 @@ export type ModelingCapabilities = {
   version: number
   backend: string
   readOnlyReason?: string
+  primitives: readonly string[]
   operations: readonly string[]
   modifiers: readonly string[]
   presets: ReturnType<typeof operationFromFields>[]
@@ -98,7 +100,12 @@ export type ModelingInspection = ModelingReceipt &
       [key: string]: unknown
     }[]
   }
-type Create = {name?: string; position?: Vec3; expectedRevision?: number}
+type Create = {
+  name?: string
+  position?: Vec3
+  normal?: Vec3
+  expectedRevision?: number
+}
 type Inspect = {
   sectionHeight?: number
   compareTo?: SceneObjectId
@@ -132,6 +139,23 @@ function object(
 }
 const baseSchema: JsonSchema = {
   oneOf: [
+    object(
+      {
+        kind: {enum: ['primitive']},
+        primitive: {enum: primitiveKinds},
+        size: {type: 'number', description: '直径或文字厚度，米'},
+        height: number,
+        segments: {
+          type: 'integer',
+          minimum: 0,
+          maximum: 128,
+          description:
+            'icosphere 为 0–4，thread 为 1–128，其余为 3–128，text3d 不支持',
+        },
+        text: {...text, description: '仅 text3d'},
+      },
+      ['kind', 'primitive', 'size', 'height'],
+    ),
     object({
       kind: {enum: ['box']},
       id: {enum: ['box']},
@@ -156,6 +180,10 @@ const xyz = {x: number, y: number, z: number}
 const createProps = {
   name: {...text, maxLength: 120},
   position: object(xyz),
+  normal: {
+    ...object(xyz),
+    description: '工作平面法线，局部 +Y 沿此方向，需要同时指定 position',
+  },
   base: baseSchema,
   expectedRevision: revision,
 }
@@ -407,12 +435,21 @@ export function registerModelingCommands(
         version: number,
         backend: text,
         readOnlyReason: text,
+        primitives: strings,
         operations: strings,
         modifiers: strings,
         presets: {type: 'array', items: {type: 'object'}},
         limits: {type: 'object'},
       },
-      ['version', 'backend', 'operations', 'modifiers', 'presets', 'limits'],
+      [
+        'version',
+        'backend',
+        'primitives',
+        'operations',
+        'modifiers',
+        'presets',
+        'limits',
+      ],
     ),
     errorCodes: ['API_DISPOSED', 'INVALID_ARGUMENT'],
     validate(value) {
@@ -427,6 +464,7 @@ export function registerModelingCommands(
       return {
         ...available,
         version: modelingProtocol,
+        primitives: [...primitiveKinds],
         operations: [...operations],
         modifiers: [...supportedModifiers],
         presets: recipes.map((r, i) => operationFromFields(i, r.fields)),
@@ -445,7 +483,24 @@ export function registerModelingCommands(
     errorCodes: errors,
     validate(value) {
       const args = requireKnownFields(value, createProps)
+      const normal =
+        args.normal === undefined
+          ? undefined
+          : requireVec3(requireKnownFields(args.normal, xyz), 'normal')
+      if (normal) {
+        const length = normal.x ** 2 + normal.y ** 2 + normal.z ** 2
+        if (
+          args.position === undefined ||
+          !Number.isFinite(length) ||
+          length < 1e-12
+        )
+          throw new AgentApiError(
+            'INVALID_ARGUMENT',
+            '工作平面需要位置和非零法线',
+          )
+      }
       return {
+        normal,
         name: optionalPlacementName(args),
         position:
           args.position === undefined

@@ -1,3 +1,6 @@
+import {Vector3, Euler} from 'three'
+import {workplane, type PlacementOrigin} from './ground'
+import {primitiveAdjustment} from './primitiveModel'
 import {privateAPI} from '@dreamerbird/core'
 import {hashString} from '../assetLibrary/hash'
 import {AgentApiError} from '../agent/errors'
@@ -15,7 +18,7 @@ type Placement = (
   seed: Seed,
   guard: () => boolean,
   includeDemoModel: boolean,
-  position?: Offset,
+  position?: PlacementOrigin,
   options?: {name?: string},
 ) => {key: string; persisted: Promise<void>}
 type Request = {solid: Solid; guard: () => void}
@@ -184,7 +187,8 @@ export function modelingService(latest: () => ModelingServiceOptions) {
       guard,
       name,
       position,
-    }: Request & {name?: string; position?: Offset}) {
+      normal,
+    }: Request & {name?: string; position?: Offset; normal?: Offset}) {
       const check = writeGuard(guard)
       check()
       const {runtime, place, includeDemoModel} = latest()
@@ -196,6 +200,28 @@ export function modelingService(latest: () => ModelingServiceOptions) {
         // React may mount in another tick. Recheck the same revision inside
         // the placement effect, and relay any conflict back to this request.
         let rejected: unknown
+        let origin: PlacementOrigin | undefined = position
+        if (
+          position &&
+          (normal || solid.shape.effects?.[0]?.kind === 'operation')
+        ) {
+          const frame = workplane(
+            new Vector3().copy(position),
+            normal ? new Vector3().copy(normal) : new Vector3(0, 1, 0),
+          )
+          const pivot =
+            solid.shape.effects?.[0]?.kind === 'operation'
+              ? primitiveAdjustment(mesh)
+              : new Vector3()
+          const {x, y, z} = pivot.applyMatrix4(frame)
+          const rotation = new Euler().setFromRotationMatrix(frame, 'XYZ')
+          origin = {
+            x,
+            y,
+            z,
+            rotation: {x: rotation.x, y: rotation.y, z: rotation.z},
+          }
+        }
         const ticket = place(
           {...solid, mesh},
           () => {
@@ -208,7 +234,7 @@ export function modelingService(latest: () => ModelingServiceOptions) {
             }
           },
           includeDemoModel,
-          position,
+          origin,
           {name},
         )
         try {

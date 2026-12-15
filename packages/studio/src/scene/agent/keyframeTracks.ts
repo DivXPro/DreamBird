@@ -24,7 +24,7 @@ import type {
   SequenceTrackId,
   SheetObjectAddress,
 } from '@dreamerbird/core'
-import {getStudio} from '../../runtime'
+import {getStudio, findPropertyKeyframeAtPosition} from '../../runtime'
 import getDeep from '../getDeep'
 import {AgentApiError} from './errors'
 import {getSimplePropPointer} from './propAccess'
@@ -185,5 +185,93 @@ export function deleteKeyframe(
   sheet.sequence.position = args.position
   studio.transaction(({unset}) => {
     unset(pointer)
+  })
+}
+
+export type SegmentCurve = 'hold' | [number, number, number, number]
+
+export function inspectKeyframes(
+  sheet: ISheet,
+  obj: ISheetObject<any>,
+  propPath: string[],
+) {
+  const pointer = leafPointer(obj, propPath)
+  const sequence = sheet.sequence
+  const keys = sequence.getKeyframes(pointer as Pointer<{}>)
+  const at = sequence.position
+  const current = findPropertyKeyframeAtPosition(
+    keys,
+    at,
+    sequence.closestGridPosition(at),
+  )
+  return {
+    at,
+    sequenced: !!getTrackIdForPath(pointer, propPath),
+    currentKey: current?.position ?? null,
+    keys: keys.map((left, i) => {
+      const right = keys[i + 1]
+      const curve: SegmentCurve | null =
+        !right || !left.connectedRight
+          ? null
+          : left.type === 'hold'
+            ? 'hold'
+            : [
+                left.handles[2],
+                left.handles[3],
+                right.handles[0],
+                right.handles[1],
+              ]
+      return {position: left.position, value: left.value, curve}
+    }),
+  }
+}
+
+export function setSegmentCurve(
+  sheet: ISheet,
+  obj: ISheetObject<any>,
+  propPath: string[],
+  from: number,
+  to: number,
+  curve: SegmentCurve,
+) {
+  const pointer = leafPointer(obj, propPath)
+  const trackId = getTrackIdForPath(pointer, propPath) as
+    | SequenceTrackId
+    | undefined
+  const keys = sheet.sequence.getKeyframes(pointer as Pointer<{}>)
+  const index = keys.findIndex((k) => k.position === from)
+  const left = keys[index],
+    right = keys[index + 1]
+  if (
+    !trackId ||
+    !left ||
+    !right ||
+    right.position !== to ||
+    !left.connectedRight
+  )
+    throw new AgentApiError(
+      'INVALID_STATE',
+      '请选择同一轨道上已连接的相邻关键帧',
+    )
+  const address = {...obj.address, trackId}
+  requireStudio().transaction(({stateEditors}) => {
+    const editor = stateEditors.coreByProject.historic.sheetsById.sequence
+    if (curve !== 'hold') {
+      editor.setHandlesForKeyframe({
+        ...address,
+        keyframeId: left.id,
+        start: [curve[0], curve[1]],
+      })
+      editor.setHandlesForKeyframe({
+        ...address,
+        keyframeId: right.id,
+        end: [curve[2], curve[3]],
+      })
+    }
+    editor.setKeyframeType({
+      ...address,
+      keyframeId: left.id,
+      keyframeType: curve === 'hold' ? 'hold' : 'bezier',
+    })
   })
 }

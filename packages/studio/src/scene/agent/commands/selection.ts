@@ -1,16 +1,17 @@
 /**
- * 选择命令(2026-10-17,Task 4):selection.get / selectObject / clear。
+ * 选择命令(2026-10-17,Task 4):selection.get / selectObject / selectObjects / clear。
  * 选择是会话状态:全部 mutation/session、undoable:none(spec 9 选择行:
  * 清空时同时清理相关会话选择 —— clearPathPointSelection handler)。
  * 选择解析只认 objectRuntime 里登记的四种业务对象 SheetObject。
  */
 import type {ISheetObject} from '@dreamerbird/core'
+import {mergeObjectSelection, type BoxSelectMode} from '../../boxSelect'
 import {AgentApiError} from '../errors'
 import {resolveSceneSheetObject} from '../objectResolver'
 import type {AgentCommandRegistry} from '../registry'
 import type {AgentRuntime} from '../runtime'
 import {resolveSceneObjectId} from '../runtime/objectRuntime'
-import {requireObject, requireString} from '../validation'
+import {requireKnownFields, requireObject, requireString} from '../validation'
 import type {JsonSchema, SceneObjectId} from '../types'
 
 declare module '../runtime' {
@@ -23,6 +24,10 @@ declare module '../runtime' {
 /** 选择门面(Task 15 由同名命令转发实现) */
 export type SelectionApi = {
   get(): Promise<{objectIds: SceneObjectId[]}>
+  selectObjects(args: {
+    objectIds: SceneObjectId[]
+    mode?: BoxSelectMode
+  }): Promise<{objectIds: SceneObjectId[]}>
   selectObject(args: {objectId: SceneObjectId}): Promise<void>
   clear(): Promise<void>
 }
@@ -81,6 +86,78 @@ export function registerSelectionCommands(
         if (id) objectIds.push(id)
       }
       return {objectIds}
+    },
+  })
+
+  const ids = {
+    type: 'array',
+    items: {type: 'string', minLength: 1},
+    uniqueItems: true,
+  }
+  const input = {
+    objectIds: ids,
+    mode: {type: 'string', enum: ['replace', 'add', 'subtract']},
+  }
+  registry.register({
+    name: 'selection.selectObjects',
+    kind: 'mutation',
+    stateDomain: 'session',
+    undoable: 'none',
+    inputSchema: {
+      type: 'object',
+      properties: input,
+      required: ['objectIds'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {objectIds: ids},
+      required: ['objectIds'],
+    },
+    errorCodes: [
+      'API_DISPOSED',
+      'INVALID_ARGUMENT',
+      'INVALID_ID_KIND',
+      'OBJECT_NOT_FOUND',
+      'INVALID_STATE',
+      'SCENE_UNAVAILABLE',
+    ],
+    validate(value) {
+      const {objectIds, mode = 'replace'} = requireKnownFields(value, input)
+      if (
+        !Array.isArray(objectIds) ||
+        new Set(objectIds).size !== objectIds.length ||
+        !Array.from(objectIds).every(
+          (id) => typeof id === 'string' && id.length,
+        )
+      )
+        throw new AgentApiError(
+          'INVALID_ARGUMENT',
+          'objectIds 必须是无重复的对象 ID 数组',
+        )
+      if (mode !== 'replace' && mode !== 'add' && mode !== 'subtract')
+        throw new AgentApiError('INVALID_ARGUMENT', '选择模式无效')
+      return {objectIds: objectIds as string[], mode}
+    },
+    async execute({objectIds, mode}) {
+      runtime.assertActive()
+      const studio = requireStudio(runtime)
+      const targets = objectIds.map((id) => {
+        const object = resolveSceneSheetObject(runtime.sheet, id)
+        if (!object)
+          throw new AgentApiError('INVALID_STATE', '对象尚未挂载: ' + id)
+        return object
+      })
+      const next = mergeObjectSelection(
+        studio.selection,
+        targets,
+        mode as BoxSelectMode,
+      )
+      studio.setSelection(next)
+      if (!next.length) runtime.handlers.clearPathPointSelection?.()
+      return {
+        objectIds: next.flatMap((item) => resolveSceneObjectId(item) ?? []),
+      }
     },
   })
 

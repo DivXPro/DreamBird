@@ -4,7 +4,7 @@
 > 编辑器 UI(见 [studio-embedding.md](./studio-embedding.md)),还暴露
 > 一个稳定的浏览器 JS 命令面，包括 `scene / selection / objects / models /
 > primitives / modeling / materials / assets / poses / animations / animationStrips /
-> characterPaths / cameras / anchors / paths / sequence / keyframes / history /
+> actions / characterPaths / characterPathClips / collections / geometry / cameras / anchors / paths / sequence / keyframes / history /
 > view / ui / project / exports / jobs`。
 >
 > 升级已有宿主请参考[迁移指南](../../MIGRATION.md)。命令面有契约覆盖测试
@@ -343,29 +343,78 @@ Schema 子集,供客户端校验与工具发现。未激活时抛 `API_NOT_READY
 | 命名空间      | 方法                                                                                          | 语义 |
 | ------------- | --------------------------------------------------------------------------------------------- | ---- |
 | `scene`       | `getSnapshot`                                                                                  | 项目 revision、带类型对象清单、求值属性、挂载状态(§3) |
-| `selection`   | `get` / `selectObject` / `clear`                                                               | Theatre 对象选择;清空时同时清理会话选择 |
-| `objects`     | `list` / `get` / `update` / `delete`                                                           | 读取、静态属性更新(§4)、按类型完整删除 |
+| `selection`   | `get` / `pick` / `box` / `selectObject` / `selectObjects` / `clear` | 视口命中查询、单选和批量选择 |
+| `objects`     | `list` / `get` / `rename` / `update` / `delete`                                                           | 读取、静态属性更新(§4)、按类型完整删除 |
 | `models`      | `create` / `replace` / `retry`                                                                                       | 从模型资产创建到指定位置,等挂载完成(§6) |
+| `modeling` | `capabilities` / `create` / `inspect` / `apply` / `bakeAsset` | 原生可编辑实体、修改器、诊断及烘焙 |
+| `collections` | `list` / `create` / `update` / `transform` / `delete` | 持久集合和整体变换 |
+| `geometry` | `measureSeatContact` | 估算坐姿接触 |
 | `primitives` | `create` | 创建几何体 |
 | `materials` | `list` / `update` | 查询和修改实例材质 |
 | `assets`      | `list` / `get` / `importModel` / `importModels` / `saveModel` / `rename` / `delete`                                           | 资产库管理;不可 undo(§7);导入和保存网格是任务(§8) |
 | `poses`       | `apply` / `applyCustom` / `clear` / `saveCurrent` / `setGesture`                               | 库姿势、自定义骨骼姿势、清除、保存、左右手势 |
 | `poses.session` | `start` / `listIkPoints` / `setIkTarget` / `commit` / `cancel`                                                                | 需要已挂载 Rig 的 IK 姿势会话 |
 | `animations`  | `apply` / `clear` / `getStatus`                                                                | 旧场景的对象级动作及加载状态 |
-| `animationStrips` | `list` / `createTrack` / `removeTrack` / `insert` / `updateTiming` / `setRootMotion` / `moveToTrack` / `remove` | 骨骼和对象动画轨道与片段 |
+| `animationStrips` | `list` / `createTrack` / `removeTrack` / `insert` / `updateTiming` / `inspectRootMotion` / `setRootMotion` / `packTransform` / `unpackTransform` / `moveToTrack` / `remove` | 骨骼和对象动画轨道与片段 |
+| `actions` | `get` / `setKeyframe` / `moveKeyframe` / `deleteKeyframe` | 片段内的动作源关键帧 |
+| `characterPathClips` | `list` / `insert` / `update` / `remove` | 路径动画块及进度曲线 |
 | `characterPaths` | `get` / `bind` / `unbind` | 角色路径绑定与当前进度 |
 | `cameras`     | `create` / `setActive` / `navigate` / `setAimTarget` / `getPath` / `bindPath` / `unbindPath`                            | 相机创建、活动镜头、锁定运镜、瞄准目标、路径绑定 |
 | `anchors`     | `create` / `setParent` / `clearParent`                                                         | 锚点创建、父级/骨骼绑定及坐标换算 |
 | `paths`       | `get` / `create` / `listPresets` / `createPreset` / `addPoint` / `insertPoint` / `updatePoint` / `setClosed` / `deletePoint` / `setPointTiming` / `sample` | 路径预设、控制点、手柄、自动/固定 u、运行时采样 |
 | `paths.session` | `startEditing` / `exitEditing` / `selectPoint`                                               | 路径编辑态与控制点选择 |
 | `sequence`    | `getState` / `play` / `pause` / `seek` / `seekFrame` / `setLength` / `getView` / `setView` / `frameView`                                           | 播放、暂停、定位(可选网格吸附)、时长 |
-| `keyframes`   | `list` / `set` / `move` / `delete`                                                             | 显式关键帧(§4) |
+| `keyframes`   | `list` / `inspect` / `set` / `setCurve` / `move` / `delete`                                                             | 显式关键帧(§4) |
 | `history`     | `undo` / `redo`                                                                                | 只管 Theatre 项目历史(§7) |
-| `view`        | `getState` / `getRendering` / `setRendering` / `setShotView` / `setCameraLock` / `setPipVisible` / `orbit` / `pan` / `dolly` / `reset`             | 相机视图和导演视角。旧版 `setPipVisible` 与 `setShotView` 控制同一视图，`pipVisible` 与 `shotView` 同步 |
+| `view`        | `getState` / `getWorkspace` / `setWorkspace` / `getRendering` / `setRendering` / `setShotView` / `setCameraLock` / `setPipVisible` / `orbit` / `pan` / `dolly` / `reset`             | 相机视图和导演视角。旧版 `setPipVisible` 与 `setShotView` 控制同一视图，`pipVisible` 与 `shotView` 同步 |
 | `ui`          | `hide` / `restore` / `setLeftStripHidden` / `openPanel` / `closePanel` / `setGizmoMode`        | Studio 与 StudioViewport UI 操作 |
 | `project`     | `exportState`                                                                                  | 导出 Theatre 项目存档(不含资产与会话,§7) |
-| `exports`     | `captureStill` / `startVideo`                                                                                   | 从指定或活动相机导出 PNG 或视频，返回任务 ID(§8) |
+| `exports`     | `captureStill` / `startVideo` / `createCaptureTask` / `updateCaptureTask` / `orbitCaptureTask` / `panCaptureTask` / `dollyCaptureTask` / `captureFrame` / `releaseCaptureTask` | 静帧、视频及独立取景任务(§8) |
 | `jobs`        | `get` / `cancel`                                                                               | 查询或取消长任务(§8) |
+
+### 视口拾取与多选
+
+`view.getWorkspace()` 返回画布 CSS 宽高和 `canPick`。在可交互的导演视图物体模式下，使用画布左上角为原点的归一化坐标，向右和向下为正。点选返回按优先级排列的候选 ID，重叠时可以检查后续候选。框选的宽高须为正且不能超出画布。两种查询都保留当前选择。
+
+```ts
+const workspace = await api.view.getWorkspace()
+if (workspace.canPick) {
+  const candidates = await api.selection.pick({x: 0.5, y: 0.5})
+  const area = await api.selection.box({x: 0.25, y: 0.25, width: 0.5, height: 0.5})
+  // 示例为追加框内所有对象。只选点中的首个对象可用 candidates.objectIds.slice(0, 1)。
+  await api.selection.selectObjects({...area, mode: 'add'})
+}
+await api.view.setWorkspace({snap: true, snapTarget: 'vertex', pivot: 'median'})
+```
+
+`selectObjects` 支持 `replace`（默认）、`add` 和 `subtract`。传入的 ID 必须互不重复，任何对象未挂载都会保留原选择。工作区设置只更新传入字段。选择与设置均为会话状态，不改变项目 revision，也不参与撤销。
+
+### 属性关键帧与物体动画块
+
+`keyframes.inspect` 返回播放头时间 `at`、是否建轨 `sequenced`、当前命中的关键帧时间 `currentKey` 和有序的 `keys`。用 `currentKey !== null` 判断命中，避免漏掉第零帧。下面的例子使用已挂载模型的两枚相邻位置关键帧。
+
+```ts
+const target = {objectId, propPath: ['position', 'x']}
+const {revision} = await api.scene.getSnapshot()
+const [left, right] = (await api.keyframes.inspect(target)).keys
+if (left && right && left.curve !== null) {
+  const change = await api.keyframes.setCurve({
+    ...target, from: left.position, to: right.position,
+    curve: [0.25, 0.05, 0.8, 1], expectedRevision: revision,
+  })
+  const strip = await api.animationStrips.packTransform({
+    objectId, propPath: ['position', 'x'], expectedRevision: change.revision,
+  })
+  // 如需还原，使用打包回执中的 stripId。
+  await api.animationStrips.unpackTransform({
+    objectId, stripId: strip.stripId, expectedRevision: strip.revision,
+  })
+}
+```
+
+属性曲线按秒指定区间，仅支持相邻且连接的数值帧。左帧的 `curve` 为 `"hold"` 或贝塞尔控制点，末帧或断开处为 `null`。动画块整体变速使用 `updateTiming.playbackCurve`，路径动画节奏使用 `characterPathClips.update` 的 `progressCurve`，两类动画块时间均为毫秒。
+
+打包时省略 `propPath` 可转换全部变换帧。解包默认恢复原始帧和曲线。裁剪、重复、变速曲线或旧片段可能需要逐帧重采样，默认返回 `INVALID_STATE` 并保留片段。允许重采样时传入 `allowBake: true` 并核对返回的 `mode`。每次转换可单步撤销。
 
 ### 锁定摄像机到视图
 
@@ -598,6 +647,16 @@ if (view.expanded) await api.sequence.frameView({target: 'scene'})
 `frameView` 的 `scene` 显示完整序列，`all` 显示全部可见关键帧，`playhead` 将播放头居中。调整可见范围保留播放位置和关键帧时间。
 
 ## 原生可编辑建模
+
+`modeling.capabilities().primitives` 列出九种基本体。创建时指定世界坐标 `position` 和工作平面法线 `normal`，模型局部 +Y 沿法线放置。基本体创建操作保留为可编辑修改器。下面用直径 1、高度 2 的圆柱演示墙面放置。
+
+```ts
+const cylinder = await api.modeling.create({
+  base: {kind: 'primitive', primitive: 'cyl', size: 1, height: 2, segments: 24},
+  position: {x: 0, y: 1, z: 0}, normal: {x: 1, y: 0, z: 0},
+})
+const {modifiers} = await api.modeling.inspect({objectId: cylinder.objectId})
+```
 
 用 `modeling.capabilities()` 查询当前后端、可用算子、额度和只读原因。原生模型保留基体和修改器；需要静态资产时才烘焙。创建后用 `modeling.inspect({objectId, offset, limit})` 读取参数、语义面、诊断、统计及 `inputHash`，面集合可分页。
 

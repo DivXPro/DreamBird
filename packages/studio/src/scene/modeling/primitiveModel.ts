@@ -1,3 +1,5 @@
+import {Vector3} from 'three'
+import type {Packet} from './kernel'
 import {box, validSize, type Dimensions, type Solid} from './document'
 import {validOperation, segmentedPrimitives, type Operation} from './recipes'
 
@@ -14,6 +16,32 @@ export const primitiveKinds = [
   'text3d',
 ] as const
 export type PrimitiveKind = (typeof primitiveKinds)[number]
+
+export function defaultSegments(kind: PrimitiveKind) {
+  return kind === 'icosphere' ? 2 : kind === 'thread' ? 3 : 16
+}
+
+export function segmentRange(kind: PrimitiveKind) {
+  return {
+    minSegments: kind === 'icosphere' ? 0 : kind === 'thread' ? 1 : 3,
+    maxSegments: kind === 'icosphere' ? 4 : 128,
+  }
+}
+
+export function primitiveAdjustment(packet: Packet) {
+  const min = new Vector3(Infinity, Infinity, Infinity),
+    max = new Vector3(-Infinity, -Infinity, -Infinity)
+  for (let i = 0; i < packet.positions.length; i += 3) {
+    const p = new Vector3(
+      packet.positions[i] + (packet.offset?.x ?? 0),
+      packet.positions[i + 1] + (packet.offset?.y ?? 0),
+      packet.positions[i + 2] + (packet.offset?.z ?? 0),
+    )
+    min.min(p)
+    max.max(p)
+  }
+  return new Vector3(-(min.x + max.x) / 2, -min.y, -(min.z + max.z) / 2)
+}
 
 /** Create an editable operation, rather than baking a transient preview mesh. */
 export function primitiveSolid(

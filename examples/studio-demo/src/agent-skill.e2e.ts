@@ -850,3 +850,123 @@ test.describe('agent skill e2e', () => {
     )
   })
 })
+
+test('Studio 2.0 skill selects native solids and round-trips motion curves through the bridge', async ({
+  page,
+}) => {
+  await page.goto('/src/testFixtures/takeover.html?modeling&bridge')
+  await waitSceneConnected()
+  const call = (name: string, input: Record<string, unknown> = {}) =>
+    skillJson(['call', name, JSON.stringify(input)])
+  const error = async (name: string, input: Record<string, unknown>) =>
+    (await skillError(['call', name, JSON.stringify(input)])).code
+  const before = await call('scene.getSnapshot')
+  const workspace = await call('view.getWorkspace')
+  expect(workspace.canPick).toBe(true)
+  const settings = {
+    cursor: [1, 2, 3],
+    pivot: 'cursor',
+    snap: true,
+    snapTarget: 'vertex',
+    orientation: 'local',
+    proportional: true,
+    radius: 2,
+    step: 0.25,
+  }
+  expect(await call('view.setWorkspace', settings)).toMatchObject(settings)
+  expect(await error('view.setWorkspace', {step: 0, snap: false})).toBe(
+    'INVALID_ARGUMENT',
+  )
+  expect(await call('view.getWorkspace')).toMatchObject(settings)
+  expect((await call('scene.getSnapshot')).revision).toBe(before.revision)
+  const {primitives} = await call('modeling.capabilities')
+  expect(primitives).toContain('cyl')
+  const base = {
+    kind: 'primitive',
+    primitive: 'cyl',
+    size: 1,
+    height: 1,
+    segments: 24,
+  }
+  const {objectId} = await call('modeling.create', {
+    base,
+    position: {x: 0, y: 0.4, z: 0},
+  })
+  const other = await call('modeling.create', {
+    base,
+    normal: {x: 1, y: 0, z: 0},
+    position: {x: 1, y: 1, z: 0},
+  })
+  const solid = await call('modeling.inspect', {objectId})
+  expect(solid.modifiers[0]).toMatchObject({
+    kind: 'operation',
+    op: 'cyl',
+    params: {segments: 24},
+  })
+  expect(
+    (await call('objects.get', {objectId: other.objectId})).props.rotation.z,
+  ).toBeCloseTo(-Math.PI / 2)
+  const point = await call('selection.pick', {x: 0.5, y: 0.5})
+  expect(point.objectIds[0]).toBe(objectId)
+  const box = await call('selection.box', {x: 0, y: 0, width: 1, height: 1})
+  expect(box.objectIds.sort()).toEqual([objectId, other.objectId].sort())
+  expect((await call('selection.get')).objectIds).toEqual([])
+  await call('selection.selectObjects', box)
+  await call('selection.selectObjects', {
+    mode: 'subtract',
+    objectIds: [other.objectId],
+  })
+  expect(await call('selection.get')).toEqual({objectIds: [objectId]})
+  const target = {objectId, propPath: ['position', 'x']}
+  await call('keyframes.set', {...target, at: 0, value: 0})
+  const {revision} = await call('keyframes.set', {...target, at: 1, value: 2})
+  const curve = [0.25, 0.05, 0.8, 1]
+  const change = {...target, from: 0, to: 1, curve}
+  await call('keyframes.setCurve', {...change, expectedRevision: revision})
+  expect(
+    await error('keyframes.setCurve', {
+      ...change,
+      curve: 'hold',
+      expectedRevision: revision,
+    }),
+  ).toBe('REVISION_CONFLICT')
+  const initial = await call('keyframes.inspect', target)
+  expect(initial).toMatchObject({
+    sequenced: true,
+    currentKey: 1,
+    keys: [
+      {position: 0, curve},
+      {position: 1, curve: null},
+    ],
+  })
+  await call('keyframes.setCurve', {...change, curve: 'hold'})
+  expect((await call('keyframes.inspect', target)).keys[0].curve).toBe('hold')
+  await call('history.undo')
+  expect((await call('keyframes.inspect', target)).keys).toEqual(initial.keys)
+  const {stripId} = await call('animationStrips.packTransform', target)
+  expect(await call('keyframes.list', target)).toEqual([])
+  expect(
+    (await call('animationStrips.unpackTransform', {objectId, stripId})).mode,
+  ).toBe('restore')
+  expect((await call('keyframes.inspect', target)).keys).toEqual(initial.keys)
+  const packed = await call('animationStrips.packTransform', {objectId})
+  const clip = {objectId, stripId: packed.stripId}
+  await call('animationStrips.updateTiming', {
+    ...clip,
+    startMs: 0,
+    sourceInMs: 0,
+    sourceOutMs: 1000,
+    playbackCurve: curve,
+  })
+  expect(await error('animationStrips.unpackTransform', clip)).toBe(
+    'INVALID_STATE',
+  )
+  expect(await call('keyframes.list', target)).toEqual([])
+  expect(
+    (await call('animationStrips.unpackTransform', {...clip, allowBake: true}))
+      .mode,
+  ).toBe('bake')
+  expect((await call('keyframes.list', target)).length).toBeGreaterThan(2)
+  await call('history.undo')
+  expect(await call('keyframes.list', target)).toEqual([])
+})

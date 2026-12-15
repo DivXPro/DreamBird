@@ -30,6 +30,7 @@ import {registerAllAgentCommands} from './registerCommands'
 import type {SceneApi, ObjectsApi} from './commands/scene'
 import type {GeometryApi} from './commands/seatContact'
 import type {CollectionsApi} from './commands/outline'
+import type {WorkspaceApi, PickingApi} from './commands/workspace'
 import type {SelectionApi} from './commands/selection'
 import type {ModelsApi} from './commands/models'
 import type {PrimitivesApi} from './commands/primitives'
@@ -69,7 +70,7 @@ export type StudioApi = {
   subscribe(listener: () => void): () => void
   readonly scene: SceneApi
   readonly geometry: GeometryApi
-  readonly selection: SelectionApi
+  readonly selection: SelectionApi & PickingApi
   readonly objects: ObjectsApi
   readonly collections: CollectionsApi
   readonly models: ModelsApi
@@ -89,7 +90,7 @@ export type StudioApi = {
   readonly sequence: SequenceApi
   readonly keyframes: KeyframesApi
   readonly history: HistoryApi
-  readonly view: ViewApi & ViewRenderingApi
+  readonly view: ViewApi & ViewRenderingApi & WorkspaceApi
   readonly ui: UiApi
   readonly project: ProjectApi
   readonly exports: ExportsApi
@@ -273,6 +274,9 @@ export function createStudioApi(
       measureSeatContact: (args) => invoke('geometry.measureSeatContact', args),
     },
     selection: {
+      box: (args) => invoke('selection.box', args),
+      pick: (args) => invoke('selection.pick', args),
+      selectObjects: (args) => invoke('selection.selectObjects', args),
       get: () => invoke('selection.get', undefined),
       selectObject: (args) => invoke('selection.selectObject', args),
       clear: () => invoke('selection.clear', undefined),
@@ -345,6 +349,9 @@ export function createStudioApi(
       deleteKeyframe: (args) => invoke('actions.deleteKeyframe', args),
     },
     animationStrips: {
+      unpackTransform: (args) =>
+        invoke('animationStrips.unpackTransform', args),
+      packTransform: (args) => invoke('animationStrips.packTransform', args),
       list: (args) => invoke('animationStrips.list', args),
       inspectRootMotion: (args) =>
         invoke('animationStrips.inspectRootMotion', args),
@@ -411,6 +418,8 @@ export function createStudioApi(
       setLength: (args) => invoke('sequence.setLength', args),
     },
     keyframes: {
+      setCurve: (args) => invoke('keyframes.setCurve', args),
+      inspect: (args) => invoke('keyframes.inspect', args),
       list: (args) => invoke('keyframes.list', args),
       set: (args) => invoke('keyframes.set', args),
       move: (args) => invoke('keyframes.move', args),
@@ -421,6 +430,8 @@ export function createStudioApi(
       redo: (args) => invoke('history.redo', args),
     },
     view: {
+      setWorkspace: (args) => invoke('view.setWorkspace', args),
+      getWorkspace: () => invoke('view.getWorkspace', undefined),
       getState: () => invoke('view.getState', undefined),
       getRendering: () => invoke('view.getRendering', undefined),
       setRendering: (args) => invoke('view.setRendering', args),

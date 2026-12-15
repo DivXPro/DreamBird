@@ -17,6 +17,9 @@ import type {$IntentionalAny} from '@dreamerbird/core'
 import {animatedDimension, decode, validLength} from '../../modeling/document'
 import {AgentApiError} from '../errors'
 import {
+  inspectKeyframes,
+  setSegmentCurve,
+  type SegmentCurve,
   deleteKeyframe,
   findKeyframeAt,
   listKeyframes,
@@ -29,12 +32,26 @@ import {isPropSequenced} from '../propAccess'
 import type {AgentCommandRegistry} from '../registry'
 import type {AgentRuntime} from '../runtime'
 import type {JsonSchema} from '../types'
-import {requireFiniteNumber, requireObject, requireString} from '../validation'
+import {
+  requireKnownFields,
+  requireFiniteNumber,
+  requireObject,
+  requireString,
+} from '../validation'
 
 export type {KeyframeInfo} from '../keyframeTracks'
 
 /** 关键帧门面(Task 15 由同名命令转发实现) */
 export type KeyframesApi = {
+  inspect(args: TargetArgs): Promise<ReturnType<typeof inspectKeyframes>>
+  setCurve(
+    args: TargetArgs & {
+      from: number
+      to: number
+      curve: SegmentCurve
+      expectedRevision?: number
+    },
+  ): Promise<{revision: number}>
   list(args: {objectId: string; propPath: string[]}): Promise<KeyframeInfo[]>
   set(args: {
     objectId: string
@@ -315,6 +332,145 @@ export function registerKeyframeCommands(
   registry: AgentCommandRegistry,
   runtime: AgentRuntime,
 ): void {
+  const curve: JsonSchema = {
+    oneOf: [
+      {enum: ['hold']},
+      {type: 'array', items: {type: 'number'}, minItems: 4, maxItems: 4},
+    ],
+    description:
+      '相邻帧之间的 hold 或 [x1,y1,x2,y2]，X 在 0 到 1 之间，Y 可超调',
+  }
+  const errors = [
+    'API_DISPOSED',
+    'INVALID_ARGUMENT',
+    'INVALID_ID_KIND',
+    'OBJECT_NOT_FOUND',
+    'INVALID_STATE',
+  ] as const
+  registry.register({
+    name: 'keyframes.inspect',
+    kind: 'query',
+    stateDomain: 'project',
+    undoable: 'none',
+    inputSchema: {
+      type: 'object',
+      properties: objectTargetProperties,
+      required: ['objectId', 'propPath'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        at: {type: 'number'},
+        sequenced: {type: 'boolean'},
+        currentKey: {
+          oneOf: [{type: 'number'}, {type: 'null'}],
+          description: '当前帧命中的时间，单位秒',
+        },
+        keys: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              position: {type: 'number'},
+              value: {},
+              curve: {
+                oneOf: [curve, {type: 'null'}],
+                description: '到下一帧的曲线，断开或末帧为空',
+              },
+            },
+            required: ['position', 'value', 'curve'],
+          },
+        },
+      },
+      required: ['at', 'sequenced', 'currentKey', 'keys'],
+    },
+    errorCodes: errors,
+    validate: (value) =>
+      validateTarget(requireKnownFields(value, objectTargetProperties)),
+    async execute({objectId, propPath}) {
+      runtime.assertActive()
+      const {sheetObject} = resolveSimpleLeaf(
+        runtime,
+        objectId,
+        propPath,
+        false,
+      )
+      return inspectKeyframes(runtime.sheet, sheetObject, propPath)
+    },
+  })
+  const fields = {
+    ...objectTargetProperties,
+    from: {type: 'number'},
+    to: {type: 'number'},
+    curve,
+    expectedRevision: expectedRevisionProperty,
+  }
+  registry.register({
+    name: 'keyframes.setCurve',
+    kind: 'mutation',
+    stateDomain: 'project',
+    undoable: 'single-step',
+    completion: 'committed',
+    inputSchema: {
+      type: 'object',
+      properties: fields,
+      required: ['objectId', 'propPath', 'from', 'to', 'curve'],
+      additionalProperties: false,
+    },
+    outputSchema: revisionOutput,
+    errorCodes: [
+      ...errors,
+      'FORBIDDEN',
+      'REVISION_CONFLICT',
+      'SCENE_UNAVAILABLE',
+    ],
+    validate(value) {
+      const args = requireKnownFields(value, fields)
+      const from = requireFiniteNumber(args.from, 'from'),
+        to = requireFiniteNumber(args.to, 'to')
+      const c = args.curve
+      if (
+        from < 0 ||
+        to <= from ||
+        !(
+          c === 'hold' ||
+          (Array.isArray(c) &&
+            c.length === 4 &&
+            Array.from(c).every(
+              (v, i) =>
+                Number.isFinite(v) && (i % 2 === 1 || (v >= 0 && v <= 1)),
+            ))
+        )
+      )
+        throw new AgentApiError(
+          'INVALID_ARGUMENT',
+          '关键帧区间或贝塞尔参数无效',
+        )
+      return {
+        ...validateTarget(args),
+        from,
+        to,
+        curve: c as SegmentCurve,
+        expectedRevision: optionalExpectedRevision(args.expectedRevision),
+      }
+    },
+    async execute({objectId, propPath, from, to, curve, expectedRevision}) {
+      runtime.assertActive()
+      const {sheetObject, current} = resolveSimpleLeaf(
+        runtime,
+        objectId,
+        propPath,
+      )
+      if (typeof current !== 'number')
+        throw new AgentApiError('INVALID_ARGUMENT', '仅支持数值轨道')
+      if (expectedRevision !== undefined)
+        runtime.assertRevision(expectedRevision)
+      setSegmentCurve(runtime.sheet, sheetObject, propPath, from, to, curve)
+      return {revision: await runtime.nextRevision()}
+    },
+  })
+
   registry.register<TargetArgs, KeyframeInfo[]>({
     name: 'keyframes.list',
     kind: 'query',

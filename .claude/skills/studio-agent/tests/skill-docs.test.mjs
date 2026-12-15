@@ -13,6 +13,7 @@ const docPaths = {
   modeling: resolve(skillDir, 'references/modeling.md'),
   workflows: resolve(skillDir, 'references/workflows.md'),
   errors: resolve(skillDir, 'references/errors.md'),
+  studio2: resolve(skillDir, 'references/studio-2.md'),
   commands: resolve(skillDir, 'references/commands.md'),
 }
 
@@ -227,5 +228,32 @@ test('commands.md marks assets.delete and history.undo as Undoable: none', () =>
       block[1].includes('Undoable: `none`'),
       `${name} must be documented as Undoable: none`,
     )
+  }
+})
+
+test('Studio 2.0 recipes use registered selection, workspace and animation commands', () => {
+  const reference = readDoc(docPaths.commands)
+  const guide = readDoc(docPaths.studio2)
+  const skill = readDoc(docPaths.skill)
+  assert.ok(skill.includes('references/studio-2.md'))
+  for (const name of [
+    'view.getWorkspace',
+    'view.setWorkspace',
+    'selection.pick',
+    'selection.box',
+    'selection.selectObjects',
+    'keyframes.inspect',
+    'keyframes.setCurve',
+    'animationStrips.packTransform',
+    'animationStrips.unpackTransform',
+    'modeling.create',
+    'modeling.inspect',
+    'modeling.apply',
+  ]) {
+    assert.ok(reference.includes('## `' + name + '`'), name)
+    assert.ok(guide.includes(name) && skill.includes(name), name)
+  }
+  for (const [, name] of guide.matchAll(/call\('([\w.]+)'/g)) {
+    assert.ok(reference.includes('## `' + name + '`'), name)
   }
 })

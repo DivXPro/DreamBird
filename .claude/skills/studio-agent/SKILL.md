@@ -1,6 +1,6 @@
 ---
 name: studio-agent
-description: Use when an agent needs to inspect or operate a Theatre Studio scene through its HTTP API, including models, procedural low/mid-poly models, assets, poses, gestures, animation strips, timed character path clips, custom Bézier paths, camera Follow Path constraints, timeline views, camera lenses, frame-accurate storyboard timing, Fullbody IK, manga viewport, camera view, locking a camera to the view, camera navigation, sequence keyframes, and exports.
+description: Use when an agent needs to inspect or operate a Theatre Studio scene through its HTTP API, including viewport picking and multi-selection, snapping, editable primitives on workplanes, keyframe curves, transform strips, models, procedural low/mid-poly models, assets, poses, gestures, animation strips, timed character path clips, custom Bézier paths, camera Follow Path constraints, timeline views, camera lenses, frame-accurate storyboard timing, Fullbody IK, manga viewport, camera view, locking a camera to the view, camera navigation, sequence keyframes, and exports.
 ---
 
 # Theatre Studio Agent
@@ -20,7 +20,9 @@ Require `STUDIO_API_URL` and `STUDIO_TOKEN` from the deployer. The token is read
 ## Decide before writing
 
 - Change a static object: `objects.update`.
-- Animate a property over time: `keyframes.set`.
+- Animate a property over time: `keyframes.set`. Use `keyframes.inspect` to distinguish a static value, an animated value between keys and a key at the playhead. Use `keyframes.setCurve` for a connected numeric segment.
+- For viewport selection, query `view.getWorkspace` and `selection.pick` or `selection.box` before applying `selection.selectObjects`. Change the cursor, pivot, orientation, snap or proportional editing via `view.setWorkspace`. See [Viewport selection](references/studio-2.md#viewport-selection).
+- Convert existing transform keys with `animationStrips.packTransform`. Prefer exact restoration with `animationStrips.unpackTransform`. Only enable `allowBake` when resampling is intended. See [Curves and transform strips](references/studio-2.md#curves-and-transform-strips).
 - Read `sequence.getState` for the timeline fps and length. Use `sequence.seekFrame` for zero-based frames. Sequence positions and keyframes use seconds. Strip and path clip times use milliseconds.
 - Schedule a skeletal action with `animationStrips.insert` using a compatible `assetId` and `startMs`. Omit `trackId` for automatic placement. For an object transform strip use `objectChannels` and `sourceOutMs`. Check `animationStrips.list`. Reserve `animations.apply` for legacy object-level actions. See [Animation strips](references/workflows.md#7-animation-strips).
 - For keyframes inside a strip, use `actions.get` to discover channels, then `actions.setKeyframe`, `actions.moveKeyframe` or `actions.deleteKeyframe`. Use local source milliseconds. Default edits affect one strip. Use `scope: "all"` only when the user requests editing every shared reference and `canApplyToAll` is true. See [Action keyframes](references/workflows.md#7a-action-keyframes).
@@ -34,7 +36,7 @@ Require `STUDIO_API_URL` and `STUDIO_TOKEN` from the deployer. The token is read
 - Preview a shot with `cameras.setActive` and `view.setShotView`. To move the camera, follow [Lock camera to view](references/workflows.md#11-lock-camera-to-view). Check `view.getState`, use `view.setCameraLock` and `cameras.navigate`, then verify the transform. The `view.orbit`, `view.pan`, and `view.dolly` commands control the director view only.
 - Set manga mode, shadows, halftone, or name labels: use `view.setRendering`, then read back `view.getRendering`.
 - Import an asset: upload, `assets.importModel`, then `wait`.
-- Create or edit a native parametric model: use `modeling.capabilities`, `modeling.create`, `modeling.inspect`, and `modeling.apply`; use `modeling.bakeAsset` for a static asset copy. See [commands](references/commands.md#native-editable-modeling).
+- Create or edit a native parametric model: use `modeling.capabilities`, `modeling.create`, `modeling.inspect`, and `modeling.apply`; use `modeling.bakeAsset` for a static asset copy. For editable primitives, custom workplanes and parameter changes, follow [Native solids](references/studio-2.md#native-solids).
 - Create a new low/mid-poly stylized model: write a recipe for [references/modeling.md](references/modeling.md), run `scripts/build-model.mjs`, then `assets.saveModel`.
 - Save the fixed meshes of one independently placeable object with `assets.saveModel`, then `wait`.
 - Rebuild a high-fidelity sculpt or textured asset with primitives: stop and use `assets.importModel` with GLB/GLTF/FBX instead.

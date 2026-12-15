@@ -16,6 +16,7 @@ import {
 } from '../runtime/objectRuntime'
 import type {CommandContext} from '../types'
 import {registerSelectionCommands} from './selection'
+import {registerWorkspaceCommands} from './workspace'
 
 let projectSeq = 0
 
@@ -221,4 +222,55 @@ test('describe() 中选择命令标记 mutation/session、undoable:none', () => 
       undoable: 'none',
     })
   }
+})
+
+test('批量选择保序去重，任一对象无效时保留原选择', async () => {
+  const {sheet, registry, setSelection, studio} = makeScene()
+  seedPlacements(sheet, ['A', 'B', 'Pending'])
+  const a = {address: {objectKey: 'A'}} as unknown as ISheetObject<any>
+  const b = {address: {objectKey: 'B'}} as unknown as ISheetObject<any>
+  registerSceneSheetObject('model:A', a)
+  registerSceneSheetObject('model:B', b)
+  const select = (objectIds: string[], mode = 'replace') =>
+    registry.execute('selection.selectObjects', {objectIds, mode}, ctx())
+  try {
+    await select(['model:B'])
+    await expect(select(['model:A', 'model:B'], 'add')).resolves.toEqual({
+      objectIds: ['model:B', 'model:A'],
+    })
+    await select(['model:B'], 'subtract')
+    await expect(select(['model:B', 'model:Pending'])).rejects.toMatchObject({
+      code: 'INVALID_STATE',
+    })
+    await expect(select(['model:B', 'model:B'])).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+    })
+    expect(setSelection).toHaveBeenCalledTimes(3)
+    expect(studio.selection).toEqual([a])
+    await select([])
+    expect(studio.selection).toEqual([])
+  } finally {
+    unregisterSceneSheetObject('model:A', a)
+    unregisterSceneSheetObject('model:B', b)
+  }
+})
+
+test('视口查询拒绝越界或空矩形，设置不能包含未知字段', async () => {
+  const {registry, runtime} = makeScene()
+  registerWorkspaceCommands(registry, runtime)
+  for (const [command, args] of [
+    ['selection.pick', {x: -1, y: 0}],
+    ['selection.box', {x: 0.9, y: 0, width: 0.2, height: 1}],
+    ['selection.box', {x: 0, y: 0, width: 0, height: 1}],
+    ['view.setWorkspace', {cursor: [0, NaN, 0]}],
+    ['view.setWorkspace', {snap: true, width: 12}],
+    ['view.setWorkspace', {}],
+  ] as const) {
+    await expect(registry.execute(command, args, ctx())).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+    })
+  }
+  await expect(
+    registry.execute('selection.pick', {x: 0, y: 1}, ctx()),
+  ).rejects.toMatchObject({code: 'SCENE_UNAVAILABLE'})
 })

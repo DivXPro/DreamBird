@@ -1,3 +1,13 @@
+import {
+  packTransform,
+  unpackTransform,
+  needsBake,
+} from '../../animationStrips/transformConversion'
+import {
+  properties as transformProperties,
+  axes,
+  type TransformProperty,
+} from '../../animationStrips/transformKeys'
 import {isPlaybackCurve} from '../../animationStrips/playbackCurve'
 import {val} from '@dreamerbird/core'
 import {
@@ -56,6 +66,23 @@ type ListedTrack = Omit<AnimationTrack, 'strips'> & {
 }
 
 export type AnimationStripsApi = {
+  packTransform(args: {
+    objectId: string
+    propPath?: [TransformProperty, (typeof axes)[number]?]
+    expectedRevision?: number
+  }): Promise<{
+    revision: number
+    trackId: string
+    stripId: string
+    startMs: number
+    endMs: number
+  }>
+  unpackTransform(args: {
+    objectId: string
+    stripId: string
+    allowBake?: boolean
+    expectedRevision?: number
+  }): Promise<{revision: number; mode: 'restore' | 'bake'}>
   list(args: {
     objectId: string
     includeRootMotionInfo?: boolean
@@ -382,6 +409,18 @@ export function registerAnimationStripCommands(
                     id: string,
                     assetId: string,
                     ...timingProperties,
+                    transformKeys: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          property: {enum: transformProperties},
+                          axis: {enum: axes},
+                          keys: {type: 'array', items: {type: 'object'}},
+                        },
+                      },
+                    },
+                    transformOffsetMs: number,
                     objectChannels: channelSchema,
                     sourceDurationMs: number,
                     actionId: string,
@@ -541,6 +580,79 @@ export function registerAnimationStripCommands(
       },
     })
   }
+
+  registerEdit(
+    'packTransform',
+    {
+      propPath: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 2,
+        items: string,
+        description:
+          '省略时打包全部变换帧，或指定 position、rotation、scale 及可选的轴 x/y/z',
+      },
+    },
+    [],
+    (args) => {
+      const path = args.propPath
+      if (
+        path !== undefined &&
+        (!Array.isArray(path) ||
+          path.length < 1 ||
+          path.length > 2 ||
+          !transformProperties.includes(path[0]) ||
+          (path.length === 2 && !axes.includes(path[1])))
+      )
+        throw new AgentApiError('INVALID_ARGUMENT', '必须指定变换属性或单轴')
+      return (object) => {
+        const id = packTransform(object, path)
+        if (!id)
+          throw new AgentApiError(
+            'INVALID_STATE',
+            '没有可打包的关键帧，或轴已由其他动画块控制',
+          )
+        return insertedStrip(object, id)
+      }
+    },
+    {trackId: string, stripId: string, startMs: number, endMs: number},
+  )
+
+  registerEdit(
+    'unpackTransform',
+    {
+      stripId: string,
+      allowBake: {
+        type: 'boolean',
+        description: '仅在允许按项目帧率重采样时启用，默认关闭',
+      },
+    },
+    ['stripId'],
+    (args) => {
+      const id = requireString(args, 'stripId')
+      const allowBake =
+        args.allowBake !== undefined && requireBoolean(args, 'allowBake')
+      return (object) => {
+        const {track, strip} = findStrip(object, id)
+        if (track.kind !== 'object')
+          throw new AgentApiError('INVALID_ARGUMENT', '只能解包物体变换块')
+        const bake = needsBake(strip)
+        if (bake && !allowBake)
+          throw new AgentApiError(
+            'INVALID_STATE',
+            '此片段需要烘焙，请确认后传入 allowBake',
+            {details: {requiresBake: true}},
+          )
+        if (!unpackTransform(object, strip))
+          throw new AgentApiError(
+            'INVALID_STATE',
+            '无法恢复变换，请检查现有关键帧、其他动画块和采样预算',
+          )
+        return {mode: bake ? 'bake' : 'restore'}
+      }
+    },
+    {mode: {enum: ['restore', 'bake']}},
+  )
 
   registerEdit(
     'createTrack',

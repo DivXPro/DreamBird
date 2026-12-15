@@ -350,3 +350,51 @@ test.each([
     solve(original.size, original.shape).positions,
   )
 })
+
+test.each([
+  'cyl',
+  'cone',
+  'sphere',
+  'icosphere',
+  'torus',
+  'pipe',
+  'gear',
+  'thread',
+  'text3d',
+])('create %s produces a solvable, editable operation', async (primitive) => {
+  const {execute, current} = harness()
+  await execute('create', {
+    base: {kind: 'primitive', primitive, size: 2, height: 1},
+  })
+  const {size, shape} = current()
+  expect(shape.effects).toMatchObject([
+    {kind: 'operation', op: primitive, enabled: true},
+  ])
+  expect(solve(size, shape).indices.length).toBeGreaterThan(0)
+})
+
+test('invalid primitive and workplane options fail before placement', async () => {
+  const {execute, service} = harness()
+  const primitive = {kind: 'primitive', primitive: 'cyl', size: 1, height: 1}
+  const position = {x: 0, y: 0, z: 0}
+  for (const patch of [
+    {segments: 2},
+    {segments: 3.5},
+    {primitive: 'icosphere', segments: 5},
+    {text: 'x'},
+    {primitive: 'unknown'},
+  ]) {
+    await expect(
+      execute('create', {base: {...primitive, ...patch}}),
+    ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+  }
+  for (const patch of [
+    {normal: {x: 1, y: 0, z: 0}},
+    {position, normal: position},
+  ]) {
+    await expect(execute('create', {base, ...patch})).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+    })
+  }
+  expect(service.create).not.toHaveBeenCalled()
+})

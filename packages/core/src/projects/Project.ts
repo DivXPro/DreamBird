@@ -81,6 +81,10 @@ export default class Project {
   }>({})
   sheetTemplatesP = this._sheetTemplates.pointer
   private _studio: Studio | undefined
+  // A saved project may already be ready for standalone playback when Studio
+  // attaches. Editing must wait for the state to reach the Studio store.
+  private _studioAttachment?: Promise<void>
+  private _attachedReady = false
   assetStorage: IStudioAssetStorage
 
   type: 'Theatre_Project' = 'Theatre_Project'
@@ -194,7 +198,7 @@ export default class Project {
     }
     this._studio = studio
 
-    studio.initialized
+    this._studioAttachment = studio.initialized
       .then(async () => {
         await initialiseProjectState(studio, this, this.config.state)
 
@@ -216,6 +220,7 @@ export default class Project {
             this._assetStorageReadyDeferred.resolve(undefined)
           })
 
+        this._attachedReady = true
         this._studioReadyDeferred.resolve(undefined)
       })
       .catch((err: $____FixmeStudio) => {
@@ -229,10 +234,11 @@ export default class Project {
   }
 
   get ready() {
-    return this._readyPromise
+    return this._studioAttachment ?? this._readyPromise
   }
 
   isReady() {
+    if (this._studioAttachment) return this._attachedReady
     return (
       this._studioReadyDeferred.status === 'resolved' &&
       this._assetStorageReadyDeferred.status === 'resolved'

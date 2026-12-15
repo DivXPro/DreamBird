@@ -1,0 +1,117 @@
+# Studio 2.0 editing recipes
+
+Follow [setup](../SKILL.md#setup) first. Check the live schema for the commands used below. Run the JavaScript snippets in order in one Node session started with `node --input-type=module` and stdin from the repository root. Choose the steps that match the request. The helper uses only the bundled CLI. Keep the request ID and original arguments for any transport retry.
+
+```js
+import {execFileSync} from 'node:child_process'
+import {randomUUID} from 'node:crypto'
+const cli = '.claude/skills/studio-agent/scripts/scene-api.mjs'
+function call(name, args = {}, id = randomUUID()) {
+  console.error(name, id)
+  return JSON.parse(execFileSync(process.execPath,
+    [cli, 'call', name, JSON.stringify(args), '--request-id', id],
+    {encoding: 'utf8', maxBuffer: 16 * 1024 * 1024}))
+}
+```
+
+## Viewport selection
+
+Use normalized canvas coordinates in [0, 1], measured right and down from the top left. Divide canvas-local CSS pixels by the reported width and height. Exclude toolbars and page margins. A box starts at its top left and must fit inside the canvas. A query leaves the selection unchanged.
+
+```js
+const workspace = call('view.getWorkspace')
+if (workspace.canPick) {
+  const point = call('selection.pick', {x: 0.5, y: 0.5})
+  const area = call('selection.box', {x: 0.25, y: 0.25, width: 0.5, height: 0.5})
+  console.log(point.objectIds, area.objectIds)
+}
+```
+
+For overlaps, inspect candidates with `objects.get`. The first point hit is the preferred target. Path strokes can be picked and camera helpers have lower priority. For a named target, use the typed ID from `scene.getSnapshot` directly. If picking is unavailable, preserve the user's current tool or edit session.
+
+Apply only the intended IDs with `selection.selectObjects`. Default mode `replace` with an empty list clears selection. Modes `add` and `subtract` preserve unrelated selections. All IDs must be unique and mounted. Verify with `selection.get`. Only change workspace options when requested. These session changes do not enter project undo history. Snapping affects interactive tools. Explicit API coordinates remain exact.
+
+```js
+call('view.setWorkspace', {
+  cursor: [0, 1, 0], pivot: 'cursor', orientation: 'local',
+  snap: true, snapTarget: 'vertex', step: 0.25, proportional: true, radius: 2,
+})
+```
+
+## Native solids
+
+This example creates an editable cylinder on a wall with its local +Y pointing along world +X. The position anchors the bottom center. Omit both position and normal for automatic placement. Check `readOnlyReason` before writing. A normal needs a position and nonzero length.
+
+```js
+const caps = call('modeling.capabilities')
+if (caps.readOnlyReason || !caps.primitives?.includes('cyl')) {
+  throw new Error(caps.readOnlyReason || 'Cylinder unavailable')
+}
+const {objectId} = call('modeling.create', {
+  base: {kind: 'primitive', primitive: 'cyl', size: 1, height: 1, segments: 24},
+  position: {x: 1, y: 1, z: 0}, normal: {x: 1, y: 0, z: 0},
+  expectedRevision: call('scene.getSnapshot').revision,
+})
+const solid = call('modeling.inspect', {objectId})
+const cylinder = solid.modifiers.find(m => m.kind === 'operation' && m.op === 'cyl')
+if (!cylinder) throw new Error('Recheck the modifier stack')
+call('modeling.apply', {
+  objectId, expectedRevision: solid.revision, expectedInputHash: solid.inputHash,
+  ops: [{op: 'setParam', id: cylinder.id, field: 'radius', value: 0.6}],
+})
+console.log(call('modeling.inspect', {objectId}).modifiers)
+call('selection.selectObjects', {mode: 'add', objectIds: [objectId]})
+```
+
+The base and creation operation remain editable. Use the returned modifier ID. Refresh both revision and input hash after a conflict and re-evaluate the edit. Inspect warnings, stats and paged faces before further changes. Use `modeling.bakeAsset` only for a requested static copy.
+
+| primitive | size and height | optional input |
+| --- | --- | --- |
+| cyl, cone, pipe | outer diameter and height | segments 3–128 |
+| sphere, torus | outer diameter, height required but unused | segments 3–128 |
+| icosphere | diameter, height required but unused | segments 0–4 for subdivisions |
+| gear | pitch diameter and height | segments 3–128 for teeth |
+| thread | outer diameter and height | segments 1–128 for turns |
+| text3d | extrusion depth and glyph height | text, defaults to TEXT |
+
+## Curves and transform strips
+
+Check the timeline length with `sequence.getState`. The example animates the new solid over one second. For existing tracks inspect the exact adjacent positions first. Use `sequenced` and `currentKey !== null` to distinguish an animated property from a key at the playhead, including time zero.
+
+```js
+const target = {objectId, propPath: ['position', 'x']}
+const first = call('keyframes.set', {...target, at: 0, value: 1})
+const second = call('keyframes.set', {
+  ...target, at: 1, value: 2, expectedRevision: first.revision,
+})
+const segment = call('keyframes.setCurve', {
+  ...target, from: 0, to: 1, curve: [0.25, 0.05, 0.8, 1],
+  expectedRevision: second.revision,
+})
+console.log(call('keyframes.inspect', target).keys)
+const packed = call('animationStrips.packTransform', {
+  ...target, expectedRevision: segment.revision,
+})
+console.log(call('animationStrips.list', {objectId}).tracks)
+```
+
+A segment belongs to its left key. A null curve marks a gap or the last key. Use `"hold"` for a step or four Bézier handle coordinates for a connected numeric segment. X coordinates stay within [0, 1]. Y may overshoot. Packing moves keys into a model's object strip. Supply one axis, a property such as `["rotation"]`, or omit propPath for all transforms.
+
+To reverse the conversion, use the current strip ID and revision. Skip this step if the user wants to keep the strip.
+
+```js
+const restored = call('animationStrips.unpackTransform', {
+  objectId, stripId: packed.stripId, expectedRevision: packed.revision,
+})
+console.log(restored.mode, call('keyframes.inspect', target).keys)
+```
+
+A native untrimmed strip can restore the original keys and handles. A trim, repeat, playback curve or legacy strip can require frame sampling. On `INVALID_STATE`, inspect the strip and any conflicting tracks. Only pass `allowBake: true` when sampled keys are acceptable. Check the returned mode and verify the resulting keys. Each conversion is one project undo step.
+
+| Desired change | Command and time domain |
+| --- | --- |
+| Property interpolation | `keyframes.setCurve` between scene times in seconds |
+| Object or skeletal strip pacing | `animationStrips.updateTiming` with the existing timing in milliseconds and `playbackCurve` in the unit square |
+| Source action keys | `actions.get` then `actions.setKeyframe` in local source milliseconds |
+| Character travel along a path | `characterPathClips.update` with the clip's `progressCurve` |
+| Walking motion versus path movement | `animationStrips.inspectRootMotion` then `animationStrips.setRootMotion`, see [animation strips](workflows.md#7-animation-strips) |

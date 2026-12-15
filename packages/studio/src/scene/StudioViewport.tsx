@@ -37,6 +37,8 @@ import React, {
 import type {MutableRefObject} from 'react'
 import {Canvas, events, useStore, useThree} from '@react-three/fiber'
 import {viewportHits, visibleInViewport} from './viewportPicking'
+import {readSettings, patchSettings} from './viewportSettings'
+import {getPathStroke} from './pathStroke'
 import {
   getLanguage,
   I18nContext,
@@ -634,13 +636,16 @@ const viewportEvents: typeof events = (store) => ({
   filter: viewportHits,
 })
 
+type PickViewport = AgentSceneRuntimeHandlers['viewportHits']
 function BoxSelectController({
+  pickRef,
   enabled,
   solid,
   multi,
   onRectChange,
   onSelect,
 }: {
+  pickRef: MutableRefObject<PickViewport | null>
   enabled: boolean
   solid?: SolidTools['faces']
   multi?: boolean
@@ -654,6 +659,44 @@ function BoxSelectController({
     if (!enabled) return
     const canvas = gl.domElement
     let solidMode = solid?.read()?.mode
+    pickRef.current = (area) => {
+      if (solidMode || grabInProgress())
+        throw new AgentApiError('INVALID_STATE', '请退出编辑或变换后拾取对象')
+      const targets = getGizmoTargets()
+      const {width, height} = canvas.getBoundingClientRect()
+      if (!width || !height)
+        throw new AgentApiError('INVALID_STATE', '视口尺寸无效')
+      scene.updateMatrixWorld()
+      camera.updateWorldMatrix(true, false)
+      if ('width' in area)
+        return selectObjectsInBox(targets, scene, camera, gl, {
+          left: area.x * width,
+          top: area.y * height,
+          width: area.width * width,
+          height: area.height * height,
+        })
+      const ray = new Raycaster()
+      ray.layers.mask = camera.layers.mask
+      ray.setFromCamera(new Vector2(2 * area.x - 1, 1 - 2 * area.y), camera)
+      const roots = new Map(targets.map(([obj, node]) => [node, obj]))
+      const hits = viewportHits(ray.intersectObjects([...roots.keys()], true))
+      const objects = new Set<ISheetObject<any>>()
+      for (const {object, face} of hits) {
+        const material = (object as Mesh).material
+        const visible = Array.isArray(material)
+          ? material[face?.materialIndex ?? 0]?.visible
+          : material?.visible
+        if (visible === false && !getPathStroke(object)) continue
+        for (let p: Object3D | null = object; p; p = p.parent) {
+          const owner = roots.get(p)
+          if (owner) {
+            objects.add(owner)
+            break
+          }
+        }
+      }
+      return [...objects]
+    }
     const click = (event: MouseEvent) => {
       const extend =
         event.altKey && solidMode === 'edge'
@@ -724,11 +767,22 @@ function BoxSelectController({
     })
     if (solid) canvas.addEventListener('click', click, true)
     return () => {
+      pickRef.current = null
       unsubscribe?.()
       canvas.removeEventListener('click', click, true)
       off()
     }
-  }, [enabled, gl, scene, camera, onSelect, onRectChange, solid, multi])
+  }, [
+    enabled,
+    gl,
+    scene,
+    camera,
+    onSelect,
+    onRectChange,
+    solid,
+    multi,
+    pickRef,
+  ])
   return null
 }
 
@@ -1298,6 +1352,7 @@ export function StudioViewport({
   const [fallbackError, setFallbackError] = useState<string>()
   const [boxBusy, setBoxBusy] = useState(false)
   useEffect(() => () => solids.dispose(), [solids])
+  const pickRef = useRef<PickViewport | null>(null)
   const modelingCanvas = useRef<HTMLCanvasElement>(null)
   const [viewportCanvas, setViewportCanvas] =
     useState<HTMLCanvasElement | null>(null)
@@ -2249,6 +2304,7 @@ export function StudioViewport({
   // deps 走 latest-ref(同 hostFlowDepsRef:绑定一次、永远读最新实现,
   // activeCamera 切换等重渲染不重建绑定,无陈旧闭包)。
   const agentDepsRef = useRef<{
+    canPick: boolean
     modeling: ModelingServiceOptions
     cameras: CameraEntry[]
     anchors: string[]
@@ -2274,6 +2330,7 @@ export function StudioViewport({
     afterSceneObjectDeleted: (kind: SceneObjectKind, key: string) => void
   } | null>(null)
   agentDepsRef.current = {
+    canPick: canUseModeling && !editingSolid && !solidTools?.gesture,
     modeling: {
       runtime: solids,
       editing: userEditing,
@@ -2302,6 +2359,26 @@ export function StudioViewport({
     if (captureOnly && !captureRendererReady) return
     const deps = () => agentDepsRef.current!
     const handlers: AgentSceneRuntimeHandlers = {
+      workspace(patch) {
+        const canvas = modelingCanvas.current
+        if (!canvas || captureOnly)
+          throw new AgentApiError('SCENE_UNAVAILABLE', '交互视口未挂载')
+        if (patch) patchSettings(canvas, patch)
+        return {
+          ...readSettings(canvas),
+          width: canvas.clientWidth,
+          height: canvas.clientHeight,
+          canPick: deps().canPick && !!pickRef.current && !grabInProgress(),
+        }
+      },
+      viewportHits(area) {
+        if (!pickRef.current || !deps().canPick)
+          throw new AgentApiError(
+            'INVALID_STATE',
+            '请在导演视图的物体模式中拾取',
+          )
+        return pickRef.current(area)
+      },
       modeling: modelingService(() => deps().modeling),
       // 模型:转发 placeLibraryEntryAt(Task 8 已返回 {key, persisted},
       // 与 UI 点击放置同一条落地管线)
@@ -2952,6 +3029,7 @@ export function StudioViewport({
             {workspaceVisible && <ViewportCursor marker={cursorMarker} />}
             {!captureOnly && (
               <BoxSelectController
+                pickRef={pickRef}
                 solid={solidPicker}
                 multi={solidTools?.multi}
                 enabled={!solidTools?.gesture && canUseModeling}

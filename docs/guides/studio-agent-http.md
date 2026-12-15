@@ -477,3 +477,25 @@ test:e2e --grep "agent skill"`)。
 ```
 
 将示例 revision 替换为实际回执。`apply` 原子执行有序操作；支持 `append`、`setParam`、`setEnabled`、`move`、`remove`、`reselect`。冲突后重新 inspect 并根据最新 revision 和 hash 决定下一步。`modeling.bakeAsset` 接受 `{objectId, frame, name}`，返回 202 任务快照；通过 `GET /v1/jobs/:id` 等待结果中的 `assetId`。烘焙不改变原模型。写请求超时重试必须复用原 requestId，具体字段及支持的算子以 `/v1/schema` 和 capabilities 为准。
+
+## 视口、工作平面和动画曲线
+
+先用 `GET /v1/schema` 检查当前宿主的命令。以下是发往 `POST /v1/commands` 的独立请求示例，每次新调用请生成独立的 requestId。仅在重试同一写入时复用它。
+
+```json
+{"requestId":"workspace-1","name":"view.getWorkspace","args":{}}
+```
+
+`canPick` 为真时可以用 `selection.pick` 或 `selection.box` 查询命中对象。坐标从画布左上角起算，宽高归一化为 1。查询不改变选择。核对命中结果后，将所需的 `objectIds` 传给 `selection.selectObjects`，可替换、追加或减选。吸附、轴向、游标和比例编辑通过 `view.setWorkspace` 更新，仅影响当前会话。
+
+```json
+{"requestId":"pick-1","name":"selection.pick","args":{"x":0.5,"y":0.5}}
+```
+
+按 `modeling.capabilities` 的 `primitives` 创建可编辑基本体。法线需要配合位置使用。
+
+```json
+{"requestId":"cylinder-1","name":"modeling.create","args":{"base":{"kind":"primitive","primitive":"cyl","size":1,"height":2,"segments":24},"position":{"x":0,"y":1,"z":0},"normal":{"x":1,"y":0,"z":0}}}
+```
+
+用 `keyframes.inspect` 查询当前帧和曲线，按实际相邻帧时间调用 `keyframes.setCurve`。使用 `animationStrips.packTransform` 将模型变换帧打包，使用 `animationStrips.unpackTransform` 恢复。默认禁止有损重采样。项目写入可带 `expectedRevision`。参见[完整 Skill 示例](../../.claude/skills/studio-agent/references/studio-2.md)和 [JS 调用示例](studio-agent-js-api.md#属性关键帧与物体动画块)。

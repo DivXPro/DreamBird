@@ -213,7 +213,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Input
 
 ```json
-{"type":"object","properties":{"objectId":{"type":"string"},"expectedRevision":{"type":"number"},"trackId":{"type":"string","description":"省略时复用同类空闲轨道，无可用轨道时自动创建"},"assetId":{"type":"string"},"objectChannels":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","enum":["position","quaternion","scale"]}},"rootMotion":{"type":"object","description":"骨骼动画根运动。新动画默认 auto，无设置的旧动画保留原始运动。","required":["mode"],"additionalProperties":false,"properties":{"mode":{"type":"string","enum":["auto","inPlace","apply","original"]},"rootBone":{"type":"string","minLength":1,"maxLength":512,"pattern":"\\S"},"horizontal":{"type":"string","enum":["auto","linear","smooth","lock","preserve"]},"vertical":{"type":"string","enum":["preserve","extract","lock"]},"rotation":{"type":"string","enum":["auto","extract","preserve"]},"synchronization":{"type":"string","enum":["manual","speed","distance"]},"footPlacement":{"type":"object","description":"默认关闭。ground 调整接触时的脚底高度和朝向，lock 还会锁定水平位置。original 模式仅支持 off。","required":["mode"],"additionalProperties":false,"properties":{"mode":{"type":"string","enum":["off","ground","lock"]},"surface":{"type":"string","enum":["plane","scene"],"description":"默认 plane，也可使用场景表面 scene"},"lockSpace":{"type":"string","enum":["world","surface"],"description":"场景锁脚时生效。world 固定在世界坐标（默认），surface 跟随落脚时命中的移动平台。"},"groundHeight":{"type":"number","minimum":-10000,"maximum":10000,"description":"地面高度，单位米，默认 0"},"strength":{"type":"number","minimum":0,"maximum":1,"description":"贴地强度，默认 1"},"maxPelvisOffset":{"type":"number","minimum":0,"maximum":1,"description":"骨盆最大偏移，单位米，默认 0.15"},"blendMs":{"type":"number","minimum":0,"maximum":500,"description":"接触过渡时长，单位毫秒，默认 60"}}}},"not":{"required":["mode","footPlacement"],"properties":{"mode":{"enum":["original"]},"footPlacement":{"properties":{"mode":{"enum":["ground","lock"]}}}}}},"startMs":{"type":"number","description":"场景时间，毫秒"},"sourceInMs":{"type":"number","description":"素材入点（毫秒），默认为 0"},"sourceOutMs":{"type":"number","description":"素材出点（毫秒），骨骼动画默认到素材末尾，物体变换必须指定"},"repeat":{"type":"integer","exclusiveMinimum":0,"description":"插入时默认为 1，修改时省略则保留原值"}},"required":["objectId","startMs"],"additionalProperties":false,"oneOf":[{"required":["assetId"],"not":{"required":["objectChannels"]}},{"required":["objectChannels","sourceOutMs"],"not":{"anyOf":[{"required":["assetId"]},{"required":["rootMotion"]}]}}]}
+{"type":"object","properties":{"objectId":{"type":"string"},"expectedRevision":{"type":"number"},"trackId":{"type":"string","description":"省略时复用同类空闲轨道，无可用轨道时自动创建"},"assetId":{"type":"string"},"objectChannels":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","enum":["position","quaternion","scale"]}},"rootMotion":{"type":"object","description":"骨骼动画根运动。新动画默认 auto，无设置的旧动画保留原始运动。","required":["mode"],"additionalProperties":false,"properties":{"mode":{"type":"string","enum":["auto","inPlace","apply","original"]},"rootBone":{"type":"string","minLength":1,"maxLength":512,"pattern":"\\S"},"horizontal":{"type":"string","enum":["auto","linear","smooth","lock","preserve"]},"vertical":{"type":"string","enum":["preserve","extract","lock"]},"rotation":{"type":"string","enum":["auto","extract","preserve"]},"synchronization":{"type":"string","enum":["manual","speed","distance"]},"footPlacement":{"type":"object","description":"默认关闭。ground 调整接触时的脚底高度和朝向，lock 还会锁定水平位置。original 模式仅支持 off。","required":["mode"],"additionalProperties":false,"properties":{"mode":{"type":"string","enum":["off","ground","lock"]},"surface":{"type":"string","enum":["plane","scene"],"description":"默认 plane，也可使用场景表面 scene"},"lockSpace":{"type":"string","enum":["world","surface"],"description":"场景锁脚时生效。world 固定在世界坐标（默认），surface 跟随落脚时命中的移动平台。"},"groundHeight":{"type":"number","minimum":-10000,"maximum":10000,"description":"地面高度，单位米，默认 0"},"strength":{"type":"number","minimum":0,"maximum":1,"description":"贴地强度，默认 1"},"maxPelvisOffset":{"type":"number","minimum":0,"maximum":1,"description":"骨盆最大偏移，单位米，默认 0.15"},"blendMs":{"type":"number","minimum":0,"maximum":500,"description":"接触过渡时长，单位毫秒，默认 60"}}}},"not":{"required":["mode","footPlacement"],"properties":{"mode":{"enum":["original"]},"footPlacement":{"properties":{"mode":{"enum":["ground","lock"]}}}}}},"playbackCurve":{"type":"array","minItems":4,"maxItems":4,"items":{"type":"number","minimum":0,"maximum":1},"description":"每轮播放的三次贝塞尔控制点 [x1,y1,x2,y2]。省略时保留原曲线，[0,0,1,1] 恢复线性播放。"},"startMs":{"type":"number","description":"场景时间，毫秒"},"sourceInMs":{"type":"number","description":"素材入点（毫秒），默认为 0"},"sourceOutMs":{"type":"number","description":"素材出点（毫秒），骨骼动画默认到素材末尾，物体变换必须指定"},"repeat":{"type":"integer","exclusiveMinimum":0,"description":"插入时默认为 1，修改时省略则保留原值"}},"required":["objectId","startMs"],"additionalProperties":false,"oneOf":[{"required":["assetId"],"not":{"required":["objectChannels"]}},{"required":["objectChannels","sourceOutMs"],"not":{"anyOf":[{"required":["assetId"]},{"required":["rootMotion"]}]}}]}
 ```
 
 ### Output
@@ -265,7 +265,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Output
 
 ```json
-{"type":"object","required":["tracks"],"properties":{"tracks":{"type":"array","items":{"type":"object","required":["id","strips"],"properties":{"id":{"type":"string"},"kind":{"type":"string","enum":["bone","object"]},"strips":{"type":"array","items":{"type":"object","required":["id","assetId","startMs","sourceInMs","sourceOutMs"],"properties":{"id":{"type":"string"},"assetId":{"type":"string"},"startMs":{"type":"number","description":"场景时间，毫秒"},"sourceInMs":{"type":"number","description":"素材入点，毫秒"},"sourceOutMs":{"type":"number","description":"素材出点，毫秒"},"repeat":{"type":"integer","exclusiveMinimum":0,"description":"插入时默认为 1，修改时省略则保留原值"},"objectChannels":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","enum":["position","quaternion","scale"]}},"sourceDurationMs":{"type":"number"},"actionId":{"type":"string"},"rootMotion":{"type":"object","description":"骨骼动画根运动。新动画默认 auto，无设置的旧动画保留原始运动。","required":["mode"],"additionalProperties":false,"properties":{"mode":{"type":"string","enum":["auto","inPlace","apply","original"]},"rootBone":{"type":"string","minLength":1,"maxLength":512,"pattern":"\\S"},"horizontal":{"type":"string","enum":["auto","linear","smooth","lock","preserve"]},"vertical":{"type":"string","enum":["preserve","extract","lock"]},"rotation":{"type":"string","enum":["auto","extract","preserve"]},"synchronization":{"type":"string","enum":["manual","speed","distance"]},"footPlacement":{"type":"object","description":"默认关闭。ground 调整接触时的脚底高度和朝向，lock 还会锁定水平位置。original 模式仅支持 off。","required":["mode"],"additionalProperties":false,"properties":{"mode":{"type":"string","enum":["off","ground","lock"]},"surface":{"type":"string","enum":["plane","scene"],"description":"默认 plane，也可使用场景表面 scene"},"lockSpace":{"type":"string","enum":["world","surface"],"description":"场景锁脚时生效。world 固定在世界坐标（默认），surface 跟随落脚时命中的移动平台。"},"groundHeight":{"type":"number","minimum":-10000,"maximum":10000,"description":"地面高度，单位米，默认 0"},"strength":{"type":"number","minimum":0,"maximum":1,"description":"贴地强度，默认 1"},"maxPelvisOffset":{"type":"number","minimum":0,"maximum":1,"description":"骨盆最大偏移，单位米，默认 0.15"},"blendMs":{"type":"number","minimum":0,"maximum":500,"description":"接触过渡时长，单位毫秒，默认 60"}}}},"not":{"required":["mode","footPlacement"],"properties":{"mode":{"enum":["original"]},"footPlacement":{"properties":{"mode":{"enum":["ground","lock"]}}}}}},"rootMotionInfo":{"type":"object","required":["boneName","distance","speed","kind"],"properties":{"boneName":{"type":"string"},"distance":{"type":"number"},"speed":{"type":"number"},"kind":{"type":"string"},"footPlacement":{"type":"object","required":["leftContacts","rightContacts"],"properties":{"leftContacts":{"type":"integer","minimum":0},"rightContacts":{"type":"integer","minimum":0}}}}}}}}}}}}}
+{"type":"object","required":["tracks"],"properties":{"tracks":{"type":"array","items":{"type":"object","required":["id","strips"],"properties":{"id":{"type":"string"},"kind":{"type":"string","enum":["bone","object"]},"strips":{"type":"array","items":{"type":"object","required":["id","assetId","startMs","sourceInMs","sourceOutMs"],"properties":{"id":{"type":"string"},"assetId":{"type":"string"},"playbackCurve":{"type":"array","minItems":4,"maxItems":4,"items":{"type":"number","minimum":0,"maximum":1},"description":"每轮播放的三次贝塞尔控制点 [x1,y1,x2,y2]。省略时保留原曲线，[0,0,1,1] 恢复线性播放。"},"startMs":{"type":"number","description":"场景时间，毫秒"},"sourceInMs":{"type":"number","description":"素材入点，毫秒"},"sourceOutMs":{"type":"number","description":"素材出点，毫秒"},"repeat":{"type":"integer","exclusiveMinimum":0,"description":"插入时默认为 1，修改时省略则保留原值"},"transformKeys":{"type":"array","items":{"type":"object","properties":{"property":{"enum":["position","rotation","scale"]},"axis":{"enum":["x","y","z"]},"keys":{"type":"array","items":{"type":"object"}}}}},"transformOffsetMs":{"type":"number"},"objectChannels":{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"string","enum":["position","quaternion","scale"]}},"sourceDurationMs":{"type":"number"},"actionId":{"type":"string"},"rootMotion":{"type":"object","description":"骨骼动画根运动。新动画默认 auto，无设置的旧动画保留原始运动。","required":["mode"],"additionalProperties":false,"properties":{"mode":{"type":"string","enum":["auto","inPlace","apply","original"]},"rootBone":{"type":"string","minLength":1,"maxLength":512,"pattern":"\\S"},"horizontal":{"type":"string","enum":["auto","linear","smooth","lock","preserve"]},"vertical":{"type":"string","enum":["preserve","extract","lock"]},"rotation":{"type":"string","enum":["auto","extract","preserve"]},"synchronization":{"type":"string","enum":["manual","speed","distance"]},"footPlacement":{"type":"object","description":"默认关闭。ground 调整接触时的脚底高度和朝向，lock 还会锁定水平位置。original 模式仅支持 off。","required":["mode"],"additionalProperties":false,"properties":{"mode":{"type":"string","enum":["off","ground","lock"]},"surface":{"type":"string","enum":["plane","scene"],"description":"默认 plane，也可使用场景表面 scene"},"lockSpace":{"type":"string","enum":["world","surface"],"description":"场景锁脚时生效。world 固定在世界坐标（默认），surface 跟随落脚时命中的移动平台。"},"groundHeight":{"type":"number","minimum":-10000,"maximum":10000,"description":"地面高度，单位米，默认 0"},"strength":{"type":"number","minimum":0,"maximum":1,"description":"贴地强度，默认 1"},"maxPelvisOffset":{"type":"number","minimum":0,"maximum":1,"description":"骨盆最大偏移，单位米，默认 0.15"},"blendMs":{"type":"number","minimum":0,"maximum":500,"description":"接触过渡时长，单位毫秒，默认 60"}}}},"not":{"required":["mode","footPlacement"],"properties":{"mode":{"enum":["original"]},"footPlacement":{"properties":{"mode":{"enum":["ground","lock"]}}}}}},"rootMotionInfo":{"type":"object","required":["boneName","distance","speed","kind"],"properties":{"boneName":{"type":"string"},"distance":{"type":"number"},"speed":{"type":"number"},"kind":{"type":"string"},"footPlacement":{"type":"object","required":["leftContacts","rightContacts"],"properties":{"leftContacts":{"type":"integer","minimum":0},"rightContacts":{"type":"integer","minimum":0}}}}}}}}}}}}}
 ```
 
 ### Errors
@@ -290,6 +290,30 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ```json
 {"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `ASSET_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`
+
+## `animationStrips.packTransform`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string"},"expectedRevision":{"type":"number"},"propPath":{"type":"array","minItems":1,"maxItems":2,"items":{"type":"string"},"description":"省略时打包全部变换帧，或指定 position、rotation、scale 及可选的轴 x/y/z"}},"required":["objectId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"},"trackId":{"type":"string"},"stripId":{"type":"string"},"startMs":{"type":"number"},"endMs":{"type":"number"}},"required":["revision","trackId","stripId","startMs","endMs"]}
 ```
 
 ### Errors
@@ -368,6 +392,30 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 `API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `ASSET_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`
 
+## `animationStrips.unpackTransform`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string"},"expectedRevision":{"type":"number"},"stripId":{"type":"string"},"allowBake":{"type":"boolean","description":"仅在允许按项目帧率重采样时启用，默认关闭"}},"required":["objectId","stripId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"},"mode":{"enum":["restore","bake"]}},"required":["revision","mode"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `ASSET_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`
+
 ## `animationStrips.updateTiming`
 
 - Kind: `mutation`
@@ -379,7 +427,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Input
 
 ```json
-{"type":"object","properties":{"objectId":{"type":"string"},"expectedRevision":{"type":"number"},"stripId":{"type":"string"},"startMs":{"type":"number","description":"场景时间，毫秒"},"sourceInMs":{"type":"number","description":"素材入点，毫秒"},"sourceOutMs":{"type":"number","description":"素材出点，毫秒"},"repeat":{"type":"integer","exclusiveMinimum":0,"description":"插入时默认为 1，修改时省略则保留原值"}},"required":["objectId","stripId","startMs","sourceInMs","sourceOutMs"],"additionalProperties":false}
+{"type":"object","properties":{"objectId":{"type":"string"},"expectedRevision":{"type":"number"},"stripId":{"type":"string"},"playbackCurve":{"type":"array","minItems":4,"maxItems":4,"items":{"type":"number","minimum":0,"maximum":1},"description":"每轮播放的三次贝塞尔控制点 [x1,y1,x2,y2]。省略时保留原曲线，[0,0,1,1] 恢复线性播放。"},"startMs":{"type":"number","description":"场景时间，毫秒"},"sourceInMs":{"type":"number","description":"素材入点，毫秒"},"sourceOutMs":{"type":"number","description":"素材出点，毫秒"},"repeat":{"type":"integer","exclusiveMinimum":0,"description":"插入时默认为 1，修改时省略则保留原值"}},"required":["objectId","stripId","startMs","sourceInMs","sourceOutMs"],"additionalProperties":false}
 ```
 
 ### Output
@@ -1468,6 +1516,29 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 `API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `KEYFRAME_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
 
+## `keyframes.inspect`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,如 model:Y Bot"},"propPath":{"type":"array","items":{"type":"string"},"description":"简单叶子的属性路径分段,如 [\"position\",\"x\"]"}},"required":["objectId","propPath"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"at":{"type":"number"},"sequenced":{"type":"boolean"},"currentKey":{"oneOf":[{"type":"number"},{"type":"null"}],"description":"当前帧命中的时间，单位秒"},"keys":{"type":"array","items":{"type":"object","properties":{"position":{"type":"number"},"value":{},"curve":{"oneOf":[{"oneOf":[{"enum":["hold"]},{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4}],"description":"相邻帧之间的 hold 或 [x1,y1,x2,y2]，X 在 0 到 1 之间，Y 可超调"},{"type":"null"}],"description":"到下一帧的曲线，断开或末帧为空"}},"required":["position","value","curve"]}}},"required":["at","sequenced","currentKey","keys"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`
+
 ## `keyframes.list`
 
 - Kind: `query`
@@ -1538,6 +1609,30 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Errors
 
 `API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+
+## `keyframes.setCurve`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","description":"带类型场景对象 ID,如 model:Y Bot"},"propPath":{"type":"array","items":{"type":"string"},"description":"简单叶子的属性路径分段,如 [\"position\",\"x\"]"},"from":{"type":"number"},"to":{"type":"number"},"curve":{"oneOf":[{"enum":["hold"]},{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4}],"description":"相邻帧之间的 hold 或 [x1,y1,x2,y2]，X 在 0 到 1 之间，Y 可超调"},"expectedRevision":{"type":"number","description":"乐观并发:读取场景时的 revision"}},"required":["objectId","propPath","from","to","curve"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"number"}},"required":["revision"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `FORBIDDEN`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
 
 ## `materials.list`
 
@@ -1657,7 +1752,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Output
 
 ```json
-{"type":"object","properties":{"version":{"type":"number"},"backend":{"type":"string","minLength":1},"readOnlyReason":{"type":"string","minLength":1},"operations":{"type":"array","items":{"type":"string","minLength":1}},"modifiers":{"type":"array","items":{"type":"string","minLength":1}},"presets":{"type":"array","items":{"type":"object"}},"limits":{"type":"object"}},"required":["version","backend","operations","modifiers","presets","limits"],"additionalProperties":false}
+{"type":"object","properties":{"version":{"type":"number"},"backend":{"type":"string","minLength":1},"readOnlyReason":{"type":"string","minLength":1},"primitives":{"type":"array","items":{"type":"string","minLength":1}},"operations":{"type":"array","items":{"type":"string","minLength":1}},"modifiers":{"type":"array","items":{"type":"string","minLength":1}},"presets":{"type":"array","items":{"type":"object"}},"limits":{"type":"object"}},"required":["version","backend","primitives","operations","modifiers","presets","limits"],"additionalProperties":false}
 ```
 
 ### Errors
@@ -1675,7 +1770,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Input
 
 ```json
-{"type":"object","properties":{"name":{"type":"string","minLength":1,"maxLength":120},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"base":{"oneOf":[{"type":"object","properties":{"kind":{"enum":["box"]},"id":{"enum":["box"]},"size":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"anchor":{"enum":["bottomCenter"]}},"required":["kind","id","size","anchor"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["profileExtrusion"]},"id":{"enum":["profile"]},"points":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string","minLength":1},"x":{"type":"number"},"z":{"type":"number"}},"required":["id","x","z"],"additionalProperties":false},"minItems":3,"maxItems":4096},"height":{"type":"number"},"plane":{"enum":["XZ"]}},"required":["kind","id","points","height","plane"],"additionalProperties":false}]},"expectedRevision":{"type":"integer","minimum":1}},"required":["base"],"additionalProperties":false}
+{"type":"object","properties":{"name":{"type":"string","minLength":1,"maxLength":120},"position":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false},"normal":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"required":["x","y","z"],"additionalProperties":false,"description":"工作平面法线，局部 +Y 沿此方向，需要同时指定 position"},"base":{"oneOf":[{"type":"object","properties":{"kind":{"enum":["primitive"]},"primitive":{"enum":["cyl","cone","sphere","icosphere","torus","pipe","gear","thread","text3d"]},"size":{"type":"number","description":"直径或文字厚度，米"},"height":{"type":"number"},"segments":{"type":"integer","minimum":0,"maximum":128,"description":"icosphere 为 0–4，thread 为 1–128，其余为 3–128，text3d 不支持"},"text":{"type":"string","minLength":1,"description":"仅 text3d"}},"required":["kind","primitive","size","height"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["box"]},"id":{"enum":["box"]},"size":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"anchor":{"enum":["bottomCenter"]}},"required":["kind","id","size","anchor"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["profileExtrusion"]},"id":{"enum":["profile"]},"points":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string","minLength":1},"x":{"type":"number"},"z":{"type":"number"}},"required":["id","x","z"],"additionalProperties":false},"minItems":3,"maxItems":4096},"height":{"type":"number"},"plane":{"enum":["XZ"]}},"required":["kind","id","points","height","plane"],"additionalProperties":false}]},"expectedRevision":{"type":"integer","minimum":1}},"required":["base"],"additionalProperties":false}
 ```
 
 ### Output
@@ -1704,7 +1799,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Output
 
 ```json
-{"type":"object","properties":{"objectId":{"type":"string","minLength":1},"inputHash":{"type":"string","minLength":1},"revision":{"type":"integer","minimum":1},"warnings":{"type":"array","items":{"type":"string","minLength":1}},"stats":{"type":"object","properties":{"vertices":{"type":"number"},"triangles":{"type":"number"},"edges":{"type":"number"},"faces":{"type":"number"}},"required":["vertices","triangles","edges","faces"],"additionalProperties":false},"analysis":{"type":"object"},"base":{"oneOf":[{"oneOf":[{"type":"object","properties":{"kind":{"enum":["box"]},"id":{"enum":["box"]},"size":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"anchor":{"enum":["bottomCenter"]}},"required":["kind","id","size","anchor"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["profileExtrusion"]},"id":{"enum":["profile"]},"points":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string","minLength":1},"x":{"type":"number"},"z":{"type":"number"}},"required":["id","x","z"],"additionalProperties":false},"minItems":3,"maxItems":4096},"height":{"type":"number"},"plane":{"enum":["XZ"]}},"required":["kind","id","points","height","plane"],"additionalProperties":false}]},{"type":"object","properties":{"kind":{"enum":["mesh"]},"id":{"enum":["mesh"]},"triangles":{"type":"number"}},"required":["kind","id","triangles"],"additionalProperties":false}]},"modifiers":{"type":"array","items":{"type":"object"}},"faces":{"type":"array","items":{"type":"object","properties":{"id":{"type":"number"},"owner":{"type":"string","minLength":1},"role":{"type":"string","minLength":1},"tags":{"type":"array","items":{"type":"string","minLength":1}},"triangles":{"type":"number"},"anchors":{"type":"array","items":{"type":"number"},"maxItems":48}},"required":["id","owner","role","triangles"],"additionalProperties":false}},"offset":{"type":"number"},"totalFaces":{"type":"number"}},"required":["objectId","inputHash","revision","warnings","stats","base","modifiers","faces","offset","totalFaces"],"additionalProperties":false}
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1},"inputHash":{"type":"string","minLength":1},"revision":{"type":"integer","minimum":1},"warnings":{"type":"array","items":{"type":"string","minLength":1}},"stats":{"type":"object","properties":{"vertices":{"type":"number"},"triangles":{"type":"number"},"edges":{"type":"number"},"faces":{"type":"number"}},"required":["vertices","triangles","edges","faces"],"additionalProperties":false},"analysis":{"type":"object"},"base":{"oneOf":[{"oneOf":[{"type":"object","properties":{"kind":{"enum":["primitive"]},"primitive":{"enum":["cyl","cone","sphere","icosphere","torus","pipe","gear","thread","text3d"]},"size":{"type":"number","description":"直径或文字厚度，米"},"height":{"type":"number"},"segments":{"type":"integer","minimum":0,"maximum":128,"description":"icosphere 为 0–4，thread 为 1–128，其余为 3–128，text3d 不支持"},"text":{"type":"string","minLength":1,"description":"仅 text3d"}},"required":["kind","primitive","size","height"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["box"]},"id":{"enum":["box"]},"size":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"anchor":{"enum":["bottomCenter"]}},"required":["kind","id","size","anchor"],"additionalProperties":false},{"type":"object","properties":{"kind":{"enum":["profileExtrusion"]},"id":{"enum":["profile"]},"points":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string","minLength":1},"x":{"type":"number"},"z":{"type":"number"}},"required":["id","x","z"],"additionalProperties":false},"minItems":3,"maxItems":4096},"height":{"type":"number"},"plane":{"enum":["XZ"]}},"required":["kind","id","points","height","plane"],"additionalProperties":false}]},{"type":"object","properties":{"kind":{"enum":["mesh"]},"id":{"enum":["mesh"]},"triangles":{"type":"number"}},"required":["kind","id","triangles"],"additionalProperties":false}]},"modifiers":{"type":"array","items":{"type":"object"}},"faces":{"type":"array","items":{"type":"object","properties":{"id":{"type":"number"},"owner":{"type":"string","minLength":1},"role":{"type":"string","minLength":1},"tags":{"type":"array","items":{"type":"string","minLength":1}},"triangles":{"type":"number"},"anchors":{"type":"array","items":{"type":"number"},"maxItems":48}},"required":["id","owner","role","triangles"],"additionalProperties":false}},"offset":{"type":"number"},"totalFaces":{"type":"number"}},"required":["objectId","inputHash","revision","warnings","stats","base","modifiers","faces","offset","totalFaces"],"additionalProperties":false}
 ```
 
 ### Errors
@@ -2538,6 +2633,29 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 `API_DISPOSED`, `INVALID_ARGUMENT`
 
+## `selection.box`
+
+- Kind: `query`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"x":{"type":"number","minimum":0,"maximum":1,"description":"以画布左上角为原点的归一化坐标"},"y":{"type":"number","minimum":0,"maximum":1,"description":"以画布左上角为原点的归一化坐标"},"width":{"type":"number","exclusiveMinimum":0,"maximum":1},"height":{"type":"number","exclusiveMinimum":0,"maximum":1}},"required":["x","y","width","height"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"objectIds":{"type":"array","items":{"type":"string"},"description":"按拾取优先级返回，不改变选择"}},"required":["objectIds"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `SCENE_UNAVAILABLE`, `INVALID_ARGUMENT`, `INVALID_STATE`
+
 ## `selection.clear`
 
 - Kind: `mutation`
@@ -2584,6 +2702,29 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 `API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
 
+## `selection.pick`
+
+- Kind: `query`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"x":{"type":"number","minimum":0,"maximum":1,"description":"以画布左上角为原点的归一化坐标"},"y":{"type":"number","minimum":0,"maximum":1,"description":"以画布左上角为原点的归一化坐标"}},"required":["x","y"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"objectIds":{"type":"array","items":{"type":"string"},"description":"按拾取优先级返回，不改变选择"}},"required":["objectIds"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `SCENE_UNAVAILABLE`, `INVALID_ARGUMENT`, `INVALID_STATE`
+
 ## `selection.selectObject`
 
 - Kind: `mutation`
@@ -2601,6 +2742,29 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ```json
 {"type":"object","additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `SCENE_UNAVAILABLE`
+
+## `selection.selectObjects`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectIds":{"type":"array","items":{"type":"string","minLength":1},"uniqueItems":true},"mode":{"type":"string","enum":["replace","add","subtract"]}},"required":["objectIds"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"objectIds":{"type":"array","items":{"type":"string","minLength":1},"uniqueItems":true}},"required":["objectIds"]}
 ```
 
 ### Errors
@@ -3022,6 +3186,29 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 `API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
 
+## `view.getWorkspace`
+
+- Kind: `query`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{},"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"cursor":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"},"description":"世界坐标 [x,y,z]"},"pivot":{"type":"string","enum":["median","active","cursor","individual"]},"orientation":{"type":"string","enum":["global","local"]},"snap":{"type":"boolean"},"snapTarget":{"type":"string","enum":["increment","vertex","edge","face"]},"step":{"type":"number","minimum":0.001},"proportional":{"type":"boolean"},"radius":{"type":"number","minimum":0.001,"maximum":10000},"width":{"type":"number"},"height":{"type":"number"},"canPick":{"type":"boolean"}},"required":["cursor","pivot","orientation","snap","snapTarget","step","proportional","radius","width","height","canPick"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `SCENE_UNAVAILABLE`, `INVALID_ARGUMENT`, `INVALID_STATE`
+
 ## `view.orbit`
 
 - Kind: `mutation`
@@ -3182,3 +3369,26 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Errors
 
 `API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+
+## `view.setWorkspace`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"cursor":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"},"description":"世界坐标 [x,y,z]"},"pivot":{"type":"string","enum":["median","active","cursor","individual"]},"orientation":{"type":"string","enum":["global","local"]},"snap":{"type":"boolean"},"snapTarget":{"type":"string","enum":["increment","vertex","edge","face"]},"step":{"type":"number","minimum":0.001},"proportional":{"type":"boolean"},"radius":{"type":"number","minimum":0.001,"maximum":10000}},"minProperties":1,"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"cursor":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"},"description":"世界坐标 [x,y,z]"},"pivot":{"type":"string","enum":["median","active","cursor","individual"]},"orientation":{"type":"string","enum":["global","local"]},"snap":{"type":"boolean"},"snapTarget":{"type":"string","enum":["increment","vertex","edge","face"]},"step":{"type":"number","minimum":0.001},"proportional":{"type":"boolean"},"radius":{"type":"number","minimum":0.001,"maximum":10000},"width":{"type":"number"},"height":{"type":"number"},"canPick":{"type":"boolean"}},"required":["cursor","pivot","orientation","snap","snapTarget","step","proportional","radius","width","height","canPick"]}
+```
+
+### Errors
+
+`API_DISPOSED`, `API_NOT_READY`, `SCENE_UNAVAILABLE`, `INVALID_ARGUMENT`, `INVALID_STATE`

@@ -24,16 +24,15 @@ import {
 } from './ground'
 import {
   primitiveKinds,
+  defaultSegments,
+  segmentRange,
+  primitiveAdjustment,
   primitiveSolid,
   type PrimitiveKind,
 } from './primitiveModel'
 import type {Solid} from './document'
 import type {Packet} from './kernel'
 import type {ModelingRuntime} from './runtime'
-
-function defaultSegments(kind: PrimitiveKind) {
-  return kind === 'icosphere' ? 2 : kind === 'thread' ? 3 : 16
-}
 
 export function PrimitiveCreation({
   initialKind = 'cyl',
@@ -70,8 +69,7 @@ export function PrimitiveCreation({
   const [segments, setSegments] = useState(defaultSegments(initialKind))
   const [stage, setStage] = useState(0)
   const flatSize = kind === 'sphere' || kind === 'icosphere' || kind === 'torus'
-  const minSegments = kind === 'icosphere' ? 0 : kind === 'thread' ? 1 : 3
-  const maxSegments = kind === 'icosphere' ? 4 : 128
+  const {minSegments, maxSegments} = segmentRange(kind)
   const [heightY, setHeightY] = useState(0)
   const [packet, setPacket] = useState<Packet>()
   const [packetSolid, setPacketSolid] = useState<Solid>()
@@ -177,21 +175,10 @@ export function PrimitiveCreation({
       runtime.cancel(identity)
     }
   }, [runtime, solid, center, t.failed])
-  const adjustment = useMemo(() => {
-    if (!packet) return new Vector3()
-    const min = new Vector3(Infinity, Infinity, Infinity),
-      max = new Vector3(-Infinity, -Infinity, -Infinity)
-    for (let i = 0; i < packet.positions.length; i += 3) {
-      const p = new Vector3(
-        packet.positions[i] + (packet.offset?.x ?? 0),
-        packet.positions[i + 1] + (packet.offset?.y ?? 0),
-        packet.positions[i + 2] + (packet.offset?.z ?? 0),
-      )
-      min.min(p)
-      max.max(p)
-    }
-    return new Vector3(-(min.x + max.x) / 2, -min.y, -(min.z + max.z) / 2)
-  }, [packet])
+  const adjustment = useMemo(
+    () => (packet ? primitiveAdjustment(packet) : new Vector3()),
+    [packet],
+  )
   const origin = (): PlacementOrigin | undefined => {
     if (!center || !frame) return
     const pos = new Vector3(
