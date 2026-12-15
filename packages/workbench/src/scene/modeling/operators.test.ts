@@ -83,9 +83,7 @@ test('context filters by pinned selection, pivot, stack capacity and peer availa
   )
   expect(gestureActions(label, vertex, true, false, jest.fn())).toEqual([])
   const full = {...box, effects: Array(maxEffects).fill({kind: 'recipe'})}
-  expect(ids(toolActions(label, full, face, true, jest.fn()))).toEqual([
-    'tools.geometry',
-  ])
+  expect(ids(toolActions(label, full, face, true, jest.fn()))).toEqual([])
 })
 
 test('every structured recipe, paint, constraint and imported recipe can be adjusted in place', () => {

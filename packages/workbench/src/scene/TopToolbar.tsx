@@ -32,7 +32,6 @@ import {
   Intersect,
   Link,
   Code,
-  ChartBar,
   Crosshair,
   Cube,
   CubeTransparent,
@@ -168,8 +167,8 @@ function SolidModeButtons({
     if (items.length) sections.push({id: group, label, icon, items})
   }
   const utilities = actions
-    .filter((a) => a.id === 'tools.geometry' || a.id === 'tools.recipe')
-    .map((a) => ({...a, icon: a.id === 'tools.geometry' ? ChartBar : Code}))
+    .filter((a) => a.id === 'tools.recipe')
+    .map((a) => ({...a, icon: Code}))
   const adjust = actions.find((item) => item.id === 'operator.adjust')
   if (!mode && adjust) utilities.push({...adjust, icon: SlidersHorizontal})
   const operations = actions.filter(

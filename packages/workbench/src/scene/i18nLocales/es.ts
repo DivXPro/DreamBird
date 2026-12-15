@@ -241,7 +241,7 @@ export const camera = {
   'pg.modeling.recipe': 'Modelado avanzado',
   'pg.modeling.recipeImport': 'Importar malla',
   'pg.modeling.recipeReport': 'Informe geométrico',
-  'pg.modeling.recipeOutput': 'Exportar geometría',
+  'pg.modeling.recipeOutput': 'Exportar modelo',
   'pg.modeling.recipeSection': 'Altura de sección',
   'pg.modeling.recipePeer': 'Comparar con',
   'pg.modeling.recipeLimit': 'GLB, OBJ o STL de hasta 180 KiB',

@@ -238,7 +238,7 @@ export const camera = {
   'pg.modeling.recipe': '高度なモデリング',
   'pg.modeling.recipeImport': 'メッシュをインポート',
   'pg.modeling.recipeReport': 'ジオメトリレポート',
-  'pg.modeling.recipeOutput': 'ジオメトリをエクスポート',
+  'pg.modeling.recipeOutput': 'モデルをエクスポート',
   'pg.modeling.recipeSection': '断面の高さ',
   'pg.modeling.recipePeer': '比較対象',
   'pg.modeling.recipeLimit': '180 KiB 以下の GLB、OBJ、STL',

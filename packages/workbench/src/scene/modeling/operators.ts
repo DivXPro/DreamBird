@@ -126,6 +126,7 @@ export type ToolRequest =
   | {group: 'boolean'; initialOp: BooleanOp}
   | {group: 'constraint'; initialOp?: Constraint['mode']; edit?: Constraint}
   | {group: 'geometry'}
+  | {group: 'exportModel'}
   | {
       group: 'recipe'
       asset?: Extract<Effect, {kind: 'recipe'}>['asset']
@@ -349,9 +350,6 @@ export function toolActions(
       run: () => open(request),
     })
   }
-  add('tools.geometry', label('recipeReport') + ' · ' + label('recipeOutput'), {
-    group: 'geometry',
-  })
   if (!hasRoom(shape)) return actions
   if (pick) {
     actions.push({

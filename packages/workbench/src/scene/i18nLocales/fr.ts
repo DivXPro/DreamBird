@@ -247,7 +247,7 @@ export const camera = {
   'pg.modeling.recipe': 'Modélisation avancée',
   'pg.modeling.recipeImport': 'Importer un maillage',
   'pg.modeling.recipeReport': 'Rapport géométrique',
-  'pg.modeling.recipeOutput': 'Exporter la géométrie',
+  'pg.modeling.recipeOutput': 'Exporter le modèle',
   'pg.modeling.recipeSection': 'Hauteur de coupe',
   'pg.modeling.recipePeer': 'Comparer avec',
   'pg.modeling.recipeLimit': 'GLB, OBJ ou STL de 180 Kio maximum',

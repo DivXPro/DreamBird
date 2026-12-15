@@ -245,7 +245,7 @@ export const camera = {
   'pg.modeling.recipe': 'Erweiterte Modellierung',
   'pg.modeling.recipeImport': 'Netz importieren',
   'pg.modeling.recipeReport': 'Geometriebericht',
-  'pg.modeling.recipeOutput': 'Geometrie exportieren',
+  'pg.modeling.recipeOutput': 'Modell exportieren',
   'pg.modeling.recipeSection': 'Schnitthöhe',
   'pg.modeling.recipePeer': 'Vergleichen mit',
   'pg.modeling.recipeLimit': 'GLB, OBJ oder STL bis 180 KiB',

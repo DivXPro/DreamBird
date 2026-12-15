@@ -2852,6 +2852,17 @@ export function WorkbenchViewport({
                   {
                     mode: gizmoMode,
                     onSelectMode: setGizmoMode,
+                    onExportModel:
+                      solidTools &&
+                      !solidTools.multi &&
+                      !solidTools.inspecting &&
+                      !solidTools.request &&
+                      !solidTools.gesture &&
+                      !boxBusy &&
+                      getPlacementEntryForObject(solidTools.controller.object)
+                        ?.key === objectMenu.key
+                        ? () => solidTools.open({group: 'exportModel'})
+                        : undefined,
                     onDelete: () => {
                       if (!userCanEdit()) return
                       deletePlacement(sheet, objectMenu.key)

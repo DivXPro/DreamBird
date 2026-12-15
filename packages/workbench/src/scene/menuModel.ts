@@ -171,6 +171,7 @@ export function buildObjectMenuItems(
   opts: {
     mode: GizmoMode
     onSelectMode: (mode: GizmoMode) => void
+    onExportModel?: () => void
     onDelete: () => void
     /** 提供时菜单顶部出「摆姿势」(双击已选人形模型的入口同款) */
     onPoseMode?: () => void
@@ -189,6 +190,13 @@ export function buildObjectMenuItems(
 ): ContextMenuItem[] {
   const modes: Array<GizmoMode> = ['select', 'translate', 'rotate', 'scale']
   const applyItems: ContextMenuItem[] = []
+  if (opts.onExportModel) {
+    applyItems.push({
+      type: 'normal',
+      label: t('pg.modeling.recipeOutput'),
+      callback: opts.onExportModel,
+    })
+  }
   if (opts.onPoseMode) {
     const enabled = opts.poseModeEnabled !== false
     applyItems.push({

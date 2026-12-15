@@ -2082,6 +2082,39 @@ test('M5 mouse confirmation preserves the constrained move and a resize cancels 
   expect(await saved(page)).toEqual(initial)
 })
 
+async function exportModel(page: Page, format: 'GLB' | 'OBJ') {
+  await page.mouse.click(720, 500, {button: 'right'})
+  await page.getByText('Export model', {exact: true}).click({timeout: 8000})
+  const dialog = page.getByRole('dialog', {name: 'Export model'})
+  await expect(dialog.getByRole('button')).toHaveText(['GLB', 'OBJ', 'Cancel'])
+  const next = page.waitForEvent('download', {timeout: 15000})
+  await dialog.getByRole('button', {name: format}).click()
+  const result = await next
+  await expect(dialog).toHaveCount(0)
+  expect(result.suggestedFilename()).toBe('studio.' + format.toLowerCase())
+  const filePath = await result.path()
+  if (!filePath) throw new Error(format + ' download failed')
+  return (await import('node:fs/promises')).readFile(filePath)
+}
+
+test('object context menu exports GLB and OBJ without changing the solid', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await open(page)
+  await add(page)
+  await expect(width(page)).toHaveValue('1 m')
+  const initial = await saved(page)
+  await page.locator('[data-tool-menu=modeling]').click()
+  const menu = page.locator('[data-tool-menu-content=modeling]')
+  await expect(menu).toBeVisible()
+  await expect(menu).not.toContainText(/Geometry report|Export model/)
+  await page.keyboard.press('Escape')
+  expect((await exportModel(page, 'GLB')).toString('ascii', 0, 4)).toBe('glTF')
+  expect((await exportModel(page, 'OBJ')).toString()).toMatch(/^v /m)
+  expect(await saved(page)).toEqual(initial)
+})
+
 test('M6 advanced modeling saves, rejects invalid scripts, inspects, exports and imports editable geometry', async ({
   page,
 }) => {
@@ -2126,11 +2159,6 @@ test('M6 advanced modeling saves, rejects invalid scripts, inspects, exports and
     built,
   )
   await open(page)
-  await select(page)
-  await expect(first.getByRole('checkbox')).toBeEnabled()
-  await first.getByRole('button', {name: /Edit parameters/}).click()
-  await expect(editor.getByLabel('Radius', {exact: true})).toHaveValue('0.3')
-  await editor.getByRole('button', {name: 'Cancel', exact: true}).click()
   const features = await page.evaluate(() =>
     window.takeoverHost.api.modeling.inspect({
       objectId: 'model:Parametric box',
@@ -2138,23 +2166,25 @@ test('M6 advanced modeling saves, rejects invalid scripts, inspects, exports and
     }),
   )
   expect(features.analysis).toMatchObject({metrics: {watertight: true}})
+  await page.mouse.click(720, 500)
+  await expect(first.getByRole('checkbox')).toBeEnabled()
+  await first.getByRole('button', {name: /Edit parameters/}).click()
+  await expect(editor.getByLabel('Radius', {exact: true})).toHaveValue('0.3')
+  await editor.getByRole('button', {name: 'Cancel', exact: true}).click()
   const tools = page.locator('[data-geometry-tools]')
   await tools.locator('.cs-model-heading').click()
-  await action(page, 'Geometry report').click()
+  await tools
+    .locator('button[data-slot=button]')
+    .filter({hasText: 'Geometry report'})
+    .click()
   await expect(tools.locator('pre')).toContainText('"volume"')
-  await choose(tools.locator('[data-slot=select-trigger]').last(), 'obj')
-  const next = page.waitForEvent('download')
-  await action(page, 'Export geometry').click()
-  const result = await next
-  expect(result.suggestedFilename()).toBe('studio.obj')
-  const filePath = await result.path()
-  if (!filePath) throw new Error('OBJ download failed')
+  const buffer = await exportModel(page, 'OBJ')
   await page
     .locator('input[type=file][accept=".glb,.obj,.stl"]')
     .setInputFiles({
       name: 'test.obj',
       mimeType: 'model/obj',
-      buffer: await (await import('node:fs/promises')).readFile(filePath),
+      buffer,
     })
   await apply.click()
   await expect(
