@@ -3,12 +3,11 @@ import {setLanguage} from '@dreamerbird/studio/i18n'
 import {findChodrialByDomNode} from '@dreamerbird/studio/uiComponents/chordial/chordialInternals'
 import React, {act} from 'react'
 import {createRoot} from 'react-dom/client'
+import AppButton from './AppButton'
 
 Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true})
-jest.doMock('@dreamerbird/studio/assets/logo.png', () => 'logo.png')
 
-test('the app menu uses the host language without offering language choices', async () => {
-  const {default: AppButton} = await import('./AppButton')
+test('the Dream Bird menu uses the host language without offering language choices', () => {
   const container = document.createElement('div')
   const popover = document.createElement('div')
   const root = createRoot(container)
@@ -17,6 +16,9 @@ test('the app menu uses the host language without offering language choices', as
   try {
     setLanguage('en', {explicit: true})
     act(() => root.render(<AppButton />))
+    expect(
+      container.querySelector('svg[role="img"][aria-label="Dream Bird"]'),
+    ).not.toBeNull()
 
     const chordial = findChodrialByDomNode(container.firstElementChild)
     const invoke = chordial?.atom.get().optsFn().invoke
