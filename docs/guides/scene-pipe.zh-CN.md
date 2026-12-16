@@ -54,6 +54,8 @@ console.log(result.objects.part)
 
 ### 检查交互条件
 
+要在手势进行中读取交互状态，可调用 `api.pipe.validate({script: "inspect_context()"})`。返回的 `context` 与 `context.inspect` 字段相同；这个只读语句必须单独使用。空闲时 `pipe.execute` 也会返回该状态。
+
 如果宿主的命令表包含 `context.inspect`，可先调用 `await api.context.inspect()` 或运行 `node "$client" call context.inspect '{}'`。需要限定操作条件时，把 `require_context` 放在脚本首句。下例仅在视口处于物体模式、选中一个对象且移动操作可用时暂停播放。
 
 ```pipe
@@ -61,7 +63,7 @@ require_context(mode="object", region="viewport", selectionCount=1, operator="tr
 pause()
 ```
 
-至少指定一项条件。选择数必须为非负整数，其他参数按字符串精确匹配。`operator` 只检查操作是否列在 `operators` 中，不会调用操作。用 `selection.get` 确认对象 ID。预检和执行都检查条件，并要求没有交互预览。即使项目版本没变，条件不符也会在写入前返回 `INVALID_STATE`，可比较 `details.cause.expected` 与 `details.cause.actual`。如果执行途中用户开始预览，后续写入可能失败，恢复前先检查 `details.completed`。
+至少指定一项条件。选择数必须为非负整数，其他参数按字符串精确匹配。`operator` 只检查操作是否列在 `operators` 中，不会调用操作。用 `selection.get` 确认对象 ID。预检和执行都检查条件，并要求没有交互预览。即使项目版本没变，条件不符也会在写入前返回 `INVALID_STATE`，可比较 `details.cause.expected` 与 `details.cause.actual`。如果执行途中用户开始预览，后续写入可能失败，恢复前先检查 `details.completed`。 进入编辑模式本身不会占用场景：动作和姿态手势完成后即提交，可撤销；Esc 取消正在进行的手势。F9 可打开最近适用的建模操作并调整参数，写入场景前请先确认或取消。Agent 姿态会话使用独立的提交与取消流程。
 
 ### 创建或引用对象
 

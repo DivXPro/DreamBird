@@ -1,10 +1,17 @@
-import {ToolOptions, ToolHint, ToolApply, ToolCancel} from './ModelToolbar'
+import {ToolOptions, ToolHint} from './ModelToolbar'
 import {CursorClick} from '@phosphor-icons/react'
+import {confirmOnEnter} from './modalInput'
 import {ModelCount} from './ModelCount'
 import {CreationCanvas, ModelPanel} from './ModelPanel'
 import {Input} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
-import React, {useEffect, useMemo, useRef, useState} from 'react'
+import React, {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import {useT} from '@dreamerbird/workbench/i18n'
 import {primitiveLabels, primitiveNames} from './primitiveLabels'
 import {
@@ -84,6 +91,8 @@ export function PrimitiveCreation({
     }
   }, [])
   const target = useRef({})
+  const pending = useRef<Promise<Packet | undefined> | null>(null)
+  const committing = useRef(false)
   const dragStart = useRef<{x: number; y: number} | null>(null)
   const cancel = () => {
     alive.current = false
@@ -147,7 +156,7 @@ export function PrimitiveCreation({
       window.removeEventListener('blur', cancel)
     }
   }, [close])
-  useEffect(() => {
+  useLayoutEffect(() => {
     const identity = target.current
     if (!solid || !center) {
       setPacket(undefined)
@@ -155,7 +164,9 @@ export function PrimitiveCreation({
     }
     let current = true
     setPacket(undefined)
-    runtime.evaluate(identity, solid.size, true, solid.shape).then(
+    const job = runtime.evaluate(identity, solid.size, true, solid.shape)
+    pending.current = job
+    job.then(
       (p) => {
         if (current && p) {
           setPacket(p)
@@ -172,6 +183,7 @@ export function PrimitiveCreation({
     )
     return () => {
       current = false
+      pending.current = null
       runtime.cancel(identity)
     }
   }, [runtime, solid, center, t.failed])
@@ -179,7 +191,7 @@ export function PrimitiveCreation({
     () => (packet ? primitiveAdjustment(packet) : new Vector3()),
     [packet],
   )
-  const origin = (): PlacementOrigin | undefined => {
+  const origin = (adjustment: Vector3): PlacementOrigin | undefined => {
     if (!center || !frame) return
     const pos = new Vector3(
       center.x + adjustment.x,
@@ -194,17 +206,43 @@ export function PrimitiveCreation({
       rotation: {x: rotation.x, y: rotation.y, z: rotation.z},
     }
   }
+  // A quick final click may arrive before the last preview. Wait for that
+  // exact evaluation, never the previous frame or a later tool session.
   async function finish() {
-    if (!solid || !center || busy || !packet || packetSolid !== solid) return
+    const job = pending.current
+    if (!job || !solid || !center || !validPlane || committing.current) return
+    if (
+      kind !== 'text3d' &&
+      (!Number.isInteger(segments) ||
+        segments < minSegments ||
+        segments > maxSegments)
+    )
+      return
+    committing.current = true
     setBusy(true)
     try {
-      if (await submit(solid, origin(), () => alive.current)) close()
+      const result = await job
+      if (!alive.current || job !== pending.current) return
+      if (!result) throw Error('Missing primitive preview')
+      const placed = await submit(
+        solid,
+        origin(primitiveAdjustment(result)),
+        () => alive.current,
+      )
+      if (!alive.current) return
+      if (placed) close()
       else setError(t.failed)
     } catch {
-      setError(t.failed)
+      if (alive.current) setError(t.failed)
     } finally {
-      setBusy(false)
+      committing.current = false
+      if (alive.current) setBusy(false)
     }
+  }
+  function finishRadius(y: number) {
+    if (flatSize) return void finish()
+    setHeightY(y + height * 80)
+    setStage(2)
   }
   if (!bounds || !camera || !projection || !frame) return null
   const locate = (e: React.PointerEvent) =>
@@ -269,10 +307,10 @@ export function PrimitiveCreation({
       className="cs-operator-menu cs-operator-adjust cs-creation-settings"
       data-primitive-creation
       aria-label={t.title}
-      onDismiss={() => {
-        cancel()
-      }}
-      onKeyDown={(e) => e.stopPropagation()}
+      aria-busy={busy}
+      onDismiss={cancel}
+      onConfirm={finish}
+      onKeyDown={confirmOnEnter(finish)}
     >
       <CreationCanvas bounds={bounds}>
         <svg
@@ -322,10 +360,8 @@ export function PrimitiveCreation({
                 e.currentTarget.setPointerCapture(e.pointerId)
                 setStage(1)
               }
-            } else if (stage === 1) {
-              setHeightY(e.clientY + height * 80)
-              setStage(flatSize ? 3 : 2)
-            } else if (stage === 2) setStage(3)
+            } else if (stage === 1) finishRadius(e.clientY)
+            else void finish()
           }}
           onPointerUp={(e) => {
             const start = dragStart.current
@@ -334,10 +370,8 @@ export function PrimitiveCreation({
               start &&
               stage === 1 &&
               Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4
-            ) {
-              setHeightY(e.clientY + height * 80)
-              setStage(flatSize ? 3 : 2)
-            }
+            )
+              finishRadius(e.clientY)
           }}
           onPointerCancel={() => {
             dragStart.current = null
@@ -379,7 +413,7 @@ export function PrimitiveCreation({
           setKind(next)
           setSegments(defaultSegments(next))
           if (stage === 2 && ['sphere', 'icosphere', 'torus'].includes(next))
-            setStage(3)
+            setStage(1)
         }}
         className="cs-ui-input cs-model-field"
       >
@@ -474,28 +508,13 @@ export function PrimitiveCreation({
           hint && (
             <div className="cs-creation-hint" role="status">
               <CursorClick size={16} aria-hidden />
-              {hint}
+              {busy ? translate('pg.modeling.evaluating') : hint}
+              {!!stage && !busy && <span>Enter · {t.apply}</span>}
+              {!busy && <span>Esc · {t.cancel}</span>}
             </div>
           )
         )}
       </ToolHint>
-      <ToolApply
-        label={t.apply}
-        data-primitive-confirm
-        disabled={
-          !packet ||
-          packetSolid !== solid ||
-          !center ||
-          busy ||
-          !validPlane ||
-          (kind !== 'text3d' &&
-            (!Number.isInteger(segments) ||
-              segments < minSegments ||
-              segments > maxSegments))
-        }
-        onClick={finish}
-      />
-      <ToolCancel label={t.cancel} onClick={cancel} />
     </ModelPanel>
   )
 }

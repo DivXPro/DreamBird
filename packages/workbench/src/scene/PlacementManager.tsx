@@ -112,6 +112,7 @@ import {
   collectLibPoseIdsForProps,
   getPropTrackMap,
   resolveDefaultPose,
+  readPoseAdjustment,
 } from './poseMode/poseTrack'
 import {gesturePropConfigShape, resolveGestureBones} from './gestureProps'
 import {computeLegacyPoseMigration} from './poseMode/poseMigration'
@@ -1606,6 +1607,7 @@ function PlacedModelCore({
       animationRootMotion: t.string('', {hidden: true}),
       // 默认姿势 = 角色的基础静态姿势；场景姿势仍是可打帧的 pose 属性。
       // 两者共用同一套姿态解析器，但保存目标和覆盖层不同。
+      poseAdjustments: t.string('', {hidden: true}),
       defaultPose: t.string('', {
         label: () => translate('pg.props.defaultPose'),
         editor: 'defaultPose',
@@ -1793,7 +1795,7 @@ function PlacedModelCore({
     // 动作编辑器打开时，双击模型沿用局部帧的骨骼姿势进入 draft 会话；
     // 否则场景姿势会话会按时间轴当前帧重新求值，画面会跳到另一套姿势。
     if (strips.enterActionPose()) return
-    enterPoseSession(entry.key)
+    enterPoseSession(entry.key, 'scene')
   }
 
   const mixer = useMemo(() => new AnimationMixer(instance), [instance])
@@ -1820,6 +1822,15 @@ function PlacedModelCore({
   const rootSettings = useVal(sheetObject?.props.animationRootMotion)
   const animationId = useVal(sheetObject?.props.animation) ?? ''
   const poseJson = (useVal(sheetObject?.props.pose) as string | undefined) ?? ''
+  const adjustment = usePrism(() => {
+    if (!sheetObject) return ''
+    const json = val(sheetObject.props.poseAdjustments) as string
+    if (!json || val(sheet.sequence.pointer.playing)) return ''
+    return readPoseAdjustment(
+      json,
+      sheet.sequence.closestGridPosition(val(sheet.sequence.pointer.position)),
+    )
+  }, [sheetObject, sheet])
   const defaultPoseJson =
     (useVal(sheetObject?.props.defaultPose) as string | undefined) ?? ''
   const gestureLJson =
@@ -1951,10 +1962,10 @@ function PlacedModelCore({
     migrate()
   }, [editing, sheetObject])
   const poseBones = useMemo(
-    () => poseProp.resolveBones(parsePoseValue(poseJson)),
+    () => poseProp.resolveBones(parsePoseValue(adjustment || poseJson)),
     // libResolveTick:库引用异步解析到手后 onReady 自增,静止态下逼 memo 重算
     // (r3f invalidate 只排帧不重渲染 React,spec §5 的「重求值」需要这一跳)
-    [poseProp, poseJson, libResolveTick],
+    [poseProp, adjustment, poseJson, libResolveTick],
   )
   const defaultPoseBones = useMemo(() => {
     if (!sheetObject) return null
@@ -2017,12 +2028,12 @@ function PlacedModelCore({
         getExportAnimationTime() !== null,
         values.animationTracks ?? '',
       )
-      if (!frame.hasLayer && !values.pose?.trim()) return
+      const edit = readPoseAdjustment(values.poseAdjustments, position)
       if (!frame.apply(applyDefaultPose)) {
         writePose(bindPoseRef.current)
         applyDefaultPose()
       }
-      applyPoseOverlays(values, undefined)
+      applyPoseOverlays(edit ? {...values, pose: edit} : values, undefined)
     },
     [sheetObject, strips, writePose, applyDefaultPose, applyPoseOverlays],
   )
@@ -2192,7 +2203,10 @@ function PlacedModelCore({
     const bonesLocked = !exporting && poseModeActive && frame.hasLayer
     const preview = !bonesLocked && !exporting && strips.previewBones()
     const sampled = !bonesLocked && !preview && frame.apply(applyDefaultPose)
-    if (sampled) applyPoseOverlays(values, undefined)
+    if (sampled) {
+      const edit = !playing && !exporting && adjustment
+      applyPoseOverlays(edit ? {...values, pose: edit} : values, undefined)
+    }
 
     let childrenChanged = bonesLocked || preview || sampled
     if (!childrenChanged && (exporting || playing)) {

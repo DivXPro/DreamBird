@@ -7,6 +7,8 @@ import {Bone, Group, PerspectiveCamera, Quaternion, Scene, Vector3} from 'three'
 import {capturePose} from '../assetLibrary/pose'
 import {
   enterDraftPoseSession,
+  enterPoseSession,
+  requestPoseExit,
   getPoseSession,
   isPoseDirty,
   requestPoseSave,
@@ -27,6 +29,7 @@ const editing = {
 }
 const scrub = {commit: jest.fn(), discard: jest.fn()}
 const commitPose = jest.fn()
+const writeLivePose = jest.fn()
 let frame: () => void
 jest.mock('@react-three/fiber', () => ({
   useThree: (fn: (s: typeof state) => unknown) => fn(state),
@@ -36,6 +39,7 @@ jest.mock('@react-three/fiber', () => ({
 }))
 jest.mock('@dreamerbird/core', () => ({
   val: () => false,
+  onChange: () => () => {},
   getWorkbenchSync: () => ({scrub: () => scrub}),
 }))
 jest.mock('../projectUserEditing', () => ({
@@ -50,6 +54,7 @@ jest.mock('../agent/runtime/poseSessionRuntime', () => ({
 jest.mock('./poseTrack', () => ({
   preparePoseSession: () => null,
   commitPoseSession: commitPose,
+  writeLivePose,
 }))
 // Exercise the actual legacy solver and its rotation/position handles on a
 // small non-humanoid skeleton, without depending on bone name heuristics.
@@ -87,7 +92,7 @@ function press(...codes: string[]) {
       )
   })
 }
-function mount() {
+function mount(live = false) {
   const model = new Group()
   const base = new Bone()
   base.name = 'base'
@@ -107,13 +112,14 @@ function mount() {
   state.camera.position.z = 5
   state.camera.updateMatrixWorld()
   const root = createRoot(document.createElement('div'))
-  enterDraftPoseSession('model', {onCapture() {}})
+  if (live) enterPoseSession('model', 'scene')
+  else enterDraftPoseSession('model', {onCapture() {}})
   act(() => {
     root.render(
       <PoseModeRig
         instance={model}
         placementKey="model"
-        sheetObject={{} as any}
+        sheetObject={{value: {}, onValuesChange: () => () => {}} as any}
         sheet={{sequence: {position: 0, pointer: {}}} as any}
       />,
     )
@@ -249,6 +255,32 @@ test('G uses the elbow ball and cancel resets the pole solver', () => {
       elbow.getWorldPosition(new Vector3()).distanceTo(start),
     ).toBeLessThan(1e-5)
     expect(isPoseDirty()).toBe(false)
+  } finally {
+    dispose()
+  }
+})
+
+test('live gestures write once each, Escape rolls back only the active grab and exit writes nothing', () => {
+  const {model, dispose} = mount(true)
+  try {
+    controls().select('base')
+    press('KeyR', 'KeyY', 'Digit3', 'Digit0', 'Enter')
+    const first = capturePose(model)
+    expect(writeLivePose).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(writeLivePose.mock.calls[0][1])).toEqual({
+      kind: 'custom',
+      bones: first,
+    })
+    press('KeyR', 'KeyX', 'Digit2', 'Digit0', 'Escape')
+    expect(capturePose(model)).toEqual(first)
+    expect(getPoseSession()?.key).toBe('model')
+    expect(writeLivePose).toHaveBeenCalledTimes(1)
+    press('KeyR', 'KeyY', 'Digit1', 'Digit0', 'Enter')
+    expect(capturePose(model)).not.toEqual(first)
+    expect(writeLivePose).toHaveBeenCalledTimes(2)
+    act(() => requestPoseExit())
+    expect(writeLivePose).toHaveBeenCalledTimes(2)
+    expect(commitPose).not.toHaveBeenCalled()
   } finally {
     dispose()
   }

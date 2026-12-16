@@ -514,3 +514,16 @@ still(at=1)
 Times use seconds, angles use degrees and positions use Y-up meters. Prefer exact asset IDs to ambiguous names. Use `object("model:…")` with a real ID for an existing object. Use `solid("result = box(1,2,3)") | material("#2288cc")` on the right of an assignment for a new native model. Only geometry recipes belong in modeling modifiers.
 
 Validation checks the entire script and resolves assets without writes. Execution rechecks the script, then commits individual commands. On failure read `details.completed`, `line`, `command`, `objects`, `stripIds`, `clipIds` and the current snapshot before resuming. Avoid replaying completed mutations. Verify each exported `jobIds` entry with `wait`. A final `play()` waits for playback to stop. For long sequences, finish the script with scene edits and control playback separately.
+
+## Workbench edits and gesture ownership
+
+Read the current context before a write. The editor can stay in a mode across multiple history entries. For example, the user can rotate a joint, undo one rotation, and remain in pose mode.
+
+```sh
+node .claude/skills/studio-agent/scripts/scene-api.mjs call pipe.validate '{"script":"inspect_context()"}'
+```
+
+- Check `context.busy` and `context.tool`. During viewport bone picking, the tool is `animation.mask.pick`. Wait for the user to finish, then read the selection and revision again. A user can switch tools without changing the document revision.
+- For action edits use the narrowest scope, normally the current strip. A completed key move or tangent drag is already in project history. Do not replay an edit to save it. A keyless pose adjustment on an animated character must be keyed for playback.
+- Agent pose sessions still support explicit commit and cancel. Do not take ownership of another session or discard a user's adjustment.
+- F9 adjusts the last supported modeling operation in the UI. For automation read the current modeling state and target the existing step by ID. Adding a second step can compound the effect.

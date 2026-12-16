@@ -263,10 +263,12 @@ import {
 } from './poseMode/poseSession'
 import {
   getPoseKeyframeCount,
+  readPoseAdjustment,
   setPoseValue,
   writePoseKeyframe,
   clearPoseValue,
 } from './poseMode/poseTrack'
+import {capturePose} from './assetLibrary/pose'
 import {savePoseFromInstance} from './poseMode/savePose'
 import {resolvePlacementPreset} from './placementPoseProps'
 import {
@@ -2211,7 +2213,7 @@ export function WorkbenchViewport({
     )
   }, [userCanEdit])
 
-  // 姿势模式下 Esc/Enter 退出(提交);导出中/镜头视角的 Esc 语义优先,不抢
+  // 没有手势时 Esc/Enter 退出姿势模式，已完成的调整保留。
   useEffect(() => {
     if (!poseSessionKey || shotView || exporting) return
     const onKey = (e: KeyboardEvent) => {
@@ -2343,8 +2345,7 @@ export function WorkbenchViewport({
           setFallbackError(t('pg.menu.poseModeUnsupported'))
           return
         }
-        // Keep preset previews inside the current draft. The rig rebases all
-        // handles and commits a single undo step on session exit.
+        // The rig rebases handles and records a preset as one gesture.
         if (session) getPoseTools(session.key)?.applyPreset(bones)
         else setPoseValue(selectedPlacement, serializeCustomPose(bones))
         return
@@ -2431,8 +2432,20 @@ export function WorkbenchViewport({
   // (useVal)与选中变化重渲,覆盖写帧/撤销/切换对象的刷新路径;轨道刚建立
   // 的那一瞬由随后的写帧值变化带动,一个渲染周期内跟上。
   const poseEntries = useLibraryEntries('pose') as PoseEntry[]
-  const selectedPoseJson =
-    (useVal(selectedPlacement?.props.pose) as string | undefined) ?? ''
+  const selectedPose = useVal(selectedPlacement?.props.pose) as
+    | string
+    | undefined
+  const selectedAdjustment = usePrism(() => {
+    if (!selectedPlacement) return ''
+    const json = val(selectedPlacement.props.poseAdjustments) as string
+    const sequence = selectedPlacement.sheet.sequence
+    if (!json || val(sequence.pointer.playing)) return ''
+    return readPoseAdjustment(
+      json,
+      sequence.closestGridPosition(val(sequence.pointer.position)),
+    )
+  }, [selectedPlacement])
+  const selectedPoseJson = selectedAdjustment || selectedPose || ''
   const poseKeyframeCount = selectedPlacement
     ? getPoseKeyframeCount(selectedPlacement)
     : 0
@@ -2445,9 +2458,26 @@ export function WorkbenchViewport({
       : null
   const poseStatus = poseStatusText(selectedPoseJson, poseLibName, t)
   const onWritePoseKeyframe = useCallback(() => {
-    if (selectedPlacement && userCanEdit())
-      writePoseKeyframe(selectedPlacement, selectedPoseJson)
-  }, [selectedPlacement, selectedPoseJson, userCanEdit])
+    if (!selectedPlacement || !userCanEdit() || getInteractionSnapshot().busy)
+      return
+    const session = getPoseSession()
+    if (
+      session &&
+      (session.target !== 'scene' || session.key !== selectedPoseKey)
+    )
+      return
+    const current =
+      selectedPlacementInstance && (session || !selectedPoseJson)
+        ? serializeCustomPose(capturePose(selectedPlacementInstance))
+        : selectedPoseJson
+    writePoseKeyframe(selectedPlacement, current)
+  }, [
+    selectedPlacement,
+    selectedPlacementInstance,
+    selectedPoseJson,
+    selectedPoseKey,
+    userCanEdit,
+  ])
   const onClearPose = useCallback(() => {
     if (!selectedPlacement || !userCanEdit()) return
     // 单事务删轨 + 清静态(一个撤销步骤),与 Agent poses.clear 共用
@@ -2860,12 +2890,7 @@ export function WorkbenchViewport({
             )}
             <TopToolbar
               onSearch={
-                modeling?.enabled &&
-                showModelingTools &&
-                !boxBusy &&
-                !solidTools?.gesture &&
-                !solidTools?.inspecting &&
-                !solidTools?.request
+                modeling?.enabled && showModelingTools
                   ? () => searchRef.current?.()
                   : undefined
               }
@@ -2883,6 +2908,13 @@ export function WorkbenchViewport({
                     }
                   : undefined
               }
+              unkeyedPose={!!selectedPoseKey && !!selectedAdjustment}
+              onKeyPose={
+                selectedPoseKey &&
+                (!poseSessionKey || selectedPoseKey === poseSessionKey)
+                  ? onWritePoseKeyframe
+                  : undefined
+              }
               onTogglePoseLibrary={
                 selectedPoseKey &&
                 (!poseSessionKey ||
@@ -2896,7 +2928,8 @@ export function WorkbenchViewport({
                 !editingPath &&
                 !poseSessionKey
                   ? () => {
-                      if (userCanEdit()) enterPoseSession(selectedPoseKey)
+                      if (userCanEdit())
+                        enterPoseSession(selectedPoseKey, 'scene')
                     }
                   : undefined
               }
@@ -3138,7 +3171,8 @@ export function WorkbenchViewport({
                               }
                             : undefined,
                         onPoseMode: () => {
-                          if (userCanEdit()) enterPoseSession(objectMenu.key)
+                          if (userCanEdit())
+                            enterPoseSession(objectMenu.key, 'scene')
                         },
                         poseModeEnabled: supported,
                         poseModeHint: t('pg.menu.poseModeUnsupported'),

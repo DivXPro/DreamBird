@@ -17,13 +17,16 @@ export type ContextApi = {
   inspect(): Promise<ContextInspection>
 }
 
-const contextProperties: Record<keyof ContextInspection, JsonSchema> = {
+export const contextProperties: Record<keyof ContextInspection, JsonSchema> = {
   region: {type: 'string'},
   mode: {type: 'string'},
   tool: {anyOf: [{type: 'string'}, {type: 'null'}]},
   selectionCount: {type: 'integer', minimum: 0},
   operators: {type: 'array', items: {type: 'string'}},
-  busy: {type: 'boolean', description: '交互工具正在预览，暂不可写入场景'},
+  busy: {
+    type: 'boolean',
+    description: '有交互手势正在预览，暂不可写入场景；编辑模式本身不表示占用',
+  },
 }
 
 // Never expose the live external-store object to JS clients, even in errors.

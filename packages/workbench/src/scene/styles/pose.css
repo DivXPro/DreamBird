@@ -12,6 +12,10 @@
   @apply overflow-hidden text-ellipsis whitespace-nowrap;
 }
 
+.cs-pose-pose-status[data-adjusted] {
+  color: var(--cs-theme-text, rgba(255, 255, 255, 0.9));
+}
+
 .cs-pose-pose-row-button {
   @apply flex-none;
   padding: 2px 4px;

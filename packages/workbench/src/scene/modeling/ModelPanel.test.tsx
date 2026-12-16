@@ -157,3 +157,40 @@ test('an independent editor cannot take ownership from another ongoing operation
     owner.end()
   }
 })
+
+test('F9 folds and expands the last operation from the viewport without committing it', () => {
+  const root = createRoot(document.createElement('div'))
+  const canvas = document.createElement('canvas')
+  document.body.append(canvas)
+  const confirm = jest.fn()
+  const dismiss = jest.fn()
+  try {
+    act(() =>
+      root.render(
+        <ModelPanel dock="last" onDismiss={dismiss} onConfirm={confirm}>
+          <input type="number" defaultValue="3" />
+        </ModelPanel>,
+      ),
+    )
+    const toggle = document.querySelector(
+      '.cs-last-operation > .cs-model-heading',
+    )!
+    for (const expected of ['false', 'true']) {
+      act(() => {
+        canvas.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            bubbles: true,
+            cancelable: true,
+            key: 'F9',
+          }),
+        )
+      })
+      expect(toggle.getAttribute('aria-expanded')).toBe(expected)
+    }
+    expect(confirm).not.toHaveBeenCalled()
+    expect(dismiss).not.toHaveBeenCalled()
+  } finally {
+    act(() => root.unmount())
+    canvas.remove()
+  }
+})

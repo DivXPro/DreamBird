@@ -1,5 +1,5 @@
 import {CubeFocus} from '@phosphor-icons/react'
-import {ToolApply, ToolCancel, ToolIcon} from './ModelToolbar'
+import {ToolApply, ToolCancel, ToolHint, ToolIcon} from './ModelToolbar'
 import {ModelPanel} from './ModelPanel'
 import {Input} from '../ui/controls'
 import React, {useLayoutEffect, useRef, useState} from 'react'
@@ -53,6 +53,7 @@ export function MeshEdit({
   const {preview, commit, cancel, frozen} = source.session
   const slide = op === 'vertexSlide' || op === 'edgeSlide'
   const bevel = op === 'bevel'
+  const continuous = (slide || bevel) && !edit
   const cuts = op === 'subdivideEdges'
   const distance = op === 'mergeDistance'
   const numeric = slide || cuts || distance || bevel
@@ -99,7 +100,7 @@ export function MeshEdit({
   // Slides and bevels accept canvas motion while their numeric field is docked.
   const mouse = useRef<number | undefined>(undefined)
   useLayoutEffect(() => {
-    if ((!slide && !bevel) || edit) return
+    if (!continuous) return
     const canvas = viewport.canvas
     const move = (e: PointerEvent) => {
       if (typed.current || e.buttons || frozen()) return
@@ -127,10 +128,17 @@ export function MeshEdit({
       e.stopImmediatePropagation()
       commit()
     }
+    const context = (e: MouseEvent) => {
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      cancel()
+    }
+    canvas.addEventListener('contextmenu', context, true)
     canvas.addEventListener('pointermove', move)
     canvas.addEventListener('pointerleave', leave)
     canvas.addEventListener('pointerdown', confirm, true)
     return () => {
+      canvas.removeEventListener('contextmenu', context, true)
       canvas.removeEventListener('pointermove', move)
       canvas.removeEventListener('pointerleave', leave)
       canvas.removeEventListener('pointerdown', confirm, true)
@@ -227,13 +235,22 @@ export function MeshEdit({
         {status === 'invalid' && (
           <span role="alert">{t('pg.modeling.rejected')}</span>
         )}
-        <div className="cs-sketch-tools" style={{display: 'flex', gap: 6}}>
-          <ToolApply
-            disabled={status !== 'ready' && status !== 'pending'}
-            onClick={commit}
-          />
-          <ToolCancel onClick={cancel} />
-        </div>
+        {continuous ? (
+          status !== 'invalid' && (
+            <ToolHint>
+              <span>Enter · {t('pg.lib.confirm')}</span>
+              <span>Esc · {t('pg.modeling.cancel')}</span>
+            </ToolHint>
+          )
+        ) : (
+          <div className="cs-sketch-tools" style={{display: 'flex', gap: 6}}>
+            <ToolApply
+              disabled={status !== 'ready' && status !== 'pending'}
+              onClick={commit}
+            />
+            <ToolCancel onClick={cancel} />
+          </div>
+        )}
       </div>
     </ModelPanel>
   )

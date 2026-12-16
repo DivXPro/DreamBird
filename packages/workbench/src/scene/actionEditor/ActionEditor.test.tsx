@@ -152,7 +152,7 @@ it('navigates by local frames and shows source bone keys before any edits', () =
     act(() => view.button('Hand keyframe at frame 6').click())
     expect(view.field('Local frame').value).toBe('6')
     expect(view.button('Update Hand keyframe')).toBeDefined()
-    change(view.field('Keyframe frame'), '8')
+    change(view.field('Keyframe number'), '8')
     act(() => view.button('Move keyframe').click())
     expect(view.field('Local frame').value).toBe('8')
     act(() => view.button('Delete keyframe').click())
@@ -322,7 +322,7 @@ it('snaps drag edits to frames and cancels before releasing a key', () => {
   }
 })
 
-it('previews the shared Workbench curve editor and commits only on acceptance', () => {
+it('updates the shared Workbench curve while editing', () => {
   const view = mount({projectId: 'Action curves' as ProjectId})
   try {
     act(() => view.button('Add Position keyframe').click())
@@ -337,10 +337,6 @@ it('previews the shared Workbench curve editor and commits only on acceptance', 
       })
     }
     edit('Escape')
-    expect(
-      view.session.getSnapshot().channels[0]!.keys[0]!.interpolation,
-    ).toBeUndefined()
-    edit('Enter')
     expect(view.session.getSnapshot().channels[0]!.keys[0]).toMatchObject({
       interpolation: 'bezier',
       handles: [0.2, 0.3, 0.7, 1],
@@ -490,6 +486,19 @@ it('uses the numeric transform forms and local clipboard, and switches to the in
     expect(view.element.querySelector('.ae-tracks')).toBeNull()
     act(() => view.button('Graph editor').click())
     expect(view.element.querySelector('.ae-tracks')).not.toBeNull()
+  } finally {
+    view.dispose()
+  }
+})
+
+it('commits edits live and returns with the back button', () => {
+  const view = mount({live: {history: jest.fn()}})
+  try {
+    expect(view.button('Apply and return')).toBeUndefined()
+    act(() => view.button('Add Position keyframe').click())
+    expect(view.onApply).toHaveBeenCalled()
+    act(() => view.button('Back').click())
+    expect(view.onClose).toHaveBeenCalled()
   } finally {
     view.dispose()
   }

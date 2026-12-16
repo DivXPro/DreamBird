@@ -80,6 +80,8 @@ export const camera = {
   'pg.posebar.leftToRight': 'Copiar da esquerda para a direita',
   'pg.posebar.rightToLeft': 'Copiar da direita para a esquerda',
   'pg.posebar.applyMirrored': 'Aplicar espelhada',
+  'pg.posebar.exit': 'Sair do modo de pose',
+  'pg.pose.unkeyed': 'Sem quadro-chave · insira um para reproduzir',
   'pg.posebar.esc': 'Esc para concluir',
   'pg.posebar.move.hint': 'Atalho: G',
   'pg.posebar.rotate.hint': 'Atalho: R',
@@ -96,8 +98,7 @@ export const camera = {
   'pg.pose.selectorTitle': 'Origem da pose',
   'pg.pose.selectorClose': 'Fechar',
   'pg.pose.editDefault': 'Editar pose padrão',
-  'pg.pose.saveDefault': 'Salvar como padrão',
-  'pg.pose.saveScene': 'Salvar no quadro',
+  'pg.pose.saveDefault': 'Definir como pose padrão',
   'pg.pose.cancelEdit': 'Cancelar',
   'pg.pose.animationDriven': 'A animação controla este quadro',
   'pg.pose.firstSceneKey':
@@ -188,8 +189,6 @@ export const camera = {
   'pg.modeling.addSection': 'Adicionar seção',
   'pg.modeling.firstOnly':
     'Os geradores de perfil devem vir primeiro. Desative aberturas, chanfro base e etapas anteriores.',
-  'pg.modeling.updateStep': 'Atualizar modificador',
-  'pg.modeling.addStep': 'Adicionar modificador',
   'pg.modeling.failedStep': 'Verifique o modificador',
   'pg.modeling.edgeBevel': 'Chanfrar aresta',
   'pg.modeling.live': 'Vincular ferramenta',
@@ -829,6 +828,7 @@ export const actionEditor = {
   'pg.actionEditor.apply': 'Aplicar e voltar',
   'pg.actionEditor.applyError':
     'Não foi possível aplicar as alterações à ação.',
+  'pg.actionEditor.back': 'Voltar',
   'pg.actionEditor.cancel': 'Cancelar',
   'pg.actionEditor.confirmDiscard': 'Descartar as alterações nesta ação?',
   'pg.actionEditor.discard': 'Descartar alterações',

@@ -379,11 +379,29 @@ test('A456 mask presets isolate the legs, custom picking and lane dragging are u
   const side = page.locator('[data-studio-strip-properties]')
   const choose = side.locator('[data-name="boneMask"]')
   await expect(choose).toHaveAttribute('data-value', 'right_arm')
+  const fade = side.getByRole('switch', {name: 'Auto crossfade'})
+  await fade.click()
+  await expect(fade).toBeChecked()
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect(fade).not.toBeChecked()
   await choose.click()
   await page.getByRole('option', {name: 'Custom', exact: true}).click()
   await side.locator('[data-mask-picker]').click()
   const joint = page.locator('[data-mask-bone="mixamorigRightArm"]')
   await expect(joint).toBeVisible()
+  await expect(page.locator('.cs-context-status')).toContainText(
+    'Pick bones in viewport',
+  )
+  expect(
+    await page.evaluate(
+      async () =>
+        (
+          await window.takeoverHost.api.pipe.validate({
+            script: 'inspect_context()',
+          })
+        ).context,
+    ),
+  ).toMatchObject({busy: true, tool: 'animation.mask.pick'})
   await joint.click({timeout: 5000})
   await expect
     .poll(async () => (await tracks())[1].strips[0].mask)
@@ -478,6 +496,22 @@ test('A456 batch editing and F-curves share a live object strip', async ({
   await expect(keys).toHaveCount(2)
   await action.getByRole('button', {name: /undo/i}).click()
   await expect(keys).toHaveCount(4)
+  await keys.nth(1).click()
+  const frame = page.getByRole('spinbutton', {name: 'Keyframe number'})
+  await expect(frame).toHaveCSS('height', '26px')
+  await expect(frame).toHaveValue('15')
+  await frame.fill('12')
+  await frame.press('Escape')
+  await expect(frame).toHaveValue('15')
+  await frame.fill('12')
+  await frame.press('Enter')
+  await expect
+    .poll(async () => (await details()).channels[0].keys[1].timeMs)
+    .toBeCloseTo(400)
+  await action.getByRole('button', {name: /undo/i}).click()
+  await expect
+    .poll(async () => (await details()).channels[0].keys[1].timeMs)
+    .toBeCloseTo(500)
   await keys.first().click()
   await action.getByRole('button', {name: 'Graph editor'}).click()
   const graph = action.locator('.db-action-graph')
@@ -493,13 +527,24 @@ test('A456 batch editing and F-curves share a live object strip', async ({
   await page.mouse.move(b.x + 12, b.y - 10, {steps: 4})
   await page.mouse.up()
   await expect(out).not.toHaveAttribute('cx', beforeDrag!)
-  await page.getByRole('button', {name: 'Apply and return'}).click()
+  await expect(
+    page.getByRole('button', {name: 'Apply and return'}),
+  ).toHaveCount(0)
+  const live = await details()
+  expect(live.sample.x).not.toBeCloseTo(1)
+  await page
+    .locator('.cs-action-inspector')
+    .getByRole('button', {name: 'Back', exact: true})
+    .click()
   await expect(action).toHaveCount(0)
   const edited = await details()
+  expect(edited.sample).toEqual(live.sample)
   expect(
     edited.channels[0].keys[0].componentCurves['scale.x'].interpolation,
   ).toBe('bezier')
   expect(edited.sample.x).not.toBeCloseTo(1)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  expect((await details()).sample.x).not.toBeCloseTo(edited.sample.x)
   await page.evaluate(() => window.takeoverHost.api.history.undo())
   expect((await details()).sample.x).toBeCloseTo(1)
 })

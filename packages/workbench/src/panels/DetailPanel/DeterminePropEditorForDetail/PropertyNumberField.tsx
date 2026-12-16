@@ -24,7 +24,7 @@ const Field = styled.div`
   box-sizing: border-box;
   flex: 1;
   min-width: 0;
-  height: 30px;
+  height: var(--cs-control-height, 30px);
   overflow: hidden;
   border-radius: 5px;
   background: color-mix(

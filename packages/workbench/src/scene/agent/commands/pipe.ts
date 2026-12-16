@@ -1,3 +1,4 @@
+import {contextProperties, type ContextInspection} from './context'
 import {AGENT_API_ERROR_CODES, AgentApiError} from '../errors'
 import {maxScriptLength, parseScenePipe} from '../pipe/parser'
 import {runScenePipe} from '../pipe/runner'
@@ -12,6 +13,7 @@ export type PipePlan = {
   revision: number
   steps: number
   assetIds: string[]
+  context?: ContextInspection
 }
 export type PipeResult = PipePlan & {
   objects: Record<string, SceneObjectId>
@@ -29,16 +31,25 @@ const script: JsonSchema = {
   minLength: 1,
   maxLength: maxScriptLength,
   description:
-    'Scene Pipe · require_context(mode="object"); actor = model("Male") | animate("Mixamo Locomotion - Walking", repeat=2) | root_motion("auto")',
+    'Scene Pipe · inspect_context() | require_context(mode="object"); actor = model("Male") | animate("Mixamo Locomotion - Walking", repeat=2) | root_motion("auto")',
 }
 const revision = {type: 'integer', minimum: 1}
 const ids = {type: 'array', items: {type: 'string'}}
+const contextSchema: JsonSchema = {
+  type: 'object',
+  properties: contextProperties,
+  required: Object.keys(contextProperties),
+  additionalProperties: false,
+}
 const plan = {revision, steps: {type: 'integer'}, assetIds: ids}
-function output(properties: Record<string, JsonSchema>): JsonSchema {
+function output(
+  properties: Record<string, JsonSchema>,
+  optional: string[] = [],
+): JsonSchema {
   return {
     type: 'object',
     properties,
-    required: Object.keys(properties),
+    required: Object.keys(properties).filter((key) => !optional.includes(key)),
     additionalProperties: false,
   }
 }
@@ -56,7 +67,7 @@ export function registerPipeCommands(
     name: 'pipe.validate',
     kind: 'query',
     inputSchema: output({script}),
-    outputSchema: output(plan),
+    outputSchema: output({...plan, context: contextSchema}, ['context']),
     validate(value) {
       const args = requireKnownFields(value, {script})
       return {script: requireString(args, 'script')}
@@ -76,13 +87,17 @@ export function registerPipeCommands(
       required: ['script'],
       additionalProperties: false,
     },
-    outputSchema: output({
-      ...plan,
-      objects: {type: 'object', additionalProperties: {type: 'string'}},
-      stripIds: ids,
-      clipIds: ids,
-      jobIds: ids,
-    }),
+    outputSchema: output(
+      {
+        ...plan,
+        context: contextSchema,
+        objects: {type: 'object', additionalProperties: {type: 'string'}},
+        stripIds: ids,
+        clipIds: ids,
+        jobIds: ids,
+      },
+      ['context'],
+    ),
     validate(value) {
       const args = requireKnownFields(value, properties)
       const {expectedRevision} = args

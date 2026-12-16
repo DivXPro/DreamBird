@@ -1,11 +1,12 @@
-import {ToolOptions, ToolApply, ToolCancel, ToolHint} from './ModelToolbar'
+import {ToolOptions, ToolHint} from './ModelToolbar'
 import {ModelCount} from './ModelCount'
 import {Radio} from '@base-ui/react/radio'
 import {RadioGroup} from '@base-ui/react/radio-group'
-import {Plus} from '@phosphor-icons/react'
-import {Button, Input, Checkbox} from '../ui/controls'
+import BasicNumberInput from '../../uiComponents/form/BasicNumberInput'
+import type {SolidController} from './commands'
+import {Button, Checkbox} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
-import React, {useState} from 'react'
+import React, {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {useT} from '@dreamerbird/workbench/i18n'
 import {
   appendEffect,
@@ -23,6 +24,7 @@ import {
   type Effect,
   type Pattern,
   type Shape,
+  type Solid,
 } from './document'
 
 const line: React.CSSProperties = {
@@ -84,18 +86,67 @@ function defaults(kind: Pattern['kind'], size: Dimensions): Pattern {
   }
 }
 
-// Edits stay local until the user applies the complete step. The caller
-// commits the entire regenerated stack in one scene transaction.
+// A field owns only its transient geometry. Blur/Enter and drag end use the
+// same exact write, and a late blur after dismissal cannot replay a preview.
+export function useLiveSolidEdit(
+  controller: SolidController,
+  revision: string,
+  save: (solid: Solid) => Promise<boolean>,
+) {
+  const [sample, setSample] = useState<Solid>()
+  const previewing = useRef(false)
+  const active = useRef(false)
+  const saving = useRef(false)
+  const discard = () => {
+    if (!previewing.current) return
+    previewing.current = false
+    setSample(undefined)
+    if (controller.revision() === revision) controller.cancel()
+  }
+  useLayoutEffect(() => {
+    active.current = true
+    return () => {
+      active.current = false
+      discard()
+    }
+  }, [controller, revision])
+  const edit = (solid: Solid, exact: boolean) => {
+    if (!active.current || saving.current || controller.revision() !== revision)
+      return
+    if (!previewing.current && !controller.isExact()) return
+    if (exact) {
+      saving.current = true
+      const hadPreview = previewing.current
+      previewing.current = false
+      setSample(undefined)
+      const finish = (ok: boolean) => {
+        saving.current = false
+        if (!ok && hadPreview && controller.revision() === revision)
+          controller.cancel()
+      }
+      void save(solid).then(finish, () => finish(false))
+    } else {
+      setSample(solid)
+      previewing.current = true
+      void controller.previewEdit(solid, revision)
+    }
+  }
+  return {edit, discard, sample}
+}
+
 export function ModifierEditor({
+  controller,
+  revision,
   shape,
   size,
   initial,
-  initialPattern = 'mirror',
+  initialPattern,
   disabled,
   toolbar,
   save,
-  close,
 }: {
+  controller: SolidController
+  revision: string
   shape: Shape
   size: Dimensions
   initial?: Effect
@@ -103,26 +154,116 @@ export function ModifierEditor({
   disabled: boolean
   toolbar?: boolean
   save: (s: Shape) => Promise<boolean>
-  close: () => void
 }) {
   const t = useT()
   const label = (key: string) => t('pg.modeling.' + key)
-  const [draft, set] = useState<Effect>(
-    () =>
-      initial ?? {id: 'op1', enabled: true, ...defaults(initialPattern, size)},
+  const {edit, discard, sample} = useLiveSolidEdit(
+    controller,
+    revision,
+    (solid) => save(solid.shape),
   )
-  const next = initial
-    ? {
-        ...shape,
-        effects: shape.effects?.map((e) => (e.id === initial.id ? draft : e)),
-      }
-    : appendEffect(shape, draft)
-  const conflict = stackConflict(next)
+  const [candidate, setCandidate] = useState<Effect>()
+  const effects = sample?.shape.effects
+  const draft = initial
+    ? effects?.find((effect) => effect.id === initial.id) ?? initial
+    : effects?.[effects.length - 1] ?? candidate
+  const next = (effect: Effect) =>
+    initial
+      ? {
+          ...shape,
+          effects: shape.effects?.map((e) =>
+            e.id === initial.id ? effect : e,
+          ),
+        }
+      : appendEffect(shape, effect)
+  const section = profileXZ(shape, size)
+  const minimumRadius = section.reduce(
+    (min, v, i) => (i % 2 === 0 ? Math.max(min, -v) : min),
+    0,
+  )
+  const set = (effect: Effect, exact = true) => {
+    if (disabled) return
+    const updated = next(effect)
+    if (!initial && exact) setCandidate(effect)
+    if (
+      stackConflict(updated) ||
+      !validEffect(effect) ||
+      (effect.kind === 'revolve' && effect.radius < minimumRadius)
+    ) {
+      discard()
+      return
+    }
+    edit({shape: updated, size}, exact)
+  }
+  const choose = (kind: Pattern['kind']) =>
+    set({id: 'op1', enabled: true, ...defaults(kind, size)})
+  // A specific shortcut already chose a generator. Keep its fields available
+  // when the default geometry fails, without adding twice under StrictMode.
+  const started = useRef(false)
+  useEffect(() => {
+    if (!initial && initialPattern && !started.current) {
+      started.current = true
+      choose(initialPattern)
+    }
+  }, [initialPattern])
+  const picker = !initial && (
+    <Select
+      aria-label={label('generator')}
+      className="cs-ui-input cs-model-field"
+      disabled={disabled}
+      value={draft?.kind ?? ''}
+      onValueChange={(value) => choose(value as Pattern['kind'])}
+    >
+      <SelectItem value="" disabled>
+        {label('generator')}
+      </SelectItem>
+      {patternKinds.map((k) => (
+        <SelectItem key={k} value={k}>
+          {label(k)}
+        </SelectItem>
+      ))}
+    </Select>
+  )
+  if (!draft) return picker
+  const conflict = stackConflict(next(draft))
+  const field = (
+    key: string,
+    text: string,
+    value: number,
+    change: (n: number) => Effect,
+    step: number,
+    min = -100000,
+    max = 100000,
+  ) => {
+    const integer = ['segments', 'degree', 'copies'].includes(key)
+    const adjust = (n: number) => change(integer ? Math.round(n) : n)
+    return (
+      <BasicNumberInput
+        cancelOnEscape
+        projectId={controller.projectId}
+        name={key}
+        aria-label={text}
+        className="cs-modifier-scrub"
+        readOnly={disabled}
+        value={value}
+        inputMode={integer ? 'numeric' : 'decimal'}
+        range={[min, max]}
+        nudge={({deltaX}) => deltaX * (integer ? 0.1 : step)}
+        dragSnapSteps={[step * 10, step]}
+        isValid={(n) =>
+          n >= min && n <= max && (!integer || Number.isInteger(n))
+        }
+        temporarilySetValue={(n) => set(adjust(n), false)}
+        permanentlySetValue={(n) => set(adjust(n))}
+        discardTemporaryValue={discard}
+      />
+    )
+  }
   const num = (
     key: string,
     text: string,
     v: number,
-    change: (n: number) => void,
+    change: (n: number) => Effect,
     unit = 'm',
     step = 0.01,
     min?: number,
@@ -133,17 +274,7 @@ export function ModifierEditor({
       {!prefix && <span>{toolbar && key === 'spacing' ? '↔' : text}</span>}
       <span className="cs-modifier-value">
         {prefix && <span data-axis={prefix}>{prefix}</span>}
-        <Input
-          name={key}
-          aria-label={text}
-          className="cs-ui-input cs-model-field"
-          type="number"
-          step={step}
-          min={min}
-          max={max}
-          value={Number.isFinite(v) ? v : ''}
-          onChange={(e) => change(e.currentTarget.valueAsNumber)}
-        />
+        {field(key, text, v, change, step, min, max)}
         {unit && <span aria-hidden>{unit}</span>}
       </span>
     </label>
@@ -162,7 +293,7 @@ export function ModifierEditor({
   const triple = (
     values: number[],
     start: number,
-    update: (v: number[]) => void,
+    update: (v: number[]) => Effect,
   ) =>
     axisFields.map((k, j) =>
       num(
@@ -184,28 +315,12 @@ export function ModifierEditor({
       {weighted && <span>{label('weight')}</span>}
     </div>
   )
-  const section = profileXZ(shape, size)
-  const minimumRadius =
-    draft.kind === 'revolve'
-      ? section.reduce(
-          (min, v, i) => (i % 2 === 0 ? Math.max(min, -v) : min),
-          0,
-        )
-      : 0
   const oriented =
     draft.kind === 'mirror' ||
     draft.kind === 'linearArray' ||
     draft.kind === 'radialArray'
       ? draft
       : undefined
-  const canSave =
-    !disabled &&
-    !conflict &&
-    validEffect(draft) &&
-    !(draft.kind === 'revolve' && draft.radius < minimumRadius)
-  const apply = async () => {
-    if (await save(next)) close()
-  }
   return (
     <fieldset disabled={disabled} className="cs-modifier-fields">
       {initial ? (
@@ -213,24 +328,7 @@ export function ModifierEditor({
           {label('parameters')} #{initial.id.slice(2)}
         </legend>
       ) : (
-        <Select
-          aria-label={label('generator')}
-          className="cs-ui-input cs-model-field"
-          value={draft.kind}
-          onValueChange={(nextValue) =>
-            set({
-              id: 'op1',
-              enabled: true,
-              ...defaults(nextValue as Pattern['kind'], size),
-            })
-          }
-        >
-          {patternKinds.map((k) => (
-            <SelectItem key={k} value={k}>
-              {label(k)}
-            </SelectItem>
-          ))}
-        </Select>
+        picker
       )}
       {oriented ? (
         <>
@@ -280,9 +378,10 @@ export function ModifierEditor({
       )}
       {draft.kind === 'mirror' && (
         <>
-          {num('mirrorOffset', label('offset'), draft.offset, (offset) =>
-            set({...draft, offset}),
-          )}
+          {num('mirrorOffset', label('offset'), draft.offset, (offset) => ({
+            ...draft,
+            offset,
+          }))}
           <label style={line}>
             <Checkbox
               checked={draft.keep}
@@ -301,6 +400,15 @@ export function ModifierEditor({
           value={draft.count}
           disabled={disabled}
           onChange={(n) => set(withCount(draft, n))}
+          input={field(
+            'copies',
+            label('copies'),
+            draft.count,
+            (n) => withCount(draft, n),
+            1,
+            2,
+            128,
+          )}
         />
       )}
       {oriented && (
@@ -308,19 +416,21 @@ export function ModifierEditor({
           secondary={
             <>
               {draft.kind === 'linearArray' &&
-                num('spacing', label('interval'), draft.spacing, (spacing) =>
-                  set({...draft, spacing}),
-                )}
+                num('spacing', label('interval'), draft.spacing, (spacing) => ({
+                  ...draft,
+                  spacing,
+                }))}
               {draft.kind === 'radialArray' && (
                 <>
-                  {num('radius', label('radius'), draft.radius, (radius) =>
-                    set({...draft, radius}),
-                  )}
+                  {num('radius', label('radius'), draft.radius, (radius) => ({
+                    ...draft,
+                    radius,
+                  }))}
                   {num(
                     'step',
                     label('angleStep'),
                     draft.step,
-                    (step) => set({...draft, step}),
+                    (step) => ({...draft, step}),
                     '°',
                     1,
                   )}
@@ -337,7 +447,7 @@ export function ModifierEditor({
                   'tilt' + a,
                   label('angle') + ' ' + a,
                   oriented.tilt?.[i] ?? 0,
-                  (value) => set(withTilt(oriented, i, value)),
+                  (value) => withTilt(oriented, i, value),
                   '°',
                   1,
                   -360,
@@ -359,7 +469,7 @@ export function ModifierEditor({
                 {Array.from({length: draft.path.length / 3}, (_, i) => (
                   <div className="cs-modifier-point" key={i}>
                     <span>{i + 1}</span>
-                    {triple(draft.path, i * 3, (path) => set({...draft, path}))}
+                    {triple(draft.path, i * 3, (path) => ({...draft, path}))}
                     {draft.path.length > 3 &&
                       remove(() =>
                         set({
@@ -401,7 +511,7 @@ export function ModifierEditor({
                         : label('controlPoint') + ' ' + (i + 1)}
                   </div>
                   <div style={line}>
-                    {triple(draft.path, i * 3, (path) => set({...draft, path}))}
+                    {triple(draft.path, i * 3, (path) => ({...draft, path}))}
                   </div>
                 </div>
               ))}
@@ -413,18 +523,11 @@ export function ModifierEditor({
                 'degree',
                 label('degree'),
                 draft.degree,
-                (degree) => {
-                  if (
-                    Number.isInteger(degree) &&
-                    degree >= 2 &&
-                    degree <= Math.min(5, draft.weights.length - 1)
-                  )
-                    set({
-                      ...draft,
-                      degree,
-                      knots: uniformKnots(draft.weights.length, degree),
-                    })
-                },
+                (degree) => ({
+                  ...draft,
+                  degree,
+                  knots: uniformKnots(draft.weights.length, degree),
+                }),
                 '',
                 1,
                 2,
@@ -438,20 +541,18 @@ export function ModifierEditor({
                     <span>{i}</span>
                     {i === 0
                       ? axisFields.map((a) => <span key={a}>0</span>)
-                      : triple(draft.path, (i - 1) * 3, (path) =>
-                          set({...draft, path}),
-                        )}
+                      : triple(draft.path, (i - 1) * 3, (path) => ({
+                          ...draft,
+                          path,
+                        }))}
                     {num(
                       'weight' + i,
                       label('weight') + ' ' + i,
                       weight,
-                      (n) =>
-                        set({
-                          ...draft,
-                          weights: draft.weights.map((v, j) =>
-                            j === i ? n : v,
-                          ),
-                        }),
+                      (n) => ({
+                        ...draft,
+                        weights: draft.weights.map((v, j) => (j === i ? n : v)),
+                      }),
                       '',
                       0.01,
                       0.001,
@@ -505,13 +606,12 @@ export function ModifierEditor({
                     'knot' + i,
                     label('knot') + ' ' + (i + 1),
                     knot,
-                    (n) =>
-                      set({
-                        ...draft,
-                        knots: draft.knots.map((v, j) =>
-                          j === i + draft.degree + 1 ? n : v,
-                        ),
-                      }),
+                    (n) => ({
+                      ...draft,
+                      knots: draft.knots.map((v, j) =>
+                        j === i + draft.degree + 1 ? n : v,
+                      ),
+                    }),
                     '',
                     0.01,
                     0,
@@ -528,7 +628,7 @@ export function ModifierEditor({
                 {Array.from({length: draft.path.length / 3}, (_, i) => (
                   <div className="cs-modifier-point" key={i}>
                     <span>{i + 1}</span>
-                    {triple(draft.path, i * 3, (path) => set({...draft, path}))}
+                    {triple(draft.path, i * 3, (path) => ({...draft, path}))}
                   </div>
                 ))}
               </div>
@@ -571,13 +671,12 @@ export function ModifierEditor({
           {draft.kind === 'loft' && (
             <>
               {draft.levels.map((l, i) => {
-                const update = (patch: Partial<typeof l>) =>
-                  set({
-                    ...draft,
-                    levels: draft.levels.map((s, k) =>
-                      i === k ? {...s, ...patch} : s,
-                    ),
-                  })
+                const update = (patch: Partial<typeof l>) => ({
+                  ...draft,
+                  levels: draft.levels.map((s, k) =>
+                    i === k ? {...s, ...patch} : s,
+                  ),
+                })
                 return (
                   <div
                     key={i}
@@ -611,7 +710,7 @@ export function ModifierEditor({
                       <Checkbox
                         checked={!!l.points}
                         onCheckedChange={(isChecked) =>
-                          update({points: isChecked ? section : undefined})
+                          set(update({points: isChecked ? section : undefined}))
                         }
                       />
                       {label('custom')}
@@ -670,7 +769,7 @@ export function ModifierEditor({
             'radius',
             label('radius'),
             draft.radius,
-            (radius) => set({...draft, radius}),
+            (radius) => ({...draft, radius}),
             'm',
             0.01,
             minimumRadius,
@@ -679,7 +778,7 @@ export function ModifierEditor({
             'angle',
             label('angle'),
             draft.angle,
-            (angle) => set({...draft, angle}),
+            (angle) => ({...draft, angle}),
             '°',
             1,
             0.01,
@@ -696,7 +795,7 @@ export function ModifierEditor({
           'segments',
           label('segments'),
           draft.segments,
-          (segments) => set({...draft, segments}),
+          (segments) => ({...draft, segments}),
           '',
           1,
           draft.kind === 'compositeSweep' ? draft.path.length / 3 : 3,
@@ -707,7 +806,7 @@ export function ModifierEditor({
           'factor',
           t('pg.gizmo.scale'),
           draft.factor,
-          (factor) => set({...draft, factor}),
+          (factor) => ({...draft, factor}),
           '×',
           0.01,
           0.001,
@@ -718,16 +817,17 @@ export function ModifierEditor({
           'angle',
           label('angle'),
           draft.angle,
-          (angle) => set({...draft, angle}),
+          (angle) => ({...draft, angle}),
           '°',
           1,
           -359.999,
           359.999,
         )}
       {draft.kind === 'planeCut' &&
-        num('offset', label('offset'), draft.offset, (offset) =>
-          set({...draft, offset}),
-        )}
+        num('offset', label('offset'), draft.offset, (offset) => ({
+          ...draft,
+          offset,
+        }))}
       {(draft.kind === 'rotate' ||
         draft.kind === 'move' ||
         draft.kind === 'scale') &&
@@ -736,7 +836,7 @@ export function ModifierEditor({
           'radius',
           label('proportional') + ' · ' + label('radius'),
           draft.radius,
-          (radius) => set({...draft, radius}),
+          (radius) => ({...draft, radius}),
           'm',
           0.01,
           0.001,
@@ -744,7 +844,7 @@ export function ModifierEditor({
         )}
       {(draft.kind === 'move' || draft.kind === 'duplicateFaces') && (
         <div style={line}>
-          {triple(draft.delta, 0, (delta) => set({...draft, delta}))}m
+          {triple(draft.delta, 0, (delta) => ({...draft, delta}))}m
         </div>
       )}
       {draft.kind === 'boolean' && (
@@ -765,12 +865,14 @@ export function ModifierEditor({
       )}
       {draft.kind === 'faceDetail' && (
         <>
-          {num('inset', label('inset'), draft.inset, (inset) =>
-            set({...draft, inset}),
-          )}
-          {num('raise', label('raise'), draft.depth, (depth) =>
-            set({...draft, depth}),
-          )}
+          {num('inset', label('inset'), draft.inset, (inset) => ({
+            ...draft,
+            inset,
+          }))}
+          {num('raise', label('raise'), draft.depth, (depth) => ({
+            ...draft,
+            depth,
+          }))}
         </>
       )}
       {draft.kind === 'shell' &&
@@ -778,7 +880,7 @@ export function ModifierEditor({
           'thickness',
           label('thickness'),
           draft.thickness,
-          (thickness) => set({...draft, thickness}),
+          (thickness) => ({...draft, thickness}),
           'm',
           0.01,
           0.001,
@@ -789,7 +891,7 @@ export function ModifierEditor({
             'radius',
             label('radius'),
             draft.radius,
-            (radius) => set({...draft, radius}),
+            (radius) => ({...draft, radius}),
             'm',
             0.01,
             0.001,
@@ -798,7 +900,7 @@ export function ModifierEditor({
             'segments',
             label('segments'),
             draft.segments,
-            (segments) => set({...draft, segments}),
+            (segments) => ({...draft, segments}),
             '',
             1,
             1,
@@ -807,46 +909,22 @@ export function ModifierEditor({
         </>
       )}
       {'width' in draft &&
-        num('edgeWidth', label('edgeWidth'), draft.width, (width) =>
-          set({...draft, width}),
-        )}
+        num('edgeWidth', label('edgeWidth'), draft.width, (width) => ({
+          ...draft,
+          width,
+        }))}
       {draft.kind === 'loopCut' &&
         num(
           'cutPosition',
           label('cutPosition'),
           draft.ratio * 100,
-          (n) => set({...draft, ratio: n / 100}),
+          (n) => ({...draft, ratio: n / 100}),
           '%',
           1,
         )}
       {conflict && (
         <div role="alert" style={line}>
           {label('firstOnly')}
-        </div>
-      )}
-      {toolbar ? (
-        <>
-          <ToolApply
-            label={label('addStep')}
-            disabled={!canSave}
-            onClick={apply}
-          />
-          <ToolCancel onClick={close} />
-        </>
-      ) : (
-        <div className="cs-tool-actions">
-          <Button type="button" onClick={close}>
-            {label('cancel')}
-          </Button>
-          <Button
-            type="button"
-            data-primary
-            disabled={!canSave}
-            onClick={apply}
-          >
-            {!initial && <Plus size={14} weight="bold" aria-hidden />}
-            {label(initial ? 'updateStep' : 'addStep')}
-          </Button>
         </div>
       )}
     </fieldset>

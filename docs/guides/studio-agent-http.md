@@ -180,7 +180,7 @@ Content-Type: application/json
 {"requestId":"inspect-1","name":"context.inspect","args":{}}
 ```
 
-响应的 `result` 包含 `mode`、`region`、`tool`、`selectionCount`、`operators` 和 `busy`。预览占用期间，冲突写入返回 HTTP 409 和 `INVALID_STATE`，当前上下文见 `error.details.actual`。用户结束预览后重新查询，再用新的请求 ID 提交。脚本可用 [`require_context`](scene-pipe.zh-CN.md#检查交互条件) 同时检查操作前提。前提不满足时，比较 `error.details.cause.expected` 和 `error.details.cause.actual`。
+响应的 `result` 包含 `mode`、`region`、`tool`、`selectionCount`、`operators` 和 `busy`。预览占用期间，冲突写入返回 HTTP 409 和 `INVALID_STATE`，当前上下文见 `error.details.actual`。用户结束预览后重新查询，再用新的请求 ID 提交。 编辑模式本身不表示 busy：动作和姿态手势完成后即提交并可撤销，Esc 取消正在进行的手势。F9 调整最近适用的建模操作时，先确认或取消再写入场景。Agent 姿态会话仍使用独立的提交与取消流程。脚本可用 [`require_context`](scene-pipe.zh-CN.md#检查交互条件) 同时检查操作前提。前提不满足时，比较 `error.details.cause.expected` 和 `error.details.cause.actual`。
 
 ### 执行场景 Pipe
 

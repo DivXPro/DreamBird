@@ -38,6 +38,8 @@ async function setup() {
   const sheet = project.sheet('Scene')
   const object = sheet.object('Character', {
     defaultPose: t.string(''),
+    poseAdjustments: t.string(''),
+    animation: t.string(''),
     pose: t.string('', {interpolate: poseInterpolate}),
     gestureL: t.string(''),
   })
@@ -194,4 +196,54 @@ test('scene capture previews the snapped frame before storing its pose', async (
       value: expect.stringContaining('"position":[1,0,0]'),
     }),
   ])
+})
+
+test('live edits each undo once, preserve the implicit default, and never create a track', async () => {
+  const {object} = await setup()
+  poseTrack.writeLivePose(object, scene)
+  expect(object.value.pose).toBe(scene)
+  expect(poseTrack.resolveDefaultPose(object)).toBe(legacy)
+  poseTrack.writeLivePose(object, differentScene)
+  expect(object.value.pose).toBe(differentScene)
+  expect(poseTrack.getPoseTrackId(object)).toBeUndefined()
+  studio.undo()
+  expect(object.value.pose).toBe(scene)
+  studio.undo()
+  expect(object.value.pose).toBe(legacy)
+  expect(object.value.defaultPose).toBe('')
+  studio.redo()
+  expect(object.value.pose).toBe(scene)
+})
+
+test('driven edits persist independently until explicit keying and undo restores the adjustment', async () => {
+  const {object, sheet} = await setup()
+  studio.transaction(({set}) => set(object.props.animation, 'walk'))
+  poseTrack.writeLivePose(object, scene)
+  const at = (t: number) =>
+    poseTrack.readPoseAdjustment(object.value.poseAdjustments, t)
+  expect(at(0)).toBe(scene)
+  expect(object.value.pose).toBe(legacy)
+  expect(poseTrack.getPoseTrackId(object)).toBeUndefined()
+  sheet.sequence.position = 2
+  poseTrack.writeLivePose(object, differentScene)
+  expect(at(2)).toBe(differentScene)
+  expect(at(0)).toBe(scene)
+  poseTrack.writePoseKeyframe(object, differentScene)
+  expect(at(2)).toBe('')
+  expect(at(0)).toBe(scene)
+  expect(poseTrack.getPoseKeyframePositions(object)).toEqual([2])
+  studio.undo()
+  expect(at(2)).toBe(differentScene)
+  expect(poseTrack.getPoseTrackId(object)).toBeUndefined()
+  studio.redo()
+  poseTrack.writeLivePose(object, scene)
+  expect(sheet.sequence.getKeyframes(object.props.pose)).toEqual([
+    expect.objectContaining({position: 2, value: scene}),
+  ])
+  sheet.sequence.position = 3
+  poseTrack.writeLivePose(object, differentScene)
+  expect(poseTrack.getPoseKeyframePositions(object)).toEqual([2])
+  expect(at(3)).toBe(differentScene)
+  poseTrack.clearPoseValue(object)
+  expect(at(3)).toBe('')
 })

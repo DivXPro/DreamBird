@@ -5,6 +5,7 @@ import {useRender} from '@base-ui/react/use-render'
 import {Button as ButtonPrimitive} from '@base-ui/react/button'
 import {Input as InputPrimitive} from '@base-ui/react/input'
 import {Checkbox as Check} from '@base-ui/react/checkbox'
+import {Switch as Toggle} from '@base-ui/react/switch'
 import {Slider as Range} from '@base-ui/react/slider'
 import {Collapsible} from '@base-ui/react/collapsible'
 import {Check as Tick, CaretRight} from '@phosphor-icons/react'
@@ -44,6 +45,13 @@ export function Checkbox(props: Check.Root.Props) {
         <Tick size={12} weight="bold" aria-hidden />
       </Check.Indicator>
     </Check.Root>
+  )
+}
+export function Switch(props: Toggle.Root.Props) {
+  return (
+    <Toggle.Root data-slot="switch" className="cs-ui-switch" {...props}>
+      <Toggle.Thumb className="cs-ui-switch-thumb" />
+    </Toggle.Root>
   )
 }
 export function Slider({

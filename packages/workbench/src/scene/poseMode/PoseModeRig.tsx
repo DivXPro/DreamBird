@@ -1,10 +1,14 @@
 import {transformShortcut} from '../viewportKeymap'
-import {registerShortcuts, setInteractionContext} from '../interaction'
+import {
+  beginInteraction,
+  registerShortcuts,
+  setInteractionContext,
+} from '../interaction'
 import {grabInProgress, useModalGrab} from '../modalGrab'
 import {legacyModalTarget} from './legacyModal'
 // packages/workbench/src/scene/poseMode/PoseModeRig.tsx
 /**
- * 姿势模式运行时:IK 控制点的生命周期、每帧求解、退出提交。
+ * 姿势模式运行时:IK 控制点的生命周期、每帧求解、按手势提交。
  * 会话命中时由 PlacedModelCore 挂载;卸载(模型删除/会话切换)即 dispose 干净。
  */
 import {useEffect, useRef} from 'react'
@@ -25,10 +29,10 @@ import {
   resolveControlSpec,
   findRootBone,
 } from './controlSpec'
-import {anyControlDragging} from './dragState'
 import {createFullbodyControls, MARKER_COLOR} from './fullbodyControls'
 import {resolveFullbodyRig} from './fullbodyPoints'
-import {commitPoseSession, preparePoseSession} from './poseTrack'
+import {commitPoseSession, preparePoseSession, writeLivePose} from './poseTrack'
+import {serializeCustomPose} from './poseValue'
 import type {PreparePose} from './poseTrack'
 import {
   supportedModesForSelection,
@@ -122,8 +126,57 @@ export function PoseModeRig({
       ? document.createElement('canvas')
       : gl.domElement
     const controlsScene = inputCanvas === gl.domElement ? scene : new Scene()
+    // Explicit scene/static targets are interactive workbench edits. The
+    // targetless Agent API and action drafts have their own commit boundary.
+    const live = session.target === 'scene' || session.target === 'static'
+    const poseState = () => {
+      const {pose, poseAdjustments, defaultPose} = sheetObject.value
+      return {pose, poseAdjustments, defaultPose}
+    }
+    let applied = live ? poseState() : undefined
+    const finishEdit = () => {
+      if (getPoseSession() !== session || userEditing.readOnly) return
+      if (!live) return markPoseDirty()
+      ctlRef.current?.flush()
+      if (session.target === 'scene') {
+        writeLivePose(sheetObject, serializeCustomPose(capturePose(instance)))
+      } else commitPoseSession(session, instance, sheetObject, frame)
+      applied = poseState()
+    }
+
+    let legacyGesture: ReturnType<typeof beginInteraction>
+    let moved = false
     const dragControl = {
       lock() {
+        if (
+          solverRef.current === 'legacy' &&
+          !legacyGesture &&
+          !userEditing.readOnly
+        ) {
+          const before = capturePose(instance)
+          moved = false
+          legacyGesture = beginInteraction({
+            tool: 'pose-ik',
+            mode: 'pose',
+            region: 'viewport',
+            element: inputCanvas,
+            cancel() {
+              legacyGesture?.end()
+              legacyGesture = undefined
+              dragControl.unlock()
+              applyPose(instance, before)
+              mountControls(ctlRef.current?.getSelected() ?? undefined)
+              applyPose(instance, before)
+              instance.updateMatrixWorld(true)
+              invalidate()
+            },
+            confirm() {
+              legacyGesture?.end()
+              legacyGesture = undefined
+              if (moved) finishEdit()
+            },
+          })
+        }
         if (!orbitControls || orbitWasEnabled !== undefined) return
         orbitWasEnabled = orbitControls.enabled
         orbitControls.enabled = false
@@ -157,7 +210,7 @@ export function PoseModeRig({
             rig: fullbody,
             poseRoot: instance,
             invalidate,
-            onEdit: markPoseDirty,
+            onEdit: finishEdit,
             onSettingsChange: ({mode, limits}) => {
               if (getPoseSession() !== session) return
               setJointLimits(limits)
@@ -198,6 +251,53 @@ export function PoseModeRig({
       clearPoseSession()
       return
     }
+
+    // The placement renderer yields bone ownership to the rig. Replay
+    // undo/redo and remote changes here without re-solving our own writes.
+    const offValues = live
+      ? sheetObject.onValuesChange(() => {
+          if (getPoseSession() !== session || !applied) return
+          const next = poseState()
+          if (
+            next.pose === applied.pose &&
+            next.poseAdjustments === applied.poseAdjustments &&
+            next.defaultPose === applied.defaultPose
+          )
+            return
+          applied = next
+          modal.cancel()
+          legacyGesture?.cancel()
+          const selected = ctlRef.current?.getSelected()
+          ctlRef.current?.dispose()
+          ctlRef.current = null
+          preparePoseRef.current?.(session.target!, sheet.sequence.position)
+          mountControls(selected ?? undefined)
+        })
+      : undefined
+
+    const down = () => {
+      if (userEditing.readOnly) return
+      pressingRef.current = true
+      invalidate()
+    }
+    const move = () => {
+      if (legacyGesture?.active()) moved = true
+    }
+    const up = () => {
+      pressingRef.current = false
+      legacyGesture?.confirm()
+      invalidate()
+    }
+    const cancel = () => {
+      pressingRef.current = false
+      legacyGesture?.cancel()
+      invalidate()
+    }
+    inputCanvas.addEventListener('pointerdown', down)
+    inputCanvas.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', cancel)
+    window.addEventListener('blur', cancel)
 
     const onKey = (ev: KeyboardEvent) => {
       if (
@@ -244,7 +344,7 @@ export function PoseModeRig({
         onEnd: (commit) => {
           if (!previewed) return
           target.end()
-          if (commit && changed) markPoseDirty()
+          if (commit && changed) finishEdit()
           else {
             restore()
             if (getPoseSession() === session && ctlRef.current === ctl) {
@@ -314,7 +414,7 @@ export function PoseModeRig({
       if (getPoseSession() !== session) return
       try {
         modal.cancel()
-        if (force || isPoseDirty()) {
+        if (!live && (force || isPoseDirty())) {
           ctlRef.current?.flush()
           commitPoseSession(session, instance, sheetObject, frame)
         }
@@ -330,7 +430,7 @@ export function PoseModeRig({
         ctlRef.current?.dispose()
         ctlRef.current = null
         dragControl.unlock()
-        applyPose(instance, baseline)
+        if (!live) applyPose(instance, baseline)
         instance.updateMatrixWorld(true)
         invalidate()
       }
@@ -364,6 +464,15 @@ export function PoseModeRig({
     invalidate() // 进姿势模式首帧:控制球立刻可见
     return () => {
       modal.cancel()
+      offValues?.()
+      legacyGesture?.end()
+      dragControl.unlock()
+      pressingRef.current = false
+      inputCanvas.removeEventListener('pointerdown', down)
+      inputCanvas.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', cancel)
+      window.removeEventListener('blur', cancel)
       unregisterSessionRig()
       offCancel()
       offExit()
@@ -397,44 +506,6 @@ export function PoseModeRig({
     modal.start,
     modal.cancel,
   ])
-
-  // demand 帧循环:按下指针期间逐帧求解+续帧,松开即停
-  useEffect(() => {
-    const dom = gl.domElement
-    const raycaster = new Raycaster()
-    const ndc = new Vector2()
-    const down = (ev: PointerEvent) => {
-      if (userEditing.readOnly) return
-      // 只有按中控制球才记脏:isDragging 轮询会漏同帧间隙的按下-拖-松,
-      // 由这里兜底;空白/模型身上的按下(含双击空白退出的第一击)不记——
-      // 否则转下视角、退出手势本身都会制造幻影提交
-      const ctl = ctlRef.current
-      if (ctl && solverRef.current === 'legacy') {
-        const rect = dom.getBoundingClientRect()
-        ndc.set(
-          ((ev.clientX - rect.left) / rect.width) * 2 - 1,
-          -(((ev.clientY - rect.top) / rect.height) * 2 - 1),
-        )
-        raycaster.setFromCamera(ndc, camera)
-        const balls = ctl.targets.map((t) => t.ball)
-        if (raycaster.intersectObjects(balls, true).length > 0) markPoseDirty()
-      }
-      pressingRef.current = true
-      invalidate()
-    }
-    const up = () => {
-      pressingRef.current = false
-      invalidate() // 松手补一帧:钳制回弹落定
-    }
-    dom.addEventListener('pointerdown', down)
-    window.addEventListener('pointerup', up)
-    window.addEventListener('pointercancel', up)
-    return () => {
-      dom.removeEventListener('pointerdown', down)
-      window.removeEventListener('pointerup', up)
-      window.removeEventListener('pointercancel', up)
-    }
-  }, [gl, camera, invalidate, userEditing])
 
   useFrame((_, delta) => {
     const ctl = ctlRef.current
@@ -578,7 +649,6 @@ function createLegacyControls(
     update(delta: number) {
       rig.update(delta)
       ctl.update()
-      if (!grabInProgress() && anyControlDragging(ctl, names)) markPoseDirty()
     },
     flush() {
       rig.update(0)

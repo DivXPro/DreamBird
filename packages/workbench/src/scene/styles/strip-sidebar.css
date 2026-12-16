@@ -7,7 +7,7 @@
   border: 0;
   box-shadow: none;
   background: transparent;
-  font-size: 12px;
+  font-size: var(--cs-label-size, 12px);
   font-variant-numeric: tabular-nums;
   --clip-border: var(--cs-theme-border, var(--theatre-panel-border, #363a3d));
   --clip-muted: var(
@@ -89,7 +89,7 @@
   summary {
     display: flex;
     align-items: center;
-    min-height: 26px;
+    min-height: var(--cs-control-height, 26px);
     cursor: pointer;
     font-weight: 500;
     list-style: none;
@@ -124,7 +124,7 @@
     margin: 0;
     padding: 0;
     border: 0;
-    gap: 6px 8px;
+    gap: var(--cs-field-gap, 6px) var(--cs-group-gap, 8px);
   }
   fieldset.cs-path-clip-fields {
     padding-top: 8px;
@@ -172,7 +172,7 @@
     box-sizing: border-box;
     width: 100%;
     min-width: 0;
-    height: 26px;
+    height: var(--cs-control-height, 26px);
     padding: 2px 7px;
     border-radius: 4px;
     border: 1px solid transparent;
@@ -181,7 +181,7 @@
       var(--theatre-ui-input, #303234)
     );
     color: var(--cs-theme-text, var(--theatre-text-primary, #eee));
-    font-size: 12px;
+    font-size: var(--cs-label-size, 12px);
     line-height: 20px;
     text-align: left;
   }
@@ -221,7 +221,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: center;
-    gap: 6px 8px;
+    gap: var(--cs-field-gap, 6px) var(--cs-group-gap, 8px);
     color: var(--clip-muted);
     .cs-playback-toggle {
       display: flex;
@@ -229,7 +229,7 @@
       justify-content: flex-start;
       gap: 8px;
       min-width: 0;
-      height: 26px;
+      height: var(--cs-control-height, 26px);
       padding: 2px 8px;
       border: 0;
       background: var(
@@ -282,7 +282,7 @@
     }
     button {
       height: auto;
-      min-height: 26px;
+      min-height: var(--cs-control-height, 26px);
       padding: 4px;
       white-space: normal;
       overflow-wrap: anywhere;
@@ -361,10 +361,6 @@ button.cs-timeline-add.cs-timeline-add {
   flex: 1;
 }
 .cs-strip-mask-weights {
-  [data-mask-picker][aria-pressed='true'] {
-    color: var(--cs-theme-accent, #a8dcc8);
-    background: var(--cs-theme-selected-bg, #415851);
-  }
   .cs-clip-number {
     flex: 1;
     min-width: 0;
@@ -374,5 +370,38 @@ button.cs-timeline-add.cs-timeline-add {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+}
+
+.cs-strip-properties.cs-strip-sidebar .cs-auto-fade {
+  display: grid;
+  align-items: center;
+  color: var(--clip-muted);
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-height: var(--cs-control-height, 26px);
+}
+.cs-mask-source {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px;
+}
+.cs-strip-properties.cs-strip-sidebar
+  :is(.cs-mask-source, .cs-strip-mask-weights) {
+  [data-slot='select-trigger'] {
+    min-width: 0;
+    flex: 1;
+  }
+  [data-slot='button'] {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: var(--cs-control-height, 26px);
+    height: var(--cs-control-height, 26px);
+    padding: 0;
+  }
+  [data-mask-picker][aria-pressed='true'] {
+    color: var(--clip-accent);
+    background: var(--cs-theme-selected-background, #202c27);
+    box-shadow: inset 0 0 0 1px var(--cs-theme-selected-border, #3b5148);
   }
 }

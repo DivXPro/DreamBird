@@ -79,7 +79,7 @@ const {mode, region, tool, selectionCount, operators, busy} =
 
 `mode` 和 `region` 表示当前模式和区域，`tool` 为活动工具标识，空闲时为 `null`。`selectionCount` 是当前上下文的选择数。对象 ID 另用 `selection.get()` 查询。`operators` 列出当前可用的编辑器操作标识。自动化应继续调用对应的领域命令。
 
-当 `busy` 为真时，进行中的交互预览会阻止项目或会话写入，调用抛出 `INVALID_STATE`。等待用户结束预览，重新检查上下文和项目快照，再决定是否提交。选择与模式可独立于项目版本变化。脚本可在首句用 [`require_context`](scene-pipe.zh-CN.md#检查交互条件) 声明前提。
+当 `busy` 为真时，进行中的交互预览会阻止项目或会话写入，调用抛出 `INVALID_STATE`。等待用户结束预览，重新检查上下文和项目快照，再决定是否提交。选择与模式可独立于项目版本变化。 编辑模式本身不表示 busy：动作和姿态手势完成后即提交并可撤销，Esc 取消正在进行的手势。F9 调整最近适用的建模操作时，先确认或取消再写入场景。Agent 姿态会话仍使用独立的提交与取消流程。脚本可在首句用 [`require_context`](scene-pipe.zh-CN.md#检查交互条件) 声明前提。
 
 ## 4. 静态更新与关键帧的区别
 

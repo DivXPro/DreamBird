@@ -27,6 +27,10 @@ import {
 // 诊断钩子同路径
 import {getWorkbench} from '../../runtime'
 import type {Group} from 'three'
+import {
+  hasSkeletalStripLayer,
+  parseAnimationTracks,
+} from '../animationStrips/model'
 import {capturePose} from '../assetLibrary/pose'
 import {determinePoseFrameMode} from './poseFrame'
 import type {PoseFrameMode} from './poseFrame'
@@ -233,6 +237,74 @@ export function collectLibPoseIdsForProps(
   return [...ids]
 }
 
+// Keep off-key edits on a driven character in project history. They are
+// visible at the paused playhead, never interpolated or sampled by playback.
+// Multiple positions can be adjusted independently before explicit keying.
+function adjustments(json?: string): Record<string, string> {
+  if (!json) return {}
+  try {
+    const parsed = JSON.parse(json)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
+      return parsed
+  } catch {
+    // A malformed adjustment must not prevent evaluation of the animation.
+  }
+  return {}
+}
+
+export function readPoseAdjustment(
+  json: string | undefined,
+  position: number,
+): string {
+  const value = adjustments(json)[position]
+  return typeof value === 'string' ? value : ''
+}
+
+export function writeLivePose(
+  object: ISheetObject<$IntentionalAny>,
+  json: string,
+) {
+  const studio = getWorkbench()
+  if (!studio) return
+  const sequence = object.sheet.sequence
+  const position = sequence.closestGridPosition(sequence.position)
+  const keys = getPoseKeyframePositions(object)
+  const values = object.value
+  if (keys.includes(position)) {
+    if (values.pose !== json) writePoseKeyframe(object, json)
+    return
+  }
+  if (
+    getPoseTrackId(object) ||
+    values.animation ||
+    hasSkeletalStripLayer(parseAnimationTracks(values.animationTracks ?? ''))
+  ) {
+    const edits = adjustments(values.poseAdjustments)
+    if (edits[position] === json) return
+    edits[position] = json
+    studio.transaction(({set}) =>
+      set(object.props.poseAdjustments, JSON.stringify(edits)),
+    )
+    return
+  }
+  if (values.pose === json) return
+  // Older scenes use the static pose as the implicit default. Preserve it
+  // (including bind pose) before making the first independent scene edit.
+  const stored = internalRoot(object).template.getStaticValues().getValue()
+  studio.transaction(({set, stateEditors}) => {
+    if (stored?.defaultPose === undefined) {
+      stateEditors.coreByProject.historic.sheetsById.staticOverrides.byObject.setValueOfPrimitiveProp(
+        {
+          ...object.address,
+          pathToProp: ['defaultPose'],
+          value: getLegacyDefaultPose(object),
+        },
+      )
+    }
+    set(object.props.pose, json)
+  })
+}
+
 export function writePoseKeyframe(
   sheetObject: ISheetObject<$IntentionalAny>,
   json: string,
@@ -253,8 +325,16 @@ export function writePoseKeyframe(
       ? getLegacyDefaultPose(sheetObject)
       : ''
 
-  studio.transaction(({stateEditors}) => {
+  const edits = adjustments(sheetObject.value.poseAdjustments)
+  studio.transaction(({stateEditors, set}) => {
     const editors = stateEditors.coreByProject.historic.sheetsById
+    if (edits[position]) {
+      delete edits[position]
+      set(
+        sheetObject.props.poseAdjustments,
+        Object.keys(edits).length ? JSON.stringify(edits) : '',
+      )
+    }
     if (defaultPose) {
       editors.staticOverrides.byObject.setValueOfPrimitiveProp({
         ...address,
@@ -329,7 +409,8 @@ export function clearPoseValue(
   const hadTrack = Boolean(getPoseTrackId(sheetObject))
   const current =
     (val(sheetObject.props.pose as $IntentionalAny) as string) ?? ''
-  if (!hadTrack && current === '') return 'empty'
+  const hasEdits = !!sheetObject.value?.poseAdjustments
+  if (!hadTrack && current === '' && !hasEdits) return 'empty'
   studio.transaction(({stateEditors}) => {
     const editors = stateEditors.coreByProject.historic.sheetsById
     const address = {
@@ -343,6 +424,11 @@ export function clearPoseValue(
       editors.sequence.setPrimitivePropAsStatic({...address, value: current})
     }
     editors.staticOverrides.byObject.unsetValueOfPrimitiveProp(address)
+    if (hasEdits)
+      editors.staticOverrides.byObject.unsetValueOfPrimitiveProp({
+        ...address,
+        pathToProp: ['poseAdjustments'],
+      })
   })
   return 'cleared'
 }

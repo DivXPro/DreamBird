@@ -1233,6 +1233,7 @@ test('edits repeats and moves a clip from the requested track, then opens the ac
     ).toEqual([
       'Time',
       'Blending',
+      'Bone mask',
       'Root motion',
       'Quick actions',
       expect.stringContaining('Current controls'),
@@ -1251,9 +1252,12 @@ test('edits repeats and moves a clip from the requested track, then opens the ac
     expect(form.querySelector<HTMLInputElement>('[name=blendOut]')?.value).toBe(
       '0',
     )
-    const autoCrossfade = Array.from(form.querySelectorAll('button')).find(
-      (button) => button.textContent === 'Auto crossfade',
+    // Base UI forwards activation to its input with a PointerEvent in browsers.
+    window.PointerEvent ??= MouseEvent as typeof PointerEvent
+    const autoCrossfade = form.querySelector<HTMLElement>(
+      '[role="switch"][aria-label="Auto crossfade"]',
     )!
+    expect(autoCrossfade.getAttribute('aria-checked')).toBe('false')
     expect(form.querySelector('[aria-label="Bone mask"]')).not.toBeNull()
     await act(async () => autoCrossfade.click())
     expect(

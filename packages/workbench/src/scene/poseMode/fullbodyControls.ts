@@ -169,7 +169,6 @@ export function createFullbodyControls({
   let limitEnabled = false
   let mode: PoseManipulatorMode = 'move'
   let editingTorso = false
-  let pendingInput = false
   let remainingFrames = 0
   let blankPress: Vector2 | null = null
   let restoreGizmo = false
@@ -199,7 +198,6 @@ export function createFullbodyControls({
         applyPose(poseRoot, before)
         poseRoot.updateMatrixWorld(true)
         remainingFrames = 0
-        pendingInput = false
         activePoint = null
         selected?.target.endExternalDrag()
         if (driver.controls.dragging) driver.controls.pointerUp(null)
@@ -284,7 +282,6 @@ export function createFullbodyControls({
     const torso = rig.torso.has(point.spec.bone)
     if (editingTorso && !torso) captureTorso()
     editingTorso = torso
-    pendingInput = true
     remainingFrames = SETTLE_FRAMES
     if (notify) {
       if (gesture?.active()) gestureChanged = true
@@ -420,7 +417,6 @@ export function createFullbodyControls({
   const update = () => {
     if (remainingFrames > 0) {
       remainingFrames--
-      pendingInput = false
       rememberRotations()
       if (editMode === 'fk' && activePoint) {
         // TransformControls writes a world orientation. FK edits exactly
@@ -518,7 +514,6 @@ export function createFullbodyControls({
     points.some(({target}) => target.isDragging)
   const rebase = (selection: Point | null) => {
     remainingFrames = 0
-    pendingInput = false
     activePoint = null
     editingTorso = false
     poseRoot.updateMatrixWorld(true)
@@ -652,7 +647,8 @@ export function createFullbodyControls({
     applyPreset,
     update,
     flush() {
-      if (pendingInput) update()
+      // Persist the same final pose the viewport will show after release.
+      while (remainingFrames > 0) update()
     },
     dispose() {
       gesture?.cancel()

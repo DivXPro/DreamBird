@@ -2,6 +2,8 @@ import React, {useLayoutEffect, useState} from 'react'
 import {useT} from '@dreamerbird/workbench/i18n'
 import type {ISheet} from '@dreamerbird/core'
 import {Vector3, type Bone, type Camera, type Object3D} from 'three'
+import {Eyedropper} from '@phosphor-icons/react'
+import {beginInteraction} from '../interaction'
 import {Button} from '../ui/controls'
 import {getPlacementInstanceForObject} from '../PlacementManager'
 import {isBoneMask} from './boneMask'
@@ -44,12 +46,12 @@ export function BoneMaskOverlay({
     if (!view || !enabled || !instance) return
     const weights = typeof strip.mask === 'object' ? strip.mask.weights : {}
     const close = () => setActive(undefined)
-    const cancel = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      event.stopPropagation()
-      event.preventDefault()
-      close()
-    }
+    const lease = beginInteraction({
+      tool: 'animation.mask.pick',
+      region: 'viewport',
+      cancel: close,
+    })
+    if (!lease) return close()
     const layer = drawMask(view.host, instance, weights, (name) => {
       const mask = {
         weights: {
@@ -61,10 +63,9 @@ export function BoneMaskOverlay({
     })
     view.project = layer.project
     view.close = close
-    window.addEventListener('keydown', cancel, true)
     view.invalidate()
     return () => {
-      window.removeEventListener('keydown', cancel, true)
+      lease.end()
       layer.dispose()
       if (view.project === layer.project) {
         view.project = undefined
@@ -76,11 +77,13 @@ export function BoneMaskOverlay({
   return (
     <Button
       disabled={readOnly}
+      aria-label={t('pg.strips.pickMask')}
+      title={t('pg.strips.pickMask')}
       data-mask-picker=""
       aria-pressed={enabled}
       onClick={() => setActive(enabled ? undefined : strip.id)}
     >
-      {t('pg.strips.pickMask')}
+      <Eyedropper size={16} aria-hidden />
     </Button>
   )
 }

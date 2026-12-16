@@ -86,6 +86,8 @@ export const camera = {
   'pg.posebar.leftToRight': 'Copier de gauche à droite',
   'pg.posebar.rightToLeft': 'Copier de droite à gauche',
   'pg.posebar.applyMirrored': 'Appliquer en miroir',
+  'pg.posebar.exit': 'Quitter le mode pose',
+  'pg.pose.unkeyed': 'Sans image clé · insérez-en une pour la lecture',
   'pg.posebar.esc': 'Échap pour terminer',
   'pg.posebar.move.hint': 'Raccourci : G',
   'pg.posebar.rotate.hint': 'Raccourci : R',
@@ -102,8 +104,7 @@ export const camera = {
   'pg.pose.selectorTitle': 'Source de la pose',
   'pg.pose.selectorClose': 'Fermer',
   'pg.pose.editDefault': 'Modifier la pose par défaut',
-  'pg.pose.saveDefault': 'Enregistrer la pose par défaut',
-  'pg.pose.saveScene': 'Enregistrer dans cette image',
+  'pg.pose.saveDefault': 'Définir comme pose par défaut',
   'pg.pose.cancelEdit': 'Annuler',
   'pg.pose.animationDriven': 'L’animation pilote cette image',
   'pg.pose.firstSceneKey': 'Aucune image clé de scène · Lecture de l’animation',
@@ -194,8 +195,6 @@ export const camera = {
   'pg.modeling.addSection': 'Ajouter une section',
   'pg.modeling.firstOnly':
     'Les générateurs de profil doivent être en premier. Désactivez les ouvertures, le biseau de base et les étapes précédentes.',
-  'pg.modeling.updateStep': 'Actualiser le modificateur',
-  'pg.modeling.addStep': 'Ajouter un modificateur',
   'pg.modeling.failedStep': 'Vérifiez le modificateur',
   'pg.modeling.edgeBevel': 'Chanfreiner l’arête',
   'pg.modeling.live': 'Lier l’outil',
@@ -846,6 +845,7 @@ export const actionEditor = {
   'pg.actionEditor.apply': 'Appliquer et revenir',
   'pg.actionEditor.applyError':
     'Impossible d’appliquer les modifications à l’action.',
+  'pg.actionEditor.back': 'Retour',
   'pg.actionEditor.cancel': 'Annuler',
   'pg.actionEditor.confirmDiscard':
     'Ignorer les modifications apportées à cette action ?',

@@ -9,14 +9,7 @@ import {
   ArrowsOutLineVertical,
   CubeFocus,
 } from '@phosphor-icons/react'
-import {
-  ModelToolbar,
-  ToolHint,
-  ToolIcon,
-  ToolOptions,
-  ToolApply,
-  ToolCancel,
-} from './ModelToolbar'
+import {ModelToolbar, ToolHint, ToolIcon, ToolOptions} from './ModelToolbar'
 import {ModelPanel} from './ModelPanel'
 import {Button, Checkbox, Input, Slider} from '../ui/controls'
 import type {Influence} from './editable'
@@ -427,9 +420,7 @@ export function GestureDialog({
       const action = (e.target as Element).closest('button')?.dataset.action
       if (action === 'more' || action === 'less')
         adjust(action === 'more' ? 1 : -1)
-      else if (action === 'cancel') cancel()
       else if (
-        action === 'apply' ||
         e.target === el ||
         (e.target instanceof SVGElement &&
           e.target.closest('svg')?.parentElement === el)
@@ -680,8 +671,6 @@ export function GestureDialog({
             )}
           </span>
         )}
-        <ToolApply data-action="apply" disabled={status !== 'ready'} />
-        <ToolCancel data-action="cancel" />
         <ToolHint>
           {g.duplicate && <span>{t('pg.modeling.mesh.duplicateHelp')}</span>}
           {status === 'invalid' && (

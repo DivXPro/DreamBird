@@ -1,7 +1,7 @@
 // packages/workbench/src/scene/poseMode/poseSession.ts
 /**
  * 姿势会话:哪个模型正在摆姿势(placementKey),全局唯一。
- * App 管进入/退出的触发;PoseModeRig 订阅退出请求,负责提交骨骼写回。
+ * App 管进入/退出的触发;PoseModeRig 订阅退出请求,负责写回骨骼。
  * 双击空白退出的判定需要两处共享状态:模型双击的 timeStamp 去重、
  * PoseModeRig 注册的命中测试(控制球/被摆模型不算空白)。
  */
@@ -191,11 +191,9 @@ export function enterPoseSession(
   target?: PoseSessionTarget,
   position?: number,
 ): void {
-  const currentTarget = session?.target ?? 'scene'
-  const nextTarget = target ?? 'scene'
   if (
     session?.key === key &&
-    currentTarget === nextTarget &&
+    session.target === target &&
     (position === undefined || position === sessionFrame?.position)
   )
     return
@@ -226,17 +224,9 @@ function startPoseSession(next: PoseSession): void {
   emitChange()
 }
 
-// —— 退出提交的脏标记 ——
-
-/** 会话脏标记:用户在会话里按下过指针(可能拖了控制点)即为脏。
- *  退出提交门控读它:空进空出不写 poseOverride、不产生幻影撤销步
- *  (对齐 modalGrab 的 moved 语义)。
- *  threeIK 的 isDragging 只能覆盖完整帧间隙的拖动;同帧间隙内按下-拖-松
- *  (帧没跑、骨骼没动)也会被这里的按下事件记脏——多提交无害,漏提交才是 bug。 */
+// Only agent sessions and action drafts defer the write until commit.
 let poseDirty = false
 
-/** PoseModeRig 的 canvas pointerdown 监听调用:按下即记脏(见上)。
- *  无会话不记:清会话后、监听卸载前的窗口期按下不污染下一个会话 */
 export function markPoseDirty(): void {
   if (!session) return
   poseDirty = true

@@ -81,6 +81,8 @@ export const camera = {
   'pg.posebar.leftToRight': 'Copiar de izquierda a derecha',
   'pg.posebar.rightToLeft': 'Copiar de derecha a izquierda',
   'pg.posebar.applyMirrored': 'Aplicar en espejo',
+  'pg.posebar.exit': 'Salir del modo pose',
+  'pg.pose.unkeyed': 'Sin fotograma clave · añade uno para la reproducción',
   'pg.posebar.esc': 'Esc para terminar',
   'pg.posebar.move.hint': 'Atajo de teclado: G',
   'pg.posebar.rotate.hint': 'Atajo de teclado: R',
@@ -97,8 +99,7 @@ export const camera = {
   'pg.pose.selectorTitle': 'Origen de la pose',
   'pg.pose.selectorClose': 'Cerrar',
   'pg.pose.editDefault': 'Editar pose predeterminada',
-  'pg.pose.saveDefault': 'Guardar como predeterminada',
-  'pg.pose.saveScene': 'Guardar en el fotograma',
+  'pg.pose.saveDefault': 'Usar como pose predeterminada',
   'pg.pose.cancelEdit': 'Cancelar',
   'pg.pose.animationDriven': 'La animación controla este fotograma',
   'pg.pose.firstSceneKey':
@@ -189,8 +190,6 @@ export const camera = {
   'pg.modeling.addSection': 'Añadir sección',
   'pg.modeling.firstOnly':
     'Los generadores de perfil deben ir primero. Desactiva las aberturas, el bisel base y los pasos anteriores.',
-  'pg.modeling.updateStep': 'Actualizar modificador',
-  'pg.modeling.addStep': 'Añadir modificador',
   'pg.modeling.failedStep': 'Revisa el modificador',
   'pg.modeling.edgeBevel': 'Biselar arista',
   'pg.modeling.live': 'Vincular herramienta',
@@ -840,6 +839,7 @@ export const actionEditor = {
   'pg.actionEditor.apply': 'Aplicar y volver',
   'pg.actionEditor.applyError':
     'No se pudieron aplicar los cambios de la acción.',
+  'pg.actionEditor.back': 'Volver',
   'pg.actionEditor.cancel': 'Cancelar',
   'pg.actionEditor.confirmDiscard': '¿Descartar los cambios de esta acción?',
   'pg.actionEditor.discard': 'Descartar cambios',

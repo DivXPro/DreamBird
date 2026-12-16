@@ -1,4 +1,4 @@
-import {ToolApply, ToolButton, ToolHint} from './ModelToolbar'
+import {ToolButton, ToolHint} from './ModelToolbar'
 import {Button, Input, Checkbox, Disclosure} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
 import {
@@ -336,12 +336,7 @@ export function Modifiers({
   revision: string
   drag: (id: string) => void
 }) {
-  const [draft, setDraft] = useState<{
-    revision: string
-    id: string
-  }>()
-  const editor = draft?.revision === revision ? draft.id : undefined
-  const setEditor = (id?: string) => setDraft(id ? {id, revision} : undefined)
+  const [editor, setEditor] = useState<string>()
   const close = () => setEditor(undefined)
   const start = (request: CreateRequest) => {
     close()
@@ -392,7 +387,7 @@ export function Modifiers({
       />
       {editing?.kind === 'recipe' || editing?.kind === 'operation' ? (
         <RecipeEditor
-          key={editor}
+          key={editing.id + revision}
           shape={shape}
           editing={editing}
           asset={editing.kind === 'recipe' ? editing.asset : undefined}
@@ -407,7 +402,8 @@ export function Modifiers({
             shape={shape}
             size={size}
             initial={editing}
-            close={close}
+            controller={controller}
+            revision={revision}
             save={apply}
             disabled={readOnly}
           />
@@ -533,8 +529,11 @@ export function Modifiers({
                     className="cs-modifier-action"
                     aria-label={t('pg.modeling.dragModifier') + ' ' + label}
                     title={t('pg.modeling.dragModifier')}
-                    disabled={readOnly || !m.enabled || !!editor}
-                    onClick={() => drag(m.id)}
+                    disabled={readOnly || !m.enabled}
+                    onClick={() => {
+                      close()
+                      drag(m.id)
+                    }}
                   >
                     <ArrowsOutCardinal size={15} aria-hidden />
                   </Button>
@@ -676,11 +675,14 @@ export function BooleanTools({
   const [operation, setOperation] = useState<BooleanOp>(
     initialOp ?? 'difference',
   )
-  const [source, setSource] = useState('')
+  const [preview, setPreview] = useState(false)
   const [tools, setTools] = useState(viewport.operands)
   const refresh = () => setTools(viewport.operands())
-  const start = () => {
-    const tool = viewport.operands().find((b) => b.key === source)
+  const disabled = readOnly || (shape.effects?.length ?? 0) >= maxEffects
+  const select = (key: string) => {
+    if (!key || disabled) return
+    const tool = viewport.operands().find((b) => b.key === key)
+    if (preview && tool) return setBooleanPreview(tool)
     const triangles = tool && snapshot(viewport.mesh, tool.mesh)
     void run(
       triangles
@@ -714,34 +716,6 @@ export function BooleanTools({
       >
         <div style={row}>
           <Select
-            className="cs-ui-input cs-model-field"
-            disabled={readOnly}
-            aria-label={t('pg.modeling.operand')}
-            value={source}
-            onFocus={refresh}
-            onValueChange={(nextValue) => setSource(nextValue)}
-          >
-            <SelectItem value="">{t('pg.modeling.operand')}</SelectItem>
-            {tools.map((b) => (
-              <SelectItem key={b.key} value={b.key}>
-                {b.key}
-              </SelectItem>
-            ))}
-          </Select>
-        </div>
-        {!standalone && (
-          <BooleanPick
-            viewport={viewport}
-            disabled={readOnly}
-            onPick={(item) => {
-              refresh()
-              setSource(item.key)
-              setBooleanPreview(item)
-            }}
-          />
-        )}
-        <div style={row}>
-          <Select
             disabled={readOnly}
             className="cs-ui-input cs-model-field"
             aria-label={t('pg.modeling.boolean')}
@@ -754,24 +728,15 @@ export function BooleanTools({
               </SelectItem>
             ))}
           </Select>
-          <ToolButton
-            icon={Eye}
-            label={t('pg.modeling.previewStep')}
-            disabled={
-              readOnly || !source || (shape.effects?.length ?? 0) >= maxEffects
-            }
-            onClick={() =>
-              setBooleanPreview(
-                viewport.operands().find((item) => item.key === source),
-              )
-            }
-          />
-          <ToolApply
-            disabled={
-              readOnly || !source || (shape.effects?.length ?? 0) >= maxEffects
-            }
-            onClick={start}
-          />
+          {!standalone && (
+            <ToolButton
+              icon={Eye}
+              label={t('pg.modeling.previewStep')}
+              aria-pressed={preview}
+              disabled={disabled}
+              onClick={() => setPreview(!preview)}
+            />
+          )}
         </div>
         <label style={row}>
           <Checkbox
@@ -781,10 +746,36 @@ export function BooleanTools({
           />
           {t('pg.modeling.live')}
         </label>
-        <ToolHint>
-          {t(linked ? 'pg.modeling.liveHint' : 'pg.modeling.snapshot')}
-        </ToolHint>
+        <div style={row}>
+          <Select
+            className="cs-ui-input cs-model-field"
+            disabled={disabled}
+            aria-label={t('pg.modeling.operand')}
+            value=""
+            onFocus={refresh}
+            onValueChange={select}
+          >
+            <SelectItem value="">{t('pg.modeling.operand')}</SelectItem>
+            {tools.map((b) => (
+              <SelectItem key={b.key} value={b.key}>
+                {b.key}
+              </SelectItem>
+            ))}
+          </Select>
+        </div>
+        <BooleanPick
+          viewport={viewport}
+          disabled={disabled}
+          standalone={standalone}
+          onPick={(item) => select(item.key)}
+        />
+        {!standalone && (
+          <ToolHint>
+            {t(linked ? 'pg.modeling.liveHint' : 'pg.modeling.snapshot')}
+          </ToolHint>
+        )}
       </Disclosure>
+      {standalone && <ToolHint>{t('pg.modeling.pickInViewport')}</ToolHint>}
     </>
   )
 }

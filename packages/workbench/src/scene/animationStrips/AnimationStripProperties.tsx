@@ -8,8 +8,8 @@ import {RootMotionProperties} from './RootMotionProperties'
 import {useT} from '@dreamerbird/workbench/i18n'
 import {useVal} from '@dreamerbird/react'
 import React, {useEffect, useState} from 'react'
-import {X} from '@phosphor-icons/react'
-import {Button, Input} from '../ui/controls'
+import {Plus, X} from '@phosphor-icons/react'
+import {Button, Input, Switch} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
 import {ClipNumber} from './ClipNumber'
 import {useProjectReadOnly, useProjectUserEditing} from '../projectUserEditing'
@@ -192,278 +192,294 @@ export function AnimationStripProperties({
         </fieldset>
       </details>
       {skeletal && track && (
-        <details open>
-          <summary>{t('pg.strips.blending')}</summary>
-          <fieldset className="cs-clip-pair" disabled={readOnly}>
-            <ClipNumber
-              projectId={object.address.projectId}
-              name="trackInfluence"
-              label={t('pg.strips.layerWeight')}
-              value={track.influence ?? 1}
-              min={0}
-              max={1}
-              disabled={readOnly}
-              onPreview={(influence, preview) =>
-                commitAnimationTrackBlend(
-                  object,
-                  track.id,
-                  {influence},
-                  preview,
-                )
-              }
-            />
-            <ClipNumber
-              projectId={object.address.projectId}
-              name="stripInfluence"
-              label={t('pg.strips.stripWeight')}
-              value={strip.influence ?? 1}
-              min={0}
-              max={1}
-              disabled={readOnly}
-              onPreview={(influence, preview) =>
-                commitAnimationStripBlend(object, strip, {influence}, preview)
-              }
-            />
-            <ClipNumber
-              projectId={object.address.projectId}
-              name="blendIn"
-              label={t('pg.strips.fadeIn')}
-              value={(strip.blendInMs ?? 0) / 1000}
-              min={0}
-              max={(stripEndMs(strip) - strip.startMs) / 1000}
-              disabled={readOnly}
-              onPreview={(value, preview) =>
-                commitAnimationStripBlend(
-                  object,
-                  strip,
-                  {blendInMs: value * 1000},
-                  preview,
-                )
-              }
-            />
-            <ClipNumber
-              projectId={object.address.projectId}
-              name="blendOut"
-              label={t('pg.strips.fadeOut')}
-              value={(strip.blendOutMs ?? 0) / 1000}
-              min={0}
-              max={(stripEndMs(strip) - strip.startMs) / 1000}
-              disabled={readOnly}
-              onPreview={(value, preview) =>
-                commitAnimationStripBlend(
-                  object,
-                  strip,
-                  {blendOutMs: value * 1000},
-                  preview,
-                )
-              }
-            />
-          </fieldset>
-          <div className="cs-clip-meta cs-strip-blend-controls">
-            <Select
-              name="boneMask"
-              aria-label={t('pg.strips.boneMask')}
-              value={
-                customMask || typeof strip.mask === 'object'
-                  ? 'custom'
-                  : strip.mask ?? 'full'
-              }
-              disabled={readOnly}
-              onValueChange={(mask) => {
-                setCustomMask(mask === 'custom')
-                if (mask !== 'custom')
-                  commitAnimationStripBlend(object, strip, {
-                    mask: mask as BoneMaskPreset,
-                  })
-              }}
-            >
-              {boneMaskPresets.map((mask) => (
-                <SelectItem key={mask} value={mask}>
-                  {t(`pg.strips.mask.${mask}`)}
-                </SelectItem>
-              ))}
-              <SelectItem value="custom">
-                {t('pg.strips.mask.custom')}
-              </SelectItem>
-            </Select>
-            <Button
-              type="button"
-              disabled={readOnly}
-              aria-pressed={strip.autoCrossfade ?? false}
-              onClick={() =>
-                commitAnimationStripBlend(object, strip, {
-                  autoCrossfade: !strip.autoCrossfade,
-                })
-              }
-            >
-              {t('pg.strips.autoCrossfade')}
-            </Button>
-          </div>
-          {(customMask || typeof strip.mask === 'object') && (
-            <div
-              className="cs-strip-mask-weights"
-              aria-label={t('pg.strips.mask.custom')}
-            >
-              <BoneMaskOverlay
-                object={object}
-                strip={strip}
-                readOnly={readOnly}
+        <>
+          <details open>
+            <summary>{t('pg.strips.blending')}</summary>
+            <fieldset className="cs-clip-pair" disabled={readOnly}>
+              <ClipNumber
+                projectId={object.address.projectId}
+                name="trackInfluence"
+                label={t('pg.strips.layerWeight')}
+                value={track.influence ?? 1}
+                min={0}
+                max={1}
+                disabled={readOnly}
+                onPreview={(influence, preview) =>
+                  commitAnimationTrackBlend(
+                    object,
+                    track.id,
+                    {influence},
+                    preview,
+                  )
+                }
               />
-              {Object.entries(
-                typeof strip.mask === 'object' ? strip.mask.weights : {},
-              ).map(([bone, weight]) => (
-                <div key={bone}>
-                  <ClipNumber
-                    projectId={object.address.projectId}
-                    name={`bone-${bone}`}
-                    label={bone}
-                    value={weight}
-                    min={0}
-                    max={1}
-                    disabled={readOnly}
-                    onPreview={(value, preview) =>
-                      commitAnimationStripBlend(
-                        object,
-                        strip,
-                        {
-                          mask: {
-                            weights: {
-                              ...(typeof strip.mask === 'object'
-                                ? strip.mask.weights
-                                : {}),
-                              [bone]: value,
+              <ClipNumber
+                projectId={object.address.projectId}
+                name="stripInfluence"
+                label={t('pg.strips.stripWeight')}
+                value={strip.influence ?? 1}
+                min={0}
+                max={1}
+                disabled={readOnly}
+                onPreview={(influence, preview) =>
+                  commitAnimationStripBlend(object, strip, {influence}, preview)
+                }
+              />
+              <ClipNumber
+                projectId={object.address.projectId}
+                name="blendIn"
+                label={t('pg.strips.fadeIn')}
+                value={(strip.blendInMs ?? 0) / 1000}
+                min={0}
+                max={(stripEndMs(strip) - strip.startMs) / 1000}
+                disabled={readOnly}
+                onPreview={(value, preview) =>
+                  commitAnimationStripBlend(
+                    object,
+                    strip,
+                    {blendInMs: value * 1000},
+                    preview,
+                  )
+                }
+              />
+              <ClipNumber
+                projectId={object.address.projectId}
+                name="blendOut"
+                label={t('pg.strips.fadeOut')}
+                value={(strip.blendOutMs ?? 0) / 1000}
+                min={0}
+                max={(stripEndMs(strip) - strip.startMs) / 1000}
+                disabled={readOnly}
+                onPreview={(value, preview) =>
+                  commitAnimationStripBlend(
+                    object,
+                    strip,
+                    {blendOutMs: value * 1000},
+                    preview,
+                  )
+                }
+              />
+            </fieldset>
+            <div className="cs-clip-meta cs-strip-blend-controls">
+              <Select
+                name="blendMode"
+                aria-label={t('pg.strips.blendMode')}
+                value={track.blend ?? 'replace'}
+                disabled={readOnly}
+                onValueChange={(blend) =>
+                  commitAnimationTrackBlend(object, track.id, {
+                    blend: blend as 'replace' | 'additive',
+                  })
+                }
+              >
+                <SelectItem value="replace">
+                  {t('pg.strips.replace')}
+                </SelectItem>
+                <SelectItem value="additive">
+                  {t('pg.strips.additive')}
+                </SelectItem>
+              </Select>
+              <Button
+                type="button"
+                disabled={readOnly}
+                aria-pressed={track.mute ?? false}
+                onClick={() =>
+                  commitAnimationTrackBlend(object, track.id, {
+                    mute: !track.mute,
+                  })
+                }
+              >
+                {t('pg.strips.mute')}
+              </Button>
+              <Button
+                type="button"
+                disabled={readOnly}
+                aria-pressed={track.solo ?? false}
+                onClick={() =>
+                  commitAnimationTrackBlend(object, track.id, {
+                    solo: !track.solo,
+                  })
+                }
+              >
+                {t('pg.strips.solo')}
+              </Button>
+            </div>
+            <div className="cs-auto-fade">
+              {t('pg.strips.autoCrossfade')}
+              <Switch
+                aria-label={t('pg.strips.autoCrossfade')}
+                checked={strip.autoCrossfade ?? false}
+                disabled={readOnly}
+                onCheckedChange={(autoCrossfade) =>
+                  commitAnimationStripBlend(object, strip, {autoCrossfade})
+                }
+              />
+            </div>
+          </details>
+          <details open>
+            <summary>{t('pg.strips.boneMask')}</summary>
+            <div className="cs-mask-source">
+              <Select
+                name="boneMask"
+                aria-label={t('pg.strips.boneMask')}
+                value={
+                  customMask || typeof strip.mask === 'object'
+                    ? 'custom'
+                    : strip.mask ?? 'full'
+                }
+                disabled={readOnly}
+                onValueChange={(mask) => {
+                  setCustomMask(mask === 'custom')
+                  if (mask !== 'custom')
+                    commitAnimationStripBlend(object, strip, {
+                      mask: mask as BoneMaskPreset,
+                    })
+                }}
+              >
+                {boneMaskPresets.map((mask) => (
+                  <SelectItem key={mask} value={mask}>
+                    {t(`pg.strips.mask.${mask}`)}
+                  </SelectItem>
+                ))}
+                <SelectItem value="custom">
+                  {t('pg.strips.mask.custom')}
+                </SelectItem>
+              </Select>
+              {(customMask || typeof strip.mask === 'object') && (
+                <BoneMaskOverlay
+                  object={object}
+                  strip={strip}
+                  readOnly={readOnly}
+                />
+              )}
+            </div>
+            {(customMask || typeof strip.mask === 'object') && (
+              <div
+                className="cs-strip-mask-weights"
+                aria-label={t('pg.strips.mask.custom')}
+              >
+                {Object.entries(
+                  typeof strip.mask === 'object' ? strip.mask.weights : {},
+                ).map(([bone, weight]) => (
+                  <div key={bone}>
+                    <ClipNumber
+                      projectId={object.address.projectId}
+                      name={`bone-${bone}`}
+                      label={bone}
+                      value={weight}
+                      min={0}
+                      max={1}
+                      disabled={readOnly}
+                      onPreview={(value, preview) =>
+                        commitAnimationStripBlend(
+                          object,
+                          strip,
+                          {
+                            mask: {
+                              weights: {
+                                ...(typeof strip.mask === 'object'
+                                  ? strip.mask.weights
+                                  : {}),
+                                [bone]: value,
+                              },
                             },
                           },
-                        },
-                        preview,
-                      )
-                    }
-                  />
-                  <Button
-                    type="button"
-                    disabled={readOnly}
-                    aria-label={`${t('pg.strips.removeBone')} ${bone}`}
-                    onClick={() => {
-                      const weights = {
-                        ...(typeof strip.mask === 'object'
-                          ? strip.mask.weights
-                          : {}),
+                          preview,
+                        )
                       }
-                      delete weights[bone]
-                      if (Object.keys(weights).length)
-                        commitAnimationStripBlend(object, strip, {
-                          mask: {weights},
-                        })
-                      else {
-                        commitAnimationStripBlend(object, strip, {mask: 'full'})
-                        setCustomMask(false)
-                      }
-                    }}
-                  >
-                    <X size={14} />
-                  </Button>
-                </div>
-              ))}
-              <div>
-                {names.length ? (
-                  <Select
-                    name="boneName"
-                    aria-label={t('pg.strips.boneName')}
-                    value={boneName}
-                    disabled={readOnly || availableBones.length === 0}
-                    onValueChange={setBoneName}
-                  >
-                    {availableBones.map((name) => (
-                      <SelectItem key={name} value={name}>
-                        {name}
-                      </SelectItem>
-                    ))}
-                  </Select>
-                ) : (
-                  <Input
-                    aria-label={t('pg.strips.boneName')}
-                    value={boneName}
-                    disabled={readOnly}
-                    onChange={(event) => setBoneName(event.target.value)}
-                  />
-                )}
-                <Button
-                  type="button"
-                  disabled={
-                    readOnly ||
-                    !boneName.trim() ||
-                    Object.keys(weights).length >= 512 ||
-                    Object.prototype.hasOwnProperty.call(
-                      weights,
-                      boneName.trim(),
-                    )
-                  }
-                  onClick={() => {
-                    const name = boneName.trim()
-                    if (
-                      !name ||
-                      Object.keys(weights).length >= 512 ||
-                      Object.prototype.hasOwnProperty.call(weights, name) ||
-                      ['__proto__', 'prototype', 'constructor'].includes(name)
-                    )
-                      return
-                    commitAnimationStripBlend(object, strip, {
-                      mask: {
-                        weights: {
+                    />
+                    <Button
+                      type="button"
+                      disabled={readOnly}
+                      aria-label={`${t('pg.strips.removeBone')} ${bone}`}
+                      onClick={() => {
+                        const weights = {
                           ...(typeof strip.mask === 'object'
                             ? strip.mask.weights
                             : {}),
-                          [name]: 1,
+                        }
+                        delete weights[bone]
+                        if (Object.keys(weights).length)
+                          commitAnimationStripBlend(object, strip, {
+                            mask: {weights},
+                          })
+                        else {
+                          commitAnimationStripBlend(object, strip, {
+                            mask: 'full',
+                          })
+                          setCustomMask(false)
+                        }
+                      }}
+                    >
+                      <X size={14} />
+                    </Button>
+                  </div>
+                ))}
+                <div>
+                  {names.length ? (
+                    <Select
+                      name="boneName"
+                      aria-label={t('pg.strips.boneName')}
+                      value={boneName}
+                      disabled={readOnly || availableBones.length === 0}
+                      onValueChange={setBoneName}
+                    >
+                      {availableBones.map((name) => (
+                        <SelectItem key={name} value={name}>
+                          {name}
+                        </SelectItem>
+                      ))}
+                    </Select>
+                  ) : (
+                    <Input
+                      aria-label={t('pg.strips.boneName')}
+                      value={boneName}
+                      disabled={readOnly}
+                      onChange={(event) => setBoneName(event.target.value)}
+                    />
+                  )}
+                  <Button
+                    type="button"
+                    aria-label={t('pg.strips.addBone')}
+                    title={t('pg.strips.addBone')}
+                    disabled={
+                      readOnly ||
+                      !boneName.trim() ||
+                      Object.keys(weights).length >= 512 ||
+                      Object.prototype.hasOwnProperty.call(
+                        weights,
+                        boneName.trim(),
+                      )
+                    }
+                    onClick={() => {
+                      const name = boneName.trim()
+                      if (
+                        !name ||
+                        Object.keys(weights).length >= 512 ||
+                        Object.prototype.hasOwnProperty.call(weights, name) ||
+                        ['__proto__', 'prototype', 'constructor'].includes(name)
+                      )
+                        return
+                      commitAnimationStripBlend(object, strip, {
+                        mask: {
+                          weights: {
+                            ...(typeof strip.mask === 'object'
+                              ? strip.mask.weights
+                              : {}),
+                            [name]: 1,
+                          },
                         },
-                      },
-                    })
-                    setBoneName('')
-                  }}
-                >
-                  {t('pg.strips.addBone')}
-                </Button>
+                      })
+                      setBoneName('')
+                    }}
+                  >
+                    <Plus size={14} aria-hidden />
+                  </Button>
+                </div>
               </div>
-            </div>
-          )}
-          <div className="cs-clip-meta cs-strip-blend-controls">
-            <Select
-              name="blendMode"
-              aria-label={t('pg.strips.blendMode')}
-              value={track.blend ?? 'replace'}
-              disabled={readOnly}
-              onValueChange={(blend) =>
-                commitAnimationTrackBlend(object, track.id, {
-                  blend: blend as 'replace' | 'additive',
-                })
-              }
-            >
-              <SelectItem value="replace">{t('pg.strips.replace')}</SelectItem>
-              <SelectItem value="additive">
-                {t('pg.strips.additive')}
-              </SelectItem>
-            </Select>
-            <Button
-              type="button"
-              disabled={readOnly}
-              aria-pressed={track.mute ?? false}
-              onClick={() =>
-                commitAnimationTrackBlend(object, track.id, {mute: !track.mute})
-              }
-            >
-              {t('pg.strips.mute')}
-            </Button>
-            <Button
-              type="button"
-              disabled={readOnly}
-              aria-pressed={track.solo ?? false}
-              onClick={() =>
-                commitAnimationTrackBlend(object, track.id, {solo: !track.solo})
-              }
-            >
-              {t('pg.strips.solo')}
-            </Button>
-          </div>
-        </details>
+            )}
+          </details>
+        </>
       )}
       <PlaybackCurveEditor
         projectId={object.address.projectId}

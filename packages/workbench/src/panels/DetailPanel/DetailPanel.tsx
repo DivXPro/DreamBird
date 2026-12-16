@@ -97,7 +97,9 @@ const SheetPath = styled.span`
 
 const Body = styled.div`
   ${pointerEventsAutoInNormalMode};
-  --detail-row-height: 36px;
+  --detail-row-height: calc(
+    var(--cs-control-height, 28px) + var(--cs-group-gap, 8px)
+  );
   --detail-group-bg: color-mix(
     in srgb,
     var(--theatre-panel-bg),
@@ -110,10 +112,12 @@ const Body = styled.div`
   scrollbar-color: var(--theatre-panel-border) transparent;
   padding: 0 8px 8px;
   user-select: none;
-  font-size: 13px;
+  font-size: var(--cs-label-size, 13px);
 
   @media (max-height: 780px) {
-    --detail-row-height: 33px;
+    --detail-row-height: calc(
+      var(--cs-control-height, 27px) + var(--cs-field-gap, 6px)
+    );
   }
 `
 

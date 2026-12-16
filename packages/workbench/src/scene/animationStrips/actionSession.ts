@@ -1,5 +1,4 @@
-import {val} from '@dreamerbird/core'
-import {privateAPI} from '@dreamerbird/core'
+import {onChange, privateAPI, val} from '@dreamerbird/core'
 import {translate} from '@dreamerbird/workbench/i18n'
 import type {AnimationClip} from 'three'
 import type {
@@ -149,7 +148,7 @@ export async function prepareActionSession(
           scope === 'all' ? latest.strip.actionId : undefined
         if (sources.get(object)?.isEditing(stripId, sharedActionId))
           throw new ActionSessionConflictError(
-            '该片段正在动作编辑器中打开，请先应用或取消编辑',
+            '该片段正在动作编辑器中打开，请先退出编辑',
           )
         if (skeletalSource) getSkeletalSource()
         return true
@@ -163,12 +162,14 @@ export function createStripActionSession({
   object,
   found,
   skeletalSource,
+  live,
   canApply,
   onClose,
 }: {
   object: AnimationTracksObject
   found: ActionStrip
   skeletalSource: (ActionClip & {sampler: Sampler}) | undefined
+  live?: {history: (direction: 'undo' | 'redo') => void}
   canApply: (commit: ActionEditorCommit) => boolean
   onClose: (() => void) | undefined
 }): ActionEditorSession {
@@ -204,10 +205,34 @@ export function createStripActionSession({
       ),
     }
   }
-  const originalStrip = JSON.stringify(strip)
-  const originalAction = JSON.stringify(current)
+  let originalStrip = JSON.stringify(strip)
+  let originalAction = JSON.stringify(current)
   const references = actionReferences(found)
-  return createActionEditorSession({
+  function read() {
+    const latest = readActionStrip(object, strip.id)
+    // A fork or history traversal can change the action binding. Timing,
+    // asset or track changes require reopening with a new sample source.
+    if (
+      !latest ||
+      latest.track.id !== track.id ||
+      (latest.track.kind ?? 'bone') !== (track.kind ?? 'bone') ||
+      JSON.stringify({...latest.strip, actionId: undefined}) !==
+        JSON.stringify({...strip, actionId: undefined})
+    )
+      return
+    const action = editableActionFor(latest.document, latest.strip)
+    originalStrip = JSON.stringify(latest.strip)
+    originalAction = JSON.stringify(action)
+    const refs = actionReferences(latest)
+    const channels = action?.channels ?? []
+    return {
+      channels,
+      referenceCount: refs.length || 1,
+      canApplyToAll: canShareAction(latest, refs, channels),
+    }
+  }
+  const session = createActionEditorSession({
+    live: live && {...live, read},
     projectId: object.address?.projectId,
     strip,
     durationMs,
@@ -241,7 +266,7 @@ export function createStripActionSession({
     referenceCount: references.length || 1,
     canApplyToAll: canShareAction(found, references, current?.channels ?? []),
     onApply: (commit) => {
-      if (!canApply(commit)) return
+      if (!canApply(commit)) throw new ActionSessionConflictError('编辑已过期')
       const latest = readActionStrip(object, strip.id)
       if (
         !latest ||
@@ -261,8 +286,14 @@ export function createStripActionSession({
           '共享片段不支持本次编辑的通道或关键帧时间',
         )
       }
-      commitAnimationAction(object, strip, commit, durationMs)
+      commitAnimationAction(object, latest.strip, commit, durationMs)
     },
-    onClose,
+    onClose: () => {
+      unsubscribe?.()
+      onClose?.()
+    },
   })
+  const unsubscribe =
+    live && onChange(object.props.animationTracks, session.syncDocument)
+  return session
 }

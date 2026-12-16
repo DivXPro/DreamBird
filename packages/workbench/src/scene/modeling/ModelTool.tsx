@@ -3,7 +3,8 @@ import {topologyFromPacket, topologyShape} from './editable'
 import {ToolOptions, ToolCancel, ToolIcon} from './ModelToolbar'
 import {UploadSimple, Code} from '@phosphor-icons/react'
 import {ModelPanel} from './ModelPanel'
-import {Button, Input} from '../ui/controls'
+import {Button} from '../ui/controls'
+import BasicNumberInput from '../../uiComponents/form/BasicNumberInput'
 import React, {useState} from 'react'
 import {useT} from '@dreamerbird/workbench/i18n'
 import {RepeatEdit} from './RepeatEdit'
@@ -16,12 +17,12 @@ import {SurfaceTools} from './SurfaceTools'
 import {OperationEdit} from './OperationEdit'
 import {ConstraintTools} from './ConstraintTools'
 import {BooleanTools, RecipeEditor} from './Modifiers'
-import {ModifierEditor} from './ModifierEditor'
+import {ModifierEditor, useLiveSolidEdit} from './ModifierEditor'
 import {ExportModel, GeometryTools, type RecipeAsset} from './GeometryTools'
 import {DirectEdit, type Viewport} from './DirectEdit'
 import {Sketch} from './Sketch'
 import {hasRoom, type ToolRequest} from './operators'
-import {dimensions, validSize, type Shape, type Solid} from './document'
+import {dimensions, type Shape, type Solid} from './document'
 import {continuation} from './continuation'
 import type {SolidController} from './commands'
 import type {Member} from './multiEdit'
@@ -118,7 +119,6 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
   const {shape, size, revision} = source
   const [imported, setImported] = useState<RecipeAsset>()
   const asset = request.group === 'recipe' ? request.asset : imported
-  const [draft, setDraft] = useState<Solid>({shape, size})
   const [saving, setSaving] = useState(false)
   const [failed, fail] = useState(false)
   const edit = 'edit' in request ? request.edit : undefined
@@ -128,10 +128,19 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
     controller.object.sheet.sequence.position === source.time &&
     controller.linkStamp() === source.stamp
   const submit = async (solid: Solid) => {
-    if (saving || !current() || !controller.isExact()) return false
+    const live =
+      request.group === 'pattern' || (request.group === 'base' && !sketch)
+    if (saving || !current() || (!live && !controller.isExact())) return false
     setSaving(true)
-    const ok = await controller.change(solid, true, revision)
-    setSaving(false)
+    let ok: boolean
+    try {
+      ok = await controller.change(solid, true, revision)
+    } catch (error) {
+      if (!live) throw error
+      ok = false
+    } finally {
+      setSaving(false)
+    }
     if (ok) {
       source.resume?.()
       close()
@@ -143,6 +152,8 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
     if (next) void apply(next)
     else fail(true)
   }
+  const base = useLiveSolidEdit(controller, revision, submit)
+  const displayed = base.sample ?? source
   if (sketch) return <Sketch initial={source} submit={submit} close={close} />
   const title = t(
     'pg.modeling.' +
@@ -166,19 +177,7 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
       aria-label={title}
       aria-busy={saving}
       onDismiss={saving ? undefined : close}
-      onKeyDown={(e) => {
-        e.stopPropagation()
-        if (
-          e.key === 'Enter' &&
-          !e.nativeEvent.isComposing &&
-          request.group === 'base' &&
-          e.target instanceof HTMLInputElement &&
-          validSize(draft.size)
-        ) {
-          e.preventDefault()
-          void submit(draft)
-        }
-      }}
+      onKeyDown={(e) => e.stopPropagation()}
       onContextMenu={(e) => {
         if (e.defaultPrevented || saving) return
         e.preventDefault()
@@ -187,50 +186,47 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
     >
       {request.group === 'base' && (
         <div className="cs-base-adjust">
-          {[...dimensions, 'bevel' as const].map((key) => (
-            <label key={key} className="cs-adjust-dimension">
-              {t('pg.modeling.' + key)}
-              <Input
-                className="cs-ui-input cs-model-field"
-                type="number"
-                disabled={saving}
-                name={key}
-                min={key === 'bevel' ? 0 : 0.001}
-                step="any"
-                value={
-                  key === 'bevel' ? draft.shape.bevel ?? 0 : draft.size[key]
-                }
-                onChange={(e) => {
-                  const value = Number(e.target.value)
-                  setDraft(
+          {[...dimensions, 'bevel' as const].map((key) => {
+            const updated = (value: number): Solid =>
+              key === 'bevel'
+                ? {
+                    size,
+                    shape: {
+                      ...shape,
+                      bevel: value || undefined,
+                      bevelDisabled: undefined,
+                    },
+                  }
+                : {shape, size: {...size, [key]: value}}
+            const min = key === 'bevel' ? 0 : 0.001
+            const label = t('pg.modeling.' + key)
+            return (
+              <label key={key} className="cs-adjust-dimension">
+                {label}
+                <BasicNumberInput
+                  cancelOnEscape
+                  projectId={controller.projectId}
+                  aria-label={label}
+                  className="cs-modifier-scrub"
+                  name={key}
+                  readOnly={saving || !current()}
+                  value={
                     key === 'bevel'
-                      ? {
-                          ...draft,
-                          shape: {
-                            ...draft.shape,
-                            bevel: value || undefined,
-                            bevelDisabled: undefined,
-                          },
-                        }
-                      : {...draft, size: {...draft.size, [key]: value}},
-                  )
-                }}
-              />
-            </label>
-          ))}
-          <div className="cs-tool-actions">
-            <Button type="button" disabled={saving} onClick={close}>
-              {t('pg.modeling.cancel')}
-            </Button>
-            <Button
-              type="button"
-              data-primary
-              disabled={saving || !validSize(draft.size)}
-              onClick={() => void submit(draft)}
-            >
-              {t('pg.modeling.apply')}
-            </Button>
-          </div>
+                      ? displayed.shape.bevel ?? 0
+                      : displayed.size[key]
+                  }
+                  inputMode="decimal"
+                  range={[min, 10000]}
+                  isValid={(n) => n >= min && n <= 10000}
+                  nudge={({deltaX}) => deltaX * 0.01}
+                  dragSnapSteps={[0.1, 0.01]}
+                  temporarilySetValue={(n) => base.edit(updated(n), false)}
+                  permanentlySetValue={(n) => base.edit(updated(n), true)}
+                  discardTemporaryValue={base.discard}
+                />
+              </label>
+            )
+          })}
         </div>
       )}
       {request.group === 'pattern' && (
@@ -240,9 +236,10 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
           initialPattern={request.initialOp}
           shape={shape}
           size={size}
-          disabled={!current()}
+          disabled={!current() || saving}
           save={apply}
-          close={close}
+          controller={controller}
+          revision={revision}
         />
       )}
       {request.group === 'boolean' && (

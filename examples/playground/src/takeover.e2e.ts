@@ -2626,3 +2626,67 @@ test('camera controls and shot frame stay clear of narrow panels', async ({
   await page.getByRole('button', {name: 'Lock Camera to View'}).click()
   await expect(frame).toHaveAttribute('data-locked', 'true')
 })
+
+test('live pose gestures undo individually and keying stays explicit', async ({
+  page,
+}) => {
+  await openHost(page)
+  const {objectId} = await page.evaluate(async () => {
+    const {api} = window.takeoverHost
+    const model = (await api.assets.list({kind: 'model'})).find(
+      (entry) => entry.name === 'Male',
+    )
+    if (!model) throw new Error('Missing catalog character')
+    return api.models.create({
+      assetId: model.id,
+      position: {x: 0, y: 0, z: 0},
+    })
+  })
+  await outlineRow(page, 'Male').click()
+  const pose = () =>
+    page.evaluate(async (objectId) => {
+      const {props} = await window.takeoverHost.api.objects.get({objectId})
+      return props?.pose ?? ''
+    }, objectId)
+  const keys = () =>
+    page.evaluate(
+      (objectId) =>
+        window.takeoverHost.api.keyframes.list({objectId, propPath: ['pose']}),
+      objectId,
+    )
+  const before = await pose()
+  await page.getByRole('button', {name: 'Forward kinematics (FK)'}).click()
+  const exit = page.getByRole('button', {name: 'Exit pose mode'})
+  await expect(exit).toBeVisible()
+  await page.waitForFunction(() => !!(window as any).__poseDebug?.ctl)
+  // Select the joint independent of projection, then exercise real keyboard
+  // grabs through the viewport's interaction manager.
+  await page.evaluate(() => (window as any).__poseDebug.ctl.select('head'))
+  const rotate = async (end: 'Enter' | 'Escape') => {
+    for (const key of ['r', 'x', '2', '0', end]) await page.keyboard.press(key)
+  }
+  await rotate('Enter')
+  await expect.poll(pose).not.toEqual(before)
+  const first = await pose()
+  await rotate('Escape')
+  expect(await pose()).toEqual(first)
+  await expect(exit).toBeVisible()
+  await rotate('Enter')
+  await expect.poll(pose).not.toEqual(first)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(pose).toEqual(first)
+  await exit.click()
+  await expect(exit).toHaveCount(0)
+  expect(await pose()).toEqual(first)
+  expect(await keys()).toHaveLength(0)
+  await page.getByRole('button', {name: 'Forward kinematics (FK)'}).click()
+  const key = page
+    .locator('.cs-toolbar-pose-modes')
+    .getByRole('button', {name: 'Insert keyframe', exact: true})
+  await expect(key).toBeVisible()
+  await key.click()
+  await expect.poll(keys).toHaveLength(1)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(keys).toHaveLength(0)
+  expect(await pose()).toEqual(first)
+})

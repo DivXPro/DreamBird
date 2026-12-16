@@ -79,17 +79,32 @@ export type ActionEditorOptions = {
   sourcePoseKeyTimes?: readonly number[]
   referenceCount?: number
   canApplyToAll?: boolean
+  // Docked editors commit every completed channel change. Programmatic
+  // sessions keep staging changes until apply() for atomic multi-edit commands.
+  live?: {
+    history: (direction: 'undo' | 'redo') => void
+    read?: () =>
+      | {
+          channels: readonly ActionEditorChannel[]
+          referenceCount: number
+          canApplyToAll: boolean
+        }
+      | undefined
+  }
   onApply: (commit: ActionEditorCommit) => void
   onClose?: (reason: ActionEditorCloseReason) => void
 }
 
 export type ActionEditorSnapshot = Readonly<{
   status: 'open' | ActionEditorCloseReason
+  scope: ActionEditorScope
+  commitFailed: boolean
   entry: ActionEditorEntry
   localTimeMs: number
   channels: readonly ActionEditorChannel[]
   selectedKey: ActionEditorKeyRef | null
   selectedKeys: readonly ActionEditorKeyRef[]
+  graphMode: boolean
   snapToFrame: boolean
   canPaste: boolean
   selectedBone: string | null
@@ -246,8 +261,7 @@ export function createActionEditorSession(options: ActionEditorOptions) {
     onApply,
     onClose,
     framesPerSecond,
-    referenceCount = 1,
-    canApplyToAll = true,
+    live,
   } = options
   const {sourceInMs, sourceOutMs, startMs, repeat = 1} = strip
   if (
@@ -291,14 +305,20 @@ export function createActionEditorSession(options: ActionEditorOptions) {
     base,
     sampleActionEditorChannels(initialChannels, entry.localTimeMs),
   )
+  let referenceCount = options.referenceCount ?? 1
+  let allReferencesAvailable =
+    referenceCount > 1 && (options.canApplyToAll ?? true)
   let applying = false
   let snapshot: ActionEditorSnapshot = {
     status: 'open',
+    scope: 'strip',
+    commitFailed: false,
     entry,
     localTimeMs: entry.localTimeMs,
     channels: initialChannels,
     selectedKey: null,
     selectedKeys: [],
+    graphMode: false,
     snapToFrame: !!framesPerSecond,
     canPaste: false,
     selectedBone: null,
@@ -356,11 +376,11 @@ export function createActionEditorSession(options: ActionEditorOptions) {
     const {channels, localTimeMs, selectedKeys, selectedBone} = snapshot
     return {channels, localTimeMs, selectedKeys, selectedBone}
   }
-  function restore(from: HistoryEntry[], to: HistoryEntry[]) {
-    if (!isOpen()) return false
-    const entry = from.pop()
-    if (!entry) return false
+  function restore(from: HistoryEntry[], to: HistoryEntry[], distance = 1) {
+    if (!isOpen() || from.length < distance) return false
     to.push(checkpoint())
+    for (let i = 1; i < distance; i++) to.push(from.pop()!)
+    const entry = from.pop()!
     publish(
       {
         ...entry,
@@ -372,7 +392,75 @@ export function createActionEditorSession(options: ActionEditorOptions) {
     return true
   }
 
-  function publish(patch: Partial<ActionEditorSnapshot>, record = true) {
+  function updateReferences(document: {
+    referenceCount: number
+    canApplyToAll: boolean
+  }) {
+    referenceCount = document.referenceCount
+    allReferencesAvailable = referenceCount > 1 && document.canApplyToAll
+  }
+
+  // Project history is authoritative, including undo from outside the panel.
+  // Local checkpoints only restore the corresponding selection and playhead.
+  function syncDocument(direction?: 'undo' | 'redo') {
+    if (!isOpen() || !live?.read) return
+    const document = live.read()
+    if (!document) {
+      exit()
+      return
+    }
+    const count = referenceCount
+    const shared = allReferencesAvailable
+    updateReferences(document)
+    const data = JSON.stringify(document.channels)
+    if (data === JSON.stringify(snapshot.channels)) {
+      if (count !== referenceCount || shared !== allReferencesAvailable)
+        publish({}, false)
+      return
+    }
+    // Multiple global history steps may arrive together on a single tick.
+    // When both directions have the same data, prefer the requested step.
+    const stacks = direction === 'redo' ? [future, past] : [past, future]
+    for (
+      let distance = 1;
+      distance <= Math.max(past.length, future.length);
+      distance++
+    ) {
+      for (const from of stacks) {
+        const entry = from[from.length - distance]
+        if (!entry || JSON.stringify(entry.channels) !== data) continue
+        const to = from === past ? future : past
+        restore(from, to, distance)
+        return
+      }
+    }
+    past.length = future.length = 0
+    publish(
+      {
+        channels: document.channels.map(copyChannel),
+        selectedKeys: [],
+        preview: emptyValues,
+        discardedPreview: hasActionEditorPreview(snapshot.preview),
+      },
+      false,
+    )
+  }
+
+  function history(direction: 'undo' | 'redo') {
+    if (!isOpen()) return false
+    const [from, to] = direction === 'undo' ? [past, future] : [future, past]
+    if (!from.length) return false
+    if (!live) return restore(from, to)
+    live.history(direction)
+    if (!live.read) return restore(from, to)
+    syncDocument(direction)
+    return true
+  }
+
+  function publish(
+    patch: Partial<ActionEditorSnapshot>,
+    record = true,
+  ): boolean {
     const selectedKeys =
       patch.selectedKeys ??
       (patch.selectedKey === undefined
@@ -382,6 +470,26 @@ export function createActionEditorSession(options: ActionEditorOptions) {
           : [])
     const selectedKey = selectedKeys[selectedKeys.length - 1] ?? null
     const next = {...snapshot, ...patch, selectedKey, selectedKeys}
+    const channelsChanged = next.channels !== snapshot.channels
+    if (record && channelsChanged && next.status === 'open' && live) {
+      applying = true
+      try {
+        onApply({
+          stripId: strip.id,
+          channels: next.channels,
+          scope: snapshot.scope,
+        })
+        const document = live.read?.()
+        if (document) updateReferences(document)
+      } catch {
+        publish({commitFailed: true}, false)
+        return false
+      } finally {
+        applying = false
+      }
+    }
+    if (!allReferencesAvailable) next.scope = 'strip'
+    if (channelsChanged) next.commitFailed = false
     if (next.localTimeMs !== snapshot.localTimeMs)
       base = sample(next.localTimeMs)
     if (
@@ -392,7 +500,6 @@ export function createActionEditorSession(options: ActionEditorOptions) {
         base,
         sampleActionEditorChannels(next.channels, next.localTimeMs),
       )
-    const channelsChanged = next.channels !== snapshot.channels
     if (record && channelsChanged && next.status === 'open') {
       past.push(checkpoint())
       if (past.length > 100) past.shift()
@@ -404,11 +511,14 @@ export function createActionEditorSession(options: ActionEditorOptions) {
       canUndo: past.length > 0,
       canRedo: future.length > 0,
       values: mergeValues(sampled, next.preview),
-      isDirty: channelsChanged
-        ? JSON.stringify(next.channels) !== initialChannelData
-        : snapshot.isDirty,
+      isDirty:
+        !live &&
+        (channelsChanged
+          ? JSON.stringify(next.channels) !== initialChannelData
+          : snapshot.isDirty),
     }
     listeners.forEach((listener) => listener())
+    return true
   }
 
   function scrub(
@@ -543,11 +653,14 @@ export function createActionEditorSession(options: ActionEditorOptions) {
       count++
     }
     if (count) {
-      publish({
-        channels,
-        preview: {...preview, bones: pending},
-        discardedPreview: false,
-      })
+      if (
+        !publish({
+          channels,
+          preview: {...preview, bones: pending},
+          discardedPreview: false,
+        })
+      )
+        return 0
     }
     return count
   }
@@ -600,7 +713,7 @@ export function createActionEditorSession(options: ActionEditorOptions) {
       return false
     }
     const selectedKey = {...target, keyId: id}
-    publish({
+    return publish({
       channels:
         next.keys === channel?.keys
           ? snapshot.channels
@@ -611,7 +724,6 @@ export function createActionEditorSession(options: ActionEditorOptions) {
       preview: withoutPreview(snapshot.preview, target),
       discardedPreview: false,
     })
-    return true
   }
 
   function selectKeys(refs: readonly ActionEditorKeyRef[]): boolean {
@@ -699,7 +811,7 @@ export function createActionEditorSession(options: ActionEditorOptions) {
         removed.add(id)
       }
     }
-    publish({
+    return publish({
       channels,
       selectedKeys,
       selectedBone:
@@ -711,7 +823,6 @@ export function createActionEditorSession(options: ActionEditorOptions) {
           ? snapshot.discardedPreview
           : hasActionEditorPreview(snapshot.preview),
     })
-    return true
   }
 
   function deleteKeys() {
@@ -824,7 +935,7 @@ export function createActionEditorSession(options: ActionEditorOptions) {
       'value' in edit &&
       edit.timeMs !== undefined &&
       edit.timeMs !== snapshot.localTimeMs
-    publish({
+    return publish({
       channels: replaceChannel(findChannel(ref), after),
       preview: moved ? emptyValues : withoutPreview(snapshot.preview, ref),
       ...(moved && {
@@ -833,7 +944,6 @@ export function createActionEditorSession(options: ActionEditorOptions) {
         discardedPreview: hasActionEditorPreview(snapshot.preview),
       }),
     })
-    return true
   }
 
   function setInterpolation(
@@ -861,8 +971,7 @@ export function createActionEditorSession(options: ActionEditorOptions) {
       handles: handles && [...handles],
       componentCurves: undefined,
     })
-    publish({channels: replaceChannel(findChannel(ref), next)})
-    return true
+    return publish({channels: replaceChannel(findChannel(ref), next)})
   }
 
   function placeKey(
@@ -882,7 +991,7 @@ export function createActionEditorSession(options: ActionEditorOptions) {
       return false
     if (sameKeyTime(key.timeMs, timeMs)) return selectKey(ref)
     const id = duplicate ? keyId() : key.id
-    publish({
+    return publish({
       channels: replaceChannel(
         findChannel(ref),
         editKey(channel, ref.keyId, {id, timeMs}),
@@ -893,7 +1002,6 @@ export function createActionEditorSession(options: ActionEditorOptions) {
       preview: emptyValues,
       discardedPreview: hasActionEditorPreview(snapshot.preview),
     })
-    return true
   }
 
   function canDeleteKey(ref: ActionEditorKeyRef): boolean {
@@ -907,17 +1015,24 @@ export function createActionEditorSession(options: ActionEditorOptions) {
   function deleteKey(ref: ActionEditorKeyRef): boolean {
     const channel = getChannel(ref)
     if (!isOpen() || !channel || !canDeleteKey(ref)) return false
-    publish({
+    return publish({
       channels: replaceChannel(findChannel(ref), editKey(channel, ref.keyId)),
       selectedKeys: snapshot.selectedKeys.filter(
         (key) => selectionId(key) !== selectionId(ref),
       ),
       preview: withoutPreview(snapshot.preview, ref),
     })
-    return true
   }
 
-  const allReferencesAvailable = referenceCount > 1 && canApplyToAll
+  function setScope(scope: ActionEditorScope) {
+    if (!isOpen() || (scope === 'all' && !allReferencesAvailable)) return false
+    return publish({scope, commitFailed: false})
+  }
+
+  function exit(): boolean {
+    return live ? apply() : cancel()
+  }
+
   function apply(scope: ActionEditorScope = 'strip'): boolean {
     if (!isOpen() || (scope === 'all' && !allReferencesAvailable)) return false
     applying = true
@@ -940,6 +1055,7 @@ export function createActionEditorSession(options: ActionEditorOptions) {
   }
 
   function cancel(): boolean {
+    if (live) return exit()
     if (!isOpen()) return false
     publish({
       status: 'cancelled',
@@ -957,8 +1073,16 @@ export function createActionEditorSession(options: ActionEditorOptions) {
     durationMs,
     framesPerSecond,
     sourcePoseKeyTimes: (options.sourcePoseKeyTimes ?? []).filter(validTime),
-    referenceCount,
-    canApplyToAll: allReferencesAvailable,
+    live: !!live,
+    get referenceCount() {
+      return referenceCount
+    },
+    get canApplyToAll() {
+      return allReferencesAvailable
+    },
+    setScope,
+    syncDocument: () => syncDocument(),
+    exit,
     objectChannels,
     boneNames: [...new Set(options.boneNames ?? [])],
     sourceInMs,
@@ -1000,6 +1124,9 @@ export function createActionEditorSession(options: ActionEditorOptions) {
     deleteKeys,
     canDeleteKeys,
     snapTime,
+    setGraphMode(graphMode: boolean) {
+      if (isOpen()) publish({graphMode})
+    },
     setSnapToFrame,
     navigateKey,
     setKeyComponent: (
@@ -1016,8 +1143,8 @@ export function createActionEditorSession(options: ActionEditorOptions) {
     setInterpolation,
     duplicateKey: (ref: ActionEditorKeyRef, timeMs: number) =>
       placeKey(ref, timeMs, true),
-    undo: () => restore(past, future),
-    redo: () => restore(future, past),
+    undo: () => history('undo'),
+    redo: () => history('redo'),
     recordKey,
     recordBonePose,
     moveKey: (ref: ActionEditorKeyRef, timeMs: number) =>

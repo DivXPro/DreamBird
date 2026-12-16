@@ -57,7 +57,7 @@
   gap: 5px;
   box-sizing: border-box;
   min-width: 0;
-  min-height: 29px;
+  min-height: var(--cs-control-height, 26px);
   padding: 4px 6px;
   border: 1px solid transparent;
   border-radius: var(--cs-theme-radius, 5px);
@@ -128,14 +128,14 @@
   overflow-wrap: anywhere;
 }
 .cs-modifier-action {
-  flex: 0 0 24px;
+  flex: 0 0 var(--cs-control-height, 26px);
 }
 .cs-ui-input.cs-model-field {
   width: 100%;
   min-width: 0;
   flex: 1;
   font: inherit;
-  min-height: 28px;
+  min-height: var(--cs-control-height, 26px);
   padding: 4px;
   background: var(--cs-theme-input-background, #2d3032);
 }
@@ -211,11 +211,11 @@
 .cs-modifier-fields > button[data-slot='select-trigger'] {
   flex: none;
   justify-content: space-between;
-  min-height: 34px;
+  min-height: var(--cs-control-height, 26px);
   padding-inline: 10px;
   margin-bottom: 4px;
   font-weight: 500;
-  font-size: 13px;
+  font-size: var(--cs-label-size, 12px);
 }
 .cs-modifier-number,
 .cs-modifier-angles,
@@ -238,7 +238,7 @@
 .cs-modifier-axes,
 .cs-modifier-value {
   box-sizing: border-box;
-  min-height: 32px;
+  min-height: var(--cs-control-height, 26px);
   background: var(--cs-theme-input-background, #2d3032);
   border-radius: var(--cs-theme-radius, 5px);
   color: var(--cs-theme-text, #e6e8eb);
@@ -273,7 +273,7 @@
 }
 .cs-modifier-value {
   padding-inline: 9px;
-  font-size: 13px;
+  font-size: var(--cs-label-size, 12px);
 }
 .cs-modifier-value > span {
   font-size: 12px;
@@ -297,7 +297,7 @@
   min-width: 0;
   width: 100%;
   min-height: 0;
-  height: 30px;
+  height: var(--cs-control-height, 26px);
   padding: 0;
   font: inherit;
   color: inherit;
@@ -321,26 +321,26 @@
 }
 .cs-modifier-fields .cs-modifier-count button.cs-ui-button {
   flex: none;
-  width: 32px;
-  min-height: 32px;
+  width: var(--cs-control-height, 26px);
+  min-height: var(--cs-control-height, 26px);
   padding: 0;
   background: transparent;
 }
-.cs-modifier-fields .cs-tool-actions {
-  padding-top: 12px;
-  margin-top: 6px;
-  gap: 10px;
+.cs-modifier-scrub {
+  min-width: 0;
+  height: var(--cs-control-height, 26px);
+  flex: 1 1 auto;
 }
-.cs-modifier-fields .cs-tool-actions button.cs-ui-button {
-  min-height: 32px;
+.cs-modifier-value .cs-modifier-scrub input {
+  min-width: 0;
+  padding-inline: 0;
 }
-.cs-modifier-fields .cs-tool-actions button[data-primary] {
-  background: var(--cs-theme-accent, #a8dcc8);
-  color: var(--cs-theme-surface, #181a1d);
-  font-weight: 600;
+.cs-context-bar .cs-modifier-scrub {
+  width: 51px;
+  height: var(--theatre-studio-tool-size);
 }
-.cs-modifier-fields .cs-tool-actions button[data-primary] svg {
-  color: inherit;
+.cs-context-bar .cs-modifier-count .cs-modifier-scrub {
+  width: 32px;
 }
 
 .cs-modifier-points {

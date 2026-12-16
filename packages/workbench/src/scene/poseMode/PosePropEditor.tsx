@@ -53,23 +53,21 @@ import {
 import {buildPoseOptions} from './poseOptions'
 import {poseDisplayText} from './poseDisplayText'
 import {poseEntryName} from '../poseNames'
-import {serializeLibPose} from './poseValue'
+import {capturePose} from '../assetLibrary/pose'
+import {serializeCustomPose, serializeLibPose} from './poseValue'
 import {isHandPoseEntry} from '../gestureProps'
 import {getRegisteredPicker} from '../pickerRegistry'
 import {PosePickerFrame} from './PosePickerFrame'
 import {getUiConfig} from '../uiConfig'
 import {resolveControlSpec} from './controlSpec'
 import {getScenePoseCoverage} from './poseFrame'
-import {
-  enterPoseSession,
-  requestPoseCancel,
-  requestPoseSave,
-  usePoseSession,
-} from './poseSession'
+import {enterPoseSession, usePoseSession} from './poseSession'
 import {
   getPoseKeyframePositions,
   resolveDefaultPose,
   writeDefaultPose,
+  writePoseKeyframe,
+  readPoseAdjustment,
 } from './poseTrack'
 
 type EditorProps = ISimplePropEditorReactProps<PropTypeConfig_AllSimples>
@@ -224,7 +222,7 @@ function usePoseEditorPlacement(object?: ISheetObject<any>) {
     () => !!instance && resolveControlSpec(instance) !== null,
     [instance],
   )
-  return {key: placement?.entry.key, supported}
+  return {key: placement?.entry.key, instance, supported}
 }
 
 function isSkeletalAnimationAt(object: ISheetObject<any>, position: number) {
@@ -246,7 +244,7 @@ export function DefaultPosePropEditor(props: EditorProps): React.ReactElement {
   const readOnly = useProjectReadOnly(userEditing)
   const placement = usePoseEditorPlacement(object)
   const session = usePoseSession()
-  const editing = session?.target === 'static' && session.key === placement.key
+  const editing = session?.target === 'scene' && session.key === placement.key
   const value = usePrism(
     () => (object ? resolveDefaultPose(object) : props.value),
     [object, props.value],
@@ -267,20 +265,14 @@ export function DefaultPosePropEditor(props: EditorProps): React.ReactElement {
           type="button"
           disabled={readOnly}
           onClick={() => {
-            if (!userEditing.readOnly) requestPoseSave()
+            if (!userEditing.readOnly && object && placement.instance)
+              writeDefaultPose(
+                object,
+                serializeCustomPose(capturePose(placement.instance)),
+              )
           }}
         >
           {t('pg.pose.saveDefault')}
-        </button>
-        <button
-          className="cs-pose-pose-row-button"
-          type="button"
-          disabled={readOnly}
-          onClick={() => {
-            if (!userEditing.readOnly) requestPoseCancel()
-          }}
-        >
-          {t('pg.pose.cancelEdit')}
         </button>
         {driven && (
           <span
@@ -339,13 +331,17 @@ function ScenePoseRow({
   const readOnly = useProjectReadOnly(userEditing)
   const placement = usePoseEditorPlacement(object)
   const session = usePoseSession()
-  const {coverage, label} = usePrism(() => {
-    if (!object) return {coverage: 'none' as const, label: ''}
+  const {coverage, label, adjusted} = usePrism(() => {
+    if (!object) return {coverage: 'none' as const, label: '', adjusted: false}
     const sequence = object.sheet.sequence
     const position =
       keyframePosition ??
       sequence.closestGridPosition(val(sequence.pointer.position))
     return {
+      adjusted: !!readPoseAdjustment(
+        val(object.props.poseAdjustments) as string,
+        position,
+      ),
       coverage: getScenePoseCoverage(
         getPoseKeyframePositions(object),
         position,
@@ -359,55 +355,47 @@ function ScenePoseRow({
     (session.target ?? 'scene') === 'scene'
   const isKey = coverage === 'key'
   const action = t(isKey ? 'pg.pose.editFrame' : 'pg.pose.addKeyframe')
-  const status = t(coverageLabels[coverage])
+  const status = t(adjusted ? 'pg.pose.unkeyed' : coverageLabels[coverage])
   const title =
-    coverage === 'none'
+    adjusted || coverage === 'none'
       ? status
       : `${status} · ${t('pg.pose.sceneOverridesAnimation')}`
   return (
     <div className="cs-pose-pose-row">
-      {editing ? (
-        <>
-          <button
-            className="cs-pose-pose-row-button"
-            type="button"
-            disabled={readOnly}
-            onClick={() => {
-              if (!userEditing.readOnly) requestPoseSave()
-            }}
-          >
-            {t('pg.pose.saveScene')}
-          </button>
-          <button
-            className="cs-pose-pose-row-button"
-            type="button"
-            disabled={readOnly}
-            onClick={() => {
-              if (!userEditing.readOnly) requestPoseCancel()
-            }}
-          >
-            {t('pg.pose.cancelEdit')}
-          </button>
-        </>
-      ) : (
-        <button
-          className="cs-pose-pose-row-button"
-          type="button"
-          data-testid="ScenePoseDiamond"
-          disabled={readOnly || !placement.supported}
-          aria-label={action}
-          title={action}
-          onClick={() => {
-            if (!userEditing.readOnly && placement.key)
-              enterPoseSession(placement.key, 'scene', keyframePosition)
-          }}
-        >
-          {isKey ? '◆' : '◇'}
-        </button>
-      )}
+      <button
+        className="cs-pose-pose-row-button"
+        type="button"
+        data-testid="ScenePoseDiamond"
+        disabled={
+          readOnly ||
+          !placement.supported ||
+          (editing && isKey) ||
+          session?.target === 'draft'
+        }
+        aria-label={action}
+        title={action}
+        onClick={() => {
+          if (
+            userEditing.readOnly ||
+            !object ||
+            !placement.key ||
+            !placement.instance
+          )
+            return
+          if (isKey) enterPoseSession(placement.key, 'scene', keyframePosition)
+          else
+            writePoseKeyframe(
+              object,
+              serializeCustomPose(capturePose(placement.instance)),
+            )
+        }}
+      >
+        {isKey ? '◆' : '◇'}
+      </button>
       <span
         className="cs-pose-pose-status"
         data-coverage={coverage}
+        data-adjusted={adjusted || undefined}
         title={title}
         aria-label={title}
       >

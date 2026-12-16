@@ -8,7 +8,7 @@ import {ContextBar} from '../ContextBar'
 
 // A drag changes the same Base UI number input as typing. Keep pointer
 // capture on that input so crossing the canvas cannot place or commit a tool.
-function startScrub(event: React.PointerEvent<HTMLDivElement>) {
+export function startScrub(event: React.PointerEvent<HTMLDivElement>) {
   const field = event.target
   if (
     !(field instanceof HTMLInputElement) ||

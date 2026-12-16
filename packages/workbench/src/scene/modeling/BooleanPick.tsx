@@ -1,4 +1,4 @@
-import {beginInteraction} from '../interaction'
+import {beginInteraction, invokeOperator} from '../interaction'
 import {ToolApply, ToolCancel} from './ModelToolbar'
 import {ModelPanel} from './ModelPanel'
 import {Button, Checkbox} from '../ui/controls'
@@ -17,25 +17,31 @@ import type {Viewport} from './DirectEdit'
 export function BooleanPick({
   viewport,
   disabled,
+  standalone = false,
   onPick,
 }: {
   viewport: Viewport
   disabled: boolean
+  standalone?: boolean
   onPick: (operand: ReturnType<Viewport['operands']>[number]) => void
 }) {
   const t = useT()
-  const [active, setActive] = useState(false)
+  const [active, setActive] = useState(standalone)
   const pick = React.useRef(onPick)
   pick.current = onPick
   useLayoutEffect(() => {
     if (!active || disabled) return
-    const owner = beginInteraction({
-      tool: 'mesh.booleanPick',
-      mode: 'mesh',
-      region: 'viewport',
-      cancel: () => setActive(false),
-    })
-    if (!owner) {
+    // Standalone Boolean already owns a ModelPanel. The inspector picker
+    // acquires its own short-lived interaction until the next hit.
+    const owner = standalone
+      ? undefined
+      : beginInteraction({
+          tool: 'mesh.booleanPick',
+          mode: 'mesh',
+          region: 'viewport',
+          cancel: () => setActive(false),
+        })
+    if (!standalone && !owner) {
       setActive(false)
       return
     }
@@ -64,18 +70,28 @@ export function BooleanPick({
         false,
       )
       const operand = hit && operands.find((item) => item.mesh === hit.object)
-      owner.end()
-      if (operand) pick.current(operand)
       event.preventDefault()
       event.stopImmediatePropagation()
-      setActive(false)
+      if (!operand) return
+      owner?.end()
+      if (!standalone) setActive(false)
+      pick.current(operand)
+    }
+    const context = (event: MouseEvent) => {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      if (standalone) invokeOperator('mesh.cancel')
+      else owner?.cancel()
     }
     canvas.addEventListener('pointerdown', click, true)
+    canvas.addEventListener('contextmenu', context, true)
     return () => {
       canvas.removeEventListener('pointerdown', click, true)
-      owner.end()
+      canvas.removeEventListener('contextmenu', context, true)
+      owner?.end()
     }
-  }, [active, disabled, viewport])
+  }, [active, disabled, standalone, viewport])
+  if (standalone) return null
   return (
     <Button
       type="button"

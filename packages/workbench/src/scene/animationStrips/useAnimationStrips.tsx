@@ -285,7 +285,7 @@ export function useAnimationStrips(
     session: ActionEditorSession
   } | null>(null)
   const cancelEditor = useCallback(() => {
-    editorRef.current?.session.cancel()
+    editorRef.current?.session.exit()
     setEditorError('')
   }, [])
   useCancelUserEdit(editing, cancelEditor)
@@ -392,7 +392,10 @@ export function useAnimationStrips(
         const current = editorRef.current?.strip
         return (
           current?.id === stripId ||
-          (sharedActionId !== undefined && current?.actionId === sharedActionId)
+          (sharedActionId !== undefined &&
+            current !== undefined &&
+            readActionStrip(object, current.id)?.strip.actionId ===
+              sharedActionId)
         )
       },
     })
@@ -404,7 +407,7 @@ export function useAnimationStrips(
     () => () => {
       const editor = editorRef.current
       editorRef.current = null
-      editor?.session.cancel()
+      editor?.session.exit()
     },
     [object],
   )
@@ -463,6 +466,11 @@ export function useAnimationStrips(
       object,
       found,
       skeletalSource: ready && {...ready, sampler},
+      live: {
+        history: (direction) => {
+          if (canApply()) getWorkbenchSync()?.[direction]()
+        },
+      },
       canApply,
       onClose: () => {
         const pose = getPoseSession()
@@ -482,11 +490,12 @@ export function useAnimationStrips(
           }
         }
         editorRef.current = null
-        unsubscribe()
+        unsubscribe?.()
         closeView?.()
         invalidate()
       },
     })
+    const unsubscribe = session.subscribe(invalidate)
     const closeView = registerSequenceEditorView(sequence, {
       timeline: (
         <DockedActionTimeline
@@ -515,10 +524,12 @@ export function useAnimationStrips(
         />
       ),
     })
-    if (!closeView) return
+    if (!closeView) {
+      session.exit()
+      return
+    }
     sequence.pause()
     editorRef.current = {strip: found.strip, session}
-    const unsubscribe = session.subscribe(invalidate)
     invalidate()
   }
 

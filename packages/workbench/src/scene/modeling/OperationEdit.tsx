@@ -171,7 +171,10 @@ export function OperationEdit({
       } else preview(undefined)
       return
     }
-    if (!node && op !== 'bisect') return
+    if (!node && op !== 'bisect') {
+      if (status === 'ready' || status === 'pending') commit()
+      return
+    }
     e.currentTarget.setPointerCapture(e.pointerId)
     if (!node) {
       drag.current = {

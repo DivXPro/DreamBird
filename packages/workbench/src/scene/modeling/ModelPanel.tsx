@@ -1,4 +1,4 @@
-import {ModelToolbar} from './ModelToolbar'
+import {ModelToolbar, startScrub} from './ModelToolbar'
 import React, {useLayoutEffect, useRef} from 'react'
 import {createPortal} from 'react-dom'
 import {useT} from '@dreamerbird/workbench/i18n'
@@ -21,6 +21,8 @@ export function LastOperation({children}: {children: React.ReactNode}) {
   return (
     <Disclosure
       className="cs-last-operation"
+      aria-keyshortcuts="F9"
+      onPointerDown={startScrub}
       defaultOpen
       label={
         <>
@@ -149,12 +151,9 @@ export function ModelPanel({
     else el.focus({preventScroll: true})
     // Focus is free to leave the panel. Escape on the canvas still rolls back
     // the innermost tool, but never closes a select and its editor together.
-    const escape = (e: KeyboardEvent) => {
+    const shortcut = (e: KeyboardEvent) => {
       if (
-        e.key !== 'Escape' ||
-        e.defaultPrevented ||
-        e.isComposing ||
-        !dismiss.current ||
+        !['Escape', 'F9'].includes(e.key) ||
         !interaction.active() ||
         (!ownsEvent(el, e.composedPath()[0]) &&
           e
@@ -168,11 +167,25 @@ export function ModelPanel({
             ))
       )
         return
+      if (e.key === 'F9') {
+        const toggle = el.querySelector<HTMLButtonElement>(
+          '.cs-last-operation > .cs-model-heading',
+        )
+        if (!toggle) return
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        if (!e.repeat) {
+          toggle.focus({preventScroll: true})
+          toggle.click()
+        }
+        return
+      }
+      if (!dismiss.current) return
       e.preventDefault()
       e.stopImmediatePropagation()
       interaction.cancel()
     }
-    const unsubscribe = registerShortcuts('capture', escape)
+    const unsubscribe = registerShortcuts('capture', shortcut)
     return () => {
       unsubscribe()
       offCancel()
@@ -199,24 +212,6 @@ export function ModelPanel({
       onKeyDown={(e) => {
         if (!owner?.active() || !ownsEvent(e.currentTarget, e.target)) return
         if (e.key === 'Escape') return
-        if (
-          e.key === 'F9' &&
-          !e.nativeEvent.isComposing &&
-          !e.defaultPrevented
-        ) {
-          const toggle = e.currentTarget.querySelector<HTMLButtonElement>(
-            '.cs-last-operation > .cs-model-heading',
-          )
-          if (toggle) {
-            e.preventDefault()
-            e.stopPropagation()
-            if (!e.repeat) {
-              toggle.focus({preventScroll: true})
-              toggle.click()
-            }
-            return
-          }
-        }
         onKeyDown?.(e)
         if (
           dock === 'toolbar' &&

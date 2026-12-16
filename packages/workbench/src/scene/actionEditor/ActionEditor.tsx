@@ -24,6 +24,7 @@ import {
   ArrowsOutLineHorizontal,
   ArrowsHorizontal,
   Check,
+  ArrowLeft,
 } from '@phosphor-icons/react'
 import {useT} from '@dreamerbird/workbench/i18n'
 import React, {useEffect, useRef, useState, useSyncExternalStore} from 'react'
@@ -269,7 +270,7 @@ export function ActionEditorTimeline({
   const panel = useRef<HTMLElement>(null)
   const [activeRow, setActiveRow] = useState<string>()
   const [moveError, setMoveError] = useState(false)
-  const [graph, setGraph] = useState(false)
+  const graph = snapshot.graphMode
   const [allBones, setAllBones] = useState(false)
   const [transform, setTransform] = useState<Transform>()
   const selection = useKeySelection(session, locked, setMoveError)
@@ -387,7 +388,7 @@ export function ActionEditorTimeline({
             aria-label={t('pg.actionEditor.graphEditor')}
             aria-pressed={graph}
             disabled={locked}
-            onClick={() => setGraph(!graph)}
+            onClick={() => session.setGraphMode(!graph)}
           >
             <ChartLine size={15} aria-hidden />
           </Button>
@@ -553,6 +554,9 @@ export function ActionEditorTimeline({
         />
       )}
       {moveError && <p role="alert">{t('pg.actionEditor.moveError')}</p>}
+      {snapshot.commitFailed && (
+        <p role="alert">{t('pg.actionEditor.applyError')}</p>
+      )}
       {!graph && (
         <div className="ae-track">
           <span>{localTimeLabel}</span>
@@ -858,28 +862,76 @@ function KeyControls({
   const keyTimeLabel = t(
     fps ? 'pg.actionEditor.keyFrame' : 'pg.actionEditor.keyTime',
   )
+  const duplicateLabel = t(
+    multi ? 'pg.actionEditor.duplicateKeys' : 'pg.actionEditor.duplicateKey',
+  )
+  const deleteLabel = t(
+    multi ? 'pg.actionEditor.deleteKeys' : 'pg.actionEditor.deleteKey',
+  )
+  function move(value: number) {
+    const target = timeInMilliseconds(value, session)
+    if (
+      !Number.isFinite(value) ||
+      (!sameKeyTime(target, timeMs) && !session.moveKeys(target - timeMs))
+    ) {
+      setTime(timeValue(timeMs, fps))
+      setError(true)
+    } else setError(false)
+  }
   return (
     <form
-      className="ae-controls"
+      className="ae-controls ae-key-controls"
       onSubmit={(event) => {
         event.preventDefault()
-        setError(!session.moveKeys(timeInMilliseconds(time, session) - timeMs))
+        if (!session.live) move(time)
       }}
     >
       <label>
         {keyTimeLabel}
-        <NumberField
-          label={keyTimeLabel}
-          value={time}
-          onChange={setTime}
-          required
-        />
+        {session.live ? (
+          <Input
+            type="number"
+            aria-label={keyTimeLabel}
+            step="any"
+            defaultValue={time}
+            onBlur={(event) => {
+              const input = event.currentTarget
+              if (input.value !== input.defaultValue) {
+                move(input.valueAsNumber)
+                input.value = input.defaultValue
+              }
+            }}
+            onKeyDown={(event) => {
+              if (
+                event.nativeEvent.isComposing ||
+                !['Enter', 'Escape'].includes(event.key)
+              )
+                return
+              event.stopPropagation()
+              event.preventDefault()
+              if (event.key === 'Escape')
+                event.currentTarget.value = event.currentTarget.defaultValue
+              event.currentTarget.blur()
+            }}
+          />
+        ) : (
+          <NumberField
+            label={keyTimeLabel}
+            value={time}
+            onChange={setTime}
+            required
+          />
+        )}
       </label>
-      <Button type="submit">
-        {t(multi ? 'pg.actionEditor.moveKeys' : 'pg.actionEditor.moveKey')}
-      </Button>
+      {!session.live && (
+        <Button type="submit">
+          {t(multi ? 'pg.actionEditor.moveKeys' : 'pg.actionEditor.moveKey')}
+        </Button>
+      )}
       <Button
         type="button"
+        title={duplicateLabel}
+        aria-label={duplicateLabel}
         onClick={() => {
           const destination = timeInMilliseconds(time, session)
           setError(
@@ -889,50 +941,50 @@ function KeyControls({
           )
         }}
       >
-        {t(
-          multi
-            ? 'pg.actionEditor.duplicateKeys'
-            : 'pg.actionEditor.duplicateKey',
-        )}
+        <CopySimple size={15} aria-hidden />
       </Button>
       <Button
         type="button"
         disabled={!canDelete}
-        title={canDelete ? undefined : t('pg.actionEditor.keepKey')}
+        title={canDelete ? deleteLabel : t('pg.actionEditor.keepKey')}
+        aria-label={deleteLabel}
         onClick={session.deleteKeys}
       >
-        {t(multi ? 'pg.actionEditor.deleteKeys' : 'pg.actionEditor.deleteKey')}
+        <Trash size={15} aria-hidden />
       </Button>
-      <div
-        role="group"
-        className="ae-controls"
-        aria-label={t('pg.actionEditor.interpolation')}
-      >
-        {(['linear', 'hold', 'bezier'] as const).map((mode) => (
-          <Button
-            key={mode}
-            type="button"
-            aria-pressed={(item.interpolation ?? 'linear') === mode}
-            onClick={() =>
-              session.setInterpolation(
-                selected,
-                mode,
-                mode === 'bezier' ? item.handles : undefined,
-              )
-            }
-          >
-            {t(`pg.actionEditor.${mode}`)}
-          </Button>
-        ))}
-        {session.projectId && (
-          <ActionCurveEditor
-            projectId={session.projectId}
-            session={session}
-            selected={selected}
-            value={item}
-          />
-        )}
-      </div>
+      {!session.getSnapshot().graphMode && (
+        <div
+          role="group"
+          className="ae-controls"
+          aria-label={t('pg.actionEditor.interpolation')}
+        >
+          {!session.projectId &&
+            (['linear', 'hold', 'bezier'] as const).map((mode) => (
+              <Button
+                key={mode}
+                type="button"
+                aria-pressed={(item.interpolation ?? 'linear') === mode}
+                onClick={() =>
+                  session.setInterpolation(
+                    selected,
+                    mode,
+                    mode === 'bezier' ? item.handles : undefined,
+                  )
+                }
+              >
+                {t(`pg.actionEditor.${mode}`)}
+              </Button>
+            ))}
+          {session.projectId && (
+            <ActionCurveEditor
+              projectId={session.projectId}
+              session={session}
+              selected={selected}
+              value={item}
+            />
+          )}
+        </div>
+      )}
       {error && <p role="alert">{t('pg.actionEditor.moveError')}</p>}
     </form>
   )
@@ -976,7 +1028,8 @@ export function ActionEditorInspector({
     : t('pg.actionEditor.sceneTime', {time: seconds(entry.sceneTimeMs)})
 
   function cancel() {
-    if (snapshot.isDirty || hasPreview) setConfirming(true)
+    if (session.live) session.exit()
+    else if (snapshot.isDirty || hasPreview) setConfirming(true)
     else session.cancel()
   }
 
@@ -1050,6 +1103,32 @@ export function ActionEditorInspector({
       }}
     >
       <header>
+        {session.live && (
+          <Button
+            type="button"
+            title={t('pg.actionEditor.back')}
+            aria-label={t('pg.actionEditor.back')}
+            onClick={() => session.exit()}
+          >
+            <ArrowLeft size={15} aria-hidden />
+          </Button>
+        )}
+        {session.live && session.canApplyToAll && (
+          <Select
+            aria-label={t('pg.actionEditor.scope')}
+            value={snapshot.scope}
+            onValueChange={(value) =>
+              session.setScope(value === 'all' ? 'all' : 'strip')
+            }
+          >
+            <SelectItem value="strip">
+              {t('pg.actionEditor.thisStrip')}
+            </SelectItem>
+            <SelectItem value="all">
+              {t('pg.actionEditor.allStrips', {count: session.referenceCount})}
+            </SelectItem>
+          </Select>
+        )}
         <span>
           {sceneLabel} ·{' '}
           {t('pg.actionEditor.loop', {
@@ -1197,13 +1276,10 @@ export function ActionEditorInspector({
       {hasPreview && (
         <>
           <p role="status">{t('pg.actionEditor.previewPending')}</p>
-          {Object.keys(snapshot.preview.bones).length > 1 && (
+          {Object.keys(snapshot.preview.bones).length > 0 && (
             <Button
               type="button"
-              onClick={() => {
-                for (const boneName of Object.keys(snapshot.preview.bones))
-                  session.recordKey({kind: 'bone', boneName})
-              }}
+              onClick={() => session.recordBonePose(snapshot.preview.bones)}
             >
               {t('pg.actionEditor.recordPose')}
             </Button>
@@ -1214,60 +1290,61 @@ export function ActionEditorInspector({
         </>
       )}
       {applyError && <p role="alert">{t('pg.actionEditor.applyError')}</p>}
-      {confirming ? (
-        <footer>
-          <p role="status">{t('pg.actionEditor.confirmDiscard')}</p>
-          <Button type="button" onClick={session.cancel}>
-            {t('pg.actionEditor.discard')}
-          </Button>
-          <Button type="button" onClick={() => setConfirming(false)}>
-            {t('pg.actionEditor.keepEditing')}
-          </Button>
-        </footer>
-      ) : (
-        <footer>
-          {session.canApplyToAll && (
-            <label>
-              {t('pg.actionEditor.scope')}
-              <Select
-                aria-label={t('pg.actionEditor.scope')}
-                value={scope}
-                onValueChange={(value) =>
-                  setScope(value === 'all' ? 'all' : 'strip')
+      {!session.live &&
+        (confirming ? (
+          <footer>
+            <p role="status">{t('pg.actionEditor.confirmDiscard')}</p>
+            <Button type="button" onClick={session.cancel}>
+              {t('pg.actionEditor.discard')}
+            </Button>
+            <Button type="button" onClick={() => setConfirming(false)}>
+              {t('pg.actionEditor.keepEditing')}
+            </Button>
+          </footer>
+        ) : (
+          <footer>
+            {session.canApplyToAll && (
+              <label>
+                {t('pg.actionEditor.scope')}
+                <Select
+                  aria-label={t('pg.actionEditor.scope')}
+                  value={scope}
+                  onValueChange={(value) =>
+                    setScope(value === 'all' ? 'all' : 'strip')
+                  }
+                >
+                  <SelectItem value="strip">
+                    {t('pg.actionEditor.thisStrip')}
+                  </SelectItem>
+                  <SelectItem value="all">
+                    {t('pg.actionEditor.allStrips', {
+                      count: session.referenceCount,
+                    })}
+                  </SelectItem>
+                </Select>
+              </label>
+            )}
+            <Button type="button" onClick={cancel}>
+              {t('pg.actionEditor.cancel')}
+            </Button>
+            <Button
+              className="ae-apply"
+              type="button"
+              disabled={hasPreview}
+              onClick={() => {
+                try {
+                  session.apply(scope)
+                  setApplyError(false)
+                } catch {
+                  setApplyError(true)
                 }
-              >
-                <SelectItem value="strip">
-                  {t('pg.actionEditor.thisStrip')}
-                </SelectItem>
-                <SelectItem value="all">
-                  {t('pg.actionEditor.allStrips', {
-                    count: session.referenceCount,
-                  })}
-                </SelectItem>
-              </Select>
-            </label>
-          )}
-          <Button type="button" onClick={cancel}>
-            {t('pg.actionEditor.cancel')}
-          </Button>
-          <Button
-            className="ae-apply"
-            type="button"
-            disabled={hasPreview}
-            onClick={() => {
-              try {
-                session.apply(scope)
-                setApplyError(false)
-              } catch {
-                setApplyError(true)
-              }
-            }}
-          >
-            <Check size={14} aria-hidden />
-            {t('pg.actionEditor.apply')}
-          </Button>
-        </footer>
-      )}
+              }}
+            >
+              <Check size={14} aria-hidden />
+              {t('pg.actionEditor.apply')}
+            </Button>
+          </footer>
+        ))}
     </section>
   )
 }

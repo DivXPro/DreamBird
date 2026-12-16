@@ -82,3 +82,32 @@ test('previews block scene writes at dispatch while inspection and cleanup remai
   }
   await expect(call('objects.update')).resolves.toBe(true)
 })
+
+test('an edit mode remains writable after its active gesture ends', async () => {
+  const registry = new AgentCommandRegistry()
+  registerContextCommands(registry, {
+    assertActive: jest.fn(),
+  } as unknown as AgentRuntime)
+  const release = setInteractionContext({mode: 'pose'})
+  const gesture = beginInteraction({tool: 'pose.rotate'})!
+  try {
+    await expect(
+      registry.execute('context.inspect', {}, context),
+    ).resolves.toMatchObject({
+      mode: 'pose',
+      busy: true,
+      tool: 'pose.rotate',
+    })
+    gesture.end()
+    await expect(
+      registry.execute('context.inspect', {}, context),
+    ).resolves.toMatchObject({
+      mode: 'pose',
+      busy: false,
+      tool: null,
+    })
+  } finally {
+    gesture.end()
+    release()
+  }
+})

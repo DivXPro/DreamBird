@@ -793,9 +793,8 @@ test('combine two native solids and undo a snapshot boolean', async ({
   await add(page)
   await page.locator('.cs-model-heading').filter({hasText: 'Boolean'}).click()
   const tools = page.getByRole('combobox', {name: 'Tool solid'})
-  await choose(tools, {index: 1}, 2)
   await choose(page.getByRole('combobox', {name: 'Boolean'}), 'union')
-  await action(page, 'Apply').click()
+  await choose(tools, {index: 1}, 2)
   const op = page.locator('[data-modifier="op1"]')
   await expect(op).toContainText('Union')
   await expect(op.getByRole('checkbox')).toBeEnabled()
@@ -867,9 +866,8 @@ test('linked boolean refreshes on tool movement and restores after undo without 
   await add(page)
   await page.locator('.cs-model-heading').filter({hasText: 'Boolean'}).click()
   const tools = page.getByRole('combobox', {name: 'Tool solid'})
-  await choose(tools, {index: 1}, 2)
   await page.getByRole('checkbox', {name: 'Link tool'}).check()
-  await action(page, 'Apply').click()
+  await choose(tools, {index: 1}, 2)
   const freeze = action(page, 'Freeze current tool geometry')
   await expect(freeze).toBeEnabled()
   const before = await saved(page)
@@ -1033,13 +1031,16 @@ test('bridge the front and rear inset of a wall and undo the hole', async ({
   await expect(page.locator('[data-modifier=op2] input')).toBeEnabled()
 })
 
-async function startModifier(page: Page, kind: string) {
+async function startModifier(page: Page, kind: string, conflict = false) {
   await action(page, 'Shape modifiers').click()
   const toolbar = page.locator('[data-operator-form="pattern"] [role=toolbar]')
   await choose(toolbar.getByRole('combobox', {name: 'Shape modifiers'}), kind)
-  await expect(
-    toolbar.getByRole('button', {name: 'Add modifier'}),
-  ).toBeVisible()
+  if (!conflict) await expect(toolbar).toHaveCount(0)
+}
+
+async function setParameter(input: Locator, value: string) {
+  await input.fill(value)
+  await input.press('Enter')
 }
 
 test('parametric array edits roll back on failure and persist through history and reload', async ({
@@ -1049,20 +1050,20 @@ test('parametric array edits roll back on failure and persist through history an
   await add(page)
   await expect(width(page)).toHaveValue('1 m')
   await startModifier(page, 'linearArray')
-  await action(page, 'Add modifier').click()
   const op = page.locator('[data-modifier=op1]')
   const edit = op.getByRole('button', {name: /Edit parameters Linear array/})
   await expect(edit).toBeEnabled()
   const before = await saved(page)
   await edit.click()
   const spacing = page.locator('input[name=spacing]')
-  await spacing.fill('0.3')
-  await action(page, 'Update modifier').click()
+  await expect(action(page, 'Update modifier')).toHaveCount(0)
+  await setParameter(spacing, '0.3')
   await expect(page.getByRole('alert')).toContainText('Check modifier #1')
   expect(await saved(page)).toEqual(before)
   await spacing.fill('2')
-  await action(page, 'Update modifier').click()
-  await expect(spacing).toHaveCount(0)
+  expect(await saved(page)).toEqual(before)
+  await spacing.press('Enter')
+  await expect(spacing).toHaveValue('2')
   await expect(edit).toBeEnabled()
   const after = await saved(page)
   expect(after).not.toEqual(before)
@@ -1078,6 +1079,20 @@ test('parametric array edits roll back on failure and persist through history an
   await select(page)
   await edit.click()
   await expect(spacing).toHaveValue('2')
+  await spacing.scrollIntoViewIfNeeded()
+  const box = (await spacing.boundingBox())!
+  const x = box.x + box.width / 2
+  const y = box.y + box.height / 2
+  const baseline = await saved(page)
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 40, y, {steps: 8})
+  await expect(spacing).not.toHaveValue('2')
+  expect(await saved(page)).toEqual(baseline)
+  await page.mouse.up()
+  await expect.poll(() => saved(page)).not.toEqual(baseline)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(baseline)
 })
 
 test('sweep and loft consume the footprint before array and topology steps', async ({
@@ -1087,35 +1102,29 @@ test('sweep and loft consume the footprint before array and topology steps', asy
   await add(page)
   await expect(width(page)).toHaveValue('1 m')
   await startModifier(page, 'sweep')
-  await action(page, 'Add modifier').click()
   const op = page.locator('[data-modifier=op1]')
   await expect(op.getByRole('checkbox')).toBeEnabled()
-  await startModifier(page, 'loft')
+  await startModifier(page, 'loft', true)
   await expect(page.getByRole('alert')).toContainText(
     'Footprint generators must be first',
   )
-  await expect(action(page, 'Add modifier')).toBeDisabled()
-  await action(page, 'Cancel').click()
+  await expect(page.locator('[data-modifier=op2]')).toHaveCount(0)
+  await page.keyboard.press('Escape')
   await op.getByRole('button', {name: /Remove Path sweep/}).click()
   await expect(op).toHaveCount(0)
   await startModifier(page, 'loft')
-  await page
-    .locator('[data-operator-form=pattern] [data-tool-settings]')
-    .click()
+  await action(page, 'Edit parameters Loft #1').click()
   await action(page, 'Add section').click()
   const custom = page
     .getByRole('checkbox', {name: 'Edit section vertices'})
     .last()
   await custom.check()
   await custom.uncheck()
-  await expect(action(page, 'Add modifier')).toBeEnabled()
   await custom.check()
-  await page.locator('input[name="X1-0"]').fill('-0.6')
-  await action(page, 'Add modifier').click()
+  await setParameter(page.locator('input[name="X1-0"]'), '-0.6')
   await expect(op.getByRole('checkbox')).toBeEnabled()
   await expect(op).toContainText('Loft')
   await startModifier(page, 'radialArray')
-  await action(page, 'Add modifier').click()
   const array = page.locator('[data-modifier=op2]')
   await expect(array.getByRole('checkbox')).toBeEnabled()
   await expect(array.getByRole('button', {name: /Move up/})).toBeDisabled()
@@ -1158,7 +1167,6 @@ test('modifier handle previews, cancels and commits a single array spacing edit'
   await add(page)
   await expect(width(page)).toHaveValue('1 m')
   await startModifier(page, 'linearArray')
-  await action(page, 'Add modifier').click()
   const edit = action(page, 'Drag in viewport Linear array #1')
   await expect(edit).toBeEnabled()
   const before = await saved(page)
@@ -1182,11 +1190,8 @@ test('section handles move only the selected loft level along the local axis', a
   await add(page)
   await expect(width(page)).toHaveValue('1 m')
   await startModifier(page, 'loft')
-  await page
-    .locator('[data-operator-form=pattern] [data-tool-settings]')
-    .click()
+  await action(page, 'Edit parameters Loft #1').click()
   await action(page, 'Add section').click()
-  await action(page, 'Add modifier').click()
   await action(page, 'Drag in viewport Loft #1').click()
   await choose(page.getByRole('combobox', {name: 'Section'}), '1')
   await action(page, 'X').click()
@@ -1210,7 +1215,6 @@ test('viewport modifier edits survive reopening mirror, radius and path paramete
     ['sweep', 'Path sweep', 'X1', 2],
   ] as const) {
     await startModifier(page, kind)
-    await action(page, 'Add modifier').click()
     await action(page, 'Drag in viewport ' + label + ' #1').click()
     if (kind === 'sweep')
       await choose(page.getByRole('combobox', {name: 'Local path (m)'}), '1')
@@ -1219,7 +1223,6 @@ test('viewport modifier edits survive reopening mirror, radius and path paramete
     const input = page.locator('input[name=' + field + ']')
     await expect(input).toBeVisible()
     expect(Number(await input.inputValue())).toBeGreaterThan(initial)
-    await action(page, 'Cancel').click()
     await action(page, 'Remove ' + label + ' #1').click()
     await expect(page.locator('[data-modifier=op1]')).toHaveCount(0)
   }
@@ -1232,34 +1235,30 @@ test('curved sweeps edit controls in the viewport and reject a collinear arc wit
   await add(page)
   await expect(width(page)).toHaveValue('1 m')
   await startModifier(page, 'bezierSweep')
+  await action(page, 'Edit parameters Bézier sweep #1').click()
   const count = page.locator('input[name=segments]')
-  await count.fill('65')
-  await expect(action(page, 'Add modifier')).toBeDisabled()
-  await count.fill('24')
-  await action(page, 'Add modifier').click()
+  await setParameter(count, '65')
+  await expect(count).toHaveValue('16')
+  await setParameter(count, '24')
   await action(page, 'Drag in viewport Bézier sweep #1').click()
   await checkOptions(page.getByRole('combobox', {name: 'Local path (m)'}), 3)
   await pullModifier(page, 25)
   await action(page, 'Edit parameters Bézier sweep #1').click()
   await expect(count).toHaveValue('24')
   await expect(page.locator('input[name=X0]')).not.toHaveValue('0')
-  await action(page, 'Cancel').click()
   await action(page, 'Remove Bézier sweep #1').click()
   await expect(page.locator('[data-modifier=op1]')).toHaveCount(0)
   await startModifier(page, 'arcSweep')
-  await action(page, 'Add modifier').click()
   const edit = action(page, 'Edit parameters Arc sweep #1')
+  await edit.click()
+  await setParameter(page.locator('input[name=X0]'), '1')
   await expect(edit).toBeEnabled()
   const before = await saved(page)
-  await edit.click()
-  await page.locator('input[name=X0]').fill('1')
-  await page.locator('input[name=Y0]').fill('1')
-  await action(page, 'Update modifier').click()
+  const y = page.locator('input[name=Y0]')
+  await setParameter(y, '1')
   await expect(page.getByRole('alert')).toContainText('Check modifier #1')
   expect(await saved(page)).toEqual(before)
-  await page.locator('input[name=Y0]').fill('1.5')
-  await action(page, 'Update modifier').click()
-  await expect(count).toHaveCount(0)
+  await setParameter(y, '1.5')
   await expect(edit).toBeEnabled()
   await expect.poll(() => saved(page)).not.toEqual(before)
   await page.evaluate(() => window.takeoverHost.api.history.undo())
@@ -1273,19 +1272,17 @@ test('a revolved profile supports an axis contact, partial turn, radius drag and
   await add(page)
   await expect(width(page)).toHaveValue('1 m')
   await startModifier(page, 'revolve')
-  const radius = page.locator('input[name=radius]')
-  const angle = page.locator('input[name=angle]')
-  await radius.fill('0.4')
-  await expect(action(page, 'Add modifier')).toBeDisabled()
-  await radius.fill('0.5')
-  await action(page, 'Add modifier').click()
   const edit = action(page, 'Edit parameters Revolve #1')
   await edit.click()
-  await angle.fill('361')
-  await expect(action(page, 'Update modifier')).toBeDisabled()
-  await angle.fill('225')
-  await action(page, 'Update modifier').click()
-  await expect(angle).toHaveCount(0)
+  const radius = page.locator('input[name=radius]')
+  const angle = page.locator('input[name=angle]')
+  await setParameter(radius, '0.4')
+  await expect(radius).toHaveValue('1')
+  await setParameter(radius, '0.5')
+  await expect(edit).toBeEnabled()
+  await setParameter(angle, '361')
+  await expect(angle).toHaveValue('360')
+  await setParameter(angle, '225')
   await action(page, 'Drag in viewport Revolve #1').click()
   await pullModifier(page, 35)
   await page.evaluate(
@@ -1318,12 +1315,10 @@ test('shell a wall, reject a collapsed cavity, then fillet a picked edge and reo
   await action(page, 'Edit parameters Shell #1').click()
   const before = await saved(page)
   const thickness = page.locator('input[name=thickness]')
-  await thickness.fill('0.3')
-  await action(page, 'Update modifier').click()
+  await setParameter(thickness, '0.3')
   await expect(page.getByRole('alert')).toContainText('Check modifier #1')
   expect(await saved(page)).toEqual(before)
-  await thickness.fill('0.08')
-  await action(page, 'Update modifier').click()
+  await setParameter(thickness, '0.08')
   await expect(action(page, 'Edit parameters Shell #1')).toBeEnabled()
   await expect.poll(() => saved(page)).not.toEqual(before)
   await page.evaluate(() => window.takeoverHost.api.history.undo())
@@ -1347,10 +1342,8 @@ test('shell a wall, reject a collapsed cavity, then fillet a picked edge and reo
   await select(page)
   await edit.click()
   await expect(segments).toHaveValue('8')
-  await segments.fill('1')
-  await action(page, 'Update modifier').click()
+  await setParameter(segments, '1')
   await expect(edit).toBeEnabled()
-  await edit.click()
   await expect(segments).toHaveValue('1')
 })
 
@@ -1361,9 +1354,7 @@ test('edit a weighted NURBS sweep and extend a composite sweep in the viewport',
   await add(page)
   await expect(width(page)).toHaveValue('1 m')
   await startModifier(page, 'nurbsSweep')
-  await page
-    .locator('[data-operator-form=pattern] [data-tool-settings]')
-    .click()
+  await action(page, 'Edit parameters NURBS sweep #1').click()
   const weight = page.locator('input[name=weight1]')
   // Weight and position share a row. Leave room for a decimal value in each cell.
   for (const field of [weight, page.locator('input[name=X0]')]) {
@@ -1372,24 +1363,19 @@ test('edit a weighted NURBS sweep and extend a composite sweep in the viewport',
       40,
     )
   }
-  await weight.fill('0')
-  await expect(action(page, 'Add modifier')).toBeDisabled()
-  await weight.fill('1.1')
-  await action(page, 'Add modifier').click()
+  await setParameter(weight, '0')
+  await expect(weight).toHaveValue('1')
+  await setParameter(weight, '1.1')
   await action(page, 'Drag in viewport NURBS sweep #1').click()
   await pullModifier(page, 25)
   await action(page, 'Edit parameters NURBS sweep #1').click()
   await expect(weight).toHaveValue('1.1')
   await expect(page.locator('input[name=X0]')).not.toHaveValue('0')
-  await action(page, 'Cancel').click()
   await action(page, 'Remove NURBS sweep #1').click()
   await expect(page.locator('[data-modifier=op1]')).toHaveCount(0)
   await startModifier(page, 'compositeSweep')
-  await page
-    .locator('[data-operator-form=pattern] [data-tool-settings]')
-    .click()
+  await action(page, 'Edit parameters Composite sweep #1').click()
   await action(page, 'Add piece').click()
-  await action(page, 'Add modifier').click()
   await action(page, 'Drag in viewport Composite sweep #1').click()
   await checkOptions(page.getByRole('combobox', {name: 'Local path (m)'}), 9)
   await pullModifier(page, 25)
@@ -2077,7 +2063,11 @@ test('M5 direct tools inspect and reselect the correct modifier input without co
   for (let i = 0; i < 4; i++) await press('Backspace')
   await press('9')
   await expect(modal).toHaveAttribute('data-status', 'invalid')
-  await expect(modal.locator('[data-action=apply]')).toBeDisabled()
+  await expect(modal.locator('[data-primary],[data-tool-cancel]')).toHaveCount(
+    0,
+  )
+  await press('Enter')
+  await expect(modal).toHaveAttribute('data-status', 'invalid')
   expect(await saved(page)).toEqual(initial)
   await press('Escape')
   await expect(modal).toHaveCount(0)
@@ -2522,7 +2512,6 @@ test('M14 array edits preserve count and tilt across drag, cancel and undo', asy
   await add(page)
   await expect(width(page)).toHaveValue('1 m')
   await startModifier(page, 'linearArray')
-  await action(page, 'Add modifier').click()
   const edit = action(page, 'Drag in viewport Linear array #1')
   await expect(edit).toBeEnabled()
   const before = await saved(page)
@@ -2658,11 +2647,11 @@ test('M14 primitive placement previews a gear, cancels, then creates an editable
     const y = Math.round(rect.y + rect.height * 0.6)
     await page.mouse.click(x, y)
     await page.mouse.click(x + 40, y)
-    await page.mouse.click(x + 40, y - 40)
+    await page.mouse.move(x + 40, y - 40)
     await expect(overlay.locator('path')).toHaveAttribute('d', /\S/)
     expect(await saved(page)).toEqual(before)
     if (cancel) await page.keyboard.press('Escape')
-    else await page.locator('[data-primitive-confirm]').click()
+    else await page.mouse.click(x + 40, y - 40)
     await expect(overlay).toHaveCount(0)
     if (cancel) expect(await saved(page)).toEqual(before)
   }
@@ -2811,14 +2800,10 @@ test('M14 pick boolean operands in the viewport and preview a constraint gap', a
   await booleans.getByRole('button', {name: 'Pick in viewport'}).click()
   await page.mouse.click(720, 500)
   const panel = page.locator('[data-model-panel=toolbar]')
-  await expect(page.locator('.cs-model-backdrop')).toHaveCount(0)
-  await expect(panel.getByRole('combobox', {name: 'Boolean'})).toHaveAttribute(
-    'data-value',
-    'union',
-  )
-  await panel.getByRole('button', {name: 'Cancel'}).click()
+  await expect(page.locator('[data-modifier=op1]')).toContainText('Union')
   await expect(panel).toHaveCount(0)
-  expect(await saved(page)).toEqual(before)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(before)
   const constraint = page.locator('[data-constraint-tools]')
   await constraint.locator('.cs-model-heading').click()
   await choose(constraint.getByRole('combobox', {name: 'Reference solid'}), {
@@ -2899,8 +2884,7 @@ test('M15 mode-aware commands, context menu, plane scale, F9 adjustment and undo
     'data-value',
     'XY',
   )
-  await panel.locator('[name=factor]').fill('0.75')
-  await panel.getByRole('button', {name: 'Update modifier'}).click()
+  await setParameter(panel.locator('[name=factor]'), '0.75')
   await expect(panel).toHaveCount(0)
   await expect.poll(() => saved(page)).not.toEqual(scaled)
   await expect(page.locator('[data-modifier=op2]')).toHaveCount(0)
@@ -3087,18 +3071,17 @@ test('M15 F9 edits the newly authored base and the command search starts a speci
     page.locator('.cs-model-backdrop,[aria-modal=true]'),
   ).toHaveCount(0)
   const toggle = adjust.locator('.cs-last-operation > .cs-model-heading')
-  await adjust.locator('input[name=width]').fill('1.5')
   await toggle.click()
   await expect(adjust.locator('input[name=width]')).toBeHidden()
   await page.keyboard.press('F9')
   await expect(adjust.locator('input[name=width]')).toBeVisible()
-  await expect(adjust.locator('input[name=width]')).toHaveValue('1.5')
+  await expect(adjust.locator('input[name=width]')).toHaveValue('1')
   const outside = page.locator('.cs-studio-inspector-toggle')
   await outside.focus()
   await expect(outside).toBeFocused()
   await expect(adjust).toBeVisible()
   expect(await saved(page)).toEqual(original)
-  await adjust.getByRole('button', {name: 'Apply'}).click()
+  await setParameter(adjust.locator('input[name=width]'), '1.5')
   await expect(adjust).toHaveCount(0)
   await expect(width(page)).toHaveValue('1.5 m')
   await page.evaluate(() => window.takeoverHost.api.history.undo())
@@ -3120,7 +3103,9 @@ test('M15 F9 edits the newly authored base and the command search starts a speci
         const bar = el.querySelector('.cs-context-bar')
         return (
           !!bar &&
-          bar.clientHeight === 32 &&
+          bar.clientHeight === 40 &&
+          bar.querySelector('[data-primitive-kind]')?.getBoundingClientRect()
+            .height === 32 &&
           bar.scrollWidth <= bar.clientWidth &&
           bar.getBoundingClientRect().right <= innerWidth
         )
@@ -3948,8 +3933,7 @@ test('M21 Shift+D drags a face, cancels, then keeps a movable copy and its modif
   await press('F9')
   const panel = page.locator('[data-adjust-last=op1]')
   await expect(panel).toBeVisible()
-  await panel.locator('input[type=number]').first().fill('2.5')
-  await panel.getByRole('button', {name: 'Update modifier'}).click()
+  await setParameter(panel.locator('input[name=X0]'), '2.5')
   await expect(panel).toHaveCount(0)
   await expect.poll(() => saved(page)).not.toBe(copied)
   await expect(count).toHaveText('1')
@@ -4229,7 +4213,7 @@ test('grouped creation, nested Escape and the contextual face tools preserve the
   ).toHaveCount(4)
   await expect(
     menu.getByRole('group', {name: 'Add mesh'}).getByRole('menuitem'),
-  ).toHaveCount(3)
+  ).toHaveCount(4)
   await menu.getByRole('menuitem', {name: 'Create primitive'}).click()
   const draft = page.locator(
     '[data-model-panel=toolbar][data-primitive-creation]',
@@ -4251,21 +4235,19 @@ test('grouped creation, nested Escape and the contextual face tools preserve the
   await page.locator('[data-tool-menu=modeling]').click()
   await page.locator('[data-submenu=pattern]').hover()
   await page.locator('[data-command="pattern.linearArray"]').click()
-  const pattern = page.locator('[data-operator-form=pattern]')
-  await expect(pattern).toBeVisible()
+  await action(page, 'Edit parameters Linear array #1').click()
+  const pattern = page.locator('.cs-model-inspector .cs-modifier-fields')
   const axes = pattern.getByRole('radiogroup', {name: 'Axis'})
   await expect(axes.getByRole('radio', {name: 'X'})).toBeChecked()
   await axes.getByRole('radio', {name: 'Y'}).click()
-  await expect(pattern.locator('input[name=tiltX]')).toBeHidden()
-  await pattern.locator('[data-tool-settings]').click()
   await expect(pattern.locator('input[name=tiltX]')).toBeVisible()
   await expect(pattern.locator('input[name=tiltY]')).toHaveCount(0)
-  await page.keyboard.press('Escape')
+  await expect(axes.getByRole('radio', {name: 'Y'})).toBeEnabled()
   await axes.getByRole('radio', {name: 'Y'}).focus()
   await page.keyboard.press('ArrowRight')
   await expect(axes.getByRole('radio', {name: 'Z'})).toBeChecked()
   await expect(pattern.locator('input[name=tiltZ]')).toHaveCount(0)
-  const count = pattern.getByRole('spinbutton', {name: 'Total count'})
+  const count = pattern.locator('input[name=copies]')
   const decrease = pattern.getByRole('button', {name: 'Total count −1'})
   const increase = pattern.getByRole('button', {name: 'Total count +1'})
   await decrease.click()
@@ -4273,12 +4255,13 @@ test('grouped creation, nested Escape and the contextual face tools preserve the
   await expect(decrease).toBeDisabled()
   await increase.click()
   await expect(count).toHaveValue('3')
-  await count.fill('128')
+  await expect(increase).toBeEnabled()
+  await setParameter(count, '128')
   await expect(increase).toBeDisabled()
   expect(await pattern.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
     true,
   )
-  await page.keyboard.press('Escape')
+  await action(page, 'Remove Linear array #1').click()
   await expect(pattern).toHaveCount(0)
   const before = await saved(page)
   await page.locator('[data-solid-tools] [aria-keyshortcuts="Tab"]').click()
@@ -4293,6 +4276,7 @@ test('grouped creation, nested Escape and the contextual face tools preserve the
   await expect(page.locator('[data-gesture=E]')).toBeVisible()
   await expect(row).toHaveCount(1)
   await expect(main).toBeVisible()
+  await expect(main.locator('[data-operator="search"]')).toBeDisabled()
   expect(await main.boundingBox()).toEqual(beforeMain)
   const live = (await row.boundingBox())!
   expect(live.y).toBe(beforeRow.y)
@@ -4329,7 +4313,7 @@ test('context toolbar scrubs in place, keeps settings across collapse and cancel
   await expect(visibleBar).toHaveCount(1)
   await command(page, 'add', 'add.primitive')
   await expect(visibleBar).toHaveCount(1)
-  await expect(visibleBar).toHaveCSS('height', '32px')
+  await expect(visibleBar).toHaveCSS('height', '40px')
   const size = visibleBar.getByRole('spinbutton').first()
   const box = (await size.boundingBox())!
   const x = box.x + box.width / 2,
@@ -4407,8 +4391,8 @@ test('viewport toolbars share one center, control size and settings group across
             squareButtons: buttons.every((item) => {
               const rect = item.getBoundingClientRect()
               return (
-                rect.width === (item.matches('.cs-snap-target') ? 20 : 38) &&
-                rect.height === 38
+                rect.width === (item.matches('.cs-snap-target') ? 20 : 32) &&
+                rect.height === 32
               )
             }),
           }
@@ -4416,7 +4400,7 @@ test('viewport toolbars share one center, control size and settings group across
       )
       .toEqual({
         centered: true,
-        heights: [46, 46],
+        heights: [40, 40],
         gap: 6,
         fits: true,
         squareButtons: true,

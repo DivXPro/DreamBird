@@ -98,11 +98,10 @@ test('命中测试:注册后代理调用,null 时恒 false', () => {
   expect(poseHitTest({clientX: 1, clientY: 2})).toBe(false)
 })
 
-test('markPoseDirty 与 isDragging 轮询双通道或语义:任一通道记脏即提交', () => {
-  // 同帧间隙拖动(帧没跑,isDragging 轮询漏检)由按下事件兜底记脏
+test('deferred sessions become dirty only when an edit is finished', () => {
   enterPoseSession('k')
   expect(isPoseDirty()).toBe(false)
-  markPoseDirty() // pointerdown 监听在帧外调用
+  markPoseDirty()
   expect(isPoseDirty()).toBe(true)
   // 门控读后照常清理
   clearPoseSession()

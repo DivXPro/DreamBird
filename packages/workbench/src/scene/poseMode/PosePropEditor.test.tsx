@@ -52,7 +52,7 @@ for (const name of [
   model.add(bone)
 }
 
-test('scene row opens the scene rig and tracks held coverage separately from the key diamond', async () => {
+test('empty diamond inserts a key directly and a filled diamond enters pose mode', async () => {
   jest.doMock('../PlacementManager', () => ({
     getPlacementInstanceForObject: () => ({
       entry: {key: 'Character'},
@@ -110,6 +110,13 @@ test('scene row opens the scene rig and tracks held coverage separately from the
       container.querySelector('[data-coverage]')?.getAttribute('data-coverage')
     expect(coverage()).toBe('none')
     expect(diamond()?.textContent).toBe('◇')
+    await act(async () => {
+      diamond()?.click()
+      getCoreTicker().tick()
+    })
+    expect(getPoseSession()).toBeNull()
+    expect(coverage()).toBe('key')
+    expect(diamond()?.textContent).toBe('◆')
     act(() => diamond()?.click())
     expect(getPoseSession()).toMatchObject({key: 'Character', target: 'scene'})
 
@@ -126,7 +133,7 @@ test('scene row opens the scene rig and tracks held coverage separately from the
       sheet.sequence.position = 1
       getCoreTicker().tick()
     })
-    expect(coverage()).toBe('hold-before')
+    expect(coverage()).toBe('between')
     expect(diamond()?.textContent).toBe('◇')
   } finally {
     act(() => root.unmount())

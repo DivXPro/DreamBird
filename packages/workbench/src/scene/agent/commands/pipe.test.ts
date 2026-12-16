@@ -570,3 +570,25 @@ test('action selections and F-curves compile without writes and forward revision
     ],
   ])
 })
+
+test('inspect_context reports active gestures without writing, even during a preview', async () => {
+  const {run, calls} = setup()
+  const release = setInteractionContext({mode: 'pose'})
+  const gesture = beginInteraction({tool: 'pose.rotate'})!
+  try {
+    await expect(run('inspect_context()', true)).resolves.toMatchObject({
+      context: {mode: 'pose', tool: 'pose.rotate', busy: true},
+    })
+    expect(calls).toEqual([])
+    await expect(run('inspect_context()\nseek(0)', true)).rejects.toMatchObject(
+      {code: 'INVALID_ARGUMENT'},
+    )
+    gesture.end()
+    await expect(run('inspect_context()', false)).resolves.toMatchObject({
+      context: {mode: 'pose', tool: null, busy: false},
+    })
+  } finally {
+    gesture.end()
+    release()
+  }
+})

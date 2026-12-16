@@ -320,6 +320,16 @@ export async function runScenePipe<E extends boolean>(
             return call('modeling', 'applyMulti', {expectedRevision, targets})
           }
         }
+        case 'inspect_context': {
+          check(0)
+          // Keep inspection isolated: the result describes one instant and is
+          // also available during a busy gesture through pipe.validate.
+          if (calls.length !== 1) invalid(op, 'inspect_context 必须单独使用')
+          result.context = await call('context', 'inspect')
+          return async () => {
+            result.context = await call('context', 'inspect')
+          }
+        }
         case 'require_context': {
           check(0, ['mode', 'selectionCount', 'operator', 'region'])
           if (op !== calls[0] || !options.size)
@@ -757,6 +767,7 @@ export async function runScenePipe<E extends boolean>(
             revision: result.revision,
             steps: result.steps,
             assetIds: result.assetIds,
+            ...(result.context ? {context: result.context} : {}),
           }
     ) as E extends true ? PipeResult : PipePlan
   } catch (error) {

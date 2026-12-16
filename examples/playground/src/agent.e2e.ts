@@ -256,6 +256,10 @@ test.describe('agent http bridge e2e', () => {
       tool: null,
       busy: false,
     })
+    for (const name of ['pipe.validate', 'pipe.execute']) {
+      const plan = await mustCommand(name, {script: 'inspect_context()'})
+      expect(plan.result.context).toEqual(context)
+    }
     const snapshot = (await mustCommand('scene.getSnapshot', {})).result
     const script = `require_context(selectionCount=${
       context.selectionCount + 1

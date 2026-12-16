@@ -38,14 +38,19 @@ export const transformActions = [
 
 // Only describe available commands. Previews, transforms and placement supply
 // their own live measurements or instructions in the same viewport footer.
-export function ContextStatus() {
+export function ContextStatus({unkeyedPose}: {unkeyedPose?: boolean}) {
   const t = useT()
   const {mode, tool, busy, selectionCount, operators} = useInteractionSnapshot()
-  if (busy && tool !== 'path.draw') return null
+  if (busy && tool !== 'path.draw' && tool !== 'animation.mask.pick')
+    return null
   const hint = () => {
+    if (tool === 'animation.mask.pick')
+      return t('pg.strips.pickMask') + ' · Esc'
     switch (mode) {
       case 'pose':
-        return t('pg.posebar.esc')
+        return unkeyedPose
+          ? t('pg.pose.unkeyed') + ' · ' + t('pg.posebar.esc')
+          : t('pg.posebar.esc')
       case 'path':
         return tool === 'path.draw'
           ? t('pg.pathEdit.draw') + ' · Enter ' + t('pg.pathEdit.finish')
@@ -56,6 +61,7 @@ export function ContextStatus() {
         return t('pg.modeling.multi') + ' · Tab ' + t('pg.modeling.objectMode')
       case 'object':
         if (!selectionCount) return t('pg.viewport.idle')
+        if (unkeyedPose) return t('pg.pose.unkeyed')
         return [
           t('pg.viewport.selected', {count: selectionCount}),
           ...transformActions

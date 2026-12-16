@@ -56,10 +56,12 @@ import {
   Path,
   PencilSimple,
   Check,
+  ArrowLeft,
   PersonSimple,
   Bone,
   Gauge,
   FlipHorizontal,
+  Diamond,
   X,
   Books,
   FrameCorners,
@@ -85,7 +87,7 @@ import {
   usePoseSelectionModes,
   requestPoseExit,
   requestPoseCancel,
-  usePoseSessionKey,
+  usePoseSession,
 } from './poseMode/poseSession'
 
 function ToolbarBtn({
@@ -297,6 +299,8 @@ export function TopToolbar({
   onEnterPath,
   onEnterPose,
   onTogglePoseLibrary,
+  onKeyPose,
+  unkeyedPose,
   readOnly = false,
   gizmoMode,
   onSelectGizmoMode,
@@ -332,6 +336,8 @@ export function TopToolbar({
   onEnterPath?: () => void
   onEnterPose?: () => void
   onTogglePoseLibrary?: () => void
+  onKeyPose?: () => void
+  unkeyedPose?: boolean
   readOnly?: boolean
   /** 变换模式组的当前模式,与对象右键菜单同源，G/R/S 仅启动临时变换 */
   gizmoMode: GizmoMode
@@ -380,7 +386,8 @@ export function TopToolbar({
     },
   )
   const mangaEnabled = renderMode !== 'original'
-  const poseSessionKey = usePoseSessionKey()
+  const poseSession = usePoseSession()
+  const poseSessionKey = poseSession?.key
   const creationDisabled =
     editingDisabled ||
     libraryDisabled ||
@@ -712,7 +719,14 @@ export function TopToolbar({
                     aria-keyshortcuts="F3"
                     tip={t('pg.modeling.searchTools')}
                     hint="F3"
-                    disabled={shotView}
+                    disabled={
+                      shotView ||
+                      context.busy ||
+                      boxBusy ||
+                      !!solidTools?.gesture ||
+                      !!solidTools?.inspecting ||
+                      !!solidTools?.request
+                    }
                     onClick={onSearch}
                   >
                     <MagnifyingGlass size={18} />
@@ -940,13 +954,35 @@ export function TopToolbar({
                   <Books size={18} aria-hidden />
                 </ToolbarBtn>
               )}
+              {(!poseSession || poseSession.target === 'scene') &&
+                onKeyPose && (
+                  <ToolbarBtn
+                    tip={t('pg.pose.addKeyframe')}
+                    disabled={editingDisabled || shotView || context.busy}
+                    onClick={onKeyPose}
+                  >
+                    <Diamond size={18} aria-hidden />
+                  </ToolbarBtn>
+                )}
               {poseSessionKey && (
                 <ToolbarBtn
-                  tip={t('pg.pose.cancelEdit')}
+                  tip={t(
+                    poseSession?.target === 'draft'
+                      ? 'pg.pose.cancelEdit'
+                      : 'pg.posebar.exit',
+                  )}
                   disabled={editingDisabled || shotView}
-                  onClick={requestPoseCancel}
+                  onClick={() =>
+                    poseSession?.target === 'draft'
+                      ? requestPoseCancel()
+                      : requestPoseExit()
+                  }
                 >
-                  <X size={18} aria-hidden />
+                  {poseSession?.target === 'draft' ? (
+                    <X size={18} aria-hidden />
+                  ) : (
+                    <ArrowLeft size={18} aria-hidden />
+                  )}
                 </ToolbarBtn>
               )}
             </div>
@@ -967,7 +1003,7 @@ export function TopToolbar({
         {toolbar}
       </ViewportPanel>
       {(viewport || shotView || drawing) && !exporting && !readOnly && (
-        <ContextStatus />
+        <ContextStatus unkeyedPose={unkeyedPose} />
       )}
     </>
   )

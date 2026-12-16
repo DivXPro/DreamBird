@@ -4,6 +4,12 @@
 .cs-asset-panel,
 .cs-picker-popover,
 .cs-strip-dialog {
+  --cs-control-height: 26px;
+  --cs-toolbar-size: 32px;
+  --cs-icon-size: 16px;
+  --cs-label-size: 12px;
+  --cs-field-gap: 6px;
+  --cs-group-gap: 8px;
   -webkit-user-select: none;
   user-select: none;
 
@@ -33,9 +39,9 @@
     100% - 2 * var(--theatre-studio-panel-inset)
   );
   --theatre-studio-inspector-width: clamp(306px, 24vw, 344px);
-  --theatre-studio-tool-size: 38px;
-  --cs-tool-icon: 18px;
-  --cs-tool-row-gap: 6px;
+  --theatre-studio-tool-size: var(--cs-toolbar-size);
+  --cs-tool-icon: var(--cs-icon-size);
+  --cs-tool-row-gap: var(--cs-field-gap);
   --cs-tool-gap: 4px;
   --cs-tool-height: calc(
     var(--theatre-studio-tool-size) + 2 *

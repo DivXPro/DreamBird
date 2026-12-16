@@ -107,8 +107,8 @@ const PropName = deriver(styled.div<{$isHighlighted: PropHighlighted}>`
 `)
 
 const CollapseIcon = styled.button<{$isCollapsed: boolean}>`
-  width: 28px;
-  height: 28px;
+  width: var(--cs-control-height, 28px);
+  height: var(--cs-control-height, 28px);
   margin-inline-end: 2px;
   padding: 0;
   flex: none;

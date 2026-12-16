@@ -1,4 +1,4 @@
-import React, {useLayoutEffect, useRef, useState} from 'react'
+import React, {useRef, useState} from 'react'
 import type {ProjectId} from '@dreamerbird/core'
 import {useT} from '@dreamerbird/workbench/i18n'
 import {
@@ -44,24 +44,7 @@ function CurveDraft({
   canEdit: () => boolean
   close: (reason: string) => void
 }) {
-  const pending = useRef<Curve | null>(null)
   const [display, setDisplay] = useState<Curve>(value)
-  // Drag and hover previews stay local to the popover. Commit at most one edit.
-  useLayoutEffect(
-    () => () => {
-      const curve = pending.current
-      if (
-        !curve?.interpolation ||
-        !canEdit() ||
-        session
-          .getChannel(selected)
-          ?.keys.find((key) => key.id === selected.keyId) !== value
-      )
-        return
-      session.setInterpolation(selected, curve.interpolation, curve.handles)
-    },
-    [],
-  )
   return (
     <CurveEditor
       projectId={projectId}
@@ -72,13 +55,12 @@ function CurveDraft({
           : [0.5, 0.5, 0.5, 0.5]
       }
       hold={display.interpolation === 'hold'}
-      onCancel={() => {
-        pending.current = null
-      }}
+      onCancel={() => {}}
       onRequestClose={close}
       onEdit={(text, hovering) => {
         const next = readCurve(text)
-        if (!hovering) pending.current = next
+        if (!hovering && next?.interpolation && canEdit())
+          session.setInterpolation(selected, next.interpolation, next.handles)
         setDisplay(next ?? value)
       }}
     />

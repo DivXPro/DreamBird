@@ -16,7 +16,7 @@ Require `STUDIO_API_URL` and `STUDIO_TOKEN` from the deployer. The token is read
 1. Run `health` and confirm the scene is connected.
 2. Run `schema` and read [references/commands.md](references/commands.md) for detailed DTOs.
 3. Run `call scene.getSnapshot '{}'` and use the returned typed IDs (`model:`, `camera:`, `anchor:`, `path:` prefixes) — never invent IDs.
-4. If the schema includes `context.inspect`, run `call context.inspect '{}'` before editing. When `busy` is true, let the user finish or cancel the preview. Inspect again before writing. Treat `operators` as available editor actions, never as arbitrary command names.
+4. If the schema includes `context.inspect`, run `call context.inspect '{}'` before editing. When `busy` is true, let the user finish or cancel the preview. Inspect again before writing. Treat `operators` as available editor actions, never as arbitrary command names. For a Pipe-only read, validate the standalone script `inspect_context()`; its result includes the current context even while a gesture is busy. An edit mode alone does not mean the scene is busy: completed UI action and pose edits are committed and undoable, while Escape cancels an active gesture. UI pose editing and agent pose sessions have separate lifecycles; use the session commit/cancel commands for agent sessions.
 
 ## Decide before writing
 
