@@ -1,5 +1,11 @@
 # DreamBird changelog
 
+## 2.3.0
+
+- Draw a mesh directly in the viewport with Free Modeling. Close the outline to create a face or press Enter to keep an open chain.
+- Use the mode menu next to Add to switch between object, mesh or path editing, and character posing. Character IK starts in local mode.
+- Keep the selection tool available in mesh edit mode. Clicking empty space or another object keeps the current mesh in edit mode.
+
 ## 2.2.0
 
 - Edit mesh topology with stable element selections, conversion tools and Geometry Pipe commands.
