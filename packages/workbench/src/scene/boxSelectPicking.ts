@@ -110,7 +110,8 @@ export function selectObjectsInBox<T>(
     }
   }
   if (geometryIds.size > 0) {
-    for (const id of readBoxIds(gl, scene, camera, meshes, box)) picked.add(id)
+    for (const id of readBoxIds(gl, scene, camera, meshes, box).ids)
+      picked.add(id)
   }
   return targets.flatMap(([target], index) =>
     picked.has(index + 1) ? [target] : [],
@@ -135,7 +136,7 @@ export function pickFeatureIds(
     body.helper ||
     (!Array.isArray(mesh.material) && !mesh.material.visible)
   )
-    return []
+    return {ids: [], distanceSq: Infinity}
   // Colored triangles replace the original surface. Points and lines need
   // the original surface as a depth mask to reject the back of the solid.
   if (layer.type === 'Mesh') body.helper = true
@@ -163,7 +164,7 @@ function readBoxIds(
   const bottom = Math.min(Math.ceil(height), Math.ceil(box.top + box.height))
   const pickWidth = right - left
   const pickHeight = bottom - top
-  if (pickWidth < 1 || pickHeight < 1) return []
+  if (pickWidth < 1 || pickHeight < 1) return {ids: [], distanceSq: Infinity}
 
   const crop = new Matrix4().makeScale(
     width / pickWidth,
@@ -209,7 +210,12 @@ function readBoxIds(
       nearest = id
     }
   }
-  return nearest ? [nearest] : [...ids]
+  // Per-mesh pick buffers use local IDs. Compare pixel distances across
+  // buffers before committing a point pick to any mesh.
+  return {
+    ids: nearest ? [nearest] : [...ids],
+    distanceSq: nearest ? best : Infinity,
+  }
 }
 
 function readBoxPixels(

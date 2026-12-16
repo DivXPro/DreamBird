@@ -6,6 +6,7 @@ use golf_boolmesh::Vec3;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod deform;
+mod patches;
 pub use deform::{Falloff, Proportional};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

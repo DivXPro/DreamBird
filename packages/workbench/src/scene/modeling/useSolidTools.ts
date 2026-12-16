@@ -34,8 +34,9 @@ export function useSolidTools(
   camera: Camera | null,
   canvasRef: {current: HTMLCanvasElement | null},
 ) {
+  type Mount = NonNullable<ReturnType<typeof runtime.mounted.get>>
+  const lastMounts = useRef<Mount[] | undefined>(undefined)
   const snapshot = useMemo(() => {
-    type Mount = NonNullable<ReturnType<typeof runtime.mounted.get>>
     let previous: Mount[] | undefined
     return () => {
       if (!selected.length || !runtime.config.enabled) return
@@ -45,11 +46,24 @@ export function useSolidTools(
         if (!binding || binding.controller.object !== obj) return
         next.push(binding)
       }
+      // The host may republish or reorder the same object selection. Keep
+      // the current edit session (including its focused element) until a
+      // member is actually replaced, removed, or added.
+      const current = lastMounts.current
+      if (current && current.length === next.length) {
+        if (current.every((m, i) => m === next[i])) return current
+        const membership = new Set(next)
+        if (current.every((m) => m.faces.read() && membership.has(m)))
+          return current
+      }
       if (!previous || next.some((m, i) => m !== previous![i])) previous = next
       return previous
     }
   }, [selected, runtime])
   const mounts = useSyncExternalStore(runtime.onMountChange, snapshot)
+  useLayoutEffect(() => {
+    lastMounts.current = mounts
+  }, [mounts])
   useLayoutEffect(
     () => (enabled && mounts ? followSelectionHistory(mounts) : undefined),
     [enabled, mounts],

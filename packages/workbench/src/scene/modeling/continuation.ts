@@ -212,7 +212,12 @@ function restore(faces: FaceSelection, pick: Selection) {
 }
 export function continuation(
   members: Member[],
-  custom?: (before: Packet, after: Packet, pick: Selection) => Selection,
+  custom?: (
+    before: Packet,
+    after: Packet,
+    pick: Selection,
+    controller: SolidController,
+  ) => Selection,
   initialMode?: Mode,
 ) {
   const frames = members.flatMap(({controller, faces}) => {
@@ -252,7 +257,7 @@ export function continuation(
       const revision = controller.revision()
       if (revision === from.revision) return from.pick
       const after = controller.packet()!
-      if (custom) return custom(packet, after, from.pick)
+      if (custom) return custom(packet, after, from.pick, controller)
       if (packet.editable && after.editable)
         return editableResult(packet, after, from.pick, !!duplicateDelta)
       const {mode} = from.pick
@@ -339,6 +344,15 @@ export function followSelectionHistory(members: Member[]) {
             return side.objectMode ? null : side.pick
         }
       })
+      // Unchanged peers have no revision transition of their own. Empty
+      // selections follow the mode of the undo/redo participants, just as
+      // they followed the operation that produced the new selection.
+      const mode = picks.find((_, j) => loading.has(j))?.mode
+      if (mode)
+        picks.forEach((pick, j) => {
+          if (!loading.has(j) && pick && !pick.ids.length)
+            picks[j] = {...pick, mode}
+        })
       loading.clear()
       if (picks.length === 1 && picks[0] === null) {
         members[0].faces.stop()

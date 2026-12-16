@@ -319,6 +319,7 @@ export function createWorkbenchApi(
       create: (args) => invoke('modeling.create', args),
       inspect: (args) => invoke('modeling.inspect', args),
       apply: (args) => invoke('modeling.apply', args),
+      applyMulti: (args) => invoke('modeling.applyMulti', args),
       bakeAsset: (args) => invoke('modeling.bakeAsset', args),
     },
     materials: {

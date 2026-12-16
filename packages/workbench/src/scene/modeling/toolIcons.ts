@@ -31,5 +31,6 @@ export const quickIcons: Record<string, typeof Square> = {
   'mesh.bevel': CornersOut,
   'mesh.loopcut': LineSegment,
   'mesh.bridge_faces': Unite,
+  'mesh.bridge': Unite,
   'mesh.merge_center': Intersect,
 }

@@ -39,6 +39,7 @@ Require `STUDIO_API_URL` and `STUDIO_TOKEN` from the deployer. The token is read
 - Preview a shot with `cameras.setActive` and `view.setShotView`. To move the camera, follow [Lock camera to view](references/workflows.md#11-lock-camera-to-view). Check `view.getState`, use `view.setCameraLock` and `cameras.navigate`, then verify the transform. The `view.orbit`, `view.pan`, and `view.dolly` commands control the director view only.
 - Set manga mode, shadows, halftone, or name labels: use `view.setRendering`, then read back `view.getRendering`.
 - Import an asset: upload, `assets.importModel`, then `wait`.
+- For atomic edits across editable objects, inspect every mesh and use `modeling.applyMulti` or Scene Pipe `meshEdit`; follow [Multi-object mesh edits](references/studio-2.md#multi-object-mesh-edits).
 - Build point chains with `polyline`, create isolated points, or edit a polygon by persistent ID. Check `modeling.capabilities().topologyOperations` and follow [Editable topology](references/studio-2.md#editable-topology).
 - Create or edit a native parametric model: use `modeling.capabilities`, `modeling.create`, `modeling.inspect`, and `modeling.apply`; use `modeling.bakeAsset` for a static asset copy. For editable primitives, custom workplanes and parameter changes, follow [Native solids](references/studio-2.md#native-solids).
 - Create a new low/mid-poly stylized model: write a recipe for [references/modeling.md](references/modeling.md), run `scripts/build-model.mjs`, then `assets.saveModel`.

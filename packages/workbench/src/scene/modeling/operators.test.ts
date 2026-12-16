@@ -18,6 +18,7 @@ import {
 import {primitiveKinds} from './primitiveModel'
 import {drawTools} from './profileDrawModel'
 import {surfaceTools} from './modifierTools'
+import {editableMeshActions} from './editableMeshTools'
 import {modelActions} from './useSolidActions'
 import {deformTools, solidTools} from './viewportControls'
 import type {FaceSelection} from './selection'
@@ -188,4 +189,25 @@ test('group gestures intersect member choices and keep single-object tools out',
   expect(choices([face, face])).toContain('H')
   expect(choices([face, face])).not.toContain('F')
   expect(choices([face, face], false)).toEqual([])
+})
+
+test('editable operators check each mesh independently before exposing a shortcut or menu entry', () => {
+  const open = jest.fn()
+  const edge = (count: number) => ({...face, mode: 'edge' as const, count})
+  const actions = editableMeshActions(label, [edge(4), edge(8)], true, open)
+  expect(ids(actions)).toEqual(
+    expect.arrayContaining(['mesh.gridFill', 'mesh.edgeSlide', 'mesh.fill']),
+  )
+  expect(ids(actions)).not.toContain('mesh.bridge')
+  expect(find(actions, 'mesh.bevel').chord).toBe('Ctrl+B')
+  expect(find(actions, 'mesh.dissolveEdges').chord).toBe('Ctrl+X')
+  expect(find(actions, 'mesh.fill').chord).toBe('F')
+  find(actions, 'mesh.gridFill').run()
+  expect(open).toHaveBeenCalledWith({group: 'meshEdit', initialOp: 'gridFill'})
+  expect(
+    ids(editableMeshActions(label, [edge(3), edge(5)], true, open)),
+  ).not.toContain('mesh.gridFill')
+  expect(editableMeshActions(label, [face, edge(4)], true, open)).toHaveLength(
+    0,
+  )
 })

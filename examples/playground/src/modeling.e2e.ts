@@ -3381,10 +3381,10 @@ test('M16 proportional editing, GG slide and F9 subdivision use the same selecti
   expect(await saved(page)).toEqual(initial)
 })
 
-async function createTwoSolids(page: Page, mixed = false) {
+async function createTwoSolids(page: Page, mixed = false, editable = false) {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await page.evaluate(async () => {
+  await page.evaluate(async (editable) => {
     const {modeling, objects} = window.takeoverHost.api
     for (const x of [-1, 1]) {
       const {objectId} = await modeling.create({
@@ -3392,8 +3392,25 @@ async function createTwoSolids(page: Page, mixed = false) {
         base: {id: 'box', kind: 'box', size: [1, 1, 1], anchor: 'bottomCenter'},
       })
       await objects.update({objectId, props: {position: {x, y: 0, z: 0}}})
+      if (editable) {
+        const view = await modeling.inspect({objectId, topology: true})
+        const mesh = view.topology!.mesh
+        await modeling.apply({
+          objectId,
+          expectedRevision: view.revision,
+          expectedInputHash: view.inputHash,
+          expectedGeneration: mesh.generation,
+          ops: [
+            {
+              op: 'transform',
+              selection: {vertices: mesh.vertices.map((v) => v.id)},
+              matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0.05, 0, 1],
+            },
+          ],
+        })
+      }
     }
-  })
+  }, editable)
   await expect(
     page.getByText('Right solid', {exact: true}).first(),
   ).toBeVisible()
@@ -3500,8 +3517,8 @@ test('Shift picks objects in the viewport and Ctrl toggles nonadjacent tree rows
   expect(await selected()).not.toEqual(first)
 })
 
-async function selectTwoSolids(page: Page, mixed = false) {
-  await createTwoSolids(page, mixed)
+async function selectTwoSolids(page: Page, mixed = false, editable = false) {
+  await createTwoSolids(page, mixed, editable)
   const initial = await saved(page)
   await page.mouse.move(470, 355)
   await page.mouse.down()
@@ -4846,4 +4863,86 @@ test('mesh selection stays on the edited object until Tab exits', async ({
   await page.mouse.click(850, 500)
   expect(await selected()).toHaveLength(1)
   expect(await selected()).not.toEqual(left)
+})
+
+test('M25 bevel previews, cancels and commits both editable boxes in one step', async ({
+  page,
+}) => {
+  const {press, initial} = await selectTwoSolids(page, false, true)
+  await expect(
+    page.locator('[data-solid-tools] [aria-keyshortcuts="Tab"]'),
+  ).toHaveAttribute('aria-label', 'Object mode')
+  await press('2')
+  await press('a')
+  const count = page.locator('.cs-selection-count')
+  await expect(count).toHaveText('24')
+  const panel = page.locator('[data-mesh-edit=bevel]')
+  for (const key of ['Escape', 'Enter']) {
+    await press('Control+b')
+    await expect(panel).toHaveAttribute('data-mesh-targets', '2')
+    await expect(panel).toHaveAttribute('data-status', 'ready')
+    expect(await saved(page)).toEqual(initial)
+    await press(key)
+    await expect(panel).toHaveCount(0)
+    if (key === 'Escape') await expect(count).toHaveText('24')
+  }
+  await expect(count).toHaveText('40')
+  expect(await saved(page)).not.toEqual(initial)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(() => saved(page)).toEqual(initial)
+  await expect(count).toHaveText('24')
+})
+
+test('M25 cross-object face picks transform and extrude both meshes with one undo', async ({
+  page,
+}) => {
+  const {press, initial} = await selectTwoSolids(page, false, true)
+  const count = page.locator('.cs-selection-count')
+  const context = () =>
+    page.evaluate(() => window.takeoverHost.api.context.inspect())
+  await expect.poll(context).toMatchObject({mode: 'mesh'})
+  await expect(
+    page.locator('[data-solid-tools] [aria-keyshortcuts="3"]'),
+  ).toHaveAttribute('aria-pressed', 'true')
+  await page.mouse.click(590, 500)
+  await expect(count).toHaveText('1')
+  await page.keyboard.down('Shift')
+  await page.mouse.click(850, 500)
+  await page.keyboard.up('Shift')
+  await expect(count).toHaveText('2')
+  const documents = () =>
+    page.evaluate(() => {
+      const objects =
+        window.takeoverHost.getCommittedSceneState().sheetsById.Scene
+          .staticOverrides.byObject
+      return ['Left solid', 'Right solid'].map((name) =>
+        String(objects[name].modelingDocument),
+      )
+    })
+  const originals = await documents()
+  for (const [tool, value] of [
+    ['G', 'z0.1'],
+    ['E', '0.2'],
+  ]) {
+    await press(tool.toLowerCase())
+    const dialog = page.locator('[data-gesture=' + tool + ']')
+    await expect(dialog).toHaveAttribute('data-mesh-targets', '2')
+    for (const key of value) await press(key)
+    await expect(dialog).toHaveAttribute('data-status', 'ready')
+    await press('Enter')
+    await expect(dialog).toHaveCount(0)
+    const edited = await documents()
+    for (const [index, document] of edited.entries())
+      expect(document).not.toEqual(originals[index])
+    await page.evaluate(() => window.takeoverHost.api.history.undo())
+    await expect.poll(() => saved(page)).toEqual(initial)
+    await expect(count).toHaveText('2')
+  }
+  await press('Tab')
+  await expect.poll(context).toMatchObject({mode: 'object'})
+  expect(
+    await page.evaluate(
+      async () => (await window.takeoverHost.api.selection.get()).objectIds,
+    ),
+  ).toHaveLength(2)
 })

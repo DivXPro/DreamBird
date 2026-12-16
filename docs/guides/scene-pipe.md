@@ -174,3 +174,22 @@ Keep topology edits in the `mesh()` chain before ordinary polygon modifiers. Sel
 | `validate()`, `validate(solid=true)` | Check editable geometry or require a closed solid at this step. |
 
 For a persistent editable object, use `modeling.apply` with the separate operation `{op:"polyline",points:[[0,0,0],[2,0,0],[0,1,0]],closed:true}`. Here points are local Y-up positions. The response includes `selection.vertices` in creation order. Read the latest revision before filling the loop.
+
+### Multi-object mesh editing
+
+[Multi-mesh](../../examples/pipe/multi-mesh.pipe) uses `mesh()` to create two empty editable objects and applies a separate topology operation list to each with `meshEdit`. The objects and operation lists are paired in order; each list is a JSON string. Validate the script before executing it, then inspect both objects. The edit is guarded and committed as one multi-object operation; `separate` must be performed separately.
+
+For direct API calls, inspect each model with `modeling.inspect({objectId,topology:true})`. Pass a shared `expectedRevision` and 2 to 64 distinct targets to `modeling.applyMulti`. Each target needs its own `objectId`, `expectedInputHash`, `expectedGeneration` and `ops`. IDs are local to each mesh. One undo reverts the entire edit. An invalid target leaves the batch unchanged. Earlier Scene Pipe steps, including object creation, retain their own undo entries.
+
+### Advanced Geometry Pipe edges
+
+Use named edges in the `mesh()` chain. See the [chamfer example](../../examples/pipe/chamfer.pipe).
+
+| Geometry Pipe | Agent operation | Requirements |
+| --- | --- | --- |
+| `bridgeLoops(edges=[…])` | `bridge` | Two disjoint closed boundaries with equal edge counts on one object |
+| `gridFill(edges=[…])` | `gridFill` | One even boundary with automatically inferred corners |
+| `dissolveEdges(edges=["diag"])` | `dissolve` | Each edge joins two compatible faces |
+| `bevelEdges(edges=["front"],amount=0.05)` | `bevel` | Single segment, three manifold edges at each endpoint, distance below half the incident edge lengths |
+
+Beveling invalidates any label that splits into multiple elements. For Agent calls, refresh references from the returned selection and remap.

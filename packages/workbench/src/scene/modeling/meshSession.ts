@@ -1,11 +1,16 @@
 import {deleteWires, selectedWires} from './duplicate'
-import {changeTogether} from './commands'
+import {changeTogether, topologyOptions, type SolidController} from './commands'
+import {editTopology, topologyShape, type ElementSet} from './editable'
+import {editableSlots, type Selection} from './continuation'
+import {editableTool, type EditableMeshOp} from './editableMeshTools'
+import type {Packet} from './kernel'
 import {
   appendEffect,
   edgeEdit,
   faceEdit,
   type Effect,
   type MeshEditEffect,
+  meshEditOps,
   type MeshEditOp,
   type Solid,
 } from './document'
@@ -39,11 +44,13 @@ export function lastMeshBatch(members: Member[]) {
 // toolbar selection intentionally has no usable object-space coordinates.
 export function meshEditSession(
   members: Member[],
-  op: MeshEditOp,
+  op: MeshEditOp | EditableMeshOp,
   edit: Previous | undefined,
   close: () => void,
   report: (status: ToolStatus) => void,
 ) {
+  const legacy = meshEditOps.find((name) => name === op)
+  const tool = editableTool(op)
   const previous =
     edit && (members.length === 1 ? [edit] : lastMeshBatch(members))
   const frames = members.map(({controller, faces}, index) => {
@@ -58,31 +65,59 @@ export function meshEditSession(
     const pick = faces.read()
     const prior = previous?.[index]
     let effect: MeshEditEffect | undefined = prior
-    if (!shape.editable && !edit && pick?.pinned) {
+    const ids = shape.editable && pick?.pinned ? faces.selectedElementIds() : []
+    if (!shape.editable && legacy && !edit && pick?.pinned) {
       const parts = pick.parts ?? []
       const anchors =
-        edgeEdit(op) || faceEdit(op) ? parts.flat() : pick.anchors ?? []
+        edgeEdit(legacy) || faceEdit(legacy) ? parts.flat() : pick.anchors ?? []
       effect = {
         kind: 'meshEdit',
-        op,
+        op: legacy,
         ...referenceSelection(topologyOf(faces.mesh.geometry), anchors),
-        ...(faceEdit(op) ? {parts: parts.map((p) => p.length / 3)} : {}),
+        ...(faceEdit(legacy) ? {parts: parts.map((p) => p.length / 3)} : {}),
       }
     }
     const indices =
       !edit && shape.wires
         ? selectedWires(controller.packet()!, faces.capture())
         : undefined
-    return {controller, revision, current, effect, prior, shape, size, indices}
+    return {
+      controller,
+      revision,
+      current,
+      effect,
+      prior,
+      shape,
+      size,
+      indices,
+      pick,
+      ids,
+    }
   })
-  const targets = frames.filter((f) => f.effect !== undefined)
+  const targets = frames.filter((f) => edit || f.pick?.pinned)
+  const editable = targets.some((f) => f.shape.editable)
+  const results = new Map<SolidController, ElementSet>()
+  let pending: AbortController | undefined
   const valid =
     targets.length > 0 &&
-    frames.every((f) => !f.shape.editable) &&
+    (editable
+      ? !edit &&
+        targets.every(
+          ({controller, shape, pick, ids}) =>
+            shape.editable &&
+            controller.packet()?.editable &&
+            pick &&
+            pick.mode === targets[0].pick?.mode &&
+            ids.length > 0 &&
+            ids.length === pick.count &&
+            tool?.accepts(pick.mode, ids.length),
+        )
+      : targets.every((f) => f.effect)) &&
     (!edit || previous?.[0] === edit) &&
     frames.every((f) => f.controller.isExact() && !f.controller.inspecting())
   const current = () => valid && frames.every((f) => f.current())
   const cancelEdits = () => {
+    pending?.abort()
     for (const {controller, revision} of targets)
       if (controller.revision() === revision) controller.cancel()
   }
@@ -91,40 +126,94 @@ export function meshEditSession(
     current,
     cancelEdits,
     async (params, exact, active) => {
-      const edits = []
-      for (const {
-        controller,
-        revision,
-        shape,
-        size,
-        effect,
-        prior,
-        indices,
-      } of targets) {
-        if (indices) {
-          const next = deleteWires(shape, op, indices)
-          if (!next) {
-            cancelEdits()
+      const edits: {
+        controller: SolidController
+        revision: string
+        solid: Solid
+      }[] = []
+      if (editable) {
+        pending?.abort()
+        const request = (pending = new AbortController())
+        try {
+          // Freeze every result before publishing any geometry. Worker replies
+          // can complete out of order, including after a superseding sample.
+          const batch = await Promise.all(
+            targets.map(
+              async ({controller, revision, shape, size, pick, ids}) => {
+                const mesh = shape.editable!
+                const command = tool!.command(
+                  pick!.mode,
+                  ids,
+                  params.amount ?? NaN,
+                )
+                const result = await editTopology(
+                  mesh,
+                  [command],
+                  mesh.generation,
+                  {
+                    ...topologyOptions(controller.object),
+                    signal: request.signal,
+                  },
+                )
+                return {
+                  controller,
+                  revision,
+                  solid: {size, shape: topologyShape(result.mesh, shape)},
+                  selection:
+                    command.op === 'slide'
+                      ? command.selection
+                      : result.selection,
+                }
+              },
+            ),
+          )
+          if (!active() || !current()) {
+            if (active()) cancelEdits()
             return false
           }
-          edits.push({controller, revision, solid: {size, shape: next}})
-          continue
+          for (const item of batch) {
+            edits.push(item)
+            if (exact) results.set(item.controller, item.selection)
+          }
+        } catch {
+          request.abort()
+          if (active()) cancelEdits()
+          return false
         }
-
-        const next = {...effect!, ...params}
-        const solid: Solid = {
+      } else
+        for (const {
+          controller,
+          revision,
+          shape,
           size,
-          shape: prior
-            ? {
-                ...shape,
-                effects: shape.effects?.map((e) =>
-                  e.id === prior.id ? {...prior, ...next} : e,
-                ),
-              }
-            : appendEffect(shape, next),
+          effect,
+          prior,
+          indices,
+        } of targets) {
+          if (indices) {
+            const next = deleteWires(shape, legacy!, indices)
+            if (!next) {
+              cancelEdits()
+              return false
+            }
+            edits.push({controller, revision, solid: {size, shape: next}})
+            continue
+          }
+
+          const next = {...effect!, ...params}
+          const solid: Solid = {
+            size,
+            shape: prior
+              ? {
+                  ...shape,
+                  effects: shape.effects?.map((e) =>
+                    e.id === prior.id ? {...prior, ...next} : e,
+                  ),
+                }
+              : appendEffect(shape, next),
+          }
+          edits.push({controller, revision, solid})
         }
-        edits.push({controller, revision, solid})
-      }
       const ok = await changeTogether(edits, exact, () => active() && current())
       if (ok && exact) committed = true
       // A changed timeline or source invalidates this sample without making
@@ -141,6 +230,31 @@ export function meshEditSession(
     current,
     committed: () => committed,
     count: targets.length,
+    editable,
+    resultSelection: editable
+      ? (
+          _before: Packet,
+          after: Packet,
+          pick: Selection,
+          controller: SolidController,
+        ): Selection => {
+          const elements = results.get(controller)
+          const mode = elements?.faces?.length
+            ? 'face'
+            : elements?.edges?.length
+              ? 'edge'
+              : elements?.vertices?.length
+                ? 'vertex'
+                : pick.mode
+          const ids =
+            mode === 'face'
+              ? elements?.faces
+              : mode === 'edge'
+                ? elements?.edges
+                : elements?.vertices
+          return {...pick, mode, ids: editableSlots(after, mode, ids ?? [])}
+        }
+      : undefined,
     subscribe() {
       const stops = frames.map(({controller}) =>
         controller.subscribe(() => {

@@ -312,3 +312,20 @@ fn sliding_plate_example_forms_a_closed_sheared_prism() {
     assert_eq!(plate.select("tag:cap").len(), 1);
     crate::poly::validate_closed(&plate).unwrap();
 }
+
+#[test]
+fn advanced_named_edges_share_editable_operations() {
+    let chamfer = evaluate(include_str!("../../../../../../examples/pipe/chamfer.pipe")).unwrap();
+    assert_eq!(chamfer.faces.len(), 8);
+    let outline = PANEL.split("| face(").next().unwrap();
+    let edges = "'ab','bc','cd','da'";
+    let grid = evaluate(&format!(
+        "{outline} result = panel | gridFill(edges=[{edges}])"
+    ))
+    .unwrap();
+    assert_eq!(grid.faces.len(), 1);
+    let joined=evaluate(&format!("{outline} result = panel | connect('a','c','diag') | face(vertices=['a','b','c']) | face(vertices=['a','c','d']) | dissolveEdges(edges=['diag'])")).unwrap();
+    assert_eq!(joined.faces.len(), 1);
+    let bridged=evaluate(&format!("{outline} result = panel | duplicate(edges=[{edges}],offset=[0,0,1],prefix='top') | bridgeLoops(edges=[{edges},'topab','topbc','topcd','topda'])")).unwrap();
+    assert_eq!(bridged.faces.len(), 4);
+}

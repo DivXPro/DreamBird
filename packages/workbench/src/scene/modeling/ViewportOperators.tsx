@@ -162,6 +162,9 @@ export function ViewportOperators({
             'mesh.subdivide',
             'mesh.loopcut',
             'mesh.bridge_faces',
+            'mesh.bridge',
+            'mesh.gridFill',
+            'mesh.fill',
           ].includes(c.id)
         : true,
   )

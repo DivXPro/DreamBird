@@ -61,17 +61,48 @@ export function groupSelection(members: Member[]) {
     visibility: (action) =>
       pickers.map((f) => f.visibility(action)).some(Boolean),
     linked: () => pickers.map((f) => f.linked()).some(Boolean),
+    probe(...args) {
+      let nearest:
+        | {
+            picker: FaceSelection
+            hit: NonNullable<ReturnType<FaceSelection['probe']>>
+          }
+        | undefined
+      for (const picker of pickers) {
+        const hit = picker.probe(...args)
+        if (
+          hit &&
+          (!nearest ||
+            hit.distanceSq < nearest.hit.distanceSq ||
+            (hit.distanceSq === nearest.hit.distanceSq && picker === active))
+        )
+          nearest = {picker, hit}
+      }
+      if (!nearest) return
+      const {picker, hit} = nearest
+      return {
+        distanceSq: hit.distanceSq,
+        linked() {
+          if (!hit.linked()) return false
+          active = picker
+          return true
+        },
+        select(action, extend) {
+          if (!hit.select(action, extend)) return false
+          active = picker
+          if (action === 'replace')
+            for (const f of pickers) if (f !== picker) f.select('none')
+          return true
+        },
+      }
+    },
     pickLinked(...args) {
-      const hit = pickers.find((f) => f.pickLinked(...args))
-      if (hit) active = hit
-      return !!hit
+      return faces.probe(...args)?.linked() ?? false
     },
     stop: () => pickers.forEach((f) => f.stop()),
     toggle(mode = 'face') {
-      const exit = faces.read()?.mode === mode
-      faces.stop()
-      if (exit) return
-      pickers.forEach((f) => f.toggle(mode))
+      if (faces.read()?.mode === mode) return faces.stop()
+      for (const f of pickers) if (f.read()?.mode !== mode) f.toggle(mode)
       if (!faces.read()) return faces.stop()
       const xray = active.read()?.xray
       for (const f of pickers) if (f.read()?.xray !== xray) f.toggleXray()
@@ -81,18 +112,18 @@ export function groupSelection(members: Member[]) {
       for (const f of pickers) if (f.select(action)) changed = true
       return changed
     },
-    toggleXray() {
-      return pickers.map((f) => f.toggleXray()).every(Boolean)
+    toggleXray(enabled = !active.read()?.xray) {
+      return pickers.map((f) => f.toggleXray(enabled)).every(Boolean)
     },
-    pick(...args) {
-      const [, , , , action, radius] = args
+    pick(gl, scene, camera, rect, action, radius, extend) {
       if (radius === undefined)
-        return pickers.map((f) => f.pick(...args)).some(Boolean)
-      const hit = pickers.find((f) => f.pick(...args))
-      if (hit) active = hit
-      if (action === 'replace')
-        for (const f of pickers) if (f !== hit) f.select('none')
+        return pickers
+          .map((f) => f.pick(gl, scene, camera, rect, action))
+          .some(Boolean)
+      const hit = faces.probe(gl, scene, camera, rect, radius)
+      if (hit) return hit.select(action, extend)
       // A miss clears features, never the selected objects.
+      if (action === 'replace') faces.select('none')
       return true
     },
     hit(event, pin, additive) {
@@ -135,25 +166,25 @@ export function beginGroupGesture(
       faces.mesh.updateWorldMatrix(true, false)
       const record = controller.read().shape.editable
       const pick = faces.read()!
-      const anchors = record
-        ? editableSelection(record, pick.mode, faces.selectedElementIds())
-            ?.anchors
-        : pick.anchors
+      const editable =
+        record &&
+        editableSelection(record, pick.mode, faces.selectedElementIds())
+      const anchors = record ? editable?.anchors : pick.anchors
       if (!anchors?.length) return
+      if (pivot === 'active') {
+        shared
+          .copy(editable?.active ?? centroid(pick.parts?.at(-1) ?? anchors))
+          .applyMatrix4(faces.mesh.matrixWorld)
+        break
+      }
       shared.addScaledVector(
         centroid(anchors).applyMatrix4(faces.mesh.matrixWorld),
         anchors.length,
       )
       weight += anchors.length
     }
-    shared.divideScalar(weight)
+    if (weight) shared.divideScalar(weight)
     if (pivot === 'cursor') shared.fromArray(cursor)
-    if (pivot === 'active') {
-      const {faces} = selected[0]
-      shared
-        .copy(centroid(faces.read()!.parts!.at(-1)!))
-        .applyMatrix4(faces.mesh.matrixWorld)
-    }
   }
   const gestures: Gesture[] = []
   for (const {controller, faces} of selected) {
@@ -165,9 +196,22 @@ export function beginGroupGesture(
       camera,
       mouse,
       shared,
+      gestures[0],
     )
     if (!gesture) return
     gestures.push(gesture)
+  }
+  if (tool === 'G' && gestures[0].settings.snapTarget !== 'increment') {
+    // An unpinned member may consist entirely of loose points and edges,
+    // which the ordinary scene surface raycast cannot see.
+    for (const member of members) {
+      if (selected.includes(member)) continue
+      const packet = member.controller.packet()
+      if (!packet || !member.controller.isExact()) continue
+      const {mesh} = member.faces
+      mesh.updateWorldMatrix(true, false)
+      gestures[0].addSource(mesh, mesh.matrixWorld, packet, [])
+    }
   }
   return {
     ...gestures[0],

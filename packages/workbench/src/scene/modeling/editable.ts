@@ -43,6 +43,10 @@ export type EditableCommand =
   | {op: 'createVertex'; position: number[]}
   | {op: 'connect' | 'fill'; vertices: number[]}
   | {op: 'fill'; edges: number[]}
+  | {op: 'bridge'; edges: number[]}
+  | {op: 'gridFill'; edges: number[]}
+  | {op: 'dissolve'; edges: number[]}
+  | {op: 'bevel'; edges: number[]; amount: number}
   | {op: 'extrude'; face: number; delta: number[]}
   | {
       op: 'delete'

@@ -1,6 +1,8 @@
 import type {EditableResult} from '../../modeling/editable'
 import {
   generation,
+  multiTopologyBatch,
+  type TopologyTarget,
   topologyBatch,
   topologyNames,
   topologyOperations,
@@ -19,6 +21,7 @@ import {
   type Shape,
 } from '../../modeling/document'
 import {
+  copyInput,
   editSteps,
   applyEdits,
   createSolid,
@@ -50,6 +53,7 @@ import {
   requireVec3,
 } from '../validation'
 import {registerBakeAssetCommand, type BakeAssetArgs} from './bakeAsset'
+import {assertIdleScene} from './context'
 
 const operations = [
   'append',
@@ -61,6 +65,7 @@ const operations = [
 ] as const
 const limits = {
   maxBatch,
+  maxTargets: maxBatch,
   maxEffects,
   maxOpenings,
   maxProfilePoints: 4096,
@@ -137,6 +142,18 @@ type Apply = {
   | {ops: ModelingOp[]; expectedGeneration?: never}
   | {ops: TopologyOp[]; expectedGeneration: number}
 )
+type ApplyMulti = {
+  expectedRevision: number
+  targets: (Omit<TopologyTarget, 'key'> & {objectId: SceneObjectId})[]
+}
+type MultiReceipt = {
+  revision: number
+  results: (Omit<ModelingReceipt, 'revision'> &
+    Report &
+    Required<
+      Pick<TopologyReport, 'generation' | 'selection' | 'remap' | 'diagnostics'>
+    >)[]
+}
 export type ModelingApi = {
   capabilities(): Promise<ModelingCapabilities>
   create(
@@ -144,6 +161,7 @@ export type ModelingApi = {
   ): Promise<ModelingReceipt>
   inspect(args: Inspect): Promise<ModelingInspection>
   apply(args: Apply): Promise<ModelingReceipt & Report & TopologyReport>
+  applyMulti(args: ApplyMulti): Promise<MultiReceipt>
   bakeAsset(args: BakeAssetArgs): Promise<{jobId: string}>
 }
 
@@ -280,6 +298,38 @@ function batchKind(names: readonly string[], maxItems = maxBatch): JsonSchema {
   return {
     properties: {ops: {maxItems, items: {properties: {op: {enum: names}}}}},
   }
+}
+const targetProps = {
+  objectId: text,
+  expectedInputHash: text,
+  expectedGeneration: generation,
+  ops: {
+    type: 'array',
+    minItems: 1,
+    maxItems: maxBatch,
+    items: {
+      oneOf: topologyOperations.filter(
+        (s) => s.properties!.op.enum![0] !== 'separate',
+      ),
+    },
+  },
+}
+const multiProps = {
+  expectedRevision: revision,
+  targets: {
+    type: 'array',
+    minItems: 2,
+    maxItems: limits.maxTargets,
+    items: {
+      ...object(targetProps),
+      oneOf: [
+        batchKind(
+          topologyNames.filter((op) => op !== 'separate' && op !== 'polyline'),
+        ),
+        batchKind(['polyline'], 1),
+      ],
+    },
+  },
 }
 const receipt = {objectId: text, inputHash: text, revision}
 const report = {
@@ -837,6 +887,108 @@ export function registerModelingCommands(
         revision,
         inputHash: result.inputHash,
         ...reportFor(result),
+      }
+    },
+  })
+  registry.register<
+    {expectedRevision: number; targets: TopologyTarget[]},
+    MultiReceipt
+  >({
+    name: 'modeling.applyMulti',
+    kind: 'mutation',
+    stateDomain: 'project',
+    undoable: 'single-step',
+    completion: 'committed',
+    inputSchema: object(multiProps),
+    outputSchema: object({
+      revision,
+      results: {
+        type: 'array',
+        minItems: 2,
+        maxItems: limits.maxTargets,
+        items: object({
+          objectId: text,
+          inputHash: text,
+          ...report,
+          generation,
+          selection: topologyReportSchema.selection,
+          remap: topologyReportSchema.remap,
+          diagnostics: topologyReportSchema.diagnostics,
+        }),
+      },
+    }),
+    errorCodes: errors,
+    validate(value) {
+      const args = requireKnownFields(
+        validateEdit(() => copyInput(value)),
+        multiProps,
+      )
+      const expectedRevision = integer(
+        args.expectedRevision,
+        'expectedRevision',
+        1,
+      )
+      if (
+        !Array.isArray(args.targets) ||
+        args.targets.length < 2 ||
+        args.targets.length > limits.maxTargets
+      )
+        throw new AgentApiError(
+          'INVALID_ARGUMENT',
+          'Expected 2 to ' + limits.maxTargets + ' mesh targets',
+        )
+      const seen = new Set<string>()
+      const targets = args.targets.map((entry, targetIndex) => {
+        try {
+          const target = requireKnownFields(entry, targetProps)
+          const key = modelKey(target)
+          if (seen.has(key))
+            throw new AgentApiError('INVALID_ARGUMENT', 'Duplicate mesh target')
+          seen.add(key)
+          return {
+            key,
+            expectedGeneration: integer(
+              target.expectedGeneration,
+              'expectedGeneration',
+              0,
+            ),
+            expectedInputHash: requireString(target, 'expectedInputHash'),
+            ops: multiTopologyBatch(target.ops),
+          }
+        } catch (error) {
+          if (error instanceof AgentApiError)
+            throw new AgentApiError(error.code, error.message, {
+              details: {...(error.details as object), targetIndex},
+            })
+          throw error
+        }
+      })
+      return {expectedRevision, targets}
+    },
+    async execute({expectedRevision, targets}, {signal}) {
+      const api = service()
+      const check = guard(expectedRevision)
+      check()
+      const reports = await api.applyTopologyMulti(
+        targets,
+        () => {
+          check()
+          assertIdleScene()
+        },
+        signal,
+      )
+      const revision = await runtime.nextRevision()
+      return {
+        revision,
+        results: targets.map(({key}, i) => {
+          const current = api.get(key)
+          return {
+            objectId: formatSceneObjectId('model', key),
+            inputHash: current.inputHash,
+            ...reportFor(current),
+            ...reports[i],
+          }
+        }),
       }
     },
   })

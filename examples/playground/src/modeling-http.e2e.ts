@@ -611,3 +611,74 @@ test('Editable polyline, slide and proportional transform agree across HTTP and 
     }
   }
 })
+
+test('M25 scene Pipe, atomic HTTP edits, undo and named Geometry Pipe edges', async ({
+  page,
+}) => {
+  await openBridge(page)
+  const execute = (script: string) =>
+    page.evaluate(async (script) => {
+      const {pipe} = window.takeoverHost.api
+      const plan = await pipe.validate({script})
+      return (await pipe.execute({script, expectedRevision: plan.revision}))
+        .objects
+    }, script)
+  const recipe = (name: string) =>
+    readFileSync(resolve(__dirname, '../../pipe/' + name + '.pipe'), 'utf8')
+  const {left, right} = await execute(recipe('multi-mesh'))
+  const read = () =>
+    page.evaluate(
+      async (ids) =>
+        Promise.all(
+          ids.map((objectId) =>
+            window.takeoverHost.api.modeling.inspect({
+              objectId,
+              topology: true,
+            }),
+          ),
+        ),
+      [left, right],
+    )
+  const before = await read()
+  const targets = before.map((v, i) => ({
+    objectId: [left, right][i],
+    expectedInputHash: v.inputHash,
+    expectedGeneration: v.topology!.mesh.generation,
+    ops: [{op: 'createVertex', position: [2 + i, 2, 2]}],
+  }))
+  const expectedRevision = before[0].revision
+  const invalid = await command('m25-bad', 'modeling.applyMulti', {
+    expectedRevision,
+    targets: [
+      targets[0],
+      {...targets[1], ops: [{op: 'bevel', edges: [999999], amount: 0.05}]},
+    ],
+  })
+  expect(invalid.status).toBeGreaterThanOrEqual(400)
+  expect((await read()).map((v) => v.inputHash)).toEqual(
+    before.map((v) => v.inputHash),
+  )
+  const response = await command('m25-ok', 'modeling.applyMulti', {
+    expectedRevision,
+    targets,
+  })
+  expect(response.status, JSON.stringify(response.body)).toBe(200)
+  expect(
+    response.body.result.results.map((v: {objectId: string}) => v.objectId),
+  ).toEqual([left, right])
+  const meshes = async () => (await read()).map((v) => v.topology!.mesh)
+  expect((await meshes()).map((m) => m.vertices.length)).toEqual(
+    before.map((v) => v.topology!.mesh.vertices.length + 1),
+  )
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(meshes).toEqual(before.map((v) => v.topology!.mesh))
+  const {plate} = await execute(
+    'plate = solid(' + JSON.stringify(recipe('chamfer')) + ')',
+  )
+  const view = await page.evaluate(
+    (objectId) =>
+      window.takeoverHost.api.modeling.inspect({objectId, topology: true}),
+    plate,
+  )
+  expect(view.topology!.diagnostics.solid).toBe(true)
+})

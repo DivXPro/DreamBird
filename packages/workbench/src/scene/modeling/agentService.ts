@@ -6,7 +6,11 @@ import {
 } from './editable'
 import {independent} from './meshSources'
 import {meshObjectCommand} from './meshObjects'
-import type {TopologyOp, TopologyReport} from '../agent/commands/topology'
+import type {
+  TopologyOp,
+  TopologyReport,
+  TopologyTarget,
+} from '../agent/commands/topology'
 import {formatSceneObjectId} from '../agent/objectIds'
 import {Vector3, Euler} from 'three'
 import {workplane, type PlacementOrigin} from './ground'
@@ -22,7 +26,7 @@ import {inputHash} from './edits'
 import {InvalidGeometry} from './kernel'
 import {ensureExactGeometry, getSolid} from './output'
 import {snapshot, relativeBounds, resolveLinks} from './topology'
-import type {Seed} from './commands'
+import {changeTogether, type Seed} from './commands'
 import type {ModelingRuntime} from './runtime'
 
 type Placement = (
@@ -206,24 +210,20 @@ export function modelingService(latest: () => ModelingServiceOptions) {
       return topologyError(error)
     }
   }
-  async function applyTopology({
-    key,
-    expectedInputHash,
-    expectedGeneration,
-    ops,
-    guard,
-    signal,
-  }: {
-    key: string
-    expectedInputHash: string
-    expectedGeneration: number
-    ops: TopologyOp[]
-    guard: () => void
-    signal?: AbortSignal
-  }): Promise<TopologyReport> {
-    const check = writeGuard(guard)
-    check()
+  function topologyTarget(
+    {key, expectedInputHash, expectedGeneration}: Omit<TopologyTarget, 'ops'>,
+    check: () => void,
+    signal?: AbortSignal,
+  ) {
     const current = get(key)
+    if (current.inputHash !== expectedInputHash)
+      throw new AgentApiError('REVISION_CONFLICT', '建模输入已变化', {
+        details: {
+          field: 'expectedInputHash',
+          currentHash: current.inputHash,
+          reason: 'INPUT_HASH_MISMATCH',
+        },
+      })
     const previous = current.controller.read()
     if (
       !previous.shape.editable &&
@@ -259,6 +259,86 @@ export function modelingService(latest: () => ModelingServiceOptions) {
         )
     }
     assertCurrent()
+    return {current, previous, record, assertCurrent}
+  }
+  async function prepareTopology(
+    {record, previous, assertCurrent}: ReturnType<typeof topologyTarget>,
+    ops: TopologyOp[],
+    signal?: AbortSignal,
+  ) {
+    const first = ops[0]
+    let result
+    let shape
+    const path =
+      first.op === 'polyline'
+        ? first.points.map((point) => ({
+            point: new Vector3(...(point as [number, number, number])),
+          }))
+        : undefined
+    const expanded = path
+      ? pointPath(
+          record,
+          first.op === 'polyline' && first.closed ? [...path, path[0]] : path,
+          true,
+        )
+      : undefined
+    try {
+      result = await editTopology(
+        record,
+        expanded?.commands ?? (ops as EditableCommand[]),
+        record.generation,
+        {...latest().runtime.config, signal},
+      )
+      shape = topologyShape(result.mesh, previous.shape)
+    } catch (error) {
+      assertCurrent()
+      if (expanded && error instanceof Error) {
+        error = new Error(error.message.replace(/command \d+:/, 'command 0:'))
+      }
+      return topologyError(error)
+    }
+    assertCurrent()
+    const {
+      mesh: {generation},
+      selection,
+      remap,
+      diagnostics,
+    } = result
+    return {
+      solid: {...previous, shape},
+      report: {
+        generation,
+        selection: expanded
+          ? {...selection, vertices: expanded.vertices}
+          : selection,
+        remap,
+        diagnostics,
+      },
+    }
+  }
+  async function applyTopology({
+    key,
+    expectedInputHash,
+    expectedGeneration,
+    ops,
+    guard,
+    signal,
+  }: {
+    key: string
+    expectedInputHash: string
+    expectedGeneration: number
+    ops: TopologyOp[]
+    guard: () => void
+    signal?: AbortSignal
+  }): Promise<TopologyReport> {
+    const check = writeGuard(guard)
+    check()
+    const target = topologyTarget(
+      {key, expectedInputHash, expectedGeneration},
+      check,
+      signal,
+    )
+    const {current, assertCurrent} = target
     const first = ops[0]
     if (first.op === 'separate') {
       const created: string[] = []
@@ -291,64 +371,86 @@ export function modelingService(latest: () => ModelingServiceOptions) {
         remaps,
       }
     }
-    let result
-    let shape
-    const path =
-      first.op === 'polyline'
-        ? first.points.map((point) => ({
-            point: new Vector3(...(point as [number, number, number])),
-          }))
-        : undefined
-    const expanded = path
-      ? pointPath(
-          record,
-          first.op === 'polyline' && first.closed ? [...path, path[0]] : path,
-          true,
-        )
-      : undefined
-    try {
-      result = await editTopology(
-        record,
-        expanded?.commands ?? (ops as EditableCommand[]),
-        expectedGeneration,
-        {...latest().runtime.config, signal},
-      )
-      shape = topologyShape(result.mesh, previous.shape)
-    } catch (error) {
-      assertCurrent()
-      if (expanded && error instanceof Error) {
-        error = new Error(error.message.replace(/command \d+:/, 'command 0:'))
-      }
-      return topologyError(error)
-    }
-    assertCurrent()
+    const {solid, report} = await prepareTopology(target, ops, signal)
     await apply({
       key,
-      solid: {...previous, shape},
+      solid,
       expectedInputHash,
       guard: () => {
         signal?.throwIfAborted()
         check()
       },
     })
-    const {
-      mesh: {generation},
-      selection,
-      remap,
-      diagnostics,
-    } = result
-    return {
-      generation,
-      selection: expanded
-        ? {...selection, vertices: expanded.vertices}
-        : selection,
-      remap,
-      diagnostics,
+    return report
+  }
+
+  async function applyTopologyMulti(
+    targets: TopologyTarget[],
+    guard: () => void,
+    signal?: AbortSignal,
+  ) {
+    const check = writeGuard(guard)
+    check()
+    let index = 0
+    try {
+      // Capture every placement up front, even when two meshes use the same
+      // local element IDs. A replaced controller invalidates the whole batch.
+      const snapshots = targets.map((target, i) => {
+        index = i
+        return topologyTarget(target, check, signal)
+      })
+      const edits = []
+      const reports = []
+      for (const [i, snapshot] of snapshots.entries()) {
+        index = i
+        const {solid, report} = await prepareTopology(
+          snapshot,
+          targets[i].ops,
+          signal,
+        )
+        const {controller} = snapshot.current
+        edits.push({controller, revision: controller.revision(), solid})
+        reports.push(report)
+      }
+      for (const [i, snapshot] of snapshots.entries()) {
+        index = i
+        snapshot.assertCurrent()
+      }
+      const checkBatch = () => {
+        signal?.throwIfAborted()
+        check()
+        for (const [i, {key}] of targets.entries()) {
+          index = i
+          if (mounted(key).controller !== snapshots[i].current.controller)
+            throw new AgentApiError('REVISION_CONFLICT', 'Placement replaced')
+        }
+        index = -1
+      }
+      checkBatch()
+      if (!(await changeTogether(edits, true, () => true, checkBatch)))
+        throw new AgentApiError(
+          'REVISION_CONFLICT',
+          'Topology changed while applying edits',
+        )
+      return reports
+    } catch (error) {
+      signal?.throwIfAborted()
+      if (index >= 0 && error instanceof AgentApiError)
+        throw new AgentApiError(error.code, error.message, {
+          details: {
+            ...(error.details as object),
+            targetIndex: index,
+            objectId: formatSceneObjectId('model', targets[index].key),
+          },
+          retryable: error.retryable,
+        })
+      return geometryError(error)
     }
   }
   return {
     inspectTopology,
     applyTopology,
+    applyTopologyMulti,
     capabilities,
     writeGuard,
     get,

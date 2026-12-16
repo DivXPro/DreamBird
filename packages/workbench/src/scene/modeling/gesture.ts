@@ -31,6 +31,7 @@ export function beginGesture(
   camera: Camera,
   mouse?: Vector2,
   sharedCenter?: Vector3,
+  sharedSnap?: ReturnType<typeof gestureTargets>,
 ) {
   const pick = faces.read()
   const settings = readSettings(canvas)
@@ -108,17 +109,20 @@ export function beginGesture(
       : pick.normal && new Vector3().fromArray(pick.normal)
   if (tool === 'E' && !normal?.lengthSq()) return
   const axis: Axis | undefined = tool === 'K' ? 'X' : undefined
-  const {targets, surface} = gestureTargets(
-    tool === 'G' ? settings.snapTarget : 'increment',
-    mesh,
-    matrix,
-    packet,
-    refs.anchors,
-    proj.project,
-    camera,
-    canvas,
-    editable?.selected,
-  )
+  sharedSnap?.addSource(mesh, matrix, packet, refs.anchors, editable?.selected)
+  const {targets, surface, addSource} =
+    sharedSnap ??
+    gestureTargets(
+      tool === 'G' ? settings.snapTarget : 'increment',
+      mesh,
+      matrix,
+      packet,
+      refs.anchors,
+      proj.project,
+      camera,
+      canvas,
+      editable?.selected,
+    )
   return {
     matrix,
     packet,
@@ -133,7 +137,9 @@ export function beginGesture(
     origin,
     basis,
     view,
+    targets,
     surface,
+    addSource,
     tool,
     controller,
     faces,
@@ -148,7 +154,6 @@ export function beginGesture(
     proj,
     rect,
     refs,
-    targets,
     revision: controller.revision(),
     restore: faces.snapshot(),
     stamp: controller.linkStamp(),

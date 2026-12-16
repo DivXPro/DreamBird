@@ -31,8 +31,15 @@ impl EditableMesh {
         &mut self,
         run: impl FnOnce(&mut Self) -> Result<T, MeshError>,
     ) -> Result<T, MeshError> {
+        self.edit_from(|_, candidate| run(candidate))
+    }
+
+    pub(super) fn edit_from<T>(
+        &mut self,
+        run: impl FnOnce(&Self, &mut Self) -> Result<T, MeshError>,
+    ) -> Result<T, MeshError> {
         let mut candidate = self.clone();
-        let result = run(&mut candidate)?;
+        let result = run(self, &mut candidate)?;
         candidate.validate()?;
         // One simple n-gon contributes n-2 triangles, independent of winding.
         if candidate.loops.len() - 2 * candidate.faces.len() > MAX_TRIANGLES {

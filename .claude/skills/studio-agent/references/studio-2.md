@@ -161,3 +161,13 @@ result = outline
 ```
 
 See `examples/pipe/sliding-plate.pipe` for the complete outline. Validate the Scene Pipe script before execution. To edit an existing object in place, use Y-up local coordinates and current element IDs with `modeling.apply`. Map recipe coordinates (x, y, z) to (x, z, −y).
+
+### Multi-object mesh edits
+
+When the same edit session must update several editable meshes atomically, inspect each target with `modeling.inspect({objectId, topology: true})`, then call `modeling.applyMulti` with a single `expectedRevision` and one target per object. Each target supplies its own `expectedInputHash`, `expectedGeneration` and topology `ops`. Read `results` by `objectId` for the new generation, selection, remap and diagnostics. On a stale guard, reinspect every target and resolve IDs again before retrying; do not reuse element IDs across objects. `separate` is excluded from multi-object batches and must be submitted separately.
+
+Scene Pipe can create empty editable meshes with `mesh()` or bind existing models with `object(id)` and submit their independent topology operations with `meshEdit([left, right], [leftOpsJson, rightOpsJson])`; each operation list is a JSON string. See [multi-mesh.pipe](../../../../examples/pipe/multi-mesh.pipe). Validate before execution and inspect the resulting objects. Geometry Pipe coordinates are Z-up, while topology operations use local Y-up coordinates.
+
+For advanced edge edits, use IDs from the current inspection: `bridge` connects boundary edges, `gridFill` fills a boundary, `dissolve` removes edges while preserving the surrounding surface, and `bevel` takes an `amount`. Their operation shapes are `{op:'bridge', edges}`, `{op:'gridFill', edges}`, `{op:'dissolve', edges}` and `{op:'bevel', edges, amount}`. Bridge requires two closed boundary cycles with equal edge counts. Grid fill requires one even-length closed boundary cycle. Bevel requires manifold, trivalent endpoints and an amount less than half the length of each neighboring edge. Reinspect after each operation to discover the resulting IDs and diagnostics; topology constraints reject unsuitable selections.
+
+In Geometry Pipe `mesh()` recipes use named edges with `bridgeLoops(edges=[…])`, `gridFill(edges=[…])`, `dissolveEdges(edges=["diag"])` or `bevelEdges(edges=["front"],amount=0.05)`. Follow the same geometric constraints as the Agent operations. Split labels are invalidated after bevel. See [chamfer.pipe](../../../../examples/pipe/chamfer.pipe).

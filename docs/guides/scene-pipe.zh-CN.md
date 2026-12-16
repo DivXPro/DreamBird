@@ -163,3 +163,22 @@ result = outline
 | `validate()`、`validate(solid=true)` | 分别检查可编辑几何或要求当前结果为闭合实体。 |
 
 向可编辑场景对象连续建点时，单独提交 `modeling.apply` 操作 `{op:"polyline",points:[[0,0,0],[2,0,0],[0,1,0]],closed:true}`。坐标使用物体局部 Y 向上体系，返回的 `selection.vertices` 按输入顺序排列。填面前重新读取版本。
+
+### 多对象网格编辑
+
+[多对象示例](../../examples/pipe/multi-mesh.pipe) 用 `mesh()` 创建两个空网格，再用 `meshEdit([left,right], [leftOpsJson,rightOpsJson])` 一次修改两个对象。第二个数组的每一项都是 JSON 字符串，按顺序描述对应对象的操作。执行前调用 `pipe.validate` 检查脚本。实际几何在执行时校验，任一对象失败会取消整个 `meshEdit`，之前创建对象的步骤仍然保留。跨对象分离请单独执行。
+
+直接使用 `modeling.applyMulti` 时，先用 `modeling.inspect({objectId,topology:true})` 读取各对象。传入同一个 `expectedRevision` 和 2 至 64 个不同的目标，每个目标都要提供 `objectId`、`expectedInputHash`、`expectedGeneration` 和 `ops`。元素 ID 仅在所属对象内有效。操作成功后可以一次撤销全部目标。
+
+### 几何 Pipe 高级边操作
+
+在 `mesh()` 中用具名边调用以下操作，参见[倒角示例](../../examples/pipe/chamfer.pipe)。
+
+| 几何 Pipe | Agent 操作 | 条件 |
+| --- | --- | --- |
+| `bridgeLoops(edges=[…])` | `bridge` | 同一对象内两条互不相交、边数相等的闭环 |
+| `gridFill(edges=[…])` | `gridFill` | 一条偶数边闭环，自动估算四角 |
+| `dissolveEdges(edges=["diag"])` | `dissolve` | 每条边由两个可合并的面共用 |
+| `bevelEdges(edges=["front"],amount=0.05)` | `bevel` | 单段倒角，端点各有三条流形边，距离小于相邻边长的一半 |
+
+倒角后分裂成多个元素的名称失效。使用 Agent 操作时，请使用响应中的选区和映射更新引用。

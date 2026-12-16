@@ -47,6 +47,7 @@ const keys = [
   'cutCount',
   'mergeThreshold',
   'slideFactor',
+  'mesh.bridgeLoops',
 ] as const
 const rows: Record<string, readonly string[] & {length: typeof keys.length}> = {
   en: [
@@ -98,6 +99,7 @@ const rows: Record<string, readonly string[] & {length: typeof keys.length}> = {
     'Number of cuts',
     'Distance (m)',
     'Factor',
+    'Bridge edge loops',
   ],
   'zh-CN': [
     '转换为可编辑网格',
@@ -148,6 +150,7 @@ const rows: Record<string, readonly string[] & {length: typeof keys.length}> = {
     '切割次数',
     '合并距离（米）',
     '滑移系数',
+    '桥接循环边',
   ],
   de: [
     'In bearbeitbares Mesh umwandeln',
@@ -198,6 +201,7 @@ const rows: Record<string, readonly string[] & {length: typeof keys.length}> = {
     'Schnitte',
     'Abstand (m)',
     'Faktor',
+    'Kantenschleifen verbinden',
   ],
   es: [
     'Convertir en malla editable',
@@ -248,6 +252,7 @@ const rows: Record<string, readonly string[] & {length: typeof keys.length}> = {
     'Número de cortes',
     'Distancia (m)',
     'Factor',
+    'Conectar bucles de aristas',
   ],
   fr: [
     'Convertir en maillage modifiable',
@@ -298,6 +303,7 @@ const rows: Record<string, readonly string[] & {length: typeof keys.length}> = {
     'Nombre de coupes',
     'Distance (m)',
     'Facteur',
+    'Relier les boucles d’arêtes',
   ],
   ja: [
     '編集可能なメッシュに変換',
@@ -348,6 +354,7 @@ const rows: Record<string, readonly string[] & {length: typeof keys.length}> = {
     '分割数',
     '距離 (m)',
     '係数',
+    '辺ループのブリッジ',
   ],
   ko: [
     '편집 가능한 메시로 변환',
@@ -398,6 +405,7 @@ const rows: Record<string, readonly string[] & {length: typeof keys.length}> = {
     '분할 수',
     '거리 (m)',
     '계수',
+    '에지 루프 연결',
   ],
   pt: [
     'Converter em malha editável',
@@ -448,6 +456,7 @@ const rows: Record<string, readonly string[] & {length: typeof keys.length}> = {
     'Número de cortes',
     'Distância (m)',
     'Fator',
+    'Conectar loops de arestas',
   ],
   ru: [
     'Преобразовать в редактируемую сетку',
@@ -498,6 +507,7 @@ const rows: Record<string, readonly string[] & {length: typeof keys.length}> = {
     'Число разрезов',
     'Расстояние (м)',
     'Коэффициент',
+    'Соединить петли рёбер',
   ],
 }
 export const meshEditMessages = Object.fromEntries(

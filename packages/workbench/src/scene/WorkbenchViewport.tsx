@@ -763,7 +763,7 @@ function BoxSelectController({
         solidMode === 'face',
       )
       if (
-        (multi || solidMode !== 'face') &&
+        solidMode !== 'face' &&
         solid.pick(
           gl,
           scene,
@@ -783,7 +783,8 @@ function BoxSelectController({
         (event.clientX - bounds.left) / bounds.width,
         (event.clientY - bounds.top) / bounds.height,
       )
-      if (hit?.object === solid.mesh) solid.hit(hit, true, event.shiftKey)
+      if (hit && (multi || hit.object === solid.mesh))
+        solid.hit(hit, true, event.shiftKey)
       else if (!event.shiftKey) solid.select('none')
     }
     const bind = () =>

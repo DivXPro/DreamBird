@@ -580,6 +580,19 @@ const FACADE_COMMANDS: ReadonlyArray<{
     },
   },
   {
+    path: 'modeling.applyMulti',
+    command: 'modeling.applyMulti',
+    args: {
+      expectedRevision: 2,
+      targets: ['model:1', 'model:2'].map((objectId) => ({
+        objectId,
+        expectedInputHash: 'hash',
+        expectedGeneration: 0,
+        ops: [{op: 'bevel', edges: [4], amount: 0.1}],
+      })),
+    },
+  },
+  {
     path: 'modeling.bakeAsset',
     command: 'modeling.bakeAsset',
     args: {objectId: 'model:M', name: 'Wall', frame: 0},

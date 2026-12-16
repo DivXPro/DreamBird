@@ -302,3 +302,64 @@ test('editable clicks cycle coincident points, linked selection and hiding stay 
   expect(faces.selectedElementIds()).toEqual([1, 2, 3, 4])
   faces.stop()
 })
+
+test('M25 modes convert only complete editable boundaries and retain coincident IDs', () => {
+  const editable: EditableRecord = {
+    version: 1,
+    generation: 0,
+    nextId: 12,
+    vertices: [
+      [0, 0, 0],
+      [1, 0, 0],
+      [1, 1, 0],
+      [0, 1, 0],
+      [0, 0, 0],
+    ].map((position, i) => ({id: i + 1, position})),
+    edges: [
+      [1, 2],
+      [2, 3],
+      [3, 4],
+      [4, 1],
+      [5, 2],
+    ].map((vertices, i) => ({id: i + 6, vertices})),
+    faces: [{id: 11, vertices: [1, 2, 3, 4]}],
+  }
+  const {faces} = fixture(
+    solve(initialSize, {kind: 'mesh', data: [[], [], []], editable}),
+  )
+  faces.toggle('face')
+  faces.select('all')
+  faces.toggle('edge')
+  expect(faces.selectedElementIds()).toEqual([6, 7, 8, 9])
+  faces.toggle('vertex')
+  expect(faces.selectedElementIds()).toEqual([1, 2, 3, 4])
+  faces.toggle('face')
+  expect(faces.selectedElementIds()).toEqual([11])
+  faces.toggle('edge')
+  faces.selectElementIds('edge', [6, 8])
+  faces.toggle('face')
+  expect(faces.selectedElementIds()).toEqual([])
+  faces.stop()
+})
+
+test('M25 point picks compare squared distances to CSS pixel centers', () => {
+  const {faces, scene, camera} = fixture()
+  faces.toggle('vertex')
+  read.mockImplementationOnce((_target, _x, _y, _width, _height, pixels) => {
+    pixels[0] = 1
+    pixels[4 * (1 + 4)] = 2
+  })
+  const hit = faces.probe(
+    gl,
+    scene,
+    camera,
+    {...center, left: 48, top: 48, width: 4, height: 4},
+    8,
+  )
+  expect(hit?.distanceSq).toBe(0.5)
+  expect(faces.read()?.pinned).toBe(false)
+  faces.toggle('edge')
+  expect(hit?.select('replace')).toBe(false)
+  expect(faces.read()?.pinned).toBe(false)
+  faces.stop()
+})

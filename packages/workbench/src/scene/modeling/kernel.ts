@@ -21,7 +21,7 @@ import {
   type Offset,
 } from './document'
 // Worker messages and WASM opcodes are versioned together.
-export const modelingProtocol = 22
+export const modelingProtocol = 23
 export const patchStart = 65536
 export const bevelStart = 8192
 export const profileSideStart = 512

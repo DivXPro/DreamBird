@@ -98,6 +98,7 @@ function authoredEdit(previous: Solid, next: Solid): LastEdit | undefined {
 type EditBatch = {count: number}
 
 export type PreparedEdit = {
+  cancel: () => void
   current: () => boolean
   write: (api: Pick<ITransactionAPI, 'set'>) => void
   rollback: () => void
@@ -110,6 +111,7 @@ export async function changeTogether(
   edits: {controller: SolidController; revision: string; solid: Solid}[],
   exact: boolean,
   current: () => boolean,
+  agentGuard?: () => void,
 ) {
   const studio = getWorkbenchSync()
   if (!studio || !edits.length || !current()) return false
@@ -118,15 +120,21 @@ export async function changeTogether(
   const prepared: PreparedEdit[] = []
   let ok = false
   try {
-    const results = await Promise.all(
+    const results = await Promise.allSettled(
       edits.map(({controller, solid, revision}) =>
-        controller.change(solid, exact, revision, undefined, true, (stage) =>
+        controller.change(solid, exact, revision, agentGuard, true, (stage) =>
           prepared.push(stage),
         ),
       ),
     )
+    // A rejected agent evaluation must not leave slower participants staged.
+    for (const result of results)
+      if (result.status === 'rejected') throw result.reason
+    agentGuard?.()
     if (
-      !results.every(Boolean) ||
+      !results.every(
+        (result) => result.status === 'fulfilled' && result.value,
+      ) ||
       !current() ||
       !prepared.every((p) => p.current())
     )
@@ -145,7 +153,8 @@ export async function changeTogether(
     prepared.forEach((p) => p.finish(batch))
     return true
   } finally {
-    if (!ok && current())
+    if (!ok && agentGuard) prepared.forEach((p) => p.cancel())
+    else if (!ok && current())
       for (const {controller, revision} of edits)
         if (controller.revision() === revision) controller.cancel()
   }
@@ -529,6 +538,9 @@ export function bindSolid(
       }
       if (stage) {
         stage({
+          cancel: () => {
+            if (ticket === generation) cancel()
+          },
           current: () => current() && linksCurrent(),
           write,
           rollback,

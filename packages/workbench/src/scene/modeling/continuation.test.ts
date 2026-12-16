@@ -95,8 +95,7 @@ test.each([
   },
 )
 
-test('a first drawing transaction restores object mode and then the editable selection on redo', () => {
-  let revision = 'empty'
+function historyController(revision: string) {
   let status = 'ready'
   let notify = () => {}
   const controller = {
@@ -111,6 +110,16 @@ test('a first drawing transaction restores object mode and then the editable sel
       return () => {}
     },
   }
+  function set(next: string, loading = false) {
+    revision = next
+    status = loading ? 'loading' : 'ready'
+    notify()
+  }
+  return {controller, set}
+}
+
+test('a first drawing transaction restores object mode and then the editable selection on redo', () => {
+  const {controller, set} = historyController('empty')
   const faces = {capture: () => null, resume: jest.fn(), stop: jest.fn()}
   const members = [{controller, faces}] as unknown as Parameters<
     typeof continuation
@@ -121,21 +130,50 @@ test('a first drawing transaction restores object mode and then the editable sel
     (_a, _b, pick) => ({...pick, ids: [1, 2, 3]}),
     'vertex',
   )
-  revision = 'drawn'
-  notify()
+  set('drawn')
   resume()
   expect(faces.resume).toHaveBeenLastCalledWith('vertex', [1, 2, 3], false)
   const travel = (next: string) => {
-    status = 'loading'
-    revision = next
-    notify()
-    status = 'ready'
-    notify()
+    set(next, true)
+    set(next)
   }
   travel('empty')
   expect(faces.stop).toHaveBeenCalledTimes(1)
   travel('drawn')
   expect(faces.resume).toHaveBeenCalledTimes(2)
   expect(faces.resume).toHaveBeenLastCalledWith('vertex', [1, 2, 3], false)
+  stop()
+})
+
+test('undo and redo synchronize an unpinned peer when a grouped edit changes mode', () => {
+  function member(ids: number[]) {
+    const {faces} = edit('edge', ids)
+    return {faces, ...historyController('edges')}
+  }
+  const peer = member([]),
+    a = member([1]),
+    b = member([2])
+  const members = [peer, a, b] as unknown as Parameters<typeof continuation>[0]
+  const stop = followSelectionHistory(members)
+  const resume = continuation(members, (_before, _after, pick) => ({
+    ...pick,
+    mode: 'face',
+    ids: [1],
+  }))
+  const before = members.map((m) => m.faces.capture())
+  a.set('filled')
+  b.set('filled')
+  resume()
+  const after = members.map((m) => m.faces.capture())
+  expect(after[0]).toEqual({mode: 'face', ids: [], xray: true})
+  function travel(revision: string) {
+    a.set(revision, true)
+    b.set(revision, true)
+    b.set(revision)
+    a.set(revision)
+    return members.map((m) => m.faces.capture())
+  }
+  expect(travel('edges')).toEqual(before)
+  expect(travel('filled')).toEqual(after)
   stop()
 })

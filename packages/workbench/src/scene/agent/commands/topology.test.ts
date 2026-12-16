@@ -127,3 +127,21 @@ test('accepts a standalone point chain', () => {
     ]),
   ).toHaveLength(1)
 })
+
+test('advanced edge operations require persistent IDs and positive bevel width', () => {
+  const ops = [
+    {op: 'bridge', edges: [1, 2, 3, 4, 5, 6]},
+    {op: 'gridFill', edges: [9, 10, 11, 12]},
+    {op: 'dissolve', edges: [13]},
+    {op: 'bevel', edges: [14], amount: 0.01},
+  ]
+  expect(topologyBatch(ops)).toEqual(ops)
+  for (const op of [
+    {op: 'bridge', edges: [1, 2]},
+    {op: 'gridFill', edges: [1, 2, 3]},
+    {op: 'dissolve', edges: [0]},
+    {op: 'bevel', edges: [1], amount: 0},
+    {op: 'bevel', edges: [1], amount: 0.1, segments: 2},
+  ])
+    expect(() => topologyBatch([op])).toThrow()
+})

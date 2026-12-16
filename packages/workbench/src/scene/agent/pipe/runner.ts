@@ -7,7 +7,8 @@ import {
   validateStillExportArgs,
   validateVideoExportArgs,
 } from '../../videoExport/previsTypes'
-import type {ModelingBase} from '../../modeling/edits'
+import {maxBatch, type ModelingBase} from '../../modeling/edits'
+import {multiTopologyBatch} from '../commands/topology'
 import type {WorkbenchApi} from '../api'
 import {initialSolid} from '../commands/modeling'
 import type {PipePlan, PipeResult} from '../commands/pipe'
@@ -44,6 +45,7 @@ export async function runScenePipe<E extends boolean>(
   expectedRevision = runtime.revision,
 ): Promise<E extends true ? PipeResult : PipePlan> {
   const bindings = new Map<string, SceneObjectKind>()
+  const meshes = new Map<string, string>()
   const keys = new Map<string, number[]>()
   const animated = new Set<string>()
   const strips = new Map<string, Strip>()
@@ -186,19 +188,24 @@ export async function runScenePipe<E extends boolean>(
             objectId: id as SceneObjectId,
           })
           bindings.set(binding, kind)
+          if (kind === 'model') meshes.set(binding, object.id)
           return async () => {
             result.objects[binding] = object.id
           }
         }
+        case 'mesh':
         case 'solid': {
-          check(1)
-          const code = string(args[0])
-          const base: ModelingBase = {
-            kind: 'box',
-            id: 'box',
-            size: [1, 1, 1],
-            anchor: 'bottomCenter',
-          }
+          const empty = text === 'mesh'
+          check(empty ? 0 : 1)
+          const code = empty ? undefined : string(args[0])
+          const base: ModelingBase = empty
+            ? {kind: 'mesh'}
+            : {
+                kind: 'box',
+                id: 'box',
+                size: [1, 1, 1],
+                anchor: 'bottomCenter',
+              }
           initialSolid(base, code)
           const capabilities = await call('modeling', 'capabilities')
           if (capabilities.readOnlyReason)
@@ -207,10 +214,11 @@ export async function runScenePipe<E extends boolean>(
               capabilities.readOnlyReason,
             )
           bindings.set(binding, 'model')
+          meshes.set(binding, binding)
           return async () => {
             const part = await call('modeling', 'create', {
               base,
-              recipe: code,
+              ...(code === undefined ? {} : {recipe: code}),
               expectedRevision: result.revision,
             })
             result.objects[binding] = part.objectId
@@ -249,6 +257,60 @@ export async function runScenePipe<E extends boolean>(
     }
     if (!target) {
       switch (text) {
+        case 'meshEdit': {
+          check(2)
+          const [refs, batches] = args
+          if (
+            !Array.isArray(refs) ||
+            !Array.isArray(batches) ||
+            refs.length < 2 ||
+            refs.length > maxBatch ||
+            refs.length !== batches.length
+          )
+            invalid(op, '每个网格对象需对应一组拓扑操作')
+          const seen = new Set<string>()
+          const entries = refs.map((ref, i) => {
+            if (typeof ref !== 'object' || !('ref' in ref))
+              invalid(op, '需要对象变量')
+            const id = meshes.get(ref.ref)
+            if (!id || seen.has(id))
+              invalid(op, '需要不同的网格对象 ' + ref.ref)
+            seen.add(id)
+            const json = string(batches[i])
+            try {
+              return {name: ref.ref, ops: multiTopologyBatch(JSON.parse(json))}
+            } catch (error) {
+              invalid(op, ref.ref + ' 拓扑操作无效 ' + String(error))
+            }
+          })
+          const capabilities = await call('modeling', 'capabilities')
+          if (capabilities.readOnlyReason)
+            throw new AgentApiError(
+              'CAPABILITY_UNAVAILABLE',
+              capabilities.readOnlyReason,
+            )
+          return async () => {
+            const expectedRevision = result.revision
+            const targets = []
+            for (const {name, ops} of entries) {
+              const objectId = result.objects[name]
+              const view = await call('modeling', 'inspect', {
+                objectId,
+                topology: true,
+                limit: 1,
+              })
+              runtime.assertRevision(expectedRevision)
+              if (!view.topology) invalid(op, '无法读取网格 ' + name)
+              targets.push({
+                objectId,
+                expectedInputHash: view.inputHash,
+                expectedGeneration: view.topology.mesh.generation,
+                ops,
+              })
+            }
+            return call('modeling', 'applyMulti', {expectedRevision, targets})
+          }
+        }
         case 'require_context': {
           check(0, ['mode', 'selectionCount', 'operator', 'region'])
           if (op !== calls[0] || !options.size)

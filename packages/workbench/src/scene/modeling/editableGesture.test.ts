@@ -1,9 +1,10 @@
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {Mesh, PerspectiveCamera, Vector2, Vector3} from 'three'
+import {Mesh, PerspectiveCamera, Scene, Vector2, Vector3} from 'three'
 import {patchSettings} from '../viewportSettings'
 import type {SolidController} from './commands'
 import {initialSize} from './document'
+import {bindMesh} from './mesh'
 import {
   emptyTopology,
   topologyShape,
@@ -88,7 +89,7 @@ function fixture(mode: Mode, ids: number[]) {
   const faces = {
     mesh,
     read: () => ({
-      pinned: true,
+      pinned: ids.length > 0,
       mode,
       count: ids.length,
       anchors: parts.flat(),
@@ -217,34 +218,165 @@ test.each(['vertex', 'edge', 'face'] as const)(
     expect(selected[0]).toBeGreaterThan(1)
   },
 )
-test('multi-object move conjugates every local basis before ID transforms', async () => {
-  patchSettings(canvas, {orientation: 'global'})
-  const a = fixture('vertex', [7]),
-    b = fixture('vertex', [5])
-  b.faces.mesh.scale.set(2, 1, 1)
-  const members = [a, b]
-  const g = beginGroupGesture(
-    'G',
+
+function groupTransform(
+  tool: 'G' | 'R' | 'S',
+  members: ReturnType<typeof fixture>[],
+) {
+  return beginGroupGesture(
+    tool,
     members,
     groupSelection(members),
     canvas,
     camera,
   )!
-  const solved = solveGesture(g, input)
-  const edits = groupEdits(g, solved.solid, solved.step, solved.motion)
-  const shapes = await Promise.all(
-    edits.map((e, i) =>
-      resolveEditableGesture(
-        g.members![i],
+}
+
+test.each(['G', 'R', 'S'] as const)(
+  'multi-object %s preserves one world transform across nonuniform mirrored frames',
+  async (tool) => {
+    patchSettings(canvas, {orientation: 'global'})
+    const a = fixture('vertex', [7]),
+      b = fixture('vertex', [5])
+    a.faces.mesh.position.x = -1
+    a.faces.mesh.scale.set(2, 3, 1)
+    b.faces.mesh.position.x = 3
+    b.faces.mesh.rotation.z = Math.PI / 2
+    b.faces.mesh.scale.set(-2, 0.5, 1)
+    const members = [a, b]
+    const g = groupTransform(tool, members)
+    const solved = solveGesture(g, {
+      ...input,
+      axis: tool === 'R' ? 'Z' : 'X',
+      digits: tool === 'R' ? '90' : '2',
+    })
+    const edits = groupEdits(g, solved.solid, solved.step, solved.motion)
+    for (const [i, e] of edits.entries()) {
+      const m = g.members![i]
+      const {shape} = await resolveEditableGesture(
+        m,
         e.motion!,
         {signal: new AbortController().signal},
         run,
-      ),
-    ),
-  )
-  expect(shapes[0].shape.editable!.vertices[6].position).toEqual([1, 0, 0])
-  expect(shapes[1].shape.editable!.vertices[4].position).toEqual([0.5, 0, 0])
+      )
+      const v = shape.editable!.vertices[i ? 4 : 6]
+      const actual = new Vector3().fromArray(v.position).applyMatrix4(m.matrix)
+      const sign = i ? 1 : -1
+      const expected =
+        tool === 'R'
+          ? new Vector3(1, sign * 2, 0)
+          : new Vector3(tool === 'G' ? 3 + sign * 2 : 1 + sign * 4, 0, 0)
+      expect(actual.distanceTo(expected)).toBeLessThan(1e-6)
+      expect(shape.editable!.vertices[0]).toEqual(members[i].record.vertices[0])
+    }
+  },
+)
+
+test('active pivot follows the last persistent element on the focused member', () => {
+  patchSettings(canvas, {pivot: 'active'})
+  const a = fixture('edge', [12]),
+    b = fixture('edge', [12, 8])
+  b.faces.mesh.position.x = 1
+  b.faces.mesh.scale.x = 2
+  const pick = b.faces.read()!
+  jest.spyOn(b.faces, 'read').mockReturnValue({...pick, parts: undefined})
+  const members = [a, b]
+  const group = {...groupSelection(members), active: () => b.faces}
+  const g = beginGroupGesture('S', members, group, canvas, camera)!
+  expect(g.controller).toBe(b.controller)
+  for (const m of g.members!)
+    expect(m.center.clone().applyMatrix4(m.matrix).toArray()).toEqual([3, 0, 0])
 })
+
+test.each([
+  ['vertex', 1.5, 1],
+  ['edge', 2, 0],
+  ['face', 1, 0.5],
+] as const)(
+  'a stationary %s on a second participant survives preview changes',
+  (snapTarget, x, y) => {
+    patchSettings(canvas, {orientation: 'global', snapTarget})
+    const a = fixture('vertex', [7]),
+      b = fixture('vertex', [7])
+    a.faces.mesh.position.x = -3
+    a.faces.mesh.scale.set(0.5, 1, 1)
+    b.faces.mesh.position.x = 0.5
+    b.faces.mesh.scale.x = 0.5
+    const members = [a, b]
+    const g = groupTransform('G', members)
+    const point = new Vector3(x, y, 0).applyMatrix4(g.matrix.clone().invert())
+    const cursor = g.proj.project(point)
+    const drag = {...input, axis: undefined, cursor, digits: '', snap: true}
+    const solved = solveGesture(g, drag)
+    expect(solved.target?.distanceTo(cursor)).toBeLessThan(1e-6)
+    const edits = groupEdits(g, solved.solid, solved.step, solved.motion)
+    for (const [i, e] of edits.entries()) {
+      if (e.motion?.kind !== 'move') throw new Error('Expected move')
+      const delta = new Vector3()
+        .fromArray(e.motion.delta)
+        .applyMatrix3(g.members![i].basis)
+      expect(delta.distanceTo(new Vector3(x + 1.25, y, 0))).toBeLessThan(1e-6)
+    }
+    b.faces.mesh.position.set(3, 1, 0)
+    b.faces.mesh.updateMatrixWorld(true)
+    expect(solveGesture(g, drag)).toEqual(solved)
+  },
+)
+
+test('moving vertices on other participants are excluded from live scene snapping', () => {
+  patchSettings(canvas, {snapTarget: 'vertex'})
+  const a = fixture('vertex', [7]),
+    b = fixture('vertex', [2])
+  const scene = new Scene()
+  bindMesh(b.faces.mesh, b.controller.packet()!)
+  a.faces.mesh.position.x = -3
+  scene.add(a.faces.mesh, b.faces.mesh)
+  scene.updateMatrixWorld(true)
+  const members = [a, b]
+  const g = groupTransform('G', members)
+  const cursor = g.proj.project(new Vector3(4.99, 0.01, 0))
+  expect(
+    solveGesture(g, {...input, axis: undefined, cursor, digits: '', snap: true})
+      .target,
+  ).toBeUndefined()
+})
+
+test('one moving corner excludes the whole polygon including its other triangles', () => {
+  patchSettings(canvas, {snapTarget: 'face'})
+  const a = fixture('vertex', [7]),
+    b = fixture('vertex', [2])
+  a.faces.mesh.position.x = -3
+  const g = groupTransform('G', [a, b])
+  for (const x of [0.1, 1.9])
+    for (const y of [0.1, 0.9])
+      expect(
+        g.surface(g.proj.project(new Vector3(x + 3, y, 0))),
+      ).toBeUndefined()
+})
+
+test('an unpinned wire endpoint contributes a snap target without joining the write set', () => {
+  patchSettings(canvas, {snapTarget: 'vertex'})
+  const a = fixture('vertex', [7]),
+    b = fixture('vertex', [])
+  b.faces.mesh.position.set(-2, 2, 0)
+  const members = [a, b]
+  const g = groupTransform('G', members)
+  const cursor = g.proj.project(new Vector3(2, 2, 0))
+  const solved = solveGesture(g, {
+    ...input,
+    axis: undefined,
+    cursor,
+    digits: '',
+    snap: true,
+  })
+  expect(solved.target).toEqual(cursor)
+  expect(
+    groupEdits(g, solved.solid, solved.step, solved.motion).map(
+      (e) => e.controller,
+    ),
+  ).toEqual([a.controller])
+})
+
 test('a stale selection and late preview cannot write a coordinate effect', async () => {
   const source = fixture('edge', [32])
   expect(source.gesture('G')).toBeUndefined()

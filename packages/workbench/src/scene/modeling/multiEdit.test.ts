@@ -19,17 +19,30 @@ import {
   encode,
   initialSize,
   validEffect,
+  type Shape,
 } from './document'
 import {solveGesture} from './gesture'
 import {knifeScene, knifeSurface} from './knifePath'
 import type * as KnifeSession from './knifeSession'
-import {bindKernel, InvalidGeometry, type Packet} from './kernel'
+import {bindKernel, bindTopology, InvalidGeometry, type Packet} from './kernel'
+import {
+  emptyTopology,
+  topologyFromPacket,
+  topologyShape,
+  type EditableRequest,
+  type EditableRecord,
+} from './editable'
+import {editableMeshActions} from './editableMeshTools'
+import {continuation} from './continuation'
 import {bindMesh} from './mesh'
 import {beginGroupGesture, groupEdits, groupSelection} from './multiEdit'
 import type * as MeshSession from './meshSession'
 import {ModelingRuntime} from './runtime'
 
 const picks = jest.fn()
+function buffer(ids: number[], distanceSq = 0) {
+  picks.mockReturnValueOnce({ids, distanceSq})
+}
 jest.mock('../boxSelectPicking', () => ({pickFeatureIds: picks}))
 jest.mock('../../runtime', () => ({
   getProjectUserEditing: () => ({
@@ -58,11 +71,19 @@ const triangle: Packet = {
   edgeEndpoints: new Uint32Array([0, 1, 1, 2, 2, 0]),
 }
 
-function setup(packet = triangle) {
-  const runtime = new ModelingRuntime({enabled: true})
+function setup(
+  packet = triangle,
+  shape: Shape = box,
+  workerFactory?: () => Worker,
+) {
+  const runtime = new ModelingRuntime({
+    enabled: true,
+    wasmUrl: 'test',
+    workerFactory,
+  })
   const evaluate = jest.spyOn(runtime, 'evaluate').mockResolvedValue(packet)
   const members = [-2, 2].map((x) => {
-    const value = {modelingDocument: encode(box), modelingParams: initialSize}
+    const value = {modelingDocument: encode(shape), modelingParams: initialSize}
     const obj = {
       address: {projectId: 'test'},
       value,
@@ -78,9 +99,11 @@ function setup(packet = triangle) {
       mesh.scale.set(2, 3, 1)
     }
     const faces = faceSelection(mesh, () => {})
-    const apply = jest.fn()
+    const apply = jest.fn((next: Packet) => {
+      if (shape.editable) bindMesh(mesh, next)
+    })
     const controller = bindSolid(obj, runtime, apply, () => {}, true, {
-      shape: box,
+      shape,
       size: initialSize,
       mesh: packet,
     })
@@ -121,14 +144,17 @@ test('box picks visit all meshes, replace clicks clear peers, and selection comm
     group: {faces},
   } = setup()
   faces.toggle('vertex')
-  picks.mockReturnValueOnce([1]).mockReturnValueOnce([2])
+  buffer([1])
+  buffer([2])
   faces.pick(gl, scene, camera, rect, 'replace')
   expect(faces.read()?.count).toBe(2)
   expect(faces.read()).toBe(faces.read())
-  picks.mockReturnValueOnce([]).mockReturnValueOnce([1])
+  buffer([])
+  buffer([1])
   faces.pick(gl, scene, camera, rect, 'replace', 8)
   expect(members.map((m) => m.faces.read()?.count)).toEqual([0, 1])
-  picks.mockReturnValueOnce([2])
+  buffer([2])
+  buffer([])
   faces.pick(gl, scene, camera, rect, 'toggle', 8)
   expect(faces.read()?.count).toBe(2)
   faces.toggle('edge')
@@ -139,12 +165,92 @@ test('box picks visit all meshes, replace clicks clear peers, and selection comm
   expect(members.every((m) => !m.faces.read())).toBe(true)
 })
 
+test('M25 clicks and linked picks use the closest visible pixel, misses keep the edit group', () => {
+  const {members, group} = setup()
+  const {faces} = group
+  const counts = () => members.map((m) => m.faces.read()?.count)
+  faces.toggle('vertex')
+  buffer([1], 16)
+  buffer([1], 1)
+  faces.pick(gl, scene, camera, rect, 'replace', 8)
+  expect(counts()).toEqual([0, 1])
+  expect(group.active()).toBe(members[1].faces)
+  buffer([1], 1)
+  buffer([2], 9)
+  faces.pick(gl, scene, camera, rect, 'toggle', 8)
+  expect(counts()).toEqual([1, 1])
+  buffer([2], 25)
+  buffer([1], 1)
+  faces.pick(gl, scene, camera, rect, 'toggle', 8)
+  expect(counts()).toEqual([1, 0])
+  buffer([1], 9)
+  buffer([1], 4)
+  faces.pickLinked(gl, scene, camera, rect, 8)
+  expect(counts()).toEqual([1, 3])
+  buffer([])
+  buffer([])
+  expect(faces.pick(gl, scene, camera, rect, 'toggle', 8)).toBe(true)
+  expect(counts()).toEqual([1, 3])
+  buffer([])
+  buffer([])
+  expect(faces.pick(gl, scene, camera, rect, 'replace', 8)).toBe(true)
+  expect(counts()).toEqual([0, 0])
+  expect(faces.read()?.mode).toBe('vertex')
+  faces.stop()
+})
+
+test('M25 surface picks retain exact local hits and ignore Shift on outsiders', () => {
+  const {members, group} = setup()
+  group.faces.toggle('face')
+  const hit = (object: Mesh, additive = false) => {
+    const point = object.localToWorld(new Vector3(0.25, 0.5, 0))
+    group.faces.hit({object, point, distance: 1, faceIndex: 0}, true, additive)
+  }
+  hit(members[0].faces.mesh)
+  hit(members[1].faces.mesh, true)
+  expect(group.faces.read()?.count).toBe(2)
+  expect(group.active()).toBe(members[1].faces)
+  expect(group.active().read()?.point?.[0]).toBeCloseTo(0.25)
+  hit(new Mesh(), true)
+  expect(group.faces.read()?.count).toBe(2)
+  hit(new Mesh())
+  expect(group.faces.read()).toMatchObject({mode: 'face', count: 0})
+  group.faces.stop()
+})
+
+test('M25 additive and subtractive boxes and visibility stay local across mode changes', () => {
+  const {
+    members,
+    group: {faces},
+  } = setup()
+  const counts = () => members.map((m) => m.faces.read()?.count)
+  faces.toggle('face')
+  buffer([1])
+  buffer([1])
+  faces.pick(gl, scene, camera, rect, 'add')
+  expect(counts()).toEqual([1, 1])
+  buffer([])
+  buffer([1])
+  faces.pick(gl, scene, camera, rect, 'subtract')
+  expect(counts()).toEqual([1, 0])
+  faces.visibility('hide')
+  faces.toggle('vertex')
+  faces.toggle('face')
+  faces.select('all')
+  expect(counts()).toEqual([0, 1])
+  faces.visibility('unhide')
+  faces.select('all')
+  expect(counts()).toEqual([1, 1])
+  faces.stop()
+})
+
 test.each(['G', 'R', 'S'] as const)(
   '%s applies one world transform to differently oriented and scaled meshes',
   (tool) => {
     const {members, group} = setup()
     group.faces.toggle('vertex')
-    picks.mockReturnValueOnce([1]).mockReturnValueOnce([1])
+    buffer([1])
+    buffer([1])
     group.faces.pick(gl, scene, camera, rect, 'replace')
     const canvas = {
       getBoundingClientRect: () => ({...rect, width: 800, height: 600}),
@@ -248,11 +354,10 @@ test('revalidates earlier worker results at the transaction boundary', async () 
 })
 
 test('serialized whole-mesh scaling replays about one world pivot in the native kernel', () => {
-  const solve = bindKernel(
-    new WebAssembly.Instance(
-      new WebAssembly.Module(readFileSync(join(__dirname, 'kernel.wasm'))),
-    ),
+  const instance = new WebAssembly.Instance(
+    new WebAssembly.Module(readFileSync(join(__dirname, 'kernel.wasm'))),
   )
+  const solve = bindKernel(instance)
   const {members, group} = setup(solve(initialSize))
   group.faces.toggle('vertex')
   group.faces.select('all')
@@ -322,11 +427,11 @@ test('a failed transaction restores the previous revisions and packets', async (
 })
 
 describe('local topology in a shared preview session', () => {
-  const solve = bindKernel(
-    new WebAssembly.Instance(
-      new WebAssembly.Module(readFileSync(join(__dirname, 'kernel.wasm'))),
-    ),
+  const instance = new WebAssembly.Instance(
+    new WebAssembly.Module(readFileSync(join(__dirname, 'kernel.wasm'))),
   )
+  const solve = bindKernel(instance)
+  const topology = bindTopology(instance)
   const cube = solve(initialSize)
   const frame = (fn: FrameRequestCallback) => {
     queueMicrotask(() => fn(0))
@@ -358,10 +463,214 @@ describe('local topology in a shared preview session', () => {
       solve(size, shape),
     )
     group.faces.toggle(mode)
-    picks.mockReturnValueOnce(left).mockReturnValueOnce(right)
+    buffer(left)
+    buffer(right)
     group.faces.pick(gl, scene, camera, rect, 'replace')
     return result
   }
+  function editablePair(
+    record: EditableRecord,
+    left: number[],
+    right: number[],
+  ) {
+    const shape = topologyShape(record)
+    // Exercise the worker protocol and the real Rust kernel in-process.
+    const fixture = setup(solve(initialSize, shape), shape, () => {
+      const worker = {
+        terminate() {},
+        postMessage(message: {
+          id: number
+          protocol: number
+          topology: EditableRequest
+        }) {
+          let result
+          try {
+            result = topology(message.topology)
+          } catch {
+            /* invalid selection */
+          }
+          worker.onmessage?.({data: {...message, result}} as MessageEvent)
+        },
+      } as unknown as Worker
+      return worker
+    })
+    fixture.evaluate.mockImplementation(async (_, size, _draft, shape) =>
+      solve(size, shape),
+    )
+    fixture.group.faces.toggle('edge')
+    fixture.members.forEach((m, i) =>
+      m.faces.selectElementIds('edge', i ? right : left),
+    )
+    return fixture
+  }
+  function loops() {
+    const record = emptyTopology()
+    for (const z of [0, 2]) {
+      const start = record.nextId
+      for (const [x, y] of [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+      ]) {
+        record.vertices.push({id: record.nextId++, position: [x, y, z]})
+      }
+      for (let i = 0; i < 4; i++)
+        record.edges.push({
+          id: record.nextId++,
+          vertices: [start + i, start + ((i + 1) % 4)],
+        })
+    }
+    return record
+  }
+  test.each([
+    'fill',
+    'gridFill',
+    'bridge',
+    'bevel',
+    'dissolveEdges',
+    'edgeSlide',
+  ] as const)(
+    'editable %s commits per-object IDs together and resumes the result selection',
+    async (op) => {
+      let record = loops()
+      let left = [5, 6, 7, 8],
+        right = [13, 14, 15, 16]
+      if (op === 'bridge') left = right = [...left, ...right]
+      if (op === 'bevel') {
+        record = topologyFromPacket(cube)
+        left = [record.edges[0].id]
+        right = [record.edges[1].id]
+      }
+      if (op === 'dissolveEdges') {
+        for (const k of [0, 8]) {
+          record.edges.push({id: record.nextId++, vertices: [k + 1, k + 3]})
+          record.faces.push(
+            {id: record.nextId++, vertices: [k + 1, k + 2, k + 3]},
+            {id: record.nextId++, vertices: [k + 1, k + 3, k + 4]},
+          )
+        }
+        left = [17]
+        right = [20]
+      }
+      if (op === 'edgeSlide') {
+        record.faces.push(
+          {id: record.nextId++, vertices: [1, 2, 3, 4]},
+          {id: record.nextId++, vertices: [9, 10, 11, 12]},
+        )
+        left = [5]
+        right = [13]
+      }
+      const {members, group} = editablePair(record, left, right)
+      const actions = editableMeshActions(
+        (k) => k,
+        members.map((m) => m.faces.read()!),
+        true,
+        jest.fn(),
+      )
+      expect(actions.map((a) => a.id)).toContain('mesh.' + op)
+      const report = jest.fn()
+      const session = meshEditSession(members, op, undefined, jest.fn(), report)
+      const resume = continuation(members, session.resultSelection)
+      group.faces.stop()
+      session.preview({amount: 0.1})
+      session.commit()
+      await settle()
+      expect(report).toHaveBeenLastCalledWith('saving')
+      expect(mockStudio.transaction).toHaveBeenCalledTimes(1)
+      expect(session.committed()).toBe(true)
+      resume()
+      expect(group.faces.read()?.mode).toBe(
+        op === 'edgeSlide' ? 'edge' : 'face',
+      )
+      for (const {controller, faces} of members) {
+        const after = decode(controller.object.value.modelingDocument)!
+          .editable!
+        expect(after.generation).toBe(record.generation + 1)
+        expect(faces.selectedElementIds().length).toBeGreaterThan(0)
+      }
+      if (op === 'gridFill' || op === 'fill') {
+        expect(
+          members.map((m) =>
+            m.controller
+              .read()
+              .shape.editable!.faces[0].vertices.slice()
+              .sort((a, b) => a - b),
+          ),
+        ).toEqual([
+          [1, 2, 3, 4],
+          [9, 10, 11, 12],
+        ])
+      }
+    },
+  )
+  test('a broken loop on one mesh prevents both previews and the transaction', async () => {
+    const {members, group, evaluate} = editablePair(
+      loops(),
+      [5, 6, 7, 8],
+      [5, 6, 13, 14],
+    )
+    const report = jest.fn()
+    const session = meshEditSession(
+      members,
+      'gridFill',
+      undefined,
+      jest.fn(),
+      report,
+    )
+    group.faces.stop()
+    session.preview({})
+    session.commit()
+    await settle()
+    expect(report).toHaveBeenLastCalledWith('invalid')
+    expect(evaluate).not.toHaveBeenCalled()
+    expect(mockStudio.transaction).not.toHaveBeenCalled()
+    expect(members.every((m) => m.controller.isExact())).toBe(true)
+  })
+  test('mixed selected bases refuse advanced edits before any worker receives a request', () => {
+    const editable = editablePair(loops(), [5, 6, 7, 8], [])
+    const legacy = pick('edge', [], [1, 2, 3, 4])
+    const members = [editable.members[0], legacy.members[1]]
+    const close = jest.fn()
+    const session = meshEditSession(
+      members,
+      'gridFill',
+      undefined,
+      close,
+      jest.fn(),
+    )
+    session.preview({})
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(legacy.evaluate).not.toHaveBeenCalled()
+    expect(editable.evaluate).not.toHaveBeenCalled()
+    expect(mockStudio.transaction).not.toHaveBeenCalled()
+  })
+  test('editable bevel rejects an oversized sample and rolls back both previous previews', async () => {
+    const record = topologyFromPacket(cube)
+    const {members, group} = editablePair(
+      record,
+      [record.edges[0].id],
+      [record.edges[1].id],
+    )
+    const report = jest.fn()
+    const session = meshEditSession(
+      members,
+      'bevel',
+      undefined,
+      jest.fn(),
+      report,
+    )
+    group.faces.stop()
+    session.preview({amount: 0.05})
+    await settle()
+    expect(report).toHaveBeenLastCalledWith('ready')
+    session.preview({amount: 100})
+    session.commit()
+    await settle()
+    expect(report).toHaveBeenLastCalledWith('invalid')
+    expect(mockStudio.transaction).not.toHaveBeenCalled()
+    expect(members.every((m) => m.controller.isExact())).toBe(true)
+  })
   test.each(['E', 'I', 'B', 'V', 'T', 'L', 'H'] as const)(
     '%s reuses the numeric step with per-object topology in the Rust kernel',
     (tool) => {

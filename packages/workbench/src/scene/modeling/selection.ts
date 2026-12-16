@@ -242,6 +242,78 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     } else apply(layer.all(), action === 'invert' ? 'toggle' : 'replace')
     return true
   }
+  // Reading a candidate must not change focus or cycle coincident elements.
+  // A group first compares the depth-tested pixel hits from all its meshes.
+  function probe(
+    gl: WebGLRenderer,
+    scene: Scene,
+    camera: Camera,
+    rect: BoxSelectRect,
+    radius?: number,
+  ) {
+    if (!state || !currentTopology()) return
+    layer ??= makeLayer(state.mode)
+    if (!layer) return
+    const {features, distanceSq} = layer.pick(
+      gl,
+      scene,
+      camera,
+      rect,
+      radius,
+      xray,
+    )
+    if (radius !== undefined && !features.length) return
+    const current = layer
+    const mode = state.mode
+    return {
+      distanceSq,
+      linked: () => layer === current && linked(features),
+      select(action: BoxSelectMode | 'toggle', extend?: EdgeSelection) {
+        if (
+          layer !== current ||
+          !currentTopology() ||
+          (extend && mode !== 'edge')
+        )
+          return false
+        if (
+          radius !== undefined &&
+          features.length === 1 &&
+          action === 'replace' &&
+          currentTopology()?.editable
+        ) {
+          // A depth buffer can report only one of several coincident elements.
+          // Keep the first pick and cycle subsequent clicks over visible peers.
+          const samePlace = (f: Feature) => {
+            const parts: string[] = []
+            for (let i = 0; i < f.anchors.length; i += 3)
+              parts.push(f.anchors.slice(i, i + 3).join())
+            return parts.sort().join('|')
+          }
+          const key = samePlace(features[0])
+          const active = Array.from(items.values()).at(-1)
+          if (active && samePlace(active) === key) {
+            if (cycle?.key !== key)
+              cycle = {
+                key,
+                peers: current.all().filter((f) => samePlace(f) === key),
+              }
+            const {peers} = cycle
+            const index = peers.findIndex(
+              (f) => featureKey(mode, f) === featureKey(mode, active),
+            )
+            if (index >= 0) features[0] = peers[(index + 1) % peers.length]
+          }
+        }
+        apply(
+          extend && features.length
+            ? current.extend(features[0], extend)
+            : features,
+          action,
+        )
+        return true
+      },
+    }
+  }
   function pick(
     gl: WebGLRenderer,
     scene: Scene,
@@ -251,45 +323,9 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     radius?: number,
     extend?: EdgeSelection,
   ) {
-    if (!state || !currentTopology() || (extend && state.mode !== 'edge'))
-      return false
-    layer ??= makeLayer(state.mode)
-    if (!layer) return false
-    const features = layer.pick(gl, scene, camera, rect, radius, xray)
-    if (
-      radius !== undefined &&
-      features.length === 1 &&
-      action === 'replace' &&
-      currentTopology()?.editable
-    ) {
-      // A depth buffer can report only one of several coincident elements.
-      // Keep the first pick and cycle subsequent clicks over visible peers.
-      const mode = state.mode
-      const samePlace = (f: Feature) => {
-        const parts: string[] = []
-        for (let i = 0; i < f.anchors.length; i += 3)
-          parts.push(f.anchors.slice(i, i + 3).join())
-        return parts.sort().join('|')
-      }
-      const key = samePlace(features[0])
-      const active = Array.from(items.values()).at(-1)
-      if (active && samePlace(active) === key) {
-        if (cycle?.key !== key)
-          cycle = {key, peers: layer.all().filter((f) => samePlace(f) === key)}
-        const {peers} = cycle
-        const index = peers.findIndex(
-          (f) => featureKey(mode, f) === featureKey(mode, active),
-        )
-        if (index >= 0) features[0] = peers[(index + 1) % peers.length]
-      }
-    }
-    // Let the surface raycast handle clicks farther from a point or edge.
-    if (radius !== undefined && !features.length) return false
-    apply(
-      extend && features.length ? layer.extend(features[0], extend) : features,
-      action,
+    return (
+      probe(gl, scene, camera, rect, radius)?.select(action, extend) ?? false
     )
-    return true
   }
   function linked(seeds: Feature[]) {
     if (!state || !currentTopology() || !seeds.length) return false
@@ -666,6 +702,40 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     clearEdges?.()
     showEdges(state.mode)
   }
+  // Editable IDs let a mode switch keep exactly the selected geometry, even
+  // when different mesh components occupy the same coordinates. Older packets
+  // have no authored boundary order and keep their existing reset behavior.
+  function modeFilter(next: Mode) {
+    if (
+      !state ||
+      state.mode === next ||
+      !items.size ||
+      !currentTopology()?.editable
+    )
+      return
+    const from = state.mode
+    const vertices = new Set<string>()
+    const edges = new Set<string>()
+    function boundary(keys: string[]) {
+      return keys.map((v, i) => pairKey(v, keys[(i + 1) % keys.length]))
+    }
+    for (const item of items.values()) {
+      const keys = featureVertices(from, item)
+      keys.forEach((key) => vertices.add(key))
+      if (from === 'face' && next === 'edge')
+        boundary(keys).forEach((key) => edges.add(key))
+      if (from === 'edge' && next === 'face')
+        edges.add(pairKey(keys[0], keys[1]))
+    }
+    return (item: Feature) => {
+      const keys = featureVertices(next, item)
+      if (from === 'edge' && next === 'face')
+        return boundary(keys).every((key) => edges.has(key))
+      if (from === 'face' && next === 'edge')
+        return edges.has(pairKey(keys[0], keys[1]))
+      return keys.every((key) => vertices.has(key))
+    }
+  }
   function hiddenSnapshot() {
     const vertices = [...hiddenVertices],
       edges = [...hiddenEdges],
@@ -696,6 +766,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
       }
     },
     hit,
+    probe,
     pick,
     select,
     visibility,
@@ -751,11 +822,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
       rect: BoxSelectRect,
       radius?: number,
     ) {
-      if (!state || !currentTopology()) return false
-      layer ??= makeLayer(state.mode)
-      return layer
-        ? linked(layer.pick(gl, scene, camera, rect, radius, xray))
-        : false
+      return probe(gl, scene, camera, rect, radius)?.linked() ?? false
     },
     capture() {
       if (!state || !currentTopology()) return undefined
@@ -789,6 +856,7 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     stop,
     toggle(mode: Mode = 'face') {
       const active = state?.mode
+      const keep = modeFilter(mode)
       const restoreHidden = hiddenSnapshot()
       stop()
       if (active === mode) return
@@ -796,6 +864,10 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
       if (epoch !== undefined) {
         set({mode, epoch, xray, pinned: false})
         restoreHidden()
+        if (keep) {
+          layer = makeLayer(mode)
+          if (layer) apply(layer.all().filter(keep), 'replace')
+        }
       }
     },
     showPreviewEdges() {

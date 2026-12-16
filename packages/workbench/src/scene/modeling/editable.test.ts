@@ -193,3 +193,69 @@ it('fails closed on stale responses and unavailable protocols', async () => {
     expect(worker.terminate).toHaveBeenCalled()
   }
 })
+
+it('chamfers one, adjacent and all prism edges without orphaning geometry', () => {
+  const {mesh} = prism()
+  for (const edges of [[5], [5, 6], mesh.edges.map((e) => e.id)]) {
+    const result = apply(mesh, {op: 'bevel', edges, amount: 0.03})
+    expect(result.diagnostics.solid).toBe(true)
+    expect(result.selection.faces!.length).toBeGreaterThanOrEqual(edges.length)
+    expect(result.mesh.faces.every((f) => f.vertices.length >= 3)).toBe(true)
+    expect(apply(result.mesh, {op: 'inspect'}).mesh).toEqual(result.mesh)
+  }
+  expect(() => apply(mesh, {op: 'bevel', edges: [5], amount: 2})).toThrow(
+    InvalidGeometry,
+  )
+})
+it('bridges disjoint boundary cycles and rejects incomplete loops', () => {
+  const {mesh} = apply(
+    plate().mesh,
+    {op: 'delete', mode: 'onlyFaces', selection: {faces: [9]}},
+    {
+      op: 'duplicate',
+      selection: {edges: [5, 6, 7, 8]},
+      matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1],
+    },
+  )
+  const edges = mesh.edges.map((e) => e.id)
+  const result = apply(mesh, {op: 'bridge', edges})
+  expect(result.selection.faces).toHaveLength(4)
+  expect(result.diagnostics.boundary).toHaveLength(8)
+  expect(() => apply(mesh, {op: 'bridge', edges: edges.slice(1)})).toThrow(
+    InvalidGeometry,
+  )
+})
+it('fills an eight-edge frame with four quads and dissolves an interior edge', () => {
+  const ring = [
+    [0, 0],
+    [1, 0],
+    [2, 0],
+    [2, 1],
+    [2, 2],
+    [1, 2],
+    [0, 2],
+    [0, 1],
+  ]
+  const {mesh} = apply(
+    emptyTopology(),
+    ...ring.map(([x, y]) => ({
+      op: 'createVertex' as const,
+      position: [x, y, 0],
+    })),
+    ...ring.map((_, i) => ({
+      op: 'connect' as const,
+      vertices: [i + 1, ((i + 1) % 8) + 1],
+    })),
+  )
+  const edges = mesh.edges.map((e) => e.id)
+  const grid = apply(mesh, {op: 'gridFill', edges})
+  expect(grid.selection.faces).toHaveLength(4)
+  expect(grid.mesh.vertices.at(-1)?.position).toEqual([1, 1, 0])
+  const e = grid.mesh.edges.find((e) => !edges.includes(e.id))!.id
+  const joined = apply(grid.mesh, {op: 'dissolve', edges: [e]})
+  expect(joined.mesh.faces).toHaveLength(3)
+  expect(joined.remap[e]).toEqual([])
+  expect(() =>
+    apply(grid.mesh, {op: 'dissolve', edges: [e, edges[0]]}),
+  ).toThrow(InvalidGeometry)
+})

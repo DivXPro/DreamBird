@@ -14,6 +14,13 @@ export type TopologyOp =
   | Exclude<EditableCommand, {op: 'inspect' | 'validate'}>
   | Separate
   | {op: 'polyline'; points: number[][]; closed?: boolean}
+export type MultiTopologyOp = Exclude<TopologyOp, Separate>
+export type TopologyTarget = {
+  key: string
+  expectedInputHash: string
+  expectedGeneration: number
+  ops: MultiTopologyOp[]
+}
 export type TopologyReport = Partial<
   Pick<EditableResult, 'selection' | 'remap' | 'diagnostics'>
 > & {
@@ -152,6 +159,13 @@ export const topologyOperations = [
   operation('connect', {vertices: {...ids, minItems: 2, maxItems: 2}}),
   operation('fill', {vertices: {...ids, minItems: 3}}),
   operation('fill', {edges: {...ids, minItems: 3}}),
+  operation('bridge', {edges: {...ids, minItems: 6, maxItems: 2048}}),
+  operation('gridFill', {edges: {...ids, minItems: 4, maxItems: 2048}}),
+  operation('dissolve', {edges: {...ids, minItems: 1}}),
+  operation('bevel', {
+    edges: {...ids, minItems: 1},
+    amount: {...num, exclusiveMinimum: 0},
+  }),
   operation('extrude', {face: id, delta: vector(3)}),
   operation('delete', {
     selection,
@@ -279,4 +293,17 @@ export function topologyBatch(input: unknown): TopologyOp[] {
       )
   }
   return ops
+}
+
+export function multiTopologyBatch(input: unknown): MultiTopologyOp[] {
+  const ops = topologyBatch(input)
+  if (ops.some(({op}) => op === 'separate'))
+    throw new AgentApiError(
+      'INVALID_ARGUMENT',
+      'Separate requires modeling.apply',
+      {
+        details: {field: 'ops', index: 0},
+      },
+    )
+  return ops as MultiTopologyOp[]
 }

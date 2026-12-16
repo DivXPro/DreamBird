@@ -113,6 +113,7 @@ test('modeling commands declare atomic edits, required concurrency checks and ca
     ]),
   ).toEqual([
     ['modeling.apply', 'mutation', 'project', 'single-step', 'committed'],
+    ['modeling.applyMulti', 'mutation', 'project', 'single-step', 'committed'],
     ['modeling.bakeAsset', 'job', 'asset', 'none', 'loaded'],
     ['modeling.capabilities', 'query', 'session', 'none', undefined],
     ['modeling.create', 'mutation', 'project', 'single-step', 'mounted'],
@@ -127,6 +128,24 @@ test('modeling commands declare atomic edits, required concurrency checks and ca
       'expectedInputHash',
       'ops',
     ]),
+  })
+  expect(
+    commands.find(({name}) => name === 'modeling.applyMulti')?.inputSchema,
+  ).toMatchObject({
+    required: ['expectedRevision', 'targets'],
+    properties: {
+      targets: {
+        minItems: 2,
+        items: {
+          required: [
+            'objectId',
+            'expectedInputHash',
+            'expectedGeneration',
+            'ops',
+          ],
+        },
+      },
+    },
   })
   expect(
     commands.find(({name}) => name === 'modeling.bakeAsset')?.cancelable,

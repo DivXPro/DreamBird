@@ -202,19 +202,29 @@ export function featureLayer(
       xray = false,
     ) {
       if (xray && radius === undefined)
-        return resolve(
-          xrayFeatureIds(
-            mesh,
-            camera,
-            gl.domElement,
-            box,
-            pickPositions,
-            stride,
+        return {
+          distanceSq: Infinity,
+          features: resolve(
+            xrayFeatureIds(
+              mesh,
+              camera,
+              gl.domElement,
+              box,
+              pickPositions,
+              stride,
+            ),
           ),
-        )
-      return resolve(
-        pickFeatureIds(gl, scene, camera, mesh, layer, box, radius),
+        }
+      const {ids, distanceSq} = pickFeatureIds(
+        gl,
+        scene,
+        camera,
+        mesh,
+        layer,
+        box,
+        radius,
       )
+      return {features: resolve(ids), distanceSq}
     },
     dispose() {
       buffer.dispose()

@@ -1,0 +1,9 @@
+plate = mesh()
+  | vertex("a",0,0,0) | vertex("b",2,0,0)
+  | vertex("c",2,1,0) | vertex("d",0,1,0)
+  | polyline(["a","b","c","d"],closed=true,edges=["front","right","back","left"])
+  | face(edges=["front","right","back","left"],name="panel")
+  | extrude(face="panel",delta=[0,0,0.25])
+result = plate
+  | bevelEdges(edges=["front","right"],amount=0.05)
+  | validate(solid=true)

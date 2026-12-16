@@ -12,6 +12,7 @@ import type {FaceSelection} from './selection'
 import type {SolidController} from './commands'
 import {continuation} from './continuation'
 import {meshEditSession} from './meshSession'
+import {editableTool} from './editableMeshTools'
 import type {ToolStatus} from './useToolPreview'
 
 export function MeshEdit({
@@ -35,31 +36,43 @@ export function MeshEdit({
   const [status, report] = useState<ToolStatus>('idle')
   const [source] = useState(() => {
     const group = members ?? [{controller, faces}]
+    const session = meshEditSession(
+      group,
+      op,
+      edit,
+      () => closeRef.current(),
+      report,
+    )
     return {
       group,
-      resume: continuation(group),
+      resume: continuation(group, session.resultSelection),
       restore: faces.snapshot(),
-      session: meshEditSession(
-        group,
-        op,
-        edit,
-        () => closeRef.current(),
-        report,
-      ),
+      session,
     }
   })
   const {preview, commit, cancel, frozen} = source.session
   const slide = op === 'vertexSlide' || op === 'edgeSlide'
+  const bevel = op === 'bevel'
   const cuts = op === 'subdivideEdges'
   const distance = op === 'mergeDistance'
+  const numeric = slide || cuts || distance || bevel
   const [value, set] = useState(
-    String(edit?.amount ?? (cuts ? 1 : distance ? 0.001 : slide ? 0.25 : '')),
+    String(
+      edit?.amount ??
+        (cuts ? 1 : distance ? 0.001 : bevel ? 0.05 : slide ? 0.25 : ''),
+    ),
   )
   const typed = useRef('')
   function update(next: string) {
     if (frozen()) return
     set(next)
-    preview(slide || cuts || distance ? {amount: Number(next)} : {})
+    preview(
+      numeric
+        ? next.trim() && Number.isFinite(Number(next))
+          ? {amount: Number(next)}
+          : undefined
+        : {},
+    )
   }
   useLayoutEffect(() => {
     const session = source.session
@@ -83,10 +96,10 @@ export function MeshEdit({
     if (status === 'ready' || status === 'invalid') faces.showPreviewEdges()
     else if (status === 'saving') faces.stop()
   }, [faces, status])
-  // GG belongs to the canvas, even though its numeric field is docked.
+  // Slides and bevels accept canvas motion while their numeric field is docked.
   const mouse = useRef<number | undefined>(undefined)
   useLayoutEffect(() => {
-    if (!slide || edit) return
+    if ((!slide && !bevel) || edit) return
     const canvas = viewport.canvas
     const move = (e: PointerEvent) => {
       if (typed.current || e.buttons || frozen()) return
@@ -97,7 +110,13 @@ export function MeshEdit({
       const next =
         Math.round((Number(value) + dx / (e.shiftKey ? 2000 : 200)) * step) /
         step
-      update(String(Math.min(0.999, Math.max(-0.999, next))))
+      update(
+        String(
+          bevel
+            ? Math.max(0.001, next)
+            : Math.min(0.999, Math.max(-0.999, next)),
+        ),
+      )
     }
     const leave = () => {
       mouse.current = undefined
@@ -118,7 +137,8 @@ export function MeshEdit({
     }
   })
 
-  const label = t('pg.modeling.' + op)
+  const key = source.session.editable ? editableTool(op)?.label : undefined
+  const label = t('pg.modeling.' + (key ?? op))
   return (
     <ModelPanel
       tool={op}
@@ -142,7 +162,7 @@ export function MeshEdit({
           return
         }
         if (
-          !(slide || cuts || distance) ||
+          !numeric ||
           e.target instanceof HTMLInputElement ||
           e.ctrlKey ||
           e.metaKey ||
@@ -177,7 +197,7 @@ export function MeshEdit({
             {members && ' × ' + source.session.count}
           </strong>
         )}
-        {(slide || distance || cuts) && (
+        {numeric && (
           <label>
             {t(
               'pg.modeling.' +
@@ -185,13 +205,15 @@ export function MeshEdit({
                   ? 'cutCount'
                   : distance
                     ? 'mergeThreshold'
-                    : 'slideFactor'),
+                    : bevel
+                      ? 'width'
+                      : 'slideFactor'),
             )}
             <Input
               aria-label={label}
               type="number"
-              min={cuts ? 1 : distance ? 0.000001 : -0.999}
-              max={cuts ? 8 : distance ? 10000 : 0.999}
+              min={cuts ? 1 : distance || bevel ? 0.000001 : -0.999}
+              max={cuts ? 8 : distance ? 10000 : bevel ? undefined : 0.999}
               step={cuts ? 1 : distance ? 0.001 : 0.01}
               value={value}
               onChange={(e) => {

@@ -7,6 +7,7 @@ import type {SolidTools} from './useSolidTools'
 import type {FaceSelection} from './selection'
 import type {SolidController} from './commands'
 import {repeatActions} from './repeat'
+import {editableMeshActions} from './editableMeshTools'
 import {lastMeshBatch} from './meshSession'
 import {addOpening, dimensions} from './document'
 import {
@@ -239,9 +240,12 @@ export function useSolidActions(tools?: SolidTools) {
           })
       }
       if (
-        !editableTopology &&
         tools.members &&
-        tools.members.every((m) => hasRoom(m.controller.read().shape))
+        tools.members.every(
+          (m) =>
+            !m.controller.read().shape.editable &&
+            hasRoom(m.controller.read().shape),
+        )
       )
         actions.push({
           id: 'mesh.knife',
@@ -260,44 +264,64 @@ export function useSolidActions(tools?: SolidTools) {
         run: () =>
           patchSettings(canvas, {proportional: !settings.proportional}),
       })
-    const picks = tools.members?.map((m) => m.faces.read())
-    const participants = picks?.flatMap((p) => (p?.pinned ? [p] : []))
-    const editingBase = tools.members
-      ? tools.members.some(
-          (m) => m.faces.read()?.pinned && m.controller.read().shape.editable,
-        )
+    const members = tools.members ?? [{controller, faces}]
+    const picks = members.map((m) => m.faces.read())
+    const participants = picks.flatMap((p) => (p?.pinned ? [p] : []))
+    const selected = members.filter((_, i) => picks[i]?.pinned)
+    const fresh = () =>
+      members.every(
+        ({controller, faces}, i) =>
+          controller.isExact() &&
+          !controller.inspecting() &&
+          faces.read() === picks[i],
+      )
+    const editingBase = tools.multi
+      ? selected.some((m) => m.controller.read().shape.editable)
       : editableTopology
-    const singleFaces = (participants ?? [pinned]).every(
-      (pick) => pick?.mode === 'face' && pick.count === 1,
+    const allEditable =
+      editingBase &&
+      selected.every(
+        (m) =>
+          m.controller.read().shape.editable && m.controller.packet()?.editable,
+      )
+    if (allEditable) {
+      actions.push(
+        ...editableMeshActions(label, participants, tools.multi, (request) => {
+          if (fresh()) tools.open(request)
+        }),
+      )
+    }
+    const singleFaces = participants.every(
+      (pick) => pick.mode === 'face' && pick.count === 1,
     )
     actions.push(
       ...gestureActions(
         label,
         pinned ?? faces.read(),
         settings.pivot === 'cursor',
-        tools.room,
+        tools.room || allEditable,
         tools.start,
-        participants,
-      ).filter(
-        (action) =>
-          !editingBase ||
-          (action.gesture === 'E' && singleFaces) ||
-          [
-            'transform.translate',
-            'transform.rotate',
-            'transform.resize',
-          ].includes(action.id),
-      ),
-    )
-    if (tools.members && picks && participants) {
-      const members = tools.members
-      const fresh = () =>
-        members.every(
-          ({controller, faces}, i) =>
-            controller.isExact() &&
-            !controller.inspecting() &&
-            faces.read() === picks[i],
+        tools.multi ? participants : undefined,
+      )
+        .filter(
+          (action) =>
+            (!editingBase &&
+              (action.gesture !== 'K' ||
+                members.every((m) => !m.controller.read().shape.editable))) ||
+            (action.gesture === 'E' && allEditable && singleFaces) ||
+            [
+              'transform.translate',
+              'transform.rotate',
+              'transform.resize',
+            ].includes(action.id),
         )
+        .map((action) =>
+          action.gesture === 'E' && allEditable
+            ? {...action, label: label('extrude')}
+            : action,
+        ),
+    )
+    if (tools.members) {
       if (tools.room && !editingBase) {
         actions.push(
           ...meshEditActions(label, participants, (request) => {

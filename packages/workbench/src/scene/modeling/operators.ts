@@ -1,3 +1,4 @@
+import type {EditableMeshOp} from './editableMeshTools'
 import type {MeshStep} from './meshStep'
 import {transformOperators} from '../viewportKeymap'
 import type {FaceSelection} from './selection'
@@ -106,7 +107,7 @@ export type ToolRequest =
   | {group: 'knife'}
   | {
       group: 'meshEdit'
-      initialOp: MeshEditOp
+      initialOp: MeshEditOp | EditableMeshOp
       edit?: Extract<Effect, {kind: 'meshEdit'}>
     }
   | {

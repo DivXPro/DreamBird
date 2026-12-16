@@ -557,10 +557,35 @@ pub(crate) fn evaluate(input: &[u8]) -> R<Vec<u8>> {
     if commands.len() > 1024 {
         return Err("too many commands".into());
     }
+    // Keep the persistent-ID and attribute remap of each dissolve step.
+    // The whole request still returns a single generation or no result.
+    let mut expanded = Vec::new();
+    for (index, c) in commands.iter().enumerate() {
+        if c["op"] == "dissolve" {
+            let ids = array(c, "edges")?;
+            if ids.is_empty() || ids.len() + expanded.len() > 1024 {
+                return Err("invalid dissolve count".into());
+            }
+            for id in ids {
+                expanded.push((index, c, Some(id)))
+            }
+        } else {
+            expanded.push((index, c, None))
+        }
+    }
+    if expanded.len() > 1024 {
+        return Err("too many commands".into());
+    }
     let mut selection = json!({});
     let mut mapping = json!({});
     let mut changed = false;
-    for (index, c) in commands.iter().enumerate() {
+    let mut dissolved = BTreeSet::new();
+    let mut previous_index = None;
+    for (index, c, dissolve) in expanded {
+        if previous_index != Some(index) {
+            dissolved.clear()
+        }
+        previous_index = Some(index);
         let op = c["op"]
             .as_str()
             .ok_or_else(|| format!("command {index}: invalid operation"))?;
@@ -600,6 +625,40 @@ pub(crate) fn evaluate(input: &[u8]) -> R<Vec<u8>> {
                             .collect::<R<Vec<_>>>()?;
                         state.mesh.fill_edges(&es).map_err(err)?
                     }
+                }
+                "bridge" | "gridFill" | "bevel" => {
+                    let es = array(c, "edges")?
+                        .iter()
+                        .map(|x| state.edge(x))
+                        .collect::<R<Vec<_>>>()?;
+                    match op {
+                        "bridge" => state.mesh.bridge_edges(&es),
+                        "gridFill" => state.mesh.grid_fill(&es),
+                        _ => state
+                            .mesh
+                            .bevel_edges(&es, c["amount"].as_f64().ok_or("invalid bevel amount")?),
+                    }
+                    .map_err(err)?
+                }
+                "dissolve" => {
+                    let e = state.edge(dissolve.ok_or("missing edge")?)?;
+                    let mut r = state.mesh.dissolve_edge(e).map_err(err)?;
+                    for (&old, targets) in &r.faces {
+                        for new in targets {
+                            if state.attrs.face_material.get(&old)
+                                != state.attrs.face_material.get(new)
+                                || state.attrs.face_tags.get(&old) != state.attrs.face_tags.get(new)
+                                || state.attrs.face_smooth.get(&old)
+                                    != state.attrs.face_smooth.get(new)
+                            {
+                                return Err("conflicting face attributes".into());
+                            }
+                        }
+                        dissolved.remove(&old);
+                    }
+                    dissolved.extend(r.changed_faces.iter().copied());
+                    r.added_faces.extend(dissolved.iter().copied());
+                    r
                 }
                 "extrude" => {
                     let f = state.face(&c["face"])?;
@@ -687,7 +746,7 @@ pub(crate) fn evaluate(input: &[u8]) -> R<Vec<u8>> {
             Ok(Some(m))
         })();
         if let Some(r) = result.map_err(|e| format!("command {index}: {e}"))? {
-            if op == "merge" {
+            if matches!(op, "merge" | "dissolve") {
                 state.attrs.check_merge(&r).map_err(|_| {
                     format!("command {index}: conflicting vertex or edge attributes")
                 })?;

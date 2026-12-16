@@ -46,6 +46,8 @@ pub(super) fn signature(name: &str, a: &Args) -> Option<(Keys, Keys)> {
                 "connected",
             ],
         ),
+        "bevelEdges" => (&["amount"], &["edges"]),
+        "bridgeLoops" | "dissolveEdges" | "gridFill" => (&[], &["edges"]),
         "slide" => (&["factor"], &["vertices", "edges"]),
         "separate" => (&["faces"], &[]),
         "validate" => (&["solid"], &[]),
@@ -346,6 +348,34 @@ impl NamedMesh {
                         return Err("proportional transform requires radius".into());
                     }
                     t.transform(&vs, &es, &fs, m).map_err(invalid)?;
+                }
+            }
+            "gridFill" => {
+                t.grid_fill(&es).map_err(invalid)?;
+            }
+            "bridgeLoops" => {
+                t.bridge_edges(&es).map_err(invalid)?;
+            }
+            "bevelEdges" => {
+                let r = t
+                    .bevel_edges(&es, a.num(0, "amount", f64::NAN)?)
+                    .map_err(invalid)?;
+                // A split label has no unique successor. Never guess a rail.
+                self.vertices.retain(|_, v| !r.vertices.contains_key(v));
+                self.edges
+                    .retain(|_, e| !r.edges.get(e).is_some_and(|ids| ids.len() > 1));
+                self.update_names(r);
+            }
+            "dissolveEdges" => {
+                if es.is_empty()
+                    || es.len() > 64
+                    || self.cost().saturating_mul(es.len()) > work_left
+                {
+                    return Err("invalid dissolve edge count or work budget".into());
+                }
+                for e in es {
+                    let r = self.topology.dissolve_edge(e).map_err(invalid)?;
+                    self.update_names(r);
                 }
             }
             "slide" => {

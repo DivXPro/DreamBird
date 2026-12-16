@@ -28,6 +28,7 @@ const SCHEMA = {
     {name: 'modeling.inspect', kind: 'query'},
     {name: 'modeling.create', kind: 'mutation'},
     {name: 'modeling.apply', kind: 'mutation'},
+    {name: 'modeling.applyMulti', kind: 'mutation'},
     {name: 'modeling.bakeAsset', kind: 'job'},
   ],
 }
@@ -458,6 +459,19 @@ describe('native modeling over HTTP', () => {
         expectedRevision: 2,
         expectedInputHash: 'hash',
         ops: [{op: 'setEnabled', id: 'op1', enabled: false}],
+      },
+      true,
+    ],
+    [
+      'modeling.applyMulti',
+      {
+        expectedRevision: 2,
+        targets: ['model:1', 'model:2'].map((objectId) => ({
+          objectId,
+          expectedInputHash: 'hash',
+          expectedGeneration: 0,
+          ops: [{op: 'bevel', edges: [4], amount: 0.1}],
+        })),
       },
       true,
     ],
