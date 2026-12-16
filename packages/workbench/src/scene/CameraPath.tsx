@@ -1,3 +1,4 @@
+import {clickObjectSelection} from './boxSelect'
 import {registerShortcuts} from './interaction'
 import {transformShortcut} from './viewportKeymap'
 import {useCurrentSheet} from '@dreamerbird/r3f'
@@ -857,7 +858,10 @@ export function CameraPath({
     if (hidden || isSelectSuppressed()) return
     event.stopPropagation()
     if (!editing) {
-      getWorkbenchSync()?.setSelection([meta])
+      const studio = getWorkbenchSync()
+      studio?.setSelection(
+        clickObjectSelection(studio.selection, meta, event.shiftKey),
+      )
       return
     }
     const key = hitPoint(event)

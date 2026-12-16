@@ -383,6 +383,18 @@ function inspectorAction(page: Page, name: string) {
 function action(page: Page, name: string) {
   return page.getByRole('button', {name, exact: true})
 }
+function meshMode(page: Page, key: string) {
+  return page.locator(`[data-solid-tools] [aria-keyshortcuts="${key}"]`)
+}
+async function selectMeshMode(page: Page, key: string) {
+  const toggle = meshMode(page, 'Tab')
+  await expect(toggle).toBeEnabled()
+  if ((await toggle.getAttribute('aria-label')) === 'Edit mode')
+    await toggle.click()
+  const mode = meshMode(page, key)
+  await mode.click()
+  await expect(mode).toHaveAttribute('aria-pressed', 'true')
+}
 async function draw(page: Page, points: number[][]) {
   const grid = page.locator('.cs-sketch svg')
   await expect(grid).toBeVisible()
@@ -411,16 +423,13 @@ test('draw a wall, pick its front, edit the opening, undo, reload and disable it
   ])
   await action(page, 'Extrude').click()
   await expect(width(page)).toHaveValue('4 m')
-  await action(page, 'Select face').click()
+  await selectMeshMode(page, '3')
   const viewport = (await page.locator('.cs-editor canvas').boundingBox())!
   await page.mouse.click(
     viewport.x + viewport.width * 0.5,
     viewport.y + viewport.height * 0.44,
   )
-  await expect(action(page, 'Select face · +Z')).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
+  await expect(meshMode(page, '3')).toHaveAttribute('aria-pressed', 'true')
   await action(page, 'Add door').click()
   const field = page.locator('input[name=cutWidth]')
   await expect(field).toHaveValue('1 m')
@@ -605,7 +614,7 @@ test('push a face, move a door in the viewport, cancel a drag and reopen the cha
   const offset = page.locator('input[name=centerX]')
   await expect(depth).toHaveValue('0.25 m')
   async function push() {
-    await action(page, 'Select face').click()
+    await selectMeshMode(page, '3')
     await page.mouse.click(720, 395)
     await action(page, 'Push/pull').click()
   }
@@ -745,15 +754,15 @@ test('split a picked edge, displace a welded vertex and restore the stack', asyn
   ])
   await action(page, 'Extrude').click()
   await expect(width(page)).toHaveValue('4 m')
-  await action(page, 'Select edge').click()
+  await selectMeshMode(page, '2')
   await page.mouse.click(720, 395)
   await action(page, 'Split edge').click()
   const first = page.locator('[data-modifier="op1"]')
   await expect(first).toHaveCount(1)
-  await action(page, 'Select vertex').click()
+  await selectMeshMode(page, '1')
   await page.mouse.click(720, 395)
   await page.getByLabel('ΔZ').fill('0.1')
-  await action(page, 'Move selection').click()
+  await inspectorAction(page, 'Move selection').click()
   const second = page.locator('[data-modifier="op2"]')
   await expect(second.getByRole('checkbox')).toBeEnabled()
   const state = await saved(page)
@@ -811,32 +820,30 @@ test('multi-pick two corners, bevel a crease and extrude a flat inset', async ({
   const undo = async () => {
     await page.evaluate(() => window.takeoverHost.api.history.undo())
     await expect(op).toHaveCount(0)
-    await expect(action(page, 'Select face')).toBeEnabled()
+    await expect(meshMode(page, 'Tab')).toBeEnabled()
   }
-  await action(page, 'Select vertex').click()
+  await selectMeshMode(page, '1')
   await page.mouse.click(520, 230)
   await page.keyboard.down('Shift')
   await page.mouse.click(920, 230)
   await page.keyboard.up('Shift')
-  await expect(
-    page.getByText(/Shift-click to toggle selection · 2/),
-  ).toBeVisible()
+  await expect(page.locator('.cs-selection-count')).toHaveText('2')
   await page.getByLabel('ΔY').fill('0.2')
-  await action(page, 'Move selection').click()
+  await inspectorAction(page, 'Move selection').click()
   await expect(op).toBeEnabled()
   await undo()
-  await action(page, 'Select edge').click()
+  await selectMeshMode(page, '2')
   await page.mouse.click(720, 215)
   await action(page, 'Bevel edge').click()
   await expect(op).toBeEnabled()
   await undo()
-  await action(page, 'Select face').click()
+  await selectMeshMode(page, '3')
   await page.mouse.click(720, 395)
   await page.locator('input[name=inset]').fill('0.25')
   await page.locator('input[name=raise]').fill('0')
   await inspectorAction(page, 'Inset / Extrude').click()
   await expect(op).toBeEnabled()
-  await action(page, 'Select face').click()
+  await selectMeshMode(page, '3')
   await page.mouse.click(720, 395)
   await page.locator('input[name=inset]').fill('0')
   await page.locator('input[name=raise]').fill('0.3')
@@ -934,21 +941,21 @@ test('weld two corners, bevel adjacent edges and reopen a loop cut', async ({
     await expect(op.getByRole('checkbox')).toBeEnabled()
     await page.evaluate(() => window.takeoverHost.api.history.undo())
     await expect(op).toHaveCount(0)
-    await expect(action(page, 'Select edge')).toBeEnabled()
+    await expect(meshMode(page, 'Tab')).toBeEnabled()
   }
-  await action(page, 'Select vertex').click()
+  await selectMeshMode(page, '1')
   await page.mouse.click(520, 230)
   await addPick(920, 230)
   await inspectorAction(page, 'Weld at midpoint').click()
   await expect(op).toContainText('Weld at midpoint')
   await undo()
-  await action(page, 'Select edge').click()
+  await selectMeshMode(page, '2')
   await page.mouse.click(720, 215)
   await addPick(920, 395)
   await action(page, 'Bevel edges').click()
   await expect(op).toContainText('Bevel edges')
   await undo()
-  await action(page, 'Select edge').click()
+  await selectMeshMode(page, '2')
   await page.mouse.click(720, 215)
   const ratio = page.locator('input[name=cutPosition]')
   await ratio.fill('100')
@@ -966,12 +973,10 @@ test('weld two corners, bevel adjacent edges and reopen a loop cut', async ({
   await select(page)
   await expect(op.getByRole('checkbox')).toBeChecked()
   await expect(op).toContainText('Loop cut')
-  await action(page, 'Select face').click()
+  await selectMeshMode(page, '3')
   await page.mouse.click(550, 395)
   await addPick(890, 395)
-  await expect(
-    page.getByText(/Shift-click to toggle selection · 2/),
-  ).toBeVisible()
+  await expect(page.locator('.cs-selection-count')).toHaveText('2')
   await inspectorAction(page, 'Inset / Extrude').click()
   await expect(page.locator('[data-modifier=op2] input')).toBeEnabled()
 })
@@ -1000,7 +1005,7 @@ test('bridge the front and rear inset of a wall and undo the hole', async ({
     }, y)
   }
   const inset = async (n: number) => {
-    await action(page, 'Select face').click()
+    await selectMeshMode(page, '3')
     await page.mouse.click(720, 395)
     await page.locator('input[name=inset]').fill('0.3')
     await page.locator('input[name=raise]').fill('0')
@@ -1012,15 +1017,13 @@ test('bridge the front and rear inset of a wall and undo the hole', async ({
   await inset(1)
   await turn(Math.PI)
   await inset(2)
-  await action(page, 'Select face').click()
+  await selectMeshMode(page, '3')
   await page.mouse.click(720, 395)
   await turn(0)
   await page.keyboard.down('Shift')
   await page.mouse.click(720, 395)
   await page.keyboard.up('Shift')
-  await expect(
-    page.getByText(/Shift-click to toggle selection · 2/),
-  ).toBeVisible()
+  await expect(page.locator('.cs-selection-count')).toHaveText('2')
   await inspectorAction(page, 'Bridge faces').click()
   const bridge = page.locator('[data-modifier=op3]')
   await expect(bridge.getByRole('checkbox')).toBeEnabled()
@@ -1309,7 +1312,7 @@ test('shell a wall, reject a collapsed cavity, then fillet a picked edge and reo
   ])
   await action(page, 'Extrude').click()
   await expect(width(page)).toHaveValue('4 m')
-  await action(page, 'Select face').click()
+  await selectMeshMode(page, '3')
   await page.mouse.click(720, 395)
   await action(page, 'Shell').click()
   await action(page, 'Edit parameters Shell #1').click()
@@ -1327,7 +1330,7 @@ test('shell a wall, reject a collapsed cavity, then fillet a picked edge and reo
   await expect.poll(() => saved(page)).toEqual(before)
   await action(page, 'Remove Shell #1').click()
   await expect(page.locator('[data-modifier=op1]')).toHaveCount(0)
-  await action(page, 'Select edge').click()
+  await selectMeshMode(page, '2')
   await page.mouse.click(720, 215)
   const segments = page.locator('input[name=segments]')
   await segments.fill('17')
@@ -1782,7 +1785,7 @@ test('M4 copied solid remains independent and editable after reload', async ({
   expect(source.objectId).not.toEqual(target.objectId)
 })
 
-test('M5 solid toolbar and shortcuts share one transient selection with the inspector', async ({
+test('M5 solid toolbar and shortcuts share one transient selection', async ({
   page,
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
@@ -1804,10 +1807,7 @@ test('M5 solid toolbar and shortcuts share one transient selection with the insp
   await expect(mode('Tab')).toHaveAttribute('aria-label', 'Object mode')
   await expect(mode('3')).toHaveAttribute('aria-pressed', 'true')
   await page.keyboard.press('1')
-  await expect(action(page, 'Select vertex')).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
+  await expect(meshMode(page, '1')).toHaveAttribute('aria-pressed', 'true')
   await page.mouse.click(x - 30, y)
   await expect(tools.locator('.cs-selection-count')).toHaveText('1')
   await page.keyboard.press('1')
@@ -1822,27 +1822,20 @@ test('M5 solid toolbar and shortcuts share one transient selection with the insp
   })
   await page.keyboard.press('2')
   await expect(mode('2')).toHaveAttribute('aria-pressed', 'true')
-  await expect(action(page, 'Select edge')).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
   await expect(tools.locator('.cs-selection-count')).toHaveCount(0)
   await page.keyboard.press('3')
   await expect(mode('3')).toHaveAttribute('aria-pressed', 'true')
   await mode('1').click()
-  await expect(action(page, 'Select vertex')).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
+  await expect(meshMode(page, '1')).toHaveAttribute('aria-pressed', 'true')
   await page.keyboard.press('Tab')
-  await expect(mode('2')).toBeFocused()
+  await expect(mode('1')).toHaveAttribute('aria-pressed', 'true')
   await page.mouse.click(x, y)
   await page.keyboard.press('Tab')
   await expect(mode('Tab')).toHaveAttribute('aria-label', 'Edit mode')
   await width(page).focus()
   await page.keyboard.press('Tab')
   await expect(mode('Tab')).toHaveAttribute('aria-label', 'Edit mode')
-  await action(page, 'Select edge').click()
+  await selectMeshMode(page, '2')
   await expect(mode('2')).toHaveAttribute('aria-pressed', 'true')
   await page.keyboard.press('Escape')
   await expect(mode('Tab')).toHaveAttribute('aria-label', 'Edit mode')
@@ -1932,7 +1925,7 @@ test('M5 box selects visible solid features and keeps the object active', async 
       props: {scale: {x: 2, y: 0.7, z: 0.8}},
     })
   })
-  await action(page, 'Select vertex').click()
+  await selectMeshMode(page, '1')
   await drag(540, 390, 900, 650)
   await expect(count).toHaveText('6')
   await drag(540, 390, 630, 650)
@@ -1960,13 +1953,10 @@ test('M5 box selects visible solid features and keeps the object active', async 
     })
   })
   await select(page)
-  await action(page, 'Select face').click()
+  await selectMeshMode(page, '3')
   await drag(500, 330, 940, 660)
   await expect(count).toHaveCount(0)
-  await expect(action(page, 'Select face')).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
+  await expect(meshMode(page, '3')).toHaveAttribute('aria-pressed', 'true')
 })
 
 test('M5 gestures preview, cancel, transform, cut and replay with one undo each', async ({
@@ -3024,6 +3014,12 @@ test('M15 viewport settings and 3D cursor are accessible without changing the sc
   await expect(snap).toBeChecked()
   await page.keyboard.press('Shift+Tab')
   await expect(snap).not.toBeChecked()
+  const target = strip.locator('.cs-snap-target')
+  await choose(target, 'vertex', 4)
+  await expect(panel.locator('[data-value="vertex"]')).toBeVisible()
+  await expect(snap).not.toBeChecked()
+  await strip.locator('[aria-keyshortcuts="Shift+Tab"]').click()
+  await expect(snap).toBeChecked()
   await choose(pivot, 'individual', 4)
   await expect(pivot).toHaveAttribute('data-value', 'individual')
   expect(await icon(pivot)).not.toBe(medianIcon)
@@ -3196,6 +3192,40 @@ test('M16 Knife accepts a stroke and undoes just one step', async ({page}) => {
   await page.evaluate(() => window.takeoverHost.api.history.undo())
   await expect(op).toHaveCount(0)
   expect(await saved(page)).toEqual(initial)
+})
+
+test('camera view preserves modeling toolbar buttons and order', async ({
+  page,
+}) => {
+  await open(page)
+  await page.evaluate(() =>
+    window.takeoverHost.api.cameras.create({
+      transform: {position: {x: 2, y: 2, z: 2}, rotation: {x: 0, y: 0, z: 0}},
+    }),
+  )
+  await add(page)
+  await expect(width(page)).toHaveValue('1 m')
+  const camera = page.getByRole('button', {name: 'Camera view'})
+  const tools = page.locator('.cs-toolbar-stack button')
+  const layout = () =>
+    tools.evaluateAll((nodes) =>
+      nodes.map((node) => [
+        node.getAttribute('aria-label'),
+        Math.round(node.getBoundingClientRect().x),
+        Math.round(node.getBoundingClientRect().y),
+      ]),
+    )
+  const mode = page.locator('[data-tool-menu=mode]')
+  await expect(mode).toBeEnabled()
+  const initial = await layout()
+  expect(initial.length).toBeGreaterThan(8)
+  await camera.click()
+  await expect(camera).toHaveAttribute('aria-pressed', 'true')
+  await expect(mode).toBeDisabled()
+  await expect.poll(layout).toEqual(initial)
+  await camera.click()
+  await expect(mode).toBeEnabled()
+  await expect.poll(layout).toEqual(initial)
 })
 
 test('Toolbar mode follows selection and Tab', async ({page}) => {
@@ -3419,6 +3449,42 @@ async function createTwoSolids(page: Page, mixed = false) {
     ).toBeVisible()
   }
 }
+
+test('Shift picks objects in the viewport and Ctrl toggles nonadjacent tree rows', async ({
+  page,
+}) => {
+  await createTwoSolids(page)
+  const selected = () =>
+    page.evaluate(
+      async () => (await window.takeoverHost.api.selection.get()).objectIds,
+    )
+  await page.mouse.click(590, 500)
+  const left = await selected()
+  expect(left).toHaveLength(1)
+  await page.keyboard.down('Shift')
+  await page.mouse.click(850, 500)
+  await expect.poll(selected).toHaveLength(2)
+  await page.mouse.click(470, 355)
+  await expect.poll(selected).toHaveLength(2)
+  await page.mouse.click(850, 500)
+  await expect.poll(selected).toEqual(left)
+  await page.keyboard.up('Shift')
+  await add(page)
+  const rows = page
+    .locator('[data-header][data-object-key]')
+    .filter({hasText: /Left solid|Right solid|Parametric box/i})
+  await expect(rows).toHaveCount(3)
+  await rows.first().click()
+  const first = await selected()
+  expect(first).toHaveLength(1)
+  await rows.last().click({modifiers: ['Control']})
+  await expect.poll(selected).toHaveLength(2)
+  await rows.last().click({modifiers: ['Control']})
+  await expect.poll(selected).toEqual(first)
+  await rows.last().click()
+  await expect.poll(selected).toHaveLength(1)
+  expect(await selected()).not.toEqual(first)
+})
 
 async function selectTwoSolids(page: Page, mixed = false) {
   await createTwoSolids(page, mixed)
@@ -3969,7 +4035,7 @@ test('M23 E08 E09 join and separate a connected wire with UV and material seams'
   const savedJoin = await saved(page)
   // Re-enter through the viewport after the join panel releases focus.
   await page.mouse.click(590, 500)
-  await expect(action(page, 'Select face')).toBeEnabled()
+  await expect(meshMode(page, 'Tab')).toBeEnabled()
   await press('Tab')
   await press('p')
   const separate = page.locator('[data-mesh-objects=separate]')
@@ -4052,7 +4118,7 @@ test('modeling controls follow the Workbench theme and fit the narrow inspector'
   await add(page)
   await expect(width(page)).toHaveValue('1 m')
   const before = await saved(page)
-  await action(page, 'Select face').click()
+  await selectMeshMode(page, '3')
   await page.mouse.click(490, 410)
   const inspector = page.locator('.cs-model-inspector')
   const thickness = inspector.locator('input[name=thickness]')
@@ -4061,17 +4127,17 @@ test('modeling controls follow the Workbench theme and fit the narrow inspector'
   expect(
     await inspector.evaluate((el) => el.scrollWidth <= el.clientWidth),
   ).toBe(true)
-  const active = inspector.locator('.cs-model-modes [aria-pressed=true]')
+  await expect(inspector.locator('.cs-model-modes')).toHaveCount(0)
+  await expect(
+    inspector.getByText(/Shift-click to toggle selection/),
+  ).toHaveCount(0)
   const toolbar = page.locator('[data-solid-tools] [aria-keyshortcuts="3"]')
   for (const theme of ['light', 'dark']) {
     await page.evaluate((theme) => {
       document.documentElement.dataset.theme = theme
     }, theme)
     await expect(inspector).toHaveCSS('color-scheme', theme)
-    await expect(active).toHaveCSS(
-      'background-color',
-      await toolbar.evaluate((el) => getComputedStyle(el).backgroundColor),
-    )
+    await expect(toolbar).toHaveAttribute('aria-pressed', 'true')
   }
   await page.keyboard.press('F3')
   const search = page.locator('[data-command-menu=search]')
@@ -4285,11 +4351,11 @@ test('viewport toolbars share one center, control size and settings group across
     selection.locator('[data-quick-tool="mesh.extrude"]'),
   ).toBeVisible()
   await expect(stack.getByRole('toolbar')).toHaveCount(2)
-  await expect(selection.locator('.cs-viewport-panel-toggle')).toBeVisible()
+  await expect(main.locator('.cs-viewport-panel-toggle')).toBeVisible()
   await expect(settings).toHaveCount(1)
   for (const w of [1440, 960, 320, 390, 1440]) {
     await page.setViewportSize({width: w, height: 800})
-    await expect(settings.getByRole('combobox')).toHaveCount(w <= 390 ? 0 : 2)
+    await expect(settings.getByRole('combobox')).toHaveCount(3)
     await expect
       .poll(() =>
         stack.evaluate((el) => {
@@ -4309,7 +4375,10 @@ test('viewport toolbars share one center, control size and settings group across
             fits: [a, b].every((row) => row.scrollWidth <= row.clientWidth),
             squareButtons: buttons.every((item) => {
               const rect = item.getBoundingClientRect()
-              return rect.width === 38 && rect.height === 38
+              return (
+                rect.width === (item.matches('.cs-snap-target') ? 20 : 38) &&
+                rect.height === 38
+              )
             }),
           }
         }),

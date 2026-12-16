@@ -193,8 +193,8 @@ export function useSolidTools(
       canvas.removeEventListener('pointermove', track)
     }
   }, [faces, controller, canvasRef, enabled, ready, gesture, start])
-  if (!enabled || !faces || (!ready && !(request && availability === 'saving')))
-    return
+  // Keep the toolbar layout available while camera view suspends input.
+  if (!faces || (!ready && !(request && availability === 'saving'))) return
   return {
     mode: gesture?.pick.mode ?? mode,
     multi: !!group,

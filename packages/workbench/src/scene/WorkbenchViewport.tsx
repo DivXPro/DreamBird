@@ -92,6 +92,7 @@ import {
 } from './PlacementManager'
 import {
   bindBoxSelect,
+  clickObjectSelection,
   mergeObjectSelection,
   type BoxSelectMode,
   type BoxSelectRect,
@@ -344,7 +345,13 @@ function Model({
     event.stopPropagation()
     const studio = getWorkbenchSync()
     if (studio && thingyObjRef.current) {
-      studio.setSelection([thingyObjRef.current])
+      studio.setSelection(
+        clickObjectSelection(
+          studio.selection,
+          thingyObjRef.current,
+          event.shiftKey,
+        ),
+      )
     }
   }
 
@@ -1684,24 +1691,26 @@ export function WorkbenchViewport({
     return studio.onSelectionChange(sync)
   }, [sheet, resolvePath])
 
-  const workspaceVisible =
+  const showViewportTools =
     !captureOnly &&
     !readOnly &&
-    !shotView &&
     !exporting &&
     !placing &&
     !sketch &&
     !primitiveCreation &&
     !drawing &&
     !presetDrag
-  const canUseModeling = workspaceVisible && !poseSessionKey && !editingPath
-  const solidTools = useSolidTools(
+  const workspaceVisible = showViewportTools && !shotView
+  const showModelingTools = showViewportTools && !poseSessionKey && !editingPath
+  const canUseModeling = showModelingTools && !shotView
+  const toolbarTools = useSolidTools(
     solids,
     selectedSolids,
     canUseModeling,
     directorCamera,
     modelingCanvas,
   )
+  const solidTools = canUseModeling ? toolbarTools : undefined
   const solidPicker = solidTools?.faces
   useLayoutEffect(() => {
     const pending = pendingMesh.current
@@ -2822,7 +2831,7 @@ export function WorkbenchViewport({
             <TopToolbar
               onSearch={
                 modeling?.enabled &&
-                canUseModeling &&
+                showModelingTools &&
                 !boxBusy &&
                 !solidTools?.gesture &&
                 !solidTools?.inspecting &&
@@ -2830,8 +2839,10 @@ export function WorkbenchViewport({
                   ? () => searchRef.current?.()
                   : undefined
               }
-              viewport={workspaceVisible ? {canvas: viewportCanvas} : undefined}
-              solidTools={solidTools}
+              viewport={
+                showViewportTools ? {canvas: viewportCanvas} : undefined
+              }
+              solidTools={showModelingTools ? toolbarTools : undefined}
               onEnterPath={
                 workspaceVisible &&
                 selectedPathKey &&
@@ -2843,7 +2854,7 @@ export function WorkbenchViewport({
                   : undefined
               }
               onEnterPose={
-                workspaceVisible &&
+                showViewportTools &&
                 selectedPoseKey &&
                 !editingPath &&
                 !poseSessionKey
@@ -3228,8 +3239,8 @@ export function WorkbenchViewport({
           gl={{preserveDrawingBuffer: true}}
           frameloop="demand"
           // 点到空处取消选中,gizmo 随之消失;放置模式下点空处是确认落点,不动选中
-          onPointerMissed={() => {
-            if (captureOnly) return
+          onPointerMissed={(event) => {
+            if (captureOnly || event.shiftKey) return
             if (!placing && !getPoseSession())
               getWorkbenchSync()?.setSelection([])
             // 控制点也取消选中,但路径编辑模式保持(编辑态是"粘"的)

@@ -1,3 +1,4 @@
+import {clickObjectSelection} from './boxSelect'
 import {useObjectVisible} from './outlineVisibility'
 import {CAMERA_FRAME_ASPECT, type CameraFrame} from './viewportLayout'
 import {
@@ -728,7 +729,13 @@ export function ShotCamera({
       event.stopPropagation()
       const studio = getWorkbenchSync()
       if (studio && objRef.current) {
-        studio.setSelection([objRef.current])
+        studio.setSelection(
+          clickObjectSelection(
+            studio.selection,
+            objRef.current,
+            event.shiftKey,
+          ),
+        )
       }
     }
 

@@ -364,7 +364,7 @@ it('keeps one contextual row and hands shortcuts back after each tool', () => {
     enter('camera', ['camera.toggleView'])
     rerender({shotView: true})
     expect(hint()).toContain('Numpad 0')
-    expect(el.querySelector('[aria-label="Move"]')).toBeNull()
+    expect(modeButton(el, 'Move').disabled).toBe(true)
     act(() => modeButton(el, 'Camera view').click())
     expect(run).toHaveBeenLastCalledWith('camera.toggleView')
     rerender({viewport, readOnly: true})

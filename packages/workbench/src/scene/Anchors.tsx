@@ -1,3 +1,4 @@
+import {clickObjectSelection} from './boxSelect'
 import {useObjectVisible} from './outlineVisibility'
 // packages/workbench/src/scene/Anchors.tsx
 /**
@@ -386,7 +387,10 @@ function AnchorObject({
   const select = (event: ThreeEvent<MouseEvent>) => {
     event.stopPropagation()
     const studio = getWorkbenchSync()
-    if (studio && objRef.current) studio.setSelection([objRef.current])
+    if (studio && objRef.current)
+      studio.setSelection(
+        clickObjectSelection(studio.selection, objRef.current, event.shiftKey),
+      )
   }
 
   return (

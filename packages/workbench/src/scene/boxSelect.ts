@@ -22,6 +22,20 @@ export function mergeObjectSelection<T>(
   return current.filter((item) => !remove.has(item))
 }
 
+/** Shift-click toggles just the hit object, keeping the other objects in order. */
+export function clickObjectSelection<T>(
+  current: readonly T[],
+  hit: T,
+  shift: boolean,
+) {
+  if (!shift) return [hit]
+  return mergeObjectSelection(
+    current,
+    [hit],
+    current.includes(hit) ? 'subtract' : 'add',
+  )
+}
+
 const MIN_DRAG_PX = 3
 
 type ActiveDrag = {

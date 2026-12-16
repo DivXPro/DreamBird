@@ -1,7 +1,8 @@
 .cs-editor {
   /* Reserve the wider panel on both sides even when the inspector is hidden. */
   --cs-toolbar-inset: calc(
-    var(--theatre-studio-inspector-width) + 2 * var(--theatre-studio-panel-inset)
+    var(--theatre-studio-inspector-width) + 2 *
+      var(--theatre-studio-panel-inset)
   );
 }
 .cs-editor[data-tools-compact] {
@@ -82,7 +83,7 @@
   @apply flex flex-none items-center;
   gap: var(--cs-tool-gap);
 }
-/* Keep viewport settings visible while the modeling tools scroll. */
+/* Keep the selection row scrollable on narrow screens. */
 .cs-toolbar-tray[data-solid-tools] {
   flex-shrink: 1;
   min-width: 0;
@@ -95,8 +96,7 @@
 }
 .cs-toolbar-output,
 .cs-toolbar-tray + .cs-toolbar-tray,
-.cs-toolbar-group + .cs-toolbar-group,
-.cs-toolbar-tray + .cs-viewport-settings-strip {
+.cs-toolbar-group + .cs-toolbar-group {
   padding-inline-start: var(--cs-tool-gap);
   border-inline-start: 1px solid var(--cs-theme-border, #303334);
 }
@@ -154,8 +154,27 @@
   background: rgb(255 255 255 / 10%);
   box-shadow: 0 0 0 1px rgb(0 0 0 / 35%);
 }
-/* The panel duplicates the two selectors, so keep its trigger and snap
-   available even when the viewport is embedded in a small container. */
+.cs-snap-control {
+  display: flex;
+  align-items: center;
+}
+.cs-snap-control .cs-snap-target {
+  width: 20px;
+}
+.cs-snap-control .cs-snap-target::after {
+  display: none;
+}
+.cs-snap-control .cs-snap-target svg {
+  width: 12px;
+}
+.cs-snap-control:has([aria-pressed='true']) {
+  background: color-mix(
+    in srgb,
+    var(--cs-theme-accent, #a8dcc8) 9%,
+    transparent
+  );
+  border-radius: 4px;
+}
 @container studio-tools (max-width: 650px) {
   .cs-viewport-panel-toggle[data-custom-transform] {
     color: var(--cs-theme-accent, #a8dcc8);
@@ -170,9 +189,6 @@
     border-radius: 50%;
     background: currentColor;
     box-shadow: 0 0 0 1px var(--cs-theme-surface, #181a1d);
-  }
-  .cs-toolbar-stack .cs-viewport-settings-strip [data-slot='select-trigger'] {
-    display: none;
   }
 }
 @container studio-tools (max-width: 470px) {

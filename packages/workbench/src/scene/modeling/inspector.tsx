@@ -9,14 +9,8 @@ import {
   ArrowUp,
   ArrowDown,
 } from '@phosphor-icons/react'
-import {selectionIcons} from './toolIcons'
 import {ModelTool, type ModelToolRequest} from './ModelTool'
-import {
-  adjustment,
-  selectionActions,
-  selectionModes,
-  toolsFor,
-} from './operators'
+import {adjustment, toolsFor} from './operators'
 import {modelActions} from './useSolidActions'
 import {primitiveKinds} from './primitiveModel'
 import {primitiveNames} from './primitiveLabels'
@@ -255,15 +249,6 @@ export function SolidInspector({
     ? []
     : modelActions(label, controller, faces, viewport, setTool, setActive)
   const command = (id: string) => commands.find((action) => action.id === id)
-  const modes = selectionActions(label, faces)
-  const changeMode = (mode: string) =>
-    modes
-      .find(
-        (action) =>
-          action.id ===
-          (picking?.mode === mode ? 'object.exit' : 'select.' + mode),
-      )
-      ?.run()
   const apply = (next: Solid['shape']) =>
     controller.change({shape: next, size}, true)
   const reorder = (delta: 1 | -1) => {
@@ -282,35 +267,6 @@ export function SolidInspector({
   const generated = shape.kind === 'mesh' || !!generator(shape) || !!primitive
   return (
     <div className="cs-model-inspector">
-      <div className="cs-model-modes">
-        {selectionModes.map((mode, i) => {
-          const Icon = selectionIcons[mode]
-          const active = picking?.mode === mode
-          const name = label(mode)
-          return (
-            <Button
-              key={mode}
-              type="button"
-              disabled={readOnly}
-              aria-pressed={active}
-              aria-label={
-                active && mode === 'face' && role !== undefined
-                  ? name + ' · ' + faceLabel
-                  : name
-              }
-              title={name + ' · ' + (i + 1)}
-              onClick={() => changeMode(mode)}
-            >
-              <Icon
-                size={16}
-                weight={active ? 'fill' : 'regular'}
-                aria-hidden
-              />
-              <span>{name}</span>
-            </Button>
-          )
-        })}
-      </div>
       {picking &&
         toolsFor(picking).includes('P') &&
         role !== undefined &&

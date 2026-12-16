@@ -75,15 +75,7 @@ export function TopologyEdit({
   const [radius, setRadius] = useState('0.1')
   const [segments, setSegments] = useState('4')
   if (!picking || shape.editable) return null
-  const hint = (
-    <div className="cs-model-hint">
-      <div>
-        {t('pg.modeling.multi')} · {picking.count ?? 0}
-      </div>
-      <div>{t('pg.modeling.boxPick')}</div>
-    </div>
-  )
-  if (!picking.pinned || !picking.anchors) return hint
+  if (!picking.pinned || !picking.anchors) return null
   const submit = (step: MeshStep) => {
     const refs = meshReferences(viewport.mesh, picking, step.tool)
     void apply(applyMeshStep(shape, picking, refs, step))
@@ -117,7 +109,6 @@ export function TopologyEdit({
   )
   return (
     <>
-      {hint}
       {picking.mode === 'face' && (
         <>
           <div className="cs-model-row cs-topology-row">

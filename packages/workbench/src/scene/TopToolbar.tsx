@@ -155,7 +155,10 @@ function SolidModeButtons({
   tools,
   actions,
   count,
-}: {tools: SolidTools} & ReturnType<typeof useSolidActions>) {
+  disabled,
+}: {tools: SolidTools; disabled: boolean} & ReturnType<
+  typeof useSolidActions
+>) {
   const t = useT()
   const {mode} = tools
   const groups = groupTools.flatMap((group) => {
@@ -207,7 +210,7 @@ function SolidModeButtons({
           aria-keyshortcuts="Tab"
           tip={t(mode ? 'pg.modeling.objectMode' : 'pg.modeling.editMode')}
           hint={mode ? 'Tab · Esc' : 'Tab'}
-          disabled={!toggle}
+          disabled={disabled || !toggle}
           onClick={toggle?.run}
         >
           {mode ? <Cube size={18} /> : <CubeFocus size={18} />}
@@ -225,7 +228,7 @@ function SolidModeButtons({
                 aria-keyshortcuts={shortcut}
                 aria-pressed={active}
                 className={active ? 'selected' : undefined}
-                disabled={!toggle}
+                disabled={disabled || !toggle}
                 onClick={actions.find((a) => a.id === 'select.' + item)?.run}
               >
                 <Icon size={19} weight={active ? 'fill' : 'regular'} />
@@ -245,6 +248,7 @@ function SolidModeButtons({
               const Icon = quickIcons[action.id]
               return (
                 <ToolbarBtn
+                  disabled={disabled}
                   key={action.id}
                   data-quick-tool={action.id}
                   tip={action.label}
@@ -257,6 +261,7 @@ function SolidModeButtons({
             })}
         {(groups.length > 0 || utilities.length > 0 || sections.length > 0) && (
           <ToolMenu
+            disabled={disabled}
             name="modeling"
             icon={SquaresFour}
             label={t('pg.toolbar.modeling')}
@@ -265,6 +270,7 @@ function SolidModeButtons({
         )}
         {mode && !tools.inspecting && operations.length > 0 && (
           <ToolMenu
+            disabled={disabled}
             name="edit"
             icon={CubeFocus}
             label={t('pg.modeling.editMode')}
@@ -411,7 +417,11 @@ export function TopToolbar({
             ? SquaresFour
             : undefined
     if (icon)
-      modelingActions.push({...action, icon, disabled: creationDisabled})
+      modelingActions.push({
+        ...action,
+        icon,
+        disabled: creationDisabled || shotView,
+      })
   }
   const sceneActions: MenuAction[] = [
     {
@@ -493,12 +503,15 @@ export function TopToolbar({
 
   const selection = solidTools &&
     !readOnly &&
-    !shotView &&
     !poseSessionKey &&
     context.mode !== 'path' &&
     !solidTools.request &&
     !solidTools.gesture && (
-      <SolidModeButtons tools={solidTools} {...solidActions} />
+      <SolidModeButtons
+        disabled={shotView}
+        tools={solidTools}
+        {...solidActions}
+      />
     )
   const pathEditing = context.mode === 'path'
   const meshToggle = solidActions.actions.find((item) => item.chord === 'Tab')
@@ -621,8 +634,7 @@ export function TopToolbar({
                   })}
                 </div>
               ) : (
-                !drawing &&
-                !shotView && (
+                !drawing && (
                   <div className="cs-toolbar-group">
                     {GIZMO_MODES.map(({mode, tipKey, hintKey, Icon}) => (
                       <ToolbarBtn
@@ -645,6 +657,7 @@ export function TopToolbar({
                         }
                         disabled={
                           editingDisabled ||
+                          shotView ||
                           (!!poseSessionKey &&
                             (mode === 'translate'
                               ? !poseModes.move
@@ -680,6 +693,7 @@ export function TopToolbar({
                   </div>
                 )
               )}
+              {settings}
               <div className="cs-toolbar-group">
                 {onSearch && (
                   <ToolbarBtn
@@ -687,6 +701,7 @@ export function TopToolbar({
                     aria-keyshortcuts="F3"
                     tip={t('pg.modeling.searchTools')}
                     hint="F3"
+                    disabled={shotView}
                     onClick={onSearch}
                   >
                     <MagnifyingGlass size={18} />
@@ -773,10 +788,6 @@ export function TopToolbar({
                   <FrameCorners size={18} />
                 </ToolbarBtn>
               </div>
-              {!selection &&
-                !solidTools?.request &&
-                !solidTools?.gesture &&
-                settings}
             </div>
             {headerActions && (
               <div className="cs-toolbar-tray">{headerActions}</div>
@@ -845,7 +856,7 @@ export function TopToolbar({
                 tip={t('pg.posebar.local')}
                 aria-pressed={editMode === 'local'}
                 className={editMode === 'local' ? 'selected' : undefined}
-                disabled={editingDisabled}
+                disabled={editingDisabled || shotView}
                 onClick={() => choosePoseMode('local')}
               >
                 <Crosshair size={18} aria-hidden="true" />
@@ -853,7 +864,9 @@ export function TopToolbar({
               <ToolbarBtn
                 tip={t('pg.posebar.fullbody')}
                 disabled={
-                  editingDisabled || (!!poseSessionKey && !fullbodyAvailable)
+                  editingDisabled ||
+                  shotView ||
+                  (!!poseSessionKey && !fullbodyAvailable)
                 }
                 aria-pressed={editMode === 'fullbody'}
                 className={editMode === 'fullbody' ? 'selected' : undefined}
@@ -867,7 +880,6 @@ export function TopToolbar({
         {selection && (
           <ContextBar row="selection" label={t('pg.toolbar.modeling')}>
             {selection}
-            {settings}
           </ContextBar>
         )}
         {panel}
@@ -876,7 +888,9 @@ export function TopToolbar({
   )
   return (
     <>
-      <ViewportPanel viewport={viewport}>{toolbar}</ViewportPanel>
+      <ViewportPanel viewport={viewport} disabled={shotView}>
+        {toolbar}
+      </ViewportPanel>
       {(viewport || shotView || drawing) && !exporting && !readOnly && (
         <ContextStatus />
       )}

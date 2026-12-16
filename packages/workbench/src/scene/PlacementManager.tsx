@@ -1,3 +1,4 @@
+import {clickObjectSelection} from './boxSelect'
 import {registerShortcuts} from './interaction'
 import {HiddenObjects, useObjectVisible} from './outlineVisibility'
 import {transformShortcut} from './viewportKeymap'
@@ -1755,7 +1756,9 @@ function PlacedModelCore({
     if (studio && objRef.current) {
       if (!editing.readOnly)
         solidPicker.current?.hit(event, true, event.shiftKey)
-      studio.setSelection([objRef.current])
+      studio.setSelection(
+        clickObjectSelection(studio.selection, objRef.current, event.shiftKey),
+      )
     }
   }
 

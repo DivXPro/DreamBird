@@ -4,6 +4,7 @@ import {Select, SelectItem} from './ui/select'
 import {Tooltip} from './ui/tooltip'
 import {
   type Icon,
+  CaretDown,
   CirclesFour,
   Crosshair,
   Cube,
@@ -40,12 +41,12 @@ export type ViewportPanelProps = {
   canvas: HTMLCanvasElement | null
 }
 
-// Keep settings and keyboard ownership stable when their controls move
-// between the scene row and the selection row.
 export function ViewportPanel({
   viewport,
+  disabled = false,
   children,
 }: {
+  disabled?: boolean
   viewport?: ViewportPanelProps
   children: (
     controls: React.ReactNode,
@@ -53,7 +54,7 @@ export function ViewportPanel({
   ) => React.ReactNode
 }) {
   const {canvas = null} = viewport ?? {}
-  const enabled = !!viewport
+  const enabled = !!viewport && !disabled
   const t = useT()
   const settings = useViewportSettings(canvas)
   const status = useTransformStatus(canvas)
@@ -81,7 +82,7 @@ export function ViewportPanel({
     }
     return registerShortcuts('viewport', keydown)
   }, [canvas, transforming, enabled])
-  if (!enabled) return children(null, null)
+  if (!viewport) return children(null, null)
   const patch = (value: Parameters<typeof patchSettings>[1]) => {
     if (canvas) patchSettings(canvas, value)
   }
@@ -91,12 +92,36 @@ export function ViewportPanel({
   const summary = [label(settings.pivot), label(settings.orientation)].join(
     ' · ',
   )
+  const snapTarget = (toolbar: boolean) => (
+    <Select
+      disabled={disabled}
+      aria-label={label('snapTarget')}
+      aria-description={label(settings.snapTarget)}
+      title={label('snapTarget') + ' · ' + label(settings.snapTarget)}
+      toolbarIcon={toolbar ? CaretDown : undefined}
+      tabIndex={toolbar ? -1 : undefined}
+      className={toolbar ? 'cs-snap-target' : undefined}
+      value={settings.snapTarget}
+      onValueChange={(nextValue) =>
+        patch({
+          snapTarget: nextValue as typeof settings.snapTarget,
+        })
+      }
+    >
+      {(['increment', 'vertex', 'edge', 'face'] as const).map((v) => (
+        <SelectItem key={v} value={v}>
+          {label(v)}
+        </SelectItem>
+      ))}
+    </Select>
+  )
   const selector = (kind: 'pivot' | 'orientation', toolbar: boolean) => {
     const icons: Record<string, Icon> =
       kind === 'pivot' ? pivotIcons : orientationIcons
     const current = settings[kind]
     return (
       <Select
+        disabled={disabled}
         tabIndex={toolbar ? -1 : undefined}
         aria-label={label(kind)}
         aria-description={label(current)}
@@ -125,18 +150,22 @@ export function ViewportPanel({
         >
           {selector('pivot', true)}
           {selector('orientation', true)}
-          <Button
-            className="cs-toolbar-button"
-            type="button"
-            tabIndex={-1}
-            aria-label={label('snap')}
-            title={label('snap') + ' · Shift+Tab'}
-            aria-keyshortcuts="Shift+Tab"
-            aria-pressed={settings.snap}
-            onClick={() => patch({snap: !settings.snap})}
-          >
-            <Magnet size={16} aria-hidden />
-          </Button>
+          <div className="cs-snap-control">
+            <Button
+              className="cs-toolbar-button"
+              type="button"
+              tabIndex={-1}
+              disabled={disabled}
+              aria-label={label('snap')}
+              title={label('snap') + ' · Shift+Tab'}
+              aria-keyshortcuts="Shift+Tab"
+              aria-pressed={settings.snap}
+              onClick={() => patch({snap: !settings.snap})}
+            >
+              <Magnet size={16} aria-hidden />
+            </Button>
+            {snapTarget(true)}
+          </div>
           <Tooltip
             content={
               <>
@@ -153,14 +182,15 @@ export function ViewportPanel({
               aria-label={label('toggle')}
               aria-description={summary}
               aria-keyshortcuts="N"
-              aria-expanded={open}
+              disabled={disabled}
+              aria-expanded={enabled && open}
               onClick={() => setOpen(!open)}
             >
               <SlidersHorizontal size={16} aria-hidden />
             </Button>
           </Tooltip>
         </div>,
-        open && (
+        enabled && open && (
           <aside className="cs-viewport-panel" aria-label={label('settings')}>
             <h3>{label('settings')}</h3>
             <label>
@@ -180,20 +210,7 @@ export function ViewportPanel({
             </label>
             <label>
               {label('snapTarget')}
-              <Select
-                value={settings.snapTarget}
-                onValueChange={(nextValue) =>
-                  patch({
-                    snapTarget: nextValue as typeof settings.snapTarget,
-                  })
-                }
-              >
-                {(['increment', 'vertex', 'edge', 'face'] as const).map((v) => (
-                  <SelectItem key={v} value={v}>
-                    {label(v)}
-                  </SelectItem>
-                ))}
-              </Select>
+              {snapTarget(false)}
             </label>
             <label>
               {label('step')}
