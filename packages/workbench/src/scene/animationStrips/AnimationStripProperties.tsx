@@ -4,6 +4,7 @@ import {collectBoneNames} from '../assetLibrary/rig'
 import {boneMaskPresets, type BoneMaskPreset} from './boneMask'
 import {unpackTransform, needsBake} from './transformConversion'
 import {PlaybackCurveEditor} from './PlaybackCurveEditor'
+import {TransitionAlignment} from '../animationTools/TransitionAlignment'
 import {RootMotionProperties} from './RootMotionProperties'
 import {useT} from '@dreamerbird/workbench/i18n'
 import {useVal} from '@dreamerbird/react'
@@ -558,6 +559,15 @@ export function AnimationStripProperties({
           </div>
         )}
       </div>
+      {skeletal && state.kind === 'tracks' && (
+        <TransitionAlignment
+          object={object}
+          document={state.document}
+          strip={strip}
+          readOnly={readOnly}
+          canEdit={() => editing.guard()()}
+        />
+      )}
       {skeletal && (
         <RootMotionProperties
           object={object}

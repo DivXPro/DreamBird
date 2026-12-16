@@ -287,6 +287,39 @@ test.describe('agent http bridge e2e', () => {
     )
   })
 
+  test('A7-A12 HTTP and Pipe share motion keys and reject stale writes', async ({
+    page,
+  }) => {
+    await bootScene(page)
+    const {objects, revision} = (
+      await mustCommand('pipe.execute', {
+        script:
+          'actor=model("Male") | keyframe("position.x",0,1) | keyframe("position.x",1,2)',
+      })
+    ).result
+    const objectId = objects.actor
+    const state = (await mustCommand('motion.status', {objectId})).result
+    expect(state.data.positions).toEqual([])
+    const {result} = await mustCommand('motion.movePoint', {
+      objectId,
+      expectedRevision: revision,
+      position: 1,
+      value: {x: 3},
+    })
+    expect(result.revision).toBeGreaterThan(revision)
+    const stale = await callCommand('motion.movePoint', {
+      objectId,
+      expectedRevision: revision,
+      position: 1,
+      value: {x: 9},
+    })
+    expect(stale.body.error.code).toBe('REVISION_CONFLICT')
+    const script =
+      'actor=object(' + JSON.stringify(objectId) + ') | motion_path()'
+    const check = (await mustCommand('pipe.execute', {script})).result
+    expect(check.motion[0].data.keys[1].value.x).toBe(3)
+  })
+
   test('agent saves generated meshes and places the model after reopening the scene', async ({
     page,
   }) => {

@@ -41,6 +41,7 @@ import type {MaterialsApi} from './commands/materials'
 import type {AssetsApi} from './commands/assets'
 import type {PosesApi, PosesSessionApi} from './commands/poses'
 import type {AnimationsApi} from './commands/animations'
+import type {MotionApi} from './commands/motionSchema'
 import type {ActionsApi} from './commands/actions'
 import type {AnimationStripsApi} from './commands/animationStrips'
 import type {CharacterPathClipsApi} from './commands/characterPathClips'
@@ -84,6 +85,7 @@ export type WorkbenchApi = {
   readonly assets: AssetsApi
   readonly poses: PosesApi & {readonly session: PosesSessionApi & PoseIkApi}
   readonly animations: AnimationsApi
+  readonly motion: MotionApi
   readonly actions: ActionsApi
   readonly animationStrips: AnimationStripsApi
   readonly characterPathClips: CharacterPathClipsApi
@@ -358,6 +360,19 @@ export function createWorkbenchApi(
       apply: (args) => invoke('animations.apply', args),
       clear: (args) => invoke('animations.clear', args),
       getStatus: (args) => invoke('animations.getStatus', args),
+    },
+    motion: {
+      autoKey: (args) => invoke('motion.autoKey', args),
+      pending: (args) => invoke('motion.pending', args),
+      status: (args) => invoke('motion.status', args),
+      contact: (args) => invoke('motion.contact', args),
+      contacts: (args) => invoke('motion.contacts', args),
+      bake: (args) => invoke('motion.bake', args),
+      align: (args) => invoke('motion.align', args),
+      trajectory: (args) => invoke('motion.trajectory', args),
+      pathDisplay: (args) => invoke('motion.pathDisplay', args),
+      movePoint: (args) => invoke('motion.movePoint', args),
+      refine: (args) => invoke('motion.refine', args),
     },
     actions: {
       get: (args) => invoke('actions.get', args),

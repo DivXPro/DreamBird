@@ -548,3 +548,169 @@ test('A456 batch editing and F-curves share a live object strip', async ({
   await page.evaluate(() => window.takeoverHost.api.history.undo())
   expect((await details()).sample.x).toBeCloseTo(1)
 })
+
+test('A7-A12 motion tools edit a live rig, sample a transition and bake editable keys', async ({
+  page,
+}) => {
+  await page.waitForFunction(async () =>
+    (await window.takeoverHost.api.assets.list({kind: 'animation'})).some(
+      (a) => a.name === 'Mixamo Locomotion - Walking',
+    ),
+  )
+  const setup = await page.evaluate(async () => {
+    const api = window.takeoverHost.api
+    const result = await api.pipe.execute({
+      script: [
+        'length(3)',
+        'seek(0)',
+        'actor=model("Male")',
+        'actor | auto_key(action="enable") | pose_status()',
+        'actor | keyframe("position.x",0,0) | keyframe("position.x",1,1) | linear("position.x") | display_path(action="show")',
+        'actor | animate("Mixamo Locomotion - Walking") | animate("Mixamo Locomotion - Walking",start=1.1)',
+      ].join('\n'),
+    })
+    return {
+      objectId: result.objects.actor,
+      ids: result.stripIds,
+      status: result.motion?.[1].data,
+    }
+  })
+  expect(setup.status).toMatchObject({enabled: true, positions: []})
+  const {objectId, ids} = setup
+  const path = await page.evaluate(async (objectId) => {
+    const {motion} = window.takeoverHost.api
+    await motion.autoKey({objectId, action: 'disable'})
+    const moved = await motion.movePoint({
+      objectId,
+      position: 1,
+      value: {x: 1.5},
+    })
+    await motion.pathDisplay({objectId, action: 'hide'})
+    await motion.contact({
+      objectId,
+      action: 'add',
+      limb: 'rightHand',
+      startMs: 300,
+      endMs: 700,
+      fadeMs: 100,
+    })
+    return {
+      path: moved.data,
+      contacts: (await motion.contacts({objectId})).data,
+    }
+  }, objectId)
+  expect(path.contacts.contacts).toHaveLength(1)
+  expect(path.path.keys).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        position: 1,
+        value: expect.objectContaining({x: 1.5}),
+      }),
+    ]),
+  )
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        async ({objectId, ids}) => {
+          const api = window.takeoverHost.api
+          try {
+            return (
+              await api.motion.align({
+                objectId,
+                fromStripId: ids[0],
+                toStripId: ids[1],
+                blendMs: 150,
+              })
+            ).data.blendMs
+          } catch (e) {
+            if (String(e).includes('not ready')) return null
+            throw e
+          }
+        },
+        {objectId, ids},
+      ),
+    )
+    .toBe(150)
+  const baked = await page.evaluate(async (objectId) => {
+    const {api} = window.takeoverHost
+    const {data} = await api.motion.bake({objectId, fps: 12})
+    const stripId = data.stripIds[0]
+    const script =
+      'actor=object(' +
+      JSON.stringify(objectId) +
+      ') | refine_action(stripId=' +
+      JSON.stringify(stripId) +
+      ',operation="simplify",tolerance=0.001)'
+    const plan = await api.pipe.validate({script})
+    const result = await api.pipe.execute({
+      script,
+      expectedRevision: plan.revision,
+    })
+    return {data, refined: result.motion?.[0].data}
+  }, objectId)
+  expect(baked.data.frames).toBe(37)
+  expect(baked.data.boneCount).toBeGreaterThan(0)
+  expect(baked.refined).toMatchObject({operation: 'simplify'})
+})
+
+test('A7-A12 Pipe example follows a curve, layers a wave, contacts a platform and undoes the bake', async ({
+  page,
+}) => {
+  const script = await readFile(
+    resolve(__dirname, '../../pipe/contact-walk.pipe'),
+    'utf8',
+  )
+  await page.waitForFunction(async () =>
+    (await window.takeoverHost.api.assets.list({kind: 'animation'})).some(
+      (a) => a.name === 'Mixamo Male Injured - Injured Wave Idle',
+    ),
+  )
+  const result = await page.evaluate(async (script) => {
+    const {api} = window.takeoverHost
+    const plan = await api.pipe.validate({script})
+    try {
+      return await api.pipe.execute({script, expectedRevision: plan.revision})
+    } catch (e) {
+      throw new Error(
+        String(e) + JSON.stringify((e as {details: unknown}).details),
+      )
+    }
+  }, script)
+  expect(result.clipIds).toHaveLength(1)
+  expect(result.motion?.[1].data.contacts).toMatchObject([
+    {targetId: result.objects.platform, limb: 'rightHand'},
+  ])
+  const objectId = result.objects.actor
+  const trackIds = () =>
+    page.evaluate(
+      async (objectId) =>
+        (
+          await window.takeoverHost.api.animationStrips.list({objectId})
+        ).tracks.map((t) => t.id),
+      objectId,
+    )
+  const before = await trackIds()
+  expect(before).toHaveLength(2)
+  await expect
+    .poll(async () =>
+      page.evaluate(async (objectId) => {
+        const {api} = window.takeoverHost
+        try {
+          const output = await api.pipe.execute({
+            script:
+              'actor=object(' +
+              JSON.stringify(objectId) +
+              ') | bake_motion(fps=12)',
+          })
+          return output.motion?.[0].data.frames
+        } catch (e) {
+          if (String(e).includes('wait for the animation')) return null
+          throw e
+        }
+      }, objectId),
+    )
+    .toBe(85)
+  expect(await trackIds()).toHaveLength(4)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  expect(await trackIds()).toEqual(before)
+})

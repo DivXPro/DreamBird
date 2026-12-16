@@ -6,7 +6,7 @@ import {
   samplePropertyStrips,
   mergeKeyed,
 } from '../animationStrips/actionSampling'
-import type {AnimationTrackState} from '../animationStrips/model'
+import {bakedAt, type AnimationTrackState} from '../animationStrips/model'
 import {evaluateCharacterPathAt} from '../characterPaths'
 import {sampleNumericKeys} from '../animationStrips/transformKeys'
 import {readFollowPathInfluence} from '../followPath'
@@ -81,8 +81,9 @@ export function samplePlacementAt(
     object ? atContact(object, values, timeMs) : values,
   )
   const influence = readFollowPathInfluence(props.characterPathInfluence)
+  const baked = bakedAt(state, timeMs).object
   const path =
-    object && influence > 0 && props.characterPathClips
+    !baked && object && influence > 0 && props.characterPathClips
       ? evaluateCharacterPathAt(
           object.sheet,
           props,
@@ -92,7 +93,7 @@ export function samplePlacementAt(
         )
       : undefined
   const motion =
-    state.kind === 'tracks'
+    !baked && state.kind === 'tracks'
       ? evaluateRootMotion(
           model,
           state.document,

@@ -36,6 +36,7 @@ import {determinePoseFrameMode} from './poseFrame'
 import type {PoseFrameMode} from './poseFrame'
 import type {PoseSession, PoseSessionTarget} from './poseSession'
 import {parsePoseValue, serializeCustomPose} from './poseValue'
+import {getAutoKey} from '../animationTools/autoKeyState'
 
 type InternalSheetObject = {
   template: {
@@ -270,7 +271,7 @@ export function writeLivePose(
   const position = sequence.closestGridPosition(sequence.position)
   const keys = getPoseKeyframePositions(object)
   const values = object.value
-  if (keys.includes(position)) {
+  if (getAutoKey() || keys.includes(position)) {
     if (values.pose !== json) writePoseKeyframe(object, json)
     return
   }
@@ -309,12 +310,22 @@ export function writePoseKeyframe(
   sheetObject: ISheetObject<$IntentionalAny>,
   json: string,
 ): void {
+  const sequence = sheetObject.sheet.sequence
+  writePoseKeyframes(sheetObject, [
+    {position: sequence.closestGridPosition(sequence.position), json},
+  ])
+}
+
+/** Write pending poses in one transaction so key all is one undo step. */
+export function writePoseKeyframes(
+  sheetObject: ISheetObject<$IntentionalAny>,
+  frames: Array<{position: number; json: string}>,
+): void {
   const studio = getWorkbench()
-  if (!studio) return
+  if (!studio || !frames.length) return
   const address = sheetObject.address
   const pathToProp = ['pose']
   const sequence = sheetObject.sheet.sequence
-  const position = sequence.closestGridPosition(sequence.position)
   const template = internalRoot(sheetObject).template
   const existingTrackId = getPoseTrackId(sheetObject)
   const storedDefaultPose = template.getStaticValues().getValue()?.defaultPose
@@ -324,52 +335,55 @@ export function writePoseKeyframe(
     getPoseKeyframeCount(sheetObject) === 0
       ? getLegacyDefaultPose(sheetObject)
       : ''
-
   const edits = adjustments(sheetObject.value.poseAdjustments)
   studio.transaction(({stateEditors, set}) => {
     const editors = stateEditors.coreByProject.historic.sheetsById
-    if (edits[position]) {
-      delete edits[position]
+    let changed = false
+    for (const {position} of frames)
+      if (edits[position]) {
+        delete edits[position]
+        changed = true
+      }
+    if (changed)
       set(
         sheetObject.props.poseAdjustments,
         Object.keys(edits).length ? JSON.stringify(edits) : '',
       )
-    }
-    if (defaultPose) {
+    if (defaultPose)
       editors.staticOverrides.byObject.setValueOfPrimitiveProp({
         ...address,
         pathToProp: ['defaultPose'],
         value: defaultPose,
       })
-    }
-    const path = encodePathToProp(pathToProp)
     if (!existingTrackId) {
       editors.sequence.setPrimitivePropAsSequenced({...address, pathToProp})
       const draft = editors.sequence._ensure(
         address,
       ) as unknown as HistoricPositionalSequence
       const tracks = draft.tracksByObject[address.objectKey]!
-      const trackId = tracks.trackIdByPropPath[path]!
-      const track = tracks.trackData[trackId]!
-      track.keyframes = __private.keyframeUtils.fromArray([
-        {
-          id: trackId as string as KeyframeId,
+      const trackId = tracks.trackIdByPropPath[encodePathToProp(pathToProp)]!
+      tracks.trackData[trackId]!.keyframes = __private.keyframeUtils.fromArray(
+        frames.map(({position, json}, index) => ({
+          id: (index === 0
+            ? trackId
+            : `${trackId}-${index}`) as string as KeyframeId,
           position,
           value: json,
           connectedRight: true,
           handles: [0.5, 1, 0.5, 0],
           type: 'bezier',
-        },
-      ])
+        })),
+      )
     } else {
-      editors.sequence.setKeyframeAtPosition({
-        ...address,
-        trackId: existingTrackId as SequenceTrackId,
-        position,
-        value: json,
-        snappingFunction: (time) => sequence.closestGridPosition(time),
-        type: 'bezier',
-      })
+      for (const {position, json} of frames)
+        editors.sequence.setKeyframeAtPosition({
+          ...address,
+          trackId: existingTrackId as SequenceTrackId,
+          position,
+          value: json,
+          snappingFunction: (time) => sequence.closestGridPosition(time),
+          type: 'bezier',
+        })
     }
   })
 }

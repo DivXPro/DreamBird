@@ -1,3 +1,4 @@
+import {bakeLabel} from '../animationTools/bakeLabel'
 import {val} from '@dreamerbird/dataverse'
 import {useT} from '@dreamerbird/workbench/i18n'
 import React from 'react'
@@ -88,11 +89,13 @@ function AnimationStripSidebar({
     id: track.id,
     name: trackNameFor(tracks, track, t),
   }))
-  const name = isObjectTrack
-    ? t('pg.strips.objectAction')
-    : asset?.kind === 'animation'
-      ? asset.name
-      : strip.assetId
+  const name = strip.baked
+    ? bakeLabel()
+    : isObjectTrack
+      ? t('pg.strips.objectAction')
+      : asset?.kind === 'animation'
+        ? asset.name
+        : strip.assetId
   const hint = isObjectTrack
     ? objectChannelsFor(strip)
         .map((channel) => t(channelLabels[channel]))

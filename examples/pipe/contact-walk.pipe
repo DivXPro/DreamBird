@@ -1,0 +1,15 @@
+# A curved walk with a layered wave, then a hand contact on a low platform.
+length(7)
+seek(0)
+actor = model("Male")
+platform = solid("result = box(1.2, 0.65, 0.84)")
+  | position(0, 0, 0.55)
+route = path([(-1.45,0,-1.35),(-0.65,0,-1.12),(-0.16,0,-0.72),(0,0,-0.36),(0,0,0)])
+actor
+  | animate("Mixamo Locomotion - Walking", repeat=2)
+  | follow(route, orient=true)
+  | root_motion("auto")
+  | animate("Mixamo Male Injured - Injured Wave Idle", start=0.25, layer="replace", mask="right_arm", fade_in=0.2)
+  | ik_contact(action="add", limb="rightHand", targetId=platform, point=[-0.23,0.84,-0.25], startMs=2200, endMs=6900, fadeMs=300)
+  | list_contacts()
+seek(3)

@@ -3,8 +3,18 @@
  * @jest-environment-options {"customExportConditions":["node","node-addons"]}
  */
 
+import {bake, registerBakeSource} from '../animationTools/bake'
+import {prepareActionSession} from '../animationStrips/actionSession'
+import {getCoreTicker} from '@dreamerbird/core'
+import getWorkbench from '@dreamerbird/workbench/getWorkbench'
 import type * as PrevisExporter from './previsExporter'
-import theatre, {getProject, getWorkbenchSync} from '@dreamerbird/core'
+import {
+  contact,
+  registerContactModel,
+  restoreContacts,
+  solveAt,
+} from '../animationTools/contact'
+import theatre, {getProject, getWorkbenchSync, types} from '@dreamerbird/core'
 import {IDBFactory} from 'fake-indexeddb'
 import React, {act} from 'react'
 import {createRoot} from 'react-dom/client'
@@ -28,7 +38,10 @@ import {
   registerAnimationStripExport,
 } from '../animationStrips/exportSession'
 import type {AnimationStrip, AnimationTrack} from '../animationStrips/model'
-import {animationTracksProp} from '../animationStrips/storage'
+import {
+  animationTracksProp,
+  removeAnimationStrip,
+} from '../animationStrips/storage'
 import {useAnimationStrips} from '../animationStrips/useAnimationStrips'
 import {getLibrary} from '../assetLibrary/library'
 import {rigIdOf} from '../assetLibrary/rig'
@@ -131,6 +144,7 @@ async function setup(strips: AnimationStrip[], layers: AnimationTrack[] = []) {
   const sheet = project.sheet('Scene')
   const object = sheet.object('Actor', {
     animationTracks: animationTracksProp,
+    animationContacts: types.string('', {hidden: true}),
     ...characterPathPropConfig,
   })
   const studio = getWorkbenchSync(true)!
@@ -256,6 +270,8 @@ async function setup(strips: AnimationStrip[], layers: AnimationTrack[] = []) {
   } as const
   return {
     args,
+    model,
+    actor,
     object,
     sheet,
     studio,
@@ -275,6 +291,48 @@ afterEach(() => {
   draw.mockReset()
   encode.mockClear()
   jest.restoreAllMocks()
+})
+
+test('manual contact overrides automatic foot placement only inside its interval during export', async () => {
+  const {args, object, actor, model, read, advance, dispose} = await setup([
+    first,
+    step,
+  ])
+  const unregister = registerContactModel('Actor', {
+    object,
+    instance: model,
+    group: actor,
+  })
+  const goal = new Vector3(-0.1, 0.28, 0.35)
+  try {
+    contact(
+      'Actor',
+      {limb: 'leftFoot', point: goal, startMs: 1500, endMs: 2250},
+      false,
+    )
+    const context = {
+      ...args.context,
+      advance() {
+        restoreContacts(model)
+        advance()
+        solveAt(
+          'Actor',
+          (getExportAnimationTime() ?? args.sequence.position) * 1000,
+        )
+      },
+    }
+    const locked: number[] = []
+    draw.mockImplementation(() => {
+      const ms = args.sequence.position * 1000
+      const ankle = read().find((j) => j.name === 'LeftFoot')!
+      if (ankle.position.distanceTo(goal) < 0.001) locked.push(ms)
+    })
+    await startVideoExport({...args, context}).done
+    expect(locked).toEqual([1500, 1750, 2000])
+  } finally {
+    unregister()
+    await dispose()
+  }
 })
 
 test('mid-stride still and video match reverse preview seeks across a loop, including a rotating support', async () => {
@@ -543,3 +601,113 @@ test.each([
     }
   },
 )
+
+test('bakes path, layer blending and foot IK into editable strips in one undo', async () => {
+  const {args, object, sheet, model, actor, studio, advance, read, dispose} =
+    await setup(
+      [first, step],
+      [
+        {
+          id: 'blend',
+          kind: 'bone',
+          influence: 0.25,
+          strips: [{...first, id: 'overlay', repeat: 3}],
+        },
+      ],
+    )
+  const {sequence} = sheet
+  const solve = jest.fn()
+  const restore = jest.fn()
+  const unregister = registerBakeSource('Actor', {
+    object,
+    instance: model,
+    group: actor,
+    ready: () => true,
+    prepare: () => restore,
+    evaluate: advance,
+    solve,
+  })
+  try {
+    await act(async () => {
+      const pathKey = 'Curve'
+      studio.transaction(({set}) => {
+        set(object.props.characterPathInfluence, 0.5)
+        set(getPathsRegistry(sheet).props.list, JSON.stringify([{pathKey}]))
+        set(
+          getPathMeta(sheet, pathKey).props.points,
+          JSON.stringify([
+            {key: 'A', position: {x: 0, y: 0, z: 0}},
+            {key: 'B', position: {x: 0.2, y: 0, z: 0.3}},
+          ]),
+        )
+      })
+      addCharacterPathClip(object, {
+        pathKey,
+        startMs: 0,
+        endMs: 3000,
+        orient: true,
+      })
+    })
+    sequence.position = 1.75
+    advance()
+    args.context.scene.updateMatrixWorld(true)
+    const before = read()
+    const original = object.value.animationTracks
+    expect(() => bake('Actor', {fps: 0}, false)).toThrow()
+    expect(bake('Actor', {fps: 4}, true)).toMatchObject({
+      boneCount: 7,
+      stripIds: [],
+    })
+    expect(solve).not.toHaveBeenCalled()
+    solve.mockImplementationOnce(() => {
+      throw new Error('IK failed')
+    })
+    expect(() => bake('Actor', {fps: 4}, false)).toThrow('IK failed')
+    expect(restore).toHaveBeenCalledTimes(1)
+    expect(sequence.position).toBe(1.75)
+    expect(object.value.animationTracks).toBe(original)
+    let ids: string[] = []
+    await act(async () => {
+      ids = bake('Actor', {fps: 4}, false).stripIds
+      getCoreTicker().tick()
+    })
+    expect(ids).toHaveLength(2)
+    expect(sequence.position).toBe(1.75)
+    expect(restore).toHaveBeenCalledTimes(2)
+    const open = await prepareActionSession(object, ids[1]!)
+    const editor = open()
+    expect(editor.getSnapshot().channels).toHaveLength(7)
+    editor.exit()
+    const check = () => {
+      for (const [i, joint] of read().entries()) {
+        expect(joint.position.distanceTo(before[i]!.position)).toBeLessThan(
+          0.0001,
+        )
+        expect(joint.rotation.angleTo(before[i]!.rotation)).toBeLessThan(0.0001)
+      }
+    }
+    advance()
+    args.context.scene.updateMatrixWorld(true)
+    check()
+    draw.mockImplementationOnce(check)
+    await startStillExport({...args, timeMs: 1750}).done
+    expect(draw).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      getWorkbench().undo()
+      getCoreTicker().tick()
+    })
+    expect(object.value.animationTracks).toBe(original)
+    await act(async () => {
+      getWorkbench().redo()
+      getCoreTicker().tick()
+      for (const id of ids) removeAnimationStrip(object, id)
+      getCoreTicker().tick()
+    })
+    const restored = JSON.parse(object.value.animationTracks)
+    expect(restored.tracks).toEqual(JSON.parse(original).tracks)
+    expect(restored.actions).toEqual([])
+  } finally {
+    unregister()
+    await dispose()
+  }
+})

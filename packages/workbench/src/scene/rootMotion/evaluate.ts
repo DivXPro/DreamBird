@@ -75,12 +75,18 @@ export function motionAt(
     const sample = analysis.sample(time)
     const move =
       settings?.horizontal !== 'lock' && settings?.horizontal !== 'preserve'
-    return {
+    const motion = {
       x: move ? sample.x : 0,
       z: move ? sample.z : 0,
       y: settings?.vertical === 'extract' ? sample.y : 0,
       yaw: settings?.rotation === 'preserve' ? 0 : sample.yaw,
     }
+    // The pose now lives in the aligned coordinate system. Conjugate
+    // travel by the same transform, including its pivot when turning.
+    const offset = strip.rootAlignment
+    return offset
+      ? compose(compose(offset, motion), between(offset, identity()))
+      : motion
   }
   if (!cycles) return at(sourceMs)
   let result = identity()

@@ -1,3 +1,5 @@
+import {BakeDialog} from '../animationTools/BakeDialog'
+import {bakeLabel, local} from '../animationTools/bakeLabel'
 import {
   canPackTransform,
   packTransform,
@@ -137,7 +139,7 @@ export function AddAnimationTrackControl({
   const readOnly = useProjectReadOnly(editing)
   const state = parseAnimationTracks(useVal(object.props.animationTracks))
   const unreadable = state.kind === 'invalid'
-  const [dialog, setDialog] = useState<'bone' | 'path' | null>(null)
+  const [dialog, setDialog] = useState<'bone' | 'path' | 'bake' | null>(null)
   useCancelUserEdit(
     editing,
     useCallback(() => setDialog(null), []),
@@ -184,6 +186,12 @@ export function AddAnimationTrackControl({
               : []),
           ],
           conversions,
+          [
+            {
+              label: local('烘焙动画…', 'Bake animation…'),
+              run: unreadable ? undefined : () => setDialog('bake'),
+            },
+          ],
         ]}
       >
         {header ?? (
@@ -198,7 +206,10 @@ export function AddAnimationTrackControl({
           </SequenceRowIconButton>
         )}
       </TrackMenu>
-      {dialog && dialog !== 'path' && !readOnly && (
+      {dialog === 'bake' && !readOnly && (
+        <BakeDialog object={object} onClose={() => setDialog(null)} />
+      )}
+      {dialog === 'bone' && !readOnly && (
         <AddAnimationStripDialog
           object={object}
           rig={rig}
@@ -441,11 +452,13 @@ export function AnimationStripTrack({
               clearAnimationStripSelection()
             }}
             name={
-              isObjectAction
-                ? t('pg.strips.objectAction')
-                : asset?.kind === 'animation'
-                  ? animationAssetLabel(asset)
-                  : strip.assetId
+              strip.baked
+                ? bakeLabel()
+                : isObjectAction
+                  ? t('pg.strips.objectAction')
+                  : asset?.kind === 'animation'
+                    ? animationAssetLabel(asset)
+                    : strip.assetId
             }
             assetDurationMs={
               asset?.kind === 'animation' && asset.duration > 0

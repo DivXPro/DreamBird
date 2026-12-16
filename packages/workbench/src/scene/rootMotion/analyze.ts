@@ -110,7 +110,7 @@ function rootChannels(
 
 // Include the imported rig's unit and axis conversion, excluding the actor
 // transform in model.parent. Never refresh or write the live model matrices.
-function parentMatrix(model: Object3D, bone: Object3D) {
+export function parentMatrix(model: Object3D, bone: Object3D) {
   const result = new Matrix4()
   const local = new Matrix4()
   for (let p = bone.parent; p && p !== model.parent; p = p.parent) {
@@ -287,6 +287,7 @@ function analyze(
   start: number,
   end: number,
   settings: RootMotionSettings,
+  alignment?: AnimationStrip['rootAlignment'],
 ): RootAnalysis | undefined {
   const samples = sampleRoot(model, clip, start, end, settings)
   if (!samples || samples === 'invalidTransform') return
@@ -387,13 +388,19 @@ function analyze(
     }
     position.y -= motion.y
     if (motion.yaw) position.applyAxisAngle(up, -motion.yaw)
+    if (alignment) {
+      position.applyAxisAngle(up, alignment.yaw)
+      position.x += alignment.x
+      position.y += alignment.y
+      position.z += alignment.z
+    }
   }
   return {
     correctModelPoint(point, rotation, sourceMs) {
       const motion = sample(sourceMs)
       removeTravel(point, motion)
-      if (motion.yaw)
-        rotation.premultiply(new Quaternion().setFromAxisAngle(up, -motion.yaw))
+      const yaw = (alignment?.yaw ?? 0) - motion.yaw
+      if (yaw) rotation.premultiply(new Quaternion().setFromAxisAngle(up, yaw))
     },
     boneName: root.bone.name,
     hasPosition: !!root.position,
@@ -423,15 +430,17 @@ function analyze(
       const motion = sample(sourceMs)
       // Invert translation first, then yaw about the model pivot. Reapplying
       // the extracted actor transform must recover the original world pose.
-      if (position && (horizontal !== 'preserve' || vertical || motion.yaw)) {
+      if (
+        position &&
+        (horizontal !== 'preserve' || vertical || motion.yaw || alignment)
+      ) {
         position.applyMatrix4(basis)
         removeTravel(position, motion)
         position.applyMatrix4(inverse)
       }
-      if (quaternion && motion.yaw) {
-        quaternion.premultiply(
-          new Quaternion().setFromAxisAngle(localUp, -motion.yaw),
-        )
+      const yaw = (alignment?.yaw ?? 0) - motion.yaw
+      if (quaternion && yaw) {
+        quaternion.premultiply(new Quaternion().setFromAxisAngle(localUp, yaw))
       }
     },
   }
@@ -462,11 +471,15 @@ export function analyzeRootMotion(
     settings.vertical,
     settings.rotation,
     settings.mode,
+    strip.rootAlignment,
   ])
   if (!entries.has(key)) {
     // Bound transient trim edits while still sharing results across repeats.
     if (entries.size >= 16) entries.delete(entries.keys().next().value!)
-    entries.set(key, analyze(model, clip, start, end, settings))
+    entries.set(
+      key,
+      analyze(model, clip, start, end, settings, strip.rootAlignment),
+    )
   }
   return entries.get(key)
 }

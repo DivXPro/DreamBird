@@ -14,7 +14,11 @@ import {sampleActionEditorChannels} from '../actionEditor/keys'
 import {addPoseTransform, replacePoseTransform} from './composer'
 import type {BonePose, BonePoseTransform} from './composer'
 import {boneMaskWeight} from './boneMask'
-import {editableActionFor, forEachStripContribution} from './model'
+import {
+  bakedPosePrefix,
+  editableActionFor,
+  forEachStripContribution,
+} from './model'
 import type {
   AnimationStrip,
   AnimationTracks,
@@ -112,7 +116,7 @@ export function createStripSampler(model: Object3D) {
       else sample.pose[property] = bone.source[property]
       return true
     })
-    if (!tracks.length)
+    if (!tracks.length && !clip.name.startsWith(bakedPosePrefix))
       throw new Error('Animation has no channels for this skeleton')
     const filtered = new AnimationClip(clip.name, clip.duration, tracks)
     const action = mixer.clipAction(filtered).setLoop(LoopOnce, 1)

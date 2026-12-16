@@ -1,3 +1,4 @@
+import {registerMotionCommands} from './commands/motion'
 /**
  * 全量 Agent 命令注册(2026-10-19,Task 15):按 Task 4–14 落地顺序
  * 注册 spec §9 的全部命令组,供生产会话与
@@ -88,6 +89,7 @@ export function registerAllAgentCommands(
   registerPoseIkCommands(registry, runtime)
   registerAnimationCommands(registry, runtime)
   registerAnimationStripCommands(registry, runtime)
+  registerMotionCommands(registry, runtime)
   registerActionCommands(registry, runtime)
   // Task 10
   registerCameraCommands(registry, runtime)

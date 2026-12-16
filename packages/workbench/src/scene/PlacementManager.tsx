@@ -1,3 +1,11 @@
+import {MotionPath} from './animationTools/MotionPath'
+import {useMotionPathsVisible} from './animationTools/trajectoryVisibility'
+import {registerBakeSource} from './animationTools/bake'
+import {
+  registerContactModel,
+  restoreContacts,
+  solveAt,
+} from './animationTools/contact'
 import {clickObjectSelection} from './boxSelect'
 import {registerShortcuts} from './interaction'
 import {HiddenObjects, useObjectVisible} from './outlineVisibility'
@@ -278,6 +286,15 @@ const placementObjects = new Map<
   ISheetObject<any>,
   {entry: PlacementEntry; instance: Group}
 >()
+
+export function findPlacementObject(
+  key: string,
+): ISheetObject<any> | undefined {
+  for (const [object, placement] of placementObjects) {
+    if (placement.entry.key === key) return object
+  }
+  return undefined
+}
 
 export function getPlacementEntryForObject(
   obj: ISheetObject<any>,
@@ -1608,6 +1625,7 @@ function PlacedModelCore({
       // 默认姿势 = 角色的基础静态姿势；场景姿势仍是可打帧的 pose 属性。
       // 两者共用同一套姿态解析器，但保存目标和覆盖层不同。
       poseAdjustments: t.string('', {hidden: true}),
+      animationContacts: t.string('', {hidden: true}),
       defaultPose: t.string('', {
         label: () => translate('pg.props.defaultPose'),
         editor: 'defaultPose',
@@ -2033,7 +2051,8 @@ function PlacedModelCore({
         writePose(bindPoseRef.current)
         applyDefaultPose()
       }
-      applyPoseOverlays(edit ? {...values, pose: edit} : values, undefined)
+      if (!frame.bakedPose)
+        applyPoseOverlays(edit ? {...values, pose: edit} : values, undefined)
     },
     [sheetObject, strips, writePose, applyDefaultPose, applyPoseOverlays],
   )
@@ -2181,12 +2200,29 @@ function PlacedModelCore({
     poseModeActive,
     hasSkeletalStripLayer,
   ])
+  useLayoutEffect(() => {
+    if (!sheetObject || !groupRef.current) return
+    return registerContactModel(entry.key, {
+      instance,
+      group: groupRef.current,
+      object: sheetObject,
+    })
+  }, [entry.key, sheetObject, instance])
+  const contactJson = useVal(sheetObject?.props.animationContacts)
+  useEffect(() => {
+    invalidate()
+    if (contactJson)
+      return onChange(sheet.sequence.pointer.position, () => invalidate())
+  }, [contactJson, sheet, invalidate])
+  const contactTime = useRef<number | undefined>(undefined)
   const footPass = useRef<FootPass | undefined>(undefined)
-  useFrame((_, delta) => {
+  const evaluatePlacement = (delta: number, bakeTime?: number) => {
+    restoreContacts(instance)
+    contactTime.current = undefined
     footPass.current = undefined
     if (groupRef.current) surfaceSamplers.delete(groupRef.current)
     if (!sheetObject) return
-    const exportTime = getExportAnimationTime()
+    const exportTime = bakeTime ?? getExportAnimationTime()
     const playing = val(sheet.sequence.pointer.playing)
     const timeMs = (exportTime ?? sheet.sequence.position) * 1000
     const group = groupRef.current
@@ -2203,7 +2239,7 @@ function PlacedModelCore({
     const bonesLocked = !exporting && poseModeActive && frame.hasLayer
     const preview = !bonesLocked && !exporting && strips.previewBones()
     const sampled = !bonesLocked && !preview && frame.apply(applyDefaultPose)
-    if (sampled) {
+    if (sampled && !frame.bakedPose) {
       const edit = !playing && !exporting && adjustment
       applyPoseOverlays(edit ? {...values, pose: edit} : values, undefined)
     }
@@ -2246,20 +2282,71 @@ function PlacedModelCore({
         })
       }
       if (sampled) footPass.current = frame.feet
+      if (
+        values.animationContacts &&
+        !frame.bakedPose &&
+        (exporting || (!poseModeActive && !preview))
+      )
+        contactTime.current = timeMs
       poseDirty.current = false
     }
     // 导出时主循环已切到 never,由导出核心手动 advance;不额外请帧。
     if (exportTime === null && playing) invalidate()
-  }, -2)
+  }
+  useFrame((_, delta) => evaluatePlacement(delta), -2)
 
   // Wait for every placement (including terrain) before solving either foot.
   // Manual export advance runs this pass with the same priorities.
-  useFrame(() => {
+  const solvePlacement = () => {
     const pass = footPass.current
     footPass.current = undefined
     if (pass && groupRef.current)
       pass(groupRef.current, placementSurfaces, keyed, surfaceSamplers)
-  }, -1.9)
+    if (contactTime.current !== undefined)
+      solveAt(entry.key, contactTime.current)
+  }
+  useFrame(solvePlacement, -1.9)
+  useLayoutEffect(() => {
+    const group = groupRef.current
+    if (!sheetObject || !group) return
+    return registerBakeSource(entry.key, {
+      object: sheetObject,
+      instance,
+      group,
+      ready: () =>
+        getExportAnimationTime() === null &&
+        !getPoseSession() &&
+        strips.readyForBake() &&
+        (!animationId || strips.hasLayer() || !!clip),
+      evaluate: (seconds) => evaluatePlacement(0, seconds),
+      solve: solvePlacement,
+      prepare() {
+        restoreContacts(instance)
+        const time = mixer.time
+        const transforms: Array<() => void> = []
+        group.traverse((node) => {
+          const pos = node.position.clone()
+          const rot = node.quaternion.clone()
+          const scale = node.scale.clone()
+          transforms.push(() => {
+            node.position.copy(pos)
+            node.quaternion.copy(rot)
+            node.scale.copy(scale)
+          })
+        })
+        return () => {
+          restoreContacts(instance)
+          if (mixer.stats.actions.inUse > 0) mixer.setTime(time)
+          for (const restore of transforms) restore()
+          group.updateMatrixWorld(true)
+          contactTime.current = undefined
+          footPass.current = undefined
+          surfaceSamplers.delete(group)
+          invalidate()
+        }
+      },
+    })
+  })
 
   // pending 条目:对象已由 e.group 建好后,一次性提交清单。
   // 本地来源额外写 source 静态覆盖,让 theatre 项目状态引用到资产(避免被清理);
@@ -2552,6 +2639,7 @@ export function SelectionGizmo({
   >([])
   const invalidate = useThree((s) => s.invalidate)
   const target = targets[0]
+  const showMotionPath = useMotionPathsVisible()
   const canvas = useThree((s) => s.gl.domElement)
   const sheet = useCurrentSheet()
   const editing = useProjectUserEditing(sheet?.address?.projectId)
@@ -2723,6 +2811,16 @@ export function SelectionGizmo({
           cameraView={outlineOnly}
         />
       )}
+      {showMotionPath &&
+        !hidden &&
+        !outlineOnly &&
+        !readOnly &&
+        !grabActive &&
+        targets.length === 1 &&
+        target &&
+        getPlacementEntryForObject(target.obj) && (
+          <MotionPath object={target.obj} node={target.node} />
+        )}
       {showControls && (
         <TransformGizmo
           mode={mode}

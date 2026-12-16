@@ -273,3 +273,18 @@ test('animation and pose workflows document layering and editing commands', () =
     assert.ok(workflows.includes(command), `missing workflow for ${command}`)
   }
 })
+
+test('motion tools have matching Agent and Pipe recipes', () => {
+  const reference = readDoc(docPaths.commands)
+  const workflows = readDoc(docPaths.workflows)
+  for (const [method, step] of Object.entries({
+    status: 'pose_status', autoKey: 'auto_key', pending: 'pending_poses',
+    contacts: 'list_contacts', contact: 'ik_contact', bake: 'bake_motion',
+    align: 'match_motion', trajectory: 'motion_path', pathDisplay: 'display_path',
+    movePoint: 'move_path_key', refine: 'refine_action',
+  })) {
+    assert.ok(reference.includes('## `motion.' + method + '`'), method)
+    assert.ok(workflows.includes('`motion.' + method + '`'), method)
+    assert.ok(workflows.includes(step + '('), step)
+  }
+})

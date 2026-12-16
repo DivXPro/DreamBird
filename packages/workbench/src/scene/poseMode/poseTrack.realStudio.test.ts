@@ -4,6 +4,7 @@ import theatre, {getProject, types as t} from '@dreamerbird/core'
 import {getCoreTicker} from '@dreamerbird/core'
 import {globals} from '@dreamerbird/workbench/integration-tests/sceneCoreFixtures'
 import getWorkbench from '@dreamerbird/workbench/getWorkbench'
+import {setAutoKey} from '../animationTools/autoKeyState'
 import * as poseTrack from './poseTrack'
 import {poseInterpolate} from './poseInterpolate'
 import {Bone, Group} from 'three'
@@ -246,4 +247,49 @@ test('driven edits persist independently until explicit keying and undo restores
   expect(at(3)).toBe(differentScene)
   poseTrack.clearPoseValue(object)
   expect(at(3)).toBe('')
+})
+
+test('keying all pending poses is a single undo step', async () => {
+  const {object, sheet} = await setup()
+  studio.transaction(({set}) => set(object.props.animation, 'walk'))
+  poseTrack.writeLivePose(object, scene)
+  sheet.sequence.position = 2
+  poseTrack.writeLivePose(object, differentScene)
+  poseTrack.writePoseKeyframes(object, [
+    {position: 0, json: scene},
+    {position: 2, json: differentScene},
+  ])
+  expect(poseTrack.getPoseKeyframePositions(object).sort()).toEqual([0, 2])
+  expect(object.value.poseAdjustments).toBe('')
+  studio.undo()
+  expect(poseTrack.getPoseTrackId(object)).toBeUndefined()
+  expect(poseTrack.readPoseAdjustment(object.value.poseAdjustments, 0)).toBe(
+    scene,
+  )
+  expect(poseTrack.readPoseAdjustment(object.value.poseAdjustments, 2)).toBe(
+    differentScene,
+  )
+})
+
+test('Auto Key turns a paused adjustment into an undoable key at the snapped cursor', async () => {
+  const {object, sheet} = await setup()
+  studio.transaction(({set}) => set(object.props.animation, 'walk'))
+  sheet.sequence.position = 1.001
+  poseTrack.writeLivePose(object, scene)
+  expect(poseTrack.readPoseAdjustment(object.value.poseAdjustments, 1)).toBe(
+    scene,
+  )
+  setAutoKey(true)
+  try {
+    poseTrack.writeLivePose(object, differentScene)
+    expect(poseTrack.getPoseKeyframePositions(object)).toEqual([1])
+    expect(object.value.poseAdjustments).toBe('')
+    studio.undo()
+    expect(poseTrack.getPoseTrackId(object)).toBeUndefined()
+    expect(poseTrack.readPoseAdjustment(object.value.poseAdjustments, 1)).toBe(
+      scene,
+    )
+  } finally {
+    setAutoKey(false)
+  }
 })

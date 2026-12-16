@@ -2189,6 +2189,267 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 `API_DISPOSED`, `INVALID_ARGUMENT`, `OBJECT_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `INVALID_STATE`
 
+## `motion.align`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1},"fromStripId":{"type":"string","minLength":1},"toStripId":{"type":"string","minLength":1},"blendMs":{"type":"number","exclusiveMinimum":0},"phaseWindowMs":{"type":"number","minimum":0},"expectedRevision":{"type":"integer","minimum":1}},"required":["objectId","fromStripId","toStripId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"integer","minimum":1},"data":{"type":"object"}},"required":["revision","data"],"additionalProperties":false}
+```
+
+### Errors
+
+`INVALID_ARGUMENT`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `INVALID_ID_KIND`, `REVISION_CONFLICT`, `API_DISPOSED`, `JOB_CANCELLED`, `PAYLOAD_TOO_LARGE`
+
+## `motion.autoKey`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Completion: `committed`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1},"action":{"enum":["enable","disable","jump"]},"position":{"type":"number","minimum":0}},"required":["objectId","action"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"integer","minimum":1},"data":{"type":"object"}},"required":["revision","data"],"additionalProperties":false}
+```
+
+### Errors
+
+`INVALID_ARGUMENT`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `INVALID_ID_KIND`, `REVISION_CONFLICT`, `API_DISPOSED`, `JOB_CANCELLED`, `PAYLOAD_TOO_LARGE`
+
+## `motion.bake`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1},"fps":{"type":"integer","minimum":1,"maximum":240},"expectedRevision":{"type":"integer","minimum":1}},"required":["objectId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"integer","minimum":1},"data":{"type":"object"}},"required":["revision","data"],"additionalProperties":false}
+```
+
+### Errors
+
+`INVALID_ARGUMENT`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `INVALID_ID_KIND`, `REVISION_CONFLICT`, `API_DISPOSED`, `JOB_CANCELLED`, `PAYLOAD_TOO_LARGE`
+
+## `motion.contact`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1},"action":{"enum":["add","remove"]},"contactId":{"type":"string","minLength":1},"limb":{"enum":["leftHand","rightHand","leftFoot","rightFoot"]},"startMs":{"type":"number","minimum":0},"endMs":{"type":"number","minimum":0},"weight":{"type":"number","minimum":0,"maximum":1},"fadeMs":{"type":"number","minimum":0},"targetId":{"type":"string","minLength":1},"point":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"additionalProperties":false,"required":["x","y","z"]},"expectedRevision":{"type":"integer","minimum":1}},"required":["objectId","action"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"integer","minimum":1},"data":{"type":"object"}},"required":["revision","data"],"additionalProperties":false}
+```
+
+### Errors
+
+`INVALID_ARGUMENT`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `INVALID_ID_KIND`, `REVISION_CONFLICT`, `API_DISPOSED`, `JOB_CANCELLED`, `PAYLOAD_TOO_LARGE`
+
+## `motion.contacts`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1}},"required":["objectId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"integer","minimum":1},"data":{"type":"object"}},"required":["revision","data"],"additionalProperties":false}
+```
+
+### Errors
+
+`INVALID_ARGUMENT`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `INVALID_ID_KIND`, `REVISION_CONFLICT`, `API_DISPOSED`, `JOB_CANCELLED`, `PAYLOAD_TOO_LARGE`
+
+## `motion.movePoint`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1},"position":{"type":"number","minimum":0},"value":{"type":"object","properties":{"x":{"type":"number"},"y":{"type":"number"},"z":{"type":"number"}},"additionalProperties":false,"minProperties":1},"expectedRevision":{"type":"integer","minimum":1}},"required":["objectId","position","value"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"integer","minimum":1},"data":{"type":"object"}},"required":["revision","data"],"additionalProperties":false}
+```
+
+### Errors
+
+`INVALID_ARGUMENT`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `INVALID_ID_KIND`, `REVISION_CONFLICT`, `API_DISPOSED`, `JOB_CANCELLED`, `PAYLOAD_TOO_LARGE`
+
+## `motion.pathDisplay`
+
+- Kind: `mutation`
+- State: `session`
+- Undoable: `none`
+- Completion: `committed`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1},"action":{"enum":["show","hide","select"]},"position":{"type":"number","minimum":0}},"required":["objectId","action"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"integer","minimum":1},"data":{"type":"object"}},"required":["revision","data"],"additionalProperties":false}
+```
+
+### Errors
+
+`INVALID_ARGUMENT`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `INVALID_ID_KIND`, `REVISION_CONFLICT`, `API_DISPOSED`, `JOB_CANCELLED`, `PAYLOAD_TOO_LARGE`
+
+## `motion.pending`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1},"action":{"enum":["keyAll","discard"]},"expectedRevision":{"type":"integer","minimum":1}},"required":["objectId","action"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"integer","minimum":1},"data":{"type":"object"}},"required":["revision","data"],"additionalProperties":false}
+```
+
+### Errors
+
+`INVALID_ARGUMENT`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `INVALID_ID_KIND`, `REVISION_CONFLICT`, `API_DISPOSED`, `JOB_CANCELLED`, `PAYLOAD_TOO_LARGE`
+
+## `motion.refine`
+
+- Kind: `mutation`
+- State: `project`
+- Undoable: `single-step`
+- Completion: `committed`
+- Expected revision: yes
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1},"stripId":{"type":"string","minLength":1},"operation":{"enum":["simplify","smooth","remap","loop"]},"tolerance":{"type":"number","minimum":0},"strength":{"type":"number","minimum":0,"maximum":1},"exponent":{"type":"number","exclusiveMinimum":0},"boneName":{"type":"string","minLength":1},"expectedRevision":{"type":"integer","minimum":1}},"required":["objectId","stripId","operation"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"integer","minimum":1},"data":{"type":"object"}},"required":["revision","data"],"additionalProperties":false}
+```
+
+### Errors
+
+`INVALID_ARGUMENT`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `INVALID_ID_KIND`, `REVISION_CONFLICT`, `API_DISPOSED`, `JOB_CANCELLED`, `PAYLOAD_TOO_LARGE`
+
+## `motion.status`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1}},"required":["objectId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"integer","minimum":1},"data":{"type":"object"}},"required":["revision","data"],"additionalProperties":false}
+```
+
+### Errors
+
+`INVALID_ARGUMENT`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `INVALID_ID_KIND`, `REVISION_CONFLICT`, `API_DISPOSED`, `JOB_CANCELLED`, `PAYLOAD_TOO_LARGE`
+
+## `motion.trajectory`
+
+- Kind: `query`
+- State: `project`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","properties":{"objectId":{"type":"string","minLength":1}},"required":["objectId"],"additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"revision":{"type":"integer","minimum":1},"data":{"type":"object"}},"required":["revision","data"],"additionalProperties":false}
+```
+
+### Errors
+
+`INVALID_ARGUMENT`, `INVALID_STATE`, `OBJECT_NOT_FOUND`, `INVALID_ID_KIND`, `REVISION_CONFLICT`, `API_DISPOSED`, `JOB_CANCELLED`, `PAYLOAD_TOO_LARGE`
+
 ## `objects.delete`
 
 - Kind: `mutation`
@@ -2654,7 +2915,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Output
 
 ```json
-{"type":"object","properties":{"revision":{"type":"integer","minimum":1},"steps":{"type":"integer"},"assetIds":{"type":"array","items":{"type":"string"}},"context":{"type":"object","properties":{"region":{"type":"string"},"mode":{"type":"string"},"tool":{"anyOf":[{"type":"string"},{"type":"null"}]},"selectionCount":{"type":"integer","minimum":0},"operators":{"type":"array","items":{"type":"string"}},"busy":{"type":"boolean","description":"有交互手势正在预览，暂不可写入场景；编辑模式本身不表示占用"}},"required":["region","mode","tool","selectionCount","operators","busy"],"additionalProperties":false},"objects":{"type":"object","additionalProperties":{"type":"string"}},"stripIds":{"type":"array","items":{"type":"string"}},"clipIds":{"type":"array","items":{"type":"string"}},"jobIds":{"type":"array","items":{"type":"string"}}},"required":["revision","steps","assetIds","objects","stripIds","clipIds","jobIds"],"additionalProperties":false}
+{"type":"object","properties":{"revision":{"type":"integer","minimum":1},"steps":{"type":"integer"},"assetIds":{"type":"array","items":{"type":"string"}},"context":{"type":"object","properties":{"region":{"type":"string"},"mode":{"type":"string"},"tool":{"anyOf":[{"type":"string"},{"type":"null"}]},"selectionCount":{"type":"integer","minimum":0},"operators":{"type":"array","items":{"type":"string"}},"busy":{"type":"boolean","description":"有交互手势正在预览，暂不可写入场景；编辑模式本身不表示占用"}},"required":["region","mode","tool","selectionCount","operators","busy"],"additionalProperties":false},"objects":{"type":"object","additionalProperties":{"type":"string"}},"stripIds":{"type":"array","items":{"type":"string"}},"clipIds":{"type":"array","items":{"type":"string"}},"jobIds":{"type":"array","items":{"type":"string"}},"motion":{"type":"array","items":{"type":"object","properties":{"tool":{"type":"string"},"data":{"type":"object"}},"required":["tool","data"]}}},"required":["revision","steps","assetIds","objects","stripIds","clipIds","jobIds"],"additionalProperties":false}
 ```
 
 ### Errors

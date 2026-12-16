@@ -1,3 +1,4 @@
+import {RefineControls} from './RefineControls'
 import {ActionGraph} from './ActionGraph'
 import {useKeySelection} from './useKeySelection'
 import {resolveSelection} from './batch'
@@ -1160,6 +1161,7 @@ export function ActionEditorInspector({
           </Button>
         </div>
       )}
+      <RefineControls session={session} disabled={hasPreview} />
       {selectedKey && selectedChannel && key && (
         <KeyControls
           key={`${channelId(selectedKey)}:${key.id}:${key.timeMs}`}

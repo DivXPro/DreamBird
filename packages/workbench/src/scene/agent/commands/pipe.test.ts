@@ -32,6 +32,15 @@ function setup() {
       {id: 'male', name: 'Male'},
       {id: 'walk', name: 'Walk'},
     ],
+    'motion.status': () => ({
+      data: {enabled: false},
+      revision: runtime.revision,
+    }),
+    'motion.contact': () => ({
+      data: {contacts: []},
+      revision: ++runtime.revision,
+    }),
+    'motion.bake': () => ({data: {frames: 61}, revision: ++runtime.revision}),
     'models.create': () => ({
       objectId: 'model:actor',
       revision: ++runtime.revision,
@@ -591,4 +600,54 @@ test('inspect_context reports active gestures without writing, even during a pre
     gesture.end()
     release()
   }
+})
+
+test('motion tools resolve targets, preserve query results and chain revisions', async () => {
+  const {run, calls} = setup()
+  const script =
+    'a=model("Male"); table=model("Male"); a | pose_status() | ik_contact(action="add",limb="leftHand",targetId=table,point=[1,2,3],startMs=0,endMs=900) | bake_motion(fps=30)'
+  await run(script, true)
+  expect(calls.every(([name]) => name === 'assets.list')).toBe(true)
+  await expect(run(script)).resolves.toMatchObject({
+    revision: 5,
+    motion: [
+      {tool: 'status', data: {enabled: false}},
+      {tool: 'contact', data: {contacts: []}},
+      {tool: 'bake', data: {frames: 61}},
+    ],
+  })
+  expect(calls.slice(-2)).toEqual([
+    [
+      'motion.contact',
+      {
+        objectId: 'model:actor',
+        expectedRevision: 3,
+        action: 'add',
+        limb: 'leftHand',
+        targetId: 'model:actor',
+        point: {x: 1, y: 2, z: 3},
+        startMs: 0,
+        endMs: 900,
+      },
+    ],
+    ['motion.bake', {objectId: 'model:actor', expectedRevision: 4, fps: 30}],
+  ])
+})
+
+test.each([
+  'ik_contact(action="add",limb="leftFoot",startMs=200,endMs=100)',
+  'bake_motion(fps=0)',
+  'refine_action(stripId="a",operation="smooth",strength=2)',
+  'match_motion(fromStripId="a",toStripId="a")',
+  'move_path_key(position=0,value=[1,2])',
+  'auto_key(action="jump")',
+  'display_path(action="remove")',
+  'pending_poses(action="erase")',
+  'pose_status(expectedRevision=3)',
+])('preflight rejects %s before any scene mutation', async (op) => {
+  const {run, calls} = setup()
+  await expect(run('actor=model("Male") | ' + op)).rejects.toMatchObject({
+    code: 'INVALID_ARGUMENT',
+  })
+  expect(calls.every(([name]) => name === 'assets.list')).toBe(true)
 })

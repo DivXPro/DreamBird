@@ -53,6 +53,10 @@ export class ActionSessionConflictError extends Error {
 
 const sources = new WeakMap<AnimationTracksObject, ActionSessionSource>()
 
+export function registeredClip(object: AnimationTracksObject, id: string) {
+  return sources.get(object)?.getClip(id)?.clip
+}
+
 export function registerActionSessionSource(
   object: AnimationTracksObject,
   source: ActionSessionSource,

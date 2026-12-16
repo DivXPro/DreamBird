@@ -762,3 +762,28 @@ console.log((await inspect()).topology.diagnostics)
 | `separate` | 单独提交，先用 `api.selection.selectObject({objectId})` 单选该静态对象。传 `selection` 分离选区，或传 `mode: 'loose'` 按连通块拆分。读取 `created` 和 `remaps` 确认新对象和 ID 对应关系。 |
 
 `transform` 可选 `proportional: {radius, falloff, connected}`，半径范围 0.001–10000，`falloff` 为 `smooth`（默认）、`linear` 或 `constant`，`connected` 默认 `false`。连续点链可多次提交 `createVertex`，读取持久 ID 后用 `connect` 依次连接。
+
+## A7～A12 动画工具
+
+`api.motion` 共用 Workbench 的关键帧、动作和历史记录。用 `api.scene.getSnapshot()` 取得人物的 `objectId`，从 `api.animationStrips.list({objectId})` 取得原始片段 ID。位置轨迹与未插帧姿势使用秒，接触区间与片段时间使用毫秒。
+
+```ts
+const pending = await api.motion.status({objectId})
+if (pending.data.positions.length) {
+  // 请用户决定是否插帧。暂停预览的姿势不参与播放、导出或烘焙。
+  return pending.data.positions
+}
+const aligned = await api.motion.align({
+  objectId, fromStripId, toStripId, blendMs: 150,
+  expectedRevision: pending.revision,
+})
+const baked = await api.motion.bake({
+  objectId, fps: 24, expectedRevision: aligned.revision,
+})
+await api.motion.refine({
+  objectId, stripId: baked.data.stripIds[0], operation: 'simplify',
+  tolerance: 0.001, expectedRevision: baked.revision,
+})
+```
+
+动作衔接会移动、裁剪入场片段，要求两段为兼容的全身替换动作。烘焙会新建物体和可选的骨骼片段，源轨道保留。重新烘焙前需撤销或移除已有烘焙片段。详见[动画操作与 Scene Pipe 对照](../../.claude/skills/studio-agent/references/workflows.md#motion-editing)。

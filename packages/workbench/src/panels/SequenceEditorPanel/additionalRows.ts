@@ -14,6 +14,7 @@ export type AdditionalSequenceRow = {
    * Additional rows can contribute actions to their sheet-object row without
    * taking an extra row of their own.
    */
+  renderObjectOverlay?(layout: Pointer<SequenceEditorPanelLayout>): ReactNode
   renderObjectHeader?(header: ReactElement): ReactElement
   propertyActions?(
     path: readonly (string | number)[],

@@ -60,6 +60,21 @@ import {getRegisteredPicker} from '../pickerRegistry'
 import {PosePickerFrame} from './PosePickerFrame'
 import {getUiConfig} from '../uiConfig'
 import {resolveControlSpec} from './controlSpec'
+import {ContactEditor} from '../animationTools/ContactEditor'
+import {Button} from '../ui/controls'
+import {Record as RecordIcon} from '@phosphor-icons/react'
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from '../ui/dropdown-menu'
+import {autoKey, pendingPoses} from '../animationTools/autoKey'
+import {
+  getAutoKey,
+  setAutoKey,
+  subscribeAutoKey,
+} from '../animationTools/autoKeyState'
 import {getScenePoseCoverage} from './poseFrame'
 import {enterPoseSession, usePoseSession} from './poseSession'
 import {
@@ -300,6 +315,9 @@ export function DefaultPosePropEditor(props: EditorProps): React.ReactElement {
           },
         }}
       />
+      {placement.supported && placement.key && object && (
+        <ContactEditor key={placement.key} id={placement.key} object={object} />
+      )}
     </div>
   )
 }
@@ -325,12 +343,24 @@ function ScenePoseRow({
   obj,
   keyframePosition,
 }: EditorProps & {keyframePosition?: number}): React.ReactElement {
-  const {t} = useI18n()
+  const {t, language} = useI18n()
+  const [auto, setAuto] = useState(getAutoKey)
+  useEffect(() => subscribeAutoKey(() => setAuto(getAutoKey())), [])
   const object = obj?.publicApi
   const userEditing = useProjectUserEditing(object?.address?.projectId)
   const readOnly = useProjectReadOnly(userEditing)
   const placement = usePoseEditorPlacement(object)
   const session = usePoseSession()
+  const pending = usePrism(() => {
+    if (!object) return []
+    val(object.props.poseAdjustments)
+    return Object.keys(pendingPoses(object))
+      .map(Number)
+      .sort((a, b) => a - b)
+  }, [object])
+  const trigger = (action: string, position?: number) =>
+    placement.key && autoKey(placement.key, {action, position}, false)
+  const zh = language.startsWith('zh')
   const {coverage, label, adjusted} = usePrism(() => {
     if (!object) return {coverage: 'none' as const, label: '', adjusted: false}
     const sequence = object.sheet.sequence
@@ -392,6 +422,55 @@ function ScenePoseRow({
       >
         {isKey ? '◆' : '◇'}
       </button>
+      <Button
+        className="cs-pose-pose-row-button"
+        disabled={readOnly}
+        aria-pressed={auto}
+        aria-label={zh ? '自动插帧' : 'Auto Key'}
+        title={zh ? '自动为姿势插帧' : 'Auto Key poses'}
+        onClick={() => setAutoKey(!auto)}
+      >
+        <RecordIcon
+          size={14}
+          weight={auto ? 'fill' : 'regular'}
+          color={auto ? 'var(--theatre-ui-danger, #ef7777)' : 'currentColor'}
+        />
+      </Button>
+      {!!pending.length && object && (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            className="cs-pose-pose-row-button"
+            aria-label={zh ? '未插帧的姿势' : 'Pending poses'}
+          >
+            ◇ {pending.length}
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              disabled={readOnly}
+              onClick={() => trigger('keyAll')}
+            >
+              {zh ? '全部插帧' : 'Key all poses'}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={readOnly}
+              onClick={() => trigger('discard')}
+            >
+              {zh ? '丢弃未插帧的姿势' : 'Discard pending poses'}
+            </DropdownMenuItem>
+            {pending.map((position) => (
+              <DropdownMenuItem
+                key={position}
+                onClick={() => trigger('jump', position)}
+              >
+                ◇{' '}
+                {privateAPI(
+                  object.sheet.sequence,
+                ).positionFormatter.formatForPlayhead(position)}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
       <span
         className="cs-pose-pose-status"
         data-coverage={coverage}

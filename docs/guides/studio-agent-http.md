@@ -552,3 +552,11 @@ test:e2e --grep "agent skill"`)。
 `modeling.apply` 也支持 `transform` 的 `proportional: {radius, falloff, connected}`（半径 0.001–10000；默认 `smooth`、`false`），以及 `slide`（`selection` 仅选顶点或边，`factor` 严格介于 -1 和 1 且不为零，符号决定方向）。连续点链先批量建点，重新 inspect 后用持久 ID 逐对 `connect`。
 
 连续点链也可单独提交 `{"op":"polyline","points":[[0,0,0],[1,0,0],[1,1,0]],"closed":true}`。每次 2–32 个点，闭合至少 3 个；返回 `selection.vertices`，供后续构面。相邻重合点之间不建边。
+
+## A7～A12 动画命令
+
+通过 `GET /v1/schema` 查阅 `motion.*` 的参数，通过 `POST /v1/commands` 调用。查询 `motion.status`、`motion.contacts` 和 `motion.trajectory` 会返回 `{revision, data}`。工程写入需沿用最新的 `expectedRevision`，若发生冲突请重新读取。会话开关 `motion.autoKey` 和 `motion.pathDisplay` 不写入工程。
+
+例如，先在 `motion.trajectory` 的 `data.keys` 核对目标时刻已插帧的轴，再用 `motion.movePoint` 的 `position` 指定秒数、`value` 指定要修改的局部坐标分量。拖动期间 `context.inspect` 返回 `busy: true` 和 `animation.path.move`。等待用户完成手势后再写入。
+
+[姿势、接触、衔接与烘焙示例](../../.claude/skills/studio-agent/references/workflows.md#motion-editing)包含全部命令和 Pipe 映射。[弧形行走样例](../../examples/pipe/contact-walk.pipe)需要 Playground 内置人物和动作资源。

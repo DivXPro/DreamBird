@@ -1,3 +1,5 @@
+import {PendingPoseMarkers} from '../animationTools/PendingPoseMarkers'
+import {bakeLabel} from '../animationTools/bakeLabel'
 import {getWorkbenchSync, onChange, val} from '@dreamerbird/core'
 import type {ISheetObject} from '@dreamerbird/core'
 import {useVal} from '@dreamerbird/react'
@@ -16,7 +18,7 @@ import React, {
   useRef,
   useState,
 } from 'react'
-import type {Group, AnimationClip} from 'three'
+import {type Group, AnimationClip} from 'three'
 import {
   ActionEditorInspector,
   ActionEditorTimeline,
@@ -66,6 +68,8 @@ import type {AnimationStripSnapshot} from './exportSession'
 import {
   findAnimationStrip,
   hasSkeletalStripLayer,
+  bakedAt,
+  bakedPosePrefix,
   inlineObjectActionId,
   objectChannelsFor,
   parseAnimationTracks,
@@ -114,6 +118,7 @@ type AnimationStripFrame = {
   feet?: FootPass
   path?: CharacterPathEvaluation
   motion?: RootMotionFrame
+  bakedPose?: boolean
   hasLayer: boolean
   sampleObject(): ActionEditorObjectValues | undefined
   apply(applyBase: () => void, applyOverlays?: () => void): boolean
@@ -335,6 +340,17 @@ export function useAnimationStrips(
       if (previous?.status === 'ready') return Promise.resolve(previous.clip)
       if (previous?.status === 'loading') return previous.promise
       if (previous?.status === 'error') return Promise.reject(previous.error)
+      // Inline skeletal actions carry their complete pose as editable keys.
+      // The empty clip supplies duration and bind-pose fallback to the editor.
+      if (assetId.startsWith(bakedPosePrefix)) {
+        const duration = Number(assetId.slice(bakedPosePrefix.length)) / 1000
+        if (!Number.isFinite(duration) || duration <= 0)
+          return Promise.reject(new Error('Invalid baked animation duration'))
+        const clip = new AnimationClip(assetId, duration, [])
+        resources.set(assetId, {status: 'ready', clip, name: bakeLabel()})
+        report()
+        return Promise.resolve(clip)
+      }
       const library = getLibrary()
       let name = ''
       const promise = (async () => {
@@ -709,6 +725,8 @@ export function useAnimationStrips(
               supportsOrientation={supportsPathOrientation}
             />
           ),
+          renderObjectOverlay: (layout) =>
+            rig && <PendingPoseMarkers object={actor} layout={layout} />,
           renderObjectHeader: (header) => (
             <AddAnimationTrackControl
               header={header}
@@ -970,6 +988,29 @@ export function useAnimationStrips(
     state,
     load,
     hasBones: sampler.hasBones,
+    readyForBake() {
+      if (!object) return false
+      const latest = val(object.props.animationTracks)
+      const current = latest === config ? playback : stateForConfig(latest)
+      if (
+        current.kind === 'tracks' &&
+        playableTracks(current.document).some(
+          (track) =>
+            track.kind !== 'object' &&
+            track.strips.some(
+              (strip) => resources.get(strip.assetId)?.status !== 'ready',
+            ),
+        )
+      )
+        return false
+      const ids = collectLibPoseIdsForProps(object, [
+        'pose',
+        'defaultPose',
+        'gestureL',
+        'gestureR',
+      ])
+      return [...ids].every((id) => !!resolveLibPoseBones(id))
+    },
     pathConflict: readPathConflict,
     enterActionPose() {
       const action = editorRef.current?.session
@@ -988,12 +1029,14 @@ export function useAnimationStrips(
         snapshot?.state ??
         (latestConfig === config ? playback : stateForConfig(latestConfig))
       const values = object?.value as Record<string, any> | undefined
+      const baked = bakedAt(frameState, timeMs)
       const raw =
         snapshot?.characterPathClips ??
         migratedTrack ??
         values?.characterPathClips
       const path =
         object &&
+        !baked.object &&
         raw &&
         readFollowPathInfluence(values?.characterPathInfluence) > 0
           ? evaluateCharacterPathAt(
@@ -1035,7 +1078,7 @@ export function useAnimationStrips(
       )
       const hasLayer = hasSkeletalStripLayer(frameState)
       const motion =
-        frameState.kind === 'tracks'
+        !baked.object && frameState.kind === 'tracks'
           ? evaluateRootMotion(
               instance,
               frameState.document,
@@ -1049,8 +1092,10 @@ export function useAnimationStrips(
         properties,
         path,
         motion,
+        bakedPose: baked.pose,
         placement,
         feet:
+          !baked.pose &&
           motion?.footOwner?.rootMotion?.footPlacement &&
           frameState.kind === 'tracks' &&
           !editor

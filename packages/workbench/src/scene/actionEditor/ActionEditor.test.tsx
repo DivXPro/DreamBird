@@ -503,3 +503,32 @@ it('commits edits live and returns with the back button', () => {
     view.dispose()
   }
 })
+
+it('refines edited channels from the inspector and undoes one operation', () => {
+  const view = mount({
+    channels: [
+      {
+        kind: 'position',
+        keys: [0, 1.1, 2].map((x, i) => ({
+          id: String(i),
+          timeMs: i * 500,
+          value: {x, y: 0, z: 0},
+        })),
+      },
+    ],
+  })
+  try {
+    act(() => view.element.querySelector('summary')!.click())
+    change(view.field('Tolerance (units or rad)'), '0.2')
+    act(() => view.button('Simplify').click())
+    expect(view.session.getSnapshot().channels[0].keys).toHaveLength(2)
+    act(() => {
+      view.session.undo()
+    })
+    expect(view.session.getSnapshot().channels[0].keys).toHaveLength(3)
+    act(() => view.button('Remap time').click())
+    expect(view.session.getSnapshot().channels[0].keys[1].timeMs).toBe(250)
+  } finally {
+    view.dispose()
+  }
+})

@@ -16,11 +16,21 @@ const RightSheetObjectRow: React.FC<{
     const aggregatedKeyframes = collectAggregateKeyframesInPrism(leaf)
 
     const node = (
-      <AggregatedKeyframeTrack
-        layoutP={layoutP}
-        aggregatedKeyframes={aggregatedKeyframes}
-        viewModel={leaf}
-      />
+      <>
+        <AggregatedKeyframeTrack
+          layoutP={layoutP}
+          aggregatedKeyframes={aggregatedKeyframes}
+          viewModel={leaf}
+        />
+        {leaf.additionalRows.map(
+          ({content}) =>
+            content.renderObjectOverlay && (
+              <React.Fragment key={content.id}>
+                {content.renderObjectOverlay(layoutP)}
+              </React.Fragment>
+            ),
+        )}
+      </>
     )
 
     return (

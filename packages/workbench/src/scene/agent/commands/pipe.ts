@@ -19,6 +19,7 @@ export type PipeResult = PipePlan & {
   objects: Record<string, SceneObjectId>
   stripIds: string[]
   clipIds: string[]
+  motion?: {tool: string; data: Record<string, unknown>}[]
   jobIds: string[]
 }
 export type PipeApi = {
@@ -95,8 +96,16 @@ export function registerPipeCommands(
         stripIds: ids,
         clipIds: ids,
         jobIds: ids,
+        motion: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {tool: {type: 'string'}, data: {type: 'object'}},
+            required: ['tool', 'data'],
+          },
+        },
       },
-      ['context'],
+      ['context', 'motion'],
     ),
     validate(value) {
       const args = requireKnownFields(value, properties)

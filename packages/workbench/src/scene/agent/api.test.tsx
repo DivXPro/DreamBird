@@ -292,6 +292,53 @@ const FACADE_COMMANDS: ReadonlyArray<{
   command: string
   args?: unknown
 }> = [
+  {
+    path: 'motion.autoKey',
+    command: 'motion.autoKey',
+    args: {objectId: 'model:M'},
+  },
+  {
+    path: 'motion.pending',
+    command: 'motion.pending',
+    args: {objectId: 'model:M'},
+  },
+  {
+    path: 'motion.status',
+    command: 'motion.status',
+    args: {objectId: 'model:M'},
+  },
+  {
+    path: 'motion.contact',
+    command: 'motion.contact',
+    args: {objectId: 'model:M'},
+  },
+  {
+    path: 'motion.contacts',
+    command: 'motion.contacts',
+    args: {objectId: 'model:M'},
+  },
+  {path: 'motion.bake', command: 'motion.bake', args: {objectId: 'model:M'}},
+  {path: 'motion.align', command: 'motion.align', args: {objectId: 'model:M'}},
+  {
+    path: 'motion.trajectory',
+    command: 'motion.trajectory',
+    args: {objectId: 'model:M'},
+  },
+  {
+    path: 'motion.pathDisplay',
+    command: 'motion.pathDisplay',
+    args: {objectId: 'model:M'},
+  },
+  {
+    path: 'motion.movePoint',
+    command: 'motion.movePoint',
+    args: {objectId: 'model:M'},
+  },
+  {
+    path: 'motion.refine',
+    command: 'motion.refine',
+    args: {objectId: 'model:M'},
+  },
   {path: 'context.inspect', command: 'context.inspect'},
   {path: 'scene.getSnapshot', command: 'scene.getSnapshot'},
   {

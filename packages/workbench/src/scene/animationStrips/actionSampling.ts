@@ -118,6 +118,7 @@ export function sampleObjectActions(
   if (state.kind !== 'tracks') return
   const {document} = state
   let result: ActionEditorObjectValues | undefined
+  let baked: ActionEditorObjectValues | undefined
   forEachStripContribution(
     document,
     sceneTimeMs,
@@ -125,6 +126,10 @@ export function sampleObjectActions(
       const action = editableActionFor(document, strip)
       if (!action?.channels.length) return
       const {object} = sampleActionEditorChannels(action.channels, sourceTimeMs)
+      if (strip.baked) {
+        baked = object
+        return
+      }
       const resolved = {...object}
       // Old vector actions may coexist with property tracks. Keyed axes win.
       if (actor && base) {
@@ -159,7 +164,7 @@ export function sampleObjectActions(
     },
     'object',
   )
-  return result
+  return baked ?? result
 }
 
 export function toBonePose(

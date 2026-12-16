@@ -11,6 +11,10 @@
  *
  * 图标使用 Phosphor，样式见 styles/chrome.css。
  */
+import {
+  setMotionPathsVisible,
+  useMotionPathsVisible,
+} from './animationTools/trajectoryVisibility'
 import {ContextBar, ContextStatus, transformActions} from './ContextBar'
 import {
   invokeOperator,
@@ -54,6 +58,7 @@ import {
   DotsNine,
   IdentificationBadge,
   Path,
+  BezierCurve,
   PencilSimple,
   Check,
   ArrowLeft,
@@ -68,7 +73,7 @@ import {
   Stop,
   SignOut,
 } from '@phosphor-icons/react'
-import {useT} from '@dreamerbird/workbench/i18n'
+import {getLanguage, useT} from '@dreamerbird/workbench/i18n'
 import {primitiveLabels, primitiveNames} from './modeling/primitiveLabels'
 import {creationActions, selectionModes, groupTools} from './modeling/operators'
 import type {SolidTools} from './modeling/useSolidTools'
@@ -371,6 +376,8 @@ export function TopToolbar({
 }) {
   const t = useT()
   const context = useInteractionSnapshot()
+  const motionPaths = useMotionPathsVisible()
+  const zh = getLanguage().startsWith('zh')
   const drawing = context.tool === 'path.draw'
   const pathAction = drawing ? 'path.finish' : 'path.draw'
   const editingDisabled = readOnly || context.busy
@@ -708,6 +715,22 @@ export function TopToolbar({
                         <Icon size={18} />
                       </ToolbarBtn>
                     ))}
+                    {!poseSessionKey && context.mode === 'object' && (
+                      <ToolbarBtn
+                        tip={zh ? '运动路径' : 'Motion Paths'}
+                        hint={
+                          zh
+                            ? '选择有位置关键帧的模型。单击路径点跳转，拖动修改已打帧的轴，Esc 取消。'
+                            : 'Select a model with position keys. Click a point to seek, drag to move keyed axes, or press Esc to cancel.'
+                        }
+                        aria-pressed={motionPaths}
+                        className={motionPaths ? 'selected' : undefined}
+                        disabled={editingDisabled || shotView || exporting}
+                        onClick={() => setMotionPathsVisible(!motionPaths)}
+                      >
+                        <BezierCurve size={18} />
+                      </ToolbarBtn>
+                    )}
                   </div>
                 )
               )}

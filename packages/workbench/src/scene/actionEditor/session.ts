@@ -5,6 +5,7 @@ import {
   selectionId,
   type SelectedKey,
 } from './batch'
+import {refineChannel, type Refinement} from './refine'
 import {editGraphChannel, type GraphEdit} from './graph'
 import type {ActionEditorComponent, ActionEditorComponentCurve} from './keys'
 import type {ProjectId} from '@dreamerbird/core'
@@ -1024,6 +1025,44 @@ export function createActionEditorSession(options: ActionEditorOptions) {
     })
   }
 
+  function refine(settings: Refinement, boneName?: string) {
+    if (!isOpen() || hasActionEditorPreview(snapshot.preview))
+      throw new Error('Finish pose editing before refining keys')
+    const targets =
+      boneName === undefined
+        ? snapshot.channels
+        : [getChannel({kind: 'bone', boneName})]
+    if (!targets.length) throw new Error('No editable channels')
+    const result = new Map(
+      snapshot.channels.map((channel) => [channelId(channel), channel]),
+    )
+    let before = 0
+    let after = 0
+    let changedChannels = 0
+    for (const channel of targets) {
+      if (!channel?.keys.length)
+        throw new Error('No keys on the requested channel')
+      const next = refineChannel(
+        channel,
+        settings,
+        sourceInMs,
+        Math.min(durationMs, sourceOutMs),
+        keyId,
+      )
+      before += channel.keys.length
+      after += next.keys.length
+      if (JSON.stringify(next.keys) === JSON.stringify(channel.keys)) continue
+      result.set(channelId(channel), next)
+      changedChannels++
+    }
+    if (
+      changedChannels &&
+      !publish({channels: [...result.values()], selectedKeys: []})
+    )
+      throw new Error('Could not apply refined keys')
+    return {before, after, changedChannels}
+  }
+
   function setScope(scope: ActionEditorScope) {
     if (!isOpen() || (scope === 'all' && !allReferencesAvailable)) return false
     return publish({scope, commitFailed: false})
@@ -1081,6 +1120,7 @@ export function createActionEditorSession(options: ActionEditorOptions) {
       return allReferencesAvailable
     },
     setScope,
+    refine,
     syncDocument: () => syncDocument(),
     exit,
     objectChannels,

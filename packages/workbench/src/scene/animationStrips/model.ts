@@ -40,8 +40,11 @@ export type AnimationStrip = AnimationStripBlend & {
   objectChannels?: ObjectAnimationChannel[]
   sourceDurationMs?: number
   actionId?: string
+  baked?: true
   /** Absent on saved strips predating root motion. Keep their original pose. */
   rootMotion?: RootMotionSettings
+  /** Rigid correction in model space, applied after extracting travel. */
+  rootAlignment?: {x: number; y: number; z: number; yaw: number}
 }
 
 export type AnimationTrack = AnimationTrackBlend & {
@@ -83,6 +86,7 @@ type AnimationContribution = {
 const trackIndexes = new WeakMap<
   AnimationTracks,
   {
+    hasBake: boolean
     playable: AnimationTrack[]
     bone: AnimationTrack[]
     object: AnimationTrack[]
@@ -127,6 +131,24 @@ export const objectAnimationChannels = [
   'scale',
 ] as const
 export const inlineObjectActionId = 'local:object-transform'
+
+export const bakedPosePrefix = 'local:baked-pose:'
+
+export function bakedAt(state: AnimationTrackState, ms: number) {
+  let pose = false
+  let object = false
+  if (
+    state.kind === 'tracks' &&
+    trackIndexes.get(state.document)?.hasBake !== false
+  ) {
+    forEachStripContribution(state.document, ms, (track, strip) => {
+      if (!strip.baked) return
+      if (track.kind === 'object') object = true
+      else pose = true
+    })
+  }
+  return {pose, object}
+}
 
 export function hasSkeletalStripLayer(state: AnimationTrackState): boolean {
   if (state.kind !== 'tracks') return state.kind === 'invalid'
@@ -256,6 +278,7 @@ export function isAnimationStripBlend(
 function hasSkeletalSettings(strip: AnimationStrip) {
   return (
     strip.rootMotion !== undefined ||
+    strip.rootAlignment !== undefined ||
     strip.mask !== undefined ||
     strip.autoCrossfade !== undefined ||
     strip.influence !== undefined ||
@@ -269,6 +292,8 @@ function isStrip(value: unknown): value is AnimationStrip {
     isRecord(value) &&
     isId(value.id) &&
     isId(value.assetId) &&
+    (value.baked === undefined ||
+      (value.baked === true && isId(value.actionId) && !value.transformKeys)) &&
     validStripBlend(value) &&
     isTime(value.startMs) &&
     isTime(value.sourceInMs) &&
@@ -305,6 +330,12 @@ function isStrip(value: unknown): value is AnimationStrip {
     (value.sourceDurationMs === undefined ||
       (isTime(value.sourceDurationMs) &&
         !before(value.sourceDurationMs, value.sourceOutMs))) &&
+    (value.rootAlignment === undefined ||
+      (isRecord(value.rootAlignment) &&
+        Number.isFinite(value.rootAlignment.x) &&
+        Number.isFinite(value.rootAlignment.y) &&
+        Number.isFinite(value.rootAlignment.z) &&
+        Number.isFinite(value.rootAlignment.yaw))) &&
     (value.rootMotion === undefined ||
       isRootMotionSettings(value.rootMotion)) &&
     (value.actionId === undefined || isId(value.actionId)) &&
@@ -334,6 +365,13 @@ function isTrack(value: unknown): value is AnimationTrack {
   return (
     new Set(strips.map((strip) => strip.id)).size === strips.length &&
     strips.every((strip, index) => {
+      if (
+        strip.baked &&
+        (value.kind === 'object'
+          ? strip.assetId !== inlineObjectActionId
+          : !strip.assetId.startsWith(bakedPosePrefix))
+      )
+        return false
       if (value.kind !== 'object' && strip.transformKeys) return false
       if (value.kind === 'object' && hasSkeletalSettings(strip)) return false
       const previous = strips[index - 1]
@@ -421,6 +459,8 @@ function findConflict(
       continue
     for (const other of track.strips) {
       if (other.id === strip.id) continue
+      // Final object samples override authored curves only inside their strip.
+      if (track.id !== target.id && !!strip.baked !== !!other.baked) continue
       const startMs = Math.max(other.startMs, strip.startMs)
       const endMs = Math.min(stripEndMs(other), stripEndMs(strip))
       // A packed curve holds its endpoints outside the strip. Only another
@@ -595,7 +635,17 @@ function indexTracks(document: AnimationTracks): void {
     }
   }
   for (const action of document.actions ?? []) actions.set(action.id, action)
-  trackIndexes.set(document, {playable, bone, object, ordered, actions})
+  const hasBake = playable.some((track) =>
+    track.strips.some((strip) => strip.baked),
+  )
+  trackIndexes.set(document, {
+    playable,
+    bone,
+    object,
+    ordered,
+    actions,
+    hasBake,
+  })
 }
 
 function byStart(left: AnimationStrip, right: AnimationStrip): number {

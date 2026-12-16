@@ -1,3 +1,8 @@
+import {
+  validateMotion,
+  type MotionTool,
+  type MotionResult,
+} from '../commands/motionSchema'
 import type {EntryKind, LibraryEntry} from '../../assetLibrary/types'
 import {
   rootMotionOptions,
@@ -32,6 +37,20 @@ import {
   trackBlend,
   layerFields,
 } from './animation'
+
+const motionSteps = new Map<string, MotionTool>([
+  ['auto_key', 'autoKey'],
+  ['pending_poses', 'pending'],
+  ['pose_status', 'status'],
+  ['ik_contact', 'contact'],
+  ['list_contacts', 'contacts'],
+  ['bake_motion', 'bake'],
+  ['match_motion', 'align'],
+  ['motion_path', 'trajectory'],
+  ['display_path', 'pathDisplay'],
+  ['move_path_key', 'movePoint'],
+  ['refine_action', 'refine'],
+])
 
 type Domain = Exclude<keyof WorkbenchApi, 'pipe'>
 type Command<D extends Domain, K extends keyof WorkbenchApi[D]> = Extract<
@@ -458,6 +477,63 @@ export async function runScenePipe<E extends boolean>(
           props,
           expectedRevision: result.revision,
         })
+    }
+    const tool = motionSteps.get(text)
+    if (tool) {
+      only('model')
+      if (args.length) invalid(op, 'Use named motion options')
+      const input: Record<string, unknown> = Object.fromEntries(options)
+      for (const key of ['value', 'point'])
+        if (input[key] !== undefined) input[key] = vector(input[key])
+      // A position key need not exist on all three channels.
+      if (
+        tool === 'movePoint' &&
+        ['x', 'y', 'z'].some((axis) => options.has(axis))
+      ) {
+        if (input.value !== undefined)
+          invalid(op, 'Use either value or individual axes')
+        const axes: Record<string, number> = {}
+        for (const axis of ['x', 'y', 'z'])
+          if (options.has(axis)) {
+            axes[axis] = number(input[axis])
+            delete input[axis]
+          }
+        input.value = axes
+      }
+      const targetRef = options.get('targetId')
+      let bindingName: string | undefined
+      if (targetRef && typeof targetRef === 'object' && 'ref' in targetRef) {
+        bindingName = targetRef.ref
+        if (bindings.get(bindingName) !== 'model' || bindingName === target)
+          invalid(op, 'Expected a different model target')
+        input.targetId = 'model:pending'
+      }
+      validateMotion(tool, input)
+      return async () => {
+        guard()
+        const output = (await registry.execute(
+          'motion.' + tool,
+          {
+            ...input,
+            objectId: object(),
+            ...(bindingName ? {targetId: result.objects[bindingName]} : {}),
+            ...([
+              'pending',
+              'contact',
+              'bake',
+              'align',
+              'movePoint',
+              'refine',
+            ].includes(tool)
+              ? {expectedRevision: result.revision}
+              : {}),
+          },
+          context,
+        )) as MotionResult
+        result.revision = output.revision
+        if (!result.motion) result.motion = []
+        result.motion.push({tool, data: output.data})
+      }
     }
     switch (text) {
       case 'position':

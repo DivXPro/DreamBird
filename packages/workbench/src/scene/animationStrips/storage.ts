@@ -21,6 +21,7 @@ import {
 import type {
   AnimationStrip,
   AnimationStripBlend,
+  AnimationTrack,
   AnimationTrackBlend,
   AnimationStripEdit,
   AnimationStripTiming,
@@ -448,6 +449,23 @@ export function commitAnimationAction(
   })
 }
 
+// Dense bake keys can be large. Drop only the removed strips' own actions,
+// retaining shared actions and all unrelated source material.
+function saveRemoval(
+  object: AnimationTracksObject,
+  document: AnimationTracks,
+  tracks: AnimationTrack[],
+  removed: AnimationStrip[],
+) {
+  const ids = new Set(
+    removed.filter((strip) => strip.baked).map((strip) => strip.actionId),
+  )
+  for (const track of tracks)
+    for (const strip of track.strips) ids.delete(strip.actionId)
+  const actions = document.actions?.filter((action) => !ids.has(action.id))
+  save(object, tracks.length ? {...document, tracks, actions} : null)
+}
+
 export function removeAnimationStrip(
   object: AnimationTracksObject,
   stripId: string,
@@ -455,19 +473,17 @@ export function removeAnimationStrip(
   const document = readDocument(object)
   const found = findAnimationStrip(document, stripId)
   if (!found) return
-  if (found.strip.transformKeys && found.track.strips.length === 1)
+  if (
+    (found.strip.transformKeys || found.strip.baked) &&
+    found.track.strips.length === 1
+  )
     return removeAnimationTrack(object, found.track.id)
-  save(object, {
-    ...document,
-    tracks: document.tracks.map((track) =>
-      track === found.track
-        ? {
-            ...track,
-            strips: track.strips.filter((strip) => strip.id !== stripId),
-          }
-        : track,
-    ),
-  })
+  const tracks = document.tracks.map((track) =>
+    track === found.track
+      ? {...track, strips: track.strips.filter((strip) => strip.id !== stripId)}
+      : track,
+  )
+  saveRemoval(object, document, tracks, [found.strip])
 }
 
 export function removeAnimationTrack(
@@ -476,6 +492,6 @@ export function removeAnimationTrack(
 ): void {
   const document = readDocument(object)
   const tracks = document.tracks.filter((track) => track.id !== trackId)
-  if (tracks.length !== document.tracks.length)
-    save(object, tracks.length ? {...document, tracks} : null)
+  const removed = document.tracks.find((track) => track.id === trackId)
+  if (removed) saveRemoval(object, document, tracks, removed.strips)
 }

@@ -527,3 +527,27 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs call pipe.validate '{"scr
 - For action edits use the narrowest scope, normally the current strip. A completed key move or tangent drag is already in project history. Do not replay an edit to save it. A keyless pose adjustment on an animated character must be keyed for playback.
 - Agent pose sessions still support explicit commit and cancel. Do not take ownership of another session or discard a user's adjustment.
 - F9 adjusts the last supported modeling operation in the UI. For automation read the current modeling state and target the existing step by ID. Adding a second step can compound the effect.
+
+## Motion editing
+
+Use `scene.getSnapshot` to resolve a mounted model and `animationStrips.list` to resolve source strips. Every `motion.*` command takes the typed `objectId` and returns `{revision, data}`. For project changes pass the latest `expectedRevision`. Session commands and queries omit it. Scene Pipe takes the bound model on the left and named options on the right. The results appear in `motion[]` in execution order. Validate the entire script before execution. Execution checks loaded clips, bone chains and existing keys. Inspect the result for reachability.
+
+| Agent command | Scene Pipe | Purpose |
+| --- | --- | --- |
+| `motion.status` | `pose_status()` | Inspect the session Auto Key flag and pending pose positions in seconds. |
+| `motion.autoKey` | `auto_key(action="enable")` | Enable or disable Auto Key for live pose gestures across the session. Use `action="jump", position=1` for a reported pending position. |
+| `motion.pending` | `pending_poses(action="keyAll")` | Commit all pending poses of this character in one undo step. Use `discard` only on explicit request. |
+| `motion.contacts` | `list_contacts()` | Read world and target-relative contact intervals. |
+| `motion.contact` | `ik_contact(action="add", limb="leftHand", startMs=250, endMs=900, fadeMs=100)` | Pin a hand or foot. Omit the point to capture the current effector. Remove with `action="remove", contactId="..."`. |
+| `motion.align` | `match_motion(fromStripId="...", toStripId="...", blendMs=150, phaseWindowMs=350)` | Match two loaded full-body replace strips with a common root. Check the returned timing, root offset, phase and matched feet. |
+| `motion.trajectory` | `motion_path()` | Sample the object's local position tracks and discover keyed axes. |
+| `motion.pathDisplay` | `display_path(action="select", position=1)` | Show, hide or select an existing position key in the viewport. |
+| `motion.movePoint` | `move_path_key(position=1, x=1.5)` | Edit only axes already keyed at that second. JS and HTTP use `value: {x: 1.5}`. Pipe also accepts a full `value=[1,2,3]` for XYZ keys. |
+| `motion.bake` | `bake_motion(fps=24)` | Bake the full sequence into editable object and optional skeleton strips. Use the sheet rate by default. |
+| `motion.refine` | `refine_action(stripId="...", operation="simplify", tolerance=0.01)` | Refine the active source range. An optional `boneName` targets one bone. Otherwise the operation uses edited channels. |
+
+A contact uses the half-open interval `[startMs,endMs)`. Supported limbs are `leftHand`, `rightHand`, `leftFoot` and `rightFoot`. Keep weight in [0,1], fades within half the interval and intervals on each limb disjoint. Supply a model ID in `targetId` or a previously bound model variable in Pipe to use a target-local point. Without a target the point is in world space. Missing targets suspend the constraint. Unreachable contacts can leave a residual gap.
+
+Run [the curved walk example](../../../../examples/pipe/contact-walk.pipe) in a fresh Playground with the included animation assets. Check the hand contact before baking. The clip matcher can move and trim the incoming strip, including its repeated cycles. Support matching depends on detectable foot contacts. Check both sides of the transition.
+
+Before baking, pause, close the action editor, wait for assets, and check pending poses. Unkeyed adjustments are paused previews. They do not contribute to the bake or video. Bake at 1–240 fps up to 250,000 keys. The original inputs remain in the project and baked strips take precedence. Undo or remove the existing baked strips before rebaking. Inspect the returned `data.stripIds` via `actions.get`. Use `simplify` with a tolerance in channel units or radians, `smooth` with strength 0–1, `remap` with a positive exponent, or `loop` to match the final value to the start. Check foot contacts again after smoothing or reduction.
