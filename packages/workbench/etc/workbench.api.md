@@ -1149,7 +1149,7 @@ export type MotionSummary = Readonly<{
     version: typeof motionSummaryVersion;
     fingerprint: string;
     duration: number;
-    status: 'ready' | 'missingRoot' | 'unknownUnits' | 'invalid';
+    status: 'ready' | 'missingRoot' | 'invalidTransform' | 'unknownUnits' | 'invalid';
     kind: MotionFeatures['kind'] | 'unknown';
     horizontal: boolean;
     vertical: boolean;

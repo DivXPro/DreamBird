@@ -142,7 +142,11 @@ test('aliases share summaries and stale content, rig or analysis version invalid
   expect(
     storedMotionSummary({
       ...alias,
-      motionSummary: {...motionSummary, version: 0 as 1},
+      motionSummary: {
+        ...motionSummary,
+        version: 1 as typeof motionSummary.version,
+        status: 'missingRoot',
+      },
     }),
   ).toBeUndefined()
   expect(storedMotionSummary(entry)).toBeUndefined()
@@ -192,4 +196,71 @@ test('catalog summaries require no binary requests and match the shipped GLBs', 
       ).toEqual(asset.motionSummary)
     }
   }
+})
+
+test.each(['mixamorigHips', 'Pelvis', 'RootMotion'])(
+  'measures unskinned %s below a constant root',
+  (name) => {
+    const model = new Group()
+    const root = new Group()
+    root.name = 'Root'
+    root.scale.setScalar(0.01)
+    const joint = new Group()
+    joint.name = name
+    model.add(root)
+    root.add(joint)
+    const walk = clip([0, 1, 50], [0, 1, 100])
+    walk.tracks[0].name = name + '.position'
+    walk.tracks.push(
+      new VectorKeyframeTrack('Root.position', [0, 2], [0, 0, 0, 0, 0, 0]),
+    )
+    const before = walk.clone()
+    expect(summarizeMotion(entry, model, walk)).toMatchObject({
+      status: 'ready',
+      boneName: name,
+      distance: 1,
+    })
+    expect(walk.tracks).toEqual(before.tracks)
+    root.scale.x = 0
+    expect(summarizeMotion(entry, model, walk).status).toBe('invalidTransform')
+  },
+)
+
+test('plain scene nodes require explicit selection or a rig and matching channels', () => {
+  const model = new Group()
+  const node = new Group()
+  node.name = 'Platform'
+  model.add(node)
+  const turn = new AnimationClip('turn', 2, [
+    new QuaternionKeyframeTrack(
+      'Platform.quaternion',
+      [0, 2],
+      [0, 0, 0, 1, 0, 1, 0, 0],
+    ),
+  ])
+  expect(summarizeMotion(entry, model, turn).status).toBe('missingRoot')
+  expect(
+    analyzeRootMotion(model, turn, {
+      id: 'a',
+      assetId: 'a',
+      startMs: 0,
+      sourceInMs: 0,
+      sourceOutMs: 2000,
+      rootMotion: {mode: 'auto', rootBone: 'Platform'},
+    })?.boneName,
+  ).toBe('Platform')
+  model.name = 'AnimationRig'
+  model.userData.animationMetersPerUnit = 1
+  const hips = new Group()
+  hips.name = 'Hips'
+  node.add(hips)
+  turn.tracks.push(...clip([0, 1, 1], [0, 1, 2]).tracks)
+  expect(summarizeMotion(entry, model, turn)).toMatchObject({
+    boneName: 'Platform',
+    kind: 'turn',
+  })
+  const scale = new AnimationClip('scale', 2, [
+    new VectorKeyframeTrack('Hips.scale', [0, 2], [1, 1, 1, 2, 2, 2]),
+  ])
+  expect(summarizeMotion(entry, model, scale).status).toBe('missingRoot')
 })

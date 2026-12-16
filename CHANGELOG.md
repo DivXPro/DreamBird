@@ -1,5 +1,9 @@
 # DreamBird changelog
 
+## 2.3.2
+
+- Detect animated hips and roots in unskinned glTF scenes, refresh cached motion summaries and report invalid root transforms separately.
+
 ## 2.3.1
 
 - Keep transform and snapping tools in the top toolbar across camera views. Toggle snapping separately from its options.

@@ -297,7 +297,7 @@ describe('assets.list / assets.get', () => {
   })
 
   test('animation list/get share source metadata, omitting stale or absent summaries without loading blobs', async () => {
-    const {motionFingerprint} =
+    const {motionFingerprint, motionSummaryVersion} =
       require('../../assetLibrary/motionSummary') as typeof import('../../assetLibrary/motionSummary')
     const entry = {
       id: 'clip',
@@ -310,7 +310,7 @@ describe('assets.list / assets.get', () => {
       createdAt: 1,
     }
     const motionSummary = {
-      version: 1,
+      version: motionSummaryVersion,
       fingerprint: motionFingerprint(entry),
       duration: 2,
       status: 'ready',

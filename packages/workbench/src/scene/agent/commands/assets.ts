@@ -78,7 +78,13 @@ const motionSummarySchema: JsonSchema = {
     duration: {type: 'number', description: '源片段时长（秒）'},
     status: {
       type: 'string',
-      enum: ['ready', 'missingRoot', 'unknownUnits', 'invalid'],
+      enum: [
+        'ready',
+        'missingRoot',
+        'invalidTransform',
+        'unknownUnits',
+        'invalid',
+      ],
     },
     kind: {
       type: 'string',

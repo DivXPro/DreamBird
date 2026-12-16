@@ -84,17 +84,15 @@ function rootChannels(
 
   let root: (Channels & {bone: Object3D}) | undefined
   let best = 0
-  // Mesh-free AnimationRig GLBs have no skin, so GLTFLoader returns plain
-  // nodes for the exported joints. Only accept those in source analysis.
   const hierarchy = rig ?? model
   hierarchy.traverse((bone) => {
-    if (rig ? bone === rig : !(bone as Bone).isBone) return
+    if (bone === rig) return
     if (name && name !== bone.name) return
     const channels = tracks.get(bone.name)
     if (!channels) return
     const top = rig
       ? bone.parent === rig
-      : !(bone.parent as Bone | null)?.isBone
+      : (bone as Bone).isBone && !(bone.parent as Bone | null)?.isBone
     const hips = /(hips?|pelvis)$/i.test(bone.name)
     const namedRoot = /root(_?motion)?$/i.test(bone.name)
     if (!name && !top && !hips && !namedRoot) return
@@ -203,10 +201,12 @@ function sampleRoot(
     basis.premultiply(
       new Matrix4().makeScale(metersPerUnit, metersPerUnit, metersPerUnit),
     )
-  if (!basis.determinant()) return
+  const determinant = basis.determinant()
+  if (!Number.isFinite(determinant) || determinant === 0)
+    return 'invalidTransform' as const
   const inverse = basis.clone().invert()
   const localUp = up.clone().transformDirection(inverse)
-  if (basis.determinant() < 0) localUp.negate()
+  if (determinant < 0) localUp.negate()
 
   const vertical = (settings.vertical ?? 'preserve') !== 'preserve'
   // Locks must match the source interpolant even on uneven or stepped keys.
@@ -277,7 +277,7 @@ export function measureSourceMotion(
     rig,
     metersPerUnit,
   )
-  if (!samples) return
+  if (!samples || samples === 'invalidTransform') return samples
   return {boneName: samples.root.bone.name, ...classify(samples.raw).features}
 }
 
@@ -289,7 +289,7 @@ function analyze(
   settings: RootMotionSettings,
 ): RootAnalysis | undefined {
   const samples = sampleRoot(model, clip, start, end, settings)
-  if (!samples) return
+  if (!samples || samples === 'invalidTransform') return
   const {
     root,
     raw,

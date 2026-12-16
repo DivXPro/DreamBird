@@ -2,7 +2,7 @@ import type {AnimationClip, Object3D} from 'three'
 import {measureSourceMotion, type MotionFeatures} from '../rootMotion/analyze'
 import type {AnimationEntry} from './types'
 
-export const motionSummaryVersion = 1
+export const motionSummaryVersion = 2
 type Source = Pick<AnimationEntry, 'contentHash' | 'rig'>
 
 /** Root motion of the original asset, independent of target rig and strip edits.
@@ -11,7 +11,12 @@ export type MotionSummary = Readonly<{
   version: typeof motionSummaryVersion
   fingerprint: string
   duration: number
-  status: 'ready' | 'missingRoot' | 'unknownUnits' | 'invalid'
+  status:
+    | 'ready'
+    | 'missingRoot'
+    | 'invalidTransform'
+    | 'unknownUnits'
+    | 'invalid'
   kind: MotionFeatures['kind'] | 'unknown'
   horizontal: boolean
   vertical: boolean
@@ -87,6 +92,7 @@ export function measureMotion(
   try {
     const motion = measureSourceMotion(model, clip, rig, calibrated ? scale : 1)
     if (!motion) return {...unknown, status: 'missingRoot'}
+    if (motion === 'invalidTransform') return {...unknown, status: motion}
     if (!calibrated)
       return {...unknown, status: 'unknownUnits', boneName: motion.boneName}
     const speed = motion.distance / duration
