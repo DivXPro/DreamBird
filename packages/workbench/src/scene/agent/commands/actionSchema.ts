@@ -3,6 +3,9 @@ import {requireKnownFields, requireString} from '../validation'
 import {AgentApiError} from '../errors'
 import type {ActionEditorChannelRef} from '../../actionEditor/keys'
 import {
+  ACTION_EDITOR_COMPONENTS,
+  isActionEditorComponent,
+  validComponentCurve,
   isQuaternion,
   isXYZ,
   copyQuaternion,
@@ -35,6 +38,26 @@ function shape(
 ): JsonSchema {
   return {type: 'object', properties, required, additionalProperties: false}
 }
+const component = {enum: ACTION_EDITOR_COMPONENTS}
+const componentCurve = {
+  oneOf: [
+    shape({interpolation: {enum: ['hold', 'linear']}}),
+    shape({
+      interpolation: {enum: ['bezier']},
+      handles: {
+        ...curve.handles,
+        description:
+          '分量曲线 [x1,dy1,x2,dy2]，x 在 0 至 1 之间，dy 分别相对起点和终点的值',
+      },
+    }),
+  ],
+}
+const componentCurves = shape(
+  Object.fromEntries(
+    ACTION_EDITOR_COMPONENTS.map((axis) => [axis, componentCurve]),
+  ),
+  [],
+)
 const bone = {
   position: shape(xyz),
   quaternion: shape(quaternion),
@@ -73,7 +96,7 @@ export const getOutput = shape(
             ...channel,
             keys: {
               type: 'array',
-              items: shape({timeMs: time, value, ...curve}, [
+              items: shape({timeMs: time, value, ...curve, componentCurves}, [
                 'timeMs',
                 'value',
               ]),
@@ -96,17 +119,31 @@ export const getOutput = shape(
   ],
 )
 export const editOutput = shape({...identity, revision: number})
-const editFields = {
+const writeFields = {
   ...target,
-  channel,
-  timeMs: time,
   scope: {
     enum: ['strip', 'all'],
     description: '默认 strip，仅编辑当前片段。all 更新引用同一动作的全部片段',
   },
   expectedRevision: number,
 }
+const key = {channel, timeMs: time}
+const editFields = {...writeFields, ...key}
 const required = [...Object.keys(target), 'channel', 'timeMs']
+function batch(extra: Record<string, JsonSchema>) {
+  return shape(
+    {
+      ...writeFields,
+      keys: {type: 'array', minItems: 1, uniqueItems: true, items: shape(key)},
+      snapToFrame: {
+        type: 'boolean',
+        description: '按项目帧率吸附，默认为 false',
+      },
+      ...extra,
+    },
+    [...Object.keys(target), 'keys', ...Object.keys(extra)],
+  )
+}
 export const edits = {
   setKeyframe: {
     ...shape(
@@ -133,6 +170,32 @@ export const edits = {
     ],
   },
   deleteKeyframe: shape(editFields, required),
+  moveKeyframes: batch({deltaMs: number}),
+  duplicateKeyframes: batch({deltaMs: number}),
+  scaleKeyframes: batch({
+    factor: {type: 'number', exclusiveMinimum: 0},
+    pivotMs: time,
+  }),
+  copyKeyframes: {
+    ...batch({toTimeMs: time}),
+    description: '复制并粘贴到同一动作，最早的所选关键帧对齐 toTimeMs',
+  },
+  deleteKeyframes: batch({}),
+  setKeyComponent: shape(
+    {...editFields, component, value: number, toTimeMs: time},
+    [...required, 'component', 'value'],
+  ),
+  setComponentCurve: shape(
+    {
+      ...editFields,
+      component,
+      curve: {
+        oneOf: [componentCurve, {type: 'null'}],
+        description: '设置到下一个关键帧的分量曲线，null 恢复通道插值',
+      },
+    },
+    [...required, 'component', 'curve'],
+  ),
 }
 export function readChannel(input: unknown): ActionEditorChannelRef {
   const args = requireKnownFields(input, boneRef)
@@ -142,6 +205,21 @@ export function readChannel(input: unknown): ActionEditorChannelRef {
   if (kind === 'position' || kind === 'scale' || kind === 'quaternion')
     return {kind}
   throw new AgentApiError('INVALID_ARGUMENT', '动作通道无效')
+}
+export function readComponent(channel: ActionEditorChannelRef, input: unknown) {
+  if (
+    !isActionEditorComponent(input) ||
+    (channel.kind !== 'bone' && !input.startsWith(channel.kind + '.'))
+  )
+    throw new AgentApiError('INVALID_ARGUMENT', '动作通道不包含指定分量')
+  return input
+}
+export function readComponentCurve(input: unknown) {
+  if (input === null) return null
+  requireKnownFields(input, curve)
+  if (!validComponentCurve(input))
+    throw new AgentApiError('INVALID_ARGUMENT', '分量曲线或控制点无效')
+  return input
 }
 function readXYZ(input: unknown) {
   const vector = requireKnownFields(input, xyz)

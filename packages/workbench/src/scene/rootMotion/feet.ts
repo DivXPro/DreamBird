@@ -1,3 +1,4 @@
+import {boneMaskWeight} from '../animationStrips/boneMask'
 import {reportMissedGround} from './registry'
 import {FootPlacementModifier, SkeletonRig} from '@dreamerbird/threeik'
 import type {FootPlacementTarget} from '@dreamerbird/threeik'
@@ -112,6 +113,20 @@ export function prepareFootPass(frame: Frame): FootPass | undefined {
     if (!(worldScale > 1e-7)) return
     let missed = false
     for (const foot of [contacts.left, contacts.right]) {
+      // IK rotates the whole chain. Do not let a partial mask move an
+      // excluded joint, or multiply equal per-bone weights repeatedly.
+      const rootMask = boneMaskWeight(
+        model,
+        strip.mask,
+        sample.analysis.boneName,
+      )
+      const chainMask = Math.min(
+        rootMask,
+        boneMaskWeight(model, strip.mask, foot.hip),
+        boneMaskWeight(model, strip.mask, foot.knee),
+        boneMaskWeight(model, strip.mask, foot.ankle),
+      )
+      if (chainMask === 0) continue
       const plant = footPlant(
         foot,
         strip,
@@ -153,11 +168,21 @@ export function prepareFootPass(frame: Frame): FootPass | undefined {
         ankle: foot.ankle,
         position,
         rotation,
-        weight: plant.weight * settings.strength * (sample.weight ?? 1),
+        weight:
+          plant.weight *
+          settings.strength *
+          (sample.weight ?? rootMask) *
+          (chainMask / rootMask),
       })
     }
     if (!frame.exporting && frame.object && settings.surface === 'scene')
       reportMissedGround(frame.object, strip, timeMs, missed)
-    solve(model, contacts.pelvis, targets, settings.maxPelvisOffset)
+    solve(
+      model,
+      contacts.pelvis,
+      targets,
+      settings.maxPelvisOffset *
+        boneMaskWeight(model, strip.mask, contacts.pelvis),
+    )
   }
 }

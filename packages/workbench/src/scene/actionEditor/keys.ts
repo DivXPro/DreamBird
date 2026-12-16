@@ -21,6 +21,59 @@ export type ActionEditorInterpolation = 'linear' | 'hold' | 'bezier'
 export type ActionEditorHandles = readonly [number, number, number, number]
 export const defaultActionHandles: ActionEditorHandles = [0.42, 0, 0.58, 1]
 
+export const ACTION_EDITOR_COMPONENTS = [
+  'position.x',
+  'position.y',
+  'position.z',
+  'quaternion.x',
+  'quaternion.y',
+  'quaternion.z',
+  'quaternion.w',
+  'scale.x',
+  'scale.y',
+  'scale.z',
+] as const
+export type ActionEditorComponent = (typeof ACTION_EDITOR_COMPONENTS)[number]
+
+/** X is a fraction of the interval. Y is an offset from the adjacent key
+ * in value units, so equal-valued endpoints can still have tangents. */
+export type ActionEditorComponentCurve =
+  | Readonly<{interpolation: 'linear' | 'hold'}>
+  | Readonly<{interpolation: 'bezier'; handles: ActionEditorHandles}>
+type ComponentCurves = Readonly<
+  Partial<Record<ActionEditorComponent, ActionEditorComponentCurve>>
+>
+
+export function isActionEditorComponent(
+  value: unknown,
+): value is ActionEditorComponent {
+  return ACTION_EDITOR_COMPONENTS.some((component) => component === value)
+}
+
+export function validComponentCurve(
+  value: unknown,
+): value is ActionEditorComponentCurve {
+  return (
+    isRecord(value) &&
+    value.interpolation !== undefined &&
+    (value.interpolation !== 'bezier' || value.handles !== undefined) &&
+    validActionCurve(value.interpolation, value.handles)
+  )
+}
+
+function validComponents(kind: string, curves: unknown) {
+  return (
+    curves === undefined ||
+    (isRecord(curves) &&
+      Object.entries(curves).every(
+        ([component, curve]) =>
+          isActionEditorComponent(component) &&
+          (kind === 'bone' || component.startsWith(kind + '.')) &&
+          validComponentCurve(curve),
+      ))
+  )
+}
+
 /** Each key owns the curve to the next key. Legacy actions are linear. */
 export type ActionEditorKey<
   Value = ActionEditorXYZ | ActionEditorQuaternion | ActionEditorBoneTransform,
@@ -30,6 +83,7 @@ export type ActionEditorKey<
   value: Value
   interpolation?: ActionEditorInterpolation
   handles?: ActionEditorHandles
+  componentCurves?: ComponentCurves
 }>
 export type ActionEditorChannel =
   | Readonly<{
@@ -165,6 +219,7 @@ export function isActionEditorChannels(
         key.timeMs < 0 ||
         key.timeMs > durationMs ||
         !validActionCurve(key.interpolation, key.handles) ||
+        !validComponents(channel.kind, key.componentCurves) ||
         !validValue(key.value)
       ) {
         return false
@@ -222,12 +277,28 @@ export function copyChannel(channel: ActionEditorChannel): ActionEditorChannel {
           value,
           interpolation,
           handles,
+          componentCurves,
         }): ActionEditorKey<Value> => ({
           id,
           timeMs,
           value: copy(value),
           ...(interpolation && {interpolation}),
           ...(handles && {handles: [...handles] as const}),
+          ...(componentCurves && {
+            componentCurves: Object.fromEntries(
+              Object.entries<ActionEditorComponentCurve>(componentCurves).map(
+                ([axis, curve]) => [
+                  axis,
+                  curve.interpolation === 'bezier'
+                    ? {
+                        interpolation: curve.interpolation,
+                        handles: [...curve.handles],
+                      }
+                    : {interpolation: curve.interpolation},
+                ],
+              ),
+            ),
+          }),
         }),
       )
       .sort((left, right) => left.timeMs - right.timeMs)
@@ -243,17 +314,62 @@ export function copyChannel(channel: ActionEditorChannel): ActionEditorChannel {
   }
 }
 
+const componentSolvers = new WeakMap<ActionEditorHandles, UnitBezier>()
+
+function sampleComponent(
+  curve: ActionEditorComponentCurve | undefined,
+  from: number,
+  to: number,
+  progress: number,
+  fallback: number,
+) {
+  if (!curve) return fallback
+  if (curve.interpolation === 'hold') return from
+  if (curve.interpolation !== 'bezier')
+    return from * (1 - progress) + to * progress
+  const {handles} = curve
+  let solver = componentSolvers.get(handles)
+  if (!solver) {
+    // With Y(t) = t the existing timing solver returns the cubic parameter.
+    solver = new UnitBezier(handles[0], 1 / 3, handles[2], 2 / 3)
+    componentSolvers.set(handles, solver)
+  }
+  const t = solver.solveSimple(progress)
+  const u = 1 - t
+  return (
+    u * u * u * from +
+    3 * u * u * t * (from + handles[1]) +
+    3 * u * t * t * (to + handles[3]) +
+    t * t * t * to
+  )
+}
+
 function lerpXYZ(
   left: ActionEditorXYZ,
   right: ActionEditorXYZ,
   weight: number,
+  progress: number,
+  curves: ComponentCurves | undefined,
+  kind: 'position' | 'scale',
 ): ActionEditorXYZ {
   const previous = 1 - weight
-  return {
+  const value = {
     x: left.x * previous + right.x * weight,
     y: left.y * previous + right.y * weight,
     z: left.z * previous + right.z * weight,
   }
+  if (curves) {
+    for (const axis of ['x', 'y', 'z'] as const) {
+      value[axis] = sampleComponent(
+        curves[`${kind}.${axis}`],
+        left[axis],
+        right[axis],
+        progress,
+        value[axis],
+      )
+    }
+  }
+  return value
 }
 
 const startRotation = new Quaternion()
@@ -263,23 +379,52 @@ function slerpQuaternion(
   left: ActionEditorQuaternion,
   right: ActionEditorQuaternion,
   weight: number,
+  progress: number,
+  curves: ComponentCurves | undefined,
 ): ActionEditorQuaternion {
   const from = copyQuaternion(left)
   const to = copyQuaternion(right)
   startRotation.set(from.x, from.y, from.z, from.w)
   endRotation.set(to.x, to.y, to.z, to.w)
-  return copyQuaternion(startRotation.slerp(endRotation, weight))
+  const result = copyQuaternion(startRotation.slerp(endRotation, weight))
+  if (!curves) return result
+  const edited = {...result}
+  for (const axis of ['x', 'y', 'z', 'w'] as const) {
+    edited[axis] = sampleComponent(
+      curves[`quaternion.${axis}`],
+      from[axis],
+      to[axis],
+      progress,
+      result[axis],
+    )
+  }
+  return isQuaternion(edited) ? copyQuaternion(edited) : result
 }
 
 function interpolateBone(
   left: ActionEditorBoneTransform,
   right: ActionEditorBoneTransform,
   weight: number,
+  progress: number,
+  curves: ComponentCurves | undefined,
 ): ActionEditorBoneTransform {
   return {
-    position: lerpXYZ(left.position, right.position, weight),
-    quaternion: slerpQuaternion(left.quaternion, right.quaternion, weight),
-    scale: lerpXYZ(left.scale, right.scale, weight),
+    position: lerpXYZ(
+      left.position,
+      right.position,
+      weight,
+      progress,
+      curves,
+      'position',
+    ),
+    quaternion: slerpQuaternion(
+      left.quaternion,
+      right.quaternion,
+      weight,
+      progress,
+      curves,
+    ),
+    scale: lerpXYZ(left.scale, right.scale, weight, progress, curves, 'scale'),
   }
 }
 
@@ -359,7 +504,13 @@ function sampleKeys<Value>(
   keys: readonly ActionEditorKey<Value>[],
   timeMs: number,
   copy: (value: Value) => Value,
-  interpolate: (left: Value, right: Value, weight: number) => Value,
+  interpolate: (
+    left: Value,
+    right: Value,
+    weight: number,
+    progress: number,
+    curves: ComponentCurves | undefined,
+  ) => Value,
 ): Value | undefined {
   if (!keys.length || Number.isNaN(timeMs)) return undefined
   if (keys.length === 1) {
@@ -381,8 +532,10 @@ function sampleKeys<Value>(
   const right = ordered[rightIndex]!
   if (timeMs === left.timeMs) return copy(left.value)
   if (timeMs === right.timeMs) return copy(right.value)
-  if (left.interpolation === 'hold') return copy(left.value)
-  let weight = (timeMs - left.timeMs) / (right.timeMs - left.timeMs)
+  if (left.interpolation === 'hold' && !left.componentCurves)
+    return copy(left.value)
+  const progress = (timeMs - left.timeMs) / (right.timeMs - left.timeMs)
+  let weight = left.interpolation === 'hold' ? 0 : progress
   if (left.interpolation === 'bezier') {
     const handles = left.handles ?? defaultActionHandles
     let solver = solvers.get(handles)
@@ -392,7 +545,13 @@ function sampleKeys<Value>(
     }
     weight = solver.solveSimple(weight)
   }
-  return interpolate(left.value, right.value, weight)
+  return interpolate(
+    left.value,
+    right.value,
+    weight,
+    progress,
+    left.componentCurves,
+  )
 }
 
 export function sampleActionEditorChannels(
@@ -418,7 +577,9 @@ export function sampleActionEditorChannels(
       )
       if (value) object.quaternion = value
     } else {
-      const value = sampleKeys(channel.keys, timeMs, copyXYZ, lerpXYZ)
+      const value = sampleKeys(channel.keys, timeMs, copyXYZ, (a, b, w, p, c) =>
+        lerpXYZ(a, b, w, p, c, channel.kind),
+      )
       if (value) object[channel.kind] = value
     }
   }

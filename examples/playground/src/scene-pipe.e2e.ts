@@ -324,3 +324,182 @@ test('A123 pose sessions support constrained FK, mirrored preview, cancellation 
   }, objectId)
   await expect.poll(state).not.toBe(previous)
 })
+
+test('A456 mask presets isolate the legs, custom picking and lane dragging are undoable', async ({
+  page,
+}) => {
+  const script = await readFile(
+    resolve(__dirname, '../../pipe/masked-motion.pipe'),
+    'utf8',
+  )
+  await page.waitForFunction(
+    async () =>
+      (await window.takeoverHost.api.assets.list({kind: 'animation'})).some(
+        (a) => a.name === 'Mixamo Male Injured - Injured Wave Idle',
+      ),
+    undefined,
+    {timeout: 30000},
+  )
+  const {actor, stripId} = await page.evaluate(async (script) => {
+    const {api} = window.takeoverHost
+    const {objects, stripIds} = await api.pipe.execute({script})
+    await api.selection.selectObject({objectId: objects.actor})
+    return {actor: objects.actor, stripId: stripIds[1]}
+  }, script)
+  const tracks = () =>
+    page.evaluate(
+      async (objectId) =>
+        (await window.takeoverHost.api.animationStrips.list({objectId})).tracks,
+      actor,
+    )
+  const original = await tracks()
+  expect(original[1].strips[0].mask).toBe('right_arm')
+  const ankles = () => page.evaluate((id) => window.takeoverAnkles(id), actor)
+  const masked = await ankles()
+  expect(masked).toHaveLength(2)
+  await page.evaluate(
+    async ({objectId, stripId}) => {
+      const {api} = window.takeoverHost
+      await api.animationStrips.setStripBlend({objectId, stripId, influence: 0})
+      await api.sequence.seek({position: 1.6})
+    },
+    {objectId: actor, stripId},
+  )
+  await expect
+    .poll(ankles)
+    .toEqual(masked!.map((p) => p.map((x) => expect.closeTo(x, 4))))
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(tracks).toEqual(original)
+  const expand = page.getByTitle('Expand timeline', {exact: true})
+  if (await expand.isVisible()) await expand.click()
+  const layer = page.locator(
+    '[data-strip-track-id="' + original[1].id + '"] .cs-strip-row-span',
+  )
+  await layer.click()
+  const side = page.locator('[data-studio-strip-properties]')
+  const choose = side.locator('[data-name="boneMask"]')
+  await expect(choose).toHaveAttribute('data-value', 'right_arm')
+  await choose.click()
+  await page.getByRole('option', {name: 'Custom', exact: true}).click()
+  await side.locator('[data-mask-picker]').click()
+  const joint = page.locator('[data-mask-bone="mixamorigRightArm"]')
+  await expect(joint).toBeVisible()
+  await joint.click({timeout: 5000})
+  await expect
+    .poll(async () => (await tracks())[1].strips[0].mask)
+    .toEqual({weights: {mixamorigRightArm: 1}})
+  await page.keyboard.press('Escape')
+  await expect(page.locator('[data-bone-mask-overlay]')).toHaveCount(0)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(tracks).toEqual(original)
+  const dest = await page.evaluate(
+    async (objectId) =>
+      (
+        await window.takeoverHost.api.animationStrips.createTrack({
+          objectId,
+          kind: 'bone',
+        })
+      ).trackId,
+    actor,
+  )
+  const destination = page.locator('[data-strip-track-id="' + dest + '"]')
+  await expect(destination).toBeVisible()
+  const sourceBox = (await layer.boundingBox())!
+  const destBox = (await destination.boundingBox())!
+  const x = sourceBox.x + sourceBox.width * 0.33
+  await page.mouse.move(x, sourceBox.y + sourceBox.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(x + 12, destBox.y + destBox.height / 2, {steps: 8})
+  await page.mouse.up()
+  await expect.poll(async () => (await tracks())[2].strips[0]?.id).toBe(stripId)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(async () => (await tracks()).slice(0, 2)).toEqual(original)
+})
+
+test('A456 batch editing and F-curves share a live object strip', async ({
+  page,
+}) => {
+  const {objectId, stripId} = await page.evaluate(async () => {
+    const {api} = window.takeoverHost
+    const {objects} = await api.pipe.execute({script: 'actor=model("Male")'})
+    const objectId = objects.actor
+    const {stripId} = await api.animationStrips.insert({
+      objectId,
+      startMs: 0,
+      sourceOutMs: 2000,
+      objectChannels: ['scale'],
+    })
+    const script =
+      'actor=object(' +
+      JSON.stringify(objectId) +
+      ')' +
+      ' | action_key("scale",0,[1,1,1],strip="' +
+      stripId +
+      '")' +
+      ' | action_key("scale",1,[2,3,4],strip="' +
+      stripId +
+      '")' +
+      ' | action_copy_keys([["scale",0],["scale",1]],.5,strip="' +
+      stripId +
+      '")' +
+      ' | action_component("scale",.5,"scale.x",1.5,strip="' +
+      stripId +
+      '")' +
+      ' | action_component_curve("scale",0,"scale.x","hold",strip="' +
+      stripId +
+      '")'
+    await api.pipe.execute({script})
+    await api.selection.selectObject({objectId})
+    return {objectId, stripId}
+  })
+  const details = () =>
+    page.evaluate(
+      async ({objectId, stripId}) =>
+        window.takeoverHost.api.actions.get({
+          objectId,
+          stripId,
+          channel: {kind: 'scale'},
+          timeMs: 250,
+        }),
+      {objectId, stripId},
+    )
+  expect((await details()).sample.x).toBeCloseTo(1)
+  const expand = page.getByTitle('Expand timeline', {exact: true})
+  if (await expand.isVisible()) await expand.click()
+  await page.locator('.cs-strip-row-span').click({button: 'right'})
+  await page.getByRole('menuitem', {name: 'Edit action'}).click()
+  const action = page.locator('.cs-action-timeline')
+  const keys = action.locator('.ae-lane .ae-key')
+  await expect(keys).toHaveCount(4)
+  await keys.nth(1).click()
+  await keys.nth(2).click({modifiers: ['Shift']})
+  await expect(action.getByRole('status')).toContainText('2 selected')
+  await page.keyboard.press('Delete')
+  await expect(keys).toHaveCount(2)
+  await action.getByRole('button', {name: /undo/i}).click()
+  await expect(keys).toHaveCount(4)
+  await keys.first().click()
+  await action.getByRole('button', {name: 'Graph editor'}).click()
+  const graph = action.locator('.db-action-graph')
+  await expect(graph.locator('[data-curve]').first()).toBeVisible()
+  await graph.getByRole('button', {name: 'Bézier', exact: true}).click()
+  const out = graph.locator('[data-graph-handle="out"]').first()
+  await expect(out).toBeVisible()
+  await out.scrollIntoViewIfNeeded()
+  const beforeDrag = await out.getAttribute('cx')
+  const b = (await out.boundingBox())!
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(b.x + 12, b.y - 10, {steps: 4})
+  await page.mouse.up()
+  await expect(out).not.toHaveAttribute('cx', beforeDrag!)
+  await page.getByRole('button', {name: 'Apply and return'}).click()
+  await expect(action).toHaveCount(0)
+  const edited = await details()
+  expect(
+    edited.channels[0].keys[0].componentCurves['scale.x'].interpolation,
+  ).toBe('bezier')
+  expect(edited.sample.x).not.toBeCloseTo(1)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  expect((await details()).sample.x).toBeCloseTo(1)
+})

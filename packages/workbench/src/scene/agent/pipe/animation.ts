@@ -1,6 +1,8 @@
+import {isBoneMask, type BoneMask} from '../../animationStrips/boneMask'
 import type {AnimationTrackBlend} from '../../animationStrips/model'
 import type {Call} from './parser'
 import {invalid} from './parser'
+import {readComponent, readComponentCurve} from '../commands/actionSchema'
 import type {ActionChannel} from '../commands/actions'
 import type {CommandContext} from '../types'
 import type {AgentCommandRegistry} from '../registry'
@@ -9,7 +11,13 @@ import {getPoseSession, requestPoseCancel} from '../../poseMode/poseSession'
 import {parseSceneObjectId} from '../objectIds'
 
 export const layerFields = ['weight', 'solo', 'mute']
-export const stripFields = ['influence', 'fade_in', 'fade_out']
+export const stripFields = [
+  'influence',
+  'fade_in',
+  'fade_out',
+  'mask',
+  'auto_crossfade',
+]
 
 function scalar(op: Call, value: unknown, min = -Infinity, max = Infinity) {
   if (
@@ -72,9 +80,30 @@ export function trackBlend(
     ...(opts.has('solo') ? {solo: flag(op, 'solo')} : {}),
   }
 }
+function parseMask(op: Call): BoneMask {
+  const mask = op.options.get('mask')
+  if (isBoneMask(mask)) return mask
+  if (!Array.isArray(mask)) invalid(op, '需要骨骼遮罩预设或骨骼权重列表')
+  const weights = new Map<string, number>()
+  for (const entry of mask) {
+    if (!Array.isArray(entry) || entry.length !== 2)
+      invalid(op, '需要 [骨骼名, 权重]')
+    const bone = name(op, entry[0])
+    if (weights.has(bone)) invalid(op, '遮罩包含重复骨骼')
+    weights.set(bone, scalar(op, entry[1], 0, 1))
+  }
+  const custom = {weights: Object.fromEntries(weights)}
+  if (!isBoneMask(custom)) invalid(op, '骨骼遮罩无效')
+  return custom
+}
+
 export function stripBlend(op: Call) {
   const opts = op.options
   return {
+    ...(opts.has('mask') ? {mask: parseMask(op)} : {}),
+    ...(opts.has('auto_crossfade')
+      ? {autoCrossfade: flag(op, 'auto_crossfade')}
+      : {}),
     ...(opts.has('influence')
       ? {influence: scalar(op, opts.get('influence'), 0, 1)}
       : {}),
@@ -88,21 +117,105 @@ export function stripBlend(op: Call) {
 }
 
 type Check = (count: number, allowed?: string[]) => void
+function actionChannel(op: Call, value: unknown): ActionChannel {
+  const ref = name(op, value)
+  if (ref.startsWith('bone:'))
+    return {kind: 'bone', boneName: name(op, ref.slice(5))}
+  if (ref === 'position' || ref === 'scale' || ref === 'quaternion')
+    return {kind: ref}
+  invalid(op, '需要 position、scale、quaternion 或 bone:骨骼名')
+}
 export function actionStep(op: Call, check: Check) {
   const {args, options, text} = op
   const names = ['scope', 'strip']
-  const ref = name(op, args[0])
-  let channel: ActionChannel
-  if (ref.startsWith('bone:'))
-    channel = {kind: 'bone', boneName: name(op, ref.slice(5))}
-  else if (ref === 'position' || ref === 'scale' || ref === 'quaternion')
-    channel = {kind: ref}
-  else invalid(op, '需要 position、scale、quaternion 或 bone:骨骼名')
-  const timeMs = seconds(op, args[1])
   const scope = options.get('scope') ?? 'strip'
   if (scope !== 'strip' && scope !== 'all') invalid(op, '动作范围无效')
+  if (text.endsWith('_keys')) {
+    check(
+      text === 'action_delete_keys' ? 1 : text === 'action_scale_keys' ? 3 : 2,
+      [...names, 'snap'],
+    )
+    const list = args[0]
+    if (!Array.isArray(list) || !list.length) invalid(op, '需要关键帧列表')
+    const keys = list.map((entry) => {
+      if (!Array.isArray(entry) || entry.length !== 2)
+        invalid(op, '关键帧须指定通道和时间')
+      return {
+        channel: actionChannel(op, entry[0]),
+        timeMs: seconds(op, entry[1]),
+      }
+    })
+    if (new Set(keys.map((key) => JSON.stringify(key))).size !== keys.length)
+      invalid(op, '所选关键帧重复')
+    const selection = {
+      keys,
+      scope,
+      snapToFrame: options.has('snap') && flag(op, 'snap'),
+    }
+    if (text === 'action_delete_keys')
+      return {command: 'actions.deleteKeyframes', input: selection}
+    if (text === 'action_scale_keys') {
+      const factor = scalar(op, args[1])
+      if (factor <= 0) invalid(op, '缩放倍数必须大于零')
+      return {
+        command: 'actions.scaleKeyframes',
+        input: {...selection, factor, pivotMs: seconds(op, args[2])},
+      }
+    }
+    if (text === 'action_copy_keys')
+      return {
+        command: 'actions.copyKeyframes',
+        input: {...selection, toTimeMs: seconds(op, args[1])},
+      }
+    const limit = Number.MAX_SAFE_INTEGER / 1000
+    const deltaMs = scalar(op, args[1], -limit, limit) * 1000
+    return {
+      command:
+        text === 'action_move_keys'
+          ? 'actions.moveKeyframes'
+          : 'actions.duplicateKeyframes',
+      input: {...selection, deltaMs},
+    }
+  }
+  const channel = actionChannel(op, args[0])
+  const timeMs = seconds(op, args[1])
   const base = {channel, timeMs, scope}
   switch (text) {
+    case 'action_component': {
+      check(4, [...names, 'to'])
+      const component = readComponent(channel, args[2])
+      const value = scalar(op, args[3])
+      return {
+        command: 'actions.setKeyComponent',
+        input: {
+          ...base,
+          component,
+          value,
+          ...(options.has('to')
+            ? {toTimeMs: seconds(op, options.get('to'))}
+            : {}),
+        },
+      }
+    }
+    case 'action_component_curve': {
+      check(4, [...names, 'handles'])
+      const component = readComponent(channel, args[2])
+      const interpolation = args[3]
+      const curve = readComponentCurve(
+        interpolation === 'reset' && !options.has('handles')
+          ? null
+          : {
+              interpolation,
+              ...(options.has('handles')
+                ? {handles: tuple(op, options.get('handles'), 4)}
+                : {}),
+            },
+      )
+      return {
+        command: 'actions.setComponentCurve',
+        input: {...base, component, curve},
+      }
+    }
     case 'action_key': {
       check(channel.kind === 'bone' ? 5 : 3, names)
       const value =

@@ -1,11 +1,15 @@
+import {BoneMaskOverlay} from './BoneMaskOverlay'
+import {getPlacementInstanceForObject} from '../PlacementManager'
+import {collectBoneNames} from '../assetLibrary/rig'
+import {boneMaskPresets, type BoneMaskPreset} from './boneMask'
 import {unpackTransform, needsBake} from './transformConversion'
 import {PlaybackCurveEditor} from './PlaybackCurveEditor'
 import {RootMotionProperties} from './RootMotionProperties'
 import {useT} from '@dreamerbird/workbench/i18n'
 import {useVal} from '@dreamerbird/react'
-import React, {useState} from 'react'
+import React, {useEffect, useState} from 'react'
 import {X} from '@phosphor-icons/react'
-import {Button} from '../ui/controls'
+import {Button, Input} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
 import {ClipNumber} from './ClipNumber'
 import {useProjectReadOnly, useProjectUserEditing} from '../projectUserEditing'
@@ -74,6 +78,21 @@ export function AnimationStripProperties({
   const editing = useProjectUserEditing(object.address?.projectId)
   const readOnly = useProjectReadOnly(editing)
   const [error, setError] = useState('')
+  const [boneName, setBoneName] = useState('')
+  const [customMask, setCustomMask] = useState(false)
+  useEffect(() => {
+    setCustomMask(false)
+    setBoneName('')
+  }, [strip.id, JSON.stringify(strip.mask)])
+  const instance = getPlacementInstanceForObject(object)?.instance
+  const names = instance ? collectBoneNames(instance) : []
+  const weights = typeof strip.mask === 'object' ? strip.mask.weights : {}
+  const availableBones = [...new Set(names)].filter(
+    (name) =>
+      name &&
+      !Object.prototype.hasOwnProperty.call(weights, name) &&
+      !['__proto__', 'prototype', 'constructor'].includes(name),
+  )
   const state = parseAnimationTracks(useVal(object.props.animationTracks))
   const track =
     state.kind === 'tracks'
@@ -240,6 +259,172 @@ export function AnimationStripProperties({
               }
             />
           </fieldset>
+          <div className="cs-clip-meta cs-strip-blend-controls">
+            <Select
+              name="boneMask"
+              aria-label={t('pg.strips.boneMask')}
+              value={
+                customMask || typeof strip.mask === 'object'
+                  ? 'custom'
+                  : strip.mask ?? 'full'
+              }
+              disabled={readOnly}
+              onValueChange={(mask) => {
+                setCustomMask(mask === 'custom')
+                if (mask !== 'custom')
+                  commitAnimationStripBlend(object, strip, {
+                    mask: mask as BoneMaskPreset,
+                  })
+              }}
+            >
+              {boneMaskPresets.map((mask) => (
+                <SelectItem key={mask} value={mask}>
+                  {t(`pg.strips.mask.${mask}`)}
+                </SelectItem>
+              ))}
+              <SelectItem value="custom">
+                {t('pg.strips.mask.custom')}
+              </SelectItem>
+            </Select>
+            <Button
+              type="button"
+              disabled={readOnly}
+              aria-pressed={strip.autoCrossfade ?? false}
+              onClick={() =>
+                commitAnimationStripBlend(object, strip, {
+                  autoCrossfade: !strip.autoCrossfade,
+                })
+              }
+            >
+              {t('pg.strips.autoCrossfade')}
+            </Button>
+          </div>
+          {(customMask || typeof strip.mask === 'object') && (
+            <div
+              className="cs-strip-mask-weights"
+              aria-label={t('pg.strips.mask.custom')}
+            >
+              <BoneMaskOverlay
+                object={object}
+                strip={strip}
+                readOnly={readOnly}
+              />
+              {Object.entries(
+                typeof strip.mask === 'object' ? strip.mask.weights : {},
+              ).map(([bone, weight]) => (
+                <div key={bone}>
+                  <ClipNumber
+                    projectId={object.address.projectId}
+                    name={`bone-${bone}`}
+                    label={bone}
+                    value={weight}
+                    min={0}
+                    max={1}
+                    disabled={readOnly}
+                    onPreview={(value, preview) =>
+                      commitAnimationStripBlend(
+                        object,
+                        strip,
+                        {
+                          mask: {
+                            weights: {
+                              ...(typeof strip.mask === 'object'
+                                ? strip.mask.weights
+                                : {}),
+                              [bone]: value,
+                            },
+                          },
+                        },
+                        preview,
+                      )
+                    }
+                  />
+                  <Button
+                    type="button"
+                    disabled={readOnly}
+                    aria-label={`${t('pg.strips.removeBone')} ${bone}`}
+                    onClick={() => {
+                      const weights = {
+                        ...(typeof strip.mask === 'object'
+                          ? strip.mask.weights
+                          : {}),
+                      }
+                      delete weights[bone]
+                      if (Object.keys(weights).length)
+                        commitAnimationStripBlend(object, strip, {
+                          mask: {weights},
+                        })
+                      else {
+                        commitAnimationStripBlend(object, strip, {mask: 'full'})
+                        setCustomMask(false)
+                      }
+                    }}
+                  >
+                    <X size={14} />
+                  </Button>
+                </div>
+              ))}
+              <div>
+                {names.length ? (
+                  <Select
+                    name="boneName"
+                    aria-label={t('pg.strips.boneName')}
+                    value={boneName}
+                    disabled={readOnly || availableBones.length === 0}
+                    onValueChange={setBoneName}
+                  >
+                    {availableBones.map((name) => (
+                      <SelectItem key={name} value={name}>
+                        {name}
+                      </SelectItem>
+                    ))}
+                  </Select>
+                ) : (
+                  <Input
+                    aria-label={t('pg.strips.boneName')}
+                    value={boneName}
+                    disabled={readOnly}
+                    onChange={(event) => setBoneName(event.target.value)}
+                  />
+                )}
+                <Button
+                  type="button"
+                  disabled={
+                    readOnly ||
+                    !boneName.trim() ||
+                    Object.keys(weights).length >= 512 ||
+                    Object.prototype.hasOwnProperty.call(
+                      weights,
+                      boneName.trim(),
+                    )
+                  }
+                  onClick={() => {
+                    const name = boneName.trim()
+                    if (
+                      !name ||
+                      Object.keys(weights).length >= 512 ||
+                      Object.prototype.hasOwnProperty.call(weights, name) ||
+                      ['__proto__', 'prototype', 'constructor'].includes(name)
+                    )
+                      return
+                    commitAnimationStripBlend(object, strip, {
+                      mask: {
+                        weights: {
+                          ...(typeof strip.mask === 'object'
+                            ? strip.mask.weights
+                            : {}),
+                          [name]: 1,
+                        },
+                      },
+                    })
+                    setBoneName('')
+                  }}
+                >
+                  {t('pg.strips.addBone')}
+                </Button>
+              </div>
+            </div>
+          )}
           <div className="cs-clip-meta cs-strip-blend-controls">
             <Select
               name="blendMode"

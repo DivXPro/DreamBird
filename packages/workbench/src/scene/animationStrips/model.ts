@@ -1,3 +1,4 @@
+import {isBoneMask, type BoneMask} from './boneMask'
 import {
   isTransformKeys,
   transformChannel,
@@ -18,6 +19,8 @@ export type AnimationTrackBlend = {
 }
 
 export type AnimationStripBlend = {
+  mask?: BoneMask
+  autoCrossfade?: boolean
   influence?: number
   blendInMs?: number
   blendOutMs?: number
@@ -189,12 +192,16 @@ function validInfluence(value: unknown) {
 }
 
 function validStripBlend({
+  mask,
+  autoCrossfade,
   influence,
   blendInMs,
   blendOutMs,
 }: Record<string, unknown>) {
   return (
     validInfluence(influence) &&
+    (mask === undefined || isBoneMask(mask)) &&
+    (autoCrossfade === undefined || typeof autoCrossfade === 'boolean') &&
     (blendInMs === undefined || isTime(blendInMs)) &&
     (blendOutMs === undefined || isTime(blendOutMs))
   )
@@ -234,7 +241,13 @@ export function isAnimationStripBlend(
     isRecord(value) &&
     !Array.isArray(value) &&
     Object.keys(value).every((key) =>
-      ['influence', 'blendInMs', 'blendOutMs'].includes(key),
+      [
+        'influence',
+        'blendInMs',
+        'blendOutMs',
+        'mask',
+        'autoCrossfade',
+      ].includes(key),
     ) &&
     validStripBlend(value)
   )
@@ -243,6 +256,8 @@ export function isAnimationStripBlend(
 function hasSkeletalSettings(strip: AnimationStrip) {
   return (
     strip.rootMotion !== undefined ||
+    strip.mask !== undefined ||
+    strip.autoCrossfade !== undefined ||
     strip.influence !== undefined ||
     strip.blendInMs !== undefined ||
     strip.blendOutMs !== undefined
@@ -501,18 +516,53 @@ export function playableTracks(document: AnimationTracks): AnimationTrack[] {
   )
 }
 
+type Fades = Pick<AnimationStrip, 'blendInMs' | 'blendOutMs'>
+const fadeCache = new WeakMap<AnimationTracks, Map<AnimationStrip, Fades>>()
+
+// Only the higher layer ramps. Replace already leaves (1 - weight) of the
+// lower pose, so fading both strips would introduce the bind pose mid-blend.
+export function stripFades(
+  document: AnimationTracks,
+  track: AnimationTrack,
+  strip: AnimationStrip,
+): Fades {
+  if (!strip.autoCrossfade) return strip
+  let cache = fadeCache.get(document)
+  if (!cache) fadeCache.set(document, (cache = new Map()))
+  const cached = cache.get(strip)
+  if (cached) return cached
+  let {blendInMs = 0, blendOutMs = 0} = strip
+  const end = stripEndMs(strip)
+  for (const lower of playableTracks(document)) {
+    if (lower === track) break
+    if (lower.kind === 'object') continue
+    for (const other of lower.strips) {
+      if (other.influence === 0) continue
+      const otherEnd = stripEndMs(other)
+      // Only staggered spans define a direction. Coincident or nested strips
+      // remain ordinary overlays with their authored fade lengths.
+      if (before(other.startMs, strip.startMs) && before(otherEnd, end))
+        blendInMs = Math.max(blendInMs, otherEnd - strip.startMs)
+      if (before(strip.startMs, other.startMs) && before(end, otherEnd))
+        blendOutMs = Math.max(blendOutMs, end - other.startMs)
+    }
+  }
+  const fades = {blendInMs, blendOutMs}
+  cache.set(strip, fades)
+  return fades
+}
+
 // Fades span the whole repeated strip in scene time, without restarting at
 // loop boundaries. If ramps overlap the smaller envelope wins.
 export function stripWeight(
   track: AnimationTrack,
   strip: AnimationStrip,
   timeMs: number,
+  {blendInMs, blendOutMs}: Fades = strip,
 ) {
-  const fadeIn = strip.blendInMs
-    ? Math.max(0, timeMs - strip.startMs) / strip.blendInMs
-    : 1
-  const fadeOut = strip.blendOutMs
-    ? Math.max(0, stripEndMs(strip) - timeMs) / strip.blendOutMs
+  const fadeIn = blendInMs ? Math.max(0, timeMs - strip.startMs) / blendInMs : 1
+  const fadeOut = blendOutMs
+    ? Math.max(0, stripEndMs(strip) - timeMs) / blendOutMs
     : 1
   return (
     (track.influence ?? 1) *
@@ -732,7 +782,12 @@ export function forEachStripContribution(
       ? findOrderedStrip(track.strips, timeMs)
       : findActiveStrip(track.strips, timeMs)
     if (!strip) continue
-    const weight = stripWeight(track, strip, timeMs)
+    const weight = stripWeight(
+      track,
+      strip,
+      timeMs,
+      stripFades(document, track, strip),
+    )
     if (weight > 0) visit(track, strip, sourceTimeAt(strip, timeMs), weight)
   }
 }

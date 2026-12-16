@@ -36,7 +36,8 @@ import React, {
   useSyncExternalStore,
 } from 'react'
 import type {MutableRefObject} from 'react'
-import {Canvas, events, useStore, useThree} from '@react-three/fiber'
+import {registerBoneMaskView} from './animationStrips/BoneMaskOverlay'
+import {Canvas, events, useStore, useThree, useFrame} from '@react-three/fiber'
 import {viewportHits, visibleInViewport} from './viewportPicking'
 import {readSettings, patchSettings} from './viewportSettings'
 import {getPathStroke} from './pathStroke'
@@ -3297,6 +3298,7 @@ export function WorkbenchViewport({
               onReady={captureOnly ? setCaptureRendererReady : undefined}
             />
             {!captureOnly && <HostFlowsDropPointCapture />}
+            {workspaceVisible && <BoneMaskView sheet={sheet} />}
             {workspaceVisible && <ViewportCursor marker={cursorMarker} />}
             {!captureOnly && (
               <BoxSelectController
@@ -3673,5 +3675,25 @@ export function HostFlowsWiring({
     onFlows?.(flows)
     return () => setHostFlowsHandle(null)
   }, [flows, onFlows])
+  return null
+}
+
+function BoneMaskView({sheet}: {sheet: ISheet}) {
+  const view = useRef<Parameters<typeof registerBoneMaskView>[1] | undefined>(
+    undefined,
+  )
+  const gl = useThree((state) => state.gl)
+  const invalidate = useThree((state) => state.invalidate)
+  useLayoutEffect(() => {
+    const host = gl.domElement?.parentElement
+    if (!host) return
+    view.current = {host, invalidate}
+    const dispose = registerBoneMaskView(sheet, view.current)
+    return () => {
+      dispose()
+      view.current = undefined
+    }
+  }, [sheet, gl, invalidate])
+  useFrame(({camera}) => view.current?.project?.(camera))
   return null
 }

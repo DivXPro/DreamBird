@@ -400,3 +400,140 @@ it('preserves seeded bone interpolation across updates and undo', () => {
     ],
   })
 })
+
+describe('action keyframe selections', () => {
+  const first = {kind: 'position', keyId: 'start'} as const
+  const second = {kind: 'position', keyId: 'two'} as const
+  const size = {kind: 'scale', keyId: 'start'} as const
+  const channels: ActionEditorChannel[] = [
+    {
+      kind: 'position',
+      keys: [
+        {
+          id: 'start',
+          timeMs: 100,
+          value: xyz(1),
+          interpolation: 'bezier',
+          handles: [0.2, 0.3, 0.7, 1],
+        },
+        {id: 'two', timeMs: 200, value: xyz(3)},
+        {id: 'end', timeMs: 1100, value: xyz(7)},
+      ],
+    },
+    {
+      kind: 'scale',
+      keys: [
+        {id: 'start', timeMs: 100, value: xyz(1), interpolation: 'hold'},
+        {id: 'end', timeMs: 500, value: xyz(2)},
+      ],
+    },
+  ]
+  it('rejects partial matches, toggles across channels and undoes an overlapping move in one step', () => {
+    const {session} = open({channels})
+    expect(session.selectKeys([size, {...first, keyId: 'missing'}])).toBe(false)
+    expect(session.getSnapshot().selectedKeys).toEqual([])
+    session.selectKey(first)
+    session.selectKey(size, true)
+    session.selectKey(second, true)
+    session.selectKey(size, true)
+    expect(session.getSnapshot().selectedKeys).toEqual([first, second])
+    session.selectKeys([first, first, second, size])
+    expect(session.getSnapshot().selectedKeys).toEqual([first, second, size])
+    expect(session.moveKeys(400)).toBe(false)
+    expect(session.moveKeys(-110)).toBe(false)
+    expect(session.moveKeys(NaN)).toBe(false)
+    expect(session.getSnapshot().canUndo).toBe(false)
+    expect(session.moveKeys(100)).toBe(true)
+    expect(
+      session.getSnapshot().channels.map((c) => c.keys.map((k) => k.timeMs)),
+    ).toEqual([
+      [200, 300, 1100],
+      [200, 500],
+    ])
+    expect(session.undo()).toBe(true)
+    expect(session.getSnapshot()).toMatchObject({
+      channels,
+      selectedKeys: [first, second, size],
+      canUndo: false,
+    })
+    expect(session.redo()).toBe(true)
+    expect(session.getSnapshot().localTimeMs).toBe(200)
+  })
+
+  it('copies original values and curves at relative offsets across edits, with fresh ids', () => {
+    const {session, onApply} = open({channels})
+    session.selectKeys([second, first, size])
+    expect(session.copyKeys()).toBe(true)
+    expect(session.getSnapshot().canUndo).toBe(false)
+    session.setInterpolation(first, 'hold')
+    expect(session.pasteKeys(500)).toBe(false)
+    session.seek(600)
+    expect(session.pasteKeys()).toBe(true)
+    const copied = session.getSnapshot().selectedKeys
+    expect(copied).toHaveLength(3)
+    expect(new Set(copied.map((k) => k.keyId)).size).toBe(3)
+    expect(session.getSnapshot().channels[0]!.keys[2]).toEqual({
+      ...channels[0]!.keys[0],
+      id: copied[1]!.keyId,
+      timeMs: 600,
+    })
+    expect(session.getSnapshot().channels[0]!.keys[3]!.timeMs).toBe(700)
+    expect(session.getSnapshot().channels[1]!.keys[2]).toMatchObject({
+      timeMs: 600,
+      interpolation: 'hold',
+    })
+    expect(session.deleteKeys()).toBe(true)
+    expect(session.getSnapshot().selectedKeys).toEqual([])
+    expect(session.undo()).toBe(true)
+    expect(session.getSnapshot().selectedKeys).toEqual(copied)
+    expect(session.apply()).toBe(true)
+    expect(onApply).toHaveBeenCalledTimes(1)
+    expect(session.pasteKeys(350)).toBe(false)
+    expect(session.selectKeys([first])).toBe(false)
+  })
+
+  it('scales around the playhead, rejects collisions after snapping and allows subframes', () => {
+    const {session} = open({channels, framesPerSecond: 10})
+    session.seek(100)
+    session.selectKeys([first, second, size])
+    expect(session.scaleKeys(0.1)).toBe(false)
+    expect(session.scaleKeys(0)).toBe(false)
+    expect(session.scaleKeys(2)).toBe(true)
+    expect(session.getSnapshot().channels[0]!.keys[1]!.timeMs).toBe(300)
+    expect(session.duplicateKeys(271)).toBe(true)
+    expect(
+      session.getSnapshot().channels[0]!.keys.map((k) => k.timeMs),
+    ).toEqual([100, 300, 400, 600, 1100])
+    expect(session.setSnapToFrame(false)).toBe(true)
+    expect(session.moveKeys(5.5)).toBe(true)
+    expect(session.getSnapshot().channels[0]!.keys[2]!.timeMs).toBe(405.5)
+    expect(session.scaleKeys(2, 400)).toBe(true)
+    expect(session.getSnapshot().channels[0]!.keys[2]!.timeMs).toBe(411)
+  })
+
+  it('protects required channels, including source bones, and restores lazy sources on undo', () => {
+    const {session} = open({
+      channels,
+      seedBoneKeys: () => [
+        {timeMs: 100, value: bone(1)},
+        {timeMs: 200, value: bone(2)},
+      ],
+    })
+    const hand = {kind: 'bone', boneName: 'Hand'} as const
+    const refs = session
+      .getChannel(hand)!
+      .keys.map(({id}) => ({...hand, keyId: id}))
+    session.selectKeys([...refs, first])
+    expect(session.canDeleteKeys()).toBe(false)
+    expect(session.deleteKeys()).toBe(false)
+    session.selectKeys([size, {...size, keyId: 'end'}, first])
+    expect(session.deleteKeys()).toBe(false)
+    expect(session.getSnapshot().isDirty).toBe(false)
+    session.selectKeys([refs[0]!, first])
+    expect(session.deleteKeys()).toBe(true)
+    expect(session.getChannel(hand)?.keys).toHaveLength(1)
+    expect(session.undo()).toBe(true)
+    expect(session.getChannel(hand)?.keys).toHaveLength(2)
+    expect(session.getSnapshot().channels).toHaveLength(2)
+  })
+})

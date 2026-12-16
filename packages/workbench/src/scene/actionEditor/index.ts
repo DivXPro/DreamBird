@@ -5,6 +5,8 @@ export {
   type ActionEditorChannel,
   type ActionEditorChannelRef,
   type ActionEditorHandles,
+  type ActionEditorComponent,
+  type ActionEditorComponentCurve,
   type ActionEditorInterpolation,
   type ActionEditorKey,
   type ActionEditorKeyRef,

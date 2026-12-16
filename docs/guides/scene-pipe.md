@@ -98,6 +98,14 @@ See [the layered motion example](../../examples/pipe/layered-motion.pipe) for a 
 
 Action operations use the latest strip for the variable, or an explicit `strip="id"`. For example: `action_key("bone:Hips", 0.3, [0,0,0], [0,0,0,1], [1,1,1])`, `action_duplicate("bone:Hips", 0.3, 0.4)`, `action_move("bone:Hips", 0.3, 0.4)`, `action_delete("bone:Hips", 0.3)`, and `action_curve("bone:Hips", 0.3, "bezier", handles=[0.25,0.1,0.25,1])`. Position, scale, and quaternion channels use a single vector. Use `scope="all"` to edit shared references.
 
+[Walking and waving](../../examples/pipe/masked-motion.pipe) uses a right-arm mask to preserve the walking legs and root motion.
+
+`animate` and `blend_strip` also accept `mask="right_arm"` or a custom mask such as `mask=[["boneName",0.7],["other",1]]`, and `auto_crossfade=true`. Custom masks use exact bone names; unspecified bones have zero weight.
+
+Batch edits: `action_move_keys([["position",.05],["bone:Hips",.2]],.3)`, `action_duplicate_keys(keys,delta)`, `action_scale_keys(keys,factor,pivot)`, `action_copy_keys(keys,toTime)`, and `action_delete_keys(keys)` accept `strip`, `scope`, and `snap` options. Times are seconds. Edit components with `action_component("position",.05,"position.x",1,to=.25)` and curves with `action_component_curve("bone:Hips",.2,"quaternion.w","bezier",handles=[.25,1,.75,-1])`; modes include `linear`, `hold`, `bezier`, and `reset`.
+
+`move_strip("stripId", "targetTrackId", start=1.2)` moves a strip and optionally sets its start in seconds in the same transaction.
+
 Pose operations `mirror_pose("swap")`, `fk("jointId", [0,0,0,1], limits=true)`, and `ik("pointId", [0,0,0], mode="local", limits=true)` each open and commit a transient pose session. Discover joint and point IDs through the pose session API first. Pipe defaults to local IK. Pass `mode="fullbody"` for whole-body solving. Direct `poses.session.setIkTarget` calls default to full-body solving for compatibility.
 
 ### Control playback and export

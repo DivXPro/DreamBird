@@ -55,6 +55,7 @@ function character() {
     footPlacement: FootPlacementSettings,
     surfaces: ReadonlySet<Object3D> = new Set(),
     samplers?: SurfaceSamplers,
+    mask?: AnimationStrip['mask'],
   ) => {
     const strip: AnimationStrip = {
       id: 's',
@@ -63,6 +64,7 @@ function character() {
       sourceInMs: 0,
       sourceOutMs: 1000,
       repeat: 2,
+      mask,
       rootMotion: {mode: 'auto', footPlacement},
     }
     const document: AnimationTracks = {
@@ -332,6 +334,25 @@ test('an eased contact spanning a loop resolves to its original scene-time ancho
           ?.anchorMs,
       ).toBeCloseTo(800, 2)
     }
+  } finally {
+    dispose()
+  }
+})
+
+test('foot lock leaves excluded chains untouched and follows the weakest joint weight', () => {
+  const {render, dispose} = character()
+  try {
+    const lock = {mode: 'lock' as const, groundHeight: 0.1}
+    const masked = (mask: AnimationStrip['mask']) =>
+      render(750, lock, undefined, undefined, mask).pos.z
+    expect(masked('lower_body')).toBeCloseTo(0, 5)
+    expect(masked({weights: {Hips: 1, LeftUpLeg: 1, LeftFoot: 1}})).toBeCloseTo(
+      0.15,
+      5,
+    )
+    expect(
+      masked({weights: {Hips: 1, LeftUpLeg: 1, LeftLeg: 0.5, LeftFoot: 1}}),
+    ).toBeCloseTo(0.075, 5)
   } finally {
     dispose()
   }

@@ -444,6 +444,13 @@ test.describe('agent http bridge e2e', () => {
       'animations.getStatus',
       'animationStrips.setTrackBlend',
       'animationStrips.setStripBlend',
+      'actions.moveKeyframes',
+      'actions.duplicateKeyframes',
+      'actions.scaleKeyframes',
+      'actions.copyKeyframes',
+      'actions.deleteKeyframes',
+      'actions.setKeyComponent',
+      'actions.setComponentCurve',
       'actions.duplicateKeyframe',
       'actions.setInterpolation',
       'poses.session.getSettings',
@@ -822,10 +829,18 @@ test.describe('agent http bridge e2e', () => {
           assetId: clipEntry!.id,
           startMs: 500,
           trackBlend: {blend: 'additive', influence: 0.7},
-          stripBlend: {blendInMs: 80},
+          stripBlend: {blendInMs: 80, mask: 'upper_body', autoCrossfade: true},
         })
       ).result
       expect(layer.trackId).not.toBe(automatic.trackId)
+      expect((await listed())[1].strips[0].mask).toBe('upper_body')
+      const customMask = {weights: {mixamorigHips: 0.25}}
+      const invalidMask = await callCommand('animationStrips.setStripBlend', {
+        objectId,
+        stripId: layer.stripId,
+        mask: {weights: {mixamorigHips: 1.1}},
+      })
+      expect(invalidMask.body.error.code).toBe('INVALID_ARGUMENT')
       await mustCommand('animationStrips.setTrackBlend', {
         objectId,
         trackId: layer.trackId,
@@ -836,6 +851,7 @@ test.describe('agent http bridge e2e', () => {
         stripId: layer.stripId,
         influence: 0.6,
         blendOutMs: 90,
+        mask: customMask,
       })
       expect((await listed())[1]).toMatchObject({
         id: layer.trackId,
@@ -843,7 +859,14 @@ test.describe('agent http bridge e2e', () => {
         blend: 'additive',
         influence: 0.7,
         strips: [
-          {id: layer.stripId, influence: 0.6, blendInMs: 80, blendOutMs: 90},
+          {
+            id: layer.stripId,
+            influence: 0.6,
+            blendInMs: 80,
+            blendOutMs: 90,
+            mask: customMask,
+            autoCrossfade: true,
+          },
         ],
       })
       for (let edit = 0; edit < 3; edit++) await mustCommand('history.undo', {})
@@ -925,6 +948,7 @@ test.describe('agent http bridge e2e', () => {
         objectId,
         stripId: clip.stripId,
         trackId: second.trackId,
+        startMs: 550,
       })
       expect(await listed()).toEqual([
         {id: first.trackId, kind: 'bone', strips: []},
@@ -934,7 +958,7 @@ test.describe('agent http bridge e2e', () => {
           strips: [
             expect.objectContaining({
               id: clip.stripId,
-              startMs: 400,
+              startMs: 550,
               sourceInMs: 20,
               sourceOutMs: 150,
               repeat: 2,
@@ -943,7 +967,10 @@ test.describe('agent http bridge e2e', () => {
         },
       ])
       await mustCommand('history.undo', {})
-      expect((await listed())[0].strips[0].id).toBe(clip.stripId)
+      expect((await listed())[0].strips[0]).toMatchObject({
+        id: clip.stripId,
+        startMs: 400,
+      })
       await mustCommand('history.redo', {})
       await mustCommand('animationStrips.remove', {
         objectId,
@@ -1085,6 +1112,58 @@ test.describe('agent http bridge e2e', () => {
         {timeMs: 0, value: firstScale},
         {timeMs: 500, value: lastScale},
       ])
+      expect((await readScale(250)).sample).toEqual({x: 2, y: 3, z: 4})
+      const base = {objectId, stripId: autoTransform.stripId}
+      const keysAt = (...times: number[]) =>
+        times.map((timeMs) => ({channel: scaleChannel, timeMs}))
+      const times = async () =>
+        (await readScale()).channels[0].keys.map(
+          (key: {timeMs: number}) => key.timeMs,
+        )
+      await mustCommand('actions.duplicateKeyframes', {
+        ...base,
+        keys: keysAt(0),
+        deltaMs: 100,
+      })
+      await mustCommand('actions.copyKeyframes', {
+        ...base,
+        keys: keysAt(0, 100),
+        toTimeMs: 200,
+      })
+      expect(await times()).toEqual([0, 100, 200, 300, 500])
+      await mustCommand('actions.moveKeyframes', {
+        ...base,
+        keys: keysAt(100, 200),
+        deltaMs: 25,
+      })
+      await mustCommand('actions.scaleKeyframes', {
+        ...base,
+        keys: keysAt(125, 225),
+        factor: 0.5,
+        pivotMs: 125,
+      })
+      expect(await times()).toEqual([0, 125, 175, 300, 500])
+      await mustCommand('actions.deleteKeyframes', {
+        ...base,
+        keys: keysAt(125, 175, 300),
+      })
+      expect(await times()).toEqual([0, 500])
+      await mustCommand('actions.setKeyComponent', {
+        ...actionArgs,
+        timeMs: 0,
+        component: 'scale.x',
+        value: 5,
+      })
+      expect((await readScale(0)).sample.x).toBeCloseTo(5)
+      await mustCommand('actions.setComponentCurve', {
+        ...actionArgs,
+        timeMs: 0,
+        component: 'scale.x',
+        curve: {interpolation: 'hold'},
+      })
+      expect((await readScale(250)).sample).toEqual({x: 5, y: 3, z: 4})
+      for (let i = 0; i < 7; i++) await mustCommand('history.undo', {})
+      expect(await times()).toEqual([0, 500])
       expect((await readScale(250)).sample).toEqual({x: 2, y: 3, z: 4})
       const firstKey = {...actionArgs, timeMs: 0}
       await mustCommand('actions.setInterpolation', {

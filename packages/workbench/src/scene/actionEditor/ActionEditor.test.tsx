@@ -354,3 +354,143 @@ it('previews the shared Workbench curve editor and commits only on acceptance', 
     view.dispose()
   }
 })
+
+it('marquee-selects across rows, toggles with Shift and drags a group as a single undoable edit', () => {
+  const view = mount({framesPerSecond: 24})
+  try {
+    const markers = [
+      ...view.element.querySelectorAll<HTMLButtonElement>('.ae-key'),
+    ]
+    const marker = markers[0]!
+    const lane = marker.parentElement!
+    for (const [i, node] of markers.entries()) {
+      Object.assign(node, {
+        getBoundingClientRect: () => ({
+          left: 32,
+          top: 10 + i * 30,
+          width: 16,
+          height: 20,
+        }),
+        setPointerCapture: jest.fn(),
+      })
+    }
+    Object.assign(lane, {
+      getBoundingClientRect: () => ({width: 240, left: 40}),
+      setPointerCapture: jest.fn(),
+    })
+    function pointer(
+      target: HTMLElement,
+      type: string,
+      clientX: number,
+      clientY: number,
+      altKey = false,
+    ) {
+      act(() => {
+        target.dispatchEvent(
+          Object.assign(
+            new MouseEvent(type, {clientX, clientY, altKey, bubbles: true}),
+            {pointerId: 1},
+          ),
+        )
+      })
+    }
+    pointer(lane, 'pointerdown', 90, 5)
+    pointer(lane, 'pointermove', 35, 60)
+    expect(view.element.querySelector('.ae-selection-box')).not.toBeNull()
+    pointer(lane, 'pointerup', 35, 60)
+    expect(view.session.getSnapshot().selectedKeys).toHaveLength(2)
+    expect(view.session.getSnapshot().isDirty).toBe(false)
+    function toggle() {
+      act(() => {
+        marker.dispatchEvent(
+          new MouseEvent('click', {bubbles: true, shiftKey: true}),
+        )
+      })
+    }
+    toggle()
+    expect(view.session.getSnapshot().selectedKeys).toHaveLength(1)
+    toggle()
+    pointer(marker, 'pointerdown', 40, 20)
+    pointer(marker, 'pointermove', 101, 20)
+    for (const node of markers)
+      expect(node.style.getPropertyValue('--ae-time')).toBe('25%')
+    pointer(marker, 'pointerup', 101, 20)
+    const times = () =>
+      view.session
+        .getSnapshot()
+        .channels.map((c) => c.keys.map((k) => k.timeMs))
+    expect(times()).toEqual([[250], [250]])
+    pointer(marker, 'pointerdown', 100, 20)
+    pointer(marker, 'pointermove', 160, 20)
+    pointer(marker, 'pointerup', 160, 20, true)
+    expect(times()).toEqual([
+      [250, 500],
+      [250, 500],
+    ])
+    act(() => view.button('Undo').click())
+    expect(times()).toEqual([[250], [250]])
+    act(() => view.button('Undo').click())
+    expect(times()).toEqual([[0], [0]])
+    expect(view.session.getSnapshot().selectedKeys).toHaveLength(2)
+    expect(view.session.getSnapshot().canUndo).toBe(false)
+  } finally {
+    view.dispose()
+  }
+})
+
+it('uses the numeric transform forms and local clipboard, and switches to the independent graph', () => {
+  const view = mount({framesPerSecond: 24})
+  try {
+    const timeline = view.element.querySelector('.cs-action-timeline')!
+    function press(key: string, ctrlKey = false) {
+      act(() => {
+        timeline.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key,
+            ctrlKey,
+            bubbles: true,
+            cancelable: true,
+          }),
+        )
+      })
+    }
+    const times = () =>
+      view.session
+        .getSnapshot()
+        .channels.map((c) => c.keys.map((k) => k.timeMs))
+    press('a')
+    press('c', true)
+    press('s')
+    const scale = view.element.querySelector<HTMLInputElement>(
+      'form input[name=value]',
+    )!
+    change(scale, '0.5')
+    act(() => scale.form!.requestSubmit())
+    expect(times()).toEqual([[125], [125]])
+    act(() => view.button('Snap to frames').click())
+    press('g')
+    const offset = view.element.querySelector<HTMLInputElement>(
+      'form input[name=value]',
+    )!
+    change(offset, '1.5')
+    act(() => offset.form!.requestSubmit())
+    expect(times()).toEqual([[187.5], [187.5]])
+    change(view.field('Local frame'), '12')
+    press('v', true)
+    expect(times()).toEqual([
+      [187.5, 500],
+      [187.5, 500],
+    ])
+    press('Delete')
+    expect(times()).toEqual([[187.5], [187.5]])
+    act(() => view.button('Graph editor').click())
+    expect(view.button('Graph editor').getAttribute('aria-pressed')).toBe(
+      'true',
+    )
+    expect(view.element.querySelector('.ae-tracks')).toBeNull()
+    act(() => view.button('Graph editor').click())
+    expect(view.element.querySelector('.ae-tracks')).not.toBeNull()
+  } finally {
+    view.dispose()
+  }
+})

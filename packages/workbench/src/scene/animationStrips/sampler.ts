@@ -13,6 +13,7 @@ import type {Object3D} from 'three'
 import {sampleActionEditorChannels} from '../actionEditor/keys'
 import {addPoseTransform, replacePoseTransform} from './composer'
 import type {BonePose, BonePoseTransform} from './composer'
+import {boneMaskWeight} from './boneMask'
 import {editableActionFor, forEachStripContribution} from './model'
 import type {
   AnimationStrip,
@@ -267,6 +268,8 @@ export function createStripSampler(model: Object3D) {
             bone: SampleBone,
             pose: BonePoseTransform,
           ) => {
+            const boneWeight = weight * boneMaskWeight(model, strip.mask, name)
+            if (boneWeight === 0) return
             // Extract each source's travel before blending. Correcting the
             // accumulated frame would subtract motion from lower layers.
             if (sample && name === sample.analysis.boneName) {
@@ -282,7 +285,7 @@ export function createStripSampler(model: Object3D) {
               )
               pose = {position, quaternion, scale: pose.scale}
             }
-            stagePose(bone, pose, weight, reference?.get(name))
+            stagePose(bone, pose, boneWeight, reference?.get(name))
           }
           const edits = editsAt(source)
           for (const {name, bone, pose} of evaluate(clip, source / 1000)) {

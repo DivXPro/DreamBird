@@ -1,3 +1,12 @@
+import {
+  canRemoveSelection,
+  editSelection,
+  resolveSelection,
+  selectionId,
+  type SelectedKey,
+} from './batch'
+import {editGraphChannel, type GraphEdit} from './graph'
+import type {ActionEditorComponent, ActionEditorComponentCurve} from './keys'
 import type {ProjectId} from '@dreamerbird/core'
 import {
   channelId,
@@ -80,6 +89,9 @@ export type ActionEditorSnapshot = Readonly<{
   localTimeMs: number
   channels: readonly ActionEditorChannel[]
   selectedKey: ActionEditorKeyRef | null
+  selectedKeys: readonly ActionEditorKeyRef[]
+  snapToFrame: boolean
+  canPaste: boolean
   selectedBone: string | null
   values: ActionEditorValues
   preview: ActionEditorValues
@@ -161,7 +173,7 @@ function withoutPreview(
 
 type KeyEdit = Pick<
   Partial<ActionEditorKey>,
-  'id' | 'timeMs' | 'interpolation' | 'handles'
+  'id' | 'timeMs' | 'interpolation' | 'handles' | 'componentCurves'
 >
 
 function changeKeys<Value>(
@@ -286,6 +298,9 @@ export function createActionEditorSession(options: ActionEditorOptions) {
     localTimeMs: entry.localTimeMs,
     channels: initialChannels,
     selectedKey: null,
+    selectedKeys: [],
+    snapToFrame: !!framesPerSecond,
+    canPaste: false,
     selectedBone: null,
     values: sampled,
     preview: emptyValues,
@@ -333,13 +348,13 @@ export function createActionEditorSession(options: ActionEditorOptions) {
   // Retain immutable channel references, never per-frame samples or temporary poses.
   type HistoryEntry = Pick<
     ActionEditorSnapshot,
-    'channels' | 'localTimeMs' | 'selectedKey' | 'selectedBone'
+    'channels' | 'localTimeMs' | 'selectedKeys' | 'selectedBone'
   >
   const past: HistoryEntry[] = []
   const future: HistoryEntry[] = []
   function checkpoint(): HistoryEntry {
-    const {channels, localTimeMs, selectedKey, selectedBone} = snapshot
-    return {channels, localTimeMs, selectedKey, selectedBone}
+    const {channels, localTimeMs, selectedKeys, selectedBone} = snapshot
+    return {channels, localTimeMs, selectedKeys, selectedBone}
   }
   function restore(from: HistoryEntry[], to: HistoryEntry[]) {
     if (!isOpen()) return false
@@ -358,7 +373,15 @@ export function createActionEditorSession(options: ActionEditorOptions) {
   }
 
   function publish(patch: Partial<ActionEditorSnapshot>, record = true) {
-    const next = {...snapshot, ...patch}
+    const selectedKeys =
+      patch.selectedKeys ??
+      (patch.selectedKey === undefined
+        ? snapshot.selectedKeys
+        : patch.selectedKey
+          ? [patch.selectedKey]
+          : [])
+    const selectedKey = selectedKeys[selectedKeys.length - 1] ?? null
+    const next = {...snapshot, ...patch, selectedKey, selectedKeys}
     if (next.localTimeMs !== snapshot.localTimeMs)
       base = sample(next.localTimeMs)
     if (
@@ -388,7 +411,11 @@ export function createActionEditorSession(options: ActionEditorOptions) {
     listeners.forEach((listener) => listener())
   }
 
-  function scrub(timeMs: number, selectedKey: ActionEditorKeyRef | null) {
+  function scrub(
+    timeMs: number,
+    selectedKey: ActionEditorKeyRef | null,
+    selectedKeys?: readonly ActionEditorKeyRef[],
+  ) {
     const moved = timeMs !== snapshot.localTimeMs
     const hadKeyPreview =
       selectedKey?.kind === 'bone'
@@ -400,6 +427,7 @@ export function createActionEditorSession(options: ActionEditorOptions) {
     publish({
       localTimeMs: timeMs,
       selectedKey,
+      selectedKeys,
       selectedBone:
         selectedKey?.kind === 'bone'
           ? selectedKey.boneName
@@ -586,11 +614,160 @@ export function createActionEditorSession(options: ActionEditorOptions) {
     return true
   }
 
-  function selectKey(ref: ActionEditorKeyRef): boolean {
+  function selectKeys(refs: readonly ActionEditorKeyRef[]): boolean {
+    if (!isOpen()) return false
+    const selection = resolveSelection(refs, getChannel)
+    if (!selection) return false
+    const selectedKeys = selection.map(({ref}) => ref)
+    const active = selectedKeys[selectedKeys.length - 1]
+    publish({
+      selectedKeys,
+      selectedBone:
+        active?.kind === 'bone' ? active.boneName : snapshot.selectedBone,
+    })
+    return true
+  }
+
+  function selectKey(ref: ActionEditorKeyRef, toggle = false): boolean {
     const key = getChannel(ref)?.keys.find((item) => item.id === ref.keyId)
     if (!isOpen() || !key) return false
-    scrub(key.timeMs, ref)
+    if (toggle) {
+      const rest = snapshot.selectedKeys.filter(
+        (item) => selectionId(item) !== selectionId(ref),
+      )
+      if (rest.length !== snapshot.selectedKeys.length) return selectKeys(rest)
+      scrub(key.timeMs, ref, [...rest, ref])
+    } else scrub(key.timeMs, ref)
     return true
+  }
+
+  // The clipboard retains immutable key versions, independent of history.
+  let clipboard: readonly SelectedKey[] = []
+  function copyKeys() {
+    if (!isOpen()) return false
+    const selection = resolveSelection(snapshot.selectedKeys, getChannel)
+    if (!selection?.length) return false
+    clipboard = selection
+    publish({canPaste: true})
+    return true
+  }
+
+  function snapTime(timeMs: number) {
+    if (!snapshot.snapToFrame || !framesPerSecond || !validTime(timeMs))
+      return timeMs
+    const frame = Math.round((timeMs * framesPerSecond) / 1000)
+    const snapped = (frame * 1000) / framesPerSecond
+    return Math.min(durationMs, snapped)
+  }
+
+  function setSnapToFrame(enabled: boolean) {
+    if (!isOpen() || (enabled && !framesPerSecond)) return false
+    publish({snapToFrame: enabled})
+    return true
+  }
+
+  function canDeleteKeys() {
+    if (!isOpen()) return false
+    const selection = resolveSelection(snapshot.selectedKeys, getChannel)
+    return (
+      !!selection && canRemoveSelection(selection, getChannel, !!seedBoneKeys)
+    )
+  }
+
+  function editKeys(
+    edit: Parameters<typeof editSelection>[4],
+    selection: readonly SelectedKey[],
+  ) {
+    const result = editSelection(
+      snapshot.channels,
+      getChannel,
+      selection,
+      durationMs,
+      edit,
+    )
+    if (!result) return false
+    if (result.channels === snapshot.channels) return true
+    const {selectedKeys, channels} = result
+    const active = selectedKeys[selectedKeys.length - 1]
+    let preview = emptyValues
+    if (edit.kind === 'delete') {
+      preview = snapshot.preview
+      const removed = new Set<string>()
+      for (const {ref} of selection) {
+        const id = channelId(ref)
+        if (!removed.has(id)) preview = withoutPreview(preview, ref)
+        removed.add(id)
+      }
+    }
+    publish({
+      channels,
+      selectedKeys,
+      selectedBone:
+        active?.kind === 'bone' ? active.boneName : snapshot.selectedBone,
+      localTimeMs: result.localTimeMs ?? snapshot.localTimeMs,
+      preview,
+      discardedPreview:
+        edit.kind === 'delete'
+          ? snapshot.discardedPreview
+          : hasActionEditorPreview(snapshot.preview),
+    })
+    return true
+  }
+
+  function deleteKeys() {
+    if (!isOpen()) return false
+    const selection = resolveSelection(snapshot.selectedKeys, getChannel)
+    if (
+      !selection ||
+      !canRemoveSelection(selection, getChannel, !!seedBoneKeys)
+    )
+      return false
+    return editKeys({kind: 'delete'}, selection)
+  }
+
+  function offsetKeys(deltaMs: number, duplicate: boolean) {
+    if (!isOpen() || !Number.isFinite(deltaMs)) return false
+    const selection = resolveSelection(snapshot.selectedKeys, getChannel)
+    if (!selection?.length) return false
+    const anchor = selection[selection.length - 1]!.key.timeMs
+    const delta = snapTime(anchor + deltaMs) - anchor
+    const time = (ms: number) => ms + delta
+    return editKeys(
+      duplicate ? {kind: 'insert', time, newId: keyId} : {kind: 'move', time},
+      selection,
+    )
+  }
+
+  function scaleKeys(factor: number, pivotMs = snapshot.localTimeMs) {
+    if (
+      !isOpen() ||
+      !Number.isFinite(factor) ||
+      factor <= 0 ||
+      !validTime(pivotMs)
+    )
+      return false
+    const selection = resolveSelection(snapshot.selectedKeys, getChannel)
+    if (!selection?.length) return false
+    return editKeys(
+      {
+        kind: 'move',
+        time: (ms) => snapTime(pivotMs + (ms - pivotMs) * factor),
+      },
+      selection,
+    )
+  }
+
+  function pasteKeys(timeMs = snapshot.localTimeMs) {
+    if (!isOpen() || !clipboard.length || !validTime(timeMs)) return false
+    const earliest = clipboard.reduce(
+      (min, {key}) => Math.min(min, key.timeMs),
+      Infinity,
+    )
+    const delta = snapTime(timeMs) - earliest
+    return editKeys(
+      {kind: 'insert', time: (ms) => ms + delta, newId: keyId},
+      clipboard,
+    )
   }
 
   function navigateKey(
@@ -626,6 +803,39 @@ export function createActionEditorSession(options: ActionEditorOptions) {
     return !!nearest && selectKey(nearest)
   }
 
+  function applyGraphEdit(
+    ref: ActionEditorKeyRef,
+    component: ActionEditorComponent,
+    edit: GraphEdit,
+  ): boolean {
+    if (!isOpen()) return false
+    const before = getChannel(ref)
+    if (!before) return false
+    const after = editGraphChannel(
+      before,
+      ref.keyId,
+      component,
+      edit,
+      durationMs,
+    )
+    if (!after) return false
+    if (before === after) return true
+    const moved =
+      'value' in edit &&
+      edit.timeMs !== undefined &&
+      edit.timeMs !== snapshot.localTimeMs
+    publish({
+      channels: replaceChannel(findChannel(ref), after),
+      preview: moved ? emptyValues : withoutPreview(snapshot.preview, ref),
+      ...(moved && {
+        selectedKey: ref,
+        localTimeMs: edit.timeMs,
+        discardedPreview: hasActionEditorPreview(snapshot.preview),
+      }),
+    })
+    return true
+  }
+
   function setInterpolation(
     ref: ActionEditorKeyRef,
     interpolation: ActionEditorInterpolation,
@@ -641,6 +851,7 @@ export function createActionEditorSession(options: ActionEditorOptions) {
     const key = channel?.keys.find((item) => item.id === ref.keyId)
     if (!channel || !key) return false
     if (
+      !key.componentCurves &&
       (key.interpolation ?? 'linear') === interpolation &&
       JSON.stringify(key.handles) === JSON.stringify(handles)
     )
@@ -648,6 +859,7 @@ export function createActionEditorSession(options: ActionEditorOptions) {
     const next = editKey(channel, ref.keyId, {
       interpolation,
       handles: handles && [...handles],
+      componentCurves: undefined,
     })
     publish({channels: replaceChannel(findChannel(ref), next)})
     return true
@@ -695,15 +907,11 @@ export function createActionEditorSession(options: ActionEditorOptions) {
   function deleteKey(ref: ActionEditorKeyRef): boolean {
     const channel = getChannel(ref)
     if (!isOpen() || !channel || !canDeleteKey(ref)) return false
-    const selected = snapshot.selectedKey
     publish({
       channels: replaceChannel(findChannel(ref), editKey(channel, ref.keyId)),
-      selectedKey:
-        selected &&
-        channelId(selected) === channelId(ref) &&
-        selected.keyId === ref.keyId
-          ? null
-          : selected,
+      selectedKeys: snapshot.selectedKeys.filter(
+        (key) => selectionId(key) !== selectionId(ref),
+      ),
       preview: withoutPreview(snapshot.preview, ref),
     })
     return true
@@ -764,9 +972,9 @@ export function createActionEditorSession(options: ActionEditorOptions) {
         listeners.delete(listener)
       }
     },
-    seek(timeMs: number) {
+    seek(timeMs: number, keepSelection = false) {
       if (!isOpen() || !validTime(timeMs)) return false
-      scrub(timeMs, null)
+      scrub(timeMs, null, keepSelection ? snapshot.selectedKeys : undefined)
       return true
     },
     selectBone(boneName: string | null) {
@@ -783,7 +991,28 @@ export function createActionEditorSession(options: ActionEditorOptions) {
       if (isOpen()) publish({preview: emptyValues, discardedPreview: false})
     },
     selectKey,
+    selectKeys,
+    copyKeys,
+    pasteKeys,
+    moveKeys: (deltaMs: number) => offsetKeys(deltaMs, false),
+    duplicateKeys: (deltaMs: number) => offsetKeys(deltaMs, true),
+    scaleKeys,
+    deleteKeys,
+    canDeleteKeys,
+    snapTime,
+    setSnapToFrame,
     navigateKey,
+    setKeyComponent: (
+      ref: ActionEditorKeyRef,
+      component: ActionEditorComponent,
+      value: number,
+      timeMs?: number,
+    ) => applyGraphEdit(ref, component, {value, timeMs}),
+    setComponentCurve: (
+      ref: ActionEditorKeyRef,
+      component: ActionEditorComponent,
+      curve?: ActionEditorComponentCurve,
+    ) => applyGraphEdit(ref, component, {curve}),
     setInterpolation,
     duplicateKey: (ref: ActionEditorKeyRef, timeMs: number) =>
       placeKey(ref, timeMs, true),

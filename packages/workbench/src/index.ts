@@ -139,12 +139,16 @@ export type {
   ActionChannel,
   ActionValue,
   ActionDetails,
+  ActionKeyTarget,
 } from './scene/agent/commands/actions'
 export type {
+  ActionEditorComponent,
+  ActionEditorComponentCurve,
   ActionEditorInterpolation,
   ActionEditorHandles,
 } from './scene/actionEditor'
 export type {PlaybackCurve} from './scene/animationStrips/playbackCurve'
+export type {BoneMask, BoneMaskPreset} from './scene/animationStrips/boneMask'
 export type {AnimationStripsApi} from './scene/agent/commands/animationStrips'
 export type {
   RootMotionInspection,

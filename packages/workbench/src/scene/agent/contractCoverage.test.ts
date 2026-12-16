@@ -151,3 +151,46 @@ test('modeling commands declare atomic edits, required concurrency checks and ca
     commands.find(({name}) => name === 'modeling.bakeAsset')?.cancelable,
   ).toBe(true)
 })
+
+test('actions publish key selections, component handles and curve reset in bridge schemas', () => {
+  const commands = describeAll().commands
+  const action = (name: string) =>
+    commands.find((command) => command.name === 'actions.' + name)!
+  for (const name of [
+    'moveKeyframes',
+    'duplicateKeyframes',
+    'copyKeyframes',
+    'scaleKeyframes',
+    'deleteKeyframes',
+  ])
+    expect(action(name)).toMatchObject({
+      undoable: 'single-step',
+      inputSchema: {
+        required: expect.arrayContaining(['objectId', 'stripId', 'keys']),
+        properties: {
+          keys: {
+            minItems: 1,
+            uniqueItems: true,
+            items: {required: ['channel', 'timeMs']},
+          },
+          snapToFrame: {type: 'boolean'},
+        },
+      },
+    })
+  const input = action('setComponentCurve').inputSchema.properties!
+  expect(input.component.enum).toEqual(
+    expect.arrayContaining(['quaternion.w', 'position.x', 'scale.z']),
+  )
+  const [curve, reset] = input.curve.oneOf!
+  expect(reset).toEqual({type: 'null'})
+  expect(curve.oneOf).toContainEqual(
+    expect.objectContaining({required: ['interpolation', 'handles']}),
+  )
+  const channels = action('get').outputSchema.properties!.channels.items!.oneOf!
+  for (const channel of channels)
+    expect(
+      channel.properties!.keys.items!.properties!.componentCurves.properties![
+        'scale.x'
+      ],
+    ).toEqual(curve)
+})

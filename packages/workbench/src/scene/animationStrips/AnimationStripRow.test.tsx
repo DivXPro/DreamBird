@@ -1251,6 +1251,22 @@ test('edits repeats and moves a clip from the requested track, then opens the ac
     expect(form.querySelector<HTMLInputElement>('[name=blendOut]')?.value).toBe(
       '0',
     )
+    const autoCrossfade = Array.from(form.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Auto crossfade',
+    )!
+    expect(form.querySelector('[aria-label="Bone mask"]')).not.toBeNull()
+    await act(async () => autoCrossfade.click())
+    expect(
+      read()
+        .flatMap((track) => track.strips)
+        .find((strip) => strip.assetId === 'walk')!.autoCrossfade,
+    ).toBe(true)
+    await act(async () => autoCrossfade.click())
+    expect(
+      read()
+        .flatMap((track) => track.strips)
+        .find((strip) => strip.assetId === 'walk')!.autoCrossfade ?? false,
+    ).toBe(false)
     expect(form.querySelector('[aria-label="Blend mode"]')).not.toBeNull()
     expect(form.querySelector('button[aria-pressed="false"]')).not.toBeNull()
     const [clipFields, actionFields] = form.querySelectorAll('fieldset')

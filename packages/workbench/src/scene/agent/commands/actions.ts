@@ -1,7 +1,10 @@
 import {val} from '@dreamerbird/core'
+import {selectionId} from '../../actionEditor/batch'
 import type {
   ActionEditorBoneTransform,
   ActionEditorChannelRef,
+  ActionEditorComponent,
+  ActionEditorComponentCurve,
   ActionEditorQuaternion,
   ActionEditorXYZ,
   ActionEditorKey,
@@ -22,6 +25,7 @@ import {AgentApiError} from '../errors'
 import type {AgentCommandRegistry} from '../registry'
 import type {AgentRuntime} from '../runtime'
 import {
+  requireBoolean,
   requireFiniteNumber,
   requireKnownFields,
   requireString,
@@ -33,6 +37,8 @@ import {
   edits,
   editOutput,
   readChannel,
+  readComponent,
+  readComponentCurve,
   readValue,
 } from './actionSchema'
 
@@ -44,12 +50,26 @@ type Query = Target &
     | {channel?: undefined; timeMs?: never}
     | {channel: ActionChannel; timeMs?: number}
   )
-type Write = Target & {
-  timeMs: number
+type WriteOptions = Target & {
   scope?: ActionEditorScope
   expectedRevision?: number
 }
-type Key = Write & {channel: ActionChannel}
+type Write = WriteOptions & {timeMs: number}
+export type ActionKeyTarget = {channel: ActionChannel; timeMs: number}
+type Key = WriteOptions & ActionKeyTarget
+type Selection = {keys: readonly ActionKeyTarget[]; snapToFrame?: boolean}
+type Batch = WriteOptions & Selection
+type Scale = {factor: number; pivotMs: number}
+type Offset = {deltaMs: number}
+type ComponentValue = {
+  component: ActionEditorComponent
+  value: number
+  toTimeMs?: number
+}
+type ComponentCurve = {
+  component: ActionEditorComponent
+  curve: ActionEditorComponentCurve | null
+}
 type Curve = {
   interpolation: ActionEditorInterpolation
   handles?: ActionEditorHandles
@@ -80,6 +100,13 @@ export type ActionsApi = {
   duplicateKeyframe(args: Key & {toTimeMs: number}): Promise<Result>
   setInterpolation(args: Key & Curve): Promise<Result>
   deleteKeyframe(args: Key): Promise<Result>
+  moveKeyframes(args: Batch & Offset): Promise<Result>
+  duplicateKeyframes(args: Batch & Offset): Promise<Result>
+  scaleKeyframes(args: Batch & Scale): Promise<Result>
+  copyKeyframes(args: Batch & {toTimeMs: number}): Promise<Result>
+  deleteKeyframes(args: Batch): Promise<Result>
+  setKeyComponent(args: Key & ComponentValue): Promise<Result>
+  setComponentCurve(args: Key & ComponentCurve): Promise<Result>
 }
 
 const errors = [
@@ -106,6 +133,18 @@ function checkTime(session: ActionEditorSession, timeMs: number) {
     )
 }
 
+function checkChannel(session: ActionEditorSession, channel: ActionChannel) {
+  if (
+    !(channel.kind === 'bone'
+      ? session.boneNames.includes(channel.boneName)
+      : session.objectChannels.includes(channel.kind))
+  )
+    throw new AgentApiError(
+      'INVALID_ARGUMENT',
+      '片段中没有指定的动作通道或骨骼',
+    )
+}
+
 async function withSession<T>(
   runtime: AgentRuntime,
   args: Target & {
@@ -129,16 +168,7 @@ async function withSession<T>(
     )
       throw new AgentApiError('INVALID_STATE', '加载动作期间模型或轨道已变化')
     const session = create()
-    if (
-      channel &&
-      !(channel.kind === 'bone'
-        ? session.boneNames.includes(channel.boneName)
-        : session.objectChannels.includes(channel.kind))
-    )
-      throw new AgentApiError(
-        'INVALID_ARGUMENT',
-        '片段中没有指定的动作通道或骨骼',
-      )
+    if (channel) checkChannel(session, channel)
     if (timeMs !== undefined) checkTime(session, timeMs)
     return await run(session, {stripId, actionId: strip.actionId ?? null})
   } catch (error) {
@@ -195,19 +225,78 @@ function describe(
   return details
 }
 
+type BatchEdit = Selection &
+  (
+    | ({kind: 'moveKeyframes' | 'duplicateKeyframes'} & Offset)
+    | ({kind: 'scaleKeyframes'} & Scale)
+    | {kind: 'copyKeyframes'; toTimeMs: number}
+    | {kind: 'deleteKeyframes'}
+  )
 type Edit =
-  | {kind: 'setKeyframe'; value: ActionValue}
-  | {kind: 'moveKeyframe' | 'duplicateKeyframe'; toTimeMs: number}
-  | ({kind: 'setInterpolation'} & Curve)
-  | {kind: 'deleteKeyframe'}
+  | BatchEdit
+  | (ActionKeyTarget &
+      (
+        | {kind: 'setKeyframe'; value: ActionValue}
+        | {kind: 'moveKeyframe' | 'duplicateKeyframe'; toTimeMs: number}
+        | ({kind: 'setInterpolation'} & Curve)
+        | ({kind: 'setKeyComponent'} & ComponentValue)
+        | ({kind: 'setComponentCurve'} & ComponentCurve)
+        | {kind: 'deleteKeyframe'}
+      ))
+function resolveKey(
+  session: ActionEditorSession,
+  {channel, timeMs}: ActionKeyTarget,
+) {
+  checkChannel(session, channel)
+  checkTime(session, timeMs)
+  const key = session
+    .getChannel(channel)
+    ?.keys.find((item) => sameKeyTime(item.timeMs, timeMs))
+  if (!key)
+    throw new AgentApiError('KEYFRAME_NOT_FOUND', '指定时间没有动作关键帧')
+  return {...channel, keyId: key.id}
+}
+function editSelection(session: ActionEditorSession, edit: BatchEdit) {
+  const refs = edit.keys.map((item) => resolveKey(session, item))
+  if (new Set(refs.map(selectionId)).size !== refs.length)
+    throw new AgentApiError('INVALID_ARGUMENT', '所选关键帧重复')
+  if (!session.selectKeys(refs))
+    throw new AgentApiError('INVALID_STATE', '无法选择指定关键帧')
+  switch (edit.kind) {
+    case 'moveKeyframes':
+      return session.moveKeys(edit.deltaMs)
+    case 'duplicateKeyframes':
+      return session.duplicateKeys(edit.deltaMs)
+    case 'scaleKeyframes':
+      checkTime(session, edit.pivotMs)
+      return session.scaleKeys(edit.factor, edit.pivotMs)
+    case 'copyKeyframes':
+      checkTime(session, edit.toTimeMs)
+      return session.copyKeys() && session.pasteKeys(edit.toTimeMs)
+    case 'deleteKeyframes':
+      return session.deleteKeys()
+  }
+}
 function editKey(
   session: ActionEditorSession,
-  {channel, timeMs, scope}: Key,
+  {scope}: WriteOptions,
   edit: Edit,
 ) {
   if (scope === 'all' && !session.canApplyToAll)
     throw new AgentApiError('INVALID_STATE', '当前动作没有可同步编辑的共享片段')
+  session.setSnapToFrame('keys' in edit && edit.snapToFrame === true)
+  if ('keys' in edit) {
+    if (!editSelection(session, edit))
+      throw new AgentApiError(
+        'INVALID_STATE',
+        '批量编辑失败，请检查时间范围、冲突或通道最后一帧',
+      )
+    return
+  }
+  const {channel, timeMs} = edit
   if (edit.kind === 'setKeyframe') {
+    checkChannel(session, channel)
+    checkTime(session, timeMs)
     session.seek(timeMs)
     const changed =
       'position' in edit.value
@@ -219,14 +308,20 @@ function editKey(
       throw new AgentApiError('INVALID_STATE', '无法写入动作关键帧')
     return
   }
-  if ('toTimeMs' in edit) checkTime(session, edit.toTimeMs)
-  const key = session
-    .getChannel(channel)
-    ?.keys.find((item) => sameKeyTime(item.timeMs, timeMs))
-  if (!key)
-    throw new AgentApiError('KEYFRAME_NOT_FOUND', '指定时间没有动作关键帧')
-  const ref = {...channel, keyId: key.id}
-  if (edit.kind === 'setInterpolation') {
+  if ('toTimeMs' in edit && edit.toTimeMs !== undefined)
+    checkTime(session, edit.toTimeMs)
+  const ref = resolveKey(session, edit)
+  if (edit.kind === 'setKeyComponent') {
+    if (
+      !session.setKeyComponent(ref, edit.component, edit.value, edit.toTimeMs)
+    )
+      throw new AgentApiError('INVALID_STATE', '无法修改分量值或关键帧时间')
+  } else if (edit.kind === 'setComponentCurve') {
+    if (
+      !session.setComponentCurve(ref, edit.component, edit.curve ?? undefined)
+    )
+      throw new AgentApiError('INVALID_STATE', '无法修改关键帧分量曲线')
+  } else if (edit.kind === 'setInterpolation') {
     if (!session.setInterpolation(ref, edit.interpolation, edit.handles))
       throw new AgentApiError('INVALID_STATE', '无法修改关键帧插值')
   } else if ('toTimeMs' in edit) {
@@ -239,27 +334,101 @@ function editKey(
     throw new AgentApiError('INVALID_STATE', '无法删除通道的最后一个关键帧')
 }
 
+function readKey(args: Record<string, unknown>): ActionKeyTarget {
+  return {
+    channel: readChannel(args.channel),
+    timeMs: requireFiniteNumber(args.timeMs, 'timeMs'),
+  }
+}
 function parseEdit(
   kind: keyof typeof edits,
   input: unknown,
-): {key: Key; edit: Edit} {
+): {key: WriteOptions; edit: Edit} {
   const args = requireKnownFields(input, edits[kind].properties!)
   const {scope = 'strip'} = args
   if (scope !== 'strip' && scope !== 'all')
     throw new AgentApiError('INVALID_ARGUMENT', 'scope 须为 strip 或 all')
-  const channel = readChannel(args.channel)
-  const key: Key = {
+  const key: WriteOptions = {
     ...target(args),
     scope,
-    channel,
-    timeMs: requireFiniteNumber(args.timeMs, 'timeMs'),
     expectedRevision:
       args.expectedRevision === undefined
         ? undefined
         : requireFiniteNumber(args.expectedRevision, 'expectedRevision'),
   }
+  const toTimeMs = () => requireFiniteNumber(args.toTimeMs, 'toTimeMs')
+  if (
+    kind === 'moveKeyframes' ||
+    kind === 'duplicateKeyframes' ||
+    kind === 'scaleKeyframes' ||
+    kind === 'copyKeyframes' ||
+    kind === 'deleteKeyframes'
+  ) {
+    if (!Array.isArray(args.keys) || !args.keys.length)
+      throw new AgentApiError('INVALID_ARGUMENT', '请选择至少一个关键帧')
+    const selection = {
+      keys: Array.from(args.keys, (entry) =>
+        readKey(requireKnownFields(entry, {channel: true, timeMs: true})),
+      ),
+      snapToFrame:
+        args.snapToFrame === undefined
+          ? false
+          : requireBoolean(args, 'snapToFrame'),
+    }
+    if (kind === 'scaleKeyframes') {
+      const factor = requireFiniteNumber(args.factor, 'factor')
+      if (factor <= 0)
+        throw new AgentApiError('INVALID_ARGUMENT', '缩放倍数必须大于零')
+      return {
+        key,
+        edit: {
+          ...selection,
+          kind,
+          factor,
+          pivotMs: requireFiniteNumber(args.pivotMs, 'pivotMs'),
+        },
+      }
+    }
+    if (kind === 'copyKeyframes')
+      return {key, edit: {...selection, kind, toTimeMs: toTimeMs()}}
+    if (kind === 'deleteKeyframes') return {key, edit: {...selection, kind}}
+    return {
+      key,
+      edit: {
+        ...selection,
+        kind,
+        deltaMs: requireFiniteNumber(args.deltaMs, 'deltaMs'),
+      },
+    }
+  }
+  const keyTarget = readKey(args)
+  const {channel} = keyTarget
   if (kind === 'setKeyframe')
-    return {key, edit: {kind, value: readValue(channel, args.value)}}
+    return {
+      key,
+      edit: {...keyTarget, kind, value: readValue(channel, args.value)},
+    }
+  if (kind === 'setKeyComponent')
+    return {
+      key,
+      edit: {
+        ...keyTarget,
+        kind,
+        component: readComponent(channel, args.component),
+        value: requireFiniteNumber(args.value, 'value'),
+        toTimeMs: args.toTimeMs === undefined ? undefined : toTimeMs(),
+      },
+    }
+  if (kind === 'setComponentCurve')
+    return {
+      key,
+      edit: {
+        ...keyTarget,
+        kind,
+        component: readComponent(channel, args.component),
+        curve: readComponentCurve(args.curve),
+      },
+    }
   if (kind === 'setInterpolation') {
     const {interpolation, handles} = args
     if (
@@ -270,6 +439,7 @@ function parseEdit(
     return {
       key,
       edit: {
+        ...keyTarget,
         kind,
         interpolation: interpolation as ActionEditorInterpolation,
         handles: handles as ActionEditorHandles | undefined,
@@ -277,11 +447,8 @@ function parseEdit(
     }
   }
   if (kind === 'moveKeyframe' || kind === 'duplicateKeyframe')
-    return {
-      key,
-      edit: {kind, toTimeMs: requireFiniteNumber(args.toTimeMs, 'toTimeMs')},
-    }
-  return {key, edit: {kind}}
+    return {key, edit: {...keyTarget, kind, toTimeMs: toTimeMs()}}
+  return {key, edit: {...keyTarget, kind}}
 }
 
 export function registerActionCommands(
@@ -315,13 +482,7 @@ export function registerActionCommands(
       ),
   })
   let pending = Promise.resolve()
-  for (const kind of [
-    'setKeyframe',
-    'moveKeyframe',
-    'duplicateKeyframe',
-    'setInterpolation',
-    'deleteKeyframe',
-  ] as const) {
+  for (const kind of Object.keys(edits) as (keyof typeof edits)[]) {
     registry.register({
       name: `actions.${kind}`,
       kind: 'mutation',

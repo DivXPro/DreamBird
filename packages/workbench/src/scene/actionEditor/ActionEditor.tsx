@@ -1,3 +1,6 @@
+import {ActionGraph} from './ActionGraph'
+import {useKeySelection} from './useKeySelection'
+import {resolveSelection} from './batch'
 import {ActionCurveEditor} from './ActionCurveEditor'
 import {Button, Input} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
@@ -11,6 +14,15 @@ import {
   PersonSimple,
   TreeStructure,
   FilmStrip,
+  Magnet,
+  Copy,
+  ClipboardText,
+  SelectionAll,
+  CopySimple,
+  Trash,
+  ChartLine,
+  ArrowsOutLineHorizontal,
+  ArrowsHorizontal,
   Check,
 } from '@phosphor-icons/react'
 import {useT} from '@dreamerbird/workbench/i18n'
@@ -100,10 +112,111 @@ function duplicateTime(
   return timeMs
 }
 
+function duplicateSelection(session: ActionEditorSession) {
+  const {selectedKey, selectedKeys} = session.getSnapshot()
+  if (!selectedKey) return false
+  const keys = resolveSelection(selectedKeys, session.getChannel)
+  if (!keys?.length) return false
+  if (keys.length === 1) {
+    const time = keys[0]!.key.timeMs
+    return session.duplicateKeys(
+      duplicateTime(session, selectedKey, time) - time,
+    )
+  }
+  const step = Math.min(
+    session.durationMs,
+    1000 / (session.framesPerSecond || 30),
+  )
+  const start = keys.reduce((min, {key}) => Math.min(min, key.timeMs), Infinity)
+  const end = keys.reduce((max, {key}) => Math.max(max, key.timeMs), 0)
+  const delta = end - start + step
+  return (
+    session.duplicateKeys(delta) ||
+    session.duplicateKeys(-delta) ||
+    session.duplicateKeys(step) ||
+    session.duplicateKeys(-step)
+  )
+}
+
+type Transform = 'move' | 'scale'
+
+function TransformInput({
+  mode,
+  session,
+  close,
+}: {
+  mode: Transform
+  session: ActionEditorSession
+  close: () => void
+}) {
+  const t = useT()
+  const [error, setError] = useState(false)
+  const fps = session.framesPerSecond
+  const label = t(
+    mode === 'scale'
+      ? 'pg.actionEditor.scaleFactor'
+      : fps
+        ? 'pg.actionEditor.frameOffset'
+        : 'pg.actionEditor.timeOffset',
+  )
+  return (
+    <form
+      className="ae-controls"
+      onSubmit={(event) => {
+        event.preventDefault()
+        const value = Number(new FormData(event.currentTarget).get('value'))
+        if (
+          mode === 'move'
+            ? session.moveKeys((value * 1000) / (fps || 1))
+            : session.scaleKeys(value)
+        )
+          close()
+        else setError(true)
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return
+        event.preventDefault()
+        event.stopPropagation()
+        close()
+      }}
+    >
+      <label>
+        {label}
+        <Input
+          name="value"
+          type="number"
+          step="any"
+          required
+          autoFocus
+          defaultValue={mode === 'scale' ? 1 : 0}
+          onFocus={(event) => event.currentTarget.select()}
+        />
+      </label>
+      <Button type="submit">
+        <Check size={14} aria-hidden />
+        {t(
+          mode === 'move'
+            ? 'pg.actionEditor.moveKeys'
+            : 'pg.actionEditor.scaleKeys',
+        )}
+      </Button>
+      <Button type="button" onClick={close}>
+        {t('pg.actionEditor.cancel')}
+      </Button>
+      {error && <span role="alert">{t('pg.actionEditor.moveError')}</span>}
+    </form>
+  )
+}
+
 function keyShortcut(
   event: React.KeyboardEvent,
   session: ActionEditorSession,
   active?: ActionEditorChannelRef,
+  shortcuts?: {
+    all: () => void
+    transform: (mode: Transform) => void
+    setMoveError: (error: boolean) => void
+  },
 ) {
   const target = event.target as HTMLElement
   if (
@@ -119,6 +232,11 @@ function keyShortcut(
   if (event.ctrlKey || event.metaKey) {
     if (key === 'z') event.shiftKey ? session.redo() : session.undo()
     else if (key === 'y') session.redo()
+    else if (key === 'c' && selectedKey) session.copyKeys()
+    else if (key === 'v' && session.getSnapshot().canPaste) {
+      const ok = session.pasteKeys()
+      shortcuts?.setMoveError(!ok)
+    } else if (key === 'a' && shortcuts) shortcuts.all()
     else return
   } else if (key === 'arrowup' || key === 'arrowdown')
     session.navigateKey(key === 'arrowup' ? -1 : 1, active)
@@ -127,12 +245,13 @@ function keyShortcut(
     (key === 'delete' || key === 'backspace' || key === 'x') &&
     selectedKey
   )
-    session.deleteKey(selectedKey)
-  else if (key === 'd' && event.shiftKey && selectedKey)
-    session.duplicateKey(
-      selectedKey,
-      duplicateTime(session, selectedKey, localTimeMs),
-    )
+    session.deleteKeys()
+  else if (key === 'd' && event.shiftKey && selectedKey) {
+    const ok = duplicateSelection(session)
+    shortcuts?.setMoveError(!ok)
+  } else if (key === 'a' && shortcuts) shortcuts.all()
+  else if ((key === 'g' || key === 's') && selectedKey && shortcuts)
+    shortcuts.transform(key === 'g' ? 'move' : 'scale')
   else if (key === 'escape' && selectedKey) session.seek(localTimeMs)
   else return
   event.preventDefault()
@@ -147,11 +266,13 @@ export function ActionEditorTimeline({
 }: ActionEditorProps) {
   const t = useT()
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot)
+  const panel = useRef<HTMLElement>(null)
   const [activeRow, setActiveRow] = useState<string>()
-  const [drag, setDrag] = useState<{row: string; id: string; timeMs: number}>()
   const [moveError, setMoveError] = useState(false)
-  const pointer = useRef<{x: number; id: number; width: number} | null>(null)
-  const suppressClick = useRef(false)
+  const [graph, setGraph] = useState(false)
+  const [allBones, setAllBones] = useState(false)
+  const [transform, setTransform] = useState<Transform>()
+  const selection = useKeySelection(session, locked, setMoveError)
   useEffect(() => {
     if (snapshot.selectedKey) setActiveRow(channelId(snapshot.selectedKey))
   }, [snapshot.selectedKey])
@@ -172,22 +293,42 @@ export function ActionEditorTimeline({
       .filter((tick) => tick < end - interval / 2),
     end,
   ]
+  const seek = (timeMs: number) =>
+    session.seek(timeMs, snapshot.selectedKeys.length > 1)
   const seekFrame = (frame: number) =>
-    session.seek(timeInMilliseconds(Math.min(end, Math.max(0, frame)), session))
+    seek(timeInMilliseconds(Math.min(end, Math.max(0, frame)), session))
   const step = (direction: number) =>
     seekFrame(direction > 0 ? Math.floor(current) + 1 : Math.ceil(current) - 1)
   function scrub(timeMs: number) {
-    if (!fps) session.seek(timeMs)
+    if (!fps || !snapshot.snapToFrame) seek(timeMs)
     else seekFrame(Math.round((timeMs * fps) / 1000))
   }
   const playhead = (
     <div className="ae-playhead" style={position(localTimeMs, durationMs)} />
   )
-  const targetsToShow = poseEditing
-    ? snapshot.selectedBone
-      ? [{kind: 'bone' as const, boneName: snapshot.selectedBone}]
-      : []
-    : targets(session, snapshot.selectedBone)
+  const targetsToShow = allBones
+    ? [
+        ...new Set([
+          ...session.boneNames,
+          ...targets(session, snapshot.selectedBone).flatMap((row) =>
+            row.kind === 'bone' ? [row.boneName] : [],
+          ),
+        ]),
+      ].map((boneName) => ({kind: 'bone' as const, boneName}))
+    : poseEditing
+      ? snapshot.selectedBone
+        ? [{kind: 'bone' as const, boneName: snapshot.selectedBone}]
+        : []
+      : targets(session, snapshot.selectedBone)
+  const selectAll = () =>
+    session.selectKeys(
+      targetsToShow.flatMap(
+        (target) =>
+          session
+            .getChannel(target)
+            ?.keys.map(({id}) => ({...target, keyId: id})) ?? [],
+      ),
+    )
   const active =
     targetsToShow.find(
       (row) =>
@@ -208,14 +349,13 @@ export function ActionEditorTimeline({
       className={['cs-action-panel cs-action-timeline', className]
         .filter(Boolean)
         .join(' ')}
+      ref={panel}
+      data-graph-mode={graph || undefined}
       aria-label={t('pg.actionEditor.timeline')}
       tabIndex={0}
       onKeyDown={(event) => {
         if (locked) return
-        if (pointer.current && event.key === 'Escape') {
-          pointer.current = null
-          suppressClick.current = true
-          setDrag(undefined)
+        if (event.key === 'Escape' && selection.cancel()) {
           event.preventDefault()
           event.stopPropagation()
         } else if (
@@ -226,7 +366,12 @@ export function ActionEditorTimeline({
           event.preventDefault()
           event.stopPropagation()
           step(event.key === 'ArrowLeft' ? -1 : 1)
-        } else keyShortcut(event, session, active)
+        } else
+          keyShortcut(event, session, active, {
+            all: selectAll,
+            transform: setTransform,
+            setMoveError,
+          })
       }}
     >
       <header>
@@ -236,6 +381,28 @@ export function ActionEditorTimeline({
           {session.name && <strong>{session.name}</strong>}
         </h2>
         <div className="ae-controls">
+          <Button
+            type="button"
+            title={t('pg.actionEditor.graphEditor')}
+            aria-label={t('pg.actionEditor.graphEditor')}
+            aria-pressed={graph}
+            disabled={locked}
+            onClick={() => setGraph(!graph)}
+          >
+            <ChartLine size={15} aria-hidden />
+          </Button>
+          {fps && (
+            <Button
+              type="button"
+              title={t('pg.actionEditor.snapToFrame')}
+              aria-label={t('pg.actionEditor.snapToFrame')}
+              aria-pressed={snapshot.snapToFrame}
+              disabled={locked}
+              onClick={() => session.setSnapToFrame(!snapshot.snapToFrame)}
+            >
+              <Magnet size={15} aria-hidden />
+            </Button>
+          )}
           <Button
             type="button"
             title={t('pg.actionEditor.undo')}
@@ -302,221 +469,269 @@ export function ActionEditorTimeline({
           </Button>
         </div>
       </header>
-      {moveError && <p role="alert">{t('pg.actionEditor.moveError')}</p>}
-      <div className="ae-track">
-        <span>{localTimeLabel}</span>
-        <div className="ae-lane ae-ruler">
-          {ticks.map((tick) => (
-            <span
-              className="ae-tick"
-              key={tick}
-              style={position(tick, end || 1)}
+      {!graph && (
+        <div className="ae-controls ae-batch">
+          {poseEditing && session.boneNames.length > 0 && (
+            <Button
+              type="button"
+              aria-pressed={allBones}
+              disabled={locked}
+              onClick={() => {
+                session.selectKeys([])
+                setAllBones(!allBones)
+              }}
             >
-              {Number(tick.toFixed(2))}
-            </span>
+              <TreeStructure size={14} aria-hidden />
+              {t('pg.actionEditor.allBones')}
+            </Button>
+          )}
+          <Button
+            type="button"
+            title={t('pg.actionEditor.selectAll')}
+            aria-label={t('pg.actionEditor.selectAll')}
+            disabled={locked || !targetsToShow.length}
+            onClick={selectAll}
+          >
+            <SelectionAll size={14} aria-hidden />
+          </Button>
+          <span role="status">
+            {t('pg.actionEditor.selectionCount', {
+              count: snapshot.selectedKeys.length,
+            })}
+          </span>
+          {(
+            [
+              ['moveKeys', ArrowsHorizontal, () => setTransform('move')],
+              [
+                'scaleKeys',
+                ArrowsOutLineHorizontal,
+                () => setTransform('scale'),
+              ],
+              [
+                'duplicateKeys',
+                CopySimple,
+                () => setMoveError(!duplicateSelection(session)),
+              ],
+              ['copyKeys', Copy, session.copyKeys],
+              [
+                'pasteKeys',
+                ClipboardText,
+                () => setMoveError(!session.pasteKeys()),
+              ],
+              ['deleteKeys', Trash, session.deleteKeys],
+            ] as const
+          ).map(([name, Icon, action]) => (
+            <Button
+              type="button"
+              key={name}
+              title={t(`pg.actionEditor.${name}`)}
+              aria-label={t(`pg.actionEditor.${name}`)}
+              disabled={
+                locked ||
+                (name === 'pasteKeys'
+                  ? !snapshot.canPaste
+                  : name === 'deleteKeys'
+                    ? !session.canDeleteKeys()
+                    : !selectedKey)
+              }
+              onClick={action}
+            >
+              <Icon size={14} aria-hidden />
+            </Button>
           ))}
-          {playhead}
-          <input
-            type="range"
-            aria-label={t('pg.actionEditor.scrub')}
-            aria-valuetext={`${localTimeLabel} ${current}`}
-            min={0}
-            max={durationMs}
-            step="any"
-            value={localTimeMs}
-            disabled={locked}
-            onChange={(event) => scrub(event.currentTarget.valueAsNumber)}
-            onKeyDown={(event) => {
-              if (!fps || !['ArrowLeft', 'ArrowRight'].includes(event.key))
-                return
-              event.preventDefault()
-              step(event.key === 'ArrowRight' ? 1 : -1)
-            }}
-          />
         </div>
-      </div>
-      {poseEditing && (
+      )}
+      {transform && !locked && selectedKey && (
+        <TransformInput
+          key={transform}
+          mode={transform}
+          session={session}
+          close={() => {
+            setTransform(undefined)
+            panel.current?.focus({preventScroll: true})
+          }}
+        />
+      )}
+      {moveError && <p role="alert">{t('pg.actionEditor.moveError')}</p>}
+      {!graph && (
         <div className="ae-track">
-          <span>{t('pg.actionEditor.poseKeys')}</span>
-          <div className="ae-lane">
-            <div
-              className="ae-clip-window"
-              style={{
-                left: `${(100 * sourceInMs) / durationMs}%`,
-                width: `${(100 * (sourceOutMs - sourceInMs)) / durationMs}%`,
+          <span>{localTimeLabel}</span>
+          <div className="ae-lane ae-ruler">
+            {ticks.map((tick) => (
+              <span
+                className="ae-tick"
+                key={tick}
+                style={position(tick, end || 1)}
+              >
+                {Number(tick.toFixed(2))}
+              </span>
+            ))}
+            {playhead}
+            <input
+              type="range"
+              aria-label={t('pg.actionEditor.scrub')}
+              aria-valuetext={`${localTimeLabel} ${current}`}
+              min={0}
+              max={durationMs}
+              step="any"
+              value={localTimeMs}
+              disabled={locked}
+              onChange={(event) => scrub(event.currentTarget.valueAsNumber)}
+              onKeyDown={(event) => {
+                if (!fps || !['ArrowLeft', 'ArrowRight'].includes(event.key))
+                  return
+                event.preventDefault()
+                step(event.key === 'ArrowRight' ? 1 : -1)
               }}
             />
-            {playhead}
-            {[...poseKeys]
-              .sort(([left], [right]) => left - right)
-              .map(([time, timeMs]) => {
-                const selected = time === current
-                const label = t(
-                  fps ? 'pg.actionEditor.keyAtFrame' : 'pg.actionEditor.keyAt',
-                  {channel: t('pg.actionEditor.pose'), time},
-                )
-                return (
-                  <button
-                    key={time}
-                    className="ae-key"
-                    type="button"
-                    style={position(timeMs, durationMs)}
-                    aria-label={label}
-                    aria-pressed={selected}
-                    disabled={locked}
-                    title={label}
-                    onClick={() => session.seek(timeMs)}
-                  >
-                    {selected ? '◆' : '◇'}
-                  </button>
-                )
-              })}
           </div>
         </div>
       )}
-      {!poseEditing &&
-        !targetsToShow.length &&
-        session.boneNames.length > 0 && (
-          <p>{t('pg.actionEditor.chooseBoneTrack')}</p>
-        )}
-      {targetsToShow.map((target) => {
-        const row = channelId(target)
-        const channel = session.getChannel(target)
-        const label = channelLabel(t, target)
-        return (
-          <div className="ae-track" key={row}>
-            <button
-              type="button"
-              disabled={locked}
-              className="ae-track-name"
-              title={label}
-              aria-pressed={active && channelId(active) === row}
-              onClick={() => {
-                setActiveRow(row)
-                session.seek(localTimeMs)
-                if (target.kind === 'bone') session.selectBone(target.boneName)
-              }}
-            >
-              {label.replace(/^mixamorig[:_]?/i, '') || label}
-            </button>
-            <div
-              className="ae-lane"
-              onDoubleClick={(event) => {
-                if (locked || (event.target as HTMLElement).closest('button'))
-                  return
-                const rect = event.currentTarget.getBoundingClientRect()
-                if (!rect.width) return
-                scrub(
-                  Math.min(
-                    1,
-                    Math.max(0, (event.clientX - rect.left) / rect.width),
-                  ) * durationMs,
-                )
-                session.recordKey(target)
-                setActiveRow(row)
-              }}
-            >
-              <div
-                className="ae-clip-window"
-                style={{
-                  left: `${(100 * sourceInMs) / durationMs}%`,
-                  width: `${(100 * (sourceOutMs - sourceInMs)) / durationMs}%`,
-                }}
-              />
-              {playhead}
-              {channel?.keys.map((key) => {
-                const selected =
-                  selectedKey?.keyId === key.id &&
-                  channelId(selectedKey) === row
-                const keyLabel = t(
-                  fps ? 'pg.actionEditor.keyAtFrame' : 'pg.actionEditor.keyAt',
-                  {
-                    channel: label,
-                    time: fps
-                      ? timeValue(key.timeMs, fps)
-                      : seconds(key.timeMs),
-                  },
-                )
-                return (
-                  <button
-                    className="ae-key"
-                    key={key.id}
-                    type="button"
-                    style={position(
-                      drag?.row === row && drag.id === key.id
-                        ? drag.timeMs
-                        : key.timeMs,
-                      session.durationMs,
-                    )}
-                    onPointerDown={(event) => {
-                      if (locked || event.button !== 0) return
-                      const width =
-                        event.currentTarget.parentElement!.getBoundingClientRect()
-                          .width
-                      suppressClick.current = false
-                      setMoveError(false)
-                      if (!width) return
-                      pointer.current = {
-                        x: event.clientX,
-                        id: event.pointerId,
-                        width,
-                      }
-                      event.currentTarget.setPointerCapture(event.pointerId)
-                    }}
-                    onPointerMove={(event) => {
-                      const start = pointer.current
-                      if (!start || start.id !== event.pointerId || locked)
-                        return
-                      const dx = event.clientX - start.x
-                      if (!drag && Math.abs(dx) < 3) return
-                      const raw = key.timeMs + (dx * durationMs) / start.width
-                      const timeMs = Math.max(
-                        0,
-                        Math.min(
-                          durationMs,
-                          fps
-                            ? (Math.round((raw * fps) / 1000) * 1000) / fps
-                            : raw,
-                        ),
-                      )
-                      setDrag({row, id: key.id, timeMs})
-                    }}
-                    onLostPointerCapture={() => {
-                      pointer.current = null
-                      setDrag(undefined)
-                    }}
-                    onPointerUp={(event) => {
-                      if (pointer.current?.id !== event.pointerId) return
-                      pointer.current = null
-                      if (!drag || locked) return
-                      suppressClick.current = true
-                      const ref = {...target, keyId: key.id}
-                      setMoveError(
-                        !(event.altKey
-                          ? session.duplicateKey(ref, drag.timeMs)
-                          : session.moveKey(ref, drag.timeMs)),
-                      )
-                      setDrag(undefined)
-                      setActiveRow(row)
-                    }}
-                    aria-label={keyLabel}
-                    aria-pressed={selected}
-                    disabled={locked}
-                    title={keyLabel}
-                    onClick={(event) => {
-                      if (event.detail && suppressClick.current) return
-                      setActiveRow(row)
-                      session.selectKey({...target, keyId: key.id})
-                    }}
-                  >
-                    {selected ? '◆' : '◇'}
-                  </button>
-                )
-              })}
+      {graph ? (
+        <ActionGraph session={session} locked={locked} />
+      ) : (
+        <div className="ae-tracks" {...selection.trackProps}>
+          {selection.box && (
+            <div className="ae-selection-box" style={selection.box} />
+          )}
+          {poseEditing && (
+            <div className="ae-track">
+              <span>{t('pg.actionEditor.poseKeys')}</span>
+              <div className="ae-lane">
+                <div
+                  className="ae-clip-window"
+                  style={{
+                    left: `${(100 * sourceInMs) / durationMs}%`,
+                    width: `${
+                      (100 * (sourceOutMs - sourceInMs)) / durationMs
+                    }%`,
+                  }}
+                />
+                {playhead}
+                {[...poseKeys]
+                  .sort(([left], [right]) => left - right)
+                  .map(([time, timeMs]) => {
+                    const selected = time === current
+                    const label = t(
+                      fps
+                        ? 'pg.actionEditor.keyAtFrame'
+                        : 'pg.actionEditor.keyAt',
+                      {channel: t('pg.actionEditor.pose'), time},
+                    )
+                    return (
+                      <button
+                        key={time}
+                        className="ae-key"
+                        type="button"
+                        style={position(timeMs, durationMs)}
+                        aria-label={label}
+                        aria-pressed={selected}
+                        disabled={locked}
+                        title={label}
+                        onClick={() => session.seek(timeMs)}
+                      >
+                        {selected ? '◆' : '◇'}
+                      </button>
+                    )
+                  })}
+              </div>
             </div>
-          </div>
-        )
-      })}
+          )}
+          {!poseEditing &&
+            !targetsToShow.length &&
+            session.boneNames.length > 0 && (
+              <p>{t('pg.actionEditor.chooseBoneTrack')}</p>
+            )}
+          {targetsToShow.map((target) => {
+            const row = channelId(target)
+            const channel = session.getChannel(target)
+            const label = channelLabel(t, target)
+            return (
+              <div className="ae-track" key={row}>
+                <button
+                  type="button"
+                  disabled={locked}
+                  className="ae-track-name"
+                  title={label}
+                  aria-pressed={active && channelId(active) === row}
+                  onClick={() => {
+                    setActiveRow(row)
+                    session.seek(localTimeMs)
+                    if (target.kind === 'bone')
+                      session.selectBone(target.boneName)
+                  }}
+                >
+                  {label.replace(/^mixamorig[:_]?/i, '') || label}
+                </button>
+                <div
+                  className="ae-lane"
+                  onPointerDown={selection.startBox}
+                  onDoubleClick={(event) => {
+                    if (
+                      locked ||
+                      (event.target as HTMLElement).closest('button')
+                    )
+                      return
+                    const rect = event.currentTarget.getBoundingClientRect()
+                    if (!rect.width) return
+                    scrub(
+                      Math.min(
+                        1,
+                        Math.max(0, (event.clientX - rect.left) / rect.width),
+                      ) * durationMs,
+                    )
+                    session.recordKey(target)
+                    setActiveRow(row)
+                  }}
+                >
+                  <div
+                    className="ae-clip-window"
+                    style={{
+                      left: `${(100 * sourceInMs) / durationMs}%`,
+                      width: `${
+                        (100 * (sourceOutMs - sourceInMs)) / durationMs
+                      }%`,
+                    }}
+                  />
+                  {playhead}
+                  {channel?.keys.map((key) => {
+                    const ref = {...target, keyId: key.id}
+                    const props = selection.keyProps(ref, key.timeMs)
+                    const keyLabel = t(
+                      fps
+                        ? 'pg.actionEditor.keyAtFrame'
+                        : 'pg.actionEditor.keyAt',
+                      {
+                        channel: label,
+                        time: fps
+                          ? timeValue(key.timeMs, fps)
+                          : seconds(key.timeMs),
+                      },
+                    )
+                    return (
+                      <button
+                        className="ae-key"
+                        key={key.id}
+                        type="button"
+                        style={position(
+                          selection.previewTime(ref, key.timeMs),
+                          durationMs,
+                        )}
+                        {...props}
+                        aria-label={keyLabel}
+                        disabled={locked}
+                        title={keyLabel}
+                      >
+                        {props['aria-pressed'] ? '◆' : '◇'}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
     </section>
   )
 }
@@ -639,6 +854,7 @@ function KeyControls({
   const {timeMs} = item
   const [time, setTime] = useState(timeValue(timeMs, fps))
   const [error, setError] = useState(false)
+  const multi = session.getSnapshot().selectedKeys.length > 1
   const keyTimeLabel = t(
     fps ? 'pg.actionEditor.keyFrame' : 'pg.actionEditor.keyTime',
   )
@@ -647,7 +863,7 @@ function KeyControls({
       className="ae-controls"
       onSubmit={(event) => {
         event.preventDefault()
-        setError(!session.moveKey(selected, timeInMilliseconds(time, session)))
+        setError(!session.moveKeys(timeInMilliseconds(time, session) - timeMs))
       }}
     >
       <label>
@@ -659,30 +875,33 @@ function KeyControls({
           required
         />
       </label>
-      <Button type="submit">{t('pg.actionEditor.moveKey')}</Button>
+      <Button type="submit">
+        {t(multi ? 'pg.actionEditor.moveKeys' : 'pg.actionEditor.moveKey')}
+      </Button>
       <Button
         type="button"
         onClick={() => {
           const destination = timeInMilliseconds(time, session)
           setError(
-            !session.duplicateKey(
-              selected,
-              sameKeyTime(destination, timeMs)
-                ? duplicateTime(session, selected, timeMs)
-                : destination,
-            ),
+            !(sameKeyTime(destination, timeMs)
+              ? duplicateSelection(session)
+              : session.duplicateKeys(destination - timeMs)),
           )
         }}
       >
-        {t('pg.actionEditor.duplicateKey')}
+        {t(
+          multi
+            ? 'pg.actionEditor.duplicateKeys'
+            : 'pg.actionEditor.duplicateKey',
+        )}
       </Button>
       <Button
         type="button"
         disabled={!canDelete}
         title={canDelete ? undefined : t('pg.actionEditor.keepKey')}
-        onClick={() => session.deleteKey(selected)}
+        onClick={session.deleteKeys}
       >
-        {t('pg.actionEditor.deleteKey')}
+        {t(multi ? 'pg.actionEditor.deleteKeys' : 'pg.actionEditor.deleteKey')}
       </Button>
       <div
         role="group"
@@ -868,7 +1087,7 @@ export function ActionEditorInspector({
           session={session}
           selected={selectedKey}
           item={key}
-          canDelete={session.canDeleteKey(selectedKey)}
+          canDelete={session.canDeleteKeys()}
         />
       )}
       {session.objectChannels.map((kind) => {

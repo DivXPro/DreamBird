@@ -366,6 +366,13 @@ export function createWorkbenchApi(
       setInterpolation: (args) => invoke('actions.setInterpolation', args),
       moveKeyframe: (args) => invoke('actions.moveKeyframe', args),
       deleteKeyframe: (args) => invoke('actions.deleteKeyframe', args),
+      moveKeyframes: (args) => invoke('actions.moveKeyframes', args),
+      duplicateKeyframes: (args) => invoke('actions.duplicateKeyframes', args),
+      scaleKeyframes: (args) => invoke('actions.scaleKeyframes', args),
+      copyKeyframes: (args) => invoke('actions.copyKeyframes', args),
+      deleteKeyframes: (args) => invoke('actions.deleteKeyframes', args),
+      setKeyComponent: (args) => invoke('actions.setKeyComponent', args),
+      setComponentCurve: (args) => invoke('actions.setComponentCurve', args),
     },
     animationStrips: {
       unpackTransform: (args) =>

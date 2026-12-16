@@ -382,7 +382,13 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs call animationStrips.setR
 - Adjacent ranges may touch. Overlaps within a track or on the same channel across tracks are rejected. All bone strips share one channel. On conflict read the tracks again and adjust the timing or channels. Keep the end inside the sequence.
 - Workbench's **Add** menu offers **Add action strip**, **Add transform strip** and **Add path clip**. Selecting an action from the library places it at the snapped playhead. The bone track's **Add action strip** button opens a searchable picker with animation pack filters and a timing form. Selecting a strip displays its properties in the sidebar. **Clear property animation** on a property group removes its child tracks and retains the evaluated values at the playhead. Use the API commands above for automation.
 
+Bone strip `stripBlend` on `animationStrips.insert` and patches to `animationStrips.setStripBlend` accept `mask` and `autoCrossfade`. Preset masks are `full`, `upper_body`, `lower_body`, `head`, `left_arm`, `right_arm`, `arms`, `left_hand`, `right_hand`, `left_leg`, and `right_leg`. A custom mask is `{weights: {boneName: 0.7}}` using exact bone names; unspecified bones have zero weight. Absent masks default to full and weights range from 0 to 1. Set `autoCrossfade: true` on the higher, later track to fade across staggered overlaps; nested or coincident strips retain manual fades. It defaults to false.
+
+`animationStrips.moveToTrack` accepts optional `startMs` to move and retime the strip in one transaction.
+
 ## 7a. Action keyframes
+
+Batch action edits use `actions.moveKeyframes`, `duplicateKeyframes`, `scaleKeyframes`, `copyKeyframes`, and `deleteKeyframes` with `keys: [{channel: {kind: "position"}, timeMs: 50}]`. Move and duplicate take `deltaMs`; scale takes `factor` and `pivotMs`; copy takes `toTimeMs` anchored at the earliest selected key. Optional `snapToFrame` defaults to false. Use `actions.setKeyComponent` to edit a component value and `actions.setComponentCurve` for `linear`, `hold`, or `bezier` interpolation, or `null` to reset. Bezier handles `[x1,y1,x2,y2]` use normalized x and y offsets from the endpoint values. `actions.get` returns `componentCurves`.
 
 Use the model ID and strip ID from `animationStrips.list`. Call `actions.get` without a channel to discover `availableChannels`, saved channels, the source duration and shared references. Request one channel to read its keys, including the original keys for an unedited bone. Add `timeMs` to sample the transform without moving the scene playhead.
 

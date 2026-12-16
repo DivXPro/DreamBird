@@ -219,6 +219,28 @@
 }
 
 .cs-action-timeline {
+  .ae-tracks {
+    display: grid;
+    position: relative;
+    gap: 6px;
+    user-select: none;
+  }
+  .ae-tracks .ae-lane {
+    touch-action: none;
+    cursor: crosshair;
+  }
+  .ae-selection-box {
+    position: absolute;
+    z-index: 2;
+    pointer-events: none;
+    border: 1px solid var(--ae-accent);
+    background: color-mix(in srgb, var(--ae-accent) 18%, transparent);
+  }
+  .ae-batch > span {
+    margin-inline: 4px 8px;
+    color: var(--ae-muted);
+    font-variant-numeric: tabular-nums;
+  }
   > header {
     padding-bottom: 7px;
     border-bottom: 1px solid var(--ae-line);
@@ -352,5 +374,63 @@
     max-width: 100%;
     flex: 1;
     justify-content: space-between;
+  }
+}
+
+.cs-action-timeline[data-graph-mode] {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  > header {
+    flex: none;
+  }
+}
+
+.cs-action-timeline .db-action-graph {
+  flex: 1 0 auto;
+  grid-template-rows: auto minmax(112px, 1fr);
+  > svg {
+    min-height: 112px;
+    min-width: 0;
+  }
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  [data-slot='select-trigger'] {
+    max-width: 185px;
+  }
+  .ae-controls input[type='number'] {
+    width: 84px;
+  }
+  > svg {
+    display: block;
+    border-radius: var(--cs-theme-radius, 4px);
+    background: var(--ae-bg);
+    user-select: none;
+    touch-action: none;
+    cursor: grab;
+    text {
+      fill: var(--ae-muted);
+      font-size: 10px;
+    }
+    line {
+      stroke: var(--ae-line);
+    }
+    .ae-graph-time,
+    .ae-graph-tangent {
+      stroke: var(--ae-accent);
+    }
+    .ae-graph-tangent {
+      stroke-dasharray: 3 2;
+    }
+    circle {
+      cursor: move;
+      stroke: var(--ae-bg);
+      stroke-width: 1.5px;
+    }
+    circle:hover,
+    circle:focus-visible {
+      stroke: currentColor;
+    }
   }
 }

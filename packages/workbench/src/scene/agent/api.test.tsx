@@ -471,6 +471,80 @@ const FACADE_COMMANDS: ReadonlyArray<{
     },
   },
   {
+    path: 'actions.moveKeyframes',
+    command: 'actions.moveKeyframes',
+    args: {
+      objectId: 'model:M',
+      stripId: 'strip',
+      keys: [{channel: {kind: 'scale'}, timeMs: 0}],
+      deltaMs: 10,
+    },
+  },
+  {
+    path: 'actions.duplicateKeyframes',
+    command: 'actions.duplicateKeyframes',
+    args: {
+      objectId: 'model:M',
+      stripId: 'strip',
+      keys: [{channel: {kind: 'scale'}, timeMs: 0}],
+      deltaMs: 10,
+    },
+  },
+  {
+    path: 'actions.scaleKeyframes',
+    command: 'actions.scaleKeyframes',
+    args: {
+      objectId: 'model:M',
+      stripId: 'strip',
+      keys: [{channel: {kind: 'scale'}, timeMs: 0}],
+      factor: 2,
+      pivotMs: 10,
+    },
+  },
+  {
+    path: 'actions.copyKeyframes',
+    command: 'actions.copyKeyframes',
+    args: {
+      objectId: 'model:M',
+      stripId: 'strip',
+      keys: [{channel: {kind: 'scale'}, timeMs: 0}],
+      toTimeMs: 10,
+    },
+  },
+  {
+    path: 'actions.deleteKeyframes',
+    command: 'actions.deleteKeyframes',
+    args: {
+      objectId: 'model:M',
+      stripId: 'strip',
+      keys: [{channel: {kind: 'scale'}, timeMs: 0}],
+    },
+  },
+  {
+    path: 'actions.setKeyComponent',
+    command: 'actions.setKeyComponent',
+    args: {
+      objectId: 'model:M',
+      stripId: 'strip',
+      channel: {kind: 'scale'},
+      timeMs: 0,
+      component: 'scale.x',
+      value: 2,
+    },
+  },
+  {
+    path: 'actions.setComponentCurve',
+    command: 'actions.setComponentCurve',
+    args: {
+      objectId: 'model:M',
+      stripId: 'strip',
+      channel: {kind: 'scale'},
+      timeMs: 0,
+      component: 'scale.x',
+      curve: null,
+    },
+  },
+  {
     path: 'characterPaths.get',
     command: 'characterPaths.get',
     args: {objectId: 'model:M'},

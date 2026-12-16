@@ -39,6 +39,8 @@ import {
   inlineObjectActionId,
   parseAnimationTracks,
   stripEndMs,
+  stripFades,
+  validateAnimationStripUpdate,
 } from './model'
 import type {AnimationStrip, AnimationTrack, AnimationTrackKind} from './model'
 import {resolveStripDrag} from './snap'
@@ -48,6 +50,7 @@ import {
   previewAnimationStripEdit,
   removeAnimationStrip,
   removeAnimationTrack,
+  moveAnimationStripToTrack,
 } from './storage'
 import type {AnimationTracksObject} from './storage'
 import {
@@ -77,7 +80,10 @@ function timelineLeft(leftPadding: number, positionMs: number) {
   }px)`
 }
 
-function fadePath(strip: AnimationStrip, durationMs: number) {
+function fadePath(
+  strip: Pick<AnimationStrip, 'blendInMs' | 'blendOutMs'>,
+  durationMs: number,
+) {
   const fadeIn = Math.min(1, (strip.blendInMs ?? 0) / durationMs)
   const fadeOut = Math.min(1, (strip.blendOutMs ?? 0) / durationMs)
   const start = fadeIn ? 100 : 0
@@ -399,6 +405,9 @@ export function AnimationStripTrack({
   return (
     <div
       className="cs-strip-row-track"
+      data-strip-track-id={trackId}
+      data-strip-track-kind={trackKind}
+      data-strip-object={selectionKey}
       onClick={(event) => {
         if (event.target === event.currentTarget) clearAnimationStripSelection()
       }}
@@ -413,6 +422,13 @@ export function AnimationStripTrack({
             object={object}
             layout={layout}
             strip={strip}
+            fades={
+              state.kind === 'tracks'
+                ? stripFades(state.document, track, strip)
+                : strip
+            }
+            trackId={trackId}
+            trackKind={trackKind}
             strips={allStrips}
             selected={strip.id === selected}
             onSelect={() => {
@@ -446,8 +462,11 @@ export function AnimationStripTrack({
 
 function Strip({
   object,
+  fades,
   layout,
   strip,
+  trackId,
+  trackKind,
   strips,
   selected,
   onEditAction,
@@ -460,6 +479,9 @@ function Strip({
   object: AnimationTracksObject
   layout: Pointer<SequenceEditorPanelLayout>
   strip: AnimationStrip
+  fades: ReturnType<typeof stripFades>
+  trackId: string
+  trackKind: AnimationTrackKind
   strips: readonly AnimationStrip[]
   selected: boolean
   onEditAction?: (strip: AnimationStrip) => void
@@ -477,6 +499,7 @@ function Strip({
     strip: AnimationStrip
     error?: string
     snapMs?: number | null
+    offsetY?: number
   } | null>(null)
   const [editError, setEditError] = useState('')
   const active = useRef<{cancel: () => void} | null>(null)
@@ -564,6 +587,15 @@ function Strip({
         .flatMap((other) => [other.startMs, stripEndMs(other)])
       let candidate: number | undefined
       let candidateError = ''
+      // The timeline lives in a shadow root. Hit-test lane bounds, since
+      // the dragged strip can also be directly beneath the pointer.
+      const root = node?.getRootNode() as Document | ShadowRoot | undefined
+      const rows = Array.from(
+        root?.querySelectorAll<HTMLElement>('[data-strip-track-id]') ?? [],
+      )
+      const source = node?.closest<HTMLElement>('[data-strip-track-id]')
+      const addressKey = animationObjectAddressKey(object.address)
+      let targetTrackId = trackId
       let cancelled = false
       const cancel = () => {
         cancelled = true
@@ -573,8 +605,34 @@ function Strip({
       node?.focus({preventScroll: true})
       setEditError('')
       return {
-        onDrag(deltaX) {
+        onDrag(deltaX, _deltaY, event) {
           if (cancelled || !canEdit()) return
+          const row = rows.find((el) => {
+            if (!el.isConnected) return false
+            const rect = el.getBoundingClientRect()
+            return (
+              event.clientX >= rect.left &&
+              event.clientX < rect.right &&
+              event.clientY >= rect.top &&
+              event.clientY < rect.bottom
+            )
+          })
+          if (
+            row &&
+            (row.dataset.stripObject !== addressKey ||
+              row.dataset.stripTrackKind !== trackKind)
+          ) {
+            candidate = undefined
+            candidateError = t('pg.strips.rangeError')
+            setDraft({strip, error: candidateError})
+            return
+          }
+          targetTrackId = row?.dataset.stripTrackId ?? trackId
+          const offsetY =
+            row && source
+              ? row.getBoundingClientRect().top -
+                source.getBoundingClientRect().top
+              : 0
           try {
             const result = resolveStripDrag({
               strip,
@@ -597,20 +655,35 @@ function Strip({
                   assetDurationMs,
                   val(sequence.pointer.length) * 1000,
                 ),
-              preview: (timeMs) =>
-                previewAnimationStripEdit(
-                  object,
-                  strip,
-                  edit,
-                  timeMs,
+              preview: (timeMs) => {
+                if (targetTrackId === trackId)
+                  return previewAnimationStripEdit(
+                    object,
+                    strip,
+                    edit,
+                    timeMs,
+                    assetDurationMs,
+                  )
+                const state = parseAnimationTracks(
+                  val(object.props.animationTracks),
+                )
+                if (state.kind !== 'tracks')
+                  throw new Error('Animation track is unavailable')
+                return validateAnimationStripUpdate(
+                  state.document,
+                  {...strip, startMs: timeMs},
                   assetDurationMs,
-                ),
+                  val(sequence.pointer.length) * 1000,
+                  targetTrackId,
+                )
+              },
             })
             candidate = result.candidateMs
             candidateError = ''
             setDraft({
               strip: result.strip,
               snapMs: result.snapMs,
+              offsetY,
             })
           } catch (error) {
             candidate = undefined
@@ -629,13 +702,22 @@ function Strip({
             return
           }
           try {
-            commitAnimationStripEdit(
-              object,
-              strip,
-              edit,
-              candidate,
-              assetDurationMs,
-            )
+            if (targetTrackId !== trackId)
+              moveAnimationStripToTrack(
+                object,
+                strip,
+                targetTrackId,
+                assetDurationMs,
+                candidate,
+              )
+            else
+              commitAnimationStripEdit(
+                object,
+                strip,
+                edit,
+                candidate,
+                assetDurationMs,
+              )
           } catch (error) {
             setEditError(animationStripErrorMessage(t, error))
           }
@@ -681,6 +763,9 @@ function Strip({
         }
         style={{
           left: timelineLeft(leftPadding, displayed.startMs),
+          transform: draft?.offsetY
+            ? `translateY(${draft.offsetY}px)`
+            : undefined,
           width: `calc(var(--unitSpaceToScaledSpaceMultiplier) * ${duration}px)`,
         }}
         onKeyDown={(event) => {
@@ -703,8 +788,7 @@ function Strip({
           }
         }}
       >
-        {((displayed.blendInMs ?? 0) > 0 ||
-          (displayed.blendOutMs ?? 0) > 0) && (
+        {((fades.blendInMs ?? 0) > 0 || (fades.blendOutMs ?? 0) > 0) && (
           <svg
             className="cs-strip-fade-mark"
             viewBox="0 0 100 100"
@@ -713,7 +797,7 @@ function Strip({
             data-strip-fades=""
           >
             <path
-              d={fadePath(displayed, duration * 1000)}
+              d={fadePath(fades, duration * 1000)}
               vectorEffect="non-scaling-stroke"
             />
           </svg>

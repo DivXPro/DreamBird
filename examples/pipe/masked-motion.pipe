@@ -1,0 +1,9 @@
+# Keep the walking legs and root motion. Only the right arm uses the second clip.
+length(7)
+seek(0)
+actor = model("Male")
+actor
+  | animate("Mixamo Locomotion - Walking", repeat=6)
+  | animate("Mixamo Male Injured - Injured Wave Idle", start=0.5,
+            layer="replace", mask="right_arm", fade_in=0.25, fade_out=0.3)
+seek(1.6)

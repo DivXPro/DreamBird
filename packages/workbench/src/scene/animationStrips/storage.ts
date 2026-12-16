@@ -354,6 +354,7 @@ export function moveAnimationStripToTrack(
   original: AnimationStrip,
   trackId: string,
   durationMs: number,
+  startMs = original.startMs,
 ): void {
   const document = readDocument(object)
   const found = findAnimationStrip(document, original.id)
@@ -364,10 +365,10 @@ export function moveAnimationStripToTrack(
   if (!target || (target.kind ?? 'bone') !== (found.track.kind ?? 'bone')) {
     throw new Error('Animation track is unavailable')
   }
-  if (target === found.track) return
-  validateAnimationStripUpdate(
+  if (target === found.track && startMs === original.startMs) return
+  const moved = validateAnimationStripUpdate(
     document,
-    original,
+    {...found.strip, startMs},
     durationMs,
     val(object.sheet.sequence.pointer.length) * 1000,
     trackId,
@@ -375,19 +376,13 @@ export function moveAnimationStripToTrack(
   save(object, {
     ...document,
     tracks: document.tracks.map((track) => {
-      if (track === found.track)
-        return {
-          ...track,
-          strips: track.strips.filter((strip) => strip.id !== original.id),
-        }
-      if (track === target)
-        return {
-          ...track,
-          strips: [...track.strips, original].sort(
-            (left, right) => left.startMs - right.startMs,
-          ),
-        }
-      return track
+      if (track !== found.track && track !== target) return track
+      const strips = track.strips.filter((strip) => strip.id !== original.id)
+      if (track === target) {
+        strips.push(moved)
+        strips.sort((left, right) => left.startMs - right.startMs)
+      }
+      return {...track, strips}
     }),
   })
 }

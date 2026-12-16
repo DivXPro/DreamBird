@@ -465,6 +465,18 @@ test:e2e --grep "agent skill"`)。
 
 `footPlacement` 默认关闭。`ground` 调整着地时的高度和朝向，`lock` 还会锁定水平位置。根运动为 `original` 时，启用贴地或锁脚会返回 `INVALID_ARGUMENT`。移动平台上使用 `{"mode":"lock","surface":"scene","lockSpace":"surface"}`。省略 `lockSpace` 时沿用世界坐标锁定。使用 `animationStrips.list` 并传入 `includeRootMotionInfo: true`，可在分析完成后读取 `rootMotionInfo.footPlacement` 中的 `leftContacts` 和 `rightContacts`。数值范围和默认值见 [足部贴地与锁定](studio-agent-js-api.md#足部贴地与锁定)。
 
+### 动作分层与关键帧编辑
+
+骨骼混合使用 `animationStrips.setTrackBlend` 和 `animationStrips.setStripBlend` 提交部分字段，再用 `animationStrips.list` 核对。动作关键帧可用 `actions.duplicateKeyframe` 复制到未占用的时间，用 `actions.setInterpolation` 设置出段插值 `linear`、`hold` 或 `bezier`；贝塞尔 handles 为 `[x1,y1,x2,y2]`，x 使用归一化坐标。
+
+姿势会话使用 `poses.session.getSettings` / `setSettings` 查看或设置模式（`local`、`fullbody`、`fk`）和 `limits`。用 `listFkJoints` 查找关节，再通过 `setFkRotation` 提交局部绝对四元数；该操作会归一化旋转并切换到 FK，设置 IK 目标时默认使用 fullbody，也可指定 mode 为 local。`maxAngle` 是相对静止姿势的角度（度）。`poses.session.mirror` 的方向为 `swap`、`leftToRight` 或 `rightToLeft`。完成后提交或取消会话。
+
+骨骼片段插入时的 `stripBlend` 和 `animationStrips.setStripBlend` 支持 `mask` 与 `autoCrossfade`。`mask` 可为 `full`、`upper_body`、`lower_body`、`head`、`left_arm`、`right_arm`、`arms`、`left_hand`、`right_hand`、`left_leg`、`right_leg`，或 `{"weights":{"boneName":0.7}}`。自定义权重使用精确骨骼名，未指定的骨骼权重为零；`autoCrossfade: true` 启用自动交叉淡化。
+
+批量关键帧操作使用 `actions.moveKeyframes`、`duplicateKeyframes`、`scaleKeyframes`、`copyKeyframes`、`deleteKeyframes`，以 `keys: [{channel: {kind: "position"}, timeMs: 50}]` 指定帧。移动和复制到新位置使用 `deltaMs`，缩放使用 `factor` 和 `pivotMs`，拷贝使用 `toTimeMs`（以最早选中帧为锚点）。`snapToFrame` 默认关闭。`actions.setKeyComponent` 修改分量值，`actions.setComponentCurve` 设置 `linear`、`hold`、`bezier` 或 `null` 重置。贝塞尔 handles 的 x 为归一化坐标，y 为相对端点值的偏移。`actions.get` 返回 `componentCurves`。
+
+`animationStrips.moveToTrack` 可传入 `startMs`，在一次事务内同时换轨并调整片段起始时间。
+
 ## 14. 路径与时间轴视图
 
 通过 `GET /v1/schema` 确认命令可用。以下命令均通过 `POST /v1/commands` 调用。按上文的请求格式传入 `name` 和 `args`，写入时使用唯一的 `requestId`，需要并发保护时在项目修改命令中传入最新的 `expectedRevision`。
@@ -540,7 +552,3 @@ test:e2e --grep "agent skill"`)。
 `modeling.apply` 也支持 `transform` 的 `proportional: {radius, falloff, connected}`（半径 0.001–10000；默认 `smooth`、`false`），以及 `slide`（`selection` 仅选顶点或边，`factor` 严格介于 -1 和 1 且不为零，符号决定方向）。连续点链先批量建点，重新 inspect 后用持久 ID 逐对 `connect`。
 
 连续点链也可单独提交 `{"op":"polyline","points":[[0,0,0],[1,0,0],[1,1,0]],"closed":true}`。每次 2–32 个点，闭合至少 3 个；返回 `selection.vertices`，供后续构面。相邻重合点之间不建边。
-
-骨骼混合使用 `animationStrips.setTrackBlend` 和 `animationStrips.setStripBlend` 提交部分字段，再用 `animationStrips.list` 核对。动作关键帧可用 `actions.duplicateKeyframe` 复制到未占用的时间，用 `actions.setInterpolation` 设置出段插值 `linear`、`hold` 或 `bezier`；贝塞尔 handles 为 `[x1,y1,x2,y2]`，x 使用归一化坐标。
-
-姿势会话使用 `poses.session.getSettings` / `setSettings` 查看或设置模式（`local`、`fullbody`、`fk`）和 `limits`。用 `listFkJoints` 查找关节，再通过 `setFkRotation` 提交局部绝对四元数；该操作会归一化旋转并切换到 FK，设置 IK 目标时默认使用 fullbody，也可指定 mode 为 local。`maxAngle` 是相对静止姿势的角度（度）。`poses.session.mirror` 的方向为 `swap`、`leftToRight` 或 `rightToLeft`。完成后提交或取消会话。

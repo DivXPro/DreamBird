@@ -420,3 +420,65 @@ test('a muted stack keeps the authored base pose without activating the legacy c
     sampler.dispose()
   }
 })
+
+test('an upper-body override cannot suppress travel or take over foot placement', () => {
+  const {frame, model, clipFor, root, hand} = rig()
+  const upper: AnimationStrip = {
+    ...walk,
+    id: 'upper',
+    startMs: 500,
+    mask: 'upper_body',
+    rootMotion: {mode: 'inPlace'},
+  }
+  const document = layers(walk, upper)
+  const preview = frame(document, 750)!
+  expect(preview.footOwner).toBe(walk)
+  expect(preview.samples.has(upper)).toBe(false)
+  expect(preview.displacement.z).toBeCloseTo(1.5)
+  const sampler = createStripSampler(model)
+  try {
+    sampler.applyFrame(document, clipFor, 750, preview)
+    expect(root.position.z).toBeCloseTo(0)
+    expect(hand.position.x).toBeCloseTo(0.25)
+  } finally {
+    sampler.dispose()
+  }
+  const partial = layers(walk, {...upper, mask: {weights: {Hips: 0.25}}})
+  expect(frame(partial, 750)?.displacement.z).toBeCloseTo(1.375)
+})
+
+test('auto fades integrate travel across the overlap on direct seek and one-frame export', () => {
+  const {frame, model, clipFor} = rig()
+  const cover: AnimationStrip = {
+    ...walk,
+    id: 'cover',
+    assetId: 'cover',
+    startMs: 500,
+    repeat: 1,
+    autoCrossfade: true,
+    rootMotion: {mode: 'inPlace'},
+  }
+  const document = layers({...walk, repeat: 1}, cover)
+  for (const [time, distance] of [
+    [1600, 1.5],
+    [750, 1.375],
+    [500, 1],
+    [1250, 1.5],
+  ] as const) {
+    const assets = new Set(
+      exportStrips({kind: 'tracks', document}, time, time).map(
+        (s) => s.assetId,
+      ),
+    )
+    const result = evaluateRootMotion(
+      model,
+      document,
+      (id) => (assets.has(id) ? clipFor(id) : undefined),
+      time,
+      undefined,
+      1,
+    )
+    expect(frame(document, time)?.displacement.z).toBeCloseTo(distance)
+    expect(result?.displacement.z).toBeCloseTo(distance)
+  }
+})

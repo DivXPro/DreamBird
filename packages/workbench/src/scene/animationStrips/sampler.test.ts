@@ -385,3 +385,99 @@ test.each(['replace', 'additive'] as const)(
     }
   },
 )
+
+test.each(['replace', 'additive'] as const)(
+  'a %s strip combines the automatic fade with custom weights on edited and source bones',
+  (blend) => {
+    const model = new Group()
+    const hip = Object.assign(new Bone(), {name: 'Hips'})
+    const hand = Object.assign(new Bone(), {name: 'RightHand'})
+    const head = Object.assign(new Bone(), {name: 'Head'})
+    model.add(hip, hand, head)
+    const clip = (id: string, start: number, end: number) =>
+      new AnimationClip(
+        id,
+        1,
+        [hip, hand, head].map(
+          (b) =>
+            new VectorKeyframeTrack(
+              b.name + '.position',
+              [0, 1],
+              [start, 0, 0, end, 0, 0],
+            ),
+        ),
+      )
+    const base = clip('walk', 10, 10)
+    const overlay = clip('wave', 2, 18)
+    const strip = {
+      id: 'walk',
+      assetId: 'walk',
+      startMs: 0,
+      sourceInMs: 0,
+      sourceOutMs: 1000,
+    }
+    const state = parseAnimationTracks(
+      JSON.stringify({
+        version: 2,
+        tracks: [
+          {id: 'base', strips: [strip]},
+          {
+            id: 'overlay',
+            blend,
+            strips: [
+              {
+                ...strip,
+                id: 'wave',
+                assetId: 'wave',
+                actionId: 'edit',
+                startMs: 500,
+                autoCrossfade: true,
+                mask: {weights: {RightHand: 0.5, Head: 1}},
+              },
+            ],
+          },
+        ],
+        actions: [
+          {
+            id: 'edit',
+            channels: [
+              {
+                kind: 'bone',
+                boneName: 'RightHand',
+                keys: [0, 1000].map((timeMs) => ({
+                  id: String(timeMs),
+                  timeMs,
+                  value: {
+                    position: {x: 4 + timeMs * 0.032, y: 0, z: 0},
+                    quaternion: {x: 0, y: 0, z: 0, w: 1},
+                    scale: {x: 1, y: 1, z: 1},
+                  },
+                })),
+              },
+            ],
+          },
+        ],
+      }),
+    )
+    expect(state.kind).toBe('tracks')
+    const sampler = createStripSampler(model)
+    try {
+      for (const time of [750, 1100, 500, 750]) {
+        applyAnimationStripFrame(
+          sampler,
+          state,
+          (id) => (id === 'walk' ? base : overlay),
+          time,
+          () => {},
+        )
+        if (time === 1100) expect(hip.position.x).toBe(0)
+        if (time !== 750) continue
+        expect(hip.position.x).toBe(10)
+        expect(head.position.x).toBeCloseTo(blend === 'replace' ? 8 : 12)
+        expect(hand.position.x).toBeCloseTo(blend === 'replace' ? 10.5 : 12)
+      }
+    } finally {
+      sampler.dispose()
+    }
+  },
+)

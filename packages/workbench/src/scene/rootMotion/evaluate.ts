@@ -1,4 +1,5 @@
 import type {AnimationClip, Object3D} from 'three'
+import {boneMaskWeight} from '../animationStrips/boneMask'
 import {
   sampleActionEditorChannels,
   type ActionEditorObjectValues,
@@ -6,6 +7,7 @@ import {
 import {
   editableActionFor,
   playableTracks,
+  stripFades,
   stripWeight,
   type AnimationTrack,
   sourceTimeAt,
@@ -91,11 +93,16 @@ export function motionAt(
   return remainder > 1e-6 ? compose(result, at(sourceMs)) : result
 }
 
-type Layer = {track: AnimationTrack; strip: AnimationStrip}
+type Layer = {
+  track: AnimationTrack
+  strip: AnimationStrip
+  fades: ReturnType<typeof stripFades>
+}
 type Interval = {start: number; end: number; layers: Layer[]}
 
-function boundariesFor({strip}: Layer) {
-  const {startMs, blendInMs = 0, blendOutMs = 0} = strip
+function boundariesFor({strip, fades}: Layer) {
+  const {startMs} = strip
+  const {blendInMs = 0, blendOutMs = 0} = fades
   const endMs = stripEndMs(strip)
   const duration = endMs - startMs
   // Keep envelopes linear within each interval, including overlapping ramps.
@@ -116,7 +123,8 @@ function planFor(document: AnimationTracks) {
   for (const track of playableTracks(document)) {
     for (const strip of track.strips) {
       if (track.kind === 'object') objects.push(strip)
-      else if (strip.influence !== 0) bones.push({strip, track})
+      else if (strip.influence !== 0)
+        bones.push({strip, track, fades: stripFades(document, track, strip)})
     }
   }
   const intervals: Interval[] = []
@@ -184,13 +192,17 @@ export function evaluateRootMotion(
     const step = identity()
     let position: AnimationStrip | undefined
     let rotation: AnimationStrip | undefined
-    for (const {track, strip} of layers) {
+    for (const {track, strip, fades} of layers) {
       const clip = clipFor(strip.assetId)
       if (!clip) continue
       const analysis = analyzeRootMotion(model, clip, strip)
       if (!analysis) continue
+      const mask = boneMaskWeight(model, strip.mask, analysis.boneName)
+      if (mask === 0) continue
       const mode = strip.rootMotion?.mode
-      const weight = timeMs < end ? stripWeight(track, strip, timeMs) : 0
+      const weightAt = (ms: number) =>
+        mask * stripWeight(track, strip, ms, fades)
+      const weight = timeMs < end ? weightAt(timeMs) : 0
       if (weight > 0) {
         if (analysis.hasPosition) position = strip
         if (analysis.hasRotation) rotation = strip
@@ -219,7 +231,7 @@ export function evaluateRootMotion(
       let move: Displacement | undefined
       if (analysis.hasPosition && until > fromPosition) {
         move = delta(fromPosition)
-        const weight = stripWeight(track, strip, (fromPosition + until) / 2)
+        const weight = weightAt((fromPosition + until) / 2)
         const keep = additive ? 1 : 1 - weight
         step.x = step.x * keep + move.x * weight
         step.y = step.y * keep + move.y * weight
@@ -228,7 +240,7 @@ export function evaluateRootMotion(
       if (analysis.hasRotation && until > fromRotation) {
         const turn =
           move && fromPosition === fromRotation ? move : delta(fromRotation)
-        const weight = stripWeight(track, strip, (fromRotation + until) / 2)
+        const weight = weightAt((fromRotation + until) / 2)
         step.yaw = step.yaw * (additive ? 1 : 1 - weight) + turn.yaw * weight
       }
     }

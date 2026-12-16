@@ -488,51 +488,58 @@ test('warns once for an unresolved root and preserves the preview fallback and s
   }
 })
 
-test('layer transitions match reverse preview seeks in still and video exports despite an unavailable muted clip', async () => {
-  const {args, object, advance, read, dispose} = await setup(
-    [{...first, repeat: 3}],
-    [
-      {
-        id: 'overlay',
-        kind: 'bone',
-        influence: 0.5,
-        strips: [
-          {
-            ...step,
-            blendInMs: 500,
-            blendOutMs: 500,
-            rootMotion: {mode: 'inPlace'},
-          },
-        ],
-      },
-      {
-        id: 'muted',
-        kind: 'bone',
-        mute: true,
-        strips: [{...step, id: 'unavailable', assetId: 'Removed'}],
-      },
-    ],
-  )
-  try {
-    const preview = new Map<number, ReturnType<typeof read>>()
-    const times = [1250, 1500, 1750, 2000, 2250, 2500]
-    for (const ms of [...times].reverse()) {
-      args.sequence.position = ms / 1000
-      advance()
-      args.context.scene.updateMatrixWorld(true)
-      preview.set(ms, read())
+test.each([
+  {mask: undefined, expectedTravel: 0.275},
+  {mask: 'right_arm' as const, expectedTravel: 0.3},
+])(
+  'layer transitions ($mask) match reverse preview seeks in still and video exports despite an unavailable muted clip',
+  async ({mask, expectedTravel}) => {
+    const {args, object, advance, read, dispose} = await setup(
+      [{...first, repeat: 3}],
+      [
+        {
+          id: 'overlay',
+          kind: 'bone',
+          influence: 0.5,
+          strips: [
+            {
+              ...step,
+              mask,
+              blendInMs: 500,
+              blendOutMs: 500,
+              rootMotion: {mode: 'inPlace'},
+            },
+          ],
+        },
+        {
+          id: 'muted',
+          kind: 'bone',
+          mute: true,
+          strips: [{...step, id: 'unavailable', assetId: 'Removed'}],
+        },
+      ],
+    )
+    try {
+      const preview = new Map<number, ReturnType<typeof read>>()
+      const times = [1250, 1500, 1750, 2000, 2250, 2500]
+      for (const ms of [...times].reverse()) {
+        args.sequence.position = ms / 1000
+        advance()
+        args.context.scene.updateMatrixWorld(true)
+        preview.set(ms, read())
+      }
+      expect(preview.get(1500)![0]!.position.z).toBeCloseTo(expectedTravel, 5)
+      draw.mockImplementation(() => {
+        expect(getAnimationStripSnapshot(object)?.clips.has('Removed')).toBe(
+          false,
+        )
+        expect(read()).toEqual(preview.get(args.sequence.position * 1000))
+      })
+      await startStillExport({...args, timeMs: 1500}).done
+      await startVideoExport(args).done
+      expect(draw).toHaveBeenCalledTimes(7)
+    } finally {
+      await dispose()
     }
-    expect(preview.get(1500)![0]!.position.z).toBeCloseTo(0.275, 5)
-    draw.mockImplementation(() => {
-      expect(getAnimationStripSnapshot(object)?.clips.has('Removed')).toBe(
-        false,
-      )
-      expect(read()).toEqual(preview.get(args.sequence.position * 1000))
-    })
-    await startStillExport({...args, timeMs: 1500}).done
-    await startVideoExport(args).done
-    expect(draw).toHaveBeenCalledTimes(7)
-  } finally {
-    await dispose()
-  }
-})
+  },
+)

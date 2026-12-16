@@ -1,3 +1,4 @@
+import {boneMaskWeight} from '../animationStrips/boneMask'
 import {PropertyBinding} from 'three'
 import type {AnimationClip, Bone, Object3D} from 'three'
 import type {ISheetObject} from '@dreamerbird/core'
@@ -98,7 +99,11 @@ export function hasStripTravel(
   strip: AnimationStrip,
   analysis: RootAnalysis | undefined,
 ) {
-  if (analysis) return analysis.features.horizontal
+  if (analysis)
+    return (
+      analysis.features.horizontal &&
+      boneMaskWeight(model, strip.mask, analysis.boneName) > 0
+    )
   return hasRootTravel(
     model,
     clip,

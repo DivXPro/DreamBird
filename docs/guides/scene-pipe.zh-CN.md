@@ -93,6 +93,14 @@ pause()
 
 动作操作默认使用该变量最近插入的片段，也可传 `strip="id"` 指定片段。例如 `action_key("bone:Hips", 0.3, [0,0,0], [0,0,0,1], [1,1,1])`、`action_duplicate("bone:Hips", 0.3, 0.4)`、`action_move("bone:Hips", 0.3, 0.4)`、`action_delete("bone:Hips", 0.3)` 和 `action_curve("bone:Hips", 0.3, "bezier", handles=[0.25,0.1,0.25,1])`。位置、缩放和四元数通道使用单个向量。传 `scope="all"` 可编辑共享引用。
 
+[行走中挥手](../../examples/pipe/masked-motion.pipe)使用右臂遮罩，保留下层行走的腿部动作和根运动。
+
+`animate` 和 `blend_strip` 还支持 `mask="right_arm"`，或自定义遮罩 `mask=[["boneName",0.7],["other",1]]`，以及 `auto_crossfade=true`。自定义遮罩使用精确骨骼名称；未指定的骨骼权重为零。
+
+批量编辑支持 `action_move_keys([["position",.05],["bone:Hips",.2]],.3)`、`action_duplicate_keys(keys,delta)`、`action_scale_keys(keys,factor,pivot)`、`action_copy_keys(keys,toTime)` 和 `action_delete_keys(keys)`，并接受 `strip`、`scope`、`snap` 选项。时间单位为秒。分量编辑使用 `action_component("position",.05,"position.x",1,to=.25)`，曲线使用 `action_component_curve("bone:Hips",.2,"quaternion.w","bezier",handles=[.25,1,.75,-1])`；模式为 `linear`、`hold`、`bezier` 或 `reset`。
+
+`move_strip("stripId", "targetTrackId", start=1.2)` 在同一事务中移动片段，并可选设置开始时间（秒）。
+
 姿势操作 `mirror_pose("swap")`、`fk("jointId", [0,0,0,1], limits=true)` 和 `ik("pointId", [0,0,0], mode="local", limits=true)` 各自打开并提交一个临时姿势会话。先通过姿势会话 API 查询关节和控制点 ID。Pipe 默认使用局部 IK，传 `mode="fullbody"` 可启用全身求解。为兼容已有调用，直接使用 `poses.session.setIkTarget` 时默认全身求解。
 
 全局命令 `length(3)` 设置序列时长，`seek(0)` 定位并暂停，`pause()` 暂停，`play()` 从当前播放头播放并等待结束或被暂停。导出指令必须放在最后。可以将人物示例末行替换为以下任意一行。

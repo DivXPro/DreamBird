@@ -345,3 +345,34 @@ button.cs-timeline-add.cs-timeline-add {
   color: var(--cs-theme-accent, #a8dcc8);
   background: var(--cs-theme-selected-bg, #415851);
 }
+
+.cs-strip-mask-weights {
+  display: grid;
+  gap: 4px;
+  padding: 4px 0;
+}
+.cs-strip-mask-weights > div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.cs-strip-mask-weights input {
+  min-width: 0;
+  flex: 1;
+}
+.cs-strip-mask-weights {
+  [data-mask-picker][aria-pressed='true'] {
+    color: var(--cs-theme-accent, #a8dcc8);
+    background: var(--cs-theme-selected-bg, #415851);
+  }
+  .cs-clip-number {
+    flex: 1;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr) minmax(60px, 28%);
+  }
+  .cs-clip-number > span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

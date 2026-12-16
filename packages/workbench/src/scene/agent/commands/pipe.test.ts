@@ -62,12 +62,20 @@ function setup() {
       runtime.revision++
       return {}
     },
+    'animationStrips.moveToTrack': () => ({revision: ++runtime.revision}),
     'animationStrips.setStripBlend': () => ({revision: ++runtime.revision}),
     'animationStrips.setTrackBlend': () => ({revision: ++runtime.revision}),
     'actions.setKeyframe': () => ({revision: ++runtime.revision}),
     'actions.duplicateKeyframe': () => ({revision: ++runtime.revision}),
     'actions.moveKeyframe': () => ({revision: ++runtime.revision}),
     'actions.deleteKeyframe': () => ({revision: ++runtime.revision}),
+    'actions.moveKeyframes': () => ({revision: ++runtime.revision}),
+    'actions.duplicateKeyframes': () => ({revision: ++runtime.revision}),
+    'actions.scaleKeyframes': () => ({revision: ++runtime.revision}),
+    'actions.copyKeyframes': () => ({revision: ++runtime.revision}),
+    'actions.deleteKeyframes': () => ({revision: ++runtime.revision}),
+    'actions.setKeyComponent': () => ({revision: ++runtime.revision}),
+    'actions.setComponentCurve': () => ({revision: ++runtime.revision}),
     'actions.setInterpolation': () => ({revision: ++runtime.revision}),
     'poses.apply': () => ({revision: ++runtime.revision}),
     'exports.startVideo': () => ({jobId: 'video1'}),
@@ -414,6 +422,13 @@ test.each([
   'action_key("quaternion",0,[0,0,0,0],strip="s")',
   'action_curve("position",0,"linear",strip="s",handles=[0,0,1,1])',
   'action_move("position",0,1)',
+  'action_component("position",0,"scale.x",1,strip="s")',
+  'action_component_curve("scale",0,"scale.y","bezier",strip="s")',
+  'action_component_curve("scale",0,"scale.y","reset",handles=[0,1,1,0],strip="s")',
+  'action_scale_keys([["scale",0]],0,0,strip="s")',
+  'action_move_keys([["scale",0],["scale",0]],1,strip="s")',
+  'action_delete_keys([],strip="s")',
+  'action_copy_keys([["scale",-1]],1,strip="s")',
   'fk("hand",[1,0,0])',
   'mirror_pose("invalid")',
   'ik("hand",[1,2,3],mode="fk")',
@@ -450,4 +465,108 @@ test('Pipe commits only its own pose session and cancels failed poses', async ()
   } finally {
     clearPoseSession()
   }
+})
+
+test('masked animation, weight corrections and a single cross-track move use the current revision', async () => {
+  const {run, calls} = setup()
+  const script = `actor=model("Male") | animate("Walk", layer="replace",mask="right_arm",auto_crossfade=true)
+ | blend_strip("walk1",mask=[["arm",0.6],["hand",1]],auto_crossfade=false)
+ | move_strip("walk1","layer2",start=.25)`
+  await run(script, true)
+  expect(calls.every(([k]) => k === 'assets.list')).toBe(true)
+  await expect(run(script)).resolves.toMatchObject({revision: 5})
+  const input = (name: string) =>
+    calls.find(([k]) => k === 'animationStrips.' + name)?.[1]
+  expect(input('insert')).toMatchObject({
+    stripBlend: {mask: 'right_arm', autoCrossfade: true},
+  })
+  expect(input('setStripBlend')).toMatchObject({
+    stripId: 'walk1',
+    mask: {weights: {arm: 0.6, hand: 1}},
+    autoCrossfade: false,
+    expectedRevision: 3,
+  })
+  expect(input('moveToTrack')).toMatchObject({
+    stripId: 'walk1',
+    trackId: 'layer2',
+    startMs: 250,
+    expectedRevision: 4,
+  })
+})
+
+test.each([
+  'mask="bogus"',
+  'mask=[]',
+  'mask=[["arm",0],["arm",1]]',
+  'mask=[["arm",2]]',
+  'mask=[["__proto__",0.1]]',
+  'mask=["arm"]',
+  'auto_crossfade=1',
+])('rejects %s before writes', async (option) => {
+  const {run, calls} = setup()
+  await expect(
+    run('actor=model("Male") | animate("Walk",' + option + ')'),
+  ).rejects.toMatchObject({code: 'INVALID_ARGUMENT', details: {completed: 0}})
+  expect(calls.every(([k]) => k === 'assets.list')).toBe(true)
+})
+
+test('action selections and F-curves compile without writes and forward revisions', async () => {
+  const {run, calls} = setup()
+  const script = `actor=model("Male") | animate("Walk")
+ | action_component("bone:Hips",.2,"position.y",3,to=.35)
+ | action_component_curve("bone:Hips",.35,"position.y","bezier",handles=[.1,1,.75,-1])
+ | action_move_keys([["bone:Hips",.35],["bone:Hand",.2]],-.1,scope="all",snap=true)
+ | action_scale_keys([["bone:Hips",.25]],1.5,.1)
+ | action_duplicate_keys([["bone:Hand",.1]],.2)
+ | action_copy_keys([["bone:Hand",.3]],.8)
+ | action_delete_keys([["bone:Hand",.3]])
+ | action_component_curve("position",.2,"position.x","reset",strip="other")`
+  await run(script, true)
+  expect(calls.every(([k]) => k === 'assets.list')).toBe(true)
+  await expect(run(script)).resolves.toMatchObject({revision: 11})
+  expect(calls.filter(([name]) => name.startsWith('actions.'))).toMatchObject([
+    [
+      'actions.setKeyComponent',
+      {
+        component: 'position.y',
+        value: 3,
+        timeMs: 200,
+        toTimeMs: 350,
+        stripId: 'walk1',
+        expectedRevision: 3,
+      },
+    ],
+    [
+      'actions.setComponentCurve',
+      {
+        component: 'position.y',
+        curve: {interpolation: 'bezier', handles: [0.1, 1, 0.75, -1]},
+      },
+    ],
+    [
+      'actions.moveKeyframes',
+      {
+        keys: [
+          {channel: {kind: 'bone', boneName: 'Hips'}, timeMs: 350},
+          {channel: {kind: 'bone', boneName: 'Hand'}, timeMs: 200},
+        ],
+        scope: 'all',
+        snapToFrame: true,
+        deltaMs: -100,
+      },
+    ],
+    ['actions.scaleKeyframes', {factor: 1.5, pivotMs: 100}],
+    ['actions.duplicateKeyframes', {deltaMs: 200}],
+    ['actions.copyKeyframes', {toTimeMs: 800}],
+    ['actions.deleteKeyframes', {keys: [{timeMs: 300}]}],
+    [
+      'actions.setComponentCurve',
+      {
+        component: 'position.x',
+        curve: null,
+        stripId: 'other',
+        expectedRevision: 10,
+      },
+    ],
+  ])
 })

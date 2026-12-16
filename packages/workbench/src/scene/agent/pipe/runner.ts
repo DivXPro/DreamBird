@@ -552,6 +552,23 @@ export async function runScenePipe<E extends boolean>(
             expectedRevision: result.revision,
           })
       }
+      case 'move_strip': {
+        only('model')
+        check(2, ['start'])
+        const stripId = string(args[0])
+        const trackId = string(args[1])
+        const startMs = options.has('start')
+          ? seconds(options.get('start')) * 1000
+          : undefined
+        return () =>
+          call('animationStrips', 'moveToTrack', {
+            objectId: object(),
+            stripId,
+            trackId,
+            ...(startMs !== undefined ? {startMs} : {}),
+            expectedRevision: result.revision,
+          })
+      }
       case 'blend_strip': {
         only('model')
         check(1, stripFields)
@@ -566,6 +583,13 @@ export async function runScenePipe<E extends boolean>(
             expectedRevision: result.revision,
           })
       }
+      case 'action_move_keys':
+      case 'action_duplicate_keys':
+      case 'action_scale_keys':
+      case 'action_copy_keys':
+      case 'action_delete_keys':
+      case 'action_component':
+      case 'action_component_curve':
       case 'action_key':
       case 'action_move':
       case 'action_duplicate':

@@ -15,6 +15,7 @@ import {
   commitAnimationStripBlend,
   insertAnimationStrip,
   insertObjectAnimationStrip,
+  moveAnimationStripToTrack,
   removeAnimationTrack,
 } from './storage'
 import {parseAnimationTracks} from './model'
@@ -330,6 +331,71 @@ test('a new overlay and its fades save in one transaction and blend edits undo i
     getWorkbench().redo()
     getCoreTicker().tick()
     expect(read()).toEqual(inserted)
+  } finally {
+    stop()
+  }
+})
+
+test('moves a masked strip in time and across tracks as one validated undo', async () => {
+  const project = getProject('move-masked-strip')
+  await project.ready
+  const actor = project
+    .sheet('Scene')
+    .object('Actor', {animationTracks: animationTracksProp})
+  const read = () => val(actor.props.animationTracks)
+  const stop = onChange(actor.props.animationTracks, () => {})
+  try {
+    appendAnimationStrip(actor, 'walk', 1000, 0)
+    const stripId = insertAnimationStrip(actor, undefined, 'wave', 1000, {
+      startMs: 500,
+      sourceInMs: 0,
+      sourceOutMs: 1000,
+      mask: 'upper_body',
+      autoCrossfade: true,
+    })
+    const saved = read()
+    const state = parseAnimationTracks(saved)
+    if (state.kind !== 'tracks') throw new Error('Missing layers')
+    const [lower, upper] = state.document.tracks
+    const strip = upper!.strips[0]!
+    expect(() =>
+      moveAnimationStripToTrack(actor, strip, lower!.id, 1000, 900),
+    ).toThrow('overlap')
+    expect(() =>
+      moveAnimationStripToTrack(actor, strip, lower!.id, 1000, -5),
+    ).toThrow('range')
+    expect(read()).toBe(saved)
+    moveAnimationStripToTrack(actor, strip, lower!.id, 1000, 1000)
+    const moved = read()
+    expect(parseAnimationTracks(moved)).toMatchObject({
+      document: {
+        tracks: [
+          {strips: [{assetId: 'walk'}, {...strip, id: stripId, startMs: 1000}]},
+          {strips: []},
+        ],
+      },
+    })
+    expect(() =>
+      moveAnimationStripToTrack(actor, strip, upper!.id, 1000),
+    ).toThrow('changed')
+    getWorkbench().undo()
+    getCoreTicker().tick()
+    expect(read()).toBe(saved)
+    getWorkbench().redo()
+    getCoreTicker().tick()
+    expect(read()).toBe(moved)
+    const relocated = {...strip, startMs: 1000}
+    moveAnimationStripToTrack(actor, relocated, lower!.id, 1000, 1500)
+    commitAnimationStripBlend(
+      actor,
+      {...strip, startMs: 1500},
+      {mask: {weights: {RightHand: 0.5}}, autoCrossfade: false},
+    )
+    expect(JSON.parse(read()).tracks[0].strips[1]).toMatchObject({
+      startMs: 1500,
+      mask: {weights: {RightHand: 0.5}},
+      autoCrossfade: false,
+    })
   } finally {
     stop()
   }

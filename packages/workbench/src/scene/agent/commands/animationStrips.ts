@@ -8,6 +8,7 @@ import {
   axes,
   type TransformProperty,
 } from '../../animationStrips/transformKeys'
+import {boneMaskPresets} from '../../animationStrips/boneMask'
 import {isPlaybackCurve} from '../../animationStrips/playbackCurve'
 import {val} from '@dreamerbird/core'
 import {
@@ -175,6 +176,7 @@ export type AnimationStripsApi = {
     objectId: string
     stripId: string
     trackId: string
+    startMs?: number
     expectedRevision?: number
   }): Promise<{revision: number}>
   remove(args: {
@@ -202,6 +204,34 @@ const trackBlendFields = {
   blend: {enum: ['replace', 'additive']},
 }
 const stripBlendFields = {
+  mask: {
+    description:
+      '骨骼区域或按模型骨骼名指定的权重，未指定的骨骼权重为 0。使用 full 清除遮罩。',
+    oneOf: [
+      {type: 'string', enum: boneMaskPresets},
+      {
+        type: 'object',
+        required: ['weights'],
+        additionalProperties: false,
+        properties: {
+          weights: {
+            type: 'object',
+            minProperties: 1,
+            maxProperties: 512,
+            propertyNames: {
+              pattern: '\\S',
+              not: {enum: ['__proto__', 'prototype', 'constructor']},
+            },
+            additionalProperties: influence,
+          },
+        },
+      },
+    ],
+  },
+  autoCrossfade: {
+    type: 'boolean',
+    description: '在上层片段与下层错开重叠时自动交叉淡化',
+  },
   influence,
   blendInMs: {type: 'number', minimum: 0},
   blendOutMs: {type: 'number', minimum: 0},
@@ -949,11 +979,17 @@ export function registerAnimationStripCommands(
 
   registerEdit(
     'moveToTrack',
-    {stripId: string, trackId: string},
+    {stripId: string, trackId: string, startMs: {type: 'number', minimum: 0}},
     ['stripId', 'trackId'],
     async (args, _objectId, object) => {
       const stripId = requireString(args, 'stripId')
       const trackId = requireString(args, 'trackId')
+      const startMs =
+        args.startMs === undefined
+          ? undefined
+          : requireFiniteNumber(args.startMs, 'startMs')
+      if (startMs !== undefined && startMs < 0)
+        throw new AgentApiError('INVALID_ARGUMENT', 'startMs 不得为负数')
       const {strip} = findStrip(object, stripId)
       const duration = await stripDuration(runtime, strip)
       return (object) => {
@@ -965,7 +1001,7 @@ export function registerAnimationStripCommands(
             '目标轨道必须与源轨道类型一致',
           )
         }
-        moveAnimationStripToTrack(object, strip, trackId, duration)
+        moveAnimationStripToTrack(object, strip, trackId, duration, startMs)
       }
     },
   )

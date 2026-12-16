@@ -368,10 +368,10 @@ Schema 子集,供客户端校验与工具发现。未激活时抛 `API_NOT_READY
 | `materials` | `list` / `update` | 查询和修改实例材质 |
 | `assets`      | `list` / `get` / `importModel` / `importModels` / `saveModel` / `rename` / `delete`                                           | 资产库管理;不可 undo(§7);导入和保存网格是任务(§8) |
 | `poses`       | `apply` / `applyCustom` / `clear` / `saveCurrent` / `setGesture`                               | 库姿势、自定义骨骼姿势、清除、保存、左右手势 |
-| `poses.session` | `start` / `listIkPoints` / `setIkTarget` / `commit` / `cancel`                                                                | 需要已挂载 Rig 的 IK 姿势会话 |
+| `poses.session` | `start` / `getSettings` / `setSettings` / `listIkPoints` / `setIkTarget` / `listFkJoints` / `setFkRotation` / `mirror` / `commit` / `cancel`                                                                | 需要已挂载 Rig 的 IK 姿势会话 |
 | `animations`  | `apply` / `clear` / `getStatus`                                                                | 旧场景的对象级动作及加载状态 |
-| `animationStrips` | `list` / `createTrack` / `removeTrack` / `insert` / `updateTiming` / `inspectRootMotion` / `setRootMotion` / `packTransform` / `unpackTransform` / `moveToTrack` / `remove` | 骨骼和对象动画轨道与片段 |
-| `actions` | `get` / `setKeyframe` / `moveKeyframe` / `deleteKeyframe` | 片段内的动作源关键帧 |
+| `animationStrips` | `list` / `createTrack` / `removeTrack` / `insert` / `updateTiming` / `setStripBlend` / `setTrackBlend` / `inspectRootMotion` / `setRootMotion` / `packTransform` / `unpackTransform` / `moveToTrack` / `remove` | 骨骼和对象动画轨道与片段 |
+| `actions` | `get` / `setKeyframe` / `moveKeyframe` / `duplicateKeyframe` / `deleteKeyframe` / `setInterpolation` / `moveKeyframes` / `scaleKeyframes` / `copyKeyframes` / `duplicateKeyframes` / `deleteKeyframes` / `setKeyComponent` / `setComponentCurve` | 片段内的动作源关键帧 |
 | `characterPathClips` | `list` / `insert` / `update` / `remove` | 路径动画块及进度曲线 |
 | `characterPaths` | `get` / `bind` / `unbind` | 角色路径绑定与当前进度 |
 | `cameras`     | `create` / `setActive` / `navigate` / `setAimTarget` / `getPath` / `bindPath` / `unbindPath`                            | 相机创建、活动镜头、锁定运镜、瞄准目标、路径绑定 |
@@ -527,6 +527,18 @@ console.log(strip?.rootMotion, strip?.rootMotionInfo)
 - 角色骨架未识别时，保留原始骨骼采样并在骨骼轨道名旁提示。可在片段属性的高级提取设置中指定根骨骼。对父骨骼也有动画的资产，应检查实际步幅。路径形状、跟随偏移、缩放或影响权重有动画时，历史路程按当前采样值估算。
 
 #骨骼轨道可跨轨重叠，后面的轨道叠在上方；同一轨道内的重叠会被拒绝。轨道支持 influence、mute、solo 和 replace/additive 混合，片段支持 influence、blendInMs 和 blendOutMs。influence 范围为 0–1；additive 相对于 sourceInMs。交叉淡化可将片段放到另一轨道并设置淡入。对象轨道不支持这些混合设置。
+
+### 动作分层与关键帧编辑
+
+骨骼混合使用 `animationStrips.setTrackBlend` 和 `animationStrips.setStripBlend` 提交部分字段，再用 `animationStrips.list` 核对。动作关键帧可用 `actions.duplicateKeyframe` 复制到未占用的时间，用 `actions.setInterpolation` 设置出段插值 `linear`、`hold` 或 `bezier`；贝塞尔 handles 为 `[x1,y1,x2,y2]`，x 使用归一化坐标。
+
+姿势会话使用 `poses.session.getSettings` / `setSettings` 查看或设置模式（`local`、`fullbody`、`fk`）和 `limits`。用 `listFkJoints` 查找关节，再通过 `setFkRotation` 提交局部绝对四元数；该操作会归一化旋转并切换到 FK，设置 IK 目标时默认使用 fullbody，也可指定 mode 为 local。`maxAngle` 是相对静止姿势的角度（度）。`poses.session.mirror` 的方向为 `swap`、`leftToRight` 或 `rightToLeft`。完成后提交或取消会话。
+
+骨骼片段的 `stripBlend`（插入时）和 `animationStrips.setStripBlend`（更新时）支持 `mask` 和 `autoCrossfade`。遮罩可使用 `full`、`upper_body`、`lower_body`、`head`、`left_arm`、`right_arm`、`arms`、`left_hand`、`right_hand`、`left_leg`、`right_leg`，或 `{weights: {boneName: 0.7}}`；自定义权重使用精确骨骼名，未指定的骨骼权重为零。设置 `autoCrossfade: true` 启用自动交叉淡化。
+
+批量关键帧操作使用 `actions.moveKeyframes`、`duplicateKeyframes`、`scaleKeyframes`、`copyKeyframes`、`deleteKeyframes`，以 `keys: [{channel: {kind: "position"}, timeMs: 50}]` 指定帧。移动和复制到新位置使用 `deltaMs`，缩放使用 `factor` 和 `pivotMs`，拷贝使用 `toTimeMs`（以最早选中帧为锚点）。`snapToFrame` 默认关闭。`actions.setKeyComponent` 修改分量值，`actions.setComponentCurve` 设置 `linear`、`hold`、`bezier` 或 `null` 重置。贝塞尔 handles 的 x 为归一化坐标，y 为相对端点值的偏移。`actions.get` 返回 `componentCurves`。
+
+`animationStrips.moveToTrack` 可传入 `startMs`，在一次事务内同时换轨并调整片段起始时间。
 
 ## 足部贴地与锁定
 
@@ -750,7 +762,3 @@ console.log((await inspect()).topology.diagnostics)
 | `separate` | 单独提交，先用 `api.selection.selectObject({objectId})` 单选该静态对象。传 `selection` 分离选区，或传 `mode: 'loose'` 按连通块拆分。读取 `created` 和 `remaps` 确认新对象和 ID 对应关系。 |
 
 `transform` 可选 `proportional: {radius, falloff, connected}`，半径范围 0.001–10000，`falloff` 为 `smooth`（默认）、`linear` 或 `constant`，`connected` 默认 `false`。连续点链可多次提交 `createVertex`，读取持久 ID 后用 `connect` 依次连接。
-
-骨骼混合使用 `animationStrips.setTrackBlend` 和 `animationStrips.setStripBlend` 提交部分字段，再用 `animationStrips.list` 核对。动作关键帧可用 `actions.duplicateKeyframe` 复制到未占用的时间，用 `actions.setInterpolation` 设置出段插值 `linear`、`hold` 或 `bezier`；贝塞尔 handles 为 `[x1,y1,x2,y2]`，x 使用归一化坐标。
-
-姿势会话使用 `poses.session.getSettings` / `setSettings` 查看或设置模式（`local`、`fullbody`、`fk`）和 `limits`。用 `listFkJoints` 查找关节，再通过 `setFkRotation` 提交局部绝对四元数；该操作会归一化旋转并切换到 FK，设置 IK 目标时默认使用 fullbody，也可指定 mode 为 local。`maxAngle` 是相对静止姿势的角度（度）。`poses.session.mirror` 的方向为 `swap`、`leftToRight` 或 `rightToLeft`。完成后提交或取消会话。

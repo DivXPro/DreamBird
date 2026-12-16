@@ -13,7 +13,7 @@ import {AgentCommandRegistry} from '../registry'
 import {createAgentRuntime} from '../runtime'
 import * as objectRuntime from '../runtime/objectRuntime'
 import type {CommandContext} from '../types'
-import {registerActionCommands} from './actions'
+import {registerActionCommands, type ActionDetails} from './actions'
 
 const studio = getWorkbench()!
 void theatre.init({workbench: true, usePersistentStorage: false})
@@ -23,8 +23,8 @@ const ctx = (): CommandContext => ({
   signal: new AbortController().signal,
 })
 
-test('共享动作默认分离，scope all 修改所有引用并可单步撤销', async () => {
-  const project = getProject('agent-actions-shared-real', {
+async function setup(name: string) {
+  const project = getProject(name, {
     state: {
       definitionVersion: globals.currentProjectStateDefinitionVersion,
       sheetsById: {
@@ -101,9 +101,24 @@ test('共享动作默认分离，scope all 修改所有引用并可单步撤销'
       onChange(privateAPI(project).pointers.historic, () => listener()),
   })
   runtime.markReady()
+  const registry = new AgentCommandRegistry()
+  registerActionCommands(registry, runtime)
+  return {
+    registry,
+    initialValue,
+    runtime,
+    dispose() {
+      runtime.dispose()
+      objectRuntime.unregisterSceneSheetObject('model:Actor', actor as never)
+    },
+  }
+}
+
+test('共享动作默认分离，scope all 修改所有引用并可单步撤销', async () => {
+  const {registry, initialValue, dispose} = await setup(
+    'agent-actions-shared-real',
+  )
   try {
-    const registry = new AgentCommandRegistry()
-    registerActionCommands(registry, runtime)
     const channel = {kind: 'scale'}
     const base = {objectId: 'model:Actor', channel}
     const read = async (stripId: string) =>
@@ -250,7 +265,116 @@ test('共享动作默认分离，scope all 修改所有引用并可单步撤销'
     ])
     expect((await read('strip-1')).channels).toEqual(original.channels)
   } finally {
-    runtime.dispose()
-    objectRuntime.unregisterSceneSheetObject('model:Actor', actor as never)
+    dispose()
+  }
+}, 20000)
+
+test('批量写入保留分量曲线，冲突不部分提交，撤销只需一步', async () => {
+  const {registry, runtime, dispose} = await setup('agent-actions-keys-real')
+  const channel = {kind: 'scale'}
+  const target = {objectId: 'model:Actor', stripId: 'strip-0'}
+  const run = (command: string, args: object) =>
+    registry.execute('actions.' + command, {...target, ...args}, ctx())
+  const read = async () =>
+    ((await run('get', {channel})) as ActionDetails).channels[0]!.keys
+  const keys = (...times: number[]) =>
+    times.map((timeMs) => ({channel, timeMs}))
+  const times = async () => (await read()).map((k) => k.timeMs)
+  const origin = {channel, timeMs: 0, component: 'scale.x'}
+  const curve = {interpolation: 'bezier', handles: [0.25, 2, 0.75, 2]}
+  try {
+    await run('setKeyframe', {channel, timeMs: 200, value: {x: 1, y: 3, z: 5}})
+    await run('setComponentCurve', {...origin, curve})
+    await expect(run('get', {channel, timeMs: 100})).resolves.toMatchObject({
+      sample: {x: 2.5, y: 2, z: 3},
+    })
+    await run('setKeyComponent', {
+      ...origin,
+      timeMs: 200,
+      value: 2,
+      toTimeMs: 250,
+    })
+    const before = await read()
+    expect(before).toEqual([
+      {
+        timeMs: 0,
+        value: {x: 1, y: 1, z: 1},
+        componentCurves: {'scale.x': curve},
+      },
+      {timeMs: 250, value: {x: 2, y: 3, z: 5}},
+    ])
+    const revision = runtime.revision
+    await run('copyKeyframes', {
+      keys: keys(250, 0),
+      toTimeMs: 500,
+      expectedRevision: revision,
+    })
+    expect(await read()).toEqual([
+      ...before,
+      {...before[0], timeMs: 500},
+      {...before[1], timeMs: 750},
+    ])
+    await expect(
+      run('deleteKeyframes', {
+        keys: keys(500, 750),
+        expectedRevision: revision,
+      }),
+    ).rejects.toMatchObject({code: 'REVISION_CONFLICT'})
+    await expect(
+      run('moveKeyframes', {keys: keys(0, 500), deltaMs: 250}),
+    ).rejects.toMatchObject({code: 'INVALID_STATE'})
+    await expect(
+      run('deleteKeyframes', {keys: keys(0, 999)}),
+    ).rejects.toMatchObject({code: 'KEYFRAME_NOT_FOUND'})
+    expect(await times()).toEqual([0, 250, 500, 750])
+    studio.undo()
+    getCoreTicker().tick()
+    expect(await read()).toEqual(before)
+    await run('moveKeyframes', {keys: keys(0, 250), deltaMs: 250})
+    expect(await times()).toEqual([250, 500])
+    await run('scaleKeyframes', {keys: keys(250, 500), factor: 2, pivotMs: 250})
+    expect(await times()).toEqual([250, 750])
+    await run('duplicateKeyframes', {
+      keys: keys(250, 750),
+      deltaMs: 57,
+      snapToFrame: true,
+    })
+    expect(await times()).toEqual([250, 300, 750, 800])
+    await run('deleteKeyframes', {keys: keys(250, 750)})
+    expect(await read()).toEqual([
+      {...before[0], timeMs: 300},
+      {...before[1], timeMs: 800},
+    ])
+    await run('setComponentCurve', {...origin, timeMs: 300, curve: null})
+    expect((await read())[0]).not.toHaveProperty('componentCurves')
+    const after = await read()
+    for (const args of [
+      {keys: []},
+      {keys: keys(300, 300)},
+      {keys: [{channel, timeMs: 300, bogus: true}]},
+      {keys: keys(300), snapToFrame: 'no'},
+    ])
+      await expect(run('deleteKeyframes', args)).rejects.toMatchObject({
+        code: 'INVALID_ARGUMENT',
+      })
+    await expect(
+      run('deleteKeyframes', {keys: keys(300, 800)}),
+    ).rejects.toMatchObject({code: 'INVALID_STATE'})
+    await expect(
+      run('scaleKeyframes', {keys: keys(300), pivotMs: 0, factor: 0}),
+    ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+    for (const bad of [
+      {curve: {interpolation: 'bezier'}},
+      {curve: {interpolation: 'bezier', handles: [1, 0, -1, 1]}},
+      {curve: {interpolation: 'hold', unknown: true}},
+      {curve, component: 'position.x'},
+      {curve, component: 'scale.w'},
+    ])
+      await expect(
+        run('setComponentCurve', {...origin, timeMs: 300, ...bad}),
+      ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+    expect(await read()).toEqual(after)
+  } finally {
+    dispose()
   }
 }, 20000)

@@ -567,13 +567,17 @@ test('skeletal blend edits validate partial patches, preserve existing fields an
     assetId: 'anim-1',
     startMs: 500,
     trackBlend: {blend: 'additive'},
-    stripBlend: {blendInMs: 250},
+    stripBlend: {blendInMs: 250, mask: 'upper_body', autoCrossfade: true},
   }
   for (const [method, args] of [
     ['setTrackBlend', {trackId: 'a'}],
     ['setTrackBlend', {trackId: 'a', influence: 1.01}],
     ['setTrackBlend', {trackId: 'a', mute: 1}],
     ['setTrackBlend', {trackId: 'b', solo: true}],
+    ['setStripBlend', {stripId: 'walk', mask: 'unknown'}],
+    ['setStripBlend', {stripId: 'walk', mask: {weights: {hips: -1}}}],
+    ['setStripBlend', {stripId: 'walk', autoCrossfade: 1}],
+    ['moveToTrack', {stripId: 'walk', trackId: 'a', startMs: -1}],
     ['setStripBlend', {stripId: 'walk', blendInMs: -1}],
     ['setStripBlend', {stripId: 'walk', blendOutMs: Infinity}],
     ['insert', {...insert, trackId: 'a'}],
@@ -601,9 +605,11 @@ test('skeletal blend edits validate partial patches, preserve existing fields an
     solo: true,
     blend: 'additive',
   })
-  await run('setStripBlend', {stripId: 'walk', blendOutMs: 100})
+  const mask = {weights: {hips: 0.3, spine: 1}}
+  await run('setStripBlend', {stripId: 'walk', blendOutMs: 100, mask})
   expect(JSON.parse(calls[1]!.value as string).tracks[0].strips[0]).toEqual({
     ...strip,
+    mask,
     blendOutMs: 100,
   })
   fakeStudio.transaction.mockImplementationOnce((fn) =>
@@ -624,7 +630,14 @@ test('skeletal blend edits validate partial patches, preserve existing fields an
       {
         id: result.trackId,
         blend: 'additive',
-        strips: [{id: result.stripId, blendInMs: 250}],
+        strips: [
+          {
+            id: result.stripId,
+            blendInMs: 250,
+            mask: 'upper_body',
+            autoCrossfade: true,
+          },
+        ],
       },
     ],
   })
