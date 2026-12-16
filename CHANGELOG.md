@@ -1,5 +1,11 @@
 # DreamBird changelog
 
+## 2.3.1
+
+- Keep transform and snapping tools in the top toolbar across camera views. Toggle snapping separately from its options.
+- Shift-click objects in the viewport or Ctrl-click nonadjacent entries in the scene tree to adjust a selection.
+- Improve the docked action editor with integer frame ticks, compact navigation, grouped pose controls and persistent save actions.
+
 ## 2.3.0
 
 - Draw a mesh directly in the viewport with Free Modeling. Close the outline to create a face or press Enter to keep an open chain.
