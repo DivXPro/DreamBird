@@ -190,12 +190,19 @@ it('opens viewport posing before selecting a bone and keeps bone details collaps
     request,
   )
   try {
-    expect(view.element.querySelector('select')).toBeNull()
+    expect(view.element.querySelector('[data-slot=select-trigger]')).toBeNull()
+    expect(
+      view.element.querySelector(
+        '.cs-action-panel.cs-action-inspector .ae-pose-tools',
+      ),
+    ).not.toBeNull()
     expect(view.button('Pose keyframe at 0.25 s')).toBeDefined()
     act(() => view.button('Edit in viewport').click())
     expect(request).toHaveBeenCalledWith()
     act(() => view.button('Bone details').click())
-    expect(view.element.querySelector('select')).not.toBeNull()
+    expect(
+      view.element.querySelector('[data-slot=select-trigger]'),
+    ).not.toBeNull()
     act(() => view.session.selectBone('Hand'))
     const preview = {...value, position: {...value.position, x: 2}}
     act(() => view.session.setBonePreview('Hand', preview))

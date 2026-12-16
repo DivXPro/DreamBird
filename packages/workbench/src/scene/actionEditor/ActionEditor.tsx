@@ -1,3 +1,13 @@
+import {Button, Input} from '../ui/controls'
+import {Select, SelectItem} from '../ui/select'
+import {
+  CaretLeft,
+  CaretRight,
+  PersonSimple,
+  TreeStructure,
+  FilmStrip,
+  Check,
+} from '@phosphor-icons/react'
 import {useT} from '@dreamerbird/workbench/i18n'
 import React, {useEffect, useState, useSyncExternalStore} from 'react'
 import {Euler, Quaternion} from 'three'
@@ -75,6 +85,15 @@ export function ActionEditorTimeline({
   )
   const current = timeValue(localTimeMs, fps)
   const end = timeValue(durationMs, fps)
+  const interval = fps ? Math.max(1, Math.round(end / 4)) : end / 4
+  // Keep the exact clip endpoint, leaving enough room for its label.
+  const ticks = [
+    0,
+    ...[1, 2, 3]
+      .map((i) => i * interval)
+      .filter((tick) => tick < end - interval / 2),
+    end,
+  ]
   const seekFrame = (frame: number) =>
     session.seek(timeInMilliseconds(Math.min(end, Math.max(0, frame)), session))
   const step = (direction: number) =>
@@ -103,58 +122,58 @@ export function ActionEditorTimeline({
   }
   return (
     <section
-      className={['cs-action-panel', className].filter(Boolean).join(' ')}
+      className={['cs-action-panel cs-action-timeline', className]
+        .filter(Boolean)
+        .join(' ')}
       aria-label={t('pg.actionEditor.timeline')}
     >
       <header>
-        <h2>
-          {t('pg.actionEditor.title')}
-          {session.name && ` · ${session.name}`}
+        <h2 title={session.name}>
+          <FilmStrip size={16} aria-hidden />
+          <span>{t('pg.actionEditor.title')}</span>
+          {session.name && <strong>{session.name}</strong>}
         </h2>
         <div className="ae-controls">
           {fps && (
-            <button
+            <Button
               type="button"
               aria-label={t('pg.actionEditor.previousFrame')}
               disabled={locked || current <= 0}
               onClick={() => step(-1)}
             >
-              ‹
-            </button>
+              <CaretLeft size={14} aria-hidden />
+            </Button>
           )}
-          <label>
-            {localTimeLabel}
-            <NumberField
-              label={localTimeLabel}
-              value={current}
-              min={0}
-              max={end}
-              disabled={locked}
-              onChange={seekFrame}
-            />
-          </label>
+          <NumberField
+            label={localTimeLabel}
+            value={current}
+            min={0}
+            max={end}
+            disabled={locked}
+            onChange={seekFrame}
+          />
           {fps && (
-            <button
+            <Button
               type="button"
               aria-label={t('pg.actionEditor.nextFrame')}
               disabled={locked || current >= end}
               onClick={() => step(1)}
             >
-              ›
-            </button>
+              <CaretRight size={14} aria-hidden />
+            </Button>
           )}
         </div>
       </header>
       <div className="ae-track">
         <span>{localTimeLabel}</span>
         <div className="ae-lane ae-ruler">
-          {[0, 0.25, 0.5, 0.75, 1].map((fraction) => (
+          {ticks.map((tick) => (
             <span
               className="ae-tick"
-              key={fraction}
-              style={position(durationMs * fraction, durationMs)}
+              key={tick}
+              style={position(tick, end || 1)}
             >
-              {Number((end * fraction).toFixed(fps ? 1 : 2))}
+              {Number(tick.toFixed(2))}
             </span>
           ))}
           {playhead}
@@ -299,7 +318,7 @@ function NumberField({
 }: NumberFieldProps) {
   const [text, setText] = useState<string | null>(null)
   return (
-    <input
+    <Input
       type="number"
       aria-label={label}
       step="any"
@@ -415,15 +434,15 @@ function KeyControls({
           required
         />
       </label>
-      <button type="submit">{t('pg.actionEditor.moveKey')}</button>
-      <button
+      <Button type="submit">{t('pg.actionEditor.moveKey')}</Button>
+      <Button
         type="button"
         disabled={!canDelete}
         title={canDelete ? undefined : t('pg.actionEditor.keepKey')}
         onClick={() => session.deleteKey(selected)}
       >
         {t('pg.actionEditor.deleteKey')}
-      </button>
+      </Button>
       {error && <p role="alert">{t('pg.actionEditor.moveError')}</p>}
     </form>
   )
@@ -483,7 +502,7 @@ export function ActionEditorInspector({
       },
     )
     return (
-      <button
+      <Button
         type="button"
         aria-label={label}
         title={label}
@@ -491,14 +510,16 @@ export function ActionEditorInspector({
         onClick={() => session.recordKey(target)}
       >
         {atKey ? '◆' : '◇'}
-      </button>
+      </Button>
     )
   }
 
   if (viewportControls) {
     return (
       <section
-        className={className}
+        className={['cs-action-panel cs-action-inspector', className]
+          .filter(Boolean)
+          .join(' ')}
         aria-label={t('pg.actionEditor.title')}
         onKeyDown={(event) => {
           if (event.key !== 'Escape') return
@@ -509,16 +530,16 @@ export function ActionEditorInspector({
         <h2>{t('pg.actionEditor.editInViewport')}</h2>
         <p role="status">{t('pg.actionEditor.viewportPending')}</p>
         <footer>
-          <button type="button" onClick={viewportControls.cancel}>
+          <Button type="button" onClick={viewportControls.cancel}>
             {t('pg.actionEditor.discardPreview')}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             className="ae-apply"
             onClick={viewportControls.record}
           >
             {t('pg.actionEditor.recordCurrentPose')}
-          </button>
+          </Button>
         </footer>
       </section>
     )
@@ -526,7 +547,9 @@ export function ActionEditorInspector({
 
   return (
     <section
-      className={className}
+      className={['cs-action-panel cs-action-inspector', className]
+        .filter(Boolean)
+        .join(' ')}
       aria-label={t('pg.actionEditor.title')}
       onKeyDown={(event) => {
         if (event.key !== 'Escape') return
@@ -536,7 +559,6 @@ export function ActionEditorInspector({
       }}
     >
       <header>
-        <h2>{t('pg.actionEditor.title')}</h2>
         <span>
           {sceneLabel} ·{' '}
           {t('pg.actionEditor.loop', {
@@ -547,14 +569,15 @@ export function ActionEditorInspector({
       </header>
       {onRequestBoneGizmo && (
         <div className="ae-pose-tools">
-          <button
+          <Button
             type="button"
             className="ae-apply"
             onClick={() => onRequestBoneGizmo()}
           >
+            <PersonSimple size={15} aria-hidden />
             {t('pg.actionEditor.editInViewport')}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             aria-expanded={boneDetails}
             onClick={() => {
@@ -562,8 +585,9 @@ export function ActionEditorInspector({
               setBoneDetails(!boneDetails)
             }}
           >
+            <TreeStructure size={15} aria-hidden />
             {t('pg.actionEditor.boneDetails')}
-          </button>
+          </Button>
         </div>
       )}
       {selectedKey && selectedChannel && key && (
@@ -604,19 +628,18 @@ export function ActionEditorInspector({
       {showBoneDetails && boneNames.length > 0 && (
         <label>
           {t('pg.actionEditor.bone')}
-          <select
+          <Select
+            aria-label={t('pg.actionEditor.bone')}
             value={selectedBone ?? ''}
-            onChange={(event) =>
-              session.selectBone(event.currentTarget.value || null)
-            }
+            onValueChange={(value) => session.selectBone(value || null)}
           >
-            <option value="">{t('pg.actionEditor.chooseBone')}</option>
+            <SelectItem value="">{t('pg.actionEditor.chooseBone')}</SelectItem>
             {boneNames.map((boneName) => (
-              <option key={boneName} value={boneName}>
+              <SelectItem key={boneName} value={boneName}>
                 {boneName}
-              </option>
+              </SelectItem>
             ))}
-          </select>
+          </Select>
         </label>
       )}
       {showBoneDetails &&
@@ -684,7 +707,7 @@ export function ActionEditorInspector({
         <>
           <p role="status">{t('pg.actionEditor.previewPending')}</p>
           {Object.keys(snapshot.preview.bones).length > 1 && (
-            <button
+            <Button
               type="button"
               onClick={() => {
                 for (const boneName of Object.keys(snapshot.preview.bones))
@@ -692,50 +715,51 @@ export function ActionEditorInspector({
               }}
             >
               {t('pg.actionEditor.recordPose')}
-            </button>
+            </Button>
           )}
-          <button type="button" onClick={session.resetPreview}>
+          <Button type="button" onClick={session.resetPreview}>
             {t('pg.actionEditor.clearPreview')}
-          </button>
+          </Button>
         </>
       )}
       {applyError && <p role="alert">{t('pg.actionEditor.applyError')}</p>}
       {confirming ? (
         <footer>
           <p role="status">{t('pg.actionEditor.confirmDiscard')}</p>
-          <button type="button" onClick={session.cancel}>
+          <Button type="button" onClick={session.cancel}>
             {t('pg.actionEditor.discard')}
-          </button>
-          <button type="button" onClick={() => setConfirming(false)}>
+          </Button>
+          <Button type="button" onClick={() => setConfirming(false)}>
             {t('pg.actionEditor.keepEditing')}
-          </button>
+          </Button>
         </footer>
       ) : (
         <footer>
           {session.canApplyToAll && (
             <label>
               {t('pg.actionEditor.scope')}
-              <select
+              <Select
+                aria-label={t('pg.actionEditor.scope')}
                 value={scope}
-                onChange={(event) =>
-                  setScope(
-                    event.currentTarget.value === 'all' ? 'all' : 'strip',
-                  )
+                onValueChange={(value) =>
+                  setScope(value === 'all' ? 'all' : 'strip')
                 }
               >
-                <option value="strip">{t('pg.actionEditor.thisStrip')}</option>
-                <option value="all">
+                <SelectItem value="strip">
+                  {t('pg.actionEditor.thisStrip')}
+                </SelectItem>
+                <SelectItem value="all">
                   {t('pg.actionEditor.allStrips', {
                     count: session.referenceCount,
                   })}
-                </option>
-              </select>
+                </SelectItem>
+              </Select>
             </label>
           )}
-          <button type="button" onClick={cancel}>
+          <Button type="button" onClick={cancel}>
             {t('pg.actionEditor.cancel')}
-          </button>
-          <button
+          </Button>
+          <Button
             className="ae-apply"
             type="button"
             disabled={hasPreview}
@@ -748,8 +772,9 @@ export function ActionEditorInspector({
               }
             }}
           >
+            <Check size={14} aria-hidden />
             {t('pg.actionEditor.apply')}
-          </button>
+          </Button>
         </footer>
       )}
     </section>
