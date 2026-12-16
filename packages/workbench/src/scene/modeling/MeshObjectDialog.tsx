@@ -43,6 +43,7 @@ export function MeshObjectDialog({
   }
   return (
     <ModelPanel
+      tool={initialOp}
       dock="toolbar"
       focusInput
       data-mesh-objects={initialOp}

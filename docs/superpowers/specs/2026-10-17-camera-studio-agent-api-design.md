@@ -258,6 +258,7 @@ pending | running | succeeded | failed | cancelled
 
 | 命名空间 | 方法 | 语义 |
 |---|---|---|
+| `context` | `inspect` | 只读当前交互区域、模式、活动工具、选择数、可用操作及预览占用状态。场景写入遇到交互预览时返回 INVALID_STATE。Scene Pipe 可用首句 require_context 声明执行前提 |
 | `scene` | `getSnapshot` | 返回项目 revision、带类型对象清单、当前求值属性、挂载与资源状态；无副作用 |
 | `pipe` | `validate / execute` | 预检场景脚本、按顺序调用已注册的领域命令。执行支持 expectedRevision，返回对象、片段和导出任务 ID。各命令保留原有撤销边界，失败时报告已执行部分 |
 | `selection` | `get`、`selectObject`、`clear` | 管理 Theatre 对象选择；清空时同时清理相关会话选择 |

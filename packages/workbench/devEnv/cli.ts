@@ -38,6 +38,10 @@ async function bundleTypes() {
   await mkdir(dist, {recursive: true})
   await Promise.all([
     copyFile(
+      path.join(packageRoot, '.temp/declarations/src/interaction.d.ts'),
+      path.join(dist, 'interaction.d.ts'),
+    ),
+    copyFile(
       path.join(packageRoot, '.temp/declarations/src/animation.d.ts'),
       path.join(dist, 'animation.d.ts'),
     ),
@@ -48,6 +52,7 @@ async function bundleTypes() {
 async function bundle(watch: boolean) {
   const esbuildConfig: Parameters<typeof esbuild.context>[0] = {
     entryPoints: {
+      interaction: path.join(packageRoot, 'src/interaction.ts'),
       animation: path.join(packageRoot, 'src/animation.ts'),
       runtime: path.join(packageRoot, 'src/publishedRuntime.ts'),
       i18n: path.join(packageRoot, 'src/i18n/index.ts'),
@@ -79,6 +84,18 @@ async function bundle(watch: boolean) {
       {
         name: 'shared-workbench-entries',
         setup(build) {
+          // The compiled scene and the bundled timeline must use one manager.
+          build.onResolve(
+            {filter: /\/interaction$/},
+            ({path: specifier, importer}) => {
+              if (
+                specifier === '@dreamerbird/workbench/interaction' ||
+                path.resolve(path.dirname(importer), specifier) ===
+                  path.join(packageRoot, 'src/interaction')
+              )
+                return {path: './interaction.js', external: true}
+            },
+          )
           build.onResolve({filter: /^\.\/registration$/}, ({importer}) =>
             importer === path.join(packageRoot, 'src/animation.ts')
               ? {path: './runtime.js', external: true}

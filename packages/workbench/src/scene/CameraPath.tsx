@@ -1,3 +1,4 @@
+import {registerShortcuts} from './interaction'
 import {transformShortcut} from './viewportKeymap'
 import {useCurrentSheet} from '@dreamerbird/r3f'
 import {getWorkbenchSync, onChange, types as t, val} from '@dreamerbird/core'
@@ -471,7 +472,7 @@ export function CameraPath({
     start: startGrab,
     active: grabActive,
     cancel: cancelGrab,
-  } = useModalGrab(userEditing)
+  } = useModalGrab(userEditing, 'path')
   useEffect(() => {
     if (!editing || hidden || !selectedKey) cancelGrab()
   }, [editing, hidden, selectedKey, cancelGrab])
@@ -815,8 +816,7 @@ export function CameraPath({
         event.stopImmediatePropagation()
       }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return registerShortcuts('path', onKey)
   }, [editing, hidden, selectedKey, selectedSide, readOnly, prepare, startGrab])
 
   const startHandleDrag = (side: Side) => (event: ThreeEvent<PointerEvent>) => {
@@ -996,6 +996,7 @@ export function CameraPath({
         !readOnly &&
         !grabActive && (
           <TransformGizmo
+            interactionMode="path"
             mode={gizmoMode}
             transform={transform}
             pointer={pointer}

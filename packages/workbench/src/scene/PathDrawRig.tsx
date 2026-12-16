@@ -1,3 +1,4 @@
+import {registerShortcuts} from './interaction'
 import React, {useEffect, useMemo, useRef} from 'react'
 import {useFrame, useThree} from '@react-three/fiber'
 import {Raycaster, type Mesh, type Vector3} from 'three'
@@ -54,6 +55,17 @@ export function PathDrawRig({
       if (ev.type === 'click') onPoint(locate(ev))
     }
     const finish = (ev: KeyboardEvent) => {
+      if (
+        ev
+          .composedPath()
+          .some(
+            (el) =>
+              el instanceof HTMLElement &&
+              (el.isContentEditable ||
+                el.matches('input,textarea,select,button')),
+          )
+      )
+        return
       if (ev.key !== 'Enter' && ev.key !== 'Escape' && ev.key !== 'Tab') return
       ev.preventDefault()
       ev.stopImmediatePropagation()
@@ -64,7 +76,7 @@ export function PathDrawRig({
     el.addEventListener('pointerdown', intercept, true)
     el.addEventListener('pointerup', intercept, true)
     el.addEventListener('click', intercept, true)
-    window.addEventListener('keydown', finish, true)
+    const off = registerShortcuts('tool', finish)
     return () => {
       el.style.cursor = cursor
       el.removeEventListener('pointermove', move)
@@ -72,7 +84,7 @@ export function PathDrawRig({
       el.removeEventListener('pointerdown', intercept, true)
       el.removeEventListener('pointerup', intercept, true)
       el.removeEventListener('click', intercept, true)
-      window.removeEventListener('keydown', finish, true)
+      off()
     }
   }, [camera, el, invalidate, onFinish, onPoint])
   return (

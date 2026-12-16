@@ -152,7 +152,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `INTERNAL_ERROR`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `INTERNAL_ERROR`, `INVALID_STATE`
 
 ## `anchors.setParent`
 
@@ -739,7 +739,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `INTERNAL_ERROR`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `INTERNAL_ERROR`, `INVALID_STATE`
 
 ## `cameras.getPath`
 
@@ -809,7 +809,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `SCENE_UNAVAILABLE`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `SCENE_UNAVAILABLE`, `INVALID_STATE`
 
 ## `cameras.setAimTarget`
 
@@ -1144,6 +1144,29 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 `API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `INVALID_STATE`, `SCENE_UNAVAILABLE`, `REVISION_CONFLICT`
 
+## `context.inspect`
+
+- Kind: `query`
+- State: `session`
+- Undoable: `none`
+- Expected revision: no
+
+### Input
+
+```json
+{"type":"object","additionalProperties":false}
+```
+
+### Output
+
+```json
+{"type":"object","properties":{"region":{"type":"string"},"mode":{"type":"string"},"tool":{"anyOf":[{"type":"string"},{"type":"null"}]},"selectionCount":{"type":"integer","minimum":0},"operators":{"type":"array","items":{"type":"string"}},"busy":{"type":"boolean","description":"交互工具正在预览，暂不可写入场景"}},"required":["region","mode","tool","selectionCount","operators","busy"],"additionalProperties":false}
+```
+
+### Errors
+
+`API_DISPOSED`, `INVALID_ARGUMENT`
+
 ## `exports.captureFrame`
 
 - Kind: `job`
@@ -1227,7 +1250,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `SCENE_UNAVAILABLE`, `INVALID_ARGUMENT`
+`API_DISPOSED`, `SCENE_UNAVAILABLE`, `INVALID_ARGUMENT`, `INVALID_STATE`
 
 ## `exports.dollyCaptureTask`
 
@@ -1420,7 +1443,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `INVALID_STATE`
 
 ## `history.undo`
 
@@ -1444,7 +1467,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `INVALID_STATE`
 
 ## `jobs.cancel`
 
@@ -1828,7 +1851,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `ASSET_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`, `INTERNAL_ERROR`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `ASSET_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`, `INTERNAL_ERROR`, `INVALID_STATE`
 
 ## `models.replace`
 
@@ -1852,7 +1875,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `ASSET_NOT_FOUND`, `OBJECT_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `ASSET_NOT_FOUND`, `OBJECT_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `INVALID_STATE`
 
 ## `models.retry`
 
@@ -1876,7 +1899,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `OBJECT_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `OBJECT_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `INVALID_STATE`
 
 ## `objects.delete`
 
@@ -1900,7 +1923,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `INVALID_STATE`
 
 ## `objects.get`
 
@@ -2042,7 +2065,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `INVALID_STATE`
 
 ## `paths.createPreset`
 
@@ -2066,7 +2089,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `INVALID_STATE`
 
 ## `paths.deletePoint`
 
@@ -2206,7 +2229,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`, `INVALID_STATE`
 
 ## `paths.session.selectPoint`
 
@@ -2252,7 +2275,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `SCENE_UNAVAILABLE`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_ID_KIND`, `OBJECT_NOT_FOUND`, `SCENE_UNAVAILABLE`, `INVALID_STATE`
 
 ## `paths.setClosed`
 
@@ -2337,7 +2360,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Input
 
 ```json
-{"type":"object","properties":{"script":{"type":"string","minLength":1,"maxLength":32768,"description":"Scene Pipe · actor = model(\"Male\") | animate(\"Mixamo Locomotion - Walking\", repeat=2) | root_motion(\"auto\")"},"expectedRevision":{"type":"integer","minimum":1}},"required":["script"],"additionalProperties":false}
+{"type":"object","properties":{"script":{"type":"string","minLength":1,"maxLength":32768,"description":"Scene Pipe · require_context(mode=\"object\"); actor = model(\"Male\") | animate(\"Mixamo Locomotion - Walking\", repeat=2) | root_motion(\"auto\")"},"expectedRevision":{"type":"integer","minimum":1}},"required":["script"],"additionalProperties":false}
 ```
 
 ### Output
@@ -2360,7 +2383,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 ### Input
 
 ```json
-{"type":"object","properties":{"script":{"type":"string","minLength":1,"maxLength":32768,"description":"Scene Pipe · actor = model(\"Male\") | animate(\"Mixamo Locomotion - Walking\", repeat=2) | root_motion(\"auto\")"}},"required":["script"],"additionalProperties":false}
+{"type":"object","properties":{"script":{"type":"string","minLength":1,"maxLength":32768,"description":"Scene Pipe · require_context(mode=\"object\"); actor = model(\"Male\") | animate(\"Mixamo Locomotion - Walking\", repeat=2) | root_motion(\"auto\")"}},"required":["script"],"additionalProperties":false}
 ```
 
 ### Output
@@ -2632,7 +2655,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`, `INTERNAL_ERROR`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `RESOURCE_LOAD_FAILED`, `INTERNAL_ERROR`, `INVALID_STATE`
 
 ## `project.exportState`
 
@@ -2724,7 +2747,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`, `INVALID_STATE`
 
 ## `selection.get`
 
@@ -2908,7 +2931,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`
+`API_DISPOSED`, `INVALID_STATE`
 
 ## `sequence.play`
 
@@ -2931,7 +2954,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`
+`API_DISPOSED`, `INVALID_STATE`
 
 ## `sequence.seek`
 
@@ -2954,7 +2977,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_STATE`
 
 ## `sequence.seekFrame`
 
@@ -2977,7 +3000,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `INVALID_STATE`
 
 ## `sequence.setLength`
 
@@ -3001,7 +3024,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `REVISION_CONFLICT`, `SCENE_UNAVAILABLE`, `INVALID_STATE`
 
 ## `sequence.setView`
 
@@ -3047,7 +3070,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`, `INVALID_STATE`
 
 ## `ui.hide`
 
@@ -3070,7 +3093,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`, `INVALID_STATE`
 
 ## `ui.openPanel`
 
@@ -3093,7 +3116,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`, `INVALID_STATE`
 
 ## `ui.restore`
 
@@ -3116,7 +3139,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`, `INVALID_STATE`
 
 ## `ui.setGizmoMode`
 
@@ -3139,7 +3162,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`, `INVALID_STATE`
 
 ## `ui.setLeftStripHidden`
 
@@ -3162,7 +3185,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`, `INVALID_STATE`
 
 ## `view.dolly`
 
@@ -3185,7 +3208,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `API_NOT_READY`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `API_NOT_READY`, `INVALID_STATE`
 
 ## `view.getRendering`
 
@@ -3277,7 +3300,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `API_NOT_READY`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `API_NOT_READY`, `INVALID_STATE`
 
 ## `view.pan`
 
@@ -3300,7 +3323,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `API_NOT_READY`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `API_NOT_READY`, `INVALID_STATE`
 
 ## `view.reset`
 
@@ -3323,7 +3346,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `API_NOT_READY`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `API_NOT_READY`, `INVALID_STATE`
 
 ## `view.setCameraLock`
 
@@ -3369,7 +3392,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`, `INVALID_STATE`
 
 ## `view.setRendering`
 
@@ -3392,7 +3415,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+`API_DISPOSED`, `API_NOT_READY`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`, `INVALID_STATE`
 
 ## `view.setShotView`
 
@@ -3415,7 +3438,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs schema \
 
 ### Errors
 
-`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`
+`API_DISPOSED`, `INVALID_ARGUMENT`, `SCENE_UNAVAILABLE`, `INVALID_STATE`
 
 ## `view.setWorkspace`
 

@@ -394,6 +394,8 @@ export function OperationEdit({
   )
   return (
     <ModelPanel
+      tool={group}
+      onConfirm={commit}
       dock="viewport"
       className="cs-sketch cs-gesture cs-operation-edit"
       data-viewport

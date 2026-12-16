@@ -1,3 +1,4 @@
+import {beginInteraction} from '../interaction'
 import React, {useEffect, useRef} from 'react'
 import {useT} from '@dreamerbird/workbench/i18n'
 import {moveOpening, type Handle} from './operations'
@@ -23,6 +24,7 @@ export function OpeningHandles({
   const drag = useRef<{
     id: number
     revision: string
+    end: () => void
     update: (e: React.PointerEvent, exact: boolean) => void
   } | null>(null)
   const scale = Math.min(260 / size.width, 108 / size.height)
@@ -32,17 +34,13 @@ export function OpeningHandles({
   const y = 62 + (size.height / 2 - cut.bottom - cut.height) * scale
   function cancel() {
     if (!drag.current) return
+    drag.current.end()
     drag.current = null
     controller.cancel()
   }
   useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') cancel()
-    }
-    window.addEventListener('keydown', key, true)
     window.addEventListener('blur', cancel)
     return () => {
-      window.removeEventListener('keydown', key, true)
       window.removeEventListener('blur', cancel)
       cancel()
     }
@@ -55,10 +53,18 @@ export function OpeningHandles({
     const inverse = svg.getScreenCTM()!.inverse()
     const origin = new DOMPoint(e.clientX, e.clientY).matrixTransform(inverse)
     const revision = controller.revision()
+    const owner = beginInteraction({
+      mode: 'mesh',
+      tool: 'mesh.opening',
+      region: 'inspector',
+      cancel,
+    })
+    if (!owner) return
     svg.setPointerCapture(e.pointerId)
     let latest = cuts
     drag.current = {
       id: e.pointerId,
+      end: owner.end,
       revision,
       update(event, exact) {
         const p = new DOMPoint(event.clientX, event.clientY).matrixTransform(
@@ -87,7 +93,10 @@ export function OpeningHandles({
     const current = drag.current
     if (!current || current.id !== e.pointerId) return
     if (readOnly || controller.revision() !== current.revision) return cancel()
-    if (exact) drag.current = null
+    if (exact) {
+      drag.current = null
+      current.end()
+    }
     current.update(e, exact)
   }
   return (

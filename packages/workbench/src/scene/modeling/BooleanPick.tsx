@@ -1,3 +1,4 @@
+import {beginInteraction} from '../interaction'
 import {ToolApply, ToolCancel} from './ModelToolbar'
 import {ModelPanel} from './ModelPanel'
 import {Button, Checkbox} from '../ui/controls'
@@ -24,8 +25,20 @@ export function BooleanPick({
 }) {
   const t = useT()
   const [active, setActive] = useState(false)
-  useEffect(() => {
+  const pick = React.useRef(onPick)
+  pick.current = onPick
+  useLayoutEffect(() => {
     if (!active || disabled) return
+    const owner = beginInteraction({
+      tool: 'mesh.booleanPick',
+      mode: 'mesh',
+      region: 'viewport',
+      cancel: () => setActive(false),
+    })
+    if (!owner) {
+      setActive(false)
+      return
+    }
     const {canvas} = viewport
     const click = (event: PointerEvent) => {
       if (!event.isPrimary || event.button !== 0) return
@@ -51,24 +64,18 @@ export function BooleanPick({
         false,
       )
       const operand = hit && operands.find((item) => item.mesh === hit.object)
-      if (operand) onPick(operand)
+      owner.end()
+      if (operand) pick.current(operand)
       event.preventDefault()
       event.stopImmediatePropagation()
       setActive(false)
     }
-    const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.stopImmediatePropagation()
-        setActive(false)
-      }
-    }
     canvas.addEventListener('pointerdown', click, true)
-    window.addEventListener('keydown', key, true)
     return () => {
       canvas.removeEventListener('pointerdown', click, true)
-      window.removeEventListener('keydown', key, true)
+      owner.end()
     }
-  }, [active, disabled, viewport, onPick])
+  }, [active, disabled, viewport])
   return (
     <Button
       type="button"
@@ -128,6 +135,8 @@ export function BooleanPreview({
   }, [operation, linked, triangles])
   return (
     <ModelPanel
+      tool="boolean"
+      onConfirm={commit}
       dock="toolbar"
       aria-label={t('pg.modeling.boolean')}
       className="cs-model-preview"

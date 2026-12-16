@@ -1,7 +1,13 @@
 import {ModelDialog} from '../ui/dialog'
 import {Button, Input} from '../ui/controls'
 import {groupIcons} from './toolIcons'
-import {grabInProgress} from '../modalGrab'
+import {
+  getInteractionSnapshot,
+  invokeOperator,
+  registerOperator,
+  registerShortcuts,
+  setInteractionContext,
+} from '../interaction'
 import React, {useLayoutEffect, useState} from 'react'
 import {
   MagnifyingGlass,
@@ -81,11 +87,25 @@ export function ViewportOperators({
         ),
         ...actions,
       ]
+  // Commands close over the latest selection. Publish their IDs only when
+  // availability changes, independently of updates to the callbacks.
+  const ids = commands.map((command) => command.id).join(',')
+  useLayoutEffect(() => {
+    const operators = ids ? ids.split(',') : []
+    return setInteractionContext(
+      editing ? {mode: 'mesh', operators} : {additionalOperators: operators},
+      5,
+    )
+  }, [editing, ids])
+  useLayoutEffect(() => {
+    const unregister = commands.map((command) => registerOperator(command))
+    return () => unregister.forEach((off) => off())
+  })
   useLayoutEffect(() => {
     if (suspended || menu) return
     const el = canvas.current
     const key = (e: KeyboardEvent) => {
-      if (grabInProgress() || !canvas.current) return
+      if (!canvas.current) return
       const chord = viewportChord(e)
       const target = e.composedPath()[0]
       if (
@@ -112,7 +132,7 @@ export function ViewportOperators({
               ? add
               : editing && chord === 'Ctrl+E'
                 ? () => open({kind: 'edges'})
-                : action?.run
+                : action && (() => invokeOperator(action.id))
       // Do not reload the editor or open bookmarks while the relevant edge
       // operation is temporarily unavailable (no edge or multiple edges).
       if (
@@ -128,16 +148,21 @@ export function ViewportOperators({
       if (!e.repeat) run?.()
     }
     const context = (e: MouseEvent) => {
-      if (!editing || e.defaultPrevented || e.shiftKey || grabInProgress())
+      if (
+        !editing ||
+        e.defaultPrevented ||
+        e.shiftKey ||
+        getInteractionSnapshot().busy
+      )
         return
       e.preventDefault()
       e.stopImmediatePropagation()
       open({kind: 'context', x: e.clientX, y: e.clientY})
     }
-    window.addEventListener('keydown', key, true)
+    const offKey = registerShortcuts('viewportCapture', key)
     el?.addEventListener('contextmenu', context, true)
     return () => {
-      window.removeEventListener('keydown', key, true)
+      offKey()
       el?.removeEventListener('contextmenu', context, true)
     }
   })
@@ -223,7 +248,7 @@ export function ViewportOperators({
                 title={c.label + (c.chord ? ' · ' + c.chord : '')}
                 aria-pressed={'active' in c ? c.active : undefined}
                 aria-label={c.label}
-                onClick={c.run}
+                onClick={() => (c.id === 'add' ? add() : invokeOperator(c.id))}
               >
                 <Icon size={18} />
               </Button>
@@ -288,7 +313,7 @@ function Palette({
   const run = (a: Action) => {
     executed.current = true
     close()
-    a.run()
+    invokeOperator(a.id)
   }
   return (
     <ModelDialog

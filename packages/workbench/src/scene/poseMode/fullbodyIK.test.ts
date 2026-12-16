@@ -1,5 +1,6 @@
 /* @jest-environment jsdom */
 import {Bone, Group, PerspectiveCamera, Quaternion, Scene, Vector3} from 'three'
+import {beginInteraction} from '../interaction'
 import {applyPose, capturePose} from '../assetLibrary/pose'
 import {createFullbodyControls} from './fullbodyControls'
 import {resolveFullbodyRig} from './fullbodyPoints'
@@ -66,6 +67,7 @@ test('local mode shows one hand, elbow and knee point per side', () => {
   }
   model.updateWorldMatrix(true, true)
   const controls = createFullbodyControls({
+    poseRoot: model,
     rig: resolveFullbodyRig(model, new Vector3(0, 0, 1))!,
     scene: new Scene(),
     camera: new PerspectiveCamera(),
@@ -132,6 +134,7 @@ test('switching modes preserves the current pose and aligns targets with the bon
   const {model} = humanoid()
   const rig = resolveFullbodyRig(model, new Vector3(0, 0, 1))!
   const controls = createFullbodyControls({
+    poseRoot: model,
     rig,
     scene: new Scene(),
     camera: new PerspectiveCamera(),
@@ -193,6 +196,7 @@ test.each([
 ])('moves %s in fullbody mode', (pointId, boneName) => {
   const {model} = humanoid()
   const controls = createFullbodyControls({
+    poseRoot: model,
     rig: resolveFullbodyRig(model, new Vector3(0, 0, 1))!,
     scene: new Scene(),
     camera: new PerspectiveCamera(),
@@ -222,6 +226,7 @@ test.each([
 test('dragging a wrist in local mode keeps the torso and other arm in place', () => {
   const {model, hips} = humanoid()
   const controls = createFullbodyControls({
+    poseRoot: model,
     rig: resolveFullbodyRig(model, new Vector3(0, 0, 1))!,
     scene: new Scene(),
     camera: new PerspectiveCamera(),
@@ -262,6 +267,7 @@ test.each([
   (id, boneName, otherName) => {
     const {model, hips} = humanoid()
     const controls = createFullbodyControls({
+      poseRoot: model,
       rig: resolveFullbodyRig(model, new Vector3(0, 0, 1))!,
       scene: new Scene(),
       camera: new PerspectiveCamera(),
@@ -349,6 +355,7 @@ test('modal local wrist previews respect the selected branch without committing 
   const {model, hips} = humanoid()
   const onEdit = jest.fn()
   const controls = createFullbodyControls({
+    poseRoot: model,
     rig: resolveFullbodyRig(model, new Vector3(0, 0, 1))!,
     scene: new Scene(),
     camera: new PerspectiveCamera(),
@@ -384,6 +391,72 @@ test('modal local wrist previews respect the selected branch without committing 
     ).toBeLessThan(1e-7)
     expect(hips.quaternion.angleTo(hipsStart)).toBeLessThan(1e-7)
     expect(onEdit).not.toHaveBeenCalled()
+  } finally {
+    controls.dispose()
+  }
+})
+
+test('cancelling an IK gesture restores its pose without committing', () => {
+  const {model, hips} = humanoid()
+  const dom = document.createElement('canvas')
+  const onEdit = jest.fn()
+  const controls = createFullbodyControls({
+    rig: resolveFullbodyRig(model, new Vector3(0, 0, 1))!,
+    poseRoot: model,
+    scene: new Scene(),
+    camera: new PerspectiveCamera(),
+    dom,
+    scale: 1,
+    dragControl: {lock() {}, unlock() {}},
+    invalidate() {},
+    onEdit,
+  })
+  try {
+    const before = capturePose(model)
+    const target = controls.targets.find(({name}) => name === 'armL')!
+    const other = beginInteraction({tool: 'timeline.drag'})!
+    try {
+      target.onPress?.()
+      target.onMoved?.()
+      expect(onEdit).not.toHaveBeenCalled()
+      expect(other.active()).toBe(true)
+    } finally {
+      other.end()
+    }
+    target.onPress?.()
+    hips.position.x += 1
+    target.onMoved?.()
+    dom.dispatchEvent(new Event('pointercancel'))
+    expect(capturePose(model)).toEqual(before)
+    expect(onEdit).not.toHaveBeenCalled()
+  } finally {
+    controls.dispose()
+  }
+})
+
+test('confirming an IK gesture commits its edit once', () => {
+  const {model} = humanoid()
+  const dom = document.createElement('canvas')
+  const onEdit = jest.fn()
+  const controls = createFullbodyControls({
+    rig: resolveFullbodyRig(model, new Vector3(0, 0, 1))!,
+    poseRoot: model,
+    scene: new Scene(),
+    camera: new PerspectiveCamera(),
+    dom,
+    scale: 1,
+    dragControl: {lock() {}, unlock() {}},
+    invalidate() {},
+    onEdit,
+  })
+  try {
+    const target = controls.targets.find(({name}) => name === 'armL')!
+    target.onPress?.()
+    target.onMoved?.()
+    target.onMoved?.()
+    expect(onEdit).not.toHaveBeenCalled()
+    window.dispatchEvent(new Event('pointerup'))
+    expect(onEdit).toHaveBeenCalledTimes(1)
   } finally {
     controls.dispose()
   }

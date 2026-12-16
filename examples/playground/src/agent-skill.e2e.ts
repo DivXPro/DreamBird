@@ -130,6 +130,30 @@ async function bootScene(page: Page): Promise<void> {
 test.describe('agent skill e2e', () => {
   test.describe.configure({mode: 'serial'})
 
+  test('Skill context.inspect supplies the mode for guarded Scene Pipe commands', async ({
+    page,
+  }) => {
+    await bootScene(page)
+    const call = (name: string, args: Record<string, unknown>) =>
+      skillJson(['call', name, JSON.stringify(args)])
+    const {mode, busy} = await call('context.inspect', {})
+    expect(busy).toBe(false)
+    const script = `require_context(mode=${JSON.stringify(mode)}); pause()`
+    const {revision} = await call('pipe.validate', {script})
+    expect(
+      await call('pipe.execute', {script, expectedRevision: revision}),
+    ).toMatchObject({steps: 2, revision})
+    expect(
+      await skillError([
+        'call',
+        'pipe.validate',
+        JSON.stringify({
+          script: 'require_context(operator="missing.operator")',
+        }),
+      ]),
+    ).toMatchObject({code: 'INVALID_STATE'})
+  })
+
   test('agent skill 通过命令行编辑路径、设置相机跟随并检查时间轴视图', async ({
     page,
   }) => {
@@ -355,6 +379,7 @@ test.describe('agent skill e2e', () => {
       (command: {name: string}) => command.name,
     )
     for (const expected of [
+      'context.inspect',
       'scene.getSnapshot',
       'assets.importModel',
       'assets.list',

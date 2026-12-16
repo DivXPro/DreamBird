@@ -156,6 +156,7 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
   )
   return (
     <ModelPanel
+      tool={request.group}
       dock={edit || request.group === 'base' ? 'last' : 'toolbar'}
       className="cs-operator-menu cs-operator-adjust"
       data-adjust-last={
@@ -358,7 +359,13 @@ function ConvertTopology({
     restore ? 'pg.modeling.mesh.restoreSource' : 'pg.modeling.mesh.convert',
   )
   return (
-    <ModelPanel dock="toolbar" aria-label={label}>
+    <ModelPanel
+      tool="convertTopology"
+      dock="toolbar"
+      aria-label={label}
+      onDismiss={busy ? undefined : close}
+      onConfirm={run}
+    >
       {failed && <span role="alert">{t('pg.modeling.mesh.unavailable')}</span>}
       <Button disabled={busy} onClick={run}>
         {label}

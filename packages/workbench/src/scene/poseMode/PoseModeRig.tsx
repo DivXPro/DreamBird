@@ -1,4 +1,5 @@
 import {transformShortcut} from '../viewportKeymap'
+import {registerShortcuts, setInteractionContext} from '../interaction'
 import {grabInProgress, useModalGrab} from '../modalGrab'
 import {legacyModalTarget} from './legacyModal'
 // packages/workbench/src/scene/poseMode/PoseModeRig.tsx
@@ -78,7 +79,7 @@ export function PoseModeRig({
   } | null
   const invalidate = useThree((s) => s.invalidate)
   const userEditing = useProjectUserEditing(sheet.address?.projectId)
-  const modal = useModalGrab(userEditing)
+  const modal = useModalGrab(userEditing, 'pose')
   const ctlRef = useRef<
     | ReturnType<typeof createFullbodyControls>
     | ReturnType<typeof createLegacyControls>
@@ -150,6 +151,7 @@ export function PoseModeRig({
         ? createFullbodyControls({
             ...context,
             rig: fullbody,
+            poseRoot: instance,
             invalidate,
             onEdit: markPoseDirty,
           })
@@ -240,7 +242,11 @@ export function PoseModeRig({
         ev.stopPropagation()
       }
     }
-    window.addEventListener('keydown', onKey)
+    const offShortcuts = registerShortcuts('pose', onKey)
+    const offContext = setInteractionContext(
+      {mode: 'pose', region: 'viewport'},
+      10,
+    )
 
     // 共享状态 → threeIK:顶部按钮切换时转发;进会话用记住的偏好初始化
     const offMode = onPoseManipulatorModeChange((m) => {
@@ -344,7 +350,8 @@ export function PoseModeRig({
       offEditMode()
       offPosition?.()
       setPoseHitTester(null)
-      window.removeEventListener('keydown', onKey)
+      offShortcuts()
+      offContext()
       ctlRef.current?.dispose()
       ctlRef.current = null
       lastSelectedRef.current = null

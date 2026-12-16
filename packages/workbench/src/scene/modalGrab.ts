@@ -1,3 +1,4 @@
+import {beginInteraction, registerShortcuts} from './interaction'
 import {editNumber} from './viewportKeymap'
 import {useThree} from '@react-three/fiber'
 import {getWorkbenchSync} from '@dreamerbird/core'
@@ -52,7 +53,10 @@ function consumeClick(type: 'click' | 'contextmenu') {
 }
 
 /** Object, path and pose edits share one modal and a single Workbench undo step. */
-export function useModalGrab(editing: ProjectUserEditing) {
+export function useModalGrab(
+  editing: ProjectUserEditing,
+  interactionMode: 'object' | 'path' | 'pose' = 'object',
+) {
   const camera = useThree((s) => s.camera)
   const gl = useThree((s) => s.gl)
   const scene = useThree((s) => s.scene)
@@ -72,6 +76,14 @@ export function useModalGrab(editing: ProjectUserEditing) {
       const canvas = gl.domElement
       const settings = readSettings(canvas)
       const local = settings.orientation === 'local'
+      const interaction = beginInteraction({
+        tool: mode,
+        mode: interactionMode,
+        element: canvas,
+        cancel: () => end(false),
+        confirm: () => end(true),
+      })
+      if (!interaction) return false
       const scrub = studio.scrub()
       const canEdit = editing.guard()
       const view = camera.getWorldDirection(new Vector3()).negate()
@@ -113,13 +125,14 @@ export function useModalGrab(editing: ProjectUserEditing) {
       const end = (commit: boolean) => {
         if (finished) return
         finished = true
+        interaction.end()
         offCancel()
         window.removeEventListener('pointermove', onMove)
         window.removeEventListener('pointerdown', onDown, true)
         window.removeEventListener('pointerup', onUp, true)
         window.removeEventListener('pointercancel', cancel, true)
         window.removeEventListener('blur', cancel)
-        window.removeEventListener('keydown', onKey, true)
+        offKey()
         window.removeEventListener('keyup', onModifier, true)
         window.removeEventListener('contextmenu', onCtxMenu, true)
         activeSession = null
@@ -278,13 +291,13 @@ export function useModalGrab(editing: ProjectUserEditing) {
       window.addEventListener('pointerup', onUp, true)
       window.addEventListener('pointercancel', cancel, true)
       window.addEventListener('blur', cancel)
-      window.addEventListener('keydown', onKey, true)
+      const offKey = registerShortcuts('capture', onKey)
       window.addEventListener('keyup', onModifier, true)
       window.addEventListener('contextmenu', onCtxMenu, true)
       apply()
       return true
     },
-    [camera, cancel, editing, gl, invalidate, scene],
+    [camera, cancel, editing, gl, invalidate, scene, interactionMode],
   )
 
   return {start, active, cancel}

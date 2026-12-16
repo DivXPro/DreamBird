@@ -85,6 +85,10 @@ export type {
   CommandDefinition,
 } from './scene/agent/types'
 export type {
+  ContextApi,
+  ContextInspection,
+} from './scene/agent/commands/context'
+export type {
   SceneApi,
   ObjectsApi,
   SceneSnapshot,

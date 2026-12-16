@@ -5,6 +5,7 @@
  * (contractCoverage.test.ts)对缺少与多出都失败。
  */
 export const EXPECTED_AGENT_COMMANDS = [
+  'context.inspect',
   'scene.getSnapshot',
   'pipe.validate',
   'pipe.execute',

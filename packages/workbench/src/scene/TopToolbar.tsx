@@ -11,6 +11,13 @@
  *
  * 图标使用 Phosphor，样式见 styles/chrome.css。
  */
+import {ContextBar, ContextStatus, transformActions} from './ContextBar'
+import {
+  invokeOperator,
+  registerOperator,
+  setInteractionContext,
+  useInteractionSnapshot,
+} from './interaction'
 import {ViewportPanel, type ViewportPanelProps} from './ViewportPanel'
 import {selectionIcons, groupIcons, quickIcons} from './modeling/toolIcons'
 import {ToolMenu, type MenuAction, type MenuSection} from './ui/dropdown-menu'
@@ -45,6 +52,8 @@ import {
   DotsNine,
   IdentificationBadge,
   Path,
+  PencilSimple,
+  Check,
   PersonSimple,
   FrameCorners,
   Stop,
@@ -330,6 +339,10 @@ export function TopToolbar({
   onCloseScene?: () => void
 }) {
   const t = useT()
+  const context = useInteractionSnapshot()
+  const drawing = context.tool === 'path.draw'
+  const pathAction = drawing ? 'path.finish' : 'path.draw'
+  const editingDisabled = readOnly || context.busy
   const solidActions = useSolidActions(solidTools)
   const createActions = creationActions(
     (key) => t('pg.modeling.' + key),
@@ -344,7 +357,11 @@ export function TopToolbar({
   const mangaEnabled = renderMode !== 'original'
   const poseSessionKey = usePoseSessionKey()
   const creationDisabled =
-    readOnly || libraryDisabled || boxBusy || !!poseSessionKey || exporting
+    editingDisabled ||
+    libraryDisabled ||
+    boxBusy ||
+    !!poseSessionKey ||
+    exporting
   const meshActions: MenuAction[] = []
   if (onAddEditableMesh)
     meshActions.push({
@@ -423,6 +440,33 @@ export function TopToolbar({
   ]
 
   const poseModes = usePoseSelectionModes()
+  React.useLayoutEffect(() => {
+    if (!poseSessionKey || readOnly || shotView || exporting) return
+    const modes = (['move', 'rotate'] as const).filter(
+      (mode) => poseModes[mode],
+    )
+    const off = modes.map((mode) =>
+      registerOperator({
+        id: 'pose.' + mode,
+        run: () => setPoseManipulatorMode(mode),
+      }),
+    )
+    const clear = setInteractionContext(
+      {additionalOperators: modes.map((mode) => 'pose.' + mode)},
+      15,
+    )
+    return () => {
+      off.forEach((dispose) => dispose())
+      clear()
+    }
+  }, [
+    poseSessionKey,
+    poseModes.move,
+    poseModes.rotate,
+    readOnly,
+    shotView,
+    exporting,
+  ])
   const editMode = usePoseEditMode()
   const fullbodyAvailable = useFullbodyAvailable()
   const [poseMode, setPoseMode] = useState(getPoseManipulatorMode)
@@ -432,6 +476,10 @@ export function TopToolbar({
   }, [])
 
   const selection = solidTools &&
+    !readOnly &&
+    !shotView &&
+    !poseSessionKey &&
+    context.mode !== 'path' &&
     !solidTools.request &&
     !solidTools.gesture && (
       <SolidModeButtons tools={solidTools} {...solidActions} />
@@ -439,11 +487,7 @@ export function TopToolbar({
   const toolbar = (settings?: React.ReactNode, panel?: React.ReactNode) => (
     <div className="cs-toolbar-position">
       <div className="cs-toolbar-stack">
-        <div
-          className="cs-toolbar-bar"
-          role="toolbar"
-          aria-label={t('pg.toolbar.actions')}
-        >
+        <ContextBar row="main" label={t('pg.toolbar.actions')}>
           <div className="cs-toolbar-tools">
             {poseSessionKey && (
               <div
@@ -455,13 +499,14 @@ export function TopToolbar({
                   tip={t('pg.posebar.local')}
                   aria-pressed={editMode === 'local'}
                   className={editMode === 'local' ? 'selected' : undefined}
+                  disabled={editingDisabled}
                   onClick={() => setPoseEditMode('local')}
                 >
                   <Crosshair size={18} aria-hidden="true" />
                 </ToolbarBtn>
                 <ToolbarBtn
                   tip={t('pg.posebar.fullbody')}
-                  disabled={!fullbodyAvailable}
+                  disabled={editingDisabled || !fullbodyAvailable}
                   aria-pressed={editMode === 'fullbody'}
                   className={editMode === 'fullbody' ? 'selected' : undefined}
                   onClick={() => setPoseEditMode('fullbody')}
@@ -475,7 +520,37 @@ export function TopToolbar({
               role="group"
               aria-label={t('pg.toolbar.editing')}
             >
-              {!solidTools?.mode && (
+              {context.mode === 'path' && (
+                <div className="cs-toolbar-group">
+                  <ToolbarBtn
+                    data-operator={pathAction}
+                    tip={t('pg.pathEdit.draw')}
+                    hint={t('pg.pathEdit.drawHint')}
+                    aria-pressed={drawing}
+                    className={drawing ? 'selected' : undefined}
+                    disabled={
+                      readOnly || !context.operators.includes(pathAction)
+                    }
+                    onClick={() => invokeOperator(pathAction)}
+                  >
+                    <PencilSimple size={18} />
+                  </ToolbarBtn>
+                  {!drawing && (
+                    <ToolbarBtn
+                      data-operator="path.exit"
+                      tip={t('pg.menu.exitEditPath')}
+                      aria-keyshortcuts="Tab"
+                      disabled={
+                        readOnly || !context.operators.includes('path.exit')
+                      }
+                      onClick={() => invokeOperator('path.exit')}
+                    >
+                      <Check size={18} />
+                    </ToolbarBtn>
+                  )}
+                </div>
+              )}
+              {!solidTools?.mode && !drawing && !shotView && (
                 <div className="cs-toolbar-group">
                   {GIZMO_MODES.map(({mode, tipKey, hintKey, Icon}) => (
                     <ToolbarBtn
@@ -497,7 +572,7 @@ export function TopToolbar({
                           : gizmoMode === mode
                       }
                       disabled={
-                        readOnly ||
+                        editingDisabled ||
                         (!!poseSessionKey &&
                           (mode === 'translate'
                             ? !poseModes.move
@@ -506,11 +581,17 @@ export function TopToolbar({
                               : true))
                       }
                       onClick={() => {
-                        if (!poseSessionKey) onSelectGizmoMode(mode)
-                        else if (mode === 'translate')
-                          setPoseManipulatorMode('move')
+                        if (!poseSessionKey) {
+                          const action = transformActions.find(
+                            (item) => item.mode === mode,
+                          )
+                          if (action && context.operators.includes(action.id))
+                            invokeOperator(action.id)
+                          else onSelectGizmoMode(mode)
+                        } else if (mode === 'translate')
+                          invokeOperator('pose.move')
                         else if (mode === 'rotate')
-                          setPoseManipulatorMode('rotate')
+                          invokeOperator('pose.rotate')
                       }}
                       tip={t(tipKey)}
                       hint={t(
@@ -531,7 +612,7 @@ export function TopToolbar({
                   name="add"
                   label={t('pg.toolbar.add')}
                   icon={Plus}
-                  disabled={readOnly}
+                  disabled={editingDisabled}
                   groups={[sceneActions, meshActions]}
                   groupLabels={[
                     t('pg.toolbar.sceneObjects'),
@@ -568,8 +649,12 @@ export function TopToolbar({
                   ]}
                 />
                 <ToolbarBtn
-                  onClick={onToggleShotView}
-                  disabled={!hasCamera || viewLocked}
+                  onClick={() => {
+                    if (context.operators.includes('camera.toggleView'))
+                      invokeOperator('camera.toggleView')
+                    else onToggleShotView()
+                  }}
+                  disabled={!hasCamera || viewLocked || context.busy}
                   aria-keyshortcuts="Numpad0"
                   aria-pressed={shotView && hasCamera}
                   className={shotView && hasCamera ? 'selected' : undefined}
@@ -585,7 +670,10 @@ export function TopToolbar({
                   <FrameCorners size={18} />
                 </ToolbarBtn>
               </div>
-              {!solidTools && settings}
+              {!selection &&
+                !solidTools?.request &&
+                !solidTools?.gesture &&
+                settings}
             </div>
             {headerActions && (
               <div className="cs-toolbar-tray">{headerActions}</div>
@@ -611,7 +699,7 @@ export function TopToolbar({
                 align="end"
                 icon={Export}
                 label={t('pg.toolbar.exportMenu')}
-                disabled={exportDisabled}
+                disabled={exportDisabled || context.busy}
                 hint={
                   !hasCamera ? t('pg.toolbar.cameraView.disabled') : undefined
                 }
@@ -642,21 +730,23 @@ export function TopToolbar({
               </ToolbarBtn>
             )}
           </div>
-        </div>
+        </ContextBar>
         {selection && (
-          <div
-            className="cs-context-bar"
-            data-selection-bar=""
-            role="toolbar"
-            aria-label={t('pg.toolbar.modeling')}
-          >
+          <ContextBar row="selection" label={t('pg.toolbar.modeling')}>
             {selection}
             {settings}
-          </div>
+          </ContextBar>
         )}
         {panel}
       </div>
     </div>
   )
-  return <ViewportPanel viewport={viewport}>{toolbar}</ViewportPanel>
+  return (
+    <>
+      <ViewportPanel viewport={viewport}>{toolbar}</ViewportPanel>
+      {(viewport || shotView || drawing) && !exporting && !readOnly && (
+        <ContextStatus />
+      )}
+    </>
+  )
 }

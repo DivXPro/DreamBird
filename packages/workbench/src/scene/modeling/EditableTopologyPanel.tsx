@@ -141,6 +141,7 @@ export function EditableTopologyPanel({
     )
   return (
     <ModelPanel
+      tool="editableTopology"
       dock="toolbar"
       className="cs-operator-menu cs-editable-toolbar"
       onDismiss={dismiss}

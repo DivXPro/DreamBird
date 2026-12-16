@@ -1,3 +1,4 @@
+import {usePanelInteraction} from '@dreamerbird/workbench/panels/usePanelInteraction'
 import {outlineSelection, timelineSheet} from '@dreamerbird/workbench/selectors'
 import {usePrism, useVal} from '@dreamerbird/react'
 import {valToAtom} from '@dreamerbird/utils/valToAtom'
@@ -232,9 +233,11 @@ const SequenceEditorPanel: React.FC<{
     [collapsed, sheet],
   )
 
+  const [dock, setDock] = useState<HTMLDivElement | null>(null)
+  usePanelInteraction(dock, 'timeline')
   if (collapsed) {
     return (
-      <CollapsedDock data-panel-id="sequenceEditor">
+      <CollapsedDock ref={setDock} data-panel-id="sequenceEditor">
         <TransportBar
           sheet={sheet}
           tools={collapsedTools}
@@ -293,6 +296,7 @@ const Content: React.FC<{
     null,
   )
   usePresenceListenersOnRootElement(containerNode)
+  usePanelInteraction(containerNode, 'timeline')
   return usePrism(() => {
     if (!sheet) return <></>
     const contentWidth = Math.max(
@@ -302,7 +306,7 @@ const Content: React.FC<{
 
     if (editorView) {
       return (
-        <Container>
+        <Container ref={setContainerNode}>
           <ContentBody
             $sidebarWidth={Math.min(320, Math.floor(contentWidth * 0.45))}
             $offset={0}

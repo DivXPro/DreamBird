@@ -27,6 +27,11 @@ async function run() {
   })
   const api: WorkbenchApi = desk.api!
   await api.ready
+  const context = await api.context.inspect()
+  if (context.busy || context.mode !== 'object')
+    throw new Error(
+      'Unexpected context on fresh mount: ' + JSON.stringify(context),
+    )
   const {modeling, jobs, assets} = api
   const {version, readOnlyReason} = await modeling.capabilities()
   const info = {version, readOnlyReason, workbench: WORKBENCH_VERSION}

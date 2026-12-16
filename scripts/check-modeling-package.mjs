@@ -98,6 +98,16 @@ try {
       assert(existsSync(join(workbench, file.replace(/\*$/, ''))), file)
     }
   }
+  // Both the bundled panels and the compiled scene must reference the same
+  // module. A second embedded copy would dispatch keyboard events twice.
+  const dist = join(workbench, 'dist')
+  for (const file of ['interaction.js', 'interaction.d.ts'])
+    assert(existsSync(join(dist, file)), file)
+  assert.match(read(join(dist, 'runtime.js')), /['"]\.\/interaction\.js['"]/)
+  assert.match(
+    read(join(dist, 'scene/interaction.js')),
+    /['"]\.\.\/interaction(\.js)?['"]/,
+  )
   const modeling = join(workbench, 'dist/scene/modeling')
   assert(!readdirSync(modeling).some((file) => file.includes('.test.')))
   for (const file of ['modeling.worker.js', 'runtime.d.ts', 'kernel.js'])

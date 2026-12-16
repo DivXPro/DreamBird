@@ -1,3 +1,5 @@
+import {beginInteraction, setInteractionContext} from '../../interaction'
+import {registerContextCommands} from './context'
 import {AgentApiError} from '../errors'
 import {AgentCommandRegistry} from '../registry'
 import type {AgentRuntime} from '../runtime'
@@ -9,6 +11,7 @@ function setup() {
   const runtime = {
     revision: 1,
     assertCurrent: jest.fn(),
+    assertActive: jest.fn(),
     assertRevision(revision: number) {
       if (revision !== runtime.revision)
         throw new AgentApiError('REVISION_CONFLICT', 'stale')
@@ -43,6 +46,7 @@ function setup() {
     'poses.apply': () => ({revision: ++runtime.revision}),
     'exports.startVideo': () => ({jobId: 'video1'}),
   }
+  registerContextCommands(registry, runtime as unknown as AgentRuntime)
   registerPipeCommands(registry, runtime as unknown as AgentRuntime)
   for (const name of Object.keys(handlers)) {
     registry.register({
@@ -128,6 +132,7 @@ test('validation resolves assets but never writes, execution chains exact clip t
 })
 
 test.each([
+  'require_context(mode="object")',
   'a = camera()',
   'a | animate("Walk", repeat=0)',
   'a | root_motion("auto")',
@@ -224,4 +229,108 @@ test('unavailable animation returns partial receipts without exporting or repeat
     },
   })
   expect(calls.some(([name]) => name === 'exports.startVideo')).toBe(false)
+})
+
+test.each([
+  'require_context()',
+  'require_context("object")',
+  'require_context(mode=false)',
+  'require_context(selectionCount=0.5)',
+  'require_context(selectionCount=-1)',
+  'require_context(operator="")',
+  'require_context(key="G")',
+])('%s rejects invalid context checks', async (script) => {
+  const {run} = setup()
+  await expect(run(script, true)).rejects.toMatchObject({
+    code: 'INVALID_ARGUMENT',
+  })
+})
+
+test('context preflight checks exact mode, operator, region and count without invoking the operator', async () => {
+  const {run, calls} = setup()
+  const release = setInteractionContext({
+    mode: 'mesh',
+    selectionCount: 1,
+    operators: ['transform.move'],
+  })
+  try {
+    const script =
+      'require_context(mode="mesh", operator="transform.move", region="viewport", selectionCount=1); a=model("Male")'
+    await expect(run(script, true)).resolves.toMatchObject({
+      steps: 2,
+      revision: 1,
+    })
+    for (const condition of [
+      'mode="object"',
+      'region="timeline"',
+      'selectionCount=0',
+      'operator="transform.rotate"',
+    ]) {
+      await expect(
+        run('require_context(' + condition + '); a=model("Male")'),
+      ).rejects.toMatchObject({
+        code: 'INVALID_STATE',
+        details: {
+          command: 'require_context',
+          line: 1,
+          completed: 0,
+          cause: {actual: {mode: 'mesh'}},
+        },
+      })
+    }
+    expect(calls.map(([name]) => name)).toEqual(['assets.list'])
+    await expect(run(script, false, 1)).resolves.toMatchObject({revision: 2})
+  } finally {
+    release()
+  }
+})
+
+test('context is rechecked after resolving assets even without a revision change', async () => {
+  const {run, handlers, calls} = setup()
+  let release: (() => void) | undefined
+  handlers['assets.list'] = () => {
+    release = setInteractionContext({mode: 'path'})
+    return [{id: 'male', name: 'Male'}]
+  }
+  try {
+    await expect(
+      run('require_context(mode="object"); a=model("Male")'),
+    ).rejects.toMatchObject({
+      code: 'INVALID_STATE',
+      details: {completed: 0, command: 'require_context'},
+    })
+    expect(calls.map(([name]) => name)).toEqual(['assets.list'])
+  } finally {
+    release?.()
+  }
+})
+
+test('a preview that starts mid-script protects the next edit and reports completed operations', async () => {
+  const {run, handlers, calls} = setup()
+  let lease: ReturnType<typeof beginInteraction>
+  handlers['models.create'] = () => {
+    lease = beginInteraction({tool: 'transform.move'})
+    return {objectId: 'model:actor', revision: 1}
+  }
+  try {
+    await expect(run('a=model("Male"); b=model("Male")')).rejects.toMatchObject(
+      {
+        code: 'INVALID_STATE',
+        details: {
+          completed: 1,
+          objects: {a: 'model:actor'},
+          cause: {actual: {busy: true}},
+        },
+      },
+    )
+    expect(calls.map(([name]) => name)).toEqual([
+      'assets.list',
+      'models.create',
+    ])
+    await expect(
+      run('require_context(mode="object")', true),
+    ).rejects.toMatchObject({code: 'INVALID_STATE'})
+  } finally {
+    lease?.end()
+  }
 })

@@ -1,3 +1,4 @@
+import {beginInteraction, getInteractionSnapshot} from '../interaction'
 import {Button} from '../ui/controls'
 import {topologyOf} from './mesh'
 import type {Mesh} from 'three'
@@ -109,7 +110,14 @@ export function useModifierInspection(
   const current = controller.revision()
   const inspect = async (id: string, repair: boolean) => {
     const step = modifierStack(state.shape).find((item) => item.id === id)
-    if (!step || view || locked || (repair && !('anchors' in step))) return
+    if (
+      getInteractionSnapshot().busy ||
+      !step ||
+      view ||
+      locked ||
+      (repair && !('anchors' in step))
+    )
+      return
     faces.stop()
     const request = {
       step,
@@ -145,15 +153,14 @@ export function useModifierInspection(
       set(undefined)
       return
     }
-    function key(e: KeyboardEvent) {
-      if (e.key === 'Escape' && !e.defaultPrevented) {
-        e.preventDefault()
-        e.stopImmediatePropagation()
-        cancel()
-      }
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
+    const owner = beginInteraction({
+      mode: 'mesh',
+      tool: view.repair ? 'mesh.reselect' : 'mesh.inspect',
+      region: 'inspector',
+      cancel,
+    })
+    if (!owner) cancel()
+    return owner?.end
   }, [view, locked, current, controller, faces])
   if (!view) return {inspect}
   const pick = faces.read()

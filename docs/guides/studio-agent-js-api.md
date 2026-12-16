@@ -68,6 +68,19 @@ for (const object of snapshot.objects) {
 `revision` 只在**当前浏览器场景会话**内有效:页面重载或场景重挂后从 1 重计,不得
 复用旧会话的 revision。
 
+### 检查当前交互状态
+
+先用 `api.describe().commands` 确认宿主支持 `context.inspect`。查询不改变选择、项目版本或撤销历史。
+
+```ts
+const {mode, region, tool, selectionCount, operators, busy} =
+  await api.context.inspect()
+```
+
+`mode` 和 `region` 表示当前模式和区域，`tool` 为活动工具标识，空闲时为 `null`。`selectionCount` 是当前上下文的选择数。对象 ID 另用 `selection.get()` 查询。`operators` 列出当前可用的编辑器操作标识。自动化应继续调用对应的领域命令。
+
+当 `busy` 为真时，进行中的交互预览会阻止项目或会话写入，调用抛出 `INVALID_STATE`。等待用户结束预览，重新检查上下文和项目快照，再决定是否提交。选择与模式可独立于项目版本变化。脚本可在首句用 [`require_context`](scene-pipe.zh-CN.md#检查交互条件) 声明前提。
+
 ## 4. 静态更新与关键帧的区别
 
 这是命令面最容易踩的一条分界线:
@@ -346,6 +359,7 @@ Schema 子集,供客户端校验与工具发现。未激活时抛 `API_NOT_READY
 | `selection`   | `get` / `pick` / `box` / `selectObject` / `selectObjects` / `clear` | 视口命中查询、单选和批量选择 |
 | `objects`     | `list` / `get` / `rename` / `update` / `delete`                                                           | 读取、静态属性更新(§4)、按类型完整删除 |
 | `models`      | `create` / `replace` / `retry`                                                                                       | 从模型资产创建到指定位置,等挂载完成(§6) |
+| `context` | `inspect` | 查询当前交互模式、区域、工具、选择数、可用操作和占用状态 |
 | `pipe` | `validate` / `execute` | [场景 Pipe](scene-pipe.zh-CN.md) 预检和执行，支持角色动作、路径、运镜、原生实体与导出 |
 | `modeling` | `capabilities` / `create` / `inspect` / `apply` / `bakeAsset` | 原生可编辑实体、修改器、诊断及烘焙 |
 | `collections` | `list` / `create` / `update` / `transform` / `delete` | 持久集合和整体变换 |

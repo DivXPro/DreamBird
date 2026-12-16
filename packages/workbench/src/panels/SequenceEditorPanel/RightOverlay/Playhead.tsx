@@ -28,6 +28,7 @@ import {
   snapToAll,
   snapToNone,
 } from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Right/KeyframeSnapTarget'
+import useDrag from '@dreamerbird/workbench/uiComponents/useDrag'
 import useChordial from '@dreamerbird/workbench/uiComponents/chordial/useChodrial'
 import {mergeRefs} from 'react-merge-refs'
 import usePopover from '@dreamerbird/workbench/uiComponents/Popover/usePopover'
@@ -219,11 +220,6 @@ const Playhead: React.FC<{layoutP: Pointer<SequenceEditorPanelLayout>}> = ({
         sequence.closestGridPosition(posInUnitSpace),
       ),
       menuTitle: 'Playhead',
-      invoke: (e) => {
-        if (e?.type === 'MouseEvent') {
-          popover.open(e.event, thumbRef.current!)
-        }
-      },
       items: [
         {
           type: 'normal',
@@ -249,40 +245,47 @@ const Playhead: React.FC<{layoutP: Pointer<SequenceEditorPanelLayout>}> = ({
           },
         },
       ],
-      drag: {
-        debugName: 'RightOverlay/Playhead',
-        onDragStart() {
-          const sequence = val(layoutP.sheet).getSequence()
-          const posBeforeSeek = sequence.position
-          const scaledSpaceToUnitSpace = val(layoutP.scaledSpace.toUnitSpace)
-
-          const setIsSeeking = val(layoutP.seeker.setIsSeeking)
-          setIsSeeking(true)
-          setIsDragging(true)
-
-          snapToAll()
-
-          return {
-            onDrag(dx, _, event) {
-              const deltaPos = scaledSpaceToUnitSpace(dx)
-
-              sequence.position =
-                DopeSnap.checkIfMouseEventSnapToPos(event, {
-                  ignore: thumbNode,
-                }) ??
-                // unsnapped
-                clamp(posBeforeSeek + deltaPos, 0, sequence.length)
-            },
-            onDragEnd(dragHappened) {
-              setIsSeeking(false)
-              setIsDragging(false)
-              snapToNone()
-            },
-          }
-        },
-      },
     }
   }, sequence.address.projectId)
+
+  useDrag(thumbNode, {
+    debugName: 'RightOverlay/Playhead',
+    onDragStart() {
+      const sequence = val(layoutP.sheet).getSequence()
+      const posBeforeSeek = sequence.position
+      const scaledSpaceToUnitSpace = val(layoutP.scaledSpace.toUnitSpace)
+
+      const setIsSeeking = val(layoutP.seeker.setIsSeeking)
+      setIsSeeking(true)
+      setIsDragging(true)
+
+      snapToAll()
+
+      return {
+        onDrag(dx, _, event) {
+          const deltaPos = scaledSpaceToUnitSpace(dx)
+
+          sequence.position =
+            DopeSnap.checkIfMouseEventSnapToPos(event, {
+              ignore: thumbNode,
+            }) ??
+            // unsnapped
+            clamp(posBeforeSeek + deltaPos, 0, sequence.length)
+        },
+        onClick(event) {
+          popover.open(event, thumbRef.current!)
+        },
+        onDragCancel() {
+          sequence.position = posBeforeSeek
+        },
+        onDragEnd() {
+          setIsSeeking(false)
+          setIsDragging(false)
+          snapToNone()
+        },
+      }
+    },
+  })
 
   useCssCursorLock(isDragging, 'draggingPositionInSequenceEditor', 'ew-resize')
 

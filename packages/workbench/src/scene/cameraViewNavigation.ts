@@ -1,3 +1,8 @@
+import {
+  beginInteraction,
+  registerShortcuts,
+  getInteractionSnapshot,
+} from './interaction'
 import {getWorkbenchSync, val} from '@dreamerbird/core'
 import type {IScrub, ISheet, ISheetObject} from '@dreamerbird/core'
 import {Euler, MathUtils, Matrix4, Quaternion, Vector3} from 'three'
@@ -87,16 +92,29 @@ export function bindCameraViewNavigation({
   let distance = 0
   let gesture: Gesture | null = null
   let drag: {id: number; x: number; y: number; motion: Motion} | null = null
+  let owner: ReturnType<typeof beginInteraction>
+  function acquire(motion: Motion) {
+    owner ??= beginInteraction({
+      mode: 'camera',
+      tool: 'camera.' + motion,
+      cancel,
+      confirm: commit,
+    })
+    return owner?.active()
+  }
   let wheelTimer: number | undefined
 
   function finish(commit: boolean) {
     window.clearTimeout(wheelTimer)
+    const release = owner
+    owner = undefined
     const current = gesture
     gesture = null
     const pointer = drag
     drag = null
     if (pointer && canvas.hasPointerCapture(pointer.id))
       canvas.releasePointerCapture(pointer.id)
+    release?.end()
     if (!current) return
     if (commit && current.canEdit()) current.scrub.commit()
     else {
@@ -133,7 +151,7 @@ export function bindCameraViewNavigation({
 
   function start(motion: Motion) {
     const studio = getWorkbenchSync()
-    if (!studio || editing.readOnly) return
+    if (!studio || editing.readOnly || !acquire(motion)) return
     prepare()
     gesture = {
       scrub: studio.scrub(),
@@ -213,6 +231,13 @@ export function bindCameraViewNavigation({
   function onDown(event: PointerEvent) {
     if (event.button !== 1 || editing.readOnly || drag) return
     event.preventDefault()
+    const motion =
+      event.ctrlKey || event.metaKey
+        ? 'dolly'
+        : event.shiftKey
+          ? 'pan'
+          : 'orbit'
+    if (!acquire(motion)) return
     canvas.setPointerCapture(event.pointerId)
     drag = {
       id: event.pointerId,
@@ -258,7 +283,8 @@ export function bindCameraViewNavigation({
     wheelTimer = window.setTimeout(commit, 180)
   }
   function onKey(event: KeyboardEvent) {
-    if (event.key === 'Escape' && drag) {
+    if (!owner?.active()) return
+    if (event.key === 'Escape') {
       event.preventDefault()
       cancel()
     } else if (!drag || event.ctrlKey || event.metaKey) commit()
@@ -268,7 +294,7 @@ export function bindCameraViewNavigation({
   const controller = new AbortController()
   const {signal} = controller
   window.addEventListener('pointerdown', commit, {capture: true, signal})
-  window.addEventListener('keydown', onKey, {capture: true, signal})
+  const offKey = registerShortcuts('capture', onKey)
   window.addEventListener('blur', commit, {signal})
   canvas.addEventListener('pointerdown', onDown, {capture: true, signal})
   canvas.addEventListener('pointermove', onMove, {signal})
@@ -282,7 +308,8 @@ export function bindCameraViewNavigation({
   })
   function navigate(args: CameraMotion) {
     const studio = getWorkbenchSync()
-    if (gesture || drag || !studio) return false
+    if (gesture || drag || !studio || getInteractionSnapshot().busy)
+      return false
     prepare()
     studio.transaction(transform(args))
     invalidate()
@@ -291,6 +318,7 @@ export function bindCameraViewNavigation({
 
   function dispose() {
     controller.abort()
+    offKey()
     offCancel()
     cancel()
   }

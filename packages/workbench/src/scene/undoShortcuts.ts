@@ -1,3 +1,4 @@
+import {registerShortcuts} from './interaction'
 /**
  * 窗口级撤销/重做快捷键(spec §8.3):studio 自带快捷键只在其 UI 焦点内
  * 生效(9-23 终审遗留),画布焦点下 Ctrl+Z 石沉大海——playground 在
@@ -77,6 +78,5 @@ export function bindUndoShortcuts(
     if (intent === 'undo') undo()
     else redo()
   }
-  window.addEventListener('keydown', onKey)
-  return () => window.removeEventListener('keydown', onKey)
+  return registerShortcuts('global', onKey)
 }

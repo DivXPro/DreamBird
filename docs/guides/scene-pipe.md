@@ -55,6 +55,17 @@ console.log(result.objects.part)
 - Each script can contain up to 32,768 UTF-16 code units and 128 operations. Scripts have no commands for evaluating arbitrary JavaScript, dispatching commands dynamically, or reading and writing files.
 - Scene Pipe uses meters, seconds, and degrees, with Y pointing up. Embedded Geometry Pipe scripts use the modeling kernel’s local coordinates, with Z pointing up. The **Advanced modeling** modifier only accepts Geometry Pipe.
 
+### Check the interaction context
+
+On hosts that list `context.inspect` in the schema, read `await api.context.inspect()` or run `node "$client" call context.inspect '{}'`. If an edit depends on editor state, make `require_context` the first statement. For example, to pause only in the viewport with a single object selected and the move action available, use
+
+```pipe
+require_context(mode="object", region="viewport", selectionCount=1, operator="transform.move")
+pause()
+```
+
+Specify at least one condition. The count must be a nonnegative integer. The other arguments match exact strings. The operator must appear in `operators` and is never invoked. Get actual object IDs from `selection.get`. Validation and execution check the conditions and require an idle editor. A mismatch returns `INVALID_STATE` before any edit, even if the project revision still matches. Check `details.cause.expected` and `details.cause.actual`. If a preview starts during execution, a later write can fail. Check `details.completed` before resuming.
+
 ### Create or reference objects
 
 | Expression | Effect |

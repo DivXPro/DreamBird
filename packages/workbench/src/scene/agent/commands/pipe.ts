@@ -29,7 +29,7 @@ const script: JsonSchema = {
   minLength: 1,
   maxLength: maxScriptLength,
   description:
-    'Scene Pipe · actor = model("Male") | animate("Mixamo Locomotion - Walking", repeat=2) | root_motion("auto")',
+    'Scene Pipe · require_context(mode="object"); actor = model("Male") | animate("Mixamo Locomotion - Walking", repeat=2) | root_motion("auto")',
 }
 const revision = {type: 'integer', minimum: 1}
 const ids = {type: 'array', items: {type: 'string'}}

@@ -1,3 +1,4 @@
+import {registerShortcuts} from './interaction'
 import {transformShortcut} from './viewportKeymap'
 import {editable as e, useCurrentSheet} from '@dreamerbird/r3f'
 import {getWorkbenchSync, onChange, types as t, val} from '@dreamerbird/core'
@@ -1075,7 +1076,10 @@ export function PlacementRig({
       if (point) onConfirm(point)
     }
     const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape' && getPlacing()) onCancel()
+      if (ev.key === 'Escape' && getPlacing()) {
+        ev.preventDefault()
+        onCancel()
+      }
     }
     const onContextMenu = (ev: MouseEvent) => {
       if (!getPlacing()) return
@@ -1132,7 +1136,7 @@ export function PlacementRig({
     el.addEventListener('contextmenu', onContextMenu, true)
     el.addEventListener('dragover', onDragOver)
     el.addEventListener('dragleave', onLeave)
-    window.addEventListener('keydown', onKey)
+    const offKey = registerShortcuts('tool', onKey)
     window.addEventListener('pointerup', onUp, true)
     window.addEventListener('pointercancel', onPointerCancel)
     window.addEventListener('blur', cancelDrag)
@@ -1147,7 +1151,7 @@ export function PlacementRig({
       el.removeEventListener('contextmenu', onContextMenu, true)
       el.removeEventListener('dragover', onDragOver)
       el.removeEventListener('dragleave', onLeave)
-      window.removeEventListener('keydown', onKey)
+      offKey()
       window.removeEventListener('pointerup', onUp, true)
       window.removeEventListener('pointercancel', onPointerCancel)
       window.removeEventListener('blur', cancelDrag)
@@ -2430,8 +2434,7 @@ export function useGizmoMode(
       if (next !== 'select') return
       setMode(next)
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return registerShortcuts('viewport', onKey)
   }, [canEdit])
   return [mode, setMode]
 }
@@ -2649,8 +2652,7 @@ export function SelectionGizmo({
         ev.stopImmediatePropagation()
       }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return registerShortcuts('object', onKey)
   }, [
     hidden,
     outlineOnly,

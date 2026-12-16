@@ -256,6 +256,7 @@ export function Sketch({
     vertices.map((p) => p.x + ',' + p.y).join(' ')
   return (
     <ModelPanel
+      tool="sketch"
       dock="toolbar"
       className="cs-operator-menu cs-operator-adjust cs-creation-settings"
       data-sketch-settings

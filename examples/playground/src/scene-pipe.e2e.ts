@@ -23,6 +23,45 @@ test.beforeEach(async ({page}) => {
   })
 })
 
+test('JS context.inspect and Scene Pipe detect selection changes at the same revision', async ({
+  page,
+}) => {
+  const inspect = () =>
+    page.evaluate(() => window.takeoverHost.api.context.inspect())
+  const script = 'require_context(selectionCount=0); shot = camera()'
+  const {revision, objectId} = await page.evaluate(async () => {
+    const {api} = window.takeoverHost
+    const {objectId} = await api.cameras.create({
+      transform: {position: {x: 0, y: 0, z: 0}, rotation: {x: 0, y: 0, z: 0}},
+    })
+    await api.selection.clear()
+    return {objectId, revision: (await api.scene.getSnapshot()).revision}
+  })
+  await expect.poll(inspect).toMatchObject({selectionCount: 0})
+  const plan = await page.evaluate(
+    async ({script, objectId}) => {
+      const {api} = window.takeoverHost
+      const plan = await api.pipe.validate({script})
+      await api.selection.selectObject({objectId})
+      return plan
+    },
+    {script, objectId},
+  )
+  expect(plan.revision).toBe(revision)
+  await expect.poll(inspect).toMatchObject({selectionCount: 1})
+  const result = await page.evaluate(
+    async ({script, revision}) => {
+      const {api} = window.takeoverHost
+      const code = await api.pipe
+        .execute({script, expectedRevision: revision})
+        .catch((err) => err.code)
+      return {code, revision: (await api.scene.getSnapshot()).revision}
+    },
+    {script, revision},
+  )
+  expect(result).toEqual({code: 'INVALID_STATE', revision})
+})
+
 test('README scene Pipe drives the character and tracking camera and exports stills and video', async ({
   page,
 }) => {

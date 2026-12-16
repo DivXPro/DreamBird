@@ -1,3 +1,4 @@
+import {registerShortcuts} from '@dreamerbird/workbench/interaction'
 import {useEffect, useState} from 'react'
 import getWorkbench from '@dreamerbird/workbench/getWorkbench'
 import {cmdIsDown} from '@dreamerbird/utils/keyboardUtils'
@@ -182,10 +183,7 @@ export default function useKeyboardShortcuts() {
       e.preventDefault()
       e.stopPropagation()
     }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown)
-    }
+    return registerShortcuts('global', handleKeyDown)
   }, [])
   return sidePanelsHidden
 }

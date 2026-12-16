@@ -4,6 +4,7 @@
 import React, {act} from 'react'
 import ReactDOM from 'react-dom/client'
 import {Mesh, OrthographicCamera} from 'three'
+import {getInteractionSnapshot, invokeOperator} from '../interaction'
 import {patchSettings, readSettings} from '../viewportSettings'
 import type {SolidController} from './commands'
 import type {FaceSelection} from './selection'
@@ -70,6 +71,12 @@ test('editable proportional settings change the live request and Escape only clo
     await act(async () =>
       root.render(<GestureDialog gesture={g} close={close} />),
     )
+    expect(getInteractionSnapshot()).toMatchObject({
+      busy: true,
+      mode: 'mesh',
+      tool: 'mesh.translate',
+      region: 'viewport',
+    })
     const panel = document.querySelector<HTMLElement>('[data-gesture=G]')!
     await act(async () => {
       panel.dispatchEvent(
@@ -108,7 +115,13 @@ test('editable proportional settings change the live request and Escape only clo
     })
     expect(close).not.toHaveBeenCalled()
     expect(document.querySelector('.cs-context-options[data-open]')).toBeNull()
+    await act(async () => {
+      expect(invokeOperator('mesh.cancel')).toBe(true)
+    })
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(controller.cancel).toHaveBeenCalled()
   } finally {
     await act(async () => root.unmount())
   }
+  expect(getInteractionSnapshot().busy).toBe(false)
 })

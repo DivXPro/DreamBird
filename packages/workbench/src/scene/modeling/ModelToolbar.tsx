@@ -4,6 +4,7 @@ import {Check, GearSix, X, type Icon} from '@phosphor-icons/react'
 import {useT} from '@dreamerbird/workbench/i18n'
 import {Button} from '../ui/controls'
 import {Tooltip} from '../ui/tooltip'
+import {ContextBar} from '../ContextBar'
 
 // A drag changes the same Base UI number input as typing. Keep pointer
 // capture on that input so crossing the canvas cannot place or commit a tool.
@@ -86,17 +87,16 @@ export function ModelToolbar({
   }, [host])
   return (
     <div className="cs-context-position" ref={setHost}>
-      <div
-        className="cs-context-bar"
+      <ContextBar
+        row="preview"
+        label={label}
         ref={ref}
-        role="toolbar"
-        aria-label={label}
         onPointerDown={startScrub}
       >
         <BarContext.Provider value={{compact, host}}>
           {children}
         </BarContext.Provider>
-      </div>
+      </ContextBar>
     </div>
   )
 }

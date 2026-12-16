@@ -1,3 +1,7 @@
+import {
+  beginInteraction,
+  getInteractionSnapshot,
+} from '@dreamerbird/workbench/interaction'
 import type {$FixMe} from '@dreamerbird/core/types/public'
 import {useLayoutEffect, useRef} from 'react'
 import {useCssCursorLock} from './PointerEventsHandler'
@@ -46,6 +50,8 @@ export type DragHandlers = {
    * (if onDrag isn't called, then this will be false becuase the user hasn't moved the pointer)
    */
   onDragEnd?: OnDragEndCallback
+  /** Restore transient UI state on cancellation, before onDragEnd(false). */
+  onDragCancel?: () => void
   onDrag: OnDragCallback
   onClick?: OnClickCallback
 }
@@ -169,7 +175,9 @@ export default function useDrag(
     domDragStarted: false,
   })
 
-  const {capturePointer} = usePointerCapturing(`useDrag for ${opts.debugName}`)
+  const {capturePointer, isPointerBeingCaptured} = usePointerCapturing(
+    `useDrag for ${opts.debugName}`,
+  )
 
   const callbacksRef = useRef<{
     onDrag: OnDragCallback
@@ -185,6 +193,8 @@ export default function useDrag(
     if (!target) return
     let unsubscribeCancel: (() => void) | undefined
     let suppressClick = false
+    let session: ReturnType<typeof beginInteraction>
+    let rollback: DragHandlers['onDragCancel']
     const root = target.getRootNode()
     const pointerLockRoot = root instanceof ShadowRoot ? root : document
     const releasePointerLock = () => {
@@ -256,7 +266,7 @@ export default function useDrag(
       }
     }
 
-    const dragEndHandler = (e: MouseEvent) => {
+    const dragEndHandler = (e?: MouseEvent) => {
       removeDragListeners()
       if (!stateRef.current.domDragStarted) return
       const dragHappened = stateRef.current.detection.detected
@@ -275,7 +285,7 @@ export default function useDrag(
       // Fixes https://linear.app/theatre/issue/P-177/beginners-scrubbing-the-playhead-from-within-an-iframe-then-[space]
       window.focus()
 
-      if (!dragHappened) {
+      if (!dragHappened && e) {
         callbacksRef.current.onClick(e)
       }
       ensureIsDraggingUpToDateForReactLifecycle()
@@ -288,6 +298,7 @@ export default function useDrag(
       cancelDrag()
     }
     const addDragListeners = () => {
+      if (session) window.addEventListener('blur', cancelDrag)
       if (optsRef.current.cancelOnEscape)
         window.addEventListener('keydown', escape, true)
       document.addEventListener('mousemove', dragHandler)
@@ -295,6 +306,9 @@ export default function useDrag(
     }
 
     const removeDragListeners = () => {
+      window.removeEventListener('blur', cancelDrag)
+      session?.end()
+      session = undefined
       window.removeEventListener('keydown', escape, true)
       unsubscribeCancel?.()
       unsubscribeCancel = undefined
@@ -313,6 +327,7 @@ export default function useDrag(
 
       releasePointerLock()
 
+      rollback?.()
       callbacksRef.current.onDragEnd(false)
       ensureIsDraggingUpToDateForReactLifecycle()
     }
@@ -357,16 +372,39 @@ export default function useDrag(
 
       if (!acceptedButtons.includes(event.button)) return
 
-      const returnOfOnDragStart = opts.onDragStart(event)
-
-      if (returnOfOnDragStart === false) {
-        // we should ignore the gesture
+      // Model panels own nested previews. Other drags outside the two
+      // editor regions retain their existing pointer-capture behavior.
+      const region = target.closest<HTMLElement>('[data-interaction-region]')
+        ?.dataset.interactionRegion
+      const inPanel =
+        (region === 'timeline' || region === 'inspector') &&
+        !target.closest('[data-model-panel]')
+      if (
+        inPanel &&
+        (getInteractionSnapshot().busy || isPointerBeingCaptured())
+      )
         return
+
+      const returnOfOnDragStart = opts.onDragStart(event)
+      if (!returnOfOnDragStart) return
+      // A press bubbles through several candidate handlers, only one of
+      // which accepts it. Publish the gesture only after acceptance.
+      if (inPanel) {
+        session = beginInteraction({
+          tool: region + '.drag',
+          mode: region,
+          region,
+          cancel: cancelDrag,
+          confirm: () => dragEndHandler(),
+        })
       }
-      if (canEdit && !canEdit()) {
+      if ((inPanel && !session) || (canEdit && !canEdit())) {
+        session?.end()
+        returnOfOnDragStart.onDragCancel?.()
         returnOfOnDragStart.onDragEnd?.(false)
         return
       }
+      rollback = returnOfOnDragStart.onDragCancel
 
       callbacksRef.current.onDrag = returnOfOnDragStart.onDrag
       callbacksRef.current.onDragEnd = returnOfOnDragStart.onDragEnd ?? noop
@@ -403,7 +441,7 @@ export default function useDrag(
     target.addEventListener('click', preventUnwantedClick as $FixMe)
 
     return () => {
-      if (unsubscribeCancel) cancelDrag()
+      if (unsubscribeCancel || session) cancelDrag()
       removeDragListeners()
       releasePointerLock()
       target.removeEventListener('mousedown', onMouseDown as $FixMe)

@@ -124,6 +124,14 @@ import {PrimitiveCreation} from './modeling/PrimitiveCreation'
 import type {PrimitiveKind as ModelingPrimitiveKind} from './modeling/primitiveModel'
 import {ViewportCursor, CursorMarker} from './ViewportCursor'
 import {grabInProgress} from './modalGrab'
+import {useCanvasMenus} from './useCanvasMenus'
+import {
+  beginInteraction,
+  registerOperator,
+  registerShortcuts,
+  setInteractionContext,
+  getInteractionSnapshot,
+} from './interaction'
 import {viewportChord} from './viewportKeymap'
 import type {PlacementOrigin} from './modeling/ground'
 import {TopToolbar} from './TopToolbar'
@@ -425,11 +433,11 @@ export function MainOrbitControls({
     const reset = () => {
       controls.mouseButtons.MIDDLE = MOUSE.ROTATE
     }
-    window.addEventListener('keydown', toDolly)
+    const offDolly = registerShortcuts('viewport', toDolly)
     window.addEventListener('keyup', toRotate)
     window.addEventListener('blur', reset)
     return () => {
-      window.removeEventListener('keydown', toDolly)
+      offDolly()
       window.removeEventListener('keyup', toRotate)
       window.removeEventListener('blur', reset)
     }
@@ -535,8 +543,7 @@ export function MainOrbitControls({
       invalidate()
       event.preventDefault()
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return registerShortcuts('viewport', onKey)
   }, [controls, enabled, selectionBounds, camera, invalidate])
   useLayoutEffect(() => {
     if (!controls) return
@@ -1312,28 +1319,28 @@ export function WorkbenchViewport({
     metaKey: string
     key: string
   } | null>(null)
-  const [pathMenu, setPathMenu] = useState<PathMenuRequest | null>(null)
-  // 右键场景摄像机弹出的菜单:记录是哪台相机和光标位置
-  const [cameraMenu, setCameraMenu] = useState<{
-    cameraKey: string
-    x: number
-    y: number
-  } | null>(null)
-  // 右键锚点弹出的菜单:记录是哪个锚点和光标位置(Anchors 组件经
-  // pg:anchor-context-menu 自定义事件透传,避免层层 props)
-  const [anchorMenu, setAnchorMenu] = useState<{
-    key: string
-    x: number
-    y: number
-  } | null>(null)
+  const {
+    menu,
+    open: openMenu,
+    close: closeMenu,
+    remove: removeMenu,
+  } = useCanvasMenus()
+  const pathMenu = menu?.kind === 'path' ? menu.target : null
+  const objectMenu = menu?.kind === 'object' ? menu.target : null
+  const anchorMenu = menu?.kind === 'anchor' ? menu.target : null
+  const cameraMenu = menu?.kind === 'camera' ? menu.target : null
+  const closeObjectMenu = useCallback(() => closeMenu('object'), [closeMenu])
+  const closePathMenu = useCallback(() => closeMenu('path'), [closeMenu])
+  const closeCameraMenu = useCallback(() => closeMenu('camera'), [closeMenu])
+  const closeAnchorMenu = useCallback(() => closeMenu('anchor'), [closeMenu])
   useEffect(() => {
     const handler = (e: Event) => {
       const {key, x, y} = (e as CustomEvent).detail
-      setAnchorMenu({key, x, y})
+      openMenu({kind: 'anchor', target: {key, x, y}})
     }
     window.addEventListener('pg:anchor-context-menu', handler)
     return () => window.removeEventListener('pg:anchor-context-menu', handler)
-  }, [])
+  }, [openMenu])
   const {
     placing: placementPreview,
     getPlacing,
@@ -1442,6 +1449,18 @@ export function WorkbenchViewport({
 
   const [drawing, setDrawing] = useState(false)
   const [presetDrag, setPresetDrag] = useState<PathPreset | null>(null)
+  useLayoutEffect(() => {
+    if (captureOnly || (!placing && !presetDrag)) return
+    const cancel = presetDrag ? () => setPresetDrag(null) : cancelPlacing
+    const owner = beginInteraction({
+      mode: presetDrag ? 'path' : 'object',
+      tool: presetDrag ? 'path.preset' : 'object.place',
+      region: 'viewport',
+      cancel,
+    })
+    if (!owner) cancel()
+    return owner?.end
+  }, [captureOnly, placing, presetDrag, cancelPlacing])
   const modelPlacement = placing && 'mode' in placing ? placing : null
   const startModelPlacement = useCallback(
     (entry: ModelEntry, mode: 'click' | 'drag') => {
@@ -1452,19 +1471,6 @@ export function WorkbenchViewport({
     },
     [startPlacingFromLibrary, userCanEdit],
   )
-  // 右键已放置模型弹出的操作菜单:记录目标条目和光标位置
-  const [objectMenu, setObjectMenu] = useState<{
-    key: string
-    x: number
-    y: number
-  } | null>(null)
-
-  // 菜单关闭回调:稳定的引用,避免 CanvasContextMenu 不必要的重渲染
-  const closeObjectMenu = useCallback(() => setObjectMenu(null), [])
-  const closePathMenu = useCallback(() => setPathMenu(null), [])
-  const closeCameraMenu = useCallback(() => setCameraMenu(null), [])
-  const closeAnchorMenu = useCallback(() => setAnchorMenu(null), [])
-
   useLayoutEffect(
     () =>
       userEditing.onCancel(() => {
@@ -1474,11 +1480,9 @@ export function WorkbenchViewport({
         setDrawing(false)
         setEditingPath(null)
         setSelectedPathPoint(null)
-        setObjectMenu(null)
-        setPathMenu(null)
-        setAnchorMenu(null)
+        closeMenu()
       }),
-    [userEditing, exportController],
+    [userEditing, exportController, closeMenu],
   )
 
   // 对象删除后的会话清理(2026-10-19,Task 14 从各删除流程抽出共用;
@@ -1510,10 +1514,7 @@ export function WorkbenchViewport({
         }
         setSelectedPathPoint((sel) => (sel?.metaKey === key ? null : sel))
       }
-      setPathMenu((m) => (m?.metaKey === key ? null : m))
-      setCameraMenu((m) => (m?.cameraKey === key ? null : m))
-      setAnchorMenu((m) => (m?.key === key ? null : m))
-      setObjectMenu((m) => (m?.key === key ? null : m))
+      removeMenu(kind === 'model' ? 'object' : kind, key)
       // deletePlacement already removed model membership in its transaction.
       if (kind === 'model') return
       const {projectId, sheetId, sheetInstanceId} = sheet.address
@@ -1692,14 +1693,14 @@ export function WorkbenchViewport({
 
   // 进入/退出路径编辑模式(右键菜单和 Tab 共用)
   const enterPathEdit = useCallback((metaKey: string) => {
-    setPathMenu(null)
+    closePathMenu()
     setEditingPath(metaKey)
     setSelectedPathPoint(null)
     // 编辑路径时清掉对象选中:对象 gizmo 和控制点 gizmo 不同时出现
     getWorkbenchSync()?.setSelection([])
   }, [])
   const exitPathEdit = useCallback(() => {
-    setPathMenu(null)
+    closePathMenu()
     const editing = editingPathRef.current
     setEditingPath(null)
     setSelectedPathPoint(null)
@@ -1709,7 +1710,7 @@ export function WorkbenchViewport({
   }, [sheet])
   // 失焦式退出(点空白/选中切走):尊重现场,不回头重选路径
   const exitPathEditOnBlur = useCallback(() => {
-    setPathMenu(null)
+    closePathMenu()
     setDrawing(false)
     setEditingPath(null)
     setSelectedPathPoint(null)
@@ -1717,55 +1718,50 @@ export function WorkbenchViewport({
   const isPathEditing = useCallback(() => editingPathRef.current !== null, [])
 
   // Tab 进出编辑模式(Blender 同款);输入框里不抢 Tab(留给焦点跳转)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!userCanEdit() || grabInProgress() || !viewportChord(e)) return
+      if (
+        e.key === 'Tab' &&
+        !e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.repeat
+      ) {
+        if (editingPathRef.current) {
+          e.preventDefault()
+          exitPathEdit()
+          return
+        }
+        // Selection can change between two renders without changing its size.
+        // Resolve Tab against the live path registry before using a mesh picker
+        // captured by the previous render.
+        const studio = getWorkbenchSync()
+        if (studio && !shotView && studio.selection.length === 1) {
+          const path = readPathEntries(getPathsRegistry(sheet)).find(
+            ({pathKey}) =>
+              pathExists(sheet, pathKey) &&
+              studio.selection[0] === getPathMeta(sheet, pathKey),
+          )
+          if (path) {
+            e.preventDefault()
+            enterPathEdit(path.pathKey)
+            return
+          }
+        }
+      }
       if (solidPicker) {
         if (solidTools?.inspecting && e.key === 'Escape') return
         solidShortcut(e, solidPicker, modelingCanvas.current)
-        return
-      }
-      if (
-        e.key !== 'Tab' ||
-        e.shiftKey ||
-        e.ctrlKey ||
-        e.metaKey ||
-        e.altKey ||
-        e.repeat
-      )
-        return
-      if (editingPathRef.current) {
-        e.preventDefault()
-        exitPathEdit()
-      } else if (!shotView) {
-        // Tab 只在选中路径时进入编辑模式(Blender:Tab 作用于选中物;
-        // 没选中就什么都不做,避免凭空进入一个看不见的编辑态)
-        const studio = getWorkbenchSync()
-        // 选中注册表里任意一条路径的本体 → Tab 进编辑(Blender:Tab 作用于
-        // 选中物)。先探测再取句柄:getPathMeta 查不存在会顺手创建
-        const selectedPath =
-          studio &&
-          paths.find(
-            (e) =>
-              pathExists(sheet, e.pathKey) &&
-              (studio.selection as unknown[]).includes(
-                getPathMeta(sheet, e.pathKey),
-              ),
-          )?.pathKey
-        if (selectedPath) {
-          e.preventDefault()
-          enterPathEdit(selectedPath)
-        }
       }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return registerShortcuts('selection', onKey)
   }, [
     sheet,
     shotView,
     enterPathEdit,
     exitPathEdit,
-    paths,
     userCanEdit,
     solidPicker,
     solidTools?.inspecting,
@@ -2021,8 +2017,7 @@ export function WorkbenchViewport({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') exportHandleRef.current?.abort()
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return registerShortcuts('global', onKey)
   }, [exporting])
 
   const toggleShotView = useCallback(() => setShotView((on) => !on), [])
@@ -2039,9 +2034,87 @@ export function WorkbenchViewport({
         setShotView(false)
       }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return registerShortcuts('viewport', onKey)
   }, [captureOnly, exporting, activeCamera, shotView, toggleShotView])
+
+  // Base viewport context. A panel or tool temporarily takes priority without
+  // mutating the selected objects or the persistent scene.
+  useLayoutEffect(() => {
+    if (captureOnly) return
+    const mode = shotView
+      ? 'camera'
+      : poseSessionKey
+        ? 'pose'
+        : editingPath
+          ? 'path'
+          : editingSolid
+            ? 'mesh'
+            : 'object'
+    const actions: Record<string, () => void> = {}
+    if (!readOnly && !exporting) {
+      if ((mode === 'object' || mode === 'path') && workspaceVisible) {
+        actions['transform.move'] = () => setGizmoMode('translate')
+        actions['transform.rotate'] = () => setGizmoMode('rotate')
+        actions['transform.scale'] = () => setGizmoMode('scale')
+      }
+      if (mode === 'path' && workspaceVisible) {
+        actions['path.draw'] = () => setDrawing(true)
+        actions['path.exit'] = exitPathEdit
+      }
+      if (mode === 'pose') actions['pose.exit'] = requestPoseExit
+      if (activeCamera && (workspaceVisible || shotView))
+        actions['camera.toggleView'] = toggleShotView
+    }
+    const dispose = Object.entries(actions).map(([id, run]) =>
+      registerOperator({id, run, enabled: userCanEdit}),
+    )
+    const clear = setInteractionContext({
+      mode,
+      region: 'viewport',
+      selectionCount,
+      operators: Object.keys(actions),
+    })
+    return () => {
+      dispose.forEach((fn) => fn())
+      clear()
+    }
+  }, [
+    captureOnly,
+    readOnly,
+    exporting,
+    shotView,
+    poseSessionKey,
+    editingPath,
+    editingSolid,
+    workspaceVisible,
+    selectionCount,
+    setGizmoMode,
+    exitPathEdit,
+    activeCamera?.cameraKey,
+    toggleShotView,
+    userCanEdit,
+  ])
+
+  useLayoutEffect(() => {
+    if (!drawing || captureOnly) return
+    const owner = beginInteraction({
+      mode: 'path',
+      region: 'viewport',
+      tool: 'path.draw',
+      operators: ['path.finish'],
+      cancel: finishDrawing,
+      confirm: finishDrawing,
+    })
+    if (!owner) {
+      finishDrawing()
+      return
+    }
+    const off = registerOperator({id: 'path.finish', run: owner.confirm})
+    return () => {
+      off()
+      owner.end()
+    }
+  }, [drawing, captureOnly, finishDrawing])
 
   // 窗口级撤销/重做(spec §8.3):画布焦点下 Ctrl+Z 也能撤,直达 studio 历史
   useEffect(() => {
@@ -2079,8 +2152,7 @@ export function WorkbenchViewport({
       }
       requestPoseExit()
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    return registerShortcuts('pose', onKey)
   }, [poseSessionKey, shotView, exporting, userCanEdit])
 
   // 双击空白退出姿势模式:落在模型上的双击由模型自己处理(进入/切换);
@@ -2669,7 +2741,8 @@ export function WorkbenchViewport({
               gizmoMode={gizmoMode}
               headerActions={headerActions}
               onSelectGizmoMode={(mode) => {
-                if (userCanEdit()) setGizmoMode(mode)
+                if (userCanEdit() && !getInteractionSnapshot().busy)
+                  setGizmoMode(mode)
               }}
               renderMode={renderMode}
               onSelectRenderMode={(mode) => updateRendering({mode})}
@@ -3094,7 +3167,10 @@ export function WorkbenchViewport({
                 mangaOptions={mangaOptions}
                 cameraObjRef={getShotRefs(entry.cameraKey).camera}
                 onCameraContextMenu={(x, y) =>
-                  setCameraMenu({cameraKey: entry.cameraKey, x, y})
+                  openMenu({
+                    kind: 'camera',
+                    target: {cameraKey: entry.cameraKey, x, y},
+                  })
                 }
               />
             ))}
@@ -3122,7 +3198,7 @@ export function WorkbenchViewport({
                   )
                 }
                 onContextMenu={(menu) => {
-                  if (!drawing) setPathMenu(menu)
+                  if (!drawing) openMenu({kind: 'path', target: menu})
                 }}
                 progressOf={pathProgressOf(entry.pathKey)}
               />
@@ -3186,7 +3262,9 @@ export function WorkbenchViewport({
                 }
                 onPersisted={clearPending}
                 selectLocked={!!placing}
-                onObjectMenu={(key, x, y) => setObjectMenu({key, x, y})}
+                onObjectMenu={(key, x, y) =>
+                  openMenu({kind: 'object', target: {key, x, y}})
+                }
               />
             </ModelingContext.Provider>
             <SelectionGizmo

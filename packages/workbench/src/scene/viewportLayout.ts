@@ -1,4 +1,4 @@
-import {activeModelPanel} from './viewportKeymap'
+import {activePanel} from './interaction'
 import {useEffect, useMemo, useState} from 'react'
 import type {RefObject} from 'react'
 
@@ -204,7 +204,7 @@ export function useViewportLayout(
         if (outline) resize.observe(outline)
       }
 
-      const toolOwner = scene && activeModelPanel(scene)
+      const toolOwner = scene && activePanel(scene)
       const toolHeader = toolOwner?.querySelector<HTMLElement>(
         ':scope > .cs-context-position > .cs-context-bar',
       )
@@ -214,9 +214,11 @@ export function useViewportLayout(
       if (globalRow) globalRow.inert = !!toolHeader
       const nextToolbar = toolHeader ?? globalRow ?? null
       const nextFooter =
-        scene?.querySelector<HTMLElement>(
-          ':scope > [data-model-panel="last"], :scope > [data-model-panel] > :is(.cs-sketch-base, .cs-last-operation)',
-        ) ?? null
+        toolOwner?.dataset.modelPanel === 'last'
+          ? toolOwner
+          : toolOwner?.querySelector<HTMLElement>(
+              ':scope > :is(.cs-sketch-base, .cs-last-operation)',
+            ) ?? null
       if (nextFooter !== toolFooter) {
         if (toolFooter) resize.unobserve(toolFooter)
         toolFooter = nextFooter

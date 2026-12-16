@@ -243,6 +243,46 @@ async function bootScene(page: Page): Promise<void> {
 test.describe('agent http bridge e2e', () => {
   test.describe.configure({mode: 'serial'})
 
+  test('HTTP context.inspect exposes session state and Pipe rejects an unmet precondition without editing', async ({
+    page,
+  }) => {
+    await bootScene(page)
+    const context = (await mustCommand('context.inspect', {})).result
+    expect(context).toMatchObject({
+      region: expect.any(String),
+      mode: expect.any(String),
+      selectionCount: expect.any(Number),
+      operators: expect.any(Array),
+      tool: null,
+      busy: false,
+    })
+    const snapshot = (await mustCommand('scene.getSnapshot', {})).result
+    const script = `require_context(selectionCount=${
+      context.selectionCount + 1
+    }); shot = camera()`
+    const response = await callCommand('pipe.execute', {
+      script,
+      expectedRevision: snapshot.revision,
+    })
+    expect(response).toMatchObject({
+      status: 409,
+      body: {
+        error: {
+          code: 'INVALID_STATE',
+          details: {
+            completed: 0,
+            command: 'require_context',
+            line: 1,
+            cause: {actual: context},
+          },
+        },
+      },
+    })
+    expect((await mustCommand('scene.getSnapshot', {})).result).toEqual(
+      snapshot,
+    )
+  })
+
   test('agent saves generated meshes and places the model after reopening the scene', async ({
     page,
   }) => {

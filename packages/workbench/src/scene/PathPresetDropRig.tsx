@@ -1,3 +1,4 @@
+import {registerShortcuts} from './interaction'
 /**
  * 路径预设拖拽的 Canvas 内容:落点标记(小球)跟随指针,松开 = 在该处
  * 生成预设路径,画布外松开/Esc/右键 = 取消。
@@ -225,6 +226,7 @@ export function PathPresetDropRig({
     const onKey = (ev: KeyboardEvent) => {
       if (!canDrop()) return
       if (ev.key === 'Escape') {
+        ev.preventDefault()
         onCancel()
         return
       }
@@ -249,12 +251,12 @@ export function PathPresetDropRig({
     }
     el.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
-    window.addEventListener('keydown', onKey)
+    const offKey = registerShortcuts('tool', onKey)
     window.addEventListener('contextmenu', onContextMenu)
     return () => {
       el.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('keydown', onKey)
+      offKey()
       window.removeEventListener('contextmenu', onContextMenu)
     }
     // solve 每帧用到的值都来自 ref/useThree,闭包稳定

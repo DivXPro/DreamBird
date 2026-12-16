@@ -1,3 +1,4 @@
+import {registerShortcuts} from '../interaction'
 import {Button, Checkbox} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
 import {
@@ -165,9 +166,9 @@ export function SolidInspector({
         controller.cancel()
       }
     }
-    window.addEventListener('keydown', escape)
+    const unsubscribe = registerShortcuts('modeling', escape)
     return () => {
-      window.removeEventListener('keydown', escape)
+      unsubscribe()
       // The viewport owns the mode even when this section is collapsed.
       controller.cancel()
     }

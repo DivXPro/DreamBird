@@ -27,6 +27,7 @@ import type {AgentRuntime, AgentSceneRuntimeHandlers} from './runtime'
 import {isGenerationSupersededError} from './runtime'
 import {subscribeSceneSheetObjects} from './runtime/objectRuntime'
 import {registerAllAgentCommands} from './registerCommands'
+import type {ContextApi} from './commands/context'
 import type {SceneApi, ObjectsApi} from './commands/scene'
 import type {GeometryApi} from './commands/seatContact'
 import type {CollectionsApi} from './commands/outline'
@@ -69,6 +70,7 @@ export type WorkbenchApi = {
   /** 当前会话的命令清单与元数据(spec 8.1);未激活 API_NOT_READY,已拆解 API_DISPOSED */
   describe(): RegistryDescription
   subscribe(listener: () => void): () => void
+  readonly context: ContextApi
   readonly scene: SceneApi
   readonly geometry: GeometryApi
   readonly selection: SelectionApi & PickingApi
@@ -268,6 +270,9 @@ export function createWorkbenchApi(
         offHistoric()
         offSceneObjects()
       }
+    },
+    context: {
+      inspect: () => invoke('context.inspect', undefined),
     },
     scene: {
       getSnapshot: () => invoke('scene.getSnapshot', undefined),

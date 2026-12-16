@@ -294,6 +294,7 @@ export function DirectEdit({
     current && project(current.centerX, current.bottom + current.height)
   return (
     <ModelPanel
+      tool="direct"
       dock="viewport"
       className="cs-sketch cs-direct"
       data-viewport

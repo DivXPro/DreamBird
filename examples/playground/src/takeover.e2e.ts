@@ -662,7 +662,9 @@ test('takeover cancels focused property, duration and rename drafts', async ({
       window.takeoverHost.api.sequence.getState(),
     )
     await duration.click()
-    const input = page.locator('input:not([type])')
+    const input = page
+      .getByLabel('Timeline', {exact: true})
+      .getByRole('textbox')
     await expect(input).toHaveValue(length.toFixed(2))
     await input.fill('19')
     await expect(input).toHaveValue('19')

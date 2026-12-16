@@ -1,3 +1,4 @@
+import {registerShortcuts} from './interaction'
 import {Button, Input, Checkbox} from './ui/controls'
 import {Select, SelectItem} from './ui/select'
 import {Tooltip} from './ui/tooltip'
@@ -78,8 +79,7 @@ export function ViewportPanel({
         patchSettings(canvas, {snap: !readSettings(canvas).snap})
       }
     }
-    window.addEventListener('keydown', keydown)
-    return () => window.removeEventListener('keydown', keydown)
+    return registerShortcuts('viewport', keydown)
   }, [canvas, transforming, enabled])
   if (!enabled) return children(null, null)
   const patch = (value: Parameters<typeof patchSettings>[1]) => {

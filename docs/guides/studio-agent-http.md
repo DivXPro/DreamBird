@@ -172,6 +172,16 @@ Content-Type: application/json
 - 项目写命令可选 `args.expectedRevision`(取自已读快照的 `revision`),不匹配返回
   `REVISION_CONFLICT` 且不执行写入——冲突后重新读取再改,不盲目覆盖。
 
+### 写入前检查交互状态
+
+在 `GET /v1/schema` 中确认有 `context.inspect` 后，向 `POST /v1/commands` 发送以下请求。
+
+```json
+{"requestId":"inspect-1","name":"context.inspect","args":{}}
+```
+
+响应的 `result` 包含 `mode`、`region`、`tool`、`selectionCount`、`operators` 和 `busy`。预览占用期间，冲突写入返回 HTTP 409 和 `INVALID_STATE`，当前上下文见 `error.details.actual`。用户结束预览后重新查询，再用新的请求 ID 提交。脚本可用 [`require_context`](scene-pipe.zh-CN.md#检查交互条件) 同时检查操作前提。前提不满足时，比较 `error.details.cause.expected` 和 `error.details.cause.actual`。
+
 ### 执行场景 Pipe
 
 通过 `POST /v1/commands` 调用 `pipe.validate`，参数为 `{script}`。确认预检结果后调用 `pipe.execute`，传入 `{script, expectedRevision}`。两次请求各自使用独立的 `requestId`。执行中断时检查已返回的对象和片段 ID，避免重复创建。导出任务通过 `jobIds` 返回。

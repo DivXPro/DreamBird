@@ -4434,3 +4434,91 @@ test('editable viewport drawing and gestures commit once and cancel cleanly', as
   await page.evaluate(() => window.takeoverHost.api.history.undo())
   await expect.poll(() => saved(page)).toBe(flat)
 })
+
+test('M24 context inspection tracks viewport selection and draft ownership', async ({
+  page,
+}) => {
+  await open(page)
+  const inspect = () =>
+    page.evaluate(() => window.takeoverHost.api.context.inspect())
+  await expect.poll(inspect).toMatchObject({
+    mode: 'object',
+    region: 'viewport',
+    busy: false,
+    tool: null,
+    selectionCount: 0,
+  })
+  await add(page)
+  await expect
+    .poll(inspect)
+    .toMatchObject({mode: 'object', busy: false, selectionCount: 1})
+  await page.evaluate(() => window.takeoverHost.api.selection.clear())
+  await expect.poll(inspect).toMatchObject({selectionCount: 0})
+  await select(page)
+  await expect.poll(inspect).toMatchObject({selectionCount: 1})
+  await page.locator('[data-tool-menu=add]').click()
+  await page
+    .locator('[data-tool-menu-content=add]')
+    .getByRole('menuitem', {name: 'Create primitive'})
+    .click()
+  const draft = page.locator(
+    '[data-model-panel=toolbar][data-primitive-creation]',
+  )
+  await expect(draft).toBeVisible()
+  await expect.poll(inspect).toMatchObject({busy: true})
+  const rejected = await page.evaluate(async () => {
+    try {
+      await window.takeoverHost.api.selection.clear()
+      return null
+    } catch (error) {
+      return {code: (error as {code?: string}).code}
+    }
+  })
+  expect(rejected).toEqual({code: 'INVALID_STATE'})
+  await page.keyboard.press('g')
+  await expect(draft).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(draft).toHaveCount(0)
+  await expect.poll(inspect).toMatchObject({busy: false, tool: null})
+  const canvas = page.locator('.cs-editor canvas')
+  const bounds = (await canvas.boundingBox())!
+  await page.mouse.click(
+    bounds.x + bounds.width / 2,
+    bounds.y + bounds.height * 0.53,
+  )
+  await page.keyboard.press('Tab')
+  await expect.poll(inspect).toMatchObject({mode: 'mesh', busy: false})
+  await expect(
+    page.locator('[data-selection-bar][data-context=mesh]'),
+  ).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect.poll(inspect).toMatchObject({mode: 'object', busy: false})
+  const {pathId} = await page.evaluate(() =>
+    window.takeoverHost.api.paths.createPreset({preset: 'line'}),
+  )
+  await expect
+    .poll(async () =>
+      page.evaluate(
+        (pathId) =>
+          Boolean((window as any).__cameraPathLines?.[pathId.slice(5)]),
+        pathId,
+      ),
+    )
+    .toBe(true)
+  await page.evaluate(
+    (objectId) => window.takeoverHost.api.selection.selectObject({objectId}),
+    pathId,
+  )
+  await expect.poll(inspect).toMatchObject({mode: 'object', selectionCount: 1})
+  await expect
+    .poll(() =>
+      page.evaluate(
+        async () => (await window.takeoverHost.api.selection.get()).objectIds,
+      ),
+    )
+    .toEqual([pathId])
+  await page.keyboard.press('Tab')
+  await expect.poll(inspect).toMatchObject({mode: 'path', busy: false})
+  await page.keyboard.press('Tab')
+  await expect.poll(inspect).toMatchObject({mode: 'object', busy: false})
+})

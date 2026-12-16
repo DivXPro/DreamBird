@@ -3,6 +3,7 @@
  * `describe()` 只复制元数据与 schema,供 SKILL 和 HTTP schema 使用,
  * 不携带 validate/execute 函数(spec 第 8 节)。
  */
+import {assertIdleScene} from './commands/context'
 import {AgentApiError, asAgentApiError} from './errors'
 import type {CommandContext, CommandDefinition} from './types'
 
@@ -26,6 +27,23 @@ export type CommandDescription = {
 export type RegistryDescription = {
   apiVersion: 1
   commands: CommandDescription[]
+}
+
+// Shared by the JS facade, bridge and each nested Pipe dispatch. Always allow
+// queries and cleanup, including cancellation of a previously accepted job.
+function requiresIdleScene({
+  kind,
+  stateDomain,
+  name,
+}: CommandDefinition<unknown, unknown>) {
+  return (
+    kind !== 'query' &&
+    (stateDomain === 'project' || stateDomain === 'session') &&
+    // The v1 contract classifies selection.get as a session mutation. It only reads IDs.
+    name !== 'selection.get' &&
+    name !== 'jobs.cancel' &&
+    name !== 'exports.releaseCaptureTask'
+  )
 }
 
 export class AgentCommandRegistry {
@@ -62,6 +80,7 @@ export class AgentCommandRegistry {
     }
     try {
       const validated = definition.validate(args)
+      if (requiresIdleScene(definition)) assertIdleScene()
       return await definition.execute(validated, context)
     } catch (error) {
       throw asAgentApiError(error)
@@ -83,7 +102,11 @@ export class AgentCommandRegistry {
           inputSchema: definition.inputSchema,
           outputSchema: definition.outputSchema,
           jobResultSchema: definition.jobResultSchema,
-          errorCodes: definition.errorCodes,
+          errorCodes:
+            requiresIdleScene(definition) &&
+            !definition.errorCodes.includes('INVALID_STATE')
+              ? [...definition.errorCodes, 'INVALID_STATE']
+              : definition.errorCodes,
           acceptsExpectedRevision:
             definition.stateDomain === 'project' && definition.kind !== 'query',
         }),

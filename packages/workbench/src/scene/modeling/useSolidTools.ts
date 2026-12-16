@@ -1,3 +1,4 @@
+import {getInteractionSnapshot} from '../interaction'
 import {continuation, followSelectionHistory} from './continuation'
 import {type Camera, Vector2} from 'three'
 import {beginGesture} from './gesture'
@@ -122,6 +123,7 @@ export function useSolidTools(
   const start = useCallback(
     (tool: Tool, duplicate?: boolean) => {
       if (
+        getInteractionSnapshot().busy ||
         !ready ||
         !faces ||
         !controller ||
@@ -208,8 +210,10 @@ export function useSolidTools(
     inspecting: controller?.inspecting(),
     gesture,
     request,
-    open: (request?: ToolRequest) =>
-      setActiveTool(request ? {faces, request} : undefined),
+    open: (request?: ToolRequest) => {
+      if (request && getInteractionSnapshot().busy) return
+      setActiveTool(request ? {faces, request} : undefined)
+    },
     start,
     close: (slide?: 'vertexSlide' | 'edgeSlide') => {
       setSession(undefined)

@@ -245,6 +245,8 @@ export function ProfileDraw({
     (tool === 'sweep' && path.length < (draft.closed ? 3 : 2))
   return (
     <ModelPanel
+      tool="profile"
+      onConfirm={commit}
       dock="toolbar"
       className="cs-operator-menu cs-operator-adjust cs-creation-settings"
       data-profile-draw

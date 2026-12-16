@@ -168,6 +168,8 @@ export function SurfaceTools({
   }
   return (
     <ModelPanel
+      tool="surface"
+      onConfirm={commit}
       dock="toolbar"
       data-surface-tools
       aria-label={t('pg.modeling.recipeGroup.surface')}

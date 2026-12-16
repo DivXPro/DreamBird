@@ -97,6 +97,8 @@ export function RepeatEdit({
   const title = t('pg.modeling.' + (repeat ? 'repeatLast' : 'adjustLast'))
   return (
     <ModelPanel
+      tool={repeat ? 'repeat' : 'adjust'}
+      onConfirm={session.commit}
       dock={repeat ? 'toolbar' : 'last'}
       className="cs-gesture cs-operator-menu cs-operator-adjust"
       aria-label={title}

@@ -1,3 +1,4 @@
+import {usePanelInteraction} from '@dreamerbird/workbench/panels/usePanelInteraction'
 import {outlineSelection} from '@dreamerbird/workbench/selectors'
 import {objectDisplayNameOf} from '@dreamerbird/workbench/panels/OutlinePanel/outlineOps/displayName'
 import {usePrism, useVal} from '@dreamerbird/react'
@@ -163,6 +164,7 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
 
   const [containerElt, setContainerElt] = useState<null | HTMLDivElement>(null)
   usePresenceListenersOnRootElement(containerElt)
+  usePanelInteraction(containerElt, 'inspector')
 
   return usePrism(() => {
     if (hidden) return null

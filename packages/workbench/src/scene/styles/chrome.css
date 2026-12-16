@@ -195,7 +195,7 @@
 }
 .cs-camera-controls {
   @apply absolute flex flex-col items-start gap-1;
-  top: var(--cs-stack-bottom, 66px);
+  top: var(--cs-stack-bottom, max(66px, var(--cs-toolbar-bottom, 0px)));
   left: var(--cs-camera-label-left, 12px);
   font-family: var(--cs-theme-font-family, system-ui, sans-serif);
   font-size: var(--cs-theme-font-size, 12px);
@@ -235,11 +235,16 @@
   outline: 1px solid var(--cs-theme-accent, #a8dcc8);
 }
 .cs-placement-status {
-  @apply absolute z-10 left-1/2 pointer-events-none;
-  transform: translateX(-50%);
+  @apply absolute z-10 pointer-events-none;
+  inset-inline: var(--cs-camera-label-left, 12px) var(--cs-tools-right, 12px);
+  margin-inline: auto;
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  bottom: var(--cs-tools-bottom, 12px);
   border-radius: var(--cs-theme-radius, 5px);
   font-size: var(--cs-theme-font-size, 12px);
-  @apply bottom-6 py-1.5 px-3;
+  @apply py-1.5 px-3;
   background: var(--cs-theme-raised-surface, rgba(24, 24, 28, 0.9));
   border: 1px solid var(--cs-theme-border, rgba(255, 255, 255, 0.15));
   color: var(--cs-theme-text, #eee);

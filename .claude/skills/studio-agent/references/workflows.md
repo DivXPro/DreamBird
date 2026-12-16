@@ -476,6 +476,14 @@ Each `cameras.navigate` call pauses playback and commits one undoable edit at th
 
 ## Scene Pipe
 
+On hosts advertising `context.inspect`, check the editor before a context-dependent edit.
+
+```bash
+node .claude/skills/studio-agent/scripts/scene-api.mjs call context.inspect '{}'
+```
+
+Read `mode`, `region`, `selectionCount`, `operators`, `tool` and `busy`. If the task requires one selected object with movement available, put `require_context(mode="object", selectionCount=1, operator="transform.move", region="viewport")` first in the file. Include only the conditions the task needs. The operator check never runs a tool. Resolve object IDs with `selection.get` and `scene.getSnapshot` before using `object(...)`. A selection count cannot establish identity.
+
 Use the CLI with a UTF-8 script file or `-` for stdin. Confirm the scene, asset IDs, rig compatibility and timeline length first. For the example below, supply the actual revision returned by validation in `$revision`.
 
 ```bash

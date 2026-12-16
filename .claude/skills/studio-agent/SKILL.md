@@ -16,6 +16,7 @@ Require `STUDIO_API_URL` and `STUDIO_TOKEN` from the deployer. The token is read
 1. Run `health` and confirm the scene is connected.
 2. Run `schema` and read [references/commands.md](references/commands.md) for detailed DTOs.
 3. Run `call scene.getSnapshot '{}'` and use the returned typed IDs (`model:`, `camera:`, `anchor:`, `path:` prefixes) — never invent IDs.
+4. If the schema includes `context.inspect`, run `call context.inspect '{}'` before editing. When `busy` is true, let the user finish or cancel the preview. Inspect again before writing. Treat `operators` as available editor actions, never as arbitrary command names.
 
 ## Decide before writing
 

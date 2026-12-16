@@ -11,6 +11,7 @@ import {AgentApiError} from './errors'
 import type {AgentCommandRegistry} from './registry'
 import type {AgentRuntime} from './runtime'
 // Task 4:场景查询与选择(scene.getSnapshot / objects.list / objects.get)
+import {registerContextCommands} from './commands/context'
 import {registerSceneCommands} from './commands/scene'
 import {registerPipeCommands} from './commands/pipe'
 import {registerSeatContactCommands} from './commands/seatContact'
@@ -62,6 +63,7 @@ export function registerAllAgentCommands(
   runtime: AgentRuntime,
 ): void {
   // Task 4
+  registerContextCommands(registry, runtime)
   registerSceneCommands(registry, runtime)
   registerSeatContactCommands(registry, runtime)
   registerSelectionCommands(registry, runtime)

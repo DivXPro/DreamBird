@@ -49,6 +49,7 @@
   margin-inline: auto;
 }
 .cs-viewport-hud,
+.cs-context-status,
 .cs-context-hint {
   box-sizing: border-box;
   display: flex;
@@ -61,7 +62,8 @@
     0 1px 3px #000b,
     0 0 4px #0009;
 }
-.cs-viewport-hud {
+.cs-viewport-hud,
+.cs-context-status {
   position: absolute;
   z-index: 14;
   inset-inline: var(--cs-camera-label-left, 12px) var(--cs-tools-right, 12px);
@@ -71,10 +73,21 @@
   font-variant-numeric: tabular-nums;
   color: #f2f4f5;
   pointer-events: none;
+}
+.cs-viewport-hud {
   opacity: 0;
   visibility: hidden;
 }
-.cs-editor[data-tools-compact] .cs-viewport-hud {
+/* Measurements and placement instructions supersede the resting hint. */
+.cs-editor:has(
+    .cs-viewport-hud[data-active],
+    .cs-placement-status,
+    > [data-model-panel]
+  )
+  .cs-context-status {
+  display: none;
+}
+.cs-editor[data-tools-compact] :is(.cs-viewport-hud, .cs-context-status) {
   inset-inline: var(--theatre-studio-panel-inset);
 }
 .cs-viewport-hud[data-active] {

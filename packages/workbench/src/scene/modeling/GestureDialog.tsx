@@ -1,3 +1,4 @@
+import {activePanel, registerShortcuts} from '../interaction'
 import {
   ArrowsOutCardinal,
   ArrowClockwise,
@@ -87,6 +88,7 @@ export function GestureDialog({
   })
   const [status, report] = useState<ToolStatus>('idle')
   const inputRef = useRef(input)
+  const sessionRef = useRef<{commit(): void; cancel(): void} | null>(null)
   const closeRef = useRef(close)
   closeRef.current = close
   const constrained = 'GRSK'.includes(tool)
@@ -153,7 +155,7 @@ export function GestureDialog({
     }))
   useLayoutEffect(() => {
     const el = popup
-    if (!el) return
+    if (!el || activePanel() !== el) return
     const view = el.ownerDocument.defaultView!
     const members = g.members ?? [g]
     let slide: 'edgeSlide' | 'vertexSlide' | undefined
@@ -252,6 +254,7 @@ export function GestureDialog({
       progress,
       true,
     )
+    sessionRef.current = session
     const {cancel, commit: accept} = session
     function update(next: GestureInput) {
       if (session.frozen()) return
@@ -320,6 +323,7 @@ export function GestureDialog({
     }
     const key = (e: KeyboardEvent) => {
       if (
+        activePanel() !== el ||
         (!e.composedPath().includes(el) &&
           e.target !== document.body &&
           e.target !== window) ||
@@ -453,7 +457,7 @@ export function GestureDialog({
       }),
     )
     el.focus()
-    view.addEventListener('keydown', key, true)
+    const offKey = registerShortcuts('capture', key)
     view.addEventListener('keyup', release, true)
     view.addEventListener('blur', blur)
     view.addEventListener('resize', cancel)
@@ -466,7 +470,8 @@ export function GestureDialog({
     return () => {
       unsubscribers.forEach((off) => off())
       session.dispose()
-      view.removeEventListener('keydown', key, true)
+      sessionRef.current = null
+      offKey()
       view.removeEventListener('keyup', release, true)
       view.removeEventListener('blur', blur)
       view.removeEventListener('resize', cancel)
@@ -488,6 +493,12 @@ export function GestureDialog({
   ])
   return (
     <ModelPanel
+      tool={g.duplicate ? 'duplicateMove' : operator(tool).id.split('.')[1]}
+      onDismiss={() => {
+        if (sessionRef.current) sessionRef.current.cancel()
+        else closeRef.current()
+      }}
+      onConfirm={() => sessionRef.current?.commit()}
       dock="viewport"
       className="cs-sketch cs-gesture"
       data-viewport

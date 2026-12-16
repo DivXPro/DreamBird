@@ -117,6 +117,7 @@ export function PointPlacement({
   }
   return (
     <ModelPanel
+      tool="pointPlacement"
       dock="toolbar"
       className="cs-operator-menu cs-creation-settings"
       data-point-placement

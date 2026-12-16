@@ -4,6 +4,11 @@
 import React, {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {ModelPanel} from './ModelPanel'
+import {
+  beginInteraction,
+  getInteractionSnapshot,
+  invokeOperator,
+} from '../interaction'
 import {activeModelPanel, viewportChord} from '../viewportKeymap'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -52,6 +57,12 @@ test('floating previews keep focus free and only the top editor receives canvas 
     expect(document.querySelector('.cs-model-backdrop')).toBeNull()
     canvas.focus()
     expect(document.activeElement).toBe(canvas)
+    const popup = document.createElement('div')
+    popup.className = 'cs-ui-popup'
+    popup.setAttribute('data-open', '')
+    scene.appendChild(popup)
+    escape(scene.children[1])
+    popup.remove()
     escape(canvas, true)
     expect(inner).not.toHaveBeenCalled()
     escape(canvas)
@@ -68,4 +79,81 @@ test('floating previews keep focus free and only the top editor receives canvas 
   }
   expect(activeModelPanel()).toBeNull()
   expect(viewportChord(new KeyboardEvent('keydown', {code: 'KeyG'}))).toBe('G')
+})
+
+test('nested previews follow the owner stack across portals, including a simultaneous mount', () => {
+  const root = createRoot(document.createElement('div'))
+  const apply = jest.fn()
+  const dismiss = jest.fn()
+  const outer = jest.fn()
+  const render = (preview: boolean, confirm = apply) =>
+    act(() =>
+      root.render(
+        <ModelPanel dock="toolbar" tool="constraint" onDismiss={outer}>
+          {preview && (
+            <ModelPanel
+              dock="viewport"
+              tool="preview"
+              onDismiss={dismiss}
+              onConfirm={confirm}
+            />
+          )}
+        </ModelPanel>,
+      ),
+    )
+  const decoy = document.createElement('div')
+  decoy.setAttribute('data-model-panel', 'toolbar')
+  try {
+    render(true)
+    document.body.append(decoy)
+    const panel = activeModelPanel()
+    expect(panel).not.toBe(decoy)
+    expect(getInteractionSnapshot()).toMatchObject({
+      mode: 'mesh',
+      tool: 'mesh.preview',
+      busy: true,
+      region: 'viewport',
+      operators: ['mesh.cancel', 'mesh.confirm'],
+    })
+    const latest = jest.fn()
+    render(true, latest)
+    expect(invokeOperator('mesh.confirm')).toBe(true)
+    expect(latest).toHaveBeenCalledTimes(1)
+    expect(apply).not.toHaveBeenCalled()
+    // Confirmation can still be waiting on the worker.
+    expect(activeModelPanel()).toBe(panel)
+    expect(beginInteraction({tool: 'transform.move'})).toBeUndefined()
+    expect(invokeOperator('mesh.cancel')).toBe(true)
+    expect(dismiss).toHaveBeenCalledTimes(1)
+    expect(outer).not.toHaveBeenCalled()
+    render(false)
+    expect(getInteractionSnapshot().tool).toBe('mesh.constraint')
+    expect(document.activeElement).toBe(activeModelPanel())
+    expect(invokeOperator('mesh.confirm')).toBe(false)
+    expect(invokeOperator('mesh.cancel')).toBe(true)
+    expect(outer).toHaveBeenCalledTimes(1)
+  } finally {
+    act(() => root.unmount())
+    decoy.remove()
+  }
+  expect(getInteractionSnapshot().busy).toBe(false)
+  expect(invokeOperator('mesh.cancel')).toBe(false)
+})
+
+test('an independent editor cannot take ownership from another ongoing operation', () => {
+  const root = createRoot(document.createElement('div'))
+  const owner = beginInteraction({tool: 'transform.rotate'})!
+  const dismiss = jest.fn()
+  try {
+    act(() => root.render(<ModelPanel dock="toolbar" onDismiss={dismiss} />))
+    expect(dismiss).toHaveBeenCalledTimes(1)
+    expect(activeModelPanel()).toBeNull()
+    expect(owner.active()).toBe(true)
+    expect(
+      viewportChord(new KeyboardEvent('keydown', {code: 'KeyG'})),
+    ).toBeUndefined()
+  } finally {
+    act(() => root.unmount())
+    owner.end()
+  }
 })

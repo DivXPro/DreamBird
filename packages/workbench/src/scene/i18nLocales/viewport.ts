@@ -23,6 +23,8 @@ const keys = [
   'rotate',
   'scale',
   'fine',
+  'idle',
+  'selected',
 ]
 const rows: Record<string, string[]> = {
   en: [
@@ -50,6 +52,8 @@ const rows: Record<string, string[]> = {
     'Rotate',
     'Scale',
     'Fine',
+    'Click an object to select it',
+    'Selected: {count}',
   ],
   'zh-CN': [
     '切换视图设置 (N)',
@@ -76,6 +80,8 @@ const rows: Record<string, string[]> = {
     '旋转',
     '缩放',
     '精细调整',
+    '单击物体进行选择',
+    '已选 {count} 项',
   ],
   de: [
     'Ansichtseinstellungen umschalten (N)',
@@ -102,6 +108,8 @@ const rows: Record<string, string[]> = {
     'Drehen',
     'Skalieren',
     'Fein',
+    'Zum Auswählen auf ein Objekt klicken',
+    'Ausgewählt: {count}',
   ],
   es: [
     'Alternar ajustes de vista (N)',
@@ -128,6 +136,8 @@ const rows: Record<string, string[]> = {
     'Rotar',
     'Escalar',
     'Fino',
+    'Haz clic en un objeto para seleccionarlo',
+    'Selección: {count}',
   ],
   fr: [
     'Afficher les réglages de vue (N)',
@@ -154,6 +164,8 @@ const rows: Record<string, string[]> = {
     'Tourner',
     'Échelle',
     'Précis',
+    'Cliquez sur un objet pour le sélectionner',
+    'Sélection : {count}',
   ],
   ja: [
     'ビュー設定を切り替え (N)',
@@ -180,6 +192,8 @@ const rows: Record<string, string[]> = {
     '回転',
     '拡大縮小',
     '微調整',
+    'オブジェクトをクリックして選択',
+    '{count} 個選択中',
   ],
   ko: [
     '뷰 설정 전환 (N)',
@@ -206,6 +220,8 @@ const rows: Record<string, string[]> = {
     '회전',
     '크기 조절',
     '정밀',
+    '오브젝트를 클릭해 선택하세요',
+    '{count}개 선택됨',
   ],
   pt: [
     'Alternar ajustes da vista (N)',
@@ -232,6 +248,8 @@ const rows: Record<string, string[]> = {
     'Girar',
     'Escalar',
     'Preciso',
+    'Clique em um objeto para selecioná-lo',
+    'Seleção: {count}',
   ],
   ru: [
     'Переключить настройки вида (N)',
@@ -258,6 +276,8 @@ const rows: Record<string, string[]> = {
     'Вращение',
     'Масштаб',
     'Точно',
+    'Щёлкните по объекту, чтобы выбрать его',
+    'Выбрано: {count}',
   ],
 }
 export const viewportMessages = Object.fromEntries(

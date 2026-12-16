@@ -121,6 +121,8 @@ export function MeshEdit({
   const label = t('pg.modeling.' + op)
   return (
     <ModelPanel
+      tool={op}
+      onConfirm={commit}
       dock={edit ? 'last' : 'toolbar'}
       className="cs-gesture cs-operator-menu cs-operator-adjust"
       data-mesh-edit={op}

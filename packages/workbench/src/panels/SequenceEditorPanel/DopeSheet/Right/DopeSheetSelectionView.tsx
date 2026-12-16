@@ -1,5 +1,6 @@
 import getWorkbench from '@dreamerbird/workbench/getWorkbench'
 import type {CommitOrDiscardOrRecapture} from '@dreamerbird/workbench/StudioStore/StudioStore'
+import {registerShortcuts} from '@dreamerbird/workbench/interaction'
 import useDrag from '@dreamerbird/workbench/uiComponents/useDrag'
 import useKeyDown from '@dreamerbird/workbench/uiComponents/useKeyDown'
 import useValToAtom from '@dreamerbird/workbench/uiComponents/useValToAtom'
@@ -9,7 +10,7 @@ import {usePrism} from '@dreamerbird/react'
 import type {$IntentionalAny} from '@dreamerbird/core/types/public'
 import type {Pointer} from '@dreamerbird/dataverse'
 import {val} from '@dreamerbird/dataverse'
-import React, {useMemo, useRef} from 'react'
+import React, {useEffect, useMemo, useRef} from 'react'
 import styled from 'styled-components'
 import type {
   DopeSheetSelection,
@@ -43,6 +44,31 @@ const DopeSheetSelectionView: React.FC<{
 }> = ({layoutP, children, height}) => {
   const [containerRef, containerNode] = useRefAndState<HTMLDivElement | null>(
     null,
+  )
+  useEffect(
+    () =>
+      registerShortcuts('timeline', (event) => {
+        if (
+          event.altKey ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.repeat
+        )
+          return
+        const remove = event.key === 'Delete' || event.key === 'Backspace'
+        if (!remove && event.key !== 'Escape') return
+        const selection = val(layoutP.selectionAtom)
+        const current = selection.get().current
+        if (!current) return
+        event.preventDefault()
+        if (remove) {
+          if (isProjectReadOnly(val(layoutP.sheet).address.projectId)) return
+          current.delete()
+        }
+        selection.set({current: undefined})
+      }),
+    [layoutP],
   )
   const isShiftDown = useKeyDown('Shift')
   const selectionBounds = useCaptureSelection(layoutP, containerNode)
@@ -118,7 +144,9 @@ function useCaptureSelection(
             v: [event.clientY - rect.top, event.clientY - rect.top],
           }
 
-          val(layoutP.selectionAtom).set({current: undefined})
+          const selectionAtom = val(layoutP.selectionAtom)
+          const previous = selectionAtom.get()
+          selectionAtom.set({current: undefined})
 
           return {
             onDrag(_dx, _dy, event) {
@@ -145,7 +173,10 @@ function useCaptureSelection(
                 val(layoutP),
                 ref.current,
               )
-              val(layoutP.selectionAtom).set({current: selection})
+              selectionAtom.set({current: selection})
+            },
+            onDragCancel() {
+              selectionAtom.set(previous)
             },
             onDragEnd(_dragHappened) {
               ref.current = null

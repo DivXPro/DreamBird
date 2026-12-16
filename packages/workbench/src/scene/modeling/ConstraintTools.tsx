@@ -255,6 +255,8 @@ function ConstraintPreview({
   }, [gap])
   return (
     <ModelPanel
+      tool="constraint"
+      onConfirm={commit}
       dock="toolbar"
       aria-label={t('pg.modeling.constraint')}
       className="cs-model-preview"

@@ -3,7 +3,16 @@ import React, {useLayoutEffect, useRef} from 'react'
 import {createPortal} from 'react-dom'
 import {useT} from '@dreamerbird/workbench/i18n'
 import {Disclosure} from '../ui/controls'
-import {activeModelPanel} from '../viewportKeymap'
+import {
+  beginInteraction,
+  registerOperator,
+  registerShortcuts,
+} from '../interaction'
+
+type Owner = NonNullable<ReturnType<typeof beginInteraction>>
+// React portals retain their parent context. Only descendants of the current
+// panel may start a nested preview, regardless of where their DOM was mounted.
+const ParentPanel = React.createContext<Owner | null | undefined>(undefined)
 
 type Dock = 'viewport' | 'toolbar' | 'last'
 
@@ -67,6 +76,8 @@ function ownsEvent(panel: HTMLElement, target: EventTarget) {
 // same React owner (including its preview/rollback effects) throughout a session.
 export function ModelPanel({
   dock,
+  tool = 'panel',
+  onConfirm,
   focusInput,
   onDismiss,
   onKeyDown,
@@ -76,18 +87,61 @@ export function ModelPanel({
   ...props
 }: React.ComponentPropsWithRef<'div'> & {
   dock: Dock
+  tool?: string
+  onConfirm?: () => void
   focusInput?: boolean
   onDismiss?: () => void
 }) {
+  const parent = React.useContext(ParentPanel)
+  const [owner, setOwner] = React.useState<Owner | null>(null)
   const panel = useRef<HTMLDivElement>(null)
   const scene = document.querySelector<HTMLElement>('.cs-editor')
   const host = scene || document.body
-  React.useImperativeHandle(ref, () => panel.current!, [host])
+  React.useImperativeHandle(ref, () => panel.current!, [host, parent])
   const dismiss = useRef(onDismiss)
   dismiss.current = onDismiss
+  const confirm = useRef(onConfirm)
+  confirm.current = onConfirm
 
   useLayoutEffect(() => {
+    // A parent and child may mount in the same React commit. Wait for the
+    // parent to acquire its handle before pushing the child.
+    if (parent === null) return
     const el = panel.current!
+    const primary = () => el.querySelector<HTMLButtonElement>('[data-primary]')
+    const operators = []
+    if (dismiss.current) operators.push('mesh.cancel')
+    if (confirm.current || primary()) operators.push('mesh.confirm')
+    const interaction = beginInteraction({
+      operators,
+      mode: 'mesh',
+      tool: 'mesh.' + tool,
+      region: dock,
+      element: el,
+      nested: parent?.active(),
+      cancel: () => dismiss.current?.(),
+      confirm: () => {
+        if (confirm.current) confirm.current()
+        else primary()?.click()
+      },
+    })
+    if (!interaction) {
+      dismiss.current?.()
+      return
+    }
+    const offCancel = registerOperator({
+      id: 'mesh.cancel',
+      enabled: () => interaction.active() && !!dismiss.current,
+      run: interaction.cancel,
+    })
+    const offConfirm = registerOperator({
+      id: 'mesh.confirm',
+      enabled: () =>
+        interaction.active() &&
+        (!!confirm.current || !!primary()?.matches(':enabled')),
+      run: interaction.confirm,
+    })
+    setOwner(interaction)
     const root = el.getRootNode() as Document | ShadowRoot
     const previous = root.activeElement
     const input = focusInput && el.querySelector('input')
@@ -101,8 +155,7 @@ export function ModelPanel({
         e.defaultPrevented ||
         e.isComposing ||
         !dismiss.current ||
-        el !== activeModelPanel() ||
-        document.querySelector('.cs-ui-popup[data-open]') ||
+        !interaction.active() ||
         (!ownsEvent(el, e.composedPath()[0]) &&
           e
             .composedPath()
@@ -117,11 +170,14 @@ export function ModelPanel({
         return
       e.preventDefault()
       e.stopImmediatePropagation()
-      dismiss.current()
+      interaction.cancel()
     }
-    window.addEventListener('keydown', escape, true)
+    const unsubscribe = registerShortcuts('capture', escape)
     return () => {
-      window.removeEventListener('keydown', escape, true)
+      unsubscribe()
+      offCancel()
+      offConfirm()
+      interaction.end()
       if (
         el.contains(root.activeElement) &&
         previous instanceof HTMLElement &&
@@ -129,7 +185,9 @@ export function ModelPanel({
       )
         previous.focus({preventScroll: true})
     }
-  }, [host, focusInput])
+  }, [host, focusInput, parent, dock, tool])
+
+  if (parent === null) return null
 
   return createPortal(
     <div
@@ -139,12 +197,8 @@ export function ModelPanel({
       tabIndex={-1}
       data-model-panel={dock}
       onKeyDown={(e) => {
-        if (!ownsEvent(e.currentTarget, e.target)) return
-        if (
-          e.key === 'Escape' &&
-          e.currentTarget.querySelector('.cs-context-options[data-open]')
-        )
-          return
+        if (!owner?.active() || !ownsEvent(e.currentTarget, e.target)) return
+        if (e.key === 'Escape') return
         if (
           e.key === 'F9' &&
           !e.nativeEvent.isComposing &&
@@ -163,17 +217,6 @@ export function ModelPanel({
             return
           }
         }
-        if (
-          e.key === 'Escape' &&
-          !e.defaultPrevented &&
-          !e.nativeEvent.isComposing &&
-          onDismiss
-        ) {
-          e.preventDefault()
-          e.stopPropagation()
-          onDismiss()
-          return
-        }
         onKeyDown?.(e)
         if (
           dock === 'toolbar' &&
@@ -191,12 +234,12 @@ export function ModelPanel({
           if (apply) {
             e.preventDefault()
             e.stopPropagation()
-            apply.click()
+            owner.confirm()
           }
         }
       }}
       onContextMenu={(e) => {
-        if (!ownsEvent(e.currentTarget, e.target)) return
+        if (!owner?.active() || !ownsEvent(e.currentTarget, e.target)) return
         if (onContextMenu) return onContextMenu(e)
         if (
           !onDismiss ||
@@ -208,18 +251,20 @@ export function ModelPanel({
           return
         e.preventDefault()
         e.stopPropagation()
-        onDismiss()
+        owner.cancel()
       }}
     >
-      {dock === 'last' ? (
-        <LastOperation>{children}</LastOperation>
-      ) : dock === 'toolbar' ? (
-        <ModelToolbar label={props['aria-label'] ?? ''}>
-          {children}
-        </ModelToolbar>
-      ) : (
-        children
-      )}
+      <ParentPanel.Provider value={owner}>
+        {dock === 'last' ? (
+          <LastOperation>{children}</LastOperation>
+        ) : dock === 'toolbar' ? (
+          <ModelToolbar label={props['aria-label'] ?? ''}>
+            {children}
+          </ModelToolbar>
+        ) : (
+          children
+        )}
+      </ParentPanel.Provider>
     </div>,
     host,
   )

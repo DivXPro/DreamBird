@@ -12,6 +12,7 @@ import React, {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import {PerspectiveCamera, Vector3} from 'three'
 import {patchSettings} from './viewportSettings'
+import {beginInteraction, getInteractionSnapshot} from './interaction'
 
 const mockScrub = {capture: jest.fn(), commit: jest.fn(), discard: jest.fn()}
 jest.mock('@dreamerbird/core', () => ({
@@ -22,9 +23,9 @@ const mockInvalidate = jest.fn()
 const mockViewport = {
   camera: new PerspectiveCamera(),
   gl: {
-    domElement: {
+    domElement: Object.assign(document.createElement('canvas'), {
       getBoundingClientRect: () => ({top: 0, left: 0, width: 100, height: 100}),
-    },
+    }),
   },
   invalidate: mockInvalidate,
 }
@@ -43,6 +44,7 @@ const {useTransformScrub} =
 const projectId = 'scene-control-takeover' as ProjectId
 const otherProjectId = 'another-scene-control-project' as ProjectId
 let grab: ReturnType<typeof useModalGrab>
+let pathGrab: ReturnType<typeof useModalGrab>
 let transform: ReturnType<typeof useTransformScrub>
 let mode: ReturnType<typeof useGizmoMode>[0]
 let setMode: ReturnType<typeof useGizmoMode>[1]
@@ -51,6 +53,7 @@ let root: ReturnType<typeof createRoot>
 function Harness() {
   const editing = useProjectUserEditing(projectId)
   grab = useModalGrab(editing)
+  pathGrab = useModalGrab(editing, 'path')
   transform = useTransformScrub(editing, mockInvalidate)
   ;[mode, setMode] = useGizmoMode(() => !editing.readOnly)
   return null
@@ -275,4 +278,57 @@ test('Ctrl temporarily disables persistent snapping even on a view-aligned axis'
     patchSettings(canvas, {snap: false, step: 0.1})
   }
   expect(mockScrub.commit).toHaveBeenCalledTimes(1)
+})
+
+test('grab owns interaction and cancellation rolls back and releases it', () => {
+  const onEnd = jest.fn()
+  act(() => {
+    expect(
+      grab.start({
+        startPos: new Vector3(),
+        dragging: true,
+        capture: jest.fn(),
+        onEnd,
+      }),
+    ).toBe(true)
+    expect(getInteractionSnapshot()).toMatchObject({
+      busy: true,
+      mode: 'object',
+      tool: 'translate',
+    })
+    expect(beginInteraction({tool: 'other'})).toBeUndefined()
+    window.dispatchEvent(
+      new MouseEvent('pointermove', {clientX: 70, clientY: 40}),
+    )
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', {code: 'Escape', key: 'Escape'}),
+    )
+  })
+  expect(mockScrub.discard).toHaveBeenCalledTimes(1)
+  expect(mockScrub.commit).not.toHaveBeenCalled()
+  expect(onEnd).toHaveBeenCalledWith(false)
+  expect(getInteractionSnapshot().busy).toBe(false)
+})
+
+test('path point drag owns path mode and releases ownership on commit', () => {
+  act(() => {
+    expect(
+      pathGrab.start({
+        startPos: new Vector3(),
+        dragging: true,
+        capture: jest.fn(),
+      }),
+    ).toBe(true)
+    expect(getInteractionSnapshot()).toMatchObject({
+      busy: true,
+      mode: 'path',
+      tool: 'translate',
+    })
+    window.dispatchEvent(
+      new MouseEvent('pointermove', {clientX: 70, clientY: 40}),
+    )
+    window.dispatchEvent(new MouseEvent('pointerup', {button: 0}))
+  })
+  expect(mockScrub.commit).toHaveBeenCalledTimes(1)
+  expect(getInteractionSnapshot().busy).toBe(false)
 })

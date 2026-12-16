@@ -12,6 +12,8 @@ import {
   Vector3,
 } from 'three'
 import type {Camera} from 'three'
+import {beginInteraction, getInteractionSnapshot} from '../interaction'
+import {applyPose, capturePose} from '../assetLibrary/pose'
 import type {PoseEditMode, PoseManipulatorMode} from './poseSession'
 import {FullbodySolver, type IKConstraint} from '@dreamerbird/threeik/fullbody'
 import type {FullbodyPointSpec, resolveFullbodyRig} from './fullbodyPoints'
@@ -54,6 +56,7 @@ function describePoint({spec, effector}: Point): IkPoint {
 
 export function createFullbodyControls({
   rig,
+  poseRoot,
   scene,
   camera,
   dom,
@@ -63,6 +66,7 @@ export function createFullbodyControls({
   onEdit,
 }: {
   rig: NonNullable<ReturnType<typeof resolveFullbodyRig>>
+  poseRoot: Object3D
   scene: Object3D
   camera: Camera
   dom: HTMLCanvasElement
@@ -130,6 +134,62 @@ export function createFullbodyControls({
   let remainingFrames = 0
   let blankPress: Vector2 | null = null
   let restoreGizmo = false
+  let gesture: ReturnType<typeof beginInteraction>
+  let gestureChanged = false
+  const startGesture = () => {
+    if (gesture?.active()) return true
+    if (getInteractionSnapshot().busy) return false
+    const before = capturePose(poseRoot)
+    const constraints = points.map(
+      ({positionEnabled, rotationEnabled, target}) => ({
+        positionEnabled,
+        rotationEnabled,
+        position: target.position.clone(),
+        rotation: target.quaternion.clone(),
+      }),
+    )
+    gestureChanged = false
+    gesture = beginInteraction({
+      tool: 'pose-ik',
+      mode: 'pose',
+      region: 'viewport',
+      element: dom,
+      cancel: () => {
+        gesture?.end()
+        gesture = undefined
+        applyPose(poseRoot, before)
+        poseRoot.updateMatrixWorld(true)
+        remainingFrames = 0
+        pendingInput = false
+        activePoint = null
+        selected?.target.endExternalDrag()
+        if (driver.controls.dragging) driver.controls.pointerUp(null)
+        dragControl.unlock()
+        points.forEach((point, i) => {
+          const prior = constraints[i]
+          point.positionEnabled = prior.positionEnabled
+          point.rotationEnabled = prior.rotationEnabled
+          point.target.position.copy(prior.position)
+          point.target.quaternion.copy(prior.rotation)
+          point.target.setInteractive(true)
+        })
+        captureTorso()
+        gestureChanged = false
+        invalidate()
+      },
+      confirm: () => {
+        gesture?.end()
+        gesture = undefined
+        selected?.target.endExternalDrag()
+        if (driver.controls.dragging) driver.controls.pointerUp(null)
+        dragControl.unlock()
+        for (const {target} of points) target.setInteractive(true)
+        if (gestureChanged) onEdit()
+        gestureChanged = false
+      },
+    })
+    return !!gesture
+  }
   const raycaster = new Raycaster()
   const ndc = new Vector2()
   const world = new Vector3()
@@ -181,22 +241,28 @@ export function createFullbodyControls({
     editingTorso = torso
     pendingInput = true
     remainingFrames = SETTLE_FRAMES
-    if (notify) onEdit()
+    if (notify) {
+      if (gesture?.active()) gestureChanged = true
+      else onEdit()
+    }
     invalidate()
   }
 
   for (const point of points) {
     point.target.onPress = () => {
+      if (!startGesture()) return
       point.effector.getWorldPosition(rootOrigin)
       select(point)
     }
     point.target.onMoved = () => {
+      if (getInteractionSnapshot().busy && !gesture?.active()) return
       point.positionEnabled = true
       recordEdit(point)
     }
   }
 
   driver.onDragStart = () => {
+    if (!startGesture()) return
     blankPress = null
     selected?.effector.getWorldPosition(rootOrigin)
     selected?.target.beginExternalDrag()
@@ -213,6 +279,10 @@ export function createFullbodyControls({
   driver.onDragEnd = () => selected?.target.endExternalDrag()
 
   const pickNearest = (event: PointerEvent) => {
+    if (getInteractionSnapshot().busy && !gesture?.active()) {
+      event.stopImmediatePropagation()
+      return
+    }
     blankPress =
       event.button === 0 ? new Vector2(event.clientX, event.clientY) : null
     const rect = dom.getBoundingClientRect()
@@ -251,6 +321,8 @@ export function createFullbodyControls({
     for (const {target} of points) target.setInteractive(true)
   }
   const onPointerUp = (event: PointerEvent) => {
+    gesture?.confirm()
+    gesture = undefined
     const press = blankPress
     blankPress = null
     if (
@@ -260,11 +332,24 @@ export function createFullbodyControls({
       select(null)
   }
   const onPointerCancel = () => {
+    gesture?.cancel()
+    gesture = undefined
     blankPress = null
     selected?.target.endExternalDrag()
     if (driver.controls.dragging) driver.controls.pointerUp(null)
     dragControl.unlock()
   }
+  const finishGesture = () => {
+    gesture?.confirm()
+    gesture = undefined
+  }
+  const cancelGesture = () => {
+    gesture?.cancel()
+    gesture = undefined
+  }
+  window.addEventListener('pointerup', finishGesture)
+  window.addEventListener('pointercancel', cancelGesture)
+  window.addEventListener('blur', cancelGesture)
   dom.addEventListener('pointerdown', pickNearest, true)
   dom.addEventListener('pointerdown', restorePicking)
   dom.addEventListener('pointerup', onPointerUp)
@@ -443,6 +528,11 @@ export function createFullbodyControls({
       if (pendingInput) update()
     },
     dispose() {
+      gesture?.cancel()
+      gesture = undefined
+      window.removeEventListener('pointerup', finishGesture)
+      window.removeEventListener('pointercancel', cancelGesture)
+      window.removeEventListener('blur', cancelGesture)
       dom.removeEventListener('pointerdown', pickNearest, true)
       dom.removeEventListener('pointerdown', restorePicking)
       dom.removeEventListener('pointerup', onPointerUp)

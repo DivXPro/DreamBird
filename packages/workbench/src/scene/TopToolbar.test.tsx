@@ -17,6 +17,11 @@ import type {ViewportRenderMode} from './mangaViewport'
 // 模块加载即把 pg.* 词条注入 i18n 单例;tips 断言依赖英文词典
 import './i18n'
 import {
+  beginInteraction,
+  registerOperator,
+  setInteractionContext,
+} from './interaction'
+import {
   clearPoseSession,
   enterPoseSession,
   enterDraftPoseSession,
@@ -68,6 +73,9 @@ it('shows a separate pose mode tray and defaults to local on each session', () =
 })
 
 function renderToolbar(overrides: {
+  viewport?: {canvas: null}
+  readOnly?: boolean
+  shotView?: boolean
   gizmoMode?: GizmoMode
   onSelectGizmoMode?: (mode: GizmoMode) => void
   renderMode?: ViewportRenderMode
@@ -93,7 +101,9 @@ function renderToolbar(overrides: {
       onExportImage: () => {},
       onExportVideo: () => {},
       onStopExport: () => {},
-      shotView: false,
+      viewport: next.viewport,
+      readOnly: next.readOnly,
+      shotView: next.shotView ?? false,
       onToggleShotView: () => {},
       hasCamera: true,
       viewLocked: false,
@@ -288,4 +298,77 @@ describe('变换模式组', () => {
     expect(onSelectGizmoMode).toHaveBeenCalledTimes(4)
     unmount()
   })
+})
+
+it('keeps one contextual row and hands shortcuts back after each tool', () => {
+  const viewport = {canvas: null}
+  const {el, unmount, rerender} = renderToolbar({viewport})
+  const row = el.querySelector('[role=toolbar]')!
+  const hint = () => el.querySelector('.cs-context-status')?.textContent
+  const cleanup: Array<() => void> = []
+  const enter = (mode: string, operators: string[], selectionCount = 0) => {
+    act(() => {
+      cleanup.push(setInteractionContext({mode, operators, selectionCount}))
+    })
+    expect(el.querySelectorAll('[role=toolbar]')).toHaveLength(1)
+    expect(el.querySelector('[role=toolbar]')).toBe(row)
+  }
+  try {
+    expect(row.getAttribute('data-context')).toBe('idle')
+    expect(hint()).toBe('Click an object to select it')
+    const run = jest.fn()
+    for (const id of [
+      'transform.move',
+      'path.draw',
+      'path.finish',
+      'path.exit',
+      'camera.toggleView',
+    ])
+      cleanup.push(registerOperator({id, run: () => run(id)}))
+    enter('object', ['transform.move'], 2)
+    expect(row.getAttribute('data-context')).toBe('selection')
+    expect(hint()).toBe('Selected: 2 · G Move')
+    act(() => modeButton(el, 'Move').click())
+    expect(run).toHaveBeenLastCalledWith('transform.move')
+    enter('path', ['path.draw', 'path.exit'])
+    expect(modeButton(el, 'Move').disabled).toBe(false)
+    act(() => modeButton(el, 'Draw points').click())
+    expect(run).toHaveBeenLastCalledWith('path.draw')
+    act(() => {
+      const owner = beginInteraction({
+        mode: 'path',
+        tool: 'path.draw',
+        operators: ['path.finish'],
+      })!
+      cleanup.push(owner.end)
+    })
+    rerender({})
+    expect(modeButton(el, 'Draw points').getAttribute('aria-pressed')).toBe(
+      'true',
+    )
+    expect(hint()).toContain('Enter')
+    expect(modeButton(el, 'Camera view').disabled).toBe(true)
+    act(() => modeButton(el, 'Draw points').click())
+    expect(run).toHaveBeenLastCalledWith('path.finish')
+    act(() => cleanup.pop()!())
+    rerender({viewport})
+    act(() => modeButton(el, 'Exit editing (Tab)').click())
+    expect(run).toHaveBeenLastCalledWith('path.exit')
+    enter('mesh', [])
+    expect(hint()).toContain('Shift')
+    enter('pose', ['pose.exit'])
+    expect(hint()).toBe('Esc to finish')
+    enter('camera', ['camera.toggleView'])
+    rerender({shotView: true})
+    expect(hint()).toContain('Numpad 0')
+    expect(el.querySelector('[aria-label="Move"]')).toBeNull()
+    act(() => modeButton(el, 'Camera view').click())
+    expect(run).toHaveBeenLastCalledWith('camera.toggleView')
+    rerender({viewport, readOnly: true})
+    expect(hint()).toBeUndefined()
+    expect(modeButton(el, 'Move').disabled).toBe(true)
+  } finally {
+    unmount()
+    cleanup.reverse().forEach((fn) => fn())
+  }
 })

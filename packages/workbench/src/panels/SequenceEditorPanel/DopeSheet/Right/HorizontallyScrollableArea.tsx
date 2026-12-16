@@ -110,6 +110,7 @@ function useDragPlayheadHandlers(
 
         const sequence = val(layoutP.sheet).getSequence()
 
+        const previousPosition = sequence.position
         sequence.position = initialPositionInUnitSpace
 
         const posBeforeSeek = initialPositionInUnitSpace
@@ -135,6 +136,9 @@ function useDragPlayheadHandlers(
             }
 
             sequence.position = newPosition
+          },
+          onDragCancel() {
+            sequence.position = previousPosition
           },
           onDragEnd() {
             setIsSeeking(false)

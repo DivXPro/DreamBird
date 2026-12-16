@@ -249,6 +249,52 @@ export async function runScenePipe<E extends boolean>(
     }
     if (!target) {
       switch (text) {
+        case 'require_context': {
+          check(0, ['mode', 'selectionCount', 'operator', 'region'])
+          if (op !== calls[0] || !options.size)
+            invalid(op, 'require_context 必须是首句，且至少指定一个条件')
+          const mode = options.has('mode')
+            ? string(options.get('mode'))
+            : undefined
+          const region = options.has('region')
+            ? string(options.get('region'))
+            : undefined
+          const operator = options.has('operator')
+            ? string(options.get('operator'))
+            : undefined
+          const selectionCount = options.has('selectionCount')
+            ? number(options.get('selectionCount'), 0)
+            : undefined
+          if (
+            selectionCount !== undefined &&
+            !Number.isSafeInteger(selectionCount)
+          )
+            invalid(op, 'selectionCount 需要非负整数')
+
+          // Session state may change while resolving assets without changing
+          // the project revision. Recheck before applying the first edit.
+          const verify = async () => {
+            const actual = await call('context', 'inspect')
+            if (
+              actual.busy ||
+              (mode !== undefined && actual.mode !== mode) ||
+              (region !== undefined && actual.region !== region) ||
+              (operator !== undefined &&
+                !actual.operators.includes(operator)) ||
+              (selectionCount !== undefined &&
+                actual.selectionCount !== selectionCount)
+            )
+              throw new AgentApiError(
+                'INVALID_STATE',
+                '当前交互上下文不满足脚本条件',
+                {
+                  details: {expected: Object.fromEntries(options), actual},
+                },
+              )
+          }
+          await verify()
+          return verify
+        }
         case 'seek': {
           check(1)
           const position = seconds(args[0])

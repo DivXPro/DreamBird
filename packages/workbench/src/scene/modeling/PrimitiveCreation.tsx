@@ -264,6 +264,7 @@ export function PrimitiveCreation({
   )
   return (
     <ModelPanel
+      tool="primitive"
       dock="toolbar"
       className="cs-operator-menu cs-operator-adjust cs-creation-settings"
       data-primitive-creation

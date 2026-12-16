@@ -1,3 +1,4 @@
+import {beginInteraction, registerShortcuts} from './interaction'
 import {TransformControls} from '@react-three/drei'
 import {useFrame, useThree} from '@react-three/fiber'
 import React, {useEffect, useLayoutEffect, useMemo, useRef} from 'react'
@@ -84,6 +85,7 @@ export function useLastPointer(enabled: boolean) {
  * Workbench applies the scrub. This also avoids rotating billboard markers. */
 export function TransformGizmo({
   mode,
+  interactionMode = 'object',
   transform,
   pointer,
   prepare,
@@ -91,6 +93,7 @@ export function TransformGizmo({
   suppress,
 }: {
   mode: TransformMode
+  interactionMode?: 'object' | 'path'
   transform: ReturnType<typeof useTransformScrub>
   pointer: ReturnType<typeof useLastPointer>
   prepare: () => ModalGrabStart | undefined
@@ -104,6 +107,7 @@ export function TransformGizmo({
   const settings = useViewportSettings(canvas)
   const pivot = useMemo(() => new Group(), [])
   const {controlsRef, scrubRef, cancel} = transform
+  const interaction = useRef<ReturnType<typeof beginInteraction>>(undefined)
   const drag = useRef<{
     start: ModalGrabStart
     basis: Quaternion
@@ -124,6 +128,8 @@ export function TransformGizmo({
   useLayoutEffect(
     () => () => {
       cancel()
+      interaction.current?.end()
+      interaction.current = undefined
       if (drag.current) {
         drag.current = null
         setTransformStatus(canvas, null)
@@ -138,22 +144,48 @@ export function TransformGizmo({
       event.preventDefault()
       event.stopImmediatePropagation()
       cancel()
+      interaction.current?.end()
+      interaction.current = undefined
     }
-    window.addEventListener('keydown', abort, true)
+    const cancelDrag = () => {
+      cancel()
+      interaction.current?.end()
+      interaction.current = undefined
+      drag.current = null
+      setTransformStatus(canvas, null)
+    }
+    const offKey = registerShortcuts('capture', abort)
     window.addEventListener('pointerdown', abort, true)
-    window.addEventListener('pointercancel', cancel)
-    window.addEventListener('blur', cancel)
+    window.addEventListener('pointercancel', cancelDrag)
+    window.addEventListener('blur', cancelDrag)
     return () => {
-      window.removeEventListener('keydown', abort, true)
+      offKey()
       window.removeEventListener('pointerdown', abort, true)
-      window.removeEventListener('pointercancel', cancel)
-      window.removeEventListener('blur', cancel)
+      window.removeEventListener('pointercancel', cancelDrag)
+      window.removeEventListener('blur', cancelDrag)
     }
-  }, [cancel, scrubRef])
+  }, [cancel, canvas, scrubRef])
 
   const begin = () => {
     const start = prepare()
-    if (!start || !transform.start()) return
+    if (!start) return
+    const session = beginInteraction({
+      tool: mode,
+      mode: interactionMode,
+      element: canvas,
+      cancel: () => {
+        cancel()
+        interaction.current = undefined
+        drag.current = null
+        setTransformStatus(canvas, null)
+      },
+    })
+    if (!session) return
+    if (!transform.start()) {
+      session.end()
+      return
+    }
+    interaction.current = session
     claimGizmoDrag(canvas)
     suppress()
     const p = pointer.current
@@ -269,6 +301,8 @@ export function TransformGizmo({
         onMouseUp={() => {
           suppress()
           transform.finish()
+          interaction.current?.end()
+          interaction.current = undefined
           setTransformStatus(canvas, null)
           drag.current = null
         }}

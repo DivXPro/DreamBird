@@ -290,6 +290,7 @@ const FACADE_COMMANDS: ReadonlyArray<{
   command: string
   args?: unknown
 }> = [
+  {path: 'context.inspect', command: 'context.inspect'},
   {path: 'scene.getSnapshot', command: 'scene.getSnapshot'},
   {
     path: 'keyframes.setCurve',

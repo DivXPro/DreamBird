@@ -126,6 +126,7 @@ export function Knife({
 
   return (
     <ModelPanel
+      tool="knife"
       dock="viewport"
       ref={dialog}
       className="cs-sketch cs-gesture"

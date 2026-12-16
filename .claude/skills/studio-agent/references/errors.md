@@ -49,6 +49,7 @@ For `PATH_POINT_NOT_FOUND` read `paths.get` again. Match the requested point usi
 
 `INVALID_STATE`
 
+- For a busy editor, inspect `context.inspect` and let the user finish or cancel the active tool. A failed `require_context` reports the expected and actual context in `details.cause`. Read the selection and scene again even if the revision is unchanged. Validate any revised script, then submit a new request ID. If an edit already succeeded, resume from the first unfinished operation.
 - A precondition failed (pose session in progress, property already sequenced, path editing state, and so on). Read the relevant state — `objects.get`, `animations.getStatus`, `sequence.getState` — to learn which precondition, then either satisfy it or stop. Retrying the identical call cannot help.
 
 - For a path, inspect `paths.get`. Supply a first position before closing or sampling an empty path. An open path's final point has no outgoing segment. To change an animated camera setting, use `keyframes.set` on the camera property and omit that field from `cameras.bindPath`.
