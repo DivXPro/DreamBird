@@ -238,7 +238,7 @@ export const camera = {
   'pg.modeling.recipe': 'Расширенное моделирование',
   'pg.modeling.recipeImport': 'Импортировать сетку',
   'pg.modeling.recipeReport': 'Отчёт о геометрии',
-  'pg.modeling.recipeOutput': 'Экспортировать геометрию',
+  'pg.modeling.recipeOutput': 'Экспортировать модель',
   'pg.modeling.recipeSection': 'Высота сечения',
   'pg.modeling.recipePeer': 'Сравнить с',
   'pg.modeling.recipeLimit': 'GLB, OBJ или STL до 180 КиБ',

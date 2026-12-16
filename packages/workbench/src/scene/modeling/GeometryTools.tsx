@@ -1,3 +1,4 @@
+import {ModelDialog} from '../ui/dialog'
 import {Button, Input, Disclosure} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
 import {UploadSimple} from '@phosphor-icons/react'
@@ -6,14 +7,14 @@ import {useT} from '@dreamerbird/workbench/i18n'
 import type {SolidController} from './commands'
 import type {Viewport} from './DirectEdit'
 import type {Effect} from './document'
-import {InvalidGeometry, outputFormats, type GeometryRequest} from './kernel'
+import {InvalidGeometry} from './kernel'
 import {snapshot} from './topology'
 
 export type RecipeAsset = NonNullable<
   Extract<Effect, {kind: 'recipe'}>['asset']
 >
 
-function download(format: GeometryRequest['format'], data: Uint8Array) {
+function download(format: 'glb' | 'obj', data: Uint8Array) {
   const url = URL.createObjectURL(
     new Blob([data.slice().buffer], {type: 'application/octet-stream'}),
   )
@@ -22,6 +23,58 @@ function download(format: GeometryRequest['format'], data: Uint8Array) {
   a.download = 'studio.' + format
   a.click()
   setTimeout(() => URL.revokeObjectURL(url), 30000)
+}
+
+export function ExportModel({
+  controller,
+  close,
+}: {
+  controller: SolidController
+  close: () => void
+}) {
+  const t = useT()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const title = t('pg.modeling.recipeOutput')
+  async function output(format: 'glb' | 'obj') {
+    setBusy(true)
+    setError('')
+    try {
+      download(format, await controller.geometry({format}))
+      close()
+    } catch (e) {
+      setError(
+        (e instanceof InvalidGeometry && e.detail) || t('pg.modeling.failed'),
+      )
+      setBusy(false)
+    }
+  }
+  return (
+    <ModelDialog
+      className="cs-operator-menu"
+      aria-label={title}
+      aria-busy={busy}
+      dismissOnOutside
+      onDismiss={busy ? undefined : close}
+    >
+      <div style={{display: 'grid', gap: 8, padding: 10}}>
+        <strong>{title}</strong>
+        {(['glb', 'obj'] as const).map((format) => (
+          <Button
+            key={format}
+            disabled={busy}
+            onClick={() => void output(format)}
+          >
+            {format.toUpperCase()}
+          </Button>
+        ))}
+        {error && <div role="alert">{error}</div>}
+        <Button disabled={busy} onClick={close}>
+          {t('pg.modeling.cancel')}
+        </Button>
+      </div>
+    </ModelDialog>
+  )
 }
 
 type Report = {
@@ -45,13 +98,13 @@ export function GeometryTools({
   viewport,
   disabled,
   onAsset,
-  expanded,
+  importOnly,
 }: {
   controller: SolidController
   revision: string
   viewport: Viewport
   disabled: boolean
-  expanded?: boolean
+  importOnly?: boolean
   onAsset: (asset: RecipeAsset) => void
 }) {
   const t = useT()
@@ -62,7 +115,6 @@ export function GeometryTools({
   const [peer, setPeer] = useState('')
   const [tools, setTools] = useState(viewport.operands)
   const [report, setReport] = useState<Report>()
-  const [format, setFormat] = useState<GeometryRequest['format']>('step')
   async function load(file: File) {
     const ext = file.name.split('.').pop()?.toLowerCase()
     setBusy(true)
@@ -86,33 +138,28 @@ export function GeometryTools({
       setBusy(false)
     }
   }
-  async function output(kind: GeometryRequest['format'], inspect = false) {
+  async function inspect() {
     setBusy(true)
     setReport(undefined)
     setError('')
     try {
-      const compare = kind === 'json' && peer
       const points = () => {
         const other = viewport.operands().find((o) => o.key === peer)
         return other ? snapshot(viewport.mesh, other.mesh) : undefined
       }
-      if (
-        kind === 'json' &&
-        (!height.trim() || !Number.isFinite(Number(height)))
-      )
+      if (!height.trim() || !Number.isFinite(Number(height)))
         throw new InvalidGeometry()
       const bytes = await controller.geometry(
         {
-          format: kind,
+          format: 'json',
           height: Number(height),
         },
-        compare ? points : undefined,
+        peer ? points : undefined,
       )
       if (controller.revision() !== revision) return
-      if (inspect) {
-        const text = new TextDecoder().decode(bytes)
-        setReport({...JSON.parse(text), text, revision})
-      } else download(kind, bytes)
+
+      const text = new TextDecoder().decode(bytes)
+      setReport({...JSON.parse(text), text, revision})
     } catch (e) {
       setError(
         (e instanceof InvalidGeometry && e.detail) || t('pg.modeling.failed'),
@@ -145,118 +192,95 @@ export function GeometryTools({
         </Button>{' '}
         <small>{t('pg.modeling.recipeLimit')}</small>
       </div>
-      <Disclosure
-        data-geometry-tools
-        defaultOpen={expanded}
-        onOpenChange={() => setTools(viewport.operands())}
-        className="cs-model-section"
-        label={
-          <>
-            {' '}
-            {t('pg.modeling.recipeReport')} · {t('pg.modeling.recipeOutput')}{' '}
-          </>
-        }
-      >
-        <div
-          style={{
-            display: 'grid',
-            gap: 6,
-            gridTemplateColumns: 'minmax(0,1fr)',
-            paddingTop: 6,
-          }}
+      {!importOnly && (
+        <Disclosure
+          data-geometry-tools
+          onOpenChange={() => setTools(viewport.operands())}
+          className="cs-model-section"
+          label={t('pg.modeling.recipeReport')}
         >
-          <label>
-            {t('pg.modeling.recipeSection')} (m)
-            <Input
-              className="cs-ui-input cs-model-field"
-              type="number"
-              step="any"
-              value={height}
-              disabled={busy}
-              onChange={(e) => {
-                setHeight(e.target.value)
-                setReport(undefined)
-              }}
-            />
-          </label>
-          <Select
-            className="cs-ui-input cs-model-field"
-            disabled={busy}
-            aria-label={t('pg.modeling.recipePeer')}
-            value={peer}
-            onFocus={() => setTools(viewport.operands())}
-            onValueChange={(nextValue) => {
-              setPeer(nextValue)
-              setReport(undefined)
+          <div
+            style={{
+              display: 'grid',
+              gap: 6,
+              gridTemplateColumns: 'minmax(0,1fr)',
+              paddingTop: 6,
             }}
           >
-            <SelectItem value="">{t('pg.modeling.recipePeer')}</SelectItem>
-            {tools.map((o) => (
-              <SelectItem key={o.key} value={o.key}>
-                {o.key}
-              </SelectItem>
-            ))}
-          </Select>
-          <Button
-            type="button"
-            disabled={busy}
-            onClick={() => void output('json', true)}
-          >
-            {t('pg.modeling.recipeReport')}
-          </Button>
-          {report?.revision === revision && (
-            <>
-              {summary(report).map(
-                ([label, value, unit]) =>
-                  typeof value === 'number' && (
-                    <div
-                      key={label}
-                      style={{display: 'flex', justifyContent: 'space-between'}}
-                    >
-                      <span>{t('pg.modeling.recipe' + label)}</span>
-                      <strong>
-                        {Number(value.toPrecision(6))} {unit}
-                      </strong>
-                    </div>
-                  ),
-              )}
-              <pre
-                style={{
-                  maxHeight: 220,
-                  overflow: 'auto',
-                  userSelect: 'text',
-                  margin: 0,
+            <label>
+              {t('pg.modeling.recipeSection')} (m)
+              <Input
+                className="cs-ui-input cs-model-field"
+                type="number"
+                step="any"
+                value={height}
+                disabled={busy}
+                onChange={(e) => {
+                  setHeight(e.target.value)
+                  setReport(undefined)
                 }}
-              >
-                {report.text.slice(0, 32000)}
-                {report.text.length > 32000 ? '…' : ''}
-              </pre>
-            </>
-          )}
-          <Select
-            className="cs-ui-input cs-model-field"
-            disabled={busy}
-            value={format}
-            aria-label={t('pg.modeling.recipeOutput')}
-            onValueChange={(nextValue) =>
-              setFormat(nextValue as GeometryRequest['format'])
-            }
-          >
-            {outputFormats.map((f) => (
-              <SelectItem key={f} value={f}>
-                {f.toUpperCase()}
-              </SelectItem>
-            ))}
-          </Select>
-          <Button
-            type="button"
-            disabled={busy}
-            onClick={() => void output(format)}
-          >
-            {t('pg.modeling.recipeOutput')}
-          </Button>
-        </div>
-      </Disclosure>
+              />
+            </label>
+            <Select
+              className="cs-ui-input cs-model-field"
+              disabled={busy}
+              aria-label={t('pg.modeling.recipePeer')}
+              value={peer}
+              onFocus={() => setTools(viewport.operands())}
+              onValueChange={(nextValue) => {
+                setPeer(nextValue)
+                setReport(undefined)
+              }}
+            >
+              <SelectItem value="">{t('pg.modeling.recipePeer')}</SelectItem>
+              {tools.map((o) => (
+                <SelectItem key={o.key} value={o.key}>
+                  {o.key}
+                </SelectItem>
+              ))}
+            </Select>
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => void inspect()}
+            >
+              {t('pg.modeling.recipeReport')}
+            </Button>
+            {report?.revision === revision && (
+              <>
+                {summary(report).map(
+                  ([label, value, unit]) =>
+                    typeof value === 'number' && (
+                      <div
+                        key={label}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                        }}
+                      >
+                        <span>{t('pg.modeling.recipe' + label)}</span>
+                        <strong>
+                          {Number(value.toPrecision(6))} {unit}
+                        </strong>
+                      </div>
+                    ),
+                )}
+                <pre
+                  style={{
+                    maxHeight: 220,
+                    overflow: 'auto',
+                    userSelect: 'text',
+                    margin: 0,
+                  }}
+                >
+                  {report.text.slice(0, 32000)}
+                  {report.text.length > 32000 ? '…' : ''}
+                </pre>
+              </>
+            )}
+          </div>
+        </Disclosure>
+      )}
       {error && (
         <div role="alert" style={{padding: 8}}>
           {error}

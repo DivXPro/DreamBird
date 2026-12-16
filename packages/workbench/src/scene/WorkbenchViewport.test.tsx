@@ -211,6 +211,7 @@ const {WorkbenchViewport, SceneI18nRoot} = require('./WorkbenchViewport') as {
 
 /** 最小 IProject/sheet 替身:组件体只触 address/sheet('Scene')/sequence 形状 */
 const fakeSheet = {
+  object: () => ({value: {layout: ''}, onValuesChange: () => () => {}}),
   address: {projectId: 'proj-x', sheetId: 'Scene', sheetInstanceId: 'default'},
   sequence: {pointer: {playing: {}}},
 }

@@ -91,6 +91,7 @@ export type Action = Descriptor & {
   toolGroup?: ToolRequest['group']
   gesture?: Tool
   active?: boolean
+  searchOnly?: boolean
 }
 export type Label = (key: string) => string
 
@@ -127,6 +128,7 @@ export type ToolRequest =
   | {group: 'boolean'; initialOp: BooleanOp}
   | {group: 'constraint'; initialOp?: Constraint['mode']; edit?: Constraint}
   | {group: 'geometry'}
+  | {group: 'exportModel'}
   | {
       group: 'recipe'
       asset?: Extract<Effect, {kind: 'recipe'}>['asset']
@@ -163,6 +165,7 @@ export function creationActions(
     ...primitiveKinds.map((kind, i) => ({
       id: 'add.' + kind,
       label: names[i],
+      searchOnly: true,
       run: () => create('primitive', kind),
     })),
   ]
@@ -349,9 +352,6 @@ export function toolActions(
       run: () => open(request),
     })
   }
-  add('tools.geometry', label('recipeReport') + ' · ' + label('recipeOutput'), {
-    group: 'geometry',
-  })
   if (!hasRoom(shape)) return actions
   if (pick) {
     actions.push({

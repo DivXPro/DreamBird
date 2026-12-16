@@ -65,6 +65,8 @@ export const messages = {
   'keyframes.next': '次のキーフレーム',
   'keyframes.add': 'キーフレームを追加',
   'keyframes.remove': 'キーフレームを削除',
+  'outline.hide': '非表示',
+  'outline.show': '表示',
   'outline.ctx.copy': 'コピー',
   'outline.ctx.paste': '貼り付け',
   'outline.ctx.rename': '名前を変更',

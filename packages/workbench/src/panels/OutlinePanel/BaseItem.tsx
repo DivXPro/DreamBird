@@ -1,4 +1,4 @@
-import type {$FixMe, ProjectId, VoidFn} from '@dreamerbird/core/types/public'
+import type {$FixMe, ProjectId} from '@dreamerbird/core/types/public'
 import React from 'react'
 import styled, {css} from 'styled-components'
 import noop from '@dreamerbird/utils/noop'
@@ -44,6 +44,22 @@ const Header = styled(BaseHeader)`
     color: var(--theatre-text-secondary);
   }
 
+  &[data-drop='before'] {
+    box-shadow: inset 0 2px var(--theatre-accent);
+  }
+  &[data-drop='after'] {
+    box-shadow: inset 0 -2px var(--theatre-accent);
+  }
+  &[data-drop='inside'] {
+    outline: 1px solid var(--theatre-accent);
+  }
+  &[data-object-hidden] > span {
+    opacity: 0.55;
+  }
+  &[draggable='true'] {
+    cursor: grab;
+    user-select: none;
+  }
   &[data-renaming] {
     background: var(--theatre-panel-bg-65);
   }
@@ -204,7 +220,11 @@ function OutlineNameInput({
 
 const BaseItem: React.FC<{
   label: React.ReactNode
-  select?: VoidFn
+  select?: React.MouseEventHandler<HTMLDivElement>
+  rowProps?: React.HTMLAttributes<HTMLDivElement>
+  icon?: React.ReactNode
+  objectKey?: string
+  hidden?: boolean
   depth: number
   selectionStatus: SelectionStatus
   labelDecoration?: React.ReactNode
@@ -218,6 +238,10 @@ const BaseItem: React.FC<{
   children,
   depth,
   select,
+  rowProps,
+  icon,
+  objectKey,
+  hidden,
   selectionStatus,
   labelDecoration,
   collapsed = false,
@@ -239,6 +263,9 @@ const BaseItem: React.FC<{
         className={selectionStatus}
         data-renaming={rename ? true : undefined}
         onClick={select ?? noop}
+        {...(!rename && rowProps)}
+        data-object-key={objectKey}
+        data-object-hidden={hidden || undefined}
         data-header
         ref={headerRef}
       >
@@ -254,10 +281,11 @@ const BaseItem: React.FC<{
               <ChevronDown />
             </Head_Icon_WithDescendants>
           ) : (
-            <Package />
+            icon ?? <Package />
           )}
         </Head_IconContainer>
 
+        {canContainChildren && icon}
         <Head_Label>
           {rename ? (
             <OutlineNameInput

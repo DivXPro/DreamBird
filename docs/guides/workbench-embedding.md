@@ -28,7 +28,7 @@ Workbench 已包含三维场景和 R3F 适配层的依赖。宿主还需提供�
 | `@react-three/fiber` | `^9.0.0`  |
 
 ```bash
-pnpm add @dreamerbird/core@2.1.0 @dreamerbird/workbench@2.1.0 \
+pnpm add @dreamerbird/core@2.2.0 @dreamerbird/workbench@2.2.0 \
   react@19 react-dom@19 'three@>=0.185' @react-three/fiber@9
 ```
 

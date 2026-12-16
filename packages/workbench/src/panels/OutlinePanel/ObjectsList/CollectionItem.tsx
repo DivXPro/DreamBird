@@ -4,6 +4,8 @@ import type Sheet from '@dreamerbird/core/sheets/Sheet'
 import type {OutlineCollectionState} from '@dreamerbird/core/types/private/studio'
 import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
 import BaseItem from '@dreamerbird/workbench/panels/OutlinePanel/BaseItem'
+import {Folder, FolderOpen} from '@phosphor-icons/react'
+import {useTreeRow} from './TreeRows'
 import {ObjectItem} from './ObjectItem'
 import {useCollapseStateInOutlinePanel} from '@dreamerbird/workbench/panels/OutlinePanel/outlinePanelUtils'
 import useChordial from '@dreamerbird/workbench/uiComponents/chordial/useChodrial'
@@ -18,17 +20,13 @@ import {takePendingCollectionRename} from '@dreamerbird/workbench/panels/Outline
 import {collectionsOfSheet} from '@dreamerbird/workbench/panels/OutlinePanel/outlineOps/collectOutlineMenuItems'
 import {getProjectUserEditing} from '@dreamerbird/workbench/projectUserEditing'
 
-/**
- * 伪集合行:不是对象,不参与选区;右键 = 重命名(行内)/删除集合
- * (解散分组,成员对象回到默认树,spec §4)。成员对象以 ObjectItem
- * 平铺其中(depth+1),折叠键 collection:{projectId}:{id}。
- */
 export const CollectionItem: React.FC<{
   collection: OutlineCollectionState
   members: SheetObject[]
   sheet: Sheet
   depth: number
 }> = ({collection, members, sheet, depth}) => {
+  const row = useTreeRow(sheet, members, collection.id)
   const projectId = sheet.address.projectId
   const {collapsed, setCollapsed} = useCollapseStateInOutlinePanel({
     type: 'collection',
@@ -90,7 +88,12 @@ export const CollectionItem: React.FC<{
       label={label}
       depth={depth}
       headerRef={targetRef}
-      selectionStatus="not-selectable"
+      selectionStatus={row.active ? 'selected' : 'not-selected'}
+      icon={collapsed ? <Folder size={15} /> : <FolderOpen size={15} />}
+      rowProps={row.drag}
+      select={row.select}
+      hidden={row.hidden}
+      labelDecoration={row.eye}
       collapsed={collapsed}
       setIsCollapsed={setCollapsed}
       rename={

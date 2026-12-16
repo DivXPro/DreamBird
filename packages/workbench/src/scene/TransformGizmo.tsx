@@ -249,6 +249,9 @@ export function TransformGizmo({
       }
       value = v.toArray().map(format).join(', ') + ' m'
       v.applyQuaternion(basis)
+      // TransformControls recomputes each move from the drag start.
+      // Show the same constrained world displacement as the selection.
+      pivot.position.copy(start.startPos).add(v)
     } else if (mode === 'rotate') {
       const q = delta.rotation
         .copy(pivot.quaternion)

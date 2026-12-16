@@ -89,3 +89,7 @@ export {
   PLAYBACK_PRESETS,
   handlesFromCssCubicBezierArgs,
 } from './panels/SequenceEditorPanel/DopeSheet/Right/BasicKeyframedTrack/KeyframeEditor/CurveEditorPopover/shared'
+export {
+  treeRegistry,
+  parseTreeLayout,
+} from './panels/OutlinePanel/outlineOps/treeLayout'

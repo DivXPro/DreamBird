@@ -1,6 +1,5 @@
 import {ModelDialog} from '../ui/dialog'
 import {Button, Input} from '../ui/controls'
-import {groupIcons} from './toolIcons'
 import {
   getInteractionSnapshot,
   invokeOperator,
@@ -8,23 +7,8 @@ import {
   registerShortcuts,
   setInteractionContext,
 } from '../interaction'
-import React, {useLayoutEffect, useState} from 'react'
-import {
-  MagnifyingGlass,
-  Plus,
-  CaretDown,
-  CaretUp,
-  ArrowsOutCardinal,
-  ArrowClockwise,
-  ArrowsOut,
-  Scissors,
-  Eye,
-  CirclesThree,
-  Knife,
-  Cube,
-  CubeFocus,
-  SlidersHorizontal,
-} from '@phosphor-icons/react'
+import React, {useImperativeHandle, useLayoutEffect, useState} from 'react'
+import {MagnifyingGlass} from '@phosphor-icons/react'
 import {useT} from '@dreamerbird/workbench/i18n'
 import {viewportChord} from '../viewportKeymap'
 import {creationActions, type Action, type Create} from './operators'
@@ -38,28 +22,14 @@ type Menu = {
   x?: number
   y?: number
 }
-const icons: Record<string, typeof Cube> = {
-  'object.edit': CubeFocus,
-  'object.exit': Cube,
-  'transform.translate': ArrowsOutCardinal,
-  'transform.rotate': ArrowClockwise,
-  'transform.resize': ArrowsOut,
-  'mesh.plane_cut': Scissors,
-  'mesh.knife': Knife,
-  'select.xray': Eye,
-  'transform.proportional': CirclesThree,
-  'tools.profile': groupIcons.profile,
-  'tools.modify': groupIcons.modify,
-  'tools.deform': groupIcons.deform,
-  'tools.surface': groupIcons.surface,
-  'operator.adjust': SlidersHorizontal,
-}
 // Only observe a pinned selection. Hovering vertices must not rebuild Workbench.
 export function ViewportOperators({
+  searchRef,
   tools,
   canvas,
   create,
 }: {
+  searchRef: React.Ref<() => void>
   tools?: SolidTools
   canvas: {current: HTMLCanvasElement | null}
   create: Create
@@ -67,7 +37,6 @@ export function ViewportOperators({
   const t = useT()
   const label = (key: string) => t('pg.modeling.' + key)
   const [menu, open] = useState<Menu>()
-  const [shelf, toggle] = useState(false)
   const {actions} = useSolidActions(tools)
   const request = tools?.request
   const viewport = tools?.viewport
@@ -75,6 +44,7 @@ export function ViewportOperators({
   const add = () => open({kind: 'add'})
   const search = () => open({kind: 'search'})
   const suspended = !!(tools?.gesture || tools?.inspecting || request)
+  useImperativeHandle(searchRef, () => search, [])
   const editing = !!tools?.mode
   const commands = editing
     ? actions
@@ -114,8 +84,9 @@ export function ViewportOperators({
           target !== document.body &&
           !(
             target instanceof HTMLElement &&
-            (target.closest('[data-solid-tools],.cs-operator-shelf') ||
-              (chord === 'F9' && target.closest('.cs-toolbar-bar')))
+            (target.closest('[data-solid-tools]') ||
+              ((chord === 'F9' || chord === 'F3') &&
+                target.closest('.cs-toolbar-bar')))
           ))
       )
         return
@@ -126,13 +97,11 @@ export function ViewportOperators({
       const run =
         chord === 'F3'
           ? search
-          : chord === 'T'
-            ? () => toggle((v) => !v)
-            : !editing && chord === 'Shift+A'
-              ? add
-              : editing && chord === 'Ctrl+E'
-                ? () => open({kind: 'edges'})
-                : action && (() => invokeOperator(action.id))
+          : !editing && chord === 'Shift+A'
+            ? add
+            : editing && chord === 'Ctrl+E'
+              ? () => open({kind: 'edges'})
+              : action && (() => invokeOperator(action.id))
       // Do not reload the editor or open bookmarks while the relevant edge
       // operation is temporarily unavailable (no edge or multiple edges).
       if (
@@ -196,68 +165,7 @@ export function ViewportOperators({
           ].includes(c.id)
         : true,
   )
-  const title = label('searchTools')
-  return (
-    <>
-      <div
-        data-operator-shelf={shelf ? '' : undefined}
-        role="toolbar"
-        aria-label={t('pg.toolbar.actions')}
-        className="cs-operator-shelf"
-      >
-        <Button
-          type="button"
-          data-operator="search"
-          title={title + ' · F3'}
-          aria-label={title}
-          aria-keyshortcuts="F3"
-          onClick={search}
-        >
-          <MagnifyingGlass size={18} />
-        </Button>
-        <Button
-          type="button"
-          aria-expanded={shelf}
-          title={t('pg.toolbar.actions') + ' · T'}
-          aria-label={t('pg.toolbar.actions')}
-          aria-keyshortcuts="T"
-          onClick={() => toggle((v) => !v)}
-        >
-          {shelf ? <CaretUp size={16} /> : <CaretDown size={16} />}
-        </Button>
-        {shelf &&
-          [
-            ...(!editing
-              ? [
-                  {
-                    id: 'add',
-                    label: label('addMenu'),
-                    chord: 'Shift+A',
-                    run: add,
-                  },
-                ]
-              : []),
-            ...commands.filter((c) => icons[c.id]),
-          ].map((c) => {
-            const Icon = c.id === 'add' ? Plus : icons[c.id]
-            return (
-              <Button
-                type="button"
-                key={c.id}
-                data-operator={c.id}
-                title={c.label + (c.chord ? ' · ' + c.chord : '')}
-                aria-pressed={'active' in c ? c.active : undefined}
-                aria-label={c.label}
-                onClick={() => (c.id === 'add' ? add() : invokeOperator(c.id))}
-              >
-                <Icon size={18} />
-              </Button>
-            )
-          })}
-      </div>
-      {menu && <Palette entries={list} menu={menu} close={close} />}
-    </>
-  )
+  return menu ? <Palette entries={list} menu={menu} close={close} /> : null
 }
 
 function Palette({
@@ -273,11 +181,11 @@ function Palette({
   const [popup, setPopup] = useState<HTMLDivElement | null>(null)
   const [query, type] = useState('')
   const [selected, select] = useState(0)
+  const term = query.trim().toLowerCase()
   const filtered = entries.filter((c) =>
-    [c.label, c.id, c.chord ?? '']
-      .join(' ')
-      .toLowerCase()
-      .includes(query.toLowerCase().trim()),
+    term
+      ? [c.label, c.id, c.chord ?? ''].join(' ').toLowerCase().includes(term)
+      : !c.searchOnly,
   )
   const active = filtered[selected] ?? filtered[0]
   const title = t(

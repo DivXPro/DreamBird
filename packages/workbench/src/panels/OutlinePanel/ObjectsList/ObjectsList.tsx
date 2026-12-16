@@ -1,5 +1,6 @@
+import type {ObjectAddressKey} from '@dreamerbird/core/types/public'
 import type Sheet from '@dreamerbird/core/sheets/Sheet'
-import {usePrism, useVal} from '@dreamerbird/react'
+import {usePrism} from '@dreamerbird/react'
 import {val} from '@dreamerbird/dataverse'
 import React from 'react'
 import styled from 'styled-components'
@@ -8,12 +9,13 @@ import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
 import BaseItem from '@dreamerbird/workbench/panels/OutlinePanel/BaseItem'
 import {useCollapseStateInOutlinePanel} from '@dreamerbird/workbench/panels/OutlinePanel/outlinePanelUtils'
 import getWorkbench from '@dreamerbird/workbench/getWorkbench'
-import {outlineSelection} from '@dreamerbird/workbench/selectors'
+import {TreeRows, type TreeInteraction} from './TreeRows'
+import {parseTreeLayout, treeRegistry} from '@dreamerbird/workbench/panels/OutlinePanel/outlineOps/treeLayout'
 import {translate} from '@dreamerbird/workbench/i18n'
-import {useOutlineObjectMenu} from '@dreamerbird/workbench/panels/OutlinePanel/outlineOps/useOutlineObjectMenu'
+
 import {nanoid as generateNonSecure} from 'nanoid/non-secure'
 import {CollectionItem} from './CollectionItem'
-import {createEmptyCollection} from '@dreamerbird/workbench/panels/OutlinePanel/outlineOps/stateOps'
+import {createCollection} from '@dreamerbird/workbench/panels/OutlinePanel/outlineOps/stateOps'
 import {collectionsOfSheet} from '@dreamerbird/workbench/panels/OutlinePanel/outlineOps/collectOutlineMenuItems'
 import {nextDefaultCollectionName} from '@dreamerbird/workbench/panels/OutlinePanel/outlineOps/collectOutlineMenuItems'
 import type {ChordialOpts} from '@dreamerbird/workbench/uiComponents/chordial/chordialInternals'
@@ -30,6 +32,27 @@ const ListContainer = styled.div`
   display: flex;
   flex-direction: column;
 `
+
+// Placement names are user-editable. Resolve primitive icons from the same
+// registry used by the viewport instead of inferring them from the label.
+function primitiveKinds(raw: unknown) {
+  const result = new Map<string, string>()
+  if (typeof raw !== 'string') return result
+  try {
+    const entries = JSON.parse(raw)
+    if (Array.isArray(entries))
+      for (const entry of entries) {
+        if (
+          typeof entry?.key === 'string' &&
+          typeof entry.primitive === 'string'
+        )
+          result.set(entry.key, entry.primitive)
+      }
+  } catch {
+    // A missing or invalid registry still leaves the ordinary object tree usable.
+  }
+  return result
+}
 
 const ObjectsList: React.FC<{
   depth: number
@@ -58,7 +81,7 @@ const ObjectsList: React.FC<{
               sheet.address.sheetId,
               sheet.address.sheetInstanceId,
             )
-            createEmptyCollection(
+            createCollection(
               projectId,
               sheet.address.sheetId,
               sheet.address.sheetInstanceId,
@@ -72,12 +95,23 @@ const ObjectsList: React.FC<{
     sheet.address.projectId,
   )
 
+  const registry = React.useMemo(() => treeRegistry(sheet.publicApi), [sheet])
+  const interaction = React.useRef<TreeInteraction>({})
   return usePrism(() => {
+    const layout = parseTreeLayout(val(registry.props.layout))
+    const rank = new Map(layout.order.map((key, i) => [key, i]))
     const objectsMap = val(sheet.objectsP)
+    const placements = objectsMap['Placements' as ObjectAddressKey]
+    const primitives = primitiveKinds(placements && val(placements.propsP.list))
     const objects = Object.values(objectsMap).filter(
       (a): a is SheetObject => a != null && !a.template.hideFromOutline,
     )
 
+    objects.sort(
+      (a, b) =>
+        (rank.get(a.address.objectKey) ?? Infinity) -
+        (rank.get(b.address.objectKey) ?? Infinity),
+    )
     // 集合挂 sheet 维度(spec §4):只渲染当前 sheet 的集合,
     // 成员过滤与渲染同源,跨 sheet 同名 objectKey 不会互相吸附
     const allCollections =
@@ -108,27 +142,37 @@ const ObjectsList: React.FC<{
     })
 
     return (
-      <ListContainer ref={emptyAreaRef}>
-        {collections.map((collection) => (
-          <CollectionItem
-            key={`collection:${collection.id}`}
-            collection={collection}
-            members={objects.filter((o) =>
-              collection.members.includes(o.address.objectKey),
-            )}
+      <TreeRows.Provider
+        value={{
+          primitives,
+          interaction: interaction.current,
+          order: objects.map((o) => o.address.objectKey),
+          membership: memberOf,
+          hidden: new Set(layout.hidden),
+        }}
+      >
+        <ListContainer data-tree-rows ref={emptyAreaRef}>
+          {collections.map((collection) => (
+            <CollectionItem
+              key={`collection:${collection.id}`}
+              collection={collection}
+              members={objects.filter((o) =>
+                collection.members.includes(o.address.objectKey),
+              )}
+              sheet={sheet}
+              depth={depth}
+            />
+          ))}
+          <NamespaceTree
+            namespace={rootObject}
+            visualIndentation={depth}
+            path={[]}
             sheet={sheet}
-            depth={depth}
           />
-        ))}
-        <NamespaceTree
-          namespace={rootObject}
-          visualIndentation={depth}
-          path={[]}
-          sheet={sheet}
-        />
-      </ListContainer>
+        </ListContainer>
+      </TreeRows.Provider>
     )
-  }, [sheet, depth])
+  }, [sheet, depth, registry])
 }
 
 function NamespaceTree(props: {
@@ -196,9 +240,9 @@ function Namespace(props: {
   // ObjectItem 一致),行首箭头展开子节点;折叠状态沿用命名空间路径键
   if (object && nestedChildrenElt) {
     return (
-      <MergedObjectItem
+      <ObjectItem
         sheetObject={object}
-        label={label}
+        overrideLabel={label}
         depth={props.visualIndentation}
         collapsed={collapsed}
         setIsCollapsed={setCollapsed}
@@ -223,44 +267,6 @@ function Namespace(props: {
         />
       )}
     </React.Fragment>
-  )
-}
-
-/**
- * 同名对象与文件夹合并后的那一行:本体是对象(点选/右键行为和
- * ObjectItem 一致),行首箭头负责展开/折叠子命名空间。
- */
-const MergedObjectItem: React.FC<{
-  sheetObject: SheetObject
-  label: string
-  depth: number
-  collapsed: boolean
-  setIsCollapsed: (v: boolean) => void
-  children?: React.ReactNode
-}> = ({sheetObject, label, depth, collapsed, setIsCollapsed, children}) => {
-  const select = () => {
-    getWorkbench()!.transaction(({stateEditors}) => {
-      stateEditors.studio.historic.panels.outline.selection.set([
-        {...sheetObject.address, type: 'SheetObject'},
-      ])
-    })
-  }
-  const selection = useVal(outlineSelection)
-  const {targetRef, displayName, rename} = useOutlineObjectMenu(sheetObject)
-  return (
-    <BaseItem
-      select={select}
-      label={displayName ?? label}
-      depth={depth}
-      headerRef={targetRef}
-      selectionStatus={
-        selection.includes(sheetObject) ? 'selected' : 'not-selected'
-      }
-      children={children}
-      collapsed={collapsed}
-      setIsCollapsed={setIsCollapsed}
-      rename={rename}
-    />
   )
 }
 

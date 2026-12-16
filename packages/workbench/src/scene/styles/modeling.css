@@ -91,7 +91,7 @@
 }
 /* Only the second row changes ownership during a preview. */
 .cs-editor:has(> [data-model-panel]:not([data-model-panel='last']))
-  :is(.cs-viewport-panel, .cs-operator-shelf) {
+  .cs-viewport-panel {
   visibility: hidden;
 }
 [data-model-panel] {
@@ -196,7 +196,6 @@
   margin-top: 8px;
 }
 
-.cs-operator-shelf,
 .cs-operator-menu {
   color: var(--cs-theme-text, #e8eaed);
   background: var(--cs-theme-surface, #181a1d);
@@ -208,24 +207,6 @@
     var(--cs-theme-font-family, var(--theatre-font-family, sans-serif));
   color-scheme: var(--cs-color-scheme, dark);
 }
-.cs-operator-shelf {
-  position: absolute;
-  z-index: 9;
-  left: var(--cs-shelf-left, var(--cs-camera-label-left, 12px));
-  --shelf-top: var(--cs-shelf-top, var(--cs-toolbar-bottom, 56px));
-  top: var(--shelf-top);
-  display: grid;
-  gap: 4px;
-  color: var(--cs-theme-secondary-text, #c1c5c7);
-  scrollbar-width: thin;
-  overflow: auto;
-  box-sizing: border-box;
-  max-height: min(
-    55vh,
-    max(0px, calc(100% - var(--cs-tools-bottom, 12px) - var(--shelf-top)))
-  );
-}
-.cs-operator-shelf button,
 .cs-operator-menu [role='option'] {
   display: flex;
   align-items: center;
@@ -237,18 +218,9 @@
   color: inherit;
   cursor: pointer;
 }
-.cs-operator-shelf button {
-  width: var(--theatre-studio-tool-size);
-  height: var(--theatre-studio-tool-size);
-  padding: 0;
-  border-radius: 4px;
-}
-.cs-operator-shelf button:hover,
 .cs-toolbar-button.cs-tool-menu-trigger:hover:not(:disabled) {
   background: var(--cs-theme-hover-background, #25292a);
 }
-.cs-operator-shelf button[aria-expanded='true'],
-.cs-operator-shelf button[aria-pressed='true'],
 .cs-operator-menu [aria-selected='true'] {
   color: var(--cs-theme-accent, #a8dcc8);
   background: var(--cs-theme-selected-background, #202c27);
@@ -450,12 +422,7 @@
   font-size: 12px;
   margin-top: 8px;
 }
-:is(
-    .cs-operator-shelf,
-    .cs-viewport-panel,
-    .cs-viewport-settings-strip,
-    .cs-gesture
-  )
+:is(.cs-viewport-panel, .cs-viewport-settings-strip, .cs-gesture)
   :is(button, input):focus-visible,
 .cs-viewport-panel-toggle:focus-visible {
   outline: 1px solid var(--cs-theme-accent, #a8dcc8);

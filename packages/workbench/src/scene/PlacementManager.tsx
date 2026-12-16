@@ -1,4 +1,5 @@
 import {registerShortcuts} from './interaction'
+import {HiddenObjects, useObjectVisible} from './outlineVisibility'
 import {transformShortcut} from './viewportKeymap'
 import {editable as e, useCurrentSheet} from '@dreamerbird/r3f'
 import {getWorkbenchSync, onChange, types as t, val} from '@dreamerbird/core'
@@ -2306,6 +2307,7 @@ function PlacedModelCore({
     }
   }, [])
 
+  const shown = useObjectVisible(entry.key)
   const characterNameStyle = React.useContext(CharacterNameStyleContext)
   const showCharacterName = characterNameStyle !== undefined
   const characterNameAnchor = useMemo(
@@ -2317,6 +2319,7 @@ function PlacedModelCore({
     <e.group
       ref={groupRef}
       theatreKey={entry.key}
+      visible={shown}
       objRef={setObjRef}
       additionalProps={additionalProps}
       applyValuesToObject={false}
@@ -2349,7 +2352,7 @@ function PlacedModelCore({
           preparePose={preparePose}
         />
       )}
-      {characterNameStyle && characterNameAnchor && (
+      {shown && characterNameStyle && characterNameAnchor && (
         <CharacterNameLabel
           name={entry.key.replace(/^Models \/ /, '')}
           anchor={characterNameAnchor}
@@ -2538,6 +2541,7 @@ export function SelectionGizmo({
   const readOnly = useProjectReadOnly(editing)
   const transform = useTransformScrub(editing, invalidate)
   const {scrubRef, cancel} = transform
+  const hiddenObjects = React.useContext(HiddenObjects)
   const pointer = useLastPointer(!hidden && !outlineOnly)
   const {
     start: startGrab,
@@ -2558,7 +2562,10 @@ export function SelectionGizmo({
     const sync = () => {
       const selected = studio.selection.flatMap((item) => {
         const obj = item as ISheetObject<any>
-        const entry = obj.sheet === sheet ? getGizmoTargetEntry(obj) : undefined
+        const entry =
+          obj.sheet === sheet && !hiddenObjects.has(obj.address.objectKey)
+            ? getGizmoTargetEntry(obj)
+            : undefined
         return entry ? [{obj, entry}] : []
       })
       const movable = selected.filter(({entry}) => entry.transformable)
@@ -2597,7 +2604,7 @@ export function SelectionGizmo({
       offRegistry()
       untapSelection()
     }
-  }, [invalidate, sheet])
+  }, [invalidate, sheet, hiddenObjects])
 
   const prepare = useCallback(
     (operation: Exclude<GizmoMode, 'select'>): ModalGrabStart => {

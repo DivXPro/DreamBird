@@ -66,6 +66,8 @@ export const zhCN: Messages = {
   'keyframes.next': '下一关键帧',
   'keyframes.add': '插入关键帧',
   'keyframes.remove': '删除关键帧',
+  'outline.hide': '隐藏',
+  'outline.show': '显示',
   'outline.ctx.copy': '复制',
   'outline.ctx.paste': '粘贴',
   'outline.ctx.rename': '重命名',

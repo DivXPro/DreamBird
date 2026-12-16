@@ -97,6 +97,7 @@ export function ViewportPanel({
     const current = settings[kind]
     return (
       <Select
+        tabIndex={toolbar ? -1 : undefined}
         aria-label={label(kind)}
         aria-description={label(current)}
         title={label(kind) + ' · ' + label(current)}
@@ -127,6 +128,7 @@ export function ViewportPanel({
           <Button
             className="cs-toolbar-button"
             type="button"
+            tabIndex={-1}
             aria-label={label('snap')}
             title={label('snap') + ' · Shift+Tab'}
             aria-keyshortcuts="Shift+Tab"
@@ -147,6 +149,7 @@ export function ViewportPanel({
               type="button"
               className="cs-toolbar-button cs-viewport-panel-toggle"
               data-custom-transform={custom || undefined}
+              tabIndex={-1}
               aria-label={label('toggle')}
               aria-description={summary}
               aria-keyshortcuts="N"

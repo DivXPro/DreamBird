@@ -1,5 +1,34 @@
 import {expect, test} from '@playwright/test'
 
+test('toolbar stays centered when the inspector collapses or hides', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await page.goto('/src/testFixtures/cameraRegression.html')
+  await page.locator('.cs-studio-outline').getByText('Key Light').click()
+  const toggle = page.locator('.cs-studio-inspector-toggle')
+  const toolbar = page.locator('.cs-toolbar-bar')
+  const centered = async () => {
+    await expect
+      .poll(() =>
+        toolbar.evaluate((el) => {
+          const viewport = el.closest('.cs-editor')!.getBoundingClientRect()
+          const bar = el.getBoundingClientRect()
+          return Math.abs(bar.left + bar.right - viewport.left - viewport.right)
+        }),
+      )
+      .toBeLessThan(2)
+  }
+  await expect(toggle).toBeVisible()
+  await centered()
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await centered()
+  await page.keyboard.press('Alt+Shift+Backslash')
+  await expect(toggle).toBeHidden()
+  await centered()
+})
+
 test('camera side panels collapse independently to matching headers', async ({
   page,
 }) => {
@@ -135,4 +164,70 @@ test('narrow panels share a column without changing the wide layout', async ({
   await page.setViewportSize({width: 960, height: 800})
   await expect(left).toHaveAttribute('aria-expanded', 'true')
   await expect(right).toHaveAttribute('aria-expanded', 'false')
+})
+
+test('outline selection, order, grouping and visibility stay in sync', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await page.goto('/src/testFixtures/cameraRegression.html')
+  const tree = page.locator('.cs-studio-outline')
+  const rows = tree.locator('[data-object-key]')
+  const light = tree.locator('[data-object-key="Key Light"]')
+  const box = tree.locator('[data-object-key="Debris 2"]')
+  await expect(box).toBeVisible()
+  await light.click()
+  await box.click({modifiers: ['Control']})
+  await expect(tree.locator('[data-object-key].selected')).toHaveCount(2)
+  await box.getByRole('button', {name: 'Hide'}).click()
+  await expect(tree.locator('[data-object-hidden]')).toHaveCount(2)
+  await light.getByRole('button', {name: 'Show'}).click()
+  await expect(tree.locator('[data-object-hidden]')).toHaveCount(0)
+  await box.click()
+  await box.dragTo(light, {targetPosition: {x: 55, y: 3}})
+  await expect(rows.first()).toHaveAttribute('data-object-key', 'Debris 2')
+  await box.click()
+  await light.click({modifiers: ['Shift']})
+  await expect(tree.locator('[data-object-key].selected')).toHaveCount(2)
+  await light.click({button: 'right'})
+  await page.getByText('New collection', {exact: true}).click()
+  await tree.locator('input').fill('Set A')
+  await tree.locator('input').press('Enter')
+  const group = tree.locator('[data-header]').filter({hasText: 'Set A'})
+  await box.click()
+  await group.click()
+  await expect(tree.locator('[data-object-key].selected')).toHaveCount(2)
+  await group.getByRole('button', {name: 'Hide'}).click()
+  await expect(
+    tree.locator('[data-object-key][data-object-hidden]'),
+  ).toHaveCount(2)
+  await group.getByRole('button', {name: 'Show'}).click()
+  await box.click({button: 'right'})
+  await page.getByText('Remove from collection', {exact: true}).click()
+  await expect(group.getByRole('button')).toHaveCount(0)
+  await light.dragTo(group)
+  await expect(group.getByRole('button', {name: 'Hide'})).toBeVisible()
+})
+
+test('native Tab navigation skips the viewport toolbar in both directions', async ({
+  page,
+}) => {
+  await page.goto('/src/testFixtures/cameraRegression.html')
+  const stack = page.locator('.cs-toolbar-stack')
+  await expect(stack.locator('[data-tool-menu="add"]')).toBeVisible()
+  await stack.evaluate((el) => {
+    const before = document.createElement('input')
+    const after = document.createElement('input')
+    before.id = 'before-tools'
+    after.id = 'after-tools'
+    el.before(before)
+    el.after(after)
+    before.focus()
+  })
+  await page.keyboard.press('Tab')
+  await expect(page.locator('#after-tools')).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(page.locator('#before-tools')).toBeFocused()
+  await stack.locator('[data-tool-menu="add"]').click()
+  await expect(page.locator('[data-tool-menu-content="add"]')).toBeVisible()
 })

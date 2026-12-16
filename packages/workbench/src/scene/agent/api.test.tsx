@@ -47,6 +47,7 @@ import {AgentApiError} from './errors'
 // ── core 替身盒(bootstrap + 组件渲染两套需求合并) ─────────────
 const initSpy = jest.fn(async (_opts?: unknown) => {})
 const fakeSheet = {
+  object: () => ({value: {layout: ''}, onValuesChange: () => () => {}}),
   address: {projectId: 'proj-x', sheetId: 'Scene', sheetInstanceId: 'default'},
   sequence: {pointer: {playing: {}}},
 }

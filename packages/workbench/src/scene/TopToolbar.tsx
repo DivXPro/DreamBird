@@ -18,6 +18,7 @@ import {
   setInteractionContext,
   useInteractionSnapshot,
 } from './interaction'
+import {transformOperators} from './viewportKeymap'
 import {ViewportPanel, type ViewportPanelProps} from './ViewportPanel'
 import {selectionIcons, groupIcons, quickIcons} from './modeling/toolIcons'
 import {ToolMenu, type MenuAction, type MenuSection} from './ui/dropdown-menu'
@@ -25,6 +26,8 @@ import {Button} from './ui/controls'
 import {Tooltip} from './ui/tooltip'
 import React, {useEffect, useState} from 'react'
 import {
+  MagnifyingGlass,
+  SlidersHorizontal,
   ArrowClockwise,
   ArrowsOut,
   ArrowsOutCardinal,
@@ -36,7 +39,6 @@ import {
   Intersect,
   Link,
   Code,
-  ChartBar,
   Crosshair,
   Cube,
   CubeTransparent,
@@ -101,6 +103,7 @@ function ToolbarBtn({
     >
       <Button
         type="button"
+        tabIndex={-1}
         aria-label={tip}
         className={['cs-toolbar-button', className].filter(Boolean).join(' ')}
         {...props}
@@ -113,6 +116,7 @@ function ToolbarBtn({
 
 const GIZMO_MODES: ReadonlyArray<{
   mode: GizmoMode
+  gesture?: keyof typeof transformOperators
   tipKey: string
   hintKey: string
   Icon: typeof ArrowsOutCardinal
@@ -125,18 +129,21 @@ const GIZMO_MODES: ReadonlyArray<{
   },
   {
     mode: 'translate',
+    gesture: 'G',
     tipKey: 'pg.gizmo.translate',
     hintKey: 'pg.gizmo.translate.hint',
     Icon: ArrowsOutCardinal,
   },
   {
     mode: 'rotate',
+    gesture: 'R',
     tipKey: 'pg.gizmo.rotate',
     hintKey: 'pg.gizmo.rotate.hint',
     Icon: ArrowClockwise,
   },
   {
     mode: 'scale',
+    gesture: 'S',
     tipKey: 'pg.gizmo.scale',
     hintKey: 'pg.gizmo.scale.hint',
     Icon: ArrowsOut,
@@ -169,32 +176,27 @@ function SolidModeButtons({
     if (items.length) sections.push({id: group, label, icon, items})
   }
   const utilities = actions
-    .filter(
-      (a) =>
-        a.id === 'tools.geometry' ||
-        a.id === 'tools.recipe' ||
-        a.id === 'mesh.editableTopology' ||
-        a.id === 'mesh.convert',
+    .filter((a) =>
+      ['tools.recipe', 'mesh.convert', 'mesh.editableTopology'].includes(a.id),
     )
     .map((a) => ({
       ...a,
-      icon:
-        a.id === 'tools.geometry'
-          ? ChartBar
-          : a.id === 'mesh.editableTopology' || a.id === 'mesh.convert'
-            ? CubeTransparent
-            : Code,
+      icon: a.id === 'tools.recipe' ? Code : CubeTransparent,
     }))
+  const adjust = actions.find((item) => item.id === 'operator.adjust')
+  if (!mode && adjust) utilities.push({...adjust, icon: SlidersHorizontal})
   const operations = actions.filter(
     (item) =>
       !item.toolGroup &&
       !item.id.startsWith('object.') &&
-      !item.id.startsWith('select.') &&
+      (!item.id.startsWith('select.') || item.id === 'select.xray') &&
       !item.id.startsWith('opening.'),
   )
   const editGroups = [
     operations.filter((item) => item.gesture || item.id === 'mesh.knife'),
-    operations.filter((item) => !item.gesture && item.id !== 'mesh.knife'),
+    operations
+      .filter((item) => !item.gesture && item.id !== 'mesh.knife')
+      .map((item) => ({...item, checked: item.active})),
   ]
   const toggle = actions.find((item) => item.chord === 'Tab')
   return (
@@ -275,6 +277,7 @@ function SolidModeButtons({
 
 export function TopToolbar({
   viewport,
+  onSearch,
   solidTools,
   readOnly = false,
   gizmoMode,
@@ -305,6 +308,7 @@ export function TopToolbar({
   headerActions,
   onCloseScene,
 }: {
+  onSearch?: () => void
   viewport?: ViewportPanelProps
   solidTools?: SolidTools
   readOnly?: boolean
@@ -391,6 +395,7 @@ export function TopToolbar({
         disabled: creationDisabled || shotView,
       })
   }
+  const modelingActions: MenuAction[] = []
   for (const action of solidActions.actions) {
     const icon =
       action.id === 'tools.import'
@@ -400,7 +405,8 @@ export function TopToolbar({
           : action.id === 'opening.window'
             ? SquaresFour
             : undefined
-    if (icon) meshActions.push({...action, icon, disabled: creationDisabled})
+    if (icon)
+      modelingActions.push({...action, icon, disabled: creationDisabled})
   }
   const sceneActions: MenuAction[] = [
     {
@@ -488,7 +494,7 @@ export function TopToolbar({
     <div className="cs-toolbar-position">
       <div className="cs-toolbar-stack">
         <ContextBar row="main" label={t('pg.toolbar.actions')}>
-          <div className="cs-toolbar-tools">
+          <div className="cs-toolbar-tools" tabIndex={-1}>
             {poseSessionKey && (
               <div
                 className="cs-toolbar-tray cs-toolbar-pose-modes"
@@ -550,72 +556,110 @@ export function TopToolbar({
                   )}
                 </div>
               )}
-              {!solidTools?.mode && !drawing && !shotView && (
+              {solidTools?.mode ? (
                 <div className="cs-toolbar-group">
-                  {GIZMO_MODES.map(({mode, tipKey, hintKey, Icon}) => (
-                    <ToolbarBtn
-                      key={mode}
-                      className={
-                        (
+                  {GIZMO_MODES.map(({gesture, Icon}) => {
+                    if (!gesture) return null
+                    const command = transformOperators[gesture]
+                    const action = solidActions.actions.find(
+                      (item) => item.gesture === gesture,
+                    )
+                    return (
+                      <ToolbarBtn
+                        key={gesture}
+                        data-quick-tool={command.id}
+                        aria-keyshortcuts={command.chord}
+                        tip={t('pg.modeling.' + command.label)}
+                        hint={command.chord}
+                        disabled={readOnly || !action}
+                        onClick={() => action && invokeOperator(action.id)}
+                      >
+                        <Icon size={18} />
+                      </ToolbarBtn>
+                    )
+                  })}
+                </div>
+              ) : (
+                !drawing &&
+                !shotView && (
+                  <div className="cs-toolbar-group">
+                    {GIZMO_MODES.map(({mode, tipKey, hintKey, Icon}) => (
+                      <ToolbarBtn
+                        key={mode}
+                        className={
+                          (
+                            poseSessionKey
+                              ? mode ===
+                                (poseMode === 'move' ? 'translate' : 'rotate')
+                              : gizmoMode === mode
+                          )
+                            ? 'selected'
+                            : undefined
+                        }
+                        aria-pressed={
                           poseSessionKey
                             ? mode ===
                               (poseMode === 'move' ? 'translate' : 'rotate')
                             : gizmoMode === mode
-                        )
-                          ? 'selected'
-                          : undefined
-                      }
-                      aria-pressed={
-                        poseSessionKey
-                          ? mode ===
-                            (poseMode === 'move' ? 'translate' : 'rotate')
-                          : gizmoMode === mode
-                      }
-                      disabled={
-                        editingDisabled ||
-                        (!!poseSessionKey &&
-                          (mode === 'translate'
-                            ? !poseModes.move
-                            : mode === 'rotate'
-                              ? !poseModes.rotate
-                              : true))
-                      }
-                      onClick={() => {
-                        if (!poseSessionKey) {
-                          const action = transformActions.find(
-                            (item) => item.mode === mode,
-                          )
-                          if (action && context.operators.includes(action.id))
-                            invokeOperator(action.id)
-                          else onSelectGizmoMode(mode)
-                        } else if (mode === 'translate')
-                          invokeOperator('pose.move')
-                        else if (mode === 'rotate')
-                          invokeOperator('pose.rotate')
-                      }}
-                      tip={t(tipKey)}
-                      hint={t(
-                        poseSessionKey && mode === 'translate'
-                          ? 'pg.posebar.move.hint'
-                          : poseSessionKey && mode === 'rotate'
-                            ? 'pg.posebar.rotate.hint'
-                            : hintKey,
-                      )}
-                    >
-                      <Icon size={18} />
-                    </ToolbarBtn>
-                  ))}
-                </div>
+                        }
+                        disabled={
+                          editingDisabled ||
+                          (!!poseSessionKey &&
+                            (mode === 'translate'
+                              ? !poseModes.move
+                              : mode === 'rotate'
+                                ? !poseModes.rotate
+                                : true))
+                        }
+                        onClick={() => {
+                          if (!poseSessionKey) {
+                            const action = transformActions.find(
+                              (item) => item.mode === mode,
+                            )
+                            if (action && context.operators.includes(action.id))
+                              invokeOperator(action.id)
+                            else onSelectGizmoMode(mode)
+                          } else if (mode === 'translate')
+                            invokeOperator('pose.move')
+                          else if (mode === 'rotate')
+                            invokeOperator('pose.rotate')
+                        }}
+                        tip={t(tipKey)}
+                        hint={t(
+                          poseSessionKey && mode === 'translate'
+                            ? 'pg.posebar.move.hint'
+                            : poseSessionKey && mode === 'rotate'
+                              ? 'pg.posebar.rotate.hint'
+                              : hintKey,
+                        )}
+                      >
+                        <Icon size={18} />
+                      </ToolbarBtn>
+                    ))}
+                  </div>
+                )
               )}
               <div className="cs-toolbar-group">
+                {onSearch && (
+                  <ToolbarBtn
+                    data-operator="search"
+                    aria-keyshortcuts="F3"
+                    tip={t('pg.modeling.searchTools')}
+                    hint="F3"
+                    onClick={onSearch}
+                  >
+                    <MagnifyingGlass size={18} />
+                  </ToolbarBtn>
+                )}
                 <ToolMenu
                   name="add"
                   label={t('pg.toolbar.add')}
                   icon={Plus}
                   disabled={editingDisabled}
-                  groups={[sceneActions, meshActions]}
+                  groups={[sceneActions, meshActions, modelingActions]}
                   groupLabels={[
                     t('pg.toolbar.sceneObjects'),
+                    t('pg.modeling.addMenu'),
                     t('pg.toolbar.modeling'),
                   ]}
                 />

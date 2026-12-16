@@ -72,6 +72,8 @@ export const en: Messages = {
   'keyframes.next': 'Next keyframe',
   'keyframes.add': 'Insert keyframe',
   'keyframes.remove': 'Delete keyframe',
+  'outline.hide': 'Hide',
+  'outline.show': 'Show',
   'outline.ctx.copy': 'Copy',
   'outline.ctx.paste': 'Paste',
   'outline.ctx.rename': 'Rename',

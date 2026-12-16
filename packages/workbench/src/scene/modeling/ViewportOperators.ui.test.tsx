@@ -19,7 +19,7 @@ const {ViewportOperators} = jest.requireActual<typeof Operators>(
   './ViewportOperators',
 )
 
-test('shelf and shortcuts invoke current operators and respect temporary ownership', () => {
+test('operators and shortcuts invoke current operators and respect temporary ownership', () => {
   const host = document.createElement('div')
   const root = createRoot(host)
   const canvas = document.createElement('canvas')
@@ -31,6 +31,7 @@ test('shelf and shortcuts invoke current operators and respect temporary ownersh
     act(() =>
       root.render(
         <ViewportOperators
+          searchRef={null}
           canvas={{current: canvas}}
           create={create}
           tools={tools}
@@ -56,11 +57,7 @@ test('shelf and shortcuts invoke current operators and respect temporary ownersh
     expect(getInteractionSnapshot().operators).toContain('add.box')
     expect(invokeOperator('add.box')).toBe(true)
     expect(create).toHaveBeenCalledWith('box')
-    expect(press(field, 'KeyT')).toBe(true)
-    act(() => {
-      expect(press(canvas, 'KeyT')).toBe(false)
-    })
-    expect(host.querySelector('[data-operator-shelf]')).not.toBeNull()
+    expect(press(canvas, 'KeyT')).toBe(true)
     useSolidActions.mockReturnValue({
       actions: [{id: 'mesh.bevel', label: 'Bevel', chord: 'Ctrl+B', run}],
     })

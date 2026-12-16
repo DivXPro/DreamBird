@@ -66,6 +66,8 @@ export const messages = {
   'keyframes.next': 'Próximo quadro-chave',
   'keyframes.add': 'Adicionar quadro-chave',
   'keyframes.remove': 'Excluir quadro-chave',
+  'outline.hide': 'Ocultar',
+  'outline.show': 'Mostrar',
   'outline.ctx.copy': 'Copiar',
   'outline.ctx.paste': 'Colar',
   'outline.ctx.rename': 'Renomear',

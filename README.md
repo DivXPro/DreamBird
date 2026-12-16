@@ -273,7 +273,7 @@ Open [localhost:8082](http://localhost:8082) in a WebGL 2 browser. The starter s
 [Install matching versions](docs/guides/workbench-embedding.md#1-%E5%AE%89%E8%A3%85) of `@dreamerbird/core` and `@dreamerbird/workbench`. The host needs React and React DOM 19, React Three Fiber 9, and Three.js 0.185 or later.
 
 ```bash
-pnpm add @dreamerbird/core@2.1.0 @dreamerbird/workbench@2.1.0 \
+pnpm add @dreamerbird/core@2.2.0 @dreamerbird/workbench@2.2.0 \
   react@19 react-dom@19 'three@>=0.185' @react-three/fiber@9
 ```
 

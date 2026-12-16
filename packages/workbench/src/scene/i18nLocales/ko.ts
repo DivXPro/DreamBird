@@ -237,7 +237,7 @@ export const camera = {
   'pg.modeling.recipe': '고급 모델링',
   'pg.modeling.recipeImport': '메시 가져오기',
   'pg.modeling.recipeReport': '기하 보고서',
-  'pg.modeling.recipeOutput': '기하 내보내기',
+  'pg.modeling.recipeOutput': '모델 내보내기',
   'pg.modeling.recipeSection': '단면 높이',
   'pg.modeling.recipePeer': '비교 대상',
   'pg.modeling.recipeLimit': '최대 180 KiB의 GLB, OBJ 또는 STL',

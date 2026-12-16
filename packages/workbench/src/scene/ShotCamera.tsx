@@ -1,3 +1,4 @@
+import {useObjectVisible} from './outlineVisibility'
 import {CAMERA_FRAME_ASPECT, type CameraFrame} from './viewportLayout'
 import {
   bindCameraViewNavigation,
@@ -371,6 +372,7 @@ export function ShotCamera({
 }) {
   const sheet = useCurrentSheet()!
   const userEditing = useProjectUserEditing(sheet.address?.projectId)
+  const shown = useObjectVisible(cameraKey)
   const camRef = useRef<PerspectiveCameraImpl>(null!)
   useEffect(() => {
     const camera = camRef.current
@@ -761,7 +763,7 @@ export function ShotCamera({
         <group
           name={FRUSTUM_GROUP}
           ref={frustumRoot}
-          visible={!shotView}
+          visible={!shotView && shown}
           onClick={shotView ? undefined : select(cameraObjRef)}
           onContextMenu={shotView ? undefined : contextMenu(cameraObjRef)}
         >

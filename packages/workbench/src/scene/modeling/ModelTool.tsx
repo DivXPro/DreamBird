@@ -1,7 +1,7 @@
 import {decode as decodeSource} from './document'
 import {topologyFromPacket, topologyShape} from './editable'
 import {ToolOptions, ToolCancel, ToolIcon} from './ModelToolbar'
-import {ChartBar, Code} from '@phosphor-icons/react'
+import {UploadSimple, Code} from '@phosphor-icons/react'
 import {ModelPanel} from './ModelPanel'
 import {Button, Input} from '../ui/controls'
 import React, {useState} from 'react'
@@ -17,7 +17,7 @@ import {OperationEdit} from './OperationEdit'
 import {ConstraintTools} from './ConstraintTools'
 import {BooleanTools, RecipeEditor} from './Modifiers'
 import {ModifierEditor} from './ModifierEditor'
-import {GeometryTools, type RecipeAsset} from './GeometryTools'
+import {ExportModel, GeometryTools, type RecipeAsset} from './GeometryTools'
 import {DirectEdit, type Viewport} from './DirectEdit'
 import {Sketch} from './Sketch'
 import {hasRoom, type ToolRequest} from './operators'
@@ -54,6 +54,8 @@ export function ModelTool({request, faces, members, ...props}: Props) {
           close={props.close}
         />
       )
+    case 'exportModel':
+      return <ExportModel controller={props.controller} close={props.close} />
     case 'repeatEdit':
       return (
         <RepeatEdit {...props} members={members} faces={faces} {...request} />
@@ -149,9 +151,7 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
         : request.group === 'pattern'
           ? 'generator'
           : request.group === 'geometry'
-            ? asset
-              ? 'recipeImport'
-              : 'recipeReport'
+            ? 'recipeImport'
             : request.group),
   )
   return (
@@ -272,14 +272,14 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
         <>
           {!edit && (
             <ToolIcon
-              icon={asset || request.group === 'recipe' ? Code : ChartBar}
+              icon={asset || request.group === 'recipe' ? Code : UploadSimple}
               label={title}
             />
           )}
           <ToolOptions label={title} defaultOpen>
             {request.group === 'geometry' && !asset && (
               <GeometryTools
-                expanded
+                importOnly
                 viewport={viewport}
                 controller={controller}
                 revision={revision}

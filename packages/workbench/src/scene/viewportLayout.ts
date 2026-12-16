@@ -7,7 +7,9 @@ const SEQUENCE_PANEL_SELECTOR = '[data-panel-id="sequenceEditor"]'
 const DETAIL_PANEL_SELECTOR = '.cs-studio-inspector'
 const OUTLINE_PANEL_SELECTOR = '.cs-studio-outline'
 const GAP_PX = 12
-const SHELF_WIDTH = 34 // 24px button, padding and border
+// Keep the toolbar breakpoint independent of panel visibility. Allow for the
+// maximum inspector width (layout.css), its outer inset and the gap on each side.
+const CENTERED_TOOLS_MIN_WIDTH = 570 + 2 * (344 + 2 * GAP_PX)
 // The navigation gizmo can extend 52px from its center on hover.
 const GIZMO_INSET = 52 + GAP_PX
 const GIZMO_TOP = 70
@@ -21,7 +23,6 @@ function findGizmoLayout(
   timeline: DOMRect | undefined,
   toolbar: DOMRect | undefined,
   inspectorCollapsed: boolean,
-  shelfBeside: boolean,
 ): GizmoLayout | null {
   function visible(rect: DOMRect | undefined) {
     return rect &&
@@ -55,9 +56,7 @@ function findGizmoLayout(
   for (const top of tops.sort((a, b) => a - b)) {
     if (top + GIZMO_INSET > bottom) continue
     const leftEdge =
-      leftPanel && overlaps(leftPanel, top)
-        ? leftPanel.right + (shelfBeside ? GAP_PX + SHELF_WIDTH : 0)
-        : viewport.left
+      leftPanel && overlaps(leftPanel, top) ? leftPanel.right : viewport.left
     const rightEdge =
       rightPanel && overlaps(rightPanel, top) ? rightPanel.left : viewport.right
     const gizmoLeft = rightEdge - 2 * GIZMO_INSET
@@ -239,17 +238,8 @@ export function useViewportLayout(
         ?.getBoundingClientRect()
       const stackBottom =
         stack?.height && viewport ? stack.bottom - viewport.top + GAP_PX : 0
-      const shelfBeside = !!(
-        stack?.height &&
-        viewport &&
-        viewport.right - stack.right >= SHELF_WIDTH + 2 * GAP_PX
-      )
-      const available =
-        viewport &&
-        (detailRect?.height ? detailRect.left : viewport.right) -
-          (outlineRect?.height ? outlineRect.right : viewport.left) -
-          2 * GAP_PX
-      const narrow = !!stack || (available !== undefined && available < 570)
+      const narrow =
+        !!stack || (!!viewport && viewport.width < CENTERED_TOOLS_MIN_WIDTH)
       scene?.toggleAttribute('data-tools-compact', narrow)
       const header = toolbar?.getBoundingClientRect()
       const headerBottom =
@@ -306,23 +296,10 @@ export function useViewportLayout(
           ? Math.max(0, viewport.bottom - timelineRect.top)
           : 0
         // Camera controls use the space below a stacked panel.
-        // Only the vertical tool shelf can use the gap beside it.
         if (stack?.height) {
           scene.style.setProperty('--cs-stack-bottom', stackBottom + 'px')
-
-          scene.style.setProperty(
-            '--cs-shelf-left',
-            (shelfBeside ? stack.right - viewport.left + GAP_PX : GAP_PX) +
-              'px',
-          )
-          scene.style.setProperty(
-            '--cs-shelf-top',
-            (shelfBeside ? headerBottom : stackBottom) + 'px',
-          )
         } else {
           scene.style.removeProperty('--cs-stack-bottom')
-          scene.style.removeProperty('--cs-shelf-left')
-          scene.style.removeProperty('--cs-shelf-top')
         }
         scene.style.setProperty('--cs-tools-right', rightInset + GAP_PX + 'px')
         scene.style.setProperty(
@@ -349,7 +326,6 @@ export function useViewportLayout(
             timelineRect,
             header,
             inspectorCollapsed,
-            shelfBeside,
           )
         : DEFAULT_GIZMO_LAYOUT
       setLayout((prev) =>
@@ -386,9 +362,7 @@ export function useViewportLayout(
       scene?.removeAttribute('data-outline-compact')
       scene?.style.removeProperty('--cs-tools-right')
       scene?.style.removeProperty('--cs-tools-bottom')
-      scene?.style.removeProperty('--cs-shelf-left')
       scene?.style.removeProperty('--cs-stack-bottom')
-      scene?.style.removeProperty('--cs-shelf-top')
       scene?.style.removeProperty('--cs-camera-label-left')
       scene?.style.removeProperty('--cs-model-picker-top')
       window.removeEventListener('resize', compute)
