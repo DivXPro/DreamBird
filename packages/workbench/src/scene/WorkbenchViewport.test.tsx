@@ -198,6 +198,7 @@ jest.doMock('./poseMode/poseSession', () => ({
   requestPoseCancel: noop,
   requestPoseExit: noop,
   usePoseSessionKey: () => null,
+  useFullbodyAvailable: () => false,
 }))
 jest.doMock('./videoExport/sinks', () => ({
   __esModule: true,

@@ -4,6 +4,8 @@ export {
   type ActionEditorBoneTransform,
   type ActionEditorChannel,
   type ActionEditorChannelRef,
+  type ActionEditorHandles,
+  type ActionEditorInterpolation,
   type ActionEditorKey,
   type ActionEditorKeyRef,
   type ActionEditorObjectChannel,

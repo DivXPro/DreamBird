@@ -63,6 +63,14 @@ it('shows a separate pose mode tray and defaults to local on each session', () =
     expect(modeButton(el, 'Full body').getAttribute('aria-pressed')).toBe(
       'true',
     )
+    act(() => modeButton(el, 'Forward kinematics (FK)').click())
+    expect(
+      modeButton(el, 'Forward kinematics (FK)').getAttribute('aria-pressed'),
+    ).toBe('true')
+    expect(
+      modeButton(el, 'Limit joint rotation').getAttribute('aria-pressed'),
+    ).toBe('false')
+    expect(tray.contains(modeButton(el, 'Mirror pose'))).toBe(true)
     act(() => enterPoseSession('character'))
     expect(modeButton(el, 'Local').getAttribute('aria-pressed')).toBe('true')
     act(() => clearPoseSession())

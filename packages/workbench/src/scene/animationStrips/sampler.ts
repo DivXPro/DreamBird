@@ -11,10 +11,15 @@ import {
 import type {RootMotionFrame} from '../rootMotion/evaluate'
 import type {Object3D} from 'three'
 import {sampleActionEditorChannels} from '../actionEditor/keys'
-import {replacePoseTransform} from './composer'
+import {addPoseTransform, replacePoseTransform} from './composer'
 import type {BonePose, BonePoseTransform} from './composer'
 import {editableActionFor, forEachStripContribution} from './model'
-import type {AnimationTracks, AnimationTrackState} from './model'
+import type {
+  AnimationStrip,
+  AnimationTracks,
+  AnimationTrackState,
+  EditableAction,
+} from './model'
 
 type SampleBone = {
   target: Bone
@@ -139,7 +144,7 @@ export function createStripSampler(model: Object3D) {
     return next.sampleBones
   }
 
-  function sample(clip: AnimationClip, sourceTime: number): BonePose {
+  function samplePose(clip: AnimationClip, sourceTime: number): BonePose {
     const pose = new Map<string, BonePoseTransform>()
     for (const {name, pose: sampled} of evaluate(clip, sourceTime)) {
       const transform: BonePoseTransform = {}
@@ -179,6 +184,7 @@ export function createStripSampler(model: Object3D) {
     bone: SampleBone,
     pose: BonePoseTransform,
     weight: number,
+    reference?: BonePoseTransform,
   ) {
     const {target, frame, pending} = bone
     if (!pending.position && !pending.quaternion && !pending.scale) {
@@ -186,18 +192,30 @@ export function createStripSampler(model: Object3D) {
     }
     if (pose.position && !pending.position) {
       pending.position = frame.position
-      if (weight < 1) frame.position.copy(target.position)
+      if (weight < 1 || reference) frame.position.copy(target.position)
     }
     if (pose.quaternion && !pending.quaternion) {
       pending.quaternion = frame.quaternion
-      if (weight < 1) frame.quaternion.copy(target.quaternion)
+      if (weight < 1 || reference) frame.quaternion.copy(target.quaternion)
     }
     if (pose.scale && !pending.scale) {
       pending.scale = frame.scale
-      if (weight < 1) frame.scale.copy(target.scale)
+      if (weight < 1 || reference) frame.scale.copy(target.scale)
     }
-    replacePoseTransform(pending, pose, weight)
+    if (reference) addPoseTransform(pending, pose, reference, weight)
+    else replacePoseTransform(pending, pose, weight)
   }
+
+  const references = new WeakMap<
+    AnimationStrip,
+    {
+      clip: AnimationClip
+      action?: EditableAction
+      pose: BonePose
+    }
+  >()
+  const correctedPosition = new Vector3()
+  const correctedRotation = new Quaternion()
 
   function applyFrame(
     document: AnimationTracks,
@@ -209,19 +227,66 @@ export function createStripSampler(model: Object3D) {
       forEachStripContribution(
         document,
         timeMs,
-        (_track, strip, sourceTimeMs, weight) => {
-          if (weight <= 0) return
+        (track, strip, sourceTimeMs, weight) => {
           const clip = clipFor(strip.assetId)
           if (!clip) return
           const sample = motion?.samples.get(strip)
           const source = sample?.sourceMs ?? sourceTimeMs
-          const action = strip.actionId && editableActionFor(document, strip)
-          const edits =
-            action && action.channels.length
-              ? sampleActionEditorChannels(action.channels, source).bones
+          const action = editableActionFor(document, strip)
+          const editsAt = (ms: number) =>
+            action?.channels.length
+              ? sampleActionEditorChannels(action.channels, ms).bones
               : undefined
+
+          // The reference must include the same editable channels as the
+          // current frame. Its extracted travel is zero at sourceInMs.
+          let reference: BonePose | undefined
+          if (track.blend === 'additive') {
+            const cached = references.get(strip)
+            if (cached?.clip === clip && cached.action === action)
+              reference = cached.pose
+            else {
+              const initial = new Map(samplePose(clip, strip.sourceInMs / 1000))
+              for (const [name, transform] of Object.entries(
+                editsAt(strip.sourceInMs) ?? {},
+              )) {
+                if (!transform) continue
+                initial.set(name, {
+                  position: new Vector3().copy(transform.position),
+                  quaternion: new Quaternion().copy(transform.quaternion),
+                  scale: new Vector3().copy(transform.scale),
+                })
+              }
+              references.set(strip, {clip, action, pose: initial})
+              reference = initial
+            }
+          }
+
+          const stage = (
+            name: string,
+            bone: SampleBone,
+            pose: BonePoseTransform,
+          ) => {
+            // Extract each source's travel before blending. Correcting the
+            // accumulated frame would subtract motion from lower layers.
+            if (sample && name === sample.analysis.boneName) {
+              const {analysis} = sample
+              const position =
+                pose.position && correctedPosition.copy(pose.position)
+              const quaternion =
+                pose.quaternion && correctedRotation.copy(pose.quaternion)
+              analysis.correct(
+                analysis.hasPosition ? position : undefined,
+                analysis.hasRotation ? quaternion : undefined,
+                source,
+              )
+              pose = {position, quaternion, scale: pose.scale}
+            }
+            stagePose(bone, pose, weight, reference?.get(name))
+          }
+          const edits = editsAt(source)
           for (const {name, bone, pose} of evaluate(clip, source / 1000)) {
-            if (!edits?.[name]) stagePose(bone, pose, weight)
+            if (!edits?.[name]) stage(name, bone, pose)
           }
           if (edits)
             for (const name of Object.keys(edits)) {
@@ -231,19 +296,8 @@ export function createStripSampler(model: Object3D) {
               editedPose.position.copy(transform.position)
               editedPose.quaternion.copy(transform.quaternion)
               editedPose.scale.copy(transform.scale)
-              stagePose(bone, editedPose, weight)
+              stage(name, bone, editedPose)
             }
-          // Mutate only the staged copy. Mixer results, editor channels and
-          // the source clip may be shared by multiple strips and characters.
-          if (sample) {
-            const pending = bones.get(sample.analysis.boneName)?.pending
-            if (pending)
-              sample.analysis.correct(
-                sample.analysis.hasPosition ? pending.position : undefined,
-                sample.analysis.hasRotation ? pending.quaternion : undefined,
-                source,
-              )
-          }
         },
         'bone',
       )
@@ -266,7 +320,7 @@ export function createStripSampler(model: Object3D) {
     prepare(clip: AnimationClip) {
       boundClip(clip)
     },
-    sample,
+    sample: samplePose,
     capturePose,
     applyPose,
     applyFrame,

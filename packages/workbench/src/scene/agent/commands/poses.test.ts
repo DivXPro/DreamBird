@@ -19,6 +19,7 @@ import type {ISheetObject} from '@dreamerbird/core'
 import type {Group} from 'three'
 import type {PlacementEntry} from '../../PlacementManager'
 import type {CommandContext} from '../types'
+import type * as PoseIkCommands from './poseIk'
 
 let projectSeq = 0
 
@@ -950,6 +951,102 @@ describe('poses.saveCurrent', () => {
 })
 
 describe('poses.session', () => {
+  test('FK, joint limits and mirroring use the active preview only', async () => {
+    const {registry, runtime, poseSession, poseSessionRuntime, fakeStudio} =
+      setup()
+    const {registerPoseIkCommands} =
+      require('./poseIk') as typeof PoseIkCommands
+    registerPoseIkCommands(registry, runtime)
+    runtime.markReady()
+    const run = (method: string, args: object = {}) =>
+      registry.execute('poses.session.' + method, args, ctx())
+    await expect(run('getSettings')).rejects.toMatchObject({
+      code: 'INVALID_STATE',
+    })
+    poseSession.enterPoseSession('Foo')
+    const objectId = 'model:Foo'
+    const settings = {mode: 'local' as const, limits: true}
+    const quaternion = {x: 0, y: 0, z: 0, w: 1}
+    const joint = {
+      jointId: 'armL',
+      boneName: 'LeftArm',
+      maxAngle: 90,
+      quaternion,
+    }
+    const point = {
+      pointId: 'armL',
+      position: {x: 1, y: 2, z: 3},
+      quaternion,
+      canRotate: true,
+    }
+    const fullbody = {
+      listIkPoints: () => [point],
+      setIkTarget: jest.fn(() => point),
+      getPoseSettings: () => settings,
+      setPoseSettings: jest.fn(() => ({...settings, limits: false})),
+      listFkJoints: () => [joint],
+      setFkRotation: jest.fn(() => joint),
+      mirrorPose: jest.fn(() => true),
+    }
+    cleanups.push(
+      poseSessionRuntime.registerPoseSessionRig('Foo', {
+        commit: jest.fn(),
+        cancel: jest.fn(),
+        fullbody,
+      }),
+    )
+    await expect(run('getSettings')).resolves.toEqual({objectId, settings})
+    await expect(run('listFkJoints')).resolves.toEqual({
+      objectId,
+      joints: [joint],
+    })
+    for (const [method, args] of [
+      ['setSettings', {}],
+      ['setSettings', {mode: 'unknown'}],
+      ['setSettings', {limits: 'yes'}],
+      ['setIkTarget', {pointId: 'armL', mode: 'fk', quaternion}],
+      ['mirror', {direction: 'side'}],
+      ['setFkRotation', {jointId: 'unknown', quaternion}],
+      ['setFkRotation', {jointId: 'armL', quaternion: {...quaternion, w: 0}}],
+    ] as const)
+      await expect(run(method, args)).rejects.toMatchObject({
+        code: 'INVALID_ARGUMENT',
+      })
+    expect(fullbody.setIkTarget).not.toHaveBeenCalled()
+    for (const mode of [undefined, 'local', 'fullbody']) {
+      await expect(
+        run('setIkTarget', {pointId: 'armL', mode, quaternion}),
+      ).resolves.toEqual({objectId, point})
+      expect(fullbody.setIkTarget).toHaveBeenLastCalledWith({
+        pointId: 'armL',
+        mode: mode ?? 'fullbody',
+        quaternion,
+      })
+    }
+    expect(fullbody.setPoseSettings).not.toHaveBeenCalled()
+    expect(fullbody.setFkRotation).not.toHaveBeenCalled()
+    expect(fullbody.mirrorPose).not.toHaveBeenCalled()
+    await expect(run('setSettings', {limits: false})).resolves.toEqual({
+      objectId,
+      settings: {...settings, limits: false},
+    })
+    await expect(
+      run('setFkRotation', {
+        jointId: 'armL',
+        quaternion: {...quaternion, w: 4},
+      }),
+    ).resolves.toEqual({objectId, joint})
+    expect(fullbody.setFkRotation).toHaveBeenCalledWith({
+      jointId: 'armL',
+      quaternion,
+    })
+    await expect(run('mirror', {direction: 'leftToRight'})).resolves.toEqual({
+      objectId,
+    })
+    expect(fullbody.mirrorPose).toHaveBeenCalledWith('leftToRight')
+    expect(fakeStudio.transaction).not.toHaveBeenCalled()
+  })
+
   test('start:进入会话并等 Rig 挂载兑现;期间 promise 保持 pending', async () => {
     const {
       registry,

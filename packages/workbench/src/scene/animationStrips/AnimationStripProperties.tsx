@@ -2,6 +2,7 @@ import {unpackTransform, needsBake} from './transformConversion'
 import {PlaybackCurveEditor} from './PlaybackCurveEditor'
 import {RootMotionProperties} from './RootMotionProperties'
 import {useT} from '@dreamerbird/workbench/i18n'
+import {useVal} from '@dreamerbird/react'
 import React, {useState} from 'react'
 import {X} from '@phosphor-icons/react'
 import {Button} from '../ui/controls'
@@ -12,9 +13,15 @@ import {
   inlineObjectActionId,
   AnimationStripOverlapError,
   stripEndMs,
+  parseAnimationTracks,
 } from './model'
 import type {AnimationStrip} from './model'
-import {commitAnimationStripTiming, moveAnimationStripToTrack} from './storage'
+import {
+  commitAnimationStripTiming,
+  moveAnimationStripToTrack,
+  commitAnimationTrackBlend,
+  commitAnimationStripBlend,
+} from './storage'
 import type {AnimationTracksObject} from './storage'
 
 const clipFields = [
@@ -67,6 +74,11 @@ export function AnimationStripProperties({
   const editing = useProjectUserEditing(object.address?.projectId)
   const readOnly = useProjectReadOnly(editing)
   const [error, setError] = useState('')
+  const state = parseAnimationTracks(useVal(object.props.animationTracks))
+  const track =
+    state.kind === 'tracks'
+      ? state.document.tracks.find((entry) => entry.id === trackId)
+      : undefined
   const repeat = strip.repeat ?? 1
   const values = {
     start: strip.startMs / 1000,
@@ -160,6 +172,114 @@ export function AnimationStripProperties({
           {actionFields.map(field)}
         </fieldset>
       </details>
+      {skeletal && track && (
+        <details open>
+          <summary>{t('pg.strips.blending')}</summary>
+          <fieldset className="cs-clip-pair" disabled={readOnly}>
+            <ClipNumber
+              projectId={object.address.projectId}
+              name="trackInfluence"
+              label={t('pg.strips.layerWeight')}
+              value={track.influence ?? 1}
+              min={0}
+              max={1}
+              disabled={readOnly}
+              onPreview={(influence, preview) =>
+                commitAnimationTrackBlend(
+                  object,
+                  track.id,
+                  {influence},
+                  preview,
+                )
+              }
+            />
+            <ClipNumber
+              projectId={object.address.projectId}
+              name="stripInfluence"
+              label={t('pg.strips.stripWeight')}
+              value={strip.influence ?? 1}
+              min={0}
+              max={1}
+              disabled={readOnly}
+              onPreview={(influence, preview) =>
+                commitAnimationStripBlend(object, strip, {influence}, preview)
+              }
+            />
+            <ClipNumber
+              projectId={object.address.projectId}
+              name="blendIn"
+              label={t('pg.strips.fadeIn')}
+              value={(strip.blendInMs ?? 0) / 1000}
+              min={0}
+              max={(stripEndMs(strip) - strip.startMs) / 1000}
+              disabled={readOnly}
+              onPreview={(value, preview) =>
+                commitAnimationStripBlend(
+                  object,
+                  strip,
+                  {blendInMs: value * 1000},
+                  preview,
+                )
+              }
+            />
+            <ClipNumber
+              projectId={object.address.projectId}
+              name="blendOut"
+              label={t('pg.strips.fadeOut')}
+              value={(strip.blendOutMs ?? 0) / 1000}
+              min={0}
+              max={(stripEndMs(strip) - strip.startMs) / 1000}
+              disabled={readOnly}
+              onPreview={(value, preview) =>
+                commitAnimationStripBlend(
+                  object,
+                  strip,
+                  {blendOutMs: value * 1000},
+                  preview,
+                )
+              }
+            />
+          </fieldset>
+          <div className="cs-clip-meta cs-strip-blend-controls">
+            <Select
+              name="blendMode"
+              aria-label={t('pg.strips.blendMode')}
+              value={track.blend ?? 'replace'}
+              disabled={readOnly}
+              onValueChange={(blend) =>
+                commitAnimationTrackBlend(object, track.id, {
+                  blend: blend as 'replace' | 'additive',
+                })
+              }
+            >
+              <SelectItem value="replace">{t('pg.strips.replace')}</SelectItem>
+              <SelectItem value="additive">
+                {t('pg.strips.additive')}
+              </SelectItem>
+            </Select>
+            <Button
+              type="button"
+              disabled={readOnly}
+              aria-pressed={track.mute ?? false}
+              onClick={() =>
+                commitAnimationTrackBlend(object, track.id, {mute: !track.mute})
+              }
+            >
+              {t('pg.strips.mute')}
+            </Button>
+            <Button
+              type="button"
+              disabled={readOnly}
+              aria-pressed={track.solo ?? false}
+              onClick={() =>
+                commitAnimationTrackBlend(object, track.id, {solo: !track.solo})
+              }
+            >
+              {t('pg.strips.solo')}
+            </Button>
+          </div>
+        </details>
+      )}
       <PlaybackCurveEditor
         projectId={object.address.projectId}
         value={strip.playbackCurve}

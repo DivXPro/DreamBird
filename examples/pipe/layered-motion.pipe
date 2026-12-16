@@ -1,0 +1,8 @@
+# Overlay the change from the first running pose on a walking base.
+seek(0)
+actor = model("Male")
+actor
+  | animate("Mixamo Locomotion - Walking", repeat=3)
+  | animate("Mixamo Locomotion - Running", start=0.4, repeat=2,
+            layer="additive", weight=0.45, influence=0.8, fade_in=0.25, fade_out=0.3)
+  | action_curve("bone:mixamorigHips", 0, "bezier", handles=[0.3,0,0.7,1])

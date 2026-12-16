@@ -461,3 +461,175 @@ test('confirming an IK gesture commits its edit once', () => {
     controls.dispose()
   }
 })
+
+function poseFixture() {
+  const {model} = humanoid(1.5)
+  const onEdit = jest.fn()
+  const controls = createFullbodyControls({
+    poseRoot: model,
+    rig: resolveFullbodyRig(model, new Vector3(0, 0, 1))!,
+    scene: new Scene(),
+    camera: new PerspectiveCamera(),
+    dom: document.createElement('canvas'),
+    scale: 1.5,
+    dragControl: {lock() {}, unlock() {}},
+    invalidate() {},
+    onEdit,
+  })
+  return {model, controls, onEdit}
+}
+
+test('FK writes one local joint, follows parent space and rebases IK targets', () => {
+  const {model, controls, onEdit} = poseFixture()
+  try {
+    const before = capturePose(model)
+    const hand = model.getObjectByName('mixamorigLeftHand')!
+    const start = hand.getWorldPosition(new Vector3())
+    const elbow = model.getObjectByName('mixamorigLeftForeArm')!
+    const jointId = 'armL:elbow'
+    expect(
+      controls.listFkJoints().find((j) => j.jointId === jointId)?.boneName,
+    ).toBe(elbow.name)
+    controls.setPoseSettings({limits: true})
+    const quaternion = {x: 0, y: 0, z: 2, w: 0}
+    expect(controls.setFkRotation({jointId, quaternion})?.maxAngle).toBe(155)
+    expect(controls.getPoseSettings()).toEqual({mode: 'fk', limits: true})
+    expect(controls.getSelectionModes()).toEqual({move: false, rotate: true})
+    expect(elbow.quaternion.angleTo(new Quaternion())).toBeCloseTo(
+      (155 * Math.PI) / 180,
+    )
+    expect(
+      start.distanceTo(hand.getWorldPosition(new Vector3())),
+    ).toBeGreaterThan(0.25)
+    const after = capturePose(model)
+    expect(after).toEqual({...before, [elbow.name]: after[elbow.name]})
+    expect(controls.getModalTarget(jointId, 'translate')).toBeUndefined()
+    controls.setEditMode('fullbody')
+    controls.update()
+    expect(capturePose(model)).toEqual(after)
+    expect(
+      controls.targets
+        .find((t) => t.name === 'armL')!
+        .position.distanceTo(hand.getWorldPosition(new Vector3())),
+    ).toBeLessThan(1e-6)
+    expect(onEdit).toHaveBeenCalledTimes(1)
+  } finally {
+    controls.dispose()
+  }
+})
+
+test('modal FK rotates the selected bone without moving its parent or dirtying the preview', () => {
+  const {model, controls, onEdit} = poseFixture()
+  try {
+    controls.setEditMode('fk')
+    const head = model.getObjectByName('mixamorigHead')!
+    const rotate = controls.getModalTarget('head', 'rotate')!
+    const before = capturePose(model)
+    const delta = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 0.4)
+    expect(
+      rotate.startPos.distanceTo(head.getWorldPosition(new Vector3())),
+    ).toBeLessThan(1e-6)
+    rotate.apply(rotate.startPos, delta)
+    const after = capturePose(model)
+    expect(after).toEqual({...before, [head.name]: after[head.name]})
+    expect(
+      head
+        .getWorldQuaternion(new Quaternion())
+        .angleTo(delta.multiply(rotate.orientation)),
+    ).toBeLessThan(1e-6)
+    expect(onEdit).not.toHaveBeenCalled()
+  } finally {
+    controls.dispose()
+  }
+})
+
+test('directional mirror leaves source untouched and a full swap is reversible', () => {
+  const {model, controls, onEdit} = poseFixture()
+  try {
+    const left = model.getObjectByName('mixamorigLeftForeArm')!
+    const right = model.getObjectByName('mixamorigRightForeArm')!
+    const hips = model.getObjectByName('mixamorigHips')!
+    left.rotation.z = 0.6
+    hips.position.x = 0.15
+    expect(controls.mirrorPose('leftToRight')).toBe(true)
+    expect(left.rotation.z).toBeCloseTo(0.6)
+    expect(right.rotation.z).toBeCloseTo(-0.6)
+    expect(hips.position.x).toBeCloseTo(0.15)
+    right.rotation.z = -0.25
+    expect(controls.mirrorPose('swap')).toBe(true)
+    expect(hips.position.x).toBeCloseTo(-0.15)
+    expect(left.rotation.z).toBeCloseTo(0.25)
+    expect(right.rotation.z).toBeCloseTo(-0.6)
+    controls.mirrorPose('swap')
+    controls.update()
+    expect(hips.position.x).toBeCloseTo(0.15)
+    expect(right.rotation.z).toBeCloseTo(-0.25)
+    expect(left.rotation.z).toBeCloseTo(0.6)
+    expect(onEdit).toHaveBeenCalledTimes(3)
+  } finally {
+    controls.dispose()
+  }
+})
+
+test('bad and concurrent FK edits do not displace the session, and a valid preset clears stale targets', () => {
+  const {model, controls, onEdit} = poseFixture()
+  try {
+    const jointId = 'armL'
+    const before = capturePose(model)
+    const invalid = {x: 0, y: 0, z: 0, w: 0}
+    expect(
+      controls.setFkRotation({jointId, quaternion: invalid}),
+    ).toBeUndefined()
+    const busy = beginInteraction({tool: 'timeline.drag'})!
+    try {
+      expect(
+        controls.setFkRotation({jointId, quaternion: {...invalid, w: 1}}),
+      ).toBeUndefined()
+      expect(controls.mirrorPose('swap')).toBe(false)
+    } finally {
+      busy.end()
+    }
+    expect(capturePose(model)).toEqual(before)
+    expect(onEdit).not.toHaveBeenCalled()
+    controls.setEditMode('fk')
+    const wrist = controls.listIkPoints().find((p) => p.pointId === 'armL')!
+    controls.setIkTarget({
+      pointId: 'armL',
+      position: {...wrist.position, y: wrist.position.y + 0.1},
+    })
+    expect(controls.getPoseSettings().mode).toBe('fullbody')
+    expect(controls.applyPreset(before)).toBe(true)
+    controls.update()
+    expect(capturePose(model)).toEqual(before)
+  } finally {
+    controls.dispose()
+  }
+})
+
+test('explicit local targets preserve the torso and opposite arm, omitted mode uses fullbody', () => {
+  const {model, controls} = poseFixture()
+  try {
+    controls.setEditMode('fk')
+    const before = capturePose(model)
+    const pointId = 'armL'
+    const wrist = controls.listIkPoints().find((p) => p.pointId === pointId)!
+    const position = {...wrist.position, y: wrist.position.y + 0.16}
+    const moved = controls.setIkTarget({pointId, position, mode: 'local'})!
+    expect(controls.getPoseSettings().mode).toBe('local')
+    expect(moved.position.y).toBeGreaterThan(wrist.position.y + 0.01)
+    const after = capturePose(model)
+    for (const name of [
+      'Hips',
+      'Spine',
+      'RightArm',
+      'RightForeArm',
+      'RightHand',
+    ]) {
+      expect(after['mixamorig' + name]).toEqual(before['mixamorig' + name])
+    }
+    controls.setIkTarget({pointId, position})
+    expect(controls.getPoseSettings().mode).toBe('fullbody')
+  } finally {
+    controls.dispose()
+  }
+})

@@ -336,3 +336,12 @@ button.cs-timeline-add.cs-timeline-add {
     opacity: 0.4;
   }
 }
+
+.cs-strip-properties.cs-strip-sidebar .cs-strip-blend-controls {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.cs-strip-blend-controls button[aria-pressed='true'] {
+  color: var(--cs-theme-accent, #a8dcc8);
+  background: var(--cs-theme-selected-bg, #415851);
+}

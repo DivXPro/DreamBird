@@ -518,6 +518,118 @@ test('animation strips expose transient analysis, validate root motion and commi
   })
 })
 
+test('skeletal blend edits validate partial patches, preserve existing fields and insert layers atomically', async () => {
+  const {
+    registry,
+    runtime,
+    mountFoo,
+    calls,
+    fakeStudio,
+    setPlacementForFoo,
+    boneInstance,
+  } = setup()
+  const {registerAnimationStripCommands} =
+    require('./animationStrips') as typeof StripCommands
+  registerAnimationStripCommands(registry, runtime)
+  runtime.markReady()
+  const actor = mountFoo()
+  setPlacementForFoo({
+    entry: {
+      key: 'Foo',
+      libraryEntryId: 'model-1',
+      position: {x: 0, y: 0, z: 0},
+    },
+    instance: boneInstance(),
+  })
+  const strip = {
+    id: 'walk',
+    assetId: 'anim-1',
+    startMs: 0,
+    sourceInMs: 0,
+    sourceOutMs: 500,
+    influence: 0.6,
+  }
+  const tracks = [
+    {id: 'a', kind: 'bone', influence: 0.7, strips: [strip]},
+    {id: 'b', kind: 'object', strips: []},
+  ]
+  actor.initialValue = {
+    ...actor.value,
+    animationTracks: JSON.stringify({version: 2, tracks}),
+  }
+  const run = (method: string, args: object) =>
+    registry.execute(
+      'animationStrips.' + method,
+      {objectId: 'model:Foo', ...args},
+      ctx(),
+    )
+  const insert = {
+    assetId: 'anim-1',
+    startMs: 500,
+    trackBlend: {blend: 'additive'},
+    stripBlend: {blendInMs: 250},
+  }
+  for (const [method, args] of [
+    ['setTrackBlend', {trackId: 'a'}],
+    ['setTrackBlend', {trackId: 'a', influence: 1.01}],
+    ['setTrackBlend', {trackId: 'a', mute: 1}],
+    ['setTrackBlend', {trackId: 'b', solo: true}],
+    ['setStripBlend', {stripId: 'walk', blendInMs: -1}],
+    ['setStripBlend', {stripId: 'walk', blendOutMs: Infinity}],
+    ['insert', {...insert, trackId: 'a'}],
+    ['insert', {...insert, trackBlend: {blend: 'mix'}}],
+    ['insert', {...insert, stripBlend: {solo: true}}],
+    [
+      'insert',
+      {startMs: 0, sourceOutMs: 200, objectChannels: ['scale'], trackBlend: {}},
+    ],
+  ] as const)
+    await expect(run(method, args)).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+    })
+  await expect(
+    run('setTrackBlend', {
+      trackId: 'a',
+      mute: true,
+      expectedRevision: runtime.revision - 1,
+    }),
+  ).rejects.toMatchObject({code: 'REVISION_CONFLICT'})
+  expect(fakeStudio.transaction).not.toHaveBeenCalled()
+  await run('setTrackBlend', {trackId: 'a', solo: true, blend: 'additive'})
+  expect(JSON.parse(calls[0]!.value as string).tracks[0]).toEqual({
+    ...tracks[0],
+    solo: true,
+    blend: 'additive',
+  })
+  await run('setStripBlend', {stripId: 'walk', blendOutMs: 100})
+  expect(JSON.parse(calls[1]!.value as string).tracks[0].strips[0]).toEqual({
+    ...strip,
+    blendOutMs: 100,
+  })
+  fakeStudio.transaction.mockImplementationOnce((fn) =>
+    fn({
+      set: (_pointer, value) => {
+        actor.initialValue = {...actor.value, animationTracks: value as string}
+      },
+    }),
+  )
+  const result = (await run('insert', insert)) as {
+    stripId: string
+    trackId: string
+  }
+  expect(fakeStudio.transaction).toHaveBeenCalledTimes(3)
+  await expect(run('list', {})).resolves.toMatchObject({
+    tracks: [
+      ...tracks,
+      {
+        id: result.trackId,
+        blend: 'additive',
+        strips: [{id: result.stripId, blendInMs: 250}],
+      },
+    ],
+  })
+})
+
 describe('animations.apply', () => {
   test('动画条目与模型兼容:单事务写 props.animation 静态值', async () => {
     const {

@@ -11,6 +11,8 @@ import {
   editableActionFor,
   findAnimationStrip,
   inlineObjectActionId,
+  isAnimationStripBlend,
+  isAnimationTrackBlend,
   objectChannelsFor,
   parseAnimationTracks,
   updateStripTiming,
@@ -18,6 +20,8 @@ import {
 } from './model'
 import type {
   AnimationStrip,
+  AnimationStripBlend,
+  AnimationTrackBlend,
   AnimationStripEdit,
   AnimationStripTiming,
   AnimationTrackKind,
@@ -69,11 +73,12 @@ function withTrack(
   document: AnimationTracks,
   id: string,
   kind: AnimationTrackKind,
+  trackBlend?: AnimationTrackBlend,
 ): AnimationTracks {
   return {
     ...document,
     version: 2,
-    tracks: [...document.tracks, {id, kind, strips: []}],
+    tracks: [...document.tracks, {id, kind, strips: [], ...trackBlend}],
   }
 }
 
@@ -103,8 +108,22 @@ export function insertAnimationStrip(
   durationMs: number,
   timing: AnimationStripTiming,
   rootMotion?: RootMotionSettings,
+  trackBlend?: AnimationTrackBlend,
 ): string {
-  return saveStrip(object, trackId, assetId, durationMs, timing, {rootMotion})
+  if (
+    trackBlend !== undefined &&
+    (trackId !== undefined || !isAnimationTrackBlend(trackBlend))
+  )
+    throw new Error('Invalid new animation layer settings')
+  return saveStrip(
+    object,
+    trackId,
+    assetId,
+    durationMs,
+    timing,
+    {rootMotion},
+    trackBlend,
+  )
 }
 
 export function insertObjectAnimationStrip(
@@ -130,6 +149,7 @@ function saveStrip(
     AnimationStrip,
     'objectChannels' | 'sourceDurationMs' | 'rootMotion'
   >,
+  trackBlend?: AnimationTrackBlend,
 ): string {
   const strip = {
     id: createId(),
@@ -142,8 +162,9 @@ function saveStrip(
   let document: AnimationTracks =
     state.kind === 'tracks' ? state.document : {version: 2, tracks: []}
   const kind = extra?.objectChannels ? 'object' : 'bone'
-  const target =
-    trackId === undefined
+  const target = trackBlend
+    ? undefined
+    : trackId === undefined
       ? availableTrack(document.tracks, kind, strip)
       : document.tracks.find(
           (track) => track.id === trackId && (track.kind ?? 'bone') === kind,
@@ -151,7 +172,7 @@ function saveStrip(
   if (!target && trackId !== undefined)
     throw new Error('Animation track is unavailable')
   const id = target?.id ?? createId()
-  if (!target) document = withTrack(document, id, kind)
+  if (!target) document = withTrack(document, id, kind, trackBlend)
   save(
     object,
     addStrip(
@@ -220,6 +241,51 @@ export function commitAnimationStripTiming(
         durationMs,
         sequenceLengthMs,
       ),
+    preview,
+  )
+}
+
+export function commitAnimationTrackBlend(
+  object: AnimationTracksObject,
+  trackId: string,
+  patch: AnimationTrackBlend,
+  preview?: IScrub,
+): void {
+  const document = readDocument(object)
+  const track = document.tracks.find((entry) => entry.id === trackId)
+  if (!track || track.kind === 'object' || !isAnimationTrackBlend(patch))
+    throw new Error('Invalid skeletal track blend settings')
+  const updated = {...track, ...patch}
+  if (JSON.stringify(updated) === JSON.stringify(track)) return
+  save(
+    object,
+    {
+      ...document,
+      tracks: document.tracks.map((entry) =>
+        entry === track ? updated : entry,
+      ),
+    },
+    preview,
+  )
+}
+
+export function commitAnimationStripBlend(
+  object: AnimationTracksObject,
+  original: AnimationStrip,
+  patch: AnimationStripBlend,
+  preview?: IScrub,
+): void {
+  commitStripUpdate(
+    object,
+    original,
+    (document, current) => {
+      if (
+        findAnimationStrip(document, current.id)?.track.kind === 'object' ||
+        !isAnimationStripBlend(patch)
+      )
+        throw new Error('Invalid skeletal strip blend settings')
+      return {...current, ...patch}
+    },
     preview,
   )
 }

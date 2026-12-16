@@ -85,6 +85,16 @@ pause()
 | `keyframe("position.x", 1, 2)` | 在第 1 秒把 X 设为 2。支持位置、旋转和缩放的单轴数值及相机 `fov`。时间按帧网格吸附，写完恢复播放头。 |
 | `linear("position.x")`、`curve("position.x", 0.2, 0, 0.8, 1)` | 为本脚本在该变量和轨道上最近写入的两个关键帧设置线性或三次贝塞尔插值。两帧须按时间递增、相邻且相连。 |
 
+### 动作分层与编辑
+
+[分层动作示例](../../examples/pipe/layered-motion.pipe)在行走动作上叠加跑步动作，并为髋部设置自定义曲线。
+
+`animate("Walk", start=0, repeat=1, layer="replace", weight=0.8, mute=false, solo=false, influence=0.75, fade_in=0.2, fade_out=0.3)` 在 `layer` 为 `replace` 或 `additive` 时新建骨骼轨道。轨道的 `weight`、`mute`、`solo` 必须与 `layer` 一起使用；`influence` 和淡入淡出作用于片段。时间单位为秒。已有轨道和片段可分别用 `blend_track("track-id", weight=0.8, mode="additive", mute=false, solo=false)` 和 `blend_strip("strip-id", influence=0.75, fade_in=0.2, fade_out=0.3)` 调整。
+
+动作操作默认使用该变量最近插入的片段，也可传 `strip="id"` 指定片段。例如 `action_key("bone:Hips", 0.3, [0,0,0], [0,0,0,1], [1,1,1])`、`action_duplicate("bone:Hips", 0.3, 0.4)`、`action_move("bone:Hips", 0.3, 0.4)`、`action_delete("bone:Hips", 0.3)` 和 `action_curve("bone:Hips", 0.3, "bezier", handles=[0.25,0.1,0.25,1])`。位置、缩放和四元数通道使用单个向量。传 `scope="all"` 可编辑共享引用。
+
+姿势操作 `mirror_pose("swap")`、`fk("jointId", [0,0,0,1], limits=true)` 和 `ik("pointId", [0,0,0], mode="local", limits=true)` 各自打开并提交一个临时姿势会话。先通过姿势会话 API 查询关节和控制点 ID。Pipe 默认使用局部 IK，传 `mode="fullbody"` 可启用全身求解。为兼容已有调用，直接使用 `poses.session.setIkTarget` 时默认全身求解。
+
 全局命令 `length(3)` 设置序列时长，`seek(0)` 定位并暂停，`pause()` 暂停，`play()` 从当前播放头播放并等待结束或被暂停。导出指令必须放在最后。可以将人物示例末行替换为以下任意一行。
 
 ```pipe

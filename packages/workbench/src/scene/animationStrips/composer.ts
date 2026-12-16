@@ -1,4 +1,4 @@
-import type {Quaternion, Vector3} from 'three'
+import {Quaternion, Vector3} from 'three'
 
 export type BonePoseTransform = {
   position?: Vector3
@@ -12,6 +12,7 @@ export type PoseSample = {
   pose: BonePose
   weight: number
   blend?: 'replace' | 'additive'
+  reference?: BonePose
 }
 
 function cloneTransform(transform: BonePoseTransform): BonePoseTransform {
@@ -52,6 +53,48 @@ export function replacePoseTransform(
   }
 }
 
+const identity = new Quaternion()
+const delta = new Quaternion()
+const step = new Quaternion()
+const zero = new Vector3()
+const one = new Vector3(1, 1, 1)
+const difference = new Vector3()
+
+/** Add local offsets from the trimmed first frame. Scale uses differences,
+ * so a zero reference component never needs division. */
+export function addPoseTransform(
+  current: BonePoseTransform,
+  sample: BonePoseTransform,
+  reference: BonePoseTransform | undefined,
+  weight: number,
+) {
+  if (sample.position) {
+    const position = (current.position ??= zero.clone())
+    position.addScaledVector(
+      difference.subVectors(sample.position, reference?.position ?? zero),
+      weight,
+    )
+  }
+  if (sample.scale) {
+    const scale = (current.scale ??= one.clone())
+    scale.addScaledVector(
+      difference.subVectors(sample.scale, reference?.scale ?? one),
+      weight,
+    )
+  }
+  if (sample.quaternion) {
+    const quaternion = (current.quaternion ??= identity.clone())
+    delta
+      .copy(reference?.quaternion ?? identity)
+      .invert()
+      .multiply(sample.quaternion)
+      .normalize()
+    quaternion
+      .multiply(step.slerpQuaternions(identity, delta, weight))
+      .normalize()
+  }
+}
+
 export function composePose(
   base: BonePose,
   samples: readonly PoseSample[],
@@ -65,14 +108,18 @@ export function composePose(
       throw new Error('Invalid animation sample weight')
     }
     if (sample.weight <= 0) continue
-    if (sample.blend && sample.blend !== 'replace') {
-      throw new Error(`Unsupported animation blend mode: ${sample.blend}`)
-    }
     const weight = Math.min(1, sample.weight)
     for (const [name, transform] of sample.pose) {
       let current = result.get(name)
       if (!current) result.set(name, (current = {}))
-      replacePoseTransform(current, transform, weight)
+      if (sample.blend === 'additive')
+        addPoseTransform(
+          current,
+          transform,
+          sample.reference?.get(name),
+          weight,
+        )
+      else replacePoseTransform(current, transform, weight)
     }
   }
   return result

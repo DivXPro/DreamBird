@@ -417,6 +417,7 @@ test:e2e --grep "agent skill"`)。
 | 工作流 | HTTP 命令和参数 |
 | --- | --- |
 | 动画条 | 用 `animationStrips.createTrack` 创建 `bone` 或 `object` 轨道。将结果中的 `trackId` 传给 `animationStrips.insert`，并提供动画 `assetId` 或对象 `objectChannels`。用 `animationStrips.list` 核对，或用 `updateTiming`、`moveToTrack`、`remove` 和 `removeTrack` 继续编辑。 |
+| 骨骼混合 | 骨骼片段可跨轨重叠，后面的轨道叠在上方；同轨重叠会被拒绝。轨道支持 influence、mute、solo 和 replace/additive 混合，片段支持 influence、blendInMs 和 blendOutMs。influence 为 0–1；additive 相对于 sourceInMs。交叉淡化可在另一轨道重叠片段并设置淡入。对象轨道不支持这些设置。 |
 | 根运动 | 插入骨骼片段时可传 `rootMotion`，默认 `{"mode":"auto"}`。用 `animationStrips.setRootMotion` 传入 `objectId`、`stripId` 和完整的 `rootMotion` 配置。用 `animationStrips.list` 传入 `objectId` 和 `includeRootMotionInfo: true` 查询片段的配置与已完成的分析。对象变换片段不支持根运动。 |
 | 角色沿路径移动 | 用 `characterPaths.bind` 传入 `objectId`、`pathId` 和可选的 `orient`、`influence`、`tilt`。用 `characterPathClips.list` 取得片段 ID，调用 `characterPathClips.update` 编辑 `progressCurve`，局部时间从 0 到 1，进度值为 0–100。多片段使用 `insert` 和 `remove`。用 `characterPaths.get` 回读，用 `characterPaths.unbind` 解除绑定。 |
 | Fullbody IK 编辑 | 用 `poses.session.start` 传入模型 `objectId`，再用 `poses.session.listIkPoints` 发现控制点 ID。用 `poses.session.setIkTarget` 提交 `pointId` 及世界空间 `position` 和/或 `quaternion`，最后调用 `commit` 保存或 `cancel` 放弃。 |
@@ -539,3 +540,7 @@ test:e2e --grep "agent skill"`)。
 `modeling.apply` 也支持 `transform` 的 `proportional: {radius, falloff, connected}`（半径 0.001–10000；默认 `smooth`、`false`），以及 `slide`（`selection` 仅选顶点或边，`factor` 严格介于 -1 和 1 且不为零，符号决定方向）。连续点链先批量建点，重新 inspect 后用持久 ID 逐对 `connect`。
 
 连续点链也可单独提交 `{"op":"polyline","points":[[0,0,0],[1,0,0],[1,1,0]],"closed":true}`。每次 2–32 个点，闭合至少 3 个；返回 `selection.vertices`，供后续构面。相邻重合点之间不建边。
+
+骨骼混合使用 `animationStrips.setTrackBlend` 和 `animationStrips.setStripBlend` 提交部分字段，再用 `animationStrips.list` 核对。动作关键帧可用 `actions.duplicateKeyframe` 复制到未占用的时间，用 `actions.setInterpolation` 设置出段插值 `linear`、`hold` 或 `bezier`；贝塞尔 handles 为 `[x1,y1,x2,y2]`，x 使用归一化坐标。
+
+姿势会话使用 `poses.session.getSettings` / `setSettings` 查看或设置模式（`local`、`fullbody`、`fk`）和 `limits`。用 `listFkJoints` 查找关节，再通过 `setFkRotation` 提交局部绝对四元数；该操作会归一化旋转并切换到 FK，设置 IK 目标时默认使用 fullbody，也可指定 mode 为 local。`maxAngle` 是相对静止姿势的角度（度）。`poses.session.mirror` 的方向为 `swap`、`leftToRight` 或 `rightToLeft`。完成后提交或取消会话。

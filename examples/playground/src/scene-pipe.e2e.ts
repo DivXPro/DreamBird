@@ -189,3 +189,138 @@ test('camera edits keep the playhead and target only the written keyframe segmen
   expect(state.clock.position).toBeCloseTo(0.25)
   expect(state.keys[1].value).toBeCloseTo(Math.PI / 2)
 })
+
+test('A123 layered motion preserves the action curve, exposes fades and supports mute undo', async ({
+  page,
+}) => {
+  await page.waitForFunction(async () =>
+    (await window.takeoverHost.api.assets.list({kind: 'animation'})).some(
+      (e) => e.name === 'Mixamo Locomotion - Running',
+    ),
+  )
+  const script = await readFile(
+    resolve(__dirname, '../../pipe/layered-motion.pipe'),
+    'utf8',
+  )
+  const result = await page.evaluate(async (script) => {
+    const {api} = window.takeoverHost
+    const plan = await api.pipe.validate({script})
+    try {
+      return await api.pipe.execute({script, expectedRevision: plan.revision})
+    } catch (e) {
+      throw new Error(
+        String(e) + JSON.stringify((e as {details: unknown}).details),
+      )
+    }
+  }, script)
+  const objectId = result.objects.actor
+  const stripId = result.stripIds[1]
+  const tracks = () =>
+    page.evaluate(
+      async (objectId) =>
+        (await window.takeoverHost.api.animationStrips.list({objectId})).tracks,
+      objectId,
+    )
+  const layers = await tracks()
+  expect(layers).toHaveLength(2)
+  expect(layers[1]).toMatchObject({
+    blend: 'additive',
+    influence: 0.45,
+    strips: [{influence: 0.8, blendInMs: 250, blendOutMs: 300}],
+  })
+  const keys = await page.evaluate(
+    async ({objectId, stripId}) =>
+      (
+        await window.takeoverHost.api.actions.get({
+          objectId,
+          stripId,
+          channel: {kind: 'bone', boneName: 'mixamorigHips'},
+        })
+      ).channels[0].keys,
+    {objectId, stripId},
+  )
+  expect(keys[0]).toMatchObject({
+    interpolation: 'bezier',
+    handles: [0.3, 0, 0.7, 1],
+  })
+  await page.evaluate(
+    (objectId) => window.takeoverHost.api.selection.selectObject({objectId}),
+    objectId,
+  )
+  const expand = page.getByTitle('Expand timeline', {exact: true})
+  if (await expand.isVisible()) await expand.click()
+  const spans = page.locator('.cs-strip-row-span')
+  await expect(spans).toHaveCount(2)
+  const overlay = spans.filter({has: page.locator('[data-strip-fades]')})
+  await overlay.click()
+  const sidebar = page.locator('[data-studio-strip-properties]')
+  await sidebar.getByRole('button', {name: 'Mute', exact: true}).click()
+  await expect.poll(async () => (await tracks())[1].mute).toBe(true)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(tracks).toEqual(layers)
+  await overlay.click({button: 'right'})
+  await page.getByRole('menuitem', {name: 'Edit action'}).click()
+  await expect(page.locator('.cs-action-timeline')).toBeVisible()
+  await expect(
+    page.getByRole('button', {name: 'Next keyframe', exact: true}),
+  ).toBeVisible()
+})
+
+test('A123 pose sessions support constrained FK, mirrored preview, cancellation and Pipe commit', async ({
+  page,
+}) => {
+  const objectId = await page.evaluate(async () => {
+    const {api} = window.takeoverHost
+    const {objects} = await api.pipe.execute({script: 'actor=model("Male")'})
+    return objects.actor
+  })
+  const state = () =>
+    page.evaluate(() =>
+      JSON.stringify(window.takeoverHost.getCommittedSceneState()),
+    )
+  const previous = await state()
+  await page.evaluate(
+    (objectId) => window.takeoverHost.api.poses.session.start({objectId}),
+    objectId,
+  )
+  await page
+    .getByRole('button', {name: 'Forward kinematics (FK)'})
+    .click({timeout: 15000})
+  const edited = await page.evaluate(async () => {
+    const rig = window.takeoverHost.api.poses.session
+    const settings = await rig.getSettings()
+    const {joints} = await rig.listFkJoints()
+    const joint = joints.find((j) => j.jointId === 'armL')!
+    await rig.setSettings({limits: true})
+    await rig.setFkRotation({
+      jointId: joint.jointId,
+      quaternion: {x: 0, y: 0, z: 0.2, w: Math.sqrt(0.96)},
+    })
+    await rig.mirror({direction: 'leftToRight'})
+    const after = await rig.listFkJoints()
+    await rig.cancel()
+    return {settings: settings.settings, joints, after: after.joints}
+  })
+  expect(edited.settings.mode).toBe('fk')
+  for (const side of ['armL', 'armR']) {
+    expect(
+      edited.after.find((j) => j.jointId === side)?.quaternion,
+    ).not.toEqual(edited.joints.find((j) => j.jointId === side)?.quaternion)
+  }
+  await expect.poll(state).toBe(previous)
+  await page.evaluate(async (objectId) => {
+    const api = window.takeoverHost.api
+    const script =
+      'actor=object(' +
+      JSON.stringify(objectId) +
+      ') | fk("armL",[0,0,.2,.98],limits=true) | mirror_pose("leftToRight")'
+    try {
+      await api.pipe.execute({script})
+    } catch (e) {
+      throw new Error(
+        String(e) + JSON.stringify((e as {details: unknown}).details),
+      )
+    }
+  }, objectId)
+  await expect.poll(state).not.toBe(previous)
+})

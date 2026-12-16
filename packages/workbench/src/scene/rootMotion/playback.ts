@@ -4,6 +4,7 @@ import type {
 } from '../animationStrips/model'
 import {
   hasSkeletalStripLayer,
+  playableTracks,
   stripEndMs,
   stripsInRange,
 } from '../animationStrips/model'
@@ -65,11 +66,14 @@ export function exportStrips(
 ) {
   if (state.kind !== 'tracks') return []
   const visible = stripsInRange(state.document, startMs, endMs)
-  const prior = state.document.tracks.flatMap((track) =>
+  const prior = playableTracks(state.document).flatMap((track) =>
     track.kind === 'object'
       ? []
       : track.strips.filter(
-          (s) => s.startMs < startMs && stripEndMs(s) <= startMs,
+          (s) =>
+            s.influence !== 0 &&
+            s.startMs < startMs &&
+            stripEndMs(s) <= startMs,
         ),
   )
   const moving = [...prior, ...visible].filter(

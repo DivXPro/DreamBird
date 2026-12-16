@@ -1,3 +1,4 @@
+import type {ProjectId} from '@dreamerbird/core'
 import {
   channelId,
   copyBone,
@@ -13,6 +14,9 @@ import {
   type ActionEditorBoneTransform,
   type ActionEditorChannel,
   type ActionEditorChannelRef,
+  type ActionEditorHandles,
+  type ActionEditorInterpolation,
+  validActionCurve,
   type ActionEditorKey,
   type ActionEditorKeyRef,
   type ActionEditorObjectChannel,
@@ -49,6 +53,7 @@ export type ActionEditorCommit = Readonly<{
 }>
 
 export type ActionEditorOptions = {
+  projectId?: ProjectId
   strip: ActionEditorStrip
   durationMs: number
   sceneTimeMs: number
@@ -78,6 +83,8 @@ export type ActionEditorSnapshot = Readonly<{
   selectedBone: string | null
   values: ActionEditorValues
   preview: ActionEditorValues
+  canUndo: boolean
+  canRedo: boolean
   isDirty: boolean
   discardedPreview: boolean
 }>
@@ -152,15 +159,23 @@ function withoutPreview(
   return {object, bones}
 }
 
+type KeyEdit = Pick<
+  Partial<ActionEditorKey>,
+  'id' | 'timeMs' | 'interpolation' | 'handles'
+>
+
 function changeKeys<Value>(
   keys: readonly ActionEditorKey<Value>[],
   keyId: string,
-  timeMs?: number,
+  edit?: KeyEdit,
 ): ActionEditorKey<Value>[] {
   const remaining = keys.filter((key) => key.id !== keyId)
-  if (timeMs !== undefined) {
+  if (edit) {
     const key = keys.find((item) => item.id === keyId)
-    if (key) remaining.push({...key, timeMs})
+    if (key) {
+      if (edit.id && edit.id !== keyId) remaining.push(key)
+      remaining.push({...key, ...edit})
+    }
     remaining.sort((left, right) => left.timeMs - right.timeMs)
   }
   return remaining
@@ -169,15 +184,15 @@ function changeKeys<Value>(
 function editKey(
   channel: ActionEditorChannel,
   keyId: string,
-  timeMs?: number,
+  edit?: KeyEdit,
 ): ActionEditorChannel {
   switch (channel.kind) {
     case 'bone':
-      return {...channel, keys: changeKeys(channel.keys, keyId, timeMs)}
+      return {...channel, keys: changeKeys(channel.keys, keyId, edit)}
     case 'quaternion':
-      return {...channel, keys: changeKeys(channel.keys, keyId, timeMs)}
+      return {...channel, keys: changeKeys(channel.keys, keyId, edit)}
     default:
-      return {...channel, keys: changeKeys(channel.keys, keyId, timeMs)}
+      return {...channel, keys: changeKeys(channel.keys, keyId, edit)}
   }
 }
 
@@ -200,7 +215,7 @@ function recordValue<Value>(
   return {
     keys: [
       ...keys.filter((key) => key !== existing),
-      {id, timeMs: existing?.timeMs ?? timeMs, value},
+      {...existing, id, timeMs: existing?.timeMs ?? timeMs, value},
     ].sort((left, right) => left.timeMs - right.timeMs),
     id,
   }
@@ -274,6 +289,8 @@ export function createActionEditorSession(options: ActionEditorOptions) {
     selectedBone: null,
     values: sampled,
     preview: emptyValues,
+    canUndo: false,
+    canRedo: false,
     isDirty: false,
     discardedPreview: false,
   }
@@ -308,12 +325,39 @@ export function createActionEditorSession(options: ActionEditorOptions) {
         })
       }
     }
-    const channel = {...target, keys}
+    const channel = {kind: target.kind, boneName: target.boneName, keys}
     sourceBones.set(target.boneName, channel)
     return channel
   }
 
-  function publish(patch: Partial<ActionEditorSnapshot>) {
+  // Retain immutable channel references, never per-frame samples or temporary poses.
+  type HistoryEntry = Pick<
+    ActionEditorSnapshot,
+    'channels' | 'localTimeMs' | 'selectedKey' | 'selectedBone'
+  >
+  const past: HistoryEntry[] = []
+  const future: HistoryEntry[] = []
+  function checkpoint(): HistoryEntry {
+    const {channels, localTimeMs, selectedKey, selectedBone} = snapshot
+    return {channels, localTimeMs, selectedKey, selectedBone}
+  }
+  function restore(from: HistoryEntry[], to: HistoryEntry[]) {
+    if (!isOpen()) return false
+    const entry = from.pop()
+    if (!entry) return false
+    to.push(checkpoint())
+    publish(
+      {
+        ...entry,
+        preview: emptyValues,
+        discardedPreview: hasActionEditorPreview(snapshot.preview),
+      },
+      false,
+    )
+    return true
+  }
+
+  function publish(patch: Partial<ActionEditorSnapshot>, record = true) {
     const next = {...snapshot, ...patch}
     if (next.localTimeMs !== snapshot.localTimeMs)
       base = sample(next.localTimeMs)
@@ -326,8 +370,16 @@ export function createActionEditorSession(options: ActionEditorOptions) {
         sampleActionEditorChannels(next.channels, next.localTimeMs),
       )
     const channelsChanged = next.channels !== snapshot.channels
+    if (record && channelsChanged && next.status === 'open') {
+      past.push(checkpoint())
+      if (past.length > 100) past.shift()
+      future.length = 0
+    }
+    if (next.status !== 'open') past.length = future.length = 0
     snapshot = {
       ...next,
+      canUndo: past.length > 0,
+      canRedo: future.length > 0,
       values: mergeValues(sampled, next.preview),
       isDirty: channelsChanged
         ? JSON.stringify(next.channels) !== initialChannelData
@@ -488,7 +540,7 @@ export function createActionEditorSession(options: ActionEditorOptions) {
       if (!value || !isBoneTransform(value)) return false
       const keys = channel?.kind === 'bone' ? channel.keys : []
       const recorded = recordValue(keys, localTimeMs, copyBone(value))
-      next = {...target, keys: recorded.keys}
+      next = {kind: target.kind, boneName: target.boneName, keys: recorded.keys}
       id = recorded.id
     } else if (
       target.kind === 'quaternion' &&
@@ -541,23 +593,89 @@ export function createActionEditorSession(options: ActionEditorOptions) {
     return true
   }
 
-  function moveKey(ref: ActionEditorKeyRef, timeMs: number): boolean {
+  function navigateKey(
+    direction: -1 | 1,
+    target?: ActionEditorChannelRef,
+  ): boolean {
+    if (!isOpen() || (direction !== -1 && direction !== 1)) return false
+    const {localTimeMs, selectedBone} = snapshot
+    const channels = target ? [getChannel(target)] : [...snapshot.channels]
+    if (!target && selectedBone) {
+      const channel = getChannel({kind: 'bone', boneName: selectedBone})
+      if (channel && !channels.includes(channel)) channels.push(channel)
+    }
+    let nearest: ActionEditorKeyRef | undefined
+    let distance = Infinity
+    for (const channel of channels) {
+      if (!channel) continue
+      for (const key of channel.keys) {
+        const delta = direction * (key.timeMs - localTimeMs)
+        if (
+          delta <= 0 ||
+          delta >= distance ||
+          sameKeyTime(key.timeMs, localTimeMs)
+        )
+          continue
+        distance = delta
+        nearest =
+          channel.kind === 'bone'
+            ? {kind: 'bone', boneName: channel.boneName, keyId: key.id}
+            : {kind: channel.kind, keyId: key.id}
+      }
+    }
+    return !!nearest && selectKey(nearest)
+  }
+
+  function setInterpolation(
+    ref: ActionEditorKeyRef,
+    interpolation: ActionEditorInterpolation,
+    handles?: ActionEditorHandles,
+  ): boolean {
+    if (
+      !isOpen() ||
+      interpolation === undefined ||
+      !validActionCurve(interpolation, handles)
+    )
+      return false
+    const channel = getChannel(ref)
+    const key = channel?.keys.find((item) => item.id === ref.keyId)
+    if (!channel || !key) return false
+    if (
+      (key.interpolation ?? 'linear') === interpolation &&
+      JSON.stringify(key.handles) === JSON.stringify(handles)
+    )
+      return true
+    const next = editKey(channel, ref.keyId, {
+      interpolation,
+      handles: handles && [...handles],
+    })
+    publish({channels: replaceChannel(findChannel(ref), next)})
+    return true
+  }
+
+  function placeKey(
+    ref: ActionEditorKeyRef,
+    timeMs: number,
+    duplicate: boolean,
+  ): boolean {
     const channel = getChannel(ref)
     const key = channel?.keys.find((item) => item.id === ref.keyId)
     if (!isOpen() || !channel || !key || !validTime(timeMs)) return false
     if (
       channel.keys.some(
-        (item) => item !== key && sameKeyTime(item.timeMs, timeMs),
+        (item) =>
+          (duplicate || item !== key) && sameKeyTime(item.timeMs, timeMs),
       )
     )
       return false
     if (sameKeyTime(key.timeMs, timeMs)) return selectKey(ref)
+    const id = duplicate ? keyId() : key.id
     publish({
       channels: replaceChannel(
         findChannel(ref),
-        editKey(channel, ref.keyId, timeMs),
+        editKey(channel, ref.keyId, {id, timeMs}),
       ),
-      selectedKey: ref,
+      selectedKey: {...ref, keyId: id},
       selectedBone: ref.kind === 'bone' ? ref.boneName : snapshot.selectedBone,
       localTimeMs: timeMs,
       preview: emptyValues,
@@ -626,6 +744,7 @@ export function createActionEditorSession(options: ActionEditorOptions) {
   }
 
   return {
+    projectId: options.projectId,
     name: options.name,
     durationMs,
     framesPerSecond,
@@ -664,9 +783,16 @@ export function createActionEditorSession(options: ActionEditorOptions) {
       if (isOpen()) publish({preview: emptyValues, discardedPreview: false})
     },
     selectKey,
+    navigateKey,
+    setInterpolation,
+    duplicateKey: (ref: ActionEditorKeyRef, timeMs: number) =>
+      placeKey(ref, timeMs, true),
+    undo: () => restore(past, future),
+    redo: () => restore(future, past),
     recordKey,
     recordBonePose,
-    moveKey,
+    moveKey: (ref: ActionEditorKeyRef, timeMs: number) =>
+      placeKey(ref, timeMs, false),
     deleteKey,
     apply,
     cancel,

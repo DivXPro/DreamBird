@@ -256,6 +256,7 @@ jest.doMock('../poseMode/poseSession', () => ({
   poseHitTest: () => false,
   requestPoseExit: noop,
   usePoseSessionKey: () => null,
+  useFullbodyAvailable: () => false,
 }))
 jest.doMock('../videoExport/sinks', () => ({
   __esModule: true,
@@ -370,6 +371,16 @@ const FACADE_COMMANDS: ReadonlyArray<{
     args: {objectId: 'model:M', stripId: 'strip', timeMs: 100},
   },
   {
+    path: 'animationStrips.setTrackBlend',
+    command: 'animationStrips.setTrackBlend',
+    args: {objectId: 'model:M', trackId: 'track', solo: true},
+  },
+  {
+    path: 'animationStrips.setStripBlend',
+    command: 'animationStrips.setStripBlend',
+    args: {objectId: 'model:M', stripId: 'strip', blendInMs: 100},
+  },
+  {
     path: 'animationStrips.setRootMotion',
     command: 'animationStrips.setRootMotion',
     args: {objectId: 'model:M', stripId: 'strip', rootMotion: {mode: 'apply'}},
@@ -414,6 +425,28 @@ const FACADE_COMMANDS: ReadonlyArray<{
       channel: {kind: 'scale'},
       timeMs: 0,
       value: {x: 1, y: 1, z: 1},
+    },
+  },
+  {
+    path: 'actions.duplicateKeyframe',
+    command: 'actions.duplicateKeyframe',
+    args: {
+      objectId: 'model:M',
+      stripId: 'strip',
+      channel: {kind: 'scale'},
+      timeMs: 0,
+      toTimeMs: 10,
+    },
+  },
+  {
+    path: 'actions.setInterpolation',
+    command: 'actions.setInterpolation',
+    args: {
+      objectId: 'model:M',
+      stripId: 'strip',
+      channel: {kind: 'scale'},
+      timeMs: 0,
+      interpolation: 'hold',
     },
   },
   {
@@ -471,6 +504,23 @@ const FACADE_COMMANDS: ReadonlyArray<{
     path: 'characterPathClips.remove',
     command: 'characterPathClips.remove',
     args: {objectId: 'model:M', clipId: 'clip'},
+  },
+  {path: 'poses.session.getSettings', command: 'poses.session.getSettings'},
+  {
+    path: 'poses.session.setSettings',
+    command: 'poses.session.setSettings',
+    args: {mode: 'local', limits: true},
+  },
+  {path: 'poses.session.listFkJoints', command: 'poses.session.listFkJoints'},
+  {
+    path: 'poses.session.setFkRotation',
+    command: 'poses.session.setFkRotation',
+    args: {jointId: 'armL', quaternion: {x: 0, y: 0, z: 0, w: 1}},
+  },
+  {
+    path: 'poses.session.mirror',
+    command: 'poses.session.mirror',
+    args: {direction: 'swap'},
   },
   {path: 'poses.session.listIkPoints', command: 'poses.session.listIkPoints'},
   {

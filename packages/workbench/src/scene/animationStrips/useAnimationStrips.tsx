@@ -69,6 +69,7 @@ import {
   inlineObjectActionId,
   objectChannelsFor,
   parseAnimationTracks,
+  playableTracks,
   stripEndMs,
 } from './model'
 import type {AnimationStrip, AnimationTrack} from './model'
@@ -541,6 +542,7 @@ export function useAnimationStrips(
     const timeline = parseCharacterPathTimeline(pathClips)
     const paths = timeline.kind === 'clips' ? timeline.document.clips : []
     for (const strip of track.strips) {
+      if (strip.influence === 0) continue
       const overlaps =
         binding ||
         (pathBound &&
@@ -651,7 +653,8 @@ export function useAnimationStrips(
   ): string | undefined => {
     const latest = readState()
     if (latest.kind === 'invalid') return translate('pg.strips.unreadable')
-    const tracks = latest.kind === 'tracks' ? latest.document.tracks : []
+    const tracks =
+      latest.kind === 'tracks' ? playableTracks(latest.document) : []
     for (const track of tracks) {
       for (const {key, vars} of trackPathWarnings(track, orient, true)) {
         return translate(key, vars)
@@ -714,9 +717,12 @@ export function useAnimationStrips(
         },
       ]
       if (latest.kind !== 'tracks') return rows
+      const enabled = new Set(playableTracks(latest.document))
       for (const track of latest.document.tracks) {
         // Check motion once per row resolution, not on every header render.
-        const pathWarnings = [...trackPathWarnings(track, pathOrient)]
+        const pathWarnings = enabled.has(track)
+          ? [...trackPathWarnings(track, pathOrient)]
+          : []
         rows.push({
           id: track.id,
           renderHeader: () => (

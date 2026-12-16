@@ -209,6 +209,46 @@ test('共享动作默认分离，scope all 修改所有引用并可单步撤销'
       referenceCount: 1,
       channels: original.channels,
     })
+
+    const key = {...base, stripId: 'strip-0', timeMs: 0}
+    const interpolate = (curve: object) =>
+      registry.execute('actions.setInterpolation', {...key, ...curve}, ctx())
+    for (const curve of [
+      {},
+      {interpolation: 'spline'},
+      {interpolation: 'hold', handles: [0, 0, 1, 1]},
+      {interpolation: 'bezier', handles: [0, 0, 2, 1]},
+      {interpolation: 'bezier', handles: [0, Infinity, 1, 1]},
+      {interpolation: 'bezier', handles: [0, 1]},
+    ])
+      await expect(interpolate(curve)).rejects.toMatchObject({
+        code: 'INVALID_ARGUMENT',
+      })
+    await interpolate({interpolation: 'hold'})
+    await expect(
+      registry.execute('actions.get', {...key, timeMs: 375}, ctx()),
+    ).resolves.toMatchObject({sample: initialValue})
+    const curve = {interpolation: 'bezier', handles: [0.25, -0.2, 0.75, 1.2]}
+    await interpolate(curve)
+    const duplicate = (toTimeMs: number) =>
+      registry.execute('actions.duplicateKeyframe', {...key, toTimeMs}, ctx())
+    await expect(duplicate(750)).rejects.toMatchObject({code: 'INVALID_STATE'})
+    await expect(duplicate(1001)).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+    })
+    await duplicate(250)
+    expect((await read('strip-0')).channels[0]!.keys).toEqual([
+      {timeMs: 0, value: initialValue, ...curve},
+      {timeMs: 250, value: initialValue, ...curve},
+      {timeMs: 750, value: changed},
+    ])
+    studio.undo()
+    getCoreTicker().tick()
+    expect((await read('strip-0')).channels[0]!.keys).toEqual([
+      {timeMs: 0, value: initialValue, ...curve},
+      {timeMs: 750, value: changed},
+    ])
+    expect((await read('strip-1')).channels).toEqual(original.channels)
   } finally {
     runtime.dispose()
     objectRuntime.unregisterSceneSheetObject('model:Actor', actor as never)

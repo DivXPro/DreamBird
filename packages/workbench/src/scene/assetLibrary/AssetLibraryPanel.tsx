@@ -40,6 +40,7 @@ import {
   AnimationAssetBrowser,
   AnimationAssetCard,
 } from './AnimationAssetBrowser'
+import {Checkbox} from '../ui/controls'
 import {getUiConfig} from '../uiConfig'
 
 export type AssetKind = 'model' | 'pose' | 'animation' | 'path'
@@ -362,6 +363,7 @@ export function AssetLibraryPanel({
   onClose,
   onApplyAnimation,
   onApplyPose,
+  canMirrorPose,
   onSavePose,
   canSavePose,
   applyDisabled,
@@ -383,7 +385,8 @@ export function AssetLibraryPanel({
   targetBoneNames?: string[]
   onClose: () => void
   onApplyAnimation?: (entry: AnimationEntry) => void
-  onApplyPose?: (entry: PoseEntry) => void
+  onApplyPose?: (entry: PoseEntry, mirrored: boolean) => void
+  canMirrorPose?: boolean
   onSavePose?: () => void
   canSavePose?: boolean
   applyDisabled?: boolean
@@ -400,6 +403,7 @@ export function AssetLibraryPanel({
   const canWrite = !readOnly && getLibrary().canWrite
   const models = useLibraryEntries('model') as ModelEntry[]
   const poses = useLibraryEntries('pose') as PoseEntry[]
+  const [mirror, setMirror] = useState(false)
   const animations = useLibraryEntries('animation') as AnimationEntry[]
   const t = useT()
   const fileRef = useRef<HTMLInputElement>(null)
@@ -630,7 +634,8 @@ export function AssetLibraryPanel({
           cardDisabled
             ? undefined
             : () => {
-                if (!editing.readOnly) onApplyPose!(entry)
+                if (!editing.readOnly)
+                  onApplyPose!(entry, !!canMirrorPose && mirror)
               }
         }
         onContextMenu={canWrite ? openEntryMenu(entry.id) : undefined}
@@ -894,6 +899,17 @@ export function AssetLibraryPanel({
             {t('pg.lib.savePose')}
           </DetailPanelButton>
         </div>
+      )}
+
+      {kind === 'pose' && canMirrorPose && (
+        <label className="cs-asset-status-row">
+          <Checkbox
+            checked={mirror}
+            onCheckedChange={setMirror}
+            disabled={disabled || applyDisabled || readOnly}
+          />
+          {t('pg.posebar.applyMirrored')}
+        </label>
       )}
 
       {/* 姿势状态行(spec §6.2):来源 + 帧数 + 打帧/清除姿势 */}

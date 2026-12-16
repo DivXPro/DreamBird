@@ -57,12 +57,12 @@ type IProps = {
 } & Omit<Parameters<typeof Wrapper>[0], '$isSelected'>
 
 const EasingOption: React.FC<IProps> = React.forwardRef((props, ref) => {
-  const {isSelected, ...rest} = props
+  const {isSelected, tooltipPlacement, easing, ...rest} = props
   const [tooltip, tooltipHostRef] = useTooltip(
-    {enabled: true, verticalPlacement: props.tooltipPlacement, verticalGap: 0},
+    {enabled: true, verticalPlacement: tooltipPlacement, verticalGap: 0},
     () => (
       <EasingTooltip showPopoverEdgeTriangle={false}>
-        {props.easing.label}
+        {easing.label}
       </EasingTooltip>
     ),
   )
@@ -75,7 +75,7 @@ const EasingOption: React.FC<IProps> = React.forwardRef((props, ref) => {
     >
       {tooltip}
       <SVGCurveSegment
-        easing={handlesFromCssCubicBezierArgs(props.easing.value)}
+        easing={handlesFromCssCubicBezierArgs(easing.value)}
         isSelected={props.isSelected}
       />
       {/* In the past we used `dangerouslySetInnerHTML={{ _html: fuzzySort.highlight(presetSearchResults[index])}}` 

@@ -16,6 +16,17 @@ const time = {
   minimum: 0,
   description: '源动作局部时间（毫秒），上限为 durationMs，所有循环共用',
 }
+const curve = {
+  interpolation: {enum: ['linear', 'hold', 'bezier']},
+  handles: {
+    type: 'array',
+    items: number,
+    minItems: 4,
+    maxItems: 4,
+    description:
+      '贝塞尔控制点 [x1,y1,x2,y2]，x1 和 x2 在 0 至 1 之间，y1 和 y2 为有限数值',
+  },
+}
 const xyz = {x: number, y: number, z: number}
 const quaternion = {...xyz, w: number}
 function shape(
@@ -60,7 +71,13 @@ export const getOutput = shape(
         oneOf: assignments.map(({channel, value}) =>
           shape({
             ...channel,
-            keys: {type: 'array', items: shape({timeMs: time, value})},
+            keys: {
+              type: 'array',
+              items: shape({timeMs: time, value, ...curve}, [
+                'timeMs',
+                'value',
+              ]),
+            },
           }),
         ),
       },
@@ -104,6 +121,17 @@ export const edits = {
     ...required,
     'toTimeMs',
   ]),
+  duplicateKeyframe: shape({...editFields, toTimeMs: time}, [
+    ...required,
+    'toTimeMs',
+  ]),
+  setInterpolation: {
+    ...shape({...editFields, ...curve}, [...required, 'interpolation']),
+    anyOf: [
+      {not: {required: ['handles']}},
+      {properties: {interpolation: {enum: ['bezier']}}},
+    ],
+  },
   deleteKeyframe: shape(editFields, required),
 }
 export function readChannel(input: unknown): ActionEditorChannelRef {

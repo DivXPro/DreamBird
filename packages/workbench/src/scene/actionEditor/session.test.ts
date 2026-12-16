@@ -324,3 +324,79 @@ it('validates serializable channels and interpolates shuffled keys without mutat
   )
   expect(channels[0].keys[0].id).toBe('end')
 })
+
+it('navigates, duplicates and edits keys atomically with isolated undo and redo', () => {
+  const {session, onApply} = open()
+  const start = {kind: 'position', keyId: 'start'} as const
+  expect(session.navigateKey(-1)).toBe(true)
+  expect(session.getSnapshot().selectedKey).toEqual(start)
+  expect(session.duplicateKey(start, 0)).toBe(false)
+  expect(session.duplicateKey(start, 1300)).toBe(false)
+  expect(session.getSnapshot().canUndo).toBe(false)
+  expect(session.duplicateKey(start, 500)).toBe(true)
+  const duplicate = session.getSnapshot().selectedKey!
+  expect(duplicate.keyId).not.toBe(start.keyId)
+  expect(session.navigateKey(-1, start)).toBe(true)
+  expect(session.navigateKey(1, {kind: 'scale'})).toBe(false)
+  expect(session.navigateKey(1, start)).toBe(true)
+  expect(session.getSnapshot().selectedKey).toEqual(duplicate)
+  expect(session.setInterpolation(start, 'bezier', [0.25, 0, 1.2, 1])).toBe(
+    false,
+  )
+  expect(session.setInterpolation(start, 'hold')).toBe(true)
+  expect(session.setInterpolation(start, 'hold')).toBe(true)
+  expect(session.undo()).toBe(true)
+  expect(session.getChannel(start)?.keys[0]!.interpolation).toBeUndefined()
+  expect(session.undo()).toBe(true)
+  expect(session.getSnapshot()).toMatchObject({
+    isDirty: false,
+    canUndo: false,
+    canRedo: true,
+    selectedKey: start,
+  })
+  expect(session.redo()).toBe(true)
+  expect(session.getSnapshot().selectedKey).toEqual(duplicate)
+  expect(session.moveKey(duplicate, 800)).toBe(true)
+  expect(session.redo()).toBe(false)
+  expect(session.deleteKey(duplicate)).toBe(true)
+  expect(session.undo()).toBe(true)
+  expect(session.getChannel(start)?.keys[1]!.timeMs).toBe(800)
+  expect(session.cancel()).toBe(true)
+  expect(session.getSnapshot()).toMatchObject({
+    isDirty: false,
+    canUndo: false,
+    canRedo: false,
+  })
+  expect(session.redo()).toBe(false)
+  expect(onApply).not.toHaveBeenCalled()
+})
+
+it('preserves seeded bone interpolation across updates and undo', () => {
+  const {session, onApply} = open({
+    channels: [],
+    seedBoneKeys: () =>
+      [0, 500].map((timeMs) => ({timeMs, value: bone(timeMs)})),
+  })
+  const target = {kind: 'bone', boneName: 'Hand'} as const
+  session.selectBone('Hand')
+  expect(session.navigateKey(-1)).toBe(true)
+  const start = session.getSnapshot().selectedKey!
+  session.setInterpolation(start, 'hold')
+  session.setBonePreview('Hand', bone(10))
+  session.recordKey(target)
+  session.seek(250)
+  expect(session.getSnapshot().values.bones.Hand!.position.x).toEqual(10)
+  session.undo()
+  session.seek(250)
+  expect(session.getSnapshot().values.bones.Hand!.position.x).toEqual(0)
+  session.redo()
+  session.seek(500)
+  expect(session.getSnapshot().values.bones.Hand!.position.x).toEqual(500)
+  session.apply('all')
+  expect(onApply.mock.calls[0][0]).toMatchObject({
+    scope: 'all',
+    channels: [
+      {keys: [{interpolation: 'hold', value: bone(10)}, {timeMs: 500}]},
+    ],
+  })
+})

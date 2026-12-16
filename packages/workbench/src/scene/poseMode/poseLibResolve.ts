@@ -61,7 +61,7 @@ export async function prefetchLibPoses(
 }
 
 /** 测试与已知好数据(如刚解析过的库面板列表)直填缓存 */
-export function __primeLibPoseCache(
+export function primeLibPoseCache(
   id: string,
   bones: PoseBones,
   coordinateSystem?: PoseCoordinateSystem,
@@ -70,6 +70,8 @@ export function __primeLibPoseCache(
   if (coordinateSystem) coordinateSystems.set(id, coordinateSystem)
   else coordinateSystems.delete(id)
 }
+
+export const __primeLibPoseCache = primeLibPoseCache
 
 export function __resetLibPoseCache(): void {
   cache.clear()

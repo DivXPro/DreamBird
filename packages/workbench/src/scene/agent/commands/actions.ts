@@ -5,8 +5,10 @@ import type {
   ActionEditorQuaternion,
   ActionEditorXYZ,
   ActionEditorKey,
+  ActionEditorInterpolation,
+  ActionEditorHandles,
 } from '../../actionEditor/keys'
-import {copyBone, sameKeyTime} from '../../actionEditor/keys'
+import {copyBone, sameKeyTime, validActionCurve} from '../../actionEditor/keys'
 import type {
   ActionEditorSession,
   ActionEditorScope,
@@ -48,6 +50,10 @@ type Write = Target & {
   expectedRevision?: number
 }
 type Key = Write & {channel: ActionChannel}
+type Curve = {
+  interpolation: ActionEditorInterpolation
+  handles?: ActionEditorHandles
+}
 type Assignment =
   | {channel: {kind: 'position' | 'scale'}; value: ActionEditorXYZ}
   | {channel: {kind: 'quaternion'}; value: ActionEditorQuaternion}
@@ -71,6 +77,8 @@ export type ActionsApi = {
   get(args: Query): Promise<ActionDetails>
   setKeyframe(args: Write & Assignment): Promise<Result>
   moveKeyframe(args: Key & {toTimeMs: number}): Promise<Result>
+  duplicateKeyframe(args: Key & {toTimeMs: number}): Promise<Result>
+  setInterpolation(args: Key & Curve): Promise<Result>
   deleteKeyframe(args: Key): Promise<Result>
 }
 
@@ -172,7 +180,7 @@ function describe(
     availableChannels,
     channels: channels.map(({keys, ...ref}) => ({
       ...ref,
-      keys: keys.map(({timeMs, value}) => ({timeMs, value})),
+      keys: keys.map(({id: _id, ...key}) => key),
     })),
   }
   if (channel && timeMs !== undefined) {
@@ -189,7 +197,8 @@ function describe(
 
 type Edit =
   | {kind: 'setKeyframe'; value: ActionValue}
-  | {kind: 'moveKeyframe'; toTimeMs: number}
+  | {kind: 'moveKeyframe' | 'duplicateKeyframe'; toTimeMs: number}
+  | ({kind: 'setInterpolation'} & Curve)
   | {kind: 'deleteKeyframe'}
 function editKey(
   session: ActionEditorSession,
@@ -210,16 +219,22 @@ function editKey(
       throw new AgentApiError('INVALID_STATE', '无法写入动作关键帧')
     return
   }
-  if (edit.kind === 'moveKeyframe') checkTime(session, edit.toTimeMs)
+  if ('toTimeMs' in edit) checkTime(session, edit.toTimeMs)
   const key = session
     .getChannel(channel)
     ?.keys.find((item) => sameKeyTime(item.timeMs, timeMs))
   if (!key)
     throw new AgentApiError('KEYFRAME_NOT_FOUND', '指定时间没有动作关键帧')
   const ref = {...channel, keyId: key.id}
-  if (edit.kind === 'moveKeyframe') {
-    if (!session.moveKey(ref, edit.toTimeMs))
-      throw new AgentApiError('INVALID_STATE', '目标时间已有关键帧')
+  if (edit.kind === 'setInterpolation') {
+    if (!session.setInterpolation(ref, edit.interpolation, edit.handles))
+      throw new AgentApiError('INVALID_STATE', '无法修改关键帧插值')
+  } else if ('toTimeMs' in edit) {
+    const changed =
+      edit.kind === 'moveKeyframe'
+        ? session.moveKey(ref, edit.toTimeMs)
+        : session.duplicateKey(ref, edit.toTimeMs)
+    if (!changed) throw new AgentApiError('INVALID_STATE', '目标时间已有关键帧')
   } else if (!session.deleteKey(ref))
     throw new AgentApiError('INVALID_STATE', '无法删除通道的最后一个关键帧')
 }
@@ -245,7 +260,23 @@ function parseEdit(
   }
   if (kind === 'setKeyframe')
     return {key, edit: {kind, value: readValue(channel, args.value)}}
-  if (kind === 'moveKeyframe')
+  if (kind === 'setInterpolation') {
+    const {interpolation, handles} = args
+    if (
+      interpolation === undefined ||
+      !validActionCurve(interpolation, handles)
+    )
+      throw new AgentApiError('INVALID_ARGUMENT', '关键帧插值或控制点无效')
+    return {
+      key,
+      edit: {
+        kind,
+        interpolation: interpolation as ActionEditorInterpolation,
+        handles: handles as ActionEditorHandles | undefined,
+      },
+    }
+  }
+  if (kind === 'moveKeyframe' || kind === 'duplicateKeyframe')
     return {
       key,
       edit: {kind, toTimeMs: requireFiniteNumber(args.toTimeMs, 'toTimeMs')},
@@ -287,6 +318,8 @@ export function registerActionCommands(
   for (const kind of [
     'setKeyframe',
     'moveKeyframe',
+    'duplicateKeyframe',
+    'setInterpolation',
     'deleteKeyframe',
   ] as const) {
     registry.register({

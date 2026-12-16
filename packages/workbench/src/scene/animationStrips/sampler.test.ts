@@ -309,3 +309,79 @@ test('distinguishes root travel from a returning hip sway and its vertical motio
   expect(hasRootTravel(actor, walk)).toBe(false)
   expect(hasRootTravel(actor, travel)).toBe(true)
 })
+
+test.each(['replace', 'additive'] as const)(
+  'applies %s relative to the lower pose and seeks independently of earlier samples',
+  (blend) => {
+    const model = new Group()
+    const hip = new Bone()
+    hip.name = 'Hip'
+    model.add(hip)
+    const base = new AnimationClip('base', 2, [
+      new VectorKeyframeTrack('Hip.position', [0, 2], [10, 0, 0, 10, 0, 0]),
+      new VectorKeyframeTrack('Hip.scale', [0, 2], [2, 2, 2, 2, 2, 2]),
+    ])
+    const overlay = new AnimationClip('wave', 2, [
+      new VectorKeyframeTrack('Hip.position', [0, 2], [2, 0, 0, 10, 0, 0]),
+      new VectorKeyframeTrack('Hip.scale', [0, 2], [1, 1, 1, 5, 5, 5]),
+      new QuaternionKeyframeTrack(
+        'Hip.quaternion',
+        [0, 2],
+        [0, 0, 0, 1, 0, 1, 0, 0],
+      ),
+    ])
+    const strip = {
+      id: 'base',
+      assetId: 'base',
+      sourceInMs: 0,
+      sourceOutMs: 2000,
+      startMs: 0,
+    }
+    const state = parseAnimationTracks(
+      JSON.stringify({
+        version: 2,
+        tracks: [
+          {id: 'base', strips: [strip]},
+          {
+            id: 'wave',
+            blend,
+            influence: 0.5,
+            strips: [
+              {
+                ...strip,
+                id: 'wave',
+                assetId: 'wave',
+                sourceInMs: 500,
+                blendInMs: 500,
+              },
+            ],
+          },
+        ],
+      }),
+    )
+    const sampler = createStripSampler(model)
+    const apply = (ms: number) =>
+      applyAnimationStripFrame(
+        sampler,
+        state,
+        (id) => (id === 'base' ? base : overlay),
+        ms,
+        () => {},
+      )
+    try {
+      for (const ms of [500, 1000, 0, 500]) {
+        apply(ms)
+        if (ms === 0) expect(hip.position.x).toBeCloseTo(10)
+        if (ms !== 500) continue
+        expect(hip.position.x).toBeCloseTo(blend === 'replace' ? 8 : 11)
+        expect(hip.scale.x).toBeCloseTo(2.5)
+        expect(hip.quaternion.angleTo(new Quaternion())).toBeCloseTo(
+          blend === 'replace' ? Math.PI / 4 : Math.PI / 8,
+        )
+      }
+      expect(sampler.sample(overlay, 1).get('Hip')?.position?.x).toBeCloseTo(6)
+    } finally {
+      sampler.dispose()
+    }
+  },
+)

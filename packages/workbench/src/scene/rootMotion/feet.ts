@@ -153,7 +153,7 @@ export function prepareFootPass(frame: Frame): FootPass | undefined {
         ankle: foot.ankle,
         position,
         rotation,
-        weight: plant.weight * settings.strength,
+        weight: plant.weight * settings.strength * (sample.weight ?? 1),
       })
     }
     if (!frame.exporting && frame.object && settings.surface === 'scene')

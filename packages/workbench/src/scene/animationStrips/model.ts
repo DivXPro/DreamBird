@@ -10,7 +10,20 @@ import type {RootMotionSettings} from '../rootMotion/types'
 export type AnimationTrackKind = 'bone' | 'object'
 export type ObjectAnimationChannel = 'position' | 'quaternion' | 'scale'
 
-export type AnimationStrip = {
+export type AnimationTrackBlend = {
+  influence?: number
+  mute?: boolean
+  solo?: boolean
+  blend?: 'replace' | 'additive'
+}
+
+export type AnimationStripBlend = {
+  influence?: number
+  blendInMs?: number
+  blendOutMs?: number
+}
+
+export type AnimationStrip = AnimationStripBlend & {
   id: string
   assetId: string
   startMs: number
@@ -28,7 +41,7 @@ export type AnimationStrip = {
   rootMotion?: RootMotionSettings
 }
 
-export type AnimationTrack = {
+export type AnimationTrack = AnimationTrackBlend & {
   id: string
   kind?: AnimationTrackKind
   strips: AnimationStrip[]
@@ -49,10 +62,11 @@ export type AnimationTrackState =
   | {kind: 'invalid'}
 
 export type AnimationStripEdit = 'move' | 'start' | 'end'
-export type AnimationStripTiming = Pick<
-  AnimationStrip,
-  'startMs' | 'sourceInMs' | 'sourceOutMs' | 'repeat' | 'playbackCurve'
->
+export type AnimationStripTiming = AnimationStripBlend &
+  Pick<
+    AnimationStrip,
+    'startMs' | 'sourceInMs' | 'sourceOutMs' | 'repeat' | 'playbackCurve'
+  >
 
 type AnimationContribution = {
   trackId: string
@@ -66,6 +80,7 @@ type AnimationContribution = {
 const trackIndexes = new WeakMap<
   AnimationTracks,
   {
+    playable: AnimationTrack[]
     bone: AnimationTrack[]
     object: AnimationTrack[]
     ordered: Set<AnimationTrack>
@@ -113,8 +128,7 @@ export const inlineObjectActionId = 'local:object-transform'
 export function hasSkeletalStripLayer(state: AnimationTrackState): boolean {
   if (state.kind !== 'tracks') return state.kind === 'invalid'
   const {document} = state
-  const index = trackIndexes.get(document)
-  if (index) return index.bone.length > 0
+  // A muted stack still owns playback. Do not fall back to the legacy action.
   return document.tracks.some(
     (track) => track.kind !== 'object' && track.strips.length > 0,
   )
@@ -170,11 +184,77 @@ function isTime(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0
 }
 
+function validInfluence(value: unknown) {
+  return value === undefined || (isTime(value) && value <= 1)
+}
+
+function validStripBlend({
+  influence,
+  blendInMs,
+  blendOutMs,
+}: Record<string, unknown>) {
+  return (
+    validInfluence(influence) &&
+    (blendInMs === undefined || isTime(blendInMs)) &&
+    (blendOutMs === undefined || isTime(blendOutMs))
+  )
+}
+
+function validTrackBlend({
+  influence,
+  mute,
+  solo,
+  blend,
+}: Record<string, unknown>) {
+  return (
+    validInfluence(influence) &&
+    (mute === undefined || typeof mute === 'boolean') &&
+    (solo === undefined || typeof solo === 'boolean') &&
+    (blend === undefined || blend === 'replace' || blend === 'additive')
+  )
+}
+
+export function isAnimationTrackBlend(
+  value: unknown,
+): value is AnimationTrackBlend {
+  return (
+    isRecord(value) &&
+    !Array.isArray(value) &&
+    Object.keys(value).every((key) =>
+      ['influence', 'mute', 'solo', 'blend'].includes(key),
+    ) &&
+    validTrackBlend(value)
+  )
+}
+
+export function isAnimationStripBlend(
+  value: unknown,
+): value is AnimationStripBlend {
+  return (
+    isRecord(value) &&
+    !Array.isArray(value) &&
+    Object.keys(value).every((key) =>
+      ['influence', 'blendInMs', 'blendOutMs'].includes(key),
+    ) &&
+    validStripBlend(value)
+  )
+}
+
+function hasSkeletalSettings(strip: AnimationStrip) {
+  return (
+    strip.rootMotion !== undefined ||
+    strip.influence !== undefined ||
+    strip.blendInMs !== undefined ||
+    strip.blendOutMs !== undefined
+  )
+}
+
 function isStrip(value: unknown): value is AnimationStrip {
   return (
     isRecord(value) &&
     isId(value.id) &&
     isId(value.assetId) &&
+    validStripBlend(value) &&
     isTime(value.startMs) &&
     isTime(value.sourceInMs) &&
     isTime(value.sourceOutMs) &&
@@ -222,6 +302,12 @@ function isTrack(value: unknown): value is AnimationTrack {
     !isRecord(value) ||
     !isId(value.id) ||
     !Array.isArray(value.strips) ||
+    !validTrackBlend(value) ||
+    (value.kind === 'object' &&
+      (value.influence !== undefined ||
+        value.mute !== undefined ||
+        value.solo !== undefined ||
+        value.blend !== undefined)) ||
     (value.kind !== undefined &&
       value.kind !== 'bone' &&
       value.kind !== 'object')
@@ -234,8 +320,7 @@ function isTrack(value: unknown): value is AnimationTrack {
     new Set(strips.map((strip) => strip.id)).size === strips.length &&
     strips.every((strip, index) => {
       if (value.kind !== 'object' && strip.transformKeys) return false
-      if (value.kind === 'object' && strip.rootMotion !== undefined)
-        return false
+      if (value.kind === 'object' && hasSkeletalSettings(strip)) return false
       const previous = strips[index - 1]
       return !previous || !before(strip.startMs, stripEndMs(previous))
     })
@@ -308,12 +393,17 @@ export function availableTrack(
 }
 
 function findConflict(
+  version: AnimationTracks['version'],
   tracks: readonly AnimationTrack[],
   target: AnimationTrack,
   strip: AnimationStrip,
 ) {
   const groups = stripGroups(target, strip)
   for (const track of tracks) {
+    // v1 documents had one exclusive bone channel. In v2 separate bone
+    // tracks stack in document order, with one active strip per track.
+    if (version === 2 && target.kind !== 'object' && track.id !== target.id)
+      continue
     for (const other of track.strips) {
       if (other.id === strip.id) continue
       const startMs = Math.max(other.startMs, strip.startMs)
@@ -356,6 +446,7 @@ export function parseAnimationTracks(raw: string): AnimationTrackState {
     ) {
       return {kind: 'invalid'}
     }
+    const version = value.version
     const tracks: unknown[] = value.tracks
     if (!tracks.length) return {kind: 'legacy'}
     const actions = value.actions
@@ -377,7 +468,7 @@ export function parseAnimationTracks(raw: string): AnimationTrackState {
             (strip) =>
               (strip.actionId &&
                 !actions?.some((action) => action.id === strip.actionId)) ||
-              findConflict(tracks, track, strip),
+              findConflict(version, tracks, track, strip),
           ),
         )
       ) {
@@ -396,12 +487,47 @@ export function parseAnimationTracks(raw: string): AnimationTrackState {
   return {kind: 'invalid'}
 }
 
+// Solo applies only to skeletal tracks. Muting a soloed track releases its solo.
+export function playableTracks(document: AnimationTracks): AnimationTrack[] {
+  const cached = trackIndexes.get(document)
+  if (cached) return cached.playable
+  const solo = document.tracks.some(
+    (track) => track.kind !== 'object' && track.solo && !track.mute,
+  )
+  return document.tracks.filter(
+    (track) =>
+      track.kind === 'object' ||
+      (!track.mute && track.influence !== 0 && (!solo || track.solo)),
+  )
+}
+
+// Fades span the whole repeated strip in scene time, without restarting at
+// loop boundaries. If ramps overlap the smaller envelope wins.
+export function stripWeight(
+  track: AnimationTrack,
+  strip: AnimationStrip,
+  timeMs: number,
+) {
+  const fadeIn = strip.blendInMs
+    ? Math.max(0, timeMs - strip.startMs) / strip.blendInMs
+    : 1
+  const fadeOut = strip.blendOutMs
+    ? Math.max(0, stripEndMs(strip) - timeMs) / strip.blendOutMs
+    : 1
+  return (
+    (track.influence ?? 1) *
+    (strip.influence ?? 1) *
+    Math.min(1, fadeIn, fadeOut)
+  )
+}
+
 function indexTracks(document: AnimationTracks): void {
   const bone: AnimationTrack[] = []
   const object: AnimationTrack[] = []
   const ordered = new Set<AnimationTrack>()
   const actions = new Map<string, EditableAction>()
-  for (const track of document.tracks) {
+  const playable = playableTracks(document)
+  for (const track of playable) {
     if (!track.strips.length) continue
     const tracks = track.kind === 'object' ? object : bone
     tracks.push(track)
@@ -419,7 +545,7 @@ function indexTracks(document: AnimationTracks): void {
     }
   }
   for (const action of document.actions ?? []) actions.set(action.id, action)
-  trackIndexes.set(document, {bone, object, ordered, actions})
+  trackIndexes.set(document, {playable, bone, object, ordered, actions})
 }
 
 function byStart(left: AnimationStrip, right: AnimationStrip): number {
@@ -430,13 +556,14 @@ function validateStrip(
   strip: AnimationStrip,
   track: AnimationTrack,
   tracks: AnimationTrack[],
+  version: AnimationTracks['version'],
   assetDurationMs: number,
   sequenceLengthMs: number,
 ): void {
   if (
     !isStrip(strip) ||
     (track.kind !== 'object' && strip.transformKeys !== undefined) ||
-    (track.kind === 'object' && strip.rootMotion !== undefined) ||
+    (track.kind === 'object' && hasSkeletalSettings(strip)) ||
     !isTime(assetDurationMs) ||
     !isTime(sequenceLengthMs) ||
     before(assetDurationMs, strip.sourceOutMs) ||
@@ -444,7 +571,7 @@ function validateStrip(
   ) {
     throw new AnimationStripRangeError('Invalid animation strip range')
   }
-  const conflict = findConflict(tracks, track, strip)
+  const conflict = findConflict(version, tracks, track, strip)
   if (conflict) {
     throw new AnimationStripOverlapError(
       `Animation strips overlap on ${conflict.group} (${(
@@ -477,7 +604,7 @@ export function addStrip(
   ) {
     throw new Error('Animation strip already exists')
   }
-  validateStrip(strip, track, tracks, assetDurationMs, sequenceLengthMs)
+  validateStrip(strip, track, tracks, 2, assetDurationMs, sequenceLengthMs)
   return {
     ...(state.kind === 'tracks' ? state.document : undefined),
     version: 2,
@@ -554,7 +681,14 @@ export function validateAnimationStripUpdate(
       ? findAnimationStrip(document, next.id)?.track
       : document.tracks.find((entry) => entry.id === targetTrackId)
   if (!track) throw new Error('Animation track is unavailable')
-  validateStrip(next, track, document.tracks, assetDurationMs, sequenceLengthMs)
+  validateStrip(
+    next,
+    track,
+    document.tracks,
+    document.version,
+    assetDurationMs,
+    sequenceLengthMs,
+  )
   return next
 }
 
@@ -592,12 +726,14 @@ export function forEachStripContribution(
 ): void {
   const index = trackIndexes.get(document)
   const indexedTracks = kind && index?.[kind]
-  for (const track of indexedTracks ?? document.tracks) {
+  for (const track of indexedTracks ?? playableTracks(document)) {
     if (!indexedTracks && kind && (track.kind ?? 'bone') !== kind) continue
     const strip = index?.ordered.has(track)
       ? findOrderedStrip(track.strips, timeMs)
       : findActiveStrip(track.strips, timeMs)
-    if (strip) visit(track, strip, sourceTimeAt(strip, timeMs), 1)
+    if (!strip) continue
+    const weight = stripWeight(track, strip, timeMs)
+    if (weight > 0) visit(track, strip, sourceTimeAt(strip, timeMs), weight)
   }
 }
 
@@ -633,10 +769,12 @@ export function stripsInRange(
   startMs: number,
   endMs: number,
 ): AnimationStrip[] {
-  return document.tracks.flatMap((track) =>
+  return playableTracks(document).flatMap((track) =>
     track.strips.filter(
       (strip) =>
-        !before(endMs, strip.startMs) && before(startMs, stripEndMs(strip)),
+        strip.influence !== 0 &&
+        !before(endMs, strip.startMs) &&
+        before(startMs, stripEndMs(strip)),
     ),
   )
 }

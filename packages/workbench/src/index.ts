@@ -140,6 +140,10 @@ export type {
   ActionValue,
   ActionDetails,
 } from './scene/agent/commands/actions'
+export type {
+  ActionEditorInterpolation,
+  ActionEditorHandles,
+} from './scene/actionEditor'
 export type {PlaybackCurve} from './scene/animationStrips/playbackCurve'
 export type {AnimationStripsApi} from './scene/agent/commands/animationStrips'
 export type {
@@ -152,6 +156,8 @@ export type {
   FootPlacementSettings,
 } from './scene/rootMotion/types'
 export type {
+  AnimationTrackBlend,
+  AnimationStripBlend,
   AnimationTrack,
   AnimationTrackKind,
   AnimationStrip,
@@ -163,7 +169,13 @@ export type {
   CharacterPathState,
 } from './scene/agent/commands/characterPaths'
 export type {PoseIkApi} from './scene/agent/commands/poseIk'
-export type {IkPoint, IkTarget} from './scene/poseMode/fullbodyControls'
+export type {
+  IkPoint,
+  IkTarget,
+  PoseSettings,
+  FkJoint,
+  MirrorDirection,
+} from './scene/poseMode/fullbodyControls'
 export type {
   ViewRenderingApi,
   ViewRenderingState,

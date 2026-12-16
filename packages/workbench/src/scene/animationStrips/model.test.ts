@@ -293,3 +293,71 @@ test('playback easing remaps each trimmed cycle without changing its boundaries'
     ).toBe('invalid')
   }
 })
+
+test('v2 layers stack in order, with one envelope per repeated strip and independent object tracks', () => {
+  const overlay = {
+    ...walking,
+    id: 'overlay',
+    repeat: 2,
+    influence: 0.5,
+    blendInMs: 1000,
+    blendOutMs: 500,
+  }
+  const tracks = [
+    {id: 'lower', strips: [walking]},
+    {id: 'upper', influence: 0.5, strips: [overlay]},
+    {id: 'object', kind: 'object', strips: [{...walking, id: 'position'}]},
+  ]
+  function at(timeMs: number, patch = {}) {
+    const state = parseAnimationTracks(
+      JSON.stringify({
+        version: 2,
+        tracks: tracks.map((track) =>
+          track.id === 'upper' ? {...track, ...patch} : track,
+        ),
+      }),
+    )
+    if (state.kind !== 'tracks') throw new Error('Missing layers')
+    return evaluateStrips(state.document, timeMs).map(({trackId, weight}) => [
+      trackId,
+      weight,
+    ])
+  }
+  expect(at(1000)).toEqual([
+    ['lower', 1],
+    ['object', 1],
+  ])
+  expect(at(1500)).toEqual([
+    ['lower', 1],
+    ['upper', 0.125],
+    ['object', 1],
+  ])
+  expect(at(1500, {solo: true})).toEqual([
+    ['upper', 0.125],
+    ['object', 1],
+  ])
+  expect(at(1500, {solo: true, mute: true})).toEqual([
+    ['lower', 1],
+    ['object', 1],
+  ])
+  expect(at(4000)).toEqual([['upper', 0.25]])
+  expect(at(6750)).toEqual([['upper', 0.125]])
+  expect(at(7000)).toEqual([])
+})
+
+test.each([
+  [{influence: 1.01}, {}],
+  [{solo: 1}, {}],
+  [{mute: 'false'}, {}],
+  [{blend: 'multiply'}, {}],
+  [{kind: 'object', blend: 'replace'}, {}],
+  [{kind: 'object'}, {blendInMs: 0}],
+  [{}, {influence: -0.1}],
+  [{}, {blendOutMs: -1}],
+  [{}, {blendInMs: null}],
+])('rejects invalid saved track %j or strip %j settings', (track, strip) => {
+  const tracks = [{id: 'layer', ...track, strips: [{...walking, ...strip}]}]
+  expect(parseAnimationTracks(JSON.stringify({version: 2, tracks}))).toEqual({
+    kind: 'invalid',
+  })
+})

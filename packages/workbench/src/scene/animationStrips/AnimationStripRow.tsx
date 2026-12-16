@@ -77,6 +77,21 @@ function timelineLeft(leftPadding: number, positionMs: number) {
   }px)`
 }
 
+function fadePath(strip: AnimationStrip, durationMs: number) {
+  const fadeIn = Math.min(1, (strip.blendInMs ?? 0) / durationMs)
+  const fadeOut = Math.min(1, (strip.blendOutMs ?? 0) / durationMs)
+  const start = fadeIn ? 100 : 0
+  const end = fadeOut ? 100 : 0
+  if (fadeIn + fadeOut > 1) {
+    const x = fadeIn / (fadeIn + fadeOut)
+    const y = 100 * (1 - x / fadeIn)
+    return `M 0 ${start} L ${x * 100} ${y} L 100 ${end}`
+  }
+  return `M 0 ${start} L ${fadeIn * 100} 0 L ${
+    (1 - fadeOut) * 100
+  } 0 L 100 ${end}`
+}
+
 export function transformMenu(
   object: AnimationTracksObject,
   path?: readonly (string | number)[],
@@ -688,6 +703,21 @@ function Strip({
           }
         }}
       >
+        {((displayed.blendInMs ?? 0) > 0 ||
+          (displayed.blendOutMs ?? 0) > 0) && (
+          <svg
+            className="cs-strip-fade-mark"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+            data-strip-fades=""
+          >
+            <path
+              d={fadePath(displayed, duration * 1000)}
+              vectorEffect="non-scaling-stroke"
+            />
+          </svg>
+        )}
         {displayed.playbackCurve && (
           <svg
             className="cs-strip-curve-mark"

@@ -369,6 +369,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs call animationStrips.insp
 node .claude/skills/studio-agent/scripts/scene-api.mjs call animationStrips.setRootMotion '{"objectId":"<model:...>","stripId":"<bone strip ID>","rootMotion":{"mode":"auto","synchronization":"distance","footPlacement":{"mode":"lock","surface":"scene","strength":0.8}}}'
 ```
 
+- Bone tracks can overlap across tracks; later tracks are layered on top. Same-track overlaps are rejected. Track influence, mute, solo and replace/additive blending control the layer; strip influence and blend-in/out control its envelope. Influence ranges from 0 to 1. Additive motion is relative to `sourceInMs`. For a crossfade, overlap a strip on another track and set its blend-in. Object tracks do not support these blend settings. Use `animationStrips.setTrackBlend` and `animationStrips.setStripBlend` with partial patches, then inspect `animationStrips.list`. Bone insertion also accepts `trackBlend` and `stripBlend`; `trackBlend` creates a new layer and cannot be combined with `trackId`.
 - Check the optional `motionSummary` on animation entries from `assets.list` or `assets.get`. Both commands use available metadata without downloading clips. Select `status: "ready"` and `horizontal: true` to include travel in compound actions. Missing metadata or unknown units leave motion undecided. Source `distance` measures horizontal travel in meters. A round trip can have zero net `displacement`.
 - Inspect a skeletal strip at a nonnegative scene time in milliseconds. This query leaves the playhead and history unchanged. Check `active` before interpreting `controls.x`, `y`, `z` and `yaw`. Each array can contain multiple sources when a path has partial influence. Compare `settings.synchronization` with the effective `synchronization`. Retry `loading` with a fresh request ID. For `unavailable`, check `diagnostics[].code` and `action`.
 - For `ROOT_UNRESOLVED`, check the root override against `boneNames`. For `PATH_MISSING`, verify the binding. For `NO_STRIDE`, use manual timing. A `GROUND_MISSED` warning is available only for the matching rendered contact sample. Preserve unrelated fields from `settings` before replacing the full configuration. After a write, inspect the same time again. On `REVISION_CONFLICT`, read the current revision and settings before retrying.
@@ -397,6 +398,8 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs call actions.get '{"objec
 ```
 
 The midpoint sample should be 1.5 on each axis. Position and scale take `{x,y,z}`. Supply a nonzero `{x,y,z,w}` quaternion for rotation. For `{"kind":"bone","boneName":"<name from availableChannels>"}`, read the sample, adjust it and send the full `{position,quaternion,scale}` transform. Quaternions are normalized on write.
+
+Use `actions.duplicateKeyframe` to copy a key to an unoccupied `toTimeMs`. Use `actions.setInterpolation` with `linear`, `hold`, or `bezier` for the outgoing segment; Bézier handles are `[x1,y1,x2,y2]` with x coordinates in 0–1 and finite y coordinates; handles are only allowed for Bézier. `actions.get` returns interpolation and handles when present.
 
 Setting an existing time replaces that key. To move a key, pass its `timeMs` and an unoccupied `toTimeMs` to `actions.moveKeyframe`. To delete it, pass its `timeMs` to `actions.deleteKeyframe`. Both require the same model, strip and channel. Keep at least one key in the channel. Check the result with `actions.get` after each edit. Each change supports `expectedRevision` and a single `history.undo`.
 
@@ -441,7 +444,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs call objects.get '{"objec
 
 ## 9. Fullbody IK
 
-Call `poses.session.start` with the model ID, then `poses.session.listIkPoints` with `{}`. Use a returned `pointId` and supply a world-space `position`, a `quaternion` for points with `canRotate: true`, or both. Read the solved point returned by `poses.session.setIkTarget`. Call `poses.session.commit` to save the pose or `poses.session.cancel` to discard the preview.
+Call `poses.session.start` with the model ID, then `poses.session.listIkPoints` with `{}`. Use a returned `pointId` and supply a world-space `position`, a `quaternion` for points with `canRotate: true`, or both. Read the solved point returned by `poses.session.setIkTarget`. Use `poses.session.getSettings` and `poses.session.setSettings` to inspect or change `mode` (`local`, `fullbody`, `fk`) and `limits`. For FK, discover joint IDs with `poses.session.listFkJoints`, then call `poses.session.setFkRotation` with a local absolute quaternion. The rotation is normalized and switches to FK; an IK target uses `mode: "fullbody"` by default, or accepts `mode: "local"`. `maxAngle` is degrees from rest. Use `poses.session.mirror` with `swap`, `leftToRight`, or `rightToLeft`. Call `poses.session.commit` to save the pose or `poses.session.cancel` to discard the preview.
 
 ## 10. Manga viewport
 

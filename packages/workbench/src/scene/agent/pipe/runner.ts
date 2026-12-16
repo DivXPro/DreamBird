@@ -23,6 +23,15 @@ import type {
   Vec3,
 } from '../types'
 import {invalid, type Call} from './parser'
+import {
+  actionStep,
+  applyPoseStep,
+  poseStep,
+  stripBlend,
+  stripFields,
+  trackBlend,
+  layerFields,
+} from './animation'
 
 type Domain = Exclude<keyof WorkbenchApi, 'pipe'>
 type Command<D extends Domain, K extends keyof WorkbenchApi[D]> = Extract<
@@ -503,7 +512,9 @@ export async function runScenePipe<E extends boolean>(
       }
       case 'animate': {
         only('model')
-        check(1, ['repeat', 'start'])
+        check(1, ['repeat', 'start', 'layer', ...layerFields, ...stripFields])
+        const track = trackBlend(op, 'layer')
+        const blend = stripBlend(op)
         const repeat = number(options.get('repeat') ?? 1, 1)
         if (!Number.isSafeInteger(repeat)) invalid(op, '重复次数须为正整数')
         const startMs = seconds(options.get('start') ?? 0) * 1000
@@ -516,11 +527,80 @@ export async function runScenePipe<E extends boolean>(
             assetId,
             repeat,
             startMs,
+            ...(options.has('layer')
+              ? {trackBlend: track}
+              : {trackId: undefined}),
+            ...(Object.keys(blend).length ? {stripBlend: blend} : {}),
             expectedRevision: result.revision,
           })
           strips.set(target, strip)
           result.stripIds.push(strip.stripId)
           await waitForMotion(objectId, strip)
+        }
+      }
+      case 'blend_track': {
+        only('model')
+        check(1, ['mode', ...layerFields])
+        const trackId = string(args[0])
+        const blend = trackBlend(op, 'mode')
+        if (!options.size) invalid(op, '缺少混合参数')
+        return () =>
+          call('animationStrips', 'setTrackBlend', {
+            objectId: object(),
+            trackId,
+            ...blend,
+            expectedRevision: result.revision,
+          })
+      }
+      case 'blend_strip': {
+        only('model')
+        check(1, stripFields)
+        const stripId = string(args[0])
+        const blend = stripBlend(op)
+        if (!options.size) invalid(op, '缺少混合参数')
+        return () =>
+          call('animationStrips', 'setStripBlend', {
+            objectId: object(),
+            stripId,
+            ...blend,
+            expectedRevision: result.revision,
+          })
+      }
+      case 'action_key':
+      case 'action_move':
+      case 'action_duplicate':
+      case 'action_delete':
+      case 'action_curve': {
+        only('model')
+        const explicit = options.has('strip')
+          ? string(options.get('strip'))
+          : undefined
+        if (!explicit && !animated.has(target))
+          invalid(op, '请先添加 animate 或指定 strip')
+        const {command, input} = actionStep(op, check)
+        return async () => {
+          guard()
+          const saved = (await registry.execute(
+            command,
+            {
+              ...input,
+              objectId: object(),
+              stripId: explicit ?? strips.get(target)!.stripId,
+              expectedRevision: result.revision,
+            },
+            context,
+          )) as {revision: number}
+          result.revision = saved.revision
+        }
+      }
+      case 'mirror_pose':
+      case 'fk':
+      case 'ik': {
+        only('model')
+        const step = poseStep(op, check)
+        return async () => {
+          await applyPoseStep(registry, context, guard, object(), step)
+          result.revision = await runtime.nextRevision()
         }
       }
       case 'root_motion': {

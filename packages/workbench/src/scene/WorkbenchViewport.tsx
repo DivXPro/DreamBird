@@ -252,6 +252,8 @@ import {
 import {
   enterPoseSession,
   getPoseSession,
+  getPoseTools,
+  useFullbodyAvailable,
   isModelDoubleClick,
   poseHitTest,
   requestPoseCancel,
@@ -265,7 +267,12 @@ import {
   clearPoseValue,
 } from './poseMode/poseTrack'
 import {savePoseFromInstance} from './poseMode/savePose'
-import {parsePoseValue, serializeLibPose} from './poseMode/poseValue'
+import {resolvePlacementPreset} from './placementPoseProps'
+import {
+  parsePoseValue,
+  serializeCustomPose,
+  serializeLibPose,
+} from './poseMode/poseValue'
 import {isPoseExitGuardedTarget} from './poseMode/poseExitGuard'
 import {poseStatusText} from './poseStatusText'
 
@@ -1471,6 +1478,7 @@ export function WorkbenchViewport({
   const placing = readOnly ? null : placementPreview
   // 正在摆姿势的 placementKey(无会话为 null):Esc/双击空白/播放自动退出都靠它
   const poseSessionKey = usePoseSessionKey()
+  const fullbodyAvailable = useFullbodyAvailable()
   // 资产库拆成四个独立框体,按使用需要弹出:模型/路径走顶栏按钮,
   // 姿势/动作走右键模型的菜单;框体不自动收起,各关各的
   type LibraryFrameKind = 'model' | 'pose' | 'animation' | 'path'
@@ -2318,14 +2326,34 @@ export function WorkbenchViewport({
   )
 
   const applyPose = useCallback(
-    (poseEntry: PoseEntry) => {
+    (poseEntry: PoseEntry, mirrored: boolean) => {
       if (!selectedPlacement || !userCanEdit()) return
+      const session = getPoseSession()
+      if (session || mirrored) {
+        const placement = getPlacementInstanceForObject(selectedPlacement)
+        if (!placement || (session && session.key !== placement.entry.key))
+          return
+        const bones = resolvePlacementPreset(
+          placement.instance,
+          poseEntry,
+          mirrored,
+        )
+        if (!bones) {
+          setFallbackError(t('pg.menu.poseModeUnsupported'))
+          return
+        }
+        // Keep preset previews inside the current draft. The rig rebases all
+        // handles and commits a single undo step on session exit.
+        if (session) getPoseTools(session.key)?.applyPreset(bones)
+        else setPoseValue(selectedPlacement, serializeCustomPose(bones))
+        return
+      }
       // 库姿势应用(spec §6.2/§7.3):写 lib 引用。有轨道时在播放头写
       // 关键帧(引用入帧);无轨道时写静态值,不建轨道——固定姿势不
       // 意外多出轨道。旧「顺手清 poseOverride」随两字段合并消失。
       setPoseValue(selectedPlacement, serializeLibPose(poseEntry.id))
     },
-    [selectedPlacement, userCanEdit],
+    [selectedPlacement, userCanEdit, t],
   )
 
   // 抽帧存姿势:从当前选中的已放置模型实例捕获骨骼状态入库。
@@ -2854,6 +2882,13 @@ export function WorkbenchViewport({
                     }
                   : undefined
               }
+              onTogglePoseLibrary={
+                selectedPoseKey &&
+                (!poseSessionKey ||
+                  (poseSessionKey === selectedPoseKey && fullbodyAvailable))
+                  ? () => toggleFrame('pose')
+                  : undefined
+              }
               onEnterPose={
                 showViewportTools &&
                 selectedPoseKey &&
@@ -3001,7 +3036,14 @@ export function WorkbenchViewport({
                 onApplyPose={applyPose}
                 onSavePose={onSavePose}
                 canSavePose={canSavePose}
-                applyDisabled={!canApplyPose}
+                canMirrorPose={
+                  !!selectedPoseKey && (!poseSessionKey || fullbodyAvailable)
+                }
+                applyDisabled={
+                  !canApplyPose ||
+                  (!!poseSessionKey &&
+                    (poseSessionKey !== selectedPoseKey || !fullbodyAvailable))
+                }
                 disabled={rigLoading}
                 filterRig={selectedRig}
                 targetBoneNames={
@@ -3009,7 +3051,7 @@ export function WorkbenchViewport({
                     ? collectBoneNames(selectedPlacementInstance)
                     : undefined
                 }
-                poseStatus={poseStatus}
+                poseStatus={poseSessionKey ? undefined : poseStatus}
                 poseKeyframeCount={poseKeyframeCount}
                 onWritePoseKeyframe={onWritePoseKeyframe}
                 onClearPose={onClearPose}

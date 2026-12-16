@@ -114,8 +114,8 @@
     gap: 8px;
     min-height: 24px;
   }
-  .ae-track-name {
-    @apply overflow-hidden text-ellipsis whitespace-nowrap;
+  button.ae-track-name:not(.ae-key) {
+    @apply block overflow-hidden text-ellipsis whitespace-nowrap text-left;
   }
   .ae-lane {
     @apply relative;
@@ -164,6 +164,8 @@
     @apply pointer-events-none;
   }
   .ae-key {
+    touch-action: none;
+    cursor: grab;
     top: 50%;
     width: 16px;
     height: 20px;
@@ -200,6 +202,7 @@
   .ae-vector input {
     @apply w-full min-w-0;
   }
+  button[aria-pressed='true']:not(.ae-key),
   button.ae-apply:not(.ae-key),
   button[aria-expanded='true']:not(.ae-key) {
     border-color: color-mix(in srgb, var(--ae-accent) 30%, transparent);

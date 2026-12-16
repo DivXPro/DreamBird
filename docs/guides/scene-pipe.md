@@ -90,6 +90,16 @@ Specify at least one condition. The count must be a nonnegative integer. The oth
 | `keyframe("position.x", 1, 2)` | Set X to 2 at one second. Animate a single position, rotation, or scale axis, or camera `fov`. Workbench snaps the time to the frame grid and restores the playhead after writing. |
 | `linear("position.x")`, `curve("position.x", 0.2, 0, 0.8, 1)` | Apply linear or cubic Bézier interpolation to the last two keys written by this script on this variable and track. The keys must be consecutive, connected, and in increasing time order. |
 
+### Layer and edit animation
+
+See [the layered motion example](../../examples/pipe/layered-motion.pipe) for a walking character with an additive running layer and a custom hip curve.
+
+`animate("Walk", start=0, repeat=1, layer="replace", weight=0.8, mute=false, solo=false, influence=0.75, fade_in=0.2, fade_out=0.3)` creates a new bone track when `layer` is `replace` or `additive`. Track `weight`, `mute`, and `solo` require `layer`; `influence` and fades apply to the strip. Times are seconds. Adjust existing layers with `blend_track("track-id", weight=0.8, mode="additive", mute=false, solo=false)` and `blend_strip("strip-id", influence=0.75, fade_in=0.2, fade_out=0.3)`.
+
+Action operations use the latest strip for the variable, or an explicit `strip="id"`. For example: `action_key("bone:Hips", 0.3, [0,0,0], [0,0,0,1], [1,1,1])`, `action_duplicate("bone:Hips", 0.3, 0.4)`, `action_move("bone:Hips", 0.3, 0.4)`, `action_delete("bone:Hips", 0.3)`, and `action_curve("bone:Hips", 0.3, "bezier", handles=[0.25,0.1,0.25,1])`. Position, scale, and quaternion channels use a single vector. Use `scope="all"` to edit shared references.
+
+Pose operations `mirror_pose("swap")`, `fk("jointId", [0,0,0,1], limits=true)`, and `ik("pointId", [0,0,0], mode="local", limits=true)` each open and commit a transient pose session. Discover joint and point IDs through the pose session API first. Pipe defaults to local IK. Pass `mode="fullbody"` for whole-body solving. Direct `poses.session.setIkTarget` calls default to full-body solving for compatibility.
+
 ### Control playback and export
 
 Use `length(3)` to set the sequence to three seconds, `seek(0)` to pause at the beginning, or `pause()` to stop at the current time. `play()` starts at the playhead and waits until playback ends or pauses.

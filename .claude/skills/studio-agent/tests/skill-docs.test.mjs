@@ -265,3 +265,11 @@ test('multi-object mesh guidance documents guards and advanced operations', () =
     assert.ok(guide.includes(term), term)
   }
 })
+
+
+test('animation and pose workflows document layering and editing commands', () => {
+  const workflows = readDoc(docPaths.workflows)
+  for (const command of ['animationStrips.setTrackBlend', 'animationStrips.setStripBlend', 'actions.duplicateKeyframe', 'actions.setInterpolation', 'poses.session.listFkJoints', 'poses.session.setFkRotation', 'poses.session.mirror']) {
+    assert.ok(workflows.includes(command), `missing workflow for ${command}`)
+  }
+})

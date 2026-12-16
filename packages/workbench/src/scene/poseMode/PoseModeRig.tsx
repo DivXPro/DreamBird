@@ -38,6 +38,10 @@ import {
   clearPoseSession,
   getPoseManipulatorMode,
   getPoseEditMode,
+  getJointLimits,
+  setJointLimits,
+  setPoseEditMode,
+  setPoseTools,
   getPoseSession,
   isPoseDirty,
   markPoseDirty,
@@ -147,21 +151,37 @@ export function PoseModeRig({
         scale,
         dragControl,
       }
-      const ctl = fullbody
+      const fullbodyControls = fullbody
         ? createFullbodyControls({
             ...context,
             rig: fullbody,
             poseRoot: instance,
             invalidate,
             onEdit: markPoseDirty,
+            onSettingsChange: ({mode, limits}) => {
+              if (getPoseSession() !== session) return
+              setJointLimits(limits)
+              setPoseEditMode(mode)
+              if (mode === 'fk') setPoseManipulatorMode('rotate')
+              const current = ctlRef.current
+              if (current) setPoseSelectionModes(current.getSelectionModes())
+            },
           })
-        : createLegacyControls(instance, rootBone, facing, context)
+        : undefined
+      const ctl =
+        fullbodyControls ??
+        createLegacyControls(instance, rootBone, facing, context)
       ctlRef.current = ctl
-      if (ctl && 'setEditMode' in ctl && typeof ctl.setEditMode === 'function')
-        ctl.setEditMode(getPoseEditMode())
+      if (fullbodyControls) {
+        fullbodyControls.setPoseSettings({
+          mode: getPoseEditMode(),
+          limits: getJointLimits(),
+        })
+        if (!userEditing.readOnly) setPoseTools(session, fullbodyControls)
+      }
       solverRef.current = fullbody ? 'fullbody' : 'legacy'
       lastSelectedRef.current = null
-      setPoseSelectionModes({move: true, rotate: true})
+      setPoseSelectionModes({move: getPoseEditMode() !== 'fk', rotate: true})
       ctl?.setManipulatorMode(getPoseManipulatorMode())
       if (selection) ctl?.select(selection)
       ;(window as any).__poseDebug = {
@@ -255,7 +275,8 @@ export function PoseModeRig({
     })
     const offEditMode = onPoseEditModeChange((mode) => {
       const ctl = ctlRef.current
-      if (ctl && 'setEditMode' in ctl) ctl.setEditMode(mode)
+      if (ctl && 'setEditMode' in ctl && ctl.getPoseSettings().mode !== mode)
+        ctl.setEditMode(mode)
       invalidate()
     })
 

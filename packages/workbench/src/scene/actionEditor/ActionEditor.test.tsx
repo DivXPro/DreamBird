@@ -1,12 +1,26 @@
-/**
+/*
  * @jest-environment jsdom
  * @jest-environment-options {"customExportConditions":["node","node-addons"]}
  */
+import {PortalContext} from 'reakit'
+import type {ProjectId} from '@dreamerbird/core'
 import {setLanguage} from '@dreamerbird/workbench/i18n'
 import React, {act} from 'react'
 import {createRoot} from 'react-dom/client'
-import {ActionEditor} from './ActionEditor'
+import type * as ActionModule from './ActionEditor'
 import {createActionEditorSession, type ActionEditorOptions} from './session'
+
+// Jest maps the ESM-only ref helper to a CSS proxy. Keep the real curve UI.
+jest.doMock('react-merge-refs', () => ({
+  mergeRefs:
+    (refs: Array<React.Ref<unknown> | undefined>) => (node: unknown) => {
+      for (const ref of refs) {
+        if (typeof ref === 'function') ref(node)
+        else if (ref) ref.current = node
+      }
+    },
+}))
+const {ActionEditor} = require('./ActionEditor') as typeof ActionModule
 
 Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true})
 
@@ -49,10 +63,12 @@ function mount(
   const root = createRoot(element)
   act(() =>
     root.render(
-      <ActionEditor
-        session={session}
-        onRequestBoneGizmo={onRequestBoneGizmo}
-      />,
+      <PortalContext.Provider value={element}>
+        <ActionEditor
+          session={session}
+          onRequestBoneGizmo={onRequestBoneGizmo}
+        />
+      </PortalContext.Provider>,
     ),
   )
   const button = (label: string) =>
@@ -205,7 +221,9 @@ it('opens viewport posing before selecting a bone and keeps bone details collaps
     ).not.toBeNull()
     act(() => view.session.selectBone('Hand'))
     const preview = {...value, position: {...value.position, x: 2}}
-    act(() => view.session.setBonePreview('Hand', preview))
+    act(() => {
+      view.session.setBonePreview('Hand', preview)
+    })
     expect(view.session.getSnapshot().channels).toHaveLength(0)
     act(() => view.button('Add Hand keyframe').click())
     act(() => view.button('Apply and return').click())
@@ -216,6 +234,122 @@ it('opens viewport posing before selecting a bone and keeps bone details collaps
         keys: [{id: expect.any(String), timeMs: 250, value: preview}],
       },
     ])
+  } finally {
+    view.dispose()
+  }
+})
+
+it('edits the active channel with shortcuts and protects number fields', () => {
+  const view = mount({framesPerSecond: 24})
+  try {
+    const timeline = view.element.querySelector('.cs-action-timeline')!
+    function press(
+      key: string,
+      modifiers: KeyboardEventInit = {},
+      target: Element = timeline,
+    ) {
+      act(() => {
+        target.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key,
+            ...modifiers,
+            bubbles: true,
+            cancelable: true,
+          }),
+        )
+      })
+    }
+    press('i')
+    act(() => view.button('Previous keyframe').click())
+    act(() => view.button('Hold').click())
+    expect(view.session.getSnapshot().channels[0]!.keys[0]!.interpolation).toBe(
+      'hold',
+    )
+    press('ArrowDown')
+    press('D', {shiftKey: true})
+    expect(view.field('Local frame').value).toBe('7')
+    press('Delete', {}, view.field('Position X'))
+    expect(view.button('Position keyframe at frame 7')).toBeDefined()
+    press('Delete')
+    expect(view.button('Position keyframe at frame 7')).toBeUndefined()
+    press('z', {ctrlKey: true})
+    expect(view.button('Position keyframe at frame 7')).toBeDefined()
+    act(() => view.button('Redo').click())
+    expect(view.button('Position keyframe at frame 7')).toBeUndefined()
+    act(() => view.button('Undo').click())
+    press('Escape')
+    expect(view.session.getSnapshot().selectedKey).toBeNull()
+    expect(view.onApply).not.toHaveBeenCalled()
+  } finally {
+    view.dispose()
+  }
+})
+
+it('snaps drag edits to frames and cancels before releasing a key', () => {
+  const view = mount({framesPerSecond: 24})
+  try {
+    const marker = view.button('Position keyframe at frame 0')
+    Object.assign(marker, {setPointerCapture: jest.fn()})
+    Object.assign(marker.parentElement!, {
+      getBoundingClientRect: () => ({width: 240, left: 0}),
+    })
+    function pointer(type: string, clientX: number) {
+      act(() => {
+        marker.dispatchEvent(
+          Object.assign(new MouseEvent(type, {clientX, bubbles: true}), {
+            pointerId: 1,
+          }),
+        )
+      })
+    }
+    pointer('pointerdown', 0)
+    pointer('pointermove', 61)
+    act(() => {
+      marker.dispatchEvent(
+        new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}),
+      )
+    })
+    pointer('pointerup', 61)
+    expect(view.session.getSnapshot().isDirty).toBe(false)
+    pointer('pointerdown', 0)
+    pointer('pointermove', 61)
+    pointer('pointerup', 61)
+    expect(view.button('Position keyframe at frame 6')).toBeDefined()
+    act(() => view.button('Undo').click())
+    expect(view.session.getSnapshot().isDirty).toBe(false)
+  } finally {
+    view.dispose()
+  }
+})
+
+it('previews the shared Workbench curve editor and commits only on acceptance', () => {
+  const view = mount({projectId: 'Action curves' as ProjectId})
+  try {
+    act(() => view.button('Add Position keyframe').click())
+    act(() => view.button('Previous keyframe').click())
+    const edit = (key: string) => {
+      act(() => view.button('Edit curve').click())
+      const input = view.field('Cubic Bézier')
+      expect(input).toBeTruthy()
+      change(input, '0.2, 0.3, 0.7, 1')
+      act(() => {
+        input.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true}))
+      })
+    }
+    edit('Escape')
+    expect(
+      view.session.getSnapshot().channels[0]!.keys[0]!.interpolation,
+    ).toBeUndefined()
+    edit('Enter')
+    expect(view.session.getSnapshot().channels[0]!.keys[0]).toMatchObject({
+      interpolation: 'bezier',
+      handles: [0.2, 0.3, 0.7, 1],
+    })
+    act(() => view.button('Undo').click())
+    expect(
+      view.session.getSnapshot().channels[0]!.keys[0]!.interpolation,
+    ).toBeUndefined()
+    expect(view.onApply).not.toHaveBeenCalled()
   } finally {
     view.dispose()
   }

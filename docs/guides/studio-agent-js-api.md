@@ -526,7 +526,9 @@ console.log(strip?.rootMotion, strip?.rootMotionInfo)
 - 路径有变速、暂停或折返时可用 `distance`，反向进度会反向采样动作。没有有效步幅时回退到片段时间。同步不改变片段长度，动作需通过重复覆盖要跟随的时段。同步只匹配步态相位，不自动锁脚。
 - 角色骨架未识别时，保留原始骨骼采样并在骨骼轨道名旁提示。可在片段属性的高级提取设置中指定根骨骼。对父骨骼也有动画的资产，应检查实际步幅。路径形状、跟随偏移、缩放或影响权重有动画时，历史路程按当前采样值估算。
 
-### 足部贴地与锁定
+#骨骼轨道可跨轨重叠，后面的轨道叠在上方；同一轨道内的重叠会被拒绝。轨道支持 influence、mute、solo 和 replace/additive 混合，片段支持 influence、blendInMs 和 blendOutMs。influence 范围为 0–1；additive 相对于 sourceInMs。交叉淡化可将片段放到另一轨道并设置淡入。对象轨道不支持这些混合设置。
+
+## 足部贴地与锁定
 
 在 `rootMotion.footPlacement` 中设置 `mode`。`ground` 在脚着地时调整脚底高度和朝向，`lock` 还会固定接触期间的水平位置。根运动为 `original` 时只能省略此配置或将足部模式设为 `off`。
 
@@ -748,3 +750,7 @@ console.log((await inspect()).topology.diagnostics)
 | `separate` | 单独提交，先用 `api.selection.selectObject({objectId})` 单选该静态对象。传 `selection` 分离选区，或传 `mode: 'loose'` 按连通块拆分。读取 `created` 和 `remaps` 确认新对象和 ID 对应关系。 |
 
 `transform` 可选 `proportional: {radius, falloff, connected}`，半径范围 0.001–10000，`falloff` 为 `smooth`（默认）、`linear` 或 `constant`，`connected` 默认 `false`。连续点链可多次提交 `createVertex`，读取持久 ID 后用 `connect` 依次连接。
+
+骨骼混合使用 `animationStrips.setTrackBlend` 和 `animationStrips.setStripBlend` 提交部分字段，再用 `animationStrips.list` 核对。动作关键帧可用 `actions.duplicateKeyframe` 复制到未占用的时间，用 `actions.setInterpolation` 设置出段插值 `linear`、`hold` 或 `bezier`；贝塞尔 handles 为 `[x1,y1,x2,y2]`，x 使用归一化坐标。
+
+姿势会话使用 `poses.session.getSettings` / `setSettings` 查看或设置模式（`local`、`fullbody`、`fk`）和 `limits`。用 `listFkJoints` 查找关节，再通过 `setFkRotation` 提交局部绝对四元数；该操作会归一化旋转并切换到 FK，设置 IK 目标时默认使用 fullbody，也可指定 mode 为 local。`maxAngle` 是相对静止姿势的角度（度）。`poses.session.mirror` 的方向为 `swap`、`leftToRight` 或 `rightToLeft`。完成后提交或取消会话。

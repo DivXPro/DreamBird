@@ -19,7 +19,13 @@ import type {createFullbodyControls} from '../../poseMode/fullbodyControls'
 export type PoseSessionRigHandlers = {
   fullbody?: Pick<
     ReturnType<typeof createFullbodyControls>,
-    'listIkPoints' | 'setIkTarget'
+    | 'listIkPoints'
+    | 'setIkTarget'
+    | 'getPoseSettings'
+    | 'setPoseSettings'
+    | 'listFkJoints'
+    | 'setFkRotation'
+    | 'mirrorPose'
   >
   /** 提交:脏检查 → 捕获实时骨骼写姿势帧(可撤销)→ 清会话 */
   commit: () => void

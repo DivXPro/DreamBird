@@ -11,6 +11,8 @@ import {
   commitAnimationStripEdit,
   commitAnimationStripTiming,
   commitAnimationStripRootMotion,
+  commitAnimationTrackBlend,
+  commitAnimationStripBlend,
   insertAnimationStrip,
   insertObjectAnimationStrip,
   removeAnimationTrack,
@@ -271,4 +273,64 @@ test('自动选择空闲轨道，跨通道冲突不留下空轨，创建片段�
       ],
     },
   })
+})
+
+test('a new overlay and its fades save in one transaction and blend edits undo independently', async () => {
+  const project = getProject('nla-layer-history')
+  await project.ready
+  const actor = project
+    .sheet('Scene')
+    .object('Actor', {animationTracks: animationTracksProp})
+  const read = () => val(actor.props.animationTracks)
+  const stop = onChange(actor.props.animationTracks, () => {})
+  try {
+    const timing = {startMs: 0, sourceInMs: 0, sourceOutMs: 1000}
+    appendAnimationStrip(actor, 'walk', 1000, 0)
+    const before = read()
+    insertAnimationStrip(
+      actor,
+      undefined,
+      'wave',
+      1000,
+      {...timing, blendInMs: 400},
+      undefined,
+      {blend: 'additive', influence: 0.5},
+    )
+    const inserted = read()
+    const state = parseAnimationTracks(inserted)
+    if (state.kind !== 'tracks') throw new Error('Missing layers')
+    const track = state.document.tracks[1]!
+    const strip = track.strips[0]!
+    expect(track).toMatchObject({
+      blend: 'additive',
+      influence: 0.5,
+      strips: [{assetId: 'wave', blendInMs: 400}],
+    })
+    expect(() =>
+      commitAnimationTrackBlend(actor, track.id, {influence: Infinity}),
+    ).toThrow()
+    expect(() =>
+      commitAnimationStripBlend(actor, strip, {blendOutMs: -1}),
+    ).toThrow()
+    expect(read()).toEqual(inserted)
+    commitAnimationTrackBlend(actor, track.id, {solo: true})
+    const solo = read()
+    commitAnimationStripBlend(actor, strip, {influence: 0.7, blendOutMs: 200})
+    const edited = read()
+    expect(JSON.parse(edited).tracks[1]).toMatchObject({
+      solo: true,
+      blend: 'additive',
+      strips: [{influence: 0.7, blendInMs: 400, blendOutMs: 200}],
+    })
+    for (const previous of [solo, inserted, before]) {
+      getWorkbench().undo()
+      getCoreTicker().tick()
+      expect(read()).toEqual(previous)
+    }
+    getWorkbench().redo()
+    getCoreTicker().tick()
+    expect(read()).toEqual(inserted)
+  } finally {
+    stop()
+  }
 })

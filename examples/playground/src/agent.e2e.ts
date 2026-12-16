@@ -442,6 +442,15 @@ test.describe('agent http bridge e2e', () => {
       'animations.apply',
       'animations.clear',
       'animations.getStatus',
+      'animationStrips.setTrackBlend',
+      'animationStrips.setStripBlend',
+      'actions.duplicateKeyframe',
+      'actions.setInterpolation',
+      'poses.session.getSettings',
+      'poses.session.setSettings',
+      'poses.session.listFkJoints',
+      'poses.session.setFkRotation',
+      'poses.session.mirror',
       'animationStrips.setRootMotion',
       'animationStrips.inspectRootMotion',
       'sequence.setLength',
@@ -624,7 +633,7 @@ test.describe('agent http bridge e2e', () => {
 
     expect(clipEntry).toMatchObject({
       duration: 0.5,
-      motionSummary: {version: 1, duration: 0.5},
+      motionSummary: {version: 2, duration: 0.5},
     })
     const assetInfo = (
       await mustCommand('assets.get', {assetId: clipEntry!.id})
@@ -807,12 +816,37 @@ test.describe('agent http bridge e2e', () => {
           })
         ).result.channels[0].keys,
       ).toEqual(boneKeys)
-      const autoOverlap = await callCommand('animationStrips.insert', {
+      const layer = (
+        await mustCommand('animationStrips.insert', {
+          objectId,
+          assetId: clipEntry!.id,
+          startMs: 500,
+          trackBlend: {blend: 'additive', influence: 0.7},
+          stripBlend: {blendInMs: 80},
+        })
+      ).result
+      expect(layer.trackId).not.toBe(automatic.trackId)
+      await mustCommand('animationStrips.setTrackBlend', {
         objectId,
-        assetId: clipEntry!.id,
-        startMs: 500,
+        trackId: layer.trackId,
+        solo: true,
       })
-      expect(autoOverlap.body.error.code).toBe('INVALID_STATE')
+      await mustCommand('animationStrips.setStripBlend', {
+        objectId,
+        stripId: layer.stripId,
+        influence: 0.6,
+        blendOutMs: 90,
+      })
+      expect((await listed())[1]).toMatchObject({
+        id: layer.trackId,
+        solo: true,
+        blend: 'additive',
+        influence: 0.7,
+        strips: [
+          {id: layer.stripId, influence: 0.6, blendInMs: 80, blendOutMs: 90},
+        ],
+      })
+      for (let edit = 0; edit < 3; edit++) await mustCommand('history.undo', {})
       expect(await listed()).toEqual(beforeConflict)
       const reused = (
         await mustCommand('animationStrips.insert', {
@@ -874,7 +908,7 @@ test.describe('agent http bridge e2e', () => {
       expect(stale.body.error.code).toBe('REVISION_CONFLICT')
       const overlap = await callCommand('animationStrips.insert', {
         objectId,
-        trackId: second.trackId,
+        trackId: first.trackId,
         assetId: clipEntry!.id,
         ...timing,
       })
@@ -1052,6 +1086,24 @@ test.describe('agent http bridge e2e', () => {
         {timeMs: 500, value: lastScale},
       ])
       expect((await readScale(250)).sample).toEqual({x: 2, y: 3, z: 4})
+      const firstKey = {...actionArgs, timeMs: 0}
+      await mustCommand('actions.setInterpolation', {
+        ...firstKey,
+        interpolation: 'hold',
+      })
+      expect((await readScale(250)).sample).toEqual(firstScale)
+      await mustCommand('actions.duplicateKeyframe', {
+        ...firstKey,
+        toTimeMs: 125,
+      })
+      expect((await readScale()).channels[0].keys[1]).toEqual({
+        timeMs: 125,
+        value: firstScale,
+        interpolation: 'hold',
+      })
+      await mustCommand('history.undo', {})
+      await mustCommand('history.undo', {})
+      expect((await readScale(250)).sample).toEqual({x: 2, y: 3, z: 4})
       const conflict = await callCommand('actions.setKeyframe', {
         ...actionArgs,
         timeMs: 250,
@@ -1135,6 +1187,28 @@ test.describe('agent http bridge e2e', () => {
       const before = (await getObject()).props.pose ?? ''
       const outside = await callCommand('poses.session.listIkPoints', {})
       expect(outside.body.error.code).toBe('INVALID_STATE')
+      await mustCommand('poses.session.start', {objectId})
+      await mustCommand('poses.session.setSettings', {mode: 'fk', limits: true})
+      expect(
+        (await mustCommand('poses.session.getSettings', {})).result.settings,
+      ).toEqual({mode: 'fk', limits: true})
+      const {joints} = (await mustCommand('poses.session.listFkJoints', {}))
+        .result
+      expect(joints.length).toBeGreaterThan(0)
+      const {jointId} = joints[0]
+      const rotated = (
+        await mustCommand('poses.session.setFkRotation', {
+          jointId,
+          quaternion: {x: 0.05, y: 0, z: 0, w: 1},
+        })
+      ).result
+      expect(rotated.joint).toMatchObject({
+        jointId,
+        maxAngle: expect.any(Number),
+      })
+      await mustCommand('poses.session.mirror', {direction: 'swap'})
+      await mustCommand('poses.session.cancel', {})
+      expect((await getObject()).props.pose ?? '').toBe(before)
       const editHand = async () => {
         await mustCommand('poses.session.start', {objectId})
         const state = (await mustCommand('poses.session.listIkPoints', {}))

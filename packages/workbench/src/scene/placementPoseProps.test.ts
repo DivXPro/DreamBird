@@ -16,6 +16,7 @@ import {applyPose} from './assetLibrary/pose'
 import {
   isPoseEntryUsed,
   posePropConfigShape,
+  resolvePlacementPreset,
   shouldApplyPoseDuringPlayback,
   shouldApplyPoseWhenIdle,
   supportsHumanoidPoseProps,
@@ -117,6 +118,16 @@ test.each(['X Bot', 'Y Bot'])('%s 套用内置站立姿势后保持直立', asyn
     .normalize()
   const placementUp = new Vector3(0, 1, 0).applyQuaternion(placement.quaternion)
   expect(torsoUp.dot(placementUp)).toBeGreaterThan(0.98)
+  const original = JSON.stringify(preset)
+  const mirrored = resolvePlacementPreset(model, preset, true)!
+  expect(mirrored.mixamorigLeftArm.rotation).toBeDefined()
+  applyPose(model, mirrored)
+  const mirroredUp = head
+    .getWorldPosition(new Vector3())
+    .sub(hips.getWorldPosition(new Vector3()))
+    .normalize()
+  expect(mirroredUp.dot(placementUp)).toBeGreaterThan(0.98)
+  expect(JSON.stringify(preset)).toBe(original)
 })
 
 test('内置姿势与自定义帧在目标髋骨坐标系内插值', () => {

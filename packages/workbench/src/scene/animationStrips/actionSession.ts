@@ -208,6 +208,7 @@ export function createStripActionSession({
   const originalAction = JSON.stringify(current)
   const references = actionReferences(found)
   return createActionEditorSession({
+    projectId: object.address?.projectId,
     strip,
     durationMs,
     sceneTimeMs: sequence.position * 1000,

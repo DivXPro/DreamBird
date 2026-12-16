@@ -1232,12 +1232,27 @@ test('edits repeats and moves a clip from the requested track, then opens the ac
       ),
     ).toEqual([
       'Time',
+      'Blending',
       'Root motion',
       'Quick actions',
       expect.stringContaining('Current controls'),
       'Foot placement',
       'Advanced extraction',
     ])
+    expect(
+      form.querySelector<HTMLInputElement>('[name=trackInfluence]')?.value,
+    ).toBe('1')
+    expect(
+      form.querySelector<HTMLInputElement>('[name=stripInfluence]')?.value,
+    ).toBe('1')
+    expect(form.querySelector<HTMLInputElement>('[name=blendIn]')?.value).toBe(
+      '0',
+    )
+    expect(form.querySelector<HTMLInputElement>('[name=blendOut]')?.value).toBe(
+      '0',
+    )
+    expect(form.querySelector('[aria-label="Blend mode"]')).not.toBeNull()
+    expect(form.querySelector('button[aria-pressed="false"]')).not.toBeNull()
     const [clipFields, actionFields] = form.querySelectorAll('fieldset')
     expect(
       Array.from(clipFields.querySelectorAll('input'), ({name}) => name),

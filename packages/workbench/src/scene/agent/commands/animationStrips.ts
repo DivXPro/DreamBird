@@ -15,11 +15,15 @@ import {
   AnimationStripRangeError,
   findAnimationStrip,
   parseAnimationTracks,
+  isAnimationTrackBlend,
+  isAnimationStripBlend,
   stripEndMs,
 } from '../../animationStrips/model'
 import type {
   AnimationStrip,
   AnimationStripTiming,
+  AnimationStripBlend,
+  AnimationTrackBlend,
   AnimationTrack,
   AnimationTrackKind,
   ObjectAnimationChannel,
@@ -27,6 +31,8 @@ import type {
 import {
   addAnimationTrack,
   commitAnimationStripRootMotion,
+  commitAnimationStripBlend,
+  commitAnimationTrackBlend,
   commitAnimationStripTiming,
   insertAnimationStrip,
   insertObjectAnimationStrip,
@@ -105,22 +111,28 @@ export type AnimationStripsApi = {
   insert(
     args: {
       objectId: string
-      trackId?: string
       startMs: number
       sourceInMs?: number
       repeat?: number
       playbackCurve?: AnimationStrip['playbackCurve']
       expectedRevision?: number
     } & (
-      | {
+      | ({
           assetId: string
           objectChannels?: never
           sourceOutMs?: number
           rootMotion?: RootMotionSettings
-        }
+          stripBlend?: AnimationStripBlend
+        } & (
+          | {trackId?: string; trackBlend?: never}
+          | {trackId?: never; trackBlend: AnimationTrackBlend}
+        ))
       | {
           assetId?: never
           rootMotion?: never
+          trackId?: string
+          trackBlend?: never
+          stripBlend?: never
           objectChannels: ObjectAnimationChannel[]
           sourceOutMs: number
         }
@@ -133,7 +145,21 @@ export type AnimationStripsApi = {
     endMs: number
   }>
   updateTiming(
-    args: AnimationStripTiming & {
+    args: Omit<AnimationStripTiming, keyof AnimationStripBlend> & {
+      objectId: string
+      stripId: string
+      expectedRevision?: number
+    },
+  ): Promise<{revision: number}>
+  setTrackBlend(
+    args: AnimationTrackBlend & {
+      objectId: string
+      trackId: string
+      expectedRevision?: number
+    },
+  ): Promise<{revision: number}>
+  setStripBlend(
+    args: AnimationStripBlend & {
       objectId: string
       stripId: string
       expectedRevision?: number
@@ -167,6 +193,18 @@ const channelSchema = {
   minItems: 1,
   uniqueItems: true,
   items: {type: 'string', enum: channels},
+}
+const influence = {type: 'number', minimum: 0, maximum: 1}
+const trackBlendFields = {
+  influence,
+  mute: {type: 'boolean'},
+  solo: {type: 'boolean'},
+  blend: {enum: ['replace', 'additive']},
+}
+const stripBlendFields = {
+  influence,
+  blendInMs: {type: 'number', minimum: 0},
+  blendOutMs: {type: 'number', minimum: 0},
 }
 const timingProperties = {
   playbackCurve: {
@@ -300,7 +338,7 @@ export function findStrip(object: AnimationTracksObject, stripId: string) {
 function findBoneStrip(object: AnimationTracksObject, stripId: string) {
   const found = findStrip(object, stripId)
   if (found.track.kind === 'object') {
-    throw new AgentApiError('INVALID_ARGUMENT', '只有骨骼动画条支持根运动')
+    throw new AgentApiError('INVALID_ARGUMENT', '请指定骨骼动画条')
   }
   return found
 }
@@ -400,6 +438,7 @@ export function registerAnimationStripCommands(
             properties: {
               id: string,
               kind,
+              ...trackBlendFields,
               strips: {
                 type: 'array',
                 items: {
@@ -409,6 +448,7 @@ export function registerAnimationStripCommands(
                     id: string,
                     assetId: string,
                     ...timingProperties,
+                    ...stripBlendFields,
                     transformKeys: {
                       type: 'array',
                       items: {
@@ -527,6 +567,7 @@ export function registerAnimationStripCommands(
     ) => Apply | Promise<Apply>,
     result?: Record<string, JsonSchema>,
     oneOf?: JsonSchema[],
+    anyOf?: JsonSchema[],
   ) {
     const inputProperties = {
       objectId: string,
@@ -545,6 +586,7 @@ export function registerAnimationStripCommands(
         required: ['objectId', ...required],
         additionalProperties: false,
         ...(oneOf && {oneOf}),
+        ...(anyOf && {anyOf}),
       },
       outputSchema: result
         ? {
@@ -692,6 +734,17 @@ export function registerAnimationStripCommands(
       assetId: string,
       objectChannels: channelSchema,
       rootMotion: rootMotionSchema,
+      trackBlend: {
+        type: 'object',
+        properties: trackBlendFields,
+        additionalProperties: false,
+        description: '在新的骨骼轨道上插入，与 trackId 互斥',
+      },
+      stripBlend: {
+        type: 'object',
+        properties: stripBlendFields,
+        additionalProperties: false,
+      },
       ...timingProperties,
       sourceInMs: {...number, description: '素材入点（毫秒），默认为 0'},
       sourceOutMs: {
@@ -704,7 +757,17 @@ export function registerAnimationStripCommands(
     async (args, objectId) => {
       const trackId =
         args.trackId === undefined ? undefined : requireString(args, 'trackId')
-      const {sourceInMs = 0} = args
+      const {sourceInMs = 0, trackBlend, stripBlend} = args
+      if (
+        trackBlend !== undefined &&
+        (trackId !== undefined || !isAnimationTrackBlend(trackBlend))
+      )
+        throw new AgentApiError(
+          'INVALID_ARGUMENT',
+          'trackBlend 参数无效或与 trackId 冲突',
+        )
+      if (stripBlend !== undefined && !isAnimationStripBlend(stripBlend))
+        throw new AgentApiError('INVALID_ARGUMENT', 'stripBlend 参数无效')
       if (args.assetId !== undefined) {
         const assetId = requireString(args, 'assetId')
         if (args.objectChannels !== undefined) {
@@ -735,12 +798,15 @@ export function registerAnimationStripCommands(
             trackId,
             assetId,
             duration,
-            timing,
+            {...timing, ...stripBlend},
             rootMotion,
+            trackBlend,
           )
           return insertedStrip(object, stripId)
         }
       }
+      if (trackBlend !== undefined || stripBlend !== undefined)
+        throw new AgentApiError('INVALID_ARGUMENT', '只有骨骼动画条支持混合')
       if (args.rootMotion !== undefined) {
         throw new AgentApiError('INVALID_ARGUMENT', '只有骨骼动画条支持根运动')
       }
@@ -772,10 +838,22 @@ export function registerAnimationStripCommands(
     },
     {trackId: string, stripId: string, startMs: number, endMs: number},
     [
-      {required: ['assetId'], not: {required: ['objectChannels']}},
+      {
+        required: ['assetId'],
+        not: {
+          anyOf: [
+            {required: ['objectChannels']},
+            {required: ['trackId', 'trackBlend']},
+          ],
+        },
+      },
       {
         required: ['objectChannels', 'sourceOutMs'],
-        not: {anyOf: [{required: ['assetId']}, {required: ['rootMotion']}]},
+        not: {
+          anyOf: ['assetId', 'rootMotion', 'trackBlend', 'stripBlend'].map(
+            (field) => ({required: [field]}),
+          ),
+        },
       },
     ],
   )
@@ -794,6 +872,65 @@ export function registerAnimationStripCommands(
         commitAnimationStripTiming(object, strip, timing, duration)
       }
     },
+  )
+
+  registerEdit(
+    'setTrackBlend',
+    {trackId: string, ...trackBlendFields},
+    ['trackId'],
+    (args) => {
+      const trackId = requireString(args, 'trackId')
+      const {
+        trackId: _id,
+        objectId: _object,
+        expectedRevision: _revision,
+        ...patch
+      } = args
+      if (
+        !isAnimationTrackBlend(patch) ||
+        !Object.values(patch).some((value) => value !== undefined)
+      )
+        throw new AgentApiError(
+          'INVALID_ARGUMENT',
+          '请指定有效的骨骼轨道混合参数',
+        )
+      return (object) => {
+        assertInsertTrack(object, trackId, 'bone')
+        commitAnimationTrackBlend(object, trackId, patch)
+      }
+    },
+    undefined,
+    undefined,
+    Object.keys(trackBlendFields).map((field) => ({required: [field]})),
+  )
+  registerEdit(
+    'setStripBlend',
+    {stripId: string, ...stripBlendFields},
+    ['stripId'],
+    (args) => {
+      const stripId = requireString(args, 'stripId')
+      const {
+        stripId: _id,
+        objectId: _object,
+        expectedRevision: _revision,
+        ...patch
+      } = args
+      if (
+        !isAnimationStripBlend(patch) ||
+        !Object.values(patch).some((value) => value !== undefined)
+      )
+        throw new AgentApiError(
+          'INVALID_ARGUMENT',
+          '请指定有效的骨骼动画条混合参数',
+        )
+      return (object) => {
+        const {strip} = findBoneStrip(object, stripId)
+        commitAnimationStripBlend(object, strip, patch)
+      }
+    },
+    undefined,
+    undefined,
+    Object.keys(stripBlendFields).map((field) => ({required: [field]})),
   )
 
   registerEdit(

@@ -5,6 +5,9 @@ import {
 } from '../actionEditor/keys'
 import {
   editableActionFor,
+  playableTracks,
+  stripWeight,
+  type AnimationTrack,
   sourceTimeAt,
   stripEndMs,
   type AnimationStrip,
@@ -15,7 +18,11 @@ import {analyzeRootMotion, type RootAnalysis} from './analyze'
 import {matchRootTime} from './matching'
 
 export type Displacement = {x: number; y: number; z: number; yaw: number}
-export type RootSample = {analysis: RootAnalysis; sourceMs: number}
+export type RootSample = {
+  analysis: RootAnalysis
+  sourceMs: number
+  weight?: number
+}
 export type RootMotionFrame = {
   footOwner?: AnimationStrip
   samples: Map<AnimationStrip, RootSample>
@@ -84,35 +91,48 @@ export function motionAt(
   return remainder > 1e-6 ? compose(result, at(sourceMs)) : result
 }
 
-type Interval = {start: number; end: number; layers: AnimationStrip[]}
+type Layer = {track: AnimationTrack; strip: AnimationStrip}
+type Interval = {start: number; end: number; layers: Layer[]}
+
+function boundariesFor({strip}: Layer) {
+  const {startMs, blendInMs = 0, blendOutMs = 0} = strip
+  const endMs = stripEndMs(strip)
+  const duration = endMs - startMs
+  // Keep envelopes linear within each interval, including overlapping ramps.
+  if (blendInMs + blendOutMs > duration) {
+    const peak = startMs + duration * (blendInMs / (blendInMs + blendOutMs))
+    return [startMs, peak, endMs]
+  }
+  return [startMs, startMs + blendInMs, endMs - blendOutMs, endMs]
+}
 type MotionPlan = {intervals: Interval[]; objects: AnimationStrip[]}
 const plans = new WeakMap<AnimationTracks, MotionPlan>()
 /** Documents are immutable. Split only at authored boundaries, never per render frame. */
 function planFor(document: AnimationTracks) {
   const prior = plans.get(document)
   if (prior) return prior
-  const bones: AnimationStrip[] = [],
+  const bones: Layer[] = [],
     objects: AnimationStrip[] = []
-  for (const track of document.tracks) {
+  for (const track of playableTracks(document)) {
     for (const strip of track.strips) {
       if (track.kind === 'object') objects.push(strip)
-      else bones.push(strip)
+      else if (strip.influence !== 0) bones.push({strip, track})
     }
   }
   const intervals: Interval[] = []
   if (
     bones.some(
-      (strip) => strip.rootMotion && strip.rootMotion.mode !== 'original',
+      ({strip}) => strip.rootMotion && strip.rootMotion.mode !== 'original',
     )
   ) {
-    const boundaries = [
-      ...new Set(bones.flatMap((s) => [s.startMs, stripEndMs(s)])),
-    ].sort((a, b) => a - b)
+    const boundaries = [...new Set(bones.flatMap(boundariesFor))].sort(
+      (a, b) => a - b,
+    )
     for (let i = 1; i < boundaries.length; i++) {
       const start = boundaries[i - 1]!,
         end = boundaries[i]!
       const layers = bones.filter(
-        (s) => s.startMs <= start && stripEndMs(s) > start,
+        ({strip}) => strip.startMs <= start && stripEndMs(strip) > start,
       )
       if (layers.length) intervals.push({start, end, layers})
     }
@@ -160,47 +180,59 @@ export function evaluateRootMotion(
   }
   for (const {start, end, layers} of intervals) {
     if (start > timeMs) break
-    type Owner = {strip: AnimationStrip; analysis: RootAnalysis}
-    let position: Owner | undefined
-    let rotation: Owner | undefined
-    for (const strip of layers) {
+    const until = Math.min(timeMs, end)
+    const step = identity()
+    let position: AnimationStrip | undefined
+    let rotation: AnimationStrip | undefined
+    for (const {track, strip} of layers) {
       const clip = clipFor(strip.assetId)
       if (!clip) continue
       const analysis = analyzeRootMotion(model, clip, strip)
       if (!analysis) continue
-      const owner = {strip, analysis}
-      if (analysis.hasPosition) position = owner
-      if (analysis.hasRotation) rotation = owner
-      if (
-        strip.rootMotion &&
-        strip.rootMotion.mode !== 'original' &&
-        timeMs < end
-      ) {
-        samples.set(strip, {
-          analysis,
-          sourceMs: matchRootTime(strip, analysis, timeMs, path, scale),
-        })
+      const mode = strip.rootMotion?.mode
+      const weight = timeMs < end ? stripWeight(track, strip, timeMs) : 0
+      if (weight > 0) {
+        if (analysis.hasPosition) position = strip
+        if (analysis.hasRotation) rotation = strip
+        if (mode && mode !== 'original') {
+          samples.set(strip, {
+            analysis,
+            weight,
+            sourceMs: matchRootTime(strip, analysis, timeMs, path, scale),
+          })
+        }
+      }
+
+      // Blend interval displacements, never absolute actor positions. The
+      // midpoint is the mean linear influence over the elapsed interval.
+      // This keeps direct seeks independent of playback/export frame rate.
+      const delta = (from: number) =>
+        mode === 'auto' || mode === 'apply'
+          ? between(
+              motionAt(strip, analysis, from),
+              motionAt(strip, analysis, until),
+            )
+          : identity()
+      const additive = track.blend === 'additive'
+      const fromPosition = Math.max(start, positionStart)
+      const fromRotation = Math.max(start, rotationStart)
+      let move: Displacement | undefined
+      if (analysis.hasPosition && until > fromPosition) {
+        move = delta(fromPosition)
+        const weight = stripWeight(track, strip, (fromPosition + until) / 2)
+        const keep = additive ? 1 : 1 - weight
+        step.x = step.x * keep + move.x * weight
+        step.y = step.y * keep + move.y * weight
+        step.z = step.z * keep + move.z * weight
+      }
+      if (analysis.hasRotation && until > fromRotation) {
+        const turn =
+          move && fromPosition === fromRotation ? move : delta(fromRotation)
+        const weight = stripWeight(track, strip, (fromRotation + until) / 2)
+        step.yaw = step.yaw * (additive ? 1 : 1 - weight) + turn.yaw * weight
       }
     }
-    if (timeMs < end) footOwner = (position ?? rotation)?.strip
-    const until = Math.min(timeMs, end)
-    const delta = (owner: Owner | undefined, after: number) => {
-      const from = Math.max(start, after)
-      if (!owner || until <= from) return identity()
-      const {strip, analysis} = owner
-      if (
-        strip.rootMotion?.mode !== 'auto' &&
-        strip.rootMotion?.mode !== 'apply'
-      )
-        return identity()
-      return between(
-        motionAt(strip, analysis, from),
-        motionAt(strip, analysis, until),
-      )
-    }
-    const step = delta(position, positionStart)
-    if (position !== rotation || positionStart !== rotationStart)
-      step.yaw = delta(rotation, rotationStart).yaw
+    if (timeMs < end) footOwner = position ?? rotation
     displacement = compose(displacement, step)
   }
   return {displacement, samples, anchor, footOwner}

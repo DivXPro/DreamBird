@@ -134,6 +134,11 @@ test('static capture previews the base and commits only to the default field', a
   })
   expect(sheet.sequence.getKeyframes(object.props.pose)).toEqual([])
   expect(sheet.sequence.position).toBe(2.02)
+  const saved = object.value.defaultPose
+  studio.undo()
+  expect(object.value.defaultPose).toBe('')
+  studio.redo()
+  expect(object.value.defaultPose).toBe(saved)
 })
 
 test('draft capture samples the draft and stays in the draft callback', async () => {

@@ -5,8 +5,9 @@
  * 双击空白退出的判定需要两处共享状态:模型双击的 timeStamp 去重、
  * PoseModeRig 注册的命中测试(控制球/被摆模型不算空白)。
  */
-import {useEffect, useState} from 'react'
+import {useEffect, useState, useSyncExternalStore} from 'react'
 import type {Group} from 'three'
+import type {createFullbodyControls} from './fullbodyControls'
 import type {PoseBones} from './poseOverride'
 
 export type {PoseFrameMode} from './poseFrame'
@@ -23,7 +24,49 @@ export type PoseSession =
   | {key: string; target: 'draft'; draft: DraftPoseSessionOptions}
 type PoseExitAction = 'save' | 'cancel'
 type PoseExitListener = (key: string, action?: PoseExitAction) => void
-export type PoseEditMode = 'local' | 'fullbody'
+export type PoseEditMode = 'local' | 'fullbody' | 'fk'
+
+type PoseTools = Pick<
+  ReturnType<typeof createFullbodyControls>,
+  'setPoseSettings' | 'mirrorPose' | 'applyPreset'
+>
+let tools: PoseTools | undefined
+let jointLimits = false
+const limitListeners = new Set<() => void>()
+
+export function setPoseTools(owner: PoseSession, next?: PoseTools) {
+  if (owner === session) tools = next
+}
+
+export function getPoseTools(key: string) {
+  return key === session?.key ? tools : undefined
+}
+
+export function setJointLimits(value: boolean) {
+  if (value === jointLimits) return
+  jointLimits = value
+  for (const listener of limitListeners) listener()
+}
+
+export function getJointLimits() {
+  return jointLimits
+}
+
+function subscribeJointLimits(listener: () => void) {
+  limitListeners.add(listener)
+  return () => {
+    limitListeners.delete(listener)
+  }
+}
+
+export function useJointLimits() {
+  return useSyncExternalStore(
+    subscribeJointLimits,
+    getJointLimits,
+    getJointLimits,
+  )
+}
+
 let editMode: PoseEditMode = 'local'
 const editModeListeners = new Set<(mode: PoseEditMode) => void>()
 let fullbodyAvailable = true
@@ -175,6 +218,7 @@ export function enterDraftPoseSession(
 function startPoseSession(next: PoseSession): void {
   if (session) requestPoseExit()
   setPoseEditMode('local')
+  setJointLimits(false)
   setFullbodyAvailable(true)
   session = next
   sessionFrame = null // 帧信息由新会话的 Rig 挂载后写入
@@ -213,6 +257,7 @@ export function clearPoseSessionIfCurrent(key: string): void {
 export function clearPoseSession(): void {
   if (!session) return
   session = null
+  tools = undefined
   sessionFrame = null
   selectionModes = BOTH_MODES
   poseDirty = false

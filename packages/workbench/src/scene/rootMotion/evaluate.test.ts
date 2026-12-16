@@ -333,3 +333,90 @@ test('eased strides keep the hand pose and accumulated root motion in phase acro
     sampler.dispose()
   }
 })
+
+test('fading layers blend travel before extraction, ignore muted assets and export the same completed distance', () => {
+  const {model, root, frame, clipFor} = rig()
+  const cover: AnimationStrip = {
+    ...walk,
+    id: 'cover',
+    assetId: 'cover',
+    repeat: 1,
+    blendInMs: 500,
+    blendOutMs: 500,
+    rootMotion: {mode: 'inPlace'},
+  }
+  const document = layers(walk, cover, {
+    ...walk,
+    id: 'disabled',
+    assetId: 'turn',
+  })
+  document.tracks[2]!.mute = true
+  const sampler = createStripSampler(model)
+  try {
+    for (const [ms, distance] of [
+      [1500, 2],
+      [500, 0.5],
+      [250, 0.375],
+      [1000, 1],
+      [500, 0.5],
+    ]) {
+      const preview = frame(document, ms)!
+      expect(preview.displacement.z).toBeCloseTo(distance)
+      expect(preview.displacement.yaw).toBe(0)
+      sampler.resetBase()
+      sampler.applyFrame(document, clipFor, ms, preview)
+      expect(root.position.z).toBeCloseTo(0)
+      const assets = exportStrips({kind: 'tracks', document}, ms, ms).map(
+        (s) => s.assetId,
+      )
+      expect(assets).not.toContain('turn')
+      const exported = evaluateRootMotion(
+        model,
+        document,
+        (id) => (assets.includes(id) ? clipFor(id) : undefined),
+        ms,
+        undefined,
+        1,
+      )
+      expect(exported?.displacement).toEqual(preview.displacement)
+    }
+  } finally {
+    sampler.dispose()
+  }
+})
+
+test('replace and additive layers affect travel at their own weight, including solo exports', () => {
+  const {frame} = rig()
+  const upper = {...walk, id: 'overlay', assetId: 'cover', influence: 0.5}
+  const document = layers(walk, upper)
+  document.tracks[1]!.blend = 'additive'
+  document.tracks[1]!.influence = 0.5
+  expect(frame(document, 1000)?.displacement.z).toBeCloseTo(2.5)
+  const solo = layers(walk, upper)
+  solo.tracks[1]!.solo = true
+  expect(frame(solo, 1000)?.displacement.z).toBeCloseTo(1)
+  expect(exportStrips({kind: 'tracks', document: solo}, 1000, 1100)).toEqual([
+    upper,
+  ])
+})
+
+test('a muted stack keeps the authored base pose without activating the legacy clip', () => {
+  const {model, root, frame} = rig()
+  const document = layers(walk)
+  document.tracks[0]!.mute = true
+  const state: AnimationTrackState = {kind: 'tracks', document}
+  expect(playbackState(state, 'turn', '{"mode":"auto"}', 1)).toBe(state)
+  expect(frame(document, 500)).toBeUndefined()
+  expect(exportStrips(state, 500, 500)).toEqual([])
+  const sampler = createStripSampler(model)
+  const load = jest.fn()
+  try {
+    applyAnimationStripFrame(sampler, state, load, 500, () => {
+      root.position.z = 3
+    })
+    expect(load).not.toHaveBeenCalled()
+    expect(root.position.z).toBe(3)
+  } finally {
+    sampler.dispose()
+  }
+})

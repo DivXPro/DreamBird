@@ -1,3 +1,8 @@
+import {
+  enterPoseSession,
+  getPoseSession,
+  clearPoseSession,
+} from '../../poseMode/poseSession'
 import {beginInteraction, setInteractionContext} from '../../interaction'
 import {registerContextCommands} from './context'
 import {AgentApiError} from '../errors'
@@ -10,6 +15,7 @@ function setup() {
   const controller = new AbortController()
   const runtime = {
     revision: 1,
+    nextRevision: async () => runtime.revision,
     assertCurrent: jest.fn(),
     assertActive: jest.fn(),
     assertRevision(revision: number) {
@@ -43,6 +49,26 @@ function setup() {
       revision: ++runtime.revision,
     }),
     'animationStrips.setRootMotion': () => ({revision: ++runtime.revision}),
+    'poses.session.start': () => {
+      enterPoseSession('actor')
+      return {objectId: 'model:actor'}
+    },
+    'poses.session.setSettings': () => ({}),
+    'poses.session.setFkRotation': () => ({}),
+    'poses.session.setIkTarget': () => ({}),
+    'poses.session.mirror': () => ({}),
+    'poses.session.commit': () => {
+      clearPoseSession()
+      runtime.revision++
+      return {}
+    },
+    'animationStrips.setStripBlend': () => ({revision: ++runtime.revision}),
+    'animationStrips.setTrackBlend': () => ({revision: ++runtime.revision}),
+    'actions.setKeyframe': () => ({revision: ++runtime.revision}),
+    'actions.duplicateKeyframe': () => ({revision: ++runtime.revision}),
+    'actions.moveKeyframe': () => ({revision: ++runtime.revision}),
+    'actions.deleteKeyframe': () => ({revision: ++runtime.revision}),
+    'actions.setInterpolation': () => ({revision: ++runtime.revision}),
     'poses.apply': () => ({revision: ++runtime.revision}),
     'exports.startVideo': () => ({jobId: 'video1'}),
   }
@@ -332,5 +358,96 @@ test('a preview that starts mid-script protects the next edit and reports comple
     ).rejects.toMatchObject({code: 'INVALID_STATE'})
   } finally {
     lease?.end()
+  }
+})
+
+test('an animation layer compiles without writes and keys address only the latest strip or explicit id', async () => {
+  const {run, calls} = setup()
+  const script = `actor=model("Male")
+actor | animate("Walk", layer="additive", weight=0.6, mute=false, solo=true, influence=0.4, fade_in=.2, fade_out=.25)
+ | action_key("bone:Hips",.1,[0,1,0],[0,0,0,1],[1,1,1])
+ | action_duplicate("bone:Hips",.1,.3)
+ | action_move("bone:Hips",.3,.4)
+ | action_curve("bone:Hips",.1,"bezier",handles=[.1,.2,.9,1],scope="all")
+ | action_delete("position",.2,strip="other")
+ | blend_track("base", weight=.25, mode="replace")
+ | blend_strip("other",fade_out=.3)`
+  await run(script, true)
+  expect(calls.every(([k]) => k === 'assets.list')).toBe(true)
+  await expect(run(script)).resolves.toMatchObject({revision: 10})
+  const arg = (method: string) => calls.find(([k]) => k === method)?.[1]
+  expect(arg('animationStrips.insert')).toMatchObject({
+    trackBlend: {blend: 'additive', influence: 0.6, mute: false, solo: true},
+    stripBlend: {influence: 0.4, blendInMs: 200, blendOutMs: 250},
+  })
+  expect(arg('actions.setKeyframe')).toMatchObject({
+    stripId: 'walk1',
+    timeMs: 100,
+    channel: {kind: 'bone', boneName: 'Hips'},
+    value: {position: {x: 0, y: 1, z: 0}},
+  })
+  expect(arg('actions.setInterpolation')).toMatchObject({
+    scope: 'all',
+    handles: [0.1, 0.2, 0.9, 1],
+    expectedRevision: 6,
+  })
+  expect(arg('actions.deleteKeyframe')).toMatchObject({
+    stripId: 'other',
+    channel: {kind: 'position'},
+  })
+  expect(arg('animationStrips.setTrackBlend')).toMatchObject({
+    trackId: 'base',
+    influence: 0.25,
+  })
+  expect(arg('animationStrips.setStripBlend')).toMatchObject({
+    stripId: 'other',
+    blendOutMs: 300,
+  })
+})
+
+test.each([
+  'animate("Walk",layer="unknown")',
+  'animate("Walk",weight=.1)',
+  'animate("Walk",fade_out=-1)',
+  'blend_track("t",mute=1)',
+  'blend_strip("s",influence=2)',
+  'action_key("quaternion",0,[0,0,0,0],strip="s")',
+  'action_curve("position",0,"linear",strip="s",handles=[0,0,1,1])',
+  'action_move("position",0,1)',
+  'fk("hand",[1,0,0])',
+  'mirror_pose("invalid")',
+  'ik("hand",[1,2,3],mode="fk")',
+])(
+  'rejects invalid animation step %s before creating the model',
+  async (step) => {
+    const {run, calls} = setup()
+    await expect(run('actor=model("Male") | ' + step)).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+      details: {completed: 0},
+    })
+    expect(calls.every(([k]) => k === 'assets.list')).toBe(true)
+  },
+)
+
+test('Pipe commits only its own pose session and cancels failed poses', async () => {
+  const {run, handlers, calls} = setup()
+  const script =
+    'actor=model("Male") | fk("head",[0,0,0,1],limits=true) | mirror_pose("swap") | ik("armL",[1,2,3])'
+  await expect(run(script)).resolves.toMatchObject({revision: 5})
+  expect(calls.filter(([k]) => k === 'poses.session.commit')).toHaveLength(3)
+  expect(
+    calls.find(([k]) => k === 'poses.session.setIkTarget')?.[1],
+  ).toMatchObject({mode: 'local'})
+  handlers['poses.session.setFkRotation'] = () => {
+    throw new AgentApiError('INVALID_ARGUMENT', 'joint')
+  }
+  await expect(run(script)).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+  expect(getPoseSession()).toBeNull()
+  enterPoseSession('user')
+  try {
+    await expect(run(script)).rejects.toMatchObject({code: 'INVALID_STATE'})
+    expect(getPoseSession()?.key).toBe('user')
+  } finally {
+    clearPoseSession()
   }
 })

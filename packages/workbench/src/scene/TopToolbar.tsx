@@ -57,6 +57,11 @@ import {
   PencilSimple,
   Check,
   PersonSimple,
+  Bone,
+  Gauge,
+  FlipHorizontal,
+  X,
+  Books,
   FrameCorners,
   Stop,
   SignOut,
@@ -74,9 +79,12 @@ import {
   setPoseManipulatorMode,
   setPoseEditMode,
   usePoseEditMode,
+  getPoseTools,
+  useJointLimits,
   useFullbodyAvailable,
   usePoseSelectionModes,
   requestPoseExit,
+  requestPoseCancel,
   usePoseSessionKey,
 } from './poseMode/poseSession'
 
@@ -288,6 +296,7 @@ export function TopToolbar({
   solidTools,
   onEnterPath,
   onEnterPose,
+  onTogglePoseLibrary,
   readOnly = false,
   gizmoMode,
   onSelectGizmoMode,
@@ -322,6 +331,7 @@ export function TopToolbar({
   solidTools?: SolidTools
   onEnterPath?: () => void
   onEnterPose?: () => void
+  onTogglePoseLibrary?: () => void
   readOnly?: boolean
   /** 变换模式组的当前模式,与对象右键菜单同源，G/R/S 仅启动临时变换 */
   gizmoMode: GizmoMode
@@ -488,6 +498,7 @@ export function TopToolbar({
     shotView,
     exporting,
   ])
+  const limits = useJointLimits()
   const sessionMode = usePoseEditMode()
   const editMode = poseSessionKey ? sessionMode : 'local'
   const choosePoseMode = (mode: typeof editMode) => {
@@ -874,6 +885,70 @@ export function TopToolbar({
               >
                 <PersonSimple size={18} aria-hidden="true" />
               </ToolbarBtn>
+              <ToolbarBtn
+                tip={t('pg.posebar.fk')}
+                disabled={
+                  editingDisabled ||
+                  shotView ||
+                  (!!poseSessionKey && !fullbodyAvailable)
+                }
+                aria-pressed={editMode === 'fk'}
+                className={editMode === 'fk' ? 'selected' : undefined}
+                onClick={() => choosePoseMode('fk')}
+              >
+                <Bone size={18} aria-hidden />
+              </ToolbarBtn>
+              {poseSessionKey && fullbodyAvailable && (
+                <>
+                  <ToolbarBtn
+                    tip={t('pg.posebar.limits')}
+                    aria-pressed={limits}
+                    className={limits ? 'selected' : undefined}
+                    disabled={editingDisabled || shotView}
+                    onClick={() =>
+                      getPoseTools(poseSessionKey)?.setPoseSettings({
+                        limits: !limits,
+                      })
+                    }
+                  >
+                    <Gauge size={18} aria-hidden />
+                  </ToolbarBtn>
+                  <ToolMenu
+                    name="mirror-pose"
+                    icon={FlipHorizontal}
+                    label={t('pg.posebar.mirror')}
+                    disabled={editingDisabled || shotView}
+                    groups={[
+                      (['swap', 'leftToRight', 'rightToLeft'] as const).map(
+                        (direction) => ({
+                          id: 'pose.mirror.' + direction,
+                          label: t('pg.posebar.' + direction),
+                          run: () =>
+                            getPoseTools(poseSessionKey)?.mirrorPose(direction),
+                        }),
+                      ),
+                    ]}
+                  />
+                </>
+              )}
+              {onTogglePoseLibrary && (
+                <ToolbarBtn
+                  tip={t('pg.lib.title.pose')}
+                  disabled={editingDisabled || shotView}
+                  onClick={onTogglePoseLibrary}
+                >
+                  <Books size={18} aria-hidden />
+                </ToolbarBtn>
+              )}
+              {poseSessionKey && (
+                <ToolbarBtn
+                  tip={t('pg.pose.cancelEdit')}
+                  disabled={editingDisabled || shotView}
+                  onClick={requestPoseCancel}
+                >
+                  <X size={18} aria-hidden />
+                </ToolbarBtn>
+              )}
             </div>
           </ContextBar>
         )}

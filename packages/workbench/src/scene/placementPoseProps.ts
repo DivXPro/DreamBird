@@ -8,12 +8,15 @@ import {defaultT as translate} from './i18n'
 import {poseInterpolate} from './poseMode/poseInterpolate'
 import {
   resolvePoseBones,
+  primeLibPoseCache,
   resolveLibPoseCoordinateSystem,
 } from './poseMode/poseLibResolve'
 import {
   captureRestCoordinates,
   convertSkeletonPose,
 } from './poseMode/poseCoordinates'
+import {mirrorPoseBones} from './poseMode/jointEditing'
+import type {PoseEntry} from './assetLibrary/types'
 import type {PoseBones} from './poseMode/poseOverride'
 import {parsePoseValue} from './poseMode/poseValue'
 import {resolveControlSpec} from './poseMode/controlSpec'
@@ -33,6 +36,19 @@ export function supportsHumanoidPoseProps(model?: Object3D): boolean {
 export function isPoseEntryUsed(poseJson: string, entryId: string): boolean {
   const v = parsePoseValue(poseJson)
   return v?.kind === 'lib' && v.id === entryId
+}
+
+// Use the same coordinate conversion as timeline evaluation before mirroring.
+export function resolvePlacementPreset(
+  model: Object3D,
+  entry: PoseEntry,
+  mirrored: boolean,
+) {
+  primeLibPoseCache(entry.id, entry.bones, entry.coordinateSystem)
+  const bones = createPlacementPoseResolver(model)({kind: 'lib', id: entry.id})
+  return bones && mirrored
+    ? mirrorPoseBones(bones, captureRestCoordinates(model).bones, 'swap')
+    : bones
 }
 
 function createPlacementPoseResolver(model: Object3D): typeof resolvePoseBones {

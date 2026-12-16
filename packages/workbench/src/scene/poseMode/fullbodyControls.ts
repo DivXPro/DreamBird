@@ -14,6 +14,14 @@ import {
 import type {Camera} from 'three'
 import {beginInteraction, getInteractionSnapshot} from '../interaction'
 import {applyPose, capturePose} from '../assetLibrary/pose'
+import {captureRestCoordinates} from './poseCoordinates'
+import type {PoseBones} from './poseOverride'
+import {
+  limitJoint,
+  maxJointAngle,
+  mirrorPoseBones,
+  type MirrorDirection,
+} from './jointEditing'
 import type {PoseEditMode, PoseManipulatorMode} from './poseSession'
 import {FullbodySolver, type IKConstraint} from '@dreamerbird/threeik/fullbody'
 import type {FullbodyPointSpec, resolveFullbodyRig} from './fullbodyPoints'
@@ -37,7 +45,17 @@ export type IkPoint = {
   canRotate: boolean
 }
 
+export type {MirrorDirection} from './jointEditing'
+export type PoseSettings = {mode: PoseEditMode; limits: boolean}
+export type FkJoint = {
+  jointId: string
+  boneName: string
+  quaternion: IkPoint['quaternion']
+  maxAngle: number
+}
+
 export type IkTarget = {
+  mode?: 'local' | 'fullbody'
   pointId: string
   position?: IkPoint['position']
   quaternion?: IkPoint['quaternion']
@@ -64,6 +82,7 @@ export function createFullbodyControls({
   dragControl,
   invalidate,
   onEdit,
+  onSettingsChange,
 }: {
   rig: NonNullable<ReturnType<typeof resolveFullbodyRig>>
   poseRoot: Object3D
@@ -74,7 +93,9 @@ export function createFullbodyControls({
   dragControl: DragControl
   invalidate: () => void
   onEdit: () => void
+  onSettingsChange?: (settings: PoseSettings) => void
 }) {
+  const rest = captureRestCoordinates(poseRoot).bones
   const solver = new FullbodySolver()
   const driver = new TransformControlsDriver(camera, scene, dom, dragControl)
   const points = rig.points.map((spec): Point => {
@@ -108,6 +129,24 @@ export function createFullbodyControls({
       rotationEnabled: false,
     }
   })
+  // One FK handle per joint. Auxiliary IK effectors (poles, palm, heel)
+  // must not produce duplicate handles on a single bone.
+  const joints = points.filter(({spec}) => spec.tier !== 'detail')
+  const limits = joints.map(({spec}) => ({
+    bone: spec.bone,
+    bind: new Quaternion().fromArray(rest[spec.bone.name].rotation),
+    degrees: maxJointAngle(spec.id),
+    previous: new Quaternion(),
+  }))
+  function describeJoint({spec}: Point): FkJoint {
+    const {x, y, z, w} = spec.bone.quaternion
+    return {
+      jointId: spec.id,
+      boneName: spec.bone.name,
+      quaternion: {x, y, z, w},
+      maxAngle: maxJointAngle(spec.id),
+    }
+  }
   const support = points.filter(
     ({spec: {id}}) => id === 'legL' || id === 'legR' || id.endsWith(':toe'),
   )
@@ -127,7 +166,7 @@ export function createFullbodyControls({
   let activePoint: Point | null = null
   const rootOrigin = new Vector3()
   let editMode: PoseEditMode = 'local'
-  let agentInput = false
+  let limitEnabled = false
   let mode: PoseManipulatorMode = 'move'
   let editingTorso = false
   let pendingInput = false
@@ -195,32 +234,38 @@ export function createFullbodyControls({
   const world = new Vector3()
   const cameraPosition = new Vector3()
   const controlMode = (point: Point | null) =>
-    point?.spec.rotation === false ? 'move' : mode
+    editMode === 'fk'
+      ? 'rotate'
+      : point?.spec.rotation === false
+        ? 'move'
+        : mode
 
   const refresh = () => {
     const target = selected?.target ?? null
     if (driver.attachedTo !== target) driver.attach(target, {size: 0.7})
     driver.setMode(controlMode(selected))
-    driver.controls.setSpace('world')
+    driver.controls.setSpace(editMode === 'fk' ? 'local' : 'world')
     for (const point of points) {
       point.target.setVisible(
-        (editMode === 'local' &&
-          !/^(arm[LR]:(elbow-direction|palm|side)|leg[LR]:knee-direction)$/.test(
-            point.spec.id,
-          )) ||
-          [
-            'hips',
-            'chest',
-            'head',
-            'armL',
-            'armR',
-            'legL',
-            'legR',
-            'armL:elbow',
-            'armR:elbow',
-            'legL:elbow',
-            'legR:elbow',
-          ].includes(point.spec.id),
+        editMode === 'fk'
+          ? joints.includes(point)
+          : (editMode === 'local' &&
+              !/^(arm[LR]:(elbow-direction|palm|side)|leg[LR]:knee-direction)$/.test(
+                point.spec.id,
+              )) ||
+              [
+                'hips',
+                'chest',
+                'head',
+                'armL',
+                'armR',
+                'legL',
+                'legR',
+                'armL:elbow',
+                'armR:elbow',
+                'legL:elbow',
+                'legR:elbow',
+              ].includes(point.spec.id),
       )
       point.target.setMarkerMode(controlMode(point) === 'rotate')
       point.target.setExternalManipulator(point === selected)
@@ -255,6 +300,7 @@ export function createFullbodyControls({
       select(point)
     }
     point.target.onMoved = () => {
+      if (editMode === 'fk') return
       if (getInteractionSnapshot().busy && !gesture?.active()) return
       point.positionEnabled = true
       recordEdit(point)
@@ -356,11 +402,38 @@ export function createFullbodyControls({
   dom.addEventListener('pointercancel', onPointerCancel)
   refresh()
 
+  const handleBone = (point: Point) =>
+    editMode === 'fk' ? point.spec.bone : point.effector
+  // A one-sided edit (including a mirror or a sparse preset) must not
+  // clamp pre-existing rotations on an untouched limb.
+  const rememberRotations = () => {
+    if (limitEnabled)
+      for (const {bone, previous} of limits) previous.copy(bone.quaternion)
+  }
+  const applyLimits = () => {
+    if (!limitEnabled) return
+    for (const {bone, bind, degrees, previous} of limits)
+      if (!previous.equals(bone.quaternion)) limitJoint(bone, bind, degrees)
+    poseRoot.updateMatrixWorld(true)
+  }
+
   const update = () => {
     if (remainingFrames > 0) {
       remainingFrames--
       pendingInput = false
-      if (editMode === 'local' && activePoint && !agentInput) {
+      rememberRotations()
+      if (editMode === 'fk' && activePoint) {
+        // TransformControls writes a world orientation. FK edits exactly
+        // one local channel, leaving the descendant transforms intact.
+        const {bone} = activePoint.spec
+        const parent = new Quaternion()
+        bone.parent?.getWorldQuaternion(parent)
+        bone.quaternion
+          .copy(parent.invert().multiply(activePoint.target.quaternion))
+          .normalize()
+        remainingFrames = 0
+        poseRoot.updateMatrixWorld(true)
+      } else if (editMode === 'local' && activePoint) {
         solver.solveLocalPoint(
           activePoint.spec,
           activePoint.target.position,
@@ -418,39 +491,84 @@ export function createFullbodyControls({
           rotGain: 0.5,
         })
       }
+      applyLimits()
     }
     for (const point of points) {
       const {effector, target, positionEnabled, rotationEnabled} = point
       if (target.isDragging) continue
+      if (editMode === 'fk') {
+        point.spec.bone.getWorldPosition(target.position)
+        point.spec.bone.getWorldQuaternion(target.quaternion)
+        continue
+      }
       if (
         !positionEnabled ||
         (editMode === 'local' &&
-          !agentInput &&
           (point !== activePoint || remainingFrames === 0))
       )
         effector.getWorldPosition(target.position)
-      if (
-        !rotationEnabled ||
-        (editMode === 'local' && !agentInput && point !== activePoint)
-      )
+      if (!rotationEnabled || (editMode === 'local' && point !== activePoint))
         effector.getWorldQuaternion(target.quaternion)
     }
     if (remainingFrames > 0) invalidate()
   }
 
+  const busy = () =>
+    getInteractionSnapshot().busy ||
+    points.some(({target}) => target.isDragging)
+  const rebase = (selection: Point | null) => {
+    remainingFrames = 0
+    pendingInput = false
+    activePoint = null
+    editingTorso = false
+    poseRoot.updateMatrixWorld(true)
+    for (const point of points) {
+      handleBone(point).getWorldPosition(point.target.position)
+      handleBone(point).getWorldQuaternion(point.target.quaternion)
+      point.positionEnabled = point.spec.positionEnabled
+      point.rotationEnabled = false
+    }
+    captureTorso()
+    select(selection)
+  }
+  const applyPreset = (bones: PoseBones) => {
+    if (busy()) return false
+    rememberRotations()
+    if (!applyPose(poseRoot, bones).applied) return false
+    applyLimits()
+    rebase(selected)
+    onEdit()
+    return true
+  }
+  const getPoseSettings = (): PoseSettings => ({
+    mode: editMode,
+    limits: limitEnabled,
+  })
+  const setPoseSettings = (patch: Partial<PoseSettings>) => {
+    if (busy()) return getPoseSettings()
+    if (patch.limits !== undefined) limitEnabled = patch.limits
+    if (patch.mode && patch.mode !== editMode) {
+      editMode = patch.mode
+      rebase(null)
+    }
+    const settings = getPoseSettings()
+    onSettingsChange?.(settings)
+    return settings
+  }
   return {
     get backend() {
       return solver.backend
     },
     listIkPoints: () => points.map(describePoint),
     setIkTarget({
+      mode: solverMode = 'fullbody',
       pointId,
       position,
       quaternion,
     }: IkTarget): IkPoint | undefined {
       const point = points.find(({spec}) => spec.id === pointId)
-      if (!point || points.some(({target}) => target.isDragging))
-        return undefined
+      if (!point || busy()) return undefined
+      if (editMode !== solverMode) setPoseSettings({mode: solverMode})
       if (position) {
         point.target.position.copy(position)
         point.positionEnabled = true
@@ -462,12 +580,7 @@ export function createFullbodyControls({
       }
       recordEdit(point)
       // 立即运行与拖动相同的求解步数，下一条 HTTP 命令可直接提交。
-      agentInput = true
-      try {
-        while (remainingFrames > 0) update()
-      } finally {
-        agentInput = false
-      }
+      while (remainingFrames > 0) update()
       return describePoint(point)
     },
     targets: points.map(({target}) => target),
@@ -476,14 +589,15 @@ export function createFullbodyControls({
     getModalTarget(pointId: string, mode: 'translate' | 'rotate') {
       const point = points.find(({spec}) => spec.id === pointId)
       if (!point || points.some(({target}) => target.isDragging)) return
-      const orientation = point.effector.getWorldQuaternion(new Quaternion())
-      const startPos = point.effector.getWorldPosition(new Vector3())
+      if (editMode === 'fk' && (mode !== 'rotate' || !joints.includes(point)))
+        return
+      const orientation = handleBone(point).getWorldQuaternion(new Quaternion())
+      const startPos = handleBone(point).getWorldPosition(new Vector3())
       return {
         startPos,
         orientation,
         apply(position: Vector3, rotation: Quaternion) {
-          // Use the same solver as a gizmo drag. Agent commands force the
-          // whole-body solver, which would also move unselected local limbs.
+          // Use the same solver as a gizmo drag without marking previews dirty.
           if (mode === 'translate') {
             point.target.position.copy(position)
             point.positionEnabled = true
@@ -501,28 +615,41 @@ export function createFullbodyControls({
     },
     getSelected: () => selected?.spec.id ?? null,
     getSelectionModes: () => ({
-      move: true,
-      rotate: selected?.spec.rotation ?? true,
+      move: editMode !== 'fk',
+      rotate: editMode === 'fk' || (selected?.spec.rotation ?? true),
     }),
     setManipulatorMode(next: PoseManipulatorMode) {
       mode = next
       refresh()
     },
-    setEditMode(next: PoseEditMode) {
-      if (next === editMode) return
-      editMode = next
-      remainingFrames = 0
-      pendingInput = false
-      activePoint = null
-      for (const point of points) {
-        point.effector.getWorldPosition(point.target.position)
-        point.effector.getWorldQuaternion(point.target.quaternion)
-        point.positionEnabled = point.spec.positionEnabled
-        point.rotationEnabled = false
-      }
-      captureTorso()
-      select(null)
+    setEditMode: (mode: PoseEditMode) => setPoseSettings({mode}),
+    getPoseSettings,
+    setPoseSettings,
+    listFkJoints: () => joints.map(describeJoint),
+    setFkRotation({
+      jointId,
+      quaternion,
+    }: Pick<FkJoint, 'jointId' | 'quaternion'>): FkJoint | undefined {
+      const joint = joints.find(({spec}) => spec.id === jointId)
+      if (!joint || busy()) return undefined
+      const {x, y, z, w} = quaternion
+      const q = new Quaternion(x, y, z, w)
+      if (!Number.isFinite(q.lengthSq()) || q.lengthSq() < 1e-12)
+        return undefined
+      setPoseSettings({mode: 'fk'})
+      rememberRotations()
+      joint.spec.bone.quaternion.copy(q.normalize())
+      applyLimits()
+      rebase(joint)
+      onEdit()
+      return describeJoint(joint)
     },
+    mirrorPose(direction: MirrorDirection) {
+      if (busy()) return false
+      const mirrored = mirrorPoseBones(capturePose(poseRoot), rest, direction)
+      return !!mirrored && applyPreset(mirrored)
+    },
+    applyPreset,
     update,
     flush() {
       if (pendingInput) update()

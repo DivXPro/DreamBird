@@ -27,7 +27,7 @@ import {
   getAnimationStripSnapshot,
   registerAnimationStripExport,
 } from '../animationStrips/exportSession'
-import type {AnimationStrip} from '../animationStrips/model'
+import type {AnimationStrip, AnimationTrack} from '../animationStrips/model'
 import {animationTracksProp} from '../animationStrips/storage'
 import {useAnimationStrips} from '../animationStrips/useAnimationStrips'
 import {getLibrary} from '../assetLibrary/library'
@@ -125,7 +125,7 @@ const step: AnimationStrip = {
 }
 
 let projectId = 0
-async function setup(strips: AnimationStrip[]) {
+async function setup(strips: AnimationStrip[], layers: AnimationTrack[] = []) {
   const project = getProject('root-motion-export-' + ++projectId)
   await project.ready
   const sheet = project.sheet('Scene')
@@ -139,7 +139,7 @@ async function setup(strips: AnimationStrip[]) {
       object.props.animationTracks,
       JSON.stringify({
         version: 2,
-        tracks: [{id: 'legs', kind: 'bone', strips}],
+        tracks: [{id: 'legs', kind: 'bone', strips}, ...layers],
       }),
     ),
   )
@@ -483,6 +483,55 @@ test('warns once for an unresolved root and preserves the preview fallback and s
       }),
     ])
     expect(object.value.animationTracks).toBe(saved)
+  } finally {
+    await dispose()
+  }
+})
+
+test('layer transitions match reverse preview seeks in still and video exports despite an unavailable muted clip', async () => {
+  const {args, object, advance, read, dispose} = await setup(
+    [{...first, repeat: 3}],
+    [
+      {
+        id: 'overlay',
+        kind: 'bone',
+        influence: 0.5,
+        strips: [
+          {
+            ...step,
+            blendInMs: 500,
+            blendOutMs: 500,
+            rootMotion: {mode: 'inPlace'},
+          },
+        ],
+      },
+      {
+        id: 'muted',
+        kind: 'bone',
+        mute: true,
+        strips: [{...step, id: 'unavailable', assetId: 'Removed'}],
+      },
+    ],
+  )
+  try {
+    const preview = new Map<number, ReturnType<typeof read>>()
+    const times = [1250, 1500, 1750, 2000, 2250, 2500]
+    for (const ms of [...times].reverse()) {
+      args.sequence.position = ms / 1000
+      advance()
+      args.context.scene.updateMatrixWorld(true)
+      preview.set(ms, read())
+    }
+    expect(preview.get(1500)![0]!.position.z).toBeCloseTo(0.275, 5)
+    draw.mockImplementation(() => {
+      expect(getAnimationStripSnapshot(object)?.clips.has('Removed')).toBe(
+        false,
+      )
+      expect(read()).toEqual(preview.get(args.sequence.position * 1000))
+    })
+    await startStillExport({...args, timeMs: 1500}).done
+    await startVideoExport(args).done
+    expect(draw).toHaveBeenCalledTimes(7)
   } finally {
     await dispose()
   }

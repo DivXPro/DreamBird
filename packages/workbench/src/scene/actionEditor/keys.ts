@@ -1,3 +1,4 @@
+import UnitBezier from 'timing-function/lib/UnitBezier'
 import {Quaternion} from 'three'
 
 export type ActionEditorXYZ = Readonly<{x: number; y: number; z: number}>
@@ -16,9 +17,20 @@ export type ActionEditorValues = Readonly<{
   object: ActionEditorObjectValues
   bones: Readonly<Partial<Record<string, ActionEditorBoneTransform>>>
 }>
+export type ActionEditorInterpolation = 'linear' | 'hold' | 'bezier'
+export type ActionEditorHandles = readonly [number, number, number, number]
+export const defaultActionHandles: ActionEditorHandles = [0.42, 0, 0.58, 1]
+
+/** Each key owns the curve to the next key. Legacy actions are linear. */
 export type ActionEditorKey<
   Value = ActionEditorXYZ | ActionEditorQuaternion | ActionEditorBoneTransform,
-> = Readonly<{id: string; timeMs: number; value: Value}>
+> = Readonly<{
+  id: string
+  timeMs: number
+  value: Value
+  interpolation?: ActionEditorInterpolation
+  handles?: ActionEditorHandles
+}>
 export type ActionEditorChannel =
   | Readonly<{
       kind: 'position' | 'scale'
@@ -84,6 +96,26 @@ export function isBoneTransform(
   )
 }
 
+export function validActionCurve(interpolation: unknown, handles: unknown) {
+  if (interpolation !== 'bezier')
+    return (
+      (interpolation === undefined ||
+        interpolation === 'hold' ||
+        interpolation === 'linear') &&
+      handles === undefined
+    )
+  return (
+    handles === undefined ||
+    (Array.isArray(handles) &&
+      handles.length === 4 &&
+      [0, 1, 2, 3].every(
+        (i) =>
+          Number.isFinite(handles[i]) &&
+          (i % 2 === 1 || (handles[i] >= 0 && handles[i] <= 1)),
+      ))
+  )
+}
+
 export function isActionEditorChannels(
   value: unknown,
   durationMs = Infinity,
@@ -132,6 +164,7 @@ export function isActionEditorChannels(
         !Number.isFinite(key.timeMs) ||
         key.timeMs < 0 ||
         key.timeMs > durationMs ||
+        !validActionCurve(key.interpolation, key.handles) ||
         !validValue(key.value)
       ) {
         return false
@@ -182,7 +215,21 @@ export function copyChannel(channel: ActionEditorChannel): ActionEditorChannel {
     copy: (value: Value) => Value,
   ) {
     return keys
-      .map(({id, timeMs, value}) => ({id, timeMs, value: copy(value)}))
+      .map(
+        ({
+          id,
+          timeMs,
+          value,
+          interpolation,
+          handles,
+        }): ActionEditorKey<Value> => ({
+          id,
+          timeMs,
+          value: copy(value),
+          ...(interpolation && {interpolation}),
+          ...(handles && {handles: [...handles] as const}),
+        }),
+      )
       .sort((left, right) => left.timeMs - right.timeMs)
   }
 
@@ -306,6 +353,8 @@ function findRightKeyIndex(
   return low
 }
 
+const solvers = new WeakMap<ActionEditorHandles, UnitBezier>()
+
 function sampleKeys<Value>(
   keys: readonly ActionEditorKey<Value>[],
   timeMs: number,
@@ -332,11 +381,18 @@ function sampleKeys<Value>(
   const right = ordered[rightIndex]!
   if (timeMs === left.timeMs) return copy(left.value)
   if (timeMs === right.timeMs) return copy(right.value)
-  return interpolate(
-    left.value,
-    right.value,
-    (timeMs - left.timeMs) / (right.timeMs - left.timeMs),
-  )
+  if (left.interpolation === 'hold') return copy(left.value)
+  let weight = (timeMs - left.timeMs) / (right.timeMs - left.timeMs)
+  if (left.interpolation === 'bezier') {
+    const handles = left.handles ?? defaultActionHandles
+    let solver = solvers.get(handles)
+    if (!solver) {
+      solver = new UnitBezier(...handles)
+      solvers.set(handles, solver)
+    }
+    weight = solver.solveSimple(weight)
+  }
+  return interpolate(left.value, right.value, weight)
 }
 
 export function sampleActionEditorChannels(
