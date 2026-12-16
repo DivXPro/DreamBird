@@ -166,6 +166,36 @@ test('narrow panels share a column without changing the wide layout', async ({
   await expect(right).toHaveAttribute('aria-expanded', 'false')
 })
 
+test('outline visibility buttons stay out of keyboard focus', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await page.goto('/src/testFixtures/cameraRegression.html')
+  const tree = page.locator('.cs-studio-outline')
+  const light = tree.locator('[data-object-key="Key Light"]')
+  const eye = light.getByRole('button')
+  await expect(eye).toHaveAttribute('tabindex', '-1')
+  await eye.click()
+  await expect(eye).not.toBeFocused()
+  await expect(tree.locator('[data-object-hidden]')).toHaveCount(1)
+  for (const key of ['Tab', 'Shift+Tab']) {
+    await page.keyboard.press(key)
+    await expect(tree.locator('button:focus')).toHaveCount(0)
+  }
+  await eye.click()
+  await expect(tree.locator('[data-object-hidden]')).toHaveCount(0)
+})
+
+test('outline object menu ends with Delete', async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  await page.goto('/src/testFixtures/cameraRegression.html')
+  const light = page.locator('.cs-studio-outline [data-object-key="Key Light"]')
+  await light.click({button: 'right'})
+  const entries = page.getByRole('menuitem')
+  await expect(entries.filter({hasText: 'New collection'})).toBeVisible()
+  await expect(entries.last()).toHaveText('Delete')
+})
+
 test('outline selection, order, grouping and visibility stay in sync', async ({
   page,
 }) => {

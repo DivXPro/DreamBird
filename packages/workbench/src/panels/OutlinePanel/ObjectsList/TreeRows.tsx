@@ -111,6 +111,8 @@ export function useTreeRow(
   const eye = tree && keys.length > 0 && !readOnly && (
     <EyeButton
       type="button"
+      tabIndex={-1}
+      onMouseDown={(event) => event.preventDefault()}
       title={label}
       aria-label={label}
       onClick={(e) => {

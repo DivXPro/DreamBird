@@ -4,6 +4,7 @@
  * 这里只把"光标位置 + 菜单项 + 关闭回调"对齐过去。
  */
 import React from 'react'
+import {mergeCanvasMenuItems} from './menuModel'
 import {ContextMenu, type ContextMenuItem} from '../runtime'
 import type {OutlineMenuItem} from '@dreamerbird/core'
 
@@ -20,20 +21,7 @@ export function CanvasContextMenu({
 }) {
   return (
     <ContextMenu
-      items={
-        extensionItems.length
-          ? [
-              ...items,
-              {type: 'separator'},
-              ...extensionItems.map(({label, enabled, onSelect}) => ({
-                type: 'normal' as const,
-                label,
-                enabled,
-                callback: onSelect,
-              })),
-            ]
-          : items
-      }
+      items={mergeCanvasMenuItems(items, extensionItems)}
       clickPoint={{clientX: position.x, clientY: position.y}}
       onRequestClose={onClose}
     />

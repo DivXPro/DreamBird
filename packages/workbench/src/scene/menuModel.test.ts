@@ -1,5 +1,7 @@
 import {
   buildCameraMenuItems,
+  buildAnchorMenuItems,
+  mergeCanvasMenuItems,
   buildPathMenuItems,
   buildObjectMenuItems,
   buildExportMenuItems,
@@ -247,4 +249,29 @@ test('路径右键菜单:提供 onBindToActiveCamera 时出「绑定到活动相
     t,
   )
   expect(plain.map((i) => i.type)).toEqual(['normal', 'separator', 'normal'])
+})
+
+test('画布扩展操作位于删除之前，保留无删除权限的菜单', () => {
+  const extensions = [
+    {type: 'normal' as const, label: '引用到AI', onSelect: () => {}},
+  ]
+  const onViewShot = () => {}
+  const onDelete = () => {}
+  const labels = (items: ReturnType<typeof buildCameraMenuItems>) =>
+    mergeCanvasMenuItems(items, extensions).map((item) =>
+      item.type === 'normal' ? item.label : '—',
+    )
+  expect(
+    labels(buildCameraMenuItems({onViewShot, onDeleteCamera: onDelete}, t)),
+  ).toEqual(['查看此镜头', '—', '引用到AI', '—', '删除相机'])
+  expect(labels(buildCameraMenuItems({onViewShot}, t))).toEqual([
+    '查看此镜头',
+    '—',
+    '引用到AI',
+  ])
+  expect(labels(buildAnchorMenuItems({onDeleteAnchor: onDelete}, t))).toEqual([
+    '引用到AI',
+    '—',
+    t('pg.menu.deleteAnchor'),
+  ])
 })

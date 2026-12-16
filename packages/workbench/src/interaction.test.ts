@@ -154,3 +154,32 @@ test('an isolated gesture owns Escape until the last handle ends', () => {
   }
   expect(send('Escape').defaultPrevented).toBe(false)
 })
+
+test('unhandled Tab stays in the workbench except while editing or navigating a dialog', () => {
+  const manager = createInteractionManager()
+  const unregister = manager.registerShortcuts('viewport', () => {})
+  const host = document.createElement('div')
+  host.id = 'theatrejs-studio-root'
+  const root = host.attachShadow({mode: 'open'})
+  const button = document.createElement('button')
+  const input = document.createElement('input')
+  root.append(button, input)
+  const outside = document.createElement('button')
+  document.body.append(host, outside)
+  try {
+    expect(send('Tab').defaultPrevented).toBe(true)
+    expect(send('Tab', button, {shiftKey: true}).defaultPrevented).toBe(true)
+    expect(send('Tab', button, {repeat: true}).defaultPrevented).toBe(true)
+    expect(send('Tab', input).defaultPrevented).toBe(false)
+    expect(send('Tab', outside).defaultPrevented).toBe(false)
+    const dialog = document.createElement('dialog')
+    dialog.open = true
+    root.append(dialog)
+    dialog.append(button)
+    expect(send('Tab', button).defaultPrevented).toBe(false)
+  } finally {
+    unregister()
+    host.remove()
+    outside.remove()
+  }
+})

@@ -1,6 +1,6 @@
 {
   "name": "@dreamerbird/core",
-  "version": "2.3.2",
+  "version": "2.3.3",
   "license": "Apache-2.0",
   "description": "DreamBird animation runtime for the web",
   "repository": {

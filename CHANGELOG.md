@@ -1,5 +1,10 @@
 # DreamBird changelog
 
+## 2.3.3
+
+- Keep Tab and Shift+Tab from moving focus between workbench controls and scene tree visibility buttons.
+- Place delete actions last in scene tree and viewport context menus, after extension actions.
+
 ## 2.3.2
 
 - Detect animated hips and roots in unskinned glTF scenes, refresh cached motion summaries and report invalid root transforms separately.

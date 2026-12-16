@@ -1785,6 +1785,20 @@ test('M4 copied solid remains independent and editable after reload', async ({
   expect(source.objectId).not.toEqual(target.objectId)
 })
 
+test('Tab keeps focus in the idle workbench', async ({page}) => {
+  await open(page)
+  for (const key of ['Tab', 'Shift+Tab']) {
+    await page.keyboard.press(key)
+    await expect(page.locator('body')).toBeFocused()
+  }
+  const button = page
+    .locator('#theatrejs-studio-root button:visible:enabled')
+    .first()
+  await button.focus()
+  await page.keyboard.press('Tab')
+  await expect(button).toBeFocused()
+})
+
 test('M5 solid toolbar and shortcuts share one transient selection', async ({
   page,
 }) => {

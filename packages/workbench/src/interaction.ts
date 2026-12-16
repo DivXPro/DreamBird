@@ -164,14 +164,13 @@ export function createInteractionManager() {
     const doc =
       event.view?.document ??
       (typeof document === 'undefined' ? undefined : document)
-    const guarded = event
-      .composedPath()
-      .some(
-        (el) =>
-          el instanceof HTMLElement &&
-          (el.isContentEditable ||
-            el.matches('input,textarea,select,[role=textbox],[role=combobox]')),
-      )
+    const path = event.composedPath()
+    const guarded = path.some(
+      (el) =>
+        el instanceof HTMLElement &&
+        (el.isContentEditable ||
+          el.matches('input,textarea,select,[role=textbox],[role=combobox]')),
+    )
     const popup = doc?.querySelector(
       'dialog[open],[role=alertdialog],.cs-ui-popup[data-open],[data-model-dialog]',
     )
@@ -235,6 +234,30 @@ export function createInteractionManager() {
         if (event.defaultPrevented || event.cancelBubble || top() !== owner)
           return
       }
+    }
+    if (
+      !capturing &&
+      !guarded &&
+      event.key === 'Tab' &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !path.some(
+        (node) =>
+          node instanceof HTMLElement &&
+          node.matches(
+            'dialog, [role=dialog], [role=alertdialog], [data-model-dialog], .cs-ui-popup[data-open]',
+          ),
+      ) &&
+      (event.target === doc?.body ||
+        path.some(
+          (node) =>
+            node instanceof HTMLElement &&
+            (node.id === 'theatrejs-studio-root' ||
+              node.id === 'theatrejs-faux-shadow-root'),
+        ))
+    ) {
+      event.preventDefault()
     }
     if (
       !capturing &&

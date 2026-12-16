@@ -6,6 +6,7 @@
  * 文案一律经 t() 取(缺省 = 全局单例当前语言):测试注入固定词典的 t
  * 即可断言任何语言;词条见 ./i18n.ts。
  */
+import type {OutlineMenuItem} from '@dreamerbird/core'
 import type {ContextMenuItem} from '../runtime'
 import type {TFunction} from '@dreamerbird/workbench/i18n'
 import {translate} from '@dreamerbird/workbench/i18n'
@@ -29,6 +30,7 @@ export function buildCameraMenuItems(
           {type: 'separator'} as const,
           {
             type: 'normal' as const,
+            key: 'delete',
             label: t('pg.menu.deleteCamera'),
             callback: opts.onDeleteCamera,
           },
@@ -89,6 +91,7 @@ export function buildPathPointMenuItems(
     {type: 'separator'},
     {
       type: 'normal',
+      key: 'delete',
       label: t(opts.lastPoint ? 'pg.menu.deletePath' : 'pg.pathEdit.delete'),
       callback: opts.onDelete,
     },
@@ -154,6 +157,7 @@ export function buildPathMenuItems(
     {type: 'separator'},
     {
       type: 'normal',
+      key: 'delete',
       label: t('pg.menu.deletePath'),
       callback: () => opts.onDelete(),
     },
@@ -249,7 +253,12 @@ export function buildObjectMenuItems(
       }),
     ),
     {type: 'separator'},
-    {type: 'normal', label: t('pg.menu.delete'), callback: opts.onDelete},
+    {
+      type: 'normal',
+      key: 'delete',
+      label: t('pg.menu.delete'),
+      callback: opts.onDelete,
+    },
   ]
 }
 
@@ -275,8 +284,26 @@ export function buildAnchorMenuItems(
   return [
     {
       type: 'normal',
+      key: 'delete',
       label: t('pg.menu.deleteAnchor'),
       callback: opts.onDeleteAnchor,
     },
   ]
+}
+
+export function mergeCanvasMenuItems(
+  items: ContextMenuItem[],
+  extensions: readonly Omit<OutlineMenuItem, 'role'>[],
+): ContextMenuItem[] {
+  if (!extensions.length) return items
+  const index = items.findIndex(
+    (item) => item.type === 'normal' && item.key === 'delete',
+  )
+  const result = index < 0 ? [...items] : items.slice(0, index)
+  if (result.length && result[result.length - 1].type !== 'separator')
+    result.push({type: 'separator'})
+  for (const {label, enabled, onSelect} of extensions)
+    result.push({type: 'normal', label, enabled, callback: onSelect})
+  if (index >= 0) result.push({type: 'separator'}, ...items.slice(index))
+  return result
 }

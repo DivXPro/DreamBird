@@ -79,8 +79,10 @@ export function collectOutlineMenuItems(p: {
     callback: p.handlers.onStartNewCollection,
   })
 
+  const deletes: ContextMenuItem[] = []
   for (const extItem of p.extensionItems) {
-    items.push({
+    const group = extItem.role === 'delete' ? deletes : items
+    group.push({
       type: 'normal',
       label: extItem.label,
       enabled: extItem.enabled,
@@ -88,15 +90,13 @@ export function collectOutlineMenuItems(p: {
     })
   }
 
-  const hasHostDelete = p.extensionItems.some((i) => i.role === 'delete')
-  if (!hasHostDelete) {
-    items.push({type: 'separator'})
-    items.push({
-      type: 'normal',
-      label: p.t('outline.ctx.delete'),
-      callback: p.handlers.onDelete,
-    })
-  }
+  if (deletes.length) return [...items, ...deletes]
+  items.push({type: 'separator'})
+  items.push({
+    type: 'normal',
+    label: p.t('outline.ctx.delete'),
+    callback: p.handlers.onDelete,
+  })
   return items
 }
 

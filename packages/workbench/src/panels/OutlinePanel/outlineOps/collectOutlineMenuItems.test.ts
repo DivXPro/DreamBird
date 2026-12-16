@@ -100,7 +100,7 @@ describe('collectOutlineMenuItems', () => {
     ])
   })
 
-  it('扩展项追加在内置项之后;role:delete 抑制内置删除与末尾分隔符', () => {
+  it('扩展删除项排在其他扩展操作之后并替代内置删除', () => {
     const hostDelete: OutlineMenuItem = {
       type: 'normal',
       label: 'Host delete',
@@ -109,13 +109,17 @@ describe('collectOutlineMenuItems', () => {
     }
     const items = collectOutlineMenuItems({
       ...base,
-      extensionItems: [hostDelete],
+      extensionItems: [
+        hostDelete,
+        {type: 'normal', label: '引用到AI', onSelect: () => {}},
+      ],
     })
     expect(labels(items)).toEqual([
       'outline.ctx.copy',
       'outline.ctx.paste',
       'outline.ctx.rename',
       'outline.ctx.newCollection',
+      '引用到AI',
       'Host delete',
     ])
   })

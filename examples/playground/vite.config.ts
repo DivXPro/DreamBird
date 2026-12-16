@@ -60,7 +60,7 @@ export default defineConfig(({mode}) => {
     ],
     assetsInclude: ['**/*.gltf', '**/*.glb', '**/*.fbx'],
     resolve: {
-      dedupe: ['@react-three/fiber'],
+      dedupe: ['@react-three/fiber', 'react', 'react-dom'],
       alias: [...getAliasesFromTsConfigForRollup()],
     },
     define: {
