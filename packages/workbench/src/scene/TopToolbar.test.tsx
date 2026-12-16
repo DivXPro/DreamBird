@@ -52,7 +52,8 @@ it('shows a separate pose mode tray and defaults to local on each session', () =
     const local = modeButton(el, 'Local')
     const tray = local.closest('[role="group"]')!
     const editing = el.querySelector('[role="group"][aria-label="Editing"]')
-    expect(tray.nextElementSibling).toBe(editing)
+    expect(tray.closest('[data-selection-bar]')).not.toBeNull()
+    expect(editing?.closest('.cs-toolbar-bar')).not.toBeNull()
     expect(tray.contains(modeButton(el, 'Full body'))).toBe(true)
     expect(local.querySelector('svg')).not.toBeNull()
     expect(modeButton(el, 'Full body').querySelector('svg')).not.toBeNull()
@@ -73,6 +74,7 @@ it('shows a separate pose mode tray and defaults to local on each session', () =
 })
 
 function renderToolbar(overrides: {
+  onEnterPose?: () => void
   viewport?: {canvas: null}
   readOnly?: boolean
   shotView?: boolean
@@ -102,6 +104,7 @@ function renderToolbar(overrides: {
       onExportVideo: () => {},
       onStopExport: () => {},
       viewport: next.viewport,
+      onEnterPose: next.onEnterPose,
       readOnly: next.readOnly,
       shotView: next.shotView ?? false,
       onToggleShotView: () => {},
@@ -370,5 +373,51 @@ it('keeps one contextual row and hands shortcuts back after each tool', () => {
   } finally {
     unmount()
     cleanup.reverse().forEach((fn) => fn())
+  }
+})
+
+it('shows local IK for a selected character and starts the requested mode on click', () => {
+  const onEnterPose = jest.fn(() => enterPoseSession('character'))
+  const {el, unmount} = renderToolbar({onEnterPose})
+  try {
+    expect(
+      modeButton(el, 'Local').closest('[data-selection-bar]'),
+    ).not.toBeNull()
+    expect(modeButton(el, 'Local').getAttribute('aria-pressed')).toBe('true')
+    expect(modeButton(el, 'Object mode').disabled).toBe(false)
+    expect(onEnterPose).not.toHaveBeenCalled()
+    act(() => modeButton(el, 'Full body').click())
+    expect(onEnterPose).toHaveBeenCalledTimes(1)
+    expect(modeButton(el, 'Pose mode').disabled).toBe(false)
+    expect(modeButton(el, 'Full body').getAttribute('aria-pressed')).toBe(
+      'true',
+    )
+    act(() => clearPoseSession())
+    expect(modeButton(el, 'Local').getAttribute('aria-pressed')).toBe('true')
+  } finally {
+    act(() => clearPoseSession())
+    unmount()
+  }
+})
+
+it('limits the mode menu to object and pose for a rig and enters local IK', async () => {
+  const {el, unmount} = renderToolbar({
+    onEnterPose: () => enterPoseSession('character'),
+  })
+  const item = (id: string) =>
+    document.querySelector<HTMLElement>(
+      `[data-tool-menu-content="mode"] [data-command="mode.${id}"]`,
+    )
+  try {
+    await act(async () => modeButton(el, 'Object mode').click())
+    expect(item('edit')).toBeNull()
+    await act(async () => item('pose')!.click())
+    expect(modeButton(el, 'Local').getAttribute('aria-pressed')).toBe('true')
+    await act(async () => modeButton(el, 'Pose mode').click())
+    await act(async () => item('object')!.click())
+    expect(modeButton(el, 'Object mode').disabled).toBe(false)
+  } finally {
+    act(() => clearPoseSession())
+    unmount()
   }
 })

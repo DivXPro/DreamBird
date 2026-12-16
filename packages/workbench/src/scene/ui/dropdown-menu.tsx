@@ -129,6 +129,7 @@ export function ToolMenu({
   disabled,
   hint,
   align,
+  finalFocus,
 }: {
   name: string
   label: string
@@ -137,6 +138,7 @@ export function ToolMenu({
   groupLabels?: string[]
   disabled?: boolean
   hint?: string
+  finalFocus?: Menu.Popup.Props['finalFocus']
   align?: Menu.Positioner.Props['align']
 }) {
   const sections = groups
@@ -158,6 +160,7 @@ export function ToolMenu({
       </Tooltip>
       <DropdownMenuContent
         align={align}
+        finalFocus={finalFocus}
         aria-label={label}
         data-tool-menu-content={name}
       >

@@ -26,6 +26,7 @@ import {drawHit, type Normal} from './profileDrawModel'
 const planes = {x: 'YZ', y: 'XZ', z: 'XY'}
 
 export function PointPlacement({
+  free = false,
   mesh,
   faceId,
   viewport,
@@ -35,9 +36,12 @@ export function PointPlacement({
   submit,
   dismiss,
 }: {
+  free?: boolean
   mesh: EditableRecord
   faceId?: number
-  viewport: Viewport
+  viewport: Pick<Viewport, 'camera' | 'canvas'> & {
+    mesh: Pick<Viewport['mesh'], 'matrixWorld'>
+  }
   busy: boolean
   committing: boolean
   failed: boolean
@@ -48,7 +52,7 @@ export function PointPlacement({
   const label = (key: string) => t('pg.modeling.' + key)
   const {canvas} = viewport
   const [rect, setRect] = useState(() => canvas.getBoundingClientRect())
-  const [plane, setPlane] = useState<Normal | 'face'>('z')
+  const [plane, setPlane] = useState<Normal | 'face'>(free ? 'y' : 'z')
   const face = useMemo(() => faceWorkplane(mesh, faceId), [mesh, faceId])
   const frame = plane === 'face' ? face : undefined
   const axis = plane === 'face' ? 'y' : plane
@@ -79,6 +83,7 @@ export function PointPlacement({
   const points = path.map(({point}) => project(point))
   const last = points[points.length - 1]
   const hover = cursor && project(cursor.point)
+  const closing = free && chain && vertices.length >= 3 && cursor === path[0]
   const snapLabel =
     snap && cursor && label(all.includes(cursor) ? 'snapVertex' : 'snapGrid')
   const accent = 'var(--theatre-accent,#85dfc2)'
@@ -108,9 +113,21 @@ export function PointPlacement({
       drawHit(camera, transform, rect, xy, axis, Number(offset))
     setMiss(!hit)
     if (!hit) return
+    if (
+      free &&
+      chain &&
+      path.length >= 3 &&
+      project(path[0].point).distanceTo(xy) <= 9
+    )
+      return path[0]
     if (snap) return snapPointTarget(hit, xy, axis, project, all, frame)
     return {point: frame ? hit.applyMatrix4(frame) : hit}
   }
+  const fill = () => {
+    if (!busy && vertices.length >= 3 && commands.length < 1024)
+      void submit([...commands, {op: 'fill', vertices}], vertices)
+  }
+  const title = label(free ? 'freeModel' : 'drawPoints')
   const undo = () => {
     setPath(path.slice(0, -1))
     setCursor(undefined)
@@ -121,12 +138,23 @@ export function PointPlacement({
       dock="toolbar"
       className="cs-operator-menu cs-creation-settings"
       data-point-placement
-      aria-label={label('drawPoints')}
+      aria-label={title}
       onDismiss={dismiss}
       onKeyDown={(e) => {
         e.stopPropagation()
         if (e.nativeEvent.isComposing || e.target instanceof HTMLInputElement)
           return
+        if (
+          free &&
+          e.key.toLowerCase() === 'f' &&
+          !e.metaKey &&
+          !e.ctrlKey &&
+          !e.altKey
+        ) {
+          e.preventDefault()
+          if (!e.repeat) fill()
+          return
+        }
         if (
           e.key === 'Backspace' ||
           ((e.metaKey || e.ctrlKey) &&
@@ -155,10 +183,22 @@ export function PointPlacement({
             const target = pick(e)
             if (!target || path[path.length - 1]?.point.equals(target.point))
               return
+            if (free && chain && target === path[0] && vertices.length >= 3) {
+              fill()
+              return
+            }
             setCursor(target)
             setPath([...path, target])
           }}
         >
+          {closing && (
+            <polygon
+              data-free-face-preview
+              fill={accent}
+              fillOpacity={0.2}
+              points={points.map((p) => p.toArray().join(',')).join(' ')}
+            />
+          )}
           {chain && points.length > 1 && (
             <polyline
               fill="none"
@@ -173,7 +213,7 @@ export function PointPlacement({
               data-pending-vertex
               cx={p.x}
               cy={p.y}
-              r={4}
+              r={free && i === 0 && chain && vertices.length >= 3 ? 6 : 4}
               fill={accent}
               stroke="#1b2629"
             />
@@ -201,7 +241,7 @@ export function PointPlacement({
           )}
         </svg>
       </CreationCanvas>
-      <ToolIcon icon={PencilSimple} label={label('drawPoints')} />
+      <ToolIcon icon={PencilSimple} label={title} />
       <Select
         data-point-plane
         aria-label={label('plane')}
@@ -280,7 +320,11 @@ export function PointPlacement({
         {failed || miss || overLimit ? (
           <div role="alert">{label(miss ? 'edgeOn' : 'rejected')}</div>
         ) : (
-          <span>{busy ? label('evaluating') : label('pointHelp')}</span>
+          <span>
+            {busy
+              ? label('evaluating')
+              : label(free ? 'freeHelp' : 'pointHelp')}
+          </span>
         )}
       </ToolHint>
     </ModelPanel>

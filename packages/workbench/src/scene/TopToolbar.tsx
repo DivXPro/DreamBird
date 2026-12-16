@@ -76,6 +76,7 @@ import {
   usePoseEditMode,
   useFullbodyAvailable,
   usePoseSelectionModes,
+  requestPoseExit,
   usePoseSessionKey,
 } from './poseMode/poseSession'
 
@@ -279,6 +280,8 @@ export function TopToolbar({
   viewport,
   onSearch,
   solidTools,
+  onEnterPath,
+  onEnterPose,
   readOnly = false,
   gizmoMode,
   onSelectGizmoMode,
@@ -311,6 +314,8 @@ export function TopToolbar({
   onSearch?: () => void
   viewport?: ViewportPanelProps
   solidTools?: SolidTools
+  onEnterPath?: () => void
+  onEnterPose?: () => void
   readOnly?: boolean
   /** 变换模式组的当前模式,与对象右键菜单同源，G/R/S 仅启动临时变换 */
   gizmoMode: GizmoMode
@@ -370,7 +375,7 @@ export function TopToolbar({
   if (onAddEditableMesh)
     meshActions.push({
       id: 'add.editableMesh',
-      label: t('pg.modeling.mesh.base'),
+      label: t('pg.modeling.freeModel'),
       icon: CubeTransparent,
       disabled: creationDisabled || shotView,
       run: onAddEditableMesh,
@@ -473,7 +478,12 @@ export function TopToolbar({
     shotView,
     exporting,
   ])
-  const editMode = usePoseEditMode()
+  const sessionMode = usePoseEditMode()
+  const editMode = poseSessionKey ? sessionMode : 'local'
+  const choosePoseMode = (mode: typeof editMode) => {
+    if (!poseSessionKey) onEnterPose?.()
+    setPoseEditMode(mode)
+  }
   const fullbodyAvailable = useFullbodyAvailable()
   const [poseMode, setPoseMode] = useState(getPoseManipulatorMode)
   useEffect(() => {
@@ -490,37 +500,47 @@ export function TopToolbar({
     !solidTools.gesture && (
       <SolidModeButtons tools={solidTools} {...solidActions} />
     )
+  const pathEditing = context.mode === 'path'
+  const meshToggle = solidActions.actions.find((item) => item.chord === 'Tab')
+  const editing = pathEditing || !!solidTools?.mode
+  const objectMode = !poseSessionKey && !editing
+  const modes: MenuAction[] = [
+    {
+      id: 'mode.object',
+      label: t('pg.modeling.objectMode'),
+      icon: Cube,
+      disabled: objectMode,
+      run: () => {
+        if (poseSessionKey) requestPoseExit()
+        else if (pathEditing) invokeOperator('path.exit')
+        else meshToggle?.run()
+      },
+    },
+  ]
+  if (poseSessionKey || onEnterPose) {
+    modes.push({
+      id: 'mode.pose',
+      label: t('pg.posebar.mode'),
+      icon: PersonSimple,
+      disabled: !!poseSessionKey,
+      run: () => onEnterPose?.(),
+    })
+  } else if (pathEditing || onEnterPath || meshToggle || editing) {
+    modes.push({
+      id: 'mode.edit',
+      label: t('pg.modeling.editMode'),
+      icon: pathEditing || onEnterPath ? Path : CubeFocus,
+      chord: 'Tab',
+      disabled: editing,
+      run: onEnterPath ?? (() => meshToggle?.run()),
+    })
+  }
+  const currentMode = objectMode ? modes[0] : modes[1]
   const toolbar = (settings?: React.ReactNode, panel?: React.ReactNode) => (
     <div className="cs-toolbar-position">
       <div className="cs-toolbar-stack">
         <ContextBar row="main" label={t('pg.toolbar.actions')}>
           <div className="cs-toolbar-tools" tabIndex={-1}>
-            {poseSessionKey && (
-              <div
-                className="cs-toolbar-tray cs-toolbar-pose-modes"
-                role="group"
-                aria-label={t('pg.posebar.mode')}
-              >
-                <ToolbarBtn
-                  tip={t('pg.posebar.local')}
-                  aria-pressed={editMode === 'local'}
-                  className={editMode === 'local' ? 'selected' : undefined}
-                  disabled={editingDisabled}
-                  onClick={() => setPoseEditMode('local')}
-                >
-                  <Crosshair size={18} aria-hidden="true" />
-                </ToolbarBtn>
-                <ToolbarBtn
-                  tip={t('pg.posebar.fullbody')}
-                  disabled={editingDisabled || !fullbodyAvailable}
-                  aria-pressed={editMode === 'fullbody'}
-                  className={editMode === 'fullbody' ? 'selected' : undefined}
-                  onClick={() => setPoseEditMode('fullbody')}
-                >
-                  <PersonSimple size={18} aria-hidden="true" />
-                </ToolbarBtn>
-              </div>
-            )}
             <div
               className="cs-toolbar-tray"
               role="group"
@@ -558,8 +578,29 @@ export function TopToolbar({
               )}
               {solidTools?.mode ? (
                 <div className="cs-toolbar-group">
-                  {GIZMO_MODES.map(({gesture, Icon}) => {
-                    if (!gesture) return null
+                  {GIZMO_MODES.map(({mode, gesture, tipKey, Icon}) => {
+                    if (!gesture)
+                      return (
+                        <ToolbarBtn
+                          key={mode}
+                          tip={t(tipKey)}
+                          disabled={
+                            readOnly || (context.busy && !solidTools.gesture)
+                          }
+                          aria-pressed={!solidTools.gesture}
+                          className={
+                            solidTools.gesture ? undefined : 'selected'
+                          }
+                          onClick={(event) => {
+                            if (solidTools.gesture)
+                              invokeOperator('mesh.cancel')
+                            event.currentTarget.blur()
+                            viewport?.canvas?.focus({preventScroll: true})
+                          }}
+                        >
+                          <Icon size={18} />
+                        </ToolbarBtn>
+                      )
                     const command = transformOperators[gesture]
                     const action = solidActions.actions.find(
                       (item) => item.gesture === gesture,
@@ -651,6 +692,24 @@ export function TopToolbar({
                     <MagnifyingGlass size={18} />
                   </ToolbarBtn>
                 )}
+                <ToolMenu
+                  name="mode"
+                  finalFocus={() => viewport?.canvas ?? true}
+                  label={currentMode.label}
+                  icon={currentMode.icon ?? Cube}
+                  groups={[modes]}
+                  disabled={
+                    editingDisabled ||
+                    shotView ||
+                    exporting ||
+                    drawing ||
+                    modes.length === 1 ||
+                    (pathEditing && !context.operators.includes('path.exit')) ||
+                    (!!solidTools?.mode && !meshToggle) ||
+                    !!solidTools?.gesture ||
+                    !!solidTools?.request
+                  }
+                />
                 <ToolMenu
                   name="add"
                   label={t('pg.toolbar.add')}
@@ -775,6 +834,36 @@ export function TopToolbar({
             )}
           </div>
         </ContextBar>
+        {(poseSessionKey || onEnterPose) && (
+          <ContextBar row="selection" label={t('pg.posebar.mode')}>
+            <div
+              className="cs-toolbar-tray cs-toolbar-pose-modes"
+              role="group"
+              aria-label={t('pg.posebar.mode')}
+            >
+              <ToolbarBtn
+                tip={t('pg.posebar.local')}
+                aria-pressed={editMode === 'local'}
+                className={editMode === 'local' ? 'selected' : undefined}
+                disabled={editingDisabled}
+                onClick={() => choosePoseMode('local')}
+              >
+                <Crosshair size={18} aria-hidden="true" />
+              </ToolbarBtn>
+              <ToolbarBtn
+                tip={t('pg.posebar.fullbody')}
+                disabled={
+                  editingDisabled || (!!poseSessionKey && !fullbodyAvailable)
+                }
+                aria-pressed={editMode === 'fullbody'}
+                className={editMode === 'fullbody' ? 'selected' : undefined}
+                onClick={() => choosePoseMode('fullbody')}
+              >
+                <PersonSimple size={18} aria-hidden="true" />
+              </ToolbarBtn>
+            </div>
+          </ContextBar>
+        )}
         {selection && (
           <ContextBar row="selection" label={t('pg.toolbar.modeling')}>
             {selection}

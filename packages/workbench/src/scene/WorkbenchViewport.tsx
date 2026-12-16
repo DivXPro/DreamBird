@@ -118,7 +118,7 @@ import {
 } from './modeling/agentService'
 import {ModelingContext} from './modeling/placement'
 import {box, initialSize, type Solid} from './modeling/document'
-import {emptyTopology, topologyShape} from './modeling/editable'
+import {FreeModel} from './modeling/FreeModel'
 import {Sketch} from './modeling/Sketch'
 import {ViewportOperators} from './modeling/ViewportOperators'
 import {PrimitiveCreation} from './modeling/PrimitiveCreation'
@@ -688,6 +688,20 @@ function BoxSelectController({
     if (!enabled) return
     const canvas = gl.domElement
     let solidMode = solid?.read()?.mode
+    const pointHits = (roots: Object3D[], x: number, y: number) => {
+      const ray = new Raycaster()
+      ray.layers.mask = camera.layers.mask
+      ray.setFromCamera(new Vector2(2 * x - 1, 1 - 2 * y), camera)
+      return viewportHits(ray.intersectObjects(roots, true)).filter(
+        ({object, face}) => {
+          const material = (object as Mesh).material
+          const visible = Array.isArray(material)
+            ? material[face?.materialIndex ?? 0]?.visible
+            : material?.visible
+          return visible !== false || !!getPathStroke(object)
+        },
+      )
+    }
     pickRef.current = (area) => {
       if (solidMode || grabInProgress())
         throw new AgentApiError('INVALID_STATE', '请退出编辑或变换后拾取对象')
@@ -704,18 +718,9 @@ function BoxSelectController({
           width: area.width * width,
           height: area.height * height,
         })
-      const ray = new Raycaster()
-      ray.layers.mask = camera.layers.mask
-      ray.setFromCamera(new Vector2(2 * area.x - 1, 1 - 2 * area.y), camera)
       const roots = new Map(targets.map(([obj, node]) => [node, obj]))
-      const hits = viewportHits(ray.intersectObjects([...roots.keys()], true))
       const objects = new Set<ISheetObject<any>>()
-      for (const {object, face} of hits) {
-        const material = (object as Mesh).material
-        const visible = Array.isArray(material)
-          ? material[face?.materialIndex ?? 0]?.visible
-          : material?.visible
-        if (visible === false && !getPathStroke(object)) continue
+      for (const {object} of pointHits([...roots.keys()], area.x, area.y)) {
         for (let p: Object3D | null = object; p; p = p.parent) {
           const owner = roots.get(p)
           if (owner) {
@@ -733,16 +738,15 @@ function BoxSelectController({
             ? 'ring'
             : 'loop'
           : undefined
+      if (event.button !== 0 || !solid || !solidMode) return
+      // Consume misses too. R3F would otherwise change the active object.
+      event.stopImmediatePropagation()
       if (
-        event.button !== 0 ||
         event.defaultPrevented ||
         (event.ctrlKey && !extend) ||
         event.metaKey ||
         (event.altKey && !extend) ||
-        isSelectSuppressed() ||
-        !solid ||
-        !solidMode ||
-        (solidMode === 'face' && !multi)
+        isSelectSuppressed()
       )
         return
       const bounds = canvas.getBoundingClientRect()
@@ -752,6 +756,7 @@ function BoxSelectController({
         solidMode === 'face',
       )
       if (
+        (multi || solidMode !== 'face') &&
         solid.pick(
           gl,
           scene,
@@ -762,7 +767,17 @@ function BoxSelectController({
           extend,
         )
       )
-        event.stopImmediatePropagation()
+        return
+      // Preserve the exact surface hit for face tools and the nearest edge
+      // or vertex fallback when the pointer is outside the pick radius.
+      if (!bounds.width || !bounds.height) return
+      const [hit] = pointHits(
+        getGizmoTargets().map(([, node]) => node),
+        (event.clientX - bounds.left) / bounds.width,
+        (event.clientY - bounds.top) / bounds.height,
+      )
+      if (hit?.object === solid.mesh) solid.hit(hit, true, event.shiftKey)
+      else if (!event.shiftKey) solid.select('none')
     }
     const bind = () =>
       bindBoxSelect(
@@ -1392,7 +1407,10 @@ export function WorkbenchViewport({
     setViewportCanvas(canvas)
   }, [])
   const cursorMarker = useRef<SVGSVGElement>(null)
-  const [sketch, setSketch] = useState(false)
+  const [sketch, setSketch] = useState<boolean | 'free'>(false)
+  const pendingMesh = useRef<{key: string; mode: 'face' | 'vertex'} | null>(
+    null,
+  )
   const [primitiveCreation, setPrimitiveCreation] = useState<
     boolean | ModelingPrimitiveKind
   >(false)
@@ -1405,6 +1423,7 @@ export function WorkbenchViewport({
     {shape, size}: Solid,
     origin?: PlacementOrigin,
     active: () => boolean = () => true,
+    mode?: 'face' | 'vertex',
   ) {
     if (!userCanEdit() || boxBusy) return false
     const editingGuard = userEditing.guard()
@@ -1413,12 +1432,14 @@ export function WorkbenchViewport({
     try {
       const mesh = await solids.evaluate(solids, size, false, shape)
       if (!mesh || !canCommit()) return false
-      await placeSolid(
+      const ticket = placeSolid(
         {shape, size, mesh, authored: true},
         canCommit,
         includeDemoModel,
         origin,
-      ).persisted
+      )
+      await ticket.persisted
+      if (mode && active()) pendingMesh.current = {key: ticket.key, mode}
       return true
     } finally {
       setBoxBusy(false)
@@ -1434,18 +1455,10 @@ export function WorkbenchViewport({
       else setFallbackError(message)
     }
   }
-  async function addEditableMesh() {
-    try {
-      await createSolid({
-        shape: topologyShape(emptyTopology()),
-        size: initialSize,
-      })
-    } catch (cause) {
-      if (!userCanEdit()) return
-      const message = t('pg.modeling.failed')
-      if (onError) onError({source: 'state', code: 'unknown', message, cause})
-      else setFallbackError(message)
-    }
+  function addEditableMesh() {
+    if (!userCanEdit()) return
+    exitPathEdit()
+    setSketch('free')
   }
   const placing = readOnly ? null : placementPreview
   // 正在摆姿势的 placementKey(无会话为 null):Esc/双击空白/播放自动退出都靠它
@@ -1617,6 +1630,15 @@ export function WorkbenchViewport({
   // 跟踪 studio 选中状态,用于动作 tab 的套用与过滤
   const [selectedPlacement, setSelectedPlacement] =
     useState<ISheetObject<any> | null>(null)
+  const [selectedPathKey, setSelectedPathKey] = useState<string>()
+  const resolvePath = useCallback(
+    (item: unknown) =>
+      readPathEntries(getPathsRegistry(sheet)).find(
+        ({pathKey}) =>
+          pathExists(sheet, pathKey) && item === getPathMeta(sheet, pathKey),
+      )?.pathKey,
+    [sheet],
+  )
   const [selectionCount, setSelectionCount] = useState(0)
   const [selectedSolids, setSelectedSolids] = useState<ISheetObject<any>[]>([])
   const [selectedRig, setSelectedRig] = useState<string | undefined>(undefined)
@@ -1632,6 +1654,11 @@ export function WorkbenchViewport({
       ) as ISheetObject<any>[]
       setSelectedPlacement(objects[0] ?? null)
       setSelectionCount(selected.length)
+      setSelectedPathKey(
+        selected.length === 1 && !objects.length
+          ? resolvePath(selected[0])
+          : undefined,
+      )
       const next = objects.length === selected.length ? objects : []
       setSelectedSolids((prev) =>
         prev.length === next.length && prev.every((obj, i) => obj === next[i])
@@ -1655,7 +1682,7 @@ export function WorkbenchViewport({
     }
     sync()
     return studio.onSelectionChange(sync)
-  }, [sheet])
+  }, [sheet, resolvePath])
 
   const workspaceVisible =
     !captureOnly &&
@@ -1676,6 +1703,22 @@ export function WorkbenchViewport({
     modelingCanvas,
   )
   const solidPicker = solidTools?.faces
+  useLayoutEffect(() => {
+    const pending = pendingMesh.current
+    if (!pending || sketch) return
+    if (
+      !canUseModeling ||
+      !selectedPlacement ||
+      getPlacementEntryForObject(selectedPlacement)?.key !== pending.key
+    ) {
+      pendingMesh.current = null
+      return
+    }
+    if (!solidPicker) return
+    pendingMesh.current = null
+    solidPicker.toggle(pending.mode)
+    solidPicker.select('all')
+  }, [solidPicker, selectedPlacement, sketch, canUseModeling])
   const editingSolid = !!solidTools?.mode
   const selectionBounds = useCallback(() => {
     if (solidTools?.gesture) return
@@ -1762,14 +1805,10 @@ export function WorkbenchViewport({
         // captured by the previous render.
         const studio = getWorkbenchSync()
         if (studio && !shotView && studio.selection.length === 1) {
-          const path = readPathEntries(getPathsRegistry(sheet)).find(
-            ({pathKey}) =>
-              pathExists(sheet, pathKey) &&
-              studio.selection[0] === getPathMeta(sheet, pathKey),
-          )
-          if (path) {
+          const key = resolvePath(studio.selection[0])
+          if (key) {
             e.preventDefault()
-            enterPathEdit(path.pathKey)
+            enterPathEdit(key)
             return
           }
         }
@@ -1781,7 +1820,7 @@ export function WorkbenchViewport({
     }
     return registerShortcuts('selection', onKey)
   }, [
-    sheet,
+    resolvePath,
     shotView,
     enterPathEdit,
     exitPathEdit,
@@ -2332,6 +2371,16 @@ export function WorkbenchViewport({
   const selectedPlacementInstance = selectedPlacement
     ? getPlacementInstanceForObject(selectedPlacement)?.instance
     : undefined
+  const selectedPoseKey = useMemo(() => {
+    if (
+      selectionCount !== 1 ||
+      !selectedPlacement ||
+      !selectedPlacementInstance ||
+      !resolveControlSpec(selectedPlacementInstance)
+    )
+      return
+    return getPlacementEntryForObject(selectedPlacement)?.key
+  }, [selectionCount, selectedPlacement, selectedPlacementInstance])
   const canSavePose =
     selectedPlacement !== null &&
     selectionCount === 1 &&
@@ -2716,7 +2765,19 @@ export function WorkbenchViewport({
           <>
             {workspaceVisible && <CursorMarker marker={cursorMarker} />}
             <HostFlowsWiring flows={flows} onFlows={onFlows} />
-            {sketch && !readOnly && (
+            {sketch === 'free' &&
+              !readOnly &&
+              directorCamera &&
+              viewportCanvas && (
+                <FreeModel
+                  camera={directorCamera}
+                  canvas={viewportCanvas}
+                  config={modeling}
+                  submit={createSolid}
+                  close={() => setSketch(false)}
+                />
+              )}
+            {sketch === true && !readOnly && (
               <Sketch
                 camera={directorCamera}
                 canvas={modelingCanvas.current}
@@ -2771,6 +2832,26 @@ export function WorkbenchViewport({
               }
               viewport={workspaceVisible ? {canvas: viewportCanvas} : undefined}
               solidTools={solidTools}
+              onEnterPath={
+                workspaceVisible &&
+                selectedPathKey &&
+                !editingPath &&
+                !poseSessionKey
+                  ? () => {
+                      if (userCanEdit()) enterPathEdit(selectedPathKey)
+                    }
+                  : undefined
+              }
+              onEnterPose={
+                workspaceVisible &&
+                selectedPoseKey &&
+                !editingPath &&
+                !poseSessionKey
+                  ? () => {
+                      if (userCanEdit()) enterPoseSession(selectedPoseKey)
+                    }
+                  : undefined
+              }
               readOnly={readOnly}
               gizmoMode={gizmoMode}
               headerActions={headerActions}

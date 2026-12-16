@@ -224,8 +224,11 @@ test('M23 E11 UI vertices, JS fill, HTTP extrusion and Geometry Pipe agree', asy
   const before = await page.evaluate(() =>
     window.takeoverHost.api.scene.getSnapshot(),
   )
-  await page.locator('[data-tool-menu=add]').click()
-  await page.locator('[data-command="add.editableMesh"]').click()
+  await page.evaluate(async () => {
+    const {modeling, selection} = window.takeoverHost.api
+    const {objectId} = await modeling.create({base: {kind: 'mesh'}})
+    await selection.selectObject({objectId})
+  })
   const points = [
     [0, 0, 0],
     [2, 0, 0],

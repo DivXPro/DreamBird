@@ -7,7 +7,7 @@ test('editable mesh creates a point and preserves it through history and reload'
   page,
 }) => {
   await open(page)
-  await command(page, 'add', 'add.editableMesh')
+  await emptyMeshFixture(page)
   await expect.poll(() => saved(page)).toContain('editable')
   await page.locator('[data-tool-menu=modeling]').click()
   await page.locator('[data-command="mesh.editableTopology"]').click()
@@ -35,7 +35,7 @@ test('editable points support transform and duplicate shortcuts', async ({
   page,
 }) => {
   await open(page)
-  await command(page, 'add', 'add.editableMesh')
+  await emptyMeshFixture(page)
   await expect.poll(() => saved(page)).toContain('editable')
   await command(page, 'modeling', 'mesh.editableTopology')
   const panel = page.locator('[data-editable-topology]')
@@ -3198,6 +3198,22 @@ test('M16 Knife accepts a stroke and undoes just one step', async ({page}) => {
   expect(await saved(page)).toEqual(initial)
 })
 
+test('Toolbar mode follows selection and Tab', async ({page}) => {
+  await open(page)
+  const mode = page.locator('[data-tool-menu="mode"]')
+  await expect(mode).toHaveAttribute('aria-label', 'Object mode')
+  await expect(mode).toBeDisabled()
+  await add(page)
+  await expect(width(page)).toHaveValue('1 m')
+  await command(page, 'mode', 'mode.edit')
+  await expect(mode).toHaveAttribute('aria-label', 'Edit mode')
+  await command(page, 'mode', 'mode.object')
+  await expect(mode).toHaveAttribute('aria-label', 'Object mode')
+  await expect(page.locator('[data-tool-menu-content=mode]')).toBeHidden()
+  await page.keyboard.press('Tab')
+  await expect(mode).toHaveAttribute('aria-label', 'Edit mode')
+})
+
 test('Tab exposes selection transforms for vertices, edges and faces in the top toolbar', async ({
   page,
 }) => {
@@ -3207,7 +3223,24 @@ test('Tab exposes selection transforms for vertices, edges and faces in the top 
   await expect(width(page)).toHaveValue('1 m')
   const initial = await saved(page)
   await page.mouse.click(720, 500)
+  const select = page
+    .locator('.cs-toolbar-bar')
+    .getByRole('button', {name: 'Select', exact: true})
+  await expect(select).toBeEnabled()
   await page.keyboard.press('Tab')
+  await expect(select).toBeVisible()
+  await expect(select).toBeEnabled()
+  await expect(select).toHaveAttribute('aria-pressed', 'true')
+  const selected = () =>
+    page.evaluate(
+      async () => (await window.takeoverHost.api.selection.get()).objectIds,
+    )
+  const original = await selected()
+  expect(original).toHaveLength(1)
+  await select.click()
+  await page.mouse.click(450, 270)
+  await expect(select).toHaveAttribute('aria-pressed', 'true')
+  expect(await selected()).toEqual(original)
   const buttons = page.locator(
     '.cs-toolbar-bar [data-quick-tool^="transform."]',
   )
@@ -3239,6 +3272,7 @@ test('Tab exposes selection transforms for vertices, edges and faces in the top 
   await expect.poll(() => saved(page)).not.toEqual(initial)
   await page.keyboard.press('Tab')
   await expect(buttons).toHaveCount(0)
+  await expect(select).toBeEnabled()
   await page.evaluate(() => window.takeoverHost.api.history.undo())
   await expect.poll(() => saved(page)).toEqual(initial)
 })
@@ -3303,7 +3337,7 @@ test('M16 proportional editing, GG slide and F9 subdivision use the same selecti
   expect(await saved(page)).toEqual(initial)
 })
 
-async function selectTwoSolids(page: Page, mixed = false) {
+async function createTwoSolids(page: Page, mixed = false) {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
   await page.evaluate(async () => {
@@ -3384,6 +3418,10 @@ async function selectTwoSolids(page: Page, mixed = false) {
       page.getByText('Right solid', {exact: true}).first(),
     ).toBeVisible()
   }
+}
+
+async function selectTwoSolids(page: Page, mixed = false) {
+  await createTwoSolids(page, mixed)
   const initial = await saved(page)
   await page.mouse.move(470, 355)
   await page.mouse.down()
@@ -4323,7 +4361,7 @@ test('editable plate is built, extruded and its top restored through the viewpor
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await command(page, 'add', 'add.editableMesh')
+  await emptyMeshFixture(page)
   await expect.poll(() => saved(page)).toContain('editable')
   const panel = page.locator('[data-editable-topology]')
   for (const [x, y, z] of [
@@ -4448,7 +4486,7 @@ test('editable viewport drawing and gestures commit once and cancel cleanly', as
 }) => {
   await page.setViewportSize({width: 1440, height: 900})
   await open(page)
-  await command(page, 'add', 'add.editableMesh')
+  await emptyMeshFixture(page)
   await command(page, 'modeling', 'mesh.editableTopology')
   const panel = page.locator('[data-editable-topology]')
   await panel.locator('[data-draw-points]').click()
@@ -4619,8 +4657,110 @@ test('M24 context inspection tracks viewport selection and draft ownership', asy
       ),
     )
     .toEqual([pathId])
+  await command(page, 'mode', 'mode.edit')
+  await expect.poll(inspect).toMatchObject({mode: 'path', busy: false})
+  await command(page, 'mode', 'mode.object')
+  await expect.poll(inspect).toMatchObject({mode: 'object', busy: false})
   await page.keyboard.press('Tab')
   await expect.poll(inspect).toMatchObject({mode: 'path', busy: false})
   await page.keyboard.press('Tab')
   await expect.poll(inspect).toMatchObject({mode: 'object', busy: false})
+})
+
+async function emptyMeshFixture(page: Page) {
+  await page.evaluate(async () => {
+    const {modeling, selection} = window.takeoverHost.api
+    const {objectId} = await modeling.create({base: {kind: 'mesh'}})
+    await selection.selectObject({objectId})
+  })
+}
+
+for (const finish of ['start', 'f', 'Enter'])
+  test('free modeling via ' + finish, async ({page}) => {
+    await page.setViewportSize({width: 1440, height: 900})
+    await open(page)
+    const before = await saved(page)
+    const canvas = page.locator('[data-point-canvas]')
+    await command(page, 'add', 'add.editableMesh')
+    await expect(canvas).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(canvas).toHaveCount(0)
+    expect(await saved(page)).toBe(before)
+    await command(page, 'add', 'add.editableMesh')
+    await expect(canvas).toBeVisible()
+    const area = (await canvas.boundingBox())!
+    const x = area.x + area.width * 0.45,
+      y = area.y + area.height * 0.6
+    await page.mouse.move(x, y)
+    await expect(canvas.locator('[data-point-cursor]')).toBeVisible()
+    await page.mouse.click(x, y)
+    await page.mouse.click(x + 100, y)
+    await page.mouse.click(x + 100, y + 85)
+    await expect(canvas.locator('[data-pending-vertex]')).toHaveCount(3)
+    expect(await saved(page)).toBe(before)
+    if (finish === 'start') {
+      await page.mouse.move(x, y)
+      await expect(canvas.locator('[data-free-face-preview]')).toBeVisible()
+      await page.mouse.click(x, y)
+    } else await page.keyboard.press(finish)
+    await expect(canvas).toHaveCount(0)
+    await expect.poll(() => saved(page)).toContain('editable')
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.takeoverHost.api.context.inspect()),
+      )
+      .toMatchObject({mode: 'mesh', busy: false})
+    const stats = await page.evaluate(async () => {
+      const {modeling, selection} = window.takeoverHost.api
+      const {objectIds} = await selection.get()
+      return (await modeling.inspect({objectId: objectIds[0], topology: true}))
+        .topology!.mesh
+    })
+    expect(stats.vertices).toHaveLength(3)
+    expect(stats.edges).toHaveLength(finish === 'Enter' ? 2 : 3)
+    expect(stats.faces).toHaveLength(finish === 'Enter' ? 0 : 1)
+    if (finish !== 'Enter') {
+      await page.keyboard.press('e')
+      await expect(page.locator('[data-gesture=E]')).toBeVisible()
+      await page.keyboard.press('Escape')
+    }
+    await page.evaluate(() => window.takeoverHost.api.history.undo())
+    await expect.poll(() => saved(page)).toBe(before)
+  })
+
+test('mesh selection stays on the edited object until Tab exits', async ({
+  page,
+}) => {
+  await createTwoSolids(page)
+  const press = (key: string) => page.keyboard.press(key)
+  await page.mouse.click(590, 500)
+  const selected = () =>
+    page.evaluate(
+      async () => (await window.takeoverHost.api.selection.get()).objectIds,
+    )
+  const left = await selected()
+  expect(left).toHaveLength(1)
+  await expect(width(page)).toHaveValue('1 m')
+  await press('Tab')
+  await expect(
+    page.locator('[data-quick-tool="transform.resize"]'),
+  ).toBeVisible()
+  const select = page
+    .locator('.cs-toolbar-bar')
+    .getByRole('button', {name: 'Select', exact: true})
+  for (const mode of ['1', '2', '3']) {
+    await press(mode)
+    await select.click()
+    await page.mouse.click(590, 500)
+    await expect(page.locator('.cs-selection-count')).toHaveText('1')
+    await page.mouse.click(850, 500)
+    expect(await selected()).toEqual(left)
+    await expect(
+      page.locator('[data-quick-tool="transform.resize"]'),
+    ).toBeDisabled()
+  }
+  await press('Tab')
+  await page.mouse.click(850, 500)
+  expect(await selected()).toHaveLength(1)
+  expect(await selected()).not.toEqual(left)
 })
