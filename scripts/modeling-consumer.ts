@@ -1,4 +1,5 @@
 // Copied to an independent Vite project by check-modeling-package.mjs.
+import {createRemoteScene} from '@dreamerbird/workbench/collaboration'
 import {
   createLocalSceneSync,
   createLocalCoediting,
@@ -34,6 +35,25 @@ async function run() {
   const observer = await desk.openObserver('guest')
   observer.view.update({playhead: 1, selection: ['model:independent']})
   const original = observer.snapshot()
+  const remote = createRemoteScene({
+    url: '/scene',
+    initial: {state: original.state, revision: 1},
+    isBusy: () => false,
+    apply: () => {
+      throw new Error('Unexpected update')
+    },
+    onChange: () => {},
+    pollMs: 0,
+    fetch: async () =>
+      Response.json({
+        scene: {state: original.state, revision: 1},
+        collaboration: true,
+      }),
+  })
+  await remote.refresh()
+  if (remote.status().phase !== 'ready')
+    throw new Error('Remote client unavailable')
+  remote.close()
   const local = createLocalSceneSync(original.state, 'editor')
   const sync = await loadSceneSyncState(local.adapter)
   await sync.onStateChange(original.state)

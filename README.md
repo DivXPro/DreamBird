@@ -304,6 +304,8 @@ One editor can now serve multiple [local observers](docs/guides/workbench-embedd
 
 Hosts can opt into [local human–Agent editing](docs/guides/workbench-embedding.md#p2-本地人机协作预览). One delegated Agent can observe confirmed snapshots and reposition eligible static solids. Human edits take priority. Stale requests fail without changing the scene.
 
+[Two-browser collaboration](docs/guides/workbench-embedding.md#p3-双客户端协作) lets authorized editors take turns moving static solids. The host checks scene revisions, persists receipts and notifies peers. Unconfirmed coordinates stay in the open tab during reconnect.
+
 ## Code and documentation
 
 | Module | What it does | Resources |

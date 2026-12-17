@@ -37,6 +37,10 @@
       "types": "./dist/scene/poses.d.ts",
       "default": "./dist/scene/poses.js"
     },
+    "./collaboration": {
+      "types": "./dist/scene/collaboration/protocol.d.ts",
+      "import": "./dist/collaboration.mjs"
+    },
     "./scene-sync": {
       "types": "./dist/scene/sceneSync.d.ts",
       "default": "./dist/scene/sceneSync.js"

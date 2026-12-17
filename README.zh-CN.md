@@ -301,6 +301,8 @@ export function Editor() {
 
 宿主可启用[本地人机协作预览](docs/guides/workbench-embedding.md#p2-本地人机协作预览)。一名用户和一个受委托的 Agent 共享已保存场景，Agent 只能移动符合条件的静态实体。用户编辑优先，旧观察无法覆盖新修改。
 
+[双客户端协作](docs/guides/workbench-embedding.md#p3-双客户端协作)支持两位授权用户交替移动静态物体。宿主校验场景版本、保存回执并通知另一端。断线时，当前标签页保留未确认的位置草稿。
+
 ## 代码与文档
 
 | 模块 | 用途 | 指南 |

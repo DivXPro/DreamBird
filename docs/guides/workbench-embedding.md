@@ -1056,3 +1056,52 @@ if (target) {
 - COMMITTED 表示状态、版本和回执都已保存。UNKNOWN 时查询 `agent.receipt(commitId)`，未确认只能原样重试。若返回 `reload-confirmed-scene`，或未决委托中断使 `shared.needsReload()` 为真，先保留本地草稿，再从日志恢复已确认版本，禁止用旧页面覆盖。接收外部位置会清空该项目的本地撤销历史，个人跨提交撤销留待 P6。
 - 慢速检查放在可选的 `prepare` 中，不得在此写入或持锁。最终 `persist` 和 `lookup` 是同步本地接口。后者仅在确认未落盘时返回 undefined，读取失败应抛错。示例每次用一次 setItem 保存完整工程与本轮回执，重开按新会话从版本 0 起步。存储容量、历史内存和主线程耗时限制了适用规模。没有跨窗口互斥和网络恢复保证。
 - 在所有未决请求结束后调用 `agent.close()` 即可停止委托，人仍可编辑。切换工程或卸载前先 `await editor.flushState()`，关闭工作台后调用 `shared.dispose()`。退出试验时使用日志的 initial 作为原宿主初始工程，移除协作配置。原工程 JSON 不增加协作字段。
+
+## P3 双客户端协作
+
+每个浏览器挂载一个独立工作台。共享模式需宿主支持版本比较、权限校验和持久化回执。使用独立 ESM 入口，无需在服务器加载 React 或 Three.js。
+
+```ts
+import {createRemoteScene, submitRemotePosition} from '@dreamerbird/workbench/collaboration'
+
+// initial 来自已授权的 GET 响应中的 scene，包含 state 和 revision。
+// 工作台使用 state.initialState 载入 initial.state，不注册整场景保存回调。
+await editor.setReadOnly(true)
+const client = createRemoteScene({
+  url: sceneUrl,
+  initial,
+  isBusy: () => formHasDraft() || editor.hasTemporaryChanges(),
+  apply: state => editor.applySceneState(state),
+  onChange: renderPositionBar,
+})
+renderPositionBar(client.status())
+const stop = subscribeToRevision(sceneUrl, revision => {
+  if (revision > client.status().revision) void client.refresh()
+})
+// 在用户开始输入时记录目标和版本，在提交时仍使用原值。
+const {revision, targets} = client.status()
+const target = targets.find(item => item.uid === selectedUid)
+if (target) {
+  await client.move(target.uid, [1, 2, 3], revision)
+  // 或在已授权的宿主中调用
+  // await submitRemotePosition(client, {uid: target.uid, baseRevision: revision,
+  //   source: 'target | position(1, 2, 3)'})
+  renderPositionBar(client.status())
+}
+// 离开场景前处理未决草稿，然后释放通知和定时器。
+stop()
+client.close()
+```
+
+只允许经过验证的静态绝对位置提交。服务端必须从数据库的当前工程调用 `moveStaticTarget(state, uid, position)`，拒绝无法识别的引用。禁止将客户端提交的替换快照作为权威数据。服务端必须对所有旧写入口执行相同的模式与权限保护。DreamLoom 共享期间关闭 Agent 接管。上述 Pipe 入口不提供凭证或额外授权。
+
+| 接口 | 约定 |
+| --- | --- |
+| GET sceneUrl | 返回 `{scene: {state, revision}, collaboration: true}`。模式关闭时返回 false |
+| HEAD sceneUrl | 返回带双引号的版本 ETag。默认每 5 秒检查一次，发生变更时再获取快照 |
+| POST sceneUrl/moves | If-Match 为原版本 ETag，Idempotency-Key 为该次意图的固定键，正文为 sessionId、uid、position。成功返回 `{revision}` |
+| 事件通知 | 宿主调用 refresh。恢复连接同样主动比对版本，无需重载编辑器 |
+
+提交返回的 Promise 结束仅表示本次尝试结束。通过 `status()` 或 `onChange` 区分 ready、saving、offline、pending、conflict、denied、disabled 和 rejected。断线保留当前页面的草稿，重连以原键、原版本和原载荷重试，再追赶最新场景。409 或 412 停止自动提交。由用户明确选择 `discard()` 放弃草稿并重新观察，已落盘的请求不会被撤销。401、403 和 404 均停止写入。关闭页面不会持久化草稿。
+
+远程应用建立本地撤销边界，不产生保存回写。仍按整场景版本串行提交，不能自动合并不同对象的改动。多人拓扑编辑和个人协作撤销未开放。

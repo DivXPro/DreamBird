@@ -20,3 +20,4 @@ fs.cpSync(
   path.join(root, 'src/scene/modeling/kernel.wasm'),
   path.join(root, 'dist/scene/modeling/kernel.wasm'),
 )
+require('./buildCollaboration.cjs')

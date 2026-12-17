@@ -1,7 +1,11 @@
 import {decode, dimensions, initialSize, validSize} from '../modeling/document'
 
 export type StaticPosition = [number, number, number]
-export type StaticTarget = {uid: string; position: StaticPosition}
+export type StaticTarget = {
+  uid: string
+  name?: string
+  position: StaticPosition
+}
 
 type Fields = Record<string, unknown>
 type Candidate = StaticTarget & {key: string}
@@ -157,6 +161,14 @@ function candidates(state: unknown): Candidate[] {
       !blocked.has('embedded:' + uid) &&
       !blocked.has(JSON.stringify([key, uid])),
   )
+}
+
+export function namedStaticTargets(state: unknown): StaticTarget[] {
+  return candidates(state).map(({uid, key, position}) => ({
+    uid,
+    name: key,
+    position,
+  }))
 }
 
 export function staticTargets(state: unknown): StaticTarget[] {

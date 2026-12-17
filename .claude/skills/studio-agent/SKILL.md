@@ -5,6 +5,10 @@ description: Use when an agent needs to inspect or operate a DreamBird Workbench
 
 # DreamBird Workbench Agent
 
+## Shared browser sessions (P3)
+
+When the host indicates a shared scene, leave its full editor and HTTP bridge alone. DreamLoom reserves shared writes for authorized human editors. If a different trusted host explicitly delegates a position submission, use only its scoped command with the observed UID, scene revision and `target | position(x, y, z)`. Check the returned client status. Never substitute a newer revision, retry a conflict automatically, change sharing settings, discard human drafts or switch to an unrestricted editor. Wait for confirmation before reporting success.
+
 ## Local delegation preview
 
 If the host explicitly supplies a P2 delegated capability, use **only** that capability for this task. Do not request a bridge token, take over the editor or fall back to HTTP on refusal. Check `capabilities()`, then `observe()`. Use the returned stable target UID and revision together. For example, pass `{uid, baseRevision: revision, commitId, position: [1, 0, 0]}` to `move`, or replace position with `source: 'target | position(1, 0, 0)'` for `pipe`. The literal alias `target` is bound to the supplied UID. Coordinates are absolute in meters. Only listed static solids qualify.

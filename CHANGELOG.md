@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add the browser and server ESM entry `@dreamerbird/workbench/collaboration` for [two-browser editing](docs/verification/p3.md). It supports absolute static positions, conditional writes, lost-acknowledgement recovery, draft conflicts and notification catch-up. Existing hosts opt in explicitly.
+
 - Add opt-in [local coediting](docs/verification/p2.md) with a delegated static position command, a restricted Scene Pipe binding, human editing guards and a local snapshot/receipt journal. Existing hosts keep single-editor behavior. No network synchronization or concurrent topology edits.
 
 - Add local read-only observers to Workbench, the React hook and the desktop host. Each observer has its own view and transient editing state.
