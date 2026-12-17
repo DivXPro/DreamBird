@@ -1,6 +1,6 @@
 # DreamBird changelog
 
-## Unreleased
+## 2.9.0
 
 - Query faces, edges and active features from the inspector, Agent API and Scene Pipe. Link opening dimensions and chamfer width to other parameters on the same box.
 - Preview the targets, dependencies, writes and geometry budget of a modeling edit with `modeling.preflight`. Apply checks the scene revision and geometry again.
