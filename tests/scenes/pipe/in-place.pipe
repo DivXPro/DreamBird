@@ -1,0 +1,5 @@
+length(3)
+seek(0)
+actor = model("Male")
+  | animate("Mixamo Locomotion - Walking", repeat=2)
+  | root_motion("inPlace")

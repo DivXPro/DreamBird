@@ -15,8 +15,8 @@ import path from 'path'
 import type {PlaywrightTestConfig} from '@playwright/test'
 import {devices} from '@playwright/test'
 
-const DEMO_PORT = 5199
-const BRIDGE_PORT = 43199
+const DEMO_PORT = Number(process.env.DREAMBIRD_TEST_PORT || 5199)
+const BRIDGE_PORT = Number(process.env.DREAMBIRD_BRIDGE_PORT || 43199)
 const DEMO_ORIGIN = `http://localhost:${DEMO_PORT}`
 const BRIDGE_HTTP = `http://127.0.0.1:${BRIDGE_PORT}`
 const BRIDGE_WS = `ws://127.0.0.1:${BRIDGE_PORT}`

@@ -1,0 +1,8 @@
+length(7)
+seek(0)
+route = path([(-1,0,0),(-0.707107,0,0.707107),(0,0,1),(0.707107,0,0.707107),(1,0,0)])
+actor = model("Male")
+  | animate("Mixamo Locomotion - Walking", repeat=2)
+  | follow(route, duration=2, orient=true)
+  | root_motion("auto")
+  | animate("Mixamo Male Injured - Injured Wave Idle", start=0.25, layer="replace", mask="right_arm", fade_in=0.2)

@@ -828,9 +828,11 @@ export function forEachStripContribution(
   const indexedTracks = kind && index?.[kind]
   for (const track of indexedTracks ?? playableTracks(document)) {
     if (!indexedTracks && kind && (track.kind ?? 'bone') !== kind) continue
-    const strip = index?.ordered.has(track)
-      ? findOrderedStrip(track.strips, timeMs)
-      : findActiveStrip(track.strips, timeMs)
+    const strip =
+      (index?.ordered.has(track)
+        ? findOrderedStrip(track.strips, timeMs)
+        : findActiveStrip(track.strips, timeMs)) ??
+      finalBakeSample(track, timeMs)
     if (!strip) continue
     const weight = stripWeight(
       track,
@@ -840,6 +842,14 @@ export function forEachStripContribution(
     )
     if (weight > 0) visit(track, strip, sourceTimeAt(strip, timeMs), weight)
   }
+}
+
+// A bake records an explicit key at the sequence end. Prefer the ordinary
+// half-open lookup at joins, but keep that last key for seeks and stills.
+function finalBakeSample(track: AnimationTrack, timeMs: number) {
+  const last = track.strips[track.strips.length - 1]
+  if (last?.baked && Math.abs(timeMs - stripEndMs(last)) <= timeToleranceMs)
+    return last
 }
 
 function findActiveStrip(
@@ -879,7 +889,8 @@ export function stripsInRange(
       (strip) =>
         strip.influence !== 0 &&
         !before(endMs, strip.startMs) &&
-        before(startMs, stripEndMs(strip)),
+        (before(startMs, stripEndMs(strip)) ||
+          strip === finalBakeSample(track, startMs)),
     ),
   )
 }

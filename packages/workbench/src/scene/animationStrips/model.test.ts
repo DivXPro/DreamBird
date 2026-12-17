@@ -1,11 +1,13 @@
 import {
   addStrip,
+  bakedPosePrefix,
   clampStripEditPosition,
   editStrip,
   evaluateStrips,
   parseAnimationTracks,
   sourceTimeAt,
   stripEndMs,
+  stripsInRange,
 } from './model'
 
 const walking = {
@@ -38,6 +40,26 @@ test('active strips use the source offset, with a half-open interval', () => {
   ])
   expect(evaluateStrips(adjacent, 4000)[0]?.stripId).toBe('wave')
   expect(evaluateStrips(adjacent, 7000)).toEqual([])
+})
+
+test('T6 retains the final baked sample for stills without extending it past the end or across joins', () => {
+  const baked = {
+    ...walking,
+    baked: true as const,
+    assetId: bakedPosePrefix + walking.sourceOutMs,
+    actionId: 'pose',
+  }
+  const end = stripEndMs(baked)
+  const track = {id: 'track', strips: [baked]}
+  const document = {version: 2 as const, tracks: [track]}
+  expect(evaluateStrips(document, end)[0]?.sourceTimeMs).toBe(baked.sourceOutMs)
+  expect(stripsInRange(document, end, end)).toEqual([baked])
+  expect(evaluateStrips(document, end + 1)).toEqual([])
+  expect(stripsInRange(document, end + 1, end + 1)).toEqual([])
+  const next = {...walking, id: 'next', startMs: end}
+  const joined = {...document, tracks: [{...track, strips: [baked, next]}]}
+  expect(evaluateStrips(joined, end)[0]?.stripId).toBe(next.id)
+  expect(stripsInRange(joined, end, end)).toEqual([next])
 })
 
 test('keeps the first active strip across tolerated joins and backward seeks after parsing', () => {

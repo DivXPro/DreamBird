@@ -39,3 +39,6 @@ graft/
 /.tmp/
 /.pnpm-store/
 /.verify-after-reload.png
+
+# Local scene regression reports and image comparisons
+/scene-results/

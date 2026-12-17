@@ -1,0 +1,44 @@
+name: Scene regression
+on:
+  push:
+    branches: [main, '2.0']
+  pull_request:
+    branches: [main, '2.0']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scenes:
+    runs-on: ubuntu-24.04
+    container:
+      image: node:24-trixie
+      options: --shm-size=2g
+    timeout-minutes: 35
+    env:
+      PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: /usr/bin/chromium
+      BLENDER_BIN: /usr/bin/blender
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - name: Install headless reference and browser
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends blender chromium fonts-liberation fonts-dejavu-core fonts-noto-cjk fonts-noto-core fonts-noto-color-emoji
+          blender --version
+          chromium --version
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build:ts
+      - run: pnpm --filter @dreamerbird/workbench build:scene
+      - run: pnpm test:scenes
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scene-regression
+          path: scene-results/
+          retention-days: 14
+          if-no-files-found: warn

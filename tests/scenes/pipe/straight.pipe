@@ -1,0 +1,7 @@
+length(3)
+seek(0)
+route = path([(0,0,0),(0,0,2)])
+actor = model("Male")
+  | animate("Mixamo Locomotion - Walking", repeat=2)
+  | follow(route, duration=2, orient=true)
+  | root_motion("auto")

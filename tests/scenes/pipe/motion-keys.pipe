@@ -1,0 +1,8 @@
+length(3)
+seek(0)
+box = solid("result = box(1,1,1)")
+  | position(0,0,-2)
+  | keyframe("position.x",0,-1)
+  | keyframe("position.x",2,1)
+  | linear("position.x")
+  | display_path(action="show")

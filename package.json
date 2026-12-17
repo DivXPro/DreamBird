@@ -9,6 +9,7 @@
     "playground": "pnpm --filter dreambird-playground dev --port 8082 --strictPort",
     "benchmarks": "pnpm --filter benchmarks run serve",
     "sync-server": "pnpm --filter @dreamerbird/sync-server run cli dev start",
+    "test:scenes": "node devEnv/sceneRegression/run.mjs",
     "test:e2e": "pnpm --filter dreambird-playground run test:e2e",
     "test:e2e:ci": "pnpm run test:e2e --reporter=dot --project=chromium",
     "test:browser": "pnpm --filter workbench-browser-tests run test:e2e",

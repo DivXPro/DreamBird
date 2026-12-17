@@ -3,9 +3,11 @@
  * @jest-environment-options {"customExportConditions":["node","node-addons"]}
  */
 
+import {mkdirSync, writeFileSync} from 'node:fs'
+import {join} from 'node:path'
 import {bake, registerBakeSource} from '../animationTools/bake'
 import {prepareActionSession} from '../animationStrips/actionSession'
-import {getCoreTicker} from '@dreamerbird/core'
+import {getCoreTicker, val} from '@dreamerbird/core'
 import getWorkbench from '@dreamerbird/workbench/getWorkbench'
 import type * as PrevisExporter from './previsExporter'
 import {
@@ -235,8 +237,8 @@ async function setup(strips: AnimationStrip[], layers: AnimationTrack[] = []) {
     scene.updateMatrixWorld(true)
     frame.feet?.(actor, new Set([floor]), undefined, new Map([[floor, sample]]))
   }
-  const read = () =>
-    joints.map((joint) => ({
+  const read = (nodes = joints) =>
+    nodes.map((joint) => ({
       name: joint.name,
       position: new Vector3().setFromMatrixPosition(joint.matrixWorld),
       rotation: new Quaternion()
@@ -602,19 +604,45 @@ test.each([
   },
 )
 
+async function setupPathBake(overlay = first) {
+  const fixture = await setup(
+    [first, step],
+    [
+      {
+        id: 'blend',
+        kind: 'bone',
+        influence: 0.25,
+        strips: [{...overlay, id: 'overlay', repeat: 3}],
+      },
+    ],
+  )
+  const {studio, object, sheet} = fixture
+  await act(async () => {
+    const pathKey = 'Curve'
+    studio.transaction(({set}) => {
+      set(object.props.characterPathInfluence, 0.5)
+      set(getPathsRegistry(sheet).props.list, JSON.stringify([{pathKey}]))
+      set(
+        getPathMeta(sheet, pathKey).props.points,
+        JSON.stringify([
+          {key: 'A', position: {x: 0, y: 0, z: 0}},
+          {key: 'B', position: {x: 0.2, y: 0, z: 0.3}},
+        ]),
+      )
+    })
+    addCharacterPathClip(object, {
+      pathKey,
+      startMs: 0,
+      endMs: 3000,
+      orient: true,
+    })
+  })
+  return fixture
+}
+
 test('bakes path, layer blending and foot IK into editable strips in one undo', async () => {
-  const {args, object, sheet, model, actor, studio, advance, read, dispose} =
-    await setup(
-      [first, step],
-      [
-        {
-          id: 'blend',
-          kind: 'bone',
-          influence: 0.25,
-          strips: [{...first, id: 'overlay', repeat: 3}],
-        },
-      ],
-    )
+  const {args, object, sheet, model, actor, advance, read, dispose} =
+    await setupPathBake()
   const {sequence} = sheet
   const solve = jest.fn()
   const restore = jest.fn()
@@ -628,26 +656,6 @@ test('bakes path, layer blending and foot IK into editable strips in one undo', 
     solve,
   })
   try {
-    await act(async () => {
-      const pathKey = 'Curve'
-      studio.transaction(({set}) => {
-        set(object.props.characterPathInfluence, 0.5)
-        set(getPathsRegistry(sheet).props.list, JSON.stringify([{pathKey}]))
-        set(
-          getPathMeta(sheet, pathKey).props.points,
-          JSON.stringify([
-            {key: 'A', position: {x: 0, y: 0, z: 0}},
-            {key: 'B', position: {x: 0.2, y: 0, z: 0.3}},
-          ]),
-        )
-      })
-      addCharacterPathClip(object, {
-        pathKey,
-        startMs: 0,
-        endMs: 3000,
-        orient: true,
-      })
-    })
     sequence.position = 1.75
     advance()
     args.context.scene.updateMatrixWorld(true)
@@ -711,3 +719,161 @@ test('bakes path, layer blending and foot IK into editable strips in one undo', 
     await dispose()
   }
 })
+
+test('T6 full-sequence playback, baking and export agree through path, IK, seams and undo', async () => {
+  // The top layer owns foot placement. Keep its IK active during the blend.
+  const {args, object, model, actor, advance, read, dispose} =
+    await setupPathBake({...first, rootMotion: step.rootMotion})
+  const {sequence, context} = args
+  const fps = 30
+  const endMs = val(sequence.pointer.length) * 1000
+  const last = Math.round((endMs * fps) / 1000)
+  const frames = Array.from({length: last + 1}, (_, i) => i)
+  const nodes: (Group | Bone)[] = [actor]
+  model.traverse((node) => {
+    if (node instanceof Bone) nodes.push(node)
+  })
+  const seek = (frame: number) => {
+    sequence.position = frame / fps
+    advance()
+    context.scene.updateMatrixWorld(true)
+    return read(nodes)
+  }
+  const unregister = registerBakeSource('Actor', {
+    object,
+    instance: model,
+    group: actor,
+    ready: () => true,
+    prepare: () => () => {},
+    evaluate: advance,
+    // The fixture applies the runtime foot solver in advance().
+    solve() {},
+  })
+  try {
+    const original = object.value.animationTracks
+    const preview = frames.map(seek)
+    expect(nodes).toHaveLength(8)
+    expect(preview[fps * 2]![0]!.position.x).toBeGreaterThan(0.01)
+    const ankle = nodes.findIndex((node) => node.name === 'LeftFoot')
+    expect(
+      preview[fps * 2]![ankle]!.rotation.angleTo(
+        preview[fps * 2]![0]!.rotation,
+      ),
+    ).toBeGreaterThan(0.01)
+
+    const metrics: Array<{
+      name: string
+      value: number
+      unit: string
+      limit?: number
+    }> = [
+      {
+        name: 'Sequence samples including endpoint',
+        value: frames.length,
+        unit: 'frames',
+      },
+      {name: 'Transforms per sample', value: nodes.length, unit: 'nodes'},
+    ]
+    type Pose = ReturnType<typeof read>
+    function compare(
+      name: string,
+      baseline: Pose[],
+      indices: number[],
+      poses: Pose[],
+      limit: number,
+    ) {
+      expect(poses).toHaveLength(indices.length)
+      let mm = 0,
+        deg = 0
+      for (const [i, frame] of indices.entries()) {
+        const reference = baseline[frame]!
+        for (const [j, actual] of poses[i]!.entries()) {
+          const expected = reference[j]!
+          mm = Math.max(
+            mm,
+            1000 * actual.position.distanceTo(expected.position),
+          )
+          // atan2 preserves tiny angles and treats q and -q as the same pose.
+          const delta = expected.rotation
+            .clone()
+            .invert()
+            .multiply(actual.rotation)
+          deg = Math.max(
+            deg,
+            (360 / Math.PI) *
+              Math.atan2(
+                Math.hypot(delta.x, delta.y, delta.z),
+                Math.abs(delta.w),
+              ),
+          )
+        }
+      }
+      metrics.push(
+        {name: name + ' max position error', value: mm, unit: 'mm', limit},
+        {
+          name: name + ' max angular error',
+          value: deg,
+          unit: 'deg',
+          limit: 0.1,
+        },
+      )
+    }
+    async function capture() {
+      const poses: Pose[] = []
+      const position = sequence.position
+      draw.mockImplementation(() => {
+        expect(sequence.position).toBeCloseTo(poses.length / fps, 8)
+        poses.push(read(nodes))
+      })
+      encode.mockClear()
+      await startVideoExport({...args, fps, range: {startMs: 0, endMs}}).done
+      expect(encode).toHaveBeenCalledTimes(last)
+      // The video range is half-open. Capture the final bake key as a still.
+      await startStillExport({...args, timeMs: endMs}).done
+      expect(sequence.position).toBe(position)
+      return poses
+    }
+    const seams = [fps, fps * 2, fps * 3].flatMap((frame) => [
+      frame + 1,
+      frame - 1,
+      frame,
+      frame,
+      last,
+      0,
+      frame,
+    ])
+    compare('Playback seeks', preview, seams, seams.map(seek), 0.1)
+    const video = await capture()
+    compare('Playback vs export', preview, frames, video, 0.1)
+    await act(async () => {
+      expect(bake('Actor', {fps}, false).frames).toBe(frames.length)
+      getCoreTicker().tick()
+    })
+    expect(object.value.animationTracks).not.toBe(original)
+    const baked = frames.map(seek)
+    compare('Playback vs bake', preview, frames, baked, 1)
+    compare('Baked seeks', baked, seams, seams.map(seek), 0.1)
+    const bakedVideo = await capture()
+    compare('Bake vs baked export', baked, frames, bakedVideo, 0.1)
+    compare('Original vs baked export', video, frames, bakedVideo, 1)
+    await act(async () => {
+      getWorkbench().undo()
+      getCoreTicker().tick()
+    })
+    expect(object.value.animationTracks).toBe(original)
+    compare('Playback after undo', preview, frames, frames.map(seek), 0.1)
+    const dir = process.env.SCENE_REPORT_DIR
+    if (dir) {
+      mkdirSync(dir, {recursive: true})
+      writeFileSync(join(dir, 't6.json'), JSON.stringify(metrics, null, 2))
+    }
+    expect(
+      metrics.filter(
+        ({value, limit}) => limit !== undefined && !(value <= limit),
+      ),
+    ).toEqual([])
+  } finally {
+    unregister()
+    await dispose()
+  }
+}, 30000)

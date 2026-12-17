@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "scenes": [
+    {
+      "id": "AN01",
+      "name": "In-place walking",
+      "script": "in-place.pipe",
+      "actor": "actor",
+      "tracks": 1,
+      "samples": [
+        [0, 0, 0],
+        [0.5, 0, 0],
+        [1, 0, 0],
+        [1.75, 0, 0],
+        [0.5, 0, 0]
+      ],
+      "toleranceMm": 1
+    },
+    {
+      "id": "AN02",
+      "name": "Straight path under root motion",
+      "script": "straight.pipe",
+      "actor": "actor",
+      "tracks": 1,
+      "samples": [
+        [0, 0, 0],
+        [0.5, 0, 0.5],
+        [1, 0, 1],
+        [1.5, 0, 1.5],
+        [0.5, 0, 0.5]
+      ],
+      "toleranceMm": 2
+    },
+    {
+      "id": "AN03",
+      "name": "Arc with a masked wave",
+      "script": "arc-wave.pipe",
+      "actor": "actor",
+      "tracks": 2,
+      "samples": [
+        [0, -1, 0],
+        [1, 0, 1],
+        [0, -1, 0],
+        [1, 0, 1]
+      ],
+      "toleranceMm": 2
+    },
+    {
+      "id": "UI06",
+      "name": "Partially keyed motion path",
+      "script": "motion-keys.pipe",
+      "actor": "box",
+      "tracks": 0,
+      "samples": [
+        [0, -1, -2],
+        [1, 0, -2],
+        [2, 1, -2],
+        [0.5, -0.5, -2]
+      ],
+      "toleranceMm": 1,
+      "editKey": true
+    }
+  ]
+}
