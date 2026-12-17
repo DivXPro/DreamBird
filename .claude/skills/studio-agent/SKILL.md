@@ -5,7 +5,15 @@ description: Use when an agent needs to inspect or operate a DreamBird Workbench
 
 # DreamBird Workbench Agent
 
-Use `scripts/scene-api.mjs` for every scene operation. Do not click Workbench DOM controls or guess object IDs.
+## Local delegation preview
+
+If the host explicitly supplies a P2 delegated capability, use **only** that capability for this task. Do not request a bridge token, take over the editor or fall back to HTTP on refusal. Check `capabilities()`, then `observe()`. Use the returned stable target UID and revision together. For example, pass `{uid, baseRevision: revision, commitId, position: [1, 0, 0]}` to `move`, or replace position with `source: 'target | position(1, 0, 0)'` for `pipe`. The literal alias `target` is bound to the supplied UID. Coordinates are absolute in meters. Only listed static solids qualify.
+
+Wait for the human on LOCKED. On CONFLICT obtain a new observation and reconsider the intent. On UNKNOWN query `receipt(commitId)` and retry only the same payload and ID if still uncertain. A confirmed save with `reload-confirmed-scene` requires host recovery. Stop on revoked authority or invalid targets. Keep the session open until outstanding writes resolve. See the [host example](../../../docs/guides/workbench-embedding.md#p2-本地人机协作预览).
+
+## Full HTTP bridge
+
+Use `scripts/scene-api.mjs` for every HTTP scene operation. Do not click Workbench DOM controls or guess object IDs.
 
 All examples run from the repository root. If your current directory differs, resolve the skill's own directory first and invoke the script by absolute path. stdout is machine-readable JSON only; errors go to stderr as a JSON envelope with a non-zero exit code.
 

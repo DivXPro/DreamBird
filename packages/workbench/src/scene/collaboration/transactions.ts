@@ -69,7 +69,7 @@ function unknown() {
 
 // Keep the canonical payload itself in this in-process adapter. Sorting object
 // keys permits equivalent JSON retries without accepting lossy conversions.
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   if (
     value === null ||
     typeof value === 'boolean' ||

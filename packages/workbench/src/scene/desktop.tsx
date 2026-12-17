@@ -41,6 +41,7 @@ export type WorkbenchDesktop = {
   /** Open the host's snapshot. Close the current scene before opening another. */
   openScene(scene: WorkbenchDesktopScene): Promise<void>
   closeScene(): Promise<void>
+  isUserEditing(): boolean
   setReadOnly(readOnly: boolean): Promise<void>
   /** Keep the observer in the WebView. Closing this scene releases it. */
   openObserver(actorId: string): Promise<SceneObserver>
@@ -59,6 +60,7 @@ type SceneControls = Pick<
   WorkbenchHandle,
   | 'api'
   | 'closeScene'
+  | 'isUserEditing'
   | 'setReadOnly'
   | 'openObserver'
   | 'getCommittedSceneState'
@@ -68,7 +70,7 @@ type SceneControls = Pick<
 type OpeningScene = {
   projectId: string
   ready: Promise<SceneControls>
-  api?: WorkbenchApi
+  controls?: SceneControls
 }
 
 function DesktopScene({
@@ -86,6 +88,7 @@ function DesktopScene({
     ready,
     error,
     closeScene,
+    isUserEditing,
     setReadOnly,
     openObserver,
     getCommittedSceneState,
@@ -101,6 +104,7 @@ function DesktopScene({
           onReady({
             api,
             closeScene,
+            isUserEditing,
             setReadOnly,
             openObserver,
             getCommittedSceneState,
@@ -119,6 +123,7 @@ function DesktopScene({
     ready,
     error,
     closeScene,
+    isUserEditing,
     setReadOnly,
     openObserver,
     getCommittedSceneState,
@@ -167,7 +172,7 @@ export function mountWorkbench(
 
   return {
     get api() {
-      return scene?.api
+      return scene?.controls?.api
     },
     async openScene({projectId, initialState}) {
       if (disposed || disposing)
@@ -188,7 +193,7 @@ export function mountWorkbench(
       const root = createRoot(container, {
         onUncaughtError(error) {
           rejectReady(error)
-          if (opening.api) console.error(error)
+          if (opening.controls) console.error(error)
         },
       })
       scene = opening
@@ -217,7 +222,7 @@ export function mountWorkbench(
         />,
       )
       try {
-        opening.api = (await opening.ready).api
+        opening.controls = await opening.ready
         // An IPC language change can arrive while the initial scene is mounting.
         if (locale) setWorkbenchLocale(locale)
       } catch (error) {
@@ -229,6 +234,9 @@ export function mountWorkbench(
       }
     },
     closeScene,
+    isUserEditing() {
+      return !!disposing || (scene?.controls?.isUserEditing() ?? true)
+    },
     async setReadOnly(readOnly) {
       await (await getSceneControls()).setReadOnly(readOnly)
     },
@@ -247,7 +255,7 @@ export function mountWorkbench(
       setWorkbenchLocale(nextLocale)
     },
     async saveExport(output) {
-      if (!scene?.api) throw new Error('Workbench scene is not ready')
+      if (!scene?.controls?.api) throw new Error('Workbench scene is not ready')
       await saveExport(scene.projectId, output)
     },
     dispose() {

@@ -49,6 +49,11 @@ const setLeftStripHiddenSpy = jest.fn()
 const setPanelVisibilitySpy = jest.fn()
 const uiBox = {
   isHidden: false,
+  readOnly: false,
+  isProjectReadOnly: () => uiBox.readOnly,
+  setProjectReadOnly: (_id: string, value: boolean) => {
+    uiBox.readOnly = value
+  },
   hide: jest.fn(() => {
     uiBox.isHidden = true
   }),
@@ -70,7 +75,7 @@ const subscribeToProjectStateSpy = jest.fn(
   (_projectId: string, _cb: (v: unknown) => void) => stateUnsubSpy,
 )
 /** agent runtime 的 getWorkbench 惰性探针(构造期不调,替身即可) */
-const getStudioSyncSpy = jest.fn(() => undefined)
+const getStudioSyncSpy = jest.fn(() => ({ui: uiBox}))
 // ── Agent API 门面替身(Task 15)──────────────────────────────
 // bootstrap 静态引入 agent/api 会拉起整条命令图(PlacementManager/
 // CameraPath/videoExport…),与本文件的极简 core 替身不兼容;会话接线
@@ -127,10 +132,14 @@ jest.doMock('@dreamerbird/workbench/registration', () => ({
   registerStudio: jest.fn(),
   __esModule: true,
 }))
+const hasTemporaryChanges = jest.fn(() => false)
+const getSequenceEditorView = jest.fn<unknown, []>(() => undefined)
 jest.doMock('../runtime', () => ({
+  getSequenceEditorView,
   __esModule: true,
   getWorkbench: () => ({
     _store: {
+      hasTemporaryChanges,
       getCommittedProjectState: () => ({revision: 1}),
       subscribeToProjectState: (
         projectId: string,
@@ -217,6 +226,7 @@ beforeEach(async () => {
   initStateBox.called = false
   initStateBox.optsDeferred = {promise: new Promise(() => {})}
   uiBox.isHidden = false
+  uiBox.readOnly = false
   initializedBox.promise = Promise.resolve()
   setLeftStripHiddenSpy.mockClear()
   setPanelVisibilitySpy.mockClear()
@@ -852,6 +862,71 @@ test('14. ui.hideLeftStrip → boot 经 studio.ui.setLeftStripHidden(true) 应�
   await h.unmount()
 })
 
+test('user activity survives pointer release and panel hover until editing ends', async () => {
+  const {beginInteraction, setInteractionContext} = await import(
+    './interaction'
+  )
+  const {enterPoseSession, requestPoseCancel} = await import(
+    './poseMode/poseSession'
+  )
+  const session = await bootstrap.createWorkbench()
+  const busy = session.isUserEditing
+  expect(busy()).toBe(false)
+  await session.setReadOnly(true)
+  expect(busy()).toBe(true)
+  await session.setReadOnly(false)
+  expect(busy()).toBe(false)
+  window.dispatchEvent(new Event('pointerdown'))
+  expect(busy()).toBe(true)
+  const exitMesh = setInteractionContext({mode: 'mesh'})
+  window.dispatchEvent(new Event('pointerup'))
+  expect(busy()).toBe(true)
+  const leavePanel = setInteractionContext({mode: 'inspector'}, 40)
+  expect(busy()).toBe(true)
+  exitMesh()
+  expect(busy()).toBe(false)
+  leavePanel()
+  const exitPath = setInteractionContext({mode: 'path'})
+  expect(busy()).toBe(true)
+  exitPath()
+  const drag = beginInteraction({tool: 'timeline.drag'})
+  expect(busy()).toBe(true)
+  drag!.end()
+  enterPoseSession('figure')
+  expect(busy()).toBe(true)
+  requestPoseCancel()
+  getSequenceEditorView.mockReturnValueOnce({timeline: null, sidebar: null})
+  expect(busy()).toBe(true)
+  hasTemporaryChanges.mockReturnValueOnce(true)
+  expect(busy()).toBe(true)
+  expect(busy()).toBe(false)
+  await bootstrap.disposeWorkbench(session)
+  expect(busy()).toBe(true)
+})
+
+test('focused inputs inside nested shadow roots protect edits until blur', async () => {
+  const h = hookHost()
+  await h.mount()
+  const busy = h.result.current!.isUserEditing
+  const host = document.body.appendChild(document.createElement('div'))
+  try {
+    const nested = host
+      .attachShadow({mode: 'open'})
+      .appendChild(document.createElement('div'))
+    const field = nested
+      .attachShadow({mode: 'open'})
+      .appendChild(document.createElement('input'))
+    field.focus()
+    expect(busy()).toBe(true)
+    field.blur()
+    expect(busy()).toBe(false)
+  } finally {
+    host.remove()
+    await h.unmount()
+  }
+  expect(busy()).toBe(true)
+})
+
 test('flushState emits the pending throttled state exactly once', async () => {
   let resolveState!: () => void
   const onStateChange = jest.fn(
@@ -866,6 +941,7 @@ test('flushState emits the pending throttled state exactly once', async () => {
     content: unknown,
   ) => void
   historicCallback({rev: 1})
+  expect(h.result.current!.isUserEditing()).toBe(true)
 
   let flushed = false
   const firstFlush = h.result.current!.flushState().then(() => {
@@ -875,8 +951,10 @@ test('flushState emits the pending throttled state exactly once', async () => {
   expect(onStateChange).toHaveBeenCalledTimes(1)
   expect(onStateChange).toHaveBeenCalledWith({rev: 1})
   expect(flushed).toBe(false)
+  expect(h.result.current!.isUserEditing()).toBe(true)
   resolveState()
   await firstFlush
+  expect(h.result.current!.isUserEditing()).toBe(false)
   await h.result.current!.flushState()
   expect(onStateChange).toHaveBeenCalledTimes(1)
   await h.unmount()
@@ -1079,6 +1157,7 @@ test('the desktop host receives snapshot saves, binary exports and the close eve
     state: {revision: 1},
   })
   expect(desktop.api).toBe(fakeApiObject)
+  expect(desktop.isUserEditing()).toBe(false)
   const observer = await desktop.openObserver('viewer')
   expect(observer.actorId).toBe('viewer')
   expect(getLanguage()).toBe('zh-CN')
@@ -1145,6 +1224,7 @@ test('the desktop host receives snapshot saves, binary exports and the close eve
   })
   expect(sceneClosed).toHaveBeenCalledWith({projectId: 'Desktop scene'})
   expect(desktop.api).toBeUndefined()
+  expect(desktop.isUserEditing()).toBe(true)
   expect(() => observer.snapshot()).toThrow('Scene session closed')
   await expect(desktop.openObserver('viewer')).rejects.toThrow('not ready')
 

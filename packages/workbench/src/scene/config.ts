@@ -170,4 +170,6 @@ export interface WorkbenchHandle {
    * 这些改动尚未进入状态保存通道，宿主在替换场景前应据此避免覆盖。
    */
   hasTemporaryChanges(): boolean
+  /** True during user input, edit modes, previews, pending saves or while unavailable. */
+  isUserEditing(): boolean
 }

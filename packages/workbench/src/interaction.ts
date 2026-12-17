@@ -303,6 +303,23 @@ export function createInteractionManager() {
   }
   return {
     getSnapshot: () => snapshot,
+    // A timeline/inspector hover can mask the viewport's edit mode in the
+    // published snapshot. Inspect all layers before accepting a delegated edit.
+    hasActiveEdit() {
+      if (stack.length) return true
+      for (const {
+        value: {mode},
+      } of contexts) {
+        if (
+          mode &&
+          mode !== 'object' &&
+          mode !== 'timeline' &&
+          mode !== 'inspector'
+        )
+          return true
+      }
+      return false
+    },
     subscribe,
     setContext,
     begin,
@@ -318,6 +335,7 @@ export function createInteractionManager() {
 const manager = createInteractionManager()
 export const {
   getSnapshot: getInteractionSnapshot,
+  hasActiveEdit,
   setContext: setInteractionContext,
   begin: beginInteraction,
   activePanel,

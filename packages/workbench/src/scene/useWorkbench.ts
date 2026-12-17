@@ -179,6 +179,9 @@ export function useWorkbench(config: WorkbenchConfig = {}): WorkbenchHandle {
       async setReadOnly(readOnly: boolean) {
         await getContext().setReadOnly(readOnly)
       },
+      isUserEditing: () =>
+        !!closePromise.current ||
+        (activeContext.current?.isUserEditing() ?? true),
       openObserver: (actorId: string) => getContext().openObserver(actorId),
       getCommittedSceneState: () => getContext().getCommittedSceneState(),
       applySceneState: (content: unknown) =>

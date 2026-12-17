@@ -26,7 +26,7 @@ export interface LocalSceneSync {
 
 // Workbench can leave optional fields set to undefined. Match a JSON save
 // before comparing retry payloads, without silently replacing bad data with null.
-function projectSnapshot(content: unknown): unknown {
+export function projectSnapshot(content: unknown): unknown {
   try {
     const text = JSON.stringify(content, function (_, value: unknown) {
       if (

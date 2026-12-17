@@ -3,16 +3,23 @@ import {createRoot} from 'react-dom/client'
 import {
   WorkbenchViewport,
   createLocalSceneSync,
+  createLocalCoediting,
+  createLocalJournal,
   loadSceneSyncState,
   useWorkbench,
   type WorkbenchHandle,
 } from '@dreamerbird/workbench'
 
 import {bridgeConfigFromEnv} from '../agentBridge'
+import {createPlaygroundScene} from '../playgroundScene'
 
 declare global {
   interface Window {
     takeoverHost: WorkbenchHandle & {commits: readonly unknown[]}
+    takeoverCoedit?: ReturnType<typeof createLocalCoediting>
+    takeoverAgent?: ReturnType<
+      ReturnType<typeof createLocalCoediting>['openAgent']
+    >
     takeoverSync?: ReturnType<typeof createLocalSceneSync>
     takeoverObserverEvents: number[]
     takeoverCapturedSnapshot: unknown
@@ -35,6 +42,17 @@ const local = options.has('localSync')
   : undefined
 const confirmed = local ? loadSceneSyncState(local.adapter) : undefined
 if (local) window.takeoverSync = local
+const coedit = options.has('coedit')
+  ? createLocalCoediting({
+      actorId: 'human',
+      ...createLocalJournal(
+        localStorage,
+        'takeover-coedit-test',
+        createPlaygroundScene(),
+      ),
+    })
+  : undefined
+if (coedit) window.takeoverCoedit = coedit
 const captureOnly = options.has('capture')
 const bridge = options.has('bridge') ? bridgeConfigFromEnv() : undefined
 
@@ -45,20 +63,26 @@ function TakeoverHost() {
     storage: options.has('bake') ? {namespace: 'modeling-bake'} : false,
     modeling: {enabled: options.has('modeling')},
     scene: {captureOnly, includeDemoModel: false},
-    state: {
-      initialState,
-      throttleMs: 60_000,
-      onStateChange: (content) => {
-        commits.push(content)
-        if (confirmed)
-          return confirmed.then((sync) => sync.onStateChange(content))
-      },
-    },
+    state: coedit
+      ? coedit.state
+      : {
+          initialState,
+          throttleMs: 60_000,
+          onStateChange: (content) => {
+            commits.push(content)
+            if (confirmed)
+              return confirmed.then((sync) => sync.onStateChange(content))
+          },
+        },
     ui: {locale: 'en'},
   })
 
   useEffect(() => {
-    if (handle.ready) window.takeoverHost = {...handle, commits}
+    if (handle.ready) {
+      window.takeoverHost = {...handle, commits}
+      if (coedit && !window.takeoverAgent)
+        window.takeoverAgent = coedit.openAgent('assistant', handle)
+    }
   }, [handle])
 
   if (handle.error) return <p role="alert">{handle.error.message}</p>

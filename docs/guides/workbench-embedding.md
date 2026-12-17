@@ -1019,3 +1019,40 @@ P1 的历史与回执在内存中保存完整快照，适合有限时长的本�
 `observer.geometry.resolve(placementId)` 接收原生对象的 `procedural.uid`，返回资源与来源 ID、控制文档、几何代次、修改器参数及输出版本和关联读取依赖。旧工程按放置身份区分资源。相同来源不自动视作实例。无效引用可捕获 `GeometryReferenceError`。
 
 `geometry.evaluate(placementId, kernelVersion, build)` 由可信宿主提供求值函数。相同资源、输入版本、精度和内核版本共享结果。不同求值实现应使用不同版本标识。返回的句柄由缓存负责释放。清空缓存、更改精度或关闭会话后应丢弃旧引用。异步结果失效时返回 undefined。`geometry.pick(placementId, handle, face)` 仅接受当前句柄和唯一的控制面映射。此处验证静态输入及异步生命周期，动画逐帧求值与细分显示留待后续阶段。
+
+## P2 本地人机协作预览
+
+适用于同一个页面内的一名用户和一个受委托的 Agent。宿主先验证当前用户、场景和委托范围，为该场景创建一个协调器，在创建工作台时把 `shared.state` 作为唯一保存通道。不要同时启用自动接管、可写 HTTP Bridge、其他同步适配器或第二个写入标签页。
+
+```ts
+import {createLocalCoediting, createLocalJournal, createWorkbench} from '@dreamerbird/workbench'
+
+const shared = createLocalCoediting({
+  actorId: userId,
+  ...createLocalJournal(localStorage, JSON.stringify(['p2', userId, sceneId]), initialState),
+})
+const editor = await createWorkbench({
+  project: sceneId, state: shared.state, modeling: {enabled: true},
+})
+// 挂载视口并等工程就绪后。React 宿主也可使用 ready 的 useWorkbench 句柄。
+const agent = shared.openAgent('assistant', editor)
+const {targets, revision} = agent.observe()
+const target = targets.find(item => item.uid === requestedUid)
+if (target) {
+  const request = {
+    uid: target.uid, baseRevision: revision, commitId: crypto.randomUUID(),
+    position: [3, 0, 0] as [number, number, number],
+  }
+  const result = await agent.move(request)
+  // 同一意图也可使用以下 Pipe 形式。相同 ID 和参数重试只返回原回执。
+  // await agent.pipe({...request, source: 'target | position(3, 0, 0)'})
+  console.log(result)
+}
+```
+
+- 只向 Agent 暴露委托句柄。它提供 `capabilities()`、`observe()`、独立的 `view`、`subscribe`、`move`、`pipe`、`receipt` 和 `close`。同进程接口需要可信宿主，不隔离任意 JavaScript。不要把工作台、完整协调器或令牌交给模型。桌面异步控制器只能查询编辑状态，示例写入需要同步句柄。
+- 使用同一次观察返回的工程副本、目标列表和版本。需要图像时由宿主从这份副本渲染。观察和推理期间可以继续编辑。仅允许有稳定 UID 的独立静态盒体和轮廓挤出体设置绝对位置，单位为米。Pipe 的固定别名 `target` 由请求中的 UID 绑定。动画、关联依赖、网格、未知数据、无稳定 ID 的资产不开放移动。
+- 输入、拖动、编辑模式、只读接管、未保存修改和预览会阻止写入。页面其他输入框也可能触发保护。收到 LOCKED 后等待用户完成，再观察。CONFLICT 表示观察已过期，需要重新决定操作。INVALID_REFERENCE、PERMISSION_DENIED 或 REJECTED 不应自动重试。
+- COMMITTED 表示状态、版本和回执都已保存。UNKNOWN 时查询 `agent.receipt(commitId)`，未确认只能原样重试。若返回 `reload-confirmed-scene`，或未决委托中断使 `shared.needsReload()` 为真，先保留本地草稿，再从日志恢复已确认版本，禁止用旧页面覆盖。接收外部位置会清空该项目的本地撤销历史，个人跨提交撤销留待 P6。
+- 慢速检查放在可选的 `prepare` 中，不得在此写入或持锁。最终 `persist` 和 `lookup` 是同步本地接口。后者仅在确认未落盘时返回 undefined，读取失败应抛错。示例每次用一次 setItem 保存完整工程与本轮回执，重开按新会话从版本 0 起步。存储容量、历史内存和主线程耗时限制了适用规模。没有跨窗口互斥和网络恢复保证。
+- 在所有未决请求结束后调用 `agent.close()` 即可停止委托，人仍可编辑。切换工程或卸载前先 `await editor.flushState()`，关闭工作台后调用 `shared.dispose()`。退出试验时使用日志的 initial 作为原宿主初始工程，移除协作配置。原工程 JSON 不增加协作字段。

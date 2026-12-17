@@ -22,3 +22,11 @@ export type {LocalScenePersist, LocalSceneSync} from './localSync'
 export type {GeometryInput} from './geometryInputs'
 export {GeometryReferenceError} from './geometryInputs'
 export type {DerivedGeometry} from './geometry'
+export {createLocalCoediting} from './coediting'
+export type {
+  LocalCoediting,
+  LocalCoeditingOptions,
+  DelegatedAgent,
+} from './coediting'
+export {createLocalJournal} from './localJournal'
+export type {StaticTarget, StaticPosition} from './staticMove'

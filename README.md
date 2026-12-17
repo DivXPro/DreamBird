@@ -302,6 +302,8 @@ Use one Workbench instance per page. Desktop hosts can manage the scene lifecycl
 
 One editor can now serve multiple [local observers](docs/guides/workbench-embedding.md#p1-本地会话预览). Each observer has its own camera, playhead, selection and tools. Hosts can use the local scene adapter to follow confirmed saves.
 
+Hosts can opt into [local human–Agent editing](docs/guides/workbench-embedding.md#p2-本地人机协作预览). One delegated Agent can observe confirmed snapshots and reposition eligible static solids. Human edits take priority. Stale requests fail without changing the scene.
+
 ## Code and documentation
 
 | Module | What it does | Resources |

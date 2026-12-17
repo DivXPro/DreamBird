@@ -249,7 +249,12 @@ export {
 } from './scene/pickerRegistry'
 export type {ModelPickerProps} from './scene/pickerRegistry'
 
-export {createSceneWorkspace, createLocalSceneSync} from './scene/collaboration'
+export {
+  createSceneWorkspace,
+  createLocalSceneSync,
+  createLocalCoediting,
+  createLocalJournal,
+} from './scene/collaboration'
 export type {
   SceneObserver,
   LocalSceneSession,
@@ -257,6 +262,11 @@ export type {
   SceneWorkspaceOptions,
   SessionViewSnapshot,
   LocalSceneSync,
+  LocalCoediting,
+  LocalCoeditingOptions,
+  DelegatedAgent,
+  StaticTarget,
+  StaticPosition,
   LocalScenePersist,
   Actor as SceneActor,
   CommitResult as SceneCommitResult,

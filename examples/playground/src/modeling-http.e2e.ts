@@ -156,6 +156,120 @@ test('P1 observers follow committed UI edits without sharing view state', async 
   )
 })
 
+test('P2 coediting respects human edits and persists absolute moves', async ({
+  page,
+}) => {
+  await page.goto('/src/testFixtures/takeover.html?modeling&coedit')
+  await page.waitForFunction(() => Boolean(window.takeoverAgent))
+  await page.evaluate(() => window.takeoverHost.api.ready)
+  await expect(page.locator('.cs-first-screen')).toHaveCount(0, {
+    timeout: 60_000,
+  })
+  await page.locator('[data-tool-menu=add]').click()
+  await page.locator('[data-command="add.box"]').click()
+  const width = page.locator('input[name=width]')
+  await expect(width).toHaveValue('1 m')
+  const observe = () => page.evaluate(() => window.takeoverAgent!.observe())
+  const initial = await observe()
+  const target = initial.targets.find((t) => t.uid === 'courier-0')!
+  const move = (
+    commitId: string,
+    baseRevision: number,
+    position: [number, number, number],
+  ) =>
+    page.evaluate((args) => window.takeoverAgent!.move(args), {
+      commitId,
+      baseRevision,
+      uid: target.uid,
+      position,
+    })
+  await width.focus()
+  await width.selectText()
+  await page.keyboard.insertText('2')
+  const locked = await move('draft', initial.revision, [3, 0, 0])
+  expect(locked.status).toBe('LOCKED')
+  await width.press('Enter')
+  await expect(width).toHaveValue('2 m')
+  await expect
+    .poll(async () => (await observe()).revision)
+    .toBeGreaterThan(initial.revision)
+  const afterHuman = await observe()
+  const stale = await move('stale', initial.revision, [3, 0, 0])
+  expect(stale.status).toBe('CONFLICT')
+  expect((await observe()).targets).toEqual(afterHuman.targets)
+  const tools = page.locator('[data-solid-tools] [aria-keyshortcuts="Tab"]')
+  await tools.click()
+  await expect(tools).toHaveAttribute('aria-label', 'Object mode')
+  expect((await move('edit', afterHuman.revision, [3, 0, 0])).status).toBe(
+    'LOCKED',
+  )
+  await tools.click()
+  await expect(tools).toHaveAttribute('aria-label', 'Edit mode')
+  const bounds = (await page.locator('.cs-editor canvas').boundingBox())!
+  await page.mouse.move(bounds.x + 70, bounds.y + bounds.height / 2)
+  await page.mouse.down({button: 'middle'})
+  await page.mouse.move(bounds.x + 90, bounds.y + bounds.height / 2)
+  expect((await move('drag', afterHuman.revision, [3, 0, 0])).status).toBe(
+    'LOCKED',
+  )
+  await page.mouse.up({button: 'middle'})
+  await expect
+    .poll(() => page.evaluate(() => window.takeoverHost.isUserEditing()))
+    .toBe(false)
+  const applied = await move('move', afterHuman.revision, [3, 0, 0])
+  expect(applied.status).toBe('COMMITTED')
+  expect(
+    await page.evaluate(
+      ({uid, baseRevision}) =>
+        window.takeoverAgent!.pipe({
+          uid,
+          baseRevision,
+          commitId: 'move',
+          source: 'target | position(3, 0, 0)',
+        }),
+      {uid: target.uid, baseRevision: afterHuman.revision},
+    ),
+  ).toEqual(applied)
+  await expect
+    .poll(() => page.evaluate(() => window.takeoverPlacement('model:Body')))
+    .toEqual([3, 0, 0])
+  await expect
+    .poll(
+      async () =>
+        (await observe()).targets.find((t) => t.uid === target.uid)?.position,
+    )
+    .toEqual([3, 0, 0])
+  await width.focus()
+  await width.selectText()
+  await page.keyboard.insertText('3')
+  await width.press('Enter')
+  await expect(width).toHaveValue('3 m')
+  await page.evaluate(() => window.takeoverHost.flushState())
+  await page.evaluate(() => window.takeoverAgent!.close())
+  expect((await move('closed', afterHuman.revision, [4, 0, 0])).status).toBe(
+    'PERMISSION_DENIED',
+  )
+  await width.focus()
+  await width.selectText()
+  await page.keyboard.insertText('4')
+  await width.press('Enter')
+  await expect(width).toHaveValue('4 m')
+  await page.evaluate(() => window.takeoverHost.flushState())
+  expect(
+    await page.evaluate(
+      () => window.takeoverCoedit!.history().slice(-1)[0]?.actor.actorId,
+    ),
+  ).toBe('human')
+  await page.reload()
+  await page.waitForFunction(() => Boolean(window.takeoverAgent))
+  await expect
+    .poll(
+      async () =>
+        (await observe()).targets.find((t) => t.uid === target.uid)?.position,
+    )
+    .toEqual([3, 0, 0])
+})
+
 test('M4 UI, JS and HTTP produce equivalent native models and reject stale or read-only writes', async ({
   page,
 }) => {

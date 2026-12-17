@@ -1,6 +1,8 @@
 // Copied to an independent Vite project by check-modeling-package.mjs.
 import {
   createLocalSceneSync,
+  createLocalCoediting,
+  createLocalJournal,
   loadSceneSyncState,
   mountWorkbench,
   WORKBENCH_VERSION,
@@ -43,6 +45,29 @@ async function run() {
   )
     throw new Error('Local observation and commit receipts disagree')
   local.dispose()
+  const key = 'consumer-journal'
+  sessionStorage.removeItem(key)
+  const shared = createLocalCoediting({
+    actorId: 'user',
+    ...createLocalJournal(sessionStorage, key, undefined),
+  })
+  await shared.state.onStateChange(original.state)
+  const reader = shared.openAgent('assistant', {
+    isUserEditing: () => true,
+    applySceneState() {
+      throw new Error('Unexpected write')
+    },
+    getCommittedSceneState: () => original.state,
+  })
+  if (
+    reader.observe().revision !== 1 ||
+    !reader.capabilities().includes('pipe.position') ||
+    createLocalJournal(sessionStorage, key, undefined).initial === undefined
+  )
+    throw new Error('Missing persisted scene or delegated capability')
+  reader.close()
+  shared.dispose()
+  sessionStorage.removeItem(key)
   observer.close()
   const context = await api.context.inspect()
   if (context.busy || context.mode !== 'object')

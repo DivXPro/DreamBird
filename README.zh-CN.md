@@ -299,6 +299,8 @@ export function Editor() {
 
 同一编辑器可以打开多个[本地观察会话](docs/guides/workbench-embedding.md#p1-本地会话预览)。每个会话独立维护视角、播放头、选择和工具。宿主可通过本地场景适配器订阅已确认的保存。
 
+宿主可启用[本地人机协作预览](docs/guides/workbench-embedding.md#p2-本地人机协作预览)。一名用户和一个受委托的 Agent 共享已保存场景，Agent 只能移动符合条件的静态实体。用户编辑优先，旧观察无法覆盖新修改。
+
 ## 代码与文档
 
 | 模块 | 用途 | 指南 |

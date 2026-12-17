@@ -2,9 +2,11 @@
 
 ## Unreleased
 
+- Add opt-in [local coediting](docs/verification/p2.md) with a delegated static position command, a restricted Scene Pipe binding, human editing guards and a local snapshot/receipt journal. Existing hosts keep single-editor behavior. No network synchronization or concurrent topology edits.
+
 - Add local read-only observers to Workbench, the React hook and the desktop host. Each observer has its own view and transient editing state.
 - Add a local scene coordinator with serialized writes, idempotent receipts, guarded undo and a snapshot adapter. Track static geometry dependencies and release derived buffers when their last user closes.
-- P1 supports one mounted editor. Remote collaboration, independent Agent writes and simultaneous topology editing remain outside this preview. See [P1 verification](docs/verification/p1.md).
+- P1 supports one mounted editor with read-only observation. See [P1 verification](docs/verification/p1.md).
 
 ## 2.9.0
 

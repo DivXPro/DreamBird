@@ -30,6 +30,7 @@ import {
   unregisterCustomPropEditor,
 } from '../runtime'
 import type {WorkbenchViewportProps, WorkbenchConfig} from './config'
+import {trackHumanActivity} from './humanActivity'
 import {createWorkbenchObservers} from './collaboration'
 import type {SceneObserver} from './collaboration'
 import {studioErrorFromLibrary, studioErrorFromUnknown} from './errors'
@@ -80,6 +81,7 @@ export interface WorkbenchSession {
   applySceneState: (content: unknown) => void
   /** 是否存在尚未提交的临时编辑（拖拽等编辑预览）。 */
   hasTemporaryChanges: () => boolean
+  isUserEditing(): boolean
   sceneProps: WorkbenchViewportProps
   /** Agent JS API 门面(模块级单例,与 useWorkbench 返回的同一对象) */
   api: WorkbenchApi
@@ -381,6 +383,11 @@ async function boot(config: WorkbenchConfig): Promise<RetainedWorkspace> {
 
   const projectId = sceneProps.project.address.projectId
   let restoreReadOnly: (() => void) | undefined
+  const hasLocalChanges = () =>
+    !!pending ||
+    !!inFlight ||
+    hasPendingPlacements() ||
+    getStudioInternal()._store.hasTemporaryChanges()
   const getCommittedState = (): OnDiskState => {
     const state = getStudioInternal()._store.getCommittedProjectState(projectId)
     if (!state) throw new Error('Workbench scene state is not ready')
@@ -422,13 +429,7 @@ async function boot(config: WorkbenchConfig): Promise<RetainedWorkspace> {
           'Applying scene state requires host-managed persistence',
         )
       }
-      const {_store: store} = getStudioInternal()
-      if (
-        pending ||
-        inFlight ||
-        hasPendingPlacements() ||
-        store.hasTemporaryChanges()
-      ) {
+      if (hasLocalChanges()) {
         throw new Error(
           'Finish local changes and flush saves before applying scene state',
         )
@@ -436,9 +437,12 @@ async function boot(config: WorkbenchConfig): Promise<RetainedWorkspace> {
       if (!isSceneState(content, getCommittedState().definitionVersion)) {
         throw new Error('Invalid Workbench scene state')
       }
-      store.applyCommittedProjectState(projectId, content)
+      getStudioInternal()._store.applyCommittedProjectState(projectId, content)
     },
     notifyStateChange,
+    isUserEditing: () =>
+      hasLocalChanges() ||
+      (getWorkbenchSync(true)?.ui.isProjectReadOnly(projectId) ?? true),
     hasTemporaryChanges: () => {
       try {
         return getStudioInternal()._store.hasTemporaryChanges()
@@ -504,7 +508,10 @@ function acquireSession(ctx: RetainedWorkspace) {
   let stopOutline: (() => void) | undefined
   let stopObservingTheme: (() => void) | undefined
   let unbindWorkspace: (() => void) | undefined
+  const sheet = project.sheet('Scene')
+  const activity = trackHumanActivity(sheet)
   const disconnect = () => {
+    activity.dispose()
     observers?.dispose()
     unbindWorkspace?.()
     stopObservingTheme?.()
@@ -528,7 +535,7 @@ function acquireSession(ctx: RetainedWorkspace) {
     // window.__workbenchApi(浏览器默认不挂全局、不连桥接)
     const agentRuntime = createAgentRuntime({
       project,
-      sheet: project.sheet('Scene'),
+      sheet,
       library: ctx.library,
       getWorkbench: () => getWorkbenchSync(),
       subscribeHistoric,
@@ -597,7 +604,7 @@ function acquireSession(ctx: RetainedWorkspace) {
       })
     }
   }
-  return {openObserver, teardown}
+  return {openObserver, teardown, activity}
 }
 
 export function createWorkbench(
@@ -664,6 +671,15 @@ export function createWorkbench(
         applySceneState(content) {
           assertActive()
           workspace.applySceneState(content)
+        },
+        isUserEditing() {
+          if (activeSession !== session) return true
+          try {
+            return workspace.isUserEditing() || mounted.activity.isEditing()
+          } catch {
+            // Missing studio state cannot establish that the scene is idle.
+            return true
+          }
         },
         hasTemporaryChanges() {
           assertActive()
