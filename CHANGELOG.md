@@ -1,5 +1,12 @@
 # DreamBird changelog
 
+## 2.5.0
+
+- Request a single [observation sheet](docs/observation.md) from the Workbench Agent API. Isolate a model, inspect its surroundings, or review floor plans, elevations and interior views.
+- Rank complementary viewpoints using a low-resolution visibility pass. Keep the active camera and editing state intact.
+- Choose draft, standard or high quality with 256, 512 or 768 pixels per tile. The PNG dimensions adapt to the selected views.
+- Register placements before first-screen readiness checks to avoid a timeout when loading primitives.
+
 ## 2.4.0
 
 - Edit multiple meshes in one undoable operation and use advanced mesh tools across selected objects.
