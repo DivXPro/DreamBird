@@ -1,6 +1,8 @@
 import {
   applyEdits as edit,
   createSolid,
+  copyInput,
+  editSteps,
   inputHash,
   inspectBase,
   maxBatch,
@@ -8,10 +10,11 @@ import {
   type ModelingBase,
   type ModelingOp,
 } from './edits'
-import {modifierStack, type Solid} from './document'
+import {decode, encode, modifierStack, type Solid} from './document'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {bindKernel} from './kernel'
+import {bindingReferences} from './expressions'
 const solve = bindKernel(
   new WebAssembly.Instance(
     new WebAssembly.Module(readFileSync(join(__dirname, 'kernel.wasm'))),
@@ -299,4 +302,184 @@ test('reselects face paint, preserving color and refreshing face references', ()
     refs: 'refs' in old ? old.refs : undefined,
   })
   expect(solve(second.size, second.shape).colors).toBeDefined()
+})
+
+const bindDoor = (field: string, expression: string | null): ModelingOp => ({
+  op: 'bindParam',
+  id: 'opening01',
+  field,
+  expression,
+})
+
+test('wall parameters persist and replay through the kernel at the current frame size', () => {
+  const solid = applyEdits(wall, [
+    door,
+    {op: 'append', modifier: {id: 'bevel', kind: 'chamfer', width: 0.02}},
+    {
+      op: 'bindParam',
+      id: 'bevel',
+      field: 'width',
+      expression: 'opening01.width / 50',
+    },
+    bindDoor('centerX', '-(box.width / 2) + opening01.width * 2'),
+    bindDoor('height', 'opening01.width + box.height / 3'),
+    bindDoor('width', 'box.width * .25'),
+  ])
+  const restored = decode(encode(solid.shape))!
+  expect(restored).toEqual(solid.shape)
+  expect(restored).toMatchObject({
+    bevel: 0.02,
+    openings: [{width: 1, height: 2, centerX: 0}],
+  })
+  const wider = applyEdits(solid, [
+    {op: 'setParam', id: 'box', field: 'width', value: 5},
+  ])
+  expect(wider.shape).toMatchObject({
+    bevel: 0.025,
+    openings: [{width: 1.25, height: 2.25, centerX: 0}],
+  })
+  const expected = solve(wider.size, {...wider.shape, bindings: undefined})
+  const replay = solve(wider.size, restored)
+  expect(replay.positions).toEqual(expected.positions)
+  expect(replay.origins).toEqual(expected.origins)
+  expect(solve(solid.size, restored).positions).not.toEqual(expected.positions)
+  expect(restored).toEqual(solid.shape)
+})
+
+test('literal overrides and explicit detach freeze values without losing downstream links', () => {
+  const original = applyEdits(wall, [
+    door,
+    bindDoor('width', 'box.width / 4'),
+    bindDoor('height', 'opening01.width + 1'),
+  ])
+  const detached = applyEdits(original, [bindDoor('width', null)])
+  expect(inputHash(detached)).not.toEqual(inputHash(original))
+  expect(detached.shape).toMatchObject({openings: [{width: 1, height: 2}]})
+  const wider = applyEdits(original, [
+    {op: 'setParam', id: 'opening01', field: 'width', value: 1.4},
+  ])
+  expect(wider.shape).toMatchObject({openings: [{width: 1.4, height: 2.4}]})
+  expect(wider.shape.bindings).toEqual(detached.shape.bindings)
+  expect(applyEdits(wider, [{op: 'remove', id: 'opening01'}]).shape).toEqual(
+    wall.shape,
+  )
+})
+
+test('invalid bindings identify the operation, target and cycle and reject the whole edit', () => {
+  const before = applyEdits(wall, [
+    door,
+    bindDoor('width', 'opening01.height / 2'),
+  ])
+  const hash = inputHash(before)
+  try {
+    applyEdits(before, [
+      bindDoor('bottom', '0'),
+      bindDoor('height', 'opening01.width * 2'),
+    ])
+    throw new Error('expected cycle to fail')
+  } catch (error) {
+    expect(error).toMatchObject({
+      details: {
+        index: 1,
+        nodeId: 'opening01',
+        field: 'width',
+        reason: expect.stringContaining(
+          'opening01.width -> opening01.height -> opening01.width',
+        ),
+      },
+    })
+  }
+  for (const expression of [
+    '',
+    '(1 + 1',
+    '2 3',
+    'opening02.width',
+    'opening01.enabled',
+    '1 / (box.width - 4)',
+    '1 / 0',
+    '1e4',
+    'NaN',
+    '10001',
+    '-1',
+    'box.constructor',
+    'Math.random()',
+    'globalThis.alert(1)',
+    '1'.repeat(129),
+  ])
+    expect(() => applyEdits(before, [bindDoor('width', expression)])).toThrow(
+      ModelingEditError,
+    )
+  for (const field of ['__proto__', 'enabled', 'missing'])
+    expect(() => applyEdits(before, [bindDoor(field, '1')])).toThrow(
+      ModelingEditError,
+    )
+  expect(inputHash(before)).toBe(hash)
+})
+
+test('reject dangling, cyclic and malformed links in stored documents', () => {
+  const solid = applyEdits(wall, [
+    door,
+    {op: 'append', modifier: {id: 'bevel', kind: 'chamfer', width: 0.01}},
+    bindDoor('width', 'bevel.width * 100'),
+  ])
+  expect(() => applyEdits(solid, [{op: 'remove', id: 'bevel'}])).toThrow(
+    /unknown parameter bevel.width/,
+  )
+  const doc = JSON.parse(encode(solid.shape))
+  const binding = doc.bindings[0]
+  for (const bindings of [
+    null,
+    [],
+    [binding, binding],
+    [{...binding, expression: 'box.nonexistent'}],
+    [{...binding, extra: true}],
+    [{...binding, expression: 'opening01.width'}],
+    [
+      binding,
+      {id: 'bevel', field: 'width', expression: 'opening01.width / 100'},
+    ],
+  ])
+    expect(decode(JSON.stringify({...doc, bindings}))).toBeUndefined()
+})
+
+test('preflight reads the same parameter tokens and only bindParam accepts explicit null', () => {
+  const original = applyEdits(wall, [
+    door,
+    bindDoor('width', 'box.width * .25'),
+    bindDoor('height', 'opening01.width + box.height / 3'),
+  ])
+  expect(bindingReferences(original.shape.bindings![1])).toEqual([
+    'opening01.width',
+    'box.height',
+  ])
+  const rebound = applyEdits(original, [bindDoor('width', 'box.width * .25')])
+  expect(inputHash(rebound)).toEqual(inputHash(original))
+  const detach = bindDoor('width', null)
+  const replayed = {...original, size: {...original.size, width: 6}}
+  const after = applyEdits(replayed, copyInput([detach]))
+  expect(after.shape).toMatchObject({openings: [{width: 1.5, height: 2.5}]})
+  expect(() => copyInput([{op: 'setParam', expression: null}])).toThrow(
+    ModelingEditError,
+  )
+})
+
+test('preflight sees a temporary link even if a later literal replaces it', () => {
+  const reads = new Set<string>()
+  const generator = editSteps(
+    wall,
+    [
+      door,
+      bindDoor('height', 'box.height * .7'),
+      {op: 'setParam', id: 'opening01', field: 'height', value: 2},
+    ],
+    undefined,
+    (shape) => {
+      for (const binding of shape.bindings ?? [])
+        for (const name of bindingReferences(binding)) reads.add(name)
+    },
+  )
+  const final = generator.next()
+  expect(final.done).toBe(true)
+  expect(final.value.shape.bindings).toBeUndefined()
+  expect([...reads]).toEqual(['box.height'])
 })

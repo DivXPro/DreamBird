@@ -121,19 +121,11 @@ export function modelingService(latest: () => ModelingServiceOptions) {
       inputHash: stamp ? hashString(hash + ':' + stamp) : hash,
     }
   }
-  async function apply({
-    solid,
-    guard,
-    key,
-    expectedInputHash,
-  }: Request & {key: string; expectedInputHash: string}) {
-    const check = writeGuard(guard)
-    check()
-    const {controller, inputHash: currentHash} = get(key)
-    if (currentHash !== expectedInputHash)
-      throw new AgentApiError('REVISION_CONFLICT', 'Solid changed', {
-        details: {currentHash},
-      })
+  function checkDimensions(
+    key: string,
+    solid: Solid,
+    controller: ReturnType<typeof get>['controller'],
+  ) {
     const previous = controller.read()
     for (const k of dimensions) {
       const field = 'modelingParams.' + k
@@ -147,6 +139,21 @@ export function modelingService(latest: () => ModelingServiceOptions) {
           {details: {key, field}},
         )
     }
+  }
+  async function apply({
+    solid,
+    guard,
+    key,
+    expectedInputHash,
+  }: Request & {key: string; expectedInputHash: string}) {
+    const check = writeGuard(guard)
+    check()
+    const {controller, inputHash: currentHash} = get(key)
+    if (currentHash !== expectedInputHash)
+      throw new AgentApiError('REVISION_CONFLICT', 'Solid changed', {
+        details: {currentHash},
+      })
+    checkDimensions(key, solid, controller)
     try {
       const ok = await controller.change(
         solid,
@@ -334,12 +341,14 @@ export function modelingService(latest: () => ModelingServiceOptions) {
     ops,
     guard,
     signal,
+    preflight,
   }: {
     key: string
     expectedInputHash: string
     expectedGeneration: number
     ops: TopologyOp[]
     guard: () => void
+    preflight?: (solid: Solid) => void
     signal?: AbortSignal
   }): Promise<TopologyReport> {
     const check = writeGuard(guard)
@@ -395,6 +404,7 @@ export function modelingService(latest: () => ModelingServiceOptions) {
             : 'selected',
         undefined,
         {
+          preflight,
           selection,
           created,
           remaps,
@@ -432,6 +442,10 @@ export function modelingService(latest: () => ModelingServiceOptions) {
       }
     }
     const {solid, report} = await prepareTopology(target, ops, signal)
+    if (preflight) {
+      preflight(solid)
+      return report
+    }
     await apply({
       key,
       solid,
@@ -535,6 +549,7 @@ export function modelingService(latest: () => ModelingServiceOptions) {
       }
     },
     inspectTopology,
+    checkDimensions,
     applyTopology,
     applyTopologyMulti,
     capabilities,

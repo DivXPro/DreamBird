@@ -1,0 +1,19 @@
+{
+  "sheetsById": {
+    "Scene": {
+      "staticOverrides": {
+        "byObject": {
+          "Placements": {
+            "list": "[{\"position\":{\"x\":0,\"y\":0,\"z\":0},\"procedural\":{\"schema\":1,\"uid\":\"5aec143e-aa70-4ed5-bf79-9f4812b65ece\"},\"key\":\"Editable mesh\"}]"
+          },
+          "Editable mesh": {
+            "modelingDocument": "{\"schema\":1,\"semantics\":\"solid-v1\",\"unit\":\"m\",\"up\":\"Y\",\"pivot\":[0,0,0],\"base\":{\"kind\":\"mesh\",\"id\":\"mesh\",\"editable\":{\"edges\":[{\"id\":5,\"vertices\":[1,2]},{\"id\":6,\"vertices\":[2,3]},{\"id\":7,\"vertices\":[3,4]},{\"id\":8,\"vertices\":[4,1]},{\"id\":14,\"vertices\":[1,10]},{\"id\":15,\"vertices\":[2,11]},{\"id\":16,\"vertices\":[3,12]},{\"id\":17,\"vertices\":[4,13]},{\"id\":18,\"vertices\":[10,11]},{\"id\":19,\"vertices\":[11,12]},{\"id\":20,\"vertices\":[12,13]},{\"id\":21,\"vertices\":[13,10]}],\"faces\":[{\"id\":9,\"vertices\":[10,11,12,13]},{\"id\":22,\"vertices\":[1,2,11,10]},{\"id\":23,\"vertices\":[4,1,10,13]},{\"id\":24,\"vertices\":[2,3,12,11]},{\"id\":25,\"vertices\":[3,4,13,12]},{\"id\":26,\"vertices\":[4,3,2,1]}],\"generation\":1,\"nextId\":27,\"version\":1,\"vertices\":[{\"id\":1,\"position\":[0,0,0]},{\"id\":2,\"position\":[2,0,0]},{\"id\":3,\"position\":[2,1,0]},{\"id\":4,\"position\":[0,1,0]},{\"id\":10,\"position\":[0,0,0.2]},{\"id\":11,\"position\":[2,0,0.2]},{\"id\":12,\"position\":[2,1,0.2]},{\"id\":13,\"position\":[0,1,0.2]}]}},\"modifiers\":[],\"slots\":[{\"id\":\"body\",\"label\":\"Body\"}]}",
+            "modelingParams": {"width": 1, "height": 1, "depth": 1}
+          }
+        }
+      }
+    }
+  },
+  "definitionVersion": "0.4.0",
+  "revisionHistory": []
+}

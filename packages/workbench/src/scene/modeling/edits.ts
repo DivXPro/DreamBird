@@ -1,3 +1,4 @@
+import {BindingError} from './expressions'
 import {emptyTopology, topologyShape} from './editable'
 import {
   primitiveKinds,
@@ -22,6 +23,8 @@ import {
   patternKinds,
   profile,
   reservedIds,
+  resolveBindings,
+  withoutBinding,
   stackConflict,
   validEffect,
   validLength,
@@ -101,6 +104,7 @@ type Modifier =
   | Exclude<Effect, {kind: 'boolean'}>
 
 export type ModelingOp =
+  | {op: 'bindParam'; id: string; field: string; expression: string | null}
   | {op: 'append'; modifier: Modifier | ConstraintInput}
   | {
       op: 'setParam'
@@ -189,6 +193,13 @@ export function copyInput(input: unknown) {
       )
       const prop = Object.getOwnPropertyDescriptor(value, key)
       check(prop && 'value' in prop, 'input')
+      // Only bindParam has an explicit null (detach) operation.
+      if (
+        key === 'expression' &&
+        prop.value === null &&
+        Object.getOwnPropertyDescriptor(value, 'op')?.value === 'bindParam'
+      )
+        return [key, null] as const
       return [key, copy(prop.value, depth + 1)] as const
     })
     return array ? entries.map((e) => e[1]) : Object.fromEntries(entries)
@@ -435,6 +446,27 @@ function applyOne(
 
   const {id} = op
   check(typeof id === 'string', 'id')
+  if (op.op === 'bindParam') {
+    fields(op, ['op', 'id', 'field', 'expression'])
+    const {field, expression} = op
+    check(typeof field === 'string', 'field', id)
+    check(
+      expression === null || typeof expression === 'string',
+      'expression',
+      id,
+    )
+    if (expression === null) {
+      // Freeze the value at the current frame, even on a freshly loaded shape.
+      const current = resolveBindings(solid).shape
+      const detached = withoutBinding(current, id, field)
+      check(detached !== current, field, id, 'parameter is not bound')
+      return {size, shape: detached}
+    }
+    const bindings = [...(shape.bindings ?? [])]
+    const index = bindings.findIndex((b) => b.id === id && b.field === field)
+    bindings[index < 0 ? bindings.length : index] = {id, field, expression}
+    return {size, shape: {...shape, bindings}}
+  }
   if (op.op === 'setParam') {
     fields(op, ['op', 'id', 'field', 'value'])
     const {field, value} = op
@@ -579,6 +611,7 @@ export function* editSteps(
   original: Solid,
   input: unknown,
   link?: LinkResolver,
+  observeStep?: (shape: Shape) => void,
 ): Generator<Solid, Solid, ReferenceFrame | undefined> {
   check(
     Array.isArray(input) && input.length > 0 && input.length <= maxBatch,
@@ -595,6 +628,11 @@ export function* editSteps(
   for (const [index, op] of ops.entries()) {
     try {
       solid = applyOne(solid, op, reserved, link)
+      if (op.op === 'setParam' && solid.shape.bindings)
+        solid = {...solid, shape: withoutBinding(solid.shape, op.id, op.field)}
+      solid = resolveBindings(solid)
+      // Preflight must see dependencies even if a later step removes them.
+      observeStep?.(solid.shape)
       if (op.op === 'append' || op.op === 'reselect') {
         const id = op.op === 'append' ? op.modifier.id : op.id
         const effects = solid.shape.effects ?? []
@@ -629,6 +667,13 @@ export function* editSteps(
         }
       }
     } catch (error) {
+      if (error instanceof BindingError)
+        throw new ModelingEditError({
+          field: error.field,
+          nodeId: error.id,
+          index,
+          reason: error.message,
+        })
       if (error instanceof ModelingEditError) error.details.index = index
       throw error
     }

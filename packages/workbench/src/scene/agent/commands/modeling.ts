@@ -1,3 +1,15 @@
+import {bindingReferences} from '../../modeling/expressions'
+import {
+  geometryLimits,
+  modelingBudget,
+  type ModelingBudget,
+} from '../../modeling/budget'
+import {
+  queryFeatures,
+  validFeatureQuery,
+  type FeatureQuery,
+  type FeatureResult,
+} from '../../modeling/featureQuery'
 import {maxSourceDepth, type SourceIssue} from '../../modeling/meshSources'
 import type {EditableResult} from '../../modeling/editable'
 import {
@@ -17,7 +29,6 @@ import {recipes, operationFromFields} from '../../modeling/recipes'
 import {
   maxEffects,
   maxOpenings,
-  maxDocumentUnits,
   modifierStack,
   type Solid,
   type Shape,
@@ -60,6 +71,7 @@ import {assertIdleScene} from './context'
 const operations = [
   'append',
   'setParam',
+  'bindParam',
   'setEnabled',
   'move',
   'remove',
@@ -69,7 +81,7 @@ const limits = {
   maxBatch,
   maxTargets: maxBatch,
   maxSourceDepth,
-  maxDocumentUnits,
+  ...geometryLimits,
   maxEffects,
   maxOpenings,
   maxBevelSegments: 32,
@@ -88,6 +100,8 @@ export type ModelingCapabilities = {
   readOnlyReason?: string
   primitives: readonly string[]
   operations: readonly string[]
+  featureKinds: readonly string[]
+  preflight: boolean
   topologyOperations: readonly string[]
   modifiers: readonly string[]
   presets: ReturnType<typeof operationFromFields>[]
@@ -116,6 +130,8 @@ export type ModelingFace = {
 type Report = {warnings: string[]; stats: ModelingStats}
 export type ModelingInspection = ModelingReceipt &
   Report & {
+    budget: ModelingBudget
+    bindings: NonNullable<Shape['bindings']>
     placementId?: string
     sourceId?: string
     sources?: {
@@ -171,7 +187,37 @@ type MultiReceipt = {
       Pick<TopologyReport, 'generation' | 'selection' | 'remap' | 'diagnostics'>
     >)[]
 }
+export type ModelingPlan = {
+  revision: number
+  scope: 'scene'
+  targets: SceneObjectId[]
+  reads: string[]
+  writes: string[]
+  inputHash: string
+  generation?: number
+  budget: ModelingBudget
+}
+type FeatureResponse = FeatureResult &
+  ModelingReceipt & {
+    budget: ModelingBudget
+    totalMatches: number
+    offset: number
+  }
+type EditInput = {
+  key: string
+  expectedRevision: number
+  expectedInputHash: string
+  expectedGeneration?: number
+  ops: unknown
+}
 export type ModelingApi = {
+  features(args: {
+    objectId: SceneObjectId
+    query: FeatureQuery
+    offset?: number
+    limit?: number
+  }): Promise<FeatureResponse>
+  preflight(args: Apply): Promise<ModelingPlan>
   capabilities(): Promise<ModelingCapabilities>
   create(
     args: Create & {base: ModelingBase; recipe?: string},
@@ -192,6 +238,25 @@ function object(
 ): JsonSchema {
   return {type: 'object', properties, required, additionalProperties: false}
 }
+const budgetSchema = object({
+  documentUnits: number,
+  triangles: number,
+  maxDocumentUnits: number,
+  maxTriangles: number,
+  maxImportBytes: number,
+})
+const querySchema = object(
+  {
+    kind: {enum: ['edge', 'face', 'feature']},
+    owner: text,
+    role: text,
+    adjacent: text,
+    axis: {enum: ['X', 'Y', 'Z']},
+    tag: text,
+    cardinality: {enum: ['one', 'many']},
+  },
+  ['kind'],
+)
 const baseSchema: JsonSchema = {
   oneOf: [
     object({kind: {enum: ['mesh']}}),
@@ -282,6 +347,12 @@ const applyProps = {
             required: ['kind', 'id'],
             properties: {kind: {enum: supportedModifiers}, id: text},
           },
+        }),
+        object({
+          op: {enum: ['bindParam']},
+          id: text,
+          field: text,
+          expression: {oneOf: [text, {type: 'null'}]},
         }),
         object({
           op: {enum: ['setParam']},
@@ -572,6 +643,8 @@ export function registerModelingCommands(
         readOnlyReason: text,
         primitives: strings,
         operations: strings,
+        featureKinds: strings,
+        preflight: {type: 'boolean'},
         topologyOperations: strings,
         modifiers: strings,
         presets: {type: 'array', items: {type: 'object'}},
@@ -603,6 +676,8 @@ export function registerModelingCommands(
         version: modelingProtocol,
         primitives: [...primitiveKinds],
         operations: [...operations],
+        featureKinds: ['edge', 'face', 'feature'],
+        preflight: true,
         topologyOperations: [...topologyNames],
         modifiers: [...supportedModifiers],
         presets: recipes.map((r, i) => operationFromFields(i, r.fields)),
@@ -686,6 +761,11 @@ export function registerModelingCommands(
         ...report,
         analysis: {type: 'object'},
         topology: topologySchema,
+        budget: budgetSchema,
+        bindings: {
+          type: 'array',
+          items: object({id: text, field: text, expression: text}),
+        },
         placementId: text,
         sourceId: text,
         sources: object(
@@ -802,12 +882,288 @@ export function registerModelingCommands(
         ...(analysis ? {analysis} : {}),
         ...(inspected ? {topology: inspected} : {}),
         ...api.inspectSources(current),
+        budget: modelingBudget(solid.shape, current.mesh),
+        bindings: structuredClone(solid.shape.bindings ?? []),
         base: inspectBase(solid),
         modifiers: modifiers(solid.shape),
         faces: facePage(solid.shape, current.mesh, counts, offset, limit),
         offset,
         totalFaces: counts.size,
         ...reportFor(current, counts),
+      }
+    },
+  })
+  const editSchema: JsonSchema = {
+    ...object(applyProps, [
+      'objectId',
+      'expectedRevision',
+      'expectedInputHash',
+      'ops',
+    ]),
+    oneOf: [
+      {...batchKind(operations), not: {required: ['expectedGeneration']}},
+      {
+        ...batchKind(
+          topologyNames.filter(
+            (op) => op !== 'join' && op !== 'separate' && op !== 'polyline',
+          ),
+        ),
+        required: ['expectedGeneration'],
+      },
+      {...batchKind(['join'], 1), required: ['expectedGeneration']},
+      {...batchKind(['separate'], 1), required: ['expectedGeneration']},
+      {...batchKind(['polyline'], 1), required: ['expectedGeneration']},
+    ],
+  }
+  function validateInput(value: unknown): EditInput {
+    const args = requireKnownFields(value, applyProps)
+    return {
+      key: modelKey(args),
+      expectedRevision: integer(args.expectedRevision, 'expectedRevision', 1),
+      expectedInputHash: requireString(args, 'expectedInputHash'),
+      expectedGeneration:
+        args.expectedGeneration === undefined
+          ? undefined
+          : integer(args.expectedGeneration, 'expectedGeneration', 0),
+      ops: validateEdit(() => copyInput(args.ops)),
+    }
+  }
+  function assertHash(current: Current, expectedInputHash: string) {
+    if (current.inputHash !== expectedInputHash)
+      throw new AgentApiError('REVISION_CONFLICT', '建模输入已变化', {
+        details: {
+          currentHash: current.inputHash,
+          reason: 'INPUT_HASH_MISMATCH',
+          field: 'expectedInputHash',
+          suggestion: '重新调用 modeling.inspect 后重试。',
+        },
+      })
+  }
+  async function prepareModifiers(
+    api: ReturnType<typeof service>,
+    key: string,
+    current: Current,
+    ops: unknown,
+    check: () => void,
+    reads?: Set<string>,
+  ) {
+    const edits = editSteps(
+      current.controller.read(),
+      ops,
+      (objectId) => {
+        const peer = modelKey({objectId})
+        reads?.add(formatSceneObjectId('model', peer))
+        return api.constraint(key, peer)
+      },
+      reads
+        ? (shape) => {
+            for (const binding of shape.bindings ?? [])
+              for (const path of bindingReferences(binding))
+                reads.add(formatSceneObjectId('model', key) + '/' + path)
+          }
+        : undefined,
+    )
+    const advance = (frame?: Packet) =>
+      validateEdit(() => edits.next(frame), current.inputHash)
+    let step = advance()
+    while (!step.done) {
+      const frame = await api.referenceFrame(key, step.value)
+      check()
+      step = advance(frame)
+    }
+
+    return step.value
+  }
+  registry.register<
+    {key: string; query: FeatureQuery; offset: number; limit: number},
+    FeatureResponse
+  >({
+    name: 'modeling.features',
+    kind: 'query',
+    stateDomain: 'project',
+    undoable: 'none',
+    inputSchema: object(
+      {
+        objectId: text,
+        query: querySchema,
+        offset: {type: 'integer', minimum: 0},
+        limit: {type: 'integer', minimum: 1, maximum: 128},
+      },
+      ['objectId', 'query'],
+    ),
+    outputSchema: object(
+      {
+        ...receipt,
+        budget: budgetSchema,
+        totalMatches: number,
+        offset: number,
+        matches: {type: 'array', items: {type: 'object'}},
+        diagnostic: object({code: text, message: text}),
+      },
+      [...Object.keys(receipt), 'matches', 'budget', 'totalMatches', 'offset'],
+    ),
+    errorCodes: errors,
+    validate(value) {
+      const args = requireKnownFields(value, {
+        objectId: true,
+        query: true,
+        offset: true,
+        limit: true,
+      })
+      const query = validateEdit(() => copyInput(args.query))
+      if (!validFeatureQuery(query))
+        throw new AgentApiError('INVALID_ARGUMENT', 'Invalid feature filter', {
+          details: {field: 'query'},
+        })
+      const offset =
+        args.offset === undefined ? 0 : integer(args.offset, 'offset', 0)
+      const limit =
+        args.limit === undefined ? 64 : integer(args.limit, 'limit', 1)
+      if (limit > 128)
+        throw new AgentApiError('INVALID_ARGUMENT', 'limit exceeds 128', {
+          details: {field: 'limit'},
+        })
+      return {key: modelKey(args), query, offset, limit}
+    },
+    async execute({key, query, offset, limit}, {signal}) {
+      const api = service()
+      await api.ensure(key, signal)
+      signal?.throwIfAborted()
+      runtime.assertCurrent()
+      const {controller, mesh, inputHash} = api.get(key)
+      const {shape} = controller.read()
+      const result = queryFeatures(mesh, shape, query)
+      return {
+        ...result,
+        totalMatches: result.matches.length,
+        offset,
+        matches: result.matches.slice(offset, offset + limit),
+        objectId: formatSceneObjectId('model', key),
+        revision: runtime.revision,
+        inputHash,
+        budget: modelingBudget(shape, mesh),
+      }
+    },
+  })
+  registry.register<EditInput, ModelingPlan>({
+    name: 'modeling.preflight',
+    kind: 'query',
+    stateDomain: 'project',
+    undoable: 'none',
+    inputSchema: editSchema,
+    outputSchema: object(
+      {
+        scope: {enum: ['scene']},
+        targets: strings,
+        reads: strings,
+        writes: strings,
+        inputHash: text,
+        revision,
+        generation,
+        budget: budgetSchema,
+      },
+      [
+        'scope',
+        'targets',
+        'reads',
+        'writes',
+        'inputHash',
+        'revision',
+        'budget',
+      ],
+    ),
+    errorCodes: errors,
+    validate: validateInput,
+    async execute(
+      {key, expectedRevision, expectedInputHash, expectedGeneration, ops},
+      {signal},
+    ) {
+      const api = service()
+      const check = api.writeGuard(() => {
+        signal?.throwIfAborted()
+        assertIdleScene()
+        guard(expectedRevision)()
+      })
+      check()
+      const current = api.get(key)
+      assertHash(current, expectedInputHash)
+      const objectId = formatSceneObjectId('model', key)
+      const targets = [objectId]
+      const reads = new Set<string>([objectId])
+      const writes = new Set<string>([objectId])
+      let candidate: Solid | undefined
+      if (expectedGeneration !== undefined) {
+        const batch = validateEdit(() => topologyBatch(ops), current.inputHash)
+        const first = batch[0]
+        if (first.op === 'join' || first.op === 'separate') {
+          reads.add('scene:selection')
+          reads.add('scene:placements')
+          writes.add('scene:placements')
+          if (first.op === 'join')
+            for (const target of first.targets) {
+              targets.push(target.objectId)
+              reads.add(target.objectId)
+              writes.add(target.objectId)
+            }
+        }
+        await api.applyTopology({
+          key,
+          expectedInputHash,
+          expectedGeneration,
+          ops: batch,
+          guard: check,
+          signal,
+          preflight: (solid) => {
+            candidate = solid
+          },
+        })
+      } else {
+        const {readOnlyReason} = api.capabilities()
+        if (readOnlyReason)
+          throw new AgentApiError('CAPABILITY_UNAVAILABLE', readOnlyReason)
+        candidate = await prepareModifiers(api, key, current, ops, check, reads)
+      }
+      if (!candidate)
+        throw new AgentApiError('INVALID_STATE', 'No candidate geometry')
+      api.checkDimensions(key, candidate, current.controller)
+      for (const shape of [current.controller.read().shape, candidate.shape]) {
+        for (const e of shape.effects ?? [])
+          if ('source' in e && e.source && e.enabled) {
+            // Placement references carry the original key and uid as a JSON tuple.
+            try {
+              const ref = JSON.parse(e.source)
+              reads.add(
+                Array.isArray(ref) && typeof ref[0] === 'string'
+                  ? formatSceneObjectId('model', ref[0])
+                  : 'scene',
+              )
+            } catch {
+              reads.add('scene')
+            }
+          }
+        for (const binding of shape.bindings ?? []) {
+          for (const path of bindingReferences(binding))
+            reads.add(objectId + '/' + path)
+        }
+      }
+      const packet = await api.referenceFrame(key, candidate)
+      check()
+      const after = api.get(key)
+      assertHash(after, expectedInputHash)
+      if (after.controller !== current.controller)
+        throw new AgentApiError('REVISION_CONFLICT', 'Placement replaced')
+      if (!packet) throw new AgentApiError('INVALID_STATE', 'No exact geometry')
+      return {
+        scope: 'scene',
+        targets,
+        reads: [...reads],
+        writes: [...writes],
+        revision: expectedRevision,
+        inputHash: expectedInputHash,
+        ...(expectedGeneration !== undefined
+          ? {generation: expectedGeneration}
+          : {}),
+        budget: modelingBudget(candidate.shape, packet),
       }
     },
   })
@@ -826,46 +1182,13 @@ export function registerModelingCommands(
     stateDomain: 'project',
     undoable: 'single-step',
     completion: 'committed',
-    inputSchema: {
-      ...object(applyProps, [
-        'objectId',
-        'expectedRevision',
-        'expectedInputHash',
-        'ops',
-      ]),
-      oneOf: [
-        {...batchKind(operations), not: {required: ['expectedGeneration']}},
-        {
-          ...batchKind(
-            topologyNames.filter(
-              (op) => op !== 'join' && op !== 'separate' && op !== 'polyline',
-            ),
-          ),
-          required: ['expectedGeneration'],
-        },
-        {...batchKind(['join'], 1), required: ['expectedGeneration']},
-        {...batchKind(['separate'], 1), required: ['expectedGeneration']},
-        {...batchKind(['polyline'], 1), required: ['expectedGeneration']},
-      ],
-    },
+    inputSchema: editSchema,
     outputSchema: object({...receipt, ...report, ...topologyReportSchema}, [
       ...Object.keys(receipt),
       ...Object.keys(report),
     ]),
     errorCodes: errors,
-    validate(value) {
-      const args = requireKnownFields(value, applyProps)
-      return {
-        key: modelKey(args),
-        expectedRevision: integer(args.expectedRevision, 'expectedRevision', 1),
-        expectedInputHash: requireString(args, 'expectedInputHash'),
-        expectedGeneration:
-          args.expectedGeneration === undefined
-            ? undefined
-            : integer(args.expectedGeneration, 'expectedGeneration', 0),
-        ops: args.ops,
-      }
-    },
+    validate: validateInput,
     async execute(
       {key, expectedRevision, expectedInputHash, expectedGeneration, ops},
       {signal},
@@ -874,15 +1197,7 @@ export function registerModelingCommands(
       const check = guard(expectedRevision)
       check()
       const current = api.get(key)
-      if (current.inputHash !== expectedInputHash)
-        throw new AgentApiError('REVISION_CONFLICT', '建模输入已变化', {
-          details: {
-            currentHash: current.inputHash,
-            reason: 'INPUT_HASH_MISMATCH',
-            field: 'expectedInputHash',
-            suggestion: '重新调用 modeling.inspect 后重试。',
-          },
-        })
+      assertHash(current, expectedInputHash)
       if (expectedGeneration !== undefined) {
         const batch = validateEdit(() => topologyBatch(ops), current.inputHash)
         const topology = await api.applyTopology({
@@ -903,18 +1218,7 @@ export function registerModelingCommands(
           ...topology,
         }
       }
-      const edits = editSteps(current.controller.read(), ops, (objectId) =>
-        api.constraint(key, modelKey({objectId})),
-      )
-      const advance = (frame?: Packet) =>
-        validateEdit(() => edits.next(frame), current.inputHash)
-      let step = advance()
-      while (!step.done) {
-        const frame = await api.referenceFrame(key, step.value)
-        check()
-        step = advance(frame)
-      }
-      const solid = step.value
+      const solid = await prepareModifiers(api, key, current, ops, check)
       await api.apply({key, solid, expectedInputHash, guard: check})
       const revision = await runtime.nextRevision()
       const result = api.get(key)

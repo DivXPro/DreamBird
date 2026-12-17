@@ -1,3 +1,4 @@
+import {evaluateBindings, type ParamBinding} from './expressions'
 import {validTopology} from './editableRecord'
 import type {EditableRecord} from './editable'
 import {hasFileAccess, validOperation, type Operation} from './recipes'
@@ -284,6 +285,7 @@ export function validMesh(data: IndexedMesh) {
   )
 }
 export type Shape = {
+  bindings?: ParamBinding[]
   editable?: EditableRecord
   editableSource?: string
   wires?: Wires
@@ -338,6 +340,19 @@ export function modifierStack(shape: Shape) {
   ]
 }
 
+export function withoutBinding(
+  shape: Shape,
+  id: string,
+  field?: string,
+): Shape {
+  if (!shape.bindings) return shape
+  const bindings = shape.bindings.filter(
+    (b) => b.id !== id || (field !== undefined && b.field !== field),
+  )
+  if (bindings.length === shape.bindings.length) return shape
+  return {...shape, bindings: bindings.length ? bindings : undefined}
+}
+
 export function modifyStack(
   shape: Shape,
   id: string,
@@ -356,6 +371,7 @@ export function modifyStack(
       [copy[i], copy[i + action]] = [copy[i + action], copy[i]]
     return copy
   }
+  if (action === 'delete') shape = withoutBinding(shape, id)
   if (id === 'bevel' && typeof action === 'number') return shape
   if (id === 'bevel')
     return {
@@ -939,6 +955,7 @@ export function encode(shape: Shape) {
     ...common,
     base: {...base, offset: shape.offset, wires: shape.wires},
     modifiers: modifierStack(shape),
+    bindings: shape.bindings,
     slots,
   })
 }
@@ -1170,6 +1187,8 @@ export function decode(document: string): Shape | undefined {
     if (bevel) shape = {...shape, bevel}
     if (bevel && last.enabled === false) shape = {...shape, bevelDisabled: true}
     if (effects.length) shape = {...shape, effects}
+    if (data.bindings !== undefined)
+      shape = evaluateBindings({...shape, bindings: data.bindings})
     if (matches(data, JSON.parse(encode(shape)))) return shape
   } catch {
     return
@@ -1177,6 +1196,10 @@ export function decode(document: string): Shape | undefined {
 }
 
 export type Solid = {shape: Shape; size: Dimensions}
+export function resolveBindings(solid: Solid): Solid {
+  if (solid.shape.bindings === undefined) return solid
+  return {...solid, shape: evaluateBindings(solid.shape, solid.size)}
+}
 export function profile(points: Point[], height: number): Solid {
   const x = points.map((p) => p.x),
     z = points.map((p) => p.z)

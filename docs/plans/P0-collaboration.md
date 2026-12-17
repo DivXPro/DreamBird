@@ -1,6 +1,6 @@
 # DreamBird 多人协作 P0 决策记录
 
-后续排期见 [M26～M31 建模与 P1～P7 协作实施计划](M26-M31-modeling-and-collaboration.md)。
+后续排期见 [M26～M37 建模与 P1～P7 协作实施计划](M26-M31-modeling-and-collaboration.md)。
 
 研究基线为 DreamBird 868546ae 和 DreamLoom 10fa4858。P0 完成源码核查和进程内对照实验。P1 至 P7 均为计划。
 

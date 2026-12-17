@@ -1,3 +1,4 @@
+import {geometryLimits} from './budget'
 import {ModelDialog} from '../ui/dialog'
 import {Button, Input, Disclosure} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
@@ -122,7 +123,7 @@ export function GeometryTools({
     try {
       if (
         !file.size ||
-        file.size > 180 * 1024 ||
+        file.size > geometryLimits.maxImportBytes ||
         (ext !== 'glb' && ext !== 'obj' && ext !== 'stl')
       )
         throw new Error()

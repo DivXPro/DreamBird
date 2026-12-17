@@ -1,9 +1,10 @@
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {appendEffect, decode, encode} from '../../modeling/document'
+import {queryFeatures} from '../../modeling/featureQuery'
 import {bindKernel} from '../../modeling/kernel'
 import type {Solid} from '../../modeling/document'
-import {createSolid, inputHash} from '../../modeling/edits'
+import {applyEdits, createSolid, inputHash} from '../../modeling/edits'
 import {AgentApiError} from '../errors'
 import {AgentCommandRegistry} from '../registry'
 import type {AgentRuntime} from '../runtime'
@@ -44,7 +45,14 @@ function harness() {
   const registry = new AgentCommandRegistry()
   const controller = new AbortController()
   const pending = () => Promise.resolve()
+  const mounted = {read: () => ({...solid, status: 'ready'})}
   const service = {
+    writeGuard: (check: () => void) => check,
+    checkDimensions: jest.fn(),
+    constraint: jest.fn((_key: string, source: string) => ({
+      source: JSON.stringify([source, 'uid']),
+      bounds: [0, 0, 0, 2, 2, 2],
+    })),
     referenceFrame: jest.fn(async (_key: string, prefix: Solid) =>
       solve(prefix.size, prefix.shape),
     ),
@@ -54,7 +62,7 @@ function harness() {
     analyze: jest.fn(async () => ({metrics: {volume: 1}})),
     get: jest.fn(() => ({
       inputHash: inputHash(solid),
-      controller: {read: () => ({...solid, status: 'ready'})},
+      controller: mounted,
       mesh: {
         positions: new Float32Array([
           0,
@@ -121,7 +129,12 @@ test('create waits for mount and apply returns the committed revision and new ha
   const {runtime, service, execute, edit} = harness()
   await expect(execute('capabilities')).resolves.toMatchObject({
     backend: 'wasm',
+    featureKinds: ['edge', 'face', 'feature'],
+    preflight: true,
     limits: {
+      maxDocumentUnits: 262144,
+      maxTriangles: 16384,
+      maxImportBytes: 180 * 1024,
       maxBatch: 64,
       maxSourceDepth: 16,
       maxBevelSegments: 32,
@@ -197,6 +210,228 @@ test('inspect awaits geometry, paginates semantic faces, and omits binary stream
   })
   expect(result).not.toHaveProperty('modifiers[0].triangles')
   expect(result).not.toHaveProperty('mesh')
+})
+
+test('preflight measures the proposed wall, preserves the scene and reports parameter reads', async () => {
+  const {execute, service, current, edit, runtime} = harness()
+  const args = {
+    ...edit(),
+    ops: [
+      opening,
+      {
+        op: 'bindParam',
+        id: 'opening01',
+        field: 'width',
+        expression: 'box.width / 4',
+      },
+      {
+        op: 'bindParam',
+        id: 'opening01',
+        field: 'height',
+        expression: 'opening01.width + 1',
+      },
+    ],
+  }
+  const candidate = applyEdits(current(), args.ops)
+  const budget = {
+    documentUnits: encode(candidate.shape).length,
+    triangles: solve(candidate.size, candidate.shape).indices.length / 3,
+    maxDocumentUnits: 262144,
+    maxTriangles: 16384,
+    maxImportBytes: 180 * 1024,
+  }
+  await expect(execute('preflight', args)).resolves.toMatchObject({
+    scope: 'scene',
+    revision: 1,
+    inputHash: args.expectedInputHash,
+    targets: [objectId],
+    writes: [objectId],
+    reads: expect.arrayContaining([
+      objectId,
+      objectId + '/box.width',
+      objectId + '/opening01.width',
+    ]),
+    budget,
+  })
+  expect(current()).toEqual(createSolid(base))
+  expect(service.apply).not.toHaveBeenCalled()
+  expect(runtime.nextRevision).not.toHaveBeenCalled()
+  await execute('apply', args)
+  expect(current()).toEqual(candidate)
+  service.get.mockReturnValue({
+    ...service.get(),
+    mesh: solve(candidate.size, candidate.shape),
+  })
+  await expect(execute('inspect', {objectId})).resolves.toMatchObject({
+    revision: 2,
+    bindings: candidate.shape.bindings,
+    budget,
+  })
+  await expect(execute('apply', args)).rejects.toMatchObject({
+    code: 'REVISION_CONFLICT',
+  })
+  expect(service.apply).toHaveBeenCalledTimes(1)
+  expect(runtime.nextRevision).toHaveBeenCalledTimes(1)
+})
+
+test('preflight records existing, intermediate and final placement dependencies', async () => {
+  const {execute, service, edit, runtime} = harness()
+  const align = (relativeTo: string, id: string) => ({
+    op: 'append',
+    modifier: {
+      id,
+      kind: 'constraint',
+      axis: 'X',
+      mode: 'center',
+      gap: 0,
+      enabled: true,
+      relativeTo,
+    },
+  })
+  await execute('apply', {...edit(), ops: [align('model:old', 'op1')]})
+  const before = edit()
+  await expect(
+    execute('preflight', {
+      ...before,
+      ops: [
+        {op: 'remove', id: 'op1'},
+        align('model:intermediate', 'op2'),
+        {op: 'remove', id: 'op2'},
+        align('model:new', 'op3'),
+      ],
+    }),
+  ).resolves.toMatchObject({
+    reads: expect.arrayContaining([
+      objectId,
+      'model:old',
+      'model:intermediate',
+      'model:new',
+    ]),
+    targets: [objectId],
+    writes: [objectId],
+  })
+  expect(edit()).toEqual(before)
+  expect(service.apply).toHaveBeenCalledTimes(1)
+  expect(runtime.nextRevision).toHaveBeenCalledTimes(1)
+})
+
+test.each(['revision', 'input', 'controller'])(
+  'preflight rejects a stale %s after evaluating the candidate',
+  async (changed) => {
+    const {execute, service, edit, runtime, current} = harness()
+    service.referenceFrame.mockImplementationOnce(async (_, candidate) => {
+      if (changed === 'revision') await runtime.nextRevision()
+      if (changed === 'input') current().size.width += 1
+      if (changed === 'controller') {
+        const previous = service.get()
+        service.get.mockReturnValue({
+          ...previous,
+          controller: {...previous.controller},
+        })
+      }
+      return solve(candidate.size, candidate.shape)
+    })
+    await expect(execute('preflight', edit())).rejects.toMatchObject({
+      code: 'REVISION_CONFLICT',
+    })
+    expect(service.referenceFrame).toHaveBeenCalledTimes(1)
+    expect(service.apply).not.toHaveBeenCalled()
+    expect(runtime.revision).toBe(changed === 'revision' ? 2 : 1)
+  },
+)
+
+test('a successful preflight cannot authorize a subsequent stale apply', async () => {
+  const {execute, edit, runtime, service} = harness()
+  const args = edit()
+  await execute('preflight', args)
+  await runtime.nextRevision()
+  for (const command of ['preflight', 'apply']) {
+    await expect(execute(command, args)).rejects.toMatchObject({
+      code: 'REVISION_CONFLICT',
+    })
+    await expect(
+      execute(command, {...edit(), expectedInputHash: 'stale'}),
+    ).rejects.toMatchObject({
+      code: 'REVISION_CONFLICT',
+      details: {currentHash: args.expectedInputHash},
+    })
+  }
+  expect(service.referenceFrame).toHaveBeenCalledTimes(1)
+  expect(service.apply).not.toHaveBeenCalled()
+  expect(runtime.revision).toBe(2)
+})
+
+test('preflight rejects invalid late operations and protected dimensions without writing', async () => {
+  const {execute, edit, runtime, service} = harness()
+  const before = edit()
+  await expect(
+    execute('preflight', {
+      ...before,
+      ops: [opening, {op: 'remove', id: 'missing'}],
+    }),
+  ).rejects.toMatchObject({
+    code: 'INVALID_ARGUMENT',
+    details: {index: 1, currentHash: before.expectedInputHash},
+  })
+  service.checkDimensions.mockImplementationOnce(() => {
+    throw new AgentApiError('INVALID_STATE', 'Animated dimension')
+  })
+  await expect(
+    execute('preflight', {
+      ...before,
+      ops: [{op: 'setParam', id: 'box', field: 'width', value: 5}],
+    }),
+  ).rejects.toMatchObject({code: 'INVALID_STATE'})
+  expect(service.referenceFrame).not.toHaveBeenCalled()
+  expect(service.apply).not.toHaveBeenCalled()
+  expect(runtime.nextRevision).not.toHaveBeenCalled()
+  expect(edit()).toEqual(before)
+})
+
+test('features paginates after resolving cardinality and reports the live budget', async () => {
+  const {execute, service, current, runtime} = harness()
+  const {shape, size} = current()
+  const mesh = solve(size, shape)
+  service.get.mockReturnValue({...service.get(), mesh})
+  const query = {kind: 'edge', role: 'front', axis: 'Y'} as const
+  const {matches} = queryFeatures(mesh, shape, query)
+  const first = await execute('features', {objectId, query, limit: 1})
+  const second = await execute('features', {
+    objectId,
+    query,
+    offset: 1,
+    limit: 1,
+  })
+  expect(first).toMatchObject({
+    totalMatches: 2,
+    offset: 0,
+    matches: [matches[0]],
+    diagnostic: {code: 'ambiguous'},
+    budget: {documentUnits: encode(shape).length, triangles: 12},
+  })
+  expect(second).toMatchObject({
+    totalMatches: 2,
+    offset: 1,
+    matches: [matches[1]],
+    diagnostic: {code: 'ambiguous'},
+  })
+  await expect(
+    execute('features', {objectId, query, offset: 2}),
+  ).resolves.toMatchObject({
+    totalMatches: 2,
+    matches: [],
+  })
+  for (const invalid of [
+    {offset: -1},
+    {limit: 0},
+    {limit: 129},
+    {query: {kind: 'bad'}},
+  ])
+    await expect(
+      execute('features', {objectId, query, ...invalid}),
+    ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+  expect(service.apply).not.toHaveBeenCalled()
+  expect(runtime.nextRevision).not.toHaveBeenCalled()
 })
 
 test('stale hashes, malformed input and invalid late operations have no side effects', async () => {

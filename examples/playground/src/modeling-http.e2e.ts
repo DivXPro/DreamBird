@@ -760,6 +760,15 @@ test('M26 source layers survive Scene Pipe, stale HTTP input, save, reopen and t
       expectedRevision: second.revision,
       ops: [{op: 'join', targets: [{...guard(c), expectedInputHash: hash}]}],
     })
+  const plan = await command('m30-join-preview', 'modeling.preflight', {
+    ...guard(second),
+    expectedRevision: second.revision,
+    ops: [{op: 'join', targets: [guard(c)]}],
+  })
+  expect(plan.status, JSON.stringify(plan.body)).toBe(200)
+  expect(plan.body.result.targets).toEqual([second.objectId, c.objectId])
+  expect(plan.body.result.writes).toContain('scene:placements')
+  expect((await inspect()).revision).toBe(second.revision)
   const stale = await join('stale')
   expect(stale.status).toBeGreaterThanOrEqual(400)
   expect((await inspect()).inputHash).toBe(inner.inputHash)
@@ -858,4 +867,191 @@ test('M27 Scene Pipe knife cuts front and back in one history entry', async ({
   await expect
     .poll(async () => (await inspect()).inputHash)
     .toBe(before.inputHash)
+})
+
+test('M30 centered door, chamfer and resize agree between inspector and HTTP', async ({
+  page,
+}) => {
+  await openBridge(page)
+  const wall = {...base, size: [6, 3, 0.35] as [number, number, number]}
+  const uiId = await page.evaluate(async (base) => {
+    const {modeling, selection} = window.takeoverHost.api
+    const {objectId} = await modeling.create({name: 'Viewport wall', base})
+    await selection.selectObject({objectId})
+    return objectId
+  }, wall)
+  const inspect = () =>
+    page.evaluate(
+      (objectId) => window.takeoverHost.api.modeling.inspect({objectId}),
+      uiId,
+    )
+  const saved = () =>
+    page.evaluate(() =>
+      JSON.stringify(window.takeoverHost.getCommittedSceneState()),
+    )
+  async function field(name: string, value: string) {
+    const input = page.locator('input[name=' + name + ']')
+    await expect(input).toHaveJSProperty('readOnly', false)
+    const before = await saved()
+    await input.focus()
+    await input.selectText()
+    await page.keyboard.insertText(value)
+    await input.press('Enter')
+    await expect.poll(saved).not.toBe(before)
+    await expect(input).toHaveJSProperty('readOnly', false)
+  }
+  await page
+    .getByRole('button', {name: 'Add door', exact: true})
+    .first()
+    .click()
+  const width = page.locator('input[name=cutWidth]')
+  await expect(width).toHaveValue('1 m')
+  await field('bevel', '0.04')
+  const first = await inspect()
+  await field('cutWidth', '1.2')
+  const ui = await inspect()
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect(width).toHaveValue('1 m')
+  expect((await inspect()).inputHash).toBe(first.inputHash)
+  await page.evaluate(() => window.takeoverHost.api.history.redo())
+  await expect(width).toHaveValue('1.2 m')
+  expect((await inspect()).inputHash).toBe(ui.inputHash)
+  const created = await command('m30-create', 'modeling.create', {
+    name: 'HTTP wall',
+    base: wall,
+  })
+  expect(created.status, JSON.stringify(created.body)).toBe(200)
+  const {
+    objectId,
+    revision: expectedRevision,
+    inputHash: expectedInputHash,
+  } = created.body.result
+  const args = {
+    objectId,
+    expectedRevision,
+    expectedInputHash,
+    ops: [
+      {
+        op: 'append',
+        modifier: {
+          id: 'opening01',
+          kind: 'rectOpening',
+          enabled: true,
+          face: {owner: 'box', role: 'front', cardinality: 'one'},
+          width: 1,
+          height: 2.25,
+          centerX: 0,
+          bottom: 0,
+        },
+      },
+      {
+        op: 'append',
+        modifier: {id: 'bevel', kind: 'chamfer', enabled: true, width: 0.04},
+      },
+      {op: 'setParam', id: 'opening01', field: 'width', value: 1.2},
+    ],
+  }
+  const before = await saved()
+  const plan = await command('m30-plan', 'modeling.preflight', args)
+  expect(plan.status, JSON.stringify(plan.body)).toBe(200)
+  expect(plan.body.result).toMatchObject({
+    scope: 'scene',
+    targets: [objectId],
+    reads: [objectId],
+    writes: [objectId],
+    revision: expectedRevision,
+    inputHash: expectedInputHash,
+    budget: ui.budget,
+  })
+  expect(await saved()).toBe(before)
+  const applied = await command('m30-write', 'modeling.apply', args)
+  expect(applied.status, JSON.stringify(applied.body)).toBe(200)
+  const http = (await command('m30-view', 'modeling.inspect', {objectId})).body
+    .result
+  expect(http.modifiers).toEqual(ui.modifiers)
+  expect(http.stats).toEqual(ui.stats)
+  expect(http.inputHash).toBe(ui.inputHash)
+  const query = {
+    kind: 'edge' as const,
+    owner: 'opening01',
+    role: 'jambLeft',
+    adjacent: 'front',
+  }
+  const edge = await command('m30-edge', 'modeling.features', {objectId, query})
+  expect(edge.body.result.matches).toHaveLength(1)
+  const viewport = await page.evaluate(
+    ({objectId, query}) =>
+      window.takeoverHost.api.modeling.features({objectId, query}),
+    {objectId: uiId, query},
+  )
+  expect(edge.body.result.matches).toEqual(viewport.matches)
+  expect((await command('m30-stale', 'modeling.apply', args)).status).toBe(409)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  expect(
+    (await command('m30-original', 'modeling.inspect', {objectId})).body.result
+      .inputHash,
+  ).toBe(expectedInputHash)
+})
+
+test('M30 preview a linked opening in Workbench, reload it and change the source', async ({
+  page,
+}) => {
+  await openBridge(page)
+  const objectId = await page.evaluate(
+    async (base) => {
+      const {modeling, selection} = window.takeoverHost.api
+      const {objectId} = await modeling.create({base})
+      await selection.selectObject({objectId})
+      return objectId
+    },
+    {...base, size: [6, 3, 0.35] as [number, number, number]},
+  )
+  const button = (name: string) =>
+    page.getByRole('button', {name, exact: true}).first()
+  await button('Add door').click()
+  const width = page.locator('input[name=cutWidth]')
+  await expect(width).toHaveValue('1 m')
+  await button('Semantic tools').click()
+  await page.getByLabel('Target ID', {exact: true}).first().click()
+  await page.getByRole('option', {name: 'opening01'}).click()
+  await page.getByPlaceholder('box.width / 2').fill('box.width / 5')
+  await button('Preview value').click()
+  await expect(page.locator('.cs-semantic [aria-live]')).toContainText('1.2 m')
+  await expect(width).toHaveValue('1 m')
+  await button('Apply expression').click()
+  await expect(width).toHaveValue('1.2 m')
+  await expect(width).toHaveJSProperty('readOnly', true)
+  await page.evaluate(() =>
+    sessionStorage.setItem(
+      'takeover-modeling',
+      JSON.stringify(window.takeoverHost.getCommittedSceneState()),
+    ),
+  )
+  await openBridge(page)
+  const inspect = () =>
+    page.evaluate(
+      (objectId) => window.takeoverHost.api.modeling.inspect({objectId}),
+      objectId,
+    )
+  await expect
+    .poll(
+      async () => (await inspect().catch(() => undefined))?.bindings?.length,
+    )
+    .toBe(1)
+  const wall = await inspect()
+  const args = {
+    objectId,
+    expectedRevision: wall.revision,
+    expectedInputHash: wall.inputHash,
+    ops: [{op: 'setParam', id: 'box', field: 'width', value: 7}],
+  }
+  const plan = await command('m30-linked-plan', 'modeling.preflight', args)
+  expect(plan.body.result.reads).toContain(objectId + '/box.width')
+  const changed = await command('m30-linked-edit', 'modeling.apply', args)
+  expect(changed.status, JSON.stringify(changed.body)).toBe(200)
+  expect((await inspect()).modifiers).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({id: 'opening01', width: 1.4}),
+    ]),
+  )
 })

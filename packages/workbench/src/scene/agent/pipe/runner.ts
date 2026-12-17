@@ -12,13 +12,19 @@ import {
   validateStillExportArgs,
   validateVideoExportArgs,
 } from '../../videoExport/previsTypes'
-import {maxBatch, type ModelingBase} from '../../modeling/edits'
+import {
+  maxBatch,
+  type ModelingBase,
+  type ModelingOp,
+} from '../../modeling/edits'
 import {multiTopologyBatch} from '../commands/topology'
 import type {MaterialValues} from '../../materials/types'
 import type {WorkbenchApi} from '../api'
 import {optionalPlacementName} from '../validation'
 import {PRIMITIVE_KINDS, type PrimitiveKind} from '../../primitives'
 import {initialSolid} from '../commands/modeling'
+import {validOpening} from '../../modeling/document'
+import {validFeatureQuery} from '../../modeling/featureQuery'
 import type {PipePlan, PipeResult} from '../commands/pipe'
 import {AgentApiError, asAgentApiError} from '../errors'
 import {parseSceneObjectId} from '../objectIds'
@@ -79,6 +85,8 @@ export async function runScenePipe<E extends boolean>(
   // Compile names before any writes, including trailing | name(...) metadata.
   const placements = new Map<string, {name?: string}>()
   const meshes = new Map<string, string>()
+  const dirtyMeshes = new Set<string>()
+  const existingMeshes = new Set<string>()
   const keys = new Map<string, number[]>()
   const animated = new Set<string>()
   const strips = new Map<string, Strip>()
@@ -229,7 +237,10 @@ export async function runScenePipe<E extends boolean>(
             objectId: id as SceneObjectId,
           })
           bindings.set(binding, kind)
-          if (kind === 'model') meshes.set(binding, object.id)
+          if (kind === 'model') {
+            meshes.set(binding, object.id)
+            existingMeshes.add(binding)
+          }
           return async () => {
             result.objects[binding] = object.id
           }
@@ -246,6 +257,39 @@ export async function runScenePipe<E extends boolean>(
               await call('primitives', 'create', {
                 kind,
                 position: origin,
+                ...placements.get(binding),
+                expectedRevision: result.revision,
+              })
+            ).objectId
+          }
+        }
+        case 'wall': {
+          check(3, ['name'])
+          const size: [number, number, number] = [
+            number(args[0], 0),
+            number(args[1], 0),
+            number(args[2], 0),
+          ]
+          const base: ModelingBase = {
+            kind: 'box',
+            id: 'box',
+            size,
+            anchor: 'bottomCenter',
+          }
+          initialSolid(base)
+          placements.set(binding, placement(options.get('name')))
+          const capabilities = await call('modeling', 'capabilities')
+          if (capabilities.readOnlyReason)
+            throw new AgentApiError(
+              'CAPABILITY_UNAVAILABLE',
+              capabilities.readOnlyReason,
+            )
+          bindings.set(binding, 'model')
+          meshes.set(binding, binding)
+          return async () => {
+            result.objects[binding] = (
+              await call('modeling', 'create', {
+                base,
                 ...placements.get(binding),
                 expectedRevision: result.revision,
               })
@@ -652,6 +696,172 @@ export async function runScenePipe<E extends boolean>(
       }
     }
     switch (text) {
+      case 'features': {
+        only('model')
+        check(1, ['offset', 'limit'])
+        if (!meshes.has(target)) invalid(op, '需要可编辑网格对象')
+        const offset = options.has('offset')
+          ? number(options.get('offset'), 0)
+          : undefined
+        const limit = options.has('limit')
+          ? number(options.get('limit'), 1, 128)
+          : undefined
+        if (
+          (offset !== undefined && !Number.isSafeInteger(offset)) ||
+          (limit !== undefined && !Number.isSafeInteger(limit))
+        )
+          invalid(op, '分页参数必须为整数')
+        let query: unknown
+        try {
+          query = JSON.parse(string(args[0]))
+        } catch {
+          invalid(op, '特征查询 JSON 无效')
+        }
+        if (!validFeatureQuery(query)) invalid(op, '特征查询无效')
+        const inspect = async (objectId: SceneObjectId) => {
+          const value = await call('modeling', 'features', {
+            objectId,
+            query,
+            ...(offset === undefined ? {} : {offset}),
+            ...(limit === undefined ? {} : {limit}),
+          })
+          ;(result.features ??= []).push({target, ...value})
+        }
+        const existing = meshes.get(target)!
+        if (existingMeshes.has(target) && !dirtyMeshes.has(target))
+          await inspect(existing as SceneObjectId)
+        return async () => {
+          await inspect(object())
+        }
+      }
+      case 'modeling':
+      case 'door':
+      case 'resize':
+      case 'bind':
+      case 'unbind':
+      case 'bevel': {
+        only('model')
+        if (!meshes.has(target)) invalid(op, '需要可编辑网格对象')
+        let ops: ModelingOp[]
+        if (text === 'modeling') {
+          check(1)
+          try {
+            const parsed: unknown = JSON.parse(string(args[0]))
+            if (
+              !Array.isArray(parsed) ||
+              !parsed.length ||
+              parsed.length > maxBatch
+            )
+              invalid(op, '需要非空建模操作数组')
+            ops = parsed as ModelingOp[]
+          } catch (error) {
+            invalid(op, '建模操作 JSON 无效 ' + String(error))
+          }
+        } else if (text === 'door') {
+          check(3, ['center', 'bottom', 'owner', 'face'])
+          if (
+            !validOpening({
+              id: string(args[0]),
+              enabled: true,
+              width: number(args[1]),
+              height: number(args[2]),
+              centerX: number(options.get('center') ?? 0),
+              bottom: number(options.get('bottom') ?? 0),
+            })
+          )
+            invalid(op, '门洞参数无效')
+          ops = [
+            {
+              op: 'append',
+              modifier: {
+                id: string(args[0]),
+                kind: 'rectOpening',
+                enabled: true,
+                face: {
+                  owner: string(options.get('owner') ?? 'box'),
+                  role: string(options.get('face') ?? 'front'),
+                  cardinality: 'one',
+                },
+                width: number(args[1], 0),
+                height: number(args[2], 0),
+                centerX: number(options.get('center') ?? 0),
+                bottom: number(options.get('bottom') ?? 0),
+              },
+            },
+          ] as ModelingOp[]
+        } else if (text === 'resize') {
+          check(3)
+          ops = [
+            {
+              op: 'setParam',
+              id: string(args[0]),
+              field: string(args[1]),
+              value: number(args[2]),
+            },
+          ]
+        } else if (text === 'bind' || text === 'unbind') {
+          check(text === 'bind' ? 3 : 2)
+          ops = [
+            {
+              op: 'bindParam',
+              id: string(args[0]),
+              field: string(args[1]),
+              expression: text === 'bind' ? string(args[2]) : null,
+            },
+          ] as ModelingOp[]
+        } else {
+          check(1)
+          ops = [
+            {
+              op: 'append',
+              modifier: {
+                id: 'bevel',
+                kind: 'chamfer',
+                enabled: true,
+                width: number(args[0], 0),
+              },
+            },
+          ]
+        }
+        const existing = meshes.get(target)!
+        if (existingMeshes.has(target) && !dirtyMeshes.has(target)) {
+          const objectId = existing as SceneObjectId
+          const {inputHash} = await call('modeling', 'inspect', {
+            objectId,
+            limit: 1,
+          })
+          const preflight = await call('modeling', 'preflight', {
+            objectId,
+            expectedRevision: result.revision,
+            expectedInputHash: inputHash,
+            ops,
+          })
+          ;(result.modelingPlans ??= []).push(preflight)
+        } else {
+          ;(result.modelingPlans ??= []).push({
+            scope: 'scene',
+            revision: result.revision,
+            target,
+            reason: 'object depends on earlier pipe writes',
+          })
+        }
+        dirtyMeshes.add(target)
+        return async () => {
+          const objectId = object()
+          const expectedRevision = result.revision
+          const {inputHash} = await call('modeling', 'inspect', {
+            objectId,
+            limit: 1,
+          })
+          runtime.assertRevision(expectedRevision)
+          return call('modeling', 'apply', {
+            objectId,
+            expectedRevision,
+            expectedInputHash: inputHash,
+            ops,
+          })
+        }
+      }
       case 'name':
         check(1)
         if (
@@ -970,6 +1180,7 @@ export async function runScenePipe<E extends boolean>(
     guard()
     result.assetIds = [...assets]
     if (execute) {
+      delete result.features
       for (const action of actions) {
         current = calls[completed]
         guard()
@@ -985,6 +1196,10 @@ export async function runScenePipe<E extends boolean>(
             steps: result.steps,
             assetIds: result.assetIds,
             ...(result.context ? {context: result.context} : {}),
+            ...(result.modelingPlans
+              ? {modelingPlans: result.modelingPlans}
+              : {}),
+            ...(result.features ? {features: result.features} : {}),
           }
     ) as E extends true ? PipeResult : PipePlan
   } catch (error) {

@@ -793,3 +793,27 @@ await api.motion.refine({
 ```
 
 动作衔接会移动、裁剪入场片段，要求两段为兼容的全身替换动作。烘焙会新建物体和可选的骨骼片段，源轨道保留。重新烘焙前需撤销或移除已有烘焙片段。详见[动画操作与 Scene Pipe 对照](../../.claude/skills/studio-agent/references/workflows.md#motion-editing)。
+
+## 建模预检与关联参数
+
+运行[场景 Pipe 示例](../../examples/pipe/wall-door.pipe)，将结果中的 `objects.wall` 作为 `objectId`。下面按门洞左框和墙体正面的交线定位，检查改宽的影响，再执行同一份请求。
+
+```ts
+const edge = await api.modeling.features({
+  objectId,
+  query: {kind: 'edge', owner: 'opening01', role: 'jambLeft', adjacent: 'front'},
+})
+if (edge.diagnostic) throw new Error(edge.diagnostic.message)
+const request = {
+  objectId, expectedRevision: edge.revision, expectedInputHash: edge.inputHash,
+  ops: [{op: 'bindParam' as const, id: 'opening01', field: 'width', expression: 'box.width / 5'}],
+}
+const plan = await api.modeling.preflight(request)
+if (plan.writes.length === 1 && plan.writes[0] === objectId) {
+  await api.modeling.apply(request)
+}
+```
+
+`kind` 支持 face、edge、feature。默认要求唯一命中，可指定 `cardinality: 'many'`。顶层 offset 从 0 开始，limit 默认 64、上限 128。totalMatches 和歧义诊断针对整个结果。数字 ID 仅适用于当前几何，改形后按语义重新查询。遇到 noMatch 或 ambiguous 应检查 owner、role、adjacent 等条件。
+
+预检返回 targets、reads、writes、revision、inputHash、可选 generation 和候选 budget。拓扑操作与 apply 一样传 expectedGeneration。实际提交会重新验证整场景版本、输入和权限，冲突后需重新读取再规划。预检不锁定资源。applyMulti 沿用逐对象校验。预算中 documentUnits 按 UTF-16 码元计，maxImportBytes 是建模工具文件导入上限。

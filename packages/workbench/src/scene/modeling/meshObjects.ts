@@ -82,6 +82,7 @@ export async function meshObjectCommand(
   mode: MeshCommand | 'sources',
   delta?: [number, number, number],
   options: {
+    preflight?: (target: Solid) => void
     selection?: ElementSet
     guard?: () => boolean
     onIssue?: (reason: SourceIssue) => void
@@ -305,35 +306,14 @@ export async function meshObjectCommand(
     for (const part of solids.slice(1)) {
       if (!(await controller.evaluatePart(part)) || !current()) return false
     }
-    if (
-      !(await controller.change(
-        solids[0],
-        true,
-        controller.revision(),
-        undefined,
-        true,
-        (edit) => {
-          prepared = edit
-        },
-      )) ||
-      !prepared ||
-      !prepared.current() ||
-      !current() ||
-      !members.slice(1).every((m) => m.controller.canPaste())
-    )
-      return false
-    const edit = prepared
-    if (duplicate) {
-      studio.transaction(edit.write)
-    } else {
-      const base = entries.find((entry) => entry.key === keys[0])!
+    const removed = keys.slice(1)
+    if (!duplicate) {
       if (
         !keys.every((key) =>
           entries.some((e) => e.key === key && e.procedural?.schema === 1),
         )
       )
         return false
-      const removed = keys.slice(1)
       // A reference outside the batch cannot be retargeted without changing
       // its meaning. Keep the original placement and its dependants intact.
       if (removed.length) {
@@ -369,6 +349,36 @@ export async function meshObjectCommand(
             return false
         }
       }
+    }
+    // Plan detached geometry without staging a viewport edit or allocating placements.
+    if (options.preflight) {
+      if (!current() || !members.every((m) => m.controller.canPaste()))
+        return false
+      options.preflight(solids[0])
+      return true
+    }
+    if (
+      !(await controller.change(
+        solids[0],
+        true,
+        controller.revision(),
+        undefined,
+        true,
+        (edit) => {
+          prepared = edit
+        },
+      )) ||
+      !prepared ||
+      !prepared.current() ||
+      !current() ||
+      !members.slice(1).every((m) => m.controller.canPaste())
+    )
+      return false
+    const edit = prepared
+    if (duplicate) {
+      studio.transaction(edit.write)
+    } else {
+      const base = entries.find((entry) => entry.key === keys[0])!
       const list = entries.filter((e) => !removed.some((key) => key === e.key))
       const activeId =
         restored?.[0].sourceId ?? solids[0].shape.sources?.parts[0].sourceId

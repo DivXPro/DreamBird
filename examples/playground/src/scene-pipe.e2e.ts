@@ -714,3 +714,38 @@ test('A7-A12 Pipe example follows a curve, layers a wave, contacts a platform an
   await page.evaluate(() => window.takeoverHost.api.history.undo())
   expect(await trackIds()).toEqual(before)
 })
+
+test('Scene Pipe creates and edits a semantic wall and preflights a follow-up', async ({
+  page,
+}) => {
+  const script = await readFile(
+    resolve(__dirname, '../../../examples/pipe/wall-door.pipe'),
+    'utf8',
+  )
+  const result = await page.evaluate(async (script) => {
+    const {api} = window.takeoverHost
+    const plan = await api.pipe.validate({script})
+    const output = await api.pipe.execute({
+      script,
+      expectedRevision: plan.revision,
+    })
+    const objectId = output.objects.wall
+    const inspection = await api.modeling.inspect({objectId})
+    const followup = `wall = object("${objectId}") | resize("opening01","width",1.4)`
+    const preflight = await api.pipe.validate({script: followup})
+    return {plan, output, inspection, preflight}
+  }, script)
+  expect(result.plan.modelingPlans?.[0]).toMatchObject({scope: 'scene'})
+  expect(result.output.features?.[0]).toMatchObject({
+    matches: [{owner: 'opening01'}],
+  })
+  expect(result.inspection.modifiers).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({id: 'opening01', width: 1.2}),
+    ]),
+  )
+  expect(result.preflight.modelingPlans?.[0]).toMatchObject({
+    scope: 'scene',
+    targets: [result.output.objects.wall],
+  })
+})

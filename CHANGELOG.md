@@ -1,5 +1,11 @@
 # DreamBird changelog
 
+## Unreleased
+
+- Query faces, edges and active features from the inspector, Agent API and Scene Pipe. Link opening dimensions and chamfer width to other parameters on the same box.
+- Preview the targets, dependencies, writes and geometry budget of a modeling edit with `modeling.preflight`. Apply checks the scene revision and geometry again.
+- Add [storage and runtime benchmarks](docs/verification/m31-a.md). Existing inline documents and size limits remain supported. Expressions require an updated reader. Keep an original copy when exchanging projects with older builds.
+
 ## 2.7.0
 
 - Add nested mesh joins and recovery of the original objects one layer at a time, with guarded Agent and Scene Pipe operations.

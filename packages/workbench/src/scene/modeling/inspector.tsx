@@ -42,6 +42,7 @@ import {
   type Opening,
 } from './document'
 import {Sketch} from './Sketch'
+import {SemanticTools} from './SemanticTools'
 
 function DimensionKeyframe({
   controller,
@@ -200,6 +201,7 @@ export function SolidInspector({
     update: (value: number) => Solid,
     min = 0.001,
     dimension?: 'width' | 'height' | 'depth',
+    binding?: [string, string],
   ) {
     const label = t('pg.modeling.' + name)
     return (
@@ -215,7 +217,13 @@ export function SolidInspector({
             value={value}
             inputMode="decimal"
             range={[min, 10000]}
-            readOnly={readOnly}
+            readOnly={
+              readOnly ||
+              (!!binding &&
+                !!shape.bindings?.some(
+                  (b) => b.id === binding[0] && b.field === binding[1],
+                ))
+            }
             dragSnapSteps={[0.1, 0.01]}
             nudge={({deltaX}) => deltaX * 0.01}
             isValid={(v) => v >= min && v <= 10000}
@@ -267,6 +275,11 @@ export function SolidInspector({
   const generated = shape.kind === 'mesh' || !!generator(shape) || !!primitive
   return (
     <div className="cs-model-inspector">
+      <SemanticTools
+        controller={controller}
+        faces={faces}
+        readOnly={readOnly}
+      />
       {picking &&
         toolsFor(picking).includes('P') &&
         role !== undefined &&
@@ -360,6 +373,8 @@ export function SolidInspector({
             size,
           }),
           0,
+          undefined,
+          ['bevel', 'width'],
         )}
       {primitive || shape.kind === 'mesh' ? null : shape.kind === 'profile' ? (
         <div className="cs-model-row">
@@ -484,24 +499,42 @@ export function SolidInspector({
                   size={size}
                   cut={cut}
                   cuts={cuts}
-                  readOnly={readOnly}
+                  readOnly={
+                    readOnly || !!shape.bindings?.some((b) => b.id === cut.id)
+                  }
                 />
               )}
-              {field('cutWidth', cut.width, (v) => withCut({...cut, width: v}))}
-              {field('cutHeight', cut.height, (v) =>
-                withCut({...cut, height: v}),
+              {field(
+                'cutWidth',
+                cut.width,
+                (v) => withCut({...cut, width: v}),
+                0.001,
+                undefined,
+                [cut.id, 'width'],
+              )}
+              {field(
+                'cutHeight',
+                cut.height,
+                (v) => withCut({...cut, height: v}),
+                0.001,
+                undefined,
+                [cut.id, 'height'],
               )}
               {field(
                 'centerX',
                 cut.centerX,
                 (v) => withCut({...cut, centerX: v}),
                 -10000,
+                undefined,
+                [cut.id, 'centerX'],
               )}
               {field(
                 'bottom',
                 cut.bottom,
                 (v) => withCut({...cut, bottom: v}),
                 0,
+                undefined,
+                [cut.id, 'bottom'],
               )}
             </React.Fragment>
           )}

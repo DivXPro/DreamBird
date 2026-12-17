@@ -26,6 +26,8 @@
 | 编辑选中的几何体 | 在「高级建模」里应用几何 Pipe，局部 Z 轴向上 | [带安装孔的法兰座](#语义化建模) |
 | 编排模型、角色、路径和镜头 | 用命令行或 `api.pipe` 执行场景 Pipe，场景 Y 轴向上 | [低机位跟拍](#人物动画与运镜) · [脚本文件](examples/pipe/character-walk.pipe) |
 
+在场景 Pipe 运行[墙体开门示例](examples/pipe/wall-door.pipe)，改宽后仍可按语义定位门框。写入前可[预检受影响的对象和尺寸](docs/guides/studio-agent-js-api.md#建模预检与关联参数)。[存储实测](docs/verification/m31-a.md)说明了现有几何预算的适用范围。
+
 ## 语义化建模
 
 

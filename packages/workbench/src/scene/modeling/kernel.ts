@@ -1,3 +1,4 @@
+import {BindingError} from './expressions'
 import type {EditableRequest, EditableResult} from './editable'
 import {projectTopology, indexedTopology} from './editablePacket'
 import {operationCode} from './recipes'
@@ -7,6 +8,7 @@ import {
   meshEditOps,
   faceEdit,
   profileXZ,
+  resolveBindings,
   scaleAxes,
   stackConflict,
   validEffect,
@@ -600,6 +602,13 @@ export function bindKernel(
     request?: GeometryRequest,
   ): Packet => {
     if (!validSize(size)) throw new InvalidGeometry()
+    try {
+      shape = resolveBindings({size, shape}).shape
+    } catch (error) {
+      if (error instanceof BindingError)
+        throw new InvalidGeometry(undefined, error.id, error.message)
+      throw error
+    }
     const read = (modified: boolean): Packet => {
       const ptr = api.frame_packet() >>> 0
       if (!ptr) throw new InvalidGeometry()

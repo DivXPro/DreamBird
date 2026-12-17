@@ -320,6 +320,8 @@ export function createWorkbenchApi(
       capabilities: () => invoke('modeling.capabilities', undefined),
       create: (args) => invoke('modeling.create', args),
       inspect: (args) => invoke('modeling.inspect', args),
+      features: (args) => invoke('modeling.features', args),
+      preflight: (args) => invoke('modeling.preflight', args),
       apply: (args) => invoke('modeling.apply', args),
       applyMulti: (args) => invoke('modeling.applyMulti', args),
       bakeAsset: (args) => invoke('modeling.bakeAsset', args),

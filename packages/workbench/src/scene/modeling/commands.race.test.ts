@@ -1,5 +1,6 @@
 import type * as Commands from './commands'
-import {box, encode, initialSize} from './document'
+import {pushFace} from './operations'
+import {box, decode, encode, initialSize} from './document'
 import {modelingProtocol, InvalidGeometry, type Packet} from './kernel'
 import {ModelingRuntime} from './runtime'
 
@@ -45,7 +46,7 @@ function mount(
     address: {projectId: 'test', objectKey: 'Wall'},
     sheet: {sequence: {position: 0}},
     value,
-    props: {modelingParams: {width: 'width'}},
+    props: {modelingParams: {width: 'width'}, modelingDocument: 'document'},
     onValuesChange: (listener: typeof changed) => {
       changed = listener
       return () => {
@@ -53,8 +54,9 @@ function mount(
       }
     },
   }
-  const set = jest.fn((field: 'width', next: number) => {
-    value.modelingParams = {...value.modelingParams, [field]: next}
+  const set = jest.fn((field: 'width' | 'document', next: number | string) => {
+    if (field === 'document') value.modelingDocument = String(next)
+    else value.modelingParams = {...value.modelingParams, [field]: Number(next)}
   })
   const transaction = jest.fn((write: (api: {set: typeof set}) => void) => {
     write({set})
@@ -506,6 +508,83 @@ test('F9 follows an authored box through previews and confirmation, but not undo
     replies[3].resolve(packet(4))
     expect(await agent).toBe(true)
     expect(controller.lastEdit()).toBeUndefined()
+  } finally {
+    controller.dispose()
+    runtime.dispose()
+  }
+})
+
+test('viewport size edits and replay resolve saved expressions without baking animation into history', async () => {
+  const {runtime, replies} = deferredRuntime()
+  const {controller, transaction, value, undo} = mount(runtime)
+  try {
+    const shape = {
+      kind: 'box' as const,
+      openings: [
+        {
+          id: 'opening01',
+          width: 0.1,
+          height: 0.7,
+          bottom: 0,
+          centerX: 0,
+          enabled: true,
+        },
+      ],
+      bindings: [
+        {id: 'opening01', field: 'width', expression: '(box.width - 2) / 8'},
+      ],
+    }
+    const stored = encode(shape)
+    value.modelingDocument = stored
+    undo(4)
+    replies[0].resolve(packet(4))
+    await controller.awaitExact()
+    expect(controller.read().shape).toMatchObject({openings: [{width: 0.25}]})
+    expect(value.modelingDocument).toBe(stored)
+    expect(transaction).not.toHaveBeenCalled()
+
+    const gesture = pushFace(
+      controller.read(),
+      {role: 6, point: [0, 0, 0], normal: [1, 0, 0]},
+      0.05,
+    )
+    expect(await controller.change(gesture, true)).toBe(false)
+    expect(controller.read()).toMatchObject({
+      failedStep: 'opening01',
+      detail: expect.stringContaining('opening01.width'),
+      shape: {openings: [{width: 0.25, centerX: 0}]},
+    })
+    expect(transaction).not.toHaveBeenCalled()
+    expect(replies).toHaveLength(1)
+
+    const change = controller.change(
+      {...solid(6), shape: controller.read().shape},
+      true,
+    )
+    replies[1].resolve(packet(6))
+    expect(await change).toBe(true)
+    expect(controller.read().shape).toMatchObject({openings: [{width: 0.5}]})
+    expect(decode(value.modelingDocument)).toEqual(controller.read().shape)
+    expect(transaction).toHaveBeenCalledTimes(1)
+
+    value.modelingDocument = stored
+    undo(4)
+    replies[2].resolve(packet(4))
+    await controller.awaitExact()
+    expect(controller.read().shape).toMatchObject({openings: [{width: 0.25}]})
+    undo(2)
+    expect(controller.read()).toMatchObject({
+      status: 'failed',
+      failedStep: 'opening01',
+      detail: expect.stringContaining('opening01.width'),
+    })
+    expect(replies).toHaveLength(3)
+    undo(3)
+    replies[3].resolve(packet(3))
+    await controller.awaitExact()
+    expect(controller.read().shape).toMatchObject({openings: [{width: 0.125}]})
+    expect(value.modelingDocument).toBe(stored)
+    expect(transaction).toHaveBeenCalledTimes(1)
   } finally {
     controller.dispose()
     runtime.dispose()

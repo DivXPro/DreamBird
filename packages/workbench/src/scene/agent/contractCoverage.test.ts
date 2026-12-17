@@ -117,7 +117,9 @@ test('modeling commands declare atomic edits, required concurrency checks and ca
     ['modeling.bakeAsset', 'job', 'asset', 'none', 'loaded'],
     ['modeling.capabilities', 'query', 'session', 'none', undefined],
     ['modeling.create', 'mutation', 'project', 'single-step', 'mounted'],
+    ['modeling.features', 'query', 'project', 'none', undefined],
     ['modeling.inspect', 'query', 'project', 'none', undefined],
+    ['modeling.preflight', 'query', 'project', 'none', undefined],
   ])
   expect(
     commands.find(({name}) => name === 'modeling.apply')?.inputSchema,

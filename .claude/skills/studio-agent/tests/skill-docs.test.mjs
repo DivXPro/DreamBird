@@ -249,6 +249,8 @@ test('Workbench 2.0 recipes use registered selection, workspace and animation co
     'animationStrips.unpackTransform',
     'modeling.create',
     'modeling.inspect',
+    'modeling.features',
+    'modeling.preflight',
     'modeling.apply',
   ]) {
     assert.ok(reference.includes('## `' + name + '`'), name)

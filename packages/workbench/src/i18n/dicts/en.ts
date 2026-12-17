@@ -5,6 +5,28 @@
 import type {Messages} from '@dreamerbird/workbench/i18n/core'
 
 export const en: Messages = {
+  'pg.modeling.semantic.feature': 'Feature',
+  'pg.modeling.semantic.calculate': 'Preview value',
+  'pg.modeling.semantic.title': 'Semantic tools',
+  'pg.modeling.semantic.budget': 'Document units',
+  'pg.modeling.semantic.triangles': 'Triangles',
+  'pg.modeling.semantic.import': 'Import limit',
+  'pg.modeling.semantic.kind': 'Kind',
+  'pg.modeling.semantic.face': 'Face',
+  'pg.modeling.semantic.edge': 'Edge',
+  'pg.modeling.semantic.owner': 'Owner ID',
+  'pg.modeling.semantic.role': 'Role',
+  'pg.modeling.semantic.adjacent': 'Adjacent face',
+  'pg.modeling.semantic.preview': 'Preview matches',
+  'pg.modeling.semantic.select': 'Select matches',
+  'pg.modeling.semantic.target': 'Target ID',
+  'pg.modeling.semantic.field': 'Field',
+  'pg.modeling.semantic.expression': 'Expression (empty to unlink)',
+  'pg.modeling.semantic.bind': 'Apply expression',
+  'pg.modeling.semantic.noMatch': 'No matches',
+  'pg.modeling.semantic.ambiguous': 'Multiple matches',
+  'pg.modeling.semantic.invalidQuery': 'Invalid query',
+  'pg.modeling.semantic.stale': 'The model changed; preview again.',
   'toolbar.outline.tooltip': 'Outline',
   'toolbar.outline.conflict.one':
     'There is a state conflict in project "{projectId}". Select the project in the outline below in order to fix it.',

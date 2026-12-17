@@ -1,0 +1,7 @@
+# Scene Pipe: a wall, centered door, bevel, then a wider door.
+wall = wall(6,3,0.35)
+  | door("opening01",1,2)
+  | bind("opening01","centerX","(box.width - box.width) / 2")
+  | bevel(0.04)
+  | resize("opening01","width",1.2)
+  | features("{\"kind\":\"feature\",\"owner\":\"opening01\",\"role\":\"rectOpening\"}")

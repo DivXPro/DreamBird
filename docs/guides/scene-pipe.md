@@ -231,3 +231,9 @@ meshKnife(part, [[[-0.5,0.25,0.5],[0.1,0.6,0.5],[0.5,0.65,0.5]],[[-0.5,0.25,-0.5
 ```
 
 Use `meshJoin([a,b])` to join bound objects and `meshSeparate(a)` to restore one source layer. Select only the participants first and inspect source status before restoration. Local edits or ambiguous sources may prevent lossless restoration.
+
+### Semantic wall modeling
+
+[Wall and door](../../examples/pipe/wall-door.pipe) creates a box with `wall(width,height,depth)`, adds a front opening with `door(id,width,height)`, binds its center to an expression, bevels the wall and changes the door width. Opening IDs use `opening` followed by 2–12 digits. `door` also accepts `center`, `bottom`, `owner` and `face` options. `resize(id,field,value)` changes a parameter; `bind(id,field,expression)` links it to other parameters. `unbind(id,field)` removes a binding. Expressions support arithmetic and references such as `box.width` and `opening01.width`.
+
+Use `features("{\"kind\":\"feature\",\"owner\":\"opening01\"}")` to query features; optional `offset` and `limit` named arguments paginate results (maximum limit 128). Results and any zero-match or ambiguity diagnostic appear in `features`. The `modeling` step accepts a JSON array of modeling operations for other edits. `pipe.validate` reports `modelingPlans` with read and write dependencies for existing, unmodified objects. For new objects and steps dependent on earlier writes it reports scene scope; execution guards the scene revision and rechecks the current input hash before each edit. Each modeling step is a separate undo entry.

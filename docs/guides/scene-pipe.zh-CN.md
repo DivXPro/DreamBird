@@ -220,3 +220,9 @@ meshKnife(part, [[[-0.5,0.25,0.5],[0.1,0.6,0.5],[0.5,0.65,0.5]],[[-0.5,0.25,-0.5
 ```
 
 可使用 `meshJoin([a,b])` 合并已绑定对象，再用 `meshSeparate(a)` 恢复一层来源。先仅选中参与对象；恢复前检查来源状态。局部改形或来源不明确时不要假设可以无损恢复。
+
+### 语义墙体建模
+
+[墙体与门洞示例](../../examples/pipe/wall-door.pipe) 使用 `wall(width,height,depth)` 创建盒体，用 `door(id,width,height)` 添加正面开口，通过表达式关联门洞中心，倒角后修改门宽。门洞 ID 使用 `opening` 加 2–12 位数字。`door` 还接受 `center`、`bottom`、`owner` 和 `face` 参数。`resize(id,field,value)` 修改参数，`bind(id,field,expression)` 将参数关联到其他参数。`unbind(id,field)` 移除关联。表达式支持算术运算及 `box.width`、`opening01.width` 等引用。
+
+用 `features("{\"kind\":\"feature\",\"owner\":\"opening01\"}")` 查询特征；可用 `offset` 和 `limit` 命名参数分页（最大 `limit` 为 128）。结果和零匹配或多匹配诊断返回在 `features` 中。其他编辑可使用 `modeling` 步骤传入建模操作的 JSON 数组。`pipe.validate` 为现有且未修改的对象返回包含读取和写入依赖的 `modelingPlans`；新建对象或依赖前面写入的步骤使用整场景范围。执行时校验场景版本，并在每次编辑前重新检查输入哈希。每个建模步骤单独支持撤销。

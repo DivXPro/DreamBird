@@ -29,6 +29,21 @@ function setup() {
   const calls: [string, unknown][] = []
   const handlers: Record<string, (args: unknown) => unknown> = {
     'modeling.capabilities': () => ({}),
+    'objects.get': (args: any) => ({id: args.objectId}),
+    'modeling.inspect': () => ({inputHash: 'hash'}),
+    'modeling.preflight': () => ({
+      revision: runtime.revision,
+      scope: 'scene',
+      targets: ['model:wall'],
+      reads: ['wall'],
+      writes: ['wall'],
+      inputHash: 'hash',
+    }),
+    'modeling.features': () => ({
+      matches: [{id: 'door'}],
+      revision: runtime.revision,
+    }),
+    'modeling.apply': () => ({revision: ++runtime.revision}),
     'modeling.create': () => ({
       objectId: 'model:solid',
       revision: ++runtime.revision,
@@ -711,3 +726,115 @@ test.each([
     expect(calls).toEqual([])
   },
 )
+
+test('semantic modeling preflights existing objects and forwards guarded operations', async () => {
+  const {run, calls} = setup()
+  const script =
+    'wall = object("model:wall") | features("{\\"kind\\":\\"feature\\"}") | door("opening01",1,2) | bind("opening01","centerX","box.width / 2") | resize("opening01","width",1.2) | bevel(0.04)'
+  const plan = (await run(script, true)) as any
+  expect(plan.modelingPlans[0]).toMatchObject({
+    scope: 'scene',
+    reads: ['wall'],
+    writes: ['wall'],
+  })
+  expect(plan.features[0].matches).toEqual([{id: 'door'}])
+  expect(calls.some(([name]) => name === 'modeling.apply')).toBe(false)
+  calls.length = 0
+  await run(script)
+  const applied = calls
+    .filter(([name]) => name === 'modeling.apply')
+    .map(([, args]) => args as any)
+  expect(applied.map((a) => a.ops[0].op)).toEqual([
+    'append',
+    'bindParam',
+    'setParam',
+    'append',
+  ])
+  expect(applied.every((a) => a.expectedInputHash === 'hash')).toBe(true)
+  expect(applied.map((a) => a.expectedRevision)).toEqual([1, 2, 3, 4])
+})
+
+test('wall door operations replay through the real modeling kernel', async () => {
+  const {readFileSync} = await import('node:fs')
+  const {join} = await import('node:path')
+  const {bindKernel} = await import('../../modeling/kernel')
+  const {applyEdits, createSolid} = await import('../../modeling/edits')
+  const {resolveBindings} = await import('../../modeling/document')
+  const {queryFeatures} = await import('../../modeling/featureQuery')
+  const solve = bindKernel(
+    new WebAssembly.Instance(
+      new WebAssembly.Module(
+        readFileSync(join(__dirname, '../../modeling/kernel.wasm')),
+      ),
+    ),
+  )
+  const {run, calls} = setup()
+  await run(
+    'wall = wall(6,3,0.35) | door("opening01",1,2) | bind("opening01","centerX","(box.width-box.width)/2") | bevel(0.04) | resize("opening01","width",1.2)',
+  )
+  const create = calls.find(([name]) => name === 'modeling.create')![1] as any
+  let solid = createSolid(create.base)
+  for (const [, args] of calls.filter(([name]) => name === 'modeling.apply')) {
+    solid = applyEdits(solid, (args as any).ops)
+    const resolved = resolveBindings(solid)
+    expect(solve(resolved.size, resolved.shape).indices.length).toBeGreaterThan(
+      0,
+    )
+  }
+  const resolved = resolveBindings(solid)
+  const packet = solve(resolved.size, resolved.shape)
+  expect(
+    queryFeatures(packet, resolved.shape, {
+      kind: 'feature',
+      owner: 'opening01',
+      role: 'rectOpening',
+    }).matches,
+  ).toHaveLength(1)
+  expect(
+    queryFeatures(packet, resolved.shape, {kind: 'feature', owner: 'opening99'})
+      .diagnostic?.code,
+  ).toBe('noMatch')
+  if (solid.shape.kind !== 'box') throw new Error('Expected box')
+  expect(solid.shape.openings?.[0]).toMatchObject({
+    id: 'opening01',
+    width: 1.2,
+    centerX: 0,
+  })
+})
+
+test('feature queries reject invalid filters before writes and preserve diagnostics', async () => {
+  const {run, calls, handlers} = setup()
+  await expect(
+    run('wall = wall(6,3,0.35) | features("{\\"kind\\":\\"unknown\\"}")'),
+  ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+  expect(calls.some(([name]) => name === 'modeling.create')).toBe(false)
+  handlers['modeling.features'] = () => ({
+    matches: [],
+    diagnostic: {code: 'noMatch', message: 'No match'},
+  })
+  const result = (await run(
+    'wall = object("model:wall") | features("{\\"kind\\":\\"face\\"}")',
+    true,
+  )) as any
+  expect(result.features[0].diagnostic).toMatchObject({code: 'noMatch'})
+})
+
+test('feature pagination and unbinding forward to modeling API', async () => {
+  const {run, calls} = setup()
+  await run(
+    'wall = object("model:wall") | features("{\\"kind\\":\\"face\\",\\"cardinality\\":\\"many\\"}",offset=2,limit=10) | unbind("opening01","centerX")',
+  )
+  expect(
+    calls.find(([name]) => name === 'modeling.features')?.[1],
+  ).toMatchObject({offset: 2, limit: 10})
+  expect(calls.find(([name]) => name === 'modeling.apply')?.[1]).toMatchObject({
+    ops: [
+      {op: 'bindParam', id: 'opening01', field: 'centerX', expression: null},
+    ],
+  })
+  await expect(
+    run(
+      'wall = wall(6,3,0.35) | features("{\\"kind\\":\\"face\\"}",limit=129)',
+    ),
+  ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+})

@@ -1,3 +1,4 @@
+import {BindingError} from './expressions'
 import type {ITransactionAPI} from '@dreamerbird/core/types/public'
 import {hasLinks, type ResolveLinks} from './topology'
 import {
@@ -14,8 +15,11 @@ import {
   decode,
   encode,
   validSize,
+  resolveBindings,
   fits,
   type Solid,
+  type Shape,
+  type Opening,
   type Effect,
   type Dimensions,
 } from './document'
@@ -40,6 +44,41 @@ type State = Solid & {
   linkError?: boolean
   missingTool?: boolean
 }
+// A direct opening drag or a jamb push bypasses the inspector's read-only
+// controls. Do not commit a partial gesture when a driven field cannot move.
+function checkDrivenFields(
+  before: Solid,
+  preview: Shape,
+  input: Solid,
+  resolved: Shape,
+) {
+  const bindings = input.shape.bindings
+  if (!bindings || dimensions.some((k) => before.size[k] !== input.size[k]))
+    return
+  for (const {id, field, expression} of bindings) {
+    if (
+      !before.shape.bindings?.some(
+        (b) => b.id === id && b.field === field && b.expression === expression,
+      )
+    )
+      continue
+    const read = (shape: Shape) =>
+      id === 'bevel'
+        ? shape.bevel
+        : shape.kind === 'box'
+          ? shape.openings?.find((c) => c.id === id)?.[field as keyof Opening]
+          : undefined
+    const value = read(input.shape)
+    // A drag may supply a snapshot from gesture start or the last preview.
+    if (
+      value !== read(before.shape) &&
+      value !== read(preview) &&
+      value !== read(resolved)
+    )
+      throw new BindingError(id, field, `bound to ${expression}`)
+  }
+}
+
 type Snapshot = {modelingDocument: string; modelingParams: Dimensions}
 function keyOf({modelingDocument, modelingParams}: Snapshot) {
   return JSON.stringify([
@@ -266,7 +305,7 @@ export function bindSolid(
     cancel()
     const ticket = ++generation
     runtime.cancel(target)
-    const shape = decode(value.modelingDocument)
+    let shape = decode(value.modelingDocument)
     const size = value.modelingParams
     pending = undefined
     if (!validSource || !shape) {
@@ -281,6 +320,23 @@ export function bindSolid(
         status: 'failed',
         invalid: true,
         failedFrame: frame(),
+      })
+      settle()
+      return
+    }
+    // Resolve against this frame's dimensions without writing to history.
+    try {
+      shape = resolveBindings({shape, size}).shape
+    } catch (error) {
+      if (!(error instanceof BindingError)) throw error
+      publish({
+        shape,
+        size,
+        status: 'failed',
+        invalid: true,
+        failedFrame: frame(),
+        failedStep: error.id,
+        detail: error.message,
       })
       settle()
       return
@@ -381,6 +437,7 @@ export function bindSolid(
     beforeInspection = state
     preview = true
     try {
+      input = resolveBindings(input)
       const links = resolve?.(input.shape, true)
       const shape = links?.shape ?? input.shape
       previewSource = {shape: input.shape, stamp: links?.stamp ?? '', time: at}
@@ -435,6 +492,21 @@ export function bindSolid(
       !writable(size, !!agentGuard)
     ) {
       cancel()
+      return false
+    }
+    try {
+      const resolved = resolveBindings({shape, size}).shape
+      if (!agentGuard && committed && shape.bindings)
+        checkDrivenFields(committed, state.shape, {shape, size}, resolved)
+      shape = resolved
+    } catch (error) {
+      if (!(error instanceof BindingError)) throw error
+      if (retainValidPreview && !exact) {
+        generation++
+        runtime.cancel(target)
+      } else cancel(true, true, error.id, error.message)
+      if (agentGuard)
+        throw new InvalidGeometry(undefined, error.id, error.message)
       return false
     }
     const document = encode(shape)

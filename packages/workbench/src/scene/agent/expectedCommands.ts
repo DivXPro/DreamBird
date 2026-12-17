@@ -32,6 +32,8 @@ export const EXPECTED_AGENT_COMMANDS = [
   'modeling.capabilities',
   'modeling.create',
   'modeling.inspect',
+  'modeling.features',
+  'modeling.preflight',
   'modeling.apply',
   'modeling.applyMulti',
   'modeling.bakeAsset',

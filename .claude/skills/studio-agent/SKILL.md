@@ -40,6 +40,7 @@ Require `STUDIO_API_URL` and `STUDIO_TOKEN` from the deployer. The token is read
 - Preview a shot with `cameras.setActive` and `view.setShotView`. To move the camera, follow [Lock camera to view](references/workflows.md#11-lock-camera-to-view). Check `view.getState`, use `view.setCameraLock` and `cameras.navigate`, then verify the transform. The `view.orbit`, `view.pan`, and `view.dolly` commands control the director view only.
 - Set manga mode, shadows, halftone, or name labels: use `view.setRendering`, then read back `view.getRendering`.
 - Import an asset: upload, `assets.importModel`, then `wait`.
+- Use `modeling.features` for semantic targets and `modeling.preflight` before a guarded edit. Stop on ambiguity or stale versions. See [semantic edits](references/studio-2.md#semantic-edits) for `bindParam`, budgets and the Scene Pipe wall example.
 - For nested joins, source recovery, mesh diagnostics and advanced bevel, extrusion or loop parameters, check `modeling.capabilities` and follow [editable topology](references/studio-2.md#editable-topology). Stop on ambiguous sources or incomplete checks.
 
 - For atomic edits across editable objects, inspect every mesh and use `modeling.applyMulti` or Scene Pipe `meshEdit`; follow [Multi-object mesh edits](references/studio-2.md#multi-object-mesh-edits).

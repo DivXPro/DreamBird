@@ -14,6 +14,8 @@ export type PipePlan = {
   steps: number
   assetIds: string[]
   context?: ContextInspection
+  modelingPlans?: Record<string, unknown>[]
+  features?: Record<string, unknown>[]
 }
 export type PipeResult = PipePlan & {
   objects: Record<string, SceneObjectId>
@@ -42,7 +44,13 @@ const contextSchema: JsonSchema = {
   required: Object.keys(contextProperties),
   additionalProperties: false,
 }
-const plan = {revision, steps: {type: 'integer'}, assetIds: ids}
+const plan = {
+  revision,
+  steps: {type: 'integer'},
+  assetIds: ids,
+  modelingPlans: {type: 'array', items: {type: 'object'}},
+  features: {type: 'array', items: {type: 'object'}},
+}
 function output(
   properties: Record<string, JsonSchema>,
   optional: string[] = [],
@@ -68,7 +76,11 @@ export function registerPipeCommands(
     name: 'pipe.validate',
     kind: 'query',
     inputSchema: output({script}),
-    outputSchema: output({...plan, context: contextSchema}, ['context']),
+    outputSchema: output({...plan, context: contextSchema}, [
+      'context',
+      'modelingPlans',
+      'features',
+    ]),
     validate(value) {
       const args = requireKnownFields(value, {script})
       return {script: requireString(args, 'script')}
@@ -105,7 +117,7 @@ export function registerPipeCommands(
           },
         },
       },
-      ['context', 'motion'],
+      ['context', 'motion', 'features', 'modelingPlans'],
     ),
     validate(value) {
       const args = requireKnownFields(value, properties)

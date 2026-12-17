@@ -181,3 +181,25 @@ meshKnife(part, [[[-0.5,0.25,0.5],[0.1,0.6,0.5],[0.5,0.65,0.5]],[[-0.5,0.25,-0.5
 For advanced edits, inspect current IDs. `dissolve` removes compatible shared edges while preserving the surrounding surface. `bridge` accepts `cuts` (0–32) and `twist` (−1024–1024), joining two disjoint simple closed boundary or wire cycles, including unequal lengths. `gridFill` accepts `span` (1 to half the boundary edge count minus one) and `offset` (−2048–2048) on one simple even cycle. Both reject folded results. `bevel` accepts `segments` (1–32, default 1) and `profile` (0–1, default 0.5). `extrude` accepts `faces` and `mode:'region'` with `delta`, or `mode:'individual'|'normal'` with `distance`; the single `face` and `delta` form remains available. Reinspect after each operation and refresh references from the selection and remap.
 
 In Geometry Pipe use `bridgeLoops(edges=[…],cuts=1,twist=0)`, `gridFill(edges=[…],span=2,offset=0)`, `bevelEdges(edges=[…],amount=0.05,segments=2,profile=0.5)`, and `extrude(faces=[…],mode="region",delta=[0,0,1])`. Split labels are invalidated after bevel. See [chamfer.pipe](../../../../examples/pipe/chamfer.pipe).
+
+## Semantic edits
+
+Check `modeling.capabilities` for `featureKinds`, `preflight`, limits and write access. Run [the wall recipe](../../../../examples/pipe/wall-door.pipe) with Scene Pipe. Given its `objectId`, bind the width to one fifth of the wall. The query locates a jamb, while the dimension belongs to the opening.
+
+```js
+const edge = call('modeling.features', {
+  objectId, query: {kind: 'edge', owner: 'opening01', role: 'jambLeft', adjacent: 'front'},
+})
+if (edge.diagnostic || edge.totalMatches !== 1) throw new Error(JSON.stringify(edge.diagnostic))
+const edit = {
+  objectId, expectedRevision: edge.revision, expectedInputHash: edge.inputHash,
+  ops: [{op: 'bindParam', id: 'opening01', field: 'width', expression: 'box.width / 5'}],
+}
+const plan = call('modeling.preflight', edit)
+if (plan.writes.length !== 1 || plan.writes[0] !== objectId) throw new Error('Review affected objects')
+call('modeling.apply', edit)
+```
+
+- Re-query after changes. Keep semantic filters and unique `refs` when available. Pick ordinals and face numbers are local to the result. Narrow `ambiguous` queries or request `cardinality: 'many'` intentionally. Pagination uses top-level `offset` and `limit` (default 64, maximum 128). A page with one item can still be ambiguous. Stop on `noMatch`.
+- Inspect `targets`, `reads`, `writes` and `budget`. The scene revision protects indirect dependencies. Topology edits also need `expectedGeneration` from fresh mesh inspection. After conflicts, inspect and preflight again. A plan reserves no resources.
+- Formulas support decimal numbers, parentheses, arithmetic and references to box dimensions, opening dimensions/offsets and existing bevel width. Avoid cycles and zero divisors. Send `expression: null` to detach a target. Scene Pipe also accepts `bind`, `unbind`, `resize` and `features`. A dependent step on a newly created object only has a scene-level plan until execution.

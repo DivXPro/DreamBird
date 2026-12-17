@@ -26,6 +26,8 @@
 | Reshape a selected solid | Geometry Pipe in **Advanced modeling**. Local Z points up. | [Flange with four mounting holes](#semantic-modeling) |
 | Direct models, characters, paths, and cameras | Scene Pipe through the CLI or `api.pipe`. World Y points up. | [Low-angle tracking shot](#character-animation-and-camera-movement) · [Script](examples/pipe/character-walk.pipe) |
 
+Try the [wall and door example](examples/pipe/wall-door.pipe) in Scene Pipe. Change the door width and locate its jamb again using the same semantic query. [Inspect a proposed edit](.claude/skills/studio-agent/references/studio-2.md#semantic-edits) before applying it. The [storage benchmarks](docs/verification/m31-a.md) explain the current geometry limits.
+
 ## Semantic modeling
 
 Editable meshes support multi-segment bevels, region and normal extrusion, and source-aware joining and separation. Inspect the mesh after each edit to refresh element IDs.

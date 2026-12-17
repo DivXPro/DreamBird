@@ -2,6 +2,28 @@
 import type {Messages} from '@dreamerbird/workbench/i18n/core'
 
 export const zhCN: Messages = {
+  'pg.modeling.semantic.feature': '特征',
+  'pg.modeling.semantic.calculate': '预览数值',
+  'pg.modeling.semantic.title': '语义工具',
+  'pg.modeling.semantic.budget': '文档容量',
+  'pg.modeling.semantic.triangles': '三角面',
+  'pg.modeling.semantic.import': '导入上限',
+  'pg.modeling.semantic.kind': '类型',
+  'pg.modeling.semantic.face': '面',
+  'pg.modeling.semantic.edge': '边',
+  'pg.modeling.semantic.owner': '所属对象 ID',
+  'pg.modeling.semantic.role': '角色',
+  'pg.modeling.semantic.adjacent': '相邻面',
+  'pg.modeling.semantic.preview': '预览匹配',
+  'pg.modeling.semantic.select': '选择匹配项',
+  'pg.modeling.semantic.target': '目标 ID',
+  'pg.modeling.semantic.field': '字段',
+  'pg.modeling.semantic.expression': '表达式（留空解除关联）',
+  'pg.modeling.semantic.bind': '应用表达式',
+  'pg.modeling.semantic.noMatch': '没有匹配项',
+  'pg.modeling.semantic.ambiguous': '存在多个匹配项',
+  'pg.modeling.semantic.invalidQuery': '查询无效',
+  'pg.modeling.semantic.stale': '模型已更改，请重新预览。',
   'toolbar.outline.tooltip': '大纲',
   'toolbar.outline.conflict.one':
     '项目 "{projectId}" 存在状态冲突,在下方大纲中选中该项目以修复。',

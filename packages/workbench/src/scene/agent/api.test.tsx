@@ -741,6 +741,21 @@ const FACADE_COMMANDS: ReadonlyArray<{
     args: {objectId: 'model:M'},
   },
   {
+    path: 'modeling.features',
+    command: 'modeling.features',
+    args: {objectId: 'model:M', query: {kind: 'edge', role: 'front'}},
+  },
+  {
+    path: 'modeling.preflight',
+    command: 'modeling.preflight',
+    args: {
+      objectId: 'model:M',
+      expectedRevision: 1,
+      expectedInputHash: 'hash',
+      ops: [{op: 'setParam', id: 'box', field: 'width', value: 2}],
+    },
+  },
+  {
     path: 'modeling.apply',
     command: 'modeling.apply',
     args: {

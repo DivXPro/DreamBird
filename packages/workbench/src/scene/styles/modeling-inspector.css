@@ -383,3 +383,21 @@
   align-items: center;
   gap: 6px;
 }
+
+.cs-semantic .cs-modifier-fields > label {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 6px;
+}
+.cs-semantic .cs-modifier-fields > label > * {
+  width: 100%;
+  min-width: 0;
+}
+.cs-semantic [aria-live],
+.cs-semantic [role='alert'],
+.cs-semantic .cs-modifier-fields > button {
+  overflow-wrap: anywhere;
+  white-space: normal;
+  height: auto;
+}
