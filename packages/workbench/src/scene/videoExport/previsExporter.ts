@@ -1,3 +1,4 @@
+import {renderObservation} from './observation'
 /**
  * Previs Capture 导出核心(2026-11-14)。
  *
@@ -51,6 +52,8 @@ type BaseArgs = {
 }
 
 export type StillExportArgs = BaseArgs & {
+  observe?: string
+  quality?: import('./previsTypes').ObservationQuality
   timeMs: number
   onProgress?: (progress: number) => void
 }
@@ -297,11 +300,12 @@ export function startStillExport(
         args.camera,
         args.options,
       )
-      frameRenderer = new ExportFrameRenderer(
-        args.context.renderer,
-        args.options.width,
-        args.options.height,
-      )
+      if (!args.observe)
+        frameRenderer = new ExportFrameRenderer(
+          args.context.renderer,
+          args.options.width,
+          args.options.height,
+        )
       args.onProgress?.(0)
       await session.seekFrame(
         timeMs,
@@ -312,13 +316,20 @@ export function startStillExport(
       args.camera.aspect = args.options.width / args.options.height
       args.camera.updateProjectionMatrix()
       updateCameraLens(args.camera)
-      const pixels = frameRenderer.render(args.context.scene, args.camera)
+      const {pixels, width, height} = args.observe
+        ? renderObservation(
+            args.context.scene,
+            args.context.renderer,
+            args.observe,
+            args.quality,
+          )
+        : {
+            pixels: frameRenderer!.render(args.context.scene, args.camera),
+            width: args.options.width,
+            height: args.options.height,
+          }
       args.onProgress?.(0.5)
-      const blob = await encodePng(
-        pixels,
-        args.options.width,
-        args.options.height,
-      )
+      const blob = await encodePng(pixels, width, height)
       assertNotAborted(combined.signal)
       args.onProgress?.(1)
       return {
@@ -327,8 +338,8 @@ export function startStillExport(
         fileName: `${filenameStem()}.png`,
         mimeType: 'image/png',
         size: blob.size,
-        width: args.options.width,
-        height: args.options.height,
+        width,
+        height,
         renderMode: args.options.renderMode,
         timeMs,
       }

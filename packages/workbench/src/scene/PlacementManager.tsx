@@ -1,3 +1,4 @@
+import {observationRoots} from './videoExport/observationRoots'
 import {MotionPath} from './animationTools/MotionPath'
 import {useMotionPathsVisible} from './animationTools/trajectoryVisibility'
 import {registerBakeSource} from './animationTools/bake'
@@ -1298,7 +1299,8 @@ export function PlacedModels({
   // 顺序不可换——先报就绪而 pending 为空会提前揭幕。已落定的 key gate
   // 内部防回加,清单变化重跑只补登新条目;落定后全部调用是 no-op
   const entriesKey = entries.map((e) => e.key).join('|')
-  useEffect(() => {
+  // Register before primitive children settle in passive mount effects.
+  useLayoutEffect(() => {
     if (!ready) return
     const gate = getFirstScreenGate()
     for (const e of entries) gate.expect(e.key)
@@ -1700,6 +1702,14 @@ function PlacedModelCore({
   )
   // 登记为落点表面:之后的放置可以把模型摞到这个模型上
   const groupRef = useRef<Group>(null!)
+  useLayoutEffect(() => {
+    const root = groupRef.current
+    if (!root) return
+    observationRoots.set(root, formatSceneObjectId('model', entry.key))
+    return () => {
+      observationRoots.delete(root)
+    }
+  })
   usePlacementSurface(groupRef)
   // 同时登记进「放置的模型」子集:路径拖拽吸附只认放置实例,不认背景
   usePlacedModelRoot(groupRef)

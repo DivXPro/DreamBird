@@ -149,10 +149,17 @@ const taskIdSchema: JsonSchema = {
 const captureFrameInput: JsonSchema = {
   type: 'object',
   properties: {
+    quality: {
+      type: 'string',
+      enum: ['draft', 'standard', 'high'],
+      description:
+        'Only for observe. Dynamic sheet with 256, 512 (default) or 768 px tiles. Overrides output and aspectRatio.',
+    },
     ...renderProperties,
     camera: {
       type: 'object',
-      description: '工程相机 {key} 或临时相机 {taskId}',
+      description:
+        'Camera key, taskId or observe (scene, structure, floorplan, interior, elevations, object model:ID, focus model:ID, angle AZ EL model:ID)',
       oneOf: [
         {
           type: 'object',
@@ -161,6 +168,12 @@ const captureFrameInput: JsonSchema = {
           additionalProperties: false,
         },
         taskIdSchema,
+        {
+          type: 'object',
+          properties: {observe: {type: 'string'}},
+          required: ['observe'],
+          additionalProperties: false,
+        },
       ],
     },
     timeMs: {type: 'number', description: 'sequence 内的显式时间 (毫秒)'},

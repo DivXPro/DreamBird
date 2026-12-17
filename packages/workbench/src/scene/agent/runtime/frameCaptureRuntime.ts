@@ -232,8 +232,9 @@ export function captureFrame(
   const task = reference.taskId
     ? requireCaptureTask(runtime, reference.taskId)
     : undefined
-  const camera =
-    reference.key === undefined
+  const camera = reference.observe
+    ? new PerspectiveCamera()
+    : reference.key === undefined
       ? task?.camera
       : context.getCamera(reference.key)
   if (!camera) {
@@ -253,7 +254,10 @@ export function captureFrame(
   if (busyContexts.has(context)) {
     throw new AgentApiError('INVALID_STATE', '已有帧捕获任务进行中')
   }
-  const options = resolveRenderOptions(args, context.getCanvasSize())
+  const options = resolveRenderOptions(
+    reference.observe ? {...args, output: {width: 512, height: 512}} : args,
+    context.getCanvasSize(),
+  )
   busyContexts.add(context)
   let locked = true
   const unlock = () => {
@@ -276,6 +280,10 @@ export function captureFrame(
           throw new AgentApiError('JOB_CANCELLED', '帧捕获已取消')
         }
         const handle = startStillExport({
+          ...(reference.observe && {
+            observe: reference.observe,
+            quality: args.quality,
+          }),
           context,
           sequence,
           camera,

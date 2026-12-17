@@ -44,11 +44,14 @@ export type StillExportArgs = ExportRenderArgs & {
 }
 
 export type CaptureCameraReference =
-  | {key: string; taskId?: never}
-  | {taskId: string; key?: never}
+  | {key: string; taskId?: never; observe?: never}
+  | {taskId: string; key?: never; observe?: never}
+  | {observe: string; key?: never; taskId?: never}
 
+export type ObservationQuality = 'draft' | 'standard' | 'high'
 export type CaptureFrameArgs = Omit<ExportRenderArgs, 'cameraId'> & {
   camera: CaptureCameraReference
+  quality?: ObservationQuality
   timeMs: number
 }
 
@@ -272,6 +275,7 @@ export function validateCaptureFrameArgs(value: unknown): CaptureFrameArgs {
     value,
     [
       'camera',
+      'quality',
       'timeMs',
       'renderMode',
       'output',
@@ -282,22 +286,41 @@ export function validateCaptureFrameArgs(value: unknown): CaptureFrameArgs {
     'exports.captureFrame',
   )
   const reference = value.camera
-  if (!isRecord(reference)) invalid('camera 必须是 {key} 或 {taskId}')
+  if (!isRecord(reference))
+    invalid('camera 必须是 {key}、{taskId} 或 {observe}')
   const referenceKeys = Object.keys(reference)
   const [referenceKind] = referenceKeys
   if (
     referenceKeys.length !== 1 ||
-    (referenceKind !== 'key' && referenceKind !== 'taskId')
+    (referenceKind !== 'key' &&
+      referenceKind !== 'taskId' &&
+      referenceKind !== 'observe')
   ) {
-    invalid('camera 必须是 {key} 或 {taskId}')
+    invalid('camera 必须是 {key}、{taskId} 或 {observe}')
   }
   const camera: CaptureCameraReference =
-    referenceKind === 'key'
-      ? {key: requireString(reference, 'key')}
-      : {taskId: requireString(reference, 'taskId')}
+    referenceKind === 'observe'
+      ? {observe: requireString(reference, 'observe')}
+      : referenceKind === 'key'
+        ? {key: requireString(reference, 'key')}
+        : {taskId: requireString(reference, 'taskId')}
   const timeMs = requireFiniteNumber(value.timeMs, 'timeMs')
   if (timeMs < 0) invalid('timeMs 必须大于或等于 0')
-  return {...parseRenderArgs(value, 'exports.captureFrame'), camera, timeMs}
+  if (camera.observe !== undefined && !validObservation(camera.observe))
+    invalid('Invalid observation command')
+  const quality = value.quality
+  if (
+    quality !== undefined &&
+    (!camera.observe ||
+      (quality !== 'draft' && quality !== 'standard' && quality !== 'high'))
+  )
+    invalid('quality requires observe and must be draft, standard or high')
+  return {
+    ...parseRenderArgs(value, 'exports.captureFrame'),
+    camera,
+    timeMs,
+    ...(quality !== undefined && {quality}),
+  }
 }
 
 export function validateCreateCaptureTaskArgs(
@@ -587,4 +610,18 @@ export function clampStillTime(timeMs: number, lengthMs: number): number {
   const max = Math.max(0, lengthMs)
   if (!Number.isFinite(timeMs)) return 0
   return Math.min(max, Math.max(0, timeMs))
+}
+
+export function validObservation(command: string): boolean {
+  if (/^(scene|structure|floorplan|interior|elevations)$/.test(command))
+    return true
+  const match =
+    /^(?:(?:object|focus) |angle (-?\d{1,3}) (-?\d{1,2}) )(model:[^\x00-\x1f\x7f]{1,248})$/.exec(
+      command,
+    )
+  return (
+    !!match &&
+    (!match[1] ||
+      (Math.abs(Number(match[1])) <= 360 && Math.abs(Number(match[2])) <= 90))
+  )
 }

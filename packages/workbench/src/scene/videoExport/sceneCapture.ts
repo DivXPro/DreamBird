@@ -196,13 +196,14 @@ export class ExportFrameRenderer {
     private readonly renderer: WebGLRenderer,
     readonly width: number,
     readonly height: number,
+    samples = 4,
   ) {
     this.target = new WebGLRenderTarget(width, height, {
       format: RGBAFormat,
       type: UnsignedByteType,
       depthBuffer: true,
       stencilBuffer: false,
-      samples: 4,
+      samples,
     })
     this.target.texture.colorSpace = SRGBColorSpace
     this.pixels = new Uint8Array(width * height * 4)
