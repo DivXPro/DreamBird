@@ -5,7 +5,7 @@ import {
   Vector2,
   Vector3,
 } from 'three'
-import {knifeScene, knifeSurface} from './knifePath'
+import {knifePaths, knifeScene, knifeSurface} from './knifePath'
 
 const rect = {width: 400, height: 400}
 const packet = {
@@ -156,4 +156,49 @@ test('intersecting solids exchange visibility inside a projected triangle', () =
   expect(spans.map((s) => s.owner)).toEqual([1, 0])
   expect(spans[0].points.at(-1)!.x).toBeCloseTo(Math.SQRT2 * 0.25)
   expect(spans[1].points[0].x).toBeCloseTo(0.25)
+})
+
+test('through joins a polyline on both sides and on fully occluded solids', () => {
+  const camera = ortho()
+  const shell = {
+    ...packet,
+    positions: new Float32Array([
+      ...packet.positions,
+      ...packet.positions.map((v, i) => (i % 3 === 2 ? -1 : v)),
+    ]),
+    indices: new Uint32Array([...packet.indices, 6, 5, 4, 7, 6, 4]),
+  }
+  const scene = knifeScene([
+    knifeSurface(shell, camera, new Matrix4(), rect, 0),
+    knifeSurface(
+      packet,
+      camera,
+      new Matrix4().makeTranslation(0, 0, -2),
+      rect,
+      1,
+    ),
+  ])
+  const a = new Vector2(50, 200),
+    b = new Vector2(175, 175),
+    c = new Vector2(360, 200)
+  const paths = knifePaths([
+    scene.segment(a, b, true)!,
+    scene.segment(b, c, true)!,
+  ])
+  expect(paths.map((p) => p.owner)).toEqual([0, 0, 1])
+  for (const {points} of paths) {
+    expect(points[0].x).toBeCloseTo(-1)
+    expect(points[1].y).toBeCloseTo(0.25)
+    expect(points.at(-1)!.x).toBeCloseTo(1)
+    expect(points.every((p) => p.z === points[0].z)).toBe(true)
+  }
+  expect(paths[0].points[0].z).not.toBe(paths[1].points[0].z)
+})
+
+test('through accepts endpoints off the solid and deduplicates diagonal spans', () => {
+  const scene = knifeScene([knifeSurface(packet, ortho(), new Matrix4(), rect)])
+  const a = new Vector2(10, 390)
+  expect(scene.pick(a)).toBeUndefined()
+  expect(scene.pick(a, true)).toBe(a)
+  expect(scene.segment(a, new Vector2(390, 10), true)).toHaveLength(1)
 })

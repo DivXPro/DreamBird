@@ -11,7 +11,7 @@ import {
   type EditableRecord,
   type editTopology,
 } from './editable'
-import {resolveEditableGesture} from './editableGesture'
+import {editableSelection, resolveEditableGesture} from './editableGesture'
 import {
   beginGesture,
   solveGesture,
@@ -560,3 +560,27 @@ test.each(['E', 'GG'] as const)(
     }
   },
 )
+
+test('region extrusion direction averages the selected face normals', () => {
+  const mesh: EditableRecord = {
+    version: 1,
+    generation: 0,
+    nextId: 9,
+    vertices: [
+      {id: 1, position: [0, 0, 0]},
+      {id: 2, position: [1, 0, 0]},
+      {id: 3, position: [1, 1, 0]},
+      {id: 4, position: [0, 1, 0]},
+      {id: 5, position: [2, 0, 0]},
+      {id: 6, position: [2, 1, 0]},
+    ],
+    edges: [],
+    faces: [
+      {id: 7, vertices: [1, 2, 3, 4]},
+      {id: 8, vertices: [2, 5, 6, 3]},
+    ],
+  }
+  const pick = editableSelection(mesh, 'face', [7, 8])!
+  expect(pick.selection.faces).toEqual([7, 8])
+  expect(pick.normal.toArray()).toEqual([0, 0, 1])
+})

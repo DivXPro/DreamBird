@@ -112,14 +112,30 @@ impl Frame {
                 next.origins = origins;
                 Ok(next)
             }
-            14 | 16..=20 => {
+            14 | 16 | 17 | 19 | 20 => {
+                let (view, origins) =
+                    references::sweep(tool, &self.origins, id, op).ok_or("Invalid sweep")?;
+                let mut next = Self::from_view(view, None, false)?;
+                next.origins = origins;
+                Ok(next)
+            }
+            18 => {
                 let view = topology::modify(&mut [], &mut tool.to_vec(), op)
                     .ok_or("Invalid profile generator")?;
                 Self::from_view(view, None, false)
             }
             0..=2 => {
-                let (model, roles) = super::boolean::apply(&self.model, tool, op)?;
-                Self::project(model, roles)
+                let mut patches = references::Patches::default();
+                let (model, roles) = super::boolean::apply_with_sources(
+                    &self.model,
+                    tool,
+                    op,
+                    &self.origins,
+                    &mut patches,
+                )?;
+                let mut next = Self::project(model, roles)?;
+                next.origins = patches.finish(&self.origins, &next.view, id, op);
+                Ok(next)
             }
             11..=13 => {
                 let mut next = self.reproject(super::patterns::apply(&self.model, op, tool)?)?;
@@ -152,8 +168,18 @@ impl Frame {
                     }
                     _ => args.extend_from_slice(tool),
                 }
-                let view = topology::modify(&mut input, &mut args, op)
-                    .ok_or("Invalid topology operation")?;
+                let mut patches = references::Patches::default();
+                let view = topology::modify_with_sources(
+                    &mut input,
+                    &mut args,
+                    op,
+                    &mut |points, source| {
+                        if id != 0 {
+                            patches.bevel(&self.origins, points, source);
+                        }
+                    },
+                )
+                .ok_or("Invalid topology operation")?;
                 if matches!(op, 3 | 23 | 24 | 40 | 41 | 43..=45) {
                     let transformed = self.deformed_source(&input);
                     let mut next =
@@ -196,6 +222,8 @@ impl Frame {
                         if op == 4 || (op == 39 && tool.len() == 3 && tool[2][0] == 1.) {
                             next.origins =
                                 self.origins.split(&self.view, &next.view, id, &tool[..2]);
+                        } else if matches!(op, 6 | 7 | 22) {
+                            next.origins = patches.finish(&self.origins, &next.view, id, op);
                         } else if (30..=39).contains(&op) {
                             next.origins = self.origins.retained(&next.view, id, op);
                         }
@@ -359,13 +387,13 @@ pub(super) fn begin(mesh: Option<Mesh>) -> u32 {
     )
 }
 #[no_mangle]
-pub extern "C" fn base_origins(w: f64, h: f64, d: f64, profile: bool) -> bool {
+pub extern "C" fn base_origins(w: f64, h: f64, d: f64, profile: bool, bevel: bool) -> bool {
     STATE.with_borrow_mut(|state| {
         let Some(frame) = state.current.as_mut().and_then(Rc::get_mut) else {
             return false;
         };
-        let Some(origins) =
-            recipe::names().and_then(|ids| Origins::base(&frame.view, &ids, [w, h, d], profile))
+        let Some(origins) = recipe::names()
+            .and_then(|ids| Origins::base(&frame.view, &ids, [w, h, d], profile, bevel))
         else {
             return false;
         };
@@ -383,12 +411,12 @@ pub extern "C" fn modify(op: u32, asset: usize, format: usize, id: u32, bound: b
                 let points = f
                     .origins
                     .resolve(&names)
-                    .ok_or("Missing or ambiguous reference")?;
+                    .map_err(|i| format!("Missing or ambiguous reference at anchor {}. Reselect this modifier's input.", i+1))?;
                 tool.get_mut(..points.len())
                     .ok_or("Invalid reference count")?
                     .copy_from_slice(&points);
             }
-            let track = bound || matches!(op, 11..=13 | 15 | 46);
+            let track = bound || matches!(op, 0..=2 | 6 | 7 | 11..=17 | 19 | 20 | 22 | 46);
             f.apply(op, tool, asset, format, if track { id } else { 0 })
         })
     }))

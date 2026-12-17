@@ -11,10 +11,17 @@ use golf_boolmesh::{
 };
 use modeling_core::topology::MAX_TRIANGLES;
 
-pub(super) fn apply(
+#[cfg(test)]
+fn apply(base: &PolyMesh, tool: &[[f64; 3]], op: u32) -> Result<(PolyMesh, Vec<u32>), String> {
+    apply_with_sources(base, tool, op, &Default::default(), &mut Default::default())
+}
+
+pub(super) fn apply_with_sources(
     base: &PolyMesh,
     tool: &[[f64; 3]],
     op: u32,
+    origins: &crate::references::Origins,
+    patches: &mut crate::references::Patches,
 ) -> Result<(PolyMesh, Vec<u32>), String> {
     let kind = match op {
         0 => OpType::Add,
@@ -34,7 +41,9 @@ pub(super) fn apply(
         .unwrap_or(0)
         .checked_add(1)
         .ok_or("Operation id overflow")?;
-    let model = combine(base, &cutter, kind, id)?;
+    let mut owners = Vec::new();
+    let model = combine_with_sources(base, &cutter, kind, id, &mut owners)?;
+    patches.boolean(origins, base, &cutter, &model, &owners);
     let roles = poly::patches(&model, |_| 0, 1e-10);
     Ok((model, roles))
 }
@@ -76,6 +85,23 @@ fn operand(
                 }
             }
         }
+    }
+    // Avoid passing known crossing shells to the boolean solver.
+    let triangles = indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(&owners)
+        .map(|(&ids, face)| {
+            crate::intersections::Triangle::new(
+                *face as u64,
+                ids.map(|v| v as u64),
+                ids.map(|i| mesh.verts[i]),
+            )
+        })
+        .collect();
+    if !crate::intersections::scan(triangles, true).0.is_empty() {
+        return Err("Self-intersecting boolean operand".into());
     }
     let solid = Manifold::new_with_values(&positions, &indices, &colors)?;
     if solid.nf != owners.len() {
@@ -153,6 +179,16 @@ pub(super) fn combine(
     kind: OpType,
     id: u32,
 ) -> Result<PolyMesh, String> {
+    combine_with_sources(base, cutter, kind, id, &mut Vec::new())
+}
+
+fn combine_with_sources(
+    base: &PolyMesh,
+    cutter: &PolyMesh,
+    kind: OpType,
+    id: u32,
+    owners: &mut Vec<Option<(bool, usize)>>,
+) -> Result<PolyMesh, String> {
     let subtract = kind == OpType::Subtract;
     // Retry only a folded result in the tool frame, once.
     let mut frame: Option<CutterFrame> = None;
@@ -191,12 +227,21 @@ pub(super) fn combine(
     let mut tool_materials = std::collections::BTreeMap::new();
     for (i, tri) in solid.hs.as_chunks::<3>().0.iter().enumerate() {
         let fi = model.add_face(tri.iter().map(|h| h.tail).collect(), id, None);
-        let Some(source) = sources[i] else { continue };
+        let Some(source) = sources[i] else {
+            owners.push(None);
+            continue;
+        };
         let tool = source.operand == 1;
-        let original = if tool {
-            &cutter.faces[right_faces[source.triangle]]
+        let owner = if tool {
+            right_faces[source.triangle]
         } else {
-            &base.faces[left_faces[source.triangle]]
+            left_faces[source.triangle]
+        };
+        owners.push(Some((tool, owner)));
+        let original = if tool {
+            &cutter.faces[owner]
+        } else {
+            &base.faces[owner]
         };
         let mat = if tool && (!base.materials.is_empty() || !cutter.materials.is_empty()) {
             if model.materials.is_empty() {
@@ -349,6 +394,25 @@ mod tests {
         let (last, _) = apply(&first, &tool, 1).unwrap();
         assert!((last.signed_volume() - 2.75).abs() < 1e-6);
         poly::output(&last).unwrap();
+    }
+
+    #[test]
+    fn thin_repeated_cut_preserves_volume_and_rejects_crossing_shells() {
+        let base = make_box(2., 2., 2., 0);
+        let mut cutter = make_box(0.01, 3., 3., 1);
+        let once = combine(&base, &cutter, OpType::Subtract, 2).unwrap();
+        let twice = combine(&once, &cutter, OpType::Subtract, 3).unwrap();
+        for result in [&once, &twice] {
+            assert!((MeshInvariants::compute(result).signed_volume - 7.96).abs() < 1e-6);
+        }
+        cutter.translate(Vec3::new(0.2, 0.1, 0.1));
+        let mut broken = base.clone();
+        let offset = broken.verts.len();
+        broken.verts.extend(cutter.verts);
+        for f in cutter.faces {
+            broken.add_face(f.verts.iter().map(|i| i + offset).collect(), 1, None);
+        }
+        assert!(matches!(operand(&broken,None),Err(e) if e.contains("Self-intersecting")));
     }
 
     #[test]

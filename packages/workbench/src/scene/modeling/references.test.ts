@@ -1,3 +1,4 @@
+import {applyEdits} from './edits'
 import {validReference} from './referenceKey'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
@@ -9,6 +10,7 @@ import {
   initialSize,
   modifyStack,
   maxEffects,
+  uniformKnots,
   type Shape,
   type Axis,
 } from './document'
@@ -240,4 +242,181 @@ test('ambiguous, unsupported and imprecise selections keep only their original a
     'op1:mid:0',
   ])
     expect(validReference('box:0/' + part, maxEffects)).toBe(false)
+})
+
+test('base and selected bevels follow dimensions and profile sample counts invalidate stale corners', () => {
+  checkVertices({...box, bevel: 0.125})
+  checkVertices({
+    kind: 'profile',
+    bevel: 0.1,
+    points: [
+      {id: 'p1', x: 0, z: 0},
+      {id: 'p2', x: 2, z: 0},
+      {id: 'p3', x: 2, z: 2},
+      {id: 'p4', x: 0, z: 2},
+    ],
+  })
+  const pick = referenceSelection(box, initialSize, [-0.5, 0, 0.5, 0.5, 0, 0.5])
+  checkVertices(appendEffect(box, {kind: 'edgeBevel', ...pick, width: 0.125}))
+  const pair = referenceSelection(box, initialSize, [
+    ...pick.anchors,
+    0.5,
+    0,
+    0.5,
+    0.5,
+    1,
+    0.5,
+  ])
+  checkVertices(appendEffect(box, {kind: 'bevelEdges', ...pair, width: 0.1}))
+  const fillet = (segments: number) =>
+    appendEffect(box, {kind: 'fillet', ...pick, radius: 0.125, segments})
+  checkVertices(fillet(4))
+  const original = fillet(4)
+  const selection = referenceSelection(
+    original,
+    initialSize,
+    [-0.5, 0, 0.375, 0.5, 0, 0.375],
+  )
+  expect(selection.refs).toHaveLength(2)
+  const split = decode(
+    encode(appendEffect(original, {kind: 'split', ...selection})),
+  )!
+  const size = {width: 2, height: 1, depth: 2}
+  expect(referenceSelection(split, size, [0, 0, 0.875]).refs).toHaveLength(1)
+  const changed = {
+    ...split,
+    effects: [...fillet(3).effects!, split.effects![1]],
+  }
+  expect(() => solve(initialSize, changed)).toThrow(
+    expect.objectContaining({
+      effectId: 'op2',
+      detail: expect.stringMatching(
+        /missing or ambiguous reference at anchor 1/i,
+      ),
+    }),
+  )
+  const repaired = applyEdits(
+    {shape: changed, size: initialSize},
+    [{op: 'reselect', id: 'op2', anchors: selection.anchors}],
+    ({size, shape}) => solve(size, shape),
+  )
+  expect(
+    referenceSelection(repaired.shape, size, [0, 0, 0.875]).refs,
+  ).toHaveLength(1)
+})
+
+test('sweep side patches follow the entire ring and reject missing or subdivided sections', () => {
+  const sweep = appendEffect(box, {kind: 'sweep', path: [0, 2, 0]})
+  checkVertices(sweep)
+  const selection = referenceSelection(
+    sweep,
+    initialSize,
+    [-0.5, 0, 0.5, 0.5, 0, 0.5, 0.5, 2, 0.5, -0.5, 2, 0.5],
+  )
+  expect(selection.refs).toHaveLength(4)
+  const painted = decode(
+    encode(
+      appendEffect(sweep, {
+        kind: 'facePaint',
+        ...selection,
+        parts: [4],
+        color: [1, 0, 0],
+        material: false,
+      }),
+    ),
+  )!
+  const size = {width: 2, height: 1, depth: 2}
+  const packet = solve(size, painted)
+  const red = new Set<number>()
+  packet.colors!.forEach((c, i) => {
+    if (i % 3 === 1 && c === 0) red.add(packet.positions[i + 1])
+  })
+  expect([...red]).toEqual([1])
+  const withSplit = applyEdits(
+    {shape: painted, size},
+    [
+      {
+        op: 'append',
+        modifier: {
+          kind: 'split',
+          id: 'op3',
+          enabled: true,
+          anchors: [-1, 0, 1, 1, 0, 1],
+        },
+      },
+    ],
+    ({shape, size}) => solve(size, shape),
+  )
+  expect(
+    referenceSelection(withSplit.shape, size, [0, 0, 1]).refs,
+  ).toHaveLength(1)
+  const changed = {
+    ...painted,
+    effects: painted.effects!.map((e) =>
+      e.kind === 'sweep' ? {...e, path: [0, 1, 0, 0, 2, 0]} : e,
+    ),
+  }
+  expect(() => solve(size, changed)).toThrow(/missing or ambiguous reference/i)
+})
+
+test('CSG corners use the actual operand patches and never reuse a removed intersection', () => {
+  const cutter = solve({width: 0.5, height: 0.5, depth: 4}, box)
+  const triangles = Array.from(cutter.indices).flatMap((i) => {
+    const [x, y, z] = cutter.positions.subarray(3 * i, 3 * i + 3)
+    return [x, y + 0.25, z]
+  })
+  const cut = appendEffect(box, {
+    kind: 'boolean',
+    operation: 'difference',
+    triangles,
+  })
+  const pick = referenceSelection(cut, initialSize, [0.25, 0.25, 0.5])
+  expect(pick.refs).toHaveLength(1)
+  const moved = decode(
+    encode(appendEffect(cut, {kind: 'move', ...pick, delta: [0, 0.125, 0]})),
+  )!
+  const size = {width: 2, height: 1, depth: 2}
+  expect(referenceSelection(moved, size, [0.25, 0.375, 1]).refs).toHaveLength(1)
+  const changed = {
+    ...moved,
+    effects: moved.effects!.map((e) =>
+      e.kind === 'boolean'
+        ? {
+            ...e,
+            triangles: e.triangles.map((v, i) => (i % 3 === 0 ? v + 0.125 : v)),
+          }
+        : e,
+    ),
+  }
+  expect(() => solve(size, changed)).toThrow(/missing or ambiguous reference/i)
+})
+
+test('curved sweeps bind the actual profile samples on every generated ring', () => {
+  const path = [0, 2, 0, 2, 2, 0, 2, 4, 0]
+  const segments = 16
+  checkVertices(appendEffect(box, {kind: 'bezierSweep', path, segments}))
+  checkVertices(
+    appendEffect(box, {
+      kind: 'arcSweep',
+      path: [2 - Math.SQRT2, Math.SQRT2, 0, 2, 2, 0],
+      segments,
+    }),
+  )
+  checkVertices(
+    appendEffect(box, {
+      kind: 'nurbsSweep',
+      path,
+      segments,
+      degree: 3,
+      weights: [1, 1, 1, 1],
+      knots: uniformKnots(4, 3),
+    }),
+  )
+  checkVertices(
+    appendEffect(box, {
+      kind: 'compositeSweep',
+      path: [...path, 2, 6, 0, 0, 6, 0, 0, 8, 0],
+      segments: 32,
+    }),
+  )
 })

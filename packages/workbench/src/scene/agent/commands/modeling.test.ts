@@ -49,6 +49,7 @@ function harness() {
       solve(prefix.size, prefix.shape),
     ),
     capabilities: () => ({backend: 'wasm'}),
+    inspectSources: () => ({}),
     ensure: jest.fn(pending),
     analyze: jest.fn(async () => ({metrics: {volume: 1}})),
     get: jest.fn(() => ({
@@ -120,7 +121,13 @@ test('create waits for mount and apply returns the committed revision and new ha
   const {runtime, service, execute, edit} = harness()
   await expect(execute('capabilities')).resolves.toMatchObject({
     backend: 'wasm',
-    limits: {maxBatch: 64},
+    limits: {
+      maxBatch: 64,
+      maxSourceDepth: 16,
+      maxBevelSegments: 32,
+      maxBridgeCuts: 32,
+      maxGridSpan: 1023,
+    },
   })
   let mount!: () => void
   service.create.mockImplementationOnce(async () => {

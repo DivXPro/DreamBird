@@ -1,3 +1,4 @@
+import {maxSourceDepth, type SourceIssue} from '../../modeling/meshSources'
 import type {EditableResult} from '../../modeling/editable'
 import {
   generation,
@@ -16,6 +17,7 @@ import {recipes, operationFromFields} from '../../modeling/recipes'
 import {
   maxEffects,
   maxOpenings,
+  maxDocumentUnits,
   modifierStack,
   type Solid,
   type Shape,
@@ -66,8 +68,15 @@ const operations = [
 const limits = {
   maxBatch,
   maxTargets: maxBatch,
+  maxSourceDepth,
+  maxDocumentUnits,
   maxEffects,
   maxOpenings,
+  maxBevelSegments: 32,
+  maxBridgeCuts: 32,
+  maxBridgeTwist: 1024,
+  maxGridSpan: 1023,
+  maxGridOffset: 2048,
   maxProfilePoints: 4096,
   maxFacePage: 128,
   maxFaceAnchors: 16,
@@ -107,6 +116,14 @@ export type ModelingFace = {
 type Report = {warnings: string[]; stats: ModelingStats}
 export type ModelingInspection = ModelingReceipt &
   Report & {
+    placementId?: string
+    sourceId?: string
+    sources?: {
+      depth: number
+      units: number
+      parts: {key: string; sourceId?: string}[]
+      issue?: SourceIssue
+    }
     topology?: Pick<EditableResult, 'mesh' | 'diagnostics'>
     analysis?: Record<string, unknown>
     base: ReturnType<typeof inspectBase>
@@ -309,7 +326,8 @@ const targetProps = {
     maxItems: maxBatch,
     items: {
       oneOf: topologyOperations.filter(
-        (s) => s.properties!.op.enum![0] !== 'separate',
+        (s) =>
+          !['join', 'separate'].includes(String(s.properties!.op.enum![0])),
       ),
     },
   },
@@ -324,7 +342,9 @@ const multiProps = {
       ...object(targetProps),
       oneOf: [
         batchKind(
-          topologyNames.filter((op) => op !== 'separate' && op !== 'polyline'),
+          topologyNames.filter(
+            (op) => op !== 'join' && op !== 'separate' && op !== 'polyline',
+          ),
         ),
         batchKind(['polyline'], 1),
       ],
@@ -666,6 +686,20 @@ export function registerModelingCommands(
         ...report,
         analysis: {type: 'object'},
         topology: topologySchema,
+        placementId: text,
+        sourceId: text,
+        sources: object(
+          {
+            depth: number,
+            units: number,
+            parts: {
+              type: 'array',
+              items: object({key: text, sourceId: text}, ['key']),
+            },
+            issue: text,
+          },
+          ['depth', 'units', 'parts'],
+        ),
         base: {
           oneOf: [
             baseSchema,
@@ -767,6 +801,7 @@ export function registerModelingCommands(
         inputHash: current.inputHash,
         ...(analysis ? {analysis} : {}),
         ...(inspected ? {topology: inspected} : {}),
+        ...api.inspectSources(current),
         base: inspectBase(solid),
         modifiers: modifiers(solid.shape),
         faces: facePage(solid.shape, current.mesh, counts, offset, limit),
@@ -803,11 +838,12 @@ export function registerModelingCommands(
         {
           ...batchKind(
             topologyNames.filter(
-              (op) => op !== 'separate' && op !== 'polyline',
+              (op) => op !== 'join' && op !== 'separate' && op !== 'polyline',
             ),
           ),
           required: ['expectedGeneration'],
         },
+        {...batchKind(['join'], 1), required: ['expectedGeneration']},
         {...batchKind(['separate'], 1), required: ['expectedGeneration']},
         {...batchKind(['polyline'], 1), required: ['expectedGeneration']},
       ],

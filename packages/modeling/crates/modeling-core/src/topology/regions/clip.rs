@@ -1,6 +1,6 @@
 //! Supporting planes for straight and circular edge profiles.
 use super::{edge, Manifold, Mesh, Vec3, V};
-use crate::topology::features::render_groups;
+use crate::topology::{features::render_groups, BevelSource, Trace};
 
 pub(in crate::topology) struct Plane {
     origin: Vec3,
@@ -92,7 +92,12 @@ pub(super) fn crease(m: &Manifold, i: usize) -> Option<(Vec3, Vec3, Vec3)> {
 
 // Single-edge edits preserve the source triangulation, including seams
 // and concave patches that cannot be represented by a convex polygon fan.
-pub(in crate::topology) fn chamfer(m: &Manifold, labels: &[usize], tool: &[V]) -> Option<Mesh> {
+pub(in crate::topology) fn chamfer(
+    m: &Manifold,
+    labels: &[usize],
+    tool: &[V],
+    trace: &mut Trace,
+) -> Option<Mesh> {
     let &[a, b, [width, _, _]] = tool else {
         return None;
     };
@@ -114,9 +119,11 @@ pub(in crate::topology) fn chamfer(m: &Manifold, labels: &[usize], tool: &[V]) -
         let ids = t.each_ref().map(|h| h.tail);
         poly.clear();
         hits.clear();
-        poly.extend(ids.map(|k| m.ps[k]));
+        let original = ids.map(|k| m.ps[k]);
+        poly.extend(original);
         plane.clip(&mut poly, &mut hits, Some(ids))?;
         if let &[x, y] = hits.as_slice() {
+            trace(&hits, BevelSource::Face(&original));
             // Enter then exit, so the cap winds against the retained triangle.
             cuts.push(if plane.distance(m.ps[ids[0]]) < 0. {
                 (y, x)
@@ -133,11 +140,15 @@ pub(in crate::topology) fn chamfer(m: &Manifold, labels: &[usize], tool: &[V]) -
         return None;
     }
     let center = cuts.iter().map(|c| c.0).sum::<Vec3>() / (cuts.len() as f64);
+    let edge = [m.ps[m.hs[i].tail], m.ps[m.hs[i].head]];
+    let mut cap = vec![center];
     for (x, y) in cuts {
+        cap.push(x);
         if (x - center).cross(y - center).dot(plane.normal) <= 0. {
             return None;
         }
         out.extend([center, x, y].map(|p| p.to_array()));
     }
+    trace(&cap, BevelSource::Cut(edge, 0, 1));
     render_groups(&mut out, &groups)
 }

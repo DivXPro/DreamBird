@@ -11,11 +11,22 @@ import {
   readRegistry,
   uniquePlacedModelKey,
 } from '../PlacementManager'
-import {decode, encode, type Offset, type Solid} from './document'
+import {
+  decode,
+  encode,
+  maxDocumentUnits,
+  type Offset,
+  type Solid,
+} from './document'
 import {patchStart} from './kernel'
 import {
+  ambiguousSources,
   independent,
   meshStamp,
+  maxSourceDepth,
+  sourceDepth,
+  sourceIssue,
+  type SourceIssue,
   translatedSources,
   type MeshSource,
 } from './meshSources'
@@ -55,7 +66,7 @@ function staticSource({controller}: Member) {
 // The procedural renderer has one body material. Different base colors
 // can share it by multiplying the linear corner colors and using white tint.
 // Other material differences cannot be represented by a single draw call.
-function material(value: Record<string, unknown>) {
+export function material(value: Record<string, unknown>) {
   const overrides = value.materialOverrides as
     | Record<string, {color: string}>
     | undefined
@@ -68,11 +79,12 @@ function material(value: Record<string, unknown>) {
 
 export async function meshObjectCommand(
   members: Member[],
-  mode: MeshCommand,
+  mode: MeshCommand | 'sources',
   delta?: [number, number, number],
   options: {
     selection?: ElementSet
     guard?: () => boolean
+    onIssue?: (reason: SourceIssue) => void
     created?: string[]
     remaps?: Record<string, number>[]
   } = {},
@@ -92,6 +104,11 @@ export async function meshObjectCommand(
     return false
   const registry = getRegistry(sheet)
   const beforeList = registry.value.list
+  const entries = readRegistry(registry)
+  const reject = (reason: SourceIssue) => {
+    options.onIssue?.(reason)
+    return false
+  }
   const snapshots = members.map((member) => ({
     packet: member.controller.packet()!,
     world: world(member),
@@ -190,14 +207,17 @@ export async function meshObjectCommand(
       if (next === shape) return false
       solids = [{shape: next, size}]
     } else {
-      const result = (editable ? editableParts : meshParts)(
-        snapshots.map((s) => ({
-          ...s,
-          selection: options.selection,
-          tint: bakeTint ? new Color(s.material!.color) : undefined,
-        })),
-        mode,
-      )
+      const result =
+        mode === 'sources'
+          ? {selected: [], shapes: [], originalRoles: []}
+          : (editable ? editableParts : meshParts)(
+              snapshots.map((s) => ({
+                ...s,
+                selection: options.selection,
+                tint: bakeTint ? new Color(s.material!.color) : undefined,
+              })),
+              mode,
+            )
       if (!result) return false
       selected = result.selected
       if ('remaps' in result) remaps = result.remaps as Record<string, number>[]
@@ -206,7 +226,11 @@ export async function meshObjectCommand(
         const parts = members.map(({controller}, i): MeshSource => {
           const {value, material} = snapshots[i]
           const {shape, size} = controller.read()
+          const placement = entries.find((e) => e.key === keys[i])?.procedural
           return {
+            sourceId:
+              placement?.sourceId ?? placement?.uid ?? MathUtils.generateUUID(),
+            ...(shape.sources ? {sources: shape.sources} : {}),
             key: keys[i],
             document: encode({...shape, sources: undefined}),
             size,
@@ -220,15 +244,22 @@ export async function meshObjectCommand(
             ...(bakeTint ? {color: material!.color} : {}),
           }
         })
+        if (ambiguousSources(parts)) return reject('AMBIGUOUS_SOURCE')
         joined.sources = {parts, stamp: meshStamp(joined, parts)}
+        if (sourceDepth(joined.sources) > maxSourceDepth)
+          return reject('DOCUMENT_LIMIT')
       } else {
         restored = translatedSources(
           shape,
           source,
-          result.originalRoles,
+          mode === 'sources' ? undefined : result.originalRoles,
           patchStart,
           body?.color,
         )
+        if (mode === 'sources' && !restored)
+          return reject(
+            sourceIssue(shape, source, body?.color) ?? 'MISSING_SOURCE',
+          )
         if (restored) {
           const roles = restored[0].roles
           if (restored[0].elements) {
@@ -258,12 +289,17 @@ export async function meshObjectCommand(
       }
       solids = restored
         ? restored.map((part) => ({
-            shape: decode(part.document)!,
+            shape: {
+              ...decode(part.document)!,
+              ...(part.sources ? {sources: part.sources} : {}),
+            },
             size: part.size,
           }))
         : result.shapes.map((shape) => ({shape, size}))
     }
     const documents = solids.map(({shape}) => encode(shape))
+    if (documents.some((doc) => doc.length > maxDocumentUnits))
+      return reject('DOCUMENT_LIMIT')
     if (!documents.every(decode)) return false
     // Check all detached surfaces before staging the active object's edit.
     for (const part of solids.slice(1)) {
@@ -290,7 +326,6 @@ export async function meshObjectCommand(
     if (duplicate) {
       studio.transaction(edit.write)
     } else {
-      const entries = readRegistry(registry)
       const base = entries.find((entry) => entry.key === keys[0])!
       if (
         !keys.every((key) =>
@@ -335,6 +370,10 @@ export async function meshObjectCommand(
         }
       }
       const list = entries.filter((e) => !removed.some((key) => key === e.key))
+      const activeId =
+        restored?.[0].sourceId ?? solids[0].shape.sources?.parts[0].sourceId
+      if (activeId && base.procedural && activeId !== base.procedural.uid)
+        base.procedural.sourceId = activeId
       const added = documents.slice(1).map((document, index) => {
         const part = restored?.[index + 1]
         const placement = part ?? source
@@ -348,7 +387,11 @@ export async function meshObjectCommand(
           ...base,
           position,
           key,
-          procedural: {schema: 1, uid: MathUtils.generateUUID()},
+          procedural: {
+            schema: 1,
+            uid: MathUtils.generateUUID(),
+            ...(part?.sourceId ? {sourceId: part.sourceId} : {}),
+          },
         })
         return {
           objectKey: key as ObjectAddressKey,

@@ -38,6 +38,7 @@ import {meshParts} from './meshParts'
 import {editableParts} from './editableParts'
 import {topologyShape, type EditableRecord} from './editable'
 import {meshObjectCommand} from './meshObjects'
+import {ambiguousSources, meshStamp, sourceIssue} from './meshSources'
 
 const studio = getWorkbench()!
 void theatre.init({workbench: true, usePersistentStorage: false})
@@ -785,6 +786,168 @@ test('a local edit on a mixed join invalidates source restoration and remains au
     })
     expect(result.editable!.faces[0].material).toBe(11)
     expect(part.value.position).toEqual(objects[0].value.position)
+  } finally {
+    dispose()
+  }
+})
+
+test('restore one join level after a reload and translation, retaining attributes and original geometry IDs', async () => {
+  const {members, objects, registry, sheet, props, stops, reload, dispose} =
+    await setup(3)
+  try {
+    const a = {...box, bevel: 0.04}
+    const b = topologyShape(markedWire)
+    const c = appendEffect(box, {
+      kind: 'linearArray',
+      axis: 'X',
+      spacing: 3,
+      count: 2,
+    })
+    const rotation = {x: 0, y: 0.4, z: 0}
+    const scale = {x: 1.3, y: 1, z: 1}
+    const size = {...initialSize, height: 2}
+    studio.transaction(({set}) => {
+      set(objects[0].props.materialOverrides.body.color, '#ff0000')
+      set(objects[1].props.materialOverrides.body.color, '#008000')
+      set(objects[2].props.materialOverrides.body.color, '#0000ff')
+      set(objects[1].props.rotation, rotation)
+      set(objects[1].props.scale, scale)
+    })
+    for (const [i, shape] of [a, b, c].entries()) {
+      expect(
+        await members[i].controller.change(
+          {shape, size: i === 1 ? size : initialSize},
+          true,
+        ),
+      ).toBe(true)
+    }
+    getWorkbenchSync()!.setSelection(objects.slice(0, 2))
+    expect(await meshObjectCommand(members.slice(0, 2), 'join')).toBe(true)
+    const d = objects[0].value.modelingDocument
+    getWorkbenchSync()!.setSelection([objects[0], objects[2]])
+    expect(await meshObjectCommand([members[0], members[2]], 'join')).toBe(true)
+    const f = objects[0].value.modelingDocument
+    const parts = decode(f)!.sources!.parts
+    expect(parts[0].sources).toEqual(decode(d)?.sources)
+    expect(ambiguousSources(parts)).toBe(false)
+    expect(ambiguousSources([parts[0], {...parts[1], sourceId: 'part1'}])).toBe(
+      true,
+    )
+    for (const doc of [d, f]) {
+      const shape = decode(doc)!
+      const stripped = encode({...shape, sources: undefined})
+      expect(doc.length - stripped.length).toBe(
+        ',"sources":'.length + JSON.stringify(shape.sources).length,
+      )
+    }
+    studio.transaction(({set}) => set(objects[0].props.position.x, 5))
+    reload(0)
+    expect(await meshObjectCommand([members[0]], 'sources')).toBe(true)
+    expect(objects[0].value.modelingDocument).toBe(d)
+    studio.undo()
+    expect(objects[0].value.modelingDocument).toBe(f)
+    expect(readRegistry(registry)).toHaveLength(1)
+    studio.redo()
+    expect(objects[0].value.modelingDocument).toBe(d)
+    reload(0)
+    getWorkbenchSync()!.setSelection([objects[0]])
+    expect(await meshObjectCommand([members[0]], 'sources')).toBe(true)
+    expect(objects[0].value.modelingDocument).toBe(encode(a))
+    expect(objects[0].value.materialOverrides.body.color).toBe('#ff0000')
+    const [, windowFrame, doorFrame] = readRegistry(registry)
+    for (const [entry, index] of [
+      [windowFrame, 2],
+      [doorFrame, 1],
+    ] as const) {
+      const object = sheet.object(entry.key, props)
+      stops.push(object.onValuesChange(() => {}))
+      expect(entry.procedural?.uid).not.toBe('part' + index)
+      expect(entry.procedural?.sourceId).toBe('part' + index)
+      expect(object.value.modelingDocument).toBe(encode(index === 1 ? b : c))
+      expect(object.value.position).toEqual({x: 5 + 3 * index, y: 2, z: 0})
+      expect(object.value.materialOverrides.body.color).toBe(
+        index === 1 ? '#008000' : '#0000ff',
+      )
+      if (index === 1) {
+        expect(object.value.modelingParams).toEqual(size)
+        expect(object.value.rotation).toEqual(rotation)
+        expect(object.value.scale).toEqual(scale)
+      }
+    }
+  } finally {
+    dispose()
+  }
+})
+
+test('explicit source split rejects absent or changed sources without falling back to geometry', async () => {
+  const {members, objects, registry, dispose} = await setup(2)
+  const onIssue = jest.fn()
+  try {
+    getWorkbenchSync()!.setSelection([objects[0]])
+    expect(
+      await meshObjectCommand([members[0]], 'sources', undefined, {onIssue}),
+    ).toBe(false)
+    expect(onIssue).toHaveBeenLastCalledWith('MISSING_SOURCE')
+    getWorkbenchSync()!.setSelection(objects)
+    expect(await meshObjectCommand(members, 'join')).toBe(true)
+    const shape = decode(objects[0].value.modelingDocument)!
+    if (shape.kind !== 'mesh') throw Error()
+    for (const v of shape.data[0]) v[0] += 1
+    expect(
+      await members[0].controller.change({shape, size: initialSize}, true),
+    ).toBe(true)
+    expect(
+      await meshObjectCommand([members[0]], 'sources', undefined, {onIssue}),
+    ).toBe(false)
+    expect(onIssue).toHaveBeenLastCalledWith('SOURCE_CHANGED')
+    expect(objects[0].value.modelingDocument).toBe(encode(shape))
+    expect(readRegistry(registry)).toHaveLength(1)
+  } finally {
+    dispose()
+  }
+})
+
+test('one-layer legacy documents round-trip without an identity migration', async () => {
+  const {members, objects, dispose} = await setup(2)
+  try {
+    expect(await meshObjectCommand(members, 'join')).toBe(true)
+    const joined = decode(objects[0].value.modelingDocument)!
+    const sources = joined.sources!
+    for (const part of sources.parts) delete part.sourceId
+    sources.stamp = meshStamp(joined, sources.parts)
+    const legacy = encode(joined)
+    expect(encode(decode(legacy)!)).toBe(legacy)
+    const value = objects[0].value
+    expect(sourceIssue(joined, value, undefined)).toBeUndefined()
+    expect(
+      sourceIssue(joined, {...value, scale: {x: 2, y: 1, z: 1}}, undefined),
+    ).toBe('TRANSFORM_CHANGED')
+    for (const part of sources.parts) part.sourceId = 'same-source'
+    sources.stamp = meshStamp(joined, sources.parts)
+    expect(sourceIssue(joined, value, undefined)).toBe('AMBIGUOUS_SOURCE')
+  } finally {
+    dispose()
+  }
+})
+
+test('over-budget source metadata never results in a destructive join', async () => {
+  const {members, objects, registry, dispose} = await setup(2)
+  try {
+    const entries = readRegistry(registry)
+    entries[1].procedural!.sourceId = 's'.repeat(262144)
+    studio.transaction(({set}) =>
+      set(registry.props.list, JSON.stringify(entries)),
+    )
+    const onIssue = jest.fn()
+    expect(await meshObjectCommand(members, 'join', undefined, {onIssue})).toBe(
+      false,
+    )
+    expect(onIssue).toHaveBeenCalledWith('DOCUMENT_LIMIT')
+    expect(readRegistry(registry)).toEqual(entries)
+    expect(objects.map((obj) => obj.value.modelingDocument)).toEqual([
+      encode(box),
+      encode(box),
+    ])
   } finally {
     dispose()
   }

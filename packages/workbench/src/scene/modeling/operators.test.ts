@@ -18,7 +18,7 @@ import {
 import {primitiveKinds} from './primitiveModel'
 import {drawTools} from './profileDrawModel'
 import {surfaceTools} from './modifierTools'
-import {editableMeshActions} from './editableMeshTools'
+import {editableMeshActions, editableTool} from './editableMeshTools'
 import {modelActions} from './useSolidActions'
 import {deformTools, solidTools} from './viewportControls'
 import type {FaceSelection} from './selection'
@@ -210,4 +210,44 @@ test('editable operators check each mesh independently before exposing a shortcu
   expect(editableMeshActions(label, [face, edge(4)], true, open)).toHaveLength(
     0,
   )
+})
+
+test('editable advanced tools preserve options and allow uneven boundary loops', () => {
+  const bevel = editableTool('bevel')!
+  expect(
+    bevel.command('edge', [1, 2], 0.2, {segments: 3, profile: 0.7}),
+  ).toEqual({
+    op: 'bevel',
+    edges: [1, 2],
+    amount: 0.2,
+    segments: 3,
+    profile: 0.7,
+  })
+  const bridge = editableTool('bridge')!
+  expect(bridge.accepts('edge', 7)).toBe(true)
+  expect(bridge.command('edge', [1, 2], NaN, {cuts: 2, twist: -1})).toEqual({
+    op: 'bridge',
+    edges: [1, 2],
+    cuts: 2,
+    twist: -1,
+  })
+  expect(
+    editableTool('gridFill')!.command('edge', [1, 2], NaN, {
+      span: 2,
+      offset: -1,
+    }),
+  ).toEqual({
+    op: 'gridFill',
+    edges: [1, 2],
+    span: 2,
+    offset: -1,
+  })
+  expect(
+    editableTool('extrudeIndividual')!.command('face', [3, 4], 0.5, {}),
+  ).toEqual({
+    op: 'extrude',
+    faces: [3, 4],
+    mode: 'individual',
+    distance: 0.5,
+  })
 })

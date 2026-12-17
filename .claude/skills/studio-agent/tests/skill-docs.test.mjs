@@ -261,7 +261,7 @@ test('Workbench 2.0 recipes use registered selection, workspace and animation co
 
 test('multi-object mesh guidance documents guards and advanced operations', () => {
   const guide = readDoc(docPaths.studio2)
-  for (const term of ['modeling.applyMulti', 'expectedInputHash', 'expectedGeneration', 'meshEdit', 'bridge', 'gridFill', 'dissolve', 'bevel', 'separate', 'equal edge counts', 'even-length closed boundary cycle', 'trivalent endpoints', 'half the length']) {
+  for (const term of ['modeling.applyMulti', 'expectedInputHash', 'expectedGeneration', 'meshEdit', 'bridge', 'gridFill', 'dissolve', 'bevel', 'separate', 'unequal lengths', 'simple even cycle', 'segments', 'profile', 'meshJoin', 'meshSeparate', 'sourceId', 'individual']) {
     assert.ok(guide.includes(term), term)
   }
 })

@@ -13,6 +13,15 @@ fn section(ring: &[V]) -> Option<(Vec<[usize; 3]>, bool)> {
 }
 
 pub(super) fn generate(data: &[V], op: u32) -> Option<Mesh> {
+    generate_with_rings(data, op, |_, _, _| {})
+}
+
+// Report actual rail samples before welding, independently of manifold ordering.
+pub fn generate_with_rings(
+    data: &[V],
+    op: u32,
+    mut sample: impl FnMut(usize, usize, V),
+) -> Option<Mesh> {
     let (&[n, segments, _], data) = data.split_first()?;
     if n.fract() != 0.
         || !(3.0..=LIMIT as f64).contains(&n)
@@ -42,6 +51,11 @@ pub(super) fn generate(data: &[V], op: u32) -> Option<Mesh> {
     let (bottom, forward) = section(base)?;
     if op != 15 {
         let rings = curves::sweep(base, rest, op, spans)?;
+        for (step, ring) in rings.iter().enumerate() {
+            for (j, p) in ring.iter().enumerate() {
+                sample(step, j, p.to_array());
+            }
+        }
         return stitch([n, spans], forward, [&bottom, &bottom], None, |step, j| {
             rings[step][j]
         });

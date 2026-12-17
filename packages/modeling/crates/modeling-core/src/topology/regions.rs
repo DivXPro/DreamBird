@@ -1,5 +1,5 @@
 //! Edit logical faces, not the triangulation used to draw them.
-use super::{manifold, point, render, Manifold, Mesh, Vec3, MAX_TRIANGLES, V};
+use super::{manifold, point, render, BevelSource, Manifold, Mesh, Trace, Vec3, MAX_TRIANGLES, V};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod clip;
@@ -48,10 +48,16 @@ pub(super) fn id(x: f64) -> Option<usize> {
     (x.fract() == 0. && (0.0..=u32::MAX as f64).contains(&x)).then_some(x as usize)
 }
 
-pub(super) fn modify(m: &Manifold, labels: &[usize], tool: &[V], op: u32) -> Option<Mesh> {
+pub(super) fn modify(
+    m: &Manifold,
+    labels: &[usize],
+    tool: &[V],
+    op: u32,
+    trace: &mut Trace,
+) -> Option<Mesh> {
     let surface = Surface::new(m, labels);
     match op {
-        7 => surface.bevel(tool),
+        7 => surface.bevel(tool, trace),
         8 => surface.cut(tool),
         9 => surface.weld(tool),
         10 => surface.bridge(tool),
@@ -284,7 +290,7 @@ impl<'a> Surface<'a> {
         out.finish()
     }
 
-    fn bevel(&self, tool: &[V]) -> Option<Mesh> {
+    fn bevel(&self, tool: &[V], trace: &mut Trace) -> Option<Mesh> {
         let (&[width, _, _], anchors) = tool.split_last()?;
         if !(0.001..=10000.).contains(&width)
             || !(4..=128).contains(&anchors.len())
@@ -292,11 +298,11 @@ impl<'a> Surface<'a> {
         {
             return None;
         }
-        self.chamfer(anchors, width)
+        self.chamfer(anchors, width, trace)
     }
 
-    pub(super) fn chamfer(&self, anchors: &[V], width: f64) -> Option<Mesh> {
-        self.clip_edges(anchors, |p, u, v| {
+    pub(super) fn chamfer(&self, anchors: &[V], width: f64, trace: &mut Trace) -> Option<Mesh> {
+        self.clip_edges(anchors, trace, |p, u, v| {
             let plane = Plane::setback(p, u, v, width);
             // Keep the original polygon clipping arithmetic. Each subsequent
             // cut uses the translated origin when classifying earlier caps.
@@ -307,6 +313,7 @@ impl<'a> Surface<'a> {
     pub(super) fn clip_edges(
         &self,
         anchors: &[V],
+        trace: &mut Trace,
         profile: impl Fn(Vec3, Vec3, Vec3) -> Vec<Plane>,
     ) -> Option<Mesh> {
         let m = self.m;
@@ -324,11 +331,16 @@ impl<'a> Surface<'a> {
         for i in edges {
             let h = &m.hs[i];
             let (p, u, v) = clip::crease(m, i)?;
-            for plane in profile(p, u, v) {
+            let planes = profile(p, u, v);
+            let count = planes.len();
+            for (index, plane) in planes.into_iter().enumerate() {
                 if !plane.local(m, i) {
                     return None;
                 }
-                cuts.push(plane);
+                cuts.push((
+                    plane,
+                    BevelSource::Cut([m.ps[h.tail], m.ps[h.head]], index, count),
+                ));
             }
             endpoints.extend([h.tail, h.head]);
         }
@@ -342,7 +354,10 @@ impl<'a> Surface<'a> {
             .iter()
             .map(|&role| self.polygon(role))
             .collect::<Option<Vec<_>>>()?;
-        for plane in cuts {
+        let originals = polys.clone();
+        let mut sources: Vec<_> = originals.iter().map(|p| BevelSource::Face(p)).collect();
+        for (plane, source) in cuts {
+            sources.push(source);
             let normal = plane.normal;
             let mut cap = Vec::new();
             for poly in &mut polys {
@@ -360,7 +375,8 @@ impl<'a> Surface<'a> {
             polys.push(cap);
         }
         let mut out = Output::default();
-        for p in polys {
+        for (p, source) in polys.into_iter().zip(sources) {
+            trace(&p, source);
             out.polygon(&p)?
         }
         self.keep(&mut out, &affected);

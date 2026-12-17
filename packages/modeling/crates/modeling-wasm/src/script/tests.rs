@@ -329,3 +329,55 @@ fn advanced_named_edges_share_editable_operations() {
     let bridged=evaluate(&format!("{outline} result = panel | duplicate(edges=[{edges}],offset=[0,0,1],prefix='top') | bridgeLoops(edges=[{edges},'topab','topbc','topcd','topda'])")).unwrap();
     assert_eq!(bridged.faces.len(), 4);
 }
+
+#[test]
+fn profile_and_extrusion_modes_use_the_named_topology() {
+    let rounded = evaluate(include_str!(
+        "../../../../../../examples/pipe/segmented-chamfer.pipe"
+    ))
+    .unwrap();
+    assert!(rounded.faces.len() > 8);
+    crate::poly::validate_closed(&rounded).unwrap();
+    for parameters in [
+        "mode='region',delta=[0,0,1]",
+        "mode='normal',distance=1",
+        "mode='individual',distance=1",
+    ] {
+        let solid = evaluate(&format!(
+            "{PANEL}result = panel | extrude(faces=['panel'],{parameters}) | validate(solid=true)"
+        ))
+        .unwrap();
+        assert_eq!(solid.select("tag:panel").len(), 1);
+        assert_eq!(solid.faces.len(), 6);
+    }
+    for parameters in [
+        "mode='region',distance=1",
+        "mode='normal',delta=[0,0,1]",
+        "mode='individual',distance=1,delta=[0,0,1]",
+    ] {
+        assert!(evaluate(&format!(
+            "{PANEL}result = panel | extrude(faces=['panel'],{parameters})"
+        ))
+        .is_err());
+    }
+}
+
+#[test]
+fn bridge_and_grid_options_work_in_pipe_and_reject_invalid_numbers() {
+    let outline = PANEL.split("| face(").next().unwrap();
+    let edges = "'ab','bc','cd','da'";
+    let bridge = format!("{outline} result = panel | duplicate(edges=[{edges}],offset=[0,0,2],prefix='top') | bridgeLoops(edges=[{edges},'topab','topbc','topcd','topda']");
+    let grid = format!("{outline} result = panel | gridFill(edges=[{edges}]");
+    let simple = evaluate(&format!("{bridge},twist=1)")).unwrap();
+    assert_eq!(simple.verts.len(), 8);
+    let twisted = evaluate(&format!("{bridge},cuts=2,twist=-1)")).unwrap();
+    assert_eq!((twisted.verts.len(), twisted.faces.len()), (16, 12));
+    let filled = evaluate(&format!("{grid},span=1,offset=-2)")).unwrap();
+    assert_eq!(filled.faces.len(), 1);
+    for invalid in ["cuts=33", "cuts=.5", "twist=-.1", "twist=1025", "span=1"] {
+        assert!(evaluate(&format!("{bridge},{invalid})")).is_err());
+    }
+    for invalid in ["span=0", "span=2", "offset=1.5", "offset=-2049", "cuts=1"] {
+        assert!(evaluate(&format!("{grid},{invalid})")).is_err());
+    }
+}

@@ -21,7 +21,7 @@ import {
   type Offset,
 } from './document'
 // Worker messages and WASM opcodes are versioned together.
-export const modelingProtocol = 23
+export const modelingProtocol = 24
 export const patchStart = 65536
 export const bevelStart = 8192
 export const profileSideStart = 512
@@ -85,7 +85,13 @@ type Exports = {
   evaluate_profile(height: number, bevel: number): number
   evaluate_bevel(w: number, h: number, d: number, bevel: number): number
   reserve_stream(n: number): number
-  base_origins(w: number, h: number, d: number, profile: boolean): number
+  base_origins(
+    w: number,
+    h: number,
+    d: number,
+    profile: boolean,
+    bevel: boolean,
+  ): number
   modify(
     op: number,
     asset: number,
@@ -733,7 +739,7 @@ export function bindKernel(
       )
       stage([size, base], () => {
         if (solve(api, size, base)) {
-          if (base.kind !== 'mesh' && !base.bevel) {
+          if (base.kind !== 'mesh') {
             sendNames(
               api,
               base.kind === 'profile'
@@ -751,6 +757,7 @@ export function bindKernel(
                 size.height,
                 size.depth,
                 base.kind === 'profile',
+                !!base.bevel,
               )
             )
               throw new InvalidGeometry()
@@ -771,7 +778,11 @@ export function bindKernel(
           stage(effect, () => {
             if (applyEffect(api, effect, shape, size)) return
             // The inspector localizes native modifier failures by step.
-            if (effect.kind === 'recipe' || effect.kind === 'operation')
+            if (
+              effect.kind === 'recipe' ||
+              effect.kind === 'operation' ||
+              ('refs' in effect && effect.refs)
+            )
               response(api, false)
             throw new InvalidGeometry()
           })

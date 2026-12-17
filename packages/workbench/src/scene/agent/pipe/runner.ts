@@ -318,17 +318,83 @@ export async function runScenePipe<E extends boolean>(
     }
     if (!target) {
       switch (text) {
-        case 'meshEdit': {
+        case 'meshKnife': {
           check(2)
-          const [refs, batches] = args
+          const [ref, paths] = args
+          if (
+            typeof ref !== 'object' ||
+            !('ref' in ref) ||
+            !meshes.has(ref.ref)
+          )
+            invalid(op, '需要网格对象变量')
+          if (!Array.isArray(paths) || !paths.length || paths.length > maxBatch)
+            invalid(op, '切割路径数量无效')
+          const ops = paths.map((points, i) => {
+            if (
+              !Array.isArray(points) ||
+              points.length < 2 ||
+              points.length > 512
+            )
+              invalid(op, '每条切割路径需要 2 至 512 个点')
+            const anchors = points.flatMap((p) => {
+              const {x, y, z} = vector(p)
+              return [x, y, z]
+            })
+            return {
+              op: 'append' as const,
+              modifier: {
+                id: 'op' + (i + 1),
+                enabled: true,
+                kind: 'meshEdit' as const,
+                op: 'knife' as const,
+                anchors,
+              },
+            }
+          })
+          const {readOnlyReason} = await call('modeling', 'capabilities')
+          if (readOnlyReason)
+            throw new AgentApiError('CAPABILITY_UNAVAILABLE', readOnlyReason)
+          return async () => {
+            const objectId = result.objects[ref.ref]
+            const expectedRevision = result.revision
+            const {inputHash, modifiers} = await call('modeling', 'inspect', {
+              objectId,
+              limit: 1,
+            })
+            runtime.assertRevision(expectedRevision)
+            const used = new Set(modifiers.map((m) => m.id))
+            let next = 1
+            for (const {modifier} of ops) {
+              while (used.has('op' + next)) next++
+              modifier.id = 'op' + next++
+            }
+            return call('modeling', 'apply', {
+              objectId,
+              expectedRevision,
+              expectedInputHash: inputHash,
+              ops,
+            })
+          }
+        }
+        case 'meshJoin':
+        case 'meshSeparate':
+        case 'meshEdit': {
+          const edit = text === 'meshEdit'
+          const separate = text === 'meshSeparate'
+          check(edit ? 2 : 1)
+          const refs = separate ? [args[0]] : args[0]
+          const batches = args[1]
           if (
             !Array.isArray(refs) ||
-            !Array.isArray(batches) ||
-            refs.length < 2 ||
+            refs.length < (separate ? 1 : 2) ||
             refs.length > maxBatch ||
-            refs.length !== batches.length
+            (edit &&
+              (!Array.isArray(batches) || refs.length !== batches.length))
           )
-            invalid(op, '每个网格对象需对应一组拓扑操作')
+            invalid(
+              op,
+              '需要不同的网格对象，批量编辑时每个对象需对应一组拓扑操作',
+            )
           const seen = new Set<string>()
           const entries = refs.map((ref, i) => {
             if (typeof ref !== 'object' || !('ref' in ref))
@@ -337,6 +403,7 @@ export async function runScenePipe<E extends boolean>(
             if (!id || seen.has(id))
               invalid(op, '需要不同的网格对象 ' + ref.ref)
             seen.add(id)
+            if (!Array.isArray(batches)) return {name: ref.ref, ops: []}
             const json = string(batches[i])
             try {
               return {name: ref.ref, ops: multiTopologyBatch(JSON.parse(json))}
@@ -353,7 +420,7 @@ export async function runScenePipe<E extends boolean>(
           return async () => {
             const expectedRevision = result.revision
             const targets = []
-            for (const {name, ops} of entries) {
+            for (const {name} of entries) {
               const objectId = result.objects[name]
               const view = await call('modeling', 'inspect', {
                 objectId,
@@ -366,10 +433,26 @@ export async function runScenePipe<E extends boolean>(
                 objectId,
                 expectedInputHash: view.inputHash,
                 expectedGeneration: view.topology.mesh.generation,
-                ops,
               })
             }
-            return call('modeling', 'applyMulti', {expectedRevision, targets})
+            if (edit)
+              return call('modeling', 'applyMulti', {
+                expectedRevision,
+                targets: targets.map((target, i) => ({
+                  ...target,
+                  ops: entries[i].ops,
+                })),
+              })
+            const [active, ...others] = targets
+            const receipt = await call('modeling', 'apply', {
+              ...active,
+              expectedRevision,
+              ops: separate
+                ? [{op: 'separate', mode: 'sources' as const}]
+                : [{op: 'join', targets: others}],
+            })
+            for (const {name} of entries.slice(1)) delete result.objects[name]
+            return receipt
           }
         }
         case 'inspect_context': {

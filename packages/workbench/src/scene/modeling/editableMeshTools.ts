@@ -11,7 +11,20 @@ type Spec = {
   chord?: string
   single?: boolean
   accepts: (mode: Mode, count: number) => boolean
-  command: (mode: Mode, ids: number[], amount: number) => EditableCommand
+  command: (
+    mode: Mode,
+    ids: number[],
+    amount: number,
+    options: MeshOptions,
+  ) => EditableCommand
+}
+export type MeshOptions = {
+  segments?: number
+  profile?: number
+  cuts?: number
+  twist?: number
+  span?: number
+  offset?: number
 }
 const edge = (mode: Mode) => mode === 'edge'
 const vertex = (mode: Mode) => mode === 'vertex'
@@ -19,23 +32,59 @@ function defineTools<T extends string>(specs: Record<T, Spec>) {
   return specs
 }
 const tools = defineTools({
+  extrudeNormal: {
+    single: true,
+    accepts: (mode) => mode === 'face',
+    command: (_, faces, distance) => ({
+      op: 'extrude',
+      faces,
+      mode: 'normal',
+      distance,
+    }),
+  },
+  extrudeIndividual: {
+    single: true,
+    accepts: (mode) => mode === 'face',
+    command: (_, faces, distance) => ({
+      op: 'extrude',
+      faces,
+      mode: 'individual',
+      distance,
+    }),
+  },
   bevel: {
     label: 'bevelEdges',
     chord: 'Ctrl+B',
     single: true,
     accepts: edge,
-    command: (_, edges, amount) => ({op: 'bevel', edges, amount}),
+    command: (_, edges, amount, options) => ({
+      op: 'bevel',
+      edges,
+      amount,
+      segments: options.segments,
+      profile: options.profile,
+    }),
   },
   bridge: {
     label: 'mesh.bridgeLoops',
     single: true,
-    accepts: (mode, n) => edge(mode) && n >= 6 && n % 2 === 0,
-    command: (_, edges) => ({op: 'bridge', edges}),
+    accepts: (mode, n) => edge(mode) && n >= 6,
+    command: (_, edges, _amount, options) => ({
+      op: 'bridge',
+      edges,
+      cuts: options.cuts,
+      twist: options.twist,
+    }),
   },
   gridFill: {
     single: true,
     accepts: (mode, n) => edge(mode) && n >= 4 && n % 2 === 0,
-    command: (_, edges) => ({op: 'gridFill', edges}),
+    command: (_, edges, _amount, options) => ({
+      op: 'gridFill',
+      edges,
+      span: options.span,
+      offset: options.offset,
+    }),
   },
   dissolveEdges: {
     chord: 'Ctrl+X',

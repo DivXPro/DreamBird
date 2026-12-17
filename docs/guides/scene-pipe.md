@@ -213,13 +213,21 @@ For direct API calls, inspect each model with `modeling.inspect({objectId,topolo
 
 ### Advanced Geometry Pipe edges
 
-Use named edges in the `mesh()` chain. See the [chamfer example](../../examples/pipe/chamfer.pipe).
+Use named edges in the `mesh()` chain. See the [segmented chamfer example](../../examples/pipe/segmented-chamfer.pipe).
 
 | Geometry Pipe | Agent operation | Requirements |
 | --- | --- | --- |
-| `bridgeLoops(edges=[…])` | `bridge` | Two disjoint closed boundaries with equal edge counts on one object |
-| `gridFill(edges=[…])` | `gridFill` | One even boundary with automatically inferred corners |
+| `bridgeLoops(edges=[…])` | `bridge` | Two disjoint simple closed boundary or wire cycles; unequal counts supported. Optional `cuts` and `twist`. |
+| `gridFill(edges=[…])` | `gridFill` | One simple even boundary; optional `span` and `offset`. |
 | `dissolveEdges(edges=["diag"])` | `dissolve` | Each edge joins two compatible faces |
-| `bevelEdges(edges=["front"],amount=0.05)` | `bevel` | Single segment, three manifold edges at each endpoint, distance below half the incident edge lengths |
+| `bevelEdges(edges=["front"],amount=0.05)` | `bevel` | Optional `segments` (1–32) and `profile` (0–1); topology and amount must be valid. |
 
 Beveling invalidates any label that splits into multiple elements. For Agent calls, refresh references from the returned selection and remap.
+
+Bind `part` to a unit box with a bottom-center origin. Scene Pipe takes explicit front and back paths in local Y-up meters. Each path has 2–512 points and consumes one modifier. Both cuts commit in one undo step.
+
+```pipe
+meshKnife(part, [[[-0.5,0.25,0.5],[0.1,0.6,0.5],[0.5,0.65,0.5]],[[-0.5,0.25,-0.5],[0.1,0.6,-0.5],[0.5,0.65,-0.5]]])
+```
+
+Use `meshJoin([a,b])` to join bound objects and `meshSeparate(a)` to restore one source layer. Select only the participants first and inspect source status before restoration. Local edits or ambiguous sources may prevent lossless restoration.

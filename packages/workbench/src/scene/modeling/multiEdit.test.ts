@@ -819,56 +819,62 @@ describe('local topology in a shared preview session', () => {
     expect(members.every((m) => m.controller.isExact())).toBe(true)
   })
 
-  test('knife previews only the visible intersections and writes both documents once', async () => {
-    const {knifeSession} =
-      jest.requireActual<typeof KnifeSession>('./knifeSession')
-    const {members} = pick('face', [], [])
-    const view = new OrthographicCamera(-4, 4, 3, -3, 0.1, 100)
-    view.position.z = 8
-    view.updateMatrixWorld()
-    const surface = knifeScene(
-      members.map(({faces}, index) => {
-        faces.mesh.updateMatrixWorld()
-        return knifeSurface(
-          cube,
-          view,
-          faces.mesh.matrixWorld,
-          {width: 800, height: 600},
-          index,
+  test.each([false, true])(
+    'knife previews intersections and writes both documents once (through=%s)',
+    async (through) => {
+      const {knifeSession} =
+        jest.requireActual<typeof KnifeSession>('./knifeSession')
+      const {members} = pick('face', [], [])
+      const view = new OrthographicCamera(-4, 4, 3, -3, 0.1, 100)
+      view.position.z = 8
+      view.updateMatrixWorld()
+      const surface = knifeScene(
+        members.map(({faces}, index) => {
+          faces.mesh.updateMatrixWorld()
+          return knifeSurface(
+            cube,
+            view,
+            faces.mesh.matrixWorld,
+            {width: 800, height: 600},
+            index,
+          )
+        }),
+      )
+      const a = surface.pick(new Vector2(80, 265))!
+      const segment = (x: number) =>
+        surface.segment(a, surface.pick(new Vector2(x, 265))!, through)!
+      const full = segment(720)
+      expect(full.map((s) => s.owner)).toEqual(through ? [0, 0, 1, 1] : [0, 1])
+      const session = knifeSession(members, jest.fn(), jest.fn())
+      session.preview(full)
+      await settle()
+      expect(members.every(({controller}) => !controller.isExact())).toBe(true)
+      session.preview(segment(280))
+      await settle()
+      expect(members[1].controller.isExact()).toBe(true)
+      expect(mockStudio.transaction).not.toHaveBeenCalled()
+      session.preview(full)
+      session.commit()
+      await settle()
+      expect(mockStudio.transaction).toHaveBeenCalledTimes(1)
+      for (const {controller, faces} of members) {
+        const shape = decode(controller.object.value.modelingDocument)!
+        expect(shape.effects).toHaveLength(through ? 2 : 1)
+        const effect = shape.effects![0]
+        if (effect.kind !== 'meshEdit' || effect.op !== 'knife')
+          throw new Error('Expected knife path')
+        for (let i = 0; i < effect.anchors.length; i += 3)
+          expect(
+            new Vector3()
+              .fromArray(effect.anchors, i)
+              .applyMatrix4(faces.mesh.matrixWorld).y,
+          ).toBeCloseTo(0.35)
+        expect(new Set(solve(initialSize, shape).triangleToFace).size).toBe(
+          through ? 8 : 7,
         )
-      }),
-    )
-    const a = surface.pick(new Vector2(80, 265))!
-    const segment = (x: number) =>
-      surface.segment(a, surface.pick(new Vector2(x, 265))!)!
-    const full = segment(720)
-    expect(full.map((s) => s.owner)).toEqual([0, 1])
-    const session = knifeSession(members, jest.fn(), jest.fn())
-    session.preview(full)
-    await settle()
-    expect(members.every(({controller}) => !controller.isExact())).toBe(true)
-    session.preview(segment(280))
-    await settle()
-    expect(members[1].controller.isExact()).toBe(true)
-    expect(mockStudio.transaction).not.toHaveBeenCalled()
-    session.preview(full)
-    session.commit()
-    await settle()
-    expect(mockStudio.transaction).toHaveBeenCalledTimes(1)
-    for (const {controller, faces} of members) {
-      const shape = decode(controller.object.value.modelingDocument)!
-      const effect = shape.effects![0]
-      if (effect.kind !== 'meshEdit' || effect.op !== 'knife')
-        throw new Error('Expected knife path')
-      for (let i = 0; i < effect.anchors.length; i += 3)
-        expect(
-          new Vector3()
-            .fromArray(effect.anchors, i)
-            .applyMatrix4(faces.mesh.matrixWorld).y,
-        ).toBeCloseTo(0.35)
-      expect(new Set(solve(initialSize, shape).triangleToFace).size).toBe(7)
-    }
-  })
+      }
+    },
+  )
 
   test.each([Math.PI / 2, Math.PI / 5])(
     'one world plane cuts local frames rotated by %s radians',

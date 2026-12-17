@@ -141,7 +141,50 @@ test('advanced edge operations require persistent IDs and positive bevel width',
     {op: 'gridFill', edges: [1, 2, 3]},
     {op: 'dissolve', edges: [0]},
     {op: 'bevel', edges: [1], amount: 0},
-    {op: 'bevel', edges: [1], amount: 0.1, segments: 2},
+    {op: 'bevel', edges: [1], amount: 0.1, segments: 33},
   ])
     expect(() => topologyBatch([op])).toThrow()
+})
+
+test('M27 advanced operations are closed and mode-specific', () => {
+  const edges = [1, 2, 3, 4, 5, 6]
+  const faces = [1, 2]
+  const valid = [
+    {op: 'bevel', edges, amount: 0.1, segments: 2, profile: 0.35},
+    {op: 'bridge', edges, twist: -1, cuts: 2},
+    {op: 'gridFill', edges, span: 2, offset: 1},
+    {op: 'extrude', faces, mode: 'region', delta: [0, 0, 1]},
+    {op: 'extrude', faces, mode: 'individual', distance: -0.1},
+    {op: 'extrude', faces, mode: 'normal', distance: 0.1},
+  ]
+  expect(topologyBatch(valid)).toEqual(valid)
+  for (const op of [
+    {...valid[0], profile: 1.1},
+    {...valid[1], cuts: 2.5},
+    {...valid[2], span: 0},
+    {...valid[3], distance: 1},
+    {...valid[4], distance: 0},
+    {...valid[5], faces: []},
+  ])
+    expect(() => topologyBatch([op])).toThrow()
+})
+
+test('join and exact source separation require standalone, closed, guarded operations', () => {
+  const target = {
+    objectId: 'model:door',
+    expectedInputHash: 'hash',
+    expectedGeneration: 0,
+  }
+  const join = {op: 'join', targets: [target]}
+  const split = {op: 'separate', mode: 'sources'}
+  expect(topologyBatch([join])).toEqual([join])
+  expect(topologyBatch([split])).toEqual([split])
+  for (const ops of [
+    [join, split],
+    [{op: 'join', targets: []}],
+    [{op: 'join', targets: [{...target, expectedInputHash: ''}]}],
+    [{op: 'join', targets: [{...target, expectedGeneration: -1}]}],
+    [{...split, selection: {faces: [1]}}],
+  ])
+    expect(() => topologyBatch(ops)).toThrow()
 })

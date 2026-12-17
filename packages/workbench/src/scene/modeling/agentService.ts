@@ -4,14 +4,20 @@ import {
   topologyShape,
   type EditableCommand,
 } from './editable'
-import {independent} from './meshSources'
-import {meshObjectCommand} from './meshObjects'
+import {
+  independent,
+  sourceDepth,
+  sourceIssue,
+  type SourceIssue,
+} from './meshSources'
+import {getPlacementEntryForObject} from '../PlacementManager'
+import {material, meshObjectCommand} from './meshObjects'
 import type {
   TopologyOp,
   TopologyReport,
   TopologyTarget,
 } from '../agent/commands/topology'
-import {formatSceneObjectId} from '../agent/objectIds'
+import {formatSceneObjectId, parseSceneObjectId} from '../agent/objectIds'
 import {Vector3, Euler} from 'three'
 import {workplane, type PlacementOrigin} from './ground'
 import {pointPath} from './pointPath'
@@ -106,7 +112,10 @@ export function modelingService(latest: () => ModelingServiceOptions) {
       })
     const stamp = controller.linkStamp(),
       hash = inputHash(controller.read())
+    const placement = getPlacementEntryForObject(controller.object)?.procedural
     return {
+      placementId: placement?.uid,
+      sourceId: placement?.sourceId ?? placement?.uid,
       controller,
       mesh,
       inputHash: stamp ? hashString(hash + ':' + stamp) : hash,
@@ -340,32 +349,81 @@ export function modelingService(latest: () => ModelingServiceOptions) {
       check,
       signal,
     )
-    const {current, assertCurrent} = target
     const first = ops[0]
-    if (first.op === 'separate') {
+    if (first.op === 'separate' || first.op === 'join') {
+      const participants = [{key, target}]
+      if (first.op === 'join') {
+        const seen = new Set([key])
+        for (const entry of first.targets) {
+          const ref = parseSceneObjectId(entry.objectId)
+          if (ref.kind !== 'model' || seen.has(ref.key))
+            throw new AgentApiError(
+              'INVALID_ARGUMENT',
+              'Expected distinct model IDs',
+              {
+                details: {field: 'targets', objectId: entry.objectId},
+              },
+            )
+          seen.add(ref.key)
+          try {
+            participants.push({
+              key: ref.key,
+              target: topologyTarget({...entry, key: ref.key}, check, signal),
+            })
+          } catch (error) {
+            if (error instanceof AgentApiError)
+              throw new AgentApiError(error.code, error.message, {
+                details: {
+                  ...(error.details as object),
+                  objectId: entry.objectId,
+                },
+              })
+            throw error
+          }
+        }
+      }
       const created: string[] = []
       const remaps: Record<string, number>[] = []
       const selection = 'selection' in first ? first.selection : undefined
+      let issue: SourceIssue | undefined
       const ok = await meshObjectCommand(
-        [mounted(key)],
-        selection ? 'selected' : 'loose',
+        participants.map((p) => mounted(p.key)),
+        first.op === 'join'
+          ? 'join'
+          : 'mode' in first
+            ? first.mode
+            : 'selected',
         undefined,
         {
           selection,
           created,
           remaps,
+          onIssue: (reason) => {
+            issue = reason
+          },
           guard: () => {
             signal?.throwIfAborted()
             check()
-            return mounted(key).controller === current.controller
+            return participants.every(
+              (p) => mounted(p.key).controller === p.target.current.controller,
+            )
           },
         },
       )
       if (!ok) {
-        assertCurrent()
+        for (const p of participants) p.target.assertCurrent()
         throw new AgentApiError(
           'INVALID_STATE',
-          'Select only this static object and a separable subset or multiple components.',
+          issue
+            ? 'Cannot restore join sources. Keep the current mesh or undo the intervening edits.'
+            : 'Select only the participating static objects. Check geometry, references and materials.',
+          {
+            details: {
+              key,
+              field: 'base.sources',
+              reason: issue ?? 'INVALID_PLACEMENT',
+            },
+          },
         )
       }
       return {
@@ -450,6 +508,32 @@ export function modelingService(latest: () => ModelingServiceOptions) {
     }
   }
   return {
+    inspectSources({
+      controller,
+      placementId,
+      sourceId,
+    }: ReturnType<typeof get>) {
+      const {shape} = controller.read()
+      const value = controller.object.value
+      const sources = shape.sources
+      return {
+        ...(placementId ? {placementId} : {}),
+        ...(sourceId ? {sourceId} : {}),
+        ...(sources
+          ? {
+              sources: {
+                depth: sourceDepth(sources),
+                units: JSON.stringify(sources).length,
+                parts: sources.parts.map(({key, sourceId}) => ({
+                  key,
+                  ...(sourceId ? {sourceId} : {}),
+                })),
+                issue: sourceIssue(shape, value, material(value)?.color),
+              },
+            }
+          : {}),
+      }
+    },
     inspectTopology,
     applyTopology,
     applyTopologyMulti,

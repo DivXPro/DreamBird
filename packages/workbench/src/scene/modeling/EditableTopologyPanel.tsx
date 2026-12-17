@@ -1,5 +1,8 @@
 import React, {useEffect, useRef, useState} from 'react'
 import {useT} from '@dreamerbird/workbench/i18n'
+import {FirstAidKit} from '@phosphor-icons/react'
+import {MeshCheck} from './MeshCheck'
+import {ToolButton} from './ModelToolbar'
 import {EditableTopologyActions} from './EditableTopologyActions'
 import {ModelPanel} from './ModelPanel'
 import {ToolCancel} from './ModelToolbar'
@@ -33,6 +36,7 @@ export function EditableTopologyPanel({
     mode: faces.read()?.mode,
     ids: faces.selectedElementIds(),
   }))
+  const [checking, setChecking] = useState(false)
   const [drawing, setDrawing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -96,7 +100,7 @@ export function EditableTopologyPanel({
               : source.mode
       if (mode && command.op !== 'delete') {
         const ids =
-          command.op === 'extrude'
+          command.op === 'extrude' && 'face' in command
             ? [command.face]
             : mode === 'vertex'
               ? vertices ?? result.selection.vertices
@@ -148,18 +152,34 @@ export function EditableTopologyPanel({
       data-editable-topology
       aria-label={t('pg.modeling.mesh.base')}
     >
-      <EditableTopologyActions
-        source={source}
-        busy={busy}
-        intent={intent}
-        run={(command) => run([command])}
-        startDrawing={() => {
-          setFailed(false)
-          setDrawing(true)
-        }}
-      />
-      <ToolCancel disabled={committing} onClick={dismiss} />
-      {failed && <span role="alert">{t('pg.modeling.mesh.unavailable')}</span>}
+      {checking ? (
+        <MeshCheck controller={controller} source={source} close={close} />
+      ) : (
+        <>
+          {!intent && (
+            <ToolButton
+              icon={FirstAidKit}
+              label={t('pg.modeling.mesh.checkMesh')}
+              disabled={busy}
+              onClick={() => setChecking(true)}
+            />
+          )}
+          <EditableTopologyActions
+            source={source}
+            busy={busy}
+            intent={intent}
+            run={(command) => run([command])}
+            startDrawing={() => {
+              setFailed(false)
+              setDrawing(true)
+            }}
+          />
+          <ToolCancel disabled={committing} onClick={dismiss} />
+          {failed && (
+            <span role="alert">{t('pg.modeling.mesh.unavailable')}</span>
+          )}
+        </>
+      )}
     </ModelPanel>
   )
 }

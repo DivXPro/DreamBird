@@ -659,7 +659,8 @@ export function* editSteps(
         'missing or ambiguous reference',
       )
     }
-    prefix.push(effect.id)
+    // Paint changes only attributes, and forwards the exact vertex paths.
+    if (effect.kind !== 'facePaint') prefix.push(effect.id)
   }
   return {shape: next, size: {...solid.size}}
 }

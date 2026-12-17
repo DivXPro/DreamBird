@@ -43,10 +43,23 @@ export type EditableCommand =
   | {op: 'createVertex'; position: number[]}
   | {op: 'connect' | 'fill'; vertices: number[]}
   | {op: 'fill'; edges: number[]}
-  | {op: 'bridge'; edges: number[]}
-  | {op: 'gridFill'; edges: number[]}
+  | {op: 'bridge'; edges: number[]; cuts?: number; twist?: number}
+  | {op: 'gridFill'; edges: number[]; span?: number; offset?: number}
   | {op: 'dissolve'; edges: number[]}
-  | {op: 'bevel'; edges: number[]; amount: number}
+  | {
+      op: 'bevel'
+      edges: number[]
+      amount: number
+      segments?: number
+      profile?: number
+    }
+  | {op: 'extrude'; faces: number[]; mode: 'region'; delta: number[]}
+  | {
+      op: 'extrude'
+      faces: number[]
+      mode: 'individual' | 'normal'
+      distance: number
+    }
   | {op: 'extrude'; face: number; delta: number[]}
   | {
       op: 'delete'
@@ -77,7 +90,15 @@ export type EditableResult = {
   mesh: EditableRecord
   selection: ElementSet
   remap: Record<string, number[]>
-  diagnostics: {solid: boolean; boundary: number[]; nonManifold: number[]}
+  diagnostics: {
+    solid: boolean
+    boundary: number[]
+    nonManifold: number[]
+    inconsistent?: number[]
+    nonManifoldVertices?: number[]
+    intersections?: number[][]
+    incomplete?: boolean
+  }
   triangles: number[][]
 } // triangles: [faceId, cornerIndexA,cornerIndexB,cornerIndexC]
 

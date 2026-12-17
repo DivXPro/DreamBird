@@ -98,15 +98,40 @@ impl EditableMesh {
             .iter()
             .map(|v| [v[(axis + 1) % 3], v[(axis + 2) % 3]])
             .collect();
+        // On twisted strips an edge can disappear in the dominant plane.
+        // Recover only strictly convex quads in the plane perpendicular to
+        // their area vector. The shorter diagonal stays outside the central
+        // axis of a quarter-turn bridge. Keep existing tessellations intact.
+        let fallback = || {
+            if let &[a, b, c, d] = ids.as_slice() {
+                let convex = (0..4).all(|i| {
+                    let u = points[(i + 1) % 4] - points[i];
+                    let v = points[(i + 2) % 4] - points[(i + 1) % 4];
+                    u.cross(v).dot(normal) > 0.
+                });
+                if convex {
+                    return Ok(
+                        if points[0].distance_squared(points[2])
+                            <= points[1].distance_squared(points[3])
+                        {
+                            vec![[a, b, c], [a, c, d]]
+                        } else {
+                            vec![[b, c, d], [b, d, a]]
+                        },
+                    );
+                }
+            }
+            Err(MeshError::Degenerate)
+        };
         for i in 0..len {
             let next = (i + 1) % len;
             if p[i] == p[next] {
-                return Err(MeshError::Degenerate);
+                return fallback();
             }
             for j in i + 2..len {
                 let end = (j + 1) % len;
                 if end != i && intersects(p[i], p[next], p[j], p[end]) {
-                    return Err(MeshError::Degenerate);
+                    return fallback();
                 }
             }
         }
@@ -137,11 +162,11 @@ impl EditableMesh {
                 break;
             }
             if !found {
-                return Err(MeshError::Degenerate);
+                return fallback();
             }
         }
         if sign * area(p[ring[0]], p[ring[1]], p[ring[2]]) <= 0. {
-            return Err(MeshError::Degenerate);
+            return fallback();
         }
         triangles.push([ids[ring[0]], ids[ring[1]], ids[ring[2]]]);
         Ok(triangles)

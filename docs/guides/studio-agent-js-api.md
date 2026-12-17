@@ -722,6 +722,12 @@ await api.keyframes.set({objectId: wall.objectId, propPath, at: 0, value: 3})
 await api.keyframes.set({objectId: wall.objectId, propPath, at: 2, value: 4})
 ```
 
+### 来源恢复与几何检查
+
+先读取 `api.modeling.capabilities()`。ABI 24 的 `limits` 包含合并深度、文档长度、倒角分段、桥接与栅格参数上限。选择参与物体后，按[多层拆合](../verification/m26.md)操作。每次分离只展开一层。重新检查 `placementId`、`sourceId`、`sources.issue` 与当前元素 ID，避免将旧引用写入新物体。
+
+`api.modeling.inspect({objectId, topology:true})` 返回的 `topology.diagnostics` 包含边界边 `boundary`、非流形边 `nonManifold`、非流形顶点 `nonManifoldVertices`、绕序冲突边 `inconsistent`、相交面 ID 对 `intersections`。若 `incomplete` 为真，不能据空列表判断安全。先在 Workbench 预览补洞。已核实的单环可用下文的 edit 提交 `[{op:'fill',edges:ring}]`。写入后重新检查。详见[网格参数与限制](../verification/m27.md)。
+
 ### 可编辑网格
 
 用 `(await api.modeling.capabilities()).topologyOperations` 检查宿主支持的命令。以下代码先在空对象中创建四个点，再按顺序构面并挤出。坐标和位移用物体局部坐标表示，单位为米，Y 向上。对应的 Z 向上几何脚本见[薄板示例](scene-pipe.zh-CN.md#用命名顶点制作薄板)。

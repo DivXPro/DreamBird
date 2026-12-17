@@ -28,6 +28,8 @@
 
 ## Semantic modeling
 
+Editable meshes support multi-segment bevels, region and normal extrusion, and source-aware joining and separation. Inspect the mesh after each edit to refresh element IDs.
+
 ![A Pipe script beside the flange it generates, with rounded corners, four mounting holes, and a stepped bore in the central hub](docs/images/dreambird-semantic-modeling-en.png)
 
 Select edges by what they have in common. In this example, `bevel("vertical", 0.38, 8)` finds the four upright edges of the plate by direction. You can change the plate dimensions without looking up new edge IDs. Then `radial(4)` arranges four copies of a cylinder around the center, and a single `cut` drills all four holes.

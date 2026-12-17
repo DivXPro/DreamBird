@@ -3,7 +3,7 @@
 //! separate from runtime handles and are never inferred from coordinates.
 use modeling_core::editable::attributes::EditableAttributes;
 use modeling_core::editable::{
-    DeleteMode, EdgeId, EditRemap, EditableMesh, FaceId, Falloff, Proportional, VertexId,
+    DeleteMode, EdgeId, EditRemap, EditableMesh, Extrusion, FaceId, Falloff, Proportional, VertexId,
 };
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,6 +21,13 @@ fn fields(v: &Value, allowed: &[&str]) -> R<()> {
         return Err(format!("unknown field {key}"));
     }
     Ok(())
+}
+fn signed_option(c: &Value, key: &str) -> R<i32> {
+    c.get(key).map_or(Ok(0), |v| {
+        v.as_i64()
+            .and_then(|n| i32::try_from(n).ok())
+            .ok_or_else(|| format!("invalid {key}"))
+    })
 }
 fn num(v: &Value) -> R<u64> {
     v.as_u64()
@@ -521,10 +528,17 @@ impl State {
     fn result(&self, generation: u64, selection: Value, remap: Value) -> R<Value> {
         let reve: BTreeMap<_, _> = self.edges.iter().map(|(&id, &h)| (h, id)).collect();
         let d = self.mesh.diagnostics();
+        let revv: BTreeMap<_, _> = self.vertices.iter().map(|(&id, &h)| (h, id)).collect();
+        let mut candidates = Vec::new();
         let mut tris = Vec::new();
         for (&id, &h) in &self.faces {
             let vs = self.mesh.face_vertices(h);
             for t in self.mesh.triangulate(h).map_err(err)? {
+                candidates.push(crate::intersections::Triangle::new(
+                    id,
+                    t.map(|v| revv[&v]),
+                    t.map(|v| glam::DVec3::from_array(self.mesh.vertices()[&v].position)),
+                ));
                 tris.push(json!([
                     id,
                     vs.iter().position(|v| *v == t[0]).unwrap(),
@@ -533,8 +547,12 @@ impl State {
                 ]));
             }
         }
+        let (pairs, incomplete) = crate::intersections::scan(candidates, false);
         Ok(
-            json!({"mesh":self.record(generation)?,"selection":selection,"remap":remap,"diagnostics":{"solid":self.mesh.solid_soup().is_ok(),"boundary":d.boundary_edges.iter().map(|h|reve[h]).collect::<Vec<_>>(),"nonManifold":d.non_manifold_edges.iter().map(|h|reve[h]).collect::<Vec<_>>()},"triangles":tris}),
+            json!({"mesh":self.record(generation)?,"selection":selection,"remap":remap,"diagnostics":{"solid":self.mesh.solid_soup().is_ok() && pairs.is_empty() && !incomplete,
+                "intersections":pairs,"incomplete":incomplete,
+                "inconsistent":d.inconsistent_edges.iter().map(|h|reve[h]).collect::<Vec<_>>(),
+                "nonManifoldVertices":d.non_manifold_vertices.iter().map(|h|revv[h]).collect::<Vec<_>>(),"boundary":d.boundary_edges.iter().map(|h|reve[h]).collect::<Vec<_>>(),"nonManifold":d.non_manifold_edges.iter().map(|h|reve[h]).collect::<Vec<_>>()},"triangles":tris}),
         )
     }
 }
@@ -632,11 +650,48 @@ pub(crate) fn evaluate(input: &[u8]) -> R<Vec<u8>> {
                         .map(|x| state.edge(x))
                         .collect::<R<Vec<_>>>()?;
                     match op {
-                        "bridge" => state.mesh.bridge_edges(&es),
-                        "gridFill" => state.mesh.grid_fill(&es),
-                        _ => state
-                            .mesh
-                            .bevel_edges(&es, c["amount"].as_f64().ok_or("invalid bevel amount")?),
+                        "bridge" => {
+                            fields(c, &["op", "edges", "cuts", "twist"])?;
+                            let cuts = c.get("cuts").map_or(Ok(0), |v| {
+                                v.as_u64()
+                                    .and_then(|n| usize::try_from(n).ok())
+                                    .ok_or("invalid bridge cuts")
+                            })?;
+                            state
+                                .mesh
+                                .bridge_loops(&es, cuts, signed_option(c, "twist")?)
+                        }
+                        "gridFill" => {
+                            fields(c, &["op", "edges", "span", "offset"])?;
+                            let span = c
+                                .get("span")
+                                .map(|v| {
+                                    v.as_u64()
+                                        .and_then(|n| usize::try_from(n).ok())
+                                        .ok_or("invalid grid span")
+                                })
+                                .transpose()?;
+                            state
+                                .mesh
+                                .grid_fill_with(&es, span, signed_option(c, "offset")?)
+                        }
+                        _ => {
+                            fields(c, &["op", "edges", "amount", "segments", "profile"])?;
+                            let segments = c.get("segments").map_or(Ok(1), |v| {
+                                v.as_u64()
+                                    .and_then(|n| usize::try_from(n).ok())
+                                    .ok_or("invalid bevel segments")
+                            })?;
+                            let profile = c
+                                .get("profile")
+                                .map_or(Ok(0.5), |v| v.as_f64().ok_or("invalid bevel profile"))?;
+                            state.mesh.bevel_profile(
+                                &es,
+                                c["amount"].as_f64().ok_or("invalid bevel amount")?,
+                                segments,
+                                profile,
+                            )
+                        }
                     }
                     .map_err(err)?
                 }
@@ -660,7 +715,31 @@ pub(crate) fn evaluate(input: &[u8]) -> R<Vec<u8>> {
                     r.added_faces.extend(dissolved.iter().copied());
                     r
                 }
+                "extrude" if c.get("faces").is_some() => {
+                    let faces = array(c, "faces")?
+                        .iter()
+                        .map(|x| state.face(x))
+                        .collect::<R<Vec<_>>>()?;
+                    let extrusion = match c["mode"].as_str() {
+                        Some("region") => {
+                            fields(c, &["op", "faces", "mode", "delta"])?;
+                            Extrusion::Region(vector(&c["delta"])?)
+                        }
+                        Some(mode @ ("individual" | "normal")) => {
+                            fields(c, &["op", "faces", "mode", "distance"])?;
+                            let d = c["distance"].as_f64().ok_or("invalid extrusion distance")?;
+                            if mode == "individual" {
+                                Extrusion::Individual(d)
+                            } else {
+                                Extrusion::Normal(d)
+                            }
+                        }
+                        _ => return Err("invalid extrusion mode".into()),
+                    };
+                    state.mesh.extrude_faces(&faces, extrusion).map_err(err)?
+                }
                 "extrude" => {
+                    fields(c, &["op", "face", "delta"])?;
                     let f = state.face(&c["face"])?;
                     state.mesh.extrude(f, vector(&c["delta"])?).map_err(err)?
                 }
@@ -754,6 +833,14 @@ pub(crate) fn evaluate(input: &[u8]) -> R<Vec<u8>> {
             let (m, s) = state
                 .sync(&r)
                 .map_err(|e| format!("command {index}: {e}"))?;
+            // Side walls and fillets have different normals from their source faces.
+            if matches!(op, "bevel" | "extrude") {
+                for &f in &r.added_faces {
+                    for l in state.mesh.face_loops(f) {
+                        state.attrs.loop_normal.remove(&l);
+                    }
+                }
+            }
             if op == "duplicate"
                 && c.get("matrix").is_some()
                 && !translation_only(&vector(&c["matrix"])?)
@@ -813,6 +900,55 @@ mod tests {
     use super::*;
     fn triangle_record() -> Value {
         json!({"version":1,"generation":0,"nextId":8,"vertices":[{"id":1,"position":[0,0,0]},{"id":2,"position":[1,0,0]},{"id":3,"position":[0,1,0]}],"edges":[{"id":4,"vertices":[1,2]},{"id":5,"vertices":[2,3]},{"id":6,"vertices":[3,1]}],"faces":[{"id":7,"vertices":[1,2,3]}]})
+    }
+
+    #[test]
+    fn bridge_with_cuts_reopens_and_failed_batches_return_no_result() {
+        let mut mesh = triangle_record();
+        mesh["faces"] = json!([]);
+        mesh["nextId"] = json!(15);
+        for (i, position) in [[0., 0., 2.], [1., 0., 2.], [1., 1., 2.], [0., 1., 2.]]
+            .iter()
+            .enumerate()
+        {
+            mesh["vertices"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"id":7+i,"position":position}));
+            mesh["edges"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"id":11+i,"vertices":[7+i,7+(i+1)%4]}));
+        }
+        let bridge = json!({"op":"bridge","edges":[4,5,6,11,12,13,14],"cuts":1,"twist":0});
+        let apply = |commands: Value| {
+            evaluate(
+                json!({"mesh":mesh,"commands":commands,"expectedGeneration":0})
+                    .to_string()
+                    .as_bytes(),
+            )
+        };
+        let failure =
+            apply(json!([bridge,{"op":"gridFill","edges":[11,12,13,14],"span":2}])).unwrap_err();
+        assert!(failure.contains("command 1"), "{failure}");
+        let result: Value = serde_json::from_slice(&apply(json!([bridge])).unwrap()).unwrap();
+        assert_eq!(result["mesh"]["generation"], 1);
+        assert_eq!(result["selection"]["vertices"].as_array().unwrap().len(), 4);
+        assert_eq!(result["selection"]["faces"].as_array().unwrap().len(), 8);
+        let reopened = State::load(&result["mesh"]).unwrap();
+        reopened.mesh.validate_geometry().unwrap();
+        for invalid in [
+            json!({"cuts":-1}),
+            json!({"twist":0.2}),
+            json!({"offset":1}),
+        ] {
+            let mut command = bridge.clone();
+            command
+                .as_object_mut()
+                .unwrap()
+                .extend(invalid.as_object().unwrap().clone());
+            assert!(apply(json!([command])).is_err());
+        }
     }
     #[test]
     fn malformed_archive_is_rejected() {
@@ -993,6 +1129,78 @@ mod tests {
         assert_eq!(second["mesh"]["faces"].as_array().unwrap().len(), 5);
         assert_eq!(second["diagnostics"]["solid"], false);
     }
+    #[test]
+    fn region_then_chain_reopens_with_corner_data_and_surface_sources() {
+        let mut input = triangle_record();
+        let face = &mut input["faces"][0];
+        face["material"] = json!(7);
+        face["tags"] = json!(["cabinet"]);
+        face["source"] = json!("panel");
+        face["uv"] = json!([[0, 0], [1, 0], [0, 1]]);
+        face["colors"] = json!([[1, 0, 0, 1], [0, 1, 0, 1], [0, 0, 1, 1]]);
+        input["edges"][0]["sharp"] = json!(true);
+        let edit = |mesh: &Value, commands: Value| {
+            let request =
+                json!({"mesh":mesh,"expectedGeneration":mesh["generation"],"commands":commands});
+            evaluate(&serde_json::to_vec(&request).unwrap())
+                .map(|bytes| serde_json::from_slice::<Value>(&bytes).unwrap())
+        };
+        let region = json!({"op":"extrude","mode":"region","faces":[7],"delta":[0,0,1]});
+        let bevel = json!({"op":"bevel","edges":[4,5],"amount":0.1,"segments":3,"profile":0.5});
+        let result = edit(&input, json!([region, bevel])).unwrap();
+        assert_eq!(result["mesh"]["generation"], 1);
+        assert_eq!(result["diagnostics"]["solid"], true);
+        assert_eq!(result["selection"]["faces"].as_array().unwrap().len(), 6);
+        for f in result["mesh"]["faces"].as_array().unwrap() {
+            assert_eq!(f["source"], "panel");
+            assert_eq!(f["material"], 7);
+            assert_eq!(f["tags"], json!(["cabinet"]));
+            for key in ["uv", "colors"] {
+                assert_eq!(
+                    f[key].as_array().unwrap().len(),
+                    f["vertices"].as_array().unwrap().len()
+                );
+            }
+        }
+        assert_eq!(
+            result["mesh"]["edges"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|e| e["sharp"] == true)
+                .count(),
+            5
+        );
+        let opened = edit(&result["mesh"], json!([{"op":"inspect"}])).unwrap();
+        assert_eq!(opened["mesh"], result["mesh"]);
+        for invalid in [
+            json!({"segments":0}),
+            json!({"segments":1.5}),
+            json!({"profile":1.5}),
+            json!({"profile":null}),
+        ] {
+            let mut bad = bevel.clone();
+            bad.as_object_mut()
+                .unwrap()
+                .extend(invalid.as_object().unwrap().clone());
+            assert!(edit(&input, json!([region, bad]))
+                .unwrap_err()
+                .contains("command 1"));
+        }
+        for mode in ["individual", "normal"] {
+            let command = json!({"op":"extrude","faces":[7],"mode":mode,"distance":0.2});
+            assert_eq!(
+                edit(&input, json!([command])).unwrap()["diagnostics"]["solid"],
+                true
+            );
+        }
+        assert!(edit(
+            &input,
+            json!([{"op":"extrude","mode":"normal","faces":[7],"distance":0.1,"delta":[0,0,1]}])
+        )
+        .is_err());
+    }
+
     #[test]
     fn rejects_stale_and_duplicate_ids() {
         let mut r = json!({"mesh":{"version":1,"generation":1,"nextId":2,"vertices":[{"id":1,"position":[0,0,0]},{"id":1,"position":[0,0,0]}],"edges":[],"faces":[]},"expectedGeneration":0,"commands":[]});

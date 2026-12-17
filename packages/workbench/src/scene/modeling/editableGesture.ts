@@ -53,6 +53,7 @@ export function editableSelection(
   )
   if (
     !ids.length ||
+    new Set(ids).size !== ids.length ||
     parts.some((p) => !p.length || p.some((id) => !vertices.has(id)))
   )
     return
@@ -92,7 +93,16 @@ export function editableSelection(
     }
     return groups
   }
-  return {selection, selected, anchors, active, islands}
+  const normal =
+    mode === 'face'
+      ? parts
+          .reduce(
+            (sum, part) => sum.add(polygonNormal(points(part))),
+            new Vector3(),
+          )
+          .normalize()
+      : new Vector3()
+  return {selection, selected, anchors, active, islands, normal}
 }
 
 export function editablePivot(
@@ -145,7 +155,8 @@ function commandsFor(
     return [
       {
         op: 'extrude',
-        face: pick.selection.faces![0],
+        faces: pick.selection.faces!,
+        mode: 'region',
         delta: g.normal!.clone().multiplyScalar(motion.depth).toArray(),
       },
     ]

@@ -10,6 +10,7 @@ mod fillet;
 mod regions;
 mod revolve;
 mod sections;
+pub use sections::generate_with_rings;
 mod shell;
 use crate::solid::Mesh;
 use golf_boolmesh::{prelude::*, Vec3};
@@ -155,6 +156,17 @@ fn render(m: Manifold) -> Option<Mesh> {
 /// On a successful 3/23/24, 40/41 or 43–45 the input buffer retains transformed corners in
 /// original order, before manifold reindexing, for exact attribute transfer.
 pub fn modify(a: &mut [V], b: &mut [V], op: u32) -> Option<Mesh> {
+    modify_with_sources(a, b, op, &mut |_, _| {})
+}
+
+/// The original polygon or an oriented profile sample producing a clipped patch.
+pub enum BevelSource<'a> {
+    Face(&'a [Vec3]),
+    Cut([Vec3; 2], usize, usize),
+}
+type Trace<'a> = dyn FnMut(&[Vec3], BevelSource) + 'a;
+
+pub fn modify_with_sources(a: &mut [V], b: &mut [V], op: u32, trace: &mut Trace) -> Option<Mesh> {
     if op == 18 && a.is_empty() {
         return revolve::generate(b);
     }
@@ -182,9 +194,9 @@ pub fn modify(a: &mut [V], b: &mut [V], op: u32) -> Option<Mesh> {
     match op {
         25 => edit::cut(a, &labels, b),
         21 => shell::shell(&m, &labels, b),
-        22 => fillet::fillet(&m, &labels, b),
-        7..=10 => regions::modify(&m, &labels, b, op),
-        6 => regions::chamfer(&m, &labels, b),
+        22 => fillet::fillet(&m, &labels, b, trace),
+        7..=10 => regions::modify(&m, &labels, b, op, trace),
+        6 => regions::chamfer(&m, &labels, b, trace),
         _ => None,
     }
 }

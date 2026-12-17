@@ -4865,6 +4865,8 @@ test('M25 bevel previews, cancels and commits both editable boxes in one step', 
     await press('Control+b')
     await expect(panel).toHaveAttribute('data-mesh-targets', '2')
     await expect(panel).toHaveAttribute('data-status', 'ready')
+    await expect(panel.getByLabel('Segments', {exact: true})).toBeVisible()
+    await expect(panel.getByLabel('Bevel profile', {exact: true})).toBeVisible()
     expect(await saved(page)).toEqual(initial)
     await press(key)
     await expect(panel).toHaveCount(0)
@@ -4929,4 +4931,99 @@ test('M25 cross-object face picks transform and extrude both meshes with one und
       async () => (await window.takeoverHost.api.selection.get()).objectIds,
     ),
   ).toHaveLength(2)
+})
+
+test('M26 source split panel can cancel and restore the last join', async ({
+  page,
+}) => {
+  const {press} = await selectTwoSolids(page, true)
+  const documents = () =>
+    page.evaluate(() => {
+      const objects =
+        window.takeoverHost.getCommittedSceneState().sheetsById.Scene
+          .staticOverrides.byObject
+      return JSON.parse(String(objects.Placements.list)).map(
+        ({key}: {key: string}) =>
+          JSON.parse(String(objects[key].modelingDocument)),
+      )
+    })
+  const original = await documents()
+  await press('Tab')
+  await press('Control+j')
+  const join = page.locator('[data-model-panel][data-mesh-objects=join]')
+  await join.locator('[data-primary]').click()
+  await expect(join).toHaveCount(0)
+  const joined = await documents()
+  expect(joined).toHaveLength(1)
+  await page.mouse.click(590, 500)
+  await expect(meshMode(page, 'Tab')).toBeEnabled()
+  await press('Tab')
+  await press('p')
+  const button = page.locator('[data-mesh-sources]')
+  await expect(button).toHaveText('Separate last join')
+  await expect(button).toBeEnabled()
+  await press('Escape')
+  await expect(button).toHaveCount(0)
+  expect(await documents()).toEqual(joined)
+  await press('p')
+  await button.click()
+  await expect(button).toHaveCount(0)
+  await expect.poll(documents).toEqual(original)
+})
+
+test('M27 check mesh previews one hole, cancels, repairs and undoes', async ({
+  page,
+}) => {
+  await open(page)
+  const objectId = await page.evaluate(async () => {
+    const {modeling, selection} = window.takeoverHost.api
+    const {objectId} = await modeling.create({
+      base: {id: 'box', kind: 'box', size: [1, 1, 1], anchor: 'bottomCenter'},
+    })
+    const view = await modeling.inspect({objectId, topology: true})
+    const mesh = view.topology!.mesh
+    await modeling.apply({
+      objectId,
+      expectedInputHash: view.inputHash,
+      expectedRevision: view.revision,
+      expectedGeneration: mesh.generation,
+      ops: [
+        {
+          op: 'delete',
+          mode: 'onlyFaces',
+          selection: {faces: [mesh.faces[0].id]},
+        },
+      ],
+    })
+    await selection.selectObject({objectId})
+    return objectId
+  })
+  const inspect = () =>
+    page.evaluate(
+      async (objectId) =>
+        (
+          await window.takeoverHost.api.modeling.inspect({
+            objectId,
+            topology: true,
+          })
+        ).topology!,
+      objectId,
+    )
+  const before = await inspect()
+  expect(before.diagnostics.boundary).toHaveLength(4)
+  const panel = page.locator('[data-editable-topology]')
+  for (const accept of [false, true]) {
+    await command(page, 'modeling', 'mesh.editableTopology')
+    await panel.getByRole('button', {name: 'Check mesh'}).click()
+    await panel.getByRole('button', {name: 'Preview hole fill'}).click()
+    const apply = panel.locator('[data-primary]')
+    await expect(apply).toBeEnabled()
+    if (accept) await apply.click()
+    else await page.keyboard.press('Escape')
+    await expect(panel).toHaveCount(0)
+    if (!accept) expect(await inspect()).toEqual(before)
+  }
+  expect((await inspect()).diagnostics.solid).toBe(true)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(inspect).toEqual(before)
 })

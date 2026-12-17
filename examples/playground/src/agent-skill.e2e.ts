@@ -80,7 +80,7 @@ async function skillJson(args: string[]): Promise<any> {
   return JSON.parse(stdout)
 }
 
-/** 子命令必须失败:非零退出 + stderr 上的 {ok:false,error} 信封 */
+/** 子命令必须失败:非零退出 + stderr 上的 `{ok:false,error}` 信封 */
 async function skillError(args: string[]): Promise<{
   code: string
   message: string
@@ -1031,4 +1031,56 @@ test('scene Pipe CLI validates and executes the README file through the HTTP bri
   expect(clips).toMatchObject([
     {clipId: result.clipIds[0], pathId: result.objects.route, orient: true},
   ])
+})
+
+test('Skill executes segmented bevel Geometry Pipe and rejects invalid profile', async ({
+  page,
+}) => {
+  await page.goto('/src/testFixtures/takeover.html?modeling&bridge&bake')
+  await waitSceneConnected()
+  const call = (name: string, input: Record<string, unknown>) =>
+    skillJson(['call', name, JSON.stringify(input)])
+  const recipe = await readFile(
+    path.resolve(__dirname, '../../pipe/segmented-chamfer.pipe'),
+    'utf8',
+  )
+  const script = `part = solid(${JSON.stringify(recipe)})`
+  const plan = await call('pipe.validate', {script})
+  const result = await call('pipe.execute', {
+    script,
+    expectedRevision: plan.revision,
+  })
+  const view = await call('modeling.inspect', {
+    objectId: result.objects.part,
+    topology: true,
+  })
+  expect(view.topology.mesh.faces.length).toBeGreaterThan(8)
+  const invalid = await skillError([
+    'call',
+    'modeling.apply',
+    JSON.stringify({
+      objectId: result.objects.part,
+      expectedRevision: view.revision,
+      expectedInputHash: view.inputHash,
+      expectedGeneration: view.topology.mesh.generation,
+      ops: [
+        {
+          op: 'bevel',
+          edges: [view.topology.mesh.edges[0].id],
+          amount: 0.05,
+          segments: 2,
+          profile: 2,
+        },
+      ],
+    }),
+  ])
+  expect(invalid.code).toBe('INVALID_ARGUMENT')
+  expect(
+    (
+      await call('modeling.inspect', {
+        objectId: result.objects.part,
+        topology: true,
+      })
+    ).inputHash,
+  ).toBe(view.inputHash)
 })

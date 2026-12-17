@@ -5,9 +5,12 @@ use crate::topology::MAX_TRIANGLES;
 use golf_boolmesh::Vec3;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod bevel;
 mod deform;
+mod extrusion;
 mod patches;
 pub use deform::{Falloff, Proportional};
+pub use extrusion::Extrusion;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeleteMode {

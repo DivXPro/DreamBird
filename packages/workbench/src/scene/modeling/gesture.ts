@@ -1,9 +1,4 @@
-import {
-  editableSelection,
-  editablePivot,
-  polygonNormal,
-  type Motion,
-} from './editableGesture'
+import {editableSelection, editablePivot, type Motion} from './editableGesture'
 import {duplicateSelection, selectedWires} from './duplicate'
 import {meshReferences, applyMeshStep, type MeshStep} from './meshStep'
 import {Matrix3, Vector2, Vector3, type Camera} from 'three'
@@ -54,7 +49,6 @@ export function beginGesture(
     shape.editable &&
     editableSelection(shape.editable, pick.mode, faces.selectedElementIds())
   if (shape.editable && (!editable || !'GRSE'.includes(tool))) return
-  if (editable && tool === 'E' && editable.selection.faces?.length !== 1) return
   const mesh = faces.mesh
   mesh.updateWorldMatrix(true, false)
   camera.updateWorldMatrix(true, false)
@@ -105,7 +99,7 @@ export function beginGesture(
     : meshReferences(mesh, pick, tool)
   const normal =
     editable && tool === 'E'
-      ? polygonNormal(editable.anchors)
+      ? editable.normal
       : pick.normal && new Vector3().fromArray(pick.normal)
   if (tool === 'E' && !normal?.lengthSq()) return
   const axis: Axis | undefined = tool === 'K' ? 'X' : undefined

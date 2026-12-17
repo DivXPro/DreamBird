@@ -5,6 +5,7 @@ import {
   ToolApply,
   ToolCancel,
 } from './ModelToolbar'
+import {Checkbox} from '../ui/controls'
 import {ModelPanel} from './ModelPanel'
 import {Knife as KnifeIcon} from '@phosphor-icons/react'
 import React, {useLayoutEffect, useRef, useState} from 'react'
@@ -63,6 +64,7 @@ export function Knife({
   })
   const {surface, rect, session} = source
   const {preview, commit, cancel, frozen} = session
+  const [through, setThrough] = useState(false)
   const [steps, setSteps] = useState<Step[]>([])
   const [cursor, setCursor] = useState<Vector2>()
   const [rejected, setRejected] = useState(false)
@@ -102,7 +104,7 @@ export function Knife({
     const p = new Vector2(e.clientX - rect.left, e.clientY - rect.top)
     if (steps.length > 2 && p.distanceTo(steps[0].point) <= 6)
       return steps[0].point
-    return surface.pick(p)
+    return surface.pick(p, through)
   }
 
   function update(next: Step[]) {
@@ -119,7 +121,7 @@ export function Knife({
     dialog.current?.focus()
     const point = pick(e)
     if (!point) return setRejected(true)
-    const spans = last ? surface.segment(last, point) : []
+    const spans = last ? surface.segment(last, point, through) : []
     if (!spans) return setRejected(true)
     update([...steps, {point, spans}])
   }
@@ -200,6 +202,14 @@ export function Knife({
       </svg>
       <ModelToolbar label={t('pg.modeling.knife')}>
         <ToolIcon label={t('pg.modeling.knife')} icon={KnifeIcon} />
+        <label>
+          <Checkbox
+            checked={through}
+            disabled={steps.length > 0}
+            onCheckedChange={setThrough}
+          />{' '}
+          {t('pg.modeling.throughCut')}
+        </label>
         <output>{steps.length}</output>
         <ToolApply data-action="apply" disabled={!accept} onClick={commit} />
         <ToolCancel data-action="cancel" onClick={cancel} />

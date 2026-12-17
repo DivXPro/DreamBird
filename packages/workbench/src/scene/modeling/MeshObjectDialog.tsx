@@ -4,7 +4,8 @@ import {ModelPanel} from './ModelPanel'
 import {Button, Input} from '../ui/controls'
 import React, {useState} from 'react'
 import {useT} from '@dreamerbird/workbench/i18n'
-import {meshObjectCommand} from './meshObjects'
+import {material, meshObjectCommand} from './meshObjects'
+import {sourceIssue, type SourceIssue} from './meshSources'
 import type {Member} from './multiEdit'
 import type {MeshCommand} from './meshParts'
 
@@ -20,24 +21,37 @@ export function MeshObjectDialog({
   const t = useT()
   const label = (op: string) => t('pg.modeling.mesh.' + op)
   const [delta, set] = useState(['0.1', '0', '0'])
-  const [error, fail] = useState(false)
+  const [error, fail] = useState<string>()
   const [busy, mark] = useState(false)
   const choice = initialOp === 'separate'
+  const {controller} = members[0]
+  const {shape} = controller.read()
+  const value = controller.object.value
+  const issue =
+    choice && shape.sources
+      ? sourceIssue(shape, value, material(value)?.color)
+      : undefined
   const pick = members[0].faces.read()
   const packet = members[0].controller.packet()
   const canSeparate =
     pick?.pinned && (pick.mode === 'face' || packet?.editable || packet?.wires)
-  async function run(mode: MeshCommand) {
+  async function run(mode: MeshCommand | 'sources') {
     if (busy) return
     mark(true)
-    const ok = await meshObjectCommand(members, mode, [
-      Number(delta[0]),
-      Number(delta[1]),
-      Number(delta[2]),
-    ])
+    let reason: SourceIssue | undefined
+    const ok = await meshObjectCommand(
+      members,
+      mode,
+      [Number(delta[0]), Number(delta[1]), Number(delta[2])],
+      {
+        onIssue: (issue) => {
+          reason = issue
+        },
+      },
+    )
     if (ok) close()
     else {
-      fail(true)
+      fail(reason ?? 'unavailable')
       mark(false)
     }
   }
@@ -82,10 +96,20 @@ export function MeshObjectDialog({
               />
             </label>
           ))}
-        {error && <span role="alert">{label('unavailable')}</span>}
+        {(error || issue) && <span role="alert">{label(error ?? issue!)}</span>}
         <div className="cs-sketch-tools" style={{flexWrap: 'wrap'}}>
           {choice ? (
             <>
+              {shape.sources && (
+                <Button
+                  type="button"
+                  data-mesh-sources=""
+                  disabled={busy || !!issue}
+                  onClick={() => void run('sources')}
+                >
+                  {label('sources')}
+                </Button>
+              )}
               <Button
                 type="button"
                 disabled={busy || !canSeparate}

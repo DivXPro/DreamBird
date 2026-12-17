@@ -1,8 +1,10 @@
 //! Construction paths travel with the frame. Track actual welded vertices,
 //! never predict where another operator will put a corner.
+mod patches;
 use super::{Mesh, CUTS, INPUT};
 use crate::mesh::Vec3;
 use modeling_core::topology::MAX_TRIANGLES;
+pub(crate) use patches::Patches;
 use std::collections::{BTreeMap, BTreeSet};
 
 type Key = [u32; 3];
@@ -20,22 +22,48 @@ pub(super) struct Origins(BTreeMap<Key, String>);
 impl Origins {
     fn collect(entries: impl IntoIterator<Item = (Key, String)>, mesh: &Mesh) -> Self {
         let present: BTreeSet<_> = mesh.positions.iter().copied().map(key).collect();
+        // Count before removing collisions. A second output of a path
+        // remains ambiguous even when the first shares a welded point.
         let mut paths = BTreeMap::new();
-        for (p, name) in entries {
-            if present.contains(&p) && name.len() <= 1024 {
-                paths.entry(p).and_modify(String::clear).or_insert(name);
+        let mut counts = BTreeMap::new();
+        for (p, mut name) in entries {
+            if !present.contains(&p) {
+                continue;
             }
+            if name.len() > 1024 {
+                name.clear();
+            }
+            *counts.entry(name.clone()).or_insert(0) += 1;
+            paths.entry(p).and_modify(String::clear).or_insert(name);
         }
-        paths.retain(|_, name| !name.is_empty());
+        paths.retain(|_, name| !name.is_empty() && counts[name] == 1);
         Self(paths)
     }
 
-    pub fn base(mesh: &Mesh, ids: &[String], [w, h, d]: Point, profile: bool) -> Option<Self> {
+    pub fn base(
+        mesh: &Mesh,
+        ids: &[String],
+        [w, h, d]: Point,
+        profile: bool,
+        bevel: bool,
+    ) -> Option<Self> {
         if ids.iter().any(|id| {
             id.is_empty() || id.len() > 24 || !id.bytes().all(|b| b.is_ascii_alphanumeric())
         }) || ids.iter().collect::<BTreeSet<_>>().len() != ids.len()
         {
             return None;
+        }
+        if bevel {
+            if profile {
+                if INPUT.with_borrow(|points| points.len() != ids.len()) {
+                    return None;
+                }
+            } else if ids.first()?.as_str() != "box"
+                || CUTS.with_borrow(|cuts| ids.len() != cuts.len() + 1)
+            {
+                return None;
+            }
+            return Self::beveled_base(mesh, ids, profile);
         }
         let mut entries = Vec::new();
         let mut add = |id: &str, i: usize, p: Point| {
@@ -78,6 +106,46 @@ impl Origins {
         Some(Self::collect(entries, mesh))
     }
 
+    // A corner of the outer bevel is the intersection of its authored
+    // patches. Use stable opening/profile ids instead of ordinal face ids.
+    fn beveled_base(mesh: &Mesh, ids: &[String], profile: bool) -> Option<Self> {
+        use modeling_core::bevel::BEVEL;
+        let mut patches = BTreeMap::<Key, BTreeSet<String>>::new();
+        for (tri, &role) in mesh.indices.iter().zip(&mesh.faces) {
+            let part = if profile && role >= BEVEL {
+                format!("c{}", ids.get((role - BEVEL) as usize)?)
+            } else if profile && role >= 512 {
+                let i = (role - 512) as usize;
+                format!("s{}-{}", ids.get(i)?, ids[(i + 1) % ids.len()])
+            } else if !profile && (6..BEVEL).contains(&role) {
+                format!(
+                    "{}-{}",
+                    ids.get(1 + ((role - 6) / 4) as usize)?,
+                    (role - 6) % 4
+                )
+            } else {
+                role.to_string()
+            };
+            for &i in tri {
+                patches
+                    .entry(key(mesh.positions[i as usize]))
+                    .or_default()
+                    .insert(part.clone());
+            }
+        }
+        Some(Self::collect(
+            patches.into_iter().filter_map(|(p, parts)| {
+                // A triangulation split along a straight crease is not a corner.
+                if parts.len() < 3 {
+                    return None;
+                }
+                let name = parts.into_iter().collect::<Vec<_>>().join("+");
+                Some((p, format!("{}:0:bevel:{name}", ids.first()?)))
+            }),
+            mesh,
+        ))
+    }
+
     pub fn cost(&self) -> usize {
         self.0.values().map(|s| 96 + s.capacity()).sum()
     }
@@ -97,11 +165,17 @@ impl Origins {
         result
     }
 
-    pub fn resolve(&self, names: &[String]) -> Option<Vec<Point>> {
+    pub fn resolve(&self, names: &[String]) -> Result<Vec<Point>, usize> {
         let lookup: BTreeMap<_, _> = self.0.iter().map(|(k, v)| (v, k)).collect();
         names
             .iter()
-            .map(|name| Some(lookup.get(name)?.map(|x| f64::from(f32::from_bits(x)))))
+            .enumerate()
+            .map(|(i, name)| {
+                Ok(lookup
+                    .get(name)
+                    .ok_or(i)?
+                    .map(|x| f64::from(f32::from_bits(x))))
+            })
             .collect()
     }
 
@@ -207,6 +281,32 @@ impl Origins {
 }
 
 // A level carries its offset, scales and optionally an explicit XZ profile.
+pub(super) fn sweep(
+    input: &[Point],
+    origins: &Origins,
+    id: u32,
+    op: u32,
+) -> Option<(Mesh, Origins)> {
+    let &[n, segments, _] = input.first()?;
+    let spans = if op == 14 {
+        input.len().checked_sub(1)?.checked_sub(n as usize)?
+    } else {
+        segments as usize
+    };
+    let mut entries = Vec::new();
+    let mesh = modeling_core::topology::generate_with_rings(input, op, |step, j, p| {
+        let base = key(input[1 + j].map(|x| x as f32));
+        if let Some(name) = origins.0.get(&base) {
+            entries.push((
+                key(p.map(|x| x as f32)),
+                format!("{name}/op{id}:sweep:{op}:{step}:{spans}"),
+            ));
+        }
+    })?;
+    let paths = Origins::collect(entries, &mesh);
+    Some((mesh, paths))
+}
+
 // Materialize each ring once for both the geometry and its construction paths.
 pub(super) fn loft(input: &[Point], origins: &Origins, id: u32) -> Option<(Mesh, Origins)> {
     let (&[n, levels, _], rest) = input.split_first()?;
@@ -281,10 +381,35 @@ mod tests {
             &view,
         );
         assert_eq!(origins.packet(&view), BTreeMap::from([(0, "p1:0")]));
-        assert_eq!(origins.resolve(&["p1:0".into()]), Some(vec![[0., 1., 2.]]));
+        assert_eq!(origins.resolve(&["p1:0".into()]), Ok(vec![[0., 1., 2.]]));
         for missing in ["p2:0", "p3:0", "p4:0"] {
-            assert!(origins.resolve(&["p1:0".into(), missing.into()]).is_none());
+            assert_eq!(origins.resolve(&["p1:0".into(), missing.into()]), Err(1));
         }
+    }
+
+    #[test]
+    fn ambiguous_paths_do_not_pick_the_last_point() {
+        let a = [1., 0., 0.];
+        let b = [2., 0., 0.];
+        let mesh = Mesh {
+            positions: vec![a, b],
+            ..Mesh::default()
+        };
+        let path = "box:0/op1:corner:6:e0-1,box%3A0,box%3A1".to_owned();
+        let ambiguous = Origins::collect([(key(a), path.clone()), (key(b), path.clone())], &mesh);
+        assert!(ambiguous.packet(&mesh).is_empty());
+        assert_eq!(ambiguous.resolve(std::slice::from_ref(&path)), Err(0));
+        let overlap = Origins::collect(
+            [
+                (key(a), path.clone()),
+                (key(a), "p1:0".into()),
+                (key(b), path),
+            ],
+            &mesh,
+        );
+        assert!(overlap.packet(&mesh).is_empty());
+        let oversized = Origins::collect([(key(a), "x".repeat(1025))], &mesh);
+        assert!(oversized.packet(&mesh).is_empty());
     }
 
     #[test]

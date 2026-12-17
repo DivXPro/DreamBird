@@ -4,7 +4,8 @@
 use super::{Args, BTreeMap, PolyMesh, Value};
 use crate::mesh::Vec3;
 use modeling_core::editable::{
-    DeleteMode, EdgeId, EditRemap, EditableMesh, FaceId, Falloff, MeshError, Proportional, VertexId,
+    DeleteMode, EdgeId, EditRemap, EditableMesh, Extrusion, FaceId, Falloff, MeshError,
+    Proportional, VertexId,
 };
 use std::collections::BTreeSet;
 
@@ -19,6 +20,9 @@ pub(super) fn signature(name: &str, a: &Args) -> Option<(Keys, Keys)> {
         "connect" => (&["a", "b", "name"], &[]),
         "polyline" => (&["vertices", "closed"], &["edges"]),
         "face" => (&["vertices", "name"], &["edges"]),
+        "extrude" if a.named.contains_key("faces") && a.named.contains_key("mode") => {
+            (&[], &["faces", "mode", "delta", "distance"])
+        }
         "extrude"
             if a.named.contains_key("face")
                 || a.pos.get(1).is_some_and(Value::is_array)
@@ -46,8 +50,10 @@ pub(super) fn signature(name: &str, a: &Args) -> Option<(Keys, Keys)> {
                 "connected",
             ],
         ),
-        "bevelEdges" => (&["amount"], &["edges"]),
-        "bridgeLoops" | "dissolveEdges" | "gridFill" => (&[], &["edges"]),
+        "bevelEdges" => (&["amount"], &["edges", "segments", "profile"]),
+        "bridgeLoops" => (&[], &["edges", "cuts", "twist"]),
+        "gridFill" => (&[], &["edges", "span", "offset"]),
+        "dissolveEdges" => (&[], &["edges"]),
         "slide" => (&["factor"], &["vertices", "edges"]),
         "separate" => (&["faces"], &[]),
         "validate" => (&["solid"], &[]),
@@ -61,6 +67,14 @@ pub(super) struct NamedMesh {
     vertices: Names<VertexId>,
     edges: Names<EdgeId>,
     faces: Names<FaceId>,
+}
+
+fn signed_option(a: &Args, key: &str, limit: i32) -> Result<i32, String> {
+    let value = a.num(0, key, 0.)?;
+    if value.fract() != 0. || value.abs() > limit as f64 {
+        return Err(format!("{key} must be an integer in -{limit}..={limit}"));
+    }
+    Ok(value as i32)
 }
 
 fn invalid(e: MeshError) -> String {
@@ -280,6 +294,27 @@ impl NamedMesh {
                     bind(&mut self.faces, a.string(1, "name", "")?, r.added_faces[0])?;
                 }
             }
+            "extrude" if !fs.is_empty() => {
+                let mode = match a.string(0, "mode", "")?.as_str() {
+                    "region" if !a.named.contains_key("distance") => {
+                        Extrusion::Region(a.vec3(0, "delta", Vec3::NAN)?.to_array())
+                    }
+                    "normal" if !a.named.contains_key("delta") => {
+                        Extrusion::Normal(a.num(0, "distance", f64::NAN)?)
+                    }
+                    "individual" if !a.named.contains_key("delta") => {
+                        Extrusion::Individual(a.num(0, "distance", f64::NAN)?)
+                    }
+                    _ => {
+                        return Err(
+                            "expected region with delta, or normal or individual with distance"
+                                .into(),
+                        )
+                    }
+                };
+                let r = t.extrude_faces(&fs, mode).map_err(invalid)?;
+                self.update_names(r);
+            }
             "extrude" => {
                 let label = a.string(0, "face", "")?;
                 let face = lookup(&self.faces, &label)?;
@@ -351,14 +386,30 @@ impl NamedMesh {
                 }
             }
             "gridFill" => {
-                t.grid_fill(&es).map_err(invalid)?;
+                let span = a
+                    .named
+                    .get("span")
+                    .map(|_| a.count(0, "span", 0, 1023))
+                    .transpose()?;
+                t.grid_fill_with(&es, span, signed_option(a, "offset", 2048)?)
+                    .map_err(invalid)?;
             }
             "bridgeLoops" => {
-                t.bridge_edges(&es).map_err(invalid)?;
+                t.bridge_loops(
+                    &es,
+                    a.count(0, "cuts", 0, 32)?,
+                    signed_option(a, "twist", 1024)?,
+                )
+                .map_err(invalid)?;
             }
             "bevelEdges" => {
                 let r = t
-                    .bevel_edges(&es, a.num(0, "amount", f64::NAN)?)
+                    .bevel_profile(
+                        &es,
+                        a.num(0, "amount", f64::NAN)?,
+                        a.count(0, "segments", 1, 32)?,
+                        a.num(0, "profile", 0.5)?,
+                    )
                     .map_err(invalid)?;
                 // A split label has no unique successor. Never guess a rail.
                 self.vertices.retain(|_, v| !r.vertices.contains_key(v));

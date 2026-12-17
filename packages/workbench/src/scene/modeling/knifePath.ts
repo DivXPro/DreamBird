@@ -1,5 +1,6 @@
 import {Matrix4, Vector2, Vector3, Vector4, type Camera} from 'three'
 import type {Packet} from './kernel'
+import {maxEffects} from './document'
 
 type Vertex = {
   screen: Vector2
@@ -170,10 +171,58 @@ export function knifeSurface(
 
 export type KnifeSpan = {owner: number; points: Vector3[]}
 
+type Interval = {lo: number; hi: number; face: Face}
+
+// In through mode each clipped triangle contributes its own span. Join
+// across folds only at the same point in both screen and local coordinates.
+// This keeps back faces separate even when they project onto a front face.
+function layers(intervals: Interval[], at: (t: number) => Vector2) {
+  const paths: KnifeSpan[] = []
+  const runs = new Map<number, {end: number; points: Vector3[]}[]>()
+  for (const {lo, hi, face} of intervals) {
+    const entry = hit(face, at(lo))
+    const exit = hit(face, at(hi))
+    if (!entry || !exit) return
+    const {owner} = face
+    let group = runs.get(owner)
+    if (!group) runs.set(owner, (group = []))
+    // A stroke along a triangulation diagonal hits both incident faces.
+    if (
+      group.some(
+        ({end, points}) =>
+          Math.abs(end - hi) < epsilon &&
+          near(points.at(-2)!, entry.local) &&
+          near(points.at(-1)!, exit.local),
+      )
+    )
+      continue
+    const run = group.find(
+      ({end, points}) =>
+        Math.abs(end - lo) < epsilon && near(points.at(-1)!, entry.local),
+    )
+    if (run) {
+      run.end = hi
+      run.points.push(exit.local)
+    } else {
+      if (group.length >= maxEffects) return
+      const points = [entry.local, exit.local]
+      group.push({end: hi, points})
+      paths.push({owner, points})
+    }
+  }
+  return paths
+}
+
 // Sweep all selected triangles together. Each visible run stays in its own
 // local coordinates, even when adjacent objects share a screen-space edge.
-function trace(faces: Face[], a: Vector2, b: Vector2, multi: boolean) {
-  const events: {t: number; face: Face; entering: boolean}[] = []
+function trace(
+  faces: Face[],
+  a: Vector2,
+  b: Vector2,
+  multi: boolean,
+  through = false,
+) {
+  const intervals: Interval[] = []
   for (const face of faces) {
     const start = face.weights(a),
       end = face.weights(b)
@@ -190,11 +239,20 @@ function trace(faces: Face[], a: Vector2, b: Vector2, multi: boolean) {
       if (y < -epsilon) hi = Math.min(hi, x / (x - y))
     }
     if (hi - lo > epsilon) {
-      events.push({t: lo, face, entering: true}, {t: hi, face, entering: false})
+      intervals.push({lo, hi, face})
     }
   }
-  events.sort((x, y) => x.t - y.t)
   const at = (t: number) => a.clone().lerp(b, t)
+  if (through)
+    return layers(
+      intervals.sort((x, y) => x.lo - y.lo),
+      at,
+    )
+  const events = intervals.flatMap(({lo, hi, face}) => [
+    {t: lo, face, entering: true},
+    {t: hi, face, entering: false},
+  ])
+  events.sort((x, y) => x.t - y.t)
   const active = new Set<Face>()
   const paths: KnifeSpan[] = []
   let last = 0
@@ -255,8 +313,8 @@ function trace(faces: Face[], a: Vector2, b: Vector2, multi: boolean) {
 export function knifeScene(surfaces: ReturnType<typeof knifeSurface>[]) {
   const faces = surfaces.flatMap((s) => s.faces)
   return {
-    pick(p: Vector2) {
-      if (surfaces.length === 1) return surfaces[0].pick(p)?.screen
+    pick(p: Vector2, through = false) {
+      if (!through && surfaces.length === 1) return surfaces[0].pick(p)?.screen
       // Multi-object strokes may begin or end in the gap between solids.
       let best = p
       let snap = 6
@@ -269,8 +327,9 @@ export function knifeScene(surfaces: ReturnType<typeof knifeSurface>[]) {
       }
       return best
     },
-    segment(a: Vector2, b: Vector2) {
+    segment(a: Vector2, b: Vector2, through = false) {
       if (a.distanceToSquared(b) < epsilon) return
+      if (through) return trace(faces, a, b, true, true)
       if (surfaces.length === 1) {
         const surface = surfaces[0]
         const start = surface.pick(a, 0),
@@ -286,13 +345,24 @@ export function knifeScene(surfaces: ReturnType<typeof knifeSurface>[]) {
 
 export function knifePaths(segments: KnifeSpan[][]) {
   const paths: KnifeSpan[] = []
+  let previous: KnifeSpan[] = []
   for (const segment of segments) {
+    const next: KnifeSpan[] = []
     for (const {owner, points} of segment) {
-      const prev = paths.at(-1)
-      if (prev?.owner === owner && near(prev.points.at(-1)!, points[0]))
-        prev.points.push(...points.slice(1))
-      else paths.push({owner, points: [...points]})
+      const index = previous.findIndex(
+        (p) => p.owner === owner && near(p.points.at(-1)!, points[0]),
+      )
+      if (index >= 0) {
+        const [run] = previous.splice(index, 1)
+        run.points.push(...points.slice(1))
+        next.push(run)
+      } else {
+        const run = {owner, points: [...points]}
+        paths.push(run)
+        next.push(run)
+      }
     }
+    previous = next
   }
   return paths
 }

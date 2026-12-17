@@ -202,13 +202,21 @@ result = outline
 
 ### 几何 Pipe 高级边操作
 
-在 `mesh()` 中用具名边调用以下操作，参见[倒角示例](../../examples/pipe/chamfer.pipe)。
+在 `mesh()` 中用具名边调用以下操作，参见[多段倒角示例](../../examples/pipe/segmented-chamfer.pipe)。
 
 | 几何 Pipe | Agent 操作 | 条件 |
 | --- | --- | --- |
-| `bridgeLoops(edges=[…])` | `bridge` | 同一对象内两条互不相交、边数相等的闭环 |
-| `gridFill(edges=[…])` | `gridFill` | 一条偶数边闭环，自动估算四角 |
+| `bridgeLoops(edges=[…])` | `bridge` | 两条互不相交的简单闭合边界或线环，可不等长；可选 `cuts` 和 `twist` |
+| `gridFill(edges=[…])` | `gridFill` | 一条简单偶数边闭环；可选 `span` 和 `offset` |
 | `dissolveEdges(edges=["diag"])` | `dissolve` | 每条边由两个可合并的面共用 |
-| `bevelEdges(edges=["front"],amount=0.05)` | `bevel` | 单段倒角，端点各有三条流形边，距离小于相邻边长的一半 |
+| `bevelEdges(edges=["front"],amount=0.05)` | `bevel` | 可选 `segments`（1–32）和 `profile`（0–1）；拓扑与距离须有效 |
 
 倒角后分裂成多个元素的名称失效。使用 Agent 操作时，请使用响应中的选区和映射更新引用。
+
+将 `part` 绑定到原点在底面中心、边长 1 米的盒子。Scene Pipe 使用局部坐标，Y 向上。分别指定正面和背面的折线，避免跨越空隙。每条路径 2–512 个点，占一个修改器。两条路径一起提交，撤销一步即可恢复。
+
+```pipe
+meshKnife(part, [[[-0.5,0.25,0.5],[0.1,0.6,0.5],[0.5,0.65,0.5]],[[-0.5,0.25,-0.5],[0.1,0.6,-0.5],[0.5,0.65,-0.5]]])
+```
+
+可使用 `meshJoin([a,b])` 合并已绑定对象，再用 `meshSeparate(a)` 恢复一层来源。先仅选中参与对象；恢复前检查来源状态。局部改形或来源不明确时不要假设可以无损恢复。

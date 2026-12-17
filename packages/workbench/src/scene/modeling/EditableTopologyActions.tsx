@@ -147,7 +147,7 @@ export function EditableTopologyActions({
       </>
     )
   const coords = position.map(Number)
-  const extrude = mode === 'face' && ids.length === 1
+  const extrude = mode === 'face' && ids.length > 0
   const invalid =
     busy ||
     position.some((v) => !v.trim() || !Number.isFinite(Number(v))) ||
@@ -217,7 +217,7 @@ export function EditableTopologyActions({
         onClick={() =>
           void run(
             extrude
-              ? {op: 'extrude', face: ids[0], delta: coords}
+              ? {op: 'extrude', faces: ids, mode: 'region', delta: coords}
               : {op: 'createVertex', position: coords},
           )
         }

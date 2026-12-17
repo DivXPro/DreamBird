@@ -53,16 +53,35 @@ export function MeshEdit({
   const {preview, commit, cancel, frozen} = source.session
   const slide = op === 'vertexSlide' || op === 'edgeSlide'
   const bevel = op === 'bevel'
+  const extrusion = op === 'extrudeNormal' || op === 'extrudeIndividual'
   const continuous = (slide || bevel) && !edit
   const cuts = op === 'subdivideEdges'
   const distance = op === 'mergeDistance'
-  const numeric = slide || cuts || distance || bevel
+  const numeric = slide || cuts || distance || bevel || extrusion
   const [value, set] = useState(
     String(
       edit?.amount ??
-        (cuts ? 1 : distance ? 0.001 : bevel ? 0.05 : slide ? 0.25 : ''),
+        (cuts
+          ? 1
+          : distance
+            ? 0.001
+            : bevel
+              ? 0.05
+              : extrusion
+                ? 0.1
+                : slide
+                  ? 0.25
+                  : ''),
     ),
   )
+  const [segments, setSegments] = useState('1')
+  const [profile, setProfile] = useState('0.5')
+  const [cutsValue, setCutsValue] = useState('0')
+  const [twist, setTwist] = useState('0')
+  const [span, setSpan] = useState('')
+  const [offset, setOffset] = useState('0')
+  const options = useRef({segments, profile, cutsValue, twist, span, offset})
+  options.current = {segments, profile, cutsValue, twist, span, offset}
   const typed = useRef('')
   function update(next: string) {
     if (frozen()) return
@@ -70,9 +89,29 @@ export function MeshEdit({
     preview(
       numeric
         ? next.trim() && Number.isFinite(Number(next))
-          ? {amount: Number(next)}
+          ? {
+              amount: Number(next),
+              ...(bevel && source.session.editable
+                ? {
+                    segments: Number(options.current.segments),
+                    profile: Number(options.current.profile),
+                  }
+                : {}),
+            }
           : undefined
-        : {},
+        : op === 'bridge'
+          ? {
+              cuts: Number(options.current.cutsValue),
+              twist: Number(options.current.twist),
+            }
+          : op === 'gridFill'
+            ? {
+                span: options.current.span.trim()
+                  ? Number(options.current.span)
+                  : undefined,
+                offset: Number(options.current.offset),
+              }
+            : {},
     )
   }
   useLayoutEffect(() => {
@@ -213,15 +252,33 @@ export function MeshEdit({
                   ? 'cutCount'
                   : distance
                     ? 'mergeThreshold'
-                    : bevel
-                      ? 'width'
-                      : 'slideFactor'),
+                    : extrusion
+                      ? 'extrudeDistance'
+                      : bevel
+                        ? 'width'
+                        : 'slideFactor'),
             )}
             <Input
               aria-label={label}
               type="number"
-              min={cuts ? 1 : distance || bevel ? 0.000001 : -0.999}
-              max={cuts ? 8 : distance ? 10000 : bevel ? undefined : 0.999}
+              min={
+                cuts
+                  ? 1
+                  : distance || bevel
+                    ? 0.000001
+                    : extrusion
+                      ? undefined
+                      : -0.999
+              }
+              max={
+                cuts
+                  ? 8
+                  : distance
+                    ? 10000
+                    : bevel || extrusion
+                      ? undefined
+                      : 0.999
+              }
               step={cuts ? 1 : distance ? 0.001 : 0.01}
               value={value}
               onChange={(e) => {
@@ -231,6 +288,70 @@ export function MeshEdit({
               style={edit ? {width: 90, marginLeft: 8} : undefined}
             />
           </label>
+        )}
+        {bevel && source.session.editable && (
+          <>
+            <label>
+              {t('pg.modeling.segments')}
+              <Input
+                type="number"
+                min={1}
+                max={32}
+                step={1}
+                value={segments}
+                onChange={(e) => {
+                  setSegments(e.target.value)
+                  options.current.segments = e.target.value
+                  update(value)
+                }}
+              />
+            </label>
+            <label>
+              {t('pg.modeling.bevelProfile')}
+              <Input
+                type="number"
+                min={0}
+                max={1}
+                step={0.05}
+                value={profile}
+                onChange={(e) => {
+                  setProfile(e.target.value)
+                  options.current.profile = e.target.value
+                  update(value)
+                }}
+              />
+            </label>
+          </>
+        )}
+        {source.session.editable && (op === 'bridge' || op === 'gridFill') && (
+          <>
+            {(op === 'bridge'
+              ? ([
+                  ['cutsValue', 'cutCount', cutsValue, setCutsValue, 0, 32],
+                  ['twist', 'twist', twist, setTwist, -1024, 1024],
+                ] as const)
+              : ([
+                  ['span', 'gridSpan', span, setSpan, 1, 1023],
+                  ['offset', 'gridOffset', offset, setOffset, -2048, 2048],
+                ] as const)
+            ).map(([name, key, current, setter, min, max]) => (
+              <label key={name}>
+                {t('pg.modeling.' + key)}
+                <Input
+                  type="number"
+                  min={min}
+                  max={max}
+                  step={1}
+                  value={current}
+                  onChange={(e) => {
+                    setter(e.target.value)
+                    options.current[name] = e.target.value
+                    update(value)
+                  }}
+                />
+              </label>
+            ))}
+          </>
         )}
         {status === 'invalid' && (
           <span role="alert">{t('pg.modeling.rejected')}</span>

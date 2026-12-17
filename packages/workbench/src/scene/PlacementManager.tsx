@@ -194,7 +194,7 @@ export type PlacementEntry = {
   /** 库来源条目的 id;存在时优先从资产库加载 GLB */
   libraryEntryId?: string
   primitive?: PrimitiveKind
-  procedural?: {schema: number; uid?: string}
+  procedural?: {schema: number; uid?: string; sourceId?: string}
   loadAttempt?: number
   position: {x: number; y: number; z: number}
 }

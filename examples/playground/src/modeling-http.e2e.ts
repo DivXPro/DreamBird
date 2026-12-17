@@ -286,7 +286,25 @@ test('M23 E11 UI vertices, JS fill, HTTP extrusion and Geometry Pipe agree', asy
     expectedRevision: filled.revision,
     expectedGeneration: filled.generation,
   }
-  const extrude = {op: 'extrude', face, delta: [0, 0.2, 0]}
+  const extrude = {
+    op: 'extrude',
+    faces: [face],
+    mode: 'region',
+    delta: [0, 0.2, 0],
+  }
+  const invalidBevel = await command('m27-invalid-bevel', 'modeling.apply', {
+    ...header,
+    ops: [
+      {
+        op: 'bevel',
+        edges: [(await inspect()).topology!.mesh.edges[0].id],
+        amount: 0.05,
+        segments: 33,
+      },
+    ],
+  })
+  expect(invalidBevel.status).toBe(422)
+  expect((await inspect()).inputHash).toBe(filled.inputHash)
   const invalidSlide = await command('m23-invalid-slide', 'modeling.apply', {
     ...header,
     ops: [
@@ -681,4 +699,163 @@ test('M25 scene Pipe, atomic HTTP edits, undo and named Geometry Pipe edges', as
     plate,
   )
   expect(view.topology!.diagnostics.solid).toBe(true)
+})
+
+test('M26 source layers survive Scene Pipe, stale HTTP input, save, reopen and translation', async ({
+  page,
+}) => {
+  await openBridge(page)
+  const original = await page.evaluate(async (base) => {
+    const {modeling} = window.takeoverHost.api
+    const views = []
+    for (const [i, name] of ['Wall', 'Door', 'Window'].entries()) {
+      const {objectId} = await modeling.create({
+        base,
+        name,
+        position: {x: i * 4, y: 0, z: 0},
+      })
+      views.push(await modeling.inspect({objectId, topology: true}))
+    }
+    return views
+  }, base)
+  const [a, b, c] = original
+  const inspect = () =>
+    page.evaluate(
+      (objectId) =>
+        window.takeoverHost.api.modeling.inspect({objectId, topology: true}),
+      a.objectId,
+    )
+  const pipe = (script: string) =>
+    page.evaluate(async (script) => {
+      const {pipe} = window.takeoverHost.api
+      const plan = await pipe.validate({script})
+      return pipe.execute({script, expectedRevision: plan.revision})
+    }, script)
+  await page.evaluate(
+    (objectIds) => window.takeoverHost.api.selection.selectObjects({objectIds}),
+    [a.objectId, b.objectId],
+  )
+  const active = 'wall = object(' + JSON.stringify(a.objectId) + ')\n'
+  await pipe(
+    active +
+      'door = object(' +
+      JSON.stringify(b.objectId) +
+      ')\nmeshJoin([wall,door])',
+  )
+  const inner = await inspect()
+  expect(inner.sources?.depth).toBe(1)
+  await page.evaluate(
+    (objectIds) => window.takeoverHost.api.selection.selectObjects({objectIds}),
+    [a.objectId, c.objectId],
+  )
+  const guard = (v: typeof a) => ({
+    objectId: v.objectId,
+    expectedInputHash: v.inputHash,
+    expectedGeneration: v.topology!.mesh.generation,
+  })
+  const second = await inspect()
+  const join = (hash: string) =>
+    command('m26-join-' + hash, 'modeling.apply', {
+      ...guard(second),
+      expectedRevision: second.revision,
+      ops: [{op: 'join', targets: [{...guard(c), expectedInputHash: hash}]}],
+    })
+  const stale = await join('stale')
+  expect(stale.status).toBeGreaterThanOrEqual(400)
+  expect((await inspect()).inputHash).toBe(inner.inputHash)
+  const joined = await join(c.inputHash)
+  expect(joined.status, JSON.stringify(joined.body)).toBe(200)
+  const outer = await inspect()
+  expect(outer.sources?.depth).toBe(2)
+  expect(outer.sources!.units).toBeGreaterThan(inner.sources!.units)
+  await page.evaluate(() =>
+    sessionStorage.setItem(
+      'takeover-modeling',
+      JSON.stringify(window.takeoverHost.getCommittedSceneState()),
+    ),
+  )
+  await openBridge(page)
+  await expect
+    .poll(async () => (await inspect().catch(() => undefined))?.inputHash)
+    .toBe(outer.inputHash)
+  await page.evaluate(async (objectId) => {
+    const {objects, selection} = window.takeoverHost.api
+    await objects.update({objectId, props: {position: {x: 3, y: 1, z: 0}}})
+    await selection.selectObject({objectId})
+  }, a.objectId)
+  const moved = await inspect()
+  const split = await command('m26-split', 'modeling.apply', {
+    ...guard(moved),
+    expectedRevision: moved.revision,
+    ops: [{op: 'separate', mode: 'sources'}],
+  })
+  expect(split.status, JSON.stringify(split.body)).toBe(200)
+  expect((await inspect()).inputHash).toBe(inner.inputHash)
+  await pipe(active + 'meshSeparate(wall)')
+  expect((await inspect()).inputHash).toBe(a.inputHash)
+  const restored = await page.evaluate(() => {
+    const values =
+      window.takeoverHost.getCommittedSceneState().sheetsById.Scene
+        .staticOverrides.byObject
+    return JSON.parse(String(values.Placements.list)).map(
+      ({
+        key,
+        procedural,
+      }: {
+        key: string
+        procedural: {sourceId?: string; uid: string}
+      }) => ({
+        position: values[key].position,
+        sourceId: procedural.sourceId ?? procedural.uid,
+        placementId: procedural.uid,
+      }),
+    )
+  })
+  expect(restored).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        sourceId: b.sourceId,
+        placementId: expect.not.stringMatching(b.placementId!),
+        position: expect.objectContaining({x: 7, y: 1}),
+      }),
+      expect.objectContaining({
+        sourceId: c.sourceId,
+        placementId: expect.not.stringMatching(c.placementId!),
+        position: expect.objectContaining({x: 11, y: 1}),
+      }),
+    ]),
+  )
+})
+
+test('M27 Scene Pipe knife cuts front and back in one history entry', async ({
+  page,
+}) => {
+  await openBridge(page)
+  const {objectId} = await page.evaluate(() =>
+    window.takeoverHost.api.modeling.create({
+      base: {id: 'box', kind: 'box', size: [1, 1, 1], anchor: 'bottomCenter'},
+    }),
+  )
+  const inspect = () =>
+    page.evaluate(
+      (objectId) => window.takeoverHost.api.modeling.inspect({objectId}),
+      objectId,
+    )
+  const before = await inspect()
+  const script =
+    'part = object(' +
+    JSON.stringify(objectId) +
+    ')\nmeshKnife(part, [[[-0.5,0.25,0.5],[0.1,0.6,0.5],[0.5,0.65,0.5]],[[-0.5,0.25,-0.5],[0.1,0.6,-0.5],[0.5,0.65,-0.5]]])'
+  await page.evaluate(async (script) => {
+    const {pipe} = window.takeoverHost.api
+    const plan = await pipe.validate({script})
+    return pipe.execute({script, expectedRevision: plan.revision})
+  }, script)
+  const after = await inspect()
+  expect(after.modifiers).toHaveLength(before.modifiers.length + 2)
+  expect(after.stats.triangles).toBeGreaterThan(before.stats.triangles)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect
+    .poll(async () => (await inspect()).inputHash)
+    .toBe(before.inputHash)
 })

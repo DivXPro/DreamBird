@@ -375,8 +375,12 @@ export function reservedIds(effects: Effect[]) {
   const ids = new Set(effects.map((e) => e.id))
   for (const e of effects)
     if ('refs' in e)
-      for (const key of e.refs ?? [])
+      for (const key of e.refs ?? []) {
         for (const step of key.split('/')) ids.add(step.split(':', 1)[0])
+        // Bevel patches and intersections can depend on several source points.
+        for (const name of key.match(/opening[0-9]+|op[0-9]+|p[0-9]+/g) ?? [])
+          ids.add(name)
+      }
   return ids
 }
 export function appendEffect(shape: Shape, effect: NewEffect): Shape {
@@ -1057,9 +1061,10 @@ export function validPoints(points: Point[]) {
   )
 }
 // Round-trip only known fields. Never silently drop an unknown modifier.
+export const maxDocumentUnits = 262144
 export function decode(document: string): Shape | undefined {
   if (document === boxDocument) return box
-  if (typeof document !== 'string' || document.length > 262144) return
+  if (typeof document !== 'string' || document.length > maxDocumentUnits) return
   try {
     const data = JSON.parse(document)
     if (!Array.isArray(data.modifiers)) return

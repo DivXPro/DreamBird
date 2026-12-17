@@ -5,7 +5,12 @@ use super::{
 };
 use std::collections::BTreeMap;
 
-pub(super) fn fillet(m: &Manifold, labels: &[usize], tool: &[V]) -> Option<Mesh> {
+pub(super) fn fillet(
+    m: &Manifold,
+    labels: &[usize],
+    tool: &[V],
+    trace: &mut super::Trace,
+) -> Option<Mesh> {
     let (&[radius, count, 0.], anchors) = tool.split_last()? else {
         return None;
     };
@@ -20,9 +25,9 @@ pub(super) fn fillet(m: &Manifold, labels: &[usize], tool: &[V]) -> Option<Mesh>
     let surface = Surface::new(m, labels);
     let mut mesh = if segments == 1 {
         // Flat bevels measure the setback along each face.
-        surface.chamfer(anchors, radius)?
+        surface.chamfer(anchors, radius, trace)?
     } else {
-        surface.clip_edges(anchors, |p, u, v| {
+        surface.clip_edges(anchors, trace, |p, u, v| {
             let bisector = (u + v).normalize();
             // The circle center lies one radius inside both supporting planes.
             // A chord through two equally spaced samples is normal to the

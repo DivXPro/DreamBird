@@ -2,7 +2,11 @@ import {deleteWires, selectedWires} from './duplicate'
 import {changeTogether, topologyOptions, type SolidController} from './commands'
 import {editTopology, topologyShape, type ElementSet} from './editable'
 import {editableSlots, type Selection} from './continuation'
-import {editableTool, type EditableMeshOp} from './editableMeshTools'
+import {
+  editableTool,
+  type EditableMeshOp,
+  type MeshOptions,
+} from './editableMeshTools'
 import type {Packet} from './kernel'
 import {
   appendEffect,
@@ -122,7 +126,7 @@ export function meshEditSession(
       if (controller.revision() === revision) controller.cancel()
   }
   let committed = false
-  const session = previewSession<{amount?: number}>(
+  const session = previewSession<{amount?: number} & MeshOptions>(
     current,
     cancelEdits,
     async (params, exact, active) => {
@@ -145,6 +149,7 @@ export function meshEditSession(
                   pick!.mode,
                   ids,
                   params.amount ?? NaN,
+                  params,
                 )
                 const result = await editTopology(
                   mesh,
