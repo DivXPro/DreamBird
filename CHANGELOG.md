@@ -1,5 +1,12 @@
 # DreamBird changelog
 
+## 2.5.1
+
+- Allow hosts to grant scoped native modeling access during an agent command while interactive editing remains locked.
+- Support Unicode variable names, named solids and meshes, and primitive creation in [Scene Pipe](https://github.com/DivXPro/DreamBird/blob/v2.5.1/docs/guides/scene-pipe.md).
+- Add opacity, transmission and index of refraction controls for glass. Save and restore these material settings with the scene.
+- Fix missing number input imports in packaged modeling panels.
+
 ## 2.5.0
 
 - Request a single [observation sheet](docs/observation.md) from the Workbench Agent API. Isolate a model, inspect its surroundings, or review floor plans, elevations and interior views.
