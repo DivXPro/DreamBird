@@ -1,5 +1,13 @@
 # DreamBird changelog
 
+## 2.4.0
+
+- Edit multiple meshes in one undoable operation and use advanced mesh tools across selected objects.
+- Edit animation curves and keyframes in batches, blend masked layers, and refine character poses with IK/FK controls, auto-keying and contacts.
+- Edit motion paths, bake animation and preserve the final baked pose when seeking or exporting the last frame.
+- Apply Workbench edits live with consistent gesture undo and contextual controls. Access the new modeling and animation tools through the Agent API and Pipe.
+- Add scene regression tests with Blender numerical comparisons, mesh checks, visual baselines and project reload coverage.
+
 ## 2.3.3
 
 - Keep Tab and Shift+Tab from moving focus between workbench controls and scene tree visibility buttons.
