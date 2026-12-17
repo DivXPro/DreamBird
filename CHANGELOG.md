@@ -1,8 +1,8 @@
 # DreamBird changelog
 
-## Unreleased
+## 2.7.0
 
-- Add source-aware mesh joining and one-layer restoration, with guarded Agent and Scene Pipe operations.
+- Add nested mesh joins and recovery of the original objects one layer at a time, with guarded Agent and Scene Pipe operations.
 - Extend editable mesh bevel, extrusion, bridge and grid fill options. Invalid or folded geometry is rejected.
 - Track unambiguous generated geometry across upstream edits, add through cuts, and preview hole filling with bounded intersection and non-manifold checks. Deploy the ABI 24 Worker and WASM together. See [M26](docs/verification/m26.md) and [M27](docs/verification/m27.md) for limits.
 
