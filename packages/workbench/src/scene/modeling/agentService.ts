@@ -40,6 +40,7 @@ type Request = {solid: Solid; guard: () => void}
 export type ModelingServiceOptions = {
   runtime: ModelingRuntime
   editing: ProjectUserEditing
+  lease?: () => object | undefined
   canEdit: () => boolean
   place: Placement
   includeDemoModel: boolean
@@ -64,17 +65,18 @@ function geometryError(error: unknown): never {
 }
 export function modelingService(latest: () => ModelingServiceOptions) {
   function capabilities() {
-    const {runtime, canEdit} = latest()
+    const {runtime, canEdit, lease} = latest()
     const readOnlyReason = !runtime.config.enabled
       ? 'MODELING_DISABLED'
-      : !canEdit()
+      : !canEdit() && !lease?.()
         ? 'READ_ONLY'
         : undefined
     return {backend: 'rust-wasm', ...(readOnlyReason ? {readOnlyReason} : {})}
   }
   function writeGuard(guard: () => void) {
     const {runtime, editing} = latest()
-    const allowed = editing.guard()
+    const lease = latest().lease?.()
+    const allowed = lease ? () => latest().lease?.() === lease : editing.guard()
     return () => {
       guard()
       if (runtime !== latest().runtime)

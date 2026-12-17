@@ -1,3 +1,4 @@
+import type {IProject} from '@dreamerbird/core'
 import type {Viewport} from './DirectEdit'
 import type {Scene} from 'three'
 import type {FaceSelection} from './selection'
@@ -9,6 +10,8 @@ import type {Packet, GeometryRequest} from './kernel'
 export type ModelingConfig = {
   /** Opt in to creating and editing native solids. Saved solids still render when disabled. */
   enabled?: boolean
+  /** Optional host lease for a single Agent command while interactive edits are locked. */
+  agentEditLease?: (project: IProject) => object | undefined
   /** Trusted host resources. Never resolved from saved scene data. */
   wasmUrl?: string
   workerFactory?: () => Worker

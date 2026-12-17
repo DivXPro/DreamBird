@@ -2,7 +2,7 @@ import {
   BoxGeometry,
   CylinderGeometry,
   Mesh,
-  MeshStandardMaterial,
+  MeshPhysicalMaterial,
   PlaneGeometry,
   SphereGeometry,
 } from 'three'
@@ -17,7 +17,7 @@ export function createPrimitive(kind: PrimitiveKind): Mesh {
     sphere: () => new SphereGeometry(0.5, 32, 16),
     cylinder: () => new CylinderGeometry(0.5, 0.5, 1, 32),
   }[kind]()
-  const mesh = new Mesh(geometry, new MeshStandardMaterial({color: '#b8b8b8'}))
+  const mesh = new Mesh(geometry, new MeshPhysicalMaterial({color: '#b8b8b8'}))
   mesh.name = `Primitive/${kind}`
   mesh.castShadow = true
   mesh.receiveShadow = true

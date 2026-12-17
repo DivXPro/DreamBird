@@ -964,6 +964,8 @@ export type MaterialValues = {
     roughness: number;
     emissive: string;
     opacity: number;
+    transmission: number;
+    ior: number;
     mapBlobId: string;
     normalMapBlobId: string;
     roughnessMapBlobId: string;
@@ -1034,6 +1036,7 @@ export type ModelingCapabilities = {
 // @public (undocumented)
 export type ModelingConfig = {
     enabled?: boolean;
+    agentEditLease?: (project: IProject) => object | undefined;
     wasmUrl?: string;
     workerFactory?: () => Worker;
 };

@@ -1,6 +1,8 @@
 import {types as t} from '@dreamerbird/core'
 import {
   Mesh,
+  MeshPhysicalMaterial,
+  MeshStandardMaterial,
   SRGBColorSpace,
   type Texture,
   type Material,
@@ -22,6 +24,7 @@ type MaterialOverrides = Record<string, Partial<MaterialValues>>
 type OriginalMaterialState = {
   maps: Partial<Record<TextureProperty, Texture | null>>
   transparent: boolean
+  depthWrite: boolean
 }
 
 const originalStates = new WeakMap<Material, OriginalMaterialState>()
@@ -38,6 +41,7 @@ function rememberOriginal(material: Material): OriginalMaterialState {
   const state: OriginalMaterialState = {
     maps: {},
     transparent: material.transparent,
+    depthWrite: material.depthWrite,
   }
   for (const [, property] of textureProperties) {
     state.maps[property] = (record[property] as Texture | undefined) ?? null
@@ -66,6 +70,9 @@ function materialValues(material: Material): MaterialValues {
     roughness: typeof record.roughness === 'number' ? record.roughness : 1,
     emissive: `#${emissive?.getHexString() ?? '000000'}`,
     opacity: material.opacity,
+    transmission:
+      material instanceof MeshPhysicalMaterial ? material.transmission : 0,
+    ior: material instanceof MeshPhysicalMaterial ? material.ior : 1.5,
     mapBlobId: '',
     normalMapBlobId: '',
     roughnessMapBlobId: '',
@@ -81,7 +88,17 @@ export function cloneModelMaterials(
   root.traverse((object) => {
     if (!(object instanceof Mesh)) return
     const clone = (material: Material) => {
-      const cloned = material.clone()
+      // Upgrade only plain PBR instances. Keep authored physical and custom shaders.
+      let cloned: Material
+      if (material.constructor === MeshStandardMaterial) {
+        const physical = new MeshPhysicalMaterial()
+        MeshStandardMaterial.prototype.copy.call(
+          physical,
+          material as MeshStandardMaterial,
+        )
+        physical.defines = {...physical.defines, PHYSICAL: ''}
+        cloned = physical
+      } else cloned = material.clone()
       if (whiteManga) cloned.userData.mangaShading ??= false
       rememberOriginal(cloned)
       return cloned
@@ -161,10 +178,18 @@ export function applyMaterialScalars(
         record[property] = value
       }
     }
+    if (material instanceof MeshPhysicalMaterial) {
+      if (values.transmission !== undefined)
+        material.transmission = values.transmission
+      if (values.ior !== undefined) material.ior = values.ior
+    }
     if (values.opacity !== undefined) {
       material.opacity = values.opacity
       const original = rememberOriginal(material)
+      // Transmission uses the physical pass at full opacity. Only alpha blending
+      // needs the transparent queue and disabled depth writes.
       const transparent = original.transparent || values.opacity < 1
+      material.depthWrite = values.opacity < 1 ? false : original.depthWrite
       if (material.transparent !== transparent) {
         material.transparent = transparent
         material.needsUpdate = true
@@ -180,6 +205,8 @@ function scalarConfig(values: MaterialValues) {
     roughness: t.number(values.roughness, {range: [0, 1]}),
     emissive: t.string(values.emissive),
     opacity: t.number(values.opacity, {range: [0, 1]}),
+    transmission: t.number(values.transmission, {range: [0, 1]}),
+    ior: t.number(values.ior, {range: [1, 2.333]}),
     mapBlobId: t.string(''),
     normalMapBlobId: t.string(''),
     roughnessMapBlobId: t.string(''),

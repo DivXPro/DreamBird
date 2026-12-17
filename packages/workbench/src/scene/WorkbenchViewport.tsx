@@ -2562,6 +2562,8 @@ export function WorkbenchViewport({
       runtime: solids,
       editing: userEditing,
       canEdit: userCanEdit,
+      lease: () =>
+        captureOnly ? undefined : modeling?.agentEditLease?.(project),
       place: placeSolid,
       includeDemoModel,
     },

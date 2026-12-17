@@ -4,6 +4,8 @@ export type MaterialValues = {
   roughness: number
   emissive: string
   opacity: number
+  transmission: number
+  ior: number
   mapBlobId: string
   normalMapBlobId: string
   roughnessMapBlobId: string

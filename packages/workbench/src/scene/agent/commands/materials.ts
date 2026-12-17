@@ -34,7 +34,9 @@ const materialValueProperties: Record<string, JsonSchema> = {
   metalness: {type: 'number', description: '0..1'},
   roughness: {type: 'number', description: '0..1'},
   emissive: {type: 'string', description: '#RRGGBB'},
-  opacity: {type: 'number', description: '0..1'},
+  opacity: {type: 'number', minimum: 0, maximum: 1},
+  transmission: {type: 'number', minimum: 0, maximum: 1},
+  ior: {type: 'number', minimum: 1, maximum: 2.333},
   mapBlobId: {type: 'string', description: '贴图 blob ID;空字符串恢复原图'},
   normalMapBlobId: {type: 'string'},
   roughnessMapBlobId: {type: 'string'},
@@ -79,12 +81,15 @@ function validateMaterialValues(value: unknown): Partial<MaterialValues> {
     if (!(key in materialValueProperties)) {
       throw new AgentApiError('INVALID_ARGUMENT', `未知材质属性: ${key}`)
     }
-    if (['metalness', 'roughness', 'opacity'].includes(key)) {
+    if (
+      ['metalness', 'roughness', 'opacity', 'transmission', 'ior'].includes(key)
+    ) {
       const number = requireFiniteNumber(input, `values.${key}`)
-      if (number < 0 || number > 1) {
+      const [min, max] = key === 'ior' ? [1, 2.333] : [0, 1]
+      if (number < min || number > max) {
         throw new AgentApiError(
           'INVALID_ARGUMENT',
-          `values.${key} 必须在 0..1 范围内`,
+          `values.${key} 必须在 ${min}..${max} 范围内`,
         )
       }
     } else if (key === 'color' || key === 'emissive') {

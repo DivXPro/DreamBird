@@ -51,7 +51,7 @@ console.log(result.objects.part)
 ## Write a script
 
 - Put each statement on a new line or separate statements with semicolons. Use `#` for line comments. Strings use JSON double quotes and `\n` for line breaks.
-- Variable names may contain ASCII letters, digits, and underscores. The first character cannot be a digit. Assign each variable once. Place named arguments after positional arguments.
+- Variable names may contain Unicode letters, digits, and underscores. The first character cannot be a digit. Assign each variable once. Place named arguments after positional arguments.
 - Each script can contain up to 32,768 UTF-16 code units and 128 operations. Scripts have no commands for evaluating arbitrary JavaScript, dispatching commands dynamically, or reading and writing files.
 - Scene Pipe uses meters, seconds, and degrees, with Y pointing up. Embedded Geometry Pipe scripts use the modeling kernel’s local coordinates, with Z pointing up. The **Advanced modeling** modifier only accepts Geometry Pipe.
 
@@ -83,6 +83,7 @@ Specify at least one condition. The count must be a nonnegative integer. The oth
 | Operation | Effect |
 | --- | --- |
 | `position(x,y,z)`, `rotate(x,y,z)`, `scale(x,y,z)` | Set static properties supported by the object. Use `keyframe` for animated properties. |
+| `primitive("box")` | Create a plane, box, sphere or cylinder. |
 | `material("#2288cc", slot=0, metalness=0.1, roughness=0.4)` | Set a model material. Slots start at zero and default to the first slot. Optional metalness and roughness values range from 0 to 1. |
 | `pose("Pose name")` | Apply a pose asset to a character with a matching skeleton. |
 | `animate("Animation name", start=0, repeat=1)` | Insert an animation strip. The start time defaults to zero. The repeat count must be a positive integer. Scene Pipe waits up to 15 seconds for the animation to load. |
@@ -91,6 +92,15 @@ Specify at least one condition. The count must be a nonnegative integer. The oth
 | `fov(82)`, `active()` | Set the camera field of view or activate the camera and enter shot view. |
 | `keyframe("position.x", 1, 2)` | Set X to 2 at one second. Animate a single position, rotation, or scale axis, or camera `fov`. Workbench snaps the time to the frame grid and restores the playhead after writing. |
 | `linear("position.x")`, `curve("position.x", 0.2, 0, 0.8, 1)` | Apply linear or cubic Bézier interpolation to the last two keys written by this script on this variable and track. The keys must be consecutive, connected, and in increasing time order. |
+
+### Glass and object names
+
+Name a new `solid`, `mesh` or `primitive` once with `name="Glass"` or `| name("Glass")`. For physical glass, keep opacity at 1 and use transmission. For alpha blending, use `opacity=0.35, transmission=0`. Opacity and transmission range from 0 to 1 and the index of refraction from 1 to 2.333.
+
+```text
+glass = solid("result = box(1, 1, 0.04)", name="Glass")
+  | material("#e1f6ff", roughness=0.06, metalness=0, opacity=1, transmission=0.96, ior=1.52)
+```
 
 ### Layer and edit animation
 

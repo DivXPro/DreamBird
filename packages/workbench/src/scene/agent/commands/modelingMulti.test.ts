@@ -39,7 +39,7 @@ const instance = new WebAssembly.Instance(
 )
 const render = bindKernel(instance)
 const edit = bindTopology(instance)
-function setup() {
+function setup(lease?: () => object | undefined) {
   mockStudio.transaction.mockReset().mockImplementation((write) =>
     write({
       set: (value: {modelingDocument: string}, doc: string) => {
@@ -75,7 +75,8 @@ function setup() {
   const scene = new Scene()
   const service = modelingService(() => ({
     runtime,
-    canEdit: () => true,
+    canEdit: () => !lease,
+    lease,
     editing: getProjectUserEditing('multi'),
     includeDemoModel: false,
     place: jest.fn(),
@@ -262,4 +263,21 @@ test('meshEdit rejects duplicate references and malformed ops before either cons
   }
   expect(agent.nextRevision).not.toHaveBeenCalled()
   expect(mockStudio.transaction).not.toHaveBeenCalled()
+})
+
+test('a host modeling lease enables solid preflight only during the authorized command', async () => {
+  let current: object | undefined
+  const {run, agent} = setup(() => current)
+  const input = {script: 's = solid("result = box(2.8, 2.8, 0.36)")'}
+  await expect(run('pipe.validate', input)).rejects.toMatchObject({
+    code: 'CAPABILITY_UNAVAILABLE',
+    message: 'READ_ONLY',
+  })
+  current = {}
+  await expect(run('pipe.validate', input)).resolves.toMatchObject({steps: 1})
+  current = undefined
+  await expect(run('pipe.validate', input)).rejects.toMatchObject({
+    message: 'READ_ONLY',
+  })
+  expect(agent.nextRevision).not.toHaveBeenCalled()
 })

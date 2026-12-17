@@ -7,7 +7,7 @@ import {
   Points,
   PointsMaterial,
   Mesh,
-  MeshStandardMaterial,
+  MeshPhysicalMaterial,
 } from 'three'
 import {
   patchStart,
@@ -23,7 +23,7 @@ export function createSolidGroup() {
   const group = new Group()
   const mesh = new Mesh(
     new BufferGeometry(),
-    new MeshStandardMaterial({color: '#b8b8b8'}),
+    new MeshPhysicalMaterial({color: '#b8b8b8'}),
   )
   mesh.visible = false
   mesh.name = 'body'

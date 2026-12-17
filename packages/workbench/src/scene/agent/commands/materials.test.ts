@@ -245,7 +245,7 @@ test('materials.update writes one full compound patch in one undoable transactio
     {
       objectId: 'model:Foo',
       slotId: slot.slotId,
-      values: {roughness: 0.4, color: '#112233'},
+      values: {roughness: 0.4, color: '#112233', transmission: 0.96, ior: 1.52},
     },
     ctx(),
   )
@@ -257,6 +257,8 @@ test('materials.update writes one full compound patch in one undoable transactio
   const patch = calls[0]!.value as Record<string, MaterialValues>
   expect(patch[slot.slotKey]).toMatchObject({
     roughness: 0.4,
+    transmission: 0.96,
+    ior: 1.52,
     color: '#112233',
     metalness: 0,
     opacity: 1,
@@ -272,6 +274,10 @@ test('materials.update validates ranges, colors, textures, slots and empty patch
     {roughness: -0.1},
     {metalness: 1.1},
     {opacity: Number.NaN},
+    {transmission: -0.1},
+    {transmission: 1.1},
+    {ior: 0.99},
+    {ior: 2.4},
     {color: 'red'},
     {emissive: '#fff'},
     {mapBlobId: 4},

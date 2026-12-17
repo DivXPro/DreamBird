@@ -14,7 +14,10 @@ import {
 } from '../../videoExport/previsTypes'
 import {maxBatch, type ModelingBase} from '../../modeling/edits'
 import {multiTopologyBatch} from '../commands/topology'
+import type {MaterialValues} from '../../materials/types'
 import type {WorkbenchApi} from '../api'
+import {optionalPlacementName} from '../validation'
+import {PRIMITIVE_KINDS, type PrimitiveKind} from '../../primitives'
 import {initialSolid} from '../commands/modeling'
 import type {PipePlan, PipeResult} from '../commands/pipe'
 import {AgentApiError, asAgentApiError} from '../errors'
@@ -73,6 +76,8 @@ export async function runScenePipe<E extends boolean>(
   expectedRevision = runtime.revision,
 ): Promise<E extends true ? PipeResult : PipePlan> {
   const bindings = new Map<string, SceneObjectKind>()
+  // Compile names before any writes, including trailing | name(...) metadata.
+  const placements = new Map<string, {name?: string}>()
   const meshes = new Map<string, string>()
   const keys = new Map<string, number[]>()
   const animated = new Set<string>()
@@ -191,6 +196,14 @@ export async function runScenePipe<E extends boolean>(
       return prop.split('.')
     }
 
+    function placement(label: unknown) {
+      if (label === undefined) return {}
+      try {
+        return {name: optionalPlacementName({name: string(label)})}
+      } catch {
+        invalid(op, 'name 必须是 1–120 字符的场景物件名称')
+      }
+    }
     if (binding) {
       if (bindings.has(binding)) invalid(op, '变量已定义 ' + binding)
       switch (text) {
@@ -221,10 +234,29 @@ export async function runScenePipe<E extends boolean>(
             result.objects[binding] = object.id
           }
         }
+        case 'primitive': {
+          check(1, ['name'])
+          const kind = string(args[0]) as PrimitiveKind
+          if (!PRIMITIVE_KINDS.includes(kind))
+            invalid(op, '未知基础几何体类型 ' + kind)
+          placements.set(binding, placement(options.get('name')))
+          bindings.set(binding, 'model')
+          return async () => {
+            result.objects[binding] = (
+              await call('primitives', 'create', {
+                kind,
+                position: origin,
+                ...placements.get(binding),
+                expectedRevision: result.revision,
+              })
+            ).objectId
+          }
+        }
         case 'mesh':
         case 'solid': {
           const empty = text === 'mesh'
-          check(empty ? 0 : 1)
+          check(empty ? 0 : 1, ['name'])
+          placements.set(binding, placement(options.get('name')))
           const code = empty ? undefined : string(args[0])
           const base: ModelingBase = empty
             ? {kind: 'mesh'}
@@ -246,6 +278,7 @@ export async function runScenePipe<E extends boolean>(
           return async () => {
             const part = await call('modeling', 'create', {
               base,
+              ...placements.get(binding),
               ...(code === undefined ? {} : {recipe: code}),
               expectedRevision: result.revision,
             })
@@ -536,6 +569,18 @@ export async function runScenePipe<E extends boolean>(
       }
     }
     switch (text) {
+      case 'name':
+        check(1)
+        if (
+          !placements.has(target) ||
+          placements.get(target)?.name !== undefined
+        )
+          invalid(
+            op,
+            'name 仅适用于新建的 solid、mesh 或 primitive，且只能指定一次',
+          )
+        placements.set(target, placement(args[0]))
+        return async () => {}
       case 'position':
       case 'rotate':
       case 'scale':
@@ -559,19 +604,32 @@ export async function runScenePipe<E extends boolean>(
         }
       case 'material': {
         only('model')
-        check(1, ['slot', 'metalness', 'roughness'])
+        check(1, [
+          'slot',
+          'metalness',
+          'roughness',
+          'opacity',
+          'transmission',
+          'ior',
+        ])
         const color = string(args[0])
         if (!/^#[\da-f]{6}$/i.test(color)) invalid(op, '颜色应使用 #RRGGBB')
         const slot = number(options.get('slot') ?? 0, 0)
         if (!Number.isSafeInteger(slot)) invalid(op, '材质槽应为非负整数')
-        const values = {
-          color,
-          ...(options.has('metalness')
-            ? {metalness: number(options.get('metalness'), 0, 1)}
-            : {}),
-          ...(options.has('roughness')
-            ? {roughness: number(options.get('roughness'), 0, 1)}
-            : {}),
+        const values: Partial<MaterialValues> = {color}
+        for (const field of [
+          'metalness',
+          'roughness',
+          'opacity',
+          'transmission',
+          'ior',
+        ] as const) {
+          if (!options.has(field)) continue
+          const value = number(options.get(field))
+          const [min, max] = field === 'ior' ? [1, 2.333] : [0, 1]
+          if (value < min || value > max)
+            invalid(op, field + ' 超出范围 ' + min + '..' + max)
+          values[field] = value
         }
         return async () => {
           const objectId = object()

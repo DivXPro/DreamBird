@@ -28,6 +28,17 @@ function setup() {
   }
   const calls: [string, unknown][] = []
   const handlers: Record<string, (args: unknown) => unknown> = {
+    'modeling.capabilities': () => ({}),
+    'modeling.create': () => ({
+      objectId: 'model:solid',
+      revision: ++runtime.revision,
+    }),
+    'primitives.create': () => ({
+      objectId: 'model:box',
+      revision: ++runtime.revision,
+    }),
+    'materials.list': () => [{slotId: 'root:0'}],
+    'materials.update': () => ({revision: ++runtime.revision}),
     'assets.list': () => [
       {id: 'male', name: 'Male'},
       {id: 'walk', name: 'Walk'},
@@ -651,3 +662,52 @@ test.each([
   })
   expect(calls.every(([name]) => name === 'assets.list')).toBe(true)
 })
+
+test('Pipe compiles Unicode bindings, creation names, glass and primitives before writing', async () => {
+  const {run, calls} = setup()
+  const script = [
+    '地板 = solid("result = box(14, 12, 0.12)") | material("#ecfbff", opacity=1, transmission=0.95, ior=1.52, roughness=0.08) | name("地板")',
+    's = solid("result = box(2,2,2)", name="测试块")',
+    'p = primitive("box")',
+  ].join('\n')
+  await expect(run(script, true)).resolves.toMatchObject({
+    revision: 1,
+    steps: 5,
+  })
+  expect(calls.map(([name]) => name)).toEqual([
+    'modeling.capabilities',
+    'modeling.capabilities',
+  ])
+  await expect(run(script, false, 1)).resolves.toMatchObject({
+    revision: 5,
+    objects: {地板: 'model:solid', p: 'model:box'},
+  })
+  expect(calls.slice(-5)).toMatchObject([
+    ['modeling.create', {name: '地板', expectedRevision: 1}],
+    ['materials.list', {objectId: 'model:solid'}],
+    [
+      'materials.update',
+      {
+        values: {opacity: 1, transmission: 0.95, ior: 1.52, roughness: 0.08},
+        expectedRevision: 2,
+      },
+    ],
+    ['modeling.create', {name: '测试块', expectedRevision: 3}],
+    ['primitives.create', {kind: 'box', expectedRevision: 4}],
+  ])
+})
+
+test.each([
+  'p=primitive("unknown")',
+  'p=primitive("box",name="a") | name("b")',
+  ...['ior=0.5', 'ior=3', 'opacity=2', 'transmission=-1'].map(
+    (field) => 'p=primitive("sphere") | material("#ffffff", ' + field + ')',
+  ),
+])(
+  'rejects invalid creation or glass parameters before writes: %s',
+  async (script) => {
+    const {run, calls} = setup()
+    await expect(run(script)).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+    expect(calls).toEqual([])
+  },
+)

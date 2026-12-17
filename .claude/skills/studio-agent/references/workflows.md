@@ -511,7 +511,7 @@ shot = camera() | position(-0.9,0.14,1.58) | rotate(24.64,0,-6.88) | fov(82)
 still(at=1)
 ```
 
-Times use seconds, angles use degrees and positions use Y-up meters. Prefer exact asset IDs to ambiguous names. Use `object("model:…")` with a real ID for an existing object. Use `solid("result = box(1,2,3)") | material("#2288cc")` on the right of an assignment for a new native model. Only geometry recipes belong in modeling modifiers.
+Times use seconds, angles use degrees and positions use Y-up meters. Prefer exact asset IDs to ambiguous names. Use `object("model:…")` with a real ID for an existing object. Use `solid("result = box(1,2,3)") | material("#2288cc")` on the right of an assignment for a new native model. For glass use `material("#e1f6ff", roughness=0.06, metalness=0, opacity=1, transmission=0.96, ior=1.52)`. Only geometry recipes belong in modeling modifiers.
 
 Validation checks the entire script and resolves assets without writes. Execution rechecks the script, then commits individual commands. On failure read `details.completed`, `line`, `command`, `objects`, `stripIds`, `clipIds` and the current snapshot before resuming. Avoid replaying completed mutations. Verify each exported `jobIds` entry with `wait`. A final `play()` waits for playback to stop. For long sequences, finish the script with scene edits and control playback separately.
 

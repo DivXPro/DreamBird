@@ -23,14 +23,14 @@ export function invalid(at: Token, message: string): never {
 
 // The scene layer only accepts literal values and references. No JS expressions,
 // member access or nested calls. Geometry recipes stay opaque to this parser.
-const identifier = /^[a-zA-Z_][a-zA-Z_0-9]*$/
+const identifier = /^[_\p{ID_Start}][_\p{ID_Continue}]*$/u
 const numeric = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i
 function tokenize(script: string) {
   if (script.length > maxScriptLength)
     throw new AgentApiError('PAYLOAD_TOO_LARGE', 'Pipe 脚本超过长度限制')
   const tokens: Token[] = []
   const pattern =
-    /[ \t\r]+|#[^\n]*|"(?:[^"\\\n]|\\[^\n])*"|[a-zA-Z_]\w*|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|./g
+    /[ \t\r]+|#[^\n]*|"(?:[^"\\\n]|\\[^\n])*"|[_\p{ID_Start}][_\p{ID_Continue}]*|[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|./gu
   const lines = script.split('\n')
   lines.forEach((source, index) => {
     for (const match of source.matchAll(pattern)) {

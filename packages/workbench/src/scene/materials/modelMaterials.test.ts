@@ -27,6 +27,8 @@ function values(overrides: Partial<MaterialValues> = {}): MaterialValues {
     roughness: 1,
     emissive: '#000000',
     opacity: 1,
+    transmission: 0,
+    ior: 1.5,
     mapBlobId: '',
     normalMapBlobId: '',
     roughnessMapBlobId: '',
@@ -227,4 +229,47 @@ test('placed-instance teardown preserves shared original textures and disposes o
   expect(secondMaterial.map).toBe(original)
   expect(overrideDispose).toHaveBeenCalledTimes(1)
   expect(materialDispose).toHaveBeenCalledTimes(1)
+})
+
+test('glass survives serialization and alpha restores depth writes when reset', () => {
+  const {root, a} = modelWithTwoMeshes()
+  cloneModelMaterials(root)
+  const slots = collectMaterialSlots(root)
+  const overrides = JSON.parse(
+    JSON.stringify({
+      [slots[0].slotKey]: {
+        opacity: 1,
+        transmission: 0.97,
+        ior: 1.52,
+        roughness: 0.04,
+      },
+    }),
+  )
+  applyMaterialScalars(root, slots, overrides)
+  expect(a.material).toMatchObject({
+    isMeshPhysicalMaterial: true,
+    transmission: 0.97,
+    ior: 1.52,
+    transparent: false,
+    depthWrite: true,
+  })
+  expect(collectMaterialSlots(root)[0].values).toMatchObject(
+    overrides[slots[0].slotKey],
+  )
+  applyMaterialScalars(root, slots, {
+    [slots[0].slotKey]: {opacity: 0.35, transmission: 0},
+  })
+  expect(a.material).toMatchObject({
+    opacity: 0.35,
+    transparent: true,
+    depthWrite: false,
+  })
+  applyMaterialScalars(root, slots, {[slots[0].slotKey]: slots[0].values})
+  expect(a.material).toMatchObject({
+    opacity: 1,
+    transmission: 0,
+    ior: 1.5,
+    transparent: false,
+    depthWrite: true,
+  })
 })
