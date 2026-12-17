@@ -914,3 +914,108 @@ await api.objects.update({
   令通道地址(`url`)、Bearer token 与文件传输地址(`httpUrl`),页面才会连接;桥接进
   程的启动、鉴权、CORS、文件与任务语义见
   [Agent HTTP 桥接部署指南](./studio-agent-http.md)。
+
+## P1 本地会话预览
+
+一个页面仍只挂载一个可编辑 Workbench。宿主可同时打开多个独立的只读观察会话。观察会话保存自己的视角、时间、选区和工具数据，由宿主决定如何显示。它不会创建第二个 WebGL 视口，也不会控制主编辑器的摄像机或播放头。
+
+### 观察工作台已经提交的修改
+
+在 `useWorkbench` 的 `ready` 为真时，或在 `createWorkbench` 返回并且项目已就绪后调用。桌面宿主在 `openScene` 后通过 `await desktop.openObserver(actorId)` 取得同一接口。
+
+```ts
+const review = workbench.openObserver('reviewer')
+review.view.update({
+  camera: {position: [3, 2, 4], target: [0, 0, 0]},
+  playhead: 1.5,
+  selection: [],
+  tool: 'select',
+  precision: 2,
+})
+const stop = review.subscribe(revision => {
+  const {state} = review.snapshot()
+  console.log(revision, state, review.view.getSnapshot())
+})
+// 宿主面板关闭时
+stop()
+review.close()
+```
+
+- `actorId` 由可信宿主提供，同一人可以有多个不同的 `sessionId`。会话 ID 不能代替认证凭证。只将观察句柄交给观察者。
+- `view.subscribe` 监听个人状态。`brush`、`cageVisible`、`precision` 和 `gesture` 也只属于本会话。用 `gesture: null` 取消本地手势。视图数据使用有限数值和普通 JSON 数据。
+- `subscribe` 监听本地已提交工程，包含撤销和外部载入，排除临时拖动。读取的 `state` 为副本。这里的 revision 仅用于识别观察流变化，重新连接可能跳号。它与 Agent revision、存储版本和 HTTP ETag 各自独立。
+- 关闭最后一个观察者会解除订阅。卸载后原句柄失效。打开工程不会迁移或重写 M31-A 内嵌几何。
+
+### 只观察宿主确认的保存
+
+当持久化需要节流、重试或可能失败时，使用适配器的观察句柄。它按保存批次更新。已有远程同步的项目继续使用原有适配器。
+
+```ts
+import {createLocalSceneSync, loadSceneSyncState} from '@dreamerbird/workbench'
+
+const local = createLocalSceneSync(initialState, 'artist')
+const state = await loadSceneSyncState(local.adapter, {throttleMs: 0})
+// 将 state 作为 WorkbenchConfig.state 传入唯一可写实例。
+const viewer = local.openObserver('reviewer')
+const stop = viewer.subscribe(() => console.log(viewer.snapshot()))
+// 工作台完成 flushState 并退出后
+stop()
+viewer.close()
+local.dispose()
+```
+
+默认确认点为内存提交。可传第三个参数 `persist(entry)`。宿主必须按场景、会话、作者及委托人和提交 ID 去重，在同一事务中校验版本并保存场景、版本与回执。成功返回 `COMMITTED`，明确失败返回 `REJECTED`，结果不明返回 `UNKNOWN`。异常同样按结果不明处理。适配器仅供可信编辑端写入完整 JSON 工程，其他会话仅观察。不要把它作为对外写入接口。
+
+### 本地命令与回执
+
+需要在同一进程验证语义命令时，宿主可直接创建 `createSceneWorkspace<T, Op>`。每个实例管理一个场景，使用同一条提交队列。宿主的同步 `apply` 在副本上校验目标、引用和输入，返回新状态、读取与写入的资源 ID，或明确的失败原因。避免在 apply 内产生外部副作用。
+
+```ts
+import {createSceneWorkspace} from '@dreamerbird/workbench'
+
+const workspace = createSceneWorkspace<{width: number}, number>({
+  initial: {width: 1},
+  apply(draft, width) {
+    if (!Number.isFinite(width) || width <= 0)
+      return {status: 'REJECTED', reason: 'width'}
+    draft.width = width
+    return {state: draft, reads: ['wall'], writes: ['wall']}
+  },
+})
+const artist = workspace.openSession({actorId: 'artist'})
+const request = {
+  commitId: crypto.randomUUID(),
+  baseRevision: artist.snapshot().revision,
+  operation: 2,
+}
+const result = await artist.commit(request)
+if (result.status === 'COMMITTED') {
+  await artist.undo({
+    commitId: crypto.randomUUID(),
+    baseRevision: result.revision,
+    undoOf: request.commitId,
+  })
+}
+artist.close()
+workspace.dispose()
+```
+
+`openSession` 只供可信宿主分配写权限，可传 `delegatorId` 或 `readOnly`，用 `isActive` 复核会话资格。普通观察者使用 `openObserver`。提交用完整场景版本串行校验。读取 `history()` 可核对前后状态、读写版本、作者和回执。撤销只允许当前会话撤销仍处于历史末尾的原始提交，使用新的提交 ID。
+
+| 结果 | 调用方处理 |
+| --- | --- |
+| COMMITTED | 读取回执。旧回执不代表当前版本 |
+| CONFLICT | 保留草稿，读取最新场景后重新规划 |
+| LOCKED | 存在未决提交，等待其结果明确 |
+| INVALID_REFERENCE | 修复目标或依赖，重新提交 |
+| PERMISSION_DENIED | 停止写入，交由宿主重新检查授权 |
+| REJECTED | 检查输入、提交 ID 或存储错误 |
+| UNKNOWN | 先查 receipt(commitId)，在原会话中用原 ID、基线和载荷重试 |
+
+P1 的历史与回执在内存中保存完整快照，适合有限时长的本地验证。未决写入须在关闭前解决，关闭不会撤回已发给持久化层的请求。跨会话恢复、跨浏览器同步和个人选择性撤销仍按后续计划实施。
+
+### 静态几何与缓存
+
+`observer.geometry.resolve(placementId)` 接收原生对象的 `procedural.uid`，返回资源与来源 ID、控制文档、几何代次、修改器参数及输出版本和关联读取依赖。旧工程按放置身份区分资源。相同来源不自动视作实例。无效引用可捕获 `GeometryReferenceError`。
+
+`geometry.evaluate(placementId, kernelVersion, build)` 由可信宿主提供求值函数。相同资源、输入版本、精度和内核版本共享结果。不同求值实现应使用不同版本标识。返回的句柄由缓存负责释放。清空缓存、更改精度或关闭会话后应丢弃旧引用。异步结果失效时返回 undefined。`geometry.pick(placementId, handle, face)` 仅接受当前句柄和唯一的控制面映射。此处验证静态输入及异步生命周期，动画逐帧求值与细分显示留待后续阶段。

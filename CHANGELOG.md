@@ -1,5 +1,11 @@
 # DreamBird changelog
 
+## Unreleased
+
+- Add local read-only observers to Workbench, the React hook and the desktop host. Each observer has its own view and transient editing state.
+- Add a local scene coordinator with serialized writes, idempotent receipts, guarded undo and a snapshot adapter. Track static geometry dependencies and release derived buffers when their last user closes.
+- P1 supports one mounted editor. Remote collaboration, independent Agent writes and simultaneous topology editing remain outside this preview. See [P1 verification](docs/verification/p1.md).
+
 ## 2.9.0
 
 - Query faces, edges and active features from the inspector, Agent API and Scene Pipe. Link opening dimensions and chamfer width to other parameters on the same box.

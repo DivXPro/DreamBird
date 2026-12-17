@@ -30,6 +30,8 @@ import {
   unregisterCustomPropEditor,
 } from '../runtime'
 import type {WorkbenchViewportProps, WorkbenchConfig} from './config'
+import {createWorkbenchObservers} from './collaboration'
+import type {SceneObserver} from './collaboration'
 import {studioErrorFromLibrary, studioErrorFromUnknown} from './errors'
 import {registerSceneMessages} from './i18n'
 import {configureLibrary} from './assetLibrary/library'
@@ -73,6 +75,7 @@ export interface WorkbenchSession {
   /** 节流通道手动 flush:dispose 时调用,尾部变更不丢 */
   flushState: () => Promise<void>
   setReadOnly: (readOnly: boolean) => Promise<void>
+  openObserver(actorId: string): SceneObserver
   getCommittedSceneState: () => OnDiskState
   applySceneState: (content: unknown) => void
   /** 是否存在尚未提交的临时编辑（拖拽等编辑预览）。 */
@@ -82,7 +85,7 @@ export interface WorkbenchSession {
   api: WorkbenchApi
 }
 
-interface RetainedWorkspace extends WorkbenchSession {
+interface RetainedWorkspace extends Omit<WorkbenchSession, 'openObserver'> {
   unregisterEditors(): void
   releaseReadOnly(): void
   notifyStateChange(content: unknown): void
@@ -412,7 +415,7 @@ async function boot(config: WorkbenchConfig): Promise<RetainedWorkspace> {
       restoreReadOnly?.()
       restoreReadOnly = undefined
     },
-    getCommittedSceneState: () => structuredClone(getCommittedState()),
+    getCommittedSceneState: getCommittedState,
     applySceneState(content) {
       if (!config.state && !config.scene?.captureOnly) {
         throw new Error(
@@ -481,13 +484,28 @@ function withStudioUi(fn: (ui: IWorkbenchUI) => void): Promise<void> {
 }
 
 /** 会话级装配(幂等:已有活跃会话时直接复用) */
-function acquireSession(ctx: RetainedWorkspace): () => Promise<void> {
+function acquireSession(ctx: RetainedWorkspace) {
+  let observers: ReturnType<typeof createWorkbenchObservers> | undefined
+  const project = ctx.sceneProps.project
+  const subscribeHistoric = (listener: () => void) =>
+    getStudioInternal()._store.subscribeToProjectState(
+      project.address.projectId,
+      listener,
+    )
+  const openObserver = (actorId: string) => {
+    observers ??= createWorkbenchObservers(
+      ctx.getCommittedSceneState,
+      subscribeHistoric,
+    )
+    return observers.openObserver(actorId)
+  }
   let bridgeClient: AgentBridgeClient | undefined
   let unsubState: (() => void) | undefined
   let stopOutline: (() => void) | undefined
   let stopObservingTheme: (() => void) | undefined
   let unbindWorkspace: (() => void) | undefined
   const disconnect = () => {
+    observers?.dispose()
     unbindWorkspace?.()
     stopObservingTheme?.()
     stopOutline?.()
@@ -508,17 +526,12 @@ function acquireSession(ctx: RetainedWorkspace): () => Promise<void> {
     // revision,spec 8.4);激活模块级门面后,WorkbenchViewport 挂载绑定完整
     // handlers 才让 api.ready 兑现。exposeGlobal 只在显式开启时挂
     // window.__workbenchApi(浏览器默认不挂全局、不连桥接)
-    const project = ctx.sceneProps.project
     const agentRuntime = createAgentRuntime({
       project,
       sheet: project.sheet('Scene'),
       library: ctx.library,
       getWorkbench: () => getWorkbenchSync(),
-      subscribeHistoric: (listener) =>
-        getStudioInternal()._store.subscribeToProjectState(
-          project.address.projectId,
-          listener,
-        ),
+      subscribeHistoric,
     })
     activateWorkbenchApi(agentRuntime, {
       exposeGlobal: ctx.config.agent?.exposeGlobal === true,
@@ -572,7 +585,7 @@ function acquireSession(ctx: RetainedWorkspace): () => Promise<void> {
     throw error
   }
 
-  return async () => {
+  const teardown = async () => {
     disconnect()
     // 先断订阅再 flush:尾部变更带给宿主,不丢
     try {
@@ -584,6 +597,7 @@ function acquireSession(ctx: RetainedWorkspace): () => Promise<void> {
       })
     }
   }
+  return {openObserver, teardown}
 }
 
 export function createWorkbench(
@@ -619,7 +633,8 @@ export function createWorkbench(
   const pending = initPromise.then(async (workspace) => {
     try {
       if (workspace.config.scene?.captureOnly) await workspace.setReadOnly(true)
-      sessionTeardown = acquireSession(workspace)
+      const mounted = acquireSession(workspace)
+      sessionTeardown = mounted.teardown
       // A new handle owns each mount. Late callbacks cannot edit or close a successor.
       const assertActive = () => {
         if (activeSession !== session)
@@ -638,9 +653,13 @@ export function createWorkbench(
           assertActive()
           await workspace.setReadOnly(value)
         },
+        openObserver(actorId) {
+          assertActive()
+          return mounted.openObserver(actorId)
+        },
         getCommittedSceneState() {
           assertActive()
-          return workspace.getCommittedSceneState()
+          return structuredClone(workspace.getCommittedSceneState())
         },
         applySceneState(content) {
           assertActive()

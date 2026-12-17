@@ -248,3 +248,23 @@ export {
   unregisterModelPicker,
 } from './scene/pickerRegistry'
 export type {ModelPickerProps} from './scene/pickerRegistry'
+
+export {createSceneWorkspace, createLocalSceneSync} from './scene/collaboration'
+export type {
+  SceneObserver,
+  LocalSceneSession,
+  SceneWorkspace,
+  SceneWorkspaceOptions,
+  SessionViewSnapshot,
+  LocalSceneSync,
+  LocalScenePersist,
+  Actor as SceneActor,
+  CommitResult as SceneCommitResult,
+  Receipt as SceneCommitReceipt,
+  HistoryEntry as SceneHistoryEntry,
+} from './scene/collaboration'
+export {GeometryReferenceError} from './scene/collaboration'
+export type {
+  DerivedGeometry,
+  GeometryInput as SceneGeometryInput,
+} from './scene/collaboration'

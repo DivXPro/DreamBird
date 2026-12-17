@@ -65,6 +65,7 @@ const initializedBox: {promise: Promise<void>} = {
   promise: Promise.resolve(),
 }
 const stateUnsubSpy = jest.fn()
+const historicSubscriptions = new Set<(state: unknown) => void>()
 const subscribeToProjectStateSpy = jest.fn(
   (_projectId: string, _cb: (v: unknown) => void) => stateUnsubSpy,
 )
@@ -130,14 +131,17 @@ jest.doMock('../runtime', () => ({
   __esModule: true,
   getWorkbench: () => ({
     _store: {
+      getCommittedProjectState: () => ({revision: 1}),
       subscribeToProjectState: (
         projectId: string,
         listener: (value: unknown) => void,
         options?: {includeExternalChanges?: boolean},
-      ) =>
-        options?.includeExternalChanges === false
-          ? subscribeToProjectStateSpy(projectId, listener)
-          : () => {},
+      ) => {
+        if (options?.includeExternalChanges === false)
+          return subscribeToProjectStateSpy(projectId, listener)
+        historicSubscriptions.add(listener)
+        return () => historicSubscriptions.delete(listener)
+      },
     },
     transaction: jest.fn(),
     releaseProject: jest.fn(),
@@ -206,6 +210,7 @@ beforeEach(async () => {
   hideSpy.mockClear()
   restoreSpy.mockClear()
   stateUnsubSpy.mockClear()
+  historicSubscriptions.clear()
   subscribeToProjectStateSpy.mockClear()
   registerSpy.mockClear()
   unregisterSpy.mockClear()
@@ -389,6 +394,28 @@ test('3. 重挂幂等:ready 恢复,init 仍 1 次,ui.restore 补调', async () =
   expect(initSpy).toHaveBeenCalledTimes(1) // boot 幂等复用,未再 init
   expect(restoreSpy).toHaveBeenCalledTimes(1) // 上次 hide 隐去,重挂补一次
   await h2.unmount()
+})
+
+test('the hook shares a lazy observer subscription and releases it on last close or unmount', async () => {
+  const h = hookHost({storage: false}, {strict: true})
+  await h.mount()
+  const {openObserver} = h.result.current!
+  // The mocked disposeWorkbenchApi leaves the Agent runtime subscription in place.
+  const baseline = new Set(historicSubscriptions)
+  const a = openObserver('a')
+  const b = openObserver('b')
+  expect(historicSubscriptions.size).toBe(baseline.size + 1)
+  a.close()
+  expect(historicSubscriptions.size).toBe(baseline.size + 1)
+  const previous = b.snapshot().revision
+  b.close()
+  expect(historicSubscriptions).toEqual(baseline)
+  const c = openObserver('c')
+  expect(c.snapshot().revision).toBeGreaterThan(previous)
+  await h.unmount()
+  expect(historicSubscriptions).toEqual(baseline)
+  expect(() => c.snapshot()).toThrow('Scene session closed')
+  expect(() => openObserver('late')).toThrow('not ready')
 })
 
 // 4. 第二实例报错
@@ -1052,6 +1079,8 @@ test('the desktop host receives snapshot saves, binary exports and the close eve
     state: {revision: 1},
   })
   expect(desktop.api).toBe(fakeApiObject)
+  const observer = await desktop.openObserver('viewer')
+  expect(observer.actorId).toBe('viewer')
   expect(getLanguage()).toBe('zh-CN')
   expect(createBridgeClientSpy).not.toHaveBeenCalled()
 
@@ -1116,6 +1145,8 @@ test('the desktop host receives snapshot saves, binary exports and the close eve
   })
   expect(sceneClosed).toHaveBeenCalledWith({projectId: 'Desktop scene'})
   expect(desktop.api).toBeUndefined()
+  expect(() => observer.snapshot()).toThrow('Scene session closed')
+  await expect(desktop.openObserver('viewer')).rejects.toThrow('not ready')
 
   await React.act(async () => {
     desktop.setLocale('en')
@@ -1156,6 +1187,7 @@ test('concurrent mounts share one activation and remount waits for the last save
   expect(current.sceneProps.project).toBe(old.sceneProps.project)
   await bootstrap.disposeWorkbench(old)
   expect(() => old.applySceneState({})).toThrow('session has ended')
+  expect(() => old.openObserver('viewer')).toThrow('session has ended')
   expect(activateApiSpy).toHaveBeenCalledTimes(2)
   expect(disposeApiSpy).toHaveBeenCalledTimes(1)
   await bootstrap.disposeWorkbench(current)

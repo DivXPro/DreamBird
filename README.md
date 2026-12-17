@@ -300,6 +300,8 @@ export function Editor() {
 
 Use one Workbench instance per page. Desktop hosts can manage the scene lifecycle with `mountWorkbench`. For the timeline alone, call `startWorkbench()` from `@dreamerbird/workbench/animation`. [Complete host example](examples/playground/src/main.tsx)
 
+One editor can now serve multiple [local observers](docs/guides/workbench-embedding.md#p1-本地会话预览). Each observer has its own camera, playhead, selection and tools. Hosts can use the local scene adapter to follow confirmed saves.
+
 ## Code and documentation
 
 | Module | What it does | Resources |

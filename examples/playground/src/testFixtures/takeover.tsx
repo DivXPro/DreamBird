@@ -2,6 +2,8 @@ import React, {useEffect} from 'react'
 import {createRoot} from 'react-dom/client'
 import {
   WorkbenchViewport,
+  createLocalSceneSync,
+  loadSceneSyncState,
   useWorkbench,
   type WorkbenchHandle,
 } from '@dreamerbird/workbench'
@@ -11,15 +13,28 @@ import {bridgeConfigFromEnv} from '../agentBridge'
 declare global {
   interface Window {
     takeoverHost: WorkbenchHandle & {commits: readonly unknown[]}
+    takeoverSync?: ReturnType<typeof createLocalSceneSync>
+    takeoverObserverEvents: number[]
+    takeoverCapturedSnapshot: unknown
+    takeoverObservers: Record<
+      string,
+      ReturnType<WorkbenchHandle['openObserver']>
+    >
     takeoverPlacement: (objectId: string) => Promise<number[] | null>
     takeoverAnkles: (objectId: string) => Promise<number[][] | null>
   }
 }
 
+window.takeoverObservers = {}
 const commits: unknown[] = []
 const saved = sessionStorage.getItem('takeover-modeling')
 const initialState = saved ? JSON.parse(saved) : undefined
 const options = new URLSearchParams(location.search)
+const local = options.has('localSync')
+  ? createLocalSceneSync(initialState, 'playground')
+  : undefined
+const confirmed = local ? loadSceneSyncState(local.adapter) : undefined
+if (local) window.takeoverSync = local
 const captureOnly = options.has('capture')
 const bridge = options.has('bridge') ? bridgeConfigFromEnv() : undefined
 
@@ -35,6 +50,8 @@ function TakeoverHost() {
       throttleMs: 60_000,
       onStateChange: (content) => {
         commits.push(content)
+        if (confirmed)
+          return confirmed.then((sync) => sync.onStateChange(content))
       },
     },
     ui: {locale: 'en'},

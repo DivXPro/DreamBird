@@ -297,6 +297,8 @@ export function Editor() {
 
 一个页面使用一个 Workbench 实例。桌面宿主可用 `mountWorkbench` 管理场景生命周期。只需时间轴时，从 `@dreamerbird/workbench/animation` 调用 `startWorkbench()`。[完整接入示例](examples/playground/src/main.tsx)
 
+同一编辑器可以打开多个[本地观察会话](docs/guides/workbench-embedding.md#p1-本地会话预览)。每个会话独立维护视角、播放头、选择和工具。宿主可通过本地场景适配器订阅已确认的保存。
+
 ## 代码与文档
 
 | 模块 | 用途 | 指南 |

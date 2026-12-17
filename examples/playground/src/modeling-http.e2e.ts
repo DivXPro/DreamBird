@@ -34,6 +34,128 @@ const base: {
   anchor: 'bottomCenter',
 }
 
+test('P1 observers follow committed UI edits without sharing view state', async ({
+  page,
+}) => {
+  await openBridge(page, '&localSync')
+  await page.evaluate(() => {
+    const a = window.takeoverHost.openObserver('observer-a')
+    const b = window.takeoverHost.openObserver('observer-b')
+    window.takeoverObservers = {a, b}
+    window.takeoverObserverEvents = []
+    a.subscribe((revision) => window.takeoverObserverEvents.push(revision))
+    a.view.update({
+      camera: {x: 1},
+      playhead: 2,
+      selection: ['a'],
+      tool: 'brush',
+      precision: 2,
+    })
+    b.view.update({
+      camera: {x: 3},
+      playhead: 4,
+      selection: ['b'],
+      tool: 'select',
+      precision: 3,
+    })
+  })
+  const views = () =>
+    page.evaluate(() =>
+      Object.values(window.takeoverObservers).map((o) => o.view.getSnapshot()),
+    )
+  const initialViews = await views()
+  expect(initialViews[0]).toMatchObject({
+    camera: {x: 1},
+    playhead: 2,
+    selection: ['a'],
+    tool: 'brush',
+    precision: 2,
+  })
+  expect(initialViews[1]).toMatchObject({
+    camera: {x: 3},
+    playhead: 4,
+    selection: ['b'],
+    tool: 'select',
+    precision: 3,
+  })
+  const snapshot = () =>
+    page.evaluate(() => window.takeoverObservers.a.snapshot())
+  const initial = await snapshot()
+  await page.locator('[data-tool-menu=add]').click()
+  await page.locator('[data-command="add.box"]').click()
+  const width = page.locator('input[name=width]')
+  await expect(width).toHaveValue('1 m')
+  await expect
+    .poll(async () => (await snapshot()).revision)
+    .toBeGreaterThan(initial.revision)
+  const created = await snapshot()
+  await page.evaluate(() => {
+    window.takeoverCapturedSnapshot = window.takeoverObservers.a.snapshot()
+  })
+  expect(created.state).not.toEqual(initial.state)
+  expect(await views()).toEqual(initialViews)
+
+  // Focus switches the unit field to a numeric draft. Replace all digits.
+  async function draftWidth() {
+    await width.focus()
+    await width.selectText()
+    await page.keyboard.insertText('2')
+    await expect(width).toHaveValue('2')
+  }
+  await draftWidth()
+  expect(await snapshot()).toEqual(created)
+  await width.press('Escape')
+  expect(await snapshot()).toEqual(created)
+  await draftWidth()
+  await width.press('Enter')
+  await expect(width).toHaveValue('2 m')
+  await expect
+    .poll(async () => (await snapshot()).revision)
+    .toBeGreaterThan(created.revision)
+  const edited = await snapshot()
+  expect(edited.state).not.toEqual(created.state)
+  const flushed = await page.evaluate(async () => {
+    const sync = window.takeoverSync!
+    const reviewer = sync.openObserver('confirmed')
+    const before = reviewer.snapshot().revision
+    await window.takeoverHost.flushState()
+    const after = reviewer.snapshot()
+    const entry = sync.history().at(-1)!
+    const {scene, modeling} = window.takeoverHost.api
+    const box = (await scene.getSnapshot()).objects.find((o) =>
+      o.id.startsWith('model:'),
+    )!
+    const {placementId} = await modeling.inspect({objectId: box.id})
+    const confirmed = reviewer.geometry.resolve(placementId!)
+    const local = window.takeoverObservers.b.geometry.resolve(placementId!)
+    if (
+      confirmed.params.width !== 2 ||
+      local.params.width !== 2 ||
+      confirmed.resourceId !== local.resourceId
+    )
+      throw Error('Geometry diverged after a confirmed save')
+    reviewer.close()
+    return {before, after, receipt: sync.receipt(entry.commitId)}
+  })
+  expect(flushed.before).toBe(0)
+  expect(flushed.after.revision).toBe(1)
+  expect(flushed.after.state).toEqual(edited.state)
+  expect(flushed.receipt).toMatchObject({status: 'COMMITTED', revision: 1})
+  expect(await page.evaluate(() => window.takeoverCapturedSnapshot)).toEqual(
+    created,
+  )
+  expect(
+    (await page.evaluate(() => window.takeoverObserverEvents)).length,
+  ).toBeGreaterThan(0)
+  expect(await views()).toEqual(initialViews)
+  await page.evaluate(() => window.takeoverHost.api.history.undo())
+  await expect.poll(async () => (await snapshot()).state).toEqual(created.state)
+  expect(await views()).toEqual(initialViews)
+  await page.evaluate(() =>
+    Object.values(window.takeoverObservers).forEach((o) => o.close()),
+  )
+})
+
 test('M4 UI, JS and HTTP produce equivalent native models and reject stale or read-only writes', async ({
   page,
 }) => {
@@ -187,8 +309,10 @@ test('M4 UI, JS and HTTP produce equivalent native models and reject stale or re
   expect(httpBake.body.error.code).toBe('FORBIDDEN')
 })
 
-async function openBridge(page: Page) {
-  await page.goto('/src/testFixtures/takeover.html?modeling&bridge&bake')
+async function openBridge(page: Page, extra = '') {
+  await page.goto(
+    '/src/testFixtures/takeover.html?modeling&bridge&bake' + extra,
+  )
   await page.waitForFunction(() => Boolean(window.takeoverHost))
   await page.evaluate(() => window.takeoverHost.api.ready)
   await expect(page.locator('.cs-first-screen')).toHaveCount(0, {

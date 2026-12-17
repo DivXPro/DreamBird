@@ -5,6 +5,7 @@ import {resetWorkbench} from './session'
 import {useWorkbench} from './useWorkbench'
 import {setWorkbenchLocale} from './i18n'
 import type {WorkbenchApi} from './agent/api'
+import type {SceneObserver} from './collaboration'
 import type {WorkbenchConfig, WorkbenchExport, WorkbenchHandle} from './config'
 
 /** Snapshot supplied by the desktop host. Omit initialState for a new scene. */
@@ -41,6 +42,8 @@ export type WorkbenchDesktop = {
   openScene(scene: WorkbenchDesktopScene): Promise<void>
   closeScene(): Promise<void>
   setReadOnly(readOnly: boolean): Promise<void>
+  /** Keep the observer in the WebView. Closing this scene releases it. */
+  openObserver(actorId: string): Promise<SceneObserver>
   getCommittedSceneState(): Promise<
     ReturnType<WorkbenchHandle['getCommittedSceneState']>
   >
@@ -57,6 +60,7 @@ type SceneControls = Pick<
   | 'api'
   | 'closeScene'
   | 'setReadOnly'
+  | 'openObserver'
   | 'getCommittedSceneState'
   | 'applySceneState'
 >
@@ -83,6 +87,7 @@ function DesktopScene({
     error,
     closeScene,
     setReadOnly,
+    openObserver,
     getCommittedSceneState,
     applySceneState,
   } = handle
@@ -97,6 +102,7 @@ function DesktopScene({
             api,
             closeScene,
             setReadOnly,
+            openObserver,
             getCommittedSceneState,
             applySceneState,
           })
@@ -114,6 +120,7 @@ function DesktopScene({
     error,
     closeScene,
     setReadOnly,
+    openObserver,
     getCommittedSceneState,
     applySceneState,
     onReady,
@@ -224,6 +231,9 @@ export function mountWorkbench(
     closeScene,
     async setReadOnly(readOnly) {
       await (await getSceneControls()).setReadOnly(readOnly)
+    },
+    async openObserver(actorId) {
+      return (await getSceneControls()).openObserver(actorId)
     },
     async getCommittedSceneState() {
       return (await getSceneControls()).getCommittedSceneState()

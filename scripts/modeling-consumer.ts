@@ -1,5 +1,7 @@
 // Copied to an independent Vite project by check-modeling-package.mjs.
 import {
+  createLocalSceneSync,
+  loadSceneSyncState,
   mountWorkbench,
   WORKBENCH_VERSION,
   type WorkbenchApi,
@@ -27,6 +29,21 @@ async function run() {
   })
   const api: WorkbenchApi = desk.api!
   await api.ready
+  const observer = await desk.openObserver('guest')
+  observer.view.update({playhead: 1, selection: ['model:independent']})
+  const original = observer.snapshot()
+  const local = createLocalSceneSync(original.state, 'editor')
+  const sync = await loadSceneSyncState(local.adapter)
+  await sync.onStateChange(original.state)
+  const receipt = local.history()[0]?.receipt
+  if (
+    receipt?.status !== 'COMMITTED' ||
+    local.receipt(receipt.commitId)?.status !== 'COMMITTED' ||
+    observer.snapshot().revision !== original.revision
+  )
+    throw new Error('Local observation and commit receipts disagree')
+  local.dispose()
+  observer.close()
   const context = await api.context.inspect()
   if (context.busy || context.mode !== 'object')
     throw new Error(

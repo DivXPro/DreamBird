@@ -71,6 +71,67 @@ test('takeover flushes committed changes and keeps programmatic edits active', a
   expect(studio.ui.isProjectReadOnly(project.address.projectId)).toBe(false)
 })
 
+test('independent observers see only committed edits and expire with their mount', async () => {
+  const onStateChange = jest.fn()
+  const config = {
+    project: 'studio-observers-real',
+    storage: false as const,
+    state: {initialState: sceneState(1), onStateChange, throttleMs: 60_000},
+  }
+  const ctx = await bootstrap.createWorkbench(config)
+  const sheet = ctx.sceneProps.project.sheet('Scene')
+  const object = sheet.object('Actor', {value: types.number(0)})
+  const studio = getWorkbenchSync(true)!
+  studio.setSelection([object])
+  sheet.sequence.position = 2
+  const position = sheet.sequence.position
+
+  const a = ctx.openObserver('a')
+  const b = ctx.openObserver('b')
+  const changed = jest.fn()
+  b.subscribe(changed)
+  const baseline = b.snapshot()
+  a.view.update({camera: {x: 12}, selection: ['Actor'], playhead: 1})
+  const view = {camera: {x: 3}, selection: [], playhead: 4}
+  b.view.update(view)
+  expect(a.view.getSnapshot()).toMatchObject({camera: {x: 12}, playhead: 1})
+  expect(studio.selection).toEqual([object])
+  expect(sheet.sequence.position).toBe(position)
+
+  const scrub = studio.scrub()
+  scrub.capture(({set}) => set(object.props.value, 2))
+  expect(b.snapshot()).toEqual(baseline)
+  scrub.discard()
+  expect(b.snapshot()).toEqual(baseline)
+  expect(changed).not.toHaveBeenCalled()
+  expect(ctx.getCommittedSceneState()).toEqual(sceneState(1))
+
+  a.close()
+  ctx.applySceneState(sceneState(4))
+  expect(changed).toHaveBeenCalledTimes(1)
+  expect(b.snapshot().state).toEqual(sceneState(4))
+  await ctx.flushState()
+  expect(onStateChange).not.toHaveBeenCalled()
+
+  studio.transaction(({set}) => set(object.props.value, 5))
+  expect(b.snapshot().state).toEqual(ctx.getCommittedSceneState())
+  expect(changed).toHaveBeenCalledTimes(2)
+  studio.undo()
+  expect(b.snapshot().state).toEqual(sceneState(4))
+  expect(changed).toHaveBeenCalledTimes(3)
+  expect(b.view.getSnapshot()).toMatchObject(view)
+
+  await bootstrap.disposeWorkbench(ctx)
+  expect(() => b.snapshot()).toThrow('Scene session closed')
+  const next = await bootstrap.createWorkbench(config)
+  const fresh = next.openObserver('b')
+  expect(fresh.sessionId).not.toBe(b.sessionId)
+  expect(fresh.view.getSnapshot().playhead).toBe(0)
+  next.applySceneState(sceneState(6))
+  expect(fresh.snapshot().state).toEqual(sceneState(6))
+  expect(changed).toHaveBeenCalledTimes(3)
+})
+
 test('applies a committed snapshot in place with no persistence echo or undo entry', async () => {
   const onStateChange = jest.fn()
   const ctx = await bootstrap.createWorkbench({
