@@ -1,6 +1,6 @@
 import {sharedUiEditing} from '../collaboration/sharedUiEditing'
 import {importCommand} from '../collaboration/importTransport'
-import {inlineBytes} from './importBytes'
+import {createImport} from './importBytes'
 import {ToolButton, ToolHint} from './ModelToolbar'
 import {Button, Input, Checkbox, Disclosure} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
@@ -424,7 +424,7 @@ export function Modifiers({
             onAsset={(format, bytes) =>
               start({
                 group: 'recipe',
-                asset: {format, data: inlineBytes(bytes)},
+                asset: createImport(format, bytes),
               })
             }
           />

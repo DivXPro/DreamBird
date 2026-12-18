@@ -61,9 +61,102 @@ const commands: EditCommand[] = [
     args: ['scale', 0],
     options: {strip: 'second'},
   },
+  {
+    uid: 'path:Route',
+    operation: 'path_create',
+    args: [
+      'route',
+      JSON.stringify([
+        {key: 'A', position: {x: 0, y: 0, z: 0}},
+        {key: 'B', position: {x: 2, y: 0, z: 0}},
+      ]),
+    ],
+  },
+  {uid: 'camera:Shot', operation: 'camera_create', args: []},
+  {uid: 'camera:Shot', operation: 'camera', args: ['position.y', 4]},
+  {
+    uid: 'camera:Shot',
+    operation: 'camera',
+    args: ['add_key', 'position.x', 'start', 0, 1],
+  },
+  {
+    uid: 'camera:Shot',
+    operation: 'camera',
+    args: ['add_key', 'position.x', 'end', 2, 5],
+  },
+  {
+    uid: 'camera:Shot',
+    operation: 'camera',
+    args: ['curve', 'position.x', 'start', 'hold', [0.2, 0.3, 0.7, 0.8]],
+  },
+  {
+    uid: 'camera:Shot',
+    operation: 'camera',
+    args: ['delete_key', 'position.x', 'end'],
+  },
+  {
+    uid: 'camera:Shot',
+    operation: 'camera',
+    args: ['delete_key', 'position.x', 'start'],
+  },
+  {uid: 'camera:Shot', operation: 'camera', args: ['pathKey', 'Route']},
+  {uid: 'path:Route', operation: 'path', args: ['position.x', 5]},
+  {uid: 'path:Route', operation: 'path', args: ['tilt', 'A', 0.25]},
+  {
+    uid: 'path:Route',
+    operation: 'path',
+    args: ['add_key', 'rotation.z', 'roll', 0, 1],
+  },
+  {
+    uid: 'path:Route',
+    operation: 'path',
+    args: ['key', 'rotation.z', 'roll', 2],
+  },
+  {
+    uid: 'path:Route',
+    operation: 'path',
+    args: ['move_key', 'rotation.z', 'roll', 2],
+  },
+  {
+    uid: 'path:Route',
+    operation: 'path',
+    args: ['delete_key', 'rotation.z', 'roll'],
+  },
+  {
+    uid: 'path:Route',
+    operation: 'path',
+    args: ['add_key', 'progress', 'start', 0, 0],
+  },
+  {
+    uid: 'path:Route',
+    operation: 'path',
+    args: ['curve', 'progress', 'start', 'bezier', [0.3, 0.2, 0.7, 0.9]],
+  },
+  {
+    uid: 'camera:Shot',
+    operation: 'camera',
+    args: ['add_key', 'fov', 'wide', 1, 75],
+  },
+  {
+    uid: 'camera:Shot',
+    operation: 'camera',
+    args: ['move_key', 'fov', 'wide', 2],
+  },
+  {
+    uid: 'camera:Shot',
+    operation: 'camera',
+    args: ['delete_key', 'fov', 'wide'],
+  },
+  {uid: 'camera:Shot', operation: 'camera_delete', args: []},
+  {
+    uid: 'path:Route',
+    operation: 'path',
+    args: ['delete_key', 'progress', 'start'],
+  },
+  {uid: 'path:Route', operation: 'path_delete', args: []},
 ]
 
-void test('mesh sources, drawing and action channels converge at every revision and after disk restart', async () => {
+void test('mesh sources, drawing, action channels, paths and cameras converge at every revision and after disk restart', async () => {
   const wasm = readFileSync(
     resolve('packages/workbench/src/scene/modeling/kernel.wasm'),
   )
@@ -90,6 +183,17 @@ void test('mesh sources, drawing and action channels converge at every revision 
         command.operation === 'action_key' ? {x: 2, y: 2, z: 2} : undefined,
       )
     }
+    if (command.args[0] === 'curve' && command.args[1] === 'position.x') {
+      const shot = readScene(state).tracks.Shot
+      assert.ok(shot && typeof shot === 'object' && 'trackIdByPropPath' in shot)
+      assert.deepEqual(shot.trackIdByPropPath, {
+        '["position","x"]': 'curve-position.x',
+      })
+    }
+    if (command.args[0] === 'move_key' && command.args[1] === 'rotation.z') {
+      assert.equal(versions['camera:Shot'].revision, revision)
+      assert.equal(versions['sequence:Route'].revision, revision)
+    }
     expected.push({revision, versions, state})
   }
   const restore = importProjectArchive(exportProjectArchive(local.record()))
@@ -99,6 +203,12 @@ void test('mesh sources, drawing and action channels converge at every revision 
     local.snapshot(),
   )
   const {items, objects} = readScene(restore.state)
+  const restored = readScene(restore.state)
+  for (const key of ['Route', 'Shot']) {
+    assert.ok(!restored.paths.has(key) && !restored.cameras.has(key))
+    assert.equal(objects[key], undefined)
+    assert.equal(restored.tracks[key], undefined)
+  }
   assert.equal(items.has('lamp'), false)
   assert.deepEqual(
     items.get('split:1')?.solid,

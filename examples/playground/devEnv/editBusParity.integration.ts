@@ -582,9 +582,9 @@ void test('raw 4 MiB import travels through the same local and remote authority 
       const effect =
         readScene(state).items.get('box-a')!.solid!.shape.effects?.[0]
       assert.ok(
-        effect?.kind === 'recipe' && effect.asset?.data.startsWith('raw:'),
+        effect?.kind === 'recipe' && effect.asset?.data.startsWith('sha256:'),
       )
-      assert.ok(input.equals(readAssetBytes(effect.asset!.data)))
+      assert.ok(input.equals(readAssetBytes(effect.asset!)))
     },
   )
 })

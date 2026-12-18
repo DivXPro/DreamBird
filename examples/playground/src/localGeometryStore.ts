@@ -188,7 +188,12 @@ export async function localGeometryStore(recoveryArchive?: Uint8Array) {
       textures,
       backup,
       persistAsync,
-      closeStorage: () => db.close(),
+      closeStorage() {
+        db.close()
+        textures.clear()
+        existing.clear()
+        latest = undefined
+      },
     }
   } catch (error) {
     db.close()

@@ -29,7 +29,7 @@ const blockName = /^[0-9a-f]{64}$/
 
 // The manifest must never become visible before all referenced blocks are
 // readable. Remove partial writes even when a quota error interrupts staging.
-function replace(path: string, value: string | Uint8Array) {
+export function replace(path: string, value: string | Uint8Array) {
   const next = path + '.next'
   // Only one writer owns this directory. A prior process may have exited
   // after flushing the staging file but before renaming it.
@@ -125,17 +125,35 @@ export function authorityStorage<T extends AuthorityRecord>(file: string) {
     )
       throw new Error('Authority manifest changed on disk')
     const live = new Set<string>()
-    const packed = packAuthorityGeometry(record, (id, bytes) => {
-      store(id, bytes)
-      live.add(id)
-    })
-    if (geometryIds(packed).some((id) => !live.has(id)))
-      throw new Error('Unresolved geometry reference')
-    const checksum = digest(JSON.stringify(packed))
-    const text = JSON.stringify({format, checksum, record: packed})
-    const next = digest(text)
-    replace(file, text)
-    expected = next
+    const created: string[] = []
+    try {
+      const packed = packAuthorityGeometry(record, (id, bytes) => {
+        const path = resolve(directory, id)
+        const existed = existsSync(path)
+        store(id, bytes)
+        if (!existed) created.push(path)
+        live.add(id)
+      })
+      if (geometryIds(packed).some((id) => !live.has(id)))
+        throw new Error('Unresolved geometry reference')
+      const checksum = digest(JSON.stringify(packed))
+      const text = JSON.stringify({format, checksum, record: packed})
+      const next = digest(text)
+      replace(file, text)
+      expected = next
+    } catch (error) {
+      for (const path of created) {
+        try {
+          unlinkSync(path)
+        } catch (cleanupError) {
+          console.warn(
+            'Geometry rollback deferred until next save',
+            cleanupError,
+          )
+        }
+      }
+      throw error
+    }
     // The rename is the commit point. Orphan cleanup is retryable and must
     // never cause an acknowledged disk commit to look like a failed request.
     try {

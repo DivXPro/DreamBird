@@ -1,6 +1,6 @@
 import {getWorkbenchSync} from '@dreamerbird/core'
 import type {ISheetObject, IScrub} from '@dreamerbird/core'
-import {registerTransformEditing} from '../../runtime'
+import {getWorkbench, registerTransformEditing} from '../../runtime'
 import {getInteractionSnapshot} from '../interaction'
 import {protectSharedProject} from '../agent/registry'
 import {bindEdit as nativeEdit, type EditCommand} from '../agent/editCommands'
@@ -80,6 +80,7 @@ export async function connectSharedWorkbench(
   await studio.setReadOnly(true)
   const bus = createSharedEditBus(client)
   const projectId = studio.sceneProps.project.address.projectId
+  const projectSnapshot = getWorkbench()._store.protectProject(projectId)
   const listeners = new Set<() => void>()
   let active: Preview | undefined
   let finishing = false
@@ -161,7 +162,9 @@ export async function connectSharedWorkbench(
       if (active?.conflicts(snapshot, next)) active.interrupt('CONFLICT')
       active?.suspend()
       try {
-        studio.applySceneState(snapshot.state)
+        projectSnapshot(snapshot.state, () =>
+          studio.applySceneState(snapshot.state),
+        )
         targets = next
         revision = snapshot.revision
       } catch {
@@ -398,7 +401,9 @@ export async function connectSharedWorkbench(
     return (
       canEdit() &&
       !!uid &&
-      (operation === 'mesh' || operation === 'path_create'
+      (operation === 'mesh' ||
+      operation === 'path_create' ||
+      operation === 'camera_create'
         ? !target
         : !!target?.operations.includes(operation)) &&
       acceptsSharedOperation(

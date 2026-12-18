@@ -133,3 +133,41 @@ it('round trips precise coordinates, large generations and unsigned IDs', () => 
   ]
   expect(decodeTopology(encodeTopology(values))).toEqual(values)
 })
+
+it('compares complete key bytes on cache collisions and rejects malformed keys', () => {
+  const row = {id: 1, it: 2, 边: 3, 面: 4, '': 5, ['x'.repeat(33)]: 6}
+  const frame = encodeTopology(Array(50).fill(row))
+  expect(decodeTopology(frame)).toStrictEqual(Array(50).fill(row))
+  const collision = encodeTopology({id: 1, it: 2})
+  // Last byte of the second key precedes the five-byte uint32 value.
+  collision[collision.length - 6] = 'd'.charCodeAt(0)
+  expect(() => decodeTopology(collision)).toThrow()
+  collision[collision.length - 6] = 0xff
+  expect(() => decodeTopology(collision)).toThrow()
+})
+
+it('preserves IDs, attributes and selection semantics for position-only edits', () => {
+  const translate = (x: number): EditableRequest => ({
+    mesh: triangle,
+    expectedGeneration: 8,
+    commands: [
+      {
+        op: 'transform',
+        selection: {vertices: [1]},
+        matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, 0, 0, 1],
+      },
+    ],
+  })
+  expect(() => edit(translate(-100001))).toThrow(InvalidGeometry)
+  const result = edit(translate(-0.125))
+  expect(result.remap).toEqual({})
+  expect(result.selection).toEqual({vertices: [], edges: [], faces: []})
+  expect(result.mesh).toStrictEqual({
+    ...triangle,
+    generation: 9,
+    vertices: [
+      {...triangle.vertices[0], position: [-0.125, 0, 0]},
+      ...triangle.vertices.slice(1),
+    ],
+  })
+})

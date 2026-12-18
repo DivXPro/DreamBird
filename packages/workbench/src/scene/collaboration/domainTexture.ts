@@ -62,6 +62,7 @@ export function editTexture(
   const slot = materialSlot(item, op)
   const objects = {...index.objects}
   const reads: string[] = []
+  const inherit = op.options.get('inherit')
   const previous = new Set<string>()
   for (const owner of index.items.values()) {
     if (owner.material !== material) continue
@@ -71,36 +72,54 @@ export function editTexture(
     if (asset) reads.push('asset:' + asset)
     reads.push('object:' + owner.uid)
     reads.push(...materialTextureReads(owner))
-    const overrides = owner.props.materialOverrides ?? {}
+    const overrides = Object.hasOwn(owner.props, 'materialOverrides')
+      ? owner.props.materialOverrides
+      : {}
     ensure(fields(overrides), '无效材质')
-    const body = overrides[slot] ?? {}
+    const body = Object.hasOwn(overrides, slot) ? overrides[slot] : {}
     ensure(fields(body), '无效材质槽')
-    const old = body[field] ?? ''
+    const old = Object.hasOwn(body, field) ? body[field] : ''
     ensure(typeof old === 'string', '无效贴图引用')
-    previous.add(old)
-    objects[owner.key] = {
-      ...owner.props,
-      materialOverrides: {
-        ...overrides,
-        [slot]: {...body, [field]: blobId},
-      },
-    }
+
+    // An explicit empty binding and an inherited texture are distinct on
+    // disk. Remember the first missing level without capturing other fields.
+    const missing = !Object.hasOwn(owner.props, 'materialOverrides')
+      ? 'overrides'
+      : !Object.hasOwn(overrides, slot)
+        ? 'slot'
+        : !Object.hasOwn(body, field)
+          ? 'field'
+          : undefined
+    previous.add(
+      old && (!isTextureId(old) || !registered.has(old))
+        ? ''
+        : 'target | texture(' +
+            JSON.stringify(field) +
+            ',' +
+            JSON.stringify(old) +
+            (op.options.has('slot') ? ',slot=' + JSON.stringify(slot) : '') +
+            (missing ? ',inherit=' + JSON.stringify(missing) : '') +
+            ')',
+    )
+
+    const values = {...body, [field]: blobId}
+    if (inherit) delete values[field]
+    const next = {...overrides, [slot]: values}
+    if (
+      (inherit === 'slot' || inherit === 'overrides') &&
+      !Object.keys(values).length
+    )
+      delete next[slot]
+    const props = {...owner.props}
+    if (inherit === 'overrides' && !Object.keys(next).length)
+      delete props.materialOverrides
+    else props.materialOverrides = next
+    objects[owner.key] = props
   }
   if (blobId) reads.push('texture:' + blobId)
-  const [old] = previous
-  const inverse =
-    previous.size === 1 && (!old || (isTextureId(old) && registered.has(old)))
-      ? [
-          {
-            uid,
-            source: `target | texture(${JSON.stringify(field)},${JSON.stringify(
-              old,
-            )}${
-              op.options.has('slot') ? ',slot=' + JSON.stringify(slot) : ''
-            })`,
-          },
-        ]
-      : undefined
+  // A single shared command must restore every owner's exact prior binding.
+  const [source] = previous
+  const inverse = previous.size === 1 && source ? [{uid, source}] : undefined
   return {
     state: update(index, objects),
     reads,

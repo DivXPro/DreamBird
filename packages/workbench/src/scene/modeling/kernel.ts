@@ -254,7 +254,7 @@ function program(
   const text = new TextEncoder().encode(code)
   let binary: Uint8Array
   try {
-    binary = resource ?? (asset ? readAssetBytes(asset.data) : new Uint8Array())
+    binary = resource ?? (asset ? readAssetBytes(asset) : new Uint8Array())
   } catch {
     throw new InvalidGeometry()
   }

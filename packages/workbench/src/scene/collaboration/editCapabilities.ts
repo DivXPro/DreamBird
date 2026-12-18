@@ -7,11 +7,11 @@ export type EditOperation = keyof typeof sharedCapabilities
 // The argument names describe the positional Pipe grammar. Bounds, variants,
 // referenced resources and driver conflicts are resolved by preflight.
 const signatures: Record<EditOperation, string> = {
-  position: 'x,y,z',
-  rotate: 'xDegrees,yDegrees,zDegrees',
-  scale: 'xPositive,yPositive,zPositive',
-  material: 'hexColor; slot,metalness,roughness,opacity,transmission,ior',
-  texture: 'field,registeredAssetIdOrEmpty; slot',
+  position: 'x,y,z; inherit',
+  rotate: 'xDegrees,yDegrees,zDegrees; inherit',
+  scale: 'xPositive,yPositive,zPositive; inherit',
+  material: 'hexColor; slot,metalness,roughness,opacity,transmission,ior,clear',
+  texture: 'field,registeredAssetIdOrEmpty; slot,inherit',
   boolean: 'toolUid,operation; linked',
   bevel: 'width',
   resize: 'modifierId,field,value',
@@ -41,6 +41,9 @@ const signatures: Record<EditOperation, string> = {
   delete: '',
   makeIndependent: '',
   parent: 'parentUidOrEmpty',
+  camera_create: '',
+  camera_delete: '',
+  path_delete: '',
   path_create: 'characterPathId,pointsJson',
   path: 'fieldOrCommand,parameters...',
   path_clip: 'clipId,payloadJson',
@@ -65,11 +68,15 @@ export function editCapability(operation: EditOperation) {
     args: args ? args.split(',') : [],
     options: options ? options.split(',') : [],
     target:
-      operation === 'mesh' || operation === 'path_create'
+      operation === 'mesh' ||
+      operation === 'path_create' ||
+      operation === 'camera_create'
         ? 'newUid'
-        : operation === 'path' || operation === 'camera'
-          ? operation
-          : 'object',
+        : operation === 'path' || operation === 'path_delete'
+          ? 'path'
+          : operation === 'camera' || operation === 'camera_delete'
+            ? 'camera'
+            : 'object',
     runtime,
     runtimeByOption:
       operation === 'mesh'
@@ -78,7 +85,9 @@ export function editCapability(operation: EditOperation) {
     concurrency,
     permission: concurrency === 'scene' ? 'scene' : 'resources',
     history:
-      concurrency === 'parallel' || operation === 'texture'
+      concurrency === 'parallel' ||
+      operation === 'texture' ||
+      operation === 'material'
         ? 'conditional'
         : 'boundary',
     entries: ['agent', 'pipe', 'headless', 'editBus', 'http'],
@@ -106,4 +115,29 @@ export function describeEdits() {
   return (Object.keys(sharedCapabilities) as EditOperation[]).map(
     editCapability,
   )
+}
+
+// A declaration is an upper bound. Preflight resolves the actual target,
+// option-dependent runtime, references and permissions on every request.
+export function allowsEdit(
+  {operation, runtime, permission}: ReturnType<typeof editCapability>,
+  {access, canEdit}: Pick<SharedStatus, 'access' | 'canEdit'>,
+) {
+  if (!canEdit || (runtime && !access[runtime])) return false
+  const {grant} = access
+  return (
+    !grant ||
+    (grant.maxEdits > 0 &&
+      grant.resources.length > 0 &&
+      (permission !== 'scene' || grant.resources.includes('*')) &&
+      (grant.operations.includes('*') || grant.operations.includes(operation)))
+  )
+}
+
+export function availableEdits(
+  status?: Pick<SharedStatus, 'access' | 'canEdit'>,
+) {
+  return status
+    ? describeEdits().filter((entry) => allowsEdit(entry, status))
+    : []
 }

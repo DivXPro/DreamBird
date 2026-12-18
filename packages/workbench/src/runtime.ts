@@ -22,6 +22,9 @@ type StudioInternals = {
     bindWorkspace(mount: (root: HTMLElement) => void): () => void
   }
   readonly _store: {
+    protectProject(
+      projectId: ProjectId,
+    ): (state: unknown, apply: () => void) => void
     hasTemporaryChanges(): boolean
     getCommittedProjectState(projectId: ProjectId): OnDiskState | undefined
     applyCommittedProjectState(projectId: ProjectId, state: OnDiskState): void

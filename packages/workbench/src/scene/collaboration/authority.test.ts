@@ -786,3 +786,57 @@ test('restart checks the order of undo and redo against the author audit', () =>
     }
   }
 })
+
+test('material history preserves missing overrides across restart and refuses another owner’s later edit', () => {
+  const {options, run, record} = setup()
+  const original = record().state
+  const paint = (color: string) =>
+    edit({
+      uid: 'box',
+      source: 'target | material("' + color + '",roughness=0.35,opacity=0.5)',
+    })
+  expect(run(alice, paint('#123456')).reversible).toBe(true)
+  const colored = record().state
+  const restarted = createSharedAuthority({...options, restore: record()})
+  function apply(kind: 'undo' | 'redo') {
+    const {revision: base, incarnation} = restarted.record()
+    const token = ok(
+      restarted.handle(alice, {
+        kind: 'acquire',
+        base,
+        incarnation,
+        intent: {kind},
+      }),
+    ).lease!
+    return ok(restarted.handle(alice, transaction(token, kind)))
+  }
+  apply('undo')
+  expect(restarted.record().state).toStrictEqual(original)
+  apply('redo')
+  expect(restarted.record().state).toStrictEqual(colored)
+  expect(restarted.record().revision).toBe(3)
+  const other = setup()
+  other.run(alice, paint('#123456'))
+  other.run(bob, paint('#bb0000'))
+  expect(other.reserve(alice, 2, {kind: 'undo'})).toMatchObject({
+    code: 'CONFLICT',
+  })
+})
+
+test('restart checks stored inverse payloads and permits legacy steps without a checksum', () => {
+  const {run, record, options} = setup()
+  run(alice, edit(move('lamp', 12), move('box', 9)))
+  run(alice, {kind: 'undo'})
+  const stored = record()
+  const [step] = Object.values(stored.histories)[0].redo
+  const original = step.inverse[0]
+  step.inverse[0] = move('box', 88)
+  expect(() => createSharedAuthority({...options, restore: stored})).toThrow()
+  step.inverse[0] = original
+  delete step.digest
+  expect(createSharedAuthority({...options, restore: stored}).record()).toEqual(
+    stored,
+  )
+  step.inverse[0] = move('lamp', 0)
+  expect(() => createSharedAuthority({...options, restore: stored})).toThrow()
+})

@@ -7,14 +7,94 @@ import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {
   mkdtempSync,
+  mkdirSync,
   rmSync,
   readdirSync,
   writeFileSync,
   existsSync,
 } from 'node:fs'
 import {createExampleHost, exampleScene} from './sharedHost'
+import {
+  exportProjectArchive,
+  projectTextureIds,
+  importProjectArchive,
+} from '../../../packages/workbench/src/scene/collaboration/geometryArchive'
 import {identifyTexture} from '../src/textureAssets'
 import {applySharedEdits} from '../../../packages/workbench/src/scene/collaboration/domain'
+
+const data = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX9sAAAAASUVORK5CYII=',
+  'base64',
+)
+const {id} = identifyTexture(new Uint8Array(data))
+
+void test('placement and keyframed texture bindings survive archive restore and collection', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'texture-roots-'))
+  const source = createExampleHost({
+    state: exampleScene(),
+    ttl: 5000,
+    now: Date.now,
+  })
+  try {
+    for (const kind of ['placement', 'keyframe']) {
+      const state = exampleScene()
+      const scene = state.sheetsById.Scene
+      const registry = scene.staticOverrides.byObject.Placements as {
+        list: string
+      }
+      const entries = JSON.parse(registry.list)
+      entries[0].textureId = kind === 'placement' ? id : 'library-id'
+      entries[0].name = 'texture-' + '0'.repeat(64)
+      registry.list = JSON.stringify(entries)
+      if (kind === 'keyframe') {
+        scene.sequence.tracksByObject = {
+          'Box A': {
+            trackIdByPropPath: {
+              '["materialOverrides","body_tbs0x9","normalMapBlobId"]': 'track',
+            },
+            trackData: {
+              track: {
+                type: 'BasicKeyframedTrack',
+                keyframes: {byId: {k: {id: 'k', value: id}}, allIds: {k: true}},
+              },
+            },
+          },
+        }
+      }
+      const record = {...source.authority.record(), state}
+      assert.deepEqual([...projectTextureIds(record)], [id])
+      assert.throws(() => exportProjectArchive(record))
+      const bytes = exportProjectArchive(record, () => new Uint8Array(data))
+      const options = {
+        file: join(dir, kind),
+        state: {},
+        now: Date.now,
+        ttl: 5000,
+      }
+      const restored = createExampleHost({
+        ...options,
+        importArchive: {bytes, owner: 'alice'},
+      })
+      restored.close()
+      const reopened = createExampleHost({
+        ...options,
+        collectUnusedTextures: true,
+      })
+      try {
+        const images = new Map<string, Uint8Array>()
+        importProjectArchive(reopened.backup(), images)
+        assert.deepEqual(images.get(id), new Uint8Array(data))
+      } finally {
+        reopened.close()
+      }
+      registry.list = '[broken'
+      assert.throws(() => projectTextureIds(record))
+    }
+  } finally {
+    source.close()
+    rmSync(dir, {recursive: true, force: true})
+  }
+})
 
 void test('project texture registration is authenticated, immutable and scoped to one durable authority', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dreambird-texture-'))
@@ -31,11 +111,6 @@ void test('project texture registration is authenticated, immutable and scoped t
   const server = createServer((req, res) => void host.handle(req, res))
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  const data = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX9sAAAAASUVORK5CYII=',
-    'base64',
-  )
-  const {id} = identifyTexture(new Uint8Array(data))
   const url =
     'http://127.0.0.1:' +
     (server.address() as AddressInfo).port +
@@ -80,7 +155,19 @@ void test('project texture registration is authenticated, immutable and scoped t
       Buffer.from(await (await request('bob')).arrayBuffer()),
       data,
     )
+    assert.throws(() => host.copyArchive('agent-a'), /denied/)
+    assert.throws(() => host.copyArchive('unknown'), /denied/)
     const actor = host.actors.get('alice')
+    const directory = join(
+      dir,
+      readdirSync(dir).find((name) => name.startsWith('scene.textures-'))!,
+    )
+    const bob = host.actors.get('bob')!
+    bob.canEdit = false
+    assert.throws(() => host.copyArchive('bob'), /denied/)
+    assert.equal((await request('bob', data)).status, 403)
+    bob.canEdit = true
+    const staged = join(directory, id)
     for (const base of [0, 1]) {
       const acquired = host.authority.handle(actor, {
         kind: 'acquire',
@@ -90,6 +177,19 @@ void test('project texture registration is authenticated, immutable and scoped t
       })
       assert.ok(acquired.ok && acquired.lease)
       const {id, fence} = acquired.lease
+      if (base === 0) {
+        writeFileSync(staged, 'corrupt')
+        const failure = host.authority.handle(actor, {
+          kind: 'commit',
+          id,
+          fence,
+          requestId: 'texture-0',
+        })
+        assert.ok(!failure.ok && failure.code === 'OFFLINE')
+        assert.equal(host.authority.record().revision, 0)
+        rmSync(staged)
+        assert.equal((await request('alice', data)).status, 200)
+      }
       assert.ok(
         host.authority.handle(actor, {
           kind: 'commit',
@@ -98,17 +198,65 @@ void test('project texture registration is authenticated, immutable and scoped t
           requestId: 'texture-' + base,
         }).ok,
       )
+      if (base === 0) {
+        const bytes = host.copyArchive('alice')
+        const file = join(dir, 'clone')
+        const options = {
+          file,
+          ttl: 5000,
+          state: {},
+          now: Date.now,
+          importArchive: {bytes, owner: 'bob' as const},
+        }
+        mkdirSync(file + '.next')
+        assert.throws(() => createExampleHost(options))
+        for (const entry of readdirSync(dir).filter((name) =>
+          name.startsWith('clone.textures-'),
+        ))
+          assert.deepEqual(readdirSync(join(dir, entry)), [])
+        rmSync(file + '.next', {recursive: true})
+        const clone = createExampleHost(options)
+        try {
+          const record = clone.authority.record()
+          assert.deepEqual(record.state, host.authority.record().state)
+          assert.notEqual(
+            record.incarnation,
+            host.authority.record().incarnation,
+          )
+          assert.deepEqual(record.histories, {})
+          assert.equal(record.revision, 0)
+          assert.deepEqual([...clone.actors.keys()], ['bob'])
+          assert.throws(() => createExampleHost(options), /already exists/)
+        } finally {
+          clone.close()
+        }
+      }
     }
     const backup = host.backup()
-    host.close()
-    const directory = join(
-      dir,
-      readdirSync(dir).find((name) => name.startsWith('scene.textures-'))!,
+    const restored = createExampleHost({
+      file: join(dir, 'restored'),
+      state: {},
+      now: Date.now,
+      ttl: 5000,
+      importArchive: {bytes: backup, owner: 'alice'},
+    })
+    assert.deepEqual(
+      restored.authority.record().histories,
+      host.authority.record().histories,
     )
+    restored.close()
+    host.close()
     const unused = join(directory, 'texture-' + '0'.repeat(64))
     writeFileSync(unused, new Uint8Array(data))
     writeFileSync(join(directory, id), 'corrupt')
     assert.throws(() => open('scene'), /Invalid image/)
+    host = open('clone')
+    assert.equal((await request('alice')).status, 403)
+    assert.deepEqual(
+      Buffer.from(await (await request('bob')).arrayBuffer()),
+      data,
+    )
+    host.close()
     host = open('scene', backup)
     assert.equal(existsSync(unused), false)
     assert.deepEqual(

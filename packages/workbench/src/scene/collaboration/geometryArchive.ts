@@ -108,18 +108,15 @@ export function projectTextureIds(record: AuthorityRecord) {
     if (typeof value === 'string' && /^texture-[0-9a-f]{64}$/.test(value))
       ids.add(value)
   }
+  const textureField = (key: string) =>
+    key === 'textureId' || key.endsWith('MapBlobId') || key === 'mapBlobId'
   const pending = [record.state]
   while (pending.length) {
     const value = pending.pop()
     if (!value || typeof value !== 'object') continue
     for (const key of Object.keys(value)) {
       const child = (value as Record<string, unknown>)[key]
-      if (
-        key === 'textureId' ||
-        key.endsWith('MapBlobId') ||
-        key === 'mapBlobId'
-      )
-        add(child)
+      if (typeof child === 'string' && textureField(key)) add(child)
       else if (child && typeof child === 'object') pending.push(child)
     }
   }
@@ -128,9 +125,45 @@ export function projectTextureIds(record: AuthorityRecord) {
       for (const {source} of [...step.edits, ...step.inverse]) {
         // Parse escaped Pipe literals as the editor does.
         if (source.length <= maxScriptLength && source.includes('texture')) {
-          const [call] = parseScenePipe(source)
-          if (call?.text === 'texture') add(call.args[1])
+          for (const call of parseScenePipe(source))
+            if (call.text === 'texture') add(call.args[1])
         }
+      }
+    }
+  }
+  // Placements.list is serialized JSON, while native texture keyframes
+  // store their property name in the track index, separate from the values.
+  // Inspect only these schemas, never arbitrary strings or object labels.
+  type Tracks = {
+    trackIdByPropPath?: Record<string, string>
+    trackData?: Record<
+      string,
+      {keyframes?: {byId?: Record<string, {value?: unknown}>}}
+    >
+  }
+  type Sheet = {
+    staticOverrides?: {byObject?: {Placements?: {list?: unknown}}}
+    sequence?: {tracksByObject?: Record<string, Tracks>}
+  }
+  const project = record.state as {sheetsById?: Record<string, Sheet>}
+  for (const sheet of Object.values(project?.sheetsById ?? {})) {
+    const list = sheet?.staticOverrides?.byObject?.Placements?.list
+    if (typeof list === 'string' && list) {
+      const entries: unknown = JSON.parse(list)
+      check(Array.isArray(entries))
+      for (const entry of entries) add(entry?.textureId)
+    }
+    for (const tracks of Object.values(sheet?.sequence?.tracksByObject ?? {})) {
+      for (const [path, id] of Object.entries(
+        tracks?.trackIdByPropPath ?? {},
+      )) {
+        const keys: unknown = JSON.parse(path)
+        check(Array.isArray(keys))
+        const field: unknown = keys[keys.length - 1]
+        if (typeof field !== 'string' || !textureField(field)) continue
+        const frames = tracks.trackData?.[id]?.keyframes?.byId
+        check(frames && typeof frames === 'object')
+        for (const frame of Object.values(frames)) add(frame?.value)
       }
     }
   }

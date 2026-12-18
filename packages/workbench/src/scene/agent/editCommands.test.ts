@@ -119,11 +119,18 @@ test('Agent edits retain the delegated identity and cannot expand the host grant
     expect(await session.join()).toMatchObject({ok: true})
     expect(session.targets().map((target) => target.uid)).toEqual(['box'])
     const agent = createAgentEditApi(createSharedEditBus(session))
+    expect(agent.describeEdits()).toEqual(session.describeEdits())
+    expect(agent.describeEdits().map(({operation}) => operation)).toEqual([
+      'position',
+      'fk',
+    ])
+    const script = {script: 'part | position(3,2,1)', bindings: {part: 'box'}}
+    expect(await session.preflightScript(script, 0)).toMatchObject({ok: true})
     expect(await agent.submit([strip], 0)).toMatchObject({
       ok: false,
       code: 'DENIED',
     })
-    expect(await agent.submit([move], 0)).toMatchObject({
+    expect(await session.submitScript(script, 0)).toMatchObject({
       ok: true,
       receipt: {actor: {id: 'bot'}, from: 'alice', revision: 1},
     })
@@ -237,4 +244,40 @@ test('legacy static patches bind complete vectors in radians and reject partial 
     0,
   )
   expect(local.snapshot().state).toEqual(other.snapshot().state)
+})
+
+test('bound Scene Pipe scripts preflight and commit atomically without legacy resolution', async () => {
+  const bus = createLocalEditBus({...settings, state: domainFixture()})
+  const api = createAgentEditApi(bus)
+  const bindings = {part: 'box', other: 'panel'}
+  const before = bus.record()
+  for (const script of [
+    'part | position(3,2,1); missing | scale(2,2,2)',
+    'part | position(3,2,1) | scale(2,-1,2)',
+    'part | position(3,2,1); other | scale(2,2,part)',
+    'part | position(3,2,1); inspect_context()',
+    'part | position(3,2,1); other | arbitrary_patch("unsafe")',
+    'part | position(1,2,3);'.repeat(65),
+  ]) {
+    expect(await api.submitScript({script, bindings}, 0)).toMatchObject({
+      ok: false,
+      code: 'INVALID',
+    })
+    expect(bus.record()).toEqual(before)
+  }
+  const input = {
+    script: 'part | position(3,2,1) | rotate(0,90,0); other | scale(2,2,2)',
+    bindings,
+  }
+  expect(await api.preflightScript(input, 0)).toMatchObject({
+    ok: true,
+    scope: {writes: ['transform:box', 'transform:panel']},
+  })
+  expect(bus.record()).toEqual(before)
+  expect(await api.submitScript(input, 0)).toMatchObject({
+    ok: true,
+    receipt: {revision: 1, operations: ['position', 'rotate', 'scale']},
+  })
+  expect(await api.undo()).toMatchObject({ok: true})
+  expect(bus.snapshot().state).toEqual(before.state)
 })

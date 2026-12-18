@@ -1,3 +1,4 @@
+import {importLength} from './importBytes'
 import {maxRuntimeDocumentUnits} from './limits'
 import {BindingError} from './expressions'
 import {emptyTopology, topologyShape} from './editable'
@@ -12,7 +13,7 @@ import type {OperationValue} from './recipes'
 import type {Constraint} from './topology'
 import {hashString} from '../assetLibrary/hash'
 import {
-  decode,
+  detachShape,
   faceEdit,
   dimensions,
   initialSize,
@@ -174,6 +175,7 @@ export function copyInput(input: unknown) {
     }
     if (typeof value === 'boolean' || Number.isFinite(value)) return value
     check(value && typeof value === 'object', 'input')
+    if (importLength(value)) return value
     const array = Array.isArray(value)
     const proto = Object.getPrototypeOf(value)
     check(
@@ -682,7 +684,7 @@ export function* editSteps(
 
   // A batch can repair dependencies after moving or removing a source.
   // Check the final stack before returning a detached, persistable document.
-  const next = decode(encode(solid.shape))
+  const next = detachShape(solid.shape)
   check(next, 'ops', undefined, 'document exceeds storage limits or is invalid')
   const conflict = stackConflict(next)
   check(!conflict, 'ops', conflict, 'incompatible generator order')

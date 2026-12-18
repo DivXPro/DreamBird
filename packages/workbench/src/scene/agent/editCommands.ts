@@ -1,3 +1,4 @@
+import {parseScenePipe} from './pipe/parser'
 import {describeEdits} from '../collaboration/editCapabilities'
 import type {EditBus, TransactionBus} from '../collaboration/editBus'
 import {sharedCapabilities, validateEdit} from '../collaboration/domainPipe'
@@ -82,6 +83,42 @@ export function transformCommands(
   })
 }
 
+export type EditScript = {
+  script: string
+  bindings: Readonly<Record<string, string>>
+}
+
+// Bind every alias explicitly. Never resolve a display name or fall back to
+// the active selection, v1 commands, or a privileged browser session.
+export function scriptCommands({script, bindings}: EditScript): EditCommand[] {
+  if (
+    typeof script !== 'string' ||
+    !bindings ||
+    typeof bindings !== 'object' ||
+    Array.isArray(bindings)
+  )
+    throw new Error('Expected a Scene Pipe script and target bindings')
+  const calls = parseScenePipe(script)
+  if (calls.length > 64) throw new Error('Expected 1 to 64 edits')
+  return calls.map(({text, target, binding, args, options}) => {
+    const alias = text === 'mesh' ? binding : target
+    if (
+      !alias ||
+      !Object.hasOwn(bindings, alias) ||
+      typeof bindings[alias] !== 'string'
+    )
+      throw new Error('Expected an explicitly bound edit target')
+    if (!Object.hasOwn(sharedCapabilities, text))
+      throw new Error('Unknown edit operation')
+    return {
+      uid: bindings[alias],
+      operation: text as EditCommand['operation'],
+      args,
+      options: Object.fromEntries(options),
+    }
+  })
+}
+
 export function createAgentEditApi(bus: EditBus & Partial<TransactionBus>) {
   async function dispatch(
     method: 'preview' | 'begin' | 'submit',
@@ -103,13 +140,30 @@ export function createAgentEditApi(bus: EditBus & Partial<TransactionBus>) {
     }
     return bus[method](edits, base)
   }
+  async function runScript(
+    method: 'preview' | 'submit',
+    input: EditScript,
+    base: number,
+  ): Promise<SharedResult> {
+    let commands: EditCommand[]
+    try {
+      commands = scriptCommands(input)
+    } catch (error) {
+      return {
+        ok: false,
+        code: 'INVALID',
+        message: error instanceof Error ? error.message : 'Invalid script',
+      }
+    }
+    return dispatch(method, commands, base)
+  }
   const unavailable = async (): Promise<SharedResult> => ({
     ok: false,
     code: 'DISABLED',
     message: 'This adapter does not support recovery.',
   })
   return {
-    describeEdits,
+    describeEdits: () => bus.describeEdits?.() ?? describeEdits(),
     preflight: (commands: readonly EditCommand[], base: number) =>
       dispatch('preview', commands, base),
     begin: (commands: readonly EditCommand[], base: number) =>
@@ -140,6 +194,10 @@ export function createAgentEditApi(bus: EditBus & Partial<TransactionBus>) {
       }
       return dispatch('submit', commands, base)
     },
+    preflightScript: (input: EditScript, base: number) =>
+      runScript('preview', input, base),
+    submitScript: (input: EditScript, base: number) =>
+      runScript('submit', input, base),
     pipe: (edit: SharedEdit, base: number) => bus.submit([edit], base),
     undo: () => bus.undo(),
     redo: () => bus.redo(),

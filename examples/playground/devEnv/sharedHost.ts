@@ -1,5 +1,6 @@
 import {
   exportProjectArchive,
+  importProjectArchive,
   projectTextureIds,
 } from '../../../packages/workbench/src/scene/collaboration/geometryArchive'
 import {clearPackedGeometryCache} from '../../../packages/workbench/src/scene/collaboration/geometryAssets'
@@ -37,6 +38,8 @@ export function createExampleHost(options: {
   ttl: number
   file?: string
   recoveryArchive?: Uint8Array
+  /** Trusted operator only. Restore to an empty file with fresh fencing and an explicit owner. */
+  importArchive?: {bytes: Uint8Array; owner: 'alice' | 'bob'}
   /** Exclusive maintenance restart, discards unused and staged uploads. */
   collectUnusedTextures?: boolean
   domainContext?: SharedDomainContext
@@ -55,7 +58,26 @@ export function createExampleHost(options: {
   }
   const storage = file ? authorityStorage<Stored>(file) : undefined
   const recovered = new Map<string, Uint8Array>()
-  const stored = storage?.read(options.recoveryArchive, recovered)
+  const imported = options.importArchive
+  if (
+    imported &&
+    (options.recoveryArchive ||
+      domainContext ||
+      !file ||
+      !['alice', 'bob'].includes(imported.owner))
+  )
+    throw new Error('Invalid project import')
+  let stored = storage?.read(options.recoveryArchive, recovered)
+  if (imported) {
+    if (stored) throw new Error('Destination project already exists')
+    const record = importProjectArchive(imported.bytes, recovered)
+    // Do not reuse the source authority identity, grants or active leases.
+    stored = {
+      ...record,
+      incarnation: crypto.randomUUID(),
+      membership: {enabled: true, participants: [{id: imported.owner}]},
+    }
+  }
   const membership = stored?.membership
   if (stored) delete stored.membership
   let enabled = membership?.enabled ?? !stored
@@ -84,19 +106,42 @@ export function createExampleHost(options: {
           : {}),
     })
   }
+  function hasIssuer(actor: SharedActor) {
+    if (actor.type === 'human') return !actor.delegation
+    const issuer = actor.delegation && actors.get(actor.delegation.from)
+    return (
+      issuer?.type === 'human' && !issuer.delegation && issuer.canEdit !== false
+    )
+  }
+  // Older records can contain grants persisted after removing their issuer.
+  for (const [token, actor] of actors)
+    if (!hasIssuer(actor)) actors.delete(token)
   const sockets = new WebSocketServer({noServer: true, maxPayload: 512})
   const authenticated = new Map<WebSocket, string>()
+  let durableRevision = stored?.revision
   function persist(record: AuthorityRecord) {
     if (!file) return
+    // Registrations can outlive the file they point to. Check the blocks
+    // before publishing a new revision, including references retained by redo.
+    // Membership revocation must remain possible even on a damaged project.
+    if (!domainContext && record.revision !== durableRevision) {
+      for (const id of projectTextureIds(record)) textureStore.read(id)
+    }
     const participants = Array.from(
       actors.values(),
       ({id, canEdit, delegation}) => ({id, canEdit, delegation}),
     )
     const value: Stored = {...record, membership: {enabled, participants}}
     storage!.write(value)
+    durableRevision = record.revision
   }
   function resolveActor(token: string) {
-    return enabled ? actors.get(token) : undefined
+    const actor = enabled ? actors.get(token) : undefined
+    if (actor && !hasIssuer(actor)) {
+      disconnect(token)
+      return
+    }
+    return actor
   }
   const textureIds = new Set<string>()
   const authority = createSharedAuthority({
@@ -125,22 +170,35 @@ export function createExampleHost(options: {
           createHash('sha256').update(incarnation).digest('hex')
       : undefined,
   )
-  if (stored && !domainContext) {
-    const live = projectTextureIds(stored)
-    for (const id of live) {
+  try {
+    if (stored && !domainContext) {
+      const live = projectTextureIds(stored)
+      for (const id of live) {
+        try {
+          textureStore.read(id)
+        } catch (error) {
+          const bytes = recovered.get(id)
+          if (!bytes) throw error
+          textureStore.register(id, bytes)
+        }
+      }
+      if (options.collectUnusedTextures) textureStore.collect(live)
+    }
+    recovered.clear()
+    for (const id of textureStore.ids) textureIds.add(id)
+    if (file && (!stored || imported)) persist(authority.record())
+  } catch (error) {
+    sockets.close()
+    if (imported) {
+      // Fresh incarnation owns this private directory. Never touch the source.
       try {
-        textureStore.read(id)
-      } catch (error) {
-        const bytes = recovered.get(id)
-        if (!bytes) throw error
-        textureStore.register(id, bytes)
+        textureStore.collect(new Set())
+      } catch (cleanupError) {
+        console.warn('Imported texture rollback failed', cleanupError)
       }
     }
-    if (options.collectUnusedTextures) textureStore.collect(live)
+    throw error
   }
-  recovered.clear()
-  for (const id of textureStore.ids) textureIds.add(id)
-  if (file && !stored) persist(authority.record())
   sockets.on('connection', (socket) => {
     const timeout = setTimeout(() => socket.terminate(), 5000)
     socket.once('message', (data) => {
@@ -266,6 +324,11 @@ export function createExampleHost(options: {
       if (key === token) socket.terminate()
   }
   function revoke(token: string) {
+    const owner = actors.get(token)
+    if (owner?.type === 'human') {
+      for (const [key, actor] of actors)
+        if (actor.delegation?.from === owner.id) disconnect(key)
+    }
     disconnect(token)
     if (file) persist(authority.record())
   }
@@ -275,6 +338,30 @@ export function createExampleHost(options: {
     if (file) persist(authority.record())
   }
   return {
+    // Provide a point-in-time copy to an authorized editor without exposing
+    // other users’ history, receipts, staged uploads or stale bindings.
+    copyArchive(token: string) {
+      const actor = resolveActor(token)
+      const access = authority.handle(actor, {kind: 'inspect'})
+      if (actor?.type !== 'human' || !access.ok || !access.status?.canEdit)
+        throw new Error('Project copy denied')
+      const {scene, incarnation, state} = authority.record()
+      return exportProjectArchive(
+        {
+          scene,
+          incarnation,
+          state,
+          revision: 0,
+          versions: {},
+          histories: {},
+          requests: {},
+          audit: [],
+          barrier: 0,
+          reservedFence: 0,
+        },
+        (id) => textureStore.read(id).bytes,
+      )
+    },
     backup() {
       return exportProjectArchive(
         authority.record(),

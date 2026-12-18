@@ -1,4 +1,5 @@
 import {
+  type createGeometryRetention,
   fitsExpandedScene,
   maxSceneBytes as maxBytes,
   geometryId,
@@ -12,14 +13,22 @@ export const geometryMime = 'application/vnd.dreambird.geometry-v1'
 const maxCached = 1024
 const utf8 = new TextEncoder()
 
-export function fitsSnapshot(snapshot: SharedSnapshot) {
+export function fitsSnapshot(
+  snapshot: SharedSnapshot,
+  retention?: ReturnType<typeof createGeometryRetention>,
+) {
   if (!fitsExpandedScene({ok: true, snapshot})) return false
   const chunks: [string, number][] = []
   let length = 0
-  const value = packGeometry({ok: true, snapshot}, (id, bytes) => {
-    chunks.push([id, bytes.length])
-    length += bytes.length
-  })
+  const value = packGeometry(
+    {ok: true, snapshot},
+    (id, bytes) => {
+      chunks.push([id, bytes.length])
+      length += bytes.length
+    },
+    undefined,
+    retention,
+  )
   if (length > maxBytes) return false
   if (!chunks.length) return true
   return (

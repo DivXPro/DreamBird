@@ -1048,6 +1048,7 @@ export class SaazFront<
     editorFn?: (editors: EditorDefinitionToEditorInvocable<Editors>) => void,
     draftFn?: (cellDraft: CellShape) => void,
     undoable: boolean = true,
+    validateWrites?: (ops: Ops) => void,
   ): void {
     const currentState = this._prisms.optimisticState.getValue()
     if (currentState === undefined) {
@@ -1062,6 +1063,7 @@ export class SaazFront<
       draftFn,
     )
     if (isEmpty) return
+    validateWrites?.(update.draftOps)
     this._pushOptimisticUpdate(update, undoable ? backwardOps : [])
   }
 
@@ -1069,6 +1071,7 @@ export class SaazFront<
     editorFn?: (editors: EditorDefinitionToEditorInvocable<Editors>) => void,
     draftFn?: (cellDraft: CellShape) => void,
     existingTempTransaction?: TempTransactionApi<Editors, CellShape>,
+    validateWrites?: (ops: Ops) => void,
   ): TempTransactionApi<Editors, CellShape> {
     if (existingTempTransaction) {
       existingTempTransaction.recapture(editorFn, draftFn)
@@ -1097,8 +1100,12 @@ export class SaazFront<
       if (transactionState !== 'alive') {
         throw new Error('Transaction is already ' + transactionState)
       }
-      transactionState = 'committed'
+      // A preview may outlive the permissions it started with. Validate the
+      // final recapture and always remove the preview on rejection.
+      transactionState = 'discarded'
       this._setTempTransaction(originalTransaction.tempId, undefined)
+      validateWrites?.(currentTransaction.draftOps)
+      transactionState = 'committed'
       if (currentIsEmpty) return
 
       const finalUpdate = {...currentTransaction}

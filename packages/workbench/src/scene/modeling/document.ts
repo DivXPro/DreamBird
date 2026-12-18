@@ -1,5 +1,10 @@
 import {geometryId} from './geometryId'
-import {validRawAsset} from './importBytes'
+import {
+  importLength,
+  restoreImport,
+  storedImport,
+  validRawAsset,
+} from './importBytes'
 import {
   assetBytes,
   maxAssetUnits,
@@ -641,7 +646,8 @@ export function validEffect(effect: Effect, resource?: Uint8Array) {
           ? resource.length > 0 &&
             resource.length <= maxImportBytes &&
             asset.data === 'sha256:' + geometryId(resource)
-          : validRawAsset(asset.data) ||
+          : importLength(asset) !== undefined ||
+            validRawAsset(asset.data) ||
             (asset.data.length > 0 &&
               asset.data.length <= maxAssetUnits &&
               asset.data.length % 4 === 0 &&
@@ -945,6 +951,15 @@ export function validEffect(effect: Effect, resource?: Uint8Array) {
 }
 
 export function encode(shape: Shape) {
+  return serialize(shape, true)
+}
+
+type Stack = ReturnType<typeof modifierStack>
+function serialize(
+  shape: Shape,
+  persist: boolean,
+  stack = modifierStack(shape),
+) {
   const base =
     shape.kind === 'mesh'
       ? {
@@ -972,7 +987,13 @@ export function encode(shape: Shape) {
   return JSON.stringify({
     ...common,
     base: {...base, offset: shape.offset, wires: shape.wires},
-    modifiers: modifierStack(shape),
+    modifiers: persist
+      ? stack.map((m) =>
+          m.kind === 'recipe' && m.asset
+            ? {...m, asset: storedImport(m.asset)}
+            : m,
+        )
+      : stack,
     bindings: shape.bindings,
     slots,
   })
@@ -1119,7 +1140,7 @@ function measureDocument(document: string, data: StoredDocument) {
           const asset =
             effect?.kind === 'recipe' ? effect.asset?.data : undefined
           if (typeof asset === 'string') {
-            bytes += assetBytes(asset)
+            bytes += importLength(effect.asset!) ?? assetBytes(asset)
             units -= asset.length
           }
         }
@@ -1140,10 +1161,12 @@ function measureDocument(document: string, data: StoredDocument) {
 }
 
 export function remainingImportBytes(shape: Shape) {
-  const document = encode(shape)
+  const modifiers = modifierStack(shape)
+  const document = serialize(shape, false, modifiers)
   return Math.max(
     0,
-    maxImportBytes - measureDocument(document, JSON.parse(document)).bytes,
+    maxImportBytes -
+      measureDocument(document, {...JSON.parse(document), modifiers}).bytes,
   )
 }
 
@@ -1163,11 +1186,29 @@ export function withinDocumentBudget(document: string) {
 
 // Round-trip only known fields. Never silently drop an unknown modifier.
 export function decode(document: string): Shape | undefined {
+  return parseDocument(document)
+}
+
+// Validate edits with an ephemeral, position-scoped resource table. Never
+// resolve addresses in unrelated documents (including nested source stacks).
+export function detachShape(shape: Shape) {
+  const stack = modifierStack(shape)
+  return parseDocument(serialize(shape, false, stack), stack)
+}
+
+function parseDocument(document: string, stack?: Stack): Shape | undefined {
   if (document === boxDocument) return box
   if (typeof document !== 'string' || document.length > maxRuntimeDocumentUnits)
     return
   try {
     const data = JSON.parse(document)
+    if (stack) {
+      for (const [i, m] of stack.entries()) {
+        if (m.kind !== 'recipe' || !m.asset || !importLength(m.asset)) continue
+        if (!matches(data.modifiers[i].asset, m.asset)) return
+        data.modifiers[i].asset = m.asset
+      }
+    }
     const {units, bytes} = measureDocument(document, data)
     if (units > maxDocumentUnits || bytes > maxImportBytes) return
     if (!Array.isArray(data.modifiers)) return
@@ -1275,7 +1316,12 @@ export function decode(document: string): Shape | undefined {
     if (effects.length) shape = {...shape, effects}
     if (data.bindings !== undefined)
       shape = evaluateBindings({...shape, bindings: data.bindings})
-    if (matches(data, JSON.parse(encode(shape)))) return shape
+    if (!matches(data, JSON.parse(serialize(shape, false)))) return
+    for (const effect of shape.effects ?? []) {
+      if (effect.kind === 'recipe' && effect.asset)
+        effect.asset = restoreImport(effect.asset)
+    }
+    return shape
   } catch {
     return
   }

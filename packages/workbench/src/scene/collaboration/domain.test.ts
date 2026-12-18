@@ -761,3 +761,53 @@ test('cross-document action updates every reference and rejects absent scope or 
     apply(invalid, edit('film', 'move_strip("slide","main",start=2)')),
   ).toThrow()
 })
+
+test('material resets are scoped to scalar fields and preserve unrelated slot bindings', () => {
+  const state = domainFixture()
+  objects(state).Box.materialOverrides = {
+    body_tbs0x9: {color: '#102030', roughness: 0.3, mapBlobId: 'map'},
+  }
+  const result = apply(
+    state,
+    edit('box', 'material("#112233",roughness=0.7,metalness=0.8)'),
+  )
+  expect(apply(result.state, ...result.inverse!).state).toStrictEqual(state)
+  for (const clear of [
+    '["mapBlobId"]',
+    '["__proto__"]',
+    '["roughness","roughness"]',
+    '["color"]',
+    '["slot"]',
+    '["roughness"]',
+  ]) {
+    expect(() =>
+      apply(
+        state,
+        edit('box', 'material("#112233",roughness=0.1,clear=' + clear + ')'),
+      ),
+    ).toThrow()
+  }
+  patch(state, 'Box', {materialId: 'paint'})
+  patch(state, 'Lamp', {materialId: 'paint'})
+  expect(
+    apply(state, edit('box', 'material("#abcdef")')).inverse,
+  ).toBeUndefined()
+})
+
+test('undo preserves sparse transform channels, including inherited nonzero positions', () => {
+  const state = domainFixture()
+  objects(state).Box.rotation = {y: 0.5}
+  const updated = apply(
+    state,
+    edit('lamp', 'position(2,4,0)'),
+    edit('box', 'rotate(1,2,3)'),
+    edit('lamp', 'scale(2,3,4)'),
+  )
+  expect(apply(updated.state, ...updated.inverse!).state).toStrictEqual(state)
+  expect(() =>
+    apply(state, edit('lamp', 'position(9,0,0,inherit="x")')),
+  ).toThrow()
+  expect(() =>
+    apply(state, edit('lamp', 'scale(1,1,1,inherit="zz")')),
+  ).toThrow()
+})

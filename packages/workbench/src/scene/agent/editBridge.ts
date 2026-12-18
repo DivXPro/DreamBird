@@ -1,11 +1,21 @@
 import {createSharedEditBus} from '../collaboration/sharedEditBus'
 import type {SharedClient} from '../collaboration/client'
-import type {SharedResult} from '../collaboration/shared'
+import {
+  checkedEdit,
+  createDelegatedAgentApi,
+  requireDelegation,
+} from './delegatedAgent'
 import {sharedCapabilities} from '../collaboration/domainPipe'
-import {createAgentEditApi, type EditCommand} from './editCommands'
+import {
+  createAgentEditApi,
+  scriptCommands,
+  transformCommands,
+  type EditCommand,
+} from './editCommands'
 import {AGENT_API_ERROR_CODES, AgentApiError} from './errors'
 import {AgentCommandRegistry} from './registry'
-import {requireKnownFields} from './validation'
+import {maxScriptLength} from './pipe/parser'
+import {requireKnownFields, requireObject, requireString} from './validation'
 import type {JsonSchema} from './types'
 
 // A host must explicitly supply a separate authenticated Agent session. Never
@@ -13,12 +23,8 @@ import type {JsonSchema} from './types'
 export function editBridgeRegistry(client: SharedClient) {
   const registry = new AgentCommandRegistry()
   const api = createAgentEditApi(createSharedEditBus(client))
-  function session() {
-    const {snapshot, status} = client.view()
-    if (client.isClosed() || !status?.access.grant || !snapshot)
-      throw new AgentApiError('FORBIDDEN', '需要已授权的 Agent 会话')
-    return snapshot
-  }
+  const session = () => requireDelegation(client)
+  const delegated = createDelegatedAgentApi(client)
   const metadata = {
     stateDomain: 'transport',
     undoable: 'none',
@@ -32,20 +38,9 @@ export function editBridgeRegistry(client: SharedClient) {
     inputSchema: {type: 'object', additionalProperties: false},
     validate: (value) => requireKnownFields(value, {}),
     async execute() {
-      const {scene, incarnation, revision} = session()
-      const {access, canEdit} = client.view().status!
+      const {scene, incarnation, revision, commands} = delegated.describe()
+      const {access} = client.view().status!
       const grant = access.grant!
-      const commands = api
-        .describeEdits()
-        .filter(
-          ({operation, runtime, permission}) =>
-            canEdit &&
-            grant.maxEdits > 0 &&
-            (!runtime || access[runtime]) &&
-            (permission !== 'scene' || grant.resources.includes('*')) &&
-            (grant.operations.includes('*') ||
-              grant.operations.includes(operation)),
-        )
       return {
         scene,
         incarnation,
@@ -145,19 +140,7 @@ export function editBridgeRegistry(client: SharedClient) {
       async execute({commands, base, incarnation}) {
         if (session().incarnation !== incarnation)
           throw new AgentApiError('REVISION_CONFLICT', '场景已替换')
-        const result: SharedResult = await api[method](commands, base)
-        if (!result.ok)
-          throw new AgentApiError(
-            result.code === 'DENIED'
-              ? 'FORBIDDEN'
-              : result.code === 'CONFLICT'
-                ? 'REVISION_CONFLICT'
-                : result.code === 'INVALID'
-                  ? 'INVALID_ARGUMENT'
-                  : 'INVALID_STATE',
-            result.message,
-            {details: result},
-          )
+        const result = checkedEdit(await api[method](commands, base))
         return {
           scope: result.scope,
           reversible: result.reversible,
@@ -165,6 +148,132 @@ export function editBridgeRegistry(client: SharedClient) {
         }
       },
     })
+  }
+  const vector = {
+    type: 'object',
+    required: ['x', 'y', 'z'],
+    properties: {x: {type: 'number'}, y: {type: 'number'}, z: {type: 'number'}},
+    additionalProperties: false,
+  }
+  const formats = {
+    Script: {
+      script: {type: 'string', maxLength: maxScriptLength},
+      bindings: {type: 'object', additionalProperties: {type: 'string'}},
+    },
+    Patch: {
+      uid: {type: 'string'},
+      props: {
+        type: 'object',
+        description: 'Complete XYZ vectors, rotation in radians',
+        minProperties: 1,
+        properties: {position: vector, rotation: vector, scale: vector},
+        additionalProperties: false,
+      },
+    },
+  }
+  const expectedRevision = properties.base
+  const objectId = {
+    type: 'string',
+    description: 'Typed scene key, for example model:Box',
+  }
+  function legacy(
+    name: string,
+    extra: Record<string, JsonSchema>,
+    run: (args: Record<string, unknown>, revision: number) => Promise<unknown>,
+  ) {
+    const fields = {expectedRevision, ...extra}
+    registry.register({
+      ...metadata,
+      name,
+      kind: 'mutation',
+      completion: 'committed',
+      inputSchema: {
+        type: 'object',
+        properties: fields,
+        required: Object.keys(fields),
+        additionalProperties: false,
+      },
+      validate: (value) => requireKnownFields(value, fields),
+      execute(args) {
+        if (typeof args.expectedRevision !== 'number')
+          throw new AgentApiError('INVALID_ARGUMENT', 'Missing revision')
+        return run(args, args.expectedRevision)
+      },
+    })
+  }
+  legacy(
+    'objects.update',
+    {objectId, props: formats.Patch.props},
+    (args, expectedRevision) =>
+      delegated.objects.update({
+        expectedRevision,
+        objectId: requireString(args, 'objectId'),
+        props: requireObject(args.props),
+      }),
+  )
+  legacy('objects.delete', {objectId}, (args, expectedRevision) =>
+    delegated.objects.delete({
+      expectedRevision,
+      objectId: requireString(args, 'objectId'),
+    }),
+  )
+  for (const method of ['undo', 'redo'] as const)
+    legacy('history.' + method, {}, (_, expectedRevision) =>
+      delegated.history[method]({expectedRevision}),
+    )
+  for (const format of ['Script', 'Patch'] as const) {
+    const fields = {
+      incarnation: properties.incarnation,
+      base: properties.base,
+      ...formats[format],
+    }
+    for (const method of ['preflight', 'submit'] as const) {
+      registry.register({
+        ...metadata,
+        name: 'edits.' + method + format,
+        kind: method === 'submit' ? 'mutation' : 'query',
+        inputSchema: {
+          type: 'object',
+          properties: fields,
+          required: Object.keys(fields),
+          additionalProperties: false,
+        },
+        validate: (value) => requireKnownFields(value, fields),
+        execute(args, context) {
+          session()
+          let commands: EditCommand[]
+          try {
+            if (format === 'Patch') {
+              commands = transformCommands(
+                requireString(args, 'uid'),
+                requireObject(args.props),
+              )
+            } else {
+              const bindings = requireObject(args.bindings)
+              const script = requireString(args, 'script')
+              if (
+                Object.values(bindings).some((uid) => typeof uid !== 'string')
+              )
+                throw new Error('Expected string bindings')
+              commands = scriptCommands({
+                script,
+                bindings: bindings as Record<string, string>,
+              })
+            }
+          } catch (error) {
+            throw new AgentApiError(
+              'INVALID_ARGUMENT',
+              error instanceof Error ? error.message : 'Invalid edit',
+            )
+          }
+          return registry.execute(
+            'edits.' + method,
+            {base: args.base, incarnation: args.incarnation, commands},
+            context,
+          )
+        },
+      })
+    }
   }
   return registry
 }

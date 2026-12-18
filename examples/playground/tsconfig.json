@@ -12,6 +12,7 @@
     "src/shared-structure.collaboration.e2e.ts",
     "src/modeling-http.e2e.ts",
     "devEnv/collaboration.integration.ts",
+    "devEnv/advancedParity.integration.ts",
     "devEnv/editBusParity.integration.ts",
     "devEnv/editBridge.integration.ts",
     "devEnv/workflowParity.integration.ts",

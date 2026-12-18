@@ -1,4 +1,5 @@
-import {AgentCommandRegistry} from './registry'
+import {AgentCommandRegistry, protectSharedProject} from './registry'
+import type {IProject} from '@dreamerbird/core'
 import {AgentApiError} from './errors'
 
 const context = {requestId: 'r1', signal: new AbortController().signal}
@@ -123,4 +124,42 @@ test('execute wraps unknown errors as INTERNAL_ERROR', async () => {
     code: 'INTERNAL_ERROR',
     details: {cause: 'boom'},
   })
+})
+
+test('legacy project handlers registered before connection cannot write through nested calls', async () => {
+  const project = {} as IProject
+  const registry = new AgentCommandRegistry(project)
+  const write = jest.fn(async () => ({}))
+  const metadata = {
+    stateDomain: 'project',
+    undoable: 'none',
+    inputSchema: {type: 'object'},
+    outputSchema: {type: 'object'},
+    errorCodes: [],
+    validate: () => ({}),
+  } as const
+  for (const name of ['objects.update', 'history.undo', 'pipe.execute']) {
+    registry.register({...metadata, name, kind: 'mutation', execute: write})
+    expect(registry.has(name)).toBe(true)
+  }
+  registry.register({
+    ...metadata,
+    name: 'pipe.validate',
+    kind: 'query',
+    execute: () => registry.execute('objects.update', {}, context),
+  })
+  protectSharedProject(project)
+  expect(registry.describe().commands.map(({name}) => name)).toEqual([
+    'pipe.validate',
+  ])
+  for (const name of [
+    'objects.update',
+    'history.undo',
+    'pipe.execute',
+    'pipe.validate',
+  ])
+    await expect(registry.execute(name, {}, context)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    })
+  expect(write).not.toHaveBeenCalled()
 })

@@ -258,9 +258,7 @@ test('registered model slots isolate scalar and texture edits, retain slot ident
     hair: {color: '#224488', mapBlobId: 'tex'},
   })
   const undo = applySharedEdits(second.state, second.inverse!, context)
-  expect(readScene(undo.state).objects.Actor.materialOverrides).toEqual({
-    hair: {color: '#224488', mapBlobId: ''},
-  })
+  expect(undo.state).toStrictEqual(first.state)
   expect(() =>
     applySharedEdits(state, [
       bindEdit('actor', {

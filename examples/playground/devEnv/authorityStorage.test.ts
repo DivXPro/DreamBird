@@ -100,6 +100,7 @@ void test('failed legacy migration, stale writer and orphan cleanup preserve oth
   assert.deepEqual(store.read(), record)
   mkdirSync(file + '.next')
   assert.throws(() => store.write(record))
+  assert.deepEqual(readdirSync(file + '.geometry'), [])
   assert.deepEqual(readFileSync(file, 'utf8'), JSON.stringify(record))
   rmSync(file + '.next', {recursive: true})
   const stale = authorityStorage(file)
@@ -244,6 +245,9 @@ void test('offline migration and repair preserve the latest local record', async
     image,
   )
   local.closeStorage()
+  assert.equal(local.textures.size, 0)
+  assert.throws(() => local.backup(), /Missing local project/)
+  await assert.rejects(files.read(id), /Missing texture/)
   const broken = await new Promise<IDBDatabase>((resolve) => {
     const request = indexedDB.open('dreambird-local-edits')
     request.onsuccess = () => resolve(request.result)
@@ -295,4 +299,22 @@ void test('ENOSPC after a partial manifest write leaves the prior revision recov
   writeFileSync(file + '.next', 'abandoned staging file')
   store.write(next)
   assert.deepEqual(authorityStorage(file).read(), next)
+})
+
+void test('archive retains every binding in a multi-call historical Pipe', () => {
+  const record = initial()
+  const image = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0])
+  const {id} = identifyTexture(image)
+  const source =
+    'target | texture("mapBlobId","") | texture("normalMapBlobId","' + id + '")'
+  record.histories.author = {
+    revision: 0,
+    undo: [{revision: 0, edits: [], inverse: [{uid: 'cube', source}]}],
+    redo: [],
+  }
+  assert.throws(() => exportProjectArchive(record))
+  const backup = exportProjectArchive(record, () => image)
+  const textures = new Map<string, Uint8Array>()
+  assert.deepEqual(importProjectArchive(backup, textures), record)
+  assert.deepEqual(textures.get(id), image)
 })

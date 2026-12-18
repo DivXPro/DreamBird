@@ -1535,3 +1535,67 @@ void test(
     }
   },
 )
+
+void test('revoking a delegator cancels agent leases and persists across restarts', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'issuer-'))
+  const open = () =>
+    createExampleHost({
+      state: exampleScene(),
+      now: Date.now,
+      file: join(dir, 'scene'),
+      ttl: 60000,
+    })
+  let host = open()
+  const server = createServer((req, res) => void host.handle(req, res))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const url =
+    'http://127.0.0.1:' +
+    (server.address() as AddressInfo).port +
+    '/collaboration'
+  const first = sharedHttp(url, 'agent-a')
+  const second = sharedHttp(url, 'agent-b')
+  const other = sharedHttp(url, 'bob')
+  const acquire: SharedRequest = {
+    kind: 'acquire',
+    base: 0,
+    incarnation: host.authority.record().incarnation,
+    intent: {kind: 'edit', edits: [move('box-a', 1)]},
+  } as const
+  try {
+    const held = await first.send(acquire)
+    assert.ok(held.ok && held.lease)
+    host.actors.get('alice')!.canEdit = false
+    const denied = await first.send({
+      kind: 'commit',
+      ...held.lease,
+      requestId: 'denied',
+    })
+    assert.ok(!denied.ok && denied.code === 'DENIED')
+    assert.equal(host.authority.record().revision, 0)
+    host.actors.get('alice')!.canEdit = true
+    const lease = await second.send(acquire)
+    assert.ok(lease.ok && lease.lease)
+    host.revoke('alice')
+    const stale = await second.send({
+      kind: 'commit',
+      ...lease.lease,
+      requestId: 'stale',
+    })
+    assert.ok(!stale.ok && stale.code === 'DENIED')
+    assert.equal(host.authority.record().revision, 0)
+    const free = await other.send(acquire)
+    assert.ok(free.ok && free.lease)
+    host.close()
+    host = open()
+    for (const client of [first, second]) {
+      const result = await client.send({kind: 'inspect'})
+      assert.ok(!result.ok && result.code === 'DENIED')
+    }
+    assert.ok((await other.send({kind: 'inspect'})).ok)
+  } finally {
+    host.close()
+    server.close()
+    rmSync(dir, {recursive: true, force: true})
+  }
+})

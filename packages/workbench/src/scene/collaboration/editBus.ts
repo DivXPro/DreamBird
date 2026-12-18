@@ -3,7 +3,8 @@ import {
   type AuthorityRecord,
   type LocalEditAuthorityOptions,
 } from './authority'
-import {describeEdits} from './editCapabilities'
+import {sharedRuntimeCapabilities} from './domain'
+import {availableEdits, type describeEdits} from './editCapabilities'
 import {matchesTransformEdit, sharedOperation} from './domainPipe'
 import type {
   SharedEdit,
@@ -102,7 +103,14 @@ export function createLocalEditBus(
   return {
     snapshot: () => authority.snapshot(),
     record: () => authority.record(),
-    describeEdits,
+    describeEdits: () =>
+      availableEdits({
+        canEdit: true,
+        access: {
+          ...sharedRuntimeCapabilities(),
+          textures: !!options.domainContext?.textures,
+        },
+      }),
     async receipt(requestId) {
       return authority.receipt(requestId)
     },

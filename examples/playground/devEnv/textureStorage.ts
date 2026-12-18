@@ -1,20 +1,19 @@
 import {
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
-  writeFileSync,
-  renameSync,
   unlinkSync,
 } from 'node:fs'
 import {join} from 'node:path'
-import {randomUUID} from 'node:crypto'
+import {replace} from './authorityStorage'
 import {identifyTexture, isTextureKey} from '../src/textureAssets'
 
 export function textureStorage(directory?: string) {
   const memory = new Map<string, Uint8Array>()
   const ids = new Set<string>()
   if (directory) {
-    mkdirSync(directory, {recursive: true})
+    mkdirSync(directory, {recursive: true, mode: 0o700})
     for (const id of readdirSync(directory)) if (isTextureKey(id)) ids.add(id)
   }
   return {
@@ -33,9 +32,10 @@ export function textureStorage(directory?: string) {
       if (identifyTexture(bytes).id !== id)
         throw new Error('Texture digest mismatch')
       if (directory) {
-        const tmp = join(directory, randomUUID())
-        writeFileSync(tmp, bytes, {flag: 'wx', mode: 0o600, flush: true})
-        renameSync(tmp, join(directory, id))
+        const path = join(directory, id)
+        if (ids.has(id) && existsSync(path) && readFileSync(path).equals(bytes))
+          return
+        replace(path, bytes)
       } else memory.set(id, new Uint8Array(bytes))
       ids.add(id)
     },

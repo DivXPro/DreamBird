@@ -1,5 +1,5 @@
 import {checkImport, resolveImport} from './importTransport'
-import {geometryId} from './geometryAssets'
+import {createGeometryRetention, geometryId} from './geometryAssets'
 import {fitsSnapshot} from './geometryTransport'
 import {createSnapshotDeltaCache, validCursor} from './snapshotDelta'
 import {StaleTopologyError} from './domainModeling'
@@ -26,7 +26,25 @@ import type {
   SharedSnapshot,
 } from './shared'
 
-type Step = {revision: number; edits: SharedEdit[]; inverse: SharedEdit[]}
+type Step = {
+  revision: number
+  edits: SharedEdit[]
+  inverse: SharedEdit[]
+  digest?: string
+}
+
+// Verify the two directions together. The checksum detects torn history
+// payloads, not authorship. Authorization and current scope are rechecked
+// independently for every undo and redo.
+function historyDigest({revision, edits, inverse}: Step) {
+  const rows = (items: SharedEdit[]) =>
+    items.map(({uid, source}) => [uid, source])
+  return geometryId(
+    new TextEncoder().encode(
+      JSON.stringify([revision, rows(edits), rows(inverse)]),
+    ),
+  )
+}
 type History = {revision: number; undo: Step[]; redo: Step[]}
 type Session = Pick<SharedActor, 'id' | 'type' | 'scene' | 'session'> & {
   from?: string
@@ -204,9 +222,11 @@ function changedHistory(
   const inverse = change.inverse
   if (!inverse || !reversibleSharedChange(change))
     return {revision, undo: [], redo: []}
+  const step: Step = {revision, edits: forward, inverse}
+  step.digest = historyDigest(step)
   return {
     revision,
-    undo: [...undo, {revision, edits: forward, inverse}],
+    undo: [...undo, step],
     redo: [],
   }
 }
@@ -332,6 +352,24 @@ function validateRecord(data: AuthorityRecord) {
           Array.isArray(step.inverse) &&
           step.inverse.length,
       )
+      // Older records have no digest. Validate their command and target
+      // correspondence as well, without resolving assets during recovery.
+      requireValid(
+        step.edits.length === original.operations.length &&
+          step.inverse.length === step.edits.length &&
+          step.edits.every((edit, i) => {
+            const back = step.inverse[step.inverse.length - 1 - i]
+            return (
+              back &&
+              !edit.upload &&
+              !back.upload &&
+              edit.uid === back.uid &&
+              sharedOperation(edit) === original.operations[i] &&
+              sharedOperation(back) === original.operations[i]
+            )
+          }) &&
+          (step.digest === undefined || step.digest === historyDigest(step)),
+      )
       seen.add(step.revision)
     }
   }
@@ -369,8 +407,10 @@ function createAuthority({
         histories: {},
       }
   if (restore) validateRecord(data)
-  if (!fitsSnapshot(snapshot()))
+  const geometry = createGeometryRetention()
+  if (!fitsSnapshot(snapshot(), geometry))
     throw new Error('Scene exceeds the 128 MiB snapshot limit.')
+  geometry.release()
   const deltas = createSnapshotDeltaCache()
   let fence = data.reservedFence
   let busy = false
@@ -735,13 +775,16 @@ function createAuthority({
       }
     }
     check(
-      fitsSnapshot({
-        scene,
-        incarnation: data.incarnation,
-        revision,
-        state: change.state,
-        versions,
-      }),
+      fitsSnapshot(
+        {
+          scene,
+          incarnation: data.incarnation,
+          revision,
+          state: change.state,
+          versions,
+        },
+        geometry,
+      ),
       'INVALID',
       'Scene exceeds the 128 MiB snapshot limit.',
     )
@@ -966,6 +1009,7 @@ function createAuthority({
         message: 'Check the request and Pipe syntax.',
       }
     } finally {
+      geometry.release()
       busy = false
     }
   }
@@ -1067,12 +1111,20 @@ function createAuthority({
     })
   }
 
+  function exportCopy<T>(value: T) {
+    try {
+      return copy(value)
+    } finally {
+      if (!busy) geometry.release()
+    }
+  }
+
   return {
     handle: (actor: SharedActor | undefined, request: SharedRequest) =>
       handle(() => dispatch(actor, request)),
     executeLocal,
-    snapshot: () => copy(snapshot()),
-    record: () => copy(data),
+    snapshot: () => exportCopy(snapshot()),
+    record: () => exportCopy(data),
     revoke,
     revokeAuthor,
   }

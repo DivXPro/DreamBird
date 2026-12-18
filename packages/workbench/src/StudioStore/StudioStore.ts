@@ -156,6 +156,40 @@ export default class StudioStore {
     return this._saaz.committedState.cell.historic?.coreByProject[projectId]
   }
 
+  private readonly sharedProjects = new Map<string, symbol>()
+  private readonly projections = new Map<string, unknown>()
+
+  // Only the connected client can authorize the exact snapshot handed to
+  // applySceneState. Never use a global "applying" flag during notifications.
+  protectProject(projectId: ProjectId) {
+    const connection = Symbol()
+    this.sharedProjects.set(projectId, connection)
+    this.discardProjectHistory(projectId)
+    return (state: unknown, apply: () => void) => {
+      if (this.sharedProjects.get(projectId) !== connection)
+        throw new Error('Shared project connection has been replaced')
+      this.projections.set(projectId, state)
+      try {
+        apply()
+      } finally {
+        this.projections.delete(projectId)
+      }
+    }
+  }
+
+  private readonly validateWrites: NonNullable<
+    Parameters<typeof this._saaz.tx>[3]
+  > = (ops) => {
+    if (!this.sharedProjects.size) return
+    for (const {path} of ops) {
+      const [area, section, key] = path
+      if (area && area[1] !== 'historic') continue
+      if (section && section[1] !== 'coreByProject') continue
+      if (!key || this.sharedProjects.has(key[1]))
+        throw new Error('Shared project changes require an authorized edit bus')
+    }
+  }
+
   private discardProjectHistory(projectId: ProjectId): void {
     this._saaz.discardHistoryMatching(([area, section, key, id], value) => {
       if (area !== 'historic') return false
@@ -174,7 +208,7 @@ export default class StudioStore {
 
   releaseProject(projectId: ProjectId): void {
     const selection = this.getState().historic?.panels?.outlinePanel?.selection
-    this.transaction(({stateEditors}) => {
+    this.runTransaction(({stateEditors}) => {
       if (selection?.some((item) => item.projectId === projectId)) {
         stateEditors.studio.historic.panels.outline.selection.set(
           selection.filter((item) => item.projectId !== projectId),
@@ -183,13 +217,22 @@ export default class StudioStore {
       stateEditors.deleteProject({projectId})
     }, false)
     this.discardProjectHistory(projectId)
+    this.sharedProjects.delete(projectId)
   }
 
   applyCommittedProjectState(projectId: ProjectId, state: OnDiskState): void {
+    if (this.sharedProjects.has(projectId)) {
+      if (
+        !this.projections.has(projectId) ||
+        this.projections.get(projectId) !== state
+      )
+        throw new Error('Shared snapshots require an authorized edit bus')
+      this.projections.delete(projectId)
+    }
     const previous = this._applyingProjectState.get(projectId)
     this._applyingProjectState.set(projectId, state)
     try {
-      this.transaction(({stateEditors}) => {
+      this.runTransaction(({stateEditors}) => {
         stateEditors.coreByProject.historic.setProjectState({projectId, state})
       }, false)
       this.discardProjectHistory(projectId)
@@ -232,6 +275,14 @@ export default class StudioStore {
     fn: (api: ITransactionPrivateApi) => void,
     undoable: boolean = true,
   ) {
+    this.runTransaction(fn, undoable, this.validateWrites)
+  }
+
+  private runTransaction(
+    fn: (api: ITransactionPrivateApi) => void,
+    undoable: boolean,
+    validateWrites?: typeof this.validateWrites,
+  ) {
     this._saaz.tx(
       () => {},
       (draft) => {
@@ -250,6 +301,7 @@ export default class StudioStore {
         return ret
       },
       undoable,
+      validateWrites,
     )
     return
   }
@@ -280,6 +332,8 @@ export default class StudioStore {
         running = false
         return ret
       },
+      undefined,
+      this.validateWrites,
     )
 
     return {
@@ -322,12 +376,16 @@ export default class StudioStore {
   createContentOfSaveFile(projectId: ProjectId): OnDiskState {
     // `historic` may be missing if the saaz front has not finished restoring
     // persisted state yet (`_atom` is seeded with `{}` in the constructor).
-    const projectState = this._atom.get().historic?.coreByProject[projectId]
+    const protectedProject = this.sharedProjects.has(projectId)
+    const projectState = protectedProject
+      ? this.getCommittedProjectState(projectId)
+      : this._atom.get().historic?.coreByProject[projectId]
 
     if (!projectState) {
       throw new Error(`Project ${projectId} has not been initialized.`)
     }
 
+    if (protectedProject) return structuredClone(projectState)
     const revision = generateDiskStateRevision()
 
     // 读存档的副作用:不可撤销——否则每次导出/读取都往撤销栈顶压一条

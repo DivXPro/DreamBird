@@ -36,6 +36,9 @@ export const sharedCapabilities = {
   makeIndependent: 'scene',
   parent: 'scene',
   path_create: 'scene',
+  camera_create: 'scene',
+  camera_delete: 'scene',
+  path_delete: 'scene',
   path: 'exclusive',
   path_clip: 'exclusive',
   camera: 'exclusive',
@@ -141,7 +144,13 @@ export function validateEdit(edit: SharedEdit): Call {
     case 'position':
     case 'rotate':
     case 'scale':
-      check(3, [])
+      check(3, ['inherit'])
+      ensure(
+        !options.has('inherit') ||
+          (typeof options.get('inherit') === 'string' &&
+            /^(?:x|y|z|xy|xz|yz|xyz)$/.test(String(options.get('inherit')))),
+        '无效继承轴',
+      )
       tuple(args, 3)
       if (text === 'scale')
         ensure(
@@ -149,17 +158,36 @@ export function validateEdit(edit: SharedEdit): Call {
           '缩放值须为正数',
         )
       break
-    case 'material':
-      check(1, [
-        'slot',
+    case 'material': {
+      const scalar = [
         'metalness',
         'roughness',
         'opacity',
         'transmission',
         'ior',
-      ])
-      ensure(typeof a === 'string' && /^#[0-9a-f]{6}$/i.test(a), '无效材质颜色')
-      for (const [key, value] of options)
+      ]
+      check(1, ['slot', 'clear', ...scalar])
+      const clear = options.get('clear') ?? []
+      ensure(
+        Array.isArray(clear) &&
+          clear.length <= scalar.length + 1 &&
+          new Set(clear).size === clear.length &&
+          clear.every(
+            (k) =>
+              typeof k === 'string' &&
+              (k === 'color' || scalar.includes(k)) &&
+              !options.has(k),
+          ),
+        '无效材质重置字段',
+      )
+      ensure(
+        clear.includes('color')
+          ? a === ''
+          : typeof a === 'string' && /^#[0-9a-f]{6}$/i.test(a),
+        '无效材质颜色',
+      )
+      for (const [key, value] of options) {
+        if (key === 'clear') continue
         ensure(
           key === 'slot'
             ? value === 0 || identifier(value)
@@ -169,7 +197,9 @@ export function validateEdit(edit: SharedEdit): Call {
                   : value >= 0 && value <= 1),
           '材质参数超出范围',
         )
+      }
       break
+    }
     case 'joinMeshes': {
       check(1, [])
       const ids = JSON.parse(String(a))
@@ -385,6 +415,18 @@ export function validateEdit(edit: SharedEdit): Call {
       check(1, [])
       ensure(identifier(a), '无效名称')
       break
+    case 'camera_create':
+    case 'camera_delete':
+    case 'path_delete': {
+      check(0, [])
+      const prefix = text === 'path_delete' ? 'path:' : 'camera:'
+      ensure(
+        edit.uid.startsWith(prefix) &&
+          identifier(edit.uid.slice(prefix.length)),
+        '无效场景资源标识',
+      )
+      break
+    }
     case 'path_create':
       check(2, [])
       ensure(
@@ -420,19 +462,18 @@ export function validateEdit(edit: SharedEdit): Call {
             (a === 'delete_key' ||
               a === 'curve' ||
               typeof args[3] === 'number') &&
-            (text === 'path'
-              ? b === 'progress'
-              : [
-                  'fov',
-                  'focalLength',
-                  'sensorWidth',
-                  'sensorHeight',
-                  'pathProgress',
-                  'pathOffset',
-                  'pathInfluence',
-                  'pathRoll',
-                ].includes(String(b))),
+            typeof b === 'string' &&
+            sequenceProperties[text].includes(b),
           '无效原生动画属性或关键帧',
+        )
+        break
+      }
+      if (typeof a === 'string' && transformProperties.includes(a)) {
+        check(2, [])
+        ensure(
+          sequenceProperties[text].includes(a) &&
+            validSequenceValue(text, a, b),
+          '无效变换属性',
         )
         break
       }
@@ -472,7 +513,15 @@ export function validateEdit(edit: SharedEdit): Call {
       ensure(identifier(a) && typeof b === 'string', '无效路径片段标识或数据')
       break
     case 'texture':
-      check(2, ['slot'])
+      check(2, ['slot', 'inherit'])
+      ensure(
+        !options.has('inherit') ||
+          (b === '' &&
+            ['field', 'slot', 'overrides'].some(
+              (value) => options.get('inherit') === value,
+            )),
+        '无效贴图继承范围',
+      )
       ensure(
         !options.has('slot') || identifier(options.get('slot')),
         '无效材质槽',
@@ -535,6 +584,31 @@ export function matchesTransformEdit(
 
 function bounded(value: unknown, minimum: number, maximum: number) {
   return typeof value === 'number' && value >= minimum && value <= maximum
+}
+
+const axes = (name: string) => ['x', 'y', 'z'].map((axis) => name + '.' + axis)
+const poseProperties = [...axes('position'), ...axes('rotation')]
+export const transformProperties = [...poseProperties, ...axes('scale')]
+export const sequenceProperties = {
+  path: ['progress', ...transformProperties],
+  camera: [
+    'fov',
+    'focalLength',
+    'sensorWidth',
+    'sensorHeight',
+    'pathProgress',
+    'pathOffset',
+    'pathInfluence',
+    'pathRoll',
+    ...poseProperties,
+  ],
+}
+
+export function validSequenceValue(type: string, prop: string, value: unknown) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return false
+  if (transformProperties.includes(prop))
+    return !prop.startsWith('scale.') || value > 0
+  return type === 'path' ? bounded(value, 0, 1) : cameraValue(prop, value)
 }
 
 export function cameraValue(field: string, value: unknown) {

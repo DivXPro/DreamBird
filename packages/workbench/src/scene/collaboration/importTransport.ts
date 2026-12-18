@@ -1,5 +1,5 @@
 import {geometryId} from './geometryAssets'
-import {inlineBytes} from '../modeling/importBytes'
+import {bindImport, inlineBytes} from '../modeling/importBytes'
 import {maxImportBytes} from '../modeling/limits'
 import type {SharedEdit, SharedRequest} from './shared'
 
@@ -33,7 +33,7 @@ export function importCommand(id: string, format: Format, upload: Uint8Array) {
   }
 }
 
-export function checkImport({source, upload}: SharedEdit) {
+function parseImport({source, upload}: SharedEdit) {
   check(
     upload instanceof Uint8Array &&
       upload.length > 0 &&
@@ -46,16 +46,22 @@ export function checkImport({source, upload}: SharedEdit) {
   check(
     m.kind === 'recipe' &&
       m.code === 'result = base' &&
-      m.asset.data === 'sha256:' + geometryId(upload),
+      ['obj', 'glb', 'stl'].includes(m.asset.format) &&
+      Object.keys(m.asset).length === 2,
   )
   return ops
 }
 
-// Only solid-v1 requires an inline value. Keep it out of the Pipe parser,
-// lease and request signature, even for a multi-megabyte upload.
+export function checkImport(edit: SharedEdit) {
+  const ops = parseImport(edit)
+  check(ops[0].modifier.asset.data === 'sha256:' + geometryId(edit.upload!))
+  return ops
+}
+
+// Bind a private copy and verify its digest before applying the edit.
 export function solidImportOps(edit: SharedEdit) {
-  const ops = checkImport(edit)
-  ops[0].modifier.asset.data = inlineBytes(edit.upload!)
+  const ops = parseImport(edit)
+  bindImport(ops[0].modifier.asset, edit.upload!)
   return ops
 }
 
@@ -63,7 +69,8 @@ export function solidImportOps(edit: SharedEdit) {
 export function resolveImport(edit: SharedEdit): SharedEdit {
   const {uid, source, upload} = edit
   if (upload === undefined) return {uid, source}
-  const ops = solidImportOps(edit)
+  const ops = checkImport(edit)
+  ops[0].modifier.asset.data = inlineBytes(upload)
   return {uid, source: prefix + JSON.stringify(JSON.stringify(ops)) + ')'}
 }
 

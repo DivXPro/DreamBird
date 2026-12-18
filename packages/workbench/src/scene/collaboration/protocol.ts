@@ -31,6 +31,7 @@ export {
 } from './geometryTransport'
 export * from './localEditClient'
 export * from '../agent/editCommands'
+export {createDelegatedAgentApi} from '../agent/delegatedAgent'
 export type {RemoteScene, RemoteStatus, RemoteOptions} from './remote'
 export {staticTargets, moveStaticTarget} from './staticMove'
 export type {StaticPosition, StaticTarget} from './staticMove'

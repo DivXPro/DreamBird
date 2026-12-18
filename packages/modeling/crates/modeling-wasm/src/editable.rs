@@ -369,9 +369,6 @@ impl State {
         {
             return Err("position out of range".into());
         }
-        let oldv = self.vertices.clone();
-        let olde = self.edges.clone();
-        let oldf = self.faces.clone();
         let face_bytes: usize = self
             .attrs
             .face_tags
@@ -397,6 +394,27 @@ impl State {
         if face_bytes > super::recipe::MAX_REQUEST_BYTES {
             return Err("editable attributes too large".into());
         }
+        // A deformation can invalidate normals via changed_faces without
+        // changing any handles. Keep the persistent IDs and attributes in
+        // place after the same range and budget checks as structural edits.
+        if remap.vertices.is_empty()
+            && remap.edges.is_empty()
+            && remap.faces.is_empty()
+            && remap.loops.is_empty()
+            && remap.interpolated.is_empty()
+            && remap.interpolated_vertices.is_empty()
+            && remap.added_vertices.is_empty()
+            && remap.added_edges.is_empty()
+            && remap.added_faces.is_empty()
+            && self.vertices.len() == self.mesh.vertices().len()
+            && self.edges.len() == self.mesh.edges().len()
+            && self.faces.len() == self.mesh.faces().len()
+        {
+            return Ok((json!({}), json!({"vertices":[],"edges":[],"faces":[]})));
+        }
+        let oldv = self.vertices.clone();
+        let olde = self.edges.clone();
+        let oldf = self.faces.clone();
         self.attrs.remap(remap);
         let mut sources = BTreeMap::new();
         for (&old, source) in &self.sources {
@@ -465,8 +483,10 @@ impl State {
     }
     fn record(&self, generation: u64) -> R<Value> {
         let revv: BTreeMap<_, _> = self.vertices.iter().map(|(&id, &h)| (h, id)).collect();
-        let reve: BTreeMap<_, _> = self.edges.iter().map(|(&id, &h)| (h, id)).collect();
-        let mut vertices = Vec::new();
+        self.record_with_ids(generation, &revv)
+    }
+    fn record_with_ids(&self, generation: u64, revv: &BTreeMap<VertexId, u64>) -> R<Value> {
+        let mut vertices = Vec::with_capacity(self.vertices.len());
         for (&id, &h) in &self.vertices {
             let mut v = json!({"id":id,"position":self.mesh.vertices()[&h].position});
             if let Some(x) = self.attrs.vertex_color.get(&h) {
@@ -477,7 +497,7 @@ impl State {
             }
             vertices.push(v);
         }
-        let mut edges = Vec::new();
+        let mut edges = Vec::with_capacity(self.edges.len());
         for (&id, &h) in &self.edges {
             let e = &self.mesh.edges()[&h];
             let mut v = json!({"id":id,"vertices":e.vertices.map(|h|revv[&h])});
@@ -492,7 +512,7 @@ impl State {
             }
             edges.push(v);
         }
-        let mut faces = Vec::new();
+        let mut faces = Vec::with_capacity(self.faces.len());
         for (&id, &h) in &self.faces {
             let ls = self.mesh.face_loops(h);
             let mut v = json!({"id":id,"vertices":self.mesh.face_vertices(h).iter().map(|h|revv[h]).collect::<Vec<_>>()});
@@ -525,10 +545,13 @@ impl State {
             }
             faces.push(v);
         }
-        let _ = reve;
-        Ok(
-            json!({"version":1,"generation":generation,"nextId":self.next,"vertices":vertices,"edges":edges,"faces":faces}),
-        )
+        // json! serializes interpolated Values recursively. Move the finished
+        // arrays into the record instead of duplicating every element.
+        let mut record = json!({"version":1,"generation":generation,"nextId":self.next});
+        record["vertices"] = Value::Array(vertices);
+        record["edges"] = Value::Array(edges);
+        record["faces"] = Value::Array(faces);
+        Ok(record)
     }
     fn result(&self, generation: u64, selection: Value, remap: Value) -> R<Value> {
         let reve: BTreeMap<_, _> = self.edges.iter().map(|(&id, &h)| (h, id)).collect();
@@ -553,12 +576,15 @@ impl State {
             }
         }
         let (pairs, incomplete) = crate::intersections::scan(candidates, false);
-        Ok(
-            json!({"mesh":self.record(generation)?,"selection":selection,"remap":remap,"diagnostics":{"solid":self.mesh.solid_soup().is_ok() && pairs.is_empty() && !incomplete,
+        let mut result = json!({"diagnostics":{"solid":self.mesh.solid_soup().is_ok() && pairs.is_empty() && !incomplete,
                 "intersections":pairs,"incomplete":incomplete,
                 "inconsistent":d.inconsistent_edges.iter().map(|h|reve[h]).collect::<Vec<_>>(),
-                "nonManifoldVertices":d.non_manifold_vertices.iter().map(|h|revv[h]).collect::<Vec<_>>(),"boundary":d.boundary_edges.iter().map(|h|reve[h]).collect::<Vec<_>>(),"nonManifold":d.non_manifold_edges.iter().map(|h|reve[h]).collect::<Vec<_>>()},"triangles":tris}),
-        )
+                "nonManifoldVertices":d.non_manifold_vertices.iter().map(|h|revv[h]).collect::<Vec<_>>(),"boundary":d.boundary_edges.iter().map(|h|reve[h]).collect::<Vec<_>>(),"nonManifold":d.non_manifold_edges.iter().map(|h|reve[h]).collect::<Vec<_>>()}});
+        result["mesh"] = self.record_with_ids(generation, &revv)?;
+        result["selection"] = selection;
+        result["remap"] = remap;
+        result["triangles"] = Value::Array(tris);
+        Ok(result)
     }
 }
 

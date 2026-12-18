@@ -1,11 +1,16 @@
 import type {SharedClient} from './client'
 import type {TransactionBus} from './editBus'
-import {describeEdits} from './editCapabilities'
+import {availableEdits} from './editCapabilities'
 
 export function createSharedEditBus(client: SharedClient): TransactionBus {
   return {
     snapshot: () => client.view().snapshot,
-    describeEdits,
+    describeEdits() {
+      const {status, online, error} = client.view()
+      return client.isClosed() || !online || error?.code === 'DENIED'
+        ? []
+        : availableEdits(status)
+    },
     preflight: client.preflight,
     receipt: client.receipt,
     recover: client.recover,

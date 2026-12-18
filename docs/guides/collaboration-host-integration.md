@@ -190,11 +190,32 @@ if (plan.ok) {
 
 共享提交失去回执时调用 `recover()` 或 `retry()`。客户端先查询待确认请求，再决定是否重放。已知请求 ID 可调用 `receipt(requestId)`。本地异步保存失败后可立即 `retry()`，同一个总线实例只保留最近一次失败的候选记录。取消或发起下一次保存将放弃该候选。宿主的异步持久化适配器应按请求 ID 幂等写入，成功后才兑现 Promise。
 
+### 绑定 Scene Pipe 与旧 Agent 命令
+
+独立的 `describeEdits()` 是完整语法表。`agent.describeEdits()`、共享总线和 Headless 会话按已知的运行时和授权筛选候选操作。具体资源及参数仍需预检。用 `preflightScript` 和 `submitScript` 将多个已登记操作作为一个原子批次提交，最多 64 步，且不能超过委托上限。每个别名必须由调用者绑定到 UID。选区、显示名称、任意函数、表达式和脚本内的变量查找均不能充当隐式授权。
+
+```ts
+const input = {
+  script: 'part | position(1,2,3) | rotate(0,90,0)',
+  bindings: {part: uid},
+}
+const base = bus.snapshot()!.revision
+const check = await agent.preflightScript(input, base)
+if (check.ok) await agent.submitScript(input, base)
+```
+
+已有 JS 调用可从同一包导入 `createDelegatedAgentApi`，传入独立授权且已加入场景的 Agent 客户端。读取 `legacy.describe().revision` 并显式传给 `expectedRevision`。支持 `legacy.objects.update({objectId: 'model:Box', props: {position: {x: 1, y: 2, z: 3}}, expectedRevision})`、`legacy.objects.delete({objectId, expectedRevision})` 和 `legacy.history.undo({expectedRevision})`、`redo`。对象 ID 的后缀为登记键，更新仅支持完整静态变换。删除只支持领域允许的模型、路径和相机。撤销和重做只使用本作者的历史。场景代际变化后需重新加入并创建新适配器。
+
+`connectSharedWorkbench` 保护已连接工程，旧 Studio 事务和临时预览的提交均不能直接改写其工程数据。读取存档返回已提交状态，不包含拖动预览。客户端用经过授权的快照更新投影。断开后保持保护，切换工程需按原流程卸载并调用 `resetWorkbench()`。旧注册表不会继承用户权限。旧 `objects.rename` 修改显示标签，与修改登记键的 `name` 语义不同，不能互换。
+
 ### 为 HTTP Bridge 单独委托权限
 
 将一个已加入场景、具有独立 Agent 授权的客户端传入 `agent.bridge.editClient`。宿主负责关闭此客户端。此连接的 `POST /v1/commands` 仅公开以下方法，并继续使用原有 Bridge 认证与请求去重。未配置时沿用旧的 Bridge 命令集。
 
 - `edits.describe` 接受空对象，返回场景、代际、版本、授权允许的候选操作和批次上限。
 - `edits.preflight` 和 `edits.submit` 接受 `{incarnation, base, commands}`。代际和版本取自上一步，`commands` 为示例中的命令数组。两者均由权威端核对实际目标与全部依赖。
+- `edits.preflightScript` 和 `edits.submitScript` 接受 `{incarnation, base, script, bindings}`。同一批次内任何操作失败，整个批次都不会提交。
+- `edits.preflightPatch` 和 `edits.submitPatch` 接受 `{incarnation, base, uid, props}`，遵循上文的完整 XYZ 静态变换约束。
+- `objects.update`、`objects.delete`、`history.undo` 和 `history.redo` 使用上文委托 JS 接口的参数，版本取自 `edits.describe`。回执中的作者为受委托的 Agent。
 - `edits.recover` 接受空对象，恢复该客户端的待确认请求。无待确认请求时刷新场景。
 - 二进制上传使用前文的导入协议。此 Bridge 只接受结构化 JSON 命令，未开放旧工程补丁、任意脚本、任务流或文件水合。

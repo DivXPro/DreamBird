@@ -2,6 +2,7 @@ import React, {useMemo, useState, useSyncExternalStore} from 'react'
 import {useI18n} from '@dreamerbird/workbench/i18n'
 import {Button} from '../ui/controls'
 import type {EditCommand} from '../agent/editCommands'
+import {sequenceProperties} from './domainPipe'
 import {fields, readScene} from './domainScene'
 import {textureFields} from './domainTexture'
 import type {SharedWorkbench} from './sharedUi'
@@ -27,16 +28,7 @@ function actions(zh: boolean): Action[] {
   const channel: Field = ['channel', zh ? '通道' : 'Channel', 'text']
   const scope: Field = ['scope', zh ? '作用范围' : 'Scope', ['strip', 'all']]
   const key: Field = ['key', zh ? '关键帧 ID' : 'Key ID', 'text']
-  const camera = [
-    'fov',
-    'focalLength',
-    'sensorWidth',
-    'sensorHeight',
-    'pathProgress',
-    'pathOffset',
-    'pathInfluence',
-    'pathRoll',
-  ]
+  const {camera, path} = sequenceProperties
   const list: Action[] = [
     {
       operation: 'material',
@@ -73,10 +65,10 @@ function actions(zh: boolean): Action[] {
     },
     {
       operation: 'path',
-      label: zh ? '路径进度' : 'Path progress',
+      label: zh ? '路径进度与变换' : 'Path progress and transform',
       fields: [
-        ['property', zh ? '属性' : 'Property', ['progress']],
-        ['progress', zh ? '进度' : 'Progress', 'number'],
+        ['property', zh ? '属性' : 'Property', path],
+        ['value', zh ? '数值' : 'Value', 'number'],
       ],
     },
     {
@@ -86,6 +78,15 @@ function actions(zh: boolean): Action[] {
         ['property', zh ? '属性' : 'Property', ['point']],
         ['id', zh ? '控制点 ID' : 'Point ID', 'text'],
         ['point', 'X, Y, Z', 'vector'],
+      ],
+    },
+    {
+      operation: 'path',
+      label: zh ? '控制点进度与倾斜' : 'Point timing and tilt',
+      fields: [
+        ['property', zh ? '属性' : 'Property', ['u', 'tilt']],
+        ['id', zh ? '控制点 ID' : 'Point ID', 'text'],
+        ['value', zh ? '数值' : 'Value', 'number'],
       ],
     },
     {
@@ -113,10 +114,28 @@ function actions(zh: boolean): Action[] {
         ['property', zh ? '属性' : 'Property', ['aimTarget', 'pathKey']],
         [
           'target',
-          zh ? '目标名称（留空解除）' : 'Target name (empty to unbind)',
+          zh
+            ? '路径名称或 anchor:锚点名（留空解除）'
+            : 'Path name or anchor:name (empty to unbind)',
           'text',
           true,
         ],
+      ],
+    },
+    {
+      operation: 'camera',
+      label: zh ? '摄像机传感器适配' : 'Camera sensor fit',
+      fields: [
+        ['property', zh ? '属性' : 'Property', ['sensorFit']],
+        ['fit', zh ? '适配' : 'Fit', ['FOV', 'AUTO', 'HORIZONTAL', 'VERTICAL']],
+      ],
+    },
+    {
+      operation: 'camera',
+      label: zh ? '摄像机路径进度模式' : 'Camera path progress mode',
+      fields: [
+        ['property', zh ? '属性' : 'Property', ['pathProgressMode']],
+        ['mode', zh ? '进度模式' : 'Mode', ['shared', 'independent']],
       ],
     },
     {
@@ -257,11 +276,7 @@ function actions(zh: boolean): Action[] {
               : ' move key'),
         fields: [
           ['method', zh ? '操作' : 'Action', [method]],
-          [
-            'property',
-            zh ? '属性' : 'Property',
-            operation === 'path' ? ['progress'] : camera,
-          ],
+          ['property', zh ? '属性' : 'Property', sequenceProperties[operation]],
           key,
           [
             'value',
@@ -276,7 +291,7 @@ function actions(zh: boolean): Action[] {
     const property: Field = [
       'property',
       zh ? '属性' : 'Property',
-      operation === 'path' ? ['progress'] : camera,
+      sequenceProperties[operation],
     ]
     const method = (value: string): Field => [
       'method',

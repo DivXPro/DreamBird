@@ -1,3 +1,4 @@
+import {byteString} from '../modeling/importBytes'
 import {geometryId} from '../modeling/geometryId'
 export {geometryId} from '../modeling/geometryId'
 import {maxImportBytes, maxRuntimeDocumentUnits} from '../modeling/limits'
@@ -207,18 +208,6 @@ export function packHistorySource(source: string, put: Put): Reference {
   literal(source.length)
   if (parts.length > maxReferences) invalid()
   return {$geometry: 1, units: source.length, parts}
-}
-
-function byteString(bytes: Uint8Array, base: number) {
-  const parts: string[] = []
-  for (let i = 0; i < bytes.length; i += 4096) {
-    const codes = Uint16Array.from(
-      bytes.subarray(i, i + 4096),
-      (byte) => base + byte,
-    )
-    parts.push(String.fromCharCode(...codes))
-  }
-  return parts.join('')
 }
 
 function decodeEscapedAsset(bytes: Uint8Array, units: number) {
@@ -612,15 +601,85 @@ function readReference(
   return text.join('')
 }
 
+// A string-keyed memo is fast for repeated synchronous packing but must not
+// pin expanded imports between requests. A retained reader primes it again.
+function remember(key: string, packed: Packed) {
+  const {bytes} = packed
+  if (packedDocuments.has(key)) return
+  if (bytes <= maxPackCacheBytes) {
+    if (!packedDocuments.size) queueMicrotask(clearPackedGeometryCache)
+    while (
+      packedBytes + bytes > maxPackCacheBytes ||
+      packedDocuments.size >= maxPackCacheEntries
+    ) {
+      const oldest = packedDocuments.keys().next().value!
+      packedBytes -= packedDocuments.get(oldest)!.bytes
+      packedDocuments.delete(oldest)
+    }
+    packedDocuments.set(key, packed)
+    packedBytes += bytes
+  }
+}
+const installers = new WeakMap<
+  object,
+  (owner: object, packed: Packed, text: string) => void
+>()
+// Private authority records only. A transaction can read the same document
+// repeatedly. Drop its expanded text at the end, keeping only owned blocks.
+// Public snapshots are still plain, self-contained JSON.
+export function createGeometryRetention() {
+  const expanded = new Map<Packed, string>()
+  function install(owner: object, packed: Packed, text: string) {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      owner,
+      'modelingDocument',
+    )
+    if (!descriptor?.configurable || descriptor.get) return
+    expanded.set(packed, text)
+    Object.defineProperty(owner, 'modelingDocument', {
+      enumerable: true,
+      configurable: true,
+      get: reader(packed),
+    })
+  }
+  function reader(packed: Packed) {
+    return () => {
+      let text = expanded.get(packed)
+      if (text === undefined) {
+        const blocks = new Map<string, string>()
+        text = readReference(
+          packed.document,
+          (id) => {
+            const cached = blocks.get(id)
+            if (cached !== undefined) return cached
+            const block = decodeBlock(packed.blocks.get(id)!)
+            blocks.set(id, block)
+            return block
+          },
+          0,
+          true,
+        )
+        expanded.set(packed, text)
+        remember('1' + text, packed)
+      }
+      return text
+    }
+  }
+  const scope = {release: () => expanded.clear()}
+  installers.set(scope, install)
+  return scope
+}
+
 function walk(
   value: unknown,
   field: string,
-  visit: (value: unknown, field: string) => unknown,
+  visit: (value: unknown, field: string, owner?: object) => unknown,
   depth: number,
+  owner?: object,
 ): unknown {
   if (depth > maxSceneDepth) invalid()
   if (fields.has(field) && (typeof value === 'string' || isReference(value)))
-    return visit(value, field)
+    return visit(value, field, owner)
   if (Array.isArray(value)) {
     let changed = false
     const next = value.map((entry) => {
@@ -633,7 +692,7 @@ function walk(
   if (!isRecord(value)) return value
   let changed = false
   const entries = Object.entries(value).map(([key, entry]) => {
-    const result = walk(entry, key, visit, depth + 1)
+    const result = walk(entry, key, visit, depth + 1, value)
     changed ||= result !== entry
     return [key, result] as const
   })
@@ -646,12 +705,13 @@ export function packGeometry<T>(
   // An interested consumer may skip already-held immutable chunks before
   // their defensive copy. It still receives all references in the manifest.
   skip?: (id: string) => boolean,
+  retention?: ReturnType<typeof createGeometryRetention>,
 ): T {
   const known = new Set<string>()
   return walk(
     value,
     '',
-    (entry, field) => {
+    (entry, field, owner) => {
       if (typeof entry !== 'string') return entry
       const key = (field === 'modelingDocument' ? '1' : '0') + entry
       let packed = packedDocuments.get(key)
@@ -660,7 +720,7 @@ export function packGeometry<T>(
         packedDocuments.set(key, packed)
       } else {
         const blocks = new Map<string, Uint8Array>()
-        let bytes = key.length * 2
+        let bytes = entry.length * 2
         const document = packDocument(
           entry,
           field,
@@ -675,25 +735,17 @@ export function packGeometry<T>(
           0,
         )
         if (typeof document === 'string') return document
-        packed = {document, blocks, bytes}
-        if (bytes <= maxPackCacheBytes) {
-          while (
-            packedBytes + bytes > maxPackCacheBytes ||
-            packedDocuments.size >= maxPackCacheEntries
-          ) {
-            const oldest = packedDocuments.keys().next().value!
-            packedBytes -= packedDocuments.get(oldest)!.bytes
-            packedDocuments.delete(oldest)
-          }
-          packedDocuments.set(key, packed)
-          packedBytes += bytes
-        }
+        // Detach sliced metadata strings from the original document.
+        packed = {document: JSON.parse(JSON.stringify(document)), blocks, bytes}
+        remember(key, packed)
       }
       for (const [id, bytes] of packed.blocks) {
         if (known.has(id)) continue
         if (!skip?.(id)) put(id, bytes.slice())
         known.add(id)
       }
+      if (owner && retention && field === 'modelingDocument')
+        installers.get(retention)?.(owner, packed, entry)
       return copyReference(packed.document)
     },
     0,

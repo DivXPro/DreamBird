@@ -10,6 +10,7 @@ import {
 } from './domainScene'
 import {
   validateEdit,
+  transformProperties,
   sharedCapabilities,
   sharedModelingOperations,
   ensure,
@@ -33,13 +34,8 @@ import {
   sameSolid,
 } from './domainModeling'
 import {driverResources} from './domainDrivers'
-import {
-  createPathResource,
-  editPath,
-  pathPoints,
-  pathSample,
-  pathTransform,
-} from './domainPath'
+import {editPath, pathPoints, pathSample, pathTransform} from './domainPath'
+import {canDeleteResource, changeRegistry} from './domainRegistry'
 import {editSequence} from './domainSequence'
 import {editPathClip} from './domainPathClip'
 import {editCamera} from './domainCamera'
@@ -121,7 +117,10 @@ function sceneResourceTargets(index: SceneIndex) {
           '无效场景资源位置',
         )
         const position: [number, number, number] = [x, y, z]
-        targets.push({uid, key, position, operations: [type]})
+        const operations: string[] = [type]
+        if (canDeleteResource(index, type, key))
+          operations.push(type + '_delete')
+        targets.push({uid, key, position, operations})
       } catch {
         continue
       }
@@ -144,11 +143,36 @@ function editSceneResource(
   const {key} = target
   const reads: string[] = []
   const writes = [type + ':' + key]
-  if (
-    ['key', 'move_key', 'add_key', 'delete_key', 'curve'].includes(
-      String(field),
-    )
-  ) {
+  const sequence = [
+    'key',
+    'move_key',
+    'add_key',
+    'delete_key',
+    'curve',
+  ].includes(String(field))
+  const property = String(sequence ? op.args[1] : field)
+  const axis = transformProperties.includes(property)
+  const props = index.objects[key] ?? {}
+  const track = index.tracks[key]
+  const animated = fields(track) ? track.trackIdByPropPath : undefined
+  const driven = (name: string) =>
+    fields(animated) && Object.hasOwn(animated, JSON.stringify(name.split('.')))
+  if (axis && field !== 'delete_key') {
+    const group = property.split('.')[0]
+    ensure(!driven(group), '变换属性已受动画驱动')
+    if (type === 'camera') {
+      const follows = props.pathKey || driven('pathKey')
+      ensure(
+        group === 'position'
+          ? !follows
+          : !props.aimTarget &&
+              !driven('aimTarget') &&
+              !(follows && (props.pathOrient || driven('pathOrient'))),
+        '摄像机变换已受路径或目标驱动',
+      )
+    }
+  }
+  if (sequence) {
     driverResources(index, [key], reads, writes)
     writes.push('sequence:' + key)
     return {
@@ -158,21 +182,24 @@ function editSceneResource(
       exclusive: false,
     }
   }
-  const track = index.tracks[key]
-  const animated = fields(track) ? track.trackIdByPropPath : undefined
-  const storedField = type === 'path' && field !== 'progress' ? 'points' : field
-  ensure(
-    !fields(animated) ||
-      !Object.hasOwn(animated, JSON.stringify([storedField])),
-    '静态属性受原生关键帧驱动',
-  )
-  const props = index.objects[key] ?? {}
+  const storedField =
+    type === 'path' && property !== 'progress' && !axis ? 'points' : property
+  ensure(!driven(storedField), '静态属性受原生关键帧驱动')
   driverResources(index, [key], reads, writes)
-  const next: Record<string, unknown> =
-    type === 'path' ? editPath(props, op) : editCamera(index, key, op)
+  let next: Record<string, unknown>
+  if (axis) {
+    const [group, component] = property.split('.')
+    const previous = props[group] ?? {}
+    ensure(
+      fields(previous) && Object.values(previous).every(Number.isFinite),
+      '无效变换组件',
+    )
+    next = {...props, [group]: {...previous, [component]: op.args[1]}}
+  } else
+    next = type === 'path' ? editPath(props, op) : editCamera(index, key, op)
   if (
     type === 'path' &&
-    storedField === 'points' &&
+    storedField !== 'progress' &&
     (pathPoints(next.points).length > 1 || index.drivers.consumers.has(key))
   )
     pathSample(next)
@@ -193,7 +220,17 @@ function applyOne(
   if (edit.upload !== undefined) ensure(text === 'modeling', '无效导入操作')
   const {uid} = edit
   const index = readScene(state)
-  if (text === 'path_create') return createPathResource(index, uid, op)
+  if (text === 'path_delete' || text === 'camera_delete') {
+    ensure(
+      sceneResourceTargets(index).some(
+        (target) => target.uid === uid && target.operations.includes(text),
+      ),
+      '场景资源不可删除',
+    )
+    return changeRegistry(index, uid, op)
+  }
+  if (text === 'path_create' || text === 'camera_create')
+    return changeRegistry(index, uid, op)
   if (text === 'path' || text === 'camera')
     return editSceneResource(index, uid, op)
   const item = index.items.get(uid)
@@ -322,14 +359,46 @@ function applyOne(
                   (text === 'scale' ? 1 : 0),
               ) / factor,
           )
-    inverse = [{uid, source: 'target | ' + text + '(' + old.join(',') + ')'}]
+    const axes = ['x', 'y', 'z'] as const
+    const original = fields(previous) ? previous : {}
+    const missing = axes
+      .filter((axis) => !Object.hasOwn(original, axis))
+      .join('')
+    const inherit = String(op.options.get('inherit') ?? '')
+    const values: Record<string, unknown> = {...original, x, y, z}
+    for (const axis of axes) {
+      if (!inherit.includes(axis)) continue
+      const fallback =
+        text === 'position'
+          ? item.entry.position[axis]
+          : text === 'scale'
+            ? 1
+            : 0
+      ensure(values[axis] === fallback, '继承轴值与默认值不一致')
+      delete values[axis]
+    }
+    // Preserve sparse authored channels instead of turning inherited values
+    // into permanent overrides when undoing the first transform.
+    const reset = missing ? ',inherit=' + JSON.stringify(missing) : ''
+    inverse = [
+      {uid, source: 'target | ' + text + '(' + old.join(',') + reset + ')'},
+    ]
     geometryConsumers([item])
     if (index.drivers.consumers.has(key))
       driverResources(index, [key], reads, writes)
     writes.push(transform)
-    objects[key] = {...props, [field]: {x, y, z}}
+    const next = {...props}
+    if (Object.keys(values).length) next[field] = values
+    else delete next[field]
+    objects[key] = next
   } else if (text === 'material') {
     const slot = materialSlot(item, op)
+    const clear = (op.options.get('clear') ?? []) as string[]
+    const scalars = [...op.options].filter(
+      ([k]) => k !== 'slot' && k !== 'clear',
+    )
+    const changed = new Set(['color', ...clear, ...scalars.map(([key]) => key)])
+    const candidates = new Set<string>()
     writes.push('material:' + material)
     for (const owner of all.filter((other) => other.material === material)) {
       ensure(owner.operations.includes(text), '共享材质存在不可编辑的实例')
@@ -342,16 +411,50 @@ function applyOne(
       ensure(fields(overrides), '无效材质')
       const body = overrides[slot] ?? {}
       ensure(fields(body), '无效材质槽')
-      const values = {
+      const values: Record<string, unknown> = {
         ...body,
         color: args[0],
-        ...Object.fromEntries(
-          [...op.options].filter(([key]) => key !== 'slot'),
-        ),
+        ...Object.fromEntries(scalars),
       }
-      objects[owner.key] = {
-        ...owner.props,
-        materialOverrides: {...overrides, [slot]: values},
+      for (const name of clear) delete values[name]
+      const next = {...overrides}
+      if (Object.keys(values).length) next[slot] = values
+      else delete next[slot]
+      const props = {...owner.props}
+      if (Object.keys(next).length) props.materialOverrides = next
+      else delete props.materialOverrides
+      objects[owner.key] = props
+
+      // Keep just the touched fields. A shared operation cannot restore
+      // divergent old values on distinct owners, or missing vs empty slots.
+      const reset = [...changed].filter((k) => !Object.hasOwn(body, k))
+      const restore = [
+        JSON.stringify(body.color ?? ''),
+        'slot=' + JSON.stringify(slot),
+      ]
+      for (const k of changed) {
+        if (k !== 'color' && Object.hasOwn(body, k))
+          restore.push(k + '=' + JSON.stringify(body[k]))
+      }
+      if (reset.length) restore.push('clear=' + JSON.stringify(reset))
+      const emptyContainer =
+        (Object.hasOwn(owner.props, 'materialOverrides') &&
+          !Object.keys(overrides).length) ||
+        (Object.hasOwn(overrides, slot) && !Object.keys(body).length)
+      candidates.add(
+        emptyContainer ? '' : 'target | material(' + restore.join(',') + ')',
+      )
+    }
+    if (candidates.size === 1) {
+      const [source] = candidates
+      // Unsupported legacy scalar values remain a history boundary.
+      if (source) {
+        try {
+          validateEdit({uid, source})
+          inverse = [{uid, source}]
+        } catch {
+          inverse = undefined
+        }
       }
     }
   } else if (text === 'fk' || text === 'ik') {

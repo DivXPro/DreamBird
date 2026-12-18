@@ -11,6 +11,8 @@ const operations = [
   'parent',
   'makeIndependent',
   'delete',
+  'camera_delete',
+  'path_delete',
 ] as const
 type Operation = (typeof operations)[number] | 'mesh'
 type Draft = {operation: Operation; uid: string; base: number; value: string}
@@ -43,6 +45,9 @@ export function SharedStructure({
   const [newPath, setNewPath] = useState(
     () => 'path:Pos Path ' + crypto.randomUUID().slice(0, 8),
   )
+  const [newCamera, setNewCamera] = useState(
+    () => 'camera:Shot Camera ' + crypto.randomUUID().slice(0, 8),
+  )
   const [selected, select] = useState('')
   const [newMesh, setNewMesh] = useState(() => crypto.randomUUID())
   const [draft, setDraft] = useState<Draft>()
@@ -51,6 +56,13 @@ export function SharedStructure({
   const parents = target?.operations.includes('parent')
     ? shared.structureParents(uid)
     : undefined
+  const label = (operation: Operation) =>
+    t(
+      'shared.structure.' +
+        (operation === 'path_delete' || operation === 'camera_delete'
+          ? 'delete'
+          : operation),
+    )
   const named = draft && ['mesh', 'name', 'duplicate'].includes(draft.operation)
   const invalid =
     draft &&
@@ -126,6 +138,23 @@ export function SharedStructure({
               ? '绘制新路径（回车确认）'
               : 'Draw new path (Enter to apply)'}
         </Button>
+        <Button
+          data-testid="shared-structure-camera"
+          disabled={
+            disabled || !shared.acceptsTarget(newCamera, 'camera_create')
+          }
+          onClick={() => {
+            void shared.submitTarget(
+              {uid: newCamera, operation: 'camera_create', args: []},
+              view.revision,
+            )
+            setNewCamera(
+              'camera:Shot Camera ' + crypto.randomUUID().slice(0, 8),
+            )
+          }}
+        >
+          {zh ? '新增摄像机' : 'Add camera'}
+        </Button>
         {operations
           .filter((operation) => target?.operations.includes(operation))
           .map((operation) => (
@@ -135,13 +164,13 @@ export function SharedStructure({
               disabled={disabled || !shared.acceptsTarget(uid, operation)}
               onClick={() => start(operation, uid)}
             >
-              {t('shared.structure.' + operation)}
+              {label(operation)}
             </Button>
           ))}
       </section>
       {draft && (draft.operation === 'mesh' || draft.uid === uid) && (
         <form
-          aria-label={t('shared.structure.' + draft.operation)}
+          aria-label={label(draft.operation)}
           onKeyDown={(event) => {
             if (event.key !== 'Escape' || view.editing) return
             event.stopPropagation()

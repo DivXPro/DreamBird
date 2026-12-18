@@ -1,5 +1,7 @@
 import {createHash} from 'node:crypto'
 import {
+  clearPackedGeometryCache,
+  createGeometryRetention,
   fitsExpandedScene,
   geometryId,
   geometryIds,
@@ -274,4 +276,37 @@ test('host metadata with a geometry key remains ordinary data alongside packed m
     ),
   ).toEqual(original)
   expect(geometryIds(packed)).toHaveLength(resources.size)
+})
+
+test('private document readers survive cache eviction and expose detached legacy snapshots', async () => {
+  const document = JSON.stringify({
+    base: mesh(1024).base,
+    modifiers: [
+      {
+        kind: 'recipe',
+        asset: {format: 'obj', data: 'raw:' + 'Ħ'.repeat(70000)},
+      },
+    ],
+  })
+  const state = {modelingDocument: document}
+  const scope = createGeometryRetention()
+  const manifest = packGeometry(
+    state,
+    (_, bytes) => bytes.fill(0),
+    undefined,
+    scope,
+  )
+  expect(
+    Object.getOwnPropertyDescriptor(state, 'modelingDocument')?.get,
+  ).toBeDefined()
+  expect(JSON.stringify(manifest)).not.toContain('Ħ'.repeat(20))
+  scope.release()
+  await Promise.resolve()
+  expect(structuredClone(state)).toEqual({modelingDocument: document})
+  const copy = JSON.parse(JSON.stringify(state))
+  copy.modelingDocument = ''
+  scope.release()
+  clearPackedGeometryCache()
+  expect(state.modelingDocument).toBe(document)
+  scope.release()
 })

@@ -1,4 +1,4 @@
-import {inlineBytes} from './importBytes'
+import {createImport} from './importBytes'
 import {decode as decodeSource} from './document'
 import {topologyFromPacket, topologyShape} from './editable'
 import {ToolOptions, ToolCancel, ToolIcon} from './ModelToolbar'
@@ -291,7 +291,7 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
                 revision={revision}
                 disabled={!current() || !hasRoom(shape)}
                 onAsset={(format, bytes) =>
-                  setImported({format, data: inlineBytes(bytes)})
+                  setImported(createImport(format, bytes))
                 }
               />
             )}

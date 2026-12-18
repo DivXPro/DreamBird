@@ -7,7 +7,8 @@ function invalid(): never {
 }
 export function encodeTopology(input: unknown) {
   const utf8 = new TextEncoder()
-  let view = new DataView(new ArrayBuffer(1024))
+  let buffer = new Uint8Array(1024)
+  let view = new DataView(buffer.buffer)
   let end = 0
   const keys = new Map<string, Uint8Array>()
   function reserve(n: number) {
@@ -16,7 +17,8 @@ export function encodeTopology(input: unknown) {
     if (end > limit) invalid()
     if (end > view.byteLength) {
       const next = new Uint8Array(Math.max(end, view.byteLength * 2))
-      next.set(new Uint8Array(view.buffer))
+      next.set(buffer)
+      buffer = next
       view = new DataView(next.buffer)
     }
     return start
@@ -40,7 +42,7 @@ export function encodeTopology(input: unknown) {
     }
     word(bytes.length)
     const offset = reserve(bytes.length)
-    new Uint8Array(view.buffer, offset, bytes.length).set(bytes)
+    buffer.set(bytes, offset)
   }
   function write(x: unknown, depth: number) {
     if (depth > 32) invalid()
@@ -102,6 +104,25 @@ export function decodeTopology(bytes: Uint8Array): unknown {
     const offset = take(n)
     return decoder.decode(bytes.subarray(offset, pos))
   }
+  // Mesh records repeat short keys tens of thousands of times. Keep a
+  // bounded per-frame cache and compare the complete UTF-8 bytes on hits.
+  const keys: (string | undefined)[] = []
+  const offsets: number[] = []
+  function key() {
+    const n = word()
+    const offset = take(n)
+    if (n === 0 || n > 32) return decoder.decode(bytes.subarray(offset, pos))
+    const slot = (n << 3) | (bytes[offset] & 7)
+    const cached = keys[slot]
+    if (cached !== undefined) {
+      const previous = offsets[slot]
+      let i = 0
+      while (i < n && bytes[offset + i] === bytes[previous + i]) i++
+      if (i === n) return cached
+    }
+    offsets[slot] = offset
+    return (keys[slot] = decoder.decode(bytes.subarray(offset, pos)))
+  }
   function read(depth: number): unknown {
     if (depth > 32) invalid()
     switch (bytes[take(1)]) {
@@ -131,7 +152,7 @@ export function decodeTopology(bytes: Uint8Array): unknown {
         const n = word()
         const result: Record<string, unknown> = {}
         for (let i = 0; i < n; i++) {
-          const k = string()
+          const k = key()
           if (
             k === '__proto__' ||
             Object.prototype.hasOwnProperty.call(result, k)

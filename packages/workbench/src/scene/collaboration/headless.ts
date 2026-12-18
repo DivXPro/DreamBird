@@ -1,3 +1,4 @@
+import {createAgentEditApi} from '../agent/editCommands'
 import {createSharedClient} from './client'
 import {createSharedEditBus} from './editBus'
 import {
@@ -27,6 +28,7 @@ export function createHeadlessSession(options: {
 }) {
   const client = createSharedClient(options)
   const bus = createSharedEditBus(client)
+  const {submitScript, preflightScript} = createAgentEditApi(bus)
   const closed = {
     ok: false,
     code: 'DISABLED',
@@ -51,6 +53,8 @@ export function createHeadlessSession(options: {
   return {
     ...client,
     ...bus,
+    submitScript,
+    preflightScript,
     capabilities: sharedCapabilities,
     targets: () => targets(snapshot()),
     analyze(edits: SharedEdit[]) {

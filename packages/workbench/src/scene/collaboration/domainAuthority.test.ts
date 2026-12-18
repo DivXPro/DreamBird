@@ -162,7 +162,10 @@ test('path controls, camera lens and static bindings restore the native samplers
   expect(sharedTargets(state)).toEqual(
     expect.arrayContaining([
       expect.objectContaining({uid: path, operations: ['path']}),
-      expect.objectContaining({uid: camera, operations: ['camera']}),
+      expect.objectContaining({
+        uid: camera,
+        operations: ['camera', 'camera_delete'],
+      }),
     ]),
   )
   const next = apply(
@@ -1037,5 +1040,163 @@ test('compatible GLB placements require explicit scope and protect both poses on
     expect(
       sampleActionEditorChannels(channels!, 250).bones[boneName]?.position.y,
     ).toBeCloseTo(0.5)
+  }
+})
+
+test('registry deletion rejects bound paths, outline names, active tracks and malformed or locked references', () => {
+  const state = stage()
+  const drop = edit(camera, 'camera_delete()')
+  const route = edit(path, 'path_delete()')
+  expect(() => apply(state, route)).toThrow()
+  expect(() => apply(state, edit(camera, 'camera_create()'))).toThrow()
+  const animated = apply(
+    state,
+    edit(camera, 'camera("add_key","fov","wide",1,60)'),
+  )
+  expect(() => apply(animated.state, drop)).toThrow()
+  for (const patch of [
+    {Actor: {aimTarget: camera}},
+    {Actor: {animationContacts: 'broken'}},
+    {Cameras: {locked: true}},
+    {Shot: {locked: true}},
+    {
+      'Workbench / Outline': {
+        data: JSON.stringify({names: {Shot: 'View'}, collections: []}),
+      },
+    },
+  ]) {
+    const copy = stage()
+    const {objects} = readScene(copy)
+    for (const [key, props] of Object.entries<object | undefined>(patch))
+      objects[key] = {...objects[key], ...props}
+    expect(() => apply(copy, drop)).toThrow()
+  }
+  const after = apply(state, drop)
+  expect(after.reads).toContain(path)
+  expect(after.writes).toEqual(
+    expect.arrayContaining([
+      'scene:registry',
+      'binding:camera:Shot',
+      'object:camera:Shot',
+      camera,
+    ]),
+  )
+  const {objects} = readScene(after.state)
+  objects.Actor.characterPathId = 'rail'
+  expect(() => apply(after.state, route)).toThrow()
+  objects.Actor.aimTarget = camera
+  expect(() => apply(after.state, edit(camera, 'camera_create()'))).toThrow()
+})
+
+test('camera and path removal share a scene lease, advance generations and fence stale edits after reuse', () => {
+  const host = createSharedAuthority({
+    scene,
+    state: stage(),
+    now: () => 100,
+    ttl: 50,
+  })
+  const drop = reserve(
+    host,
+    alice,
+    0,
+    edit(camera, 'camera_delete()'),
+    edit(path, 'path_delete()'),
+  )
+  if (!drop.ok || !drop.lease) throw new Error('Missing deletion lease')
+  const lens = edit(camera, 'camera("fov",60)')
+  expect(reserve(host, bob, 0, lens)).toMatchObject({code: 'LOCKED'})
+  const {id, fence} = drop.lease
+  expect(commit(host, {id, fence}, 'delete-shot')).toMatchObject({ok: true})
+  for (const key of [camera, path])
+    expect(host.record().versions[key]).toEqual({generation: 2, revision: 1})
+  const create = reserve(host, alice, 1, edit(camera, 'camera_create()'))
+  if (!create.ok || !create.lease) throw new Error('Missing creation lease')
+  expect(
+    commit(host, {id: create.lease.id, fence: create.lease.fence}, 'new-shot'),
+  ).toMatchObject({ok: true})
+  expect(host.record().versions[camera]).toEqual({generation: 3, revision: 2})
+  expect(reserve(host, bob, 0, lens)).toMatchObject({code: 'CONFLICT'})
+})
+
+test('component curves preserve siblings and protect driver and native timeline ownership', () => {
+  const state = stage()
+  const transform = apply(
+    state,
+    edit(path, 'path("position.y",3)'),
+    edit(path, 'path("add_key","position.x","start",0,1)'),
+    edit(path, 'path("add_key","position.x","end",2,4)'),
+    edit(path, 'path("curve","position.x","start","hold",[0.1,0.2,0.7,0.9])'),
+    edit(path, 'path("position.z",5)'),
+  )
+  const next = readScene(transform.state)
+  expect(next.objects.Rail.position).toEqual({y: 3, z: 5})
+  expect(next.tracks.Rail).toMatchObject({
+    trackIdByPropPath: {'["position","x"]': 'curve-position.x'},
+    trackData: {
+      'curve-position.x': {
+        keyframes: {byId: {start: {type: 'hold', value: 1}, end: {value: 4}}},
+      },
+    },
+  })
+  expect(transform.writes).toEqual(
+    expect.arrayContaining([camera, path, 'sequence:Rail']),
+  )
+  for (const command of [
+    edit(path, 'path("position.x",7)'),
+    edit(path, 'path("position.w",1)'),
+    edit(path, 'path("scale.x",0)'),
+    edit(path, 'path("add_key","scale.y","bad",0,-1)'),
+    edit(camera, 'camera("add_key","position.z","bound",1,8)'),
+    edit(camera, 'camera("position.x",5)'),
+    edit(camera, 'camera("scale.x",1)'),
+  ])
+    expect(() => apply(transform.state, command)).toThrow()
+  const free = apply(
+    state,
+    edit(camera, 'camera("pathKey","")'),
+    edit(camera, 'camera("rotation.x",0.2)'),
+  )
+  expect(readScene(free.state).objects.Shot.rotation).toMatchObject({x: 0.2})
+})
+
+test('texture undo restores sparse overrides exactly and rejects divergent binding histories', () => {
+  const context = configureSharedTextures(['blob-one'])
+  const {state, slot} = texturedStage()
+  const {objects} = readScene(state)
+  const command = edit('box', 'texture("mapBlobId","blob-one")')
+  for (const old of [
+    undefined,
+    {},
+    {[slot]: {}},
+    {[slot]: {mapBlobId: ''}},
+    {[slot]: {color: '#aaaaaa'}},
+    {other: {color: '#aaaaaa'}},
+  ]) {
+    for (const owner of [objects.Box, objects.Lamp]) {
+      if (old === undefined) delete owner.materialOverrides
+      else owner.materialOverrides = old
+    }
+    const next = applySharedEdits(state, [command], context)
+    const undo = applySharedEdits(next.state, next.inverse!, context)
+    expect(undo.state).toStrictEqual(state)
+    expect(
+      applySharedEdits(undo.state, undo.inverse!, context).state,
+    ).toStrictEqual(next.state)
+  }
+  delete objects.Box.materialOverrides
+  objects.Lamp.materialOverrides = {[slot]: {mapBlobId: ''}}
+  expect(applySharedEdits(state, [command], context).inverse).toBeUndefined()
+  for (const malformed of [
+    '"blob-one",inherit="field"',
+    '"",inherit="all"',
+    '"",inherit=["field"]',
+  ]) {
+    expect(() =>
+      applySharedEdits(
+        state,
+        [edit('box', 'texture("mapBlobId",' + malformed + ')')],
+        context,
+      ),
+    ).toThrow()
   }
 })

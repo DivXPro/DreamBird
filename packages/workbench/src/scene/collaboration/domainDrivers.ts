@@ -23,6 +23,12 @@ export function driverIndex(
     [...placements].filter((key) => !models.has(key)),
   )
   const referencedModels = new Set<string>()
+  // The legacy key can survive even when a stable id overrides it.
+  const legacyPaths = new Set<string>()
+  for (const props of Object.values(objects)) {
+    if (typeof props?.characterPathKey === 'string')
+      legacyPaths.add(props.characterPathKey)
+  }
   const sources = new Map<string, Set<string>>()
   const consumers = new Map<string, Set<string>>()
   const invalid = new Set<string>()
@@ -153,6 +159,7 @@ export function driverIndex(
     unknownPathBindings,
     unidentified,
     referencedModels,
+    legacyPaths,
   }
 }
 

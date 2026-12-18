@@ -1,5 +1,5 @@
 import type {Call} from '../agent/pipe/parser'
-import {cameraValue, ensure, identifier, tuple} from './domainPipe'
+import {validSequenceValue, ensure, identifier, tuple} from './domainPipe'
 import {fields, type SceneIndex} from './domainScene'
 
 export function editSequence(index: SceneIndex, key: string, op: Call) {
@@ -22,7 +22,7 @@ export function editSequence(index: SceneIndex, key: string, op: Call) {
     fields(data) && fields(data.trackIdByPropPath) && fields(data.trackData),
     '需要已有原生轨道',
   )
-  const path = JSON.stringify([prop])
+  const path = JSON.stringify(prop.split('.'))
   const creating = adding && !Object.hasOwn(data.trackIdByPropPath, path)
   const trackId = creating ? 'curve-' + prop : data.trackIdByPropPath[path]
   ensure(
@@ -46,8 +46,7 @@ export function editSequence(index: SceneIndex, key: string, op: Call) {
   const {byId, allIds} = track.keyframes
   const previous = byId[id]
   const validValue = (value: unknown) =>
-    typeof value === 'number' &&
-    (op.text === 'path' ? value >= 0 && value <= 1 : cameraValue(prop, value))
+    validSequenceValue(op.text, prop, value)
   ensure(
     (adding ? !Object.hasOwn(byId, id) : previous) &&
       Object.keys(byId).length === Object.keys(allIds).length,
