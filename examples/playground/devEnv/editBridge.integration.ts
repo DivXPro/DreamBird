@@ -1,4 +1,5 @@
 import {test} from 'node:test'
+import {readScene} from '../../../packages/workbench/src/scene/collaboration/domainScene'
 import assert from 'node:assert/strict'
 import {createServer} from 'node:http'
 import {once} from 'node:events'
@@ -117,9 +118,9 @@ void test(
       )
       assert.equal(scriptPlan.ok, true, JSON.stringify(scriptPlan))
       assert.deepEqual(patchPlan.result.scope, scriptPlan.result.scope)
-      const rejected = await command('partial', 'edits.submitPatch', {
+      const rejected = await command('unknown-axis', 'edits.submitPatch', {
         ...patch,
-        props: {position: {x: 1}},
+        props: {position: {x: 1, w: 2}},
       })
       assert.equal(rejected.ok, false)
       assert.equal(host.authority.record().audit.length, 1)
@@ -147,19 +148,29 @@ void test(
       assert.equal(undo.result.revision, 4)
       const redo = await command('redo', 'history.redo', {expectedRevision: 4})
       assert.equal(redo.result.revision, 5)
+      const partial = {...patch, base: 5, props: {position: {x: 8}}}
+      const receipt = await command('partial', 'edits.submitPatch', partial)
+      assert.equal(receipt.ok, true, JSON.stringify(receipt))
+      assert.equal(receipt.result.receipt.revision, 6)
+      assert.deepEqual(
+        await command('partial', 'edits.submitPatch', partial),
+        receipt,
+      )
+      const state = readScene(client.view().snapshot!.state)
+      assert.deepEqual(state.objects['Box A'].position, {x: 8, y: 1, z: 2})
       host.revoke('agent-a')
       const denied = await command('revoked', 'edits.submit', {
         ...args,
-        base: 5,
+        base: 6,
       })
       assert.equal(denied.ok, false)
       const revokedScript = await command(
         'revoked-script',
         'edits.submitScript',
-        {...script, base: 5},
+        {...script, base: 6},
       )
       assert.equal(revokedScript.ok, false)
-      assert.equal(host.authority.record().audit.length, 5)
+      assert.equal(host.authority.record().audit.length, 6)
     } finally {
       agent.close()
       await client.close()
