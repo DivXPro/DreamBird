@@ -1,3 +1,4 @@
+import {execFileSync} from 'node:child_process'
 import {test, expect, type Page, type Request} from '@playwright/test'
 import {writeFileSync, mkdirSync} from 'node:fs'
 import {resolve} from 'node:path'
@@ -5,9 +6,13 @@ import type {SharedEdit} from '../../../packages/workbench/src/scene/collaborati
 import type * as Protocol from '../../../packages/workbench/src/scene/collaboration/protocol'
 const {
   createHeadlessSession,
+  createLocalEditBus,
   sharedHttp,
   sharedTargets,
 }: typeof Protocol = require('../../../packages/workbench/dist/collaboration.mjs')
+const evidence =
+  process.env.DREAMBIRD_EVIDENCE_DIR ??
+  resolve(__dirname, '../../../docs/verification/samples/p4')
 const extrusion =
   'target | meshEdit(' +
   JSON.stringify(JSON.stringify([{op: 'extrude', face: 9, delta: [0, 0, 1]}])) +
@@ -26,6 +31,7 @@ function collaborationRequest(
 ): Protocol.SharedRequest | undefined {
   if (!request.url().endsWith('/collaboration') || request.method() !== 'POST')
     return undefined
+  if (request.headers()['content-type']?.includes('dreambird.import')) return
   return request.postDataJSON()?.request
 }
 
@@ -75,7 +81,7 @@ test('Alice, Bob and two agents share native edits, conditional history, observa
   baseURL,
   request,
 }) => {
-  const folder = resolve(__dirname, '../../../docs/verification/samples/p4')
+  const folder = evidence
   mkdirSync(folder, {recursive: true})
   const alice = await browser.newPage({
     baseURL,
@@ -407,6 +413,113 @@ test('Alice, Bob and two agents share native edits, conditional history, observa
   }
 })
 
+test('local Workbench keeps edits offline across cancellation, undo and reload', async ({
+  page,
+}) => {
+  const requests: string[] = []
+  page.on('request', (request) => {
+    if (request.url().endsWith('/collaboration')) requests.push(request.url())
+  })
+  await page.setViewportSize({width: 1440, height: 900})
+  await ready(page, 'local')
+  const point = await page.evaluate(
+    () => window.__shared.viewport().find((item) => item.uid === 'box-a')!,
+  )
+  await page.mouse.click(point.x - 40, point.y - 60)
+  expect(await page.evaluate(() => window.__shared.select('box-a'))).toBe(true)
+  const read = () =>
+    page.evaluate(
+      () =>
+        window.__shared.targets().find((target) => target.uid === 'box-a')!
+          .position,
+    )
+  const initial = await read()
+  const grab = async (key: string) => {
+    await page.mouse.move(point.x, point.y)
+    await page.keyboard.press('g')
+    await page.mouse.move(point.x + 32, point.y, {steps: 4})
+    await page.waitForFunction(() => window.__shared.view().editing)
+    await page.keyboard.press(key)
+    await page.waitForFunction(() => !window.__shared.view().editing)
+  }
+  await page.context().setOffline(true)
+  await grab('Escape')
+  await applied(page, 0)
+  expect(await read()).toEqual(initial)
+  await grab('Enter')
+  await applied(page, 1)
+  const moved = await read()
+  expect(moved).not.toEqual(initial)
+  await page.keyboard.press('Control+z')
+  await applied(page, 2)
+  expect(await read()).toEqual(initial)
+  await page.keyboard.press('Control+Shift+z')
+  await applied(page, 3)
+  expect(await read()).toEqual(moved)
+  await page.context().setOffline(false)
+  await page.reload()
+  await page.waitForFunction(() => window.__shared?.viewport().length >= 4)
+  await applied(page, 3)
+  expect(await read()).toEqual(moved)
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          window.__shared.viewport().find((item) => item.uid === 'box-a')
+            ?.position,
+      ),
+    )
+    .toEqual(moved)
+  expect(requests).toEqual([])
+})
+
+test('native modeling converts and restores the same mesh locally and on the shared host', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  const documents: string[] = []
+  for (const actor of ['local', 'alice']) {
+    await ready(page, actor)
+    const document = () =>
+      page.evaluate(() => {
+        const state =
+          window.__shared.studio.getCommittedSceneState() as unknown as {
+            sheetsById: {
+              Scene: {
+                staticOverrides: {
+                  byObject: Record<string, {modelingDocument: string}>
+                }
+              }
+            }
+          }
+        return state.sheetsById.Scene.staticOverrides.byObject['Box A']
+          .modelingDocument
+      })
+    const before = await document()
+    const revision = await page.evaluate(() => window.__shared.view().revision)
+    const run = async (name: string) => {
+      expect(await page.evaluate(() => window.__shared.select('box-a'))).toBe(
+        true,
+      )
+      await page.locator('[data-tool-menu="modeling"]').click({timeout: 8000})
+      await page
+        .locator(
+          '[data-tool-menu-content="modeling"] [data-command="mesh.convert"]',
+        )
+        .click({timeout: 8000})
+      await page.getByRole('button', {name, exact: true}).click({timeout: 8000})
+    }
+    await run('Convert to editable mesh')
+    await applied(page, revision + 1)
+    documents.push(await document())
+    expect(documents.at(-1)).toContain('editableSource')
+    await run('Restore original modifier stack')
+    await applied(page, revision + 2)
+    expect(await document()).toEqual(before)
+  }
+  expect(documents[0]).toEqual(documents[1])
+})
+
 test('native cancellation, interrupted submission, draft reconciliation and narrow layout', async ({
   browser,
   baseURL,
@@ -460,10 +573,7 @@ test('native cancellation, interrupted submission, draft reconciliation and narr
       'alice · 我',
     )
     await page.screenshot({
-      path: resolve(
-        __dirname,
-        '../../../docs/verification/samples/p4/narrow.png',
-      ),
+      path: resolve(evidence, 'narrow.png'),
     })
     await page.context().setOffline(false)
     await applied(page, revision + 1)
@@ -549,10 +659,7 @@ test('a disconnected native preview cannot overwrite a takeover and the draft ca
     }
     await expect(retry).toBeDisabled()
     await page.screenshot({
-      path: resolve(
-        __dirname,
-        '../../../docs/verification/samples/p4/takeover.png',
-      ),
+      path: resolve(evidence, 'takeover.png'),
     })
     const next = await page.evaluate(
       () => window.__shared.viewport().find((item) => item.uid === 'box-d')!,
@@ -744,7 +851,7 @@ test('wall openings and occluded props appear in versioned room observations', a
     expect(features.exteriorProp).toBe(0)
     for (const count of features.eyeProps) expect(count).toBeGreaterThan(60)
     expect(features.angleProp).toBeGreaterThan(768)
-    const folder = resolve(__dirname, '../../../docs/verification/samples/p4')
+    const folder = evidence
     for (const [index, mode] of [
       'floorplan',
       'structure',
@@ -984,5 +1091,453 @@ test('an expired old renewal leaves a new preview active and cancellation releas
     deliverNew.resolve()
     await Promise.all([page.close(), observer.close()])
     await host.close()
+  }
+})
+
+test('shared native FK cancels previews and submits after exiting pose mode', async ({
+  browser,
+  baseURL,
+}) => {
+  const options = {baseURL, viewport: {width: 1440, height: 900}}
+  const alice = await browser.newPage(options)
+  const bob = await browser.newPage(options)
+  let releaseAcquire = () => {}
+  const delayedAcquire = new Promise<void>((resolve) => {
+    releaseAcquire = resolve
+  })
+  const readPose = (page: Page) =>
+    page.evaluate(
+      () =>
+        (
+          window.__shared.studio.getCommittedSceneState() as unknown as {
+            sheetsById: {
+              Scene: {staticOverrides: {byObject: {Actor: {pose: string}}}}
+            }
+          }
+        ).sheetsById.Scene.staticOverrides.byObject.Actor.pose,
+    )
+  try {
+    await Promise.all([ready(alice, 'alice'), ready(bob, 'bob')])
+    const revision = await alice.evaluate(() => window.__shared.view().revision)
+    const initial = await readPose(alice)
+    expect(await alice.evaluate(() => window.__shared.select('actor'))).toBe(
+      true,
+    )
+    await expect(
+      alice.locator('.cs-toolbar-pose-modes').getByRole('button', {
+        name: 'Local',
+        exact: true,
+      }),
+    ).toBeDisabled()
+    await alice.getByRole('button', {name: 'Forward kinematics (FK)'}).click()
+    await expect(
+      alice.getByRole('button', {name: 'Exit pose mode'}),
+    ).toBeVisible()
+    await alice.waitForFunction(() => !!(window as any).__poseDebug?.ctl)
+    await alice.evaluate(() => (window as any).__poseDebug.ctl.select('head'))
+    const rotate = async (key: 'Enter' | 'Escape') => {
+      for (const press of ['r', 'x', '2', '0', key])
+        await alice.keyboard.press(press)
+    }
+    await rotate('Escape')
+    await applied(alice, revision)
+    await applied(bob, revision)
+    expect(await readPose(alice)).toBe(initial)
+    await alice.route('**/collaboration', async (route) => {
+      if (isAcquire(route.request())) await delayedAcquire
+      await route.continue()
+    })
+    const requesting = alice.waitForRequest(isAcquire)
+    await rotate('Enter')
+    await requesting
+    await alice.getByRole('button', {name: 'Exit pose mode'}).click()
+    await expect(
+      alice.getByRole('button', {name: 'Exit pose mode'}),
+    ).toHaveCount(0)
+    await applied(alice, revision)
+    releaseAcquire()
+    await applied(alice, revision + 1)
+    await applied(bob, revision + 1)
+    const result = await readPose(alice)
+    expect(result).not.toBe(initial)
+    expect(await readPose(bob)).toBe(result)
+    expect(Object.keys(JSON.parse(result).bones)).toEqual(['mixamorigHead'])
+  } finally {
+    releaseAcquire()
+    await Promise.all([alice.close(), bob.close()])
+  }
+})
+
+test('native material controls persist identical local and shared edits', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  for (const actor of ['local', 'alice']) {
+    await ready(page, actor)
+    const version = await page.evaluate(() => window.__shared.view().revision)
+    await page.getByTestId('shared-structure-toggle').click()
+    await page.getByTestId('shared-structure-target').selectOption('box-b')
+    const panel = page.locator('[data-shared-properties="box-b"]')
+    await panel.locator('input[name="color"]').fill('#5b2299')
+    await panel.locator('input[name="roughness"]').fill('0.36')
+    await panel.getByRole('button', {name: 'Apply', exact: true}).click()
+    await applied(page, version + 1)
+    await page.reload()
+    await page.waitForFunction(() => window.__shared?.viewport().length >= 4)
+    await applied(page, version + 1)
+    expect(
+      await page.evaluate(() => {
+        const state =
+          window.__shared.studio.getCommittedSceneState() as unknown as {
+            sheetsById: {
+              Scene: {
+                staticOverrides: {
+                  byObject: Record<
+                    string,
+                    {materialOverrides: {body_tbs0x9: unknown}}
+                  >
+                }
+              }
+            }
+          }
+        return state.sheetsById.Scene.staticOverrides.byObject['Box B']
+          .materialOverrides.body_tbs0x9
+      }),
+    ).toMatchObject({color: '#5b2299', roughness: 0.36})
+  }
+})
+
+test('overlapping material drafts require an explicit reload before resubmission', async ({
+  browser,
+  baseURL,
+}) => {
+  const options = {baseURL, viewport: {width: 1440, height: 900}}
+  const a = await browser.newPage(options)
+  const b = await browser.newPage(options)
+  try {
+    await Promise.all([ready(a, 'alice'), ready(b, 'bob')])
+    const version = await a.evaluate(() => window.__shared.view().revision)
+    const open = async (page: Page) => {
+      await page.getByTestId('shared-structure-toggle').click()
+      await page.getByTestId('shared-structure-target').selectOption('box-c')
+      return page.locator('[data-shared-properties="box-c"]')
+    }
+    const [first, second] = await Promise.all([open(a), open(b)])
+    await second.locator('[name="color"]').fill('#889922')
+    await first.locator('[name="color"]').fill('#2244aa')
+    await first.getByRole('button', {name: 'Apply'}).click()
+    await applied(b, version + 1)
+    await second.getByRole('button', {name: 'Apply'}).click()
+    await expect
+      .poll(() => b.evaluate(() => window.__shared.view().draft?.code))
+      .toBe('CONFLICT')
+    await applied(b, version + 1)
+    await b.locator('[data-shared-action="draft"]').click()
+    await b.locator('[data-shared-action="discard-draft"]').click()
+    await second.getByRole('button', {name: 'Reload current values'}).click()
+    await expect(second.locator('[name="color"]')).toHaveValue('#2244aa')
+    await second.locator('[name="roughness"]').fill('0.25')
+    await second.getByRole('button', {name: 'Apply'}).click()
+    await applied(a, version + 2)
+    await expect(first.locator('[name="color"]')).toHaveValue('#2244aa')
+  } finally {
+    await Promise.all([a.close(), b.close()])
+  }
+})
+
+test('native action keys and linked boolean inputs persist in both modes', async ({
+  page,
+}) => {
+  await page.setViewportSize({width: 1440, height: 900})
+  const results = []
+  for (const actor of ['local', 'alice']) {
+    await ready(page, actor)
+    const version = await page.evaluate(() => window.__shared.view().revision)
+    await edit(page, position('box-d', 2.25, 0.5), version)
+    await edit(page, position('box-c', 1.85, 0.7), version + 1)
+    await applied(page, version + 2)
+    await page.getByTestId('shared-structure-toggle').click()
+    const target = page.getByTestId('shared-structure-target')
+    await target.selectOption('film')
+    const panel = page.locator('[data-shared-properties="film"]')
+    await panel.getByLabel('Edit properties').selectOption('Action key')
+    for (const [name, value] of Object.entries({
+      channel: 'position',
+      time: '1',
+      value: '2,0,0',
+      strip: 'slide',
+    }))
+      await panel.locator('input[name="' + name + '"]').fill(value)
+    await panel.locator('select[name="scope"]').selectOption('all')
+    await panel.getByRole('button', {name: 'Apply', exact: true}).click()
+    await applied(page, version + 3)
+    await target.selectOption('box-d')
+    const solid = page.locator('[data-shared-properties="box-d"]')
+    await solid.getByLabel('Edit properties').selectOption('Boolean')
+    await solid.locator('select[name="operand"]').selectOption('box-c')
+    await solid.locator('select[name="linked"]').selectOption('true')
+    await solid.getByRole('button', {name: 'Apply', exact: true}).click()
+    await applied(page, version + 4)
+    await page.reload()
+    await page.waitForFunction(() => window.__shared?.viewport().length >= 4)
+    await applied(page, version + 4)
+    const result = await page.evaluate(() => {
+      const state =
+        window.__shared.studio.getCommittedSceneState() as unknown as {
+          sheetsById: {
+            Scene: {
+              staticOverrides: {
+                byObject: Record<string, Record<string, string>>
+              }
+            }
+          }
+        }
+      const objects = state.sheetsById.Scene.staticOverrides.byObject
+      return {
+        actions: JSON.parse(objects.Film.animationTracks).actions,
+        modifiers: JSON.parse(objects['Box D'].modelingDocument).modifiers,
+      }
+    })
+    expect(result.actions[0].channels[0].keys[1].value.x).toBe(2)
+    expect(result.modifiers[0].kind).toBe('boolean')
+    results.push(result)
+  }
+  expect(results[1]).toEqual(results[0])
+})
+
+test('local binary storage migrates large legacy records, saves offline and reloads history', async ({
+  page,
+}) => {
+  const state = JSON.parse(
+    execFileSync(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        '-e',
+        "process.stdout.write(JSON.stringify(require('./devEnv/gridFixture.ts').largeMeshScene(71)))",
+      ],
+      {
+        cwd: resolve(__dirname, '..'),
+        encoding: 'utf8',
+        maxBuffer: 4 * 1024 * 1024,
+      },
+    ),
+  )
+  const objects = state.sheetsById.Scene.staticOverrides.byObject
+  objects.Placements.list = JSON.stringify(
+    JSON.parse(objects.Placements.list).filter(
+      (item: {key: string}) => item.key !== 'Actor',
+    ),
+  )
+  delete objects.Actor
+  const document = String(
+    state.sheetsById.Scene.staticOverrides.byObject.Box.modelingDocument,
+  )
+  const face = JSON.parse(document).base.editable.faces[0].id
+  const record = createLocalEditBus({
+    scene: 'playground',
+    state,
+    actorId: 'local',
+  }).record()
+  await page.addInitScript((data) => {
+    const key = 'dreambird.playground.local-edit-bus'
+    if (!sessionStorage.getItem(key + '.id')) sessionStorage.setItem(key, data)
+  }, JSON.stringify(record))
+  await ready(page, 'local')
+  const read = () =>
+    page.evaluate(() => {
+      const state = window.__shared.view().snapshot!.state as {
+        sheetsById: {
+          Scene: {
+            staticOverrides: {byObject: {Box: {modelingDocument: string}}}
+          }
+        }
+      }
+      return state.sheetsById.Scene.staticOverrides.byObject.Box
+        .modelingDocument
+    })
+  expect(await read()).toBe(document)
+  await page.context().setOffline(true)
+  await edit(
+    page,
+    {
+      uid: 'box',
+      source:
+        'target | meshEdit(' +
+        JSON.stringify(
+          JSON.stringify([{op: 'extrude', face, delta: [0, 0, 1]}]),
+        ) +
+        ', generation=0)',
+    },
+    0,
+  )
+  const changed = await read()
+  expect(JSON.parse(changed).base.editable.generation).toBe(1)
+  await edit(page, position('box', 3, 1), 1)
+  const persisted = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve) => {
+      const open = indexedDB.open('dreambird-local-edits')
+      open.onsuccess = () => resolve(open.result)
+    })
+    const tx = db.transaction(['records', 'geometry'])
+    const manifest = tx
+      .objectStore('records')
+      .get(sessionStorage.getItem('dreambird.playground.local-edit-bus.id')!)
+    const blocks = tx.objectStore('geometry').getAll()
+    await new Promise<void>((resolve) => {
+      tx.oncomplete = () => resolve()
+    })
+    db.close()
+    return {
+      length: JSON.stringify(manifest.result).length,
+      binary:
+        blocks.result.length > 0 &&
+        blocks.result.every((value) => value instanceof Uint8Array),
+      legacy: sessionStorage.getItem('dreambird.playground.local-edit-bus'),
+    }
+  })
+  expect(persisted.binary).toBe(true)
+  expect(persisted.legacy).toBeNull()
+  expect(persisted.length).toBeLessThan(document.length / 2)
+  await page.context().setOffline(false)
+  await page.reload()
+  await page.waitForFunction(() => window.__shared?.view().revision === 2)
+  expect(await read()).toBe(changed)
+  expect(
+    await page.evaluate(async () => (await window.__shared.client.undo()).ok),
+  ).toBe(true)
+  await applied(page, 3)
+  expect(
+    await page.evaluate(async () => (await window.__shared.client.redo()).ok),
+  ).toBe(true)
+  await applied(page, 4)
+  expect(await read()).toBe(changed)
+})
+
+test('duplicated local tabs keep independent revisions after a divergent save', async ({
+  page,
+}) => {
+  await ready(page, 'local')
+  await edit(page, position('box-a', 1, 0), 0)
+  const popup = page.waitForEvent('popup')
+  await page.evaluate(() => {
+    window.open(location.href, '_blank')
+  })
+  const copy = await popup
+  await copy.waitForFunction(
+    () => window.__shared?.view().revision === 1,
+    undefined,
+    {timeout: 35000},
+  )
+  const session = (p: Page) =>
+    p.evaluate(() =>
+      sessionStorage.getItem('dreambird.playground.local-edit-bus.id'),
+    )
+  expect(await session(copy)).toEqual(await session(page))
+  await edit(page, position('box-a', 2, 0), 1)
+  await edit(copy, position('box-a', 3, 0), 1)
+  expect(await session(copy)).not.toEqual(await session(page))
+  for (const [tab, x] of [
+    [page, 2],
+    [copy, 3],
+  ] as const) {
+    await tab.reload()
+    await tab.waitForFunction(
+      () => window.__shared?.view().revision === 2,
+      undefined,
+      {timeout: 35000},
+    )
+    expect(
+      await tab.evaluate(
+        () =>
+          window.__shared.targets().find((t) => t.uid === 'box-a')?.position[0],
+      ),
+    ).toEqual(x)
+  }
+  await copy.close()
+})
+
+test('native OBJ import persists the same resource in local and shared modeling', async ({
+  page,
+}) => {
+  const buffer = Buffer.alloc(320 * 1024, 'x')
+  buffer.write(
+    'v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 3 1 4\n#',
+  )
+  const uploads: Buffer[] = []
+  page.on('request', (req) => {
+    if (req.headers()['content-type'] === 'application/vnd.dreambird.import-v1')
+      uploads.push(req.postDataBuffer()!)
+  })
+  await page.setViewportSize({width: 1440, height: 900})
+  for (const actor of ['local', 'alice']) {
+    await ready(page, actor)
+    const initial = await page.evaluate(() => window.__shared.view().revision)
+    await edit(
+      page,
+      {uid: 'box-b', source: 'target | boolean("box-a","union",linked=false)'},
+      initial,
+    )
+    const base = initial + 1
+    await applied(page, base)
+    expect(await page.evaluate(() => window.__shared.select('box-b'))).toBe(
+      true,
+    )
+    const input = page.locator('.cs-model-import input[type=file]')
+    await expect(page.locator('.cs-modifier-step')).toHaveCount(1)
+    await input.setInputFiles({
+      name: 'tetra.obj',
+      mimeType: 'text/plain',
+      buffer,
+    })
+    await applied(page, base + 1)
+    await page.evaluate(() => window.__shared.select('box-b'))
+    await expect(page.locator('.cs-modifier-step')).toHaveCount(2)
+    await input.setInputFiles({
+      name: 'over.obj',
+      mimeType: 'text/plain',
+      buffer: Buffer.alloc(4 * 1024 * 1024, 'x'),
+    })
+    await expect(
+      page.getByRole('alert').filter({hasText: /3,?866,?624 B/}),
+    ).toBeVisible()
+    expect(await page.evaluate(() => window.__shared.view().revision)).toBe(
+      base + 1,
+    )
+    await page.reload()
+    await page.waitForFunction(() => window.__shared?.viewport().length >= 4)
+    await applied(page, base + 1)
+    const data = await page.evaluate(() => {
+      const state = window.__shared.view().snapshot!.state as {
+        sheetsById: {
+          Scene: {
+            staticOverrides: {
+              byObject: Record<string, {modelingDocument: string}>
+            }
+          }
+        }
+      }
+      const document =
+        state.sheetsById.Scene.staticOverrides.byObject['Box B']
+          .modelingDocument
+      return JSON.parse(document).modifiers[1].asset.data
+    })
+    expect(data.startsWith('raw:')).toBe(true)
+    expect(
+      Buffer.from(
+        Uint8Array.from(data.slice(4) as string, (c) => c.charCodeAt(0) - 256),
+      ).equals(new Uint8Array(buffer)),
+    ).toBe(true)
+    expect(uploads.length).toBe(actor === 'local' ? 0 : 1)
+    if (uploads.length) {
+      const frame = uploads[0]
+      expect(frame.length - buffer.length).toBeLessThan(1024)
+      expect(
+        frame
+          .subarray(4 + frame.readUInt32BE(0))
+          .equals(new Uint8Array(buffer)),
+      ).toBe(true)
+    }
   }
 })

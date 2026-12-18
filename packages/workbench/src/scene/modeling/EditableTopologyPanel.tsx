@@ -13,6 +13,8 @@ import {continuation, editableSlots} from './continuation'
 import type {Mode} from './topology'
 import type {Viewport} from './DirectEdit'
 import {PointPlacement} from './PointPlacement'
+import {sharedUiEditing} from '../collaboration/sharedUiEditing'
+import {topologyEdit} from './sharedModeling'
 
 export function EditableTopologyPanel({
   controller,
@@ -28,6 +30,7 @@ export function EditableTopologyPanel({
   close: () => void
 }) {
   const t = useT()
+  const shared = sharedUiEditing(controller.object)
   const [source] = useState(() => ({
     ...controller.read(),
     revision: controller.revision(),
@@ -35,6 +38,7 @@ export function EditableTopologyPanel({
     stamp: controller.linkStamp(),
     mode: faces.read()?.mode,
     ids: faces.selectedElementIds(),
+    sharedRevision: shared?.revision(),
   }))
   const [checking, setChecking] = useState(false)
   const [drawing, setDrawing] = useState(false)
@@ -84,11 +88,19 @@ export function EditableTopologyPanel({
       )
         throw new Error('stale')
       setCommitting(true)
-      const ok = await controller.change(
-        {shape: topologyShape(result.mesh, source.shape), size: source.size},
-        true,
-        source.revision,
-      )
+      const ok = shared
+        ? await shared.submit(
+            [topologyEdit(controller.object, commands, mesh.generation)],
+            source.sharedRevision!,
+          )
+        : await controller.change(
+            {
+              shape: topologyShape(result.mesh, source.shape),
+              size: source.size,
+            },
+            true,
+            source.revision,
+          )
       if (!ok) throw new Error('commit failed')
       const mode =
         vertices || command.op === 'createVertex' || command.op === 'merge'
@@ -100,8 +112,10 @@ export function EditableTopologyPanel({
               : source.mode
       if (mode && command.op !== 'delete') {
         const ids =
-          command.op === 'extrude' && 'face' in command
-            ? [command.face]
+          command.op === 'extrude'
+            ? 'face' in command
+              ? [command.face]
+              : command.faces
             : mode === 'vertex'
               ? vertices ?? result.selection.vertices
               : mode === 'edge'
@@ -156,7 +170,7 @@ export function EditableTopologyPanel({
         <MeshCheck controller={controller} source={source} close={close} />
       ) : (
         <>
-          {!intent && (
+          {!intent && !shared && (
             <ToolButton
               icon={FirstAidKit}
               label={t('pg.modeling.mesh.checkMesh')}
@@ -173,6 +187,7 @@ export function EditableTopologyPanel({
               setFailed(false)
               setDrawing(true)
             }}
+            drawDisabled={!!shared}
           />
           <ToolCancel disabled={committing} onClick={dismiss} />
           {failed && (

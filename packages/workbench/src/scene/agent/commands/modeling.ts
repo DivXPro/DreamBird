@@ -604,7 +604,7 @@ function reportFor(
     warnings,
     stats: {
       vertices:
-        mesh.editable?.mesh.vertices.length ?? mesh.positions.length / 3,
+        mesh.editable?.mesh.vertexIds.length ?? mesh.positions.length / 3,
       triangles: mesh.indices.length / 3,
       edges: mesh.edgeEndpoints.length / 2,
       faces: counts.size,

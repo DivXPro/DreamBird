@@ -22,12 +22,14 @@ export function EditableTopologyActions({
   run,
   startDrawing,
   intent,
+  drawDisabled,
 }: {
   source: {mode?: Mode; ids: number[]}
   busy: boolean
   run: (command: EditableCommand) => Promise<void>
   startDrawing: () => void
   intent?: 'fill' | 'merge' | 'delete'
+  drawDisabled?: boolean
 }) {
   const t = useT()
   const label = (key: string) => t('pg.modeling.' + key)
@@ -154,13 +156,15 @@ export function EditableTopologyActions({
     (extrude && coords.every((v) => v === 0))
   return (
     <>
-      <ToolButton
-        data-draw-points=""
-        icon={PencilSimpleLine}
-        label={label('drawPoints')}
-        disabled={busy}
-        onClick={startDrawing}
-      />
+      {!drawDisabled && (
+        <ToolButton
+          data-draw-points=""
+          icon={PencilSimpleLine}
+          label={label('drawPoints')}
+          disabled={busy}
+          onClick={startDrawing}
+        />
+      )}
       {position.map((value, i) => (
         <label key={i} className="cs-editable-axis">
           {'XYZ'[i]}

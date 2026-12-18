@@ -1,3 +1,4 @@
+import {unpackEditableMesh} from '../../../../packages/workbench/src/scene/modeling/editableBuffers'
 import {ModelingRuntime} from '../../../../packages/workbench/src/scene/modeling/runtime'
 import {gridTopology} from './m31-grid.mjs'
 import {bindTopology} from '../../../../packages/workbench/src/scene/modeling/kernel'
@@ -31,18 +32,13 @@ export async function measure({documentText, warm, count}) {
   const synthetic = !documentText
   const mesh = synthetic ? gridTopology() : decode(documentText).editable
   if (synthetic) {
-    // Size the candidate in memory, without overriding the archive gate.
-    documentText = encode({kind: 'mesh', editable: mesh, data: [[], [], []]})
+    documentText = encode(topologyShape(mesh))
+    const restored = decode(documentText)?.editable
     check(
-      documentText.length > 262144 && !decode(documentText),
-      'document budget',
+      restored?.faces.length === mesh.faces.length &&
+        restored?.vertices.length === mesh.vertices.length,
+      'grid topology round trip',
     )
-    try {
-      topologyShape(mesh)
-      throw Error('oversized topology accepted')
-    } catch (e) {
-      if (!e.message.includes('document size limit')) throw e
-    }
   }
   const wasm = await (
     await fetch(
@@ -171,7 +167,7 @@ export async function measureArchive({warm, count, state}) {
       check(
         saved === state &&
           packet.indices.length === 36 &&
-          JSON.stringify(packet.editable.mesh) ===
+          JSON.stringify(unpackEditableMesh(packet.editable.mesh)) ===
             JSON.stringify(shape.editable) &&
           packet.editable.diagnostics.solid,
         'reopen',

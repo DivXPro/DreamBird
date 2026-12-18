@@ -47,6 +47,13 @@ export type IkPoint = {
 
 export type {MirrorDirection} from './jointEditing'
 export type PoseSettings = {mode: PoseEditMode; limits: boolean}
+export type SharedPoseControl = {
+  allows(mode: PoseEditMode, point: FullbodyPointSpec): boolean
+  begin(
+    mode: PoseEditMode,
+    point: FullbodyPointSpec,
+  ): ((position: Vector3) => void) | undefined
+}
 export type FkJoint = {
   jointId: string
   boneName: string
@@ -83,6 +90,7 @@ export function createFullbodyControls({
   invalidate,
   onEdit,
   onSettingsChange,
+  shared,
 }: {
   rig: NonNullable<ReturnType<typeof resolveFullbodyRig>>
   poseRoot: Object3D
@@ -94,6 +102,7 @@ export function createFullbodyControls({
   invalidate: () => void
   onEdit: () => void
   onSettingsChange?: (settings: PoseSettings) => void
+  shared?: SharedPoseControl
 }) {
   const rest = captureRestCoordinates(poseRoot).bones
   const solver = new FullbodySolver()
@@ -174,9 +183,11 @@ export function createFullbodyControls({
   let restoreGizmo = false
   let gesture: ReturnType<typeof beginInteraction>
   let gestureChanged = false
-  const startGesture = () => {
+  const startGesture = (point: Point) => {
     if (gesture?.active()) return true
     if (getInteractionSnapshot().busy) return false
+    const submit = shared?.begin(editMode, point.spec)
+    if (shared && !submit) return false
     const before = capturePose(poseRoot)
     const constraints = points.map(
       ({positionEnabled, rotationEnabled, target}) => ({
@@ -187,34 +198,44 @@ export function createFullbodyControls({
       }),
     )
     gestureChanged = false
+    const restore = () => {
+      gesture?.end()
+      gesture = undefined
+      applyPose(poseRoot, before)
+      poseRoot.updateMatrixWorld(true)
+      remainingFrames = 0
+      activePoint = null
+      selected?.target.endExternalDrag()
+      if (driver.controls.dragging) driver.controls.pointerUp(null)
+      dragControl.unlock()
+      points.forEach((point, i) => {
+        const prior = constraints[i]
+        point.positionEnabled = prior.positionEnabled
+        point.rotationEnabled = prior.rotationEnabled
+        point.target.position.copy(prior.position)
+        point.target.quaternion.copy(prior.rotation)
+        point.target.setInteractive(true)
+      })
+      captureTorso()
+      gestureChanged = false
+      invalidate()
+    }
     gesture = beginInteraction({
       tool: 'pose-ik',
       mode: 'pose',
       region: 'viewport',
       element: dom,
-      cancel: () => {
-        gesture?.end()
-        gesture = undefined
-        applyPose(poseRoot, before)
-        poseRoot.updateMatrixWorld(true)
-        remainingFrames = 0
-        activePoint = null
-        selected?.target.endExternalDrag()
-        if (driver.controls.dragging) driver.controls.pointerUp(null)
-        dragControl.unlock()
-        points.forEach((point, i) => {
-          const prior = constraints[i]
-          point.positionEnabled = prior.positionEnabled
-          point.rotationEnabled = prior.rotationEnabled
-          point.target.position.copy(prior.position)
-          point.target.quaternion.copy(prior.rotation)
-          point.target.setInteractive(true)
-        })
-        captureTorso()
-        gestureChanged = false
-        invalidate()
-      },
+      cancel: restore,
       confirm: () => {
+        if (submit) {
+          if (gestureChanged) {
+            const position = point.target.position.clone()
+            flush()
+            submit(position)
+          }
+          restore()
+          return
+        }
         gesture?.end()
         gesture = undefined
         selected?.target.endExternalDrag()
@@ -234,7 +255,7 @@ export function createFullbodyControls({
   const controlMode = (point: Point | null) =>
     editMode === 'fk'
       ? 'rotate'
-      : point?.spec.rotation === false
+      : shared || point?.spec.rotation === false
         ? 'move'
         : mode
 
@@ -245,12 +266,13 @@ export function createFullbodyControls({
     driver.controls.setSpace(editMode === 'fk' ? 'local' : 'world')
     for (const point of points) {
       point.target.setVisible(
-        editMode === 'fk'
-          ? joints.includes(point)
-          : (editMode === 'local' &&
-              !/^(arm[LR]:(elbow-direction|palm|side)|leg[LR]:knee-direction)$/.test(
-                point.spec.id,
-              )) ||
+        (!shared || shared.allows(editMode, point.spec)) &&
+          (editMode === 'fk'
+            ? joints.includes(point)
+            : (editMode === 'local' &&
+                !/^(arm[LR]:(elbow-direction|palm|side)|leg[LR]:knee-direction)$/.test(
+                  point.spec.id,
+                )) ||
               [
                 'hips',
                 'chest',
@@ -263,7 +285,7 @@ export function createFullbodyControls({
                 'armR:elbow',
                 'legL:elbow',
                 'legR:elbow',
-              ].includes(point.spec.id),
+              ].includes(point.spec.id)),
       )
       point.target.setMarkerMode(controlMode(point) === 'rotate')
       point.target.setExternalManipulator(point === selected)
@@ -292,12 +314,13 @@ export function createFullbodyControls({
 
   for (const point of points) {
     point.target.onPress = () => {
-      if (!startGesture()) return
+      if (!startGesture(point)) return
       point.effector.getWorldPosition(rootOrigin)
       select(point)
     }
     point.target.onMoved = () => {
       if (editMode === 'fk') return
+      if (shared && !gesture?.active()) return
       if (getInteractionSnapshot().busy && !gesture?.active()) return
       point.positionEnabled = true
       recordEdit(point)
@@ -305,7 +328,7 @@ export function createFullbodyControls({
   }
 
   driver.onDragStart = () => {
-    if (!startGesture()) return
+    if (!selected || !startGesture(selected)) return
     blankPress = null
     selected?.effector.getWorldPosition(rootOrigin)
     selected?.target.beginExternalDrag()
@@ -313,6 +336,7 @@ export function createFullbodyControls({
   }
   driver.onDragChange = () => {
     if (!selected) return
+    if (shared && !gesture?.active()) return
     if (controlMode(selected) === 'move') selected.target.reclamp()
     else {
       selected.rotationEnabled = true
@@ -550,6 +574,9 @@ export function createFullbodyControls({
     onSettingsChange?.(settings)
     return settings
   }
+  const flush = () => {
+    while (remainingFrames > 0) update()
+  }
   return {
     get backend() {
       return solver.backend
@@ -589,6 +616,7 @@ export function createFullbodyControls({
       const orientation = handleBone(point).getWorldQuaternion(new Quaternion())
       const startPos = handleBone(point).getWorldPosition(new Vector3())
       return {
+        spec: point.spec,
         startPos,
         orientation,
         apply(position: Vector3, rotation: Quaternion) {
@@ -611,7 +639,8 @@ export function createFullbodyControls({
     getSelected: () => selected?.spec.id ?? null,
     getSelectionModes: () => ({
       move: editMode !== 'fk',
-      rotate: editMode === 'fk' || (selected?.spec.rotation ?? true),
+      rotate:
+        editMode === 'fk' || (!shared && (selected?.spec.rotation ?? true)),
     }),
     setManipulatorMode(next: PoseManipulatorMode) {
       mode = next
@@ -646,10 +675,8 @@ export function createFullbodyControls({
     },
     applyPreset,
     update,
-    flush() {
-      // Persist the same final pose the viewport will show after release.
-      while (remainingFrames > 0) update()
-    },
+    flush,
+    cancelGesture,
     dispose() {
       gesture?.cancel()
       gesture = undefined

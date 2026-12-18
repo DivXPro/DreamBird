@@ -1,4 +1,4 @@
-export type SharedEdit = {uid: string; source: string}
+export type SharedEdit = {uid: string; source: string; upload?: Uint8Array}
 export type SharedIntent =
   | {kind: 'edit'; edits: SharedEdit[]}
   | {kind: 'undo' | 'redo'}
@@ -63,6 +63,7 @@ export type SharedPresence = {
   action: string
 }
 export type SharedReceipt = {
+  reversible?: boolean
   requestId: string
   revision: number
   base: number
@@ -80,6 +81,7 @@ export type SharedStatus = {
   self?: string
   canEdit: boolean
   access: {
+    textures?: boolean
     modeling: boolean
     ik: boolean
     grant?: Omit<NonNullable<SharedActor['delegation']>, 'from'>
@@ -90,7 +92,7 @@ export type SharedStatus = {
   peers: SharedPresence[]
 }
 export type SharedRequest =
-  | {kind: 'snapshot'; since?: SharedCursor}
+  | {kind: 'snapshot'; since?: SharedCursor; binary?: boolean}
   | {kind: 'inspect'}
   | {kind: 'presence'; selection: string[]; action: string}
   | {
@@ -130,6 +132,7 @@ export type SharedResult =
   | ({
       ok: true
       scope?: ResourceScope
+      reversible?: boolean
       status?: SharedStatus
       lease?: SharedLease
       receipt?: SharedReceipt

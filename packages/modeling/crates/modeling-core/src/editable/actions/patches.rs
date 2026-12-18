@@ -109,7 +109,13 @@ impl EditableMesh {
         if edges.len() + 2 * n * cuts > MAX_TRIANGLES {
             return Err(MeshError::Capacity);
         }
-        let station = |i: usize, len: usize| ((i * len + n / 2) / n) % len;
+        let stations = |len| {
+            (0..n)
+                .map(|i| ((i * len + n / 2) / n) % len)
+                .collect::<Vec<_>>()
+        };
+        let left = stations(a.len());
+        let right = stations(b.len());
         // The two ends of a strip run in opposite directions. Only reverse
         // a wire cycle when looking for the closest winding.
         b.reverse();
@@ -127,12 +133,12 @@ impl EditableMesh {
                 }
             }
             for shift in 0..len {
-                let cost = (0..n)
-                    .map(|i| {
-                        self.point3(a[station(i, a.len())])
-                            .distance_squared(self.point3(b[(station(i, len) + shift) % len]))
-                    })
-                    .sum::<f64>();
+                let mut cost = 0.;
+                for (&from, &to) in left.iter().zip(&right) {
+                    let slot = to + shift;
+                    let slot = if slot < len { slot } else { slot - len };
+                    cost += self.point3(a[from]).distance_squared(self.point3(b[slot]));
+                }
                 if cost < best.0 {
                     best = (cost, reverse, shift);
                 }
@@ -146,8 +152,10 @@ impl EditableMesh {
             }
         }
         b.rotate_left((best.2 as i32 + twist).rem_euclid(len as i32) as usize);
-        let rails: Vec<_> = (0..n)
-            .map(|i| (a[station(i, a.len())], b[station(i, len)]))
+        let rails: Vec<_> = left
+            .into_iter()
+            .zip(right)
+            .map(|(from, to)| (a[from], b[to]))
             .collect();
         if rails
             .iter()
@@ -337,6 +345,20 @@ mod tests {
             })
             .collect();
         (vertices, edges)
+    }
+
+    #[test]
+    fn square_wire_loops_bridge_with_the_same_winding() {
+        let mut mesh = EditableMesh::default();
+        let mut edges = Vec::new();
+        for z in [0., 2.] {
+            let ring = [[0., 0.], [1., 0.], [1., 1.], [0., 1.]]
+                .map(|[x, y]| mesh.add_vertex([x, y, z]).unwrap());
+            edges.extend((0..4).map(|i| mesh.add_edge(ring[i], ring[(i + 1) % 4]).unwrap()));
+        }
+        let out = mesh.bridge_edges(&edges).unwrap();
+        assert_eq!(out.added_faces.len(), 4);
+        assert_eq!(mesh.diagnostics().boundary_edges.len(), 8);
     }
 
     #[test]

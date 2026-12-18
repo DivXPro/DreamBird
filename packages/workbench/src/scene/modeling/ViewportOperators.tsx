@@ -32,7 +32,7 @@ export function ViewportOperators({
   searchRef: React.Ref<() => void>
   tools?: SolidTools
   canvas: {current: HTMLCanvasElement | null}
-  create: Create
+  create?: Create
 }) {
   const t = useT()
   const label = (key: string) => t('pg.modeling.' + key)
@@ -46,17 +46,18 @@ export function ViewportOperators({
   const suspended = !!(tools?.gesture || tools?.inspecting || request)
   useImperativeHandle(searchRef, () => search, [])
   const editing = !!tools?.mode
-  const commands = editing
-    ? actions
-    : [
-        ...creationActions(
-          label,
-          primitiveLabels().title,
-          primitiveNames(),
-          create,
-        ),
-        ...actions,
-      ]
+  const commands =
+    editing || !create
+      ? actions
+      : [
+          ...creationActions(
+            label,
+            primitiveLabels().title,
+            primitiveNames(),
+            create,
+          ),
+          ...actions,
+        ]
   // Commands close over the latest selection. Publish their IDs only when
   // availability changes, independently of updates to the callbacks.
   const ids = commands.map((command) => command.id).join(',')
@@ -97,7 +98,7 @@ export function ViewportOperators({
       const run =
         chord === 'F3'
           ? search
-          : !editing && chord === 'Shift+A'
+          : !editing && create && chord === 'Shift+A'
             ? add
             : editing && chord === 'Ctrl+E'
               ? () => open({kind: 'edges'})

@@ -1,3 +1,4 @@
+import {maxTriangles} from './limits'
 import type {EditableRecord} from './editable'
 
 // Reject broken references before a document reaches WASM. Geometric checks
@@ -25,9 +26,9 @@ export function validTopology(value: unknown): value is EditableRecord {
     !Array.isArray(m.vertices) ||
     !Array.isArray(m.edges) ||
     !Array.isArray(m.faces) ||
-    m.vertices.length > 49152 ||
-    m.edges.length > 49152 ||
-    m.faces.length > 16384
+    m.vertices.length > 3 * maxTriangles ||
+    m.edges.length > 3 * maxTriangles ||
+    m.faces.length > maxTriangles
   )
     return false
   const ids = new Set<number>(),
@@ -108,8 +109,8 @@ export function validTopology(value: unknown): value is EditableRecord {
     const ring = face.vertices
     if (
       ring.length < 3 ||
-      new Set(ring).size !== ring.length ||
-      (triangles += ring.length - 2) > 16384
+      (triangles += ring.length - 2) > maxTriangles ||
+      new Set(ring).size !== ring.length
     )
       return false
     if (

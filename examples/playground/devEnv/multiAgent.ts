@@ -5,7 +5,7 @@ import type {AddressInfo} from 'node:net'
 import {createExampleHost, exampleScene} from './sharedHost'
 
 async function main() {
-  const {createHeadlessSession, sharedHttp} = await import(
+  const {createHeadlessSession, createAgentEditApi, sharedHttp} = await import(
     '@dreamerbird/workbench/collaboration'
   )
   const host = createExampleHost({
@@ -44,7 +44,10 @@ async function main() {
           base: observed[index].revision,
           source: 'target | position(' + (index + 5) + ',1,0)',
         }
-        const result = await agent.pipe(command)
+        const result = await createAgentEditApi(agent).pipe(
+          command,
+          command.base,
+        )
         assert.ok(result.ok && result.receipt, JSON.stringify(result))
         return result.receipt
       }),

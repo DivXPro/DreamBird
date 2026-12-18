@@ -1,4 +1,4 @@
-import {parseScenePipe, type Call} from '../agent/pipe/parser'
+import {maxScriptLength, parseScenePipe, type Call} from '../agent/pipe/parser'
 import {layerFields, stripFields} from '../agent/pipe/animationBlend'
 import {textureFields, type SharedDomainContext} from './domainTexture'
 import type {SharedEdit} from './shared'
@@ -8,11 +8,14 @@ export const sharedCapabilities = {
   rotate: 'parallel',
   scale: 'parallel',
   material: 'exclusive',
+  boolean: 'exclusive',
   bevel: 'exclusive',
   resize: 'exclusive',
   modeling: 'exclusive',
   meshEdit: 'exclusive',
   applyModifiers: 'exclusive',
+  convertTopology: 'exclusive',
+  restoreTopology: 'exclusive',
   fk: 'exclusive',
   ik: 'exclusive',
   blend_track: 'exclusive',
@@ -33,6 +36,19 @@ export const sharedCapabilities = {
   camera: 'exclusive',
   texture: 'exclusive',
 } as const
+
+export const sharedModelingOperations: ReadonlySet<string> = new Set<
+  keyof typeof sharedCapabilities
+>([
+  'meshEdit',
+  'modeling',
+  'applyModifiers',
+  'convertTopology',
+  'restoreTopology',
+  'boolean',
+  'bevel',
+  'resize',
+])
 
 export function ensure(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message)
@@ -57,12 +73,30 @@ export function tuple(value: unknown, size: number): number[] {
   )
   return value
 }
+// Large selections are a single opaque JSON argument, never an expanded Pipe script.
+function parseBoundEdit(source: string) {
+  if (source.length <= maxScriptLength) return parseScenePipe(source)
+  ensure(source.length <= 8 * 1024 * 1024, '建模命令超过提交限制')
+  const prefix = /^target\s*\|\s*(meshEdit|modeling)\s*\(\s*/.exec(source)
+  ensure(prefix && source.endsWith(')'), '仅建模数组可超过脚本长度上限')
+  const end = source.lastIndexOf('"')
+  ensure(
+    end > prefix[0].length && source[prefix[0].length] === '"',
+    '需要建模数组',
+  )
+  const tail = source.slice(end + 1)
+  ensure(/^\s*(?:,\s*generation\s*=\s*\d+\s*)?\)$/.test(tail), '无效建模选项')
+  const calls = parseScenePipe('target | ' + prefix[1] + '("[]"' + tail)
+  calls[0].args[0] = JSON.parse(source.slice(prefix[0].length, end + 1))
+  return calls
+}
+
 export function validateEdit(edit: SharedEdit): Call {
   ensure(
     identifier(edit?.uid) && typeof edit.source === 'string',
     '无效对象标识',
   )
-  const calls = parseScenePipe(edit.source)
+  const calls = parseBoundEdit(edit.source)
   const op = calls[0]
   const {text, args, options} = op
   ensure(
@@ -113,10 +147,29 @@ export function validateEdit(edit: SharedEdit): Call {
       break
     case 'meshEdit':
     case 'modeling':
-      check(1, [])
+      check(1, text === 'meshEdit' ? ['generation'] : [])
       ensure(
         typeof a === 'string' && Array.isArray(JSON.parse(a)),
         '需要 JSON 数组',
+      )
+      if (options.has('generation')) {
+        const generation = options.get('generation')
+        ensure(
+          typeof generation === 'number' &&
+            Number.isSafeInteger(generation) &&
+            generation >= 0,
+          '网格代际须为非负整数',
+        )
+      }
+      break
+    case 'boolean':
+      check(2, ['linked'])
+      ensure(
+        identifier(a) &&
+          ['difference', 'intersection', 'union'].includes(String(b)) &&
+          (!options.has('linked') ||
+            typeof options.get('linked') === 'boolean'),
+        '无效布尔输入',
       )
       break
     case 'bevel':
@@ -279,6 +332,8 @@ export function validateEdit(edit: SharedEdit): Call {
     case 'delete':
     case 'makeIndependent':
     case 'applyModifiers':
+    case 'convertTopology':
+    case 'restoreTopology':
       check(0, [])
       break
     default:
@@ -305,6 +360,18 @@ export function sharedOperation(
     )
   }
   return op.text
+}
+
+export function matchesTransformEdit(
+  edit: SharedEdit,
+  initial: SharedEdit,
+  operation: string,
+) {
+  return (
+    ['position', 'rotate', 'scale'].includes(operation) &&
+    edit.uid === initial.uid &&
+    sharedOperation(edit) === operation
+  )
 }
 
 function bounded(value: unknown, minimum: number, maximum: number) {

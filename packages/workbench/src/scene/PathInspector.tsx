@@ -182,6 +182,15 @@ function PointProperties({
       <div className="cs-path-point-heading">
         <strong>{t('pg.pathEdit.point')}</strong>
         <span>{key}</span>
+        {times.length > 0 && (
+          <span>
+            {t('pg.pathEdit.pinned', {
+              times: times
+                .map(({position}) => `t=${position.toFixed(2)}s`)
+                .join(', '),
+            })}
+          </span>
+        )}
         <button
           type="button"
           aria-label={t(
@@ -271,15 +280,6 @@ function PointProperties({
           <MapPin aria-hidden size={15} />
           {t('pg.pathEdit.pin')}
         </button>
-        {times.length > 0 && (
-          <span>
-            {t('pg.pathEdit.pinned', {
-              times: times
-                .map(({position}) => `t=${position.toFixed(2)}s`)
-                .join(', '),
-            })}
-          </span>
-        )}
       </div>
       {menu?.pointKey === key && (
         <CanvasContextMenu

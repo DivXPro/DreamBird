@@ -15,7 +15,7 @@
  *
  * 约束:
  * - URL 精确匹配,不用正则执行用户输入;
- * - JSON body 按 maxCommandBytes 流式计数,超限请求响应后销毁连接;
+ * - JSON body 流式计数,超限请求响应后关闭连接;
  * - CORS 始终设 `Vary: Origin`,白名单为空不输出允许来源头,`*` 永不
  *   与 credentials 同现;
  * - 所有响应经 writeAgentError/writeJson,绝不返回 stack。
@@ -124,16 +124,21 @@ function notFound(): BridgeHttpError {
   return new BridgeHttpError(404, 'NOT_FOUND', '未知路由')
 }
 
-/**
- * 流式读取并解析 JSON body:逐块累计字节,超过 maxCommandBytes 抛 413
- * 并标记销毁连接;JSON 语法错误抛 400(传输层 INVALID_ARGUMENT)。
- * Content-Length 预检只决定是否缓冲;超限 body 一律排空后再响应,
- * 保证 413 确定性送达(见下文注释)。
- */
-async function readJsonBody(
+const maxModelingImportBytes = 4 * 1024 * 1024
+
+function commandTooLarge(maxBytes: number): BridgeHttpError {
+  return new BridgeHttpError(
+    413,
+    'PAYLOAD_TOO_LARGE',
+    `请求体超过 ${maxBytes} 字节`,
+    {closeConnection: true},
+  )
+}
+
+async function readRequestBody(
   req: IncomingMessage,
   maxBytes: number,
-): Promise<unknown> {
+): Promise<Buffer> {
   const declared = Number(req.headers['content-length'])
   // Content-Length 预检只决定"是否缓冲",绝不提前响应:响应前必须排空
   // 请求体,否则 destroy 时连接上还有未读入站数据,可能把 413 响应 RST 掉
@@ -149,18 +154,122 @@ async function readJsonBody(
     }
     chunks.push(chunk as Buffer)
   }
-  if (tooLarge) {
+  if (tooLarge) throw commandTooLarge(maxBytes)
+  return Buffer.concat(chunks, total)
+}
+
+async function readCommandRequest(
+  req: IncomingMessage,
+  {
+    maxCommandBytes,
+    maxModelingCommandBytes = maxCommandBytes,
+  }: ResolvedBridgeConfig,
+): Promise<CommandRequest> {
+  const body = await readRequestBody(
+    req,
+    Math.max(maxCommandBytes, maxModelingCommandBytes),
+  )
+  let command: CommandRequest
+  try {
+    command = asCommandRequest(JSON.parse(body.toString('utf8')))
+  } catch (error) {
+    if (body.length > maxCommandBytes) throw commandTooLarge(maxCommandBytes)
+    if (error instanceof BridgeHttpError) throw error
+    throw new BridgeHttpError(400, 'INVALID_ARGUMENT', '请求体不是合法 JSON')
+  }
+  const limit = command.name.startsWith('modeling.')
+    ? maxModelingCommandBytes
+    : maxCommandBytes
+  if (body.length > limit) throw commandTooLarge(limit)
+  return command
+}
+
+function importParameter(params: URLSearchParams, key: string): string {
+  const values = params.getAll(key)
+  if (values.length !== 1 || values[0] === '')
+    throw new BridgeHttpError(400, 'INVALID_ARGUMENT', `${key} 必须提供一次`)
+  return values[0]
+}
+
+async function readModelingImport(
+  req: IncomingMessage,
+  params: URLSearchParams,
+  config: ResolvedBridgeConfig,
+): Promise<CommandRequest> {
+  const contentType = req.headers['content-type']?.split(';', 1)[0].trim()
+  const encoding = req.headers['content-encoding']
+  if (
+    contentType?.toLowerCase() !== 'application/octet-stream' ||
+    (encoding !== undefined && encoding.toLowerCase() !== 'identity')
+  ) {
     throw new BridgeHttpError(
-      413,
-      'PAYLOAD_TOO_LARGE',
-      `请求体超过 maxCommandBytes(${maxBytes} 字节)`,
-      {closeConnection: true},
+      415,
+      'INVALID_ARGUMENT',
+      '建模导入需要 application/octet-stream 原始字节',
     )
   }
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'))
-  } catch {
-    throw new BridgeHttpError(400, 'INVALID_ARGUMENT', '请求体不是合法 JSON')
+  const requestId = importParameter(params, 'requestId')
+  const objectId = importParameter(params, 'objectId')
+  const expectedInputHash = importParameter(params, 'expectedInputHash')
+  const id = importParameter(params, 'modifierId')
+  const format = importParameter(params, 'format')
+  if (format !== 'obj' && format !== 'glb' && format !== 'stl')
+    throw new BridgeHttpError(
+      400,
+      'INVALID_ARGUMENT',
+      'format 必须是 obj、glb 或 stl',
+    )
+  const revision = importParameter(params, 'expectedRevision')
+  const expectedRevision = Number(revision)
+  if (
+    !/^\d+$/.test(revision) ||
+    !Number.isSafeInteger(expectedRevision) ||
+    expectedRevision < 1
+  )
+    throw new BridgeHttpError(
+      400,
+      'INVALID_ARGUMENT',
+      'expectedRevision 必须是正整数',
+    )
+  const bytes = await readRequestBody(
+    req,
+    Math.min(
+      maxModelingImportBytes,
+      config.maxUploadBytes,
+      config.maxModelingCommandBytes ?? config.maxCommandBytes,
+    ),
+  )
+  if (bytes.length === 0)
+    throw new BridgeHttpError(400, 'INVALID_ARGUMENT', '建模导入文件不能为空')
+
+  // solid-v1 通过现有 WebSocket JSON 协议传递资产，U+0100 起的字符无需转义。
+  let data = 'raw:'
+  const codes = new Uint16Array(8192)
+  for (let offset = 0; offset < bytes.length; offset += codes.length) {
+    const count = Math.min(bytes.length - offset, codes.length)
+    for (let i = 0; i < count; i++) codes[i] = 256 + bytes[offset + i]
+    data += String.fromCharCode(...codes.subarray(0, count))
+  }
+  return {
+    requestId,
+    name: 'modeling.apply',
+    args: {
+      objectId,
+      expectedRevision,
+      expectedInputHash,
+      ops: [
+        {
+          op: 'append',
+          modifier: {
+            id,
+            enabled: true,
+            kind: 'recipe',
+            code: 'result = base',
+            asset: {format, data},
+          },
+        },
+      ],
+    },
   }
 }
 
@@ -256,9 +365,7 @@ function writeInternalError(res: ServerResponse): void {
 export function createHttpServer(deps: HttpServerDeps): http.Server {
   const {config, session, files, jobs} = deps
 
-  async function handleCommand(req: IncomingMessage, res: ServerResponse) {
-    const body = await readJsonBody(req, config.maxCommandBytes)
-    const command = asCommandRequest(body)
+  async function handleCommand(command: CommandRequest, res: ServerResponse) {
     let response: CommandResponse
     try {
       response = await session.execute(command)
@@ -379,7 +486,7 @@ export function createHttpServer(deps: HttpServerDeps): http.Server {
     }
 
     // URL 精确匹配,不用正则执行用户输入
-    const pathname = new URL(req.url ?? '/', 'http://127.0.0.1').pathname
+    const {pathname, searchParams} = new URL(req.url ?? '/', 'http://127.0.0.1')
     if (req.method === 'GET' && pathname === '/v1/health') {
       writeJson(res, 200, {
         ok: true,
@@ -401,7 +508,14 @@ export function createHttpServer(deps: HttpServerDeps): http.Server {
       return
     }
     if (req.method === 'POST' && pathname === '/v1/commands') {
-      await handleCommand(req, res)
+      await handleCommand(await readCommandRequest(req, config), res)
+      return
+    }
+    if (req.method === 'POST' && pathname === '/v1/modeling/import') {
+      await handleCommand(
+        await readModelingImport(req, searchParams, config),
+        res,
+      )
       return
     }
     if (req.method === 'POST' && pathname === '/v1/files') {
@@ -440,7 +554,7 @@ export function createHttpServer(deps: HttpServerDeps): http.Server {
       }
       if (error instanceof BridgeHttpError) {
         if (error.closeConnection) {
-          // 超限请求体已在 readJsonBody 排空(无未读入站数据),这里用
+          // 超限请求体已在 readRequestBody 排空(无未读入站数据),这里用
           // Connection: close 优雅关闭:直接 destroy 会在客户端仍在发送
           // 时把还没送达的 413 响应 RST 掉(实测 socket hang up)
           res.setHeader('Connection', 'close')

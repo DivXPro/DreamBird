@@ -1,3 +1,4 @@
+import {inlineBytes} from './importBytes'
 import {decode as decodeSource} from './document'
 import {topologyFromPacket, topologyShape} from './editable'
 import {ToolOptions, ToolCancel, ToolIcon} from './ModelToolbar'
@@ -27,6 +28,8 @@ import {continuation} from './continuation'
 import type {SolidController} from './commands'
 import type {Member} from './multiEdit'
 import type {FaceSelection} from './selection'
+import {sharedUiEditing} from '../collaboration/sharedUiEditing'
+import {changeModeling} from './sharedModeling'
 
 export type ModelToolRequest = ToolRequest
 
@@ -113,6 +116,7 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
         : undefined,
     ...controller.read(),
     revision: controller.revision(),
+    sharedRevision: sharedUiEditing(controller.object)?.revision(),
     time: controller.object.sheet.sequence.position,
     stamp: controller.linkStamp(),
   }))
@@ -134,7 +138,12 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
     setSaving(true)
     let ok: boolean
     try {
-      ok = await controller.change(solid, true, revision)
+      ok = await changeModeling(
+        controller,
+        solid,
+        revision,
+        source.sharedRevision,
+      )
     } catch (error) {
       if (!live) throw error
       ok = false
@@ -281,7 +290,9 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
                 controller={controller}
                 revision={revision}
                 disabled={!current() || !hasRoom(shape)}
-                onAsset={setImported}
+                onAsset={(format, bytes) =>
+                  setImported({format, data: inlineBytes(bytes)})
+                }
               />
             )}
             {(request.group === 'recipe' || asset) && (
@@ -314,11 +325,13 @@ function ConvertTopology({
   close,
 }: Pick<Props, 'controller' | 'close'>) {
   const t = useT()
+  const shared = sharedUiEditing(controller.object)
   const [source] = useState(() => ({
     ...controller.read(),
     revision: controller.revision(),
     time: controller.object.sheet.sequence.position,
     packet: controller.packet(),
+    sharedRevision: shared?.revision(),
   }))
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -330,10 +343,22 @@ function ConvertTopology({
       if (
         !source.packet ||
         source.packet !== controller.packet() ||
-        !controller.canPaste() ||
+        !(shared ? controller.isExact() : controller.canPaste()) ||
         controller.object.sheet.sequence.position !== source.time
       )
         throw Error('Stale conversion')
+      if (shared) {
+        const operation = restore ? 'restoreTopology' : 'convertTopology'
+        if (
+          !(await shared.submit(
+            [{object: controller.object, operation, args: []}],
+            source.sharedRevision!,
+          ))
+        )
+          throw Error('Conversion failed')
+        close()
+        return
+      }
       const shape = restore
         ? decodeSource(restore)
         : topologyShape(topologyFromPacket(source.packet), source.shape)

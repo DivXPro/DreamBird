@@ -1,6 +1,6 @@
 import {ModelingRuntime} from './runtime'
 import {initialSize} from './document'
-import {modelingProtocol} from './kernel'
+import {modelingWorkerProtocol} from './kernel'
 
 function setup() {
   const worker = {
@@ -14,7 +14,7 @@ function setup() {
     wasmUrl: 'test.wasm',
   })
   const answer = (id: number) =>
-    worker.onmessage({data: {id, protocol: modelingProtocol, mesh: {id}}})
+    worker.onmessage({data: {id, protocol: modelingWorkerProtocol, mesh: {id}}})
   return {runtime, worker, answer}
 }
 
@@ -51,7 +51,7 @@ test('watchdog rejects queued work, a terminated worker cannot answer for a new 
     await expect(next).rejects.toThrow('timed out')
     expect(worker.terminate).toHaveBeenCalledTimes(1)
     const fresh = runtime.evaluate({}, initialSize)
-    old({data: {protocol: modelingProtocol, id: 1, mesh: {id: 1}}})
+    old({data: {protocol: modelingWorkerProtocol, id: 1, mesh: {id: 1}}})
     answer(3)
     expect(await fresh).toEqual({id: 3})
     runtime.dispose()
@@ -82,7 +82,12 @@ test('crossing diagnostics reject only the invalid request and allow the next jo
   const bad = runtime.evaluate({}, initialSize)
   const next = runtime.evaluate({}, initialSize)
   worker.onmessage({
-    data: {id: 1, protocol: modelingProtocol, invalid: true, crossing: [0, 2]},
+    data: {
+      id: 1,
+      protocol: modelingWorkerProtocol,
+      invalid: true,
+      crossing: [0, 2],
+    },
   })
   await expect(bad).rejects.toMatchObject({crossing: [0, 2]})
   answer(2)
@@ -95,13 +100,18 @@ test('invalid modifier includes its stable ID and a previous protocol cannot com
   const {runtime, worker} = setup()
   const bad = runtime.evaluate({}, initialSize)
   worker.onmessage({
-    data: {id: 1, protocol: modelingProtocol, invalid: true, effectId: 'op3'},
+    data: {
+      id: 1,
+      protocol: modelingWorkerProtocol,
+      invalid: true,
+      effectId: 'op3',
+    },
   })
   await expect(bad).rejects.toMatchObject({effectId: 'op3'})
   expect(worker.terminate).not.toHaveBeenCalled()
   const stale = runtime.evaluate({}, initialSize)
   worker.onmessage({
-    data: {id: 2, protocol: modelingProtocol - 1, mesh: {id: 2}},
+    data: {id: 2, protocol: modelingWorkerProtocol - 1, mesh: {id: 2}},
   })
   await expect(stale).rejects.toThrow('Invalid modeling reply')
   expect(worker.terminate).toHaveBeenCalledTimes(1)

@@ -58,8 +58,10 @@ type StartedBridge = {
   browser: FakeBrowser
 }
 
-async function startBridgeWithBrowser(): Promise<StartedBridge> {
-  const config = resolveBridgeConfig({token: TOKEN})
+async function startBridgeWithBrowser(
+  maxCommandBytes?: number,
+): Promise<StartedBridge> {
+  const config = resolveBridgeConfig({token: TOKEN, maxCommandBytes})
   const session = createSceneSession()
   const server = createHttpServer({config, session})
   await new Promise<void>((resolve) => {
@@ -437,6 +439,47 @@ describe('RequestDeduplicator unit', () => {
 })
 
 describe('native modeling over HTTP', () => {
+  test('forwards a modeling request at 8 MiB and rejects larger or non-modeling requests', async () => {
+    const {baseUrl, browser} = await startBridgeWithBrowser()
+    const args = {data: Buffer.alloc(4 * 1024 * 1024).toString('base64')}
+    const body = commandBody('large', 'modeling.apply', args)
+    const atLimit = body.padEnd(8 * 1024 * 1024)
+
+    const pending = request(baseUrl, postCommand(atLimit))
+    const wire = (await browser.waitFor(
+      (m) => m.type === 'command',
+    )) as WireCommand
+    expect(wire.request.name).toBe('modeling.apply')
+    expect((wire.request.args as typeof args).data === args.data).toBe(true)
+    browser.send({
+      type: 'result',
+      commandId: wire.commandId,
+      response: {ok: true, result: {objectId: 'model:1'}},
+    })
+    expect((await pending).status).toBe(200)
+
+    for (const tooLarge of [
+      atLimit + ' ',
+      commandBody('other', 'models.create', {}).padEnd(1024 * 1024 + 1),
+    ]) {
+      const refused = await request(baseUrl, postCommand(tooLarge))
+      expect(refused.status).toBe(413)
+      expect(refused.json().error.code).toBe('PAYLOAD_TOO_LARGE')
+    }
+    expect(browser.commands()).toHaveLength(1)
+  })
+
+  test('uses an explicit 1 MiB limit for modeling commands', async () => {
+    const {baseUrl, browser} = await startBridgeWithBrowser(1024 * 1024)
+    const body = commandBody('large', 'modeling.apply', {
+      data: 'x'.repeat(1024 * 1024),
+    })
+    const refused = await request(baseUrl, postCommand(body))
+    expect(refused.status).toBe(413)
+    expect(refused.json().error.code).toBe('PAYLOAD_TOO_LARGE')
+    expect(browser.commands()).toHaveLength(0)
+  })
+
   const cases = [
     ['modeling.capabilities', {}, false],
     ['modeling.inspect', {objectId: 'model:1', offset: 0, limit: 10}, false],

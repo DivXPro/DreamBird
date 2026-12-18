@@ -1,5 +1,13 @@
+import {readAssetBytes} from './importBytes'
+import {maxTriangles, maxImportBytes} from './limits'
 import {BindingError} from './expressions'
 import type {EditableRequest, EditableResult} from './editable'
+import {
+  isEditableMeshBuffers,
+  unpackEditableMesh,
+  type EditableRequestBuffers,
+  type EditableResultBuffers,
+} from './editableBuffers'
 import {projectTopology, indexedTopology} from './editablePacket'
 import {operationCode} from './recipes'
 import {appendWires, isWires} from './wires'
@@ -24,6 +32,7 @@ import {
 } from './document'
 // Worker messages and WASM opcodes are versioned together.
 export const modelingProtocol = 24
+export const modelingWorkerProtocol = 25
 export const patchStart = 65536
 export const bevelStart = 8192
 export const profileSideStart = 512
@@ -55,7 +64,7 @@ export type GeometryRequest = {
   peer?: number[]
 }
 export type Packet = {
-  editable?: EditableResult
+  editable?: EditableResultBuffers
   vertexIds?: Uint32Array
   edgeIds?: Uint32Array
   wires?: {vertices: number; edges: number; isolated: Uint32Array}
@@ -237,20 +246,20 @@ function response(api: Exports, ok: boolean) {
 function program(
   api: Exports,
   e: Extract<Effect, {kind: 'operation' | 'recipe'}>,
+  resource?: Uint8Array,
 ) {
   const code = e.kind === 'operation' ? operationCode(e) : e.code
   const asset = e.kind === 'recipe' ? e.asset : undefined
   const text = new TextEncoder().encode(code)
-  let binary = ''
-  if (asset) {
-    try {
-      binary = atob(asset.data)
-    } catch {
-      throw new InvalidGeometry()
-    }
+  let binary: Uint8Array
+  try {
+    binary = resource ?? (asset ? readAssetBytes(asset.data) : new Uint8Array())
+  } catch {
+    throw new InvalidGeometry()
   }
+  if (binary.length > maxImportBytes) throw new InvalidGeometry()
   const view = bytes(api, binary.length + text.length)
-  for (let i = 0; i < binary.length; i++) view[i] = binary.charCodeAt(i)
+  view.set(binary)
   view.set(text, binary.length)
   return api.modify(
     27,
@@ -264,7 +273,7 @@ function artifact(api: Exports, request: GeometryRequest) {
   const peer = request.peer ?? []
   if (
     peer.length % 9 ||
-    peer.length > 16384 * 9 ||
+    peer.length > maxTriangles * 9 ||
     !peer.every(Number.isFinite)
   )
     throw new InvalidGeometry()
@@ -284,12 +293,13 @@ function applyEffect(
   effect: Effect,
   shape: Shape,
   size: Dimensions,
+  resource?: Uint8Array,
 ) {
   let op: number, tool: number[]
   switch (effect.kind) {
     case 'operation':
     case 'recipe':
-      return program(api, effect)
+      return program(api, effect, resource)
     case 'constraint':
       op = 26
       tool = [
@@ -362,7 +372,7 @@ function applyEffect(
             : effect.kind === 'sweep'
               ? effect.path.length / 3
               : segments
-        if (2 * n * (spans + 1) - 4 > 16384) throw new InvalidGeometry()
+        if (2 * n * (spans + 1) - 4 > maxTriangles) throw new InvalidGeometry()
       }
       const data = [n, segments, effect.kind === 'revolve' ? effect.angle : 0]
       if (effect.kind === 'revolve') data.push(effect.radius, 0, 0)
@@ -580,9 +590,12 @@ export function bindTopology(instance: WebAssembly.Instance) {
     typeof api.evaluate_editable !== 'function'
   )
     throw new Error('Unsupported modeling ABI')
-  return (request: EditableRequest) => {
+  return (request: EditableRequest | EditableRequestBuffers) => {
     try {
-      return runEdit(api, request)
+      const mesh = isEditableMeshBuffers(request.mesh)
+        ? unpackEditableMesh(request.mesh)
+        : request.mesh
+      return runEdit(api, {...request, mesh})
     } finally {
       api.release()
     }
@@ -600,6 +613,7 @@ export function bindKernel(
     size: Dimensions,
     shape: Shape = box,
     request?: GeometryRequest,
+    imports?: ReadonlyMap<string, Uint8Array>,
   ): Packet => {
     if (!validSize(size)) throw new InvalidGeometry()
     try {
@@ -626,7 +640,7 @@ export function bindKernel(
       if (
         !v ||
         !t ||
-        t > 250000 ||
+        t > maxTriangles ||
         !e ||
         bytes !== 4 * (3 + (colored ? 11 : 8) * v + 4 * t + 2 * e)
       )
@@ -783,9 +797,13 @@ export function bindKernel(
       })
       for (const effect of active) {
         try {
-          if (!validEffect(effect)) throw new InvalidGeometry()
+          const resource =
+            effect.kind === 'recipe' && effect.asset
+              ? imports?.get(effect.asset.data)
+              : undefined
+          if (!validEffect(effect, resource)) throw new InvalidGeometry()
           stage(effect, () => {
-            if (applyEffect(api, effect, shape, size)) return
+            if (applyEffect(api, effect, shape, size, resource)) return
             // The inspector localizes native modifier failures by step.
             if (
               effect.kind === 'recipe' ||

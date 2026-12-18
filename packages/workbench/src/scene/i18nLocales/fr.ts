@@ -263,7 +263,7 @@ export const camera = {
   'pg.modeling.recipeOutput': 'Exporter le modèle',
   'pg.modeling.recipeSection': 'Hauteur de coupe',
   'pg.modeling.recipePeer': 'Comparer avec',
-  'pg.modeling.recipeLimit': 'GLB, OBJ ou STL de 180 Kio maximum',
+  'pg.modeling.recipeLimit': 'GLB, OBJ ou STL de {size} maximum',
   'pg.modeling.recipeField.closed': 'Trajectoire fermée',
   'pg.modeling.recipeField.scaleEnd': 'Échelle finale',
   'pg.modeling.recipeField.crease': 'Angle de pli ou false',

@@ -3,10 +3,15 @@ import type {ISheetObject, IScrub} from '@dreamerbird/core'
 import {registerTransformEditing} from '../../runtime'
 import {getInteractionSnapshot} from '../interaction'
 import {protectSharedProject} from '../agent/registry'
+import {bindEdit as nativeEdit, type EditCommand} from '../agent/editCommands'
 import type {WorkbenchHandle} from '../config'
 import {getGizmoTargets} from '../PlacementManager'
 import type {SharedClient, SharedView} from './client'
 import {sharedTargets} from './domain'
+import {readScene} from './domainScene'
+import {createSharedEditBus} from './editBus'
+import {acceptsSharedOperation} from './sharedUiAccess'
+import {registerSharedUiEditing, type SharedUiEdit} from './sharedUiEditing'
 import type {
   SharedCode,
   SharedEdit,
@@ -71,6 +76,7 @@ export async function connectSharedWorkbench(
     throw new Error('Join the scene and wait for Workbench before connecting')
   protectSharedProject(studio.sceneProps.project)
   await studio.setReadOnly(true)
+  const bus = createSharedEditBus(client)
   const projectId = studio.sceneProps.project.address.projectId
   const listeners = new Set<() => void>()
   let active: Preview | undefined
@@ -99,10 +105,10 @@ export async function connectSharedWorkbench(
       (t) =>
         t.key === obj.address.objectKey &&
         obj.address.sheetId === 'Scene' &&
-        obj.address.projectId === projectId,
+        obj.project === studio.sceneProps.project,
     )
   const accepts = (obj: ObjectRef, operation: SharedTransform) =>
-    canEdit() && !!forObject(obj)?.operations.includes(operation)
+    acceptsNative(obj, operation)
   function supportsMode(
     objects: ObjectRef[],
     mode: 'select' | 'translate' | 'rotate' | 'scale',
@@ -212,7 +218,7 @@ export async function connectSharedWorkbench(
     let ended = false
     let lease: SharedLease | undefined
     issue = undefined
-    const acquired = client.begin(edits, base)
+    const acquired = bus.begin(edits, base)
     void acquired.then((result) => {
       if (ended) return
       if (result.ok) {
@@ -235,14 +241,14 @@ export async function connectSharedWorkbench(
         if (changed)
           saveDraft({id: nextDraftId++, base, edits: moved, code: interrupted})
         issue = interrupted
-        if (!closed) void client.cancel()
+        if (!closed) void bus.cancel()
         onInterrupted?.()
         presence()
         publish()
         return
       }
       if (!commit || !changed) {
-        if (!closed) void client.cancel()
+        if (!closed) void bus.cancel()
         presence()
         publish()
         return
@@ -310,25 +316,149 @@ export async function connectSharedWorkbench(
   }
   async function submitDraft(
     next: Draft,
-    acquired?: ReturnType<SharedClient['begin']>,
+    acquired?: ReturnType<typeof bus.begin>,
+    signal?: AbortSignal,
   ) {
     saveDraft(next)
     finishing = true
     issue = undefined
     publish()
-    const lease = await (acquired ?? client.begin(next.edits, next.base))
-    if (closed) return
-    const result = lease.ok ? await client.commit(next.edits) : lease
-    if (closed) return
-    if (result.ok) removeDraft(next.id)
-    else {
-      const requestId = client.view().pending
-      saveDraft({...next, requestId, code: result.code})
-      issue = requestId ? undefined : result.code
+    const cancel = () => void bus.cancel()
+    try {
+      if (signal?.aborted) {
+        removeDraft(next.id)
+        return false
+      }
+      signal?.addEventListener('abort', cancel, {once: true})
+      let result
+      if (!acquired && !signal) result = await bus.submit(next.edits, next.base)
+      else {
+        const lease = await (acquired ?? bus.begin(next.edits, next.base))
+        signal?.removeEventListener('abort', cancel)
+        if (closed) return false
+        if (signal?.aborted) {
+          if (lease.ok) await bus.cancel()
+          removeDraft(next.id)
+          return false
+        }
+        result = lease.ok
+          ? await bus.commit(acquired ? next.edits : undefined)
+          : lease
+      }
+      if (closed) return false
+      if (result.ok) removeDraft(next.id)
+      else {
+        const requestId = client.view().pending
+        saveDraft({...next, requestId, code: result.code})
+        issue = requestId ? undefined : result.code
+      }
+      return result.ok
+    } catch {
+      if (!closed) {
+        const requestId = client.view().pending
+        saveDraft({...next, requestId, code: requestId ? 'UNKNOWN' : 'INVALID'})
+        issue = requestId ? undefined : 'INVALID'
+      }
+      return false
+    } finally {
+      signal?.removeEventListener('abort', cancel)
+      finishing = false
+      presence()
+      publish()
     }
-    finishing = false
-    presence()
-    publish()
+  }
+  function acceptsNative(object: ObjectRef, operation: string) {
+    const target = forObject(object)
+    return (
+      !!target?.operations.includes(operation) &&
+      acceptsTarget(target.uid, operation)
+    )
+  }
+  function acceptsTarget(uid: string, operation: string) {
+    const target = targets.find((item) => item.uid === uid)
+    return (
+      canEdit() &&
+      !!uid &&
+      (operation === 'mesh'
+        ? !target
+        : !!target?.operations.includes(operation)) &&
+      acceptsSharedOperation(
+        client.view().status,
+        uid,
+        operation,
+        client.view().snapshot?.state,
+      )
+    )
+  }
+  const nativeReady = () => {
+    const view = client.view()
+    return (
+      canEdit() &&
+      view.online &&
+      !active &&
+      !finishing &&
+      !view.pending &&
+      !view.lease
+    )
+  }
+  function submitNative(
+    edits: SharedUiEdit[],
+    base: number,
+    signal?: AbortSignal,
+  ) {
+    return submitCommands(
+      edits.map(({object, ...command}) => ({
+        ...command,
+        uid: forObject(object)?.uid ?? '',
+      })),
+      base,
+      signal,
+    )
+  }
+  async function submitCommands(
+    edits: (Omit<EditCommand, 'operation'> & {operation: string})[],
+    base: number,
+    signal?: AbortSignal,
+  ) {
+    const view = client.view()
+    if (signal?.aborted) return false
+    if (!nativeReady()) {
+      issue =
+        view.status?.canEdit === false
+          ? 'DENIED'
+          : !view.online
+            ? 'OFFLINE'
+            : !canEdit()
+              ? 'DISABLED'
+              : 'LOCKED'
+      publish()
+      return false
+    }
+    if (!edits.length) return false
+    const grant = view.status?.access?.grant
+    if (
+      (grant && edits.length > grant.maxEdits) ||
+      !edits.every(({uid, operation}) => acceptsTarget(uid, operation))
+    ) {
+      issue = 'DENIED'
+      publish()
+      return false
+    }
+    try {
+      return await submitDraft(
+        {
+          id: nextDraftId++,
+          base,
+          edits: edits.map((command) => nativeEdit(command.uid, command)),
+        },
+        undefined,
+        signal,
+      )
+    } catch {
+      issue = 'INVALID'
+      publish()
+      return false
+    }
   }
   function history(redo: boolean) {
     const view = client.view()
@@ -345,7 +475,7 @@ export async function connectSharedWorkbench(
     finishing = true
     issue = undefined
     publish()
-    void (redo ? client.redo() : client.undo()).then((result) => {
+    void (redo ? bus.redo() : bus.undo()).then((result) => {
       finishing = false
       if (!result.ok) issue = result.code
       publish()
@@ -385,6 +515,22 @@ export async function connectSharedWorkbench(
     },
   })
   const offSelection = api.onSelectionChange(presence)
+  const offNative = registerSharedUiEditing(projectId, {
+    accepts: acceptsNative,
+    ready: nativeReady,
+    revision: () => revision,
+    ikPoints: (object) => {
+      const snapshot = client.view().snapshot
+      const target = forObject(object)
+      if (!target || snapshot?.revision !== revision) return
+      return readScene(snapshot.state).items.get(target.uid)?.entry.rig?.points
+    },
+    submit: submitNative,
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  })
   presence()
   return {
     client,
@@ -394,6 +540,32 @@ export async function connectSharedWorkbench(
     canEdit,
     supportsMode,
     history,
+    acceptsTarget,
+    submitTarget(command: EditCommand, base: number) {
+      return submitCommands([command], base)
+    },
+    structureParents(uid: string) {
+      const snapshot = client.view().snapshot
+      if (!snapshot || snapshot.revision !== revision) return
+      const index = readScene(snapshot.state)
+      const item = index.items.get(uid)
+      if (!item?.operations.includes('parent')) return
+      const candidates = [...index.items.values()].filter((candidate) => {
+        for (
+          let owner: typeof item | undefined = candidate;
+          owner;
+          owner = index.parents.get(owner)
+        ) {
+          if (owner === item || !owner.operations.includes('parent'))
+            return false
+        }
+        return true
+      })
+      return {
+        current: item.entry.parentUid ?? '',
+        candidates: candidates.map(({uid, key}) => ({uid, key})),
+      }
+    },
     setViewport(read: () => Point[]) {
       readPoints = read
       return () => {
@@ -468,6 +640,7 @@ export async function connectSharedWorkbench(
       offSelection()
       offClient()
       offTransforms()
+      offNative()
       active?.interrupt('DISABLED')
       state = {
         ...state,

@@ -12,7 +12,7 @@ import {
 import {ModelToolbar, ToolHint, ToolIcon, ToolOptions} from './ModelToolbar'
 import {ModelPanel} from './ModelPanel'
 import {Button, Checkbox, Input, Slider} from '../ui/controls'
-import type {Influence} from './editable'
+import {editTopology, type Influence} from './editable'
 import {transformWires} from './duplicate'
 import {patchSettings, setTransformStatus} from '../viewportSettings'
 import {editNumber} from '../viewportKeymap'
@@ -21,6 +21,11 @@ import {Vector2, Vector3} from 'three'
 import {operator} from './operators'
 import {previewSession, type ToolStatus} from './useToolPreview'
 import {changeTogether, topologyOptions} from './commands'
+import {
+  sharedUiEditing,
+  type SharedUiEdit,
+} from '../collaboration/sharedUiEditing'
+import {modifierEdit, topologyEdit} from './sharedModeling'
 import {groupEdits, type GestureEdit, type MeshGesture} from './multiEdit'
 import {resolveEditableGesture} from './editableGesture'
 import {useT} from '@dreamerbird/workbench/i18n'
@@ -151,13 +156,19 @@ export function GestureDialog({
     if (!el || activePanel() !== el) return
     const view = el.ownerDocument.defaultView!
     const members = g.members ?? [g]
+    const shared = sharedUiEditing(controller.object)
+    const base = shared?.revision()
     let slide: 'edgeSlide' | 'vertexSlide' | undefined
     const current = () =>
       members.every(
         (m) =>
           m.controller.revision() === m.revision &&
           m.controller.linkStamp() === m.stamp &&
-          m.controller.object.sheet.sequence.position === m.time,
+          m.controller.object.sheet.sequence.position === m.time &&
+          (!shared ||
+            sharedUiEditing(m.controller.object)?.accepts(
+              m.editable ? 'meshEdit' : 'modeling',
+            )),
       )
     let committed = false
     let resultStep: ReturnType<typeof solveGesture>['step']
@@ -191,6 +202,7 @@ export function GestureDialog({
         const edits: GestureEdit[] = g.members
           ? groupEdits(g, solid, step, motion)
           : [{controller, solid, revision: g.revision, motion}]
+        const commands: SharedUiEdit[] = []
         if (edits.some((e) => e.motion)) {
           pending?.abort()
           const request = (pending = new AbortController())
@@ -205,6 +217,20 @@ export function GestureDialog({
                     ...topologyOptions(edit.controller.object),
                     signal: request.signal,
                     influence,
+                  },
+                  (source, commandsForMesh, generation, options) => {
+                    if (shared && exact)
+                      commands[i] = topologyEdit(
+                        edit.controller.object,
+                        commandsForMesh,
+                        generation ?? source.generation,
+                      )
+                    return editTopology(
+                      source,
+                      commandsForMesh,
+                      generation,
+                      options,
+                    )
                   },
                 )
               }),
@@ -234,11 +260,37 @@ export function GestureDialog({
         if (!edits.length)
           for (const m of members)
             if (m.controller.revision() === m.revision) m.controller.cancel()
-        const ok = await changeTogether(
-          edits,
-          exact,
-          () => active() && current(),
-        )
+        if (shared && exact) {
+          for (const [index, edit] of edits.entries()) {
+            if (commands[index]) continue
+            const before = members.find((m) => m.controller === edit.controller)
+            if (!before || before.editable) return false
+            const command = modifierEdit(
+              edit.controller.object,
+              {shape: before.shape, size: before.size},
+              edit.solid,
+            )
+            if (!command) return false
+            commands[index] = command
+          }
+        }
+        const ok =
+          shared && exact
+            ? commands.length > 0 &&
+              commands.length === edits.length &&
+              current() &&
+              active() &&
+              (await shared.submit(commands, base!))
+            : await changeTogether(
+                edits,
+                exact,
+                () => active() && current(),
+                undefined,
+                !!shared,
+              )
+        if (!ok && shared && exact && active())
+          for (const m of members)
+            if (m.controller.revision() === m.revision) m.controller.cancel()
         committed = ok && exact
         if (committed) resultStep = step
         return ok
@@ -433,7 +485,9 @@ export function GestureDialog({
     }
     const context = (e: MouseEvent) => {
       e.preventDefault()
-      cancel()
+      // macOS dispatches contextmenu instead of click for a snapped primary click.
+      if (e.ctrlKey && e.button === 0) choose(e)
+      else cancel()
     }
     const blur = (e: Event) => {
       if (e.target === view) cancel()

@@ -435,15 +435,12 @@ test('M4 UI, JS and HTTP produce equivalent native models and reject stale or re
   expect(httpBake.body.error.code).toBe('FORBIDDEN')
 })
 
-async function openBridge(page: Page, extra = '') {
+async function connectBridge(page: Page, extra: string) {
   await page.goto(
     '/src/testFixtures/takeover.html?modeling&bridge&bake' + extra,
   )
   await page.waitForFunction(() => Boolean(window.takeoverHost))
   await page.evaluate(() => window.takeoverHost.api.ready)
-  await expect(page.locator('.cs-first-screen')).toHaveCount(0, {
-    timeout: 60_000,
-  })
   await expect
     .poll(async () => {
       const response = await fetch(`${origin}/v1/health`, {
@@ -453,6 +450,184 @@ async function openBridge(page: Page, extra = '') {
     })
     .toBe('connected')
 }
+
+async function openBridge(page: Page, extra = '') {
+  await connectBridge(page, extra)
+  await expect(page.locator('.cs-first-screen')).toHaveCount(0, {
+    timeout: 60_000,
+  })
+}
+
+function importUrl(
+  requestId: string,
+  format: 'obj' | 'glb' | 'stl',
+  {
+    objectId,
+    revision,
+    inputHash,
+  }: {
+    objectId: string
+    revision: number
+    inputHash: string
+  },
+) {
+  const url = new URL('/v1/modeling/import', origin)
+  url.search = new URLSearchParams({
+    requestId,
+    format,
+    objectId,
+    expectedRevision: String(revision),
+    expectedInputHash: inputHash,
+    modifierId: 'op1',
+  }).toString()
+  return url
+}
+
+test('HTTP binary modeling imports a 4 MiB OBJ and enforces authorization and limits', async ({
+  page,
+}) => {
+  await connectBridge(page, '')
+  const created = await command('binary-obj-create', 'modeling.create', {base})
+  expect(created.status, JSON.stringify(created.body)).toBe(200)
+  const current = created.body.result
+  const url = importUrl('binary-obj-apply', 'obj', current)
+  const oversized = new Uint8Array(4 * 1024 * 1024 + 1).fill(120)
+  const obj = oversized.subarray(0, -1)
+  obj.set(
+    new TextEncoder().encode(
+      'v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n#',
+    ),
+  )
+  const headers = new Headers({'Content-Type': 'application/octet-stream'})
+  const upload = (body: BodyInit) => fetch(url, {method: 'POST', headers, body})
+  expect((await upload(obj.subarray(0, 1))).status).toBe(401)
+  headers.set('Authorization', `Bearer ${token}`)
+  const refused = await upload(oversized)
+  expect(refused.status).toBe(413)
+  expect((await refused.json()).error.code).toBe('PAYLOAD_TOO_LARGE')
+
+  expect((await upload(new Uint8Array())).status).toBe(400)
+  headers.set('Content-Type', 'application/json')
+  expect((await upload('{}')).status).toBe(415)
+  headers.set('Content-Type', 'application/octet-stream')
+  const imported = await upload(obj)
+  const receipt = await imported.json()
+  expect(imported.status, JSON.stringify(receipt)).toBe(200)
+  expect(receipt.result.stats.triangles).toBe(4)
+  const repeated = await upload(obj)
+  expect(repeated.status).toBe(200)
+  expect(await repeated.json()).toEqual(receipt)
+  const inspected = await command('binary-obj-inspect', 'modeling.inspect', {
+    objectId: current.objectId,
+  })
+  expect(inspected.status).toBe(200)
+  expect(inspected.body.result.stats.triangles).toBe(4)
+  expect(inspected.body.result.modifiers).toHaveLength(1)
+})
+
+for (const format of ['glb', 'stl'] as const) {
+  test(`HTTP binary modeling imports ${format.toUpperCase()} bytes`, async ({
+    page,
+  }) => {
+    await connectBridge(page, '')
+    const created = await command(
+      `binary-${format}-create`,
+      'modeling.create',
+      {base},
+    )
+    expect(created.status, JSON.stringify(created.body)).toBe(200)
+    const current = created.body.result
+    let bytes: Uint8Array
+    if (format === 'glb') {
+      bytes = Uint8Array.from(
+        readFileSync(
+          resolve(
+            __dirname,
+            '../../../packages/workbench/scripts/pose-pipeline/models/LowPoly Modular - Block_0_25.glb',
+          ),
+        ),
+      )
+    } else {
+      const points = [
+        [0, 0, 0],
+        [1, 0, 0],
+        [0, 1, 0],
+        [0, 0, 1],
+      ]
+      const triangles = [
+        [0, 2, 1],
+        [0, 1, 3],
+        [0, 3, 2],
+        [1, 2, 3],
+      ]
+      bytes = new Uint8Array(84 + 50 * triangles.length)
+      const stl = new DataView(bytes.buffer)
+      stl.setUint32(80, triangles.length, true)
+      for (const [index, triangle] of triangles.entries()) {
+        const offset = 84 + 50 * index + 12
+        const coordinates = triangle.flatMap((point) => points[point])
+        for (const [axis, value] of coordinates.entries())
+          stl.setFloat32(offset + 4 * axis, value, true)
+      }
+    }
+    const url = importUrl(`binary-${format}-apply`, format, current)
+    const headers = {
+      'Content-Type': 'application/octet-stream',
+      Authorization: `Bearer ${token}`,
+    }
+    const imported = await fetch(url, {method: 'POST', headers, body: bytes})
+    const receipt = await imported.json()
+    expect(imported.status, JSON.stringify(receipt)).toBe(200)
+    expect(receipt.result.stats.triangles).toBe(format === 'glb' ? 12 : 4)
+    const inspected = await command(
+      `binary-${format}-inspect`,
+      'modeling.inspect',
+      {
+        objectId: current.objectId,
+      },
+    )
+    expect(inspected.status).toBe(200)
+    expect(inspected.body.result.modifiers[0].asset).toEqual({format})
+  })
+}
+
+test('HTTP modeling imports a 4 MiB OBJ through the browser bridge', async ({
+  page,
+}) => {
+  await connectBridge(page, '')
+  const created = await command('import-4mib-create', 'modeling.create', {base})
+  expect(created.status, JSON.stringify(created.body)).toBe(200)
+  const {objectId, revision, inputHash} = created.body.result
+  const obj = Buffer.alloc(4 * 1024 * 1024, 'x')
+  obj.write(
+    'v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n#',
+  )
+  const args = {
+    objectId,
+    expectedRevision: revision,
+    expectedInputHash: inputHash,
+    ops: [
+      {
+        op: 'append',
+        modifier: {
+          id: 'op1',
+          enabled: true,
+          kind: 'recipe',
+          code: 'result = base',
+          asset: {format: 'obj', data: obj.toString('base64')},
+        },
+      },
+    ],
+  }
+  const imported = await command('import-4mib-apply', 'modeling.apply', args)
+  expect(imported.status, JSON.stringify(imported.body)).toBe(200)
+  expect(imported.body.result.stats.triangles).toBe(4)
+  const inspected = await command('import-4mib-inspect', 'modeling.inspect', {
+    objectId,
+  })
+  expect(inspected.status).toBe(200)
+  expect(inspected.body.result.stats.triangles).toBe(4)
+})
 
 test('M23 E11 UI vertices, JS fill, HTTP extrusion and Geometry Pipe agree', async ({
   page,

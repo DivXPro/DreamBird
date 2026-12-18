@@ -1,19 +1,30 @@
 import {createHash, randomUUID} from 'node:crypto'
-import {mkdir, readFile, rename, rm, writeFile} from 'node:fs/promises'
+import {mkdir, readFile, rename, rm, stat, writeFile} from 'node:fs/promises'
 import type {IncomingMessage, Server, ServerResponse} from 'node:http'
-import {dirname} from 'node:path'
+import {dirname, join} from 'node:path'
 import type {Connect} from 'vite'
 import WebSocket, {WebSocketServer} from 'ws'
 import {
+  fitsExpandedScene,
+  geometryId,
+  geometryIds,
+  maxSceneBytes,
+  packGeometry,
+  unpackGeometry,
+} from '../../../packages/workbench/src/scene/collaboration/geometryAssets'
+import {
   sceneClientIdHeader,
+  sceneGeometryHeader,
+  sceneGeometryPath,
+  sceneGeometryVersion,
   sceneRevisionPath,
   sceneStatePath,
   type SceneRevisionNotice,
 } from '../src/sceneRevisionProtocol'
 
-const maxSnapshotBytes = 8 * 1024 * 1024
 const strongETag = /^"[\x21\x23-\x7e\x80-\xff]*"$/
 const identifier = /^[\w-]{1,128}$/
+const assetIdentifier = /^[a-f0-9]{64}$/
 
 type StoredScene = SceneRevisionNotice & {
   body: string
@@ -21,15 +32,34 @@ type StoredScene = SceneRevisionNotice & {
 }
 
 async function readRequestBody(request: IncomingMessage) {
+  if (Number(request.headers['content-length']) > maxSceneBytes) {
+    request.resume()
+    return null
+  }
   const chunks: Uint8Array[] = []
   let size = 0
   for await (const chunk of request) {
     size += chunk.length
-    if (size <= maxSnapshotBytes) chunks.push(chunk)
+    if (size <= maxSceneBytes) chunks.push(chunk)
+    else chunks.length = 0
   }
-  if (size > maxSnapshotBytes) return null
-  const buffer = Buffer.concat(chunks)
+  return size > maxSceneBytes ? null : byteView(Buffer.concat(chunks, size))
+}
+
+function byteView(buffer: Buffer) {
   return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+}
+
+async function writeAtomic(filename: string, data: string | Uint8Array) {
+  await mkdir(dirname(filename), {recursive: true})
+  const temporaryFile = `${filename}.${randomUUID()}.tmp`
+  try {
+    await writeFile(temporaryFile, data, {mode: 0o600, flag: 'wx'})
+    await rename(temporaryFile, filename)
+  } catch (error) {
+    await rm(temporaryFile, {force: true}).catch(() => {})
+    throw error
+  }
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -114,6 +144,7 @@ function applyPatch(document: unknown, operations: unknown): unknown {
 
 export function createSceneStateServer(filename: string) {
   const revisions = new WebSocketServer({noServer: true, maxPayload: 1024})
+  const assetFile = (id: string) => join(`${filename}.geometry`, id)
   let queue = Promise.resolve()
 
   const enqueue = <Result>(operation: () => Promise<Result>) => {
@@ -134,19 +165,67 @@ export function createSceneStateServer(filename: string) {
     }
   }
 
-  const save = async (state: StoredScene) => {
-    await mkdir(dirname(filename), {recursive: true})
-    const temporaryFile = `${filename}.${randomUUID()}.tmp`
+  const assetSize = async (id: string) => {
+    if (!assetIdentifier.test(id)) return undefined
     try {
-      await writeFile(temporaryFile, JSON.stringify(state), {
-        mode: 0o600,
-        flag: 'wx',
-      })
-      await rename(temporaryFile, filename)
+      const file = await stat(assetFile(id))
+      return file.isFile() ? file.size : undefined
     } catch (error) {
-      await rm(temporaryFile, {force: true}).catch(() => {})
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
       throw error
     }
+  }
+
+  const restoreGeometry = async (
+    content: unknown,
+    ids: string[],
+    assets: Map<string, Uint8Array>,
+  ) => {
+    const loaded = new Map(assets)
+    for (const id of ids) {
+      if (!assetIdentifier.test(id))
+        throw new Error('Invalid geometry identifier')
+      if (!loaded.has(id)) {
+        loaded.set(id, byteView(await readFile(assetFile(id))))
+      }
+    }
+    return unpackGeometry(content, (id) => loaded.get(id)!)
+  }
+
+  const handleAsset = async (
+    id: string,
+    request: IncomingMessage,
+    response: ServerResponse,
+  ) => {
+    response.setHeader('Cache-Control', 'no-store')
+    if (!assetIdentifier.test(id)) return response.writeHead(404).end()
+    if (request.method === 'PUT') {
+      if (request.headers['content-type'] !== 'application/octet-stream') {
+        return response.writeHead(415).end()
+      }
+      const bytes = await readRequestBody(request)
+      if (bytes === null) return response.writeHead(413).end()
+      if (geometryId(bytes) !== id) return response.writeHead(400).end()
+      await writeAtomic(assetFile(id), bytes)
+      return response.writeHead(204).end()
+    }
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return response.writeHead(405, {Allow: 'GET, HEAD, PUT'}).end()
+    }
+    const size = await assetSize(id)
+    if (size === undefined) return response.writeHead(404).end()
+    const bytes =
+      request.method === 'GET' ? await readFile(assetFile(id)) : undefined
+    if (bytes && geometryId(byteView(bytes)) !== id)
+      return response.writeHead(500).end()
+    return response
+      .writeHead(200, {
+        'Cache-Control': 'private, max-age=31536000, immutable',
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': size,
+        ETag: `"${id}"`,
+      })
+      .end(bytes)
   }
 
   const send = (socket: WebSocket, message: string) => {
@@ -188,15 +267,26 @@ export function createSceneStateServer(filename: string) {
 
   const handle = async (request: IncomingMessage, response: ServerResponse) => {
     response.setHeader('Cache-Control', 'no-store')
+    response.setHeader(sceneGeometryHeader, sceneGeometryVersion)
+    const compact =
+      request.headers[sceneGeometryHeader] === sceneGeometryVersion
     if (request.method === 'GET') {
       const stored = await load()
       if (stored === null) return response.writeHead(404).end()
+      let body = stored.body
+      if (!compact) {
+        const content: unknown = JSON.parse(body)
+        const ids = geometryIds(content)
+        if (ids.length)
+          body = JSON.stringify(await restoreGeometry(content, ids, new Map()))
+      }
       return response
         .writeHead(200, {
           'Content-Type': 'application/json',
           ETag: stored.revision,
+          Vary: sceneGeometryHeader,
         })
-        .end(stored.body)
+        .end(body)
     }
     const patch = request.method === 'PATCH'
     if (request.method !== 'PUT' && !patch) {
@@ -247,8 +337,11 @@ export function createSceneStateServer(filename: string) {
     if (!patch && !isSnapshot(value)) return response.writeHead(400).end()
 
     const base = ifMatch ?? null
+    const commit = patch ? ['PATCH', base, body] : [base, body]
     const fingerprint = createHash('sha256')
-      .update(JSON.stringify(patch ? ['PATCH', base, body] : [base, body]))
+      .update(
+        JSON.stringify(compact ? [sceneGeometryHeader, ...commit] : commit),
+      )
       .digest('hex')
     const {status, revision} = await enqueue(async () => {
       const stored = await load()
@@ -261,26 +354,62 @@ export function createSceneStateServer(filename: string) {
       const current = stored?.revision ?? null
       if (base !== current) return {status: 412, revision: current}
 
-      let snapshotBody = body
+      let snapshot = value
       if (patch) {
         if (!stored) return {status: 412}
+        let storedContent: unknown = JSON.parse(stored.body)
+        if (!compact) {
+          const ids = geometryIds(storedContent)
+          if (ids.length)
+            storedContent = await restoreGeometry(storedContent, ids, new Map())
+        }
         try {
-          const updated = applyPatch(JSON.parse(stored.body), value)
-          if (!isSnapshot(updated)) return {status: 400}
-          snapshotBody = JSON.stringify(updated)
+          snapshot = applyPatch(storedContent, value)
         } catch {
           return {status: 400}
         }
-        if (Buffer.byteLength(snapshotBody) > maxSnapshotBytes)
-          return {status: 413}
       }
+      if (!isSnapshot(snapshot)) return {status: 400}
+
+      const assets = new Map<string, Uint8Array>()
+      let packed: unknown
+      let ids: string[]
+      try {
+        packed = packGeometry(snapshot, (id, bytes) => assets.set(id, bytes))
+        ids = geometryIds(packed)
+      } catch {
+        return {status: 400}
+      }
+      const snapshotBody = JSON.stringify(packed)
+      let size = Buffer.byteLength(snapshotBody)
+      for (const id of ids) {
+        const bytes = assets.get(id)?.byteLength ?? (await assetSize(id))
+        if (bytes === undefined) return {status: 400}
+        size += bytes
+      }
+      if (size > maxSceneBytes) return {status: 413}
+      try {
+        if (
+          ids.length &&
+          !fitsExpandedScene(await restoreGeometry(packed, ids, assets))
+        ) {
+          return {status: 413}
+        }
+      } catch (error) {
+        return {status: error instanceof RangeError ? 413 : 400}
+      }
+      for (const [id, bytes] of assets) {
+        await writeAtomic(assetFile(id), bytes)
+      }
+
       const revision = `"${randomUUID()}"`
-      await save({
+      const state: StoredScene = {
         body: snapshotBody,
         revision,
         clientId,
         commits: {...stored?.commits, [commitId]: {fingerprint, revision}},
-      })
+      }
+      await writeAtomic(filename, JSON.stringify(state))
       const message = JSON.stringify({revision, clientId})
       for (const socket of revisions.clients) send(socket, message)
       return {status: 204, revision}
@@ -290,8 +419,14 @@ export function createSceneStateServer(filename: string) {
   }
 
   const middleware: Connect.NextHandleFunction = (request, response, next) => {
-    if (request.url?.split('?')[0] !== sceneStatePath) return next()
-    void handle(request, response).catch((error) => {
+    const path = request.url?.split('?')[0]
+    const operation = path?.startsWith(sceneGeometryPath)
+      ? handleAsset(path.slice(sceneGeometryPath.length), request, response)
+      : path === sceneStatePath
+        ? handle(request, response)
+        : undefined
+    if (!operation) return next()
+    void operation.catch((error) => {
       console.error('[dreambird-playground] Scene state request failed', error)
       response.writeHead(500).end()
     })

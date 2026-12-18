@@ -61,7 +61,7 @@ pub(super) fn apply(state: &State, c: &Value, op: &str) -> R<State> {
         .map_err(|e| e.to_string())?
         .len()
         .saturating_mul(count)
-        > 4_000_000
+        > crate::recipe::MAX_REQUEST_BYTES
     {
         return Err("pattern result too large".into());
     }

@@ -10,6 +10,7 @@
  * - 去重不承诺跨桥接重启持久保存(进程内存实现)。
  */
 
+import {createHash} from 'crypto'
 import type {CommandFailure, CommandRequest, CommandResponse} from './types'
 
 export const REQUEST_DEDUP_DEFAULT_CAPACITY = 1000
@@ -79,7 +80,9 @@ export class RequestDeduplicator {
     request: CommandRequest,
     fn: () => Promise<CommandResponse>,
   ): Promise<CommandResponse> {
-    const fingerprint = commandFingerprint(request)
+    const fingerprint = createHash('sha256')
+      .update(commandFingerprint(request))
+      .digest('hex')
     const existing = this.entries.get(request.requestId)
     if (existing !== undefined) {
       // LRU:命中(含冲突命中)刷新到最新位置

@@ -13,6 +13,7 @@ export function ClipNumber({
   label,
   value,
   onPreview,
+  beginShared,
   disabled,
   onError,
   min = 0,
@@ -25,6 +26,7 @@ export function ClipNumber({
   label: string
   value: number
   onPreview: Preview
+  beginShared?: () => (value: number) => void
   onError?: (cause: unknown | null) => void
   disabled?: boolean
   min?: number
@@ -36,6 +38,11 @@ export function ClipNumber({
   const [draft, setDraft] = useState<string>()
   const [focused, setFocused] = useState(false)
   const [invalid, setInvalid] = useState(false)
+  const shared = useRef<{
+    commit: (next: number) => void
+    original: number
+    next?: number
+  } | null>(null)
   const session = useRef<{
     original: number
     preview: Preview
@@ -45,6 +52,14 @@ export function ClipNumber({
   } | null>(null)
   const drag = useRef<{x: number; value: number; last: number} | null>(null)
   const finish = useCallback((commit: boolean) => {
+    const pending = shared.current
+    shared.current = null
+    if (
+      commit &&
+      pending?.next !== undefined &&
+      pending.next !== pending.original
+    )
+      pending.commit(pending.next)
     const edit = session.current
     session.current = null
     drag.current = null
@@ -59,11 +74,18 @@ export function ClipNumber({
     editing,
     useCallback(() => finish(false), [finish]),
   )
-  useLayoutEffect(() => () => finish(true), [finish])
+  useLayoutEffect(() => () => finish(!shared.current), [finish])
+  useLayoutEffect(() => {
+    if (shared.current && (!beginShared || disabled)) finish(false)
+  }, [beginShared, disabled, finish])
 
   function change(raw: string) {
-    if (disabled || editing.readOnly) return
+    if (disabled || (editing.readOnly && !beginShared)) return
     setDraft(raw)
+    if (beginShared) {
+      shared.current ??= {commit: beginShared(), original: value}
+      shared.current.next = undefined
+    }
     const next = Number(raw)
     // Recalculate from the original strip, never from an intermediate trim.
     if (session.current?.changed) {
@@ -79,6 +101,12 @@ export function ClipNumber({
         (integer && !Number.isSafeInteger(next))
       )
         throw new RangeError()
+      if (shared.current) {
+        shared.current.next = next
+        setInvalid(false)
+        onError?.(null)
+        return
+      }
       const studio = getWorkbenchSync()
       if (!studio) return finish(false)
       const edit = (session.current ??= {
@@ -106,7 +134,7 @@ export function ClipNumber({
         onPointerDown={(event) => {
           if (
             disabled ||
-            editing.readOnly ||
+            (editing.readOnly && !beginShared) ||
             event.button !== 0 ||
             !event.isPrimary
           )

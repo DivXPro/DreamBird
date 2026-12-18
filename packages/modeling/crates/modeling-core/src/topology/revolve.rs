@@ -173,9 +173,10 @@ mod tests {
         let mut crossed = RECT;
         crossed.swap(4, 5);
         assert!(generate(&crossed).is_none());
-        let mut large = vec![[65., 128., 360.], [2., 0., 0.]];
-        for i in 0..65 {
-            let t = std::f64::consts::TAU * i as f64 / 65.;
+        let count = MAX_TRIANGLES / (2 * 128) + 1;
+        let mut large = vec![[count as f64, 128., 360.], [2., 0., 0.]];
+        for i in 0..count {
+            let t = std::f64::consts::TAU * i as f64 / count as f64;
             large.push([t.cos(), 0., t.sin()]);
         }
         assert!(generate(&large).is_none());

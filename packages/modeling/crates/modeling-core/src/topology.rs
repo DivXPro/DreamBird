@@ -17,7 +17,7 @@ use golf_boolmesh::{prelude::*, Vec3};
 #[cfg(test)]
 use std::collections::BTreeSet;
 
-pub const MAX_TRIANGLES: usize = 16384;
+pub const MAX_TRIANGLES: usize = 65_536;
 pub const PATCH: u32 = 65536;
 type V = [f64; 3];
 

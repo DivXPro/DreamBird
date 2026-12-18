@@ -1,3 +1,13 @@
+import {geometryId} from './geometryId'
+import {validRawAsset} from './importBytes'
+import {
+  assetBytes,
+  maxAssetUnits,
+  maxDocumentUnits,
+  maxImportBytes,
+  maxRuntimeDocumentUnits,
+  maxTriangles,
+} from './limits'
 import {evaluateBindings, type ParamBinding} from './expressions'
 import {validTopology} from './editableRecord'
 import type {EditableRecord} from './editable'
@@ -5,6 +15,8 @@ import {hasFileAccess, validOperation, type Operation} from './recipes'
 import {isWires, type Wires} from './wires'
 import {validSources, type MeshSources} from './meshSources'
 import {validReference} from './referenceKey'
+
+export {maxDocumentUnits, maxRuntimeDocumentUnits} from './limits'
 
 export const dimensions = ['width', 'height', 'depth'] as const
 export type Dimensions = Record<(typeof dimensions)[number], number>
@@ -248,7 +260,7 @@ export function validMesh(data: IndexedMesh) {
   return (
     Array.isArray(triangles) &&
     triangles.length > 0 &&
-    triangles.length <= 16384 &&
+    triangles.length <= maxTriangles &&
     Array.isArray(vertices) &&
     vertices.length <= 3 * triangles.length &&
     Array.isArray(tags) &&
@@ -474,7 +486,7 @@ function validPivot(pivot: SelectionPivot, count: number) {
   const groups = new Set(values).size
   return kind === 'individual' && values.every((x) => x >= 0 && x < groups)
 }
-export function validEffect(effect: Effect) {
+export function validEffect(effect: Effect, resource?: Uint8Array) {
   const coords = (v: number[]) =>
     Array.isArray(v) &&
     v.length % 3 === 0 &&
@@ -544,7 +556,7 @@ export function validEffect(effect: Effect) {
         !meshEditOps.includes(op) ||
         !coords(anchors) ||
         !anchors.length ||
-        anchors.length > 16384 * 9
+        anchors.length > maxTriangles * 9
       )
         return false
       if (faceEdit(op))
@@ -625,10 +637,16 @@ export function validEffect(effect: Effect) {
         Object.keys(asset).length === 2 &&
         ['glb', 'obj', 'stl'].includes(asset.format) &&
         typeof asset.data === 'string' &&
-        asset.data.length > 0 &&
-        asset.data.length <= 245760 &&
-        asset.data.length % 4 === 0 &&
-        /^[A-Za-z0-9+/]+={0,2}$/.test(asset.data)
+        (resource
+          ? resource.length > 0 &&
+            resource.length <= maxImportBytes &&
+            asset.data === 'sha256:' + geometryId(resource)
+          : validRawAsset(asset.data) ||
+            (asset.data.length > 0 &&
+              asset.data.length <= maxAssetUnits &&
+              asset.data.length % 4 === 0 &&
+              assetBytes(asset.data) <= maxImportBytes &&
+              /^[A-Za-z0-9+/]+={0,2}$/.test(asset.data)))
       )
     }
     case 'mirror':
@@ -757,7 +775,7 @@ export function validEffect(effect: Effect) {
         coords(effect.anchors) &&
         (effect.anchors.length >= 9 ||
           (effect.anchors.length === 0 && effect.selector !== undefined)) &&
-        effect.anchors.length <= 16384 * 9 &&
+        effect.anchors.length <= maxTriangles * 9 &&
         validLength(effect.thickness)
       )
     case 'fillet':
@@ -776,7 +794,7 @@ export function validEffect(effect: Effect) {
       return (
         keys === 7 &&
         coords(effect.anchors) &&
-        effect.anchors.length <= 16384 * 9 &&
+        effect.anchors.length <= maxTriangles * 9 &&
         Array.isArray(effect.parts) &&
         effect.parts.length >= 1 &&
         effect.parts.length <= 64 &&
@@ -846,7 +864,7 @@ export function validEffect(effect: Effect) {
         booleanOps.includes(effect.operation) &&
         coords(effect.triangles) &&
         effect.triangles.length >= 36 &&
-        effect.triangles.length <= 16384 * 9 &&
+        effect.triangles.length <= maxTriangles * 9 &&
         effect.triangles.length % 9 === 0
       )
     case 'bevelEdges':
@@ -873,7 +891,7 @@ export function validEffect(effect: Effect) {
         coords(effect.anchors) &&
         Number.isInteger(effect.firstSize) &&
         effect.firstSize >= 3 &&
-        effect.firstSize <= 16384 &&
+        effect.firstSize <= maxTriangles &&
         effect.anchors.length >= 3 * (effect.firstSize + 3)
       )
     case 'weld':
@@ -901,7 +919,7 @@ export function validEffect(effect: Effect) {
         keys === 6 &&
         coords(effect.anchors) &&
         effect.anchors.length >= (effect.pivot?.kind === 'cursor' ? 3 : 6) &&
-        effect.anchors.length <= 16384 * 9 &&
+        effect.anchors.length <= maxTriangles * 9 &&
         (effect.kind === 'rotate'
           ? axis(effect.axis) &&
             metric(effect.angle) &&
@@ -916,7 +934,7 @@ export function validEffect(effect: Effect) {
         keys === 5 &&
         coords(effect.anchors) &&
         effect.anchors.length > 0 &&
-        effect.anchors.length <= 16384 * 9 &&
+        effect.anchors.length <= maxTriangles * 9 &&
         coords(effect.delta) &&
         effect.delta.length === 3 &&
         effect.delta.some((n) => n !== 0)
@@ -1077,13 +1095,81 @@ export function validPoints(points: Point[]) {
     new Set(points.map((p) => p.id)).size === points.length
   )
 }
+type StoredDocument = {
+  modifiers?: {kind?: string; asset?: {data?: unknown}}[]
+  base?: {editableSource?: unknown; sources?: StoredSources}
+}
+type StoredSources = {
+  parts?: {document?: unknown; sources?: StoredSources}[]
+}
+
+function measureDocument(document: string, data: StoredDocument) {
+  let units = document.length
+  let bytes = 0
+  const documents = [data]
+  const sources: StoredSources[] = []
+  const queueDocument = (value: unknown) => {
+    if (typeof value === 'string') documents.push(JSON.parse(value))
+  }
+  while (documents.length || sources.length) {
+    const entry = documents.pop()
+    if (entry) {
+      if (Array.isArray(entry.modifiers)) {
+        for (const effect of entry.modifiers) {
+          const asset =
+            effect?.kind === 'recipe' ? effect.asset?.data : undefined
+          if (typeof asset === 'string') {
+            bytes += assetBytes(asset)
+            units -= asset.length
+          }
+        }
+      }
+      queueDocument(entry.base?.editableSource)
+      if (entry.base?.sources) sources.push(entry.base.sources)
+    } else {
+      const source = sources.pop()
+      if (Array.isArray(source?.parts)) {
+        for (const part of source.parts) {
+          queueDocument(part?.document)
+          if (part?.sources) sources.push(part.sources)
+        }
+      }
+    }
+  }
+  return {units, bytes}
+}
+
+export function remainingImportBytes(shape: Shape) {
+  const document = encode(shape)
+  return Math.max(
+    0,
+    maxImportBytes - measureDocument(document, JSON.parse(document)).bytes,
+  )
+}
+
+export function documentUnits(document: string) {
+  return measureDocument(document, JSON.parse(document)).units
+}
+
+export function withinDocumentBudget(document: string) {
+  if (document.length > maxRuntimeDocumentUnits) return false
+  try {
+    const {units, bytes} = measureDocument(document, JSON.parse(document))
+    return units <= maxDocumentUnits && bytes <= maxImportBytes
+  } catch {
+    return false
+  }
+}
+
 // Round-trip only known fields. Never silently drop an unknown modifier.
-export const maxDocumentUnits = 262144
 export function decode(document: string): Shape | undefined {
   if (document === boxDocument) return box
-  if (typeof document !== 'string' || document.length > maxDocumentUnits) return
+  if (typeof document !== 'string' || document.length > maxRuntimeDocumentUnits)
+    return
   try {
     const data = JSON.parse(document)
+    const {units, bytes} = measureDocument(document, data)
+    if (units > maxDocumentUnits || bytes > maxImportBytes) return
     if (!Array.isArray(data.modifiers)) return
     const first = data.modifiers.findIndex((m: Effect) =>
       [
@@ -1113,7 +1199,7 @@ export function decode(document: string): Shape | undefined {
     const effects: Effect[] = first < 0 ? [] : data.modifiers.slice(first)
     if (
       effects.length > maxEffects ||
-      !effects.every(validEffect) ||
+      !effects.every((e) => validEffect(e)) ||
       new Set(effects.map((e) => e.id)).size !== effects.length
     )
       return

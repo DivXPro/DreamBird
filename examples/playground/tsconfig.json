@@ -7,8 +7,11 @@
   },
   "files": [
     "src/collaboration.e2e.ts",
+    "src/shared-modeling.e2e.ts",
+    "src/shared-structure.collaboration.e2e.ts",
     "src/modeling-http.e2e.ts",
     "devEnv/collaboration.integration.ts",
+    "devEnv/editBusParity.integration.ts",
     "devEnv/multiAgent.ts",
     "devEnv/playwright.config.ts"
   ],

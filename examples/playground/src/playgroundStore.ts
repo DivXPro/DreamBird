@@ -1,9 +1,16 @@
 import {
+  SceneCommitRejectedError,
   SceneRevisionConflictError,
   type SceneCommit,
   type SceneSyncAdapter,
   type SceneSyncSnapshot,
 } from '@dreamerbird/workbench/scene-sync'
+import {
+  fitsExpandedScene,
+  geometryIds,
+  packGeometry,
+  unpackGeometry,
+} from '../../../packages/workbench/src/scene/collaboration/geometryAssets'
 
 type SaveStatus = 'saving' | 'saved' | 'error'
 
@@ -100,6 +107,51 @@ function newRevision() {
   return crypto.getRandomValues(new Uint32Array(4)).join('-')
 }
 
+function read<T>(store: IDBObjectStore, key: string): Promise<T | undefined> {
+  return new Promise((resolve, reject) => {
+    const request = store.get(key)
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+}
+
+async function readContent(store: IDBObjectStore) {
+  const content = await read<unknown>(store, 'content')
+  const ids = geometryIds(content)
+  if (ids.length === 0) return content
+
+  const assets = new Map<string, Uint8Array>()
+  await Promise.all(
+    ids.map(async (id) => {
+      const bytes = await read<Uint8Array>(store, `geometry:${id}`)
+      if (!bytes) throw new Error('缺少几何资产')
+      assets.set(id, bytes)
+    }),
+  )
+  return unpackGeometry(content, (id) => assets.get(id)!)
+}
+
+function packContent(content: unknown) {
+  const assets = new Map<string, Uint8Array>()
+  try {
+    if (content !== undefined && !fitsExpandedScene(content)) {
+      throw new SceneCommitRejectedError('项目超过场景存储上限')
+    }
+    const packed = packGeometry(content, (id, bytes) => assets.set(id, bytes))
+    const referenced = new Set(geometryIds(packed))
+    if (
+      referenced.size !== assets.size ||
+      [...referenced].some((id) => !assets.has(id))
+    ) {
+      throw new SceneCommitRejectedError('缺少几何资产')
+    }
+    return {packed, referenced, assets}
+  } catch (error) {
+    if (error instanceof SceneCommitRejectedError) throw error
+    throw new SceneCommitRejectedError('项目无法编码')
+  }
+}
+
 // Read the revision and conditionally write in one transaction across tabs.
 // Keep the revision separate to avoid cloning the previous scene on each edit.
 async function readOrCommit(
@@ -108,38 +160,61 @@ async function readOrCommit(
 ): Promise<SceneSyncSnapshot> {
   const database = await openDatabase()
   try {
-    return await new Promise<SceneSyncSnapshot>((resolve, reject) => {
-      const transaction = database.transaction('scene', 'readwrite')
-      const store = transaction.objectStore('scene')
-      let result: SceneSyncSnapshot
-      transaction.oncomplete = () => resolve(result)
+    const transaction = database.transaction('scene', 'readwrite')
+    const store = transaction.objectStore('scene')
+    const complete = new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve()
       transaction.onabort = () => reject(transaction.error)
-      const request = store.get('revision')
-      request.onsuccess = () => {
-        const revision: string | undefined = request.result
-        if (!change && revision !== undefined) {
-          const read = store.get('content')
-          read.onsuccess = () => {
-            result = {revision, content: read.result}
-          }
-          return
-        }
-        try {
-          if (change && change.baseRevision !== (revision ?? null)) {
-            throw new SceneRevisionConflictError(revision)
-          }
-          result = change
-            ? {revision: change.commitId, content: change.content}
-            : {revision: newRevision(), content: seed()}
-          // Retain a revision even when the content is intentionally blank.
-          store.put(result.content, 'content')
-          store.put(result.revision, 'revision')
-        } catch (error) {
-          transaction.abort()
-          reject(error)
-        }
-      }
     })
+    try {
+      const revision = await read<string>(store, 'revision')
+      if (!change && revision !== undefined) {
+        const content = await readContent(store)
+        await complete
+        return {revision, content}
+      }
+      if (change && change.baseRevision !== (revision ?? null)) {
+        throw new SceneRevisionConflictError(revision)
+      }
+
+      const previousAssets = new Set(await read<string[]>(store, 'geometry'))
+      const content = change ? change.content : seed()
+      const {packed, referenced, assets} = packContent(content)
+      await Promise.all(
+        [...assets].map(async ([id, bytes]) => {
+          const key = `geometry:${id}`
+          const previous = previousAssets.has(id)
+            ? await read<Uint8Array>(store, key)
+            : undefined
+          if (
+            previous instanceof Uint8Array &&
+            previous.length === bytes.length &&
+            previous.every((byte, index) => byte === bytes[index])
+          )
+            return
+          store.put(bytes, key)
+        }),
+      )
+      for (const id of previousAssets) {
+        if (!referenced.has(id)) store.delete(`geometry:${id}`)
+      }
+
+      const nextRevision = change?.commitId ?? newRevision()
+      store.put([...referenced], 'geometry')
+      store.put(packed, 'content')
+      store.put(nextRevision, 'revision')
+      await complete
+      return {revision: nextRevision, content}
+    } catch (error) {
+      try {
+        transaction.abort()
+      } catch {}
+      await complete.catch(() => {})
+      if (error instanceof DOMException && error.name === 'DataCloneError') {
+        throw new SceneCommitRejectedError('项目无法保存')
+      }
+      throw error
+    }
   } finally {
     database.close()
   }

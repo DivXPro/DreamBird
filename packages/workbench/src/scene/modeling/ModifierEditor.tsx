@@ -4,6 +4,7 @@ import {Radio} from '@base-ui/react/radio'
 import {RadioGroup} from '@base-ui/react/radio-group'
 import {BasicNumberInput} from '../../runtime'
 import type {SolidController} from './commands'
+import {sharedUiEditing} from '../collaboration/sharedUiEditing'
 import {Button, Checkbox} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
 import React, {useEffect, useLayoutEffect, useRef, useState} from 'react'
@@ -128,7 +129,11 @@ export function useLiveSolidEdit(
     } else {
       setSample(solid)
       previewing.current = true
-      void controller.previewEdit(solid, revision)
+      void controller.previewEdit(
+        solid,
+        revision,
+        !!sharedUiEditing(controller.object),
+      )
     }
   }
   return {edit, discard, sample}
@@ -240,7 +245,9 @@ export function ModifierEditor({
     return (
       <BasicNumberInput
         cancelOnEscape
-        projectId={controller.projectId}
+        projectId={
+          sharedUiEditing(controller.object) ? undefined : controller.projectId
+        }
         name={key}
         aria-label={text}
         className="cs-modifier-scrub"

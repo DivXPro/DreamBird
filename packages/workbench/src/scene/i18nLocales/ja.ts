@@ -254,7 +254,7 @@ export const camera = {
   'pg.modeling.recipeOutput': 'モデルをエクスポート',
   'pg.modeling.recipeSection': '断面の高さ',
   'pg.modeling.recipePeer': '比較対象',
-  'pg.modeling.recipeLimit': '180 KiB 以下の GLB、OBJ、STL',
+  'pg.modeling.recipeLimit': '{size} 以下の GLB、OBJ、STL',
   'pg.modeling.recipeField.closed': '閉じたパス',
   'pg.modeling.recipeField.scaleEnd': '終端の倍率',
   'pg.modeling.recipeField.crease': 'クリース角または false',

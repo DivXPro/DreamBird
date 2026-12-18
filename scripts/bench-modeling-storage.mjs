@@ -100,8 +100,7 @@ async function run(dir, origin) {
       assert.equal(sha(text), key)
     }
     assert.equal(text, doc)
-    // Synthetic stress payload only, never a loadable Workbench document.
-    assert.equal(!!decode(text), sample === 'prism')
+    assert.deepEqual(decode(text)?.editable, shape.editable)
   }
 
   let doc = encode(shape)

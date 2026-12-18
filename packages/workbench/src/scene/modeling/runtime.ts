@@ -1,10 +1,17 @@
+import {packEvaluation} from './evaluationBuffers'
+import {separateImports} from './importBytes'
 import type {IProject} from '@dreamerbird/core'
 import type {Viewport} from './DirectEdit'
 import type {Scene} from 'three'
 import type {FaceSelection} from './selection'
 import type {SolidController} from './commands'
-import {InvalidGeometry, modelingProtocol} from './kernel'
+import {InvalidGeometry, modelingWorkerProtocol} from './kernel'
 import {box, type Dimensions, type Shape} from './document'
+import {
+  editableBuffers,
+  packEditableMesh,
+  transferableBuffers,
+} from './editableBuffers'
 import type {Packet, GeometryRequest} from './kernel'
 
 export type ModelingConfig = {
@@ -135,7 +142,7 @@ export class ModelingRuntime {
             data?.id !== this.active.id
           )
             return
-          if (data.protocol === modelingProtocol && data.invalid) {
+          if (data.protocol === modelingWorkerProtocol && data.invalid) {
             clearTimeout(this.timer)
             this.active.reject(
               new InvalidGeometry(data.crossing, data.effectId, data.detail),
@@ -144,7 +151,7 @@ export class ModelingRuntime {
             this.pump()
             return
           }
-          if (data.protocol !== modelingProtocol || !data.mesh) {
+          if (data.protocol !== modelingWorkerProtocol || !data.mesh) {
             this.dispose(new Error(data.error || 'Invalid modeling reply'))
             return
           }
@@ -164,14 +171,28 @@ export class ModelingRuntime {
         () => this.dispose(new Error('Modeling timed out')),
         5000,
       )
-      this.worker.postMessage({
+      const editableMesh =
+        job.shape.editable && packEditableMesh(job.shape.editable)
+      const {shape: original, imports} = separateImports(job.shape)
+      const {shape, geometry, buffers} = packEvaluation(original)
+      const message = {
         id: job.id,
-        protocol: modelingProtocol,
-        shape: job.shape,
+        protocol: modelingWorkerProtocol,
+        shape: editableMesh ? {...shape, editable: undefined} : shape,
+        ...(editableMesh ? {editableMesh} : {}),
+        ...(imports.size ? {imports} : {}),
+        ...(buffers.length ? {geometry} : {}),
         ...(job.request ? {request: job.request} : {}),
         url,
         size: job.size,
-      })
+      }
+      const transfer = transferableBuffers([
+        ...(editableMesh ? editableBuffers(editableMesh) : []),
+        ...imports.values(),
+        ...buffers,
+      ])
+      if (transfer.length) this.worker.postMessage(message, transfer)
+      else this.worker.postMessage(message)
     } catch (error) {
       this.dispose(new Error(String(error)))
     }

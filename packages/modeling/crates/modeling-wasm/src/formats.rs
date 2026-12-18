@@ -5,10 +5,11 @@ mod three_mf;
 use crate::mesh::{PolyMesh, Vec3};
 use std::collections::HashMap;
 use std::fmt::Write;
+const MAX_IMPORT_BYTES: usize = 4 * 1024 * 1024;
 const LIMIT: usize = modeling_core::topology::MAX_TRIANGLES;
 
 pub fn import(bytes: &[u8], format: &str) -> Result<PolyMesh, String> {
-    if bytes.len() > 8 * 1024 * 1024 {
+    if bytes.len() > MAX_IMPORT_BYTES {
         return Err("Import too large".into());
     }
     let mut mesh = match format {
@@ -108,7 +109,10 @@ fn import_stl(bytes: &[u8]) -> Result<PolyMesh, String> {
     };
     if bytes.len() >= 84 {
         let count = u32::from_le_bytes(bytes[80..84].try_into().unwrap()) as usize;
-        if count <= LIMIT && 84usize.checked_add(count * 50) == Some(bytes.len()) {
+        if count.checked_mul(50).and_then(|n| n.checked_add(84)) == Some(bytes.len()) {
+            if count > LIMIT {
+                return Err("Too many triangles".into());
+            }
             for tri in bytes[84..].as_chunks::<50>().0 {
                 let mut face = Vec::new();
                 for v in tri[12..48].as_chunks::<12>().0 {
@@ -287,6 +291,34 @@ mod tests {
         assert!(output(&m, 2).unwrap().starts_with(b"\x89PNG"));
         assert!(output(&m, 5).unwrap().starts_with(b"PK\x03\x04"));
         assert!(output(&m, 6).unwrap().starts_with(b"ISO-10303-21"));
+    }
+
+    #[test]
+    fn import_checks_file_size_and_triangle_count_independently() {
+        let obj = b"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n#";
+        let mut bytes = obj.to_vec();
+        bytes.resize(MAX_IMPORT_BYTES, b'x');
+        assert_eq!(import(&bytes, "obj").unwrap().faces.len(), 1);
+        bytes.push(b'x');
+        assert_eq!(
+            import(&bytes, "obj").err().as_deref(),
+            Some("Import too large")
+        );
+
+        for count in [LIMIT, LIMIT + 1] {
+            let mut bytes = vec![0; 84 + count * 50];
+            bytes[80..84].copy_from_slice(&(count as u32).to_le_bytes());
+            for triangle in bytes[84..].chunks_exact_mut(50) {
+                triangle[24..28].copy_from_slice(&1f32.to_le_bytes());
+                triangle[40..44].copy_from_slice(&1f32.to_le_bytes());
+            }
+            let result = import(&bytes, "stl");
+            if count == LIMIT {
+                assert_eq!(result.unwrap().faces.len(), LIMIT);
+            } else {
+                assert_eq!(result.err().as_deref(), Some("Too many triangles"));
+            }
+        }
     }
 
     #[test]

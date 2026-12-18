@@ -1,4 +1,4 @@
-import {encode} from '../modeling/document'
+import {encode, type BooleanOp} from '../modeling/document'
 import type {SharedEdit, SharedChange} from './shared'
 import {
   readScene,
@@ -7,7 +7,12 @@ import {
   type Item,
   type SceneIndex,
 } from './domainScene'
-import {validateEdit, sharedCapabilities, ensure} from './domainPipe'
+import {
+  validateEdit,
+  sharedCapabilities,
+  sharedModelingOperations,
+  ensure,
+} from './domainPipe'
 import {
   animation,
   editAnimation,
@@ -18,6 +23,7 @@ import {
 import {hasSharedIK, solvePose} from './domainIK'
 import {
   applyStack,
+  combineSolids,
   editSolid,
   hasSharedModeling,
   sameSolid,
@@ -27,7 +33,7 @@ import {editPath, pathPoints, pathSample, pathTransform} from './domainPath'
 import {editSequence} from './domainSequence'
 import {editPathClip} from './domainPathClip'
 import {editCamera} from './domainCamera'
-import {editParent} from './domainParent'
+import {editParent, placementWorld} from './domainParent'
 import {
   editTexture,
   materialTextureReads,
@@ -35,7 +41,11 @@ import {
 } from './domainTexture'
 import {structure} from './domainStructure'
 
-export {sharedCapabilities, sharedOperation} from './domainPipe'
+export {
+  sharedCapabilities,
+  sharedModelingOperations,
+  sharedOperation,
+} from './domainPipe'
 export {
   configureSharedTextures,
   type SharedDomainContext,
@@ -300,9 +310,7 @@ function applyOne(
           : solvePose(pose(owner.props.pose)!, owner, String(args[0]), args[1])
       objects[owner.key] = {...owner.props, pose: next}
     }
-  } else if (
-    ['modeling', 'bevel', 'resize', 'meshEdit', 'applyModifiers'].includes(text)
-  ) {
+  } else if (sharedModelingOperations.has(text)) {
     ensure(item.solid, '缺少几何文档')
     const owners = all.filter((other) => other.mesh === mesh)
     writes.push('mesh:' + mesh, 'modifiers:' + mesh)
@@ -326,10 +334,31 @@ function applyOne(
         reads,
         writes,
       )
-    const next =
-      text === 'applyModifiers'
-        ? applyStack(item.solid)
-        : editSolid(item.solid, op)
+    let next
+    if (text === 'boolean') {
+      const tool = index.items.get(String(args[0]))
+      ensure(
+        tool?.solid && tool.mesh !== mesh && owners.length === 1,
+        '需要两个不同且目标已独立化的实体',
+      )
+      geometry(tool)
+      dependencies(tool, new Set())
+      const source = op.options.get('linked')
+        ? JSON.stringify([tool.key, tool.uid])
+        : undefined
+      next = combineSolids(
+        item.solid,
+        tool.solid,
+        placementWorld(index, item).world,
+        placementWorld(index, tool).world,
+        args[1] as BooleanOp,
+        source,
+      )
+    } else
+      next =
+        text === 'applyModifiers'
+          ? applyStack(item.solid)
+          : editSolid(item.solid, op)
     const document = encode(next.shape)
     for (const owner of owners)
       objects[owner.key] = {
@@ -439,6 +468,8 @@ export function applySharedEdits(
     state = change.state
   }
   readScene(state)
+  for (const key of created) writes.add(key)
+  for (const key of removed) writes.add(key)
   for (const key of writes) reads.delete(key)
   return {
     state,
@@ -449,4 +480,13 @@ export function applySharedEdits(
     ...(created.length ? {created} : {}),
     ...(removed.length ? {removed} : {}),
   }
+}
+
+export function reversibleSharedChange(change: SharedChange): boolean {
+  return (
+    !!change.inverse?.length &&
+    !change.exclusive &&
+    !change.created?.length &&
+    !change.removed?.length
+  )
 }

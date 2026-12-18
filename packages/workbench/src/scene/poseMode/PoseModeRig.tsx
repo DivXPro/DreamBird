@@ -11,7 +11,7 @@ import {legacyModalTarget} from './legacyModal'
  * 姿势模式运行时:IK 控制点的生命周期、每帧求解、按手势提交。
  * 会话命中时由 PlacedModelCore 挂载;卸载(模型删除/会话切换)即 dispose 干净。
  */
-import {useEffect, useRef} from 'react'
+import {useEffect, useMemo, useRef} from 'react'
 import {useFrame, useThree} from '@react-three/fiber'
 import {onChange, val} from '@dreamerbird/core'
 import type {ISheet, ISheetObject} from '@dreamerbird/core'
@@ -29,10 +29,18 @@ import {
   resolveControlSpec,
   findRootBone,
 } from './controlSpec'
-import {createFullbodyControls, MARKER_COLOR} from './fullbodyControls'
+import {
+  createFullbodyControls,
+  MARKER_COLOR,
+  type SharedPoseControl,
+} from './fullbodyControls'
 import {resolveFullbodyRig} from './fullbodyPoints'
 import {commitPoseSession, preparePoseSession, writeLivePose} from './poseTrack'
-import {serializeCustomPose} from './poseValue'
+import {
+  parsePoseValue,
+  serializeCustomPose,
+  type PosePropValue,
+} from './poseValue'
 import type {PreparePose} from './poseTrack'
 import {
   supportedModesForSelection,
@@ -64,6 +72,14 @@ import {registerPoseSessionRig} from '../agent/runtime/poseSessionRuntime'
 import {getExportAnimationTime} from '../videoExport/exportAnimationClock'
 import {applyPose, capturePose} from '../assetLibrary/pose'
 import {useProjectUserEditing} from '../projectUserEditing'
+import {useSharedUiEditing} from '../collaboration/sharedUiEditing'
+
+const emptyScrub = () => ({
+  capture() {},
+  reset() {},
+  commit() {},
+  discard() {},
+})
 
 export function PoseModeRig({
   instance,
@@ -87,7 +103,27 @@ export function PoseModeRig({
   } | null
   const invalidate = useThree((s) => s.invalidate)
   const userEditing = useProjectUserEditing(sheet.address?.projectId)
-  const modal = useModalGrab(userEditing, 'pose')
+  const session = usePoseSession()
+  const sharedObject = session?.target === 'scene' ? sheetObject : undefined
+  const sharedFk = useSharedUiEditing(sharedObject, 'fk')
+  const sharedIk = useSharedUiEditing(sharedObject, 'ik')
+  const shared = sharedFk ?? sharedIk
+  const editing = useMemo(() => {
+    if (!shared) return userEditing
+    const canEdit = () => shared.accepts('fk') || shared.accepts('ik')
+    return {
+      get readOnly() {
+        return !canEdit()
+      },
+      subscribe: shared.subscribe,
+      guard: () => canEdit,
+      onCancel: (cancel: () => void) =>
+        shared.subscribe(() => {
+          if (!canEdit()) cancel()
+        }),
+    }
+  }, [shared, userEditing])
+  const modal = useModalGrab(editing, 'pose')
   const ctlRef = useRef<
     | ReturnType<typeof createFullbodyControls>
     | ReturnType<typeof createLegacyControls>
@@ -96,7 +132,6 @@ export function PoseModeRig({
   const solverRef = useRef<'fullbody' | 'legacy'>('fullbody')
   const pressingRef = useRef(false)
   const lastSelectedRef = useRef<string | null>(null)
-  const session = usePoseSession()
   const preparePoseRef = useRef(preparePose)
   preparePoseRef.current = preparePose
 
@@ -122,7 +157,7 @@ export function PoseModeRig({
     instance.updateMatrixWorld(true)
     if (frame) setPoseSessionFrame(placementKey, frame)
     let orbitWasEnabled: boolean | undefined
-    const inputCanvas = userEditing.readOnly
+    const inputCanvas = editing.readOnly
       ? document.createElement('canvas')
       : gl.domElement
     const controlsScene = inputCanvas === gl.domElement ? scene : new Scene()
@@ -134,8 +169,68 @@ export function PoseModeRig({
       return {pose, poseAdjustments, defaultPose}
     }
     let applied = live ? poseState() : undefined
+    let rawPose: string | undefined
+    let pose: PosePropValue | null = null
+    const committedBones = () => {
+      const raw = sheetObject.value.pose
+      if (raw !== rawPose) {
+        rawPose = raw
+        pose = parsePoseValue(raw)
+      }
+      return pose?.kind === 'custom' ? pose.bones : undefined
+    }
+    let sharedOperation: 'fk' | 'ik' | undefined
+    let rigRevision: number | undefined
+    let ikPoints: ReturnType<NonNullable<typeof shared>['ikPoints']>
+    const sharedControls: SharedPoseControl | undefined = shared && {
+      allows(mode, point) {
+        if (mode === 'fk') {
+          const bones = committedBones()
+          return (
+            !!bones &&
+            shared.accepts('fk') &&
+            Object.hasOwn(bones, point.bone.name)
+          )
+        }
+        if (mode !== 'local' || point.offset || !shared.accepts('ik'))
+          return false
+        if (rigRevision !== shared.revision()) {
+          rigRevision = shared.revision()
+          ikPoints = shared.ikPoints()
+        }
+        const registered = ikPoints?.[point.id]
+        return (
+          registered?.bone === point.bone.name &&
+          registered.root === point.localRoot.name
+        )
+      },
+      begin(mode, point) {
+        if (!shared.ready() || !sharedControls?.allows(mode, point)) return
+        const base = shared.revision()
+        const operation = mode === 'fk' ? 'fk' : 'ik'
+        sharedOperation = operation
+        const before = point.bone.quaternion.clone()
+        const origin = point.bone.getWorldPosition(new Vector3())
+        return (position) => {
+          sharedOperation = undefined
+          if (!shared.accepts(operation)) return
+          const {quaternion, name} = point.bone
+          if (
+            operation === 'fk'
+              ? 1 - Math.abs(before.dot(quaternion)) < 1e-10
+              : origin.distanceToSquared(position) < 1e-12
+          )
+            return
+          const args =
+            operation === 'fk'
+              ? [name, quaternion.toArray()]
+              : [point.id, position.toArray()]
+          void shared.submit([{object: sheetObject, operation, args}], base)
+        }
+      },
+    }
     const finishEdit = () => {
-      if (getPoseSession() !== session || userEditing.readOnly) return
+      if (shared || getPoseSession() !== session || userEditing.readOnly) return
       if (!live) return markPoseDirty()
       ctlRef.current?.flush()
       if (session.target === 'scene') {
@@ -211,6 +306,7 @@ export function PoseModeRig({
             poseRoot: instance,
             invalidate,
             onEdit: finishEdit,
+            shared: sharedControls,
             onSettingsChange: ({mode, limits}) => {
               if (getPoseSession() !== session) return
               setJointLimits(limits)
@@ -223,14 +319,23 @@ export function PoseModeRig({
         : undefined
       const ctl =
         fullbodyControls ??
-        createLegacyControls(instance, rootBone, facing, context)
+        (shared
+          ? null
+          : createLegacyControls(instance, rootBone, facing, context))
       ctlRef.current = ctl
       if (fullbodyControls) {
+        const mode = getPoseEditMode()
+        const defaultToFk =
+          sharedControls &&
+          mode === 'local' &&
+          sharedFk &&
+          !fullbody!.points.some((point) => sharedControls.allows(mode, point))
         fullbodyControls.setPoseSettings({
-          mode: getPoseEditMode(),
+          mode: defaultToFk ? 'fk' : mode,
           limits: getJointLimits(),
         })
-        if (!userEditing.readOnly) setPoseTools(session, fullbodyControls)
+        if (!editing.readOnly && !shared)
+          setPoseTools(session, fullbodyControls)
       }
       solverRef.current = fullbody ? 'fullbody' : 'legacy'
       lastSelectedRef.current = null
@@ -276,7 +381,7 @@ export function PoseModeRig({
       : undefined
 
     const down = () => {
-      if (userEditing.readOnly) return
+      if (editing.readOnly) return
       pressingRef.current = true
       invalidate()
     }
@@ -301,7 +406,7 @@ export function PoseModeRig({
 
     const onKey = (ev: KeyboardEvent) => {
       if (
-        userEditing.readOnly ||
+        editing.readOnly ||
         pressingRef.current ||
         grabInProgress() ||
         getPoseSession() !== session
@@ -319,8 +424,15 @@ export function PoseModeRig({
         (action === 'translate' ? !support.move : !support.rotate)
       )
         return
-      const target = ctl.getModalTarget(selected, action)
+      const fullbodyTarget =
+        'setIkTarget' in ctl ? ctl.getModalTarget(selected, action) : undefined
+      const target = fullbodyTarget ?? ctl.getModalTarget(selected, action)
       if (!target) return
+      const submit =
+        sharedControls && fullbodyTarget
+          ? sharedControls.begin(getPoseEditMode(), fullbodyTarget.spec)
+          : undefined
+      if (shared && !submit) return
       const before = capturePose(instance)
       const restore = () => {
         applyPose(instance, before)
@@ -328,7 +440,9 @@ export function PoseModeRig({
       }
       let previewed = false
       let changed = false
+      let position = target.startPos
       const started = modal.start({
+        ...(shared ? {openScrub: emptyScrub} : {}),
         startPos: target.startPos,
         dragging: false,
         mode: action,
@@ -337,6 +451,7 @@ export function PoseModeRig({
         exclude: [instance],
         capture: (_scrub, worldPos, delta) => {
           restore()
+          position = worldPos.clone()
           changed = target.apply(worldPos, delta.rotation)
           previewed = true
           invalidate()
@@ -344,8 +459,9 @@ export function PoseModeRig({
         onEnd: (commit) => {
           if (!previewed) return
           target.end()
-          if (commit && changed) finishEdit()
+          if (commit && changed && !submit) finishEdit()
           else {
+            if (commit && changed) submit?.(position)
             restore()
             if (getPoseSession() === session && ctlRef.current === ctl) {
               mountControls(selected)
@@ -378,6 +494,13 @@ export function PoseModeRig({
       if (ctl && 'setEditMode' in ctl && ctl.getPoseSettings().mode !== mode)
         ctl.setEditMode(mode)
       invalidate()
+    })
+    const offShared = shared?.subscribe(() => {
+      if (!sharedOperation || shared.accepts(sharedOperation)) return
+      sharedOperation = undefined
+      modal.cancel()
+      const ctl = ctlRef.current
+      if (ctl && 'cancelGesture' in ctl) ctl.cancelGesture()
     })
 
     // 双击空白退出的命中测试:点在被摆模型或控制球上不算空白
@@ -414,7 +537,7 @@ export function PoseModeRig({
       if (getPoseSession() !== session) return
       try {
         modal.cancel()
-        if (!live && (force || isPoseDirty())) {
+        if (!shared && !live && (force || isPoseDirty())) {
           ctlRef.current?.flush()
           commitPoseSession(session, instance, sheetObject, frame)
         }
@@ -425,7 +548,7 @@ export function PoseModeRig({
     const cancelSession = () => {
       if (getPoseSession() !== session) return
       modal.cancel()
-      if (userEditing.readOnly) {
+      if (editing.readOnly) {
         pressingRef.current = false
         ctlRef.current?.dispose()
         ctlRef.current = null
@@ -440,14 +563,14 @@ export function PoseModeRig({
     const offExit = onPoseExitRequested((key, action) => {
       if (key !== placementKey || getPoseSession() !== session) return
       if (
-        userEditing.readOnly ||
+        editing.readOnly ||
         action === 'cancel' ||
         (session.target === 'draft' && action !== 'save')
       )
         cancelSession()
       else commitSession(action === 'save')
     })
-    const offCancel = userEditing.onCancel(cancelSession)
+    const offCancel = editing.onCancel(cancelSession)
 
     // Agent 姿势会话句柄(poses.session.commit/cancel):commit 与 UI 退出
     // 同一提交路径;cancel 不写回,会话清除后姿势应用 effect 把当前值
@@ -455,7 +578,9 @@ export function PoseModeRig({
     const unregisterSessionRig = registerPoseSessionRig(placementKey, {
       get fullbody() {
         const controls = ctlRef.current
-        return controls && 'setIkTarget' in controls ? controls : undefined
+        return !shared && controls && 'setIkTarget' in controls
+          ? controls
+          : undefined
       },
       commit: commitSession,
       cancel: cancelSession,
@@ -464,6 +589,7 @@ export function PoseModeRig({
     invalidate() // 进姿势模式首帧:控制球立刻可见
     return () => {
       modal.cancel()
+      offShared?.()
       offValues?.()
       legacyGesture?.end()
       dragControl.unlock()
@@ -503,6 +629,9 @@ export function PoseModeRig({
     orbitControls,
     invalidate,
     userEditing,
+    editing,
+    shared,
+    sharedFk,
     modal.start,
     modal.cancel,
   ])

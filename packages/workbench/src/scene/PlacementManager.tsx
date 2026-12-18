@@ -25,6 +25,7 @@ import {
 } from './projectUserEditing'
 import {useTransformScrub} from './useTransformScrub'
 import type {SharedWorkbench} from './collaboration/sharedUi'
+import {sharedUiEditing} from './collaboration/sharedUiEditing'
 // 内部 Workbench 通道:删除合并事务需要 stateEditors.forgetObject
 // (按地址清持久数据,不要求对象已挂载)——与 keyframeTracks 同先例
 import {getWorkbench} from '../runtime'
@@ -1838,16 +1839,20 @@ function PlacedModelCore({
   // App 的"双击空白退出"靠它区分落在模型上的双击。
   const enterPoseViaDoubleClick = (event: ThreeEvent<MouseEvent>) => {
     noteModelDoubleClick(event.nativeEvent.timeStamp)
-    if (selectLocked || isSelectSuppressed() || editing.readOnly) return
+    if (selectLocked || isSelectSuppressed()) return
     const studio = getWorkbenchSync()
-    if (!studio || !objRef.current) return
+    const object = objRef.current
+    if (!studio || !object) return
+    const shared = sharedUiEditing(object)
+    if (editing.readOnly && !shared?.accepts('fk') && !shared?.accepts('ik'))
+      return
     // 未选中不进:双击的第一击已由 selectSelf 选中,第二击这里自然满足
-    if (!studio.selection.includes(objRef.current)) return
+    if (!studio.selection.includes(object)) return
     if (!resolveControlSpec(instance)) return // 骨架不支持:静默不进
     event.stopPropagation()
     // 动作编辑器打开时，双击模型沿用局部帧的骨骼姿势进入 draft 会话；
     // 否则场景姿势会话会按时间轴当前帧重新求值，画面会跳到另一套姿势。
-    if (strips.enterActionPose()) return
+    if (!shared && strips.enterActionPose()) return
     enterPoseSession(entry.key, 'scene')
   }
 

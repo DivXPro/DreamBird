@@ -141,7 +141,7 @@ export function SemanticTools({
           {budget.maxDocumentUnits.toLocaleString()} · {label('triangles')}:{' '}
           {budget.triangles.toLocaleString()} /{' '}
           {budget.maxTriangles.toLocaleString()} · {label('import')}:{' '}
-          {(budget.maxImportBytes / 1024).toLocaleString()} KiB
+          {(budget.maxImportBytes / (1024 * 1024)).toLocaleString()} MiB
         </div>
       )}
       <div className="cs-modifier-fields">

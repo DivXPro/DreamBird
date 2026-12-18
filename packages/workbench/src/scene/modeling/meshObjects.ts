@@ -14,7 +14,7 @@ import {
 import {
   decode,
   encode,
-  maxDocumentUnits,
+  withinDocumentBudget,
   type Offset,
   type Solid,
 } from './document'
@@ -299,8 +299,7 @@ export async function meshObjectCommand(
         : result.shapes.map((shape) => ({shape, size}))
     }
     const documents = solids.map(({shape}) => encode(shape))
-    if (documents.some((doc) => doc.length > maxDocumentUnits))
-      return reject('DOCUMENT_LIMIT')
+    if (!documents.every(withinDocumentBudget)) return reject('DOCUMENT_LIMIT')
     if (!documents.every(decode)) return false
     // Check all detached surfaces before staging the active object's edit.
     for (const part of solids.slice(1)) {

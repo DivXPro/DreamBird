@@ -1,7 +1,7 @@
 import type * as Commands from './commands'
 import {pushFace} from './operations'
 import {box, decode, encode, initialSize} from './document'
-import {modelingProtocol, InvalidGeometry, type Packet} from './kernel'
+import {modelingWorkerProtocol, InvalidGeometry, type Packet} from './kernel'
 import {ModelingRuntime} from './runtime'
 
 // The controller owns generation checks and history. Keep the runtime real
@@ -214,7 +214,7 @@ test.each([
     if (error === 'timeout') jest.advanceTimersByTime(5001)
     else
       workers[0].onmessage({
-        data: {id: 1, protocol: modelingProtocol, invalid: false, error},
+        data: {id: 1, protocol: modelingWorkerProtocol, invalid: false, error},
       })
     expect(await edit).toBe(false)
     expect(controller.read().status).toBe('failed')
@@ -231,10 +231,10 @@ test.each([
     controller.retry()
     const recovered = packet(1)
     workers[0].onmessage({
-      data: {id: 2, protocol: modelingProtocol, mesh: packet(999)},
+      data: {id: 2, protocol: modelingWorkerProtocol, mesh: packet(999)},
     })
     workers[1].onmessage({
-      data: {id: 2, protocol: modelingProtocol, mesh: recovered},
+      data: {id: 2, protocol: modelingWorkerProtocol, mesh: recovered},
     })
     await controller.awaitExact()
     expect(controller.packet()).toBe(recovered)
@@ -242,7 +242,7 @@ test.each([
     expect(controller.isExact()).toBe(true)
     const next = controller.change(solid(4), true)
     workers[1].onmessage({
-      data: {id: 3, protocol: modelingProtocol, mesh: packet(4)},
+      data: {id: 3, protocol: modelingWorkerProtocol, mesh: packet(4)},
     })
     expect(await next).toBe(true)
     expect(transaction).toHaveBeenCalledTimes(1)
@@ -291,7 +291,7 @@ test('disabled modeling can render a saved solid but cannot request edits', asyn
   const {controller, transaction, settle} = mount(runtime, false)
   try {
     workers[0].onmessage({
-      data: {id: 1, protocol: modelingProtocol, mesh: packet(1)},
+      data: {id: 1, protocol: modelingWorkerProtocol, mesh: packet(1)},
     })
     await controller.awaitExact()
     expect(controller.isExact()).toBe(true)
@@ -331,7 +331,7 @@ test('an offline first load settles without a mesh or a write, then retries the 
     workers[0].onmessage({
       data: {
         id: 1,
-        protocol: modelingProtocol,
+        protocol: modelingWorkerProtocol,
         error: 'TypeError: Failed to fetch',
       },
     })
@@ -346,7 +346,7 @@ test('an offline first load settles without a mesh or a write, then retries the 
     controller.retry()
     const saved = packet(1)
     workers[1].onmessage({
-      data: {id: 2, protocol: modelingProtocol, mesh: saved},
+      data: {id: 2, protocol: modelingWorkerProtocol, mesh: saved},
     })
     await controller.awaitExact()
     expect(controller.isExact()).toBe(true)

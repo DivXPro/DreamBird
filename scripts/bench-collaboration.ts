@@ -1,13 +1,19 @@
+import {largeMeshScene} from '../examples/playground/devEnv/gridFixture'
+import {packGeometry} from '../packages/workbench/src/scene/collaboration/geometryAssets'
 import assert from 'node:assert/strict'
 import {once} from 'node:events'
 import {createServer} from 'node:http'
 import {cpus, release} from 'node:os'
+import {readFileSync} from 'node:fs'
 import {
   createExampleHost,
   exampleScene,
 } from '../examples/playground/devEnv/sharedHost'
 import {createPlaygroundScene} from '../examples/playground/src/playgroundScene'
 import {domainFixture} from '../packages/workbench/src/scene/collaboration/domainFixture'
+import {decode} from '../packages/workbench/src/scene/modeling/document'
+import {createLocalEditBus} from '../packages/workbench/src/scene/collaboration/editBus'
+import {configureSharedModeling} from '../packages/workbench/src/scene/collaboration/domain'
 import {
   applySharedEdits,
   createHeadlessSession,
@@ -27,6 +33,82 @@ import {
 
 const rounds = 20
 const warmup = 3
+async function meshEdits(size: number) {
+  const wasm = readFileSync('packages/workbench/src/scene/modeling/kernel.wasm')
+  configureSharedModeling(
+    new WebAssembly.Instance(new WebAssembly.Module(wasm)),
+  )
+  const state = largeMeshScene(size)
+  const document = decode(
+    String(
+      state.sheetsById.Scene.staticOverrides.byObject.Box.modelingDocument,
+    ),
+  )!
+  const face = document.editable!.faces[0].id
+  const source =
+    'target | meshEdit(' +
+    JSON.stringify(JSON.stringify([{op: 'extrude', face, delta: [0, 0, 1]}])) +
+    ')'
+  const edits = [{uid: 'box', source}]
+  const {record, summary} = measurements()
+  for (let i = 0; i < warmup + rounds; i++) {
+    const bus = createLocalEditBus({
+      scene: 'playground',
+      state,
+      actorId: 'alice',
+    })
+    const before = bus.record()
+    let start = performance.now()
+    success(await bus.begin(edits, 0))
+    success(await bus.cancel())
+    record('meshCancel', performance.now() - start)
+    assert.deepEqual(bus.record(), before)
+    start = performance.now()
+    success(await bus.submit(edits, 0))
+    record('meshCommit', performance.now() - start)
+    const saved = bus.record()
+    const changed = saved.state as typeof state
+    const mesh = decode(
+      String(
+        changed.sheetsById.Scene.staticOverrides.byObject.Box.modelingDocument,
+      ),
+    )!.editable!
+    assert.equal(mesh.generation, 1)
+    assert.ok(mesh.faces.length > document.editable!.faces.length)
+    start = performance.now()
+    const reopened = createLocalEditBus({
+      scene: 'playground',
+      state,
+      actorId: 'alice',
+      restore: saved,
+    })
+    record('meshReopen', performance.now() - start)
+    assert.deepEqual(reopened.snapshot().state, bus.snapshot().state)
+    assert.equal(reopened.snapshot().revision, 1)
+  }
+  return summary()
+}
+
+async function largeMeshLimit() {
+  const state = largeMeshScene(71)
+  const encoded = String(
+    state.sheetsById.Scene.staticOverrides.byObject.Box.modelingDocument,
+  )
+  const start = performance.now()
+  const document = decode(encoded)
+  const decodeMs = performance.now() - start
+  assert.equal(document?.editable?.faces.length, 71 * 71)
+  const chunks = new Map<string, Uint8Array>()
+  const compact = packGeometry(state, (id, data) => chunks.set(id, data))
+  return {
+    triangles: 71 * 71 * 2,
+    documentBytes: Buffer.byteLength(encoded),
+    decodeMs,
+    manifestBytes: Buffer.byteLength(JSON.stringify(compact)),
+    binaryBytes: Array.from(chunks.values()).reduce((n, b) => n + b.length, 0),
+    accepted: true,
+  }
+}
 const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value))
 const edit = (uid: string, x: number) => ({
   uid,
@@ -75,7 +157,9 @@ function measurements() {
   return {record, timed, summary}
 }
 
-function local(state: unknown, uid: string) {
+async function local(state: unknown, uid: string) {
+  const offline = {scene: actor.scene, state, actorId: actor.id}
+  const bus = createLocalEditBus(offline)
   const {timed, record, summary} = measurements()
   const options = {scene: actor.scene, state, now: Date.now, ttl: 30000}
   const authority = createSharedAuthority(options)
@@ -85,6 +169,18 @@ function local(state: unknown, uid: string) {
   let p3 = state
   for (let i = 0; i < rounds + warmup; i++) {
     const change = edit(uid, i + 1)
+    let start = performance.now()
+    success(await bus.begin([change], i))
+    success(await bus.cancel())
+    record('localCancel', performance.now() - start)
+    start = performance.now()
+    success(await bus.submit([change], i))
+    record('localSubmit', performance.now() - start)
+    const restore = bus.record()
+    const reopened = timed('localReopen', () =>
+      createLocalEditBus({...offline, restore}),
+    )
+    assert.equal(reopened.snapshot().revision, i + 1)
     timed('p3Targets', () => staticTargets(p3))
     p3 = timed('p3Move', () => moveStaticTarget(p3, uid, [i + 1, 0, 0]))
     timed('p4Targets', () => sharedTargets(state))
@@ -102,6 +198,7 @@ function local(state: unknown, uid: string) {
     )
     const snapshot = send({kind: 'snapshot'}).snapshot!
     assert.equal(snapshot.revision, i + 1)
+    assert.deepEqual(reopened.snapshot().state, snapshot.state)
     record(
       'p3Bytes',
       bytes({scene: {revision: i + 1, state: p3}, collaboration: true}),
@@ -537,10 +634,20 @@ async function main() {
       warmup,
     }),
   )
+  for (const size of [18, 40, 71])
+    console.log(
+      JSON.stringify({
+        name: 'meshEdit',
+        triangles: 2 * size * size,
+        ...(await meshEdits(size)),
+      }),
+    )
+  console.log(JSON.stringify({name: 'meshLimit', ...(await largeMeshLimit())}))
   for (const [name, state] of Object.entries({
     simple: exampleScene(),
     playground: createPlaygroundScene(),
     dependencies: domainFixture(),
+    largeMesh: largeMeshScene(),
     large: exampleScene(512),
   })) {
     const targets = sharedTargets(state)
@@ -555,12 +662,13 @@ async function main() {
         name,
         uid,
         targets: targets.length,
-        ...local(state, uid),
+        ...(await local(state, uid)),
         ...(await network(state, uid, targets.slice(0, 4))),
       }),
     )
   }
   console.log(JSON.stringify(pressure()))
+  console.log(JSON.stringify({peakRssKiB: process.resourceUsage().maxRSS}))
 }
 void main().catch((error) => {
   console.error(error)

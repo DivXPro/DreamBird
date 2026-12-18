@@ -288,9 +288,9 @@ fn thread(a: &Args) -> Solid {
     if turns == 0 || inner >= outer {
         return Err("Invalid thread dimensions".into());
     }
-    // Equal angular and axial sample counts align a triangular helical ridge
-    // with the strip diagonals. Reduce resolution for long screws.
-    let n = ((MAX_TRIANGLES as f64 / (2 * turns + 1) as f64).sqrt() as usize).min(32);
+    // Persisted anchors depend on the original angular and axial sampling.
+    const THREAD_SAMPLING_BUDGET: f64 = 16_384.;
+    let n = ((THREAD_SAMPLING_BUDGET / (2 * turns + 1) as f64).sqrt() as usize).min(32);
     let steps = n * turns;
     budget(2 * n * steps + 2 * (n - 2))?;
     let mut m = PolyMesh::new();

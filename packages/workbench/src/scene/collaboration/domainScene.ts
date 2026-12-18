@@ -264,6 +264,10 @@ export function readScene(state: unknown) {
     item.operations.push('texture')
     const linked = !independent(solid.shape)
     if (!linked) item.operations.push('meshEdit', 'resize')
+    if (!linked && !solid.shape.editable)
+      item.operations.push('convertTopology')
+    if (!linked && solid.shape.editableSource)
+      item.operations.push('restoreTopology')
     if (!linked && solid.shape.kind === 'box' && !solid.shape.bevel)
       item.operations.push('bevel')
     if (
@@ -285,7 +289,7 @@ export function readScene(state: unknown) {
       (!fields(props.scale) ||
         Object.values(props.scale).every((value) => Number(value) > 0))
     )
-      item.operations.push('parent')
+      item.operations.push('parent', 'boolean')
   }
   const sources = new Map<Item, Item[]>()
   const consumers = new Map<Item, Item[]>()

@@ -1,6 +1,12 @@
+import {resolveImport} from './importTransport'
+import {geometryId} from './geometryAssets'
+import {fitsSnapshot} from './geometryTransport'
 import {createSnapshotDeltaCache, validCursor} from './snapshotDelta'
+import {StaleTopologyError} from './domainModeling'
+import {matchesTransformEdit} from './domainPipe'
 import {
   applySharedEdits,
+  reversibleSharedChange,
   sharedOperation,
   sharedRuntimeCapabilities,
   type SharedDomainContext,
@@ -111,8 +117,19 @@ function edits(input: SharedEdit[]): SharedEdit[] {
       'INVALID',
       'Supply a target UID and Pipe source.',
     )
-    return {uid: edit.uid, source: edit.source}
+    return resolveImport(edit)
   })
+}
+
+function validateIntent(input: SharedIntent): SharedIntent {
+  check(
+    input?.kind === 'edit' || input?.kind === 'undo' || input?.kind === 'redo',
+    'INVALID',
+    'Supply an edit, undo or redo intent.',
+  )
+  return input.kind === 'edit'
+    ? {kind: 'edit', edits: edits(input.edits)}
+    : {kind: input.kind}
 }
 
 function conflicts(a: ResourceScope, b: ResourceScope) {
@@ -182,12 +199,7 @@ function changedHistory(
       redo: redo.slice(0, -1),
     }
   const inverse = change.inverse
-  if (
-    !inverse?.length ||
-    change.exclusive ||
-    change.created?.length ||
-    change.removed?.length
-  )
+  if (!inverse || !reversibleSharedChange(change))
     return {revision, undo: [], redo: []}
   return {
     revision,
@@ -196,7 +208,7 @@ function changedHistory(
   }
 }
 
-export function createSharedAuthority({
+function createAuthority({
   scene,
   state,
   now,
@@ -227,6 +239,8 @@ export function createSharedAuthority({
         requests: {},
         histories: {},
       }
+  if (!fitsSnapshot(snapshot()))
+    throw new Error('Scene exceeds the 128 MiB snapshot limit.')
   const deltas = createSnapshotDeltaCache()
   let fence = data.reservedFence
   let busy = false
@@ -280,6 +294,7 @@ export function createSharedAuthority({
       canEdit: actor.canEdit !== false,
       access: {
         ...sharedRuntimeCapabilities(),
+        ...(domainContext?.textures && {textures: true}),
         ...(grant && {
           grant: {
             operations: grant.operations,
@@ -366,21 +381,14 @@ export function createSharedAuthority({
     let change: SharedChange
     try {
       change = applySharedEdits(data.state, forward, domainContext)
-    } catch {
+    } catch (error) {
+      if (error instanceof StaleTopologyError)
+        throw new Refusal('CONFLICT', error.message, {base})
       throw new Refusal(
         base < data.revision || step ? 'CONFLICT' : 'INVALID',
         'Cannot apply this transaction. Inspect targets and dependencies.',
         {base, targets: forward.map(({uid}) => uid)},
       )
-    }
-    if (change.created?.length || change.removed?.length) {
-      change.writes = [
-        ...new Set([
-          ...change.writes,
-          ...(change.created ?? []),
-          ...(change.removed ?? []),
-        ]),
-      ].sort()
     }
     authorize(actor, operations, change)
     if (step) {
@@ -413,17 +421,7 @@ export function createSharedAuthority({
     input: SharedIntent,
     preview: boolean,
   ): SharedResult {
-    check(
-      input?.kind === 'edit' ||
-        input?.kind === 'undo' ||
-        input?.kind === 'redo',
-      'INVALID',
-      'Supply an edit, undo or redo intent.',
-    )
-    const intent: SharedIntent =
-      input.kind === 'edit'
-        ? {kind: 'edit', edits: edits(input.edits)}
-        : {kind: input.kind}
+    const intent = validateIntent(input)
     const {change, operations, step} = prepare(actor, intent, base)
     for (const pending of leases.values()) {
       if (!conflicts(change, pending.lease)) continue
@@ -440,7 +438,9 @@ export function createSharedAuthority({
       )
     }
     const {reads, writes, exclusive} = change
-    if (preview) return {ok: true, scope: {reads, writes, exclusive}}
+    const reversible = reversibleSharedChange(change)
+    if (preview)
+      return {ok: true, scope: {reads, writes, exclusive}, reversible}
     // Reserve a range durably so crashes cannot reuse a token issued before restart.
     if (fence === data.reservedFence) {
       check(
@@ -474,7 +474,7 @@ export function createSharedAuthority({
       operations,
       linked: step?.revision,
     })
-    return {ok: true, lease}
+    return {ok: true, lease, reversible}
   }
 
   function owned(actor: SharedActor, request: {id: string; fence: number}) {
@@ -513,23 +513,23 @@ export function createSharedAuthority({
       check(
         intent.kind === 'edit' &&
           override.length === intent.edits.length &&
-          override.every(
-            (edit, index) =>
-              ['position', 'rotate', 'scale'].includes(
-                pending.operations[index],
-              ) &&
-              edit.uid === intent.edits[index].uid &&
-              sharedOperation(edit) === pending.operations[index],
+          override.every((edit, index) =>
+            matchesTransformEdit(
+              edit,
+              intent.edits[index],
+              pending.operations[index],
+            ),
           ),
         'INVALID',
         'Keep the reserved target and transform operation.',
       )
     }
-    const {change, history, step, forward, operations} = prepare(
+    const prepared = prepare(
       actor,
       override ? {kind: 'edit', edits: override} : intent,
       lease.base,
     )
+    const {change, step} = prepared
     check(
       step?.revision === pending.linked && sameScope(lease, change),
       'CONFLICT',
@@ -548,6 +548,30 @@ export function createSharedAuthority({
       'Lease expired before commit. Recheck the scene.',
       {base: lease.base, targets: lease.targets},
     )
+    return confirm(
+      actor,
+      intent,
+      lease.base,
+      requestId,
+      key,
+      signature,
+      prepared,
+      time,
+      fence,
+    )
+  }
+
+  function confirm(
+    actor: SharedActor,
+    intent: SharedIntent,
+    base: number,
+    requestId: string,
+    key: string,
+    signature: string,
+    {change, history, step, forward, operations}: ReturnType<typeof prepare>,
+    time: number,
+    fence: number | undefined,
+  ) {
     const revision = data.revision + 1
     const versions = {...data.versions}
     const lifecycle = new Map<string, number>()
@@ -566,10 +590,22 @@ export function createSharedAuthority({
         revision,
       }
     }
+    check(
+      fitsSnapshot({
+        scene,
+        incarnation: data.incarnation,
+        revision,
+        state: change.state,
+        versions,
+      }),
+      'INVALID',
+      'Scene exceeds the 128 MiB snapshot limit.',
+    )
     const receipt: SharedReceipt = {
+      reversible: reversibleSharedChange(change),
       requestId,
       revision,
-      base: lease.base,
+      base,
       actor: identity(actor),
       time,
       ...(actor.delegation && {from: actor.delegation.from}),
@@ -594,7 +630,7 @@ export function createSharedAuthority({
       audit: [...data.audit, receipt],
       requests: {...data.requests, [key]: {revision, signature}},
     })
-    leases.delete(fence)
+    if (fence !== undefined) leases.delete(fence)
     try {
       deltas.append(before, data, change.writes)
     } catch {
@@ -670,7 +706,11 @@ export function createSharedAuthority({
             'INVALID',
             'Invalid snapshot cursor.',
           )
-          const delta = deltas.read(request.since, snapshot)
+          const delta = deltas.read(
+            request.since,
+            snapshot,
+            request.binary === true,
+          )
           if (delta) return {ok: true, delta}
         }
         return {ok: true, snapshot}
@@ -744,10 +784,7 @@ export function createSharedAuthority({
     }
   }
 
-  function handle(
-    actor: SharedActor | undefined,
-    request: SharedRequest,
-  ): SharedResult {
+  function handle(action: () => SharedResult): SharedResult {
     if (busy)
       return {
         ok: false,
@@ -756,7 +793,7 @@ export function createSharedAuthority({
       }
     busy = true
     try {
-      return copy(dispatch(actor, request))
+      return copy(action())
     } catch (error) {
       if (error instanceof Refusal) {
         const actions = {
@@ -799,5 +836,106 @@ export function createSharedAuthority({
         leases.delete(token)
   }
 
-  return {handle, record: () => copy(data), revoke, revokeAuthor}
+  function snapshot(): SharedSnapshot {
+    const {incarnation, revision, state, versions} = data
+    return {scene, incarnation, revision, state, versions}
+  }
+
+  function executeLocal(
+    actor: SharedActor,
+    input: SharedIntent,
+    base: number,
+    requestId: string,
+  ) {
+    return handle(() => {
+      const intent = validateIntent(input)
+      const source = JSON.stringify([base, intent])
+      const signature =
+        source.length > 32768 ||
+        (intent.kind === 'edit' &&
+          intent.edits.some((e) => /\bmodeling\s*\(/.test(e.source)))
+          ? 'sha256:' + geometryId(new TextEncoder().encode(source))
+          : source
+      const key = JSON.stringify([session(actor), requestId])
+      const previous = data.requests[key]
+      if (previous) {
+        check(
+          previous.signature === signature || previous.signature === source,
+          'INVALID',
+          'Request ID already used for another transaction.',
+        )
+        return {
+          ok: true,
+          receipt: data.audit[previous.revision - 1],
+          snapshot: snapshot(),
+        }
+      }
+      const prepared = prepare(actor, intent, base)
+      const receipt = confirm(
+        actor,
+        intent,
+        base,
+        requestId,
+        key,
+        signature,
+        prepared,
+        now(),
+        undefined,
+      )
+      return {ok: true, receipt, snapshot: snapshot()}
+    })
+  }
+
+  return {
+    handle: (actor: SharedActor | undefined, request: SharedRequest) =>
+      handle(() => dispatch(actor, request)),
+    executeLocal,
+    snapshot: () => copy(snapshot()),
+    record: () => copy(data),
+    revoke,
+    revokeAuthor,
+  }
+}
+
+export function createSharedAuthority(options: Options) {
+  const {handle, record, revoke, revokeAuthor} = createAuthority(options)
+  return {handle, record, revoke, revokeAuthor}
+}
+
+export type LocalEditAuthorityOptions = Omit<
+  Options,
+  'ttl' | 'now' | 'notify'
+> & {
+  actorId: string
+  persistAsync?: (record: AuthorityRecord) => Promise<void>
+  now?: () => number
+}
+
+export function createLocalEditAuthority({
+  actorId,
+  now = Date.now,
+  ...options
+}: LocalEditAuthorityOptions) {
+  if (!valid(actorId)) throw new Error('Invalid local actor ID.')
+  const actor: SharedActor = {
+    scene: options.scene,
+    type: 'human',
+    id: actorId,
+    session: 'local',
+  }
+  const authority = createAuthority({...options, now, ttl: 1})
+  const incarnation = authority.snapshot().incarnation
+  return {
+    snapshot: authority.snapshot,
+    record: authority.record,
+    preview: (edits: SharedEdit[], base: number) =>
+      authority.handle(actor, {
+        kind: 'preflight',
+        intent: {kind: 'edit', edits},
+        base,
+        incarnation,
+      }),
+    execute: (intent: SharedIntent, base: number, requestId: string) =>
+      authority.executeLocal(actor, intent, base, requestId),
+  }
 }

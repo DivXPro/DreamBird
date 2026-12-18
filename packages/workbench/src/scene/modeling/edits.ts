@@ -1,3 +1,4 @@
+import {maxRuntimeDocumentUnits} from './limits'
 import {BindingError} from './expressions'
 import {emptyTopology, topologyShape} from './editable'
 import {
@@ -158,7 +159,7 @@ function check(
 // Both the in-process API and the JSON bridge accept only bounded, plain data.
 // Copy inputs without invoking getters, exposing live arrays or executing toJSON.
 export function copyInput(input: unknown) {
-  let remaining = 262144
+  let remaining = maxRuntimeDocumentUnits
   function copy(value: unknown, depth: number): unknown {
     check(
       depth <= 8 && --remaining >= 0,

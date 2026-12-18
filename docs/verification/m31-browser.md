@@ -1,5 +1,17 @@
 # M31-A · 浏览器建模基准
 
+## Worker 25 与类型化数组
+
+2026-12-18 在 Apple M1 Pro、系统 Chrome 和 SwiftShader 上单独运行下方基准，预热 5 次、采样 30 次。10,000 个三角形的网格 P95 为 WASM 56.8 毫秒、Worker 往返 80.3 毫秒、投影 6.2 毫秒、拾取 1.8 毫秒、帧间隔 48.2 毫秒。同期并行运行其他浏览器测试时，Worker 往返和帧间隔 P95 分别为 103.1 和 67.5 毫秒。报告中的 requestBytes 和 resultBytes 按展开后的 JSON 计算，不能用作 Worker 实际转移的缓冲区大小。
+
+存档复测对照内核输出的字段顺序，逐字节检查重载结果与编辑拓扑，另核对闭合性和三角形数。
+
+## 放宽文档限制后的基线
+
+2026-12-18 在本机 Chrome 和 SwiftShader 上复测 100 × 50 网格，769,218 个码元的文档已可保存。30 次采样的 P95 为 WASM 57.1 毫秒、Worker 84.5 毫秒、拾取 1.8 毫秒、帧间隔 49.9 毫秒。另见[协作与存储复测](collaboration-performance.md)。
+
+## 放宽文档限制前的基线
+
 [原生和存储实测](m31-a.md)使用相同的[棱柱工程](samples/m31/prism.json)和[合成网格](../../examples/playground/devEnv/modeling-bench/m31-grid.mjs)。本轮沿用 [M23](m23.md) 的 400 × 400 画布、SwiftShader 和 100 × 50 四边形网格，增加大网格的 WASM、Worker 和投影测量。棱柱通过 Playground 的 `api.modeling.create` 创建空网格，`apply` 一次提交四点、构面和挤出，再导出 `getCommittedSceneState()`。
 
 Linux 6.18.64 x86_64，AMD EPYC 9V74，容器共享 4 核配额和 16 GiB 内存。Node 24.22.3，Chromium 156.0.8078.79，ANGLE Vulkan SwiftShader。WASM ABI 24，1,772,813 字节，SHA-256 为 `667bb48bb29984ea92cf56cbd32d3c90fd5e4011bb92423d2e6e38f2612fafca`。每组单独页面，预热 5 轮，取随后 30 轮升序第 29 个值作为 P95。表中数据在其余测试和构建结束后单独测量。

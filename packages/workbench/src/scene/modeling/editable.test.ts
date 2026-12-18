@@ -11,6 +11,12 @@ import {
   type EditableRecord,
 } from './editable'
 import {projectTopology} from './editablePacket'
+import {
+  editableBuffers,
+  packEditableMesh,
+  transferableBuffers,
+  unpackEditableMesh,
+} from './editableBuffers'
 
 const instance = new WebAssembly.Instance(
   new WebAssembly.Module(readFileSync(join(__dirname, 'kernel.wasm'))),
@@ -41,6 +47,9 @@ it('projects real edges only, saves stable identities and restores the deleted c
   const result = prism()
   expect(result.diagnostics.solid).toBe(true)
   const stored = encode(topologyShape(result.mesh))
+  expect(
+    encode(topologyShape(unpackEditableMesh(packEditableMesh(result.mesh)))),
+  ).toBe(stored)
   const shape = decode(stored)!
   expect(encode(shape)).toBe(stored)
   const packet = render(initialSize, shape)
@@ -74,6 +83,46 @@ it('roundtrips coincident vertices and a wire sharing a surface endpoint without
   expect(new Set(p.vertexIds).size).toBe(6)
   expect(p.vertexIds![p.edgeEndpoints[p.edgeEndpoints.length - 2]]).toBe(1)
   expect(topologyFromPacket(p)).toEqual(mesh)
+})
+it('transfers editable topology without losing stable IDs, precision or optional attributes', () => {
+  const {mesh} = plate()
+  mesh.vertices[0].weights = []
+  mesh.vertices[1].weights = [0.12345678912345678]
+  mesh.vertices[2].color = [0.2, 0.4, 0.6, 0.8]
+  mesh.vertices[3].position[0] = 0.12345678912345678
+  Object.assign(mesh.edges[0], {sharp: false, seam: true, crease: 0})
+  Object.assign(mesh.edges[1], {seam: false})
+  Object.assign(mesh.faces[0], {
+    material: 0,
+    smooth: false,
+    tags: [],
+    source: '',
+    uv: [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 1],
+    ],
+    normals: points.map(() => [0, 0, 1]),
+    colors: points.map(() => [0.2, 0.4, 0.6, 0.8]),
+  })
+  const original = packEditableMesh(mesh)
+  const transfer = transferableBuffers(editableBuffers(original))
+  const received = structuredClone(original, {transfer})
+  expect(transfer.every((buffer) => buffer.byteLength === 0)).toBe(true)
+  expect(Object.prototype.toString.call(received.edgeVertices)).toBe(
+    '[object Uint32Array]',
+  )
+  expect(Array.from(received.faceOffsets)).toEqual([0, 4])
+  expect(Object.prototype.toString.call(received.positions)).toBe(
+    '[object Float64Array]',
+  )
+  expect(unpackEditableMesh(received)).toStrictEqual(mesh)
+  const request = {
+    commands: [{op: 'inspect'} as const],
+    expectedGeneration: mesh.generation,
+  }
+  expect(edit({...request, mesh: received})).toEqual(edit({...request, mesh}))
 })
 it('keeps legacy input unchanged, converts six semantic quads and isolates failed command batches', () => {
   const original = encode(box)
@@ -142,7 +191,7 @@ it('replays patterns on the whole graph and leaves control IDs untouched', () =>
     spacing: 3,
   })!
   const pattern = render(initialSize, decode(encode(shape)))
-  expect(pattern.editable!.mesh.vertices).toHaveLength(15)
+  expect(pattern.editable!.mesh.vertexIds).toHaveLength(15)
   expect(pattern.wires?.edges).toEqual(3)
   expect(new Set(pattern.edgeIds).size).toEqual(15)
   expect(mesh.generation).toBe(2)
@@ -152,15 +201,16 @@ it('replays patterns on the whole graph and leaves control IDs untouched', () =>
     appendEffect(base, {kind: 'mirror', axis: 'X', keep: false, offset: 0}),
   )
   expect(
-    mirrored.editable!.mesh.vertices.some((v) => v.position[0] === -2),
+    mirrored.editable!.mesh.positions.some((x, i) => i % 3 === 0 && x === -2),
   ).toBe(true)
   expect(mirrored.wires?.edges).toBe(1)
 })
 
 it('passes only closed solids to the existing solid exporter', () => {
   const {mesh} = prism()
-  const artifact = render(initialSize, topologyShape(mesh), {format: 'stl'})
-    .artifact!
+  const artifact = render(initialSize, topologyShape(mesh), {
+    format: 'stl',
+  }).artifact!
   expect(artifact.byteLength).toBeGreaterThan(84)
   const withPoint = apply(mesh, {op: 'createVertex', position: [3, 3, 3]})
   expect(() =>

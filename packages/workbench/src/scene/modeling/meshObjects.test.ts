@@ -934,7 +934,7 @@ test('over-budget source metadata never results in a destructive join', async ()
   const {members, objects, registry, dispose} = await setup(2)
   try {
     const entries = readRegistry(registry)
-    entries[1].procedural!.sourceId = 's'.repeat(262144)
+    entries[1].procedural!.sourceId = 's'.repeat(4 * 1024 * 1024)
     studio.transaction(({set}) =>
       set(registry.props.list, JSON.stringify(entries)),
     )

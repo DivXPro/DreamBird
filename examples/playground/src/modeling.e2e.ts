@@ -2533,7 +2533,8 @@ test('M14 array edits preserve count and tilt across drag, cancel and undo', asy
   await expect(page.locator('input[name=copies]')).toHaveValue('4')
   await expect(page.locator('input[name=tiltZ]')).not.toHaveValue('0')
   await expect(page.locator('input[name=tiltY]')).toHaveValue('0')
-  await action(page, 'Cancel').click()
+  await action(page, 'Edit parameters Linear array #1').click()
+  await expect(page.locator('input[name=copies]')).toHaveCount(0)
   await page.evaluate(() => window.takeoverHost.api.history.undo())
   await expect.poll(() => saved(page)).toEqual(counted)
   await page.evaluate(() => window.takeoverHost.api.history.undo())
@@ -3466,7 +3467,7 @@ async function createTwoSolids(page: Page, mixed = false, editable = false) {
   }
 }
 
-test('Shift picks objects in the viewport and Ctrl toggles nonadjacent tree rows', async ({
+test('Shift picks objects in the viewport and the platform modifier toggles nonadjacent tree rows', async ({
   page,
 }) => {
   await createTwoSolids(page)
@@ -3493,9 +3494,13 @@ test('Shift picks objects in the viewport and Ctrl toggles nonadjacent tree rows
   await rows.first().click()
   const first = await selected()
   expect(first).toHaveLength(1)
-  await rows.last().click({modifiers: ['Control']})
+  await rows
+    .last()
+    .click({modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control']})
   await expect.poll(selected).toHaveLength(2)
-  await rows.last().click({modifiers: ['Control']})
+  await rows
+    .last()
+    .click({modifiers: [process.platform === 'darwin' ? 'Meta' : 'Control']})
   await expect.poll(selected).toEqual(first)
   await rows.last().click()
   await expect.poll(selected).toHaveLength(1)
@@ -4191,7 +4196,8 @@ test('the top add menu owns mesh creation and search opens primitive presets', a
   const mesh = page
     .locator('[data-tool-menu-content=add]')
     .getByRole('group', {name: 'Add mesh'})
-  await expect(mesh.getByRole('menuitem')).toHaveCount(3)
+  await expect(mesh.getByRole('menuitem')).toHaveCount(4)
+  await expect(mesh.locator('[data-command="add.editableMesh"]')).toBeEnabled()
   await mesh.locator('[data-command="add.primitive"]').click()
   await expect(tool.locator('[data-primitive-kind]')).toHaveAttribute(
     'data-value',
@@ -4236,7 +4242,9 @@ test('grouped creation, nested Escape and the contextual face tools preserve the
   await page.locator('[data-submenu=pattern]').hover()
   await page.locator('[data-command="pattern.linearArray"]').click()
   await action(page, 'Edit parameters Linear array #1').click()
-  const pattern = page.locator('.cs-model-inspector .cs-modifier-fields')
+  const pattern = page.locator(
+    '.cs-model-inspector fieldset.cs-modifier-fields',
+  )
   const axes = pattern.getByRole('radiogroup', {name: 'Axis'})
   await expect(axes.getByRole('radio', {name: 'X'})).toBeChecked()
   await axes.getByRole('radio', {name: 'Y'}).click()
@@ -4263,6 +4271,7 @@ test('grouped creation, nested Escape and the contextual face tools preserve the
   )
   await action(page, 'Remove Linear array #1').click()
   await expect(pattern).toHaveCount(0)
+  await expect.poll(() => saved(page)).not.toContain('linearArray')
   const before = await saved(page)
   await page.locator('[data-solid-tools] [aria-keyshortcuts="Tab"]').click()
   await page.mouse.click(720, 500)
@@ -4504,6 +4513,7 @@ test('editable plate is built, extruded and its top restored through the viewpor
   await expect.poll(async () => (await topology()).faces.length).toBe(6)
   expect((await topology()).vertices).toHaveLength(8)
   expect((await topology()).edges).toHaveLength(12)
+  await expect(page.locator('.cs-selection-count')).toHaveText('1')
   await page.keyboard.press('x')
   await panel.getByRole('button', {name: 'Delete faces, keep edges'}).click()
   await expect(panel).toHaveCount(0)

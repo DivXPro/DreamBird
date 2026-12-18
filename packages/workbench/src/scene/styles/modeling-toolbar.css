@@ -1,5 +1,6 @@
 /* Only the topmost tool receives input. The previous preview stays mounted. */
 .cs-editor:has(> [data-model-panel]) [data-selection-bar],
+.cs-editor:has(> [data-model-panel] .cs-context-bar) .cs-toolbar-stack[inert] > .cs-shared,
 .cs-editor > [data-model-panel]:has(~ [data-model-panel]) {
   display: none;
 }

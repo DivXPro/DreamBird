@@ -32,6 +32,8 @@ import {
   togglePropertyKeyframe,
 } from '../../runtime'
 import {useProjectReadOnly, useProjectUserEditing} from '../projectUserEditing'
+import {useSharedUiEditing} from '../collaboration/sharedUiEditing'
+import {changeModeling} from './sharedModeling'
 import type {SolidController} from './commands'
 import {
   generator,
@@ -143,6 +145,11 @@ export function SolidInspector({
               ? ['+Z', '−Z', '+X', '−X', '+Y', '−Y'][role]
               : ['+X', '−X', '−Y', '+Y'][(role - 6) % 4]
   const locked = useProjectReadOnly(useProjectUserEditing(controller.projectId))
+  const shared = useSharedUiEditing(controller.object, 'modeling')
+  const sharedReady = useSyncExternalStore(
+    shared?.subscribe ?? (() => () => {}),
+    () => shared?.ready() ?? false,
+  )
   const inspection = useModifierInspection(
     controller,
     faces,
@@ -169,13 +176,13 @@ export function SolidInspector({
     }
   }, [controller, faces])
   useEffect(() => {
-    if (locked) {
+    if (locked && !shared) {
       faces.stop()
       setDraft(undefined)
       setDirect(undefined)
       setTool(undefined)
     }
-  }, [locked, faces])
+  }, [locked, shared, faces])
   const [direct, setDirect] = useState<EditTarget>()
   const [tool, setTool] = useState<ModelToolRequest>()
   const closeTool = () => setTool(undefined)
@@ -195,6 +202,46 @@ export function SolidInspector({
   if (inspection.panel) return inspection.panel
   if (status === 'unsupported')
     return <div role="status">{t('pg.modeling.unsupported')}</div>
+  if (shared) {
+    const revision = controller.revision()
+    return (
+      <>
+        {tool && (
+          <ModelTool
+            request={tool}
+            controller={controller}
+            faces={faces}
+            viewport={viewport}
+            close={closeTool}
+          />
+        )}
+        <Modifiers
+          sharedMode
+          create={setTool}
+          controller={controller}
+          inspect={inspection.inspect}
+          failedStep={failedStep}
+          drag={(id) => {
+            const effect = shape.effects?.find((item) => item.id === id)
+            if (effect) setTool(adjustment(effect))
+          }}
+          revision={revision}
+          size={size}
+          shape={shape}
+          viewport={viewport}
+          readOnly={!sharedReady || !controller.editable || status !== 'ready'}
+          apply={(next) =>
+            changeModeling(
+              controller,
+              {shape: next, size},
+              revision,
+              shared.revision(),
+            )
+          }
+        />
+      </>
+    )
+  }
   function field(
     name: string,
     value: number,

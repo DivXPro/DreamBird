@@ -1,0 +1,203 @@
+import React, {useState} from 'react'
+import {useT} from '@dreamerbird/workbench/i18n'
+import type {EditCommand} from '../agent/editCommands'
+import {Button, Input} from '../ui/controls'
+import {SharedProperties} from './SharedProperties'
+import type {SharedWorkbench} from './sharedUi'
+
+const operations = [
+  'name',
+  'duplicate',
+  'parent',
+  'makeIndependent',
+  'delete',
+] as const
+type Operation = (typeof operations)[number] | 'mesh'
+type Draft = {operation: Operation; uid: string; base: number; value: string}
+
+function command({operation, uid, value}: Draft): EditCommand {
+  switch (operation) {
+    case 'mesh':
+      return {uid, operation, args: [], options: {name: value}}
+    case 'duplicate':
+      return {uid, operation, args: [crypto.randomUUID(), value]}
+    case 'name':
+    case 'parent':
+      return {uid, operation, args: [value]}
+    default:
+      return {uid, operation, args: []}
+  }
+}
+
+export function SharedStructure({
+  shared,
+  view,
+  disabled,
+}: {
+  shared: SharedWorkbench
+  view: ReturnType<SharedWorkbench['view']>
+  disabled: boolean
+}) {
+  const t = useT()
+  const [selected, select] = useState('')
+  const [newMesh, setNewMesh] = useState(() => crypto.randomUUID())
+  const [draft, setDraft] = useState<Draft>()
+  const target = view.targets.find(({uid}) => uid === selected)
+  const uid = target?.uid ?? ''
+  const parents = target?.operations.includes('parent')
+    ? shared.structureParents(uid)
+    : undefined
+  const named = draft && ['mesh', 'name', 'duplicate'].includes(draft.operation)
+  const invalid =
+    draft &&
+    ((named &&
+      (!draft.value ||
+        draft.value.trim() !== draft.value ||
+        view.targets.some(({key}) => key === draft.value))) ||
+      (draft.operation === 'parent' &&
+        (!parents || draft.value === parents.current)))
+  const start = (operation: Operation, id: string) => {
+    if (disabled || !shared.acceptsTarget(id, operation)) return
+    if (operation === 'mesh') setNewMesh(crypto.randomUUID())
+    setDraft({
+      operation,
+      uid: id,
+      base: view.revision,
+      value:
+        operation === 'name'
+          ? target!.key
+          : operation === 'parent'
+            ? parents?.current ?? ''
+            : '',
+    })
+  }
+  return (
+    <section className="cs-shared-details" aria-label={t('shared.structure')}>
+      <label>
+        {t('shared.structureTarget')}{' '}
+        <select
+          className="cs-ui-input"
+          data-testid="shared-structure-target"
+          value={uid}
+          disabled={view.editing}
+          onChange={(event) => {
+            const next = event.target.value
+            select(next)
+            setDraft(undefined)
+            if (next) shared.select(next)
+          }}
+        >
+          <option value="">{t('shared.structureSelectTarget')}</option>
+          {view.targets.map((item) => (
+            <option key={item.uid} value={item.uid}>
+              {item.key}
+            </option>
+          ))}
+        </select>
+      </label>
+      <section className="cs-shared-draft-actions">
+        <Button
+          data-testid="shared-structure-mesh"
+          disabled={disabled || !shared.acceptsTarget(newMesh, 'mesh')}
+          onClick={() => start('mesh', newMesh)}
+        >
+          {t('shared.structure.mesh')}
+        </Button>
+        {operations
+          .filter((operation) => target?.operations.includes(operation))
+          .map((operation) => (
+            <Button
+              key={operation}
+              data-testid={'shared-structure-' + operation}
+              disabled={disabled || !shared.acceptsTarget(uid, operation)}
+              onClick={() => start(operation, uid)}
+            >
+              {t('shared.structure.' + operation)}
+            </Button>
+          ))}
+      </section>
+      {draft && (draft.operation === 'mesh' || draft.uid === uid) && (
+        <form
+          aria-label={t('shared.structure.' + draft.operation)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape' || view.editing) return
+            event.stopPropagation()
+            setDraft(undefined)
+          }}
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (
+              disabled ||
+              invalid ||
+              !shared.acceptsTarget(draft.uid, draft.operation)
+            )
+              return
+            setDraft(undefined)
+            void shared.submitTarget(command(draft), draft.base)
+          }}
+        >
+          <section>
+            {named && (
+              <label>
+                {t('shared.structureObjectName')}{' '}
+                <Input
+                  data-testid="shared-structure-value"
+                  value={draft.value}
+                  maxLength={64}
+                  required
+                  disabled={view.editing}
+                  onChange={(event) =>
+                    setDraft({...draft, value: event.target.value})
+                  }
+                />
+              </label>
+            )}
+            {draft.operation === 'parent' && (
+              <label>
+                {t('shared.structure.parent')}{' '}
+                <select
+                  className="cs-ui-input"
+                  data-testid="shared-structure-value"
+                  value={draft.value}
+                  disabled={view.editing}
+                  onChange={(event) =>
+                    setDraft({...draft, value: event.target.value})
+                  }
+                >
+                  <option value="">{t('shared.structureRoot')}</option>
+                  {parents?.candidates.map((item) => (
+                    <option key={item.uid} value={item.uid}>
+                      {item.key}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <p>{t('shared.structureHistory')}</p>
+          </section>
+          <section className="cs-shared-draft-actions">
+            <Button
+              type="submit"
+              data-testid="shared-structure-confirm"
+              disabled={
+                disabled ||
+                invalid ||
+                !shared.acceptsTarget(draft.uid, draft.operation)
+              }
+            >
+              {t('shared.structureConfirm')}
+            </Button>
+            <Button
+              data-testid="shared-structure-cancel"
+              disabled={view.editing}
+              onClick={() => setDraft(undefined)}
+            >
+              {t('shared.structureCancel')}
+            </Button>
+          </section>
+        </form>
+      )}
+      {uid && <SharedProperties key={uid} shared={shared} uid={uid} />}
+    </section>
+  )
+}

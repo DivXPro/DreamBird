@@ -8,6 +8,7 @@ import {
 } from '@dreamerbird/core'
 import {getProjectUserEditing} from '../../runtime'
 import {isPropSequenced} from '../agent/propAccess'
+import {sharedUiEditing} from '../collaboration/sharedUiEditing'
 import {
   box,
   dimensions,
@@ -151,6 +152,7 @@ export async function changeTogether(
   exact: boolean,
   current: () => boolean,
   agentGuard?: () => void,
+  sharedPreview = false,
 ) {
   const studio = getWorkbenchSync()
   if (!studio || !edits.length || !current()) return false
@@ -161,8 +163,14 @@ export async function changeTogether(
   try {
     const results = await Promise.allSettled(
       edits.map(({controller, solid, revision}) =>
-        controller.change(solid, exact, revision, agentGuard, true, (stage) =>
-          prepared.push(stage),
+        controller.change(
+          solid,
+          exact,
+          revision,
+          agentGuard,
+          true,
+          (stage) => prepared.push(stage),
+          sharedPreview,
         ),
       ),
     )
@@ -474,13 +482,18 @@ export function bindSolid(
     agentGuard?: () => void,
     retainValidPreview = false,
     stage?: (edit: PreparedEdit) => void,
+    sharedPreview = false,
   ): Promise<boolean> {
     const studio = getWorkbenchSync()
+    const shared =
+      sharedPreview && !exact && !agentGuard && sharedUiEditing(obj)
+    const canPreview = () =>
+      !!shared && (shared.accepts('meshEdit') || shared.accepts('modeling'))
     if (
       closed ||
       !studio ||
       !runtime.config.enabled ||
-      editing.readOnly ||
+      (editing.readOnly && !canPreview()) ||
       state.status !== 'ready' ||
       (expected !== undefined && expected !== baseline)
     )
@@ -529,7 +542,7 @@ export function bindSolid(
       return true
     }
     const ticket = ++generation
-    const allowed = editing.guard()
+    const allowed = shared ? canPreview : editing.guard()
     const at = obj.sheet.sequence.position
     if (retainValidPreview && committed && !previewSource) {
       previewSource = {shape: committed.shape, stamp: resolvedStamp, time: at}
@@ -855,8 +868,8 @@ export function bindSolid(
     inspect,
     inputFrame,
     inspecting: () => !!beforeInspection,
-    previewEdit: (solid: Solid, revision: string) =>
-      change(solid, false, revision, undefined, true),
+    previewEdit: (solid: Solid, revision: string, sharedPreview = false) =>
+      change(solid, false, revision, undefined, true, undefined, sharedPreview),
     cancel: () => cancel(),
     retry: () => {
       baseline = ''

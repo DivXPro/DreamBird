@@ -4,6 +4,10 @@ import {
   SharedMarkers,
   SharedLabels,
 } from './collaboration/sharedUiPanel'
+import {
+  sharedUiEditing,
+  useSharedUiEditing,
+} from './collaboration/sharedUiEditing'
 import {LockSimple, LockSimpleOpen} from '@phosphor-icons/react'
 import {flushSync} from 'react-dom'
 import {isMouseWheel, type CameraNavigation} from './cameraViewNavigation'
@@ -1660,6 +1664,18 @@ export function WorkbenchViewport({
   // 跟踪 studio 选中状态,用于动作 tab 的套用与过滤
   const [selectedPlacement, setSelectedPlacement] =
     useState<ISheetObject<any> | null>(null)
+  const sharedPoseObject = captureOnly
+    ? undefined
+    : selectedPlacement ?? undefined
+  const sharedPoseFk = useSharedUiEditing(sharedPoseObject, 'fk')
+  const sharedPoseIk = useSharedUiEditing(sharedPoseObject, 'ik')
+  const canEditPose = useCallback(
+    () =>
+      userCanEdit() ||
+      !!sharedPoseFk?.accepts('fk') ||
+      !!sharedPoseIk?.accepts('ik'),
+    [userCanEdit, sharedPoseFk, sharedPoseIk],
+  )
   const [selectedPathKey, setSelectedPathKey] = useState<string>()
   const resolvePath = useCallback(
     (item: unknown) =>
@@ -1714,17 +1730,32 @@ export function WorkbenchViewport({
     return studio.onSelectionChange(sync)
   }, [sheet, resolvePath])
 
-  const showViewportTools =
+  const toolsVisible =
     !captureOnly &&
-    !readOnly &&
     !exporting &&
     !placing &&
     !sketch &&
     !primitiveCreation &&
     !drawing &&
     !presetDrag
+  const showViewportTools = toolsVisible && !readOnly
+  const sharedModelingAllowed = useSyncExternalStore(
+    collaboration?.subscribe ?? userEditing.subscribe,
+    () =>
+      !!collaboration &&
+      selectedSolids.length > 0 &&
+      selectedSolids.every((solid) => {
+        const shared = sharedUiEditing(solid)
+        return shared?.accepts('modeling') || shared?.accepts('meshEdit')
+      }),
+    () => false,
+  )
   const workspaceVisible = showViewportTools && !shotView
-  const showModelingTools = showViewportTools && !poseSessionKey && !editingPath
+  const showModelingTools =
+    toolsVisible &&
+    (!readOnly || sharedModelingAllowed) &&
+    !poseSessionKey &&
+    !editingPath
   const canUseModeling = showModelingTools && !shotView
   const toolbarTools = useSolidTools(
     solids,
@@ -1737,10 +1768,9 @@ export function WorkbenchViewport({
   const solidPicker = solidTools?.faces
   useLayoutEffect(() => {
     const pending = pendingMesh.current
-    if (!pending || sketch) return
+    if (!pending || sketch || !selectedPlacement || placing) return
     if (
       !canUseModeling ||
-      !selectedPlacement ||
       getPlacementEntryForObject(selectedPlacement)?.key !== pending.key
     ) {
       pendingMesh.current = null
@@ -1750,7 +1780,7 @@ export function WorkbenchViewport({
     pendingMesh.current = null
     solidPicker.toggle(pending.mode)
     solidPicker.select('all')
-  }, [solidPicker, selectedPlacement, sketch, canUseModeling])
+  }, [solidPicker, selectedPlacement, sketch, placing, canUseModeling])
   const editingSolid = !!solidTools?.mode
   const selectionBounds = useCallback(() => {
     if (solidTools?.gesture) return
@@ -1825,8 +1855,14 @@ export function WorkbenchViewport({
   // Tab 进出编辑模式(Blender 同款);输入框里不抢 Tab(留给焦点跳转)
   useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!userCanEdit() || grabInProgress() || !viewportChord(e)) return
       if (
+        (!userCanEdit() && !sharedModelingAllowed) ||
+        grabInProgress() ||
+        !viewportChord(e)
+      )
+        return
+      if (
+        userCanEdit() &&
         e.key === 'Tab' &&
         !e.shiftKey &&
         !e.ctrlKey &&
@@ -1864,6 +1900,7 @@ export function WorkbenchViewport({
     enterPathEdit,
     exitPathEdit,
     userCanEdit,
+    sharedModelingAllowed,
     solidPicker,
     solidTools?.inspecting,
   ])
@@ -2238,7 +2275,7 @@ export function WorkbenchViewport({
       if (
         grabInProgress() ||
         e.defaultPrevented ||
-        !userCanEdit() ||
+        !canEditPose() ||
         (e.key !== 'Escape' && e.key !== 'Enter')
       )
         return
@@ -2254,7 +2291,7 @@ export function WorkbenchViewport({
       requestPoseExit()
     }
     return registerShortcuts('pose', onKey)
-  }, [poseSessionKey, shotView, exporting, userCanEdit])
+  }, [poseSessionKey, shotView, exporting, canEditPose])
 
   // 双击空白退出姿势模式:落在模型上的双击由模型自己处理(进入/切换);
   // 落在控制球/被摆模型上不算空白(poseHitTest);只认画布,UI 面板里的
@@ -2262,7 +2299,7 @@ export function WorkbenchViewport({
   useEffect(() => {
     if (!poseSessionKey) return
     const onDblClick = (e: MouseEvent) => {
-      if (!userCanEdit()) return
+      if (!canEditPose()) return
       if (!(e.target instanceof HTMLCanvasElement)) return
       if (isModelDoubleClick(e.timeStamp)) return
       if (poseHitTest(e)) return
@@ -2270,7 +2307,7 @@ export function WorkbenchViewport({
     }
     window.addEventListener('dblclick', onDblClick)
     return () => window.removeEventListener('dblclick', onDblClick)
-  }, [poseSessionKey, userCanEdit])
+  }, [poseSessionKey, canEditPose])
 
   // 序列开始播放 = mixer 接管骨骼,姿势模式自动提交退出
   useEffect(() => {
@@ -2897,12 +2934,16 @@ export function WorkbenchViewport({
                 key={selectedPlacement?.address.objectKey ?? ''}
                 tools={solidTools}
                 canvas={modelingCanvas}
-                create={(kind, initialKind) => {
-                  if (!userCanEdit()) return
-                  if (kind === 'box') void addBox()
-                  else if (kind === 'sketch') startSketch()
-                  else startPrimitive(initialKind)
-                }}
+                create={
+                  readOnly
+                    ? undefined
+                    : (kind, initialKind) => {
+                        if (!userCanEdit()) return
+                        if (kind === 'box') void addBox()
+                        else if (kind === 'sketch') startSketch()
+                        else startPrimitive(initialKind)
+                      }
+                }
               />
             )}
             {solidTools?.gesture && (
@@ -2918,7 +2959,9 @@ export function WorkbenchViewport({
                   : undefined
               }
               viewport={
-                showViewportTools ? {canvas: viewportCanvas} : undefined
+                showViewportTools || showModelingTools
+                  ? {canvas: viewportCanvas}
+                  : undefined
               }
               solidTools={showModelingTools ? toolbarTools : undefined}
               onEnterPath={
@@ -2946,14 +2989,20 @@ export function WorkbenchViewport({
                   : undefined
               }
               onEnterPose={
-                showViewportTools &&
+                (showViewportTools ||
+                  (toolsVisible && (sharedPoseFk || sharedPoseIk))) &&
                 selectedPoseKey &&
                 !editingPath &&
                 !poseSessionKey
                   ? () => {
-                      if (userCanEdit())
+                      if (canEditPose())
                         enterPoseSession(selectedPoseKey, 'scene')
                     }
+                  : undefined
+              }
+              sharedPose={
+                sharedPoseFk || sharedPoseIk
+                  ? {fk: !!sharedPoseFk, ik: !!sharedPoseIk}
                   : undefined
               }
               readOnly={readOnly}

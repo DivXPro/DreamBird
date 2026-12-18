@@ -1,10 +1,19 @@
+import {unpackEvaluation, type EvaluationBuffers} from './evaluationBuffers'
 import type {EditableRequest} from './editable'
+import {
+  editableBuffers,
+  packEditableResult,
+  transferableBuffers,
+  unpackEditableMesh,
+  type EditableMeshBuffers,
+  type EditableRequestBuffers,
+} from './editableBuffers'
 import {
   type GeometryRequest,
   bindKernel,
   bindTopology,
   InvalidGeometry,
-  modelingProtocol,
+  modelingWorkerProtocol,
 } from './kernel'
 import type {Dimensions, Shape} from './document'
 
@@ -16,14 +25,17 @@ self.onmessage = async ({
   protocol: number
   id: number
   url: string
-  topology?: EditableRequest
+  topology?: EditableRequest | EditableRequestBuffers
+  editableMesh?: EditableMeshBuffers
+  imports?: Map<string, Uint8Array>
   request?: GeometryRequest
+  geometry?: EvaluationBuffers
   shape: Shape
   size: Dimensions
 }>) => {
   const {id, protocol, url, size} = data
   try {
-    if (protocol !== modelingProtocol)
+    if (protocol !== modelingWorkerProtocol)
       throw new Error('Unsupported modeling protocol')
     if (!evaluate) {
       const response = await fetch(url)
@@ -35,17 +47,46 @@ self.onmessage = async ({
       edit = bindTopology(instance)
     }
     if (data.topology && edit) {
-      self.postMessage({id, protocol, result: edit(data.topology)})
+      const result = packEditableResult(edit(data.topology))
+      self.postMessage(
+        {id, protocol, result},
+        {
+          transfer: transferableBuffers([
+            ...editableBuffers(result.mesh),
+            result.triangles,
+          ]),
+        },
+      )
       return
     }
-    const mesh = evaluate(size, data.shape, data.request)
+    const shape = data.editableMesh
+      ? {...data.shape, editable: unpackEditableMesh(data.editableMesh)}
+      : data.shape
+    const mesh = evaluate(
+      size,
+      unpackEvaluation(shape, data.geometry),
+      data.request,
+      data.imports,
+    )
     self.postMessage(
       {id, protocol, mesh},
       {
-        transfer: [
-          mesh.positions.buffer,
-          ...(mesh.artifact ? [mesh.artifact.buffer] : []),
-        ],
+        transfer: transferableBuffers([
+          mesh.positions,
+          mesh.normals,
+          mesh.uv,
+          mesh.colors,
+          mesh.vertexIds,
+          mesh.edgeIds,
+          mesh.indices,
+          mesh.triangleToFace,
+          mesh.edgeEndpoints,
+          mesh.wires?.isolated,
+          mesh.artifact,
+          ...(mesh.editable
+            ? [...editableBuffers(mesh.editable.mesh), mesh.editable.triangles]
+            : []),
+        ]),
       },
     )
   } catch (error) {

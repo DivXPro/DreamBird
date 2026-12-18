@@ -132,9 +132,9 @@ test('create waits for mount and apply returns the committed revision and new ha
     featureKinds: ['edge', 'face', 'feature'],
     preflight: true,
     limits: {
-      maxDocumentUnits: 262144,
-      maxTriangles: 16384,
-      maxImportBytes: 180 * 1024,
+      maxDocumentUnits: 4 * 1024 * 1024,
+      maxTriangles: 65536,
+      maxImportBytes: 4 * 1024 * 1024,
       maxBatch: 64,
       maxSourceDepth: 16,
       maxBevelSegments: 32,
@@ -236,9 +236,9 @@ test('preflight measures the proposed wall, preserves the scene and reports para
   const budget = {
     documentUnits: encode(candidate.shape).length,
     triangles: solve(candidate.size, candidate.shape).indices.length / 3,
-    maxDocumentUnits: 262144,
-    maxTriangles: 16384,
-    maxImportBytes: 180 * 1024,
+    maxDocumentUnits: 4 * 1024 * 1024,
+    maxTriangles: 65536,
+    maxImportBytes: 4 * 1024 * 1024,
   }
   await expect(execute('preflight', args)).resolves.toMatchObject({
     scope: 'scene',

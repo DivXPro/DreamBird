@@ -1,3 +1,4 @@
+import {maxTriangles} from './limits'
 import {type Color, Matrix4, Vector3} from 'three'
 import {type IndexedMesh, type Shape} from './document'
 import {patchStart, type Packet} from './kernel'
@@ -107,7 +108,7 @@ export function meshParts(
           !Number.isFinite(world.determinant()) || world.determinant() === 0,
       ) ||
       sources.reduce((sum, s) => sum + s.packet.triangleToFace.length, 0) >
-        16384
+        maxTriangles
     )
       return
     const inverse = world.clone().invert()

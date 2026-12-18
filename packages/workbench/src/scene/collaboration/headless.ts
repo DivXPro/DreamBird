@@ -1,11 +1,14 @@
 import {createSharedClient} from './client'
+import {createSharedEditBus} from './editBus'
 import {
   applySharedEdits,
+  reversibleSharedChange,
   sharedCapabilities,
   sharedTargets,
   type SharedDomainContext,
 } from './domain'
 import type {SharedEdit, SharedSnapshot, SharedTransport} from './shared'
+import {acceptsSharedOperation} from './sharedUiAccess'
 
 export type SharedRender = {
   command: string
@@ -23,67 +26,46 @@ export function createHeadlessSession(options: {
   domainContext?: SharedDomainContext
 }) {
   const client = createSharedClient(options)
+  const bus = createSharedEditBus(client)
   const closed = {
     ok: false,
     code: 'DISABLED',
     message: 'Session closed',
   } as const
   const snapshot = () => {
-    const value = client.view().snapshot
+    const value = bus.snapshot()
     if (!value) throw new Error('Join the scene before observing')
     return value
   }
   function targets(value: SharedSnapshot) {
     const status = client.view().status
-    if (!status?.canEdit) return []
-    const {grant, modeling, ik} = status.access
-    const limited = grant && !grant.resources.includes('*')
     return sharedTargets(value.state).flatMap((target) => {
-      if (limited && !grant.resources.includes('object:' + target.uid))
-        return []
       const operations = target.operations.filter((name) => {
         if (name === 'texture' && options.domainContext?.textures === undefined)
           return false
-        if (!ik && name === 'ik') return false
-        if (
-          !modeling &&
-          [
-            'meshEdit',
-            'modeling',
-            'applyModifiers',
-            'bevel',
-            'resize',
-          ].includes(name)
-        )
-          return false
-        if (!grant) return true
-        if (
-          !grant.maxEdits ||
-          !(grant.operations.includes('*') || grant.operations.includes(name))
-        )
-          return false
-        if (!limited) return true
-        const mode = sharedCapabilities[name as keyof typeof sharedCapabilities]
-        if (mode === 'scene') return false
-        return (
-          mode !== 'parallel' ||
-          grant.resources.includes('transform:' + target.uid)
-        )
+        return acceptsSharedOperation(status, target.uid, name, value.state)
       })
       return operations.length ? [{...target, operations}] : []
     })
   }
   return {
     ...client,
+    ...bus,
     capabilities: sharedCapabilities,
     targets: () => targets(snapshot()),
     analyze(edits: SharedEdit[]) {
-      const {reads, writes, exclusive} = applySharedEdits(
+      const change = applySharedEdits(
         snapshot().state,
         edits,
         options.domainContext,
       )
-      return {reads, writes, exclusive}
+      const {reads, writes, exclusive} = change
+      return {
+        reads,
+        writes,
+        exclusive,
+        reversible: reversibleSharedChange(change),
+      }
     },
     async observe(request?: SharedRender) {
       if (client.isClosed()) return closed
@@ -132,7 +114,10 @@ export function createHeadlessSession(options: {
       }
     },
     pipe(input: SharedEdit & {base: number}) {
-      return client.submit([{uid: input.uid, source: input.source}], input.base)
+      return bus.submit(
+        [{uid: input.uid, source: input.source, upload: input.upload}],
+        input.base,
+      )
     },
   }
 }

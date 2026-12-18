@@ -15,6 +15,7 @@ import {domainFixture, extrusion} from './domainFixture'
 import {readScene} from './domainScene'
 import {animation, pose} from './domainAnimation'
 import {createSharedAuthority} from './authority'
+import {createLocalEditBus} from './editBus'
 import type {SharedActor, SharedEdit} from './shared'
 
 const bytes = readFileSync(join(__dirname, '../modeling/kernel.wasm'))
@@ -107,6 +108,35 @@ test('real topology edit propagates to instances, retains stable IDs and never m
   expect(JSON.stringify(state)).toEqual(original)
 })
 
+test('topology conversion retains its procedural source for restoration', () => {
+  const original = domainFixture()
+  const {modelingDocument} = objects(original).Box
+  const converted = apply(original, edit('box', 'convertTopology()')).state
+  const shape = decode(String(objects(converted).Box.modelingDocument))!
+  expect(shape.editable?.generation).toBe(0)
+  expect(shape.editableSource).toBe(modelingDocument)
+  const restored = apply(converted, edit('box', 'restoreTopology()')).state
+  expect(objects(restored).Box.modelingDocument).toBe(modelingDocument)
+})
+
+test('stale mesh generation aborts a local batch and leaves the saved receipt history intact', async () => {
+  const bus = createLocalEditBus({
+    scene: 'fixture',
+    state: domainFixture(),
+    actorId: 'editor',
+  })
+  const command = {
+    uid: 'panel',
+    source: extrusion.slice(0, -1) + ', generation=0)',
+  }
+  expect(await bus.submit([command], 0)).toMatchObject({ok: true})
+  const record = bus.record()
+  expect(
+    await bus.submit([edit('box', 'position(1,2,3)'), command], 1),
+  ).toMatchObject({ok: false, code: 'CONFLICT'})
+  expect(bus.record()).toEqual(record)
+})
+
 test('split ownership, duplicate, rename and deletion preserve mesh identities and check lifecycle', () => {
   const state = domainFixture()
   const split = apply(state, edit('panelcopy', 'makeIndependent()'))
@@ -186,6 +216,33 @@ test('kernel evaluates ordered modifiers, parameter edits, removal and baked mes
     decode(String(objects(baked.state).Wall.modelingDocument))?.editable?.faces
       .length,
   ).toBeGreaterThan(6)
+})
+
+test('authority evaluates Boolean operands in target space and retains linked dependencies', () => {
+  const state = domainFixture()
+  const moved = apply(state, edit('lamp', 'position(0.35,0.2,0.1)')).state
+  const result = apply(
+    moved,
+    edit('box', 'boolean("lamp","difference",linked=true)'),
+  )
+  expect(result.reads).toEqual(
+    expect.arrayContaining([
+      'object:lamp',
+      'mesh:embedded:lamp',
+      'transform:lamp',
+    ]),
+  )
+  const shape = decode(String(objects(result.state).Box.modelingDocument))!
+  expect(shape.effects?.[0]).toMatchObject({
+    kind: 'boolean',
+    operation: 'difference',
+    source: '["Lamp","lamp"]',
+  })
+  expect(apply(result.state, edit('lamp', 'position(1,0,0)')).writes).toContain(
+    'mesh:embedded:box',
+  )
+  expect(() => apply(result.state, edit('lamp', 'delete()'))).toThrow()
+  expect(() => apply(moved, edit('box', 'boolean("box","union")'))).toThrow()
 })
 
 test('boolean inputs participate in leases and block removal or rename even when disabled', () => {
@@ -398,6 +455,12 @@ test('skeletal animation uses Pipe mask weights, blending and root-motion settin
           {
             id: 'walk',
             assetId: 'walk-library',
+            rootMotion: {
+              mode: 'auto',
+              horizontal: 'lock',
+              rotation: 'preserve',
+              footPlacement: {mode: 'ground', strength: 0.5},
+            },
             startMs: 0,
             sourceInMs: 0,
             sourceOutMs: 1000,
@@ -422,7 +485,12 @@ test('skeletal animation uses Pipe mask weights, blending and root-motion settin
   expect(track.strips[0]).toMatchObject({
     blendInMs: 100,
     mask: {weights: {Head: 0.5}},
-    rootMotion: {mode: 'apply'},
+    rootMotion: {
+      mode: 'apply',
+      horizontal: 'lock',
+      rotation: 'preserve',
+      footPlacement: {mode: 'ground', strength: 0.5},
+    },
   })
 })
 

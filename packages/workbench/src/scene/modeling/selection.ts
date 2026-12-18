@@ -64,13 +64,18 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
         cachedEpoch = topology.epoch
         byId.clear()
         edgeByPair.clear()
-        for (const e of topology.editable.mesh.edges) {
-          const pair = e.vertices.map(keyOf)
-          byId.set(e.id, pair)
-          edgeByPair.set(pairKey(pair[0], pair[1]), keyOf(e.id))
-        }
-        for (const f of topology.editable.mesh.faces)
-          byId.set(f.id, f.vertices.map(keyOf))
+        const {edgeIds, edgeVertices, faceIds, faceOffsets, faceVertices} =
+          topology.editable.mesh
+        edgeIds.forEach((id, i) => {
+          const a = keyOf(edgeVertices[2 * i])
+          const b = keyOf(edgeVertices[2 * i + 1])
+          byId.set(id, [a, b])
+          edgeByPair.set(pairKey(a, b), keyOf(id))
+        })
+        faceIds.forEach((id, i) => {
+          const ring = faceVertices.subarray(faceOffsets[i], faceOffsets[i + 1])
+          byId.set(id, Array.from(ring, keyOf))
+        })
       }
       if (mode === 'vertex' && feature.elementId !== undefined)
         return [keyOf(feature.elementId)]

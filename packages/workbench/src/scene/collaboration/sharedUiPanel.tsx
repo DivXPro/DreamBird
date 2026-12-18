@@ -14,12 +14,14 @@ import {
   LockSimple,
   Robot,
   SignOut,
+  TreeStructure,
   User,
   Users,
 } from '@phosphor-icons/react'
 import {useT} from '@dreamerbird/workbench/i18n'
 import {getGizmoTargets} from '../PlacementManager'
 import {Button} from '../ui/controls'
+import {SharedStructure} from './SharedStructure'
 import type {SharedWorkbench} from './sharedUi'
 
 type Props = {shared: SharedWorkbench; onLeave?: () => void}
@@ -160,6 +162,7 @@ function panelStatus(view: ReturnType<SharedWorkbench['view']>) {
 export function SharedPanel({shared, onLeave}: Props) {
   const t = useT()
   const [open, setOpen] = useState(false)
+  const [structureOpen, setStructureOpen] = useState(false)
   const view = useSyncExternalStore(shared.subscribe, shared.view)
   const {status, visible, revision, drafts} = view
   const peers = peerList(view)
@@ -198,6 +201,15 @@ export function SharedPanel({shared, onLeave}: Props) {
             {visible ? <Eye size={16} /> : <EyeSlash size={16} />}
           </Button>
           <Button
+            aria-expanded={structureOpen}
+            title={t('shared.structure')}
+            aria-label={t('shared.structure')}
+            data-testid="shared-structure-toggle"
+            onClick={() => setStructureOpen(!structureOpen)}
+          >
+            <TreeStructure size={16} />
+          </Button>
+          <Button
             title={t('shared.undo')}
             aria-label={t('shared.undo')}
             disabled={disabled || !canEdit}
@@ -213,6 +225,11 @@ export function SharedPanel({shared, onLeave}: Props) {
           >
             <ArrowClockwise size={16} />
           </Button>
+          {view.receipt?.reversible === false && !alert && (
+            <span data-history-boundary="" role="note">
+              {t('shared.BOUNDARY')}
+            </span>
+          )}
           {alert && (
             <Button
               disabled={view.editing}
@@ -244,6 +261,9 @@ export function SharedPanel({shared, onLeave}: Props) {
             </Button>
           )}
         </div>
+        {structureOpen && (
+          <SharedStructure shared={shared} view={view} disabled={disabled} />
+        )}
         {open && (
           <div className="cs-shared-details">
             {peers.map((peer) => {

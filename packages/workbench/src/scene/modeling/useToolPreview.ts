@@ -1,6 +1,8 @@
 import {useLayoutEffect, useRef, useState} from 'react'
 import type {SolidController} from './commands'
 import type {Solid} from './document'
+import {sharedUiEditing} from '../collaboration/sharedUiEditing'
+import {changeModeling} from './sharedModeling'
 
 export type ToolStatus = 'idle' | 'pending' | 'ready' | 'invalid' | 'saving'
 
@@ -16,20 +18,28 @@ export function toolSession(
   const initial: Solid = {size, shape}
   const revision = controller.revision()
   const stamp = controller.linkStamp()
+  const shared = sharedUiEditing(controller.object)
+  const base = shared?.revision()
   const time = controller.object.sheet.sequence.position
   const current = () =>
     controller.revision() === revision &&
     controller.linkStamp() === stamp &&
+    (!shared || shared.accepts('modeling')) &&
     controller.object.sheet.sequence.position === time
   const session = previewSession<Solid>(
     current,
     () => {
       if (controller.revision() === revision) controller.cancel()
     },
-    (next, exact) =>
-      exact
+    (next, exact) => {
+      if (shared)
+        return exact
+          ? changeModeling(controller, next, revision, base)
+          : controller.previewEdit(next, revision, true)
+      return exact
         ? controller.change(next, true, revision)
-        : controller.previewEdit(next, revision),
+        : controller.previewEdit(next, revision)
+    },
     close,
     report,
   )

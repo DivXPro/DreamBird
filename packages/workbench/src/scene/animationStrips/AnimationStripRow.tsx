@@ -1,4 +1,5 @@
 import {BakeDialog} from '../animationTools/BakeDialog'
+import {useSharedUiEditing} from '../collaboration/sharedUiEditing'
 import {bakeLabel, local} from '../animationTools/bakeLabel'
 import {
   canPackTransform,
@@ -583,12 +584,16 @@ function Strip({
     },
   )
   contextCancel.current = closeContextMenu
-  useDrag(readOnly ? null : node, {
+  const shared = useSharedUiEditing(object, 'move_strip')
+  useDrag(readOnly && !shared ? null : node, {
     debugName: 'AnimationStrip',
     lockCSSCursorTo: 'grabbing',
     onDragStart(event) {
-      if (editing.readOnly) return false
-      const canEdit = editing.guard()
+      if (editing.readOnly && !shared?.ready()) return false
+      const base = shared?.revision()
+      const canEdit = shared
+        ? () => shared.accepts('move_strip')
+        : editing.guard()
       if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey)
         return false
       const edit = 'move'
@@ -715,7 +720,20 @@ function Strip({
             return
           }
           try {
-            if (targetTrackId !== trackId)
+            if (shared && base !== undefined) {
+              if (targetTrackId === trackId && candidate === initialMs) return
+              void shared.submit(
+                [
+                  {
+                    object,
+                    operation: 'move_strip',
+                    args: [strip.id, targetTrackId],
+                    options: {start: candidate / 1000},
+                  },
+                ],
+                base,
+              )
+            } else if (targetTrackId !== trackId)
               moveAnimationStripToTrack(
                 object,
                 strip,

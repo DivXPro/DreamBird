@@ -1,6 +1,16 @@
 import {deleteWires, selectedWires} from './duplicate'
 import {changeTogether, topologyOptions, type SolidController} from './commands'
-import {editTopology, topologyShape, type ElementSet} from './editable'
+import {
+  editTopology,
+  topologyShape,
+  type EditableCommand,
+  type ElementSet,
+} from './editable'
+import {
+  sharedUiEditing,
+  type SharedUiEdit,
+} from '../collaboration/sharedUiEditing'
+import {modifierEdit, topologyEdit} from './sharedModeling'
 import {editableSlots, type Selection} from './continuation'
 import {
   editableTool,
@@ -100,6 +110,9 @@ export function meshEditSession(
   })
   const targets = frames.filter((f) => edit || f.pick?.pinned)
   const editable = targets.some((f) => f.shape.editable)
+  const shared = sharedUiEditing(members[0].controller.object)
+  const base = shared?.revision()
+  const operation = editable ? 'meshEdit' : 'modeling'
   const results = new Map<SolidController, ElementSet>()
   let pending: AbortController | undefined
   const valid =
@@ -119,7 +132,14 @@ export function meshEditSession(
       : targets.every((f) => f.effect)) &&
     (!edit || previous?.[0] === edit) &&
     frames.every((f) => f.controller.isExact() && !f.controller.inspecting())
-  const current = () => valid && frames.every((f) => f.current())
+  const current = () =>
+    valid &&
+    frames.every((f) => f.current()) &&
+    (!shared ||
+      targets.every(
+        ({controller}) =>
+          sharedUiEditing(controller.object)?.accepts(operation),
+      ))
   const cancelEdits = () => {
     pending?.abort()
     for (const {controller, revision} of targets)
@@ -135,6 +155,7 @@ export function meshEditSession(
         revision: string
         solid: Solid
       }[] = []
+      const commands: SharedUiEdit[] = []
       if (editable) {
         pending?.abort()
         const request = (pending = new AbortController())
@@ -163,6 +184,8 @@ export function meshEditSession(
                 return {
                   controller,
                   revision,
+                  command: command as EditableCommand,
+                  generation: mesh.generation,
                   solid: {size, shape: topologyShape(result.mesh, shape)},
                   selection:
                     command.op === 'slide'
@@ -178,6 +201,14 @@ export function meshEditSession(
           }
           for (const item of batch) {
             edits.push(item)
+            if (shared && exact)
+              commands.push(
+                topologyEdit(
+                  item.controller.object,
+                  [item.command],
+                  item.generation,
+                ),
+              )
             if (exact) results.set(item.controller, item.selection)
           }
         } catch {
@@ -196,6 +227,7 @@ export function meshEditSession(
           indices,
         } of targets) {
           if (indices) {
+            if (shared) return false
             const next = deleteWires(shape, legacy!, indices)
             if (!next) {
               cancelEdits()
@@ -218,8 +250,29 @@ export function meshEditSession(
               : appendEffect(shape, next),
           }
           edits.push({controller, revision, solid})
+          if (shared && exact) {
+            const command = modifierEdit(
+              controller.object,
+              {shape, size},
+              solid,
+            )
+            if (!command) return false
+            commands.push(command)
+          }
         }
-      const ok = await changeTogether(edits, exact, () => active() && current())
+      let ok: boolean
+      if (shared && exact) {
+        ok = active() && current() && (await shared.submit(commands, base!))
+        if (!ok && active()) cancelEdits()
+      } else {
+        ok = await changeTogether(
+          edits,
+          exact,
+          () => active() && current(),
+          undefined,
+          !!shared,
+        )
+      }
       if (ok && exact) committed = true
       // A changed timeline or source invalidates this sample without making
       // it a superseded request. Roll back peers still owned by this session.
@@ -261,15 +314,16 @@ export function meshEditSession(
         }
       : undefined,
     subscribe() {
-      const stops = frames.map(({controller}) =>
-        controller.subscribe(() => {
-          if (
-            !session.frozen() &&
-            (!current() || controller.read().status !== 'ready')
-          )
-            session.cancel()
-        }),
-      )
+      const check = () => {
+        if (
+          !session.frozen() &&
+          (!current() ||
+            frames.some(({controller}) => controller.read().status !== 'ready'))
+        )
+          session.cancel()
+      }
+      const stops = frames.map(({controller}) => controller.subscribe(check))
+      if (shared) stops.push(shared.subscribe(check))
       return () => stops.forEach((stop) => stop())
     },
   }

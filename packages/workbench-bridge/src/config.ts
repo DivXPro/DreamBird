@@ -24,6 +24,7 @@ export type ResolvedBridgeConfig = {
   corsOrigins: readonly string[]
   maxUploadBytes: number
   maxCommandBytes: number
+  maxModelingCommandBytes?: number
   fileTtlMs: number
   token?: string
   authenticate?: BridgeAuth['authenticate']
@@ -34,6 +35,7 @@ export const BRIDGE_DEFAULT_PORT = 43110
 export const BRIDGE_DEFAULT_HOST = '127.0.0.1'
 export const BRIDGE_DEFAULT_MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 export const BRIDGE_DEFAULT_MAX_COMMAND_BYTES = 1024 * 1024
+export const BRIDGE_DEFAULT_MAX_MODELING_COMMAND_BYTES = 8 * 1024 * 1024
 export const BRIDGE_DEFAULT_FILE_TTL_MS = 60 * 60 * 1000
 
 function fail(message: string): never {
@@ -130,6 +132,10 @@ export function resolveBridgeConfig(
       BRIDGE_DEFAULT_MAX_COMMAND_BYTES,
       'maxCommandBytes',
     ),
+    maxModelingCommandBytes:
+      config.maxCommandBytes === undefined
+        ? BRIDGE_DEFAULT_MAX_MODELING_COMMAND_BYTES
+        : undefined,
     fileTtlMs: resolvePositiveInt(
       config.fileTtlMs,
       BRIDGE_DEFAULT_FILE_TTL_MS,

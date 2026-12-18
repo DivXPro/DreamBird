@@ -23,6 +23,7 @@ import {
   type ToolRequest,
 } from './operators'
 import type {Viewport} from './DirectEdit'
+import {sharedUiEditing} from '../collaboration/sharedUiEditing'
 
 const idle = () => () => {}
 
@@ -105,6 +106,10 @@ export function useSolidActions(tools?: SolidTools) {
   const label = (key: string) => t('pg.modeling.' + key)
   const faces = tools?.faces
   const controller = tools?.controller
+  const sharedReady = useSyncExternalStore(
+    tools?.shared?.subscribe ?? idle,
+    () => tools?.shared?.ready() ?? false,
+  )
   const pinned = useSyncExternalStore(faces?.subscribe ?? idle, () =>
     faces?.read()?.pinned ? faces.read() : null,
   )
@@ -124,10 +129,119 @@ export function useSolidActions(tools?: SolidTools) {
     !tools.inspecting
   ) {
     actions.push(...selectionActions(label, faces))
-    actions.push(...repeatActions(tools, label))
+    if (!tools.shared) actions.push(...repeatActions(tools, label))
     const editing = faces.read()
     const editableTopology = !!controller.read().shape.editable
     const currentShape = controller.read().shape
+    if (tools.shared) {
+      if (!sharedReady) return {actions, count: pinned?.count ?? 0}
+      const members = tools.members ?? [{controller, faces}]
+      const participants = members.filter((m) => m.faces.read()?.pinned)
+      const picks = participants.map((m) => m.faces.read()!)
+      const open = (request: ToolRequest) => tools.open(request)
+      const accepts = (operation: string) =>
+        participants.every(
+          ({controller}) =>
+            sharedUiEditing(controller.object)?.accepts(operation),
+        )
+      const editable = participants.every(
+        ({controller}) => controller.read().shape.editable,
+      )
+      if (editable && accepts('meshEdit')) {
+        actions.push(...editableMeshActions(label, picks, tools.multi, open))
+        if (members.every((m) => m.controller.read().shape.editable)) {
+          const singleFace = picks.every(
+            (pick) => pick.mode === 'face' && pick.count === 1,
+          )
+          actions.push(
+            ...gestureActions(
+              label,
+              pinned ?? faces.read(),
+              settings.pivot === 'cursor',
+              true,
+              tools.start,
+              tools.multi ? picks : undefined,
+            ).filter(
+              ({gesture}) =>
+                ['G', 'R', 'S'].includes(gesture ?? '') ||
+                (gesture === 'E' && singleFace),
+            ),
+          )
+        }
+      } else if (
+        participants.every(
+          ({controller}) =>
+            !controller.read().shape.editable && !controller.read().shape.wires,
+        ) &&
+        accepts('modeling')
+      ) {
+        actions.push(...meshEditActions(label, picks, open))
+        if (
+          picks.length &&
+          members.every(
+            (m) =>
+              !m.controller.read().shape.editable &&
+              !m.controller.read().shape.wires,
+          )
+        ) {
+          actions.push(
+            ...gestureActions(
+              label,
+              pinned ?? faces.read(),
+              settings.pivot === 'cursor',
+              tools.room,
+              tools.start,
+              tools.multi ? picks : undefined,
+            ).filter(({gesture}) =>
+              ['G', 'R', 'S', 'E'].includes(gesture ?? ''),
+            ),
+          )
+        }
+      }
+      if (!tools.multi && editableTopology && tools.shared.accepts('meshEdit'))
+        actions.push({
+          id: 'mesh.editableTopology',
+          label: label('mesh.base'),
+          run: () => open({group: 'editableTopology'}),
+        })
+      const conversion = editableTopology
+        ? 'restoreTopology'
+        : 'convertTopology'
+      if (
+        !tools.multi &&
+        !editing &&
+        tools.shared.accepts(conversion) &&
+        (!editableTopology || currentShape.editableSource) &&
+        independent(currentShape)
+      )
+        actions.push({
+          id: 'mesh.convert',
+          label: label(
+            editableTopology ? 'mesh.restoreSource' : 'mesh.convert',
+          ),
+          run: () => open({group: 'convertTopology'}),
+        })
+      if (
+        tools.viewport &&
+        !tools.multi &&
+        !editing &&
+        tools.shared.accepts('modeling')
+      )
+        actions.push(
+          ...modelActions(
+            label,
+            controller,
+            faces,
+            tools.viewport,
+            open,
+          ).filter((action) =>
+            ['pattern', 'modify', 'deform'].some(
+              (group) => action.toolGroup === group,
+            ),
+          ),
+        )
+      return {actions, count: pinned?.count ?? 0}
+    }
     if (
       !tools.multi &&
       !editing &&

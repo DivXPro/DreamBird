@@ -176,6 +176,10 @@
   border-radius: 4px;
 }
 @container studio-tools (max-width: 650px) {
+  .cs-toolbar-stack:has(> .cs-shared) .cs-viewport-settings-strip
+    > :is(.cs-tool-menu-trigger, .cs-snap-control) {
+    display: none;
+  }
   .cs-viewport-panel-toggle[data-custom-transform] {
     color: var(--cs-theme-accent, #a8dcc8);
   }
@@ -192,6 +196,9 @@
   }
 }
 @container studio-tools (max-width: 470px) {
+  .cs-toolbar-stack:has(> .cs-shared) .cs-toolbar-bar .cs-toolbar-button {
+    width: clamp(20px, calc((100cqw - 52px) / 14), var(--theatre-studio-tool-size));
+  }
   .cs-toolbar-stack {
     --cs-tool-gap: 2px;
   }
@@ -201,6 +208,9 @@
   .cs-toolbar-bar {
     --cs-tool-gap: 0px;
     padding-inline: 3px;
+  }
+  .cs-toolbar-stack:has(> .cs-shared) .cs-toolbar-bar .cs-toolbar-button {
+    width: clamp(20px, calc((100cqw - 12px) / 14), 23px);
   }
   .cs-toolbar-tools :is(.cs-toolbar-tray, .cs-toolbar-group) {
     border-inline-start: 0;

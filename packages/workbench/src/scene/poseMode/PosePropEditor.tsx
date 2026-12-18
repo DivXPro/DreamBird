@@ -76,6 +76,7 @@ import {
   subscribeAutoKey,
 } from '../animationTools/autoKeyState'
 import {getScenePoseCoverage} from './poseFrame'
+import {useSharedUiEditing} from '../collaboration/sharedUiEditing'
 import {enterPoseSession, usePoseSession} from './poseSession'
 import {
   getPoseKeyframePositions,
@@ -347,6 +348,9 @@ function ScenePoseRow({
   const [auto, setAuto] = useState(getAutoKey)
   useEffect(() => subscribeAutoKey(() => setAuto(getAutoKey())), [])
   const object = obj?.publicApi
+  const sharedFk = useSharedUiEditing(object, 'fk')
+  const sharedIk = useSharedUiEditing(object, 'ik')
+  const sharedPose = sharedFk ?? sharedIk
   const userEditing = useProjectUserEditing(object?.address?.projectId)
   const readOnly = useProjectReadOnly(userEditing)
   const placement = usePoseEditorPlacement(object)
@@ -384,7 +388,9 @@ function ScenePoseRow({
     session?.key === placement.key &&
     (session.target ?? 'scene') === 'scene'
   const isKey = coverage === 'key'
-  const action = t(isKey ? 'pg.pose.editFrame' : 'pg.pose.addKeyframe')
+  const action = t(
+    isKey || sharedPose ? 'pg.pose.editFrame' : 'pg.pose.addKeyframe',
+  )
   const status = t(adjusted ? 'pg.pose.unkeyed' : coverageLabels[coverage])
   const title =
     adjusted || coverage === 'none'
@@ -397,22 +403,26 @@ function ScenePoseRow({
         type="button"
         data-testid="ScenePoseDiamond"
         disabled={
-          readOnly ||
+          (readOnly && !sharedPose) ||
           !placement.supported ||
-          (editing && isKey) ||
+          (editing && (isKey || !!sharedPose)) ||
           session?.target === 'draft'
         }
         aria-label={action}
         title={action}
         onClick={() => {
           if (
-            userEditing.readOnly ||
+            (userEditing.readOnly &&
+              !sharedPose?.accepts('fk') &&
+              !sharedPose?.accepts('ik')) ||
             !object ||
             !placement.key ||
             !placement.instance
           )
             return
-          if (isKey) enterPoseSession(placement.key, 'scene', keyframePosition)
+          if (sharedPose) enterPoseSession(placement.key, 'scene')
+          else if (isKey)
+            enterPoseSession(placement.key, 'scene', keyframePosition)
           else
             writePoseKeyframe(
               object,
@@ -420,7 +430,7 @@ function ScenePoseRow({
             )
         }}
       >
-        {isKey ? '◆' : '◇'}
+        {isKey || sharedPose ? '◆' : '◇'}
       </button>
       <Button
         className="cs-pose-pose-row-button"

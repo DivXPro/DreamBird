@@ -1,12 +1,29 @@
-import {readFileSync, writeFileSync, renameSync, existsSync} from 'node:fs'
+import {
+  decodeImportRequest,
+  importMime,
+} from '../../../packages/workbench/src/scene/collaboration/importTransport'
+import {
+  packGeometry,
+  unpackGeometry,
+  geometryId,
+} from '../../../packages/workbench/src/scene/collaboration/geometryAssets'
+import {
+  encodeGeometryReply,
+  geometryMime,
+} from '../../../packages/workbench/src/scene/collaboration/geometryTransport'
+import {
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  renameSync,
+  existsSync,
+} from 'node:fs'
 import {resolve} from 'node:path'
 import {createHash} from 'node:crypto'
 import type {IncomingMessage, ServerResponse} from 'node:http'
 import type {ViteDevServer} from 'vite'
 import {WebSocketServer, WebSocket} from 'ws'
-import {boxDocument} from '../../../packages/workbench/src/scene/modeling/document'
-import {domainFixture} from '../../../packages/workbench/src/scene/collaboration/domainFixture'
-import {serializeCustomPose} from '../../../packages/workbench/src/scene/poseMode/poseValue'
+import {exampleScene, jointScene} from '../src/editScene'
 import {
   createSharedAuthority,
   configureSharedModeling,
@@ -15,44 +32,7 @@ import {
   type AuthorityRecord,
 } from '../../../packages/workbench/src/scene/collaboration/protocol'
 
-export function exampleScene(count = 4) {
-  const colors = ['#d16a42', '#348f89', '#6379c8', '#ecb744']
-  const byObject: Record<string, unknown> = {}
-  const entries = Array.from({length: count}, (_, index) => {
-    const suffix = index < 26 ? String.fromCharCode(65 + index) : String(index)
-    const key = 'Box ' + suffix
-    const uid = 'box-' + suffix.toLowerCase()
-    const position = {
-      x: ((index % 4) - 1.5) * 1.5,
-      y: 0.5,
-      z: Math.floor(index / 4) * 2,
-    }
-    byObject[key] = {
-      position,
-      modelingDocument: boxDocument,
-      materialOverrides: {
-        body_tbs0x9: {color: colors[index % 4], roughness: 0.5},
-      },
-    }
-    return {key, position, procedural: {schema: 1, uid}}
-  })
-  byObject.Placements = {list: JSON.stringify(entries)}
-  return {
-    definitionVersion: '0.4.0',
-    revisionHistory: ['collaboration'],
-    sheetsById: {
-      Scene: {
-        staticOverrides: {byObject},
-        sequence: {
-          type: 'PositionalSequence',
-          length: 10,
-          subUnitsPerUnit: 24,
-          tracksByObject: {},
-        },
-      },
-    },
-  }
-}
+export {exampleScene}
 
 export function createExampleHost(options: {
   state: unknown
@@ -73,9 +53,30 @@ export function createExampleHost(options: {
       }[]
     }
   }
+  const directory = file + '.geometry'
+  function load(id: string) {
+    if (!/^[0-9a-f]{64}$/.test(id)) throw new Error('Invalid geometry key')
+    const bytes = new Uint8Array(readFileSync(resolve(directory, id)))
+    if (geometryId(bytes) !== id) throw new Error('Corrupt geometry block')
+    return bytes
+  }
+  function store(id: string, bytes: Uint8Array) {
+    const path = resolve(directory, id)
+    if (existsSync(path)) {
+      const existing = readFileSync(path)
+      if (
+        existing.length === bytes.length &&
+        bytes.every((value, index) => value === existing[index])
+      )
+        return
+    }
+    mkdirSync(directory, {recursive: true, mode: 0o700})
+    writeFileSync(path + '.next', bytes, {mode: 0o600, flush: true})
+    renameSync(path + '.next', path)
+  }
   const stored: Stored | undefined =
     file && existsSync(file)
-      ? JSON.parse(readFileSync(file, 'utf8'))
+      ? unpackGeometry(JSON.parse(readFileSync(file, 'utf8')), load)
       : undefined
   const membership = stored?.membership
   if (stored) delete stored.membership
@@ -114,7 +115,7 @@ export function createExampleHost(options: {
       ({id, canEdit, delegation}) => ({id, canEdit, delegation}),
     )
     const value: Stored = {...record, membership: {enabled, participants}}
-    writeFileSync(file + '.next', JSON.stringify(value), {
+    writeFileSync(file + '.next', JSON.stringify(packGeometry(value, store)), {
       mode: 0o600,
       flush: true,
     })
@@ -179,10 +180,20 @@ export function createExampleHost(options: {
       let bytes = 0
       for await (const chunk of req) {
         bytes += chunk.length
-        if (bytes > 262144) return res.writeHead(413).end()
+        if (bytes > 8 * 1024 * 1024) return res.writeHead(413).end()
         chunks.push(new Uint8Array(chunk))
       }
-      const body = JSON.parse(new TextDecoder().decode(Buffer.concat(chunks)))
+      const content = Buffer.concat(chunks)
+      const body =
+        req.headers['content-type'] === importMime
+          ? decodeImportRequest(
+              new Uint8Array(
+                content.buffer,
+                content.byteOffset,
+                content.length,
+              ),
+            )
+          : JSON.parse(new TextDecoder().decode(content))
       if (body.protocol !== 4 || !body.request) return res.writeHead(400).end()
       if (
         (body.request.kind === 'acquire' ||
@@ -201,7 +212,17 @@ export function createExampleHost(options: {
       const session = createHash('sha256')
         .update(JSON.stringify([actor.session, clientKey]))
         .digest('hex')
+      const binary =
+        body.request.kind === 'snapshot' && Array.isArray(body.geometry)
+      if (body.request.kind === 'snapshot') body.request.binary = binary
       const result = authority.handle({...actor, session}, body.request)
+      if (binary && result.ok) {
+        const frame = encodeGeometryReply(result, body.geometry)
+        if (frame) {
+          res.setHeader('Content-Type', geometryMime)
+          return res.end(frame)
+        }
+      }
       res.end(JSON.stringify(result))
     } catch {
       res.writeHead(400).end()
@@ -237,29 +258,6 @@ export function createExampleHost(options: {
       sockets.close()
     },
   }
-}
-
-function jointScene() {
-  const state = exampleScene()
-  const objects = state.sheetsById.Scene.staticOverrides.byObject
-  const extras = domainFixture().sheetsById.Scene.staticOverrides.byObject
-  const registry = objects.Placements as {list: string}
-  const list = JSON.parse(registry.list)
-  const entries = JSON.parse(String(extras.Placements.list))
-  for (const entry of entries) {
-    if (!['Panel', 'PanelCopy', 'Actor', 'Film'].includes(entry.key)) continue
-    if (entry.key === 'Actor') {
-      entry.libraryEntryId = 'seed-model-fc55d96ed9b27445'
-      extras.Actor.pose = serializeCustomPose({
-        mixamorigHead: {rotation: [0, 0, 0, 1]},
-      })
-    }
-    entry.position = {x: (list.length - 5.5) * 1.5, y: 0, z: -2}
-    objects[entry.key] = extras[entry.key]
-    list.push(entry)
-  }
-  registry.list = JSON.stringify(list)
-  return state
 }
 
 export function installSharedHost(server: ViteDevServer) {

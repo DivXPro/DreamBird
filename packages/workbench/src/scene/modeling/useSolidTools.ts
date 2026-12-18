@@ -22,6 +22,7 @@ import {
 import type {ISheetObject} from '@dreamerbird/core'
 import type {ModelingRuntime} from './runtime'
 import type {FaceSelection} from './selection'
+import {sharedUiEditing} from '../collaboration/sharedUiEditing'
 
 const idle = () => () => {}
 
@@ -118,6 +119,7 @@ export function useSolidTools(
       faces?.stop()
   }, [enabled, faces, mode, group, mounts, ready])
   const controller = mount?.controller
+  const shared = controller && sharedUiEditing(controller.object)
   const mouse = useRef<Vector2 | undefined>(undefined)
   const [session, setSession] = useState<MeshGesture>()
   const [activeTool, setActiveTool] = useState<{
@@ -144,7 +146,17 @@ export function useSolidTools(
         !camera ||
         !canvasRef.current ||
         !enabled ||
-        gesture
+        gesture ||
+        (shared &&
+          (!shared.ready() ||
+            duplicate ||
+            !['G', 'R', 'S', 'E'].includes(tool) ||
+            !mounts?.every(
+              ({controller}) =>
+                sharedUiEditing(controller.object)?.accepts(
+                  controller.read().shape.editable ? 'meshEdit' : 'modeling',
+                ),
+            )))
       )
         return
       const next = group
@@ -187,6 +199,7 @@ export function useSolidTools(
       gesture,
       mounts,
       group,
+      shared,
     ],
   )
   useLayoutEffect(() => {
@@ -212,6 +225,7 @@ export function useSolidTools(
   return {
     mode: gesture?.pick.mode ?? mode,
     multi: !!group,
+    shared,
     pickLinked: () => {
       const p = mouse.current
       if (p) mount!.viewport?.pickLinked?.(faces, p.x, p.y)
@@ -225,7 +239,11 @@ export function useSolidTools(
     gesture,
     request,
     open: (request?: ToolRequest) => {
-      if (request && getInteractionSnapshot().busy) return
+      if (
+        request &&
+        (getInteractionSnapshot().busy || (shared && !shared.ready()))
+      )
+        return
       setActiveTool(request ? {faces, request} : undefined)
     },
     start,

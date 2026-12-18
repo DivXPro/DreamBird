@@ -1,3 +1,6 @@
+import {sharedUiEditing} from '../collaboration/sharedUiEditing'
+import {importCommand} from '../collaboration/importTransport'
+import {inlineBytes} from './importBytes'
 import {ToolButton, ToolHint} from './ModelToolbar'
 import {Button, Input, Checkbox, Disclosure} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
@@ -326,6 +329,7 @@ export function Modifiers({
   viewport,
   readOnly,
   apply,
+  sharedMode,
 }: Props & {
   controller: SolidController
   inspect: (id: string, reselect: boolean) => void
@@ -335,6 +339,7 @@ export function Modifiers({
   size: Dimensions
   revision: string
   drag: (id: string) => void
+  sharedMode?: boolean
 }) {
   const [editor, setEditor] = useState<string>()
   const close = () => setEditor(undefined)
@@ -348,8 +353,8 @@ export function Modifiers({
   const stack = modifierStack(shape)
   const run = async (next?: Shape) => {
     setError(false)
-    if (!next) setError(true)
-    else if (await apply(next)) close()
+    if (!next || !(await apply(next))) setError(true)
+    else close()
   }
   return (
     <>
@@ -362,29 +367,70 @@ export function Modifiers({
           <Shapes size={16} aria-hidden />
           {t('pg.modeling.generator')}
         </Button>
-        <Button
-          type="button"
-          disabled={readOnly || (shape.effects?.length ?? 0) >= maxEffects}
-          onClick={() => start({group: 'recipe'})}
-        >
-          <SlidersHorizontal size={16} aria-hidden />
-          {t('pg.modeling.recipe')}
-        </Button>
+        {!sharedMode && (
+          <Button
+            type="button"
+            disabled={readOnly || (shape.effects?.length ?? 0) >= maxEffects}
+            onClick={() => start({group: 'recipe'})}
+          >
+            <SlidersHorizontal size={16} aria-hidden />
+            {t('pg.modeling.recipe')}
+          </Button>
+        )}
       </div>
-      <GeometryTools
-        controller={controller}
-        revision={revision}
-        viewport={viewport}
-        disabled={readOnly || (shape.effects?.length ?? 0) >= maxEffects}
-        onAsset={(asset) => start({group: 'recipe', asset})}
-      />
-      <ConstraintTools
-        controller={controller}
-        viewport={viewport}
-        shape={shape}
-        readOnly={readOnly}
-        apply={apply}
-      />
+      {sharedMode ? (
+        <GeometryTools
+          importOnly
+          controller={controller}
+          revision={revision}
+          viewport={viewport}
+          disabled={readOnly || (shape.effects?.length ?? 0) >= maxEffects}
+          onAsset={async (format, bytes) => {
+            const shared = sharedUiEditing(controller.object)
+            if (!shared?.ready() || !shared.accepts('modeling'))
+              return setError(true)
+            const next = appendEffect(shape, {
+              kind: 'recipe',
+              code: 'result = base',
+            })
+            const id = next.effects!.at(-1)!.id
+            setError(false)
+            const ok = await shared.submit(
+              [
+                {
+                  object: controller.object,
+                  ...importCommand(id, format, bytes),
+                },
+              ],
+              shared.revision(),
+            )
+            if (!ok) setError(true)
+            else close()
+          }}
+        />
+      ) : (
+        <>
+          <GeometryTools
+            controller={controller}
+            revision={revision}
+            viewport={viewport}
+            disabled={readOnly || (shape.effects?.length ?? 0) >= maxEffects}
+            onAsset={(format, bytes) =>
+              start({
+                group: 'recipe',
+                asset: {format, data: inlineBytes(bytes)},
+              })
+            }
+          />
+          <ConstraintTools
+            controller={controller}
+            viewport={viewport}
+            shape={shape}
+            readOnly={readOnly}
+            apply={apply}
+          />
+        </>
+      )}
       {editing?.kind === 'recipe' || editing?.kind === 'operation' ? (
         <RecipeEditor
           key={editing.id + revision}
@@ -409,13 +455,15 @@ export function Modifiers({
           />
         )
       )}
-      <BooleanTools
-        controller={controller}
-        viewport={viewport}
-        shape={shape}
-        readOnly={readOnly}
-        run={run}
-      />
+      {!sharedMode && (
+        <BooleanTools
+          controller={controller}
+          viewport={viewport}
+          shape={shape}
+          readOnly={readOnly}
+          run={run}
+        />
+      )}
       {stack.length > 0 && (
         <div style={{paddingBlock: 4}}>
           <strong style={row}>
@@ -499,17 +547,20 @@ export function Modifiers({
                   />
                   {label}
                 </label>
-                <Button
-                  type="button"
-                  className="cs-modifier-action"
-                  title={t('pg.modeling.previewStep')}
-                  aria-label={t('pg.modeling.previewStep') + ' ' + label}
-                  disabled={readOnly}
-                  onClick={() => inspect(m.id, false)}
-                >
-                  <Eye size={15} aria-hidden />
-                </Button>
-                {'anchors' in m &&
+                {!sharedMode && (
+                  <Button
+                    type="button"
+                    className="cs-modifier-action"
+                    title={t('pg.modeling.previewStep')}
+                    aria-label={t('pg.modeling.previewStep') + ' ' + label}
+                    disabled={readOnly}
+                    onClick={() => inspect(m.id, false)}
+                  >
+                    <Eye size={15} aria-hidden />
+                  </Button>
+                )}
+                {!sharedMode &&
+                  'anchors' in m &&
                   !(m.kind === 'meshEdit' && m.op === 'knife') && (
                     <Button
                       type="button"
@@ -539,11 +590,12 @@ export function Modifiers({
                   </Button>
                 )}
                 {(quickKinds.includes(m.kind) ||
-                  m.kind === 'constraint' ||
-                  m.kind === 'facePaint' ||
-                  (m.kind === 'meshEdit' && m.amount !== undefined) ||
-                  m.kind === 'recipe' ||
-                  m.kind === 'operation') && (
+                  (!sharedMode &&
+                    (m.kind === 'constraint' ||
+                      m.kind === 'facePaint' ||
+                      (m.kind === 'meshEdit' && m.amount !== undefined) ||
+                      m.kind === 'recipe' ||
+                      m.kind === 'operation'))) && (
                   <Button
                     type="button"
                     className="cs-modifier-action"
@@ -567,7 +619,7 @@ export function Modifiers({
                     <PencilSimple size={15} aria-hidden />
                   </Button>
                 )}
-                {m.kind === 'boolean' && m.source && (
+                {!sharedMode && m.kind === 'boolean' && m.source && (
                   <Button
                     type="button"
                     className="cs-modifier-action"

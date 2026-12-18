@@ -1,3 +1,4 @@
+import {maxTriangles} from './limits'
 import {Matrix4, Vector3, type Mesh, type Scene} from 'three'
 import {topologyOf} from './mesh'
 import type {Shape, Effect} from './document'
@@ -162,7 +163,7 @@ export function snapshot(
     return
   const index = topology.indices
   const position = tool.geometry.getAttribute('position')
-  if (index.length > 16384 * 3) return
+  if (index.length > maxTriangles * 3) return
   const triangles: number[] = []
   const p = new Vector3()
   for (let i = 0; i < index.length; i += 3) {

@@ -8,11 +8,15 @@ import {TransitionAlignment} from '../animationTools/TransitionAlignment'
 import {RootMotionProperties} from './RootMotionProperties'
 import {useT} from '@dreamerbird/workbench/i18n'
 import {useVal} from '@dreamerbird/react'
-import React, {useEffect, useState} from 'react'
+import React, {useEffect, useState, useSyncExternalStore} from 'react'
 import {Plus, X} from '@phosphor-icons/react'
 import {Button, Input, Switch} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
 import {ClipNumber} from './ClipNumber'
+import {
+  useSharedUiEditing,
+  type SharedUiEditing,
+} from '../collaboration/sharedUiEditing'
 import {useProjectReadOnly, useProjectUserEditing} from '../projectUserEditing'
 import {
   inlineObjectActionId,
@@ -78,6 +82,36 @@ export function AnimationStripProperties({
   const t = useT()
   const editing = useProjectUserEditing(object.address?.projectId)
   const readOnly = useProjectReadOnly(editing)
+  const moveApi = useSharedUiEditing(object, 'move_strip')
+  const layerApi = useSharedUiEditing(object, 'blend_track')
+  const blendApi = useSharedUiEditing(object, 'blend_strip')
+  const api = moveApi ?? layerApi ?? blendApi
+  const ready = useSyncExternalStore(
+    api?.subscribe ?? editing.subscribe,
+    () => !!api?.ready(),
+  )
+  const move = ready ? moveApi : undefined
+  const layer = ready ? layerApi : undefined
+  const blend = ready ? blendApi : undefined
+  function numberEdit(
+    api: SharedUiEditing | undefined,
+    operation: string,
+    args: string[],
+    option: string,
+  ) {
+    if (!api) return {disabled: readOnly}
+    return {
+      beginShared() {
+        const base = api.revision()
+        return (value: number) => {
+          void api.submit(
+            [{object, operation, args, options: {[option]: value}}],
+            base,
+          )
+        }
+      },
+    }
+  }
   const [error, setError] = useState('')
   const [boneName, setBoneName] = useState('')
   const [customMask, setCustomMask] = useState(false)
@@ -117,7 +151,9 @@ export function AnimationStripProperties({
       name={key}
       value={values[key]}
       label={t(label)}
-      disabled={readOnly}
+      {...(key === 'start' && trackId
+        ? numberEdit(move, 'move_strip', [strip.id, trackId], 'start')
+        : {disabled: readOnly})}
       integer={key === 'repeat'}
       min={key === 'repeat' ? 1 : 0}
       onError={(cause) =>
@@ -179,7 +215,7 @@ export function AnimationStripProperties({
         <summary>{t('pg.strips.time')}</summary>
         <fieldset
           className="cs-clip-pair"
-          disabled={readOnly}
+          disabled={readOnly && !move}
           aria-label={t('pg.strips.time')}
         >
           {clipFields.map(field)}
@@ -196,7 +232,10 @@ export function AnimationStripProperties({
         <>
           <details open>
             <summary>{t('pg.strips.blending')}</summary>
-            <fieldset className="cs-clip-pair" disabled={readOnly}>
+            <fieldset
+              className="cs-clip-pair"
+              disabled={readOnly && !layer && !blend}
+            >
               <ClipNumber
                 projectId={object.address.projectId}
                 name="trackInfluence"
@@ -204,7 +243,7 @@ export function AnimationStripProperties({
                 value={track.influence ?? 1}
                 min={0}
                 max={1}
-                disabled={readOnly}
+                {...numberEdit(layer, 'blend_track', [track.id], 'weight')}
                 onPreview={(influence, preview) =>
                   commitAnimationTrackBlend(
                     object,
@@ -221,7 +260,7 @@ export function AnimationStripProperties({
                 value={strip.influence ?? 1}
                 min={0}
                 max={1}
-                disabled={readOnly}
+                {...numberEdit(blend, 'blend_strip', [strip.id], 'influence')}
                 onPreview={(influence, preview) =>
                   commitAnimationStripBlend(object, strip, {influence}, preview)
                 }
@@ -233,7 +272,7 @@ export function AnimationStripProperties({
                 value={(strip.blendInMs ?? 0) / 1000}
                 min={0}
                 max={(stripEndMs(strip) - strip.startMs) / 1000}
-                disabled={readOnly}
+                {...numberEdit(blend, 'blend_strip', [strip.id], 'fade_in')}
                 onPreview={(value, preview) =>
                   commitAnimationStripBlend(
                     object,
@@ -250,7 +289,7 @@ export function AnimationStripProperties({
                 value={(strip.blendOutMs ?? 0) / 1000}
                 min={0}
                 max={(stripEndMs(strip) - strip.startMs) / 1000}
-                disabled={readOnly}
+                {...numberEdit(blend, 'blend_strip', [strip.id], 'fade_out')}
                 onPreview={(value, preview) =>
                   commitAnimationStripBlend(
                     object,
@@ -511,8 +550,15 @@ export function AnimationStripProperties({
             name="track"
             aria-label={t('pg.strips.moveToTrack')}
             value={trackId}
-            disabled={readOnly}
+            disabled={readOnly && !move}
             onValueChange={(id) => {
+              if (move && id !== trackId) {
+                void move.submit(
+                  [{object, operation: 'move_strip', args: [strip.id, id]}],
+                  move.revision(),
+                )
+                return
+              }
               if (editing.readOnly || id === trackId) return
               try {
                 moveAnimationStripToTrack(object, strip, id, assetDurationMs)

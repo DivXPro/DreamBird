@@ -5,6 +5,7 @@ use modeling_core::editable::attributes::EditableAttributes;
 use modeling_core::editable::{
     DeleteMode, EdgeId, EditRemap, EditableMesh, Extrusion, FaceId, Falloff, Proportional, VertexId,
 };
+use modeling_core::topology::MAX_TRIANGLES;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 mod pattern;
@@ -103,18 +104,22 @@ impl State {
             return Err("unsupported editable version".into());
         }
         let next = num(&v["nextId"])?;
-        if array(v, "vertices")?.len() > 65536
-            || array(v, "edges")?.len() > 65536
-            || array(v, "faces")?.len() > 16384
+        if array(v, "vertices")?.len() > 3 * MAX_TRIANGLES
+            || array(v, "edges")?.len() > 3 * MAX_TRIANGLES
+            || array(v, "faces")?.len() > MAX_TRIANGLES
         {
             return Err("topology budget exceeded".into());
         }
-        let corners: usize = array(v, "faces")?
-            .iter()
-            .map(|f| f["vertices"].as_array().map_or(0, Vec::len))
-            .sum();
-        if corners > 65536 {
-            return Err("corner budget exceeded".into());
+        let mut triangles = 0;
+        for face in array(v, "faces")? {
+            let corners = array(face, "vertices")?.len();
+            if corners < 3 {
+                return Err("invalid face".into());
+            }
+            triangles += corners - 2;
+            if triangles > MAX_TRIANGLES {
+                return Err("triangle budget exceeded".into());
+            }
         }
         let mut s = Self {
             mesh: EditableMesh::default(),
@@ -349,10 +354,10 @@ impl State {
         ))
     }
     fn sync(&mut self, remap: &EditRemap) -> R<(Value, Value)> {
-        if self.mesh.vertices().len() > 65536
-            || self.mesh.edges().len() > 65536
-            || self.mesh.faces().len() > 16384
-            || self.mesh.loops().len() > 65536
+        if self.mesh.vertices().len() > 3 * MAX_TRIANGLES
+            || self.mesh.edges().len() > 3 * MAX_TRIANGLES
+            || self.mesh.faces().len() > MAX_TRIANGLES
+            || self.mesh.loops().len() - 2 * self.mesh.faces().len() > MAX_TRIANGLES
         {
             return Err("topology budget exceeded".into());
         }
@@ -389,7 +394,7 @@ impl State {
                     })
                     .sum(),
             );
-        if face_bytes > 4_000_000 {
+        if face_bytes > super::recipe::MAX_REQUEST_BYTES {
             return Err("editable attributes too large".into());
         }
         self.attrs.remap(remap);
@@ -558,7 +563,7 @@ impl State {
 }
 
 pub(crate) fn evaluate(input: &[u8]) -> R<Vec<u8>> {
-    if input.len() > 4_000_000 {
+    if input.len() > super::recipe::MAX_REQUEST_BYTES {
         return Err("editable request too large".into());
     }
     let request: Value = serde_json::from_slice(input).map_err(err)?;
@@ -889,7 +894,7 @@ pub(crate) fn evaluate(input: &[u8]) -> R<Vec<u8>> {
         mapping,
     )?;
     let output = serde_json::to_vec(&result).map_err(err)?;
-    if output.len() > 4_000_000 {
+    if output.len() > super::recipe::MAX_RESPONSE_BYTES {
         return Err("editable result too large".into());
     }
     Ok(output)

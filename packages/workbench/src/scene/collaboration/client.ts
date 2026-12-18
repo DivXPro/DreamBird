@@ -1,3 +1,5 @@
+import {encodeImportRequest, importMime} from './importTransport'
+import {geometryCache, geometryMime} from './geometryTransport'
 import {applySnapshotDelta, validSnapshot, validRevision} from './snapshotDelta'
 import type {
   SharedCode,
@@ -43,25 +45,34 @@ export function sharedHttp(
 ): SharedTransport {
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0)
     throw new RangeError('Expected a positive request timeout in milliseconds')
+  const cache = geometryCache()
   return {
     async send(request, signal) {
+      const geometry = request.kind === 'snapshot' ? cache() : undefined
       const controller = new AbortController()
       const abort = () => controller.abort()
       if (signal?.aborted) abort()
       signal?.addEventListener('abort', abort, {once: true})
       const timeout = setTimeout(() => controller.abort(), timeoutMs)
       try {
+        const frame = encodeImportRequest(request)
         const response = await fetch(url, {
           method: 'POST',
           redirect: 'error',
           keepalive: request.kind === 'leave',
           headers: {
-            'Content-Type': 'application/json',
+            'Content-Type': frame ? importMime : 'application/json',
             Authorization: 'Bearer ' + token,
             'X-Scene-Client': clientKey,
           },
           signal: controller.signal,
-          body: JSON.stringify({protocol: 4, request}),
+          body:
+            frame?.buffer ??
+            JSON.stringify({
+              protocol: 4,
+              request,
+              geometry: geometry?.known,
+            }),
         })
         if (response.status === 401 || response.status === 403)
           return failure('DENIED', 'Check membership or delegation')
@@ -75,6 +86,9 @@ export function sharedHttp(
         if (response.status === 400)
           return failure('INVALID', 'Check the protocol version and request')
         if (!response.ok) throw new Error('Unavailable')
+        if (geometry && response.headers.get('content-type') === geometryMime) {
+          return geometry.decode(await response.arrayBuffer())
+        }
         return await response.json()
       } finally {
         clearTimeout(timeout)

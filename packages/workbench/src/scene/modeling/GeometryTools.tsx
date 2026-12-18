@@ -7,7 +7,7 @@ import React, {useRef, useState} from 'react'
 import {useT} from '@dreamerbird/workbench/i18n'
 import type {SolidController} from './commands'
 import type {Viewport} from './DirectEdit'
-import type {Effect} from './document'
+import {remainingImportBytes, type Effect} from './document'
 import {InvalidGeometry} from './kernel'
 import {snapshot} from './topology'
 
@@ -106,7 +106,10 @@ export function GeometryTools({
   viewport: Viewport
   disabled: boolean
   importOnly?: boolean
-  onAsset: (asset: RecipeAsset) => void
+  onAsset: (
+    format: RecipeAsset['format'],
+    bytes: Uint8Array,
+  ) => void | Promise<void>
 }) {
   const t = useT()
   const input = useRef<HTMLInputElement>(null)
@@ -116,6 +119,9 @@ export function GeometryTools({
   const [peer, setPeer] = useState('')
   const [tools, setTools] = useState(viewport.operands)
   const [report, setReport] = useState<Report>()
+  const importLimit = t('pg.modeling.recipeLimit', {
+    size: `${geometryLimits.maxImportBytes / (1024 * 1024)} MiB`,
+  })
   async function load(file: File) {
     const ext = file.name.split('.').pop()?.toLowerCase()
     setBusy(true)
@@ -127,14 +133,20 @@ export function GeometryTools({
         (ext !== 'glb' && ext !== 'obj' && ext !== 'stl')
       )
         throw new Error()
+      const remaining = remainingImportBytes(controller.read().shape)
+      if (file.size > remaining) {
+        setError(
+          t('pg.modeling.recipeLimit', {
+            size: remaining.toLocaleString() + ' B',
+          }),
+        )
+        return
+      }
       const bytes = new Uint8Array(await file.arrayBuffer())
-      let bin = ''
-      for (let i = 0; i < bytes.length; i += 8192)
-        bin += String.fromCharCode(...bytes.subarray(i, i + 8192))
       if (controller.revision() === revision && controller.isExact())
-        onAsset({format: ext, data: btoa(bin)})
+        await onAsset(ext, bytes)
     } catch {
-      setError(t('pg.modeling.recipeLimit'))
+      setError(importLimit)
     } finally {
       setBusy(false)
     }
@@ -191,7 +203,7 @@ export function GeometryTools({
           <UploadSimple size={16} aria-hidden />
           {t('pg.modeling.recipeImport')}
         </Button>{' '}
-        <small>{t('pg.modeling.recipeLimit')}</small>
+        <small>{importLimit}</small>
       </div>
       {!importOnly && (
         <Disclosure

@@ -4,6 +4,8 @@ use super::{pipeline, poly};
 use crate::{formats, mesh::PolyMesh, reports, script};
 use std::cell::RefCell;
 
+pub(super) const MAX_REQUEST_BYTES: usize = 16 * 1024 * 1024;
+pub(super) const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 const LIMIT: usize = modeling_core::topology::MAX_TRIANGLES;
 thread_local! {
     pub(super) static REQUEST:RefCell<Vec<u8>>=const{RefCell::new(Vec::new())};
@@ -18,7 +20,7 @@ pub extern "C" fn reserve_recipe(n: usize) -> *mut u8 {
     REQUEST.with(|b| {
         let mut b = b.borrow_mut();
         b.clear();
-        if !(1..=1179648).contains(&n) {
+        if !(1..=MAX_REQUEST_BYTES).contains(&n) {
             return std::ptr::null_mut();
         }
         b.resize(n, 0);
@@ -113,7 +115,7 @@ pub extern "C" fn geometry_output(kind: usize, height: f64, peer_points: usize) 
         })
     });
     match result {
-        Ok(bytes) if !bytes.is_empty() && bytes.len() <= 32 * 1024 * 1024 => {
+        Ok(bytes) if !bytes.is_empty() && bytes.len() <= MAX_RESPONSE_BYTES => {
             response(bytes);
             true
         }

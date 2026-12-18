@@ -303,6 +303,7 @@ export function TopToolbar({
   solidTools,
   onEnterPath,
   onEnterPose,
+  sharedPose,
   onTogglePoseLibrary,
   onKeyPose,
   unkeyedPose,
@@ -342,6 +343,7 @@ export function TopToolbar({
   solidTools?: SolidTools
   onEnterPath?: () => void
   onEnterPose?: () => void
+  sharedPose?: {fk: boolean; ik: boolean}
   onTogglePoseLibrary?: () => void
   onKeyPose?: () => void
   unkeyedPose?: boolean
@@ -385,6 +387,8 @@ export function TopToolbar({
   const drawing = context.tool === 'path.draw'
   const pathAction = drawing ? 'path.finish' : 'path.draw'
   const editingDisabled = readOnly || context.busy
+  const sharedPoseEnabled = !!sharedPose
+  const poseEditingDisabled = context.busy || (readOnly && !sharedPoseEnabled)
   const solidActions = useSolidActions(solidTools)
   const createActions = creationActions(
     (key) => t('pg.modeling.' + key),
@@ -490,7 +494,13 @@ export function TopToolbar({
 
   const poseModes = usePoseSelectionModes()
   React.useLayoutEffect(() => {
-    if (!poseSessionKey || readOnly || shotView || exporting) return
+    if (
+      !poseSessionKey ||
+      (readOnly && !sharedPoseEnabled) ||
+      shotView ||
+      exporting
+    )
+      return
     const modes = (['move', 'rotate'] as const).filter(
       (mode) => poseModes[mode],
     )
@@ -513,6 +523,7 @@ export function TopToolbar({
     poseModes.move,
     poseModes.rotate,
     readOnly,
+    sharedPoseEnabled,
     shotView,
     exporting,
   ])
@@ -531,7 +542,7 @@ export function TopToolbar({
   }, [])
 
   const selection = solidTools &&
-    !readOnly &&
+    (!readOnly || solidTools.shared) &&
     !poseSessionKey &&
     context.mode !== 'path' &&
     !solidTools.request &&
@@ -627,7 +638,8 @@ export function TopToolbar({
                           key={mode}
                           tip={t(tipKey)}
                           disabled={
-                            readOnly || (context.busy && !solidTools.gesture)
+                            (readOnly && !solidTools.shared) ||
+                            (context.busy && !solidTools.gesture)
                           }
                           aria-pressed={!solidTools.gesture}
                           className={
@@ -654,7 +666,7 @@ export function TopToolbar({
                         aria-keyshortcuts={command.chord}
                         tip={t('pg.modeling.' + command.label)}
                         hint={command.chord}
-                        disabled={readOnly || !action}
+                        disabled={(readOnly && !solidTools.shared) || !action}
                         onClick={() => action && invokeOperator(action.id)}
                       >
                         <Icon size={18} />
@@ -721,22 +733,23 @@ export function TopToolbar({
                         <Icon size={18} />
                       </ToolbarBtn>
                     ))}
-                    {!poseSessionKey && context.mode === 'object' && (
-                      <ToolbarBtn
-                        tip={zh ? '运动路径' : 'Motion Paths'}
-                        hint={
-                          zh
-                            ? '选择有位置关键帧的模型。单击路径点跳转，拖动修改已打帧的轴，Esc 取消。'
-                            : 'Select a model with position keys. Click a point to seek, drag to move keyed axes, or press Esc to cancel.'
-                        }
-                        aria-pressed={motionPaths}
-                        className={motionPaths ? 'selected' : undefined}
-                        disabled={editingDisabled || shotView || exporting}
-                        onClick={() => setMotionPathsVisible(!motionPaths)}
-                      >
-                        <BezierCurve size={18} />
-                      </ToolbarBtn>
-                    )}
+                    {!poseSessionKey &&
+                      (context.mode === 'object' || shotView) && (
+                        <ToolbarBtn
+                          tip={zh ? '运动路径' : 'Motion Paths'}
+                          hint={
+                            zh
+                              ? '选择有位置关键帧的模型。单击路径点跳转，拖动修改已打帧的轴，Esc 取消。'
+                              : 'Select a model with position keys. Click a point to seek, drag to move keyed axes, or press Esc to cancel.'
+                          }
+                          aria-pressed={motionPaths}
+                          className={motionPaths ? 'selected' : undefined}
+                          disabled={editingDisabled || shotView || exporting}
+                          onClick={() => setMotionPathsVisible(!motionPaths)}
+                        >
+                          <BezierCurve size={18} />
+                        </ToolbarBtn>
+                      )}
                   </div>
                 )
               )}
@@ -768,7 +781,8 @@ export function TopToolbar({
                   icon={currentMode.icon ?? Cube}
                   groups={[modes]}
                   disabled={
-                    editingDisabled ||
+                    (readOnly && !solidTools?.shared) ||
+                    context.busy ||
                     shotView ||
                     exporting ||
                     drawing ||
@@ -910,7 +924,9 @@ export function TopToolbar({
                 tip={t('pg.posebar.local')}
                 aria-pressed={editMode === 'local'}
                 className={editMode === 'local' ? 'selected' : undefined}
-                disabled={editingDisabled || shotView}
+                disabled={
+                  poseEditingDisabled || shotView || sharedPose?.ik === false
+                }
                 onClick={() => choosePoseMode('local')}
               >
                 <Crosshair size={18} aria-hidden="true" />
@@ -919,6 +935,7 @@ export function TopToolbar({
                 tip={t('pg.posebar.fullbody')}
                 disabled={
                   editingDisabled ||
+                  !!sharedPose ||
                   shotView ||
                   (!!poseSessionKey && !fullbodyAvailable)
                 }
@@ -931,7 +948,8 @@ export function TopToolbar({
               <ToolbarBtn
                 tip={t('pg.posebar.fk')}
                 disabled={
-                  editingDisabled ||
+                  poseEditingDisabled ||
+                  sharedPose?.fk === false ||
                   shotView ||
                   (!!poseSessionKey && !fullbodyAvailable)
                 }
@@ -941,7 +959,7 @@ export function TopToolbar({
               >
                 <Bone size={18} aria-hidden />
               </ToolbarBtn>
-              {poseSessionKey && fullbodyAvailable && (
+              {poseSessionKey && fullbodyAvailable && !sharedPose && (
                 <>
                   <ToolbarBtn
                     tip={t('pg.posebar.limits')}
@@ -1000,7 +1018,7 @@ export function TopToolbar({
                       ? 'pg.pose.cancelEdit'
                       : 'pg.posebar.exit',
                   )}
-                  disabled={editingDisabled || shotView}
+                  disabled={poseEditingDisabled || shotView}
                   onClick={() =>
                     poseSession?.target === 'draft'
                       ? requestPoseCancel()

@@ -651,7 +651,7 @@ test('cursor validation, history eviction and oversized changes use the proper r
   const objects = oversized.sheetsById.Scene.staticOverrides.byObject
   const placements = JSON.parse(String(objects.Placements.list)) as unknown[]
   for (let i = 0; i < 1400; i++) {
-    const key = 'Additional Mesh ' + i
+    const key = 'Additional Mesh ' + '界'.repeat(230) + i
     placements.push({
       key,
       position: {x: i, y: 0, z: 0},
@@ -714,6 +714,7 @@ test('structured rejection and audit expose the observation context without cred
   ).receipt
   expect(receipt).toEqual({
     requestId: 'auditable',
+    reversible: true,
     revision: 1,
     base: 0,
     actor: {id: 'agent', type: 'agent', scene, session: 'bot'},

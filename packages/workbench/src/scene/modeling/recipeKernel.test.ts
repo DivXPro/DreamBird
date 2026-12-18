@@ -1,3 +1,6 @@
+import {packEvaluation, unpackEvaluation} from './evaluationBuffers'
+import {indexedTopology} from './editablePacket'
+import {inlineBytes, separateImports} from './importBytes'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import type {Mesh} from 'three'
@@ -8,11 +11,15 @@ import {
   initialSize,
   decode,
   encode,
+  documentUnits,
+  maxDocumentUnits,
   type Shape,
 } from './document'
+import {maxImportBytes, maxTriangles} from './limits'
 import {recipes, recipeCode} from './recipes'
 import {bindMesh, createSolidGroup} from './mesh'
 import {applyEdits} from './edits'
+import {emptyTopology, topologyShape} from './editable'
 
 const wasm = new WebAssembly.Module(
   readFileSync(join(__dirname, 'kernel.wasm')),
@@ -198,4 +205,131 @@ test('a non-solid OBJ needs repair in the same recipe', () => {
   expect(
     solve(initialSize, shape('result = base | solidify(0.1)')).indices.length,
   ).toBe(36)
+})
+
+test('the document and embedded OBJ have independent inclusive limits', () => {
+  const obj = solve(initialSize, box, {format: 'obj'}).artifact!
+  const bytes = Buffer.alloc(maxImportBytes, 'x')
+  bytes.set(obj)
+  bytes[obj.length] = 35
+  const withAsset = (data: Buffer, shape: Shape = box) =>
+    appendEffect(shape, {
+      kind: 'recipe',
+      code: 'result = base',
+      asset: {format: 'obj', data: data.toString('base64')},
+    })
+  const shape = withAsset(bytes)
+  const document = encode(shape)
+  const restored = decode(document)
+  expect(restored).toBeDefined()
+  expect(solve(initialSize, restored).indices).toHaveLength(36)
+  const editable = topologyShape(emptyTopology(), shape)
+  expect(decode(encode(editable))).toBeDefined()
+
+  const padded =
+    document + ' '.repeat(maxDocumentUnits - documentUnits(document))
+  expect(decode(padded)).toBeDefined()
+  expect(decode(padded + ' ')).toBeUndefined()
+  const tooLarge = Buffer.alloc(maxImportBytes + 1, 'x')
+  tooLarge.set(bytes)
+  expect(decode(encode(withAsset(tooLarge)))).toBeUndefined()
+  expect(decode(encode(withAsset(Buffer.from('x'), shape)))).toBeUndefined()
+  expect(decode(encode(withAsset(Buffer.from('x'), editable)))).toBeUndefined()
+})
+
+test('the bundled WASM accepts 65536 triangles and rejects more', () => {
+  const shape = (copies: number) =>
+    add(`result = torus(1,0.25,128) | array(${copies},(3,0,0),union=false)`)
+  expect(solve(initialSize, shape(4)).indices).toHaveLength(3 * maxTriangles)
+  expect(() => solve(initialSize, shape(5))).toThrow(InvalidGeometry)
+})
+
+test('a saved position anchor still moves the same vertex on a thread', () => {
+  const thread = add('result = thread(0.4,0.5,0.2,8)')
+  const anchor = [0.4832347631454468, 0, 0.09930726885795593]
+  const dx = 0.00001
+  const restored = decode(
+    encode(
+      appendEffect(thread, {kind: 'move', anchors: anchor, delta: [dx, 0, 0]}),
+    ),
+  )
+  expect(restored).toBeDefined()
+  const original = solve(initialSize, thread)
+  const moved = solve(initialSize, restored)
+  expect(original.indices).toHaveLength(15434 * 3)
+  expect(moved.indices).toHaveLength(original.indices.length)
+  expect(
+    moved.positions.some(
+      (x, i, points) =>
+        i % 3 === 0 &&
+        Math.abs(x - (anchor[0] + dx)) < 1e-7 &&
+        points[i + 1] === anchor[1] &&
+        points[i + 2] === anchor[2],
+    ),
+  ).toBe(true)
+})
+
+test.each(['obj', 'glb', 'stl'] as const)(
+  'binary %s import uses a verified resource across the Worker boundary',
+  (format) => {
+    const bytes = solve(initialSize, box, {format}).artifact!
+    const original = appendEffect(box, {
+      kind: 'recipe',
+      code: 'result = base',
+      asset: {format, data: inlineBytes(bytes)},
+    })
+    const {shape, imports} = separateImports(original)
+    expect(imports.size).toBe(1)
+    expect(encode(shape)).not.toContain('raw:')
+    const [resource] = imports.values()
+    expect(Array.from(resource)).toEqual(Array.from(bytes))
+    const expected = solve(initialSize, original)
+    const actual = solve(initialSize, shape, undefined, imports)
+    expect(actual.positions).toEqual(expected.positions)
+    expect(actual.indices).toEqual(expected.indices)
+    expect(() => solve(initialSize, shape)).toThrow(InvalidGeometry)
+    resource[0] ^= 1
+    expect(() => solve(initialSize, shape, undefined, imports)).toThrow(
+      InvalidGeometry,
+    )
+  },
+)
+
+test('indexed surfaces, loose edges and Boolean tools use separate transferable buffers', () => {
+  const packet = solve(initialSize, box)
+  const data = indexedTopology(packet)
+  const shape: Shape = {
+    kind: 'mesh',
+    data,
+    wires: {
+      vertices: [
+        [42, 42, 42],
+        [43, 43, 43],
+      ],
+      edges: [[0, 1]],
+    },
+  }
+  const original = encode(shape)
+  const transfer = packEvaluation(shape)
+  expect(transfer.buffers).toHaveLength(4)
+  expect(transfer.shape.kind === 'mesh' && transfer.shape.data[0].length).toBe(
+    0,
+  )
+  expect(transfer.shape.wires).toBeUndefined()
+  const restored = unpackEvaluation(transfer.shape, transfer.geometry)
+  expect(encode(restored)).toBe(original)
+  expect(encode(shape)).toBe(original)
+  expect(solve(initialSize, restored).indices).toEqual(
+    solve(initialSize, shape).indices,
+  )
+  const tool = appendEffect(box, {
+    kind: 'boolean',
+    operation: 'union',
+    triangles: Array.from(packet.indices).flatMap((i) =>
+      Array.from(packet.positions.slice(3 * i, 3 * i + 3)),
+    ),
+  })
+  const packed = packEvaluation(tool)
+  expect(packed.geometry.tools?.get(0)).toBeInstanceOf(Float64Array)
+  expect(unpackEvaluation(packed.shape, packed.geometry)).toEqual(tool)
 })

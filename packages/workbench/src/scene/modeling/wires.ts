@@ -1,3 +1,4 @@
+import {maxTriangles} from './limits'
 import type {Packet} from './kernel'
 
 export type Wires = {vertices: number[][]; edges: number[][]}
@@ -13,9 +14,9 @@ export function isWires(
   if (
     !Array.isArray(vertices) ||
     !vertices.length ||
-    vertices.length > 49152 ||
+    vertices.length > 3 * maxTriangles ||
     !Array.isArray(edges) ||
-    edges.length > 49152
+    edges.length > 3 * maxTriangles
   )
     return false
   const points = new Set<string>()

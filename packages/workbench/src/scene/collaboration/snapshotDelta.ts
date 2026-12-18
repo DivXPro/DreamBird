@@ -1,3 +1,4 @@
+import {packGeometry} from './geometryAssets'
 import type {
   ResourceStamp,
   SharedCursor,
@@ -7,7 +8,7 @@ import type {
 
 const maxRevisions = 128
 const maxIndexBytes = 4 * 1024 * 1024
-const maxDeltaBytes = 128 * 1024
+const maxDeltaBytes = 1024 * 1024
 const encoder = new TextEncoder()
 
 type Fields = Record<string, unknown>
@@ -167,6 +168,7 @@ export function createSnapshotDeltaCache() {
     read(
       since: SharedCursor,
       snapshot: SharedSnapshot,
+      binary = false,
     ): SharedDelta | undefined {
       const {scene, incarnation, revision} = snapshot
       const base = since.revision
@@ -198,7 +200,7 @@ export function createSnapshotDeltaCache() {
         if (objects && Object.hasOwn(objects, key)) {
           const value = record(objects[key])
           if (!value) return
-          size += bytes(value)
+          if (!binary) size += bytes(value)
           if (size > maxDeltaBytes) return
           put[key] = value
         } else remove.push(key)
@@ -221,7 +223,11 @@ export function createSnapshotDeltaCache() {
           return
         delta.checksum = deltaChecksum(delta)
       }
-      return bytes({ok: true, delta}) <= maxDeltaBytes ? delta : undefined
+      const reply = {ok: true, delta}
+      if (bytes(reply) <= maxDeltaBytes) return delta
+      if (binary && bytes(packGeometry(reply, () => {})) <= maxDeltaBytes)
+        return delta
+      return undefined
     },
   }
 }

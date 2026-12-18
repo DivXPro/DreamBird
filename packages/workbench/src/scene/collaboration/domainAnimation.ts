@@ -129,7 +129,8 @@ export function editAnimation(
     const next = {...strip}
     if (text === 'move_strip' && options.has('start'))
       next.startMs = Number(options.get('start')) * 1000
-    if (text === 'root_motion') Object.assign(next, {rootMotion: {mode: a}})
+    if (text === 'root_motion')
+      Object.assign(next, {rootMotion: {...strip.rootMotion, mode: a}})
     if (text === 'blend_strip') Object.assign(next, stripBlend(op))
     validateAnimationStripUpdate(
       doc,

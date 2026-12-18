@@ -732,17 +732,24 @@ test('outline scrolls long object names with its horizontal scrollbar', async ({
     .poll(() => viewport.evaluate((element) => element.scrollLeft))
     .toBeGreaterThan(0)
   const label = outlineRow(page, name).getByText(name, {exact: true})
-  const labelBounds = await label.boundingBox()
-  const viewportBounds = await viewport.boundingBox()
-  expect(labelBounds).not.toBeNull()
-  expect(viewportBounds).not.toBeNull()
-  expect(labelBounds!.x + labelBounds!.width).toBeLessThanOrEqual(
-    viewportBounds!.x + viewportBounds!.width + 1,
-  )
+  await expect
+    .poll(async () => {
+      const labelBounds = await label.boundingBox()
+      const viewportBounds = await viewport.boundingBox()
+      if (!labelBounds || !viewportBounds) return Infinity
+      return (
+        labelBounds.x +
+        labelBounds.width -
+        viewportBounds.x -
+        viewportBounds.width
+      )
+    })
+    .toBeLessThanOrEqual(1)
   await page.keyboard.press('Home')
   await expect
     .poll(() => viewport.evaluate((element) => element.scrollLeft))
     .toBe(0)
+  await expect(scrollbar).toHaveAttribute('aria-valuenow', '0')
   const thumb = await scrollbar.boundingBox()
   expect(thumb).not.toBeNull()
   await page.mouse.move(

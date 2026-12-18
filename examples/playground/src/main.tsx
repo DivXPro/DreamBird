@@ -24,6 +24,8 @@ import {
 } from '@dreamerbird/workbench'
 import {
   createSharedClient,
+  createLocalEditClient,
+  configureSharedModeling,
   sharedHttp,
   type SharedClient,
 } from '@dreamerbird/workbench/collaboration'
@@ -478,10 +480,13 @@ function SharedRoute({
 }
 
 async function openShared(token: string) {
-  const client = createSharedClient({
-    transport: sharedHttp('/collaboration', token),
-    pollMs: 500,
-  })
+  const client =
+    token === 'local'
+      ? await openLocalEditor()
+      : createSharedClient({
+          transport: sharedHttp('/collaboration', token),
+          pollMs: 500,
+        })
   const result = await client.join()
   const snapshot = client.view().snapshot
   if (!result.ok || !snapshot) {
@@ -491,12 +496,31 @@ async function openShared(token: string) {
   return <SharedRoute client={client} initialState={snapshot.state} />
 }
 
+async function openLocalEditor() {
+  const {jointScene} = await import('./editScene')
+  const url = new URL(
+    '../../../packages/workbench/src/scene/modeling/kernel.wasm',
+    import.meta.url,
+  )
+  const {instance} = await WebAssembly.instantiate(
+    await (await fetch(url)).arrayBuffer(),
+  )
+  configureSharedModeling(instance)
+  const {localGeometryStore} = await import('./localGeometryStore')
+  return createLocalEditClient({
+    scene: 'playground',
+    actorId: 'local',
+    state: jointScene(),
+    ...(await localGeometryStore()),
+  })
+}
+
 // 以宿主页面声明的语言为初值。宿主运行时可调用同一个 API 更新语言。
 setWorkbenchLocale(document.documentElement.lang || 'en')
 const root = ReactDOM.createRoot(document.getElementById('root')!)
 const actor = new URLSearchParams(location.search).get('collaboration')
 const app =
-  actor === 'alice' || actor === 'bob'
+  actor === 'alice' || actor === 'bob' || actor === 'local'
     ? openShared(actor)
     : loadSceneState().then(({adapter, sync, store}) => (
         <App store={store} adapter={adapter} initialSync={sync} />

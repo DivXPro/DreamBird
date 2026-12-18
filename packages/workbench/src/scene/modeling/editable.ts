@@ -102,8 +102,16 @@ export type EditableResult = {
   triangles: number[][]
 } // triangles: [faceId, cornerIndexA,cornerIndexB,cornerIndexC]
 
-import {encode} from './document'
-import {modelingProtocol} from './kernel'
+import {encode, withinDocumentBudget} from './document'
+import {
+  editableBuffers,
+  packEditableMesh,
+  transferableBuffers,
+  unpackEditableMesh,
+  unpackEditableResult,
+  type EditableResultBuffers,
+} from './editableBuffers'
+import {modelingWorkerProtocol} from './kernel'
 import {validTopology} from './editableRecord'
 
 export function emptyTopology(): EditableRecord {
@@ -125,7 +133,7 @@ export function topologyShape(record: EditableRecord, previous?: Shape): Shape {
     if (previous.editableSource) shape.editableSource = previous.editableSource
     if (previous.sources) shape.sources = previous.sources
   } else if (previous) shape.editableSource = encode(previous)
-  if (encode(shape).length > 262144)
+  if (!withinDocumentBudget(encode(shape)))
     throw new Error('Topology exceeds the document size limit')
   return shape
 }
@@ -177,29 +185,38 @@ export async function editTopology(
       )
       worker.onerror = (e) => reject(new Error(e.message))
       worker.onmessage = ({data}) => {
-        if (data?.protocol !== modelingProtocol || data.id !== id)
+        if (data?.protocol !== modelingWorkerProtocol || data.id !== id)
           return reject(new Error('Unsupported modeling protocol'))
-        if (!data.result || !validTopology(data.result.mesh))
+        let result: EditableResult | undefined
+        try {
+          const wire: EditableResult | EditableResultBuffers | undefined =
+            data.result
+          result = wire && unpackEditableResult(wire)
+        } catch (error) {
+          return reject(error)
+        }
+        if (!result || !validTopology(result.mesh))
           return reject(
             new Error(data.detail ?? data.error ?? 'Invalid topology result'),
           )
         const written = commands.some(
           (c) => c.op !== 'inspect' && c.op !== 'validate',
         )
-        if (
-          data.result.mesh.generation !==
-          expectedGeneration + Number(written)
-        )
+        if (result.mesh.generation !== expectedGeneration + Number(written))
           return reject(new Error('Stale topology response'))
         healthy = true
-        resolve(data.result)
+        resolve(result)
       }
-      worker.postMessage({
-        id,
-        protocol: modelingProtocol,
-        url,
-        topology: {mesh, commands, expectedGeneration},
-      })
+      const packed = packEditableMesh(mesh)
+      worker.postMessage(
+        {
+          id,
+          protocol: modelingWorkerProtocol,
+          url,
+          topology: {mesh: packed, commands, expectedGeneration},
+        },
+        transferableBuffers(editableBuffers(packed)),
+      )
     })
   } finally {
     clearTimeout(timer)
@@ -226,7 +243,7 @@ type LegacyPacket = Pick<
 > &
   Partial<Packet>
 export function topologyFromPacket(packet: LegacyPacket): EditableRecord {
-  if (packet.editable) return structuredClone(packet.editable.mesh)
+  if (packet.editable) return unpackEditableMesh(packet.editable.mesh)
   const m = emptyTopology()
   const surface = new Map<string, number>()
   const looseStart = packet.positions.length / 3 - (packet.wires?.vertices ?? 0)

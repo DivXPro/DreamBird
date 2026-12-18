@@ -154,10 +154,18 @@ try {
       '-e',
       `
     import {readFileSync} from 'node:fs'
-    import {createSharedAuthority, createHeadlessSession, sharedCapabilities, configureSharedModeling}
+    import {createSharedAuthority, createHeadlessSession, sharedCapabilities, configureSharedModeling, packGeometry, unpackGeometry, geometryId, geometryIds}
       from '@dreamerbird/workbench/collaboration'
     const wasm = readFileSync(new URL(import.meta.resolve('@dreamerbird/workbench/collaboration/kernel.wasm')))
     configureSharedModeling((await WebAssembly.instantiate(wasm)).instance)
+    const chunks = new Map()
+    const document = JSON.stringify({base:{kind:'mesh',data:[Array.from({length:1024},(_,i)=>i),[],[]]},modifiers:[]})
+    const packed = packGeometry({modelingDocument:document}, (id,bytes) => {
+      if (geometryId(bytes)!==id) throw Error('Invalid geometry digest')
+      chunks.set(id,bytes)
+    })
+    if (!geometryIds(packed).length || unpackGeometry(packed,id=>chunks.get(id)).modelingDocument!==document)
+      throw Error('Invalid geometry round trip')
     const actor = {scene:'test', type:'human', id:'user', session:'node'}
     const state = {sheetsById:{Scene:{staticOverrides:{byObject:{Placements:{list:'[]'}}}}}}
     const host = createSharedAuthority({scene:'test',state,now:Date.now,ttl:5000})

@@ -145,6 +145,7 @@ origin 写进 `corsOrigins` 后,HTTP 与 WebSocket 两条通道的来源约束�
 | `GET /v1/health`           | 桥接状态 + 浏览器场景连接状态(`scene: connected/unavailable`) |
 | `GET /v1/schema`           | API 版本、命令元数据、DTO、错误码;无场景连接时 503            |
 | `POST /v1/commands`        | 执行命令(见 §6)                                               |
+| `POST /v1/modeling/import` | 将原始 OBJ、GLB 或 STL 字节导入可编辑模型（见原生可编辑建模） |
 | `POST /v1/files`           | 上传原始字节 → `fileId`(见 §7)                                |
 | `GET /v1/files/:id`        | 下载导出结果等临时文件                                        |
 | `GET /v1/jobs/:id`         | 任务状态与结果(见 §8)                                         |
@@ -493,7 +494,7 @@ test:e2e --grep "agent skill"`)。
 
 ## 原生可编辑建模
 
-使用 `modeling.capabilities` 查看后端、算子、额度和只读原因；用 `modeling.create` 创建基体，`modeling.inspect` 读取参数、分页语义面、诊断、统计和 `inputHash`。所有调用仍通过 `POST /v1/commands`，例如：
+使用 `modeling.capabilities` 查看后端、算子、额度和只读原因；用 `modeling.create` 创建基体，`modeling.inspect` 读取参数、分页语义面、诊断、统计和 `inputHash`。向 `POST /v1/commands` 发送以下 JSON 创建基体。
 
 ```json
 {"requestId":"wall-create-1","name":"modeling.create","args":{"name":"Wall","base":{"id":"box","kind":"box","size":[4,3,0.25],"anchor":"bottomCenter"}}}
@@ -506,6 +507,22 @@ test:e2e --grep "agent skill"`)。
 ```
 
 将示例 revision 替换为实际回执。`apply` 原子执行有序操作；支持 `append`、`setParam`、`setEnabled`、`move`、`remove`、`reselect`。冲突后重新 inspect 并根据最新 revision 和 hash 决定下一步。`modeling.bakeAsset` 接受 `{objectId, frame, name}`，返回 202 任务快照；通过 `GET /v1/jobs/:id` 等待结果中的 `assetId`。烘焙不改变原模型。写请求超时重试必须复用原 requestId，具体字段及支持的算子以 `/v1/schema` 和 capabilities 为准。
+
+使用 `POST /v1/modeling/import` 可将 OBJ、GLB 或 STL 文件的原始字节直接发给桥接。请求使用 Bearer 鉴权和 `Content-Type: application/octet-stream`。请求体上限为 4 MiB，宿主配置的上传或命令上限较低时取较低值。超限返回 `413 PAYLOAD_TOO_LARGE`。
+
+查询参数 `requestId`、`objectId`、`expectedRevision`、`expectedInputHash`、`modifierId`、`format` 各传一次。对象 ID、修订号和输入哈希取自最近一次建模回执，`modifierId` 设为对象内未使用的修改器 ID，`format` 取 `obj`、`glb` 或 `stl`。导入追加一个包含文件资产的修改器，沿用 `modeling.apply` 的回执、版本检查和请求去重规则。已有调用可继续通过 `/v1/commands` 提交含 Base64 资产的 JSON。
+
+```bash
+curl -X POST "$STUDIO_API_URL/v1/modeling/import" \
+  -H "$AUTH" -H 'Content-Type: application/octet-stream' \
+  --url-query 'requestId=wall-import-1' \
+  --url-query "objectId=$OBJECT_ID" \
+  --url-query "expectedRevision=$REVISION" \
+  --url-query "expectedInputHash=$INPUT_HASH" \
+  --url-query 'modifierId=import01' \
+  --url-query 'format=obj' \
+  --data-binary @wall.obj
+```
 
 ## 视口、工作平面和动画曲线
 

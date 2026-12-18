@@ -74,6 +74,14 @@ HTTP 入口使用 `POST /collaboration`。SDK 发送
 `authority.handle(actor, request)`。需要处理浏览器跨域调用时，由宿主明确配置允许
 的来源和请求头。
 
+原生导入使用同一 POST 地址，媒体类型为 `application/vnd.dreambird.import-v1`。SDK 调用 `bindEdit(uid, importCommand(modifierId, format, bytes))` 创建编辑，再通过编辑总线提交。`format` 为 `obj`、`glb` 或 `stl`，`bytes` 为 Uint8Array。调用方应保留上传字节直至提交结束。`sharedHttp` 自动打包，宿主校验身份并限制请求体大小后，用 `decodeImportRequest` 解析，再将请求交给同一权威端。旧 JSON 请求继续走原解析路径。
+
+二进制请求的前四字节是大端无符号头长度，随后为 UTF-8 JSON 协议头和按编辑顺序排列的原始文件。每条导入声明字节数和 SHA-256 摘要。权威端在建模前校验内容，导入仅允许固定的 `result = base` 配方。单个文件和每份文档的累计导入上限均为 4 MiB，含头部的请求上限为 8 MiB。
+
+快照可选用二进制传输。客户端在信封顶层传入 `geometry` 数组，最多列出 1,024 个已缓存块的 SHA-256 摘要，空数组表示首次请求。宿主仅在快照请求包含该数组时设置 `request.binary = true`，否则设为 `false`。成功后调用 `encodeGeometryReply(result, geometry)`，有二进制帧时以 `geometryMime` 返回，其他情况沿用 JSON。`sharedHttp` 自动解码并校验内容。参考宿主限制请求体为 8 MiB，快照展开后和分块后各限 128 MiB，增量超过 1 MiB 时回退至完整快照。
+
+持久化可使用 `packGeometry` 和 `unpackGeometry`，通过 `geometryIds` 枚举引用，使用 `geometryId` 校验块内容。先保存块再原子替换清单。备份与恢复参考宿主时须同时保留工程文件和同名的 `.geometry` 目录。
+
 | 步骤       | 宿主职责                                                                                                                           |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | 选择场景   | 按路由、凭证和成员记录确定场景，拒绝协议版本不匹配及缺少 `incarnation` 的 `acquire`                                                |

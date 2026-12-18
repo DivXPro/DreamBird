@@ -1,10 +1,33 @@
 // Pure ESM entry for hosts, including Node servers without a renderer.
 export {createRemoteScene} from './remote'
 export * from './shared'
-export * from './authority'
+export {
+  importCommand,
+  importMime,
+  encodeImportRequest,
+  decodeImportRequest,
+} from './importTransport'
+export {createSharedAuthority} from './authority'
+export type {AuthorityRecord, LocalEditAuthorityOptions} from './authority'
 export * from './client'
 export * from './domain'
 export * from './headless'
+export * from './editBus'
+export {
+  packGeometry,
+  unpackGeometry,
+  geometryIds,
+  geometryId,
+  fitsExpandedScene,
+  maxSceneBytes,
+} from './geometryAssets'
+export {
+  encodeGeometryReply,
+  geometryCache,
+  geometryMime,
+} from './geometryTransport'
+export * from './localEditClient'
+export * from '../agent/editCommands'
 export type {RemoteScene, RemoteStatus, RemoteOptions} from './remote'
 export {staticTargets, moveStaticTarget} from './staticMove'
 export type {StaticPosition, StaticTarget} from './staticMove'

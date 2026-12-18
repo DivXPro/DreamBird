@@ -254,7 +254,7 @@ export const camera = {
   'pg.modeling.recipeOutput': 'Экспортировать модель',
   'pg.modeling.recipeSection': 'Высота сечения',
   'pg.modeling.recipePeer': 'Сравнить с',
-  'pg.modeling.recipeLimit': 'GLB, OBJ или STL до 180 КиБ',
+  'pg.modeling.recipeLimit': 'GLB, OBJ или STL до {size}',
   'pg.modeling.recipeField.closed': 'Замкнутая траектория',
   'pg.modeling.recipeField.scaleEnd': 'Конечный масштаб',
   'pg.modeling.recipeField.crease': 'Угол сгиба или false',
