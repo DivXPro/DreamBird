@@ -1,8 +1,12 @@
 import {getWorkbenchSync} from '@dreamerbird/core'
 import type {ISheetObject, IScrub} from '@dreamerbird/core'
-import {getWorkbench, registerTransformEditing} from '../../runtime'
+import {
+  getWorkbench,
+  registerTransformEditing,
+  registerKeyframeEditing,
+} from '../../runtime'
 import {getInteractionSnapshot} from '../interaction'
-import {protectSharedProject} from '../agent/registry'
+import {protectWorkbenchProject} from './sharedProtection'
 import {bindEdit as nativeEdit, type EditCommand} from '../agent/editCommands'
 import type {WorkbenchHandle} from '../config'
 import {getGizmoTargets} from '../PlacementManager'
@@ -11,7 +15,12 @@ import {sharedTargets} from './domain'
 import {readScene} from './domainScene'
 import {createSharedEditBus} from './editBus'
 import {acceptsSharedOperation} from './sharedUiAccess'
-import {registerSharedUiEditing, type SharedUiEdit} from './sharedUiEditing'
+import {sequenceProperties} from './domainPipe'
+import {
+  registerSharedUiEditing,
+  sharedUiEditing,
+  type SharedUiEdit,
+} from './sharedUiEditing'
 import type {
   SharedCode,
   SharedEdit,
@@ -76,11 +85,13 @@ export async function connectSharedWorkbench(
   const api = getWorkbenchSync()
   if (!api || !studio.ready || !client.view().snapshot)
     throw new Error('Join the scene and wait for Workbench before connecting')
-  protectSharedProject(studio.sceneProps.project)
-  await studio.setReadOnly(true)
+  const projectSnapshot = await protectWorkbenchProject(
+    studio.sceneProps.project,
+    getWorkbench()._store,
+    () => studio.setReadOnly(true),
+  )
   const bus = createSharedEditBus(client)
   const projectId = studio.sceneProps.project.address.projectId
-  const projectSnapshot = getWorkbench()._store.protectProject(projectId)
   const listeners = new Set<() => void>()
   let active: Preview | undefined
   let finishing = false
@@ -538,6 +549,10 @@ export async function connectSharedWorkbench(
       return () => listeners.delete(listener)
     },
   })
+  const offKeyframes = registerKeyframeEditing(projectId, {
+    properties: sequenceProperties,
+    forObject: sharedUiEditing,
+  })
   const offSelection = api.onSelectionChange(presence)
   const offNative = registerSharedUiEditing(projectId, {
     textures,
@@ -675,6 +690,7 @@ export async function connectSharedWorkbench(
       offSelection()
       offClient()
       offTransforms()
+      offKeyframes()
       offNative()
       active?.interrupt('DISABLED')
       state = {

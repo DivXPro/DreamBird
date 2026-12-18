@@ -3,12 +3,16 @@ import {readScene} from '../collaboration/domainScene'
 import {createSharedEditBus} from '../collaboration/sharedEditBus'
 import type {SharedResult} from '../collaboration/shared'
 import {createAgentEditApi} from './editCommands'
+import {delegatedTrack} from './delegatedKeyframes'
 import {AgentApiError} from './errors'
 import {parseSceneObjectId} from './objectIds'
 import {requireKnownFields, requireObject, requireString} from './validation'
 
 type Expected = {expectedRevision: number}
 type Target = Expected & {objectId: string}
+type Track = Target & {propPath: string[]}
+type At = Track & {at: number; snap?: boolean}
+type Segment = Track & {from: number; to: number}
 type Patch = Target & {props: Record<string, unknown>}
 
 export function requireDelegation(client: SharedClient) {
@@ -96,7 +100,140 @@ export function createDelegatedAgentApi(client: SharedClient) {
       throw new AgentApiError('OBJECT_NOT_FOUND', 'Unknown scene object')
     return {uid: item.uid, kind, revision}
   }
+  function track(input: Track, extra: Record<string, true> = {}) {
+    const {state, revision} = guard(input, {
+      objectId: true,
+      propPath: true,
+      ...extra,
+    })
+    const resolved = delegatedTrack(state, input)
+    const {uid, kind, key, prop} = resolved
+    const grant = client.view().status!.access.grant!
+    if (
+      !(grant.operations.includes('*') || grant.operations.includes(kind)) ||
+      !(
+        grant.resources.includes('*') ||
+        [uid, 'object:' + uid, 'sequence:' + key].every((resource) =>
+          grant.resources.includes(resource),
+        )
+      )
+    )
+      throw new AgentApiError('FORBIDDEN', '需要该动画轨道的委托权限')
+    async function submit(...commands: unknown[][]) {
+      return committed(
+        await api.submit(
+          commands.map(([action, ...args]) => ({
+            uid,
+            operation: kind,
+            args: [action, prop, ...args],
+          })),
+          revision,
+        ),
+      )
+    }
+    return {...resolved, submit}
+  }
+  const range = {from: true, to: true} as const
+  const point = {at: true, snap: true} as const
+  const keyframes = {
+    async list(input: Track) {
+      guard(input, {objectId: true, propPath: true})
+      checkedEdit(await client.inspect())
+      return track(input).frames.map(({position, value}) => ({position, value}))
+    },
+    // Delegated sessions have no Studio playhead. Use an explicit sample time
+    // or the sequence origin, without reading or moving the user's playhead.
+    async inspect(input: Track & {at?: number}) {
+      guard(input, {objectId: true, propPath: true, at: true})
+      checkedEdit(await client.inspect())
+      const {frames, sequenced, time} = track(input, {at: true})
+      const at = time(input.at === undefined ? 0 : input.at)
+      const current =
+        frames.find((f) => f.position === at) ??
+        frames.find((f) => f.position === time(at, true))
+      return {
+        at,
+        sequenced,
+        currentKey: current?.position ?? null,
+        keys: frames.map((left, i) => {
+          const right = frames[i + 1]
+          const curve =
+            !left.connectedRight || !right
+              ? null
+              : left.type === 'hold'
+                ? 'hold'
+                : [
+                    left.handles[2],
+                    left.handles[3],
+                    right.handles[0],
+                    right.handles[1],
+                  ]
+          return {position: left.position, value: left.value, curve}
+        }),
+      }
+    },
+    async set(input: At & {value: number}) {
+      const {frames, time, submit} = track(input, {...point, value: true})
+      const at = time(input.at, input.snap)
+      const existing = frames.find((f) => f.position === at)
+      if (existing) return submit(['key', existing.id, input.value])
+      return submit(['add_key', crypto.randomUUID(), at, input.value])
+    },
+    async move(input: Segment & {snap?: boolean}) {
+      const {find, time, submit} = track(input, {...range, snap: true})
+      return submit([
+        'move_key',
+        find(time(input.from, input.snap)).id,
+        time(input.to, input.snap),
+      ])
+    },
+    async delete(input: At) {
+      const {find, time, submit} = track(input, point)
+      return submit(['delete_key', find(time(input.at, input.snap)).id])
+    },
+    async setCurve(input: Segment & {curve: 'hold' | readonly number[]}) {
+      const {frames, time, submit} = track(input, {...range, curve: true})
+      const from = time(input.from),
+        to = time(input.to)
+      const {curve} = input
+      if (
+        from >= to ||
+        !(
+          curve === 'hold' ||
+          (Array.isArray(curve) &&
+            curve.length === 4 &&
+            Array.from(curve).every(
+              (n, i) =>
+                Number.isFinite(n) && (i % 2 === 1 || (n >= 0 && n <= 1)),
+            ))
+        )
+      )
+        throw new AgentApiError('INVALID_ARGUMENT', '无效的关键帧区间或曲线')
+      const index = frames.findIndex((f) => f.position === from)
+      const left = frames[index],
+        right = frames[index + 1]
+      if (!left?.connectedRight || !right || right.position !== to)
+        throw new AgentApiError('INVALID_STATE', '需要已连接的相邻关键帧')
+      if (curve === 'hold')
+        return submit(['curve', left.id, 'hold', left.handles])
+      return submit(
+        [
+          'curve',
+          left.id,
+          'bezier',
+          [left.handles[0], left.handles[1], curve[0], curve[1]],
+        ],
+        [
+          'curve',
+          right.id,
+          right.type,
+          [curve[2], curve[3], right.handles[2], right.handles[3]],
+        ],
+      )
+    },
+  }
   return {
+    keyframes,
     describe() {
       const {scene, incarnation, revision} = snapshot()
       return {scene, incarnation, revision, commands: api.describeEdits()}

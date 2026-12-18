@@ -224,9 +224,20 @@ export function createSnapshotDeltaCache() {
         delta.checksum = deltaChecksum(delta)
       }
       const reply = {ok: true, delta}
-      if (bytes(reply) <= maxDeltaBytes) return delta
-      if (binary && bytes(packGeometry(reply, () => {})) <= maxDeltaBytes)
+      // Check the negotiated manifest before touching legacy document
+      // getters. A small inline reply can still fit when references do not.
+      if (
+        binary &&
+        bytes(
+          packGeometry(
+            reply,
+            () => {},
+            () => true,
+          ),
+        ) <= maxDeltaBytes
+      )
         return delta
+      if (bytes(reply) <= maxDeltaBytes) return delta
       return undefined
     },
   }

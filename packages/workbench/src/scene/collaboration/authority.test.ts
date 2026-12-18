@@ -1,3 +1,4 @@
+import {geometryCache} from './geometryTransport'
 import {createSharedAuthority, type AuthorityRecord} from './authority'
 import {domainFixture, extrusion} from './domainFixture'
 import {applySnapshotDelta} from './snapshotDelta'
@@ -839,4 +840,43 @@ test('restart checks stored inverse payloads and permits legacy steps without a 
   )
   step.inverse[0] = move('lamp', 0)
   expect(() => createSharedAuthority({...options, restore: stored})).toThrow()
+})
+
+test('binary replies authenticate before returning detached full and incremental frames', () => {
+  const {handle, snapshotReply, run, at} = setup()
+  const cache = geometryCache()
+  const viewer = {...alice, canEdit: false}
+  const full = ok(handle(viewer, {kind: 'snapshot'}))
+  const initial = full.snapshot!
+  const first = snapshotReply(viewer, undefined, [])
+  if (!(first instanceof Uint8Array)) throw Error('Expected a binary snapshot')
+  expect(cache().decode(new Uint8Array(first).buffer)).toEqual(full)
+  first.fill(0)
+  const hot = cache()
+  const fresh = snapshotReply(viewer, undefined, hot.known)
+  if (!(fresh instanceof Uint8Array)) throw Error('Expected a packed snapshot')
+  expect(fresh.length).toBeLessThan(first.length)
+  expect(hot.decode(new Uint8Array(fresh).buffer)).toEqual(full)
+  expect(snapshotReply(undefined, undefined, [])).toMatchObject({
+    code: 'DENIED',
+  })
+  expect(
+    snapshotReply({...alice, scene: 'other'}, undefined, []),
+  ).toMatchObject({code: 'DENIED'})
+  expect(snapshotReply(viewer, {...initial, revision: -1}, [])).toMatchObject({
+    code: 'INVALID',
+  })
+  expect(snapshotReply(viewer, initial, [])).toEqual(
+    handle(viewer, {kind: 'snapshot', since: initial}),
+  )
+  run(bob, edit(move('panel', 7)))
+  const changed = snapshotReply(viewer, initial, hot.known)
+  if (!(changed instanceof Uint8Array)) throw Error('Expected a binary delta')
+  const delta = ok(hot.decode(new Uint8Array(changed).buffer)).delta
+  expect(delta).toBeDefined()
+  expect(applySnapshotDelta(initial, delta)).toEqual(
+    ok(handle(viewer, {kind: 'snapshot'})).snapshot,
+  )
+  at(grant.expires)
+  expect(snapshotReply(agent, undefined, [])).toMatchObject({code: 'DENIED'})
 })

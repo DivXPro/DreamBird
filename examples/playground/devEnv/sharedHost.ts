@@ -10,10 +10,7 @@ import {
 } from '../../../packages/workbench/src/scene/collaboration/importTransport'
 import {textureStorage} from './textureStorage'
 import {authorityStorage} from './authorityStorage'
-import {
-  encodeGeometryReply,
-  geometryMime,
-} from '../../../packages/workbench/src/scene/collaboration/geometryTransport'
+import {geometryMime} from '../../../packages/workbench/src/scene/collaboration/geometryTransport'
 import {readFileSync} from 'node:fs'
 import {resolve} from 'node:path'
 import {createHash} from 'node:crypto'
@@ -303,13 +300,16 @@ export function createExampleHost(options: {
       const binary =
         body.request.kind === 'snapshot' && Array.isArray(body.geometry)
       if (body.request.kind === 'snapshot') body.request.binary = binary
-      const result = authority.handle({...actor, session}, body.request)
-      if (binary && result.ok) {
-        const frame = encodeGeometryReply(result, body.geometry)
-        if (frame) {
-          res.setHeader('Content-Type', geometryMime)
-          return res.end(frame)
-        }
+      const result = binary
+        ? authority.snapshotReply(
+            {...actor, session},
+            body.request.since,
+            body.geometry,
+          )
+        : authority.handle({...actor, session}, body.request)
+      if (result instanceof Uint8Array) {
+        res.setHeader('Content-Type', geometryMime)
+        return res.end(result)
       }
       res.end(JSON.stringify(result))
     } catch {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Protect shared Studio writes and add revision-checked delegated Agent operations. Revoke delegated access with the granting user. Preserve absent transform, material and texture fields on reversible edits. Edits without a safe inverse end the current undo history.
+- Add camera creation, guarded camera and path deletion, per-axis transform keyframes and curves. Project copies and backups validate referenced geometry and texture bytes, including placement and animation references.
+- Upgrade the modeling ABI to 25 and Worker protocol to 26 together. Keep binary imports out of live shape strings and retain self-contained solid-v1 exports. Older clients must upgrade before writing. See the [migration notes](docs/verification/sdk-migration-candidate.md).
+
 - Extend `@dreamerbird/workbench/collaboration` with resource revisions, generation tracking, short leases and idempotent commits. Workbench supports shared position, rotation and scale through existing viewport controls. [P4 verification](docs/verification/p4.md)
 - Add shared Scene Pipe operations for selected mesh, modifier, material, pose, animation and structure edits. The authority derives resource dependencies before acquiring a lease and again before committing. [P5 verification](docs/verification/p5.md) · [Operation matrix](docs/plans/P4-P7-collaboration.md#协作操作矩阵)
 - Show collaborator selection, resource occupancy and connection status in Workbench. Add author-scoped undo and redo for reversible transforms. [P6 verification](docs/verification/p6.md)

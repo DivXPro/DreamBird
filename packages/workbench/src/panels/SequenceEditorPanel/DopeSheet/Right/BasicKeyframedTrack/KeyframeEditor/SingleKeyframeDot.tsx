@@ -1,10 +1,13 @@
-import React, {useMemo, useRef} from 'react'
+import React, {useMemo, useRef, useState} from 'react'
 import styled from 'styled-components'
 
 import getWorkbench from '@dreamerbird/workbench/getWorkbench'
 import type {CommitOrDiscardOrRecapture} from '@dreamerbird/workbench/StudioStore/StudioStore'
 import useContextMenu from '@dreamerbird/workbench/uiComponents/simpleContextMenu/useContextMenu'
-import type {DragOpts} from '@dreamerbird/workbench/uiComponents/useDrag'
+import type {
+  DragOpts,
+  DragHandlers,
+} from '@dreamerbird/workbench/uiComponents/useDrag'
 import useDrag from '@dreamerbird/workbench/uiComponents/useDrag'
 import useRefAndState from '@dreamerbird/workbench/utils/useRefAndState'
 import {val} from '@dreamerbird/dataverse'
@@ -13,6 +16,7 @@ import {useCssCursorLock} from '@dreamerbird/workbench/uiComponents/PointerEvent
 import DopeSnap from '@dreamerbird/workbench/panels/SequenceEditorPanel/RightOverlay/DopeSnap'
 import {DOT_SIZE_PX} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Right/keyframeRowUI/ConnectorLine'
 
+import {captureSharedKeyframe} from './sharedKeyframe'
 import type {ISingleKeyframeEditorProps} from './SingleKeyframeEditor'
 import {absoluteDims} from '@dreamerbird/workbench/utils/absoluteDims'
 import {useLogger} from '@dreamerbird/workbench/uiComponents/useLogger'
@@ -139,30 +143,42 @@ const SingleKeyframeDot: React.FC<ISingleKeyframeDotProps> = (props) => {
     ],
     props.leaf.sheetObject.address.projectId,
   )
-  const [isDragging] = useDragForSingleKeyframeDot(node, props, {
+  const [isDragging, preview] = useDragForSingleKeyframeDot(node, props, {
     onClickFromDrag(dragStartEvent) {
       if (isProjectReadOnly(props.leaf.sheetObject.address.projectId)) return
       toggleEditor(dragStartEvent, ref.current!)
     },
   })
 
+  const previewStyle =
+    preview === undefined
+      ? undefined
+      : {
+          translate:
+            val(props.layoutP.scaledSpace.fromUnitSpace)(
+              preview - props.keyframe.position,
+            ) + 'px',
+        }
   const showDiamond = !props.keyframe.type || props.keyframe.type === 'bezier'
 
   return (
     <>
       <HitZone
+        style={previewStyle}
         ref={ref}
         $isInlineEditorPopoverOpen={isInlineEditorPopoverOpen}
         {...presence.attrs}
       />
       {showDiamond ? (
         <Diamond
+          style={previewStyle}
           $isSelected={!!props.selection}
           $isInlineEditorPopoverOpen={isInlineEditorPopoverOpen}
           $flag={presence.flag}
         />
       ) : (
         <Square
+          style={previewStyle}
           $isSelected={!!props.selection}
           $isInlineEditorPopoverOpen={isInlineEditorPopoverOpen}
           $flag={presence.flag}
@@ -184,6 +200,11 @@ function useSingleKeyframeContextMenu(
   return useContextMenu(target, {
     projectId: props.leaf.sheetObject.address.projectId,
     displayName: 'Keyframe',
+    readOnlyItems: () => {
+      const shared = captureSharedKeyframe(props)
+      if (!shared) return
+      return [{type: 'normal', label: 'Delete', callback: shared.remove}]
+    },
     items: () => {
       const copyableKeyframes = copyableKeyframesFromSelection(
         props.leaf.sheetObject.address.projectId,
@@ -253,145 +274,175 @@ function useDragForSingleKeyframeDot(
      */
     onClickFromDrag(dragStartEvent: MouseEvent): void
   },
-): [isDragging: boolean] {
+): [isDragging: boolean, preview: number | undefined] {
+  const [preview, setPreview] = useState<number>()
   const propsRef = useRef(props)
   propsRef.current = props
 
   const {onClickFromDrag} = options
 
   const useDragOpts = useMemo<DragOpts>(() => {
+    function start(
+      event: MouseEvent,
+      shared?: ReturnType<typeof captureSharedKeyframe>,
+    ): DragHandlers | false {
+      const props = propsRef.current
+      const tracksByObject = val(
+        getWorkbench()!.atomP.historic.coreByProject[
+          props.leaf.sheetObject.address.projectId
+        ].sheetsById[props.leaf.sheetObject.address.sheetId].sequence
+          .tracksByObject,
+      )!
+
+      const snapPositions = collectKeyframeSnapPositions(
+        tracksByObject,
+        // Calculate all the valid snap positions in the sequence editor,
+        // excluding this keyframe, and any selection it is part of.
+        function shouldIncludeKeyfram(keyframe, {trackId, objectKey}) {
+          return (
+            // we exclude this keyframe from being a snap target
+            keyframe.id !== props.keyframe.id &&
+            !(
+              // if the current dragged keyframe is in the selection,
+              (
+                props.selection &&
+                // then we exclude it and all other keyframes in the selection from being snap targets
+                props.selection.byObjectKey[objectKey]?.byTrackId[trackId]
+                  ?.byKeyframeId[keyframe.id]
+              )
+            )
+          )
+        },
+      )
+
+      snapToSome(snapPositions)
+
+      if (!shared && props.selection) {
+        const {selection, leaf} = props
+        const {sheetObject} = leaf
+        const handlers = selection
+          .getDragHandlers({
+            ...sheetObject.address,
+            domNode: node!,
+            positionAtStartOfDrag: keyframeUtils.getSortedKeyframesCached(
+              props.track.data.keyframes,
+            )[props.index].position,
+          })
+          .onDragStart(event)
+
+        // this opens the regular inline keyframe editor on click.
+        // in the future, we may want to show an multi-editor, like in the
+        // single tween editor, so that selected keyframes' values can be changed
+        // together
+        return (
+          handlers && {
+            ...handlers,
+            onClick: onClickFromDrag,
+            onDragEnd: (...args) => {
+              handlers.onDragEnd?.(...args)
+              snapToNone()
+            },
+          }
+        )
+      }
+
+      const propsAtStartOfDrag = props
+      const toUnitSpace = val(
+        propsAtStartOfDrag.layoutP.scaledSpace.toUnitSpace,
+      )
+
+      if (shared) {
+        // Keep the preview in the dot. Only the authority may change the track.
+        const grid = val(props.layoutP.sheet).getSequence().closestGridPosition
+        const drag = shared.drag(setPreview)
+        return {
+          onDrag(dx, _, event) {
+            const target =
+              DopeSnap.checkIfMouseEventSnapToPos(event, {ignore: node}) ??
+              props.keyframe.position + toUnitSpace(dx)
+            drag.preview(grid(Math.max(0, target)))
+          },
+          onDragEnd(moved) {
+            snapToNone()
+            drag.end(moved)
+          },
+        }
+      }
+
+      let tempTransaction: CommitOrDiscardOrRecapture | undefined
+
+      return {
+        onDrag(dx, dy, event) {
+          const original = keyframeUtils.getSortedKeyframesCached(
+            propsAtStartOfDrag.track.data.keyframes,
+          )[propsAtStartOfDrag.index]
+          const newPosition = Math.max(
+            // check if our event hoversover a [data-pos] element
+            DopeSnap.checkIfMouseEventSnapToPos(event, {
+              ignore: node,
+            }) ??
+              // if we don't find snapping target, check the distance dragged + original position
+              original.position + toUnitSpace(dx),
+            // sanitize to minimum of zero
+            0,
+          )
+
+          tempTransaction?.discard()
+          tempTransaction = undefined
+          tempTransaction = getWorkbench()!.tempTransaction(
+            ({stateEditors}) => {
+              stateEditors.coreByProject.historic.sheetsById.sequence.replaceKeyframes(
+                {
+                  ...propsAtStartOfDrag.leaf.sheetObject.address,
+                  trackId: propsAtStartOfDrag.leaf.trackId,
+                  keyframes: [{...original, position: newPosition}],
+                  snappingFunction: val(
+                    propsAtStartOfDrag.layoutP.sheet,
+                  ).getSequence().closestGridPosition,
+                },
+              )
+            },
+          )
+        },
+        onDragEnd(dragHappened) {
+          if (dragHappened) {
+            tempTransaction?.commit()
+          } else {
+            tempTransaction?.discard()
+          }
+
+          snapToNone()
+        },
+        onClick(ev) {
+          onClickFromDrag(ev)
+        },
+      }
+    }
     return {
       debugName: 'KeyframeDot/useDragKeyframe',
       projectId: props.leaf.sheetObject.address.projectId,
+      cancelOnEscape: true,
       onDragStart(event) {
-        const props = propsRef.current
-        if (isProjectReadOnly(props.leaf.sheetObject.address.projectId)) {
+        if (
+          isProjectReadOnly(propsRef.current.leaf.sheetObject.address.projectId)
+        )
           return false
-        }
-
-        const tracksByObject = val(
-          getWorkbench()!.atomP.historic.coreByProject[
-            props.leaf.sheetObject.address.projectId
-          ].sheetsById[props.leaf.sheetObject.address.sheetId].sequence
-            .tracksByObject,
-        )!
-
-        const snapPositions = collectKeyframeSnapPositions(
-          tracksByObject,
-          // Calculate all the valid snap positions in the sequence editor,
-          // excluding this keyframe, and any selection it is part of.
-          function shouldIncludeKeyfram(keyframe, {trackId, objectKey}) {
-            return (
-              // we exclude this keyframe from being a snap target
-              keyframe.id !== props.keyframe.id &&
-              !(
-                // if the current dragged keyframe is in the selection,
-                (
-                  props.selection &&
-                  // then we exclude it and all other keyframes in the selection from being snap targets
-                  props.selection.byObjectKey[objectKey]?.byTrackId[trackId]
-                    ?.byKeyframeId[keyframe.id]
-                )
-              )
-            )
-          },
-        )
-
-        snapToSome(snapPositions)
-
-        if (props.selection) {
-          const {selection, leaf} = props
-          const {sheetObject} = leaf
-          const handlers = selection
-            .getDragHandlers({
-              ...sheetObject.address,
-              domNode: node!,
-              positionAtStartOfDrag: keyframeUtils.getSortedKeyframesCached(
-                props.track.data.keyframes,
-              )[props.index].position,
-            })
-            .onDragStart(event)
-
-          // this opens the regular inline keyframe editor on click.
-          // in the future, we may want to show an multi-editor, like in the
-          // single tween editor, so that selected keyframes' values can be changed
-          // together
-          return (
-            handlers && {
-              ...handlers,
-              onClick: onClickFromDrag,
-              onDragEnd: (...args) => {
-                handlers.onDragEnd?.(...args)
-                snapToNone()
-              },
-            }
-          )
-        }
-
-        const propsAtStartOfDrag = props
-        const toUnitSpace = val(
-          propsAtStartOfDrag.layoutP.scaledSpace.toUnitSpace,
-        )
-
-        let tempTransaction: CommitOrDiscardOrRecapture | undefined
-
-        return {
-          onDrag(dx, dy, event) {
-            const original = keyframeUtils.getSortedKeyframesCached(
-              propsAtStartOfDrag.track.data.keyframes,
-            )[propsAtStartOfDrag.index]
-            const newPosition = Math.max(
-              // check if our event hoversover a [data-pos] element
-              DopeSnap.checkIfMouseEventSnapToPos(event, {
-                ignore: node,
-              }) ??
-                // if we don't find snapping target, check the distance dragged + original position
-                original.position + toUnitSpace(dx),
-              // sanitize to minimum of zero
-              0,
-            )
-
-            tempTransaction?.discard()
-            tempTransaction = undefined
-            tempTransaction = getWorkbench()!.tempTransaction(
-              ({stateEditors}) => {
-                stateEditors.coreByProject.historic.sheetsById.sequence.replaceKeyframes(
-                  {
-                    ...propsAtStartOfDrag.leaf.sheetObject.address,
-                    trackId: propsAtStartOfDrag.leaf.trackId,
-                    keyframes: [{...original, position: newPosition}],
-                    snappingFunction: val(
-                      propsAtStartOfDrag.layoutP.sheet,
-                    ).getSequence().closestGridPosition,
-                  },
-                )
-              },
-            )
-          },
-          onDragEnd(dragHappened) {
-            if (dragHappened) {
-              tempTransaction?.commit()
-            } else {
-              tempTransaction?.discard()
-            }
-
-            snapToNone()
-          },
-          onClick(ev) {
-            onClickFromDrag(ev)
-          },
-        }
+        return start(event)
+      },
+      onReadOnlyDragStart(event) {
+        const shared = captureSharedKeyframe(propsRef.current)
+        return shared ? start(event, shared) : false
       },
     }
-  }, [onClickFromDrag, props.leaf.sheetObject.address.projectId])
+  }, [node, onClickFromDrag, props.leaf.sheetObject.address.projectId])
 
   const [isDragging] = useDrag(node, useDragOpts)
 
   // Lock frame stamp to the current position of the dragged keyframe instead of
   // the mouse position, so that it appears centered above the keyframe even
   // regardless of where in the hit zone of the keyframe the mouse is located.
-  useLockFrameStampPosition(isDragging, props.keyframe.position)
+  useLockFrameStampPosition(isDragging, preview ?? props.keyframe.position)
   useCssCursorLock(isDragging, 'draggingPositionInSequenceEditor', 'ew-resize')
 
-  return [isDragging]
+  return [isDragging, preview]
 }

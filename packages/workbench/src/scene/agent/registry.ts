@@ -3,6 +3,7 @@
  * `describe()` 只复制元数据与 schema,供 SKILL 和 HTTP schema 使用,
  * 不携带 validate/execute 函数(spec 第 8 节)。
  */
+import {trackLegacyWrite} from './pendingWrites'
 import {assertIdleScene} from './commands/context'
 import {AgentApiError, asAgentApiError} from './errors'
 import type {CommandContext, CommandDefinition} from './types'
@@ -115,7 +116,14 @@ export class AgentCommandRegistry {
     try {
       const validated = definition.validate(args)
       if (requiresIdleScene(definition)) assertIdleScene()
-      return await definition.execute(validated, context)
+      const done = definition.execute(validated, context)
+      if (
+        this.project &&
+        definition.stateDomain === 'asset' &&
+        definition.kind !== 'query'
+      )
+        trackLegacyWrite(this.project, done)
+      return await done
     } catch (error) {
       throw asAgentApiError(error)
     }

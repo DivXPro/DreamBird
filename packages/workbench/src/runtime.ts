@@ -13,6 +13,7 @@ export {timelineControls} from './panels/SequenceEditorPanel/timelineControls'
 export {
   getProjectUserEditing,
   registerTransformEditing,
+  registerKeyframeEditing,
   type ProjectUserEditing,
 } from './projectUserEditing'
 

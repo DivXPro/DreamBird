@@ -219,3 +219,19 @@ if (check.ok) await agent.submitScript(input, base)
 - `objects.update`、`objects.delete`、`history.undo` 和 `history.redo` 使用上文委托 JS 接口的参数，版本取自 `edits.describe`。回执中的作者为受委托的 Agent。
 - `edits.recover` 接受空对象，恢复该客户端的待确认请求。无待确认请求时刷新场景。
 - 二进制上传使用前文的导入协议。此 Bridge 只接受结构化 JSON 命令，未开放旧工程补丁、任意脚本、任务流或文件水合。
+
+### 受委托会话的数值关键帧
+
+使用 `createDelegatedAgentApi(client)` 或已绑定该会话的 HTTP 桥接。方法 `keyframes.list`、`inspect`、`set`、`move`、`delete` 和 `setCurve` 都需要当前 `expectedRevision`。目标采用 `camera:Shot` 或 `path:Rail` 这样的登记 ID。属性路径按层级拆开，例如 `['position', 'x']`。仅支持已声明的数值轨道。后端按观察版本将时间解析为关键帧 ID，遇到版本过期应重新观察。
+
+```ts
+const api = createDelegatedAgentApi(client)
+const target = {objectId: 'camera:Shot', propPath: ['position', 'x']}
+const {revision} = api.describe()
+const result = await api.keyframes.set({
+  ...target, expectedRevision: revision, at: 1, value: 2, snap: true,
+})
+const keys = await api.keyframes.list({...target, expectedRevision: result.revision})
+```
+
+`inspect` 不读取用户的播放头，省略 `at` 时从第 0 秒检查。贝塞尔区间需要同时调整相邻两端的控制柄，委托限额必须允许一次事务提交两条命令。原生时间轴支持单个数值关键帧的吸附拖动和删除。多选操作保持禁用，避免只提交选区中的一部分。

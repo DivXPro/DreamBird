@@ -7,6 +7,7 @@ import {
   copyFileSync,
   existsSync,
   mkdtempSync,
+  mkdirSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -228,6 +229,41 @@ try {
     0,
     'Review license and source notices for ' + missingNotices.join(', '),
   )
+  // Retain exactly the tarballs and lockfile tested above, never a repack.
+  const output = process.env.DREAMBIRD_VERIFIED_PACKAGES
+  if (output) {
+    mkdirSync(output)
+    const hashes = {}
+    for (const file of [
+      'package.json',
+      'pnpm-lock.yaml',
+      ...readdirSync(dir)
+        .filter((name) => name.endsWith('.tgz'))
+        .sort(),
+    ]) {
+      const source = join(dir, file)
+      hashes[file] = createHash('sha256')
+        .update(readFileSync(source))
+        .digest('hex')
+      copyFileSync(source, join(output, file))
+    }
+    writeFileSync(
+      join(output, 'verification.json'),
+      JSON.stringify(
+        {
+          version,
+          abi,
+          commit: execFileSync('git', ['rev-parse', 'HEAD'], {
+            cwd: repo,
+            encoding: 'utf8',
+          }).trim(),
+          hashes,
+        },
+        null,
+        2,
+      ) + '\n',
+    )
+  }
 } finally {
   rmSync(dir, {recursive: true, force: true})
 }

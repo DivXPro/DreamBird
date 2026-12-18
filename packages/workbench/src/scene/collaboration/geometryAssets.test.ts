@@ -310,3 +310,24 @@ test('private document readers survive cache eviction and expose detached legacy
   expect(state.modelingDocument).toBe(document)
   scope.release()
 })
+
+test('packing an owned document reuses its blocks without reading the legacy string', () => {
+  const state = {modelingDocument: JSON.stringify(mesh(512))}
+  const scope = createGeometryRetention()
+  const document = state.modelingDocument
+  const saved = packGeometry(state, () => {}, undefined, scope)
+  scope.release()
+  clearPackedGeometryCache()
+  const guarded = new Proxy(state, {
+    get(target, key, receiver) {
+      if (key === 'modelingDocument') throw Error('expanded legacy geometry')
+      return Reflect.get(target, key, receiver)
+    },
+  })
+  const next = pack(guarded)
+  expect(next.packed).toEqual(saved)
+  for (const bytes of next.resources.values()) bytes.fill(0)
+  expect(state.modelingDocument).toBe(document)
+  Object.defineProperty(state, 'modelingDocument', {value: 'replacement'})
+  expect(pack(state).packed.modelingDocument).toBe('replacement')
+})

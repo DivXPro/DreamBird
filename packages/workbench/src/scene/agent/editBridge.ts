@@ -217,6 +217,71 @@ export function editBridgeRegistry(client: SharedClient) {
       objectId: requireString(args, 'objectId'),
     }),
   )
+  const seconds = {type: 'number', minimum: 0}
+  const snap = {type: 'boolean'}
+  const range = {from: seconds, to: seconds}
+  function keyframe<A extends Record<string, unknown>>(
+    method: keyof typeof delegated.keyframes,
+    extra: Record<string, JsonSchema>,
+    run: (input: A) => Promise<unknown>,
+  ) {
+    const fields = {
+      expectedRevision,
+      objectId: {type: 'string', pattern: '^(camera|path):.+'},
+      propPath: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 2,
+        items: {type: 'string'},
+      },
+      ...extra,
+    }
+    const query = method === 'list' || method === 'inspect'
+    registry.register({
+      ...metadata,
+      name: 'keyframes.' + method,
+      kind: query ? 'query' : 'mutation',
+      ...(query ? {} : {completion: 'committed' as const}),
+      inputSchema: {
+        type: 'object',
+        properties: fields,
+        required: Object.keys(fields).filter(
+          (k: string) => k !== 'snap' && !(method === 'inspect' && k === 'at'),
+        ),
+        additionalProperties: false,
+      },
+      outputSchema:
+        method === 'list'
+          ? {type: 'array', items: {type: 'object'}}
+          : metadata.outputSchema,
+      // The JS facade validates each method's values before resolving the track.
+      validate: (value) => requireKnownFields(value, fields) as A,
+      execute: run,
+    })
+  }
+  const keys = delegated.keyframes
+  keyframe('list', {}, keys.list)
+  keyframe(
+    'inspect',
+    {at: {...seconds, description: 'Sample time in seconds, defaults to zero'}},
+    keys.inspect,
+  )
+  keyframe('set', {at: seconds, value: {type: 'number'}, snap}, keys.set)
+  keyframe('move', {...range, snap}, keys.move)
+  keyframe('delete', {at: seconds, snap}, keys.delete)
+  keyframe(
+    'setCurve',
+    {
+      ...range,
+      curve: {
+        oneOf: [
+          {enum: ['hold']},
+          {type: 'array', minItems: 4, maxItems: 4, items: {type: 'number'}},
+        ],
+      },
+    },
+    keys.setCurve,
+  )
   for (const method of ['undo', 'redo'] as const)
     legacy('history.' + method, {}, (_, expectedRevision) =>
       delegated.history[method]({expectedRevision}),

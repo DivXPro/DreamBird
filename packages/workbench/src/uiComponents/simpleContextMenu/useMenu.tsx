@@ -22,6 +22,7 @@ type IState =
       isOpen: true
       event: undefined | Pick<MouseEvent, 'clientX' | 'clientY'>
       canSelect: () => boolean
+      readOnlyItems?: ContextMenuProps['items']
     }
   | {isOpen: false}
 
@@ -30,6 +31,8 @@ export default function useMenu(
     disabled?: boolean
     displayName?: string
     onOpen?: () => void
+    /** Capture command targets at open time, separately from local items. */
+    readOnlyItems?: () => ContextMenuProps['items'] | undefined
     projectId?: string
   } & Omit<ContextMenuProps, 'onRequestClose' | 'clickPoint' | 'canSelect'>,
 ): [
@@ -38,7 +41,9 @@ export default function useMenu(
   close: VoidFn,
   isOpen: boolean,
 ] {
-  const {onOpen, projectId, ...contextMenuProps} = _opts
+  const {onOpen, projectId, readOnlyItems, ...contextMenuProps} = _opts
+  const readOnlyItemsRef = useRef(readOnlyItems)
+  readOnlyItemsRef.current = readOnlyItems
   const projectIdRef = useRef(projectId)
   projectIdRef.current = projectId
 
@@ -72,6 +77,7 @@ export default function useMenu(
   ) : (
     <ContextMenu
       {...contextMenuProps}
+      items={state.readOnlyItems ?? contextMenuProps.items}
       clickPoint={state.event}
       onRequestClose={close}
       canSelect={state.canSelect}
@@ -80,14 +86,20 @@ export default function useMenu(
 
   const open = (ev: undefined | Pick<MouseEvent, 'clientX' | 'clientY'>) => {
     const projectIdAtOpen = projectIdRef.current
-    const projectGuard =
+    const editing =
       projectIdAtOpen === undefined
         ? undefined
-        : getProjectUserEditing(projectIdAtOpen).guard()
+        : getProjectUserEditing(projectIdAtOpen)
+    const commands = editing?.readOnly
+      ? readOnlyItemsRef.current?.()
+      : undefined
+    const projectGuard = commands
+      ? () => editing?.readOnly === true
+      : editing?.guard()
     const canSelect = () =>
       projectIdAtOpen === projectIdRef.current && (projectGuard?.() ?? true)
     if (!canSelect()) return
-    setState({isOpen: true, event: ev, canSelect})
+    setState({isOpen: true, event: ev, canSelect, readOnlyItems: commands})
   }
 
   return [node, open, close, state.isOpen]

@@ -1,6 +1,6 @@
 import {checkImport, resolveImport} from './importTransport'
 import {createGeometryRetention, geometryId} from './geometryAssets'
-import {fitsSnapshot} from './geometryTransport'
+import {encodeGeometryReply, fitsSnapshot} from './geometryTransport'
 import {createSnapshotDeltaCache, validCursor} from './snapshotDelta'
 import {StaleTopologyError} from './domainModeling'
 import {matchesTransformEdit} from './domainPipe'
@@ -15,6 +15,7 @@ import type {
   ResourceScope,
   SharedActor,
   SharedChange,
+  SharedCursor,
   SharedCode,
   SharedEdit,
   SharedIntent,
@@ -1111,6 +1112,32 @@ function createAuthority({
     })
   }
 
+  // Encode while the authenticated, read-only transaction owns the state.
+  // Only a new byte frame or the usual detached JSON copy may leave it.
+  function snapshotReply(
+    actor: SharedActor | undefined,
+    since: SharedCursor | undefined,
+    known: unknown,
+  ): SharedResult | Uint8Array {
+    let frame: Uint8Array | undefined
+    let transportError: unknown
+    const reply = handle(() => {
+      const result = dispatch(actor, {kind: 'snapshot', since, binary: true})
+      if (!result.ok) return result
+      try {
+        frame = encodeGeometryReply(result, known)
+      } catch (error) {
+        // Preserve the host's transport-level rejection for malformed cache
+        // advertisements, separate from domain and authorization refusals.
+        transportError = error
+        return {ok: true}
+      }
+      return frame ? {ok: true} : result
+    })
+    if (transportError) throw transportError
+    return frame ?? reply
+  }
+
   function exportCopy<T>(value: T) {
     try {
       return copy(value)
@@ -1123,6 +1150,7 @@ function createAuthority({
     handle: (actor: SharedActor | undefined, request: SharedRequest) =>
       handle(() => dispatch(actor, request)),
     executeLocal,
+    snapshotReply,
     snapshot: () => exportCopy(snapshot()),
     record: () => exportCopy(data),
     revoke,
@@ -1131,8 +1159,9 @@ function createAuthority({
 }
 
 export function createSharedAuthority(options: Options) {
-  const {handle, record, revoke, revokeAuthor} = createAuthority(options)
-  return {handle, record, revoke, revokeAuthor}
+  const {handle, snapshotReply, record, revoke, revokeAuthor} =
+    createAuthority(options)
+  return {handle, snapshotReply, record, revoke, revokeAuthor}
 }
 
 export type LocalEditAuthorityOptions = Omit<

@@ -620,6 +620,9 @@ function remember(key: string, packed: Packed) {
     packedBytes += bytes
   }
 }
+// Only readers installed here can resolve to private packed data. Replacing
+// the property (including by a spread) automatically invalidates this path.
+const retainedReaders = new WeakMap<() => unknown, Packed>()
 const installers = new WeakMap<
   object,
   (owner: object, packed: Packed, text: string) => void
@@ -636,10 +639,12 @@ export function createGeometryRetention() {
     )
     if (!descriptor?.configurable || descriptor.get) return
     expanded.set(packed, text)
+    const get = reader(packed)
+    retainedReaders.set(get, packed)
     Object.defineProperty(owner, 'modelingDocument', {
       enumerable: true,
       configurable: true,
-      get: reader(packed),
+      get,
     })
   }
   function reader(packed: Packed) {
@@ -676,6 +681,7 @@ function walk(
   visit: (value: unknown, field: string, owner?: object) => unknown,
   depth: number,
   owner?: object,
+  emit?: (packed: Packed) => Reference,
 ): unknown {
   if (depth > maxSceneDepth) invalid()
   if (fields.has(field) && (typeof value === 'string' || isReference(value)))
@@ -683,7 +689,7 @@ function walk(
   if (Array.isArray(value)) {
     let changed = false
     const next = value.map((entry) => {
-      const result = walk(entry, field, visit, depth + 1)
+      const result = walk(entry, field, visit, depth + 1, undefined, emit)
       changed ||= result !== entry
       return result
     })
@@ -691,8 +697,17 @@ function walk(
   }
   if (!isRecord(value)) return value
   let changed = false
-  const entries = Object.entries(value).map(([key, entry]) => {
-    const result = walk(entry, key, visit, depth + 1, value)
+  const entries = Object.keys(value).map((key) => {
+    if (emit && key === 'modelingDocument') {
+      const get = Object.getOwnPropertyDescriptor(value, key)?.get
+      const retained = get && retainedReaders.get(get)
+      if (retained) {
+        changed = true
+        return [key, emit(retained)] as const
+      }
+    }
+    const entry = value[key]
+    const result = walk(entry, key, visit, depth + 1, value, emit)
     changed ||= result !== entry
     return [key, result] as const
   })
@@ -708,6 +723,14 @@ export function packGeometry<T>(
   retention?: ReturnType<typeof createGeometryRetention>,
 ): T {
   const known = new Set<string>()
+  function emit(packed: Packed) {
+    for (const [id, bytes] of packed.blocks) {
+      if (known.has(id)) continue
+      if (!skip?.(id)) put(id, bytes.slice())
+      known.add(id)
+    }
+    return copyReference(packed.document)
+  }
   return walk(
     value,
     '',
@@ -739,16 +762,13 @@ export function packGeometry<T>(
         packed = {document: JSON.parse(JSON.stringify(document)), blocks, bytes}
         remember(key, packed)
       }
-      for (const [id, bytes] of packed.blocks) {
-        if (known.has(id)) continue
-        if (!skip?.(id)) put(id, bytes.slice())
-        known.add(id)
-      }
       if (owner && retention && field === 'modelingDocument')
         installers.get(retention)?.(owner, packed, entry)
-      return copyReference(packed.document)
+      return emit(packed)
     },
     0,
+    undefined,
+    emit,
   ) as T
 }
 

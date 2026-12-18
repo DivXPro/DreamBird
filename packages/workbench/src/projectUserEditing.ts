@@ -3,6 +3,42 @@ import type {IScrub, ISheetObject} from '@dreamerbird/core'
 
 type Listener = () => void
 
+type KeyframeEditing = {
+  properties: Record<'camera' | 'path', readonly string[]>
+  forObject(object: ISheetObject<any>):
+    | {
+        ready(): boolean
+        accepts(operation: 'camera' | 'path'): boolean
+        revision(): number
+        submit(
+          edits: {
+            object: ISheetObject<any>
+            operation: 'camera' | 'path'
+            args: unknown[]
+          }[],
+          base: number,
+        ): Promise<boolean>
+      }
+    | undefined
+}
+
+const keyframeEditors = new Map<string, KeyframeEditing>()
+
+export function registerKeyframeEditing(
+  projectId: string,
+  editor: KeyframeEditing,
+) {
+  keyframeEditors.set(projectId, editor)
+  return () => {
+    if (keyframeEditors.get(projectId) === editor)
+      keyframeEditors.delete(projectId)
+  }
+}
+
+export function getKeyframeEditing(projectId: string) {
+  return keyframeEditors.get(projectId)
+}
+
 export type SharedTransform = 'position' | 'rotate' | 'scale'
 export interface TransformEditing {
   accepts(object: ISheetObject<any>, operation: SharedTransform): boolean

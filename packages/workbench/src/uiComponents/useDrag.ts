@@ -100,6 +100,8 @@ export type DragOpts = {
    * but when defined, we can allow the handler to return false to indicate ignore this dragging
    */
   onDragStart: (event: MouseEvent) => false | DragHandlers
+  /** Separate command-based gestures. Never run the local handler when locked. */
+  onReadOnlyDragStart?: (event: MouseEvent) => false | DragHandlers
   projectId?: string | ((event: MouseEvent) => string | undefined)
   buttons?:
     | [MouseButton]
@@ -365,7 +367,13 @@ export default function useDrag(
           : opts.projectId
       const editing =
         projectId === undefined ? undefined : getProjectUserEditing(projectId)
-      const canEdit = editing?.guard()
+      const start = editing?.readOnly
+        ? opts.onReadOnlyDragStart
+        : opts.onDragStart
+      if (!start) return
+      const canEdit = editing?.readOnly
+        ? () => editing.readOnly
+        : editing?.guard()
       if (canEdit && !canEdit()) return
 
       const acceptedButtons: MouseButton[] = opts.buttons ?? [MouseButton.Left]
@@ -385,7 +393,7 @@ export default function useDrag(
       )
         return
 
-      const returnOfOnDragStart = opts.onDragStart(event)
+      const returnOfOnDragStart = start.call(opts, event)
       if (!returnOfOnDragStart) return
       // A press bubbles through several candidate handlers, only one of
       // which accepts it. Publish the gesture only after acceptance.

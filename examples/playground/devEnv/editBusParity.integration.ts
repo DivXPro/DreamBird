@@ -294,6 +294,7 @@ void test('negotiated geometry cache skips known blocks and rejects corruption w
           padding,
         }),
       })
+    assert.equal((await post(['bad-id'])).status, 400)
     const legacy = await (await post()).json()
     assert.deepEqual(legacy.snapshot.state, state)
     const cache = geometryCache()

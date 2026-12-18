@@ -4,6 +4,8 @@
  * `done` promise 是任务终态的唯一权威。
  */
 import {AgentApiError, asAgentApiError} from './errors'
+import type {IProject} from '@dreamerbird/core'
+import {trackLegacyWrite} from './pendingWrites'
 import type {JobSnapshot} from './types'
 
 /** 订阅者收到的快照:与 `get` 返回同一冻结对象 */
@@ -44,6 +46,8 @@ function errorDetails(error: AgentApiError): NonNullable<JobSnapshot['error']> {
 }
 
 export class AgentJobManager {
+  constructor(private readonly project?: IProject) {}
+
   private readonly snapshots = new Map<string, JobSnapshot<unknown>>()
   private readonly controllers = new Map<string, AbortController>()
   private readonly listeners = new Set<JobListener>()
@@ -133,6 +137,8 @@ export class AgentJobManager {
       return this.snapshots.get(jobId) as JobSnapshot<T>
     })()
 
+    if (this.project && !args.kind.startsWith('exports.'))
+      trackLegacyWrite(this.project, done)
     return {jobId, done}
   }
 

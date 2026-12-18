@@ -316,7 +316,7 @@ export function createAgentRuntime(deps: AgentRuntimeDeps): AgentRuntime {
     sheet: deps.sheet,
     library: deps.library,
     getWorkbench: deps.getWorkbench,
-    jobs: new AgentJobManager(),
+    jobs: new AgentJobManager(deps.project),
     captureTasks: new Map(),
     disposed: false,
     revision: 1,
