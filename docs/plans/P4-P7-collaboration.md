@@ -1,10 +1,9 @@
 # DreamBird P4～P7 协作实施计划与进度
 
 本轮沿用 [P0 协作决策](P0-collaboration.md) 和
-[P3 验收基线](../verification/p3.md)，执行顺序调整为 P3 → P4 → P5 → P6 → P7 →
-M31-B。原定的精细建模范围和参考版本号见
-[建模与协作实施计划](M26-M31-modeling-and-collaboration.md)。P4～P7 的实现已进入
-工作区。按原始需求逐项复核的结果
+[P3 验收基线](../verification/p3.md)。P4～P7 已合入主分支。后续依次实施
+[P8～P10 统一编辑与协作验收](M26-M31-modeling-and-collaboration.md#统一编辑与协作验收)、
+DreamLoom 正式接入和 M31-B。按原始需求逐项复核的结果
 见[交叉审查与复验](../verification/p4-p7-review.md)。
 
 | 阶段 | 当前实现                                                                     | 证据与剩余验收                                                                                                                                                                                            |
@@ -14,7 +13,7 @@ M31-B。原定的精细建模范围和参考版本号见
 | P6   | Presence、视口选区、占用提示、异常恢复、个人历史边界和作者隔离的撤销与重做   | 权威端测试覆盖独立编辑保留、关联编辑冲突、ABA 和重启后历史。浏览器验证未确认提交恢复、旧租约隔离、窄屏和协作者显示。[验收记录](../verification/p6.md)                                                     |
 | P7   | Node.js 协议客户端、受限 Pipe、独立委托、审计、墙体观察及可配置渲染适配器    | 真实 HTTP/WebSocket 集成覆盖两位用户与两个 Agent、重启、撤销权限、租约释放和结构化冲突。联合浏览器、墙体与室内观察及外部消费范围见阶段记录。正式宿主集成仍待宿主侧验收。[验收记录](../verification/p7.md) |
 
-Node.js 参考宿主集成测试 5 项通过。Playwright 已通过四方联合场景，并验证原生 Esc
+Node.js 参考宿主集成测试 18 项通过。Playwright 已通过四方联合场景，并验证原生 Esc
 取消、断网草稿与窄屏布局。联合测试核对两页 Workbench 工程与视口坐标、权威快照、
 资源版本、租约和审计。其余回归结果见各阶段验收文
 档。[参与者与占用](../verification/samples/p4/participants.png) ·
