@@ -114,13 +114,20 @@ export async function localGeometryStore(recoveryArchive?: Uint8Array) {
       }
     }
     recovered.clear()
-    let latest = restore
-    assets.clear()
+    // Keep the backup source in its stored form. Only an explicit export
+    // needs to expand the full document and its retained history.
+    let latest:
+      | {packed: AuthorityRecord; chunks: Map<string, Uint8Array>}
+      | undefined = manifest.result
+      ? {packed: current as AuthorityRecord, chunks: assets}
+      : undefined
+    let closed = false
     let revision: number | undefined = manifest.result?.revision
     async function persistAsync(record: AuthorityRecord) {
+      if (closed) throw new Error('Local storage closed')
       const chunks = new Map<string, Uint8Array>()
-      const packed = packAuthorityGeometry(record, (hash, bytes) =>
-        chunks.set(hash, bytes),
+      const packed = structuredClone(
+        packAuthorityGeometry(record, (hash, bytes) => chunks.set(hash, bytes)),
       )
       if (geometryIds(packed).some((hash) => !chunks.has(hash))) {
         throw new Error('Unresolved local geometry reference')
@@ -170,9 +177,12 @@ export async function localGeometryStore(recoveryArchive?: Uint8Array) {
         sessionStorage.setItem(key, nextId)
         id = nextId
       }
+      // IndexedDB commits already running when a store closes can finish.
+      // Never retain a new backup or resource index in the closed store.
+      if (closed) return
       existing = new Set(chunks.keys())
-      latest = record
-      revision = record.revision
+      latest = {packed, chunks}
+      revision = packed.revision
     }
     if (manifest.result && repaired && restore) await persistAsync(restore)
     if (previous && restore && !manifest.result) {
@@ -181,7 +191,12 @@ export async function localGeometryStore(recoveryArchive?: Uint8Array) {
     }
     function backup() {
       if (!latest) throw new Error('Missing local project')
-      return exportProjectArchive(latest, (hash) => textures.get(hash)!)
+      const {packed, chunks} = latest
+      const record = restoreAuthorityGeometry(
+        packed,
+        (hash) => chunks.get(hash)!,
+      )
+      return exportProjectArchive(record, (hash) => textures.get(hash)!)
     }
     return {
       restore,
@@ -189,6 +204,7 @@ export async function localGeometryStore(recoveryArchive?: Uint8Array) {
       backup,
       persistAsync,
       closeStorage() {
+        closed = true
         db.close()
         textures.clear()
         existing.clear()

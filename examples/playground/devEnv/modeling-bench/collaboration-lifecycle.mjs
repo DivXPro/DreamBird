@@ -9,6 +9,7 @@ import assert from 'node:assert/strict'
 const cycles = Number(process.env.LIFECYCLE_CYCLES ?? 12)
 assert(Number.isSafeInteger(cycles) && cycles > 0)
 const dir = await mkdtemp(join(tmpdir(), 'shared-life-'))
+process.env.STUDIO_E2E = '1'
 process.env.DREAMBIRD_SHARED_FILE = join(dir, 'project')
 let browser, server
 try {

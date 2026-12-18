@@ -45,12 +45,14 @@ const busy = {
   message: 'Finish or cancel the active edit.',
 } as const
 
-export function createLocalEditBus(
-  options: LocalEditAuthorityOptions,
-): LocalEditBus {
+export function createLocalEditBus({
+  state,
+  restore,
+  ...options
+}: LocalEditAuthorityOptions): LocalEditBus {
   if (options.persist && options.persistAsync)
     throw new Error('Use a single persistence adapter')
-  let authority = createLocalEditAuthority(options)
+  let authority = createLocalEditAuthority({...options, state, restore})
   let saving = false
   let draft: {edits: SharedEdit[]; base: number} | undefined
 
@@ -68,6 +70,7 @@ export function createLocalEditBus(
       return authority.execute(intent, base, crypto.randomUUID())
     const candidate = createLocalEditAuthority({
       ...options,
+      state: undefined,
       restore: authority.record(),
     })
     const result = candidate.execute(intent, base, crypto.randomUUID())
@@ -133,7 +136,16 @@ export function createLocalEditBus(
     async begin(edits, base) {
       if (draft || saving) return busy
       const result = authority.preview(edits, base)
-      if (result.ok) draft = {edits: structuredClone(edits), base}
+      if (result.ok)
+        draft = {
+          base,
+          // Copy only the authorized byte range, not an entire backing frame.
+          edits: edits.map(({uid, source, upload}) =>
+            upload === undefined
+              ? {uid, source}
+              : {uid, source, upload: new Uint8Array(upload)},
+          ),
+        }
       return result
     },
     async commit(edits) {

@@ -265,7 +265,18 @@ void test('offline migration and repair preserve the latest local record', async
   fixed.closeStorage()
   const empty = await localGeometryStore()
   assert.equal(empty.textures.size, 0)
+  assert.deepEqual(importProjectArchive(empty.backup()), record)
+  const pending = empty.persistAsync({...record, reservedFence: 9})
   empty.closeStorage()
+  await pending
+  assert.throws(() => empty.backup(), /Missing local project/)
+  await assert.rejects(empty.persistAsync(record), /closed/)
+  const durable = await localGeometryStore()
+  assert.deepEqual(importProjectArchive(durable.backup()), {
+    ...record,
+    reservedFence: 9,
+  })
+  durable.closeStorage()
 })
 
 void test('ENOSPC after a partial manifest write leaves the prior revision recoverable', async (t) => {

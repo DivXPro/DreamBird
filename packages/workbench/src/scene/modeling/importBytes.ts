@@ -11,8 +11,18 @@ export function inlineBytes(bytes: Uint8Array) {
 
 // Both ranges contain only single UTF-16 code units. Write little-endian
 // explicitly and avoid spreading millions of numbers into JS call frames.
-const decoder = new TextDecoder('utf-16le')
+const decoder =
+  typeof TextDecoder === 'undefined' ? undefined : new TextDecoder('utf-16le')
 export function byteString(bytes: Uint8Array, base: 0 | 256) {
+  // Embedded runtimes without Encoding API still support solid-v1.
+  if (!decoder) {
+    let result = ''
+    for (let i = 0; i < bytes.length; i += 8192) {
+      const chunk = bytes.subarray(i, i + 8192)
+      result += String.fromCharCode(...Array.from(chunk, (byte) => byte + base))
+    }
+    return result
+  }
   const encoded = new Uint8Array(bytes.length * 2)
   for (let i = 0; i < bytes.length; i++) {
     encoded[2 * i] = bytes[i]
