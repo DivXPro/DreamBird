@@ -370,6 +370,9 @@ test.describe('agent http bridge e2e', () => {
     const camera = (
       await mustCommand('cameras.create', {fromCurrentView: true})
     ).result
+    // Creation preserves the existing active camera. Check the lens on
+    // the new shot, not the fixture's initially active 42 mm camera.
+    await mustCommand('cameras.setActive', {objectId: camera.objectId})
     await mustCommand('objects.update', {
       objectId: camera.objectId,
       props: {

@@ -41,6 +41,7 @@ jobs:
           packages/workbench/src/scene/modeling
           packages/workbench/src/integration-tests/sharedStore.test.ts
           sharedKeyframe.test.ts
+          BasicNumberInput.test.tsx
           packages/workbench/src/scene/agent/editBridge.test.ts
           packages/workbench/src/scene/collaboration
           packages/workbench/src/scene/videoExport

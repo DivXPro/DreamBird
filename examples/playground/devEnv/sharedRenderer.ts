@@ -28,7 +28,9 @@ export function sharedRenderer(
       await page.waitForFunction(
         (command) => window.sharedRender?.ready(command),
         request.command,
-        {timeout: 30000},
+        // This third viewport shares software rendering with both editors.
+        // Keep the geometry and first-screen gates for each capture.
+        {timeout: 120000},
       )
       const data = await page.evaluate(
         (options) => window.sharedRender.capture(options),

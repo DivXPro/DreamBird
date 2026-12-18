@@ -676,11 +676,40 @@ test('a disconnected native preview cannot overwrite a takeover and the draft ca
     const next = await page.evaluate(
       () => window.__shared.viewport().find((item) => item.uid === 'box-d')!,
     )
-    await page.evaluate(() => window.__shared.select('box-d'))
+    expect(await page.evaluate(() => window.__shared.select('box-d'))).toBe(
+      true,
+    )
+    await page.waitForFunction(
+      () => {
+        const {online, editing, lease, pending, status} = window.__shared.view()
+        const self = status?.peers.find((p) => p.session === status.self)
+        return (
+          online &&
+          !editing &&
+          !lease &&
+          !pending &&
+          self?.selection.length === 1 &&
+          self.selection[0] === 'box-d'
+        )
+      },
+      undefined,
+      {timeout: 15000},
+    )
+    // Allow the selected object's gizmo to install its keyboard handlers.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    )
     await page.mouse.move(next.x, next.y)
     await page.keyboard.press('g')
     await page.mouse.move(next.x + 40, next.y, {steps: 3})
-    await page.waitForFunction(() => window.__shared.view().lease)
+    await page.waitForFunction(
+      () => window.__shared.view().lease?.targets.includes('box-d'),
+      undefined,
+      {timeout: 15000},
+    )
     await page.keyboard.press('Enter')
     await applied(page, revision + 2)
     await expect(discard).toBeVisible()

@@ -594,7 +594,10 @@ export function TopToolbar({
   const currentMode = objectMode ? modes[0] : modes[1]
   const toolbar = (settings?: React.ReactNode, panel?: React.ReactNode) => (
     <div className="cs-toolbar-position">
-      <div className="cs-toolbar-stack">
+      <div
+        className="cs-toolbar-stack"
+        data-host-actions={headerActions ? '' : undefined}
+      >
         <ContextBar row="main" label={t('pg.toolbar.actions')}>
           <div className="cs-toolbar-tools" tabIndex={-1}>
             <div

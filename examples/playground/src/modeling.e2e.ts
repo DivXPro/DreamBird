@@ -1251,8 +1251,29 @@ test('curved sweeps edit controls in the viewport and reject a collinear arc wit
   await startModifier(page, 'arcSweep')
   const edit = action(page, 'Edit parameters Arc sweep #1')
   await edit.click()
+  // The toolbar can close before the new modifier's exact mesh is ready.
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        try {
+          const model = await window.takeoverHost.api.modeling.inspect({
+            objectId: 'model:Parametric box',
+          })
+          return model.stats.triangles
+        } catch (error) {
+          if ((error as {code?: string}).code === 'INVALID_STATE') return 0
+          throw error
+        }
+      }),
+    )
+    .toBeGreaterThan(0)
   const original = await saved(page)
-  await setParameter(page.locator('input[name=X0]'), '1')
+  const x = page.locator('input[name=X0]')
+  await x.focus()
+  await expect(x).toBeFocused()
+  await x.fill('1')
+  await expect(x).toHaveValue('1')
+  await x.press('Enter')
   await expect.poll(() => saved(page)).not.toEqual(original)
   await expect(edit).toBeEnabled()
   await expect(page.locator('input[name=X0]')).toHaveValue('1')

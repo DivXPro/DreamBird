@@ -191,7 +191,6 @@ const BasicNumberInput: React.FC<{
     const onBlur = () => {
       if (stateRef.current.mode === 'editingViaKeyboard') {
         commitKeyboardInput()
-        stateRef.current = {mode: 'noFocus'}
       }
       propsRef.current.onBlur?.()
     }
@@ -199,6 +198,9 @@ const BasicNumberInput: React.FC<{
     const commitKeyboardInput = () => {
       const curState = stateRef.current
       if (curState.mode !== 'editingViaKeyboard') return
+      // Consume this draft before invoking callbacks. Enter and Tab also
+      // blur the field, and saving can synchronously unmount it.
+      stateRef.current = {mode: 'noFocus'}
       const value = parseFloat(curState.currentEditedValueInString)
 
       if (
