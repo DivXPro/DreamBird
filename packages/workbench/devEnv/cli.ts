@@ -38,6 +38,10 @@ async function bundleTypes() {
   await mkdir(dist, {recursive: true})
   await Promise.all([
     copyFile(
+      path.join(packageRoot, '.temp/declarations/src/localCommandBus.d.ts'),
+      path.join(dist, 'localCommandBus.d.ts'),
+    ),
+    copyFile(
       path.join(packageRoot, '.temp/declarations/src/interaction.d.ts'),
       path.join(dist, 'interaction.d.ts'),
     ),
@@ -52,6 +56,7 @@ async function bundleTypes() {
 async function bundle(watch: boolean) {
   const esbuildConfig: Parameters<typeof esbuild.context>[0] = {
     entryPoints: {
+      localCommandBus: path.join(packageRoot, 'src/localCommandBus.ts'),
       interaction: path.join(packageRoot, 'src/interaction.ts'),
       animation: path.join(packageRoot, 'src/animation.ts'),
       runtime: path.join(packageRoot, 'src/publishedRuntime.ts'),

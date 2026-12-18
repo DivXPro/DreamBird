@@ -102,7 +102,7 @@ try {
   // Both the bundled panels and the compiled scene must reference the same
   // module. A second embedded copy would dispatch keyboard events twice.
   const dist = join(workbench, 'dist')
-  for (const file of ['interaction.js', 'interaction.d.ts'])
+  for (const file of ['interaction.js', 'interaction.d.ts','localCommandBus.js','localCommandBus.d.ts'])
     assert(existsSync(join(dist, file)), file)
   assert.match(read(join(dist, 'runtime.js')), /['"]\.\/interaction\.js['"]/)
   assert.match(
