@@ -48,14 +48,25 @@ export function bakeObject(
   capture?: Capture,
 ) {
   const id = [...placements].find(([, source]) => source.object === object)?.[0]
-  return bake(id ?? '', {fps}, false, capture)
+  return sampleAnimation(id ?? '', {fps}, false, {capture})
 }
 
 export function bake(
   id: string,
   options: Record<string, unknown>,
   validateOnly: boolean,
-  capture?: Capture,
+  guard?: () => void,
+) {
+  // The motion command dispatcher always supplies its revision guard as
+  // the fourth argument. It must never select the shared sampling path.
+  return sampleAnimation(id, options, validateOnly, {guard})
+}
+
+function sampleAnimation(
+  id: string,
+  options: Record<string, unknown>,
+  validateOnly: boolean,
+  {capture, guard}: {capture?: Capture; guard?: () => void},
 ) {
   const source = placements.get(id)
   if (!source)
@@ -214,6 +225,7 @@ export function bake(
       'INVALID_STATE',
       local('烘焙结果无效', 'Invalid baked animation'),
     )
+  guard?.()
   if (!canApply() || val(object.props.animationTracks) !== raw)
     throw new AgentApiError(
       'REVISION_CONFLICT',

@@ -5,7 +5,7 @@
 
 import {mkdirSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {bake, registerBakeSource} from '../animationTools/bake'
+import {bake, bakeObject, registerBakeSource} from '../animationTools/bake'
 import {prepareActionSession} from '../animationStrips/actionSession'
 import {getCoreTicker, val} from '@dreamerbird/core'
 import getWorkbench from '@dreamerbird/workbench/getWorkbench'
@@ -674,14 +674,30 @@ test('bakes path, layer blending and foot IK into editable strips in one undo', 
     expect(restore).toHaveBeenCalledTimes(1)
     expect(sequence.position).toBe(1.75)
     expect(object.value.animationTracks).toBe(original)
+    const capture = jest.fn()
+    const draft = bakeObject(object, 4, capture)
+    expect(
+      JSON.parse(capture.mock.calls[0][0]).layers.map(
+        (layer: {id: string}) => layer.id,
+      ),
+    ).toEqual(draft.stripIds)
+    expect(object.value.animationTracks).toBe(original)
+    expect(() =>
+      bake('Actor', {fps: 4}, false, () => {
+        throw new Error('stale')
+      }),
+    ).toThrow('stale')
+    expect(object.value.animationTracks).toBe(original)
     let ids: string[] = []
     await act(async () => {
-      ids = bake('Actor', {fps: 4}, false).stripIds
+      const guard = jest.fn()
+      ids = bake('Actor', {fps: 4}, false, guard).stripIds
+      expect(guard).toHaveBeenCalledWith()
       getCoreTicker().tick()
     })
     expect(ids).toHaveLength(2)
     expect(sequence.position).toBe(1.75)
-    expect(restore).toHaveBeenCalledTimes(2)
+    expect(restore).toHaveBeenCalledTimes(4)
     const open = await prepareActionSession(object, ids[1]!)
     const editor = open()
     expect(editor.getSnapshot().channels).toHaveLength(7)
