@@ -37,6 +37,15 @@ export function materialTextureReads(item: Item): string[] {
   return [...result]
 }
 
+// Registered slot keys come from collectMaterialSlots on the host's model.
+export function materialSlot(item: Item, op: Call) {
+  const slots = item.solid ? ['body_tbs0x9'] : item.entry.materialSlots
+  const option = op.options.get('slot')
+  const key = option === undefined || option === 0 ? slots?.[0] : option
+  ensure(identifier(key) && slots?.includes(key), '材质槽未登记')
+  return key
+}
+
 export function editTexture(
   index: SceneIndex,
   item: Item,
@@ -50,17 +59,21 @@ export function editTexture(
     '贴图资源未登记',
   )
   const {material, uid} = item
+  const slot = materialSlot(item, op)
   const objects = {...index.objects}
   const reads: string[] = []
   const previous = new Set<string>()
   for (const owner of index.items.values()) {
     if (owner.material !== material) continue
     ensure(owner.operations.includes('texture'), '共享材质槽不可编辑')
+    ensure(materialSlot(owner, op) === slot, '共享材质槽不一致')
+    const asset = owner.entry.assetId ?? owner.entry.libraryEntryId
+    if (asset) reads.push('asset:' + asset)
     reads.push('object:' + owner.uid)
     reads.push(...materialTextureReads(owner))
     const overrides = owner.props.materialOverrides ?? {}
     ensure(fields(overrides), '无效材质')
-    const body = overrides.body_tbs0x9 ?? {}
+    const body = overrides[slot] ?? {}
     ensure(fields(body), '无效材质槽')
     const old = body[field] ?? ''
     ensure(typeof old === 'string', '无效贴图引用')
@@ -69,7 +82,7 @@ export function editTexture(
       ...owner.props,
       materialOverrides: {
         ...overrides,
-        body_tbs0x9: {...body, [field]: blobId},
+        [slot]: {...body, [field]: blobId},
       },
     }
   }
@@ -82,7 +95,9 @@ export function editTexture(
             uid,
             source: `target | texture(${JSON.stringify(field)},${JSON.stringify(
               old,
-            )})`,
+            )}${
+              op.options.has('slot') ? ',slot=' + JSON.stringify(slot) : ''
+            })`,
           },
         ]
       : undefined

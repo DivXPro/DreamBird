@@ -13,7 +13,7 @@ permissions:
 jobs:
   modeling:
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -43,6 +43,12 @@ jobs:
           packages/workbench/src/panels/OutlinePanel/outlineOps/clipboard.test.ts
           packages/workbench/src/scene/agent/commands/modeling.test.ts
           packages/workbench/src/scene/agent/commands/bakeAsset.test.ts
+      - name: Verify collaboration persistence and three-mode parity
+        run: |
+          pnpm --filter @dreamerbird/workbench-bridge build:ts
+          pnpm --filter dreambird-playground typecheck
+          node --import tsx --test examples/playground/devEnv/{editBusParity.integration,editBridge.integration,workflowParity.integration,textureStorage.integration,authorityStorage.test,collaboration.integration,sceneStateServer.test}.ts
+          pnpm --filter dreambird-playground test:e2e collaboration.e2e.ts shared-modeling.e2e.ts shared-drawing.e2e.ts
       - name: Verify Playground project persistence
         run: |
           pnpm exec tsx --test examples/playground/src/playgroundStore.test.ts

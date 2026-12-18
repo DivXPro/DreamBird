@@ -1,3 +1,4 @@
+import {clearPackedGeometryCache} from './geometryAssets'
 import {createLocalEditBus} from './editBus'
 import type {LocalEditAuthorityOptions} from './authority'
 import type {SharedClient, SharedView} from './client'
@@ -5,7 +6,7 @@ import {sharedRuntimeCapabilities} from './domain'
 import type {SharedResult} from './shared'
 
 export function createLocalEditClient(
-  options: LocalEditAuthorityOptions,
+  options: LocalEditAuthorityOptions & {closeStorage?: () => void},
 ): SharedClient {
   const bus = createLocalEditBus(options)
   const snapshot = bus.snapshot()
@@ -70,7 +71,7 @@ export function createLocalEditClient(
     inspect,
     inspectFresh: inspect,
     presence: inspect,
-    recover: inspect,
+    recover: () => run(bus.recover),
     refresh: inspect,
     preflight: (edits, base) => run(() => bus.preview(edits, base)),
     begin: (edits, base) => run(() => bus.begin(edits, base)),
@@ -90,18 +91,7 @@ export function createLocalEditClient(
     },
     async receipt(requestId) {
       if (closed) return disabled
-      const receipt = bus
-        .record()
-        .audit.find(
-          (entry) =>
-            entry.requestId === requestId &&
-            entry.actor.id === options.actorId &&
-            entry.actor.session === 'local' &&
-            entry.actor.type === 'human',
-        )
-      return receipt
-        ? {ok: true, receipt}
-        : {ok: false, code: 'UNKNOWN', message: 'Unknown request'}
+      return bus.receipt(requestId)
     },
     subscribe(listener) {
       if (!closed) listeners.add(listener)
@@ -116,6 +106,8 @@ export function createLocalEditClient(
         publish({...view, online: false, status: undefined})
         listeners.clear()
         await bus.cancel()
+        clearPackedGeometryCache()
+        options.closeStorage?.()
       }
       return {ok: true}
     },

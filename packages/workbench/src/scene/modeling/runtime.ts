@@ -1,5 +1,5 @@
 import {packEvaluation} from './evaluationBuffers'
-import {separateImports} from './importBytes'
+import {separateImports, type ImportCache} from './importBytes'
 import type {IProject} from '@dreamerbird/core'
 import type {Viewport} from './DirectEdit'
 import type {Scene} from 'three'
@@ -71,6 +71,8 @@ export class ModelingRuntime {
   }
 
   private worker?: Worker
+  private readonly importCache: ImportCache = new WeakMap()
+  private retained = new Set<string>()
   private serial = 0
   private active?: Job
   private queue: Job[] = []
@@ -113,6 +115,7 @@ export class ModelingRuntime {
     clearTimeout(this.timer)
     this.worker?.terminate()
     this.worker = undefined
+    this.retained.clear()
     if (this.active) this.queue.push(this.active)
     this.active = undefined
     for (const job of this.queue) {
@@ -156,6 +159,7 @@ export class ModelingRuntime {
             return
           }
           clearTimeout(this.timer)
+          this.retained = new Set(data.retained ?? [])
           this.active.resolve(data.mesh)
           this.active = undefined
           this.pump()
@@ -173,13 +177,18 @@ export class ModelingRuntime {
       )
       const editableMesh =
         job.shape.editable && packEditableMesh(job.shape.editable)
-      const {shape: original, imports} = separateImports(job.shape)
+      const {
+        shape: original,
+        imports,
+        reuse,
+      } = separateImports(job.shape, this.retained, this.importCache)
       const {shape, geometry, buffers} = packEvaluation(original)
       const message = {
         id: job.id,
         protocol: modelingWorkerProtocol,
         shape: editableMesh ? {...shape, editable: undefined} : shape,
         ...(editableMesh ? {editableMesh} : {}),
+        ...(reuse.length ? {reuse} : {}),
         ...(imports.size ? {imports} : {}),
         ...(buffers.length ? {geometry} : {}),
         ...(job.request ? {request: job.request} : {}),

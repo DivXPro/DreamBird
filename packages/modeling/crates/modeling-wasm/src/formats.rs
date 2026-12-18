@@ -308,7 +308,7 @@ mod tests {
         for count in [LIMIT, LIMIT + 1] {
             let mut bytes = vec![0; 84 + count * 50];
             bytes[80..84].copy_from_slice(&(count as u32).to_le_bytes());
-            for triangle in bytes[84..].chunks_exact_mut(50) {
+            for triangle in bytes[84..].as_chunks_mut::<50>().0 {
                 triangle[24..28].copy_from_slice(&1f32.to_le_bytes());
                 triangle[40..44].copy_from_slice(&1f32.to_le_bytes());
             }

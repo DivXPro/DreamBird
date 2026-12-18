@@ -24,6 +24,7 @@
  *
  * 只使用浏览器原生 WebSocket/fetch,不引入 ws/fs/Node http 依赖。
  */
+import {editBridgeRegistry} from './editBridge'
 import {AgentApiError, asAgentApiError} from './errors'
 import type {AgentCommandRegistry} from './registry'
 import type {CommandDescription} from './registry'
@@ -102,7 +103,10 @@ function newSessionId(): string {
 export function createAgentBridgeClient(
   deps: AgentBridgeClientDeps,
 ): AgentBridgeClient {
-  const {registry, runtime, config} = deps
+  const {runtime, config} = deps
+  const registry = config.editClient
+    ? editBridgeRegistry(config.editClient)
+    : deps.registry
   const transport: BridgeFileTransport = {
     httpUrl: config.httpUrl,
     token: config.token,
@@ -155,7 +159,10 @@ export function createAgentBridgeClient(
         throw new AgentApiError('API_DISPOSED', '桥接客户端已关闭')
       }
       // 二进制水合在领域命令之前:失败结构化上抛,不调用 registry
-      const hydrated = await hydrateCommandArgs(request.args, transport)
+      const hydrated = config.editClient
+        ? request.args
+        : await hydrateCommandArgs(request.args, transport)
+      if (closed) throw new AgentApiError('API_DISPOSED', '桥接客户端已关闭')
       const result = await registry.execute(request.name, hydrated, {
         // requestId 原样透传(桥接去重依赖;spec 8.5)
         requestId: request.requestId,
@@ -215,15 +222,21 @@ export function createAgentBridgeClient(
     ws.send(JSON.stringify({type: 'job', sessionId: sid, snapshot: projected}))
   }
 
-  const unsubscribeJobs = runtime.jobs.subscribe((snapshot) => {
-    const ws = socket
-    const sid = sessionId
-    // 未连接时丢弃:桥接在断连时已把非终态任务投影为 failed
-    if (ws === undefined || sid === undefined || ws.readyState !== WS_OPEN) {
-      return
-    }
-    void projectJob(ws, sid, snapshot)
-  })
+  const unsubscribeJobs = config.editClient
+    ? () => {}
+    : runtime.jobs.subscribe((snapshot) => {
+        const ws = socket
+        const sid = sessionId
+        // 未连接时丢弃:桥接在断连时已把非终态任务投影为 failed
+        if (
+          ws === undefined ||
+          sid === undefined ||
+          ws.readyState !== WS_OPEN
+        ) {
+          return
+        }
+        void projectJob(ws, sid, snapshot)
+      })
 
   function handleMessage(data: unknown): void {
     if (typeof data !== 'string') return
@@ -238,6 +251,7 @@ export function createAgentBridgeClient(
         handleCommand(message.commandId, message.request)
         break
       case 'cancel':
+        if (config.editClient) return
         // 桥接当前经 jobs.cancel 命令转发取消(JobStore);防御性兼容
         // cancel 报文形态,失败(未知/不可取消/已结束)静默
         try {

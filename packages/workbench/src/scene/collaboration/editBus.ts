@@ -3,7 +3,7 @@ import {
   type AuthorityRecord,
   type LocalEditAuthorityOptions,
 } from './authority'
-import type {SharedClient} from './client'
+import {describeEdits} from './editCapabilities'
 import {matchesTransformEdit, sharedOperation} from './domainPipe'
 import type {
   SharedEdit,
@@ -23,23 +23,20 @@ export interface EditBus {
   redo(): Promise<SharedResult>
 }
 
-export interface LocalEditBus extends EditBus {
+export interface TransactionBus extends EditBus {
+  describeEdits: typeof describeEdits
+  preflight: EditBus['preview']
+  receipt(requestId: string): Promise<SharedResult>
+  recover(): Promise<SharedResult>
+  retry(): Promise<SharedResult>
+}
+
+export interface LocalEditBus extends TransactionBus {
   snapshot(): SharedSnapshot
   record(): AuthorityRecord
 }
 
-export function createSharedEditBus(client: SharedClient): EditBus {
-  return {
-    snapshot: () => client.view().snapshot,
-    preview: client.preflight,
-    begin: client.begin,
-    commit: client.commit,
-    cancel: client.cancel,
-    submit: client.submit,
-    undo: client.undo,
-    redo: client.redo,
-  }
-}
+export {createSharedEditBus} from './sharedEditBus'
 
 const busy = {
   ok: false,
@@ -56,11 +53,16 @@ export function createLocalEditBus(
   let saving = false
   let draft: {edits: SharedEdit[]; base: number} | undefined
 
+  // Keep at most one failed asynchronous save. Retry the identical candidate
+  // (including its request ID) without re-evaluating a possibly stale intent.
+  let retrySave: (() => Promise<SharedResult>) | undefined
+
   async function submit(
     intent: SharedIntent,
     base: number,
   ): Promise<SharedResult> {
     if (saving) return busy
+    retrySave = undefined
     if (!options.persistAsync)
       return authority.execute(intent, base, crypto.randomUUID())
     const candidate = createLocalEditAuthority({
@@ -69,20 +71,28 @@ export function createLocalEditBus(
     })
     const result = candidate.execute(intent, base, crypto.randomUUID())
     if (!result.ok) return result
-    saving = true
-    try {
-      await options.persistAsync(candidate.record())
-      authority = candidate
-      return result
-    } catch {
-      return {
-        ok: false,
-        code: 'OFFLINE',
-        message: 'Could not persist local changes.',
+    const persist = options.persistAsync
+    async function save(): Promise<SharedResult> {
+      if (saving || draft) return busy
+      saving = true
+      try {
+        await persist(candidate.record())
+        authority = candidate
+        retrySave = undefined
+        return result
+      } catch {
+        retrySave = save
+        return {
+          ok: false,
+          code: 'OFFLINE',
+          message: 'Could not persist local changes.',
+          nextAction: 'retry',
+        }
+      } finally {
+        saving = false
       }
-    } finally {
-      saving = false
     }
+    return save()
   }
 
   async function history(kind: 'undo' | 'redo'): Promise<SharedResult> {
@@ -92,6 +102,23 @@ export function createLocalEditBus(
   return {
     snapshot: () => authority.snapshot(),
     record: () => authority.record(),
+    describeEdits,
+    async receipt(requestId) {
+      return authority.receipt(requestId)
+    },
+    async recover() {
+      return retrySave
+        ? retrySave()
+        : {ok: true, snapshot: authority.snapshot()}
+    },
+    async retry() {
+      return retrySave
+        ? retrySave()
+        : {ok: false, code: 'UNKNOWN', message: 'No pending save.'}
+    },
+    async preflight(edits, base) {
+      return authority.preview(edits, base)
+    },
     async preview(edits, base) {
       return authority.preview(edits, base)
     },
@@ -134,6 +161,8 @@ export function createLocalEditBus(
       )
     },
     async cancel() {
+      if (saving) return busy
+      retrySave = undefined
       draft = undefined
       return {ok: true}
     },

@@ -193,6 +193,8 @@ P7 基线包含 28 项协作操作声明，Workbench 原生共享编辑主要覆
 
 #### P8～P10 入口与验收矩阵
 
+本轮候选的[审计与验收矩阵](../verification/p8-p10-matrix.md)、[几何验收](../verification/p9-geometry.md)、[性能实测](../verification/p10-storage-performance.md)和[升级说明](../verification/sdk-migration-candidate.md)分别记录证据和缺口。
+
 Playground 的 `?collaboration=local`、`alice` 和 `bob` 从同一份 `jointScene()` 打开工程。第一种模式在 IndexedDB 保存工程和二进制几何，标签页会话存储只保留记录 ID，后两种模式连接参考宿主。共享单人与多人使用相同入口，权限、宿主能力、资源占用和版本会影响可用操作。旧工程和原单人入口保留原有编辑与存储方式。
 
 下表的“接口”列依次为 `createAgentEditApi`、受限 Scene Pipe、Headless。三者复用 `sharedCapabilities`、`validateEdit` 和 `applySharedEdits`。表中“支持”表示可提交该命令，测试列区分浏览器、领域与接口验证。Headless 通过已授权会话连接宿主，本地进程可直接使用 `createLocalEditBus`。未授权的旧 Agent 写入入口保持关闭。

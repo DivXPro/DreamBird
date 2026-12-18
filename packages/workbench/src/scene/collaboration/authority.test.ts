@@ -745,3 +745,44 @@ test('structured rejection and audit expose the observation context without cred
     details: {revision: 1, incarnation},
   })
 })
+
+test('restart rejects torn audit, request, version and personal history indices', () => {
+  const {options, run, record} = setup()
+  run(alice, edit(move('box', 1)))
+  run(bob, edit(move('lamp', 2)))
+  run(alice, {kind: 'undo'})
+  const restart = (restore: AuthorityRecord) =>
+    createSharedAuthority({...options, restore})
+  expect(restart(record()).record()).toEqual(record())
+  const mutations: ((data: AuthorityRecord) => void)[] = [
+    (data) => data.revision--,
+    (data) => data.audit.pop(),
+    (data) => Object.values(data.requests)[0].revision++,
+    (data) => Object.values(data.versions)[0].revision--,
+    (data) => (Object.values(data.histories)[0].redo[0].revision = 2),
+    (data) => (data.audit[2].linkedRevision = 2),
+    (data) => (data.reservedFence = -1),
+  ]
+  for (const mutate of mutations) {
+    const copy = record()
+    mutate(copy)
+    expect(() => restart(copy)).toThrow('Inconsistent authority record')
+  }
+})
+
+test('restart checks the order of undo and redo against the author audit', () => {
+  const {options, run, record} = setup()
+  run(alice, edit(move('box', 1)))
+  run(alice, edit(move('box', 2)))
+  for (const side of ['undo', 'redo'] as const) {
+    const restore = record()
+    Object.values(restore.histories)[0][side].reverse()
+    expect(() => createSharedAuthority({...options, restore})).toThrow(
+      'Inconsistent authority record',
+    )
+    if (side === 'undo') {
+      run(alice, {kind: 'undo'})
+      run(alice, {kind: 'undo'})
+    }
+  }
+})

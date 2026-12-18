@@ -1,5 +1,5 @@
 import React, {useState} from 'react'
-import {useT} from '@dreamerbird/workbench/i18n'
+import {useT, useI18n} from '@dreamerbird/workbench/i18n'
 import type {EditCommand} from '../agent/editCommands'
 import {Button, Input} from '../ui/controls'
 import {SharedProperties} from './SharedProperties'
@@ -39,6 +39,10 @@ export function SharedStructure({
   disabled: boolean
 }) {
   const t = useT()
+  const zh = useI18n().language.startsWith('zh')
+  const [newPath, setNewPath] = useState(
+    () => 'path:Pos Path ' + crypto.randomUUID().slice(0, 8),
+  )
   const [selected, select] = useState('')
   const [newMesh, setNewMesh] = useState(() => crypto.randomUUID())
   const [draft, setDraft] = useState<Draft>()
@@ -102,6 +106,25 @@ export function SharedStructure({
           onClick={() => start('mesh', newMesh)}
         >
           {t('shared.structure.mesh')}
+        </Button>
+        <Button
+          data-testid="shared-structure-path"
+          disabled={disabled || !shared.acceptsTarget(newPath, 'path_create')}
+          onClick={() => {
+            if (view.drawingPath) shared.drawPath()
+            else {
+              shared.drawPath(newPath, true)
+              setNewPath('path:Pos Path ' + crypto.randomUUID().slice(0, 8))
+            }
+          }}
+        >
+          {view.drawingPath
+            ? zh
+              ? '取消绘制'
+              : 'Cancel drawing'
+            : zh
+              ? '绘制新路径（回车确认）'
+              : 'Draw new path (Enter to apply)'}
         </Button>
         {operations
           .filter((operation) => target?.operations.includes(operation))

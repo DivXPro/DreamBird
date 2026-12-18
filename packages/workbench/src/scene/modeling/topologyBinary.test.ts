@@ -1,0 +1,135 @@
+import {readFileSync} from 'node:fs'
+import {join} from 'node:path'
+import {bindTopology, bindTopologyFrame, InvalidGeometry} from './kernel'
+import {encodeTopology, decodeTopology} from './topologyBinary'
+import {decode, encode} from './document'
+import {
+  topologyShape,
+  type EditableRecord,
+  type EditableRequest,
+} from './editable'
+
+const instance = new WebAssembly.Instance(
+  new WebAssembly.Module(readFileSync(join(__dirname, 'kernel.wasm'))),
+)
+const edit = bindTopology(instance)
+const transfer = bindTopologyFrame(instance)
+
+function legacy(request: EditableRequest) {
+  const api = instance.exports as unknown as {
+    memory: WebAssembly.Memory
+    reserve_recipe(length: number): number
+    evaluate_editable(): number
+    response_ptr(): number
+    response_bytes(): number
+    release(): void
+  }
+  try {
+    const input = new TextEncoder().encode(JSON.stringify(request))
+    const offset = api.reserve_recipe(input.length)
+    new Uint8Array(api.memory.buffer, offset, input.length).set(input)
+    expect(api.evaluate_editable()).toBe(1)
+    return JSON.parse(
+      new TextDecoder().decode(
+        new Uint8Array(
+          api.memory.buffer,
+          api.response_ptr(),
+          api.response_bytes(),
+        ),
+      ),
+    )
+  } finally {
+    api.release()
+  }
+}
+
+const triangle: EditableRecord = {
+  version: 1,
+  generation: 8,
+  nextId: 8,
+  vertices: [
+    {id: 1, position: [0, 0, 0], weights: [0.125, 0.875]},
+    {id: 2, position: [1.0625, 0, 0], color: [0.5, 0, 1, 1]},
+    {id: 3, position: [0, 1, 0]},
+  ],
+  edges: [
+    {id: 4, vertices: [1, 2], sharp: false, seam: true, crease: 0.25},
+    {id: 5, vertices: [2, 3]},
+    {id: 6, vertices: [3, 1]},
+  ],
+  faces: [
+    {
+      id: 7,
+      vertices: [1, 2, 3],
+      material: 2,
+      smooth: true,
+      source: '边界',
+      tags: ['face'],
+      uv: [
+        [0, 0],
+        [1, 0],
+        [0, 1],
+      ],
+      normals: [
+        [0, 0, 1],
+        [0, 0, 1],
+        [0, 0, 1],
+      ],
+      colors: [
+        [1, 0, 0, 1],
+        [0, 1, 0, 1],
+        [0, 0, 1, 1],
+      ],
+    },
+  ],
+}
+it('matches the JSON ABI through edit, frame transfer, save and reopen', () => {
+  const request: EditableRequest = {
+    mesh: triangle,
+    expectedGeneration: 8,
+    commands: [{op: 'extrude', face: 7, delta: [0, 0, 0.125]}],
+  }
+  const expected = legacy(request)
+  expect(edit(request)).toStrictEqual(expected)
+  const frame = encodeTopology(request)
+  const moved = structuredClone(frame, {transfer: [frame.buffer]})
+  expect(frame.byteLength).toBe(0)
+  const response = transfer(moved)
+  const mesh = decode(encode(topologyShape(expected.mesh)))!.editable!
+  const inspect: EditableRequest = {
+    mesh,
+    expectedGeneration: 9,
+    commands: [{op: 'inspect'}],
+  }
+  expect(edit(inspect)).toStrictEqual(legacy(inspect))
+  expect(decodeTopology(response)).toStrictEqual(expected)
+})
+it('rejects bad frames and stale generations without poisoning subsequent requests', () => {
+  const request = {
+    mesh: triangle,
+    expectedGeneration: 8,
+    commands: [{op: 'inspect'} as const],
+  }
+  const frame = encodeTopology(request)
+  expect(() => transfer(frame.subarray(0, frame.length - 1))).toThrow(
+    InvalidGeometry,
+  )
+  expect(() =>
+    transfer(encodeTopology({...request, expectedGeneration: 7})),
+  ).toThrow(/stale generation/)
+  expect(() => encodeTopology({bad: NaN})).toThrow()
+  expect(() => encodeTopology({source: '\ud800'})).toThrow()
+  expect(decodeTopology(encodeTopology('🐦'))).toBe('🐦')
+  expect(() => decodeTopology(new Uint8Array([...frame, 0]))).toThrow()
+  expect(() => decodeTopology(frame.subarray(1))).toThrow()
+  expect(decodeTopology(transfer(frame))).toStrictEqual(legacy(request))
+})
+it('round trips precise coordinates, large generations and unsigned IDs', () => {
+  const values = [
+    0.12345678912345678,
+    -1.25,
+    0xffffffff,
+    Number.MAX_SAFE_INTEGER - 1,
+  ]
+  expect(decodeTopology(encodeTopology(values))).toEqual(values)
+})

@@ -1,6 +1,8 @@
+import {createLocalEditAuthority} from '../../../packages/workbench/src/scene/collaboration/authority'
 import {bindEdit} from '../../../packages/workbench/src/scene/agent/editCommands'
 import {readAssetBytes} from '../../../packages/workbench/src/scene/modeling/importBytes'
 import {
+  resolveImport,
   importCommand,
   encodeImportRequest,
   decodeImportRequest,
@@ -35,6 +37,7 @@ import {
   createSharedEditBus,
 } from '../../../packages/workbench/src/scene/collaboration/editBus'
 import {
+  geometryId,
   packGeometry,
   createHeadlessSession,
   sharedHttp,
@@ -520,6 +523,29 @@ void test('binary imports preserve arbitrary bytes, enforce framing and reject m
   assert.equal(bus.snapshot().revision, 0)
   input[input.length - 1]--
   assert.ok((await bus.submit([command], 0)).ok)
+  const options = {scene: 'playground', actorId: 'alice', state: exampleScene()}
+  const authority = createLocalEditAuthority(options)
+  const intent = {kind: 'edit' as const, edits: [command]}
+  assert.ok(authority.execute(intent, 0, 'import').ok)
+  const saved = authority.record()
+  const savedRequest = Object.values(saved.requests)[0]
+  assert.match(savedRequest.signature, /^import-v1:[a-f0-9]{64}$/)
+  assert.doesNotMatch(JSON.stringify(saved.histories), /raw:|upload/)
+  const restored = createLocalEditAuthority({...options, restore: saved})
+  assert.ok(restored.execute(intent, 0, 'import').ok)
+  input[input.length - 1]++
+  assert.equal(restored.execute(intent, 0, 'import').ok, false)
+  input[input.length - 1]--
+  assert.equal(restored.snapshot().revision, 1)
+  const oldSource = JSON.stringify([
+    0,
+    {kind: 'edit', edits: [resolveImport(command)]},
+  ])
+  savedRequest.signature =
+    'sha256:' + geometryId(new TextEncoder().encode(oldSource))
+  const legacy = createLocalEditAuthority({...options, restore: saved})
+  assert.ok(legacy.execute(intent, 0, 'import').ok)
+  assert.equal(legacy.snapshot().revision, 1)
   const blocks = new Map<string, Uint8Array>()
   const manifest = packGeometry(bus.record(), (id, bytes) =>
     blocks.set(id, bytes),
@@ -559,6 +585,110 @@ void test('raw 4 MiB import travels through the same local and remote authority 
         effect?.kind === 'recipe' && effect.asset?.data.startsWith('raw:'),
       )
       assert.ok(input.equals(readAssetBytes(effect.asset!.data)))
+    },
+  )
+})
+
+void test('geometry parity: join and restore both parameter stacks after a translation', async () => {
+  const bytes = readFileSync(
+    resolve('packages/workbench/src/scene/modeling/kernel.wasm'),
+  )
+  configureSharedModeling(
+    new WebAssembly.Instance(new WebAssembly.Module(bytes)),
+  )
+  const initial = domainFixture()
+  const before = readScene(initial)
+  await parity(
+    initial,
+    [
+      bindEdit('box', {
+        operation: 'joinMeshes',
+        args: [JSON.stringify(['lamp'])],
+      }),
+    ],
+    [
+      bindEdit('box', {operation: 'position', args: [3, 1, 0]}),
+      bindEdit('box', {
+        operation: 'separateMesh',
+        args: ['sources', 'restored'],
+      }),
+    ],
+    (state) => {
+      const {items} = readScene(state)
+      assert.equal(items.has('lamp'), false)
+      assert.deepEqual(items.get('restored:1')?.position, [5, 1, 0])
+      assert.deepEqual(items.get('box')?.solid, before.items.get('box')?.solid)
+      assert.deepEqual(
+        items.get('restored:1')?.solid,
+        before.items.get('lamp')?.solid,
+      )
+    },
+  )
+})
+
+void test('geometry parity: draw and fill an open boundary while adding a constraint', async () => {
+  const bytes = readFileSync(
+    resolve('packages/workbench/src/scene/modeling/kernel.wasm'),
+  )
+  configureSharedModeling(
+    new WebAssembly.Instance(new WebAssembly.Module(bytes)),
+  )
+  const draw = JSON.stringify([
+    {
+      op: 'polyline',
+      points: [
+        [1, 0, 2],
+        [3, 0, 2],
+        [3, 1, 2],
+      ],
+      closed: true,
+    },
+  ])
+  const constraint = {
+    id: 'op1',
+    kind: 'constraint',
+    relativeTo: 'lamp',
+    axis: 'Y',
+    mode: 'above',
+    gap: 1,
+    enabled: true,
+  }
+  await parity(
+    domainFixture(),
+    [
+      bindEdit('pen', {
+        operation: 'mesh',
+        args: [],
+        options: {name: 'Drawing', draw},
+      }),
+    ],
+    [
+      bindEdit('pen', {
+        operation: 'meshEdit',
+        args: [JSON.stringify([{op: 'fill', vertices: [1, 2, 3]}])],
+        options: {generation: 1},
+      }),
+      bindEdit('box', {
+        operation: 'modeling',
+        args: [JSON.stringify([{op: 'append', modifier: constraint}])],
+      }),
+    ],
+    (state) => {
+      const {items, sources} = readScene(state)
+      assert.equal(sources.get(items.get('box')!)?.[0]?.uid, 'lamp')
+      const pen = items.get('pen')!
+      assert.deepEqual(pen.position, [1, 0, 2])
+      const mesh = pen.solid!.shape.editable!
+      assert.equal(mesh.generation, 2)
+      assert.equal(mesh.faces.length, 1)
+      assert.deepEqual(
+        mesh.vertices.map((v) => v.position),
+        [
+          [0, 0, 0],
+          [2, 0, 0],
+          [2, 1, 0],
+        ],
+      )
     },
   )
 })

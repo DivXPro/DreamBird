@@ -1,3 +1,6 @@
+import {MathUtils} from 'three'
+import {getRegistry, readRegistry} from '../PlacementManager'
+import {sharedUiEditing} from '../collaboration/sharedUiEditing'
 import {CubeFocus} from '@phosphor-icons/react'
 import {ToolApply, ToolCancel, ToolIcon} from './ModelToolbar'
 import {ModelPanel} from './ModelPanel'
@@ -25,6 +28,8 @@ export function MeshObjectDialog({
   const [busy, mark] = useState(false)
   const choice = initialOp === 'separate'
   const {controller} = members[0]
+  const shared = sharedUiEditing(controller.object)
+  const [base] = useState(() => shared?.revision())
   const {shape} = controller.read()
   const value = controller.object.value
   const issue =
@@ -39,16 +44,57 @@ export function MeshObjectDialog({
     if (busy) return
     mark(true)
     let reason: SourceIssue | undefined
-    const ok = await meshObjectCommand(
-      members,
-      mode,
-      [Number(delta[0]), Number(delta[1]), Number(delta[2])],
-      {
-        onIssue: (issue) => {
-          reason = issue
-        },
-      },
-    )
+    const submit = async () => {
+      if (!shared || base === undefined) return false
+      const entries = readRegistry(getRegistry(controller.object.sheet))
+      const args =
+        mode === 'join'
+          ? [
+              JSON.stringify(
+                members
+                  .slice(1)
+                  .map(
+                    (m) =>
+                      entries.find(
+                        (e) => e.key === m.controller.object.address.objectKey,
+                      )?.procedural?.uid,
+                  ),
+              ),
+            ]
+          : [mode, MathUtils.generateUUID()]
+      if (mode === 'selected')
+        args.push(
+          JSON.stringify({
+            mode: pick?.mode,
+            ids:
+              packet?.editable || packet?.wires
+                ? members[0].faces.selectedElementIds()
+                : members[0].faces.selectedRoles(),
+          }),
+        )
+      return shared.submit(
+        [
+          {
+            object: controller.object,
+            operation: mode === 'join' ? 'joinMeshes' : 'separateMesh',
+            args,
+          },
+        ],
+        base,
+      )
+    }
+    const ok = shared
+      ? await submit().catch(() => false)
+      : await meshObjectCommand(
+          members,
+          mode,
+          [Number(delta[0]), Number(delta[1]), Number(delta[2])],
+          {
+            onIssue: (issue) => {
+              reason = issue
+            },
+          },
+        )
     if (ok) close()
     else {
       fail(reason ?? 'unavailable')

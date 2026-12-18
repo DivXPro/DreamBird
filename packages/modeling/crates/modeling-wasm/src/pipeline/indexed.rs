@@ -17,6 +17,10 @@ fn srgb(c: f32) -> f32 {
 fn evaluate(bytes: &[u8]) -> Result<Frame, String> {
     let (vertices, triangles, tags): Input =
         serde_json::from_slice(bytes).map_err(|_| "Invalid mesh base")?;
+    build((vertices, triangles, tags))
+}
+
+fn build((vertices, triangles, tags): Input) -> Result<Frame, String> {
     if !(1..=modeling_core::topology::MAX_TRIANGLES).contains(&triangles.len())
         || vertices.len() > 3 * triangles.len()
         || tags.len() > triangles.len()
@@ -76,6 +80,16 @@ fn evaluate(bytes: &[u8]) -> Result<Frame, String> {
 pub extern "C" fn evaluate_mesh() -> u32 {
     super::clear();
     super::publish(super::recipe::REQUEST.with_borrow(|data| evaluate(data)))
+}
+
+#[no_mangle]
+pub extern "C" fn evaluate_mesh_binary() -> u32 {
+    super::clear();
+    super::publish(super::recipe::REQUEST.with_borrow(|data| {
+        let input = serde_json::from_value(crate::binary::decode(data)?)
+            .map_err(|_| "Invalid mesh base")?;
+        build(input)
+    }))
 }
 
 #[test]

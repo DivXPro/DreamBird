@@ -1,3 +1,4 @@
+import {solidImportOps} from './importTransport'
 import {encode, type BooleanOp} from '../modeling/document'
 import type {SharedEdit, SharedChange} from './shared'
 import {
@@ -15,6 +16,8 @@ import {
 } from './domainPipe'
 import {
   animation,
+  createAction,
+  removeStrip,
   editAnimation,
   editPose,
   pose,
@@ -24,18 +27,26 @@ import {hasSharedIK, solvePose} from './domainIK'
 import {
   applyStack,
   combineSolids,
+  resolveModelingInputs,
   editSolid,
   hasSharedModeling,
   sameSolid,
 } from './domainModeling'
 import {driverResources} from './domainDrivers'
-import {editPath, pathPoints, pathSample, pathTransform} from './domainPath'
+import {
+  createPathResource,
+  editPath,
+  pathPoints,
+  pathSample,
+  pathTransform,
+} from './domainPath'
 import {editSequence} from './domainSequence'
 import {editPathClip} from './domainPathClip'
 import {editCamera} from './domainCamera'
 import {editParent, placementWorld} from './domainParent'
 import {
   editTexture,
+  materialSlot,
   materialTextureReads,
   type SharedDomainContext,
 } from './domainTexture'
@@ -133,7 +144,11 @@ function editSceneResource(
   const {key} = target
   const reads: string[] = []
   const writes = [type + ':' + key]
-  if (field === 'key' || field === 'move_key') {
+  if (
+    ['key', 'move_key', 'add_key', 'delete_key', 'curve'].includes(
+      String(field),
+    )
+  ) {
     driverResources(index, [key], reads, writes)
     writes.push('sequence:' + key)
     return {
@@ -175,11 +190,53 @@ function applyOne(
 ): SharedChange {
   const op = validateEdit(edit)
   const {text, args} = op
+  if (edit.upload !== undefined) ensure(text === 'modeling', '无效导入操作')
   const {uid} = edit
   const index = readScene(state)
+  if (text === 'path_create') return createPathResource(index, uid, op)
   if (text === 'path' || text === 'camera')
     return editSceneResource(index, uid, op)
   const item = index.items.get(uid)
+  if (text === 'remove_strip') {
+    ensure(item && item.operations.includes(text), '对象无法移除动画块')
+    const change = removeStrip(index, item, String(args[0]))
+    const reads = ['object:' + uid, 'binding:' + uid, 'transform:' + uid]
+    const writes = [change.trackKey, ...change.removed]
+    if (change.strip.actionId) writes.push('action:' + change.strip.actionId)
+    if (!change.strip.baked) reads.push('asset:' + change.strip.assetId)
+    if (change.bone) writes.push('skeleton:' + item.skeleton, 'pose:' + uid)
+    if (index.drivers.consumers.has(item.key))
+      driverResources(index, [item.key], reads, writes)
+    return {
+      state: update(index, {...index.objects, [item.key]: change.props}),
+      reads,
+      writes,
+      removed: change.removed,
+      exclusive: true,
+    }
+  }
+  if (text === 'action_create') {
+    ensure(item && item.operations.includes(text), '对象不可新增动作')
+    const change = createAction(index, item, op)
+    const reads = ['object:' + uid, 'binding:' + uid, 'transform:' + uid]
+    const writes = [
+      ...change.created,
+      'track:' + JSON.stringify([uid, change.trackId]),
+    ]
+    if (change.bone) writes.push('skeleton:' + item.skeleton, 'pose:' + uid)
+    if (index.drivers.consumers.has(item.key))
+      driverResources(index, [item.key], reads, writes)
+    return {
+      state: update(index, {
+        ...index.objects,
+        [item.key]: {...item.props, animationTracks: change.raw},
+      }),
+      reads,
+      writes,
+      created: change.created,
+      exclusive: true,
+    }
+  }
   if (text === 'parent') {
     ensure(item && item.operations.includes(text), '对象不支持层级变换')
     return editParent(index, item, String(args[0]))
@@ -272,14 +329,18 @@ function applyOne(
     writes.push(transform)
     objects[key] = {...props, [field]: {x, y, z}}
   } else if (text === 'material') {
+    const slot = materialSlot(item, op)
     writes.push('material:' + material)
     for (const owner of all.filter((other) => other.material === material)) {
       ensure(owner.operations.includes(text), '共享材质存在不可编辑的实例')
+      ensure(materialSlot(owner, op) === slot, '共享材质槽不一致')
+      const asset = owner.entry.assetId ?? owner.entry.libraryEntryId
+      if (asset) reads.push('asset:' + asset)
       reads.push('object:' + owner.uid)
       reads.push(...materialTextureReads(owner))
       const overrides = owner.props.materialOverrides ?? {}
       ensure(fields(overrides), '无效材质')
-      const body = overrides.body_tbs0x9 ?? {}
+      const body = overrides[slot] ?? {}
       ensure(fields(body), '无效材质槽')
       const values = {
         ...body,
@@ -290,7 +351,7 @@ function applyOne(
       }
       objects[owner.key] = {
         ...owner.props,
-        materialOverrides: {...overrides, body_tbs0x9: values},
+        materialOverrides: {...overrides, [slot]: values},
       }
     }
   } else if (text === 'fk' || text === 'ik') {
@@ -307,7 +368,16 @@ function applyOne(
       const next =
         text === 'fk'
           ? editPose(owner.props.pose, op)
-          : solvePose(pose(owner.props.pose)!, owner, String(args[0]), args[1])
+          : solvePose(
+              pose(owner.props.pose)!,
+              owner,
+              String(args[0]),
+              args[1],
+              op.options.get('mode') === 'fullbody',
+              op.options.has('targets')
+                ? JSON.parse(String(op.options.get('targets')))
+                : [],
+            )
       objects[owner.key] = {...owner.props, pose: next}
     }
   } else if (sharedModelingOperations.has(text)) {
@@ -358,7 +428,15 @@ function applyOne(
       next =
         text === 'applyModifiers'
           ? applyStack(item.solid)
-          : editSolid(item.solid, op)
+          : editSolid(
+              item.solid,
+              op,
+              resolveModelingInputs(index, item, owners.length, (source) => {
+                geometry(source)
+                dependencies(source, new Set())
+              }),
+              edit.upload === undefined ? undefined : solidImportOps(edit),
+            )
     const document = encode(next.shape)
     for (const owner of owners)
       objects[owner.key] = {

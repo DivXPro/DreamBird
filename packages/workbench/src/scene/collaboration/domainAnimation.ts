@@ -4,6 +4,8 @@ import {
   sameKeyTime,
 } from '../actionEditor/keys'
 import {
+  bakedPosePrefix,
+  inlineObjectActionId,
   parseAnimationTracks,
   findAnimationStrip,
   validateAnimationStripUpdate,
@@ -68,31 +70,79 @@ function actionEdit(doc: AnimationTracks, id: string, op: Call) {
     '共享动作需要明确 scope="all"',
   )
   const [name, time, to] = op.args
-  const current = action.channels.find((channel) => channelId(channel) === name)
-  ensure(current, '未找到动作通道')
+  ensure(identifier(name), '无效动作通道')
+  const existing = action.channels.find(
+    (channel) => channelId(channel) === name,
+  )
+  const keyId = op.options.get('keyId')
+  const insert = identifier(keyId)
+  const bone = name.startsWith('bone:')
+  ensure(bone === (found.track.kind !== 'object'), '动作通道与轨道类型不匹配')
+  const kind = bone ? 'bone' : name
+  ensure(
+    kind === 'bone' ||
+      kind === 'position' ||
+      kind === 'scale' ||
+      kind === 'quaternion',
+    '无效动作通道',
+  )
   const timeMs = Number(time) * 1000
-  const key = current.keys.find((item) => sameKeyTime(item.timeMs, timeMs))
-  ensure(key, '未找到关键帧')
-  const keys = current.keys.filter((item) => item !== key)
+  const key = existing?.keys.find((item) => sameKeyTime(item.timeMs, timeMs))
+  if (insert) ensure(!key, '关键帧时间重叠')
+  else ensure(key, '未找到关键帧')
+  const keys = existing?.keys.filter((item) => item !== key) ?? []
   const value = () => {
-    if (current.kind === 'bone')
+    if (bone)
       return {
         position: vector(to),
         quaternion: rotation(op.args[3]),
         scale: vector(op.args[4]),
       }
-    return current.kind === 'quaternion' ? rotation(to) : vector(to)
+    return kind === 'quaternion' ? rotation(to) : vector(to)
   }
+  const interpolation = op.options.get('interpolation')
+  const curve = interpolation
+    ? {interpolation, handles: op.options.get('handles')}
+    : {}
   const updated =
     op.text === 'action_move'
       ? [...keys, {...key, timeMs: Number(to) * 1000}]
       : op.text === 'action_key'
-        ? [...keys, {...key, value: value()}]
+        ? [
+            ...keys,
+            {
+              ...(insert ? {id: keyId, timeMs} : key!),
+              ...curve,
+              value: value(),
+            },
+          ]
         : keys
   updated.sort((a, b) => a.timeMs - b.timeMs)
-  const channels = action.channels.map((channel) =>
-    channel === current ? {...channel, keys: updated} : channel,
+  const channels: unknown[] = action.channels.flatMap<unknown>((channel) =>
+    channel !== existing
+      ? [channel]
+      : updated.length
+        ? [{...channel, keys: updated}]
+        : [],
   )
+  if (!existing) {
+    channels.push(
+      bone
+        ? {kind, boneName: name.slice(5), keys: updated}
+        : {kind, keys: updated},
+    )
+    if (!bone && kind !== 'bone')
+      for (const ref of refs)
+        if (ref.objectChannels && !ref.objectChannels.includes(kind))
+          ref.objectChannels.push(kind)
+  }
+  ensure(channels.length, '无法移除动作的最后一个通道')
+  if (!updated.length && !bone)
+    for (const ref of refs)
+      if (ref.objectChannels)
+        ref.objectChannels = ref.objectChannels.filter(
+          (value) => value !== kind,
+        )
   const duration = Math.min(
     ...refs.map((strip) => strip.sourceDurationMs ?? strip.sourceOutMs),
   )
@@ -183,6 +233,23 @@ export function sharedActionDocuments(index: SceneIndex, item: Item, op: Call) {
     references.length === 1 || op.options.get('scope') === 'all',
     '跨文档共享动作需要明确 scope="all"',
   )
+  const name = String(op.args[0])
+  if (
+    name.startsWith('bone:') &&
+    !action.channels.some((c) => channelId(c) === name)
+  ) {
+    const bone = name.slice(5)
+    ensure(
+      identifier(bone) &&
+        references.every(({owner}) =>
+          Object.hasOwn(
+            owner.entry.rig?.parents ?? pose(owner.props.pose) ?? {},
+            bone,
+          ),
+        ),
+      '骨骼通道需要已登记的骨骼',
+    )
+  }
   const boneAction = action.channels.some(({kind}) => kind === 'bone')
   ensure(
     action.channels.every(({kind}) => (kind === 'bone') === boneAction) &&
@@ -213,4 +280,142 @@ export function sharedActionDocuments(index: SceneIndex, item: Item, op: Call) {
       )
   }
   return {action, references}
+}
+
+// A new action has no external asset payload. Only the first typed key is
+// supplied by the caller. The authority constructs the strip and track.
+export function createAction(index: SceneIndex, item: Item, op: Call) {
+  const [trackId, stripId, actionId, start, duration, name, value, q, scale] =
+    op.args
+  ensure(
+    identifier(trackId) &&
+      identifier(stripId) &&
+      identifier(actionId) &&
+      identifier(name),
+    '无效动作标识',
+  )
+  const startMs = Number(start) * 1000
+  const durationMs = Number(duration) * 1000
+  ensure(
+    Number.isFinite(startMs + durationMs) &&
+      startMs + durationMs <= Number(index.scene.sequence?.length) * 1000,
+    '动画块超出时间轴',
+  )
+  for (const owner of index.items.values())
+    ensure(
+      !animation(owner.props.animationTracks)?.actions?.some(
+        ({id}) => id === actionId,
+      ),
+      '动作 ID 已存在',
+    )
+  const doc: AnimationTracks = animation(item.props.animationTracks) ?? {
+    version: 2,
+    tracks: [],
+  }
+  ensure(!findAnimationStrip(doc, stripId), '动画块已存在')
+  const bone = name.startsWith('bone:')
+  const boneName = name.slice(5)
+  if (bone) {
+    const {assetId, libraryEntryId, primitive, procedural} = item.entry
+    ensure(
+      !primitive &&
+        !procedural &&
+        identifier(assetId) !== identifier(libraryEntryId) &&
+        identifier(boneName) &&
+        Object.hasOwn(
+          item.entry.rig?.parents ?? pose(item.props.pose) ?? {},
+          boneName,
+        ),
+      '骨骼动作需要已登记的模型和骨骼',
+    )
+  } else
+    ensure(
+      name === 'position' || name === 'scale' || name === 'quaternion',
+      '无效物体通道',
+    )
+  const first = {
+    id: 'first',
+    timeMs: 0,
+    value: bone
+      ? {position: vector(value), quaternion: rotation(q), scale: vector(scale)}
+      : name === 'quaternion'
+        ? rotation(value)
+        : vector(value),
+  }
+  const channels = [
+    bone
+      ? {kind: 'bone', boneName, keys: [first]}
+      : {kind: name, keys: [first]},
+  ]
+  ensure(isActionEditorChannels(channels, durationMs), '无效动作通道')
+  const created = [
+    'clip:' + JSON.stringify([item.uid, stripId]),
+    'action:' + actionId,
+  ]
+  let track = doc.tracks.find(({id}) => id === trackId)
+  if (!track) {
+    track = {id: trackId, kind: bone ? 'bone' : 'object', strips: []}
+    doc.tracks.push(track)
+    created.push('track:' + JSON.stringify([item.uid, trackId]))
+  }
+  ensure((track.kind !== 'object') === bone, '轨道类型不匹配')
+  track.strips.push({
+    id: stripId,
+    actionId,
+    startMs,
+    sourceInMs: 0,
+    sourceOutMs: durationMs,
+    sourceDurationMs: durationMs,
+    baked: true,
+    assetId: bone ? bakedPosePrefix + actionId : inlineObjectActionId,
+    ...(name === 'position' || name === 'scale' || name === 'quaternion'
+      ? {objectChannels: [name]}
+      : {}),
+  })
+  track.strips.sort((a, b) => a.startMs - b.startMs)
+  ;(doc.actions ??= []).push({id: actionId, channels})
+  const raw = JSON.stringify(doc)
+  ensure(animation(raw), '动画块冲突或动作参数无效')
+  return {raw, created, bone, trackId}
+}
+
+export function removeStrip(index: SceneIndex, item: Item, stripId: string) {
+  const doc = animation(item.props.animationTracks)
+  const found = doc && findAnimationStrip(doc, stripId)
+  ensure(doc && found, '未找到动画块')
+  const {track, strip} = found
+  const {uid} = item
+  const removed = ['clip:' + JSON.stringify([uid, stripId])]
+  track.strips = track.strips.filter((s) => s !== strip)
+  const trackKey = 'track:' + JSON.stringify([uid, track.id])
+  if (!track.strips.length) {
+    doc.tracks = doc.tracks.filter((t) => t !== track)
+    removed.push(trackKey)
+  }
+  const actionId = strip.actionId
+  if (
+    actionId &&
+    !doc.tracks.some((t) => t.strips.some((s) => s.actionId === actionId))
+  ) {
+    doc.actions = doc.actions?.filter((a) => a.id !== actionId)
+    if (
+      ![...index.items.values()].some(
+        (other) =>
+          other !== item &&
+          animation(other.props.animationTracks)?.actions?.some(
+            (a) => a.id === actionId,
+          ),
+      )
+    )
+      removed.push('action:' + actionId)
+  }
+  const props = {...item.props}
+  if (doc.tracks.length) {
+    props.animationTracks = JSON.stringify(doc)
+    ensure(animation(props.animationTracks), '无效的动画配置')
+  } else {
+    ensure(!doc.actions?.length, '存在未引用的动作，不能移除最后一条轨道')
+    delete props.animationTracks
+  }
+  return {props, removed, trackKey, strip, bone: track.kind !== 'object'}
 }

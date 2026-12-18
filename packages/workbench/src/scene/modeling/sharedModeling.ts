@@ -29,6 +29,17 @@ export function modifierEdit(
   const previous = modifierStack(before.shape)
   const next = modifierStack(after.shape)
   const ops: ModelingOp[] = []
+  if (
+    before.shape.kind === 'profile' &&
+    after.shape.kind === 'profile' &&
+    JSON.stringify(before.shape.points) !== JSON.stringify(after.shape.points)
+  )
+    ops.push({
+      op: 'setParam',
+      id: 'profile',
+      field: 'points',
+      value: after.shape.points,
+    })
   const previousById = new Map(previous.map((item) => [item.id, item]))
   const nextIds = new Set(next.map((item) => item.id))
   for (const item of previous)
@@ -42,12 +53,16 @@ export function modifierEdit(
       JSON.stringify(old) === JSON.stringify(item)
     )
       continue
-    if (
-      item.kind === 'boolean' ||
-      item.kind === 'constraint' ||
-      (item.kind === 'recipe' && (!item.asset || item.code !== 'result = base'))
-    )
-      return
+    if (item.kind === 'boolean') {
+      if (old?.kind !== 'boolean') return
+    }
+    if (item.kind === 'constraint' && !old) {
+      const {source, bounds, ...base} = item
+      if (!source) return
+      const [, relativeTo] = JSON.parse(source)
+      ops.push({op: 'append', modifier: {...base, relativeTo}})
+      continue
+    }
     if (!old) {
       ops.push({
         op: 'append',
@@ -98,14 +113,44 @@ export function modifierEdit(
     remaining.splice(index, 0, id)
   }
   for (const field of dimensions) {
+    if (after.shape.kind === 'profile' && field !== 'height') continue
     const value = after.size[field]
     if (value !== before.size[field])
       ops.push({op: 'setParam', id: before.shape.kind, field, value})
   }
+  const bindings = after.shape.bindings ?? []
+  for (const {id, field} of before.shape.bindings ?? [])
+    if (
+      !bindings.some((b) => b.id === id && b.field === field) &&
+      (nextIds.has(id) || id === after.shape.kind)
+    )
+      ops.push({op: 'bindParam', id, field, expression: null})
+  for (const {id, field, expression} of bindings)
+    if (
+      !before.shape.bindings?.some(
+        (b) => b.id === id && b.field === field && b.expression === expression,
+      )
+    )
+      ops.push({op: 'bindParam', id, field, expression})
   if (!ops.length) return
   const serialized = JSON.stringify(ops)
   try {
-    const result = applyEdits(before, JSON.parse(serialized))
+    const result = applyEdits(
+      before,
+      JSON.parse(serialized),
+      undefined,
+      (id) => {
+        for (const effect of next) {
+          if (
+            effect.kind === 'constraint' &&
+            effect.source &&
+            JSON.parse(effect.source)[1] === id
+          )
+            return {source: effect.source, bounds: effect.bounds}
+        }
+        throw new Error('Missing constraint')
+      },
+    )
     const expected = decode(encode(after.shape))
     if (
       !expected ||

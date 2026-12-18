@@ -74,9 +74,16 @@ Workbench 将绘制平面的切向量、法向量和副切向量组成右手局�
 - op 25 写入 `[axis,offset,0]`，按相对于局部原点的有符号距离（米）定位平面。共享边的两个方向沿相同顺序计算交点。切割保留平面两侧，按原面、所在侧和共边连通性分组，避免将分离区域合并或把三角化对角线当作编辑边。未穿过任何三角形内部时拒绝操作。
 - Worker 在修改器失败时返回 `effectId`。Workbench 保留已提交的网格和文档，按稳定编号定位失败项。
 
-## Worker 协议 25 与 WASM ABI 24
+## Worker 协议 26 与 WASM ABI 25
 
-Worker 消息版本与内核 ABI 分别校验。Worker 25 使用可转移缓冲区传递网格、散边、布尔工具和导入资源。可编辑顶点、边、面与角点的标识和索引使用 Uint32Array，坐标与属性使用 Float64Array。自定义 workerFactory 必须加载同版本脚本。旧 Worker 会拒绝新消息，避免丢失散边。内核仍使用 ABI 24，调用现有可编辑拓扑接口时临时转换为 JSON。
+内置 Worker 使用可转移的 Uint8Array 传递可编辑拓扑请求和结果。Worker 将请求原样写入 WASM，复制结果后转交主线程解码。自定义 workerFactory 仍可处理列式 Uint32Array、Float64Array 和稀疏属性，但必须支持协议 26。协议号、内核版本或二进制导出不匹配时拒绝调用，部署时需要同时更新 Worker 和 WASM。旧工程的 solid-v1 文档及几何块格式不变。
+
+### DBT1 二进制交换格式
+
+- `evaluate_editable_binary` 接收 mesh、expectedGeneration 和 commands，返回 mesh、selection、remap、diagnostics 和 triangles。顶点、边、面、面角、来源、法线、UV、颜色、权重、材质与稳定 ID 复用旧接口的字段及校验顺序。`evaluate_mesh_binary` 接收 [vertices, triangles, tags]，仍由 frame_packet 交付渲染数据。历史 JSON 入口保留用于兼容和对照，两条路径共用求值实现。
+- 帧从四个 ASCII 字节 DBT1 开始，后跟一个带标记的值。所有多字节数字均为小端，无填充。第一个字节 0、1、2 分别代表 null、false、true，3 后接 u32（包括元素 ID、索引），4 后接 IEEE 754 f64（坐标、属性、负值和超出 u32 的安全整数）。拒绝非有限数值。5 后接 u32 字节长度和 UTF-8 文本。6 后接 u32 元素数和依次排列的带标记值。7 后接 u32 字段数，每项由不带标记的长度前缀 UTF-8 键和带标记值组成。禁止重复键、截断数据、尾随字节及超过 32 层的嵌套。Rust 解码按数组元素 1、对象字段 3 计量，最多 4,194,304 单位。
+- WASM 独占 reserve_recipe 申请的输入槽和 response_ptr 指向的输出槽。输入上限 16 MiB、输出上限 32 MiB。调用方在分配后重新取得 memory.buffer 并检查偏移和长度。返回 0 时输出为 UTF-8 错误，不能作为二进制数据接收。直接绑定在 release 前同步解码，Worker 在 release 前复制一次响应。release 清空槽供下次复用，终止 Worker 后释放实例。取消操作和过期回复不能写入文档。
+- 对照测试见 `packages/workbench/src/scene/modeling/topologyBinary.test.ts`，覆盖带属性三角面的挤出、二进制转移、旧 JSON 入口、重开、代次冲突和坏帧。Rust 内部继续复用 Value 树，这个接口未消除求值阶段的所有临时分配。
 
 建模导入支持 OBJ、GLB 和 STL 原始字节。保存项目时，packGeometry 将网格、布尔三角面、散边和导入文件写入按 SHA-256 寻址的独立二进制块，JSON 清单保存参数、修改器、依赖与块引用。unpackGeometry 校验后恢复供旧接口使用的自包含 solid-v1 文档。新导入在这个字符串接口中临时使用 raw: 加每字节一个码元的表示，旧 Base64 存档仍可读取。
 
@@ -100,7 +107,7 @@ M22 在合并的 `mesh` 基础体上保存一层 `base.sources`。其中包含�
 
 M18 在 `frame_packet` 的元数据中追加当前步骤的顶面标识 `caps` 和变形索引对 `remap`。索引对从原始渲染顶点指向求值后的顶点，每个移动过的焊接顶点只记录一次。Workbench 依据准确的坐标和拓扑关系重建选区，不按距离猜测。元数据参与内核检查点的内存计量，选区本身不写入工程。Workbench 单个控制器最多保留 64 次选区变更，按版本字符串和索引估算上限 8 MiB，不保留历史网格。
 
-合并和普通分离将当前求值结果保存为可编辑的 `mesh` 基础体，旧的参数栈可通过撤销恢复。用 `reserve_recipe` 写入 UTF-8 JSON 数组 `[vertices, triangles, tags]` 后调用 `evaluate_mesh()`。顶点记录局部 XYZ、UV 和线性 RGB，三角形记录三个渲染顶点索引和一个面标签组索引。内核按 f32 位置恢复连接，检查面方向和顶点扇，并按面恢复 UV、颜色和标签。返回面号从 65536 开始，后续操作沿用现有修改器。文档仍受 4194304 个 UTF-16 码元的限制。
+合并和普通分离将当前求值结果保存为可编辑的 `mesh` 基础体，旧的参数栈可通过撤销恢复。用 `reserve_recipe` 写入 DBT1 编码的 `[vertices, triangles, tags]` 后调用 `evaluate_mesh_binary()`。顶点记录局部 XYZ、UV 和线性 RGB，三角形记录三个渲染顶点索引和一个面标签组索引。内核按 f32 位置恢复连接，检查面方向和顶点扇，并按面恢复 UV、颜色和标签。返回面号从 65536 开始，后续操作沿用现有修改器。文档仍受 4194304 个 UTF-16 码元的限制。
 
 合并使用第一个对象的局部坐标系，镜像变换会反转三角形绕序。合并与分离拒绝含动画轨道或路径的对象，合并还会检查不同的材质覆盖和外部引用。连通块分离单次最多产生 64 个对象。Workbench 在所有结果通过验证后，一次写入对象、放置清单和网格文档。
 

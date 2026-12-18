@@ -367,20 +367,26 @@ export function Modifiers({
           <Shapes size={16} aria-hidden />
           {t('pg.modeling.generator')}
         </Button>
-        {!sharedMode && (
-          <Button
-            type="button"
-            disabled={readOnly || (shape.effects?.length ?? 0) >= maxEffects}
-            onClick={() => start({group: 'recipe'})}
-          >
-            <SlidersHorizontal size={16} aria-hidden />
-            {t('pg.modeling.recipe')}
-          </Button>
-        )}
+        <Button
+          type="button"
+          disabled={readOnly || (shape.effects?.length ?? 0) >= maxEffects}
+          onClick={() => start({group: 'recipe'})}
+        >
+          <SlidersHorizontal size={16} aria-hidden />
+          {t('pg.modeling.recipe')}
+        </Button>
       </div>
+      {sharedMode && (
+        <ConstraintTools
+          controller={controller}
+          viewport={viewport}
+          shape={shape}
+          readOnly={readOnly}
+          apply={apply}
+        />
+      )}
       {sharedMode ? (
         <GeometryTools
-          importOnly
           controller={controller}
           revision={revision}
           viewport={viewport}
@@ -590,12 +596,12 @@ export function Modifiers({
                   </Button>
                 )}
                 {(quickKinds.includes(m.kind) ||
+                  m.kind === 'recipe' ||
+                  m.kind === 'operation' ||
                   (!sharedMode &&
                     (m.kind === 'constraint' ||
                       m.kind === 'facePaint' ||
-                      (m.kind === 'meshEdit' && m.amount !== undefined) ||
-                      m.kind === 'recipe' ||
-                      m.kind === 'operation'))) && (
+                      (m.kind === 'meshEdit' && m.amount !== undefined)))) && (
                   <Button
                     type="button"
                     className="cs-modifier-action"

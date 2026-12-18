@@ -1,17 +1,15 @@
 import {getIsolatedExportRenderContext} from '../../../../packages/workbench/src/scene/videoExport/exportRenderContext'
-import {observationRoots} from '../../../../packages/workbench/src/scene/videoExport/observationRoots'
-import {renderObservation} from '../../../../packages/workbench/src/scene/videoExport/observation'
+import {
+  observationReady,
+  renderObservation,
+} from '../../../../packages/workbench/src/scene/videoExport/observation'
 import type {SharedRender} from '../../../../packages/workbench/src/scene/collaboration/protocol'
 import {getFirstScreenGate} from '../../../../packages/workbench/src/scene/firstScreenGate'
 
-export function ready() {
+export function ready(command: string) {
   const context = getIsolatedExportRenderContext()?.context
   if (!context || !getFirstScreenGate().fired) return false
-  let roots = 0
-  context.scene.traverse((node) => {
-    if (observationRoots.has(node)) roots++
-  })
-  return roots > 0
+  return observationReady(context.scene, command)
 }
 
 export function capture({command, quality}: Required<SharedRender>) {

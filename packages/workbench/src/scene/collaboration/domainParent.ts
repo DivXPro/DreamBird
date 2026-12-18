@@ -3,7 +3,11 @@ import type {Item, SceneIndex} from './domainScene'
 import {fields, update} from './domainScene'
 import {ensure} from './domainPipe'
 
-export function placementWorld(index: SceneIndex, item: Item) {
+export function placementWorld(
+  index: SceneIndex,
+  item: Item,
+  constraintTarget = false,
+) {
   const chain: Item[] = []
   let owner: Item | undefined = item
   while (owner) {
@@ -12,7 +16,13 @@ export function placementWorld(index: SceneIndex, item: Item) {
   }
   const world = new Matrix4()
   for (const node of chain) {
-    ensure(node.operations.includes('parent'), '父级包含无法重建的变换')
+    ensure(
+      node.operations.includes('parent') ||
+        (constraintTarget &&
+          node === item &&
+          node.operations.includes('scale')),
+      '父级包含无法重建的变换',
+    )
     const {rotation, scale} = node.props
     const r = fields(rotation) ? rotation : {}
     const s = fields(scale) ? scale : {}

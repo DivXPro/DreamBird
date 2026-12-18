@@ -51,6 +51,8 @@ export type ViewportRenderingConfig = MangaViewportOptions & {
  * 配置变化按既有 boot 规则处理(重挂告警,换配置需整页刷新)。
  */
 export type WorkbenchAgentBridgeConfig = {
+  /** Use only the bound edit protocol, under an independently authorized Agent session. */
+  editClient?: import('./collaboration/client').SharedClient
   /** 桥接 WebSocket 地址,如 ws://127.0.0.1:43110 */
   url: string
   /**

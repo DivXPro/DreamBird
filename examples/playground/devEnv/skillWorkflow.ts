@@ -1,16 +1,22 @@
 import assert from 'node:assert/strict'
-import {readFile} from 'node:fs/promises'
+import {readFile, mkdtemp, rm} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import type * as SDK from '@dreamerbird/workbench/collaboration'
 import {createRequire} from 'node:module'
-import {configureSharedModeling as configureHost} from '../../../packages/workbench/src/scene/collaboration/protocol'
+import {
+  configureSharedIK,
+  configureSharedModeling as configureHost,
+} from '../../../packages/workbench/src/scene/collaboration/protocol'
 import {domainFixture} from '../../../packages/workbench/src/scene/collaboration/domainFixture'
 import {once} from 'node:events'
 import {createServer} from 'node:http'
 import type {AddressInfo} from 'node:net'
+import {jointScene} from '../src/editScene'
 import {createExampleHost, exampleScene} from './sharedHost'
 import {boxDocument} from '../../../packages/workbench/src/scene/modeling/document'
 
-export type BrowserTestFixture = 'room' | 'boxes'
+export type BrowserTestFixture = 'room' | 'boxes' | 'joint' | 'reconnect'
 export type BrowserTestControl = 'expire' | 'revoke'
 
 async function main() {
@@ -155,10 +161,14 @@ async function main() {
   }
 }
 async function startExampleHost(options: {
+  file?: string
   state: unknown
   now: () => number
   ttl: number
 }) {
+  configureSharedIK(
+    (await import('@dreamerbird/threeik/fullbody')).FullbodySolver,
+  )
   const host = createExampleHost(options)
   const server = createServer(host.handle)
   server.on('upgrade', (req, socket, head) =>
@@ -224,10 +234,26 @@ function roomScene() {
 }
 
 async function browserTestHost(fixture: string) {
+  const kernel = createRequire(__filename).resolve(
+    '@dreamerbird/workbench/collaboration/kernel.wasm',
+  )
+  configureHost(
+    new WebAssembly.Instance(new WebAssembly.Module(await readFile(kernel))),
+  )
+  const started = Date.now()
   let offset = 0
+  const directory = await mkdtemp(join(tmpdir(), 'shared-browser-'))
   const host = await startExampleHost({
-    state: fixture === 'room' ? roomScene() : exampleScene(),
-    now: () => Date.now() + offset,
+    state:
+      fixture === 'room'
+        ? roomScene()
+        : fixture === 'joint'
+          ? jointScene()
+          : exampleScene(),
+    file: join(directory, 'record'),
+    // This case exercises recovery inside a lease. Screenshot time is not
+    // simulated network time. The takeover case uses a real expiring lease.
+    now: () => (fixture === 'reconnect' ? started : Date.now()) + offset,
     ttl: 6000,
   })
   process.on('message', (command) => {
@@ -235,7 +261,10 @@ async function browserTestHost(fixture: string) {
     if (command === 'revoke') host.revoke('alice')
     process.send?.('done')
   })
-  process.once('disconnect', () => void host.close())
+  process.once('disconnect', async () => {
+    await host.close()
+    await rm(directory, {recursive: true, force: true})
+  })
   process.send?.(host.url)
 }
 

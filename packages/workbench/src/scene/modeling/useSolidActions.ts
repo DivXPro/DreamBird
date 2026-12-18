@@ -23,6 +23,7 @@ import {
   type ToolRequest,
 } from './operators'
 import type {Viewport} from './DirectEdit'
+import {changeModeling} from './sharedModeling'
 import {sharedUiEditing} from '../collaboration/sharedUiEditing'
 
 const idle = () => () => {}
@@ -87,15 +88,14 @@ export function modelActions(
         pick?.pinned ? pick.localX : undefined,
         shape.effects,
       )
-      void controller
-        .change(
-          {shape: {...shape, openings: [...cuts, next]}, size},
-          true,
-          revision,
-        )
-        .then((ok) => {
-          if (ok) selectOpening?.(next.id)
-        })
+      void changeModeling(
+        controller,
+        {shape: {...shape, openings: [...cuts, next]}, size},
+        revision,
+        sharedUiEditing(controller.object)?.revision(),
+      ).then((ok) => {
+        if (ok) selectOpening?.(next.id)
+      })
     }),
   )
   return actions
@@ -133,7 +133,133 @@ export function useSolidActions(tools?: SolidTools) {
     const editing = faces.read()
     const editableTopology = !!controller.read().shape.editable
     const currentShape = controller.read().shape
+    const meshCommand = (
+      initialOp: 'join' | 'separate' | 'loose' | 'duplicate',
+      chord?: string,
+    ) =>
+      actions.push({
+        id: 'mesh.' + initialOp,
+        label: label('mesh.' + initialOp),
+        chord,
+        run: () => tools.open({group: 'meshObjects', initialOp}),
+      })
+    if (
+      !tools.multi &&
+      editableTopology &&
+      pinned &&
+      (!tools.shared || (sharedReady && tools.shared.accepts('meshEdit')))
+    ) {
+      const open = (intent: 'fill' | 'merge' | 'delete') => () =>
+        tools.open({group: 'editableTopology', intent})
+      if (
+        (pinned.mode === 'vertex' && (pinned.count ?? 0) >= 2) ||
+        (pinned.mode === 'edge' && (pinned.count ?? 0) >= 3)
+      )
+        actions.push({
+          id: 'mesh.topologyFill',
+          label: label(
+            pinned.mode === 'vertex' && pinned.count === 2
+              ? 'mesh.connect'
+              : 'fill',
+          ),
+          chord: 'F',
+          run: open('fill'),
+        })
+      if (pinned.mode === 'vertex' && (pinned.count ?? 0) >= 2)
+        actions.push({
+          id: 'mesh.topologyMerge',
+          label: label('weld'),
+          chord: 'M',
+          run: open('merge'),
+        })
+      actions.push({
+        id: 'mesh.topologyDelete',
+        label: label(
+          pinned.mode === 'vertex'
+            ? 'deleteVertices'
+            : pinned.mode === 'edge'
+              ? 'deleteEdges'
+              : 'mesh.onlyFaces',
+        ),
+        chord: 'X',
+        run: open('delete'),
+      })
+    }
+    if (editing) {
+      actions.push(
+        {
+          id: 'select.linkedMouse',
+          label: label('linkedMouse'),
+          chord: 'L',
+          run: tools.pickLinked,
+        },
+        {
+          id: 'select.linked',
+          label: label('linkedSelection'),
+          chord: 'Ctrl+L',
+          run: () => faces.linked(),
+        },
+      )
+      for (const [op, chord] of [
+        ['hide', 'H'],
+        ['isolate', 'Shift+H'],
+        ['unhide', 'Alt+H'],
+      ] as const) {
+        if (pinned || op === 'unhide')
+          actions.push({
+            id: 'mesh.' + op,
+            label: label('mesh.' + op),
+            chord,
+            run: () => faces.visibility(op),
+          })
+      }
+      if (
+        tools.members &&
+        (!tools.shared ||
+          (sharedReady &&
+            tools.members.every(
+              (m) => sharedUiEditing(m.controller.object)?.accepts('modeling'),
+            ))) &&
+        tools.members.every(
+          (m) =>
+            !m.controller.read().shape.editable &&
+            hasRoom(m.controller.read().shape),
+        )
+      )
+        actions.push({
+          id: 'mesh.knife',
+          label: label('knife'),
+          chord: 'K',
+          run: () => tools.open({group: 'knife'}),
+        })
+    }
+    const canvas = tools.viewport?.canvas
+    if (canvas && faces.read())
+      actions.push({
+        id: 'transform.proportional',
+        label: label('proportional'),
+        chord: 'O',
+        active: !!settings.proportional,
+        run: () =>
+          patchSettings(canvas, {proportional: !settings.proportional}),
+      })
     if (tools.shared) {
+      if (
+        sharedReady &&
+        !editing &&
+        tools.multi &&
+        tools.shared.accepts('joinMeshes')
+      )
+        meshCommand('join', 'Ctrl+J')
+      if (
+        sharedReady &&
+        editing &&
+        !tools.multi &&
+        tools.shared.accepts('separateMesh')
+      ) {
+        meshCommand('separate', 'P')
+        meshCommand('loose')
+      }
       if (!sharedReady) return {actions, count: pinned?.count ?? 0}
       const members = tools.members ?? [{controller, faces}]
       const participants = members.filter((m) => m.faces.read()?.pinned)
@@ -234,12 +360,32 @@ export function useSolidActions(tools?: SolidTools) {
             faces,
             tools.viewport,
             open,
-          ).filter((action) =>
-            ['pattern', 'modify', 'deform'].some(
-              (group) => action.toolGroup === group,
-            ),
+          ).filter(
+            (action) =>
+              action.id.startsWith('opening.') ||
+              [
+                'pattern',
+                'modify',
+                'deform',
+                'profile',
+                'surface',
+                'constraint',
+                'base',
+                'recipe',
+              ].some((group) => action.toolGroup === group),
           ),
         )
+      if (
+        !tools.multi &&
+        !editing &&
+        currentShape.kind === 'profile' &&
+        tools.shared.accepts('modeling')
+      )
+        actions.push({
+          id: 'mesh.editProfile',
+          label: label('draw'),
+          run: () => open({group: 'base'}),
+        })
       return {actions, count: pinned?.count ?? 0}
     }
     if (
@@ -264,53 +410,6 @@ export function useSolidActions(tools?: SolidTools) {
         label: label('mesh.base'),
         run: () => tools.open({group: 'editableTopology'}),
       })
-    if (!tools.multi && editableTopology && pinned) {
-      const open = (intent: 'fill' | 'merge' | 'delete') => () =>
-        tools.open({group: 'editableTopology', intent})
-      if (
-        (pinned.mode === 'vertex' && (pinned.count ?? 0) >= 2) ||
-        (pinned.mode === 'edge' && (pinned.count ?? 0) >= 3)
-      )
-        actions.push({
-          id: 'mesh.topologyFill',
-          label: label(
-            pinned.mode === 'vertex' && pinned.count === 2
-              ? 'mesh.connect'
-              : 'fill',
-          ),
-          chord: 'F',
-          run: open('fill'),
-        })
-      if (pinned.mode === 'vertex' && (pinned.count ?? 0) >= 2)
-        actions.push({
-          id: 'mesh.topologyMerge',
-          label: label('weld'),
-          chord: 'M',
-          run: open('merge'),
-        })
-      actions.push({
-        id: 'mesh.topologyDelete',
-        label: label(
-          pinned.mode === 'vertex'
-            ? 'deleteVertices'
-            : pinned.mode === 'edge'
-              ? 'deleteEdges'
-              : 'mesh.onlyFaces',
-        ),
-        chord: 'X',
-        run: open('delete'),
-      })
-    }
-    const meshCommand = (
-      initialOp: 'join' | 'separate' | 'loose' | 'duplicate',
-      chord?: string,
-    ) =>
-      actions.push({
-        id: 'mesh.' + initialOp,
-        label: label('mesh.' + initialOp),
-        chord,
-        run: () => tools.open({group: 'meshObjects', initialOp}),
-      })
     if (!editing && tools.multi) meshCommand('join', 'Ctrl+J')
     if (editing) {
       if (!tools.multi) {
@@ -326,58 +425,7 @@ export function useSolidActions(tools?: SolidTools) {
             run: () => tools.start('G', true),
           })
       }
-      actions.push(
-        {
-          id: 'select.linkedMouse',
-          label: label('linkedMouse'),
-          chord: 'L',
-          run: tools.pickLinked,
-        },
-        {
-          id: 'select.linked',
-          label: label('linkedSelection'),
-          chord: 'Ctrl+L',
-          run: () => faces.linked(),
-        },
-      )
-      for (const [op, chord] of [
-        ['hide', 'H'],
-        ['isolate', 'Shift+H'],
-        ['unhide', 'Alt+H'],
-      ] as const) {
-        if (pinned || op === 'unhide')
-          actions.push({
-            id: 'mesh.' + op,
-            label: label('mesh.' + op),
-            chord,
-            run: () => faces.visibility(op),
-          })
-      }
-      if (
-        tools.members &&
-        tools.members.every(
-          (m) =>
-            !m.controller.read().shape.editable &&
-            hasRoom(m.controller.read().shape),
-        )
-      )
-        actions.push({
-          id: 'mesh.knife',
-          label: label('knife'),
-          chord: 'K',
-          run: () => tools.open({group: 'knife'}),
-        })
     }
-    const canvas = tools.viewport?.canvas
-    if (canvas && faces.read())
-      actions.push({
-        id: 'transform.proportional',
-        label: label('proportional'),
-        chord: 'O',
-        active: !!settings.proportional,
-        run: () =>
-          patchSettings(canvas, {proportional: !settings.proportional}),
-      })
     const members = tools.members ?? [{controller, faces}]
     const picks = members.map((m) => m.faces.read())
     const participants = picks.flatMap((p) => (p?.pinned ? [p] : []))

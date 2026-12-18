@@ -15,20 +15,26 @@ export function editSequence(index: SceneIndex, key: string, op: Call) {
     typeof length === 'number' && Number.isFinite(length) && length > 0,
     '无效动画时间轴',
   )
-  const data = tracks[key]
+  const adding = operation === 'add_key'
+  const data =
+    tracks[key] ?? (adding ? {trackIdByPropPath: {}, trackData: {}} : undefined)
   ensure(
     fields(data) && fields(data.trackIdByPropPath) && fields(data.trackData),
     '需要已有原生轨道',
   )
   const path = JSON.stringify([prop])
-  const trackId = data.trackIdByPropPath[path]
+  const creating = adding && !Object.hasOwn(data.trackIdByPropPath, path)
+  const trackId = creating ? 'curve-' + prop : data.trackIdByPropPath[path]
   ensure(
     identifier(trackId) &&
+      (!creating || !Object.hasOwn(data.trackData, trackId)) &&
       Object.values(data.trackIdByPropPath).filter((value) => value === trackId)
-        .length === 1,
+        .length === (creating ? 0 : 1),
     '原生轨道引用无效',
   )
-  const track = data.trackData[trackId]
+  const track = creating
+    ? {type: 'BasicKeyframedTrack', keyframes: {byId: {}, allIds: {}}}
+    : data.trackData[trackId]
   ensure(
     fields(track) &&
       track.type === 'BasicKeyframedTrack' &&
@@ -43,7 +49,8 @@ export function editSequence(index: SceneIndex, key: string, op: Call) {
     typeof value === 'number' &&
     (op.text === 'path' ? value >= 0 && value <= 1 : cameraValue(prop, value))
   ensure(
-    previous && Object.keys(byId).length === Object.keys(allIds).length,
+    (adding ? !Object.hasOwn(byId, id) : previous) &&
+      Object.keys(byId).length === Object.keys(allIds).length,
     '关键帧标识失效',
   )
   const positions = new Set<number>()
@@ -67,18 +74,65 @@ export function editSequence(index: SceneIndex, key: string, op: Call) {
     tuple(frame.handles, 4)
     positions.add(frame.position)
   }
-  ensure(fields(previous), '关键帧不存在')
-  const changed = {...previous}
-  const field = operation === 'key' ? 'value' : 'position'
-  if (operation === 'key') ensure(validValue(value), '关键帧属性值超出范围')
-  else
+  const updated = {...byId}
+  const ids = {...allIds}
+  if (adding) {
     ensure(
-      value >= 0 &&
-        value <= length &&
-        (!positions.has(value) || previous.position === value),
+      value >= 0 && value <= length && !positions.has(value),
       '关键帧时间超出范围或重叠',
     )
-  changed[field] = value
+    ensure(validValue(op.args[4]), '关键帧属性值超出范围')
+    updated[id] = {
+      id,
+      position: value,
+      value: op.args[4],
+      connectedRight: true,
+      type: 'bezier',
+      handles: [0.5, 0.5, 0.5, 0.5],
+    }
+    ids[id] = true
+  } else {
+    ensure(fields(previous), '关键帧不存在')
+    if (operation === 'delete_key') {
+      delete updated[id]
+      delete ids[id]
+    } else if (operation === 'curve') {
+      updated[id] = {...previous, type: op.args[3], handles: op.args[4]}
+    } else {
+      const field = operation === 'key' ? 'value' : 'position'
+      if (operation === 'key') ensure(validValue(value), '关键帧属性值超出范围')
+      else
+        ensure(
+          value >= 0 &&
+            value <= length &&
+            (!positions.has(value) || previous.position === value),
+          '关键帧时间超出范围或重叠',
+        )
+      updated[id] = {...previous, [field]: value}
+    }
+  }
+  const paths = {...data.trackIdByPropPath, [path]: trackId}
+  const trackData: Record<string, unknown> = {
+    ...data.trackData,
+    [trackId]: {
+      ...track,
+      keyframes: {...track.keyframes, byId: updated, allIds: ids},
+    },
+  }
+  if (!Object.keys(updated).length) {
+    delete paths[path]
+    delete trackData[trackId]
+  }
+  const tracksByObject = {
+    ...tracks,
+    [key]: {...data, trackIdByPropPath: paths, trackData},
+  }
+  if (
+    !Object.keys(trackData).length &&
+    Object.keys(data).length === 2 &&
+    !Object.keys(paths).length
+  )
+    delete tracksByObject[key]
   return {
     ...project,
     sheetsById: {
@@ -87,22 +141,7 @@ export function editSequence(index: SceneIndex, key: string, op: Call) {
         ...scene,
         sequence: {
           ...scene.sequence,
-          tracksByObject: {
-            ...tracks,
-            [key]: {
-              ...data,
-              trackData: {
-                ...data.trackData,
-                [trackId]: {
-                  ...track,
-                  keyframes: {
-                    ...track.keyframes,
-                    byId: {...byId, [id]: changed},
-                  },
-                },
-              },
-            },
-          },
+          tracksByObject,
         },
       },
     },

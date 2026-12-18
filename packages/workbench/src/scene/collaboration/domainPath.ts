@@ -12,7 +12,7 @@ import {
 } from '../pathModel'
 import type {Call} from '../agent/pipe/parser'
 import {ensure, identifier, tuple} from './domainPipe'
-import {fields} from './domainScene'
+import {fields, update, readScene, type SceneIndex} from './domainScene'
 
 export function pathPoints(raw: unknown) {
   const json = raw ?? '[]'
@@ -151,5 +151,59 @@ export function editPath(props: Record<string, unknown>, op: Call) {
         point.key === value ? {...point, tilt: Number(param)} : point,
       ),
     ),
+  }
+}
+
+export function createPathResource(index: SceneIndex, uid: string, op: Call) {
+  const key = uid.slice(5)
+  const [characterPathId, points] = op.args
+  ensure(
+    key.length <= 64 &&
+      !key.includes('/') &&
+      !['Placements', 'Paths', 'Anchors', 'Cameras'].includes(key) &&
+      !index.items.has(uid) &&
+      !index.keys.has(key) &&
+      !index.paths.has(key) &&
+      !index.anchors.has(key) &&
+      !index.cameras.has(key) &&
+      !Object.hasOwn(index.objects, key) &&
+      !Object.hasOwn(index.tracks, key),
+    '路径名称冲突',
+  )
+  const registry = index.objects.Paths ?? {}
+  ensure(
+    !registry.locked &&
+      !index.tracks.Paths &&
+      !index.drivers.unknownPathBindings,
+    '路径注册表不可编辑',
+  )
+  const entries = JSON.parse(String(registry.list ?? '[]'))
+  ensure(
+    !entries.some(
+      (entry: Record<string, unknown>) =>
+        entry.characterPathId === characterPathId,
+    ),
+    '路径标识重复',
+  )
+  pathSample({points})
+  const state = update(index, {
+    ...index.objects,
+    Paths: {
+      ...registry,
+      list: JSON.stringify([...entries, {pathKey: key, characterPathId}]),
+    },
+    [key]: {points},
+  })
+  const next = readScene(state)
+  ensure(
+    !next.drivers.consumers.has(key) && !next.drivers.invalid.has(key),
+    '不能重新绑定已有的悬空引用',
+  )
+  return {
+    state,
+    reads: [],
+    writes: ['scene:registry', uid],
+    created: [uid],
+    exclusive: true,
   }
 }

@@ -1,4 +1,5 @@
 import {sharedCapabilities, sharedModelingOperations} from './domainPipe'
+import {editCapability, type EditOperation} from './editCapabilities'
 import type {SharedStatus} from './shared'
 import {readScene, type SceneIndex} from './domainScene'
 import {materialTextureReads} from './domainTexture'
@@ -19,14 +20,13 @@ export function acceptsSharedOperation(
   operation: string,
   state: unknown,
 ) {
-  if (!status?.canEdit) return false
-  const {grant, ik, modeling} = status.access
-  if (
-    (operation === 'texture' && !status.access.textures) ||
-    (operation === 'ik' && !ik) ||
-    (!modeling && sharedModelingOperations.has(operation))
-  )
+  if (!status?.canEdit || !Object.hasOwn(sharedCapabilities, operation))
     return false
+  const {grant} = status.access
+  const {runtime, concurrency: mode} = editCapability(
+    operation as EditOperation,
+  )
+  if (runtime && !status.access[runtime]) return false
   if (!grant) return true
   if (
     grant.maxEdits <= 0 ||
@@ -34,7 +34,6 @@ export function acceptsSharedOperation(
   )
     return false
   if (grant.resources.includes('*')) return true
-  const mode = sharedCapabilities[operation as keyof typeof sharedCapabilities]
   const allows = (key: string) => grant.resources.includes(key)
   if (operation === 'path' || operation === 'camera') return allows(uid)
   if (mode === 'scene' || !allows('object:' + uid)) return false

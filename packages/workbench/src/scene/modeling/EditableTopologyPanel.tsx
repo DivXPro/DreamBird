@@ -170,7 +170,7 @@ export function EditableTopologyPanel({
         <MeshCheck controller={controller} source={source} close={close} />
       ) : (
         <>
-          {!intent && !shared && (
+          {!intent && (
             <ToolButton
               icon={FirstAidKit}
               label={t('pg.modeling.mesh.checkMesh')}
@@ -187,7 +187,7 @@ export function EditableTopologyPanel({
               setFailed(false)
               setDrawing(true)
             }}
-            drawDisabled={!!shared}
+            drawDisabled={false}
           />
           <ToolCancel disabled={committing} onClick={dismiss} />
           {failed && (

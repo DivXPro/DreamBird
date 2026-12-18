@@ -37,10 +37,14 @@ export function encodeGeometryReply(result: SharedResult, known: unknown) {
   const held = new Set(known)
   const chunks = new Map<string, Uint8Array>()
   let found = false
-  const value = packGeometry(result, (id, bytes) => {
-    found = true
-    if (!held.has(id)) chunks.set(id, bytes)
-  })
+  const value = packGeometry(
+    result,
+    (id, bytes) => chunks.set(id, bytes),
+    (id) => {
+      found = true
+      return held.has(id)
+    },
+  )
   if (!found) return
   const manifest = utf8.encode(
     JSON.stringify({
@@ -65,12 +69,15 @@ export function encodeGeometryReply(result: SharedResult, known: unknown) {
 export function geometryCache() {
   const cache = new Map<string, Uint8Array>()
   let total = 0
-  return function requestCache() {
+  let generation = 0
+  function requestCache() {
+    const current = generation
     // Pin exactly the advertised entries until this response is decoded.
     const pinned = new Map(cache)
     return {
       known: Array.from(pinned.keys()),
       decode(buffer: ArrayBuffer): SharedResult {
+        if (current !== generation) throw new Error('Expired geometry response')
         const held = new Map(pinned)
         if (buffer.byteLength < 4 || buffer.byteLength > maxBytes)
           throw new Error('Invalid geometry response')
@@ -118,4 +125,11 @@ export function geometryCache() {
       },
     }
   }
+  return Object.assign(requestCache, {
+    clear() {
+      generation++
+      cache.clear()
+      total = 0
+    },
+  })
 }

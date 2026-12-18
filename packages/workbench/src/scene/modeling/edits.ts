@@ -715,8 +715,9 @@ export function applyEdits(
   original: Solid,
   input: unknown,
   frame?: (prefix: Solid) => ReferenceFrame | undefined,
+  link?: LinkResolver,
 ): Solid {
-  const edits = editSteps(original, input)
+  const edits = editSteps(original, input, link)
   let step = edits.next()
   while (!step.done) step = edits.next(frame?.(step.value))
   return step.value

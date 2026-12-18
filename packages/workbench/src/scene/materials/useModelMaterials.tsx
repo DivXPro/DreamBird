@@ -2,6 +2,7 @@ import type {ISheetObject} from '@dreamerbird/core'
 import {useVal} from '@dreamerbird/react'
 import {useEffect, useMemo} from 'react'
 import {TextureLoader, type Group} from 'three'
+import {sharedTextureAssets} from '../collaboration/sharedUiEditing'
 import {getLibrary} from '../assetLibrary/library'
 import {LibraryError} from '../assetLibrary/source'
 import {
@@ -27,9 +28,22 @@ export function useModelMaterials({
       | undefined) ?? {}
   const controller = useMemo(() => {
     const loader = new TextureLoader()
+    const owned = new Set<string>()
     return createMaterialTextureController({
-      getBlobUrl: (blobId) => getLibrary().getBlobUrl(blobId),
-      loadTexture: (url) => loader.loadAsync(url),
+      getBlobUrl: async (blobId) => {
+        const textures = sharedTextureAssets(sheetObject)
+        if (!textures) return getLibrary().getBlobUrl(blobId)
+        const url = URL.createObjectURL(await textures.read(blobId))
+        owned.add(url)
+        return url
+      },
+      loadTexture: async (url) => {
+        try {
+          return await loader.loadAsync(url)
+        } finally {
+          if (owned.delete(url)) URL.revokeObjectURL(url)
+        }
+      },
       onError: (error, slotId, property) => {
         getLibrary().reportError(
           new LibraryError(
@@ -41,7 +55,7 @@ export function useModelMaterials({
       },
       invalidate,
     })
-  }, [instance, invalidate])
+  }, [instance, invalidate, sheetObject])
 
   useEffect(() => {
     applyMaterialScalars(instance, slots, overrides)

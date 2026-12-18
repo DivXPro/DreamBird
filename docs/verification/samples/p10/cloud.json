@@ -1,0 +1,2040 @@
+{
+  "baseline": [
+    {
+      "node": "v24.22.3",
+      "os": "linux",
+      "release": "6.18.64",
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "rounds": 20,
+      "warmup": 3
+    },
+    {
+      "name": "meshEdit",
+      "triangles": 648,
+      "meshCancel": [
+        59.566,
+        131.316
+      ],
+      "meshCommit": [
+        50.164,
+        87.31
+      ],
+      "meshReopen": [
+        1.179,
+        2.604
+      ]
+    },
+    {
+      "name": "meshEdit",
+      "triangles": 3200,
+      "meshCancel": [
+        339.629,
+        538.238
+      ],
+      "meshCommit": [
+        380.553,
+        503.496
+      ],
+      "meshReopen": [
+        12.432,
+        47.544
+      ]
+    },
+    {
+      "name": "meshEdit",
+      "triangles": 10082,
+      "meshCancel": [
+        474.436,
+        1275.701
+      ],
+      "meshCommit": [
+        728.956,
+        1514.762
+      ],
+      "meshReopen": [
+        12.693,
+        44.301
+      ]
+    },
+    {
+      "name": "meshLimit",
+      "triangles": 10082,
+      "documentBytes": 755599,
+      "decodeMs": 119.82091500000388,
+      "manifestBytes": 6618,
+      "binaryBytes": 461214,
+      "accepted": true
+    },
+    {
+      "name": "simple",
+      "uid": "box-a",
+      "targets": 4,
+      "localCancel": [
+        0.206,
+        0.319
+      ],
+      "localSubmit": [
+        0.257,
+        0.431
+      ],
+      "localReopen": [
+        0.239,
+        0.34
+      ],
+      "p3Targets": [
+        0.039,
+        0.069
+      ],
+      "p3Move": [
+        0.032,
+        0.069
+      ],
+      "p4Targets": [
+        0.066,
+        0.167
+      ],
+      "p4Analyze": [
+        0.146,
+        0.263
+      ],
+      "acquire": [
+        0.193,
+        0.372
+      ],
+      "commit": [
+        0.33,
+        0.502
+      ],
+      "p3Bytes": [
+        2501,
+        2501
+      ],
+      "p4Bytes": [
+        2629,
+        2629
+      ],
+      "versionsBytes": [
+        50,
+        50
+      ],
+      "notificationBytes": [
+        2,
+        2
+      ],
+      "storedBytes": [
+        10594,
+        15592
+      ],
+      "restore": [
+        0.149,
+        0.412
+      ],
+      "join": [
+        1.988,
+        2.986
+      ],
+      "p3Submit": [
+        1.132,
+        2.12
+      ],
+      "p3Refresh": [
+        1.214,
+        2.839
+      ],
+      "p3Visible": [
+        2.314,
+        4.734
+      ],
+      "p4Submit": [
+        3.903,
+        5.323
+      ],
+      "p4Visible": [
+        6.875,
+        10.892
+      ],
+      "writerSnapshotRequests": [
+        1,
+        1
+      ],
+      "readerSnapshotRequests": [
+        3,
+        3
+      ],
+      "fourClientBytesPerCommit": [
+        4223,
+        4223
+      ],
+      "deltaRefresh": [
+        0.924,
+        1.304
+      ],
+      "deltaBytes": [
+        658,
+        658
+      ],
+      "sinceRequestBytes": [
+        142,
+        142
+      ],
+      "p4Refresh": [
+        0.808,
+        1.136
+      ],
+      "sameRevisionBytes": [
+        154,
+        154
+      ],
+      "fullRefresh": [
+        0.957,
+        1.182
+      ],
+      "fullBytes": [
+        2629,
+        2629
+      ],
+      "observeSnapshotRequests": [
+        0,
+        0
+      ],
+      "fourPerSecond": [
+        376.708,
+        448.798
+      ],
+      "multiRevisionRefresh": [
+        0.858,
+        0.958
+      ],
+      "multiRevisionBytes": [
+        2114,
+        2120
+      ],
+      "fallbackRefresh": [
+        0.58,
+        0.871
+      ],
+      "fallbackBytes": [
+        2772,
+        2772
+      ]
+    },
+    {
+      "name": "playground",
+      "uid": "courier-0",
+      "targets": 42,
+      "localCancel": [
+        3.179,
+        5.638
+      ],
+      "localSubmit": [
+        3.397,
+        9.722
+      ],
+      "localReopen": [
+        1.961,
+        4.462
+      ],
+      "p3Targets": [
+        0.91,
+        4.606
+      ],
+      "p3Move": [
+        0.776,
+        2.438
+      ],
+      "p4Targets": [
+        1.259,
+        3.587
+      ],
+      "p4Analyze": [
+        2.469,
+        4.782
+      ],
+      "acquire": [
+        2.678,
+        12.664
+      ],
+      "commit": [
+        3.289,
+        10.237
+      ],
+      "p3Bytes": [
+        37447,
+        37447
+      ],
+      "p4Bytes": [
+        37579,
+        37579
+      ],
+      "versionsBytes": [
+        54,
+        54
+      ],
+      "notificationBytes": [
+        2,
+        2
+      ],
+      "storedBytes": [
+        45757,
+        50891
+      ],
+      "restore": [
+        1.142,
+        2.392
+      ],
+      "join": [
+        2.543,
+        4.114
+      ],
+      "p3Submit": [
+        3.45,
+        4.695
+      ],
+      "p3Refresh": [
+        2.111,
+        2.849
+      ],
+      "p3Visible": [
+        6,
+        7.243
+      ],
+      "p4Submit": [
+        7.142,
+        13.368
+      ],
+      "p4Visible": [
+        9.852,
+        15.977
+      ],
+      "writerSnapshotRequests": [
+        1,
+        1
+      ],
+      "readerSnapshotRequests": [
+        3,
+        3
+      ],
+      "fourClientBytesPerCommit": [
+        4947,
+        4947
+      ],
+      "deltaRefresh": [
+        0.663,
+        1.433
+      ],
+      "deltaBytes": [
+        833,
+        833
+      ],
+      "sinceRequestBytes": [
+        142,
+        142
+      ],
+      "p4Refresh": [
+        0.52,
+        0.82
+      ],
+      "sameRevisionBytes": [
+        154,
+        154
+      ],
+      "fullRefresh": [
+        1.954,
+        2.358
+      ],
+      "fullBytes": [
+        37579,
+        37579
+      ],
+      "observeSnapshotRequests": [
+        0,
+        0
+      ],
+      "fourPerSecond": [
+        171.66,
+        193.894
+      ],
+      "multiRevisionRefresh": [
+        0.731,
+        1.101
+      ],
+      "multiRevisionBytes": [
+        3143,
+        3149
+      ],
+      "fallbackRefresh": [
+        3.681,
+        38.875
+      ],
+      "fallbackBytes": [
+        37732,
+        37732
+      ]
+    },
+    {
+      "name": "dependencies",
+      "uid": "box",
+      "targets": 5,
+      "localCancel": [
+        0.884,
+        22.195
+      ],
+      "localSubmit": [
+        1.296,
+        21.905
+      ],
+      "localReopen": [
+        0.449,
+        27.47
+      ],
+      "p3Targets": [
+        0.403,
+        8.346
+      ],
+      "p3Move": [
+        0.21,
+        0.616
+      ],
+      "p4Targets": [
+        0.469,
+        3.092
+      ],
+      "p4Analyze": [
+        0.757,
+        3.039
+      ],
+      "acquire": [
+        0.872,
+        8.702
+      ],
+      "commit": [
+        1.01,
+        59.466
+      ],
+      "p3Bytes": [
+        3966,
+        3966
+      ],
+      "p4Bytes": [
+        4092,
+        4092
+      ],
+      "versionsBytes": [
+        48,
+        48
+      ],
+      "notificationBytes": [
+        2,
+        2
+      ],
+      "storedBytes": [
+        11943,
+        16873
+      ],
+      "restore": [
+        0.443,
+        6.681
+      ],
+      "join": [
+        1.781,
+        2.236
+      ],
+      "p3Submit": [
+        1.177,
+        1.944
+      ],
+      "p3Refresh": [
+        1.126,
+        1.586
+      ],
+      "p3Visible": [
+        2.298,
+        3.706
+      ],
+      "p4Submit": [
+        3.751,
+        5.866
+      ],
+      "p4Visible": [
+        6.605,
+        36.776
+      ],
+      "writerSnapshotRequests": [
+        1,
+        1
+      ],
+      "readerSnapshotRequests": [
+        3,
+        3
+      ],
+      "fourClientBytesPerCommit": [
+        3907,
+        3907
+      ],
+      "deltaRefresh": [
+        0.768,
+        2.056
+      ],
+      "deltaBytes": [
+        582,
+        582
+      ],
+      "sinceRequestBytes": [
+        142,
+        142
+      ],
+      "p4Refresh": [
+        0.626,
+        0.747
+      ],
+      "sameRevisionBytes": [
+        154,
+        154
+      ],
+      "fullRefresh": [
+        0.996,
+        1.331
+      ],
+      "fullBytes": [
+        4092,
+        4092
+      ],
+      "observeSnapshotRequests": [
+        0,
+        0
+      ],
+      "fourPerSecond": [
+        325.384,
+        499.967
+      ],
+      "multiRevisionRefresh": [
+        0.88,
+        1.068
+      ],
+      "multiRevisionBytes": [
+        2388,
+        2394
+      ],
+      "fallbackRefresh": [
+        0.738,
+        1.167
+      ],
+      "fallbackBytes": [
+        4347,
+        4347
+      ]
+    },
+    {
+      "name": "largeMesh",
+      "uid": "lamp",
+      "targets": 5,
+      "localCancel": [
+        6.846,
+        92.308
+      ],
+      "localSubmit": [
+        7.457,
+        17.632
+      ],
+      "localReopen": [
+        0.961,
+        4.977
+      ],
+      "p3Targets": [
+        2.819,
+        11.271
+      ],
+      "p3Move": [
+        2.938,
+        15.595
+      ],
+      "p4Targets": [
+        3.152,
+        24.231
+      ],
+      "p4Analyze": [
+        6.545,
+        35.405
+      ],
+      "acquire": [
+        6.673,
+        24.007
+      ],
+      "commit": [
+        7.458,
+        50.116
+      ],
+      "p3Bytes": [
+        54977,
+        54977
+      ],
+      "p4Bytes": [
+        55104,
+        55104
+      ],
+      "versionsBytes": [
+        49,
+        49
+      ],
+      "notificationBytes": [
+        2,
+        2
+      ],
+      "storedBytes": [
+        63009,
+        67973
+      ],
+      "restore": [
+        0.762,
+        5.686
+      ],
+      "join": [
+        4.957,
+        6.591
+      ],
+      "p3Submit": [
+        11.362,
+        32.225
+      ],
+      "p3Refresh": [
+        4.648,
+        26.957
+      ],
+      "p3Visible": [
+        16.001,
+        59.47
+      ],
+      "p4Submit": [
+        18.744,
+        58.164
+      ],
+      "p4Visible": [
+        21.304,
+        59.216
+      ],
+      "writerSnapshotRequests": [
+        1,
+        1
+      ],
+      "readerSnapshotRequests": [
+        3,
+        3
+      ],
+      "fourClientBytesPerCommit": [
+        3921,
+        3921
+      ],
+      "deltaRefresh": [
+        1.276,
+        3.071
+      ],
+      "deltaBytes": [
+        584,
+        584
+      ],
+      "sinceRequestBytes": [
+        142,
+        142
+      ],
+      "p4Refresh": [
+        0.714,
+        1.095
+      ],
+      "sameRevisionBytes": [
+        154,
+        154
+      ],
+      "fullRefresh": [
+        2.791,
+        3.661
+      ],
+      "fullBytes": [
+        55104,
+        55104
+      ],
+      "observeSnapshotRequests": [
+        0,
+        0
+      ],
+      "fourPerSecond": [
+        61.535,
+        85.591
+      ],
+      "multiRevisionRefresh": [
+        2.517,
+        4.608
+      ],
+      "multiRevisionBytes": [
+        53399,
+        53405
+      ],
+      "fallbackRefresh": [
+        2.85,
+        8.736
+      ],
+      "fallbackBytes": [
+        55358,
+        55358
+      ]
+    },
+    {
+      "name": "large",
+      "uid": "box-a",
+      "targets": 512,
+      "localCancel": [
+        5.143,
+        42.819
+      ],
+      "localSubmit": [
+        9.887,
+        46.21
+      ],
+      "localReopen": [
+        6.934,
+        30.72
+      ],
+      "p3Targets": [
+        1.665,
+        5.186
+      ],
+      "p3Move": [
+        1.817,
+        6.232
+      ],
+      "p4Targets": [
+        2.549,
+        7.462
+      ],
+      "p4Analyze": [
+        4.837,
+        19.367
+      ],
+      "acquire": [
+        4.675,
+        32.701
+      ],
+      "commit": [
+        8.025,
+        24.264
+      ],
+      "p3Bytes": [
+        287219,
+        287219
+      ],
+      "p4Bytes": [
+        287347,
+        287347
+      ],
+      "versionsBytes": [
+        50,
+        50
+      ],
+      "notificationBytes": [
+        2,
+        2
+      ],
+      "storedBytes": [
+        295312,
+        300310
+      ],
+      "restore": [
+        5.169,
+        17.544
+      ],
+      "join": [
+        11.699,
+        20.186
+      ],
+      "p3Submit": [
+        6.272,
+        11.939
+      ],
+      "p3Refresh": [
+        5.118,
+        7.355
+      ],
+      "p3Visible": [
+        11.132,
+        18.725
+      ],
+      "p4Submit": [
+        23.283,
+        39.796
+      ],
+      "p4Visible": [
+        25.397,
+        41.471
+      ],
+      "writerSnapshotRequests": [
+        1,
+        1
+      ],
+      "readerSnapshotRequests": [
+        3,
+        3
+      ],
+      "fourClientBytesPerCommit": [
+        4223,
+        4223
+      ],
+      "deltaRefresh": [
+        1.503,
+        5.774
+      ],
+      "deltaBytes": [
+        658,
+        658
+      ],
+      "sinceRequestBytes": [
+        142,
+        142
+      ],
+      "p4Refresh": [
+        0.543,
+        0.746
+      ],
+      "sameRevisionBytes": [
+        154,
+        154
+      ],
+      "fullRefresh": [
+        10.645,
+        21.405
+      ],
+      "fullBytes": [
+        287347,
+        287347
+      ],
+      "observeSnapshotRequests": [
+        0,
+        0
+      ],
+      "fourPerSecond": [
+        38.813,
+        51.488
+      ],
+      "multiRevisionRefresh": [
+        1.823,
+        14.993
+      ],
+      "multiRevisionBytes": [
+        2114,
+        2120
+      ],
+      "fallbackRefresh": [
+        11.566,
+        27.419
+      ],
+      "fallbackBytes": [
+        287490,
+        287490
+      ]
+    },
+    {
+      "activeHeapMiB": [
+        42.729,
+        42.759
+      ],
+      "release100": [
+        15.793,
+        67.963
+      ],
+      "afterHeapMiB": [
+        42.625,
+        42.653
+      ]
+    },
+    {
+      "peakRssKiB": 527900
+    }
+  ],
+  "candidate": [
+    {
+      "node": "v24.22.3",
+      "os": "linux",
+      "release": "6.18.64",
+      "cpu": "AMD EPYC 9V74 80-Core Processor",
+      "rounds": 20,
+      "warmup": 3
+    },
+    {
+      "name": "meshEdit",
+      "triangles": 648,
+      "meshCancel": [
+        31.059,
+        66.382
+      ],
+      "meshCommit": [
+        27.797,
+        54.559
+      ],
+      "meshReopen": [
+        1.061,
+        4.719
+      ]
+    },
+    {
+      "name": "meshEdit",
+      "triangles": 3200,
+      "meshCancel": [
+        192.334,
+        314.231
+      ],
+      "meshCommit": [
+        204.115,
+        380.377
+      ],
+      "meshReopen": [
+        4.937,
+        7.885
+      ]
+    },
+    {
+      "name": "meshEdit",
+      "triangles": 10082,
+      "meshCancel": [
+        668.251,
+        1001.999
+      ],
+      "meshCommit": [
+        685.93,
+        1266.202
+      ],
+      "meshReopen": [
+        17.172,
+        33.164
+      ]
+    },
+    {
+      "name": "meshLimit",
+      "triangles": 10082,
+      "documentBytes": 755599,
+      "decodeMs": 70.27949800000351,
+      "manifestBytes": 6618,
+      "binaryBytes": 461214,
+      "accepted": true
+    },
+    {
+      "name": "simple",
+      "uid": "box-a",
+      "targets": 4,
+      "localCancel": [
+        0.355,
+        3.383
+      ],
+      "localSubmit": [
+        0.455,
+        1.028
+      ],
+      "localReopen": [
+        0.339,
+        1.25
+      ],
+      "p3Targets": [
+        0.056,
+        0.12
+      ],
+      "p3Move": [
+        0.043,
+        0.079
+      ],
+      "p4Targets": [
+        0.11,
+        0.165
+      ],
+      "p4Analyze": [
+        0.246,
+        2.536
+      ],
+      "acquire": [
+        0.299,
+        0.564
+      ],
+      "commit": [
+        0.428,
+        2.727
+      ],
+      "p3Bytes": [
+        2501,
+        2501
+      ],
+      "p4Bytes": [
+        2629,
+        2629
+      ],
+      "versionsBytes": [
+        50,
+        50
+      ],
+      "notificationBytes": [
+        2,
+        2
+      ],
+      "storedBytes": [
+        10594,
+        15592
+      ],
+      "restore": [
+        0.394,
+        4.465
+      ],
+      "join": [
+        3.177,
+        26.577
+      ],
+      "p3Submit": [
+        1.614,
+        18.555
+      ],
+      "p3Refresh": [
+        0.906,
+        3.469
+      ],
+      "p3Visible": [
+        2.653,
+        20.589
+      ],
+      "p4Submit": [
+        9.196,
+        30.232
+      ],
+      "p4Visible": [
+        12.557,
+        32.063
+      ],
+      "writerSnapshotRequests": [
+        1,
+        1
+      ],
+      "readerSnapshotRequests": [
+        3,
+        3
+      ],
+      "fourClientBytesPerCommit": [
+        4223,
+        4223
+      ],
+      "deltaRefresh": [
+        1.62,
+        15.278
+      ],
+      "deltaBytes": [
+        658,
+        658
+      ],
+      "sinceRequestBytes": [
+        142,
+        142
+      ],
+      "p4Refresh": [
+        0.927,
+        30.372
+      ],
+      "sameRevisionBytes": [
+        154,
+        154
+      ],
+      "fullRefresh": [
+        0.931,
+        5.708
+      ],
+      "fullBytes": [
+        2629,
+        2629
+      ],
+      "observeSnapshotRequests": [
+        0,
+        0
+      ],
+      "fourPerSecond": [
+        151.533,
+        342.668
+      ],
+      "multiRevisionRefresh": [
+        1.31,
+        25.975
+      ],
+      "multiRevisionBytes": [
+        2114,
+        2120
+      ],
+      "fallbackRefresh": [
+        2.459,
+        13.394
+      ],
+      "fallbackBytes": [
+        2772,
+        2772
+      ]
+    },
+    {
+      "name": "playground",
+      "uid": "courier-0",
+      "targets": 42,
+      "localCancel": [
+        11.718,
+        37.726
+      ],
+      "localSubmit": [
+        12.016,
+        49.881
+      ],
+      "localReopen": [
+        3.657,
+        13.988
+      ],
+      "p3Targets": [
+        1.132,
+        20.735
+      ],
+      "p3Move": [
+        0.948,
+        4.449
+      ],
+      "p4Targets": [
+        2.112,
+        22.183
+      ],
+      "p4Analyze": [
+        3.495,
+        36.161
+      ],
+      "acquire": [
+        8.606,
+        29.576
+      ],
+      "commit": [
+        8.714,
+        39.955
+      ],
+      "p3Bytes": [
+        37447,
+        37447
+      ],
+      "p4Bytes": [
+        37579,
+        37579
+      ],
+      "versionsBytes": [
+        54,
+        54
+      ],
+      "notificationBytes": [
+        2,
+        2
+      ],
+      "storedBytes": [
+        45757,
+        50891
+      ],
+      "restore": [
+        1.601,
+        11.611
+      ],
+      "join": [
+        3.097,
+        11.377
+      ],
+      "p3Submit": [
+        3.603,
+        16.08
+      ],
+      "p3Refresh": [
+        2.215,
+        4.912
+      ],
+      "p3Visible": [
+        5.865,
+        19.125
+      ],
+      "p4Submit": [
+        8.91,
+        16.372
+      ],
+      "p4Visible": [
+        11.628,
+        19.738
+      ],
+      "writerSnapshotRequests": [
+        1,
+        1
+      ],
+      "readerSnapshotRequests": [
+        3,
+        3
+      ],
+      "fourClientBytesPerCommit": [
+        4947,
+        4947
+      ],
+      "deltaRefresh": [
+        0.777,
+        1.932
+      ],
+      "deltaBytes": [
+        833,
+        833
+      ],
+      "sinceRequestBytes": [
+        142,
+        142
+      ],
+      "p4Refresh": [
+        0.505,
+        1.109
+      ],
+      "sameRevisionBytes": [
+        154,
+        154
+      ],
+      "fullRefresh": [
+        2.252,
+        3.044
+      ],
+      "fullBytes": [
+        37579,
+        37579
+      ],
+      "observeSnapshotRequests": [
+        0,
+        0
+      ],
+      "fourPerSecond": [
+        126.97,
+        179.593
+      ],
+      "multiRevisionRefresh": [
+        0.93,
+        2.924
+      ],
+      "multiRevisionBytes": [
+        3143,
+        3149
+      ],
+      "fallbackRefresh": [
+        1.641,
+        2.722
+      ],
+      "fallbackBytes": [
+        37732,
+        37732
+      ]
+    },
+    {
+      "name": "dependencies",
+      "uid": "box",
+      "targets": 5,
+      "localCancel": [
+        0.342,
+        0.47
+      ],
+      "localSubmit": [
+        0.418,
+        0.592
+      ],
+      "localReopen": [
+        0.229,
+        0.306
+      ],
+      "p3Targets": [
+        0.078,
+        0.107
+      ],
+      "p3Move": [
+        0.057,
+        0.085
+      ],
+      "p4Targets": [
+        0.133,
+        0.196
+      ],
+      "p4Analyze": [
+        0.284,
+        0.707
+      ],
+      "acquire": [
+        0.289,
+        0.458
+      ],
+      "commit": [
+        0.38,
+        0.569
+      ],
+      "p3Bytes": [
+        3966,
+        3966
+      ],
+      "p4Bytes": [
+        4092,
+        4092
+      ],
+      "versionsBytes": [
+        48,
+        48
+      ],
+      "notificationBytes": [
+        2,
+        2
+      ],
+      "storedBytes": [
+        11943,
+        16873
+      ],
+      "restore": [
+        0.205,
+        0.418
+      ],
+      "join": [
+        1.57,
+        2.218
+      ],
+      "p3Submit": [
+        0.976,
+        1.201
+      ],
+      "p3Refresh": [
+        0.783,
+        1.071
+      ],
+      "p3Visible": [
+        1.751,
+        2.121
+      ],
+      "p4Submit": [
+        3.205,
+        4.018
+      ],
+      "p4Visible": [
+        5.743,
+        8.11
+      ],
+      "writerSnapshotRequests": [
+        1,
+        1
+      ],
+      "readerSnapshotRequests": [
+        3,
+        3
+      ],
+      "fourClientBytesPerCommit": [
+        3907,
+        3907
+      ],
+      "deltaRefresh": [
+        0.627,
+        1.367
+      ],
+      "deltaBytes": [
+        582,
+        582
+      ],
+      "sinceRequestBytes": [
+        142,
+        142
+      ],
+      "p4Refresh": [
+        0.484,
+        1.271
+      ],
+      "sameRevisionBytes": [
+        154,
+        154
+      ],
+      "fullRefresh": [
+        0.816,
+        1.405
+      ],
+      "fullBytes": [
+        4092,
+        4092
+      ],
+      "observeSnapshotRequests": [
+        0,
+        0
+      ],
+      "fourPerSecond": [
+        150.588,
+        348.622
+      ],
+      "multiRevisionRefresh": [
+        0.995,
+        5.095
+      ],
+      "multiRevisionBytes": [
+        2388,
+        2394
+      ],
+      "fallbackRefresh": [
+        1.323,
+        9.868
+      ],
+      "fallbackBytes": [
+        4347,
+        4347
+      ]
+    },
+    {
+      "name": "largeMesh",
+      "uid": "lamp",
+      "targets": 5,
+      "localCancel": [
+        10.857,
+        27.719
+      ],
+      "localSubmit": [
+        14.141,
+        27.356
+      ],
+      "localReopen": [
+        1.162,
+        9.167
+      ],
+      "p3Targets": [
+        5.035,
+        14.762
+      ],
+      "p3Move": [
+        3.077,
+        8.312
+      ],
+      "p4Targets": [
+        7.579,
+        27.284
+      ],
+      "p4Analyze": [
+        10.152,
+        42.131
+      ],
+      "acquire": [
+        10.544,
+        25.482
+      ],
+      "commit": [
+        15.551,
+        53.717
+      ],
+      "p3Bytes": [
+        54977,
+        54977
+      ],
+      "p4Bytes": [
+        55104,
+        55104
+      ],
+      "versionsBytes": [
+        49,
+        49
+      ],
+      "notificationBytes": [
+        2,
+        2
+      ],
+      "storedBytes": [
+        63009,
+        67973
+      ],
+      "restore": [
+        1.164,
+        12.902
+      ],
+      "join": [
+        4.379,
+        16.614
+      ],
+      "p3Submit": [
+        10.782,
+        30.794
+      ],
+      "p3Refresh": [
+        5.269,
+        11.236
+      ],
+      "p3Visible": [
+        16.189,
+        35.747
+      ],
+      "p4Submit": [
+        18.398,
+        42.345
+      ],
+      "p4Visible": [
+        22.59,
+        58.397
+      ],
+      "writerSnapshotRequests": [
+        1,
+        1
+      ],
+      "readerSnapshotRequests": [
+        3,
+        3
+      ],
+      "fourClientBytesPerCommit": [
+        3921,
+        3921
+      ],
+      "deltaRefresh": [
+        1.211,
+        6.06
+      ],
+      "deltaBytes": [
+        584,
+        584
+      ],
+      "sinceRequestBytes": [
+        142,
+        142
+      ],
+      "p4Refresh": [
+        0.644,
+        3.598
+      ],
+      "sameRevisionBytes": [
+        154,
+        154
+      ],
+      "fullRefresh": [
+        2.536,
+        7.302
+      ],
+      "fullBytes": [
+        55104,
+        55104
+      ],
+      "observeSnapshotRequests": [
+        0,
+        0
+      ],
+      "fourPerSecond": [
+        30.604,
+        43.391
+      ],
+      "multiRevisionRefresh": [
+        3.865,
+        14.685
+      ],
+      "multiRevisionBytes": [
+        53399,
+        53405
+      ],
+      "fallbackRefresh": [
+        2.674,
+        4.686
+      ],
+      "fallbackBytes": [
+        55358,
+        55358
+      ]
+    },
+    {
+      "name": "large",
+      "uid": "box-a",
+      "targets": 512,
+      "localCancel": [
+        10.493,
+        23.086
+      ],
+      "localSubmit": [
+        18.239,
+        45.156
+      ],
+      "localReopen": [
+        10.956,
+        35.943
+      ],
+      "p3Targets": [
+        2.26,
+        20.116
+      ],
+      "p3Move": [
+        1.875,
+        12.867
+      ],
+      "p4Targets": [
+        3.957,
+        19.43
+      ],
+      "p4Analyze": [
+        10.297,
+        27.779
+      ],
+      "acquire": [
+        10.907,
+        30.012
+      ],
+      "commit": [
+        16.481,
+        28.118
+      ],
+      "p3Bytes": [
+        287219,
+        287219
+      ],
+      "p4Bytes": [
+        287347,
+        287347
+      ],
+      "versionsBytes": [
+        50,
+        50
+      ],
+      "notificationBytes": [
+        2,
+        2
+      ],
+      "storedBytes": [
+        295312,
+        300310
+      ],
+      "restore": [
+        8.094,
+        15.656
+      ],
+      "join": [
+        28.726,
+        77.249
+      ],
+      "p3Submit": [
+        14.173,
+        38.702
+      ],
+      "p3Refresh": [
+        10.322,
+        30.719
+      ],
+      "p3Visible": [
+        28.788,
+        61.676
+      ],
+      "p4Submit": [
+        52.894,
+        114.468
+      ],
+      "p4Visible": [
+        56.788,
+        127.611
+      ],
+      "writerSnapshotRequests": [
+        1,
+        1
+      ],
+      "readerSnapshotRequests": [
+        3,
+        3
+      ],
+      "fourClientBytesPerCommit": [
+        4223,
+        4223
+      ],
+      "deltaRefresh": [
+        2.645,
+        17.523
+      ],
+      "deltaBytes": [
+        658,
+        658
+      ],
+      "sinceRequestBytes": [
+        142,
+        142
+      ],
+      "p4Refresh": [
+        0.87,
+        4.571
+      ],
+      "sameRevisionBytes": [
+        154,
+        154
+      ],
+      "fullRefresh": [
+        25.826,
+        59.697
+      ],
+      "fullBytes": [
+        287347,
+        287347
+      ],
+      "observeSnapshotRequests": [
+        0,
+        0
+      ],
+      "fourPerSecond": [
+        19.56,
+        35.243
+      ],
+      "multiRevisionRefresh": [
+        4.851,
+        31.814
+      ],
+      "multiRevisionBytes": [
+        2114,
+        2120
+      ],
+      "fallbackRefresh": [
+        11.957,
+        31.467
+      ],
+      "fallbackBytes": [
+        287490,
+        287490
+      ]
+    },
+    {
+      "activeHeapMiB": [
+        37.578,
+        37.703
+      ],
+      "release100": [
+        7.86,
+        32.272
+      ],
+      "afterHeapMiB": [
+        37.481,
+        37.605
+      ]
+    },
+    {
+      "peakRssKiB": 521096
+    }
+  ],
+  "storage": [
+    {
+      "sample": "prism",
+      "storage": "embedded",
+      "method": "PUT",
+      "units": 1010,
+      "initialBytes": 1536,
+      "edit": {
+        "minBytes": 1536,
+        "maxBytes": 1553,
+        "p95Ms": 122.204
+      },
+      "move": {
+        "minBytes": 1536,
+        "maxBytes": 1553,
+        "p95Ms": 135.186
+      },
+      "peakKiB": 116360
+    },
+    {
+      "sample": "prism",
+      "storage": "embedded",
+      "method": "PATCH",
+      "units": 1010,
+      "initialBytes": 1536,
+      "edit": {
+        "minBytes": 1278,
+        "maxBytes": 1295,
+        "p95Ms": 76.294
+      },
+      "move": {
+        "minBytes": 244,
+        "maxBytes": 244,
+        "p95Ms": 69.772
+      },
+      "peakKiB": 101220
+    },
+    {
+      "sample": "grid",
+      "storage": "embedded",
+      "method": "PUT",
+      "units": 769218,
+      "initialBytes": 850844,
+      "edit": {
+        "minBytes": 850844,
+        "maxBytes": 850849,
+        "p95Ms": 722.332
+      },
+      "move": {
+        "minBytes": 850844,
+        "maxBytes": 850849,
+        "p95Ms": 551.778
+      },
+      "peakKiB": 368520
+    },
+    {
+      "sample": "grid",
+      "storage": "embedded",
+      "method": "PATCH",
+      "units": 769218,
+      "initialBytes": 850844,
+      "edit": {
+        "minBytes": 850586,
+        "maxBytes": 850591,
+        "p95Ms": 904.439
+      },
+      "move": {
+        "minBytes": 244,
+        "maxBytes": 244,
+        "p95Ms": 793.181
+      },
+      "peakKiB": 385300
+    },
+    {
+      "sample": "prism",
+      "storage": "embedded",
+      "method": "PUT",
+      "units": 1010,
+      "initialBytes": 1536,
+      "edit": {
+        "minBytes": 1536,
+        "maxBytes": 1553,
+        "p95Ms": 84.279
+      },
+      "move": {
+        "minBytes": 1536,
+        "maxBytes": 1553,
+        "p95Ms": 92.607
+      },
+      "peakKiB": 117064
+    },
+    {
+      "sample": "prism",
+      "storage": "embedded",
+      "method": "PATCH",
+      "units": 1010,
+      "initialBytes": 1536,
+      "edit": {
+        "minBytes": 1278,
+        "maxBytes": 1295,
+        "p95Ms": 93.178
+      },
+      "move": {
+        "minBytes": 244,
+        "maxBytes": 244,
+        "p95Ms": 58.974
+      },
+      "peakKiB": 100860
+    },
+    {
+      "sample": "grid",
+      "storage": "embedded",
+      "method": "PUT",
+      "units": 769218,
+      "initialBytes": 850844,
+      "edit": {
+        "minBytes": 850844,
+        "maxBytes": 850849,
+        "p95Ms": 493.594
+      },
+      "move": {
+        "minBytes": 850844,
+        "maxBytes": 850849,
+        "p95Ms": 223
+      },
+      "peakKiB": 367144
+    },
+    {
+      "sample": "grid",
+      "storage": "embedded",
+      "method": "PATCH",
+      "units": 769218,
+      "initialBytes": 850844,
+      "edit": {
+        "minBytes": 850586,
+        "maxBytes": 850591,
+        "p95Ms": 1179.335
+      },
+      "move": {
+        "minBytes": 244,
+        "maxBytes": 244,
+        "p95Ms": 1086.951
+      },
+      "peakKiB": 386292
+    }
+  ],
+  "lifecycle": {
+    "simulatedHours": 24,
+    "sessions": 34560,
+    "heapMiB": [
+      15.147,
+      15.178,
+      15.191,
+      15.11,
+      15.116,
+      15.112,
+      15.109,
+      15.188,
+      15.201,
+      15.125,
+      15.142,
+      15.153,
+      15.151,
+      15.184,
+      15.252,
+      15.173,
+      15.185,
+      15.198,
+      15.182,
+      15.192,
+      15.199,
+      15.265,
+      15.191,
+      15.191
+    ]
+  },
+  "browser": {
+    "baseline": {
+      "device": {
+        "os": "linux",
+        "kernel": "6.18.64",
+        "cpu": "AMD EPYC 9V74 80-Core Processor",
+        "memoryBytes": 18882637824,
+        "chromium": "156.0.8078.79"
+      },
+      "warm": 5,
+      "count": 30,
+      "archive": {
+        "peakHeapBytes": 143605106,
+        "hostOpenMs": 16641.5,
+        "hostExactMs": 16649.899999999907,
+        "projectBytes": 1536,
+        "p95": {
+          "saveMs": 1.6,
+          "reopenMs": 5
+        },
+        "median": {
+          "saveMs": 0.1,
+          "reopenMs": 1.05
+        }
+      },
+      "prism": {
+        "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "peakHeapBytes": 20116163,
+        "wasmCapacityBytes": 1245184,
+        "abi": 24,
+        "wasmBytes": 1888858,
+        "documentUnits": 1010,
+        "documentBytes": 1010,
+        "requestBytes": 994,
+        "resultBytes": 1209,
+        "packetBytes": 1200,
+        "p95": {
+          "wasmMs": 0.9,
+          "workerMs": 1.8,
+          "projectMs": 0.2,
+          "pickMs": 15.5,
+          "drawSubmitMs": 11.3,
+          "frameMs": 77.3
+        },
+        "median": {
+          "wasmMs": 0.4,
+          "workerMs": 1.0,
+          "projectMs": 0.1,
+          "pickMs": 2.45,
+          "drawSubmitMs": 2.85,
+          "frameMs": 28.3
+        }
+      },
+      "grid": {
+        "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "peakHeapBytes": 108019630,
+        "wasmCapacityBytes": 42008576,
+        "abi": 24,
+        "wasmBytes": 1888858,
+        "documentUnits": 769218,
+        "documentBytes": 769218,
+        "requestBytes": 769186,
+        "resultBytes": 907721,
+        "packetBytes": 1001800,
+        "p95": {
+          "wasmMs": 323.2,
+          "workerMs": 289.5,
+          "projectMs": 35.7,
+          "pickMs": 22.5,
+          "drawSubmitMs": 28.5,
+          "frameMs": 182.8
+        },
+        "median": {
+          "wasmMs": 113.1,
+          "workerMs": 172.9,
+          "projectMs": 10.95,
+          "pickMs": 10.15,
+          "drawSubmitMs": 6.65,
+          "frameMs": 94.95
+        }
+      }
+    },
+    "candidate": {
+      "device": {
+        "os": "linux",
+        "kernel": "6.18.64",
+        "cpu": "AMD EPYC 9V74 80-Core Processor",
+        "memoryBytes": 18882637824,
+        "chromium": "156.0.8078.79"
+      },
+      "warm": 5,
+      "count": 30,
+      "archive": {
+        "peakHeapBytes": 192266654,
+        "hostOpenMs": 17399.200000000186,
+        "hostExactMs": 17402.80000000028,
+        "projectBytes": 1536,
+        "p95": {
+          "saveMs": 0.2,
+          "reopenMs": 1.6
+        },
+        "median": {
+          "saveMs": 0.1,
+          "reopenMs": 1.0
+        }
+      },
+      "prism": {
+        "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "peakHeapBytes": 20613266,
+        "wasmCapacityBytes": 1245184,
+        "abi": 25,
+        "wasmBytes": 1784809,
+        "documentUnits": 1010,
+        "documentBytes": 1010,
+        "requestBytes": 994,
+        "resultBytes": 1209,
+        "packetBytes": 1200,
+        "p95": {
+          "wasmMs": 0.7,
+          "workerMs": 3.4,
+          "projectMs": 0.3,
+          "pickMs": 28.1,
+          "drawSubmitMs": 16.6,
+          "frameMs": 78
+        },
+        "median": {
+          "wasmMs": 0.4,
+          "workerMs": 0.8,
+          "projectMs": 0.1,
+          "pickMs": 7.6,
+          "drawSubmitMs": 4.4,
+          "frameMs": 51.6
+        }
+      },
+      "grid": {
+        "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "peakHeapBytes": 145561730,
+        "wasmCapacityBytes": 31326208,
+        "abi": 25,
+        "wasmBytes": 1784809,
+        "documentUnits": 769218,
+        "documentBytes": 769218,
+        "requestBytes": 769186,
+        "resultBytes": 907721,
+        "packetBytes": 1001800,
+        "p95": {
+          "wasmMs": 275.5,
+          "workerMs": 367.7,
+          "projectMs": 37.2,
+          "pickMs": 25.5,
+          "drawSubmitMs": 10.5,
+          "frameMs": 166.1
+        },
+        "median": {
+          "wasmMs": 141.2,
+          "workerMs": 178.75,
+          "projectMs": 14.85,
+          "pickMs": 8.4,
+          "drawSubmitMs": 4.6,
+          "frameMs": 85.25
+        }
+      }
+    }
+  }
+}

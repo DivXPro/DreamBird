@@ -1,3 +1,4 @@
+import {SharedPathDrawRig} from './collaboration/SharedPathDrawRig'
 import {HiddenObjects, useTreeVisibility} from './outlineVisibility'
 import {
   SharedPanel,
@@ -75,6 +76,7 @@ import {
   Color,
   LinearSRGBColorSpace,
   MOUSE,
+  MathUtils,
   Matrix4,
   PMREMGenerator,
   Raycaster,
@@ -1452,12 +1454,57 @@ export function WorkbenchViewport({
     [userEditing],
   )
   useEffect(() => userEditing.onCancel(() => setSketch(false)), [userEditing])
+  const [meshUid, setMeshUid] = useState(() => MathUtils.generateUUID())
+  const sharedCreation = useSyncExternalStore(
+    collaboration?.subscribe ?? userEditing.subscribe,
+    () =>
+      !!collaboration?.acceptsTarget(meshUid, 'mesh') && !!modeling?.enabled,
+    () => false,
+  )
   async function createSolid(
     {shape, size}: Solid,
     origin?: PlacementOrigin,
     active: () => boolean = () => true,
     mode?: 'face' | 'vertex',
+    commands?: import('./modeling/editable').EditableCommand[],
   ) {
+    if (collaboration) {
+      if (!sharedCreation || boxBusy || !active()) return false
+      const {targets, revision} = collaboration.view()
+      let name = 'Mesh'
+      for (let i = 1; targets.some((t) => t.key === name); i++)
+        name = 'Mesh ' + i
+      const options = commands
+        ? {name, draw: JSON.stringify(commands)}
+        : {
+            name,
+            profile: JSON.stringify({
+              size,
+              origin,
+              points: shape.kind === 'profile' ? shape.points : undefined,
+              operation: shape.effects?.[0],
+            }),
+          }
+      setBoxBusy(true)
+      try {
+        const ok = await collaboration.submitTarget(
+          {uid: meshUid, operation: 'mesh', args: [], options},
+          revision,
+        )
+        if (ok) {
+          // Consuming the creation UID can unmount the tool before its
+          // submit callback resumes. Close the committed draft here too.
+          setSketch(false)
+          setPrimitiveCreation(false)
+          setMeshUid(MathUtils.generateUUID())
+          if (mode && active()) pendingMesh.current = {key: name, mode}
+          collaboration.select(meshUid)
+        }
+        return ok
+      } finally {
+        setBoxBusy(false)
+      }
+    }
     if (!userCanEdit() || boxBusy) return false
     const editingGuard = userEditing.guard()
     const canCommit = () => active() && editingGuard()
@@ -1489,7 +1536,7 @@ export function WorkbenchViewport({
     }
   }
   function addEditableMesh() {
-    if (!userCanEdit()) return
+    if (!userCanEdit() && !sharedCreation) return
     exitPathEdit()
     setSketch('free')
   }
@@ -1753,7 +1800,7 @@ export function WorkbenchViewport({
   const workspaceVisible = showViewportTools && !shotView
   const showModelingTools =
     toolsVisible &&
-    (!readOnly || sharedModelingAllowed) &&
+    (!readOnly || sharedModelingAllowed || sharedCreation) &&
     !poseSessionKey &&
     !editingPath
   const canUseModeling = showModelingTools && !shotView
@@ -2895,7 +2942,7 @@ export function WorkbenchViewport({
             {workspaceVisible && <CursorMarker marker={cursorMarker} />}
             <HostFlowsWiring flows={flows} onFlows={onFlows} />
             {sketch === 'free' &&
-              !readOnly &&
+              (!readOnly || sharedCreation) &&
               directorCamera &&
               viewportCanvas && (
                 <FreeModel
@@ -2906,7 +2953,7 @@ export function WorkbenchViewport({
                   close={() => setSketch(false)}
                 />
               )}
-            {sketch === true && !readOnly && (
+            {sketch === true && (!readOnly || sharedCreation) && (
               <Sketch
                 camera={directorCamera}
                 canvas={modelingCanvas.current}
@@ -2915,7 +2962,7 @@ export function WorkbenchViewport({
                 close={() => setSketch(false)}
               />
             )}
-            {primitiveCreation && !readOnly && (
+            {primitiveCreation && (!readOnly || sharedCreation) && (
               <PrimitiveCreation
                 initialKind={
                   primitiveCreation === true ? undefined : primitiveCreation
@@ -2935,10 +2982,10 @@ export function WorkbenchViewport({
                 tools={solidTools}
                 canvas={modelingCanvas}
                 create={
-                  readOnly
+                  readOnly && !sharedCreation
                     ? undefined
                     : (kind, initialKind) => {
-                        if (!userCanEdit()) return
+                        if (!userCanEdit() && !sharedCreation) return
                         if (kind === 'box') void addBox()
                         else if (kind === 'sketch') startSketch()
                         else startPrimitive(initialKind)
@@ -3031,6 +3078,7 @@ export function WorkbenchViewport({
                     !renderingRef.current.characterNamesVisible,
                 })
               }
+              sharedCreation={sharedCreation}
               onSketch={modeling?.enabled ? startSketch : undefined}
               onAddBox={modeling?.enabled ? addBox : undefined}
               onAddEditableMesh={
@@ -3567,7 +3615,10 @@ export function WorkbenchViewport({
               />
             </ModelingContext.Provider>
             {collaboration && !captureOnly && (
-              <SharedMarkers shared={collaboration} />
+              <>
+                <SharedMarkers shared={collaboration} />
+                {!shotView && <SharedPathDrawRig shared={collaboration} />}
+              </>
             )}
             <SelectionGizmo
               collaboration={collaboration}

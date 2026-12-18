@@ -151,6 +151,45 @@ function actions(zh: boolean): Action[] {
       options: [strip],
     },
     {
+      operation: 'remove_strip',
+      label: zh ? '移除动画块' : 'Remove strip',
+      fields: [strip],
+    },
+    {
+      operation: 'action_create',
+      label: zh ? '新建动作与动画块' : 'Create action and strip',
+      fields: [
+        track,
+        strip,
+        ['action', zh ? '动作 ID' : 'Action ID', 'text'],
+        ['start', zh ? '开始（秒）' : 'Start (s)', 'number'],
+        ['duration', zh ? '时长（秒）' : 'Duration (s)', 'number'],
+        channel,
+        [
+          'value',
+          zh ? '初始分量（逗号分隔）' : 'Initial components (comma-separated)',
+          'vector',
+        ],
+      ],
+    },
+    {
+      operation: 'ik',
+      label: zh ? '反向运动学' : 'Inverse kinematics',
+      fields: [
+        ['id', zh ? '控制点 ID' : 'Control ID', 'text'],
+        ['target', 'X, Y, Z', 'vector'],
+      ],
+      options: [['mode', zh ? '求解模式' : 'Solver', ['local', 'fullbody']]],
+    },
+    {
+      operation: 'path',
+      label: zh ? '路径轮廓' : 'Path control points',
+      fields: [
+        ['property', zh ? '属性' : 'Property', ['points']],
+        ['points', zh ? '控制点 JSON' : 'Control points JSON', 'text'],
+      ],
+    },
+    {
       operation: 'action_key',
       label: zh ? '动作关键帧' : 'Action key',
       fields: [
@@ -162,7 +201,23 @@ function actions(zh: boolean): Action[] {
           'vector',
         ],
       ],
-      options: [strip, scope],
+      options: [
+        strip,
+        scope,
+        [
+          'keyId',
+          zh ? '新增关键帧 ID（留空修改已有帧）' : 'New key ID (blank to edit)',
+          'text',
+          true,
+        ],
+        [
+          'interpolation',
+          zh ? '插值' : 'Interpolation',
+          ['linear', 'hold', 'bezier'],
+          true,
+        ],
+        ['handles', zh ? '贝塞尔控制柄' : 'Bezier handles', 'vector', true],
+      ],
     },
     {
       operation: 'action_move',
@@ -215,6 +270,49 @@ function actions(zh: boolean): Action[] {
           ],
         ],
       })
+  for (const operation of ['path', 'camera'] as const) {
+    const title =
+      operation === 'path' ? (zh ? '路径' : 'Path') : zh ? '摄像机' : 'Camera'
+    const property: Field = [
+      'property',
+      zh ? '属性' : 'Property',
+      operation === 'path' ? ['progress'] : camera,
+    ]
+    const method = (value: string): Field => [
+      'method',
+      zh ? '操作' : 'Action',
+      [value],
+    ]
+    list.push(
+      {
+        operation,
+        label: title + (zh ? '新增关键帧' : ' add key'),
+        fields: [
+          method('add_key'),
+          property,
+          key,
+          time,
+          ['value', zh ? '数值' : 'Value', 'number'],
+        ],
+      },
+      {
+        operation,
+        label: title + (zh ? '删除关键帧' : ' delete key'),
+        fields: [method('delete_key'), property, key],
+      },
+      {
+        operation,
+        label: title + (zh ? '曲线' : ' curve'),
+        fields: [
+          method('curve'),
+          property,
+          key,
+          ['type', zh ? '插值' : 'Interpolation', ['bezier', 'hold']],
+          ['handles', zh ? '控制柄' : 'Handles', 'vector'],
+        ],
+      },
+    )
+  }
   return list
 }
 
@@ -253,19 +351,27 @@ export function SharedProperties({
   const action = available.find((a) => a.label === selection) ?? available[0]
   const [base, setBase] = useState<number>()
   const [invalid, setInvalid] = useState(false)
-  const busy = !view.online || view.editing || !!view.pending || !!view.lease
+  const [uploading, setUploading] = useState(false)
+  const busy =
+    uploading || !view.online || view.editing || !!view.pending || !!view.lease
   const snapshot = view.snapshot?.state
-  const initialColor = useMemo(() => {
-    if (action?.operation !== 'material' || !snapshot) return
-    const item = readScene(snapshot).items.get(uid)
-    const slots = item?.props.materialOverrides
-    const body = fields(slots) && slots.body_tbs0x9
-    return fields(body) && typeof body.color === 'string'
-      ? body.color
+  const item = useMemo(
+    () => (snapshot ? readScene(snapshot).items.get(uid) : undefined),
+    [snapshot, uid],
+  )
+  const [selectedSlot, setSelectedSlot] = useState('')
+  const slots = item?.solid ? ['body_tbs0x9'] : item?.entry.materialSlots ?? []
+  const slot = slots.includes(selectedSlot) ? selectedSlot : slots[0]
+  const overrides = item?.props.materialOverrides
+  const current = slot && fields(overrides) ? overrides[slot] : undefined
+  const initialColor =
+    fields(current) && typeof current.color === 'string'
+      ? current.color
       : '#b8b8b8'
-  }, [action?.operation, uid, snapshot])
+  const extraTargets =
+    action?.operation === 'ik' ? Object.keys(item?.entry.rig?.points ?? {}) : []
   if (!action) return null
-  function submit(form: HTMLFormElement) {
+  async function submit(form: HTMLFormElement) {
     if (busy) return
     const data = new FormData(form)
     function value([name, , type]: Field) {
@@ -282,19 +388,50 @@ export function SharedProperties({
     }
     try {
       const args = action.fields.map(value)
+      const file = data.get('textureFile')
+      if (action.operation === 'texture' && file instanceof File && file.size) {
+        if (!shared.textures || args[1]) throw new Error()
+        setUploading(true)
+        try {
+          args[1] = await shared.textures.upload(file)
+        } finally {
+          setUploading(false)
+        }
+      }
+      const index = action.operation === 'action_create' ? 5 : 0
       if (
-        action.operation === 'action_key' &&
-        String(args[0]).startsWith('bone:')
+        (action.operation === 'action_key' ||
+          action.operation === 'action_create') &&
+        String(args[index]).startsWith('bone:')
       ) {
-        const parts = args[2] as number[]
+        const valueIndex = action.operation === 'action_create' ? 6 : 2
+        const parts = args[valueIndex] as number[]
         if (parts.length !== 10) throw new Error()
-        args.splice(2, 1, parts.slice(0, 3), parts.slice(3, 7), parts.slice(7))
+        args.splice(
+          valueIndex,
+          1,
+          parts.slice(0, 3),
+          parts.slice(3, 7),
+          parts.slice(7),
+        )
       }
       const options = Object.fromEntries(
         (action.options ?? [])
           .filter(([name]) => data.get(name) !== '')
           .map((field) => [field[0], value(field)]),
       )
+      if (
+        (action.operation === 'material' || action.operation === 'texture') &&
+        slot &&
+        !item?.solid
+      )
+        options.slot = slot
+      if (action.operation === 'ik') {
+        const targets = extraTargets
+          .filter((id) => data.get('ik:' + id))
+          .map((id) => [id, value(['ik:' + id, id, 'vector'])])
+        if (targets.length) options.targets = JSON.stringify(targets)
+      }
       if (action.operation === 'path_clip') {
         if (!Object.keys(options).length) throw new Error()
         args.push(JSON.stringify(options))
@@ -319,6 +456,21 @@ export function SharedProperties({
   }
   return (
     <section data-shared-properties={uid}>
+      {action.operation === 'path' && (
+        <Button
+          type="button"
+          disabled={busy}
+          onClick={() => shared.drawPath(view.drawingPath ? undefined : uid)}
+        >
+          {view.drawingPath
+            ? zh
+              ? '取消绘制'
+              : 'Cancel drawing'
+            : zh
+              ? '在视口追加控制点（回车确认）'
+              : 'Draw points in viewport (Enter to apply)'}
+        </Button>
+      )}
       <select
         className="cs-ui-input"
         aria-label={zh ? '属性编辑' : 'Edit properties'}
@@ -334,12 +486,32 @@ export function SharedProperties({
           <option key={a.label}>{a.label}</option>
         ))}
       </select>
+      {(action.operation === 'material' || action.operation === 'texture') &&
+        slots.length > 1 && (
+          <label>
+            {zh ? '材质槽' : 'Material slot'}
+            <select
+              className="cs-ui-input"
+              value={slot}
+              disabled={busy}
+              onChange={(e) => {
+                setSelectedSlot(e.target.value)
+                setBase(undefined)
+                setInvalid(false)
+              }}
+            >
+              {slots.map((key) => (
+                <option key={key}>{key}</option>
+              ))}
+            </select>
+          </label>
+        )}
       <form
-        key={JSON.stringify([uid, action.label, base ?? view.revision])}
+        key={JSON.stringify([uid, action.label, slot, base ?? view.revision])}
         onChange={() => setBase((old) => old ?? view.revision)}
         onSubmit={(e) => {
           e.preventDefault()
-          submit(e.currentTarget)
+          void submit(e.currentTarget)
         }}
       >
         <fieldset
@@ -377,6 +549,37 @@ export function SharedProperties({
               </label>
             ),
           )}
+          {extraTargets.length > 0 && (
+            <details>
+              <summary>
+                {zh
+                  ? '附加全身目标（留空忽略）'
+                  : 'Additional fullbody targets (optional)'}
+              </summary>
+              {extraTargets.map((id) => (
+                <label key={id}>
+                  {id}
+                  <input
+                    className="cs-ui-input"
+                    placeholder="X, Y, Z"
+                    name={'ik:' + id}
+                  />
+                </label>
+              ))}
+            </details>
+          )}
+          {shared.textures && action.operation === 'texture' && (
+            <label>
+              {zh
+                ? '上传新贴图（资源 ID 留空）'
+                : 'Upload texture (leave asset ID blank)'}
+              <input
+                name="textureFile"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+              />
+            </label>
+          )}
         </fieldset>
         {base !== undefined && base !== view.revision && (
           <Button
@@ -393,12 +596,7 @@ export function SharedProperties({
         {invalid && (
           <span role="alert">{zh ? '输入无效' : 'Invalid input'}</span>
         )}
-        <Button
-          type="submit"
-          disabled={
-            !view.online || view.editing || !!view.pending || !!view.lease
-          }
-        >
+        <Button type="submit" disabled={busy}>
           {zh ? '应用' : 'Apply'}
         </Button>
       </form>

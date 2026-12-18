@@ -26,6 +26,13 @@ type Packed = {
 const packedDocuments = new Map<string, Packed>()
 let packedBytes = 0
 
+// This memo contains only deterministic encoding results. Eviction never
+// invalidates a manifest, a transport cache or another editor's active edit.
+export function clearPackedGeometryCache() {
+  packedDocuments.clear()
+  packedBytes = 0
+}
+
 const fields = new Set(['modelingDocument', 'document', 'editableSource'])
 const importFormats = new Set<unknown>(['glb', 'obj', 'stl'])
 const dictionary = [
@@ -136,18 +143,17 @@ function rawAssetBlocks(
   while (start < end) {
     const blockEnd = Math.min(start + blockUnits, end)
     const raw = new Uint8Array(blockEnd - start)
-    const escapes = new Uint8Array(raw.length)
+    let escapes: Uint8Array | undefined
     let count = 0
     let next = start
-    let escaped = false
     while (next < blockEnd) {
       if (text[next] === '\\') {
         if (next + 6 > blockEnd) break
         const hex = text.slice(next + 4, next + 6)
         raw[count] = Number.parseInt(hex, 16)
+        escapes ??= new Uint8Array(raw.length)
         escapes[count] =
           1 + (/[A-F]/.test(hex[0]) ? 1 : 0) + (/[A-F]/.test(hex[1]) ? 2 : 0)
-        escaped = true
         next += 6
       } else {
         raw[count] = text.charCodeAt(next) - 0x100
@@ -155,14 +161,52 @@ function rawAssetBlocks(
       }
       count++
     }
-    const bytes = new Uint8Array(headerBytes + count * (escaped ? 2 : 1))
-    blockHeader(new DataView(bytes.buffer), escaped ? 4 : 3, next - start)
+    const bytes = new Uint8Array(headerBytes + count * (escapes ? 2 : 1))
+    blockHeader(new DataView(bytes.buffer), escapes ? 4 : 3, next - start)
     bytes.set(raw.subarray(0, count), headerBytes)
-    if (escaped) bytes.set(escapes.subarray(0, count), headerBytes + count)
+    if (escapes) bytes.set(escapes.subarray(0, count), headerBytes + count)
     ids.push(store(bytes))
     start = next
   }
   return ids
+}
+
+// Used only by the trusted record codec. Preserve the exact Pipe spelling
+// for replay. Split raw asset runs on the same boundaries as document assets
+// so undo and redo can share their content-addressed chunks with the scene.
+export function packHistorySource(source: string, put: Put): Reference {
+  if (source.length > maxRuntimeDocumentUnits) invalid()
+  const store = (bytes: Uint8Array) => {
+    const id = geometryId(bytes)
+    put(id, bytes)
+    return id
+  }
+  let offset = 0
+  const parts: Part[] = []
+  const literal = (end: number) => {
+    if (end === offset) return
+    if (end - offset <= 512) {
+      parts.push(source.slice(offset, end))
+      offset = end
+      return
+    }
+    const ids: string[] = []
+    while (offset < end) {
+      const next = Math.min(end, offset + blockUnits)
+      ids.push(store(encodeArrayBlock(source.slice(offset, next))))
+      offset = next
+    }
+    parts.push(ids)
+  }
+  for (const match of source.matchAll(/raw:[\u0100-\u01ff]+/g)) {
+    const start = match.index! + 4
+    literal(start)
+    offset = start + match[0].length - 4
+    parts.push(rawAssetBlocks(source, start, offset, store))
+  }
+  literal(source.length)
+  if (parts.length > maxReferences) invalid()
+  return {$geometry: 1, units: source.length, parts}
 }
 
 function byteString(bytes: Uint8Array, base: number) {
@@ -399,8 +443,15 @@ function packDocument(
     assets += bytes
     if (assets > maxImportBytes) invalid()
   }
-  const packAsset = (start: number, end: number) => {
-    const data: string = JSON.parse(text.slice(start, end))
+  const packAsset = (start: number, end: number, parsed: unknown) => {
+    // The document parser already owns the decoded payload. Reuse it for
+    // canonical strings and reparse only escaped or duplicate-key spellings.
+    const data: string =
+      typeof parsed === 'string' &&
+      end - start - 2 === parsed.length &&
+      text.startsWith(parsed, start + 1)
+        ? parsed
+        : JSON.parse(text.slice(start, end))
     if (data.startsWith('raw:')) {
       if (data.length <= 4 || /[^\u0100-\u01ff]/.test(data.slice(4))) invalid()
       reserve(data.length - 4)
@@ -441,7 +492,7 @@ function packDocument(
     }
     if (token === '"') {
       const end = quotedEnd(text, start)
-      if (key === 'data' && imports.has(owner)) packAsset(start, end)
+      if (key === 'data' && imports.has(owner)) packAsset(start, end, entry)
       if (
         (key === 'editableSource' && owner === base) ||
         (key === 'document' && sources.has(owner))
@@ -589,7 +640,13 @@ function walk(
   return changed ? Object.fromEntries(entries) : value
 }
 
-export function packGeometry<T>(value: T, put: Put): T {
+export function packGeometry<T>(
+  value: T,
+  put: Put,
+  // An interested consumer may skip already-held immutable chunks before
+  // their defensive copy. It still receives all references in the manifest.
+  skip?: (id: string) => boolean,
+): T {
   const known = new Set<string>()
   return walk(
     value,
@@ -634,7 +691,7 @@ export function packGeometry<T>(value: T, put: Put): T {
       }
       for (const [id, bytes] of packed.blocks) {
         if (known.has(id)) continue
-        put(id, bytes.slice())
+        if (!skip?.(id)) put(id, bytes.slice())
         known.add(id)
       }
       return copyReference(packed.document)

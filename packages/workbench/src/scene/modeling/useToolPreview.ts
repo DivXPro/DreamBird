@@ -13,6 +13,7 @@ export function toolSession(
   controller: SolidController,
   close: () => void,
   report: (status: ToolStatus) => void,
+  submit?: (base: number) => Promise<boolean>,
 ) {
   const {size, shape} = controller.read()
   const initial: Solid = {size, shape}
@@ -34,7 +35,9 @@ export function toolSession(
     (next, exact) => {
       if (shared)
         return exact
-          ? changeModeling(controller, next, revision, base)
+          ? submit
+            ? submit(base!)
+            : changeModeling(controller, next, revision, base)
           : controller.previewEdit(next, revision, true)
       return exact
         ? controller.change(next, true, revision)
@@ -150,12 +153,16 @@ export function previewSession<T>(
   }
 }
 
-export function useToolPreview(controller: SolidController, close: () => void) {
+export function useToolPreview(
+  controller: SolidController,
+  close: () => void,
+  submit?: (base: number) => Promise<boolean>,
+) {
   const closeRef = useRef(close)
   closeRef.current = close
   const [status, report] = useState<ToolStatus>('idle')
   const [session] = useState(() =>
-    toolSession(controller, () => closeRef.current(), report),
+    toolSession(controller, () => closeRef.current(), report, submit),
   )
   useLayoutEffect(() => {
     session.activate()

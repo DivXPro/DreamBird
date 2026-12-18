@@ -31,16 +31,35 @@ export function validRawAsset(data: string) {
   )
 }
 
-export function separateImports(shape: Shape) {
+export type ImportCache = WeakMap<object, {source: string; id: string}>
+
+export function separateImports(
+  shape: Shape,
+  retained?: ReadonlySet<string>,
+  cache?: ImportCache,
+) {
+  const reuse = new Set<string>()
   const imports = new Map<string, Uint8Array>()
   if (!shape.effects?.some((e) => e.kind === 'recipe' && e.asset))
-    return {shape, imports}
+    return {shape, imports, reuse: [] as string[]}
   const effects = shape.effects.map((effect) => {
     if (effect.kind !== 'recipe' || !effect.asset) return effect
-    const bytes = readAssetBytes(effect.asset.data)
-    const data = 'sha256:' + geometryId(bytes)
-    imports.set(data, bytes)
+    const source = effect.asset.data
+    const known = cache?.get(effect.asset)
+    let data: string
+    // Asset objects can be edited in place. An ID alone is insufficient
+    // unless the current worker has also acknowledged the exact bytes.
+    if (known && known.source === source && retained?.has(known.id)) {
+      data = known.id
+      reuse.add(data)
+    } else {
+      const bytes = readAssetBytes(source)
+      data = 'sha256:' + geometryId(bytes)
+      cache?.set(effect.asset, {source, id: data})
+      if (retained?.has(data)) reuse.add(data)
+      else imports.set(data, bytes)
+    }
     return {...effect, asset: {format: effect.asset.format, data}}
   })
-  return {shape: {...shape, effects}, imports}
+  return {shape: {...shape, effects}, imports, reuse: [...reuse]}
 }

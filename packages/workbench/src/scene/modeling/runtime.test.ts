@@ -1,5 +1,5 @@
 import {ModelingRuntime} from './runtime'
-import {initialSize} from './document'
+import {initialSize, box, appendEffect} from './document'
 import {modelingWorkerProtocol} from './kernel'
 
 function setup() {
@@ -148,4 +148,76 @@ test('120 drag samples keep the last preview, ignore late replies and never revi
     runtime.dispose()
   }
   expect(worker.terminate).toHaveBeenCalledTimes(1)
+})
+
+test('only acknowledged import bytes are reused and a worker restart invalidates them', async () => {
+  const {runtime, worker, answer} = setup()
+  const target = {}
+  const shape = appendEffect(box, {
+    kind: 'recipe',
+    code: 'result = base',
+    asset: {format: 'obj', data: 'YWJj'},
+  })
+  const first = runtime.evaluate(target, initialSize, false, shape)
+  const message = (i: number) => worker.postMessage.mock.calls[i][0]
+  const retained = Array.from(message(0).imports.keys())
+  expect(retained).toHaveLength(1)
+  worker.onmessage({
+    data: {id: 1, protocol: modelingWorkerProtocol, mesh: {}, retained},
+  })
+  await first
+  const next = runtime.evaluate(target, initialSize, true, shape)
+  expect(message(1).reuse).toEqual(retained)
+  expect(message(1).imports).toBeUndefined()
+  runtime.dispose()
+  expect(await next).toBeUndefined()
+  const fresh = runtime.evaluate(target, initialSize, false, shape)
+  expect(message(2).imports).toEqual(message(0).imports)
+  expect(message(2).reuse).toBeUndefined()
+  answer(3)
+  await fresh
+  runtime.dispose()
+})
+
+test('retained previews skip decoding until the same asset changes', async () => {
+  const {runtime, worker, answer} = setup()
+  const shape = appendEffect(box, {
+    kind: 'recipe',
+    code: 'result = base',
+    asset: {format: 'obj', data: 'YWJj'},
+  })
+  const effect = shape.effects![0]
+  if (effect.kind !== 'recipe' || !effect.asset)
+    throw new Error('Missing asset')
+  const decode = jest.spyOn(globalThis, 'atob')
+  try {
+    const run = () => runtime.evaluate({}, initialSize, true, shape)
+    const first = run()
+    const retained = Array.from(
+      worker.postMessage.mock.calls[0][0].imports.keys(),
+    )
+    const reply = (id: number) =>
+      worker.onmessage({
+        data: {id, protocol: modelingWorkerProtocol, mesh: {}, retained},
+      })
+    reply(1)
+    await first
+    const second = run()
+    reply(2)
+    await second
+    expect(decode).toHaveBeenCalledTimes(1)
+    effect.asset.data = 'ZGVm'
+    const third = run()
+    const changed = worker.postMessage.mock.calls[2][0]
+    expect(changed.reuse).toBeUndefined()
+    expect([...changed.imports.values()]).toEqual([
+      new Uint8Array([100, 101, 102]),
+    ])
+    expect(decode).toHaveBeenCalledTimes(2)
+    answer(3)
+    await third
+  } finally {
+    decode.mockRestore()
+    runtime.dispose()
+  }
 })

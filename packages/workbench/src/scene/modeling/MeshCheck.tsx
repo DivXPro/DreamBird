@@ -1,10 +1,12 @@
-import React, {useEffect, useState} from 'react'
+import React, {useEffect, useState, useRef} from 'react'
 import {useT} from '@dreamerbird/workbench/i18n'
 import {topologyOptions, type SolidController} from './commands'
 import {editTopology, topologyShape, type EditableResult} from './editable'
 import {ToolApply, ToolCancel, ToolHint} from './ModelToolbar'
 import {useToolPreview} from './useToolPreview'
 import {Button} from '../ui/controls'
+import {sharedUiEditing} from '../collaboration/sharedUiEditing'
+import {topologyEdit} from './sharedModeling'
 import type {Mode} from './topology'
 
 type Report = EditableResult['diagnostics']
@@ -33,9 +35,15 @@ export function MeshCheck({
 }) {
   const t = useT()
   const label = (k: string) => t('pg.modeling.mesh.' + k)
+  const fill = useRef<ReturnType<typeof topologyEdit> | undefined>(undefined)
   const {initial, preview, commit, cancel, status} = useToolPreview(
     controller,
     close,
+    async (base) => {
+      const shared = sharedUiEditing(controller.object)
+      if (!shared || !fill.current) return false
+      return shared.submit([fill.current], base)
+    },
   )
   const mesh = initial.shape.editable
   const [report, setReport] = useState<Report>()
@@ -80,6 +88,11 @@ export function MeshCheck({
           d.boundary.length !== report.boundary.length - edges.length
         )
           throw new Error('Unsafe repair')
+        fill.current = topologyEdit(
+          controller.object,
+          [{op: 'fill', edges}],
+          mesh.generation,
+        )
         preview({...initial, shape: topologyShape(result.mesh, initial.shape)})
       } else setReport(d)
     }

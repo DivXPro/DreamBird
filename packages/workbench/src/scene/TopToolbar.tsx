@@ -317,6 +317,7 @@ export function TopToolbar({
   onToggleModelLibrary,
   onAddBox,
   onAddEditableMesh,
+  sharedCreation = false,
   onCreatePrimitive,
   onSketch,
   boxBusy,
@@ -358,6 +359,7 @@ export function TopToolbar({
   onToggleModelLibrary: () => void
   onAddBox?: () => void
   onAddEditableMesh?: () => void
+  sharedCreation?: boolean
   onCreatePrimitive?: () => void
   onSketch?: () => void
   boxBusy?: boolean
@@ -404,7 +406,8 @@ export function TopToolbar({
   const poseSession = usePoseSession()
   const poseSessionKey = poseSession?.key
   const creationDisabled =
-    editingDisabled ||
+    context.busy ||
+    (readOnly && !sharedCreation) ||
     libraryDisabled ||
     boxBusy ||
     !!poseSessionKey ||
@@ -797,8 +800,16 @@ export function TopToolbar({
                   name="add"
                   label={t('pg.toolbar.add')}
                   icon={Plus}
-                  disabled={editingDisabled}
-                  groups={[sceneActions, meshActions, modelingActions]}
+                  disabled={context.busy || (readOnly && !sharedCreation)}
+                  groups={[
+                    readOnly ? [] : sceneActions,
+                    meshActions,
+                    readOnly
+                      ? modelingActions.filter((action) =>
+                          action.id.startsWith('opening.'),
+                        )
+                      : modelingActions,
+                  ]}
                   groupLabels={[
                     t('pg.toolbar.sceneObjects'),
                     t('pg.modeling.addMenu'),
@@ -935,7 +946,7 @@ export function TopToolbar({
                 tip={t('pg.posebar.fullbody')}
                 disabled={
                   editingDisabled ||
-                  !!sharedPose ||
+                  sharedPose?.ik === false ||
                   shotView ||
                   (!!poseSessionKey && !fullbodyAvailable)
                 }

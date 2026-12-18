@@ -1,4 +1,4 @@
-import {resolveImport} from './importTransport'
+import {checkImport, resolveImport} from './importTransport'
 import {geometryId} from './geometryAssets'
 import {fitsSnapshot} from './geometryTransport'
 import {createSnapshotDeltaCache, validCursor} from './snapshotDelta'
@@ -107,9 +107,9 @@ function identity({type, id, scene, session}: SharedActor): Session {
 
 function edits(input: SharedEdit[]): SharedEdit[] {
   check(
-    Array.isArray(input) && input.length,
+    Array.isArray(input) && input.length && input.length <= 64,
     'INVALID',
-    'Supply a nonempty transaction.',
+    'Supply 1 to 64 edits.',
   )
   return input.map((edit) => {
     check(
@@ -117,7 +117,10 @@ function edits(input: SharedEdit[]): SharedEdit[] {
       'INVALID',
       'Supply a target UID and Pipe source.',
     )
-    return resolveImport(edit)
+    const {uid, source, upload} = edit
+    if (upload === undefined) return {uid, source}
+    check(upload instanceof Uint8Array, 'INVALID', 'Invalid upload.')
+    return {uid, source, upload}
   })
 }
 
@@ -208,6 +211,132 @@ function changedHistory(
   }
 }
 
+// A partial restore can acknowledge a different transaction or allow a stale
+// base to overwrite a more recent change. Rebuild indices from the audit first.
+function validateRecord(data: AuthorityRecord) {
+  function requireValid(ok: unknown): asserts ok {
+    if (!ok) throw new Error('Inconsistent authority record.')
+  }
+  const natural = (n: number) => Number.isSafeInteger(n) && n >= 0
+  requireValid(
+    natural(data.revision) &&
+      natural(data.reservedFence) &&
+      natural(data.barrier) &&
+      data.barrier <= data.revision &&
+      Array.isArray(data.audit) &&
+      data.audit.length === data.revision &&
+      Object.keys(data.requests).length === data.revision,
+  )
+  const writes = new Map<string, number>()
+  const authors = new Map<
+    string,
+    {revision: number; undo: number[]; redo: number[]; legacy: boolean}
+  >()
+  for (const [index, receipt] of data.audit.entries()) {
+    const {actor, from, requestId, revision, base, linkedRevision} = receipt
+    const owner = {...actor, from}
+    const key = JSON.stringify([session(owner), requestId])
+    const request = data.requests[key]
+    requireValid(
+      revision === index + 1 &&
+        natural(base) &&
+        base < revision &&
+        actor.scene === data.scene &&
+        valid(actor.id) &&
+        valid(actor.session) &&
+        valid(requestId) &&
+        receipt.result === 'COMMITTED' &&
+        request?.revision === revision &&
+        typeof request.signature === 'string' &&
+        request.signature.length > 0 &&
+        Array.isArray(receipt.writes),
+    )
+    const stack = authors.get(author(owner)) ?? {
+      revision: 0,
+      undo: [],
+      redo: [],
+      legacy: false,
+    }
+    stack.revision = revision
+    const op = receipt.operations[0]
+    requireValid(
+      (op === 'undo' || op === 'redo') === (linkedRevision !== undefined),
+    )
+    if (linkedRevision !== undefined) {
+      const original = data.audit[linkedRevision - 1]
+      requireValid(
+        natural(linkedRevision) &&
+          linkedRevision <= base &&
+          original &&
+          original.requestId === receipt.linked &&
+          author({...original.actor, from: original.from}) === author(owner),
+      )
+      requireValid(op === 'undo' || op === 'redo')
+      requireValid(stack[op].pop() === linkedRevision)
+      stack[op === 'undo' ? 'redo' : 'undo'].push(linkedRevision)
+    } else {
+      stack.redo.length = 0
+      if (receipt.reversible === false) {
+        stack.undo.length = 0
+        stack.legacy = false
+      } else {
+        if (receipt.reversible === undefined) stack.legacy = true
+        stack.undo.push(revision)
+      }
+    }
+    authors.set(author(owner), stack)
+    for (const resource of receipt.writes) writes.set(resource, revision)
+  }
+  requireValid(Object.keys(data.versions).length === writes.size)
+  for (const [key, revision] of writes) {
+    const version = data.versions[key]
+    requireValid(
+      version?.revision === revision &&
+        natural(version.generation) &&
+        version.generation > 0,
+    )
+  }
+  requireValid(Object.keys(data.histories).length === authors.size)
+  for (const [key, stack] of authors) {
+    const history = data.histories[key]
+    requireValid(
+      history?.revision === stack.revision &&
+        Array.isArray(history.undo) &&
+        Array.isArray(history.redo),
+    )
+    // Earlier receipts lack the flag that identifies a history boundary.
+    for (const side of ['undo', 'redo'] as const) {
+      const offset =
+        side === 'undo' && stack.legacy
+          ? stack.undo.length - history.undo.length
+          : 0
+      requireValid(
+        offset >= 0 &&
+          history[side].length + offset === stack[side].length &&
+          history[side].every(
+            (step, i) => step.revision === stack[side][i + offset],
+          ),
+      )
+    }
+    const seen = new Set<number>()
+    for (const step of [...history.undo, ...history.redo]) {
+      const original = data.audit[step.revision - 1]
+      requireValid(
+        original &&
+          original.reversible !== false &&
+          original.linkedRevision === undefined &&
+          author({...original.actor, from: original.from}) === key &&
+          !seen.has(step.revision) &&
+          Array.isArray(step.edits) &&
+          step.edits.length &&
+          Array.isArray(step.inverse) &&
+          step.inverse.length,
+      )
+      seen.add(step.revision)
+    }
+  }
+}
+
 function createAuthority({
   scene,
   state,
@@ -239,6 +368,7 @@ function createAuthority({
         requests: {},
         histories: {},
       }
+  if (restore) validateRecord(data)
   if (!fitsSnapshot(snapshot()))
     throw new Error('Scene exceeds the 128 MiB snapshot limit.')
   const deltas = createSnapshotDeltaCache()
@@ -467,6 +597,11 @@ function createAuthority({
       writes,
       exclusive,
     }
+    // The caller may reuse its buffer after acquire. Keep only the exact
+    // upload range, never a view retaining the entire network frame.
+    if (intent.kind === 'edit')
+      for (const edit of intent.edits)
+        if (edit.upload) edit.upload = new Uint8Array(edit.upload)
     leases.set(fence, {
       owner: {...identity(actor), from: actor.delegation?.from},
       lease,
@@ -497,11 +632,20 @@ function createAuthority({
     const {requestId, id, fence} = request
     const override =
       request.edits === undefined ? undefined : edits(request.edits)
-    const signature = JSON.stringify([id, fence, override])
+    check(
+      !override?.some((edit) => edit.upload !== undefined),
+      'INVALID',
+      'Only transforms can override a reservation.',
+    )
+    const source = JSON.stringify([id, fence, override])
+    const signature =
+      source.length > 32768
+        ? 'sha256:' + geometryId(new TextEncoder().encode(source))
+        : source
     const previous = data.requests[key]
     if (previous) {
       check(
-        previous.signature === signature,
+        previous.signature === signature || previous.signature === source,
         'INVALID',
         'Request ID already used for another transaction.',
       )
@@ -848,19 +992,56 @@ function createAuthority({
     requestId: string,
   ) {
     return handle(() => {
+      check(valid(requestId), 'INVALID', 'Supply a request ID.')
       const intent = validateIntent(input)
-      const source = JSON.stringify([base, intent])
-      const signature =
-        source.length > 32768 ||
-        (intent.kind === 'edit' &&
-          intent.edits.some((e) => /\bmodeling\s*\(/.test(e.source)))
+      const binary =
+        intent.kind === 'edit' &&
+        intent.edits.some((e) => e.upload !== undefined)
+      const compact =
+        binary && intent.kind === 'edit'
+          ? {
+              kind: intent.kind,
+              edits: intent.edits.map(({uid, source, upload}) =>
+                upload === undefined
+                  ? {uid, source}
+                  : {uid, source, binary: true},
+              ),
+            }
+          : intent
+      const source = JSON.stringify([base, compact])
+      const signature = binary
+        ? 'import-v1:' + geometryId(new TextEncoder().encode(source))
+        : source.length > 32768 ||
+            (intent.kind === 'edit' &&
+              intent.edits.some((e) => /\bmodeling\s*\(/.test(e.source)))
           ? 'sha256:' + geometryId(new TextEncoder().encode(source))
           : source
       const key = JSON.stringify([session(actor), requestId])
       const previous = data.requests[key]
       if (previous) {
+        let matches =
+          previous.signature === signature || previous.signature === source
+        if (binary && intent.kind === 'edit') {
+          // Replay skips evaluation, so validate the supplied digest here too.
+          if (previous.signature.startsWith('import-v1:')) {
+            for (const edit of intent.edits)
+              if (edit.upload !== undefined) checkImport(edit)
+          } else {
+            const legacy = JSON.stringify([
+              base,
+              {
+                kind: intent.kind,
+                edits: intent.edits.map(resolveImport),
+              },
+            ])
+            matches =
+              previous.signature === legacy ||
+              previous.signature ===
+                'sha256:' + geometryId(new TextEncoder().encode(legacy))
+          }
+        }
         check(
-          previous.signature === signature || previous.signature === source,
+          matches,
           'INVALID',
           'Request ID already used for another transaction.',
         )
@@ -928,6 +1109,8 @@ export function createLocalEditAuthority({
   return {
     snapshot: authority.snapshot,
     record: authority.record,
+    receipt: (requestId: string) =>
+      authority.handle(actor, {kind: 'receipt', requestId}),
     preview: (edits: SharedEdit[], base: number) =>
       authority.handle(actor, {
         kind: 'preflight',

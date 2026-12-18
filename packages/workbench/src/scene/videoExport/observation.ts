@@ -1,8 +1,4 @@
-import type {
-  Mesh,
-  Object3D,
-  Scene,
-  WebGLRenderer} from 'three';
+import type {Mesh, Object3D, Scene, WebGLRenderer} from 'three'
 import {
   Box3,
   Color,
@@ -11,7 +7,7 @@ import {
   OrthographicCamera,
   PerspectiveCamera,
   Quaternion,
-  Vector3
+  Vector3,
 } from 'three'
 import {observationRoots} from './observationRoots'
 import {AgentApiError} from '../agent/errors'
@@ -132,6 +128,15 @@ function collect(scene: Scene) {
   return [...parts.values()].filter(
     (p) => !p.box.setFromObject(p.root, true).isEmpty(),
   )
+}
+
+// A loaded scene can contain other models while the requested procedural
+// mesh is still being evaluated. Use the same visible bounds as capture.
+export function observationReady(scene: Scene, command: string) {
+  const parts = collect(scene)
+  if (!/^(angle|object|focus) /.test(command)) return parts.length > 0
+  const id = command.slice(command.indexOf('model:'))
+  return parts.some(({root}) => observationRoots.get(root) === id)
 }
 
 function evaluate(

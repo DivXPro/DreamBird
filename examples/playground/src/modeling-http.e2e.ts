@@ -486,7 +486,7 @@ function importUrl(
 test('HTTP binary modeling imports a 4 MiB OBJ and enforces authorization and limits', async ({
   page,
 }) => {
-  await connectBridge(page, '')
+  await openBridge(page)
   const created = await command('binary-obj-create', 'modeling.create', {base})
   expect(created.status, JSON.stringify(created.body)).toBe(200)
   const current = created.body.result
@@ -529,7 +529,7 @@ for (const format of ['glb', 'stl'] as const) {
   test(`HTTP binary modeling imports ${format.toUpperCase()} bytes`, async ({
     page,
   }) => {
-    await connectBridge(page, '')
+    await openBridge(page)
     const created = await command(
       `binary-${format}-create`,
       'modeling.create',
@@ -594,7 +594,7 @@ for (const format of ['glb', 'stl'] as const) {
 test('HTTP modeling imports a 4 MiB OBJ through the browser bridge', async ({
   page,
 }) => {
-  await connectBridge(page, '')
+  await openBridge(page)
   const created = await command('import-4mib-create', 'modeling.create', {base})
   expect(created.status, JSON.stringify(created.body)).toBe(200)
   const {objectId, revision, inputHash} = created.body.result

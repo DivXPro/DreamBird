@@ -12,12 +12,17 @@ import {
   type GeometryRequest,
   bindKernel,
   bindTopology,
+  bindTopologyFrame,
   InvalidGeometry,
   modelingWorkerProtocol,
 } from './kernel'
 import type {Dimensions, Shape} from './document'
 
+// Retain only the last successful evaluation's inputs in this dedicated
+// worker. A new worker starts without any previously acknowledged digests.
+let retained = new Map<string, Uint8Array>()
 let edit: ReturnType<typeof bindTopology> | undefined
+let editFrame: ReturnType<typeof bindTopologyFrame> | undefined
 let evaluate: ReturnType<typeof bindKernel> | undefined
 self.onmessage = async ({
   data,
@@ -25,8 +30,10 @@ self.onmessage = async ({
   protocol: number
   id: number
   url: string
+  topologyFrame?: Uint8Array
   topology?: EditableRequest | EditableRequestBuffers
   editableMesh?: EditableMeshBuffers
+  reuse?: string[]
   imports?: Map<string, Uint8Array>
   request?: GeometryRequest
   geometry?: EvaluationBuffers
@@ -45,6 +52,15 @@ self.onmessage = async ({
       )
       evaluate = bindKernel(instance)
       edit = bindTopology(instance)
+      editFrame = bindTopologyFrame(instance)
+    }
+    if (data.topologyFrame && editFrame) {
+      const resultFrame = editFrame(data.topologyFrame)
+      self.postMessage(
+        {id, protocol, resultFrame},
+        {transfer: [resultFrame.buffer]},
+      )
+      return
     }
     if (data.topology && edit) {
       const result = packEditableResult(edit(data.topology))
@@ -62,14 +78,22 @@ self.onmessage = async ({
     const shape = data.editableMesh
       ? {...data.shape, editable: unpackEditableMesh(data.editableMesh)}
       : data.shape
+    const imports = new Map(data.imports)
+    for (const id of data.reuse ?? []) {
+      const bytes = retained.get(id)
+      if (!bytes || imports.has(id))
+        throw new Error('Missing or duplicate import')
+      imports.set(id, bytes)
+    }
     const mesh = evaluate(
       size,
       unpackEvaluation(shape, data.geometry),
       data.request,
-      data.imports,
+      imports,
     )
+    retained = imports
     self.postMessage(
-      {id, protocol, mesh},
+      {id, protocol, mesh, retained: Array.from(retained.keys())},
       {
         transfer: transferableBuffers([
           mesh.positions,

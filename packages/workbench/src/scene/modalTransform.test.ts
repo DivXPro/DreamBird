@@ -43,6 +43,7 @@ test('a camera and model rotate around the median once even when a child is sele
   model.add(child)
   model.position.x = 1
   const snapshot = captureSelectionTransform([camera, model, child], settings)
+  expect(snapshot.orbiting).toEqual([camera, model])
   const delta = {...identityDelta(), rotation: quarter}
   const updates = snapshot.apply('rotate', delta)
   expect(updates).toHaveLength(2)
@@ -61,6 +62,13 @@ test('active, individual and cursor pivots preserve each local scale baseline', 
   const b = new Group()
   b.position.x = 3
   b.scale.y = 2
+  expect(
+    captureSelectionTransform([a, b], {...settings, pivot: 'active'}).orbiting,
+  ).toEqual([b])
+  expect(
+    captureSelectionTransform([a, b], {...settings, pivot: 'individual'})
+      .orbiting,
+  ).toEqual([])
   const apply = (pivot: 'active' | 'individual' | 'cursor') =>
     captureSelectionTransform([a, b], {...settings, pivot}).apply('scale', {
       ...identityDelta(),

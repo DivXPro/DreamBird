@@ -123,13 +123,13 @@ SDK 自动处理合并、校验与回退。应用层仍从 `client.view().snapsh
 | 资源独占 | `bevel`、`resize`、`modeling`、`meshEdit`、`applyModifiers`                                             | 使用现有建模 WASM。共享网格更新全部一致的实例，拓扑写入独占。关联修改器的新建和依赖外部求值的操作受限                                                        |
 | 资源独占 | `fk`、`ik`                                                                                              | 受支持的自定义姿势。共享骨架的所有关联实例纳入范围。IK 需要已登记的控制点和宿主配置的求解器                                                                  |
 | 资源独占 | `blend_track`、`blend_strip`、`move_strip`、`action_move`、`action_key`、`action_delete`、`root_motion` | 已存在且可分析的轨道、动画块和动作。共享动作修改关键帧须显式传入 `scope="all"`，并校验所有引用文档的通道、资产和骨架兼容性                                   |
-| 资源独占 | `path`、`path_clip`、`camera`                                                                           | 路径控制点/进度和已有数值关键帧、第 2 版角色路径片段、拍摄相机参数与已验证静态绑定。追踪被驱动对象变换及下游资源，拒绝未验证动态绑定和冲突通道               |
-| 资源独占 | `texture`                                                                                               | 绑定程序化共享材质槽的五类贴图引用，空字符串解除绑定。须由宿主提供该场景的 `domainContext`；空登记表只能解除已有绑定，拒绝未登记引用、原始图片内容和资源冲突 |
+| 资源独占 | `path`、`path_clip`、`camera`                                                                           | 路径控制点、进度、数值关键帧和曲线、第 2 版角色路径片段、拍摄相机参数与已验证静态绑定。追踪被驱动对象变换及下游资源，拒绝未验证动态绑定和冲突通道               |
+| 资源独占 | `texture`                                                                                               | 绑定程序化或已登记模型材质槽的五类贴图引用，空字符串解除绑定。须由宿主提供该场景的 `domainContext`；空登记表只能解除已有绑定，拒绝未登记引用、原始图片内容和资源冲突 |
+| 场景独占 | `action_create`、`remove_strip`、`path_create` | 创建动作并分配动画块、移除动画块或创建带稳定标识的路径。创建和移除会形成历史边界 |
 | 场景独占 | `mesh`、`duplicate`、`name`、`delete`、`makeIndependent`、`parent`                                      | 支持受控的原生网格创建、复制、改名、删除、独立化及静态程序化模型父级重设。仍被修改器、路径或大纲引用的对象无法删除或改名；父级拒绝循环、剪切和动态层级       |
 
 独立资源上的资源独占操作也可并行。协议 4 的单条 Pipe 编辑接受一个 `target` 命
-令，批量提交使用条目数组。现有本地 Scene Pipe 脚本支持更广的语法。Workbench 原生
-协作交互目前覆盖上述静态变换，复杂操作通过协作 SDK 提交。
+令，批量提交使用条目数组。现有本地 Scene Pipe 脚本支持更广的语法。Workbench 的共享结构面板可选择对象、动作、路径和相机属性，并发起视口路径绘制。绘制期间按 Enter 提交，Esc 放弃。
 
 路径、路径片段、摄像机和贴图的语法示例见[复杂资源验收](../verification/p5.md)。
 `configureSharedTextures(ids)` 返回当前工程的 `SharedDomainContext`，由宿主传入
@@ -139,3 +139,35 @@ SDK 自动处理合并、校验与回退。应用层仍从 `client.view().snapsh
 
 运行方式见[无头协作指南](./headless-collaboration.md)，服务端集成
 见[宿主指南](./collaboration-host-integration.md)。
+
+
+### 动作、路径、骨架及贴图
+
+以下命令各自绑定一个目标。时间单位为秒。新增关键帧显式提供稳定的 `keyId`，与已有时间或 ID 冲突时整批拒绝。省略它会修改已有关键帧。新增通道写入同一动作的所有适用动画块，跨引用更新仍须声明 `scope="all"`。
+
+```text
+target | action_create("main","jump","jump-action",2,1,"position",[0,0,0])
+target | action_key("scale",0,[1,1,1],strip="jump",keyId="initial",interpolation="linear")
+target | remove_strip("jump")
+```
+
+给新路径指定 `uid: "path:Route"`，将 `path_create` 的两个参数设为唯一的角色路径 ID 和序列化后的控制点列表。创建时同时写入 Paths 注册表和路径对象。示例使用结构化 API。
+
+```ts
+const command = {
+  uid: 'path:Route',
+  operation: 'path_create',
+  args: ['route-id', JSON.stringify([
+    {key: 'P1', position: {x: 0, y: 0, z: 0}},
+    {key: 'P2', position: {x: 2, y: 0, z: 0}},
+  ])],
+} as const
+```
+
+路径和摄像机可调用 `add_key(property,id,time,value)`、`move_key(property,id,time)`、`curve(property,id,type,handles)` 和 `delete_key(property,id)` 对应的子操作，例如 `target | camera("add_key","fov","wide",0,70)`。删除最后一个关键帧后释放属性轨道。
+
+宿主通过 `configureSharedIK(FullbodySolver)` 提供求解器，并在模型条目中登记 `rig.parents`、`rig.points` 和 `rig.scale`。默认执行局部 IK。全身求解会在一次运算中处理主控制点和可选的额外目标，最多 64 个控制点。额外目标使用 `JSON.stringify([['armR', [0, 1, 2]]])` 作为 `options.targets`。每个目标使用世界坐标，不可重复指定同一骨骼。参考场景见 `examples/playground/src/editRig.ts`。
+
+模型条目的 `materialSlots` 使用渲染器采集的稳定槽名数组。通过 `slot` 选项绑定一个已登记槽，例如 `target | material("#2255aa",slot="Mannequin_1_1x602ml")`。程序化物体仍使用 body 槽。共享材质会检查每个引用者的槽和模型资产。贴图绑定和撤销保留同一槽名。
+
+上传时可将 `SharedTextureAssets` 作为 `connectSharedWorkbench` 第三个参数。宿主的 `upload(file)` 先验证写权限，保存并登记资源，再返回当前工程的资源 ID。`read(id)` 必须验证当前用户有权读取该工程的资源，再返回 Blob。上传本身不改变材质；材质绑定仍须通过 `texture` 事务。参考宿主按工程代际隔离图片并核对 SHA-256，示例仅支持 4 MiB 以内的 PNG、JPEG、WebP。图片存储独立于几何归档，备份与迁移需要同时保留贴图存储。

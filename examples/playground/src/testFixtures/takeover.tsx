@@ -56,12 +56,27 @@ if (coedit) window.takeoverCoedit = coedit
 const captureOnly = options.has('capture')
 const bridge = options.has('bridge') ? bridgeConfigFromEnv() : undefined
 
+function captureWorker() {
+  return new Worker(new URL('./capture.worker.ts', import.meta.url), {
+    type: 'module',
+  })
+}
+let primed: Worker | undefined
+function nextWorker() {
+  const worker = primed ?? captureWorker()
+  primed = undefined
+  return worker
+}
+
 function TakeoverHost() {
   const handle = useWorkbench({
     project: 'Takeover',
     ...(bridge ? {agent: {bridge}} : {}),
     storage: options.has('bake') ? {namespace: 'modeling-bake'} : false,
-    modeling: {enabled: options.has('modeling')},
+    modeling: {
+      enabled: options.has('modeling'),
+      workerFactory: captureOnly ? nextWorker : undefined,
+    },
     scene: {captureOnly, includeDemoModel: false},
     state: coedit
       ? coedit.state
@@ -89,7 +104,23 @@ function TakeoverHost() {
   return handle.ready ? <WorkbenchViewport {...handle.sceneProps} /> : null
 }
 
-createRoot(document.getElementById('root')!).render(<TakeoverHost />)
+function mountHost() {
+  createRoot(document.getElementById('root')!).render(<TakeoverHost />)
+}
+if (captureOnly && options.has('modeling')) {
+  const worker = captureWorker()
+  worker.onmessage = ({data}) => {
+    if (data !== 'capture-ready') return
+    worker.onmessage = null
+    primed = worker
+    mountHost()
+  }
+  worker.onerror = () => {
+    worker.terminate()
+    mountHost()
+  }
+  window.addEventListener('pagehide', () => primed?.terminate(), {once: true})
+} else mountHost()
 
 // Test-only observation of the evaluated placement, without changing scene state.
 window.takeoverPlacement = async (objectId) => {

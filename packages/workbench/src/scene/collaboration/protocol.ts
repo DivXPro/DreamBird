@@ -1,6 +1,7 @@
 // Pure ESM entry for hosts, including Node servers without a renderer.
 export {createRemoteScene} from './remote'
 export * from './shared'
+export {exportProjectArchive, importProjectArchive} from './geometryArchive'
 export {
   importCommand,
   importMime,
@@ -13,7 +14,9 @@ export * from './client'
 export * from './domain'
 export * from './headless'
 export * from './editBus'
+export * from './editCapabilities'
 export {
+  clearPackedGeometryCache,
   packGeometry,
   unpackGeometry,
   geometryIds,

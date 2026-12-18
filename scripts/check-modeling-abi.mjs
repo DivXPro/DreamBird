@@ -65,4 +65,56 @@ assert.equal(
   source,
   'Built WASM ABI differs from source',
 )
+for (const name of ['evaluate_editable_binary', 'evaluate_mesh_binary']) {
+  assert.equal(
+    typeof instance.exports[name],
+    'function',
+    'Missing export ' + name,
+  )
+}
 console.log('Built modeling WASM ABI matches source:', source)
+
+// Exercise both transports against the same packaged kernel and control grid.
+const {gridTopology} = await import(
+  '../examples/playground/devEnv/modeling-bench/m31-grid.mjs'
+)
+const {encodeTopology, decodeTopology} = await import(
+  '../packages/workbench/dist/scene/modeling/topologyBinary.js'
+)
+const request = {
+  mesh: gridTopology(),
+  expectedGeneration: 0,
+  commands: [{op: 'inspect'}],
+}
+function inspect(binary) {
+  const api = instance.exports
+  const input = binary
+    ? encodeTopology(request)
+    : new TextEncoder().encode(JSON.stringify(request))
+  try {
+    const ptr = api.reserve_recipe(input.byteLength)
+    assert.ok(ptr)
+    new Uint8Array(api.memory.buffer, ptr, input.byteLength).set(input)
+    assert.equal(
+      binary ? api.evaluate_editable_binary() : api.evaluate_editable(),
+      1,
+    )
+    const output = new Uint8Array(
+      api.memory.buffer,
+      api.response_ptr(),
+      api.response_bytes(),
+    )
+    const result = binary
+      ? decodeTopology(output)
+      : JSON.parse(new TextDecoder().decode(output))
+    assert.equal(result.triangles.length, 10000)
+    console.log(binary ? 'DBT1' : 'JSON', {
+      requestBytes: input.byteLength,
+      responseBytes: output.byteLength,
+    })
+    return result
+  } finally {
+    api.release()
+  }
+}
+assert.deepEqual(inspect(true), inspect(false))

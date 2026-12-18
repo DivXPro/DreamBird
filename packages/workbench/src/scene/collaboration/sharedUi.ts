@@ -51,6 +51,7 @@ type EditorView = SharedView & {
   editing: boolean
   visible: boolean
   targets: Target[]
+  drawingPath?: {uid: string; base: number; create: boolean}
 }
 export type SharedWorkbench = Awaited<ReturnType<typeof connectSharedWorkbench>>
 
@@ -70,6 +71,7 @@ function edit(
 export async function connectSharedWorkbench(
   studio: WorkbenchHandle,
   client: SharedClient,
+  textures?: import('./sharedUiEditing').SharedTextureAssets,
 ) {
   const api = getWorkbenchSync()
   if (!api || !studio.ready || !client.view().snapshot)
@@ -84,6 +86,7 @@ export async function connectSharedWorkbench(
   let closed = false
   let revision = -1
   let targets: Target[] = []
+  let drawingPath: EditorView['drawingPath']
   let drafts: Draft[] = []
   let nextDraftId = 0
   let issue: SharedCode | undefined
@@ -114,8 +117,7 @@ export async function connectSharedWorkbench(
     mode: 'select' | 'translate' | 'rotate' | 'scale',
   ) {
     if (mode === 'select') return true
-    if (!objects.length || (mode !== 'translate' && objects.length !== 1))
-      return false
+    if (!objects.length || objects.length > 64) return false
     return objects.every((obj) =>
       accepts(obj, mode === 'translate' ? 'position' : mode),
     )
@@ -131,6 +133,7 @@ export async function connectSharedWorkbench(
       editing: !!active || finishing,
       visible,
       targets,
+      drawingPath,
     }
     listeners.forEach((listener) => listener())
   }
@@ -182,6 +185,7 @@ export async function connectSharedWorkbench(
     objects: ObjectRef[],
     operation: SharedTransform,
     onInterrupted?: () => void,
+    orbiting: ObjectRef[] = [],
   ): IScrub | undefined {
     const view = client.view()
     if (
@@ -196,6 +200,10 @@ export async function connectSharedWorkbench(
     if (
       !view.online ||
       view.snapshot?.revision !== revision ||
+      objects.length + orbiting.length > 64 ||
+      !orbiting.every(
+        (obj) => objects.includes(obj) && accepts(obj, 'position'),
+      ) ||
       !objects.every((obj) => accepts(obj, operation))
     ) {
       issue = !view.online ? 'OFFLINE' : 'INVALID'
@@ -204,7 +212,20 @@ export async function connectSharedWorkbench(
     }
     const base = revision
     const initial = objects.map((obj) => forObject(obj)!)
-    const edits = initial.map((t, i) => edit(t.uid, objects[i], operation))
+    // A shared pivot transforms each origin as well as its orientation/size.
+    // Reserve both channels up front so one unavailable target rejects the batch.
+    const channels = objects.flatMap((obj, i) => {
+      const uid = initial[i].uid
+      return orbiting.includes(obj)
+        ? [
+            {uid, obj, operation},
+            {uid, obj, operation: 'position' as const},
+          ]
+        : [{uid, obj, operation}]
+    })
+    const captureEdits = () =>
+      channels.map(({uid, obj, operation}) => edit(uid, obj, operation))
+    const edits = captureEdits()
     const saved = drafts.find((entry) =>
       entry.edits.some(({uid}) => initial.some((target) => target.uid === uid)),
     )
@@ -230,9 +251,7 @@ export async function connectSharedWorkbench(
     function end(commit: boolean, interrupted?: SharedCode) {
       if (ended) return
       ended = true
-      const moved = objects.map((obj, i) =>
-        edit(initial[i].uid, obj, operation),
-      )
+      const moved = captureEdits()
       preview.discard()
       active = undefined
       const changed =
@@ -275,12 +294,12 @@ export async function connectSharedWorkbench(
       lostLease: (current) => !!lease && current?.id !== lease.id,
       conflicts(snapshot, next) {
         if (
-          initial.some(
-            ({uid, key}) =>
+          channels.some(
+            ({uid, obj, operation}) =>
               !next.some(
                 (target) =>
                   target.uid === uid &&
-                  target.key === key &&
+                  target.key === obj.address.objectKey &&
                   target.operations.includes(operation),
               ),
           )
@@ -379,7 +398,7 @@ export async function connectSharedWorkbench(
     return (
       canEdit() &&
       !!uid &&
-      (operation === 'mesh'
+      (operation === 'mesh' || operation === 'path_create'
         ? !target
         : !!target?.operations.includes(operation)) &&
       acceptsSharedOperation(
@@ -516,6 +535,7 @@ export async function connectSharedWorkbench(
   })
   const offSelection = api.onSelectionChange(presence)
   const offNative = registerSharedUiEditing(projectId, {
+    textures,
     accepts: acceptsNative,
     ready: nativeReady,
     revision: () => revision,
@@ -541,6 +561,16 @@ export async function connectSharedWorkbench(
     supportsMode,
     history,
     acceptsTarget,
+    textures,
+    drawPath(uid?: string, create = false) {
+      if (
+        uid &&
+        (!nativeReady() || !acceptsTarget(uid, create ? 'path_create' : 'path'))
+      )
+        return
+      drawingPath = uid ? {uid, base: revision, create} : undefined
+      publish()
+    },
     submitTarget(command: EditCommand, base: number) {
       return submitCommands([command], base)
     },

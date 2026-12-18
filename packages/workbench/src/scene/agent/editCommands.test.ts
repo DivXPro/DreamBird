@@ -136,3 +136,105 @@ test('Agent edits retain the delegated identity and cannot expand the host grant
     await session.close()
   }
 })
+
+test('preflight resolves permissions, history and dependencies without committing', async () => {
+  const local = createLocalEditBus({...settings, state: domainFixture()})
+  const agent = createAgentEditApi(local)
+  expect(agent.describeEdits()).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        operation: 'position',
+        concurrency: 'parallel',
+        history: 'conditional',
+      }),
+      expect.objectContaining({
+        operation: 'delete',
+        concurrency: 'scene',
+        history: 'boundary',
+      }),
+    ]),
+  )
+  const batch = [
+    move,
+    {...move, operation: 'scale' as const},
+    {...move, uid: 'panel'},
+  ]
+  expect(await agent.preflight(batch, 0)).toMatchObject({
+    ok: true,
+    reversible: true,
+    scope: {writes: ['transform:box', 'transform:panel']},
+  })
+  const before = local.snapshot()
+  expect(await agent.begin(batch, 0)).toMatchObject({ok: true})
+  expect(await agent.cancel()).toEqual({ok: true})
+  expect(local.snapshot()).toEqual(before)
+  expect(await agent.begin(batch, 0)).toMatchObject({ok: true})
+  const result = await agent.commit()
+  if (!result.ok || !result.receipt) throw new Error('Missing receipt')
+  expect(await agent.receipt(result.receipt.requestId)).toEqual({
+    ok: true,
+    receipt: result.receipt,
+  })
+  expect(await agent.undo()).toMatchObject({ok: true})
+  expect(await agent.redo()).toMatchObject({ok: true})
+  expect(local.snapshot().state).toEqual(result.snapshot!.state)
+})
+
+test('a failed asynchronous save retries the same request exactly once', async () => {
+  const attempts: string[] = []
+  const local = createLocalEditBus({
+    ...settings,
+    state: domainFixture(),
+    async persistAsync(record) {
+      attempts.push(record.audit[0].requestId)
+      if (attempts.length === 1) throw new Error('Storage full')
+    },
+  })
+  const agent = createAgentEditApi(local)
+  expect(await agent.submit([move], 0)).toMatchObject({
+    ok: false,
+    code: 'OFFLINE',
+  })
+  expect(local.snapshot().revision).toBe(0)
+  expect(await agent.receipt(attempts[0])).toMatchObject({
+    ok: false,
+    code: 'UNKNOWN',
+  })
+  expect(await agent.retry()).toMatchObject({
+    ok: true,
+    receipt: {requestId: attempts[0]},
+  })
+  expect(await agent.recover()).toMatchObject({
+    ok: true,
+    snapshot: {revision: 1},
+  })
+  expect(attempts).toEqual([attempts[0], attempts[0]])
+  expect(local.record().audit).toHaveLength(1)
+})
+
+test('legacy static patches bind complete vectors in radians and reject partial writes', async () => {
+  const local = createLocalEditBus({...settings, state: domainFixture()})
+  const agent = createAgentEditApi(local)
+  const position = {x: 3, y: 2, z: 1}
+  const rotation = {x: 0, y: Math.PI / 2, z: 0}
+  for (const props of [
+    {position, rotation: {x: 0}},
+    {position, modelingDocument: 'forged'},
+  ]) {
+    expect(await agent.patch('box', props, 0)).toMatchObject({
+      ok: false,
+      code: 'INVALID',
+    })
+    expect(local.snapshot().revision).toBe(0)
+  }
+  expect(await agent.patch('box', {position, rotation}, 0)).toMatchObject({
+    ok: true,
+    receipt: {operations: ['position', 'rotate'], revision: 1},
+  })
+  const other = createLocalEditBus({...settings, state: domainFixture()})
+  await createAgentEditApi(other).submit(
+    [move, {uid: 'box', operation: 'rotate', args: [0, 90, 0]}],
+    0,
+  )
+  expect(local.snapshot().state).toEqual(other.snapshot().state)
+})

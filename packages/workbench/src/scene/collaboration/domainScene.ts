@@ -31,6 +31,7 @@ type Entry = {
   skeletonId?: string
   rig?: SharedRig
   materialId?: string
+  materialSlots?: string[]
   textureId?: string
   position: Offset
   procedural?: {
@@ -212,10 +213,20 @@ export function readScene(state: unknown) {
       )
     )
       continue
+    if (
+      !bound &&
+      !props.animation &&
+      !props.poseOverride &&
+      !props.poseAdjustments &&
+      (!props.animationTracks || doc) &&
+      !entry.parentUid &&
+      scene.sequence?.length
+    )
+      item.operations.push('action_create')
     if (doc) {
       const strips = doc.tracks.flatMap((track) => track.strips)
       if (!bound) {
-        if (strips.length) item.operations.push('move_strip')
+        if (strips.length) item.operations.push('move_strip', 'remove_strip')
         const skeletalTracks = doc.tracks.filter(
           (track) => track.kind !== 'object',
         )
@@ -238,13 +249,26 @@ export function readScene(state: unknown) {
       )
     )
       item.operations.push('fk', ...(entry.rig ? ['ik'] : []))
-    if (!solid || doc) continue
+    if (
+      !solid &&
+      (entry.assetId || entry.libraryEntryId) &&
+      Array.isArray(entry.materialSlots) &&
+      entry.materialSlots.length > 0 &&
+      entry.materialSlots.length <= 256 &&
+      new Set(entry.materialSlots).size === entry.materialSlots.length &&
+      entry.materialSlots.every(
+        (key) => identifier(key) && /^[a-zA-Z0-9_-]+$/.test(key),
+      )
+    )
+      item.operations.push('material', 'texture')
+    if (!solid) continue
     if (
       !Object.keys(props).every((k) =>
         [
           'position',
           'rotation',
           'scale',
+          'animationTracks',
           'modelingDocument',
           'modelingParams',
           'materialOverrides',
@@ -252,7 +276,7 @@ export function readScene(state: unknown) {
       )
     )
       continue
-    if (!bound) {
+    if (!bound && !doc) {
       item.operations.push('position', 'rotate')
       if (
         !fields(props.scale) ||
@@ -277,6 +301,7 @@ export function readScene(state: unknown) {
         (solid.shape.kind === 'box' && solid.shape.openings?.length))
     )
       item.operations.push('applyModifiers')
+    if (doc) continue
     if (procedural?.resourceId) item.operations.push('makeIndependent')
     if (!entry.parentUid && !bound) item.operations.push('duplicate')
     if (!bound) item.operations.push('delete', 'name')
@@ -312,6 +337,15 @@ export function readScene(state: unknown) {
     children.set(parent, [...(children.get(parent) ?? []), item])
   }
   for (const item of items.values()) {
+    if (
+      item.operations.includes('parent') &&
+      !children.has(item) &&
+      !consumers.has(item) &&
+      !item.entry.parentUid &&
+      !item.entry.procedural?.resourceId &&
+      !item.entry.materialId
+    )
+      item.operations.push('joinMeshes', 'separateMesh')
     if (children.has(item))
       item.operations = item.operations.filter((op) => op !== 'delete')
     if (sources.get(item)?.length)

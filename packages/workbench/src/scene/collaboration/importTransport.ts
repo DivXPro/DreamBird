@@ -33,8 +33,7 @@ export function importCommand(id: string, format: Format, upload: Uint8Array) {
   }
 }
 
-export function resolveImport({uid, source, upload}: SharedEdit): SharedEdit {
-  if (upload === undefined) return {uid, source}
+export function checkImport({source, upload}: SharedEdit) {
   check(
     upload instanceof Uint8Array &&
       upload.length > 0 &&
@@ -49,7 +48,22 @@ export function resolveImport({uid, source, upload}: SharedEdit): SharedEdit {
       m.code === 'result = base' &&
       m.asset.data === 'sha256:' + geometryId(upload),
   )
-  m.asset.data = inlineBytes(upload)
+  return ops
+}
+
+// Only solid-v1 requires an inline value. Keep it out of the Pipe parser,
+// lease and request signature, even for a multi-megabyte upload.
+export function solidImportOps(edit: SharedEdit) {
+  const ops = checkImport(edit)
+  ops[0].modifier.asset.data = inlineBytes(edit.upload!)
+  return ops
+}
+
+// Compatibility with request signatures persisted by earlier authorities.
+export function resolveImport(edit: SharedEdit): SharedEdit {
+  const {uid, source, upload} = edit
+  if (upload === undefined) return {uid, source}
+  const ops = solidImportOps(edit)
   return {uid, source: prefix + JSON.stringify(JSON.stringify(ops)) + ')'}
 }
 

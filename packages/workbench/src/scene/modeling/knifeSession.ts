@@ -1,3 +1,8 @@
+import {
+  sharedUiEditing,
+  type SharedUiEdit,
+} from '../collaboration/sharedUiEditing'
+import {modifierEdit} from './sharedModeling'
 import {changeTogether} from './commands'
 import type {Member} from './multiEdit'
 import {appendEffect, maxEffects} from './document'
@@ -23,7 +28,14 @@ export function knifeSession(
       controller.object.sheet.sequence.position === time
     return {controller, revision, current, size, shape}
   })
-  const current = () => frames.every((f) => f.current())
+  const shared = sharedUiEditing(frames[0]?.controller.object)
+  const base = shared?.revision()
+  const current = () =>
+    frames.every(
+      (f) =>
+        f.current() &&
+        (!shared || sharedUiEditing(f.controller.object)?.accepts('modeling')),
+    )
   const cancelEdits = () => {
     for (const {controller, revision} of frames)
       if (controller.revision() === revision) controller.cancel()
@@ -53,7 +65,29 @@ export function knifeSession(
           anchors: points.flatMap((p) => p.toArray()),
         })
       }
-      const ok = await changeTogether(edits, exact, () => active() && current())
+      let ok = false
+      if (shared && exact) {
+        const commands: SharedUiEdit[] = []
+        for (const [i, {controller, solid}] of edits.entries()) {
+          if (solid.shape === frames[i].shape) continue
+          const cmd = modifierEdit(controller.object, frames[i], solid)
+          if (!cmd) return false
+          commands.push(cmd)
+        }
+        ok =
+          active() &&
+          current() &&
+          !!commands.length &&
+          (await shared.submit(commands, base!))
+      } else {
+        ok = await changeTogether(
+          edits,
+          exact,
+          () => active() && current(),
+          undefined,
+          !!shared,
+        )
+      }
       if (ok && exact) committed = true
       if (!ok && active() && !current()) cancelEdits()
       return ok

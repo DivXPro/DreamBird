@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Versioned JSON transport for editable topology. Persistent IDs are kept
+//! Shared evaluator for editable topology. Persistent IDs are kept
 //! separate from runtime handles and are never inferred from coordinates.
 use modeling_core::editable::attributes::EditableAttributes;
 use modeling_core::editable::{
@@ -567,6 +567,14 @@ pub(crate) fn evaluate(input: &[u8]) -> R<Vec<u8>> {
         return Err("editable request too large".into());
     }
     let request: Value = serde_json::from_slice(input).map_err(err)?;
+    let output = serde_json::to_vec(&apply(request)?).map_err(err)?;
+    if output.len() > super::recipe::MAX_RESPONSE_BYTES {
+        return Err("editable result too large".into());
+    }
+    Ok(output)
+}
+
+pub(super) fn apply(mut request: Value) -> R<Value> {
     fields(&request, &["mesh", "commands", "expectedGeneration"])?;
     let generation = request["mesh"]["generation"]
         .as_u64()
@@ -576,6 +584,9 @@ pub(crate) fn evaluate(input: &[u8]) -> R<Vec<u8>> {
         return Err("stale generation".into());
     }
     let mut state = State::load(&request["mesh"])?;
+    // State owns every attribute and ID. Release the transport tree before
+    // command expansion, triangulation and result allocation.
+    request["mesh"] = Value::Null;
     let commands = array(&request, "commands")?;
     if commands.len() > 1024 {
         return Err("too many commands".into());
@@ -886,18 +897,13 @@ pub(crate) fn evaluate(input: &[u8]) -> R<Vec<u8>> {
             changed = true;
         }
     }
-    let result = state.result(
+    state.result(
         generation
             .checked_add(u64::from(changed))
             .ok_or("generation overflow")?,
         selection,
         mapping,
-    )?;
-    let output = serde_json::to_vec(&result).map_err(err)?;
-    if output.len() > super::recipe::MAX_RESPONSE_BYTES {
-        return Err("editable result too large".into());
-    }
-    Ok(output)
+    )
 }
 
 #[cfg(test)]

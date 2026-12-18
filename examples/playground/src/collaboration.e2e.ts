@@ -1,4 +1,5 @@
-import {execFileSync} from 'node:child_process'
+import {promisify} from 'node:util'
+import {execFile, execFileSync} from 'node:child_process'
 import {test, expect, type Page, type Request} from '@playwright/test'
 import {writeFileSync, mkdirSync} from 'node:fs'
 import {resolve} from 'node:path'
@@ -81,6 +82,8 @@ test('Alice, Bob and two agents share native edits, conditional history, observa
   baseURL,
   request,
 }) => {
+  // Three isolated scene captures run alongside two live viewports.
+  test.setTimeout(3 * 300000)
   const folder = evidence
   mkdirSync(folder, {recursive: true})
   const alice = await browser.newPage({
@@ -528,7 +531,13 @@ test('native cancellation, interrupted submission, draft reconciliation and narr
     baseURL,
     viewport: {width: 1440, height: 900},
   })
+  const host = await startBrowserTestHost('reconnect')
+  let disconnected = false
   try {
+    await page.route('**/collaboration', async (route) => {
+      if (disconnected) return route.abort('internetdisconnected')
+      await route.fulfill({response: await route.fetch({url: host.url})})
+    })
     await ready(page, 'alice', 'zh-CN')
     const {revision, point} = await page.evaluate(() => ({
       revision: window.__shared.view().revision,
@@ -551,6 +560,7 @@ test('native cancellation, interrupted submission, draft reconciliation and narr
       revision,
     )
     await grab()
+    disconnected = true
     await page.context().setOffline(true)
     await page.keyboard.press('Enter')
     await page.waitForFunction(() => {
@@ -576,6 +586,7 @@ test('native cancellation, interrupted submission, draft reconciliation and narr
       path: resolve(evidence, 'narrow.png'),
     })
     await page.context().setOffline(false)
+    disconnected = false
     await applied(page, revision + 1)
     await page.waitForFunction(() => {
       const view = window.__shared.view()
@@ -588,6 +599,7 @@ test('native cancellation, interrupted submission, draft reconciliation and narr
     ).toBe(pending)
   } finally {
     await page.close()
+    await host.close()
   }
 })
 
@@ -890,6 +902,7 @@ test('native previews surface busy, expired and revoked resources', async ({
       () => window.__shared.viewport().find(({uid}) => uid === 'box-a')!,
     )
     async function grab() {
+      await page.mouse.click(point.x - 40, point.y - 60)
       await page.evaluate(() => window.__shared.select('box-a'))
       await page.mouse.move(point.x, point.y)
       await page.keyboard.press('g')
@@ -972,6 +985,7 @@ test('a lost commit reply remains recoverable after connectivity returns', async
     const point = await page.evaluate(
       () => window.__shared.viewport().find(({uid}) => uid === 'box-a')!,
     )
+    await page.mouse.click(point.x - 40, point.y - 60)
     await page.evaluate(() => window.__shared.select('box-a'))
     await page.mouse.move(point.x, point.y)
     await page.keyboard.press('g')
@@ -1051,6 +1065,7 @@ test('an expired old renewal leaves a new preview active and cancellation releas
     const point = await page.evaluate(
       () => window.__shared.viewport().find(({uid}) => uid === 'box-a')!,
     )
+    await page.mouse.click(point.x - 40, point.y - 60)
     await page.evaluate(() => window.__shared.select('box-a'))
     await page.mouse.move(point.x, point.y)
     await page.keyboard.press('g')
@@ -1128,7 +1143,7 @@ test('shared native FK cancels previews and submits after exiting pose mode', as
         name: 'Local',
         exact: true,
       }),
-    ).toBeDisabled()
+    ).toBeEnabled()
     await alice.getByRole('button', {name: 'Forward kinematics (FK)'}).click()
     await expect(
       alice.getByRole('button', {name: 'Exit pose mode'}),
@@ -1161,7 +1176,10 @@ test('shared native FK cancels previews and submits after exiting pose mode', as
     const result = await readPose(alice)
     expect(result).not.toBe(initial)
     expect(await readPose(bob)).toBe(result)
-    expect(Object.keys(JSON.parse(result).bones)).toEqual(['mixamorigHead'])
+    const {mixamorigHead: prior, ...unchanged} = JSON.parse(initial).bones
+    const {mixamorigHead: changed, ...others} = JSON.parse(result).bones
+    expect(changed.rotation).not.toEqual(prior.rotation)
+    expect(others).toEqual(unchanged)
   } finally {
     releaseAcquire()
     await Promise.all([alice.close(), bob.close()])
@@ -1541,3 +1559,308 @@ test('native OBJ import persists the same resource in local and shared modeling'
     }
   }
 })
+
+test('native path and camera controls converge offline, alone and with a peer after reload', async ({
+  browser,
+  baseURL,
+}) => {
+  const results = []
+  for (const mode of ['local', 'single', 'multi']) {
+    const host =
+      mode === 'local' ? undefined : await startBrowserTestHost('joint')
+    const pages: Page[] = []
+    const open = async (actor: string) => {
+      const page = await browser.newPage({
+        baseURL,
+        viewport: {width: 1440, height: 900},
+      })
+      pages.push(page)
+      if (host)
+        await page.route('**/collaboration', async (route) => {
+          const response = await route.fetch({url: host.url})
+          await route.fulfill({response})
+        })
+      await ready(page, actor)
+      return page
+    }
+    const read = (page: Page) =>
+      page.evaluate(() => {
+        const scene =
+          window.__shared.studio.getCommittedSceneState() as unknown as {
+            sheetsById: {
+              Scene: {
+                staticOverrides: {
+                  byObject: {
+                    Rail: {points: string}
+                    Shot: {focalLength: number}
+                  }
+                }
+              }
+            }
+          }
+        const {Rail, Shot} = scene.sheetsById.Scene.staticOverrides.byObject
+        return {Rail, Shot}
+      })
+    try {
+      const page = await open(host ? 'alice' : 'local')
+      const peer = mode === 'multi' ? await open('bob') : undefined
+      await page.getByTestId('shared-structure-toggle').click()
+      const target = page.getByTestId('shared-structure-target')
+      await target.selectOption('path:Rail')
+      const rail = page.locator('[data-shared-properties="path:Rail"]')
+      await rail.getByLabel('Edit properties').selectOption('Path point')
+      await rail.locator('input[name="id"]').fill('P3')
+      await rail.locator('input[name="point"]').fill('8,1,2')
+      await rail.getByRole('button', {name: 'Apply', exact: true}).click()
+      await applied(page, 1)
+      await target.selectOption('camera:Shot')
+      const shot = page.locator('[data-shared-properties="camera:Shot"]')
+      await shot.getByLabel('Edit properties').selectOption('Camera')
+      await shot.locator('select[name="property"]').selectOption('focalLength')
+      await shot.locator('input[name="value"]').fill('35')
+      await shot.getByRole('button', {name: 'Apply', exact: true}).click()
+      await applied(page, 2)
+      const result = await read(page)
+      expect(JSON.parse(result.Rail.points)[2].position).toEqual({
+        x: 8,
+        y: 1,
+        z: 2,
+      })
+      expect(result.Shot.focalLength).toBe(35)
+      if (peer) {
+        await applied(peer, 2)
+        expect(await read(peer)).toEqual(result)
+      }
+      await page.reload()
+      await page.waitForFunction(() => window.__shared?.viewport().length >= 4)
+      await applied(page, 2)
+      expect(await read(page)).toEqual(result)
+      if (peer && host) {
+        const agents = await Promise.all(
+          ['a', 'b'].map(async (suffix, i) => {
+            const {stdout} = await promisify(execFile)(process.execPath, [
+              resolve(__dirname, '../devEnv/processAgent.mjs'),
+              host.url,
+              'agent-' + suffix,
+              'box-' + suffix,
+              String(i + 5),
+            ])
+            return JSON.parse(stdout)
+          }),
+        )
+        expect(new Set(agents.map((a) => a.pid)).size).toBe(2)
+        expect(agents.map((a) => a.receipt.revision).sort()).toEqual([3, 4])
+        for (const viewer of [page, peer]) {
+          await applied(viewer, 4)
+          expect(
+            await viewer.evaluate(() =>
+              ['box-a', 'box-b'].map(
+                (uid) =>
+                  window.__shared.targets().find((t) => t.uid === uid)
+                    ?.position[0],
+              ),
+            ),
+          ).toEqual([5, 6])
+          expect(await read(viewer)).toEqual(result)
+        }
+      }
+      results.push(result)
+    } finally {
+      await Promise.all(pages.map((page) => page.close()))
+      await host?.close()
+    }
+  }
+  expect(results[1]).toEqual(results[0])
+  expect(results[2]).toEqual(results[0])
+})
+
+test('native local and fullbody IK agree after reload offline, alone and with a peer', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(180000)
+  const results = []
+  for (const mode of ['local', 'single', 'multi']) {
+    const host =
+      mode === 'local' ? undefined : await startBrowserTestHost('joint')
+    const pages: Page[] = []
+    const open = async (actor: string) => {
+      const page = await browser.newPage({
+        baseURL,
+        viewport: {width: 1440, height: 900},
+      })
+      pages.push(page)
+      if (host)
+        await page.route('**/collaboration', async (route) => {
+          const response = await route.fetch({url: host.url})
+          await route.fulfill({response})
+        })
+      await ready(page, actor)
+      return page
+    }
+    const readPose = (page: Page) =>
+      page.evaluate(() => {
+        const state =
+          window.__shared.studio.getCommittedSceneState() as unknown as {
+            sheetsById: {
+              Scene: {staticOverrides: {byObject: {Actor: {pose: string}}}}
+            }
+          }
+        return JSON.parse(
+          state.sheetsById.Scene.staticOverrides.byObject.Actor.pose,
+        ).bones
+      })
+    try {
+      const page = await open(host ? 'alice' : 'local')
+      const peer = mode === 'multi' ? await open('bob') : undefined
+      const before = await readPose(page)
+      await page.getByTestId('shared-structure-toggle').click()
+      await page.getByTestId('shared-structure-target').selectOption('actor')
+      const panel = page.locator('[data-shared-properties="actor"]')
+      await panel
+        .getByLabel('Edit properties')
+        .selectOption('Inverse kinematics')
+      const poses = []
+      for (const solver of ['local', 'fullbody']) {
+        await panel.locator('select[name="mode"]').selectOption(solver)
+        await panel.locator('input[name="id"]').fill('armL')
+        await panel
+          .locator('input[name="target"]')
+          .fill(solver === 'local' ? '1.1,1.4,-1.6' : '1.4,1.9,-1.7')
+        await panel.getByRole('button', {name: 'Apply', exact: true}).click()
+        await applied(page, poses.length + 1)
+        const pose = await readPose(page)
+        expect(pose.mixamorigLeftArm.rotation).not.toEqual(
+          before.mixamorigLeftArm.rotation,
+        )
+        if (solver === 'local')
+          expect(pose.mixamorigHips).toEqual(before.mixamorigHips)
+        else expect(pose.mixamorigHips).not.toEqual(before.mixamorigHips)
+        if (peer) {
+          await applied(peer, poses.length + 1)
+          expect(await readPose(peer)).toEqual(pose)
+        }
+        poses.push(pose)
+      }
+      await page.reload()
+      await page.waitForFunction(() => window.__shared?.viewport().length >= 4)
+      await applied(page, 2)
+      expect(await readPose(page)).toEqual(poses[1])
+      results.push(poses)
+    } finally {
+      await Promise.all(pages.map((page) => page.close()))
+      await host?.close()
+    }
+  }
+  expect(results[1]).toEqual(results[0])
+  expect(results[2]).toEqual(results[0])
+})
+
+for (const mode of ['local', 'single', 'multi']) {
+  test(`native texture upload, replacement and removal persist in ${mode} mode`, async ({
+    browser,
+    baseURL,
+  }) => {
+    const host =
+      mode === 'local' ? undefined : await startBrowserTestHost('joint')
+    const pages: Page[] = []
+    const open = async (token: string) => {
+      const page = await browser.newPage({
+        baseURL,
+        viewport: {width: 1440, height: 900},
+      })
+      pages.push(page)
+      if (host)
+        await page.route(
+          /^https?:\/\/[^/]+\/collaboration(?:\/texture\/[^/]+)?$/,
+          async (route) => {
+            const url = new URL(route.request().url())
+            const response = await route.fetch({
+              url: new URL(url.pathname, host.url).href,
+            })
+            await route.fulfill({response})
+          },
+        )
+      await ready(page, token)
+      return page
+    }
+    const read = (page: Page) =>
+      page.evaluate(async () => {
+        const state =
+          window.__shared.studio.getCommittedSceneState() as unknown as {
+            sheetsById: {
+              Scene: {
+                staticOverrides: {
+                  byObject: {
+                    'Box A': {
+                      materialOverrides: {body_tbs0x9: {mapBlobId: string}}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        const id =
+          state.sheetsById.Scene.staticOverrides.byObject['Box A']
+            .materialOverrides.body_tbs0x9.mapBlobId
+        if (!id) return id
+        const image = await createImageBitmap(
+          await window.__shared.textures!.read(id),
+        )
+        const canvas = document.createElement('canvas')
+        const ctx = canvas.getContext('2d')!
+        ctx.drawImage(image, 0, 0)
+        image.close()
+        return [...ctx.getImageData(0, 0, 1, 1).data]
+      })
+    try {
+      const page = await open(host ? 'alice' : 'local')
+      const peer = mode === 'multi' ? await open('bob') : undefined
+      const editTexture = async (color?: string) => {
+        await page.getByTestId('shared-structure-toggle').click()
+        await page.getByTestId('shared-structure-target').selectOption('box-a')
+        const panel = page.locator('[data-shared-properties="box-a"]')
+        await panel.getByLabel('Edit properties').selectOption('Texture')
+        if (color) {
+          const bytes = await page.evaluate(async (color) => {
+            const canvas = document.createElement('canvas')
+            const ctx = canvas.getContext('2d')!
+            ctx.fillStyle = color
+            ctx.fillRect(0, 0, 2, 2)
+            const blob = await new Promise<Blob>((resolve) =>
+              canvas.toBlob((value) => resolve(value!)),
+            )
+            return [...new Uint8Array(await blob.arrayBuffer())]
+          }, color)
+          await panel.locator('input[type=file]').setInputFiles({
+            name: 'map.png',
+            mimeType: 'image/png',
+            buffer: Buffer.from(bytes),
+          })
+        }
+        await panel.getByRole('button', {name: 'Apply', exact: true}).click()
+      }
+      for (const [i, color] of ['#ff0000', '#0000ff', undefined].entries()) {
+        const expected =
+          i === 0 ? [255, 0, 0, 255] : i === 1 ? [0, 0, 255, 255] : ''
+        await test.step(`Apply texture revision ${i + 1}`, () =>
+          editTexture(color))
+        await applied(page, i + 1)
+        expect(await read(page)).toEqual(expected)
+        if (peer) {
+          await applied(peer, i + 1)
+          expect(await read(peer)).toEqual(expected)
+        }
+        await page.reload()
+        await page.waitForFunction(
+          () => window.__shared?.viewport().length >= 4,
+        )
+        await applied(page, i + 1)
+        expect(await read(page)).toEqual(expected)
+      }
+    } finally {
+      await Promise.all(pages.map((page) => page.close()))
+      await host?.close()
+    }
+  })
+}

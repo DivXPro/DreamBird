@@ -1,0 +1,244 @@
+import {maxScriptLength, parseScenePipe} from '../agent/pipe/parser'
+import type {AuthorityRecord} from './authority'
+import {
+  geometryId,
+  geometryIds,
+  maxSceneBytes,
+  packGeometry,
+  packHistorySource,
+  unpackGeometry,
+} from './geometryAssets'
+import {validSnapshot} from './snapshotDelta'
+
+const utf8 = new TextEncoder()
+const version = 'dreambird-project-v1'
+const headerSize = 68 // uint32 BE manifest length and 64 ASCII hex digits of SHA-256
+
+function check(condition: unknown): asserts condition {
+  if (!condition) throw new Error('Invalid DreamBird project archive')
+}
+
+// Keep history encoding out of the network and the public Pipe grammar.
+// The document wrapper lets geometryIds traverse the same reference format.
+export function packAuthorityGeometry<T extends AuthorityRecord>(
+  record: T,
+  put: (id: string, bytes: Uint8Array) => void,
+): T {
+  const seen = new Set<string>()
+  const store = (id: string, bytes: Uint8Array) => {
+    if (seen.has(id)) return
+    put(id, bytes)
+    seen.add(id)
+  }
+  const result = packGeometry(record, store)
+  const histories = Object.entries(result.histories).map(([id, history]) => {
+    const steps = (stack: typeof history.undo) =>
+      stack.map((step) => {
+        const edits = (commands: typeof step.edits) =>
+          commands.map((command) => {
+            if (command.source.length <= 512) return command
+            return {
+              ...command,
+              source: {document: packHistorySource(command.source, store)},
+            }
+          })
+        return {...step, edits: edits(step.edits), inverse: edits(step.inverse)}
+      })
+    return [
+      id,
+      {...history, undo: steps(history.undo), redo: steps(history.redo)},
+    ]
+  })
+  return {...result, histories: Object.fromEntries(histories)}
+}
+
+// Trusted persistence only. History is not part of the 128 MiB network snapshot.
+// Decode steps separately so accumulating undo entries cannot make a valid scene
+// impossible to reopen. The normal network decoder retains its aggregate limit.
+export function restoreAuthorityGeometry<T extends AuthorityRecord>(
+  packed: T,
+  get: (id: string) => Uint8Array,
+): T {
+  const {histories, ...current} = packed
+  const record = unpackGeometry(current, get)
+  check(validSnapshot(record))
+  check(Array.isArray(record.audit) && record.audit.length === record.revision)
+  check(record.audit.every((item, i) => item.revision === i + 1))
+  check(record.requests && typeof record.requests === 'object')
+  for (const request of Object.values(record.requests)) {
+    check(
+      Number.isSafeInteger(request.revision) &&
+        request.revision > 0 &&
+        request.revision <= record.revision &&
+        typeof request.signature === 'string',
+    )
+  }
+  check(histories && typeof histories === 'object' && !Array.isArray(histories))
+  const restored = Object.entries(histories).map(([id, history]) => {
+    const steps = (stack: typeof history.undo) =>
+      stack.map((entry) => {
+        const step = unpackGeometry(entry, get)
+        const edits = (commands: typeof step.edits) =>
+          commands.map((command) => {
+            const source: unknown = command.source
+            if (typeof source === 'string') return command
+            check(
+              source &&
+                typeof source === 'object' &&
+                'document' in source &&
+                typeof source.document === 'string',
+            )
+            return {...command, source: source.document}
+          })
+        return {...step, edits: edits(step.edits), inverse: edits(step.inverse)}
+      })
+    return [
+      id,
+      {...history, undo: steps(history.undo), redo: steps(history.redo)},
+    ]
+  })
+  return {...record, histories: Object.fromEntries(restored)} as T
+}
+
+// Only content-addressed textures have archive blocks. Other host-defined
+// material IDs remain external. Receipts and version keys are not live bindings.
+export function projectTextureIds(record: AuthorityRecord) {
+  const ids = new Set<string>()
+  function add(value: unknown) {
+    if (typeof value === 'string' && /^texture-[0-9a-f]{64}$/.test(value))
+      ids.add(value)
+  }
+  const pending = [record.state]
+  while (pending.length) {
+    const value = pending.pop()
+    if (!value || typeof value !== 'object') continue
+    for (const key of Object.keys(value)) {
+      const child = (value as Record<string, unknown>)[key]
+      if (
+        key === 'textureId' ||
+        key.endsWith('MapBlobId') ||
+        key === 'mapBlobId'
+      )
+        add(child)
+      else if (child && typeof child === 'object') pending.push(child)
+    }
+  }
+  for (const history of Object.values(record.histories)) {
+    for (const step of [...history.undo, ...history.redo]) {
+      for (const {source} of [...step.edits, ...step.inverse]) {
+        // Parse escaped Pipe literals as the editor does.
+        if (source.length <= maxScriptLength && source.includes('texture')) {
+          const [call] = parseScenePipe(source)
+          if (call?.text === 'texture') add(call.args[1])
+        }
+      }
+    }
+  }
+  return ids
+}
+
+/** Back up one complete, authorized, expanded JSON authority record. */
+export function exportProjectArchive(
+  record: AuthorityRecord,
+  readTexture?: (id: string) => Uint8Array,
+): Uint8Array {
+  check(validSnapshot(record))
+  const blocks = new Map<string, Uint8Array>()
+  const packed = packAuthorityGeometry(record, (id, bytes) =>
+    blocks.set(id, bytes),
+  )
+  const ids = geometryIds(packed)
+  // A digest supplied by the caller is never an authorization to read a block.
+  check(ids.length === blocks.size && ids.every((id) => blocks.has(id)))
+  const textures = [...projectTextureIds(record)]
+  for (const id of textures) {
+    const bytes = readTexture?.(id)
+    check(
+      bytes &&
+        bytes.length <= 4 * 1024 * 1024 &&
+        'texture-' + geometryId(bytes) === id,
+    )
+    blocks.set(id, bytes)
+  }
+  ids.push(...textures)
+  const manifest = utf8.encode(
+    JSON.stringify({
+      format: textures.length ? 'dreambird-project-v2' : version,
+      ...(textures.length && {textures}),
+      record: packed,
+      lengths: ids.map((id) => blocks.get(id)!.length),
+    }),
+  )
+  check(manifest.length <= maxSceneBytes)
+  let offset = headerSize + manifest.length
+  const total = ids.reduce(
+    (length, id) => length + blocks.get(id)!.length,
+    offset,
+  )
+  const output = new Uint8Array(total)
+  new DataView(output.buffer).setUint32(0, manifest.length)
+  output.set(utf8.encode(geometryId(manifest)), 4)
+  output.set(manifest, headerSize)
+  for (const id of ids) {
+    const block = blocks.get(id)!
+    output.set(block, offset)
+    offset += block.length
+  }
+  return output
+}
+
+/** Restore a trusted backup, never a user-provided grant or a shared edit. */
+export function importProjectArchive(
+  bytes: Uint8Array,
+  texturesOut?: Map<string, Uint8Array>,
+): AuthorityRecord {
+  check(bytes.length >= headerSize)
+  const length = new DataView(bytes.buffer, bytes.byteOffset, 4).getUint32(0)
+  let offset = headerSize + length
+  check(length <= maxSceneBytes && offset <= bytes.length)
+  const manifest = bytes.subarray(headerSize, offset)
+  const decoder = new TextDecoder('utf-8', {fatal: true})
+  check(geometryId(manifest) === decoder.decode(bytes.subarray(4, headerSize)))
+  const {
+    format,
+    record,
+    lengths,
+    textures = [],
+  } = JSON.parse(decoder.decode(manifest))
+  check(Array.isArray(lengths) && Array.isArray(textures))
+  check(
+    format === 'dreambird-project-v2' ||
+      (format === version && textures.length === 0),
+  )
+  const ids = geometryIds(record)
+  ids.push(...textures)
+  check(ids.length === lengths.length)
+  const blocks = new Map<string, Uint8Array>()
+  for (const [index, id] of ids.entries()) {
+    const size = lengths[index]
+    check(
+      Number.isSafeInteger(size) && size > 0 && offset + size <= bytes.length,
+    )
+    blocks.set(id, bytes.subarray(offset, offset + size))
+    offset += size
+  }
+  check(offset === bytes.length)
+  const restored = restoreAuthorityGeometry(record, (id) => blocks.get(id)!)
+  // Legacy v1 archives contained external references only. A restoring
+  // store still has to resolve them in its own authorized project.
+  if (format === version) return restored
+  const live = [...projectTextureIds(restored)]
+  check(live.length === textures.length)
+  for (const [index, id] of live.entries()) {
+    const block = blocks.get(id)
+    check(
+      textures[index] === id &&
+        block &&
+        block.length <= 4 * 1024 * 1024 &&
+        'texture-' + geometryId(block) === id,
+    )
+  }
+  // Copy just the retained images, without pinning the whole input archive.
+  for (const id of live) texturesOut?.set(id, new Uint8Array(blocks.get(id)!))
+  return restored
+}

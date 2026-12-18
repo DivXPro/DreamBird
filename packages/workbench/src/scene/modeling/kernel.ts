@@ -1,3 +1,4 @@
+import {encodeTopology, decodeTopology} from './topologyBinary'
 import {readAssetBytes} from './importBytes'
 import {maxTriangles, maxImportBytes} from './limits'
 import {BindingError} from './expressions'
@@ -31,8 +32,8 @@ import {
   type Offset,
 } from './document'
 // Worker messages and WASM opcodes are versioned together.
-export const modelingProtocol = 24
-export const modelingWorkerProtocol = 25
+export const modelingProtocol = 25
+export const modelingWorkerProtocol = 26
 export const patchStart = 65536
 export const bevelStart = 8192
 export const profileSideStart = 512
@@ -87,8 +88,8 @@ type Exports = {
   abi_version(): number
   packet_bytes(): number
   crossing_edges(): number
-  evaluate_mesh(): number
-  evaluate_editable(): number
+  evaluate_mesh_binary(): number
+  evaluate_editable_binary(): number
   evaluate_box(w: number, h: number, d: number): number
   reserve_openings(n: number): number
   evaluate_wall(w: number, h: number, d: number): number
@@ -137,9 +138,9 @@ function solve(
 ) {
   if (shape.kind === 'mesh') {
     if (shape.bevel || !validMesh(shape.data)) throw new InvalidGeometry()
-    const encoded = new TextEncoder().encode(JSON.stringify(shape.data))
+    const encoded = encodeTopology(shape.data)
     bytes(api, encoded.length).set(encoded)
-    return api.evaluate_mesh()
+    return api.evaluate_mesh_binary()
   }
   if (shape.kind === 'profile') {
     if (!validPoints(shape.points)) throw new InvalidGeometry()
@@ -224,7 +225,7 @@ function sendNames(api: Exports, names: string[]) {
   const encoded = new TextEncoder().encode(JSON.stringify(names))
   bytes(api, encoded.length).set(encoded)
 }
-function response(api: Exports, ok: boolean) {
+function response(api: Exports, ok: boolean, borrow = false) {
   const ptr = api.response_ptr() >>> 0
   const n = api.response_bytes() >>> 0
   if (
@@ -241,7 +242,7 @@ function response(api: Exports, ok: boolean) {
       undefined,
       new TextDecoder().decode(data.subarray(0, 1024)),
     )
-  return data.slice()
+  return borrow ? data : data.slice()
 }
 function program(
   api: Exports,
@@ -577,17 +578,45 @@ function runEdit(
         commands: (Effect & {op: string})[]
       },
 ): EditableResult {
-  const encoded = new TextEncoder().encode(JSON.stringify(request))
-  bytes(api, encoded.length).set(encoded)
-  return JSON.parse(
-    new TextDecoder().decode(response(api, !!api.evaluate_editable())),
+  try {
+    const encoded = encodeTopology(request)
+    bytes(api, encoded.length).set(encoded)
+    // Decode before release. No view onto WASM memory escapes this call.
+    return decodeTopology(
+      response(api, !!api.evaluate_editable_binary(), true),
+    ) as EditableResult
+  } catch (error) {
+    if (error instanceof InvalidGeometry) throw error
+    throw new InvalidGeometry(
+      undefined,
+      undefined,
+      'Invalid binary topology frame',
+    )
+  }
+}
+// The stock Worker passes the binary envelope through unchanged. The returned
+// copy can be transferred to the caller after releasing the WASM slots.
+export function bindTopologyFrame(instance: WebAssembly.Instance) {
+  const api = instance.exports as unknown as Exports
+  if (
+    api.abi_version() !== modelingProtocol ||
+    typeof api.evaluate_editable_binary !== 'function'
   )
+    throw new Error('Unsupported modeling ABI')
+  return (frame: Uint8Array) => {
+    try {
+      bytes(api, frame.length).set(frame)
+      return response(api, !!api.evaluate_editable_binary())
+    } finally {
+      api.release()
+    }
+  }
 }
 export function bindTopology(instance: WebAssembly.Instance) {
   const api = instance.exports as unknown as Exports
   if (
     api.abi_version() !== modelingProtocol ||
-    typeof api.evaluate_editable !== 'function'
+    typeof api.evaluate_editable_binary !== 'function'
   )
     throw new Error('Unsupported modeling ABI')
   return (request: EditableRequest | EditableRequestBuffers) => {
@@ -607,7 +636,11 @@ export function bindKernel(
 ) {
   const prefix: Checkpoint[] = []
   const api = instance.exports as unknown as Exports
-  if (api.abi_version() !== modelingProtocol)
+  if (
+    api.abi_version() !== modelingProtocol ||
+    typeof api.evaluate_mesh_binary !== 'function' ||
+    typeof api.evaluate_editable_binary !== 'function'
+  )
     throw new Error('Unsupported modeling ABI')
   return (
     size: Dimensions,

@@ -2795,12 +2795,7 @@ export function SelectionGizmo({
       const nodes = targets.map(({node}) => node)
       const objects = new Map(targets.map(({node, obj}) => [node, obj]))
       const settings = readSettings(canvas)
-      const selection = captureSelectionTransform(
-        nodes,
-        collaboration && operation !== 'translate'
-          ? {...settings, pivot: 'individual'}
-          : settings,
-      )
+      const selection = captureSelectionTransform(nodes, settings)
       return {
         openScrub: collaboration
           ? (onInterrupted) =>
@@ -2808,6 +2803,9 @@ export function SelectionGizmo({
                 Array.from(objects.values()),
                 operation === 'translate' ? 'position' : operation,
                 onInterrupted,
+                operation === 'translate'
+                  ? []
+                  : selection.orbiting.map((node) => objects.get(node)!),
               )
           : undefined,
         mode: operation,

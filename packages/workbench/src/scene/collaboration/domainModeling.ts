@@ -1,7 +1,12 @@
+import {placementWorld} from './domainParent'
+import type {Item, SceneIndex} from './domainScene'
+import {ensure} from './domainPipe'
 import {geometryLimits} from '../modeling/budget'
 import {multiTopologyBatch} from '../agent/commands/topology'
 import type {Call} from '../agent/pipe/parser'
-import {applyEdits} from '../modeling/edits'
+import {pointPath} from '../modeling/pointPath'
+import {presetFields} from '../modeling/recipes'
+import {applyEdits, maxBatch} from '../modeling/edits'
 import {Matrix4, Vector3} from 'three'
 import {
   appendEffect,
@@ -27,15 +32,46 @@ export function hasSharedModeling() {
   return kernel !== undefined
 }
 
+export function evaluatePart(solid: Solid) {
+  if (!kernel || !independent(solid.shape)) throw new Error('需要独立网格')
+  return kernel.evaluate(solid.size, solid.shape)
+}
+
 export class StaleTopologyError extends Error {}
 
-export function editSolid(current: Solid, call: Call): Solid {
+// PointPlacement emits one transaction containing vertex creation, edges
+// and an optional fill. Validate each chunk with the public schema and send
+// the entire path to the kernel once (one generation, no intermediate writes).
+function topologyInput(input: unknown) {
+  if (!Array.isArray(input) || input.length <= maxBatch)
+    return multiTopologyBatch(input)
+  ensure(
+    input.length <= 1024 &&
+      input.every((item) =>
+        ['createVertex', 'connect', 'fill'].includes(item?.op),
+      ),
+    '超出绘制命令限制',
+  )
+  return Array.from({length: Math.ceil(input.length / maxBatch)}, (_, i) =>
+    multiTopologyBatch(input.slice(i * maxBatch, (i + 1) * maxBatch)),
+  ).flat()
+}
+export function editSolid(
+  current: Solid,
+  call: Call,
+  resolver?: ReturnType<typeof resolveModelingInputs>,
+  importOps?: unknown,
+): Solid {
   const api = kernel
   if (!api) throw new Error('宿主未加载建模内核')
   const [first, second, third] = call.args
   const solve = (solid: Solid) => {
-    if (!independent(solid.shape)) throw new Error('修改器依赖需要宿主求值')
-    return api.evaluate(solid.size, solid.shape)
+    if (!resolver && !independent(solid.shape))
+      throw new Error('修改器依赖需要宿主求值')
+    return api.evaluate(
+      solid.size,
+      resolver?.resolved(solid).shape ?? solid.shape,
+    )
   }
   if (call.text === 'convertTopology' || call.text === 'restoreTopology') {
     const {shape: source, size} = current
@@ -57,10 +93,14 @@ export function editSolid(current: Solid, call: Call): Solid {
     )
     if (expectedGeneration !== mesh.generation)
       throw new StaleTopologyError('网格代际已变化，请重新选择网格元素')
-    const commands = multiTopologyBatch(JSON.parse(String(first))).map(
+    const commands = topologyInput(JSON.parse(String(first))).flatMap(
       (command) => {
-        if (command.op === 'polyline') throw new Error('暂不支持折线建模')
-        return command
+        if (command.op !== 'polyline') return [command]
+        const path = command.points.map((point) => ({
+          point: new Vector3().fromArray(point),
+        }))
+        if (command.closed) path.push(path[0])
+        return pointPath(mesh, path, true).commands
       },
     )
     const result = api.edit({
@@ -92,36 +132,135 @@ export function editSolid(current: Solid, call: Call): Solid {
         ]
       : call.text === 'resize'
         ? [{op: 'setParam', id: first, field: second, value: third}]
-        : JSON.parse(String(first))
+        : importOps ?? JSON.parse(String(first))
   if (
     !Array.isArray(ops) ||
     ops.some(
       (item) =>
         ((item.op === 'setParam' || item.op === 'bindParam') &&
-          item.field === 'code') ||
+          item.field === 'code' &&
+          (item.op !== 'setParam' ||
+            typeof item.value !== 'string' ||
+            item.value.length > 8192 ||
+            presetFields(item.value).index < 0 ||
+            !current.shape.effects?.some(
+              (e) => e.id === item.id && e.kind === 'recipe' && !e.asset,
+            ))) ||
         (item.op === 'append' &&
-          (['constraint', 'boolean'].includes(item.modifier?.kind) ||
+          (item.modifier?.kind === 'boolean' ||
+            (item.modifier?.kind === 'constraint' &&
+              typeof item.modifier.relativeTo !== 'string') ||
             (item.modifier?.kind === 'recipe' &&
-              (!item.modifier.asset ||
-                item.modifier.code !== 'result = base')))),
+              (item.modifier.asset
+                ? item.modifier.code !== 'result = base'
+                : typeof item.modifier.code !== 'string' ||
+                  item.modifier.code.length > 8192 ||
+                  presetFields(item.modifier.code).index < 0)))),
     )
   )
     throw new Error('修改器依赖需要宿主求值')
-  const next = applyEdits(current, ops, solve)
+  const next = applyEdits(current, ops, solve, resolver?.link)
   solve(next)
   return next
 }
 
-export function combineSolids(
+// Resolve the live geometry in dependency order without overwriting the
+// persisted fallback snapshots. Cache only inside this single evaluation.
+export function resolveModelingInputs(
+  index: SceneIndex,
+  target: Item,
+  owners: number,
+  read: (item: Item) => void,
+) {
+  const cache = new Map<Item, Solid>()
+  const visiting = new Set<Item>()
+  function inputs(owner: Item, id: string) {
+    const source = index.items.get(id)
+    ensure(
+      source?.solid &&
+        owner.solid &&
+        source.mesh !== owner.mesh &&
+        source.mesh !== target.mesh &&
+        owners === 1,
+      '约束需要独立目标和有效来源',
+    )
+    read(source)
+    const solid = cache.get(source) ?? resolved(source.solid, source)
+    cache.set(source, solid)
+    return {
+      source: JSON.stringify([source.key, source.uid]),
+      args: [
+        owner.solid,
+        solid,
+        placementWorld(index, owner, true).world,
+        placementWorld(index, source, true).world,
+      ] as const,
+    }
+  }
+  function link(id: string) {
+    const input = inputs(target, id)
+    return {source: input.source, bounds: constraintBounds(...input.args)}
+  }
+  function resolved(solid: Solid, owner = target): Solid {
+    if (independent(solid.shape)) return solid
+    ensure(!visiting.has(owner), '修改器循环引用')
+    visiting.add(owner)
+    const effects = solid.shape.effects?.map((effect) => {
+      if (!('source' in effect) || !effect.source || !effect.enabled)
+        return effect
+      const {args} = inputs(owner, JSON.parse(effect.source)[1])
+      if (effect.kind === 'constraint')
+        return {...effect, bounds: constraintBounds(...args)}
+      return {...effect, triangles: booleanTriangles(...args)}
+    })
+    visiting.delete(owner)
+    return {...solid, shape: {...solid.shape, effects}}
+  }
+  return {link, resolved}
+}
+
+function constraintBounds(
   target: Solid,
   tool: Solid,
   targetWorld: Matrix4,
   toolWorld: Matrix4,
-  operation: BooleanOp,
-  source?: string,
-): Solid {
-  if (!kernel || !independent(target.shape) || !independent(tool.shape))
-    throw new Error('布尔输入需要独立几何')
+) {
+  if (!kernel) throw new Error('宿主未加载建模内核')
+  const positions = kernel.evaluate(tool.size, tool.shape).positions
+  const world = (matrix: Matrix4, solid: Solid) => {
+    const {x, y, z} = solid.shape.offset ?? {x: 0, y: 0, z: 0}
+    return matrix.clone().multiply(new Matrix4().makeTranslation(x, y, z))
+  }
+  const relative = world(targetWorld, target)
+    .invert()
+    .multiply(world(toolWorld, tool))
+  const min = new Vector3(Infinity, Infinity, Infinity)
+  const max = new Vector3(-Infinity, -Infinity, -Infinity)
+  const point = new Vector3()
+  for (let i = 0; i < positions.length; i += 3) {
+    point.fromArray(positions, i).applyMatrix4(relative)
+    min.min(point)
+    max.max(point)
+  }
+  const bounds: [number, number, number, number, number, number] = [
+    min.x,
+    min.y,
+    min.z,
+    max.x,
+    max.y,
+    max.z,
+  ]
+  if (!bounds.every(Number.isFinite)) throw new Error('无效约束边界')
+  return bounds
+}
+
+function booleanTriangles(
+  target: Solid,
+  tool: Solid,
+  targetWorld: Matrix4,
+  toolWorld: Matrix4,
+) {
+  if (!kernel) throw new Error('宿主未加载建模内核')
   const packet = kernel.evaluate(tool.size, tool.shape)
   if (
     packet.wires ||
@@ -150,6 +289,20 @@ export function combineSolids(
         Math.fround(point.z),
       )
     }
+  return triangles
+}
+
+export function combineSolids(
+  target: Solid,
+  tool: Solid,
+  targetWorld: Matrix4,
+  toolWorld: Matrix4,
+  operation: BooleanOp,
+  source?: string,
+): Solid {
+  if (!kernel || !independent(target.shape) || !independent(tool.shape))
+    throw new Error('布尔输入需要独立几何')
+  const triangles = booleanTriangles(target, tool, targetWorld, toolWorld)
   const shape = decode(
     encode(
       appendEffect(target.shape, {

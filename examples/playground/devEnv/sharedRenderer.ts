@@ -26,8 +26,8 @@ export function sharedRenderer(
         url: '/src/testFixtures/sharedRender.ts',
       })
       await page.waitForFunction(
-        () => window.sharedRender?.ready(),
-        undefined,
+        (command) => window.sharedRender?.ready(command),
+        request.command,
         {timeout: 30000},
       )
       const data = await page.evaluate(
@@ -35,6 +35,10 @@ export function sharedRenderer(
         request,
       )
       return new Uint8Array(Buffer.from(data.split(',')[1], 'base64'))
+    } catch (error) {
+      // The public observation API deliberately hides renderer internals.
+      console.error('Browser observation failed', error)
+      throw error
     } finally {
       await page.close()
     }

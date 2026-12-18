@@ -192,8 +192,7 @@ export function PoseModeRig({
             Object.hasOwn(bones, point.bone.name)
           )
         }
-        if (mode !== 'local' || point.offset || !shared.accepts('ik'))
-          return false
+        if (point.offset || !shared.accepts('ik')) return false
         if (rigRevision !== shared.revision()) {
           rigRevision = shared.revision()
           ikPoints = shared.ikPoints()
@@ -225,7 +224,11 @@ export function PoseModeRig({
             operation === 'fk'
               ? [name, quaternion.toArray()]
               : [point.id, position.toArray()]
-          void shared.submit([{object: sheetObject, operation, args}], base)
+          const options = mode === 'fullbody' ? {mode} : undefined
+          void shared.submit(
+            [{object: sheetObject, operation, args, options}],
+            base,
+          )
         }
       },
     }

@@ -1,4 +1,5 @@
-import type {EditBus} from '../collaboration/editBus'
+import {describeEdits} from '../collaboration/editCapabilities'
+import type {EditBus, TransactionBus} from '../collaboration/editBus'
 import {sharedCapabilities, validateEdit} from '../collaboration/domainPipe'
 import type {SharedEdit, SharedResult} from '../collaboration/shared'
 
@@ -49,9 +50,41 @@ export function bindEdit(
   return upload === undefined ? edit : {...edit, upload}
 }
 
-export function createAgentEditApi(bus: EditBus) {
+// The legacy object API writes XYZ rotations in radians. Only complete, static
+// transforms can be translated without reading stale values from a preview.
+export function transformCommands(
+  uid: string,
+  props: Readonly<Record<string, unknown>>,
+): EditCommand[] {
+  if (!props || typeof props !== 'object' || !Object.keys(props).length)
+    throw new Error('Expected a nonempty transform patch')
+  return Object.entries(props).map(([field, value]) => {
+    if (field !== 'position' && field !== 'rotation' && field !== 'scale')
+      throw new Error('Use the domain command for ' + field)
+    if (
+      !value ||
+      typeof value !== 'object' ||
+      Array.isArray(value) ||
+      Object.keys(value).length !== 3
+    )
+      throw new Error('Expected complete XYZ components')
+    const args = ['x', 'y', 'z'].map((axis) => {
+      const component = (value as Record<string, unknown>)[axis]
+      if (
+        !Object.hasOwn(value, axis) ||
+        typeof component !== 'number' ||
+        !Number.isFinite(component)
+      )
+        throw new Error('Expected a finite component')
+      return field === 'rotation' ? (component * 180) / Math.PI : component
+    })
+    return {uid, operation: field === 'rotation' ? 'rotate' : field, args}
+  })
+}
+
+export function createAgentEditApi(bus: EditBus & Partial<TransactionBus>) {
   async function dispatch(
-    method: 'preview' | 'submit',
+    method: 'preview' | 'begin' | 'submit',
     commands: readonly EditCommand[],
     base: number,
   ): Promise<SharedResult> {
@@ -70,11 +103,43 @@ export function createAgentEditApi(bus: EditBus) {
     }
     return bus[method](edits, base)
   }
+  const unavailable = async (): Promise<SharedResult> => ({
+    ok: false,
+    code: 'DISABLED',
+    message: 'This adapter does not support recovery.',
+  })
   return {
+    describeEdits,
+    preflight: (commands: readonly EditCommand[], base: number) =>
+      dispatch('preview', commands, base),
+    begin: (commands: readonly EditCommand[], base: number) =>
+      dispatch('begin', commands, base),
+    commit: () => bus.commit(),
+    cancel: () => bus.cancel(),
+    receipt: (requestId: string) => bus.receipt?.(requestId) ?? unavailable(),
+    retry: () => bus.retry?.() ?? unavailable(),
+    recover: () => bus.recover?.() ?? unavailable(),
     preview: (commands: readonly EditCommand[], base: number) =>
       dispatch('preview', commands, base),
     submit: (commands: readonly EditCommand[], base: number) =>
       dispatch('submit', commands, base),
+    async patch(
+      uid: string,
+      props: Readonly<Record<string, unknown>>,
+      base: number,
+    ): Promise<SharedResult> {
+      let commands: EditCommand[]
+      try {
+        commands = transformCommands(uid, props)
+      } catch (error) {
+        return {
+          ok: false,
+          code: 'INVALID',
+          message: error instanceof Error ? error.message : 'Invalid patch',
+        }
+      }
+      return dispatch('submit', commands, base)
+    },
     pipe: (edit: SharedEdit, base: number) => bus.submit([edit], base),
     undo: () => bus.undo(),
     redo: () => bus.redo(),

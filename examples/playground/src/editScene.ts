@@ -1,3 +1,4 @@
+import {actorRig} from './editRig'
 import {domainFixture} from '../../../packages/workbench/src/scene/collaboration/domainFixture'
 import {serializeCustomPose} from '../../../packages/workbench/src/scene/poseMode/poseValue'
 import {boxDocument} from '../../../packages/workbench/src/scene/modeling/document'
@@ -52,14 +53,30 @@ export function jointScene() {
     if (!['Panel', 'PanelCopy', 'Actor', 'Film'].includes(entry.key)) continue
     if (entry.key === 'Actor') {
       entry.libraryEntryId = 'seed-model-fc55d96ed9b27445'
-      extras.Actor.pose = serializeCustomPose({
-        mixamorigHead: {rotation: [0, 0, 0, 1]},
-      })
+      const {rig, bones} = actorRig()
+      entry.rig = rig
+      entry.materialSlots = ['Mannequin_1v05xba', 'Mannequin_1_1x602ml']
+      entry.skeletonId = 'rig-16a71e249f45355b'
+      extras.Actor.pose = serializeCustomPose(bones)
     }
     entry.position = {x: (list.length - 5.5) * 1.5, y: 0, z: -2}
     objects[entry.key] = extras[entry.key]
     list.push(entry)
   }
+  objects.Paths = {
+    list: JSON.stringify([{pathKey: 'Rail', characterPathId: 'rail'}]),
+  }
+  objects.Cameras = {list: JSON.stringify([{cameraKey: 'Shot'}])}
+  objects.Rail = {
+    points: JSON.stringify(
+      [0, 2, 4].map((x, i) => ({
+        key: 'P' + (i + 1),
+        position: {x, y: 0, z: 0},
+      })),
+    ),
+    progress: 0.5,
+  }
+  objects.Shot = {pathKey: 'Rail'}
   registry.list = JSON.stringify(list)
   return state
 }

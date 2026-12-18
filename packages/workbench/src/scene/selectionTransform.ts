@@ -71,6 +71,11 @@ export function captureSelectionTransform(
   )
   return {
     pivot,
+    orbiting: starts
+      .filter(
+        ({world}) => settings.pivot !== 'individual' && !world.equals(pivot),
+      )
+      .map(({node}) => node),
     orientation: starts[0]!.orientation,
     apply(mode: TransformMode, delta: ModalDelta) {
       if (mode === 'translate') return translation.positions(delta.translation)

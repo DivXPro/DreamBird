@@ -10,9 +10,11 @@ import {registerEditorOnly} from './editorOnly'
 export function PathDrawRig({
   onPoint,
   onFinish,
+  onCancel,
 }: {
   onPoint: (point: Vector3) => void
   onFinish: () => void
+  onCancel?: () => void
 }) {
   const camera = useThree((s) => s.camera)
   const el = useThree((s) => s.gl.domElement)
@@ -69,7 +71,8 @@ export function PathDrawRig({
       if (ev.key !== 'Enter' && ev.key !== 'Escape' && ev.key !== 'Tab') return
       ev.preventDefault()
       ev.stopImmediatePropagation()
-      onFinish()
+      if (ev.key === 'Escape' && onCancel) onCancel()
+      else onFinish()
     }
     el.addEventListener('pointermove', move)
     el.addEventListener('pointerleave', leave)
@@ -86,7 +89,7 @@ export function PathDrawRig({
       el.removeEventListener('click', intercept, true)
       off()
     }
-  }, [camera, el, invalidate, onFinish, onPoint])
+  }, [camera, el, invalidate, onFinish, onPoint, onCancel])
   return (
     <mesh ref={marker} visible={false} renderOrder={10000}>
       <circleGeometry args={[0.5, 24]} />

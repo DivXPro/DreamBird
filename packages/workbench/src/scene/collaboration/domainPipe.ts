@@ -21,16 +21,21 @@ export const sharedCapabilities = {
   blend_track: 'exclusive',
   blend_strip: 'exclusive',
   move_strip: 'exclusive',
+  action_create: 'scene',
+  remove_strip: 'scene',
   action_move: 'exclusive',
   action_key: 'exclusive',
   action_delete: 'exclusive',
   root_motion: 'exclusive',
   mesh: 'scene',
+  joinMeshes: 'scene',
+  separateMesh: 'scene',
   duplicate: 'scene',
   name: 'scene',
   delete: 'scene',
   makeIndependent: 'scene',
   parent: 'scene',
+  path_create: 'scene',
   path: 'exclusive',
   path_clip: 'exclusive',
   camera: 'exclusive',
@@ -40,6 +45,8 @@ export const sharedCapabilities = {
 export const sharedModelingOperations: ReadonlySet<string> = new Set<
   keyof typeof sharedCapabilities
 >([
+  'joinMeshes',
+  'separateMesh',
   'meshEdit',
   'modeling',
   'applyModifiers',
@@ -77,6 +84,24 @@ export function tuple(value: unknown, size: number): number[] {
 function parseBoundEdit(source: string) {
   if (source.length <= maxScriptLength) return parseScenePipe(source)
   ensure(source.length <= 8 * 1024 * 1024, '建模命令超过提交限制')
+  // Native sketches carry many points but a fixed command shape. Keep the
+  // regular Pipe parser's script and step limits for the non-payload fields.
+  const payload =
+    /^target\s*=\s*mesh\s*\(\s*name\s*=\s*"(?:[^"\\\r\n]|\\.){1,384}"\s*,\s*(draw|profile)\s*=\s*/u.exec(
+      source,
+    )
+  if (payload) {
+    ensure(
+      source.endsWith(')') && source[payload[0].length] === '"',
+      '无效绘制参数',
+    )
+    const calls = parseScenePipe(payload[0] + '""' + ')')
+    calls[0].options.set(
+      payload[1],
+      JSON.parse(source.slice(payload[0].length, -1)),
+    )
+    return calls
+  }
   const prefix = /^target\s*\|\s*(meshEdit|modeling)\s*\(\s*/.exec(source)
   ensure(prefix && source.endsWith(')'), '仅建模数组可超过脚本长度上限')
   const end = source.lastIndexOf('"')
@@ -136,15 +161,48 @@ export function validateEdit(edit: SharedEdit): Call {
       ensure(typeof a === 'string' && /^#[0-9a-f]{6}$/i.test(a), '无效材质颜色')
       for (const [key, value] of options)
         ensure(
-          typeof value === 'number' &&
-            (key === 'slot'
-              ? value === 0
-              : key === 'ior'
-                ? value >= 1 && value <= 2.333
-                : value >= 0 && value <= 1),
+          key === 'slot'
+            ? value === 0 || identifier(value)
+            : typeof value === 'number' &&
+                (key === 'ior'
+                  ? value >= 1 && value <= 2.333
+                  : value >= 0 && value <= 1),
           '材质参数超出范围',
         )
       break
+    case 'joinMeshes': {
+      check(1, [])
+      const ids = JSON.parse(String(a))
+      ensure(
+        Array.isArray(ids) &&
+          ids.length &&
+          ids.length < 64 &&
+          ids.every(identifier) &&
+          new Set([edit.uid, ...ids]).size === ids.length + 1,
+        '合并需要 2–64 个不同的网格',
+      )
+      break
+    }
+    case 'separateMesh': {
+      check(a === 'selected' ? 3 : 2, [])
+      ensure(
+        ['sources', 'selected', 'loose'].includes(String(a)) &&
+          identifier(b) &&
+          b.length <= 240,
+        '无效的分离参数',
+      )
+      if (a === 'selected') {
+        const pick = JSON.parse(String(c))
+        ensure(
+          ['vertex', 'edge', 'face'].includes(pick?.mode) &&
+            Array.isArray(pick.ids) &&
+            pick.ids.length &&
+            pick.ids.every(Number.isSafeInteger),
+          '无效网格选区',
+        )
+      }
+      break
+    }
     case 'meshEdit':
     case 'modeling':
       check(1, text === 'meshEdit' ? ['generation'] : [])
@@ -184,11 +242,37 @@ export function validateEdit(edit: SharedEdit): Call {
       )
       break
     case 'ik':
-      check(2, ['mode'])
+      check(2, ['mode', 'targets'])
+      if (options.has('targets')) {
+        const raw = options.get('targets')
+        ensure(
+          options.get('mode') === 'fullbody' && typeof raw === 'string',
+          '多个目标需要全身 IK',
+        )
+        const targets = JSON.parse(raw)
+        ensure(
+          Array.isArray(targets) && targets.length > 0 && targets.length < 64,
+          '无效附加目标数量',
+        )
+        const ids = new Set([a])
+        for (const point of targets) {
+          ensure(
+            Array.isArray(point) &&
+              point.length === 2 &&
+              identifier(point[0]) &&
+              !ids.has(point[0]),
+            '控制点重复或无效',
+          )
+          ids.add(point[0])
+          tuple(point[1], 3)
+        }
+      }
       ensure(
         identifier(a) &&
-          (!options.has('mode') || options.get('mode') === 'local'),
-        '仅支持已登记的局部 IK 控制点',
+          (!options.has('mode') ||
+            options.get('mode') === 'local' ||
+            options.get('mode') === 'fullbody'),
+        '需要已登记的 IK 控制点和有效求解模式',
       )
       tuple(b, 3)
       break
@@ -220,6 +304,24 @@ export function validateEdit(edit: SharedEdit): Call {
         '缺少根运动参数',
       )
       break
+    case 'remove_strip':
+      check(1, [])
+      ensure(identifier(a), '无效动画块 ID')
+      break
+    case 'action_create':
+      ensure(
+        identifier(a) &&
+          identifier(b) &&
+          identifier(c) &&
+          typeof args[3] === 'number' &&
+          args[3] >= 0 &&
+          typeof args[4] === 'number' &&
+          args[4] > 0 &&
+          identifier(args[5]),
+        '无效轨道、动画块、动作或时间范围',
+      )
+      check(args[5].startsWith('bone:') ? 9 : 7, [])
+      break
     case 'action_move':
     case 'action_key':
     case 'action_delete':
@@ -236,19 +338,44 @@ export function validateEdit(edit: SharedEdit): Call {
           : text === 'action_key' && a.startsWith('bone:')
             ? 5
             : 3,
-        ['strip', 'scope'],
+        text === 'action_key'
+          ? ['strip', 'scope', 'keyId', 'interpolation', 'handles']
+          : ['strip', 'scope'],
       )
       ensure(
         !options.has('scope') ||
           ['all', 'strip'].includes(String(options.get('scope'))),
         '无效动作范围',
       )
+      if (options.has('keyId'))
+        ensure(identifier(options.get('keyId')), '无效关键帧 ID')
+      if (options.has('interpolation'))
+        ensure(
+          ['hold', 'linear', 'bezier'].includes(
+            String(options.get('interpolation')),
+          ),
+          '无效插值模式',
+        )
+      if (options.has('handles')) {
+        ensure(
+          options.get('interpolation') === 'bezier',
+          '控制柄需要贝塞尔插值',
+        )
+        tuple(options.get('handles'), 4)
+      }
       if (text === 'action_move')
         ensure(typeof c === 'number' && c >= 0 && c !== b, '无效移动时间')
       break
     case 'mesh':
-      check(0, ['name'])
+      check(0, ['name', 'draw', 'profile'])
       ensure(identifier(options.get('name')), '需要网格名称')
+      ensure(
+        !(options.has('draw') && options.has('profile')),
+        '不能组合轮廓与自由绘制',
+      )
+      for (const k of ['draw', 'profile'])
+        if (options.has(k))
+          ensure(typeof options.get(k) === 'string', '需要绘制参数')
       break
     case 'duplicate':
       check(2, [])
@@ -258,13 +385,41 @@ export function validateEdit(edit: SharedEdit): Call {
       check(1, [])
       ensure(identifier(a), '无效名称')
       break
+    case 'path_create':
+      check(2, [])
+      ensure(
+        edit.uid.startsWith('path:') &&
+          identifier(edit.uid.slice(5)) &&
+          identifier(a) &&
+          typeof b === 'string',
+        '无效路径名称、标识或控制点',
+      )
+      break
     case 'path':
     case 'camera':
-      if (a === 'key' || a === 'move_key') {
-        check(4, [])
+      if (
+        ['key', 'move_key', 'add_key', 'delete_key', 'curve'].includes(
+          String(a),
+        )
+      ) {
+        check(
+          a === 'delete_key' ? 3 : a === 'add_key' || a === 'curve' ? 5 : 4,
+          [],
+        )
+        if (a === 'curve') {
+          ensure(args[3] === 'bezier' || args[3] === 'hold', '无效插值模式')
+          const [left, , right] = tuple(args[4], 4)
+          ensure(
+            left >= 0 && left <= 1 && right >= 0 && right <= 1,
+            '控制柄位置超出范围',
+          )
+        }
+        if (a === 'add_key') ensure(typeof args[4] === 'number', '无效关键帧值')
         ensure(
           identifier(c) &&
-            typeof args[3] === 'number' &&
+            (a === 'delete_key' ||
+              a === 'curve' ||
+              typeof args[3] === 'number') &&
             (text === 'path'
               ? b === 'progress'
               : [
@@ -317,7 +472,11 @@ export function validateEdit(edit: SharedEdit): Call {
       ensure(identifier(a) && typeof b === 'string', '无效路径片段标识或数据')
       break
     case 'texture':
-      check(2, [])
+      check(2, ['slot'])
+      ensure(
+        !options.has('slot') || identifier(options.get('slot')),
+        '无效材质槽',
+      )
       ensure(
         typeof a === 'string' &&
           textureFields.includes(a) &&

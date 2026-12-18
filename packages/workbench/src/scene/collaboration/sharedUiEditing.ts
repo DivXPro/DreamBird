@@ -25,7 +25,17 @@ export type SharedUiEditing = {
   ): Promise<boolean>
 }
 
+export type SharedTextureAssets = {
+  upload(file: File): Promise<string>
+  read(id: string): Promise<Blob>
+}
+
+export function sharedTextureAssets(object?: ObjectRef) {
+  return object?.address && projects.get(object.address.projectId)?.textures
+}
+
 type ProjectEditing = {
+  textures?: SharedTextureAssets
   accepts(object: ObjectRef, operation: string): boolean
   ready(): boolean
   revision(): number

@@ -1,7 +1,12 @@
 import React, {useLayoutEffect, useRef, useState} from 'react'
 import {Matrix4, type Camera} from 'three'
 import {PointPlacement} from './PointPlacement'
-import {editTopology, emptyTopology, topologyShape} from './editable'
+import {
+  type EditableCommand,
+  editTopology,
+  emptyTopology,
+  topologyShape,
+} from './editable'
 import {initialSize, type Offset, type Solid} from './document'
 import type {ModelingConfig} from './runtime'
 
@@ -21,6 +26,7 @@ export function FreeModel({
     origin: Offset,
     active: () => boolean,
     mode: 'vertex' | 'face',
+    commands: EditableCommand[],
   ) => Promise<boolean>
   close: () => void
 }) {
@@ -67,6 +73,7 @@ export function FreeModel({
             {x, y, z},
             active,
             result.mesh.faces.length ? 'face' : 'vertex',
+            commands,
           )
           if (!active()) return
           if (ok) close()

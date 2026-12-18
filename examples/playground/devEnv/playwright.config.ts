@@ -39,7 +39,7 @@ const repoRoot = path.resolve(__dirname, '../../..')
 const config: PlaywrightTestConfig = {
   testDir: '../src',
   testMatch:
-    /(?:collaboration|agent(?:-skill)?|takeover|modeling(?:-frames|-http)?|meshPicking|panelCollapse|timelineMenus|scene-pipe|playground)\.e2e\.ts$/,
+    /(?:collaboration|shared-drawing|agent(?:-skill)?|takeover|modeling(?:-frames|-http)?|meshPicking|panelCollapse|timelineMenus|scene-pipe|playground)\.e2e\.ts$/,
   /* 真实浏览器 + GLB 导入 + 视频录制:单用例上限放宽到 5 分钟 */
   timeout: 300_000,
   expect: {timeout: 15_000},
@@ -53,7 +53,12 @@ const config: PlaywrightTestConfig = {
     /* 只在失败时保留排查材料 */
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    video: process.env.MODELING_RECORD === '1' ? 'on' : 'retain-on-failure',
+    video:
+      process.env.MODELING_RECORD === '0'
+        ? 'off'
+        : process.env.MODELING_RECORD === '1'
+          ? 'on'
+          : 'retain-on-failure',
   },
   projects: [
     {

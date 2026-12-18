@@ -4,7 +4,7 @@ import {
   type ObjectAddressKey,
   val,
 } from '@dreamerbird/core'
-import {MathUtils, Color} from 'three'
+import {MathUtils} from 'three'
 import {getWorkbench} from '../../runtime'
 import {
   getRegistry,
@@ -18,22 +18,11 @@ import {
   type Offset,
   type Solid,
 } from './document'
-import {patchStart} from './kernel'
-import {
-  ambiguousSources,
-  independent,
-  meshStamp,
-  maxSourceDepth,
-  sourceDepth,
-  sourceIssue,
-  type SourceIssue,
-  translatedSources,
-  type MeshSource,
-} from './meshSources'
+import {material, partitionMeshes} from './partitionMeshes'
+import {independent, type SourceIssue, type MeshSource} from './meshSources'
 import {continuation} from './continuation'
 import {duplicateFaces} from './duplicate'
-import {meshParts, type MeshCommand} from './meshParts'
-import {editableParts} from './editableParts'
+import type {MeshCommand} from './meshParts'
 import type {ElementSet} from './editable'
 import type {Member} from './multiEdit'
 import type {PreparedEdit} from './commands'
@@ -63,19 +52,7 @@ function staticSource({controller}: Member) {
   )
 }
 
-// The procedural renderer has one body material. Different base colors
-// can share it by multiplying the linear corner colors and using white tint.
-// Other material differences cannot be represented by a single draw call.
-export function material(value: Record<string, unknown>) {
-  const overrides = value.materialOverrides as
-    | Record<string, {color: string}>
-    | undefined
-  const rows = Object.entries(overrides ?? {})
-  if (rows.length !== 1) return
-  const [slot, {color, ...rest}] = rows[0]
-  if (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color)) return
-  return {slot, color, common: JSON.stringify([slot, rest])}
-}
+export {material} from './partitionMeshes'
 
 export async function meshObjectCommand(
   members: Member[],
@@ -106,7 +83,7 @@ export async function meshObjectCommand(
   const registry = getRegistry(sheet)
   const beforeList = registry.value.list
   const entries = readRegistry(registry)
-  const reject = (reason: SourceIssue) => {
+  const reject = (reason: SourceIssue): false => {
     options.onIssue?.(reason)
     return false
   }
@@ -208,95 +185,24 @@ export async function meshObjectCommand(
       if (next === shape) return false
       solids = [{shape: next, size}]
     } else {
-      const result =
-        mode === 'sources'
-          ? {selected: [], shapes: [], originalRoles: []}
-          : (editable ? editableParts : meshParts)(
-              snapshots.map((s) => ({
-                ...s,
-                selection: options.selection,
-                tint: bakeTint ? new Color(s.material!.color) : undefined,
-              })),
-              mode,
-            )
-      if (!result) return false
-      selected = result.selected
-      if ('remaps' in result) remaps = result.remaps as Record<string, number>[]
-      if (mode === 'join') {
-        const joined = result.shapes[0]
-        const parts = members.map(({controller}, i): MeshSource => {
-          const {value, material} = snapshots[i]
-          const {shape, size} = controller.read()
+      const parts = partitionMeshes(
+        snapshots.map((snapshot, i) => {
           const placement = entries.find((e) => e.key === keys[i])?.procedural
           return {
+            ...snapshot,
+            selection: options.selection,
+            solid: members[i].controller.read(),
             sourceId:
               placement?.sourceId ?? placement?.uid ?? MathUtils.generateUUID(),
-            ...(shape.sources ? {sources: shape.sources} : {}),
             key: keys[i],
-            document: encode({...shape, sources: undefined}),
-            size,
-            position: value.position as Offset,
-            rotation: value.rotation as Offset,
-            scale: value.scale as Offset,
-            roles: result.originalRoles[i],
-            ...(editable
-              ? {elements: result.originalRoles[i].map((id) => remaps[i][id])}
-              : {}),
-            ...(bakeTint ? {color: material!.color} : {}),
           }
-        })
-        if (ambiguousSources(parts)) return reject('AMBIGUOUS_SOURCE')
-        joined.sources = {parts, stamp: meshStamp(joined, parts)}
-        if (sourceDepth(joined.sources) > maxSourceDepth)
-          return reject('DOCUMENT_LIMIT')
-      } else {
-        restored = translatedSources(
-          shape,
-          source,
-          mode === 'sources' ? undefined : result.originalRoles,
-          patchStart,
-          body?.color,
-        )
-        if (mode === 'sources' && !restored)
-          return reject(
-            sourceIssue(shape, source, body?.color) ?? 'MISSING_SOURCE',
-          )
-        if (restored) {
-          const roles = restored[0].roles
-          if (restored[0].elements) {
-            remaps = restored.map((part) =>
-              Object.fromEntries(
-                part.elements!.map((id, i) => [id, part.roles[i]]),
-              ),
-            )
-            const original = decode(restored[0].document)!
-            const legacyRoles = new Map(
-              shape.editable?.faces.map((f) => [f.id, Number(f.source)]),
-            )
-            selected = snapshots[0].ids
-              .filter((id) => id in remaps[0])
-              .map((id) =>
-                original.editable ? remaps[0][id] : legacyRoles.get(id) ?? -1,
-              )
-          } else {
-            selected = snapshots[0].roles
-              .filter(
-                (role) =>
-                  role >= patchStart && role < patchStart + roles.length,
-              )
-              .map((role) => roles[role - patchStart])
-          }
-        }
-      }
-      solids = restored
-        ? restored.map((part) => ({
-            shape: {
-              ...decode(part.document)!,
-              ...(part.sources ? {sources: part.sources} : {}),
-            },
-            size: part.size,
-          }))
-        : result.shapes.map((shape) => ({shape, size}))
+        }),
+        mode,
+        bakeTint,
+        reject,
+      )
+      if (!parts) return false
+      ;({solids, restored, selected, remaps} = parts)
     }
     const documents = solids.map(({shape}) => encode(shape))
     if (!documents.every(withinDocumentBudget)) return reject('DOCUMENT_LIMIT')

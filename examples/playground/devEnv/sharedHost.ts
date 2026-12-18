@@ -1,23 +1,19 @@
 import {
+  exportProjectArchive,
+  projectTextureIds,
+} from '../../../packages/workbench/src/scene/collaboration/geometryArchive'
+import {clearPackedGeometryCache} from '../../../packages/workbench/src/scene/collaboration/geometryAssets'
+import {
   decodeImportRequest,
   importMime,
 } from '../../../packages/workbench/src/scene/collaboration/importTransport'
-import {
-  packGeometry,
-  unpackGeometry,
-  geometryId,
-} from '../../../packages/workbench/src/scene/collaboration/geometryAssets'
+import {textureStorage} from './textureStorage'
+import {authorityStorage} from './authorityStorage'
 import {
   encodeGeometryReply,
   geometryMime,
 } from '../../../packages/workbench/src/scene/collaboration/geometryTransport'
-import {
-  mkdirSync,
-  readFileSync,
-  writeFileSync,
-  renameSync,
-  existsSync,
-} from 'node:fs'
+import {readFileSync} from 'node:fs'
 import {resolve} from 'node:path'
 import {createHash} from 'node:crypto'
 import type {IncomingMessage, ServerResponse} from 'node:http'
@@ -26,6 +22,7 @@ import {WebSocketServer, WebSocket} from 'ws'
 import {exampleScene, jointScene} from '../src/editScene'
 import {
   createSharedAuthority,
+  configureSharedIK,
   configureSharedModeling,
   type SharedActor,
   type SharedDomainContext,
@@ -39,6 +36,9 @@ export function createExampleHost(options: {
   now: () => number
   ttl: number
   file?: string
+  recoveryArchive?: Uint8Array
+  /** Exclusive maintenance restart, discards unused and staged uploads. */
+  collectUnusedTextures?: boolean
   domainContext?: SharedDomainContext
 }) {
   const {file, now, ttl, state, domainContext} = options
@@ -53,31 +53,9 @@ export function createExampleHost(options: {
       }[]
     }
   }
-  const directory = file + '.geometry'
-  function load(id: string) {
-    if (!/^[0-9a-f]{64}$/.test(id)) throw new Error('Invalid geometry key')
-    const bytes = new Uint8Array(readFileSync(resolve(directory, id)))
-    if (geometryId(bytes) !== id) throw new Error('Corrupt geometry block')
-    return bytes
-  }
-  function store(id: string, bytes: Uint8Array) {
-    const path = resolve(directory, id)
-    if (existsSync(path)) {
-      const existing = readFileSync(path)
-      if (
-        existing.length === bytes.length &&
-        bytes.every((value, index) => value === existing[index])
-      )
-        return
-    }
-    mkdirSync(directory, {recursive: true, mode: 0o700})
-    writeFileSync(path + '.next', bytes, {mode: 0o600, flush: true})
-    renameSync(path + '.next', path)
-  }
-  const stored: Stored | undefined =
-    file && existsSync(file)
-      ? unpackGeometry(JSON.parse(readFileSync(file, 'utf8')), load)
-      : undefined
+  const storage = file ? authorityStorage<Stored>(file) : undefined
+  const recovered = new Map<string, Uint8Array>()
+  const stored = storage?.read(options.recoveryArchive, recovered)
   const membership = stored?.membership
   if (stored) delete stored.membership
   let enabled = membership?.enabled ?? !stored
@@ -115,21 +93,18 @@ export function createExampleHost(options: {
       ({id, canEdit, delegation}) => ({id, canEdit, delegation}),
     )
     const value: Stored = {...record, membership: {enabled, participants}}
-    writeFileSync(file + '.next', JSON.stringify(packGeometry(value, store)), {
-      mode: 0o600,
-      flush: true,
-    })
-    renameSync(file + '.next', file)
+    storage!.write(value)
   }
   function resolveActor(token: string) {
     return enabled ? actors.get(token) : undefined
   }
+  const textureIds = new Set<string>()
   const authority = createSharedAuthority({
     scene,
     state,
     now,
     ttl,
-    domainContext,
+    domainContext: domainContext ?? {textures: textureIds},
     restore: stored,
     persist: file ? persist : undefined,
     notify(receipt) {
@@ -142,6 +117,29 @@ export function createExampleHost(options: {
       }
     },
   })
+  const incarnation = authority.record().incarnation
+  const textureStore = textureStorage(
+    file
+      ? file +
+          '.textures-' +
+          createHash('sha256').update(incarnation).digest('hex')
+      : undefined,
+  )
+  if (stored && !domainContext) {
+    const live = projectTextureIds(stored)
+    for (const id of live) {
+      try {
+        textureStore.read(id)
+      } catch (error) {
+        const bytes = recovered.get(id)
+        if (!bytes) throw error
+        textureStore.register(id, bytes)
+      }
+    }
+    if (options.collectUnusedTextures) textureStore.collect(live)
+  }
+  recovered.clear()
+  for (const id of textureStore.ids) textureIds.add(id)
   if (file && !stored) persist(authority.record())
   sockets.on('connection', (socket) => {
     const timeout = setTimeout(() => socket.terminate(), 5000)
@@ -162,8 +160,12 @@ export function createExampleHost(options: {
   async function handle(req: IncomingMessage, res: ServerResponse) {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('Content-Type', 'application/json')
-    if (req.method !== 'POST' || req.url !== '/collaboration')
+    const textureId =
+      !domainContext &&
+      req.url?.match(/^\/collaboration\/texture\/(texture-[0-9a-f]{64})$/)?.[1]
+    if (!textureId && (req.method !== 'POST' || req.url !== '/collaboration'))
       return res.writeHead(404).end()
+    if (!enabled && textureId) return res.writeHead(403).end()
     if (!enabled)
       return res.end(
         JSON.stringify({
@@ -176,6 +178,18 @@ export function createExampleHost(options: {
     const token = header?.startsWith('Bearer ') ? header.slice(7) : ''
     if (!resolveActor(token)) return res.writeHead(403).end()
     try {
+      if (textureId) {
+        const actor = resolveActor(token)
+        if (!actor || actor.type !== 'human') return res.writeHead(403).end()
+        if (req.method === 'GET') {
+          if (!textureIds.has(textureId)) return res.writeHead(404).end()
+          const {type, bytes} = textureStore.read(textureId)
+          res.setHeader('Content-Type', type)
+          res.setHeader('X-Content-Type-Options', 'nosniff')
+          return res.end(bytes)
+        }
+        if (req.method !== 'POST') return res.writeHead(405).end()
+      }
       const chunks: Uint8Array[] = []
       let bytes = 0
       for await (const chunk of req) {
@@ -184,6 +198,22 @@ export function createExampleHost(options: {
         chunks.push(new Uint8Array(chunk))
       }
       const content = Buffer.concat(chunks)
+      if (textureId) {
+        const actor = resolveActor(token)
+        const access = authority.handle(actor, {kind: 'inspect'})
+        if (actor?.type !== 'human' || !access.ok || !access.status?.canEdit)
+          return res.writeHead(403).end()
+        textureStore.register(
+          textureId,
+          new Uint8Array(
+            content.buffer,
+            content.byteOffset,
+            content.byteLength,
+          ),
+        )
+        textureIds.add(textureId)
+        return res.end(JSON.stringify({id: textureId}))
+      }
       const body =
         req.headers['content-type'] === importMime
           ? decodeImportRequest(
@@ -245,6 +275,12 @@ export function createExampleHost(options: {
     if (file) persist(authority.record())
   }
   return {
+    backup() {
+      return exportProjectArchive(
+        authority.record(),
+        (id) => textureStore.read(id).bytes,
+      )
+    },
     actors,
     authority,
     sockets,
@@ -256,11 +292,15 @@ export function createExampleHost(options: {
       for (const token of actors.keys()) disconnect(token)
       for (const socket of sockets.clients) socket.terminate()
       sockets.close()
+      clearPackedGeometryCache()
     },
   }
 }
 
-export function installSharedHost(server: ViteDevServer) {
+export async function installSharedHost(server: ViteDevServer) {
+  configureSharedIK(
+    (await import('@dreamerbird/threeik/fullbody')).FullbodySolver,
+  )
   const wasm = new Uint8Array(
     readFileSync(
       resolve(
@@ -290,7 +330,11 @@ export function installSharedHost(server: ViteDevServer) {
       res.end(JSON.stringify(host.authority.record().audit))
       return
     }
-    if (req.url !== '/collaboration') return next()
+    if (
+      req.url !== '/collaboration' &&
+      !req.url?.startsWith('/collaboration/texture/')
+    )
+      return next()
     void host.handle(req, res)
   })
   server.httpServer?.on('upgrade', (request, socket, head) => {

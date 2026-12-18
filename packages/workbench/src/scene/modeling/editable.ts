@@ -111,6 +111,7 @@ import {
   unpackEditableResult,
   type EditableResultBuffers,
 } from './editableBuffers'
+import {encodeTopology, decodeTopology} from './topologyBinary'
 import {modelingWorkerProtocol} from './kernel'
 import {validTopology} from './editableRecord'
 
@@ -191,7 +192,9 @@ export async function editTopology(
         try {
           const wire: EditableResult | EditableResultBuffers | undefined =
             data.result
-          result = wire && unpackEditableResult(wire)
+          result = data.resultFrame
+            ? (decodeTopology(data.resultFrame) as EditableResult)
+            : wire && unpackEditableResult(wire)
         } catch (error) {
           return reject(error)
         }
@@ -207,6 +210,19 @@ export async function editTopology(
         healthy = true
         resolve(result)
       }
+      if (!options.workerFactory) {
+        const topologyFrame = encodeTopology({
+          mesh,
+          commands,
+          expectedGeneration,
+        })
+        worker.postMessage(
+          {id, protocol: modelingWorkerProtocol, url, topologyFrame},
+          [topologyFrame.buffer],
+        )
+        return
+      }
+      // Custom workers can continue to consume the typed column layout.
       const packed = packEditableMesh(mesh)
       worker.postMessage(
         {

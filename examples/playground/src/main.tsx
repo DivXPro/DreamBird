@@ -1,3 +1,5 @@
+import {textureAssets} from './textureAssets'
+import {FullbodySolver} from '@dreamerbird/threeik/fullbody'
 /** Web Playground. Keep the editor and its document owned by one Workbench session. */
 import React, {
   useCallback,
@@ -25,6 +27,7 @@ import {
 import {
   createSharedClient,
   createLocalEditClient,
+  configureSharedIK,
   configureSharedModeling,
   sharedHttp,
   type SharedClient,
@@ -405,9 +408,11 @@ function App({
 }
 
 function SharedRoute({
+  textures,
   client,
   initialState,
 }: {
+  textures: Awaited<ReturnType<typeof textureAssets>>
   client: SharedClient
   initialState: unknown
 }) {
@@ -432,7 +437,7 @@ function SharedRoute({
     let cancelled = false
     let active: SharedWorkbench | undefined
     const host = window as Window & {__shared?: SharedWorkbench}
-    void connectSharedWorkbench(handle.current, client).then(
+    void connectSharedWorkbench(handle.current, client, textures).then(
       (connection) => {
         if (cancelled) return void connection.close()
         active = connection
@@ -450,7 +455,7 @@ function SharedRoute({
       if (active) void active.close()
       if (host.__shared === active) delete host.__shared
     }
-  }, [client, studio.ready])
+  }, [client, studio.ready, textures])
   useEffect(() => {
     function onPageHide(event: PageTransitionEvent) {
       if (!event.persisted) void (editor ?? client).close()
@@ -480,23 +485,38 @@ function SharedRoute({
 }
 
 async function openShared(token: string) {
-  const client =
+  const localStore =
     token === 'local'
-      ? await openLocalEditor()
-      : createSharedClient({
-          transport: sharedHttp('/collaboration', token),
-          pollMs: 500,
-        })
+      ? await (await import('./localGeometryStore')).localGeometryStore()
+      : undefined
+  const textures = await textureAssets(token, localStore?.textures)
+  const client = localStore
+    ? await openLocalEditor(localStore, textures.ids)
+    : createSharedClient({
+        transport: sharedHttp('/collaboration', token),
+        pollMs: 500,
+      })
   const result = await client.join()
   const snapshot = client.view().snapshot
   if (!result.ok || !snapshot) {
     await client.close()
     throw new Error(result.ok ? 'Missing scene' : result.message)
   }
-  return <SharedRoute client={client} initialState={snapshot.state} />
+  return (
+    <SharedRoute
+      textures={textures}
+      client={client}
+      initialState={snapshot.state}
+    />
+  )
 }
 
-async function openLocalEditor() {
+async function openLocalEditor(
+  store: Awaited<
+    ReturnType<typeof import('./localGeometryStore').localGeometryStore>
+  >,
+  textures: Set<string>,
+) {
   const {jointScene} = await import('./editScene')
   const url = new URL(
     '../../../packages/workbench/src/scene/modeling/kernel.wasm',
@@ -505,13 +525,14 @@ async function openLocalEditor() {
   const {instance} = await WebAssembly.instantiate(
     await (await fetch(url)).arrayBuffer(),
   )
+  configureSharedIK(FullbodySolver)
   configureSharedModeling(instance)
-  const {localGeometryStore} = await import('./localGeometryStore')
   return createLocalEditClient({
     scene: 'playground',
     actorId: 'local',
     state: jointScene(),
-    ...(await localGeometryStore()),
+    domainContext: {textures},
+    ...store,
   })
 }
 

@@ -48,6 +48,7 @@ export function sharedHttp(
   const cache = geometryCache()
   return {
     async send(request, signal) {
+      if (request.kind === 'leave') cache.clear()
       const geometry = request.kind === 'snapshot' ? cache() : undefined
       const controller = new AbortController()
       const abort = () => controller.abort()
@@ -74,8 +75,10 @@ export function sharedHttp(
               geometry: geometry?.known,
             }),
         })
-        if (response.status === 401 || response.status === 403)
+        if (response.status === 401 || response.status === 403) {
+          cache.clear()
           return failure('DENIED', 'Check membership or delegation')
+        }
         if (response.status === 423)
           return failure(
             'LOCKED',

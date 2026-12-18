@@ -80,7 +80,24 @@ HTTP 入口使用 `POST /collaboration`。SDK 发送
 
 快照可选用二进制传输。客户端在信封顶层传入 `geometry` 数组，最多列出 1,024 个已缓存块的 SHA-256 摘要，空数组表示首次请求。宿主仅在快照请求包含该数组时设置 `request.binary = true`，否则设为 `false`。成功后调用 `encodeGeometryReply(result, geometry)`，有二进制帧时以 `geometryMime` 返回，其他情况沿用 JSON。`sharedHttp` 自动解码并校验内容。参考宿主限制请求体为 8 MiB，快照展开后和分块后各限 128 MiB，增量超过 1 MiB 时回退至完整快照。
 
-持久化可使用 `packGeometry` 和 `unpackGeometry`，通过 `geometryIds` 枚举引用，使用 `geometryId` 校验块内容。先保存块再原子替换清单。备份与恢复参考宿主时须同时保留工程文件和同名的 `.geometry` 目录。
+持久化可使用 `packGeometry` 和 `unpackGeometry`，通过 `geometryIds` 枚举引用，使用 `geometryId` 校验块内容。先保存块再原子替换清单。文件级备份须同时保留工程文件、同名的 `.geometry` 目录及工程代际对应的 `.textures-*` 目录。也可使用下述独立工程归档。
+
+### 工程归档、复制和缺块恢复
+
+从 `@dreamerbird/workbench/collaboration` 导入 `exportProjectArchive` 与 `importProjectArchive`。仅在可信宿主执行备份。下例中的 `record` 是 `authority.record()` 返回的已展开工程，包含版本、历史、幂等索引和审计回执。
+
+```ts
+const bytes = exportProjectArchive(record)
+const restored = importProjectArchive(bytes)
+```
+
+包含内容寻址贴图时，使用 `exportProjectArchive(record, readTexture)`，读取回调必须在当前授权工程中按 ID 返回原始字节。归档自动使用 `dreambird-project-v2`，在几何块后追加清单 `textures` 指定的贴图块，覆盖当前绑定和历史引用。恢复时传入空的 `Map<string, Uint8Array>` 作为 `importProjectArchive` 第二参数，校验成功后将其中的贴图与工程一同发布。外部宿主定义的资源 ID 仍依赖宿主服务。参考宿主提供 `backup()`，只在独占维护重启且已确认没有未决上传时使用 `collectUnusedTextures: true` 清理孤立贴图。
+
+同工程灾备时，校验备份来源和当前授权，再将 `restored` 传给 `createSharedAuthority` 的 `restore`。宿主另行保管成员、凭证、外部贴图等独立服务的数据。跨工程复制时，宿主先验证源工程读取权限和目标工程创建权限，用 `restored.state` 初始化新权威实例，重新建立成员、代际和请求索引。摘要只校验内容。归档没有签名，不可将用户上传的文件直接当成权威记录。
+
+`dreambird-project-v1` 文件的前 4 字节为大端 uint32 清单字节数，接下来 64 字节为清单 SHA-256 的小写 ASCII 十六进制。UTF-8 JSON 清单含 `format`、`record` 和 `lengths`。块按 `geometryIds(record)` 首次遍历出现顺序连续写入，每个摘要只出现一次，长度同序，拒绝截断、尾随数据、校验失败和未知版本。`$geometry: 1` 记录原文 UTF-16 长度与顺序片段，片段可以是文本、摘要数组或需再引用为 JSON 字符串的嵌套文档。块头为 1 字节类型和 4 字节小端原文码元数，类型 1 至 4 分别表示数组或命令文本、旧 Base64、原始导入和带转义的原始导入。历史中的长命令也采用相同块引用，可与当前文档复用导入数据。
+
+参考宿主每份文件仅允许一个权威写入者。保存先校验现有清单，再写几何块，最后原子重命名带校验和的 `dreambird-authority-v1` 清单。旧版明文记录在下次成功保存时迁移。仅在提交成功后清理本工程目录内未被任何当前对象和撤销、重做记录引用的块。未提交编辑和增量在内存中持有独立值。清理失败在下次保存重试。通过 `createExampleHost({..., recoveryArchive: bytes})` 可用同工程、同代际的可信备份补齐当前清单引用的缺失或损坏块，保留现有权限与回执。备份不全或清单损坏时停止加载。回归用例见 `examples/playground/devEnv/authorityStorage.test.ts`。
 
 | 步骤       | 宿主职责                                                                                                                           |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
@@ -151,3 +168,33 @@ Pipe 中可能含有的敏感内容。
 可运行的单进程参考见
 [Playground 宿主](../../examples/playground/devEnv/sharedHost.ts)和[网络集成测试](../../examples/playground/devEnv/collaboration.integration.ts)。
 这些文件演示协议适配与本机持久化，宿主仍需实现自身的认证、路由和存储。
+
+## 查询领域命令与恢复事务
+
+从 `@dreamerbird/workbench/collaboration` 导入 `describeEdits`、`createAgentEditApi` 和 `createSharedEditBus`。本地总线可直接传给 `createAgentEditApi`。以下示例的 `client` 已完成 `join()`，`uid` 来自当前快照。
+
+```ts
+const bus = createSharedEditBus(client)
+const agent = createAgentEditApi(bus)
+const {revision} = bus.snapshot()!
+const commands = [{uid, operation: 'position' as const, args: [1, 2, 3]}]
+const plan = await agent.preflight(commands, revision)
+if (plan.ok) {
+  console.log(plan.scope, plan.reversible)
+  const result = await agent.submit(commands, revision)
+  if (result.ok) console.log(result.receipt)
+}
+```
+
+`describeEdits()` 列出参数、目标种类、运行时要求、权限与历史边界。参数名后的 `?` 表示可选值，`parameters...` 的形式由第一个子命令决定。调用者以 `preflight` 返回的 `scope.reads`、`scope.writes`、`scope.exclusive` 和 `reversible` 判断具体依赖与撤销能力。预检不会占用资源，执行时仍会重新校验。需要交互确认时先 `begin`，再 `commit` 或 `cancel`。旧静态变换可调用 `agent.patch(uid, {rotation: {x, y, z}}, revision)`。旋转使用弧度，位置、旋转及缩放均需完整 XYZ，混入其他字段会拒绝整个批次。
+
+共享提交失去回执时调用 `recover()` 或 `retry()`。客户端先查询待确认请求，再决定是否重放。已知请求 ID 可调用 `receipt(requestId)`。本地异步保存失败后可立即 `retry()`，同一个总线实例只保留最近一次失败的候选记录。取消或发起下一次保存将放弃该候选。宿主的异步持久化适配器应按请求 ID 幂等写入，成功后才兑现 Promise。
+
+### 为 HTTP Bridge 单独委托权限
+
+将一个已加入场景、具有独立 Agent 授权的客户端传入 `agent.bridge.editClient`。宿主负责关闭此客户端。此连接的 `POST /v1/commands` 仅公开以下方法，并继续使用原有 Bridge 认证与请求去重。未配置时沿用旧的 Bridge 命令集。
+
+- `edits.describe` 接受空对象，返回场景、代际、版本、授权允许的候选操作和批次上限。
+- `edits.preflight` 和 `edits.submit` 接受 `{incarnation, base, commands}`。代际和版本取自上一步，`commands` 为示例中的命令数组。两者均由权威端核对实际目标与全部依赖。
+- `edits.recover` 接受空对象，恢复该客户端的待确认请求。无待确认请求时刷新场景。
+- 二进制上传使用前文的导入协议。此 Bridge 只接受结构化 JSON 命令，未开放旧工程补丁、任意脚本、任务流或文件水合。
