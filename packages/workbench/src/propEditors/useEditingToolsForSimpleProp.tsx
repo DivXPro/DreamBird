@@ -19,6 +19,8 @@ import {getNearbyKeyframesOfTrack} from './getNearbyKeyframesOfTrack'
 import {
   findPropertyKeyframeAtPosition,
   togglePropertyKeyframe,
+  capturePropertyKeys,
+  useSharedPropertyKeys,
 } from './propertyKeyframes'
 import type {NearbyKeyframesControls} from './NextPrevKeyframeCursors'
 import NextPrevKeyframeCursors from './NextPrevKeyframeCursors'
@@ -44,6 +46,7 @@ type PropMenuItem = Extract<ContextMenuItem, {type: 'normal'}> & {label: string}
 
 interface EditingToolsCommon<T> {
   sharedTransform?: boolean
+  beginNumericEdit?: () => () => boolean
   value: T
   readOnly: boolean
   beingScrubbed: boolean
@@ -433,14 +436,55 @@ export function useEditingToolsForSimplePropInDetailsPanel<
     tools.discardTemporaryValue()
   })
 
+  const shared = useSharedPropertyKeys(obj, [pointerToProp])
+  const keyable = readOnly && shared && propConfig.type === 'number'
+  const [draft, setDraft] = React.useState<T | undefined>()
+  const gesture =
+    React.useRef<ReturnType<typeof capturePropertyKeys>>(undefined)
+  React.useLayoutEffect(() => {
+    gesture.current = undefined
+    setDraft(undefined)
+    return () => {
+      gesture.current = undefined
+    }
+  }, [keyable, obj, pointerToProp, tools.type])
   const controlIndicators = tools.keyframeControls ? (
     <NextPrevKeyframeCursors
       {...tools.keyframeControls}
       projectId={obj.address.projectId}
       detailLabel={detailLabel}
+      sharedToggle={keyable ? tools.keyframeControls.cur.toggle : undefined}
     />
   ) : null
 
+  if (keyable && tools.type === 'Sequenced') {
+    const capture = () => capturePropertyKeys(obj, [pointerToProp])
+    const discard = () => {
+      gesture.current = undefined
+      setDraft(undefined)
+    }
+    return {
+      ...tools,
+      value: gesture.current?.valid() ? draft ?? tools.value : tools.value,
+      controlIndicators,
+      contextMenuItems: [],
+      readOnly: false,
+      beginNumericEdit() {
+        const start = (gesture.current = capture())
+        return () => !!start && gesture.current === start && start.valid()
+      },
+      temporarilySetValue(v) {
+        gesture.current ??= capture()
+        if (gesture.current?.valid()) setDraft(v)
+      },
+      discardTemporaryValue: discard,
+      permanentlySetValue(v) {
+        const start = gesture.current ?? capture()
+        discard()
+        if (typeof v === 'number') void start?.set(v)
+      },
+    }
+  }
   if (transforms && operation) {
     const setValue = (v: T) => {
       preview.current ??= transforms.begin([obj.publicApi], operation)

@@ -46,6 +46,11 @@ export function editSequence(
         .length === (creating ? 0 : 1),
     '原生轨道引用无效',
   )
+  const hadEmptyOwner =
+    Object.hasOwn(tracks, key) &&
+    Object.keys(data.trackData).length === 0 &&
+    Object.keys(data).length === 2 &&
+    Object.keys(data.trackIdByPropPath).length === 0
   const track = creating
     ? {type: 'BasicKeyframedTrack', keyframes: {byId: {}, allIds: {}}}
     : data.trackData[trackId]
@@ -154,7 +159,9 @@ export function editSequence(
     if (!canRestore) return
     let args: unknown[]
     if (adding) {
-      if (!Object.keys(byId).length) return
+      // Removing the last key also drops the track, and possibly its owner.
+      // Keep authored empty tracks and empty owners at a history boundary.
+      if (!Object.keys(byId).length && (!creating || hadEmptyOwner)) return
       args = ['delete_key', prop, id]
     } else {
       if (!fields(previous)) return

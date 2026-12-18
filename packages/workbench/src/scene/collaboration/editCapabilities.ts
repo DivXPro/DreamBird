@@ -11,6 +11,13 @@ const signatures: Record<EditOperation, string> = {
   rotate: 'xDegrees,yDegrees,zDegrees; inherit,axes',
   scale: 'xPositive,yPositive,zPositive; inherit,axes',
   anchor: 'positionAxis,value',
+  anchor_create: 'position',
+  anchor_delete: '',
+  place_model: 'registeredModelId,position; name',
+  tree_layout: 'orderOrHidden,objectKeys',
+  sequence_length: 'seconds',
+  collection:
+    'createOrRenameOrDeleteOrMoveOrRemoveOrReplace,nameOrMemberUids?,memberUids?; index',
   display_name: 'nameOrEmpty',
   material:
     'hexColor?; slot,emissive,metalness,roughness,opacity,transmission,ior,clear',
@@ -25,31 +32,40 @@ const signatures: Record<EditOperation, string> = {
   restoreTopology: '',
   joinMeshes: 'otherUidsJson',
   separateMesh: 'mode,uidPrefix,selectionJson?',
+  pose_preset: 'bonesJsonOrEmpty; replace',
   fk: 'bone,quaternion',
   ik: 'control,position; mode,targets',
   blend_track: 'trackId; mode,' + layerFields.join(','),
   blend_strip: 'stripId; ' + stripFields.join(','),
+  bake_animation: 'sampledLayersJson',
   remove_strip: 'stripId',
-  move_strip: 'stripId,trackId; start',
+  insert_strip: 'trackId,stripId,animationId,startMs,sourceOutMs,repeat',
+  pack_transform: 'stripId,propertyOrAxisOrStar',
+  unpack_transform: 'stripId,allowBake',
+  add_bone_track: 'trackId',
+  remove_bone_track: 'trackId',
+  align_strips: 'fromId,toId,blendMs,phaseMs,offsetXYZYaw',
+  move_strip: 'stripId,trackId; start,source_in,source_out,repeat,curve',
   action_create:
     'trackId,stripId,actionId,start,duration,channel,value,rotation?,scale?',
   action_move: 'channel,time,newTime; strip,scope',
   action_key:
-    'channel,time,value,rotation?,scale?; strip,scope,keyId,interpolation,handles',
+    'channel,time,value,rotation?,scale?; strip,scope,keyId,replaces,interpolation,handles',
   action_delete: 'channel,time; strip,scope',
-  root_motion: 'mode; strip',
+  root_motion: 'mode; strip,settings',
   mesh: '; name,draw,profile',
+  paste_object: 'sourceUid',
   duplicate: 'newUid,newKey',
   name: 'name',
   delete: '',
   makeIndependent: '',
   parent: 'parentUidOrEmpty',
-  camera_create: '',
+  camera_create: 'position?,rotationRadians?',
   camera_delete: '',
   path_delete: '',
   path_create: 'characterPathId,pointsJson',
   transform_key:
-    'move_keyOrDelete_keyOrPaste_key,axisPath,keyId,time?,value?,type?,handles?,connectedRight?',
+    'keyOrAdd_keyOrCurveOrMove_keyOrDelete_keyOrPaste_key,axisPath,keyId,time?,value?,type?,handles?,connectedRight?',
   path: 'fieldOrCommand,parameters...',
   path_clip: 'clipId,payloadJson',
   camera: 'fieldOrCommand,parameters...',
@@ -61,29 +77,41 @@ export function editCapability(operation: EditOperation) {
   const [args, options = ''] = signatures[operation].split('; ')
   const concurrency = sharedCapabilities[operation]
   const runtime: keyof SharedStatus['access'] | undefined =
-    sharedModelingOperations.has(operation)
+    sharedModelingOperations.has(operation) || operation === 'paste_object'
       ? 'modeling'
-      : operation === 'ik'
-        ? 'ik'
-        : operation === 'texture'
-          ? 'textures'
-          : undefined
+      : operation === 'insert_strip' ||
+          operation === 'add_bone_track' ||
+          operation === 'remove_bone_track'
+        ? 'animations'
+        : operation === 'place_model'
+          ? 'models'
+          : operation === 'ik'
+            ? 'ik'
+            : operation === 'texture'
+              ? 'textures'
+              : undefined
   return {
     operation,
     args: args ? args.split(',') : [],
     options: options ? options.split(',') : [],
     target:
-      operation === 'mesh' ||
-      operation === 'path_create' ||
-      operation === 'camera_create'
-        ? 'newUid'
-        : operation === 'anchor'
-          ? 'anchor'
-          : operation === 'path' || operation === 'path_delete'
-            ? 'path'
-            : operation === 'camera' || operation === 'camera_delete'
-              ? 'camera'
-              : 'object',
+      operation === 'sequence_length' || operation === 'tree_layout'
+        ? 'scene'
+        : operation === 'collection'
+          ? 'collection'
+          : operation === 'place_model' ||
+              operation === 'mesh' ||
+              operation === 'path_create' ||
+              operation === 'anchor_create' ||
+              operation === 'camera_create'
+            ? 'newUid'
+            : operation === 'anchor' || operation === 'anchor_delete'
+              ? 'anchor'
+              : operation === 'path' || operation === 'path_delete'
+                ? 'path'
+                : operation === 'camera' || operation === 'camera_delete'
+                  ? 'camera'
+                  : 'object',
     runtime,
     runtimeByOption:
       operation === 'mesh'
@@ -96,6 +124,9 @@ export function editCapability(operation: EditOperation) {
       operation === 'transform_key' ||
       operation === 'path' ||
       operation === 'camera' ||
+      operation === 'collection' ||
+      operation === 'pose_preset' ||
+      operation === 'tree_layout' ||
       operation === 'display_name' ||
       operation === 'texture' ||
       operation === 'material'

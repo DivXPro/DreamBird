@@ -45,7 +45,7 @@ export function TrackMenu({
     setOpen(false)
   })
   const extra: TrackAction[] =
-    open && property && !readOnly
+    (open || readOnly) && property
       ? getAdditionalSequenceRows(property.sheetObject.publicApi).flatMap(
           (row) => row.propertyActions?.(property.pathToProp) ?? [],
         )

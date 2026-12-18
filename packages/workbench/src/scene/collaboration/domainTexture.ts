@@ -10,7 +10,16 @@ export const textureFields = [
   'emissiveMapBlobId',
 ]
 
-export type SharedDomainContext = {textures?: ReadonlySet<string>}
+export type SharedDomainContext = {
+  textures?: ReadonlySet<string>
+  /** Trusted host catalog. A request cannot supply model data or URLs. */
+  models?: ReadonlySet<string>
+  animationCatalog?: {
+    modelRigs: ReadonlyMap<string, string>
+    rigBones?: ReadonlyMap<string, ReadonlySet<string>>
+    clips: ReadonlyMap<string, {rig: string; durationMs: number}>
+  }
+}
 
 export function configureSharedTextures(
   ids: Iterable<string>,

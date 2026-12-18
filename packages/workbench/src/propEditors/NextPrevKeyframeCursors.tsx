@@ -172,7 +172,11 @@ namespace Icons {
 }
 
 const NextPrevKeyframeCursors: React.FC<
-  NearbyKeyframesControls & {projectId: ProjectId; detailLabel?: string}
+  NearbyKeyframesControls & {
+    projectId: ProjectId
+    detailLabel?: string
+    sharedToggle?: () => void
+  }
 > = (props) => {
   const t = useT()
   const readOnly = useProjectReadOnly(props.projectId)
@@ -202,11 +206,12 @@ const NextPrevKeyframeCursors: React.FC<
         type="button"
         $compact={compact}
         data-keyframe-state={props.cur.type}
-        disabled={readOnly}
+        disabled={readOnly && !props.sharedToggle}
         aria-label={compact ? `${props.detailLabel} · ${action}` : action}
         title={action}
         onClick={() => {
-          if (!isProjectReadOnly(props.projectId)) props.cur.toggle()
+          if (isProjectReadOnly(props.projectId)) props.sharedToggle?.()
+          else if (!props.sharedToggle) props.cur.toggle()
         }}
         $presence={curPresence.flag}
         {...curPresence.attrs}

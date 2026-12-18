@@ -81,6 +81,7 @@ export const ConnectorLine = React.forwardRef<
 >((props, ref) => {
   return (
     <Container
+      data-keyframe-connector=""
       $isPopoverOpen={props.isPopoverOpen}
       $isSelected={props.isSelected}
       ref={ref}

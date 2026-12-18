@@ -37,6 +37,7 @@ import {createStudioSheetItemKey} from '@dreamerbird/workbench/utils/createStudi
 import {
   findPropertyKeyframeAtPosition,
   togglePropertyKeyframes,
+  useSharedPropertyKeys,
 } from '@dreamerbird/workbench/propEditors/propertyKeyframes'
 import NextPrevKeyframeCursors, {
   KeyframeControlSlot,
@@ -271,6 +272,10 @@ function VectorKeyframeButton({
     )
     return keys.every(Boolean) ? keys[0]!.position : ('off' as const)
   }, [obj, pointer, axes])
+  const shared = useSharedPropertyKeys(
+    obj,
+    axes.map((axis) => pointer[axis]!),
+  )
   const toggle = () =>
     togglePropertyKeyframes(
       obj,
@@ -280,6 +285,7 @@ function VectorKeyframeButton({
     <NextPrevKeyframeCursors
       projectId={obj.address.projectId}
       detailLabel={label}
+      sharedToggle={shared ? toggle : undefined}
       cur={
         typeof current === 'number'
           ? {

@@ -283,3 +283,39 @@ test('marks an invalid root override and prevents edits in read-only mode', () =
   act(() => root.unmount())
   node.remove()
 })
+
+test('shared mode submits the complete root configuration and never writes to local storage', () => {
+  const node = document.createElement('div')
+  const root = createRoot(node)
+  const submit = jest.fn()
+  commitAnimationStripRootMotion.mockClear()
+  act(() =>
+    root.render(
+      <RootMotionProperties
+        object={{address: {}}}
+        strip={{
+          id: 's',
+          rootMotion: {
+            mode: 'apply',
+            rootBone: 'Hips',
+            footPlacement: {mode: 'ground'},
+          },
+        }}
+        readOnly
+        canEdit={() => false}
+        submit={submit}
+      />,
+    ),
+  )
+  const mode = node.querySelector(
+    'select[aria-label="pg.rootMotion.mode"]',
+  ) as HTMLSelectElement
+  expect(mode.disabled).toBe(false)
+  act(() => {
+    mode.value = 'original'
+    mode.dispatchEvent(new Event('change', {bubbles: true}))
+  })
+  expect(submit).toHaveBeenCalledWith({mode: 'original', rootBone: 'Hips'})
+  expect(commitAnimationStripRootMotion).not.toHaveBeenCalled()
+  act(() => root.unmount())
+})

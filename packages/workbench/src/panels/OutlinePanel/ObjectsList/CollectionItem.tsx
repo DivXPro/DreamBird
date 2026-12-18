@@ -18,7 +18,14 @@ import {
 } from '@dreamerbird/workbench/panels/OutlinePanel/outlineOps/stateOps'
 import {takePendingCollectionRename} from '@dreamerbird/workbench/panels/OutlinePanel/outlineOps/pendingCollectionRename'
 import {collectionsOfSheet} from '@dreamerbird/workbench/panels/OutlinePanel/outlineOps/collectOutlineMenuItems'
-import {getProjectUserEditing} from '@dreamerbird/workbench/projectUserEditing'
+import {
+  sharedOutline,
+  type RenameAction,
+} from '@dreamerbird/workbench/panels/OutlinePanel/outlineOps/sharedOutline'
+import {
+  getProjectUserEditing,
+  useOutlineEditing,
+} from '@dreamerbird/workbench/projectUserEditing'
 
 export const CollectionItem: React.FC<{
   collection: OutlineCollectionState
@@ -33,18 +40,31 @@ export const CollectionItem: React.FC<{
     projectId,
     id: collection.id,
   })
-  const [renameGuard, setRenameGuard] = useState<(() => boolean) | null>(null)
+  const editor = useOutlineEditing(sheet.address)
+  const [renameAction, setRenameGuard] = useState<RenameAction | null>(null)
+  const renameGuard = renameAction?.guard
   const startRename = () => {
-    const canRename = getProjectUserEditing(projectId).guard()
-    if (canRename()) setRenameGuard(() => canRename)
+    const action = editor
+      ? sharedOutline(projectId, editor).rename(
+          'collection:' + collection.id,
+          'collection',
+        )
+      : {
+          guard: getProjectUserEditing(projectId).guard(),
+          save: (value: string) =>
+            renameCollection(projectId, collection.id, value),
+        }
+    if (action.guard()) setRenameGuard(action)
   }
   const cancelRename = () => setRenameGuard(null)
 
   // 新建集合后在此处直接进改名输入态:创建动作登记了待改名 id,
   // 认领即清,只生效一次
+  const ready = editor?.ready() ?? true
   useEffect(() => {
-    if (takePendingCollectionRename(projectId, collection.id)) startRename()
-  }, [collection.id, projectId])
+    if (ready && takePendingCollectionRename(projectId, collection.id))
+      startRename()
+  }, [collection.id, projectId, ready, editor])
 
   const allCollections =
     useVal(
@@ -64,23 +84,44 @@ export const CollectionItem: React.FC<{
     nameIndex > 0 ? `${collection.name} (${nameIndex + 1})` : collection.name
 
   const {targetRef} = useChordial(
-    (): ChordialOpts => ({
-      title: collection.name,
-      items: [
-        {
-          type: 'normal',
-          label: translate('outline.ctx.rename'),
-          callback: startRename,
-        },
-        {type: 'separator'},
-        {
-          type: 'normal',
-          label: translate('outline.ctx.deleteCollection'),
-          callback: () => deleteCollection(projectId, collection.id),
-        },
-      ],
-    }),
-    projectId,
+    (): ChordialOpts => {
+      const actions = editor && sharedOutline(projectId, editor)
+      const rename = actions?.rename(
+        'collection:' + collection.id,
+        'collection',
+      )
+      return {
+        title: collection.name,
+        items: [
+          {
+            type: 'normal',
+            label: translate('outline.ctx.rename'),
+            enabled: rename?.guard(),
+            callback: () => {
+              if (!rename) startRename()
+              else if (rename.guard()) setRenameGuard(rename)
+            },
+          },
+          {type: 'separator'},
+          {
+            type: 'normal',
+            label: translate('outline.ctx.deleteCollection'),
+            enabled: actions?.allows(
+              'collection:' + collection.id,
+              'collection',
+            ),
+            callback: () => {
+              if (actions)
+                void actions.submit([
+                  actions.collection(collection.id, 'delete'),
+                ])
+              else deleteCollection(projectId, collection.id)
+            },
+          },
+        ],
+      }
+    },
+    editor ? undefined : projectId,
   )
 
   return (
@@ -105,7 +146,7 @@ export const CollectionItem: React.FC<{
                 // 空白名保持现状:避免造出无名集合
                 const trimmed = name.trim()
                 if (trimmed !== '' && renameGuard()) {
-                  renameCollection(projectId, collection.id, trimmed)
+                  renameAction?.save(trimmed)
                 }
                 cancelRename()
               },

@@ -119,6 +119,11 @@ export function createLocalEditBus({
         access: {
           ...sharedRuntimeCapabilities(),
           textures: !!options.domainContext?.textures,
+          ...(options.domainContext?.models?.size && {models: true}),
+          ...(options.domainContext?.animationCatalog?.modelRigs.size &&
+            options.domainContext?.animationCatalog?.clips.size && {
+              animations: true,
+            }),
         },
       }),
     async receipt(requestId) {

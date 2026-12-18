@@ -524,3 +524,47 @@ test('资产库姿势名称跟随语言切换，并支持译名和原文搜索',
     container.remove()
   }
 })
+
+test('a delegated pose card can apply without enabling local library writes', async () => {
+  const projectId = 'shared-pose-card' as ProjectId
+  const onApplyPose = jest.fn()
+  configureLibrary({sources: [makeSource(true)]})
+  const el = document.createElement('div')
+  document.body.appendChild(el)
+  const root = ReactDOM.createRoot(el)
+  const render = async (sharedPose: boolean) => {
+    await act(async () => {
+      root.render(
+        <AssetLibraryPanel
+          kind="pose"
+          projectId={projectId}
+          sharedPose={sharedPose}
+          onApplyPose={onApplyPose}
+          onClose={noop}
+        />,
+      )
+    })
+    await act(async () => {})
+  }
+  try {
+    act(() => setProjectReadOnly(projectId, true))
+    await render(false)
+    const click = () =>
+      act(() => el.querySelector<HTMLElement>('.cs-asset-card')!.click())
+    click()
+    expect(onApplyPose).not.toHaveBeenCalled()
+    await render(true)
+    click()
+    expect(onApplyPose).toHaveBeenCalledWith(
+      expect.objectContaining({id: 'pose-1'}),
+      false,
+    )
+    expect(findRigTag(el)?.style.cursor).not.toBe('pointer')
+  } finally {
+    act(() => {
+      root.unmount()
+      setProjectReadOnly(projectId, false)
+    })
+    el.remove()
+  }
+})

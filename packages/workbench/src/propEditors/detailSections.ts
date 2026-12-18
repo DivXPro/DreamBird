@@ -7,6 +7,7 @@ type Section = {
   Editor: ComponentType
   canCopy?: () => boolean
   canPaste?: () => boolean
+  canPasteShared?: () => boolean
 }
 const sections = new WeakMap<object, Section>()
 const listeners = new Set<() => void>()

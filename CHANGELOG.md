@@ -1,7 +1,9 @@
 # DreamBird changelog
 
-## 2.10.0-rc.0 (local candidate)
+## 2.10.0-rc.1 (local candidate)
 
+- Keep shared geometry lazy during client freeze, snapshot copy and delta sizing. Reuse unchanged geometry within atomic batches. Encode plain meshes and triangles directly in DBT1.
+- Submit native Studio outline, visibility, ordering, collections, compatible object paste, property keys, graph handles, sequence length, camera paths, animation strips and action drafts through revision-checked shared commands. Hosts explicitly register permitted library models and animation clips.
 - Route local Studio edits and history through a common dispatcher. Discard temporary flags on failed scrub, replacement and rejected commit.
 - Support atomic mixed timeline moves, deletion, duplication and paste on compatible numeric tracks. Add delegated partial transforms, registered material updates and shared display names.
 - Verify and reuse binary geometry blocks within one session. Defer document assembly until read. Reuse exact topology inputs in WASM and update only changed GPU buffer ranges.

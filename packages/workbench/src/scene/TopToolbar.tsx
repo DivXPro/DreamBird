@@ -318,6 +318,7 @@ export function TopToolbar({
   onAddBox,
   onAddEditableMesh,
   sharedCreation = false,
+  sharedInsert,
   onCreatePrimitive,
   onSketch,
   boxBusy,
@@ -360,6 +361,7 @@ export function TopToolbar({
   onAddBox?: () => void
   onAddEditableMesh?: () => void
   sharedCreation?: boolean
+  sharedInsert?: readonly string[]
   onCreatePrimitive?: () => void
   onSketch?: () => void
   boxBusy?: boolean
@@ -613,9 +615,7 @@ export function TopToolbar({
                     hint={t('pg.pathEdit.drawHint')}
                     aria-pressed={drawing}
                     className={drawing ? 'selected' : undefined}
-                    disabled={
-                      readOnly || !context.operators.includes(pathAction)
-                    }
+                    disabled={!context.operators.includes(pathAction)}
                     onClick={() => invokeOperator(pathAction)}
                   >
                     <PencilSimple size={18} />
@@ -625,9 +625,7 @@ export function TopToolbar({
                       data-operator="path.exit"
                       tip={t('pg.menu.exitEditPath')}
                       aria-keyshortcuts="Tab"
-                      disabled={
-                        readOnly || !context.operators.includes('path.exit')
-                      }
+                      disabled={!context.operators.includes('path.exit')}
                       onClick={() => invokeOperator('path.exit')}
                     >
                       <Check size={18} />
@@ -787,7 +785,10 @@ export function TopToolbar({
                   icon={currentMode.icon ?? Cube}
                   groups={[modes]}
                   disabled={
-                    (readOnly && !solidTools?.shared) ||
+                    (readOnly &&
+                      !solidTools?.shared &&
+                      !onEnterPath &&
+                      !pathEditing) ||
                     context.busy ||
                     shotView ||
                     exporting ||
@@ -803,9 +804,16 @@ export function TopToolbar({
                   name="add"
                   label={t('pg.toolbar.add')}
                   icon={Plus}
-                  disabled={context.busy || (readOnly && !sharedCreation)}
+                  disabled={
+                    context.busy ||
+                    (readOnly && !sharedCreation && !sharedInsert?.length)
+                  }
                   groups={[
-                    readOnly ? [] : sceneActions,
+                    readOnly
+                      ? sceneActions.filter(
+                          (action) => sharedInsert?.includes(action.id),
+                        )
+                      : sceneActions,
                     meshActions,
                     readOnly
                       ? modelingActions.filter((action) =>

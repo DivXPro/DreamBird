@@ -1,3 +1,8 @@
+import {
+  sharedUiEditing,
+  useSharedUiEditing,
+} from './collaboration/sharedUiEditing'
+import {sharedPathGesture} from './collaboration/sharedPathGesture'
 import {clickObjectSelection} from './boxSelect'
 import {registerShortcuts} from './interaction'
 import {transformShortcut} from './viewportKeymap'
@@ -300,6 +305,9 @@ export function deletePathPoint(
   const list = parsePathPoints(meta.value.points)
   const next = withoutPoint(list, pointKey)
   if (next.length === list.length) return false
+  // Shared point deletion is asynchronous. WorkbenchViewport updates the
+  // selection only after changeSharedPoints receives a committed reply.
+  if (sharedUiEditing(meta)) return false
   const scrub = studio.scrub()
   scrub.capture(({set}) => set(meta.props.points, serializePathPoints(next)))
   scrub.commit()
@@ -416,9 +424,25 @@ export function CameraPath({
   progressOf: () => number
 }) {
   const sheet = useCurrentSheet()!
-  const userEditing = useProjectUserEditing(sheet.address?.projectId)
-  const readOnly = useProjectReadOnly(userEditing)
+  const projectEditing = useProjectUserEditing(sheet.address?.projectId)
   const meta = useMemo(() => getPathMeta(sheet, metaKey), [sheet, metaKey])
+  const shared = useSharedUiEditing(meta, 'path')
+  const userEditing = useMemo(() => {
+    if (!shared) return projectEditing
+    const canEdit = () => shared.accepts('path') && shared.ready()
+    return {
+      get readOnly() {
+        return !canEdit()
+      },
+      subscribe: shared.subscribe,
+      guard: () => canEdit,
+      onCancel: (cancel: () => void) =>
+        shared.subscribe(() => {
+          if (!canEdit()) cancel()
+        }),
+    }
+  }, [projectEditing, shared])
+  const readOnly = useProjectReadOnly(userEditing)
   // 卸载即脱离:注册表移除(含撤销"添加路径")会卸载本组件;路径对象
   // 不是 editable,不自动脱离,这里兜底。removePathFromRegistry 已显式
   // 脱离过的话,探测到不存在就跳过(detachObject 对不存在的 key 只告警,
@@ -429,7 +453,9 @@ export function CameraPath({
     },
     [sheet, metaKey],
   )
-  const entries = usePathPointEntries(meta)
+  const committedEntries = usePathPointEntries(meta)
+  const [preview, setPreview] = useState<PathPointEntry[]>()
+  const entries = shared && preview ? preview : committedEntries
   useKeepPointsPropStatic(meta)
   const curve = useMemo(() => buildCurve(entries), [entries])
 
@@ -485,7 +511,11 @@ export function CameraPath({
 
   const inverse = useMemo(() => new Matrix4(), [])
   useLayoutEffect(() => {
-    const reg: RegisteredPath = {entries, sampler: null, matrix: new Matrix4()}
+    const reg: RegisteredPath = {
+      entries: committedEntries,
+      sampler: null,
+      matrix: new Matrix4(),
+    }
     const apply = () => {
       const tr = readPathTransform(meta)
       pathRoot.position.copy(tr.position)
@@ -495,7 +525,7 @@ export function CameraPath({
       if (!reg.sampler || !reg.matrix.equals(pathRoot.matrix)) {
         composePathMatrix(tr, reg.matrix)
         inverse.copy(reg.matrix).invert()
-        reg.sampler = buildPathSampler(entries, tr)
+        reg.sampler = buildPathSampler(committedEntries, tr)
       }
       invalidate()
     }
@@ -506,7 +536,7 @@ export function CameraPath({
       unsubscribe()
       if (pathRegistry.get(metaKey) === reg) pathRegistry.delete(metaKey)
     }
-  }, [meta, metaKey, entries, pathRoot, inverse, invalidate])
+  }, [meta, metaKey, committedEntries, pathRoot, inverse, invalidate])
 
   // Agent 运行时登记(2026-10-17,Task 11):meta 句柄填充即登记
   // path:<key> 的 SheetObject(objectRuntime;scene/objects 查询与领域
@@ -730,6 +760,7 @@ export function CameraPath({
       initialPointer: {x: number; y: number} | undefined = pointer.current,
     ): ModalGrabStart | undefined => {
       if (!editing || hidden || userEditing.readOnly || scrubRef.current) return
+      const gesture = shared && sharedPathGesture(shared, meta, setPreview)
       const baseline = readPathPoints(sheet, metaKey)
       const index = baseline.findIndex((entry) => entry.key === key)
       const point = baseline[index]
@@ -745,6 +776,7 @@ export function CameraPath({
         readSettings(canvas),
       )
       return {
+        openScrub: gesture?.openScrub,
         startPos: pivot,
         mode,
         orientation,
@@ -762,6 +794,7 @@ export function CameraPath({
             mode,
             delta,
           )
+          if (gesture) return gesture.update(updated)
           scrub.capture(({set}) =>
             set(meta.props.points, serializePathPoints(updated)),
           )
@@ -773,6 +806,7 @@ export function CameraPath({
       editing,
       hidden,
       userEditing,
+      shared,
       scrubRef,
       sheet,
       metaKey,

@@ -15,12 +15,14 @@ export function FootPlacementProperties({
   projectId,
   settings,
   disabled,
+  shared,
   contacts,
   onChange,
 }: {
   projectId: ProjectId
   settings?: FootPlacementSettings
   disabled: boolean
+  shared?: boolean
   contacts?: {leftContacts: number; rightContacts: number}
   onChange: (settings: FootPlacementSettings, preview?: IScrub) => void
 }) {
@@ -39,6 +41,7 @@ export function FootPlacementProperties({
       disabled={disabled}
       min={footPlacementRanges[field].minimum}
       max={footPlacementRanges[field].maximum}
+      beginShared={shared ? () => (next) => update({[field]: next}) : undefined}
       onPreview={(next, preview) =>
         onChange({...current, [field]: next}, preview)
       }

@@ -61,6 +61,7 @@ const HitZone = styled.circle`
 `
 
 type ICurveSegmentEditorProps = {
+  shared?: boolean
   onCurveChange: (newHandles: CubicBezierHandles) => void
   projectId: KeyframeConnectionWithAddress['projectId']
   easing: CubicBezierHandles
@@ -333,5 +334,9 @@ function useKeyframeDrag(
     [svgNode, props.onCurveChange],
   )
 
-  useDrag(node, {...handlers, projectId: props.projectId})
+  useDrag(node, {
+    ...handlers,
+    projectId: props.projectId,
+    onReadOnlyDragStart: props.shared ? handlers.onDragStart : undefined,
+  })
 }

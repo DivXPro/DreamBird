@@ -22,7 +22,11 @@ import useContextMenu from '@dreamerbird/workbench/uiComponents/simpleContextMen
 import {commonRootOfPathsToProps} from '@dreamerbird/utils/pathToProp'
 import type {KeyframeWithPathToPropFromCommonRoot} from '@dreamerbird/core/types/private'
 import {__private} from '@dreamerbird/core'
-import {isProjectReadOnly} from '@dreamerbird/workbench/projectUserEditing'
+import {
+  isProjectReadOnly,
+  getKeyframeEditing,
+  useProjectReadOnly,
+} from '@dreamerbird/workbench/projectUserEditing'
 
 const {keyframeUtils} = __private
 
@@ -42,6 +46,7 @@ export const AggregateCurveEditorPopover: React.FC<
       ref={ref}
     >
       <CurveEditorPopover
+        layoutP={props.layoutP}
         curveConnection={allConnections[0]}
         additionalConnections={allConnections}
         onRequestClose={props.closePopover}
@@ -61,6 +66,8 @@ export const AggregateKeyframeConnector: React.FC<
   const [contextMenu] = useConnectorContextMenu(props, node)
   const [isDragging] = useDragKeyframe(node, props.editorProps)
 
+  const shared =
+    useProjectReadOnly(projectId) && !!getKeyframeEditing(projectId)
   const {
     node: popoverNode,
     toggle: togglePopover,
@@ -86,7 +93,7 @@ export const AggregateKeyframeConnector: React.FC<
         />
       )
     },
-    projectId,
+    shared ? undefined : projectId,
   )
 
   const {connected, isAggregateEditingInCurvePopover} = props.utils

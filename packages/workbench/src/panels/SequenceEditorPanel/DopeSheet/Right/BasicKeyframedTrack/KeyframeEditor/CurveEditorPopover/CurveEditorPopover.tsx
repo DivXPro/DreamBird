@@ -1,5 +1,5 @@
 import BasicPopover from '@dreamerbird/workbench/uiComponents/Popover/BasicPopover'
-import {Atom, prism} from '@dreamerbird/dataverse'
+import {Atom, prism, val, type Pointer} from '@dreamerbird/dataverse'
 import type {KeyboardEvent} from 'react'
 import React, {
   useEffect,
@@ -27,7 +27,13 @@ import useRefAndState from '@dreamerbird/workbench/utils/useRefAndState'
 import {useUIOptionGrid, Outcome} from './useUIOptionGrid'
 import type {KeyframeConnectionWithAddress} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/selections'
 import type {BasicKeyframe} from '@dreamerbird/core/types/public'
-import {useProjectUserEditingCancel} from '@dreamerbird/workbench/projectUserEditing'
+import {captureCurves} from '@dreamerbird/workbench/panels/SequenceEditorPanel/sharedGraph'
+import type {SequenceEditorPanelLayout} from '@dreamerbird/workbench/panels/SequenceEditorPanel/layout/layout'
+import {propertyTracks} from '@dreamerbird/workbench/panels/SequenceEditorPanel/layout/tree'
+import {
+  isProjectReadOnly,
+  useProjectUserEditingCancel,
+} from '@dreamerbird/workbench/projectUserEditing'
 
 export const EasingPopover = styled(BasicPopover)`
   --popover-outer-stroke: transparent;
@@ -133,6 +139,7 @@ enum TextInputMode {
 }
 
 type ICurveEditorPopoverProps = {
+  layoutP: Pointer<SequenceEditorPanelLayout>
   /**
    * Called when user hits enter/escape
    */
@@ -149,6 +156,22 @@ const CurveEditorPopover: React.FC<ICurveEditorPopoverProps> = (props) => {
     [props.curveConnection, ...props.additionalConnections],
   )
 
+  // Pin the session, affected tracks and revision when the popover opens.
+  // Shared edits never use the local transaction, even after disconnection.
+  const [shared] = useState(() =>
+    isProjectReadOnly(props.curveConnection.projectId)
+      ? captureCurves(
+          propertyTracks(val(props.layoutP.tree)),
+          allConnections,
+        ) ?? (false as const)
+      : null,
+  )
+  const pending = useRef<string | null>(null)
+  const [display, setDisplay] = useState<string | null>(null)
+  function cancel() {
+    pending.current = null
+    discardTempValue(tempTransaction)
+  }
   ////// `tempTransaction` //////
   /*
    * `tempTransaction` is used for all edits in this popover. The transaction
@@ -156,20 +179,25 @@ const CurveEditorPopover: React.FC<ICurveEditorPopoverProps> = (props) => {
    * popover closes.
    */
   const tempTransaction = useRef<CommitOrDiscardOrRecapture | null>(null)
-  useProjectUserEditingCancel(props.curveConnection.projectId, () => {
-    discardTempValue(tempTransaction)
-  })
+  useProjectUserEditingCancel(props.curveConnection.projectId, cancel)
   useEffect(() => {
     const unlock = getLock(allConnections)
     // Clean-up function, called when this React component unmounts.
     // When it unmounts, we want to commit edits that are outstanding
     return () => {
       unlock()
-      if (props.canEdit()) tempTransaction.current?.commit()
+      const value = pending.current
+      pending.current = null
+      if (shared && value !== null && props.canEdit()) {
+        void shared.submit(handlesFromCssCubicBezierArgs(value))
+      } else if (props.canEdit()) tempTransaction.current?.commit()
       else discardTempValue(tempTransaction)
     }
   }, [tempTransaction])
 
+  if (shared === false) return null
+  const shown =
+    display === null ? undefined : handlesFromCssCubicBezierArgs(display)
   ////// Keyframe and trackdata //////
   const easing: CubicBezierHandles = [
     props.curveConnection.left.handles[2],
@@ -181,16 +209,25 @@ const CurveEditorPopover: React.FC<ICurveEditorPopoverProps> = (props) => {
   return (
     <CurveEditor
       projectId={props.curveConnection.projectId}
-      easing={easing}
-      hold={props.curveConnection.left.type === 'hold'}
+      easing={shown ?? easing}
+      hold={
+        shown === undefined
+          ? props.curveConnection.left.type === 'hold'
+          : shown === null
+      }
       backgroundConnections={props.additionalConnections}
       multiple={allConnections.some(
         areConnectedKeyframesTheSameAs(props.curveConnection),
       )}
-      canEdit={props.canEdit}
+      canEdit={() => props.canEdit() && (!shared || shared.ready())}
       onRequestClose={props.onRequestClose}
-      onCancel={() => discardTempValue(tempTransaction)}
-      onEdit={(value) => {
+      onCancel={cancel}
+      onEdit={(value, hovering) => {
+        if (shared) {
+          setDisplay(value)
+          if (!hovering) pending.current = value
+          return
+        }
         if (value === null) discardTempValue(tempTransaction)
         else setTempValue(tempTransaction, allConnections, value)
       }}
@@ -466,6 +503,7 @@ export function CurveEditor(props: CurveEditorProps) {
       <CurveEditorContainer onClick={() => inputRef.current?.focus()}>
         <CurveSegmentEditor
           projectId={props.projectId}
+          shared={!props.bounded && isProjectReadOnly(props.projectId)}
           easing={easing}
           hold={props.hold}
           backgroundConnections={props.backgroundConnections ?? []}

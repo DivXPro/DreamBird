@@ -1,3 +1,5 @@
+import {captureGraphDrag} from '@dreamerbird/workbench/panels/SequenceEditorPanel/sharedGraph'
+import {captureSharedSelection} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Right/sharedSelection'
 import getWorkbench from '@dreamerbird/workbench/getWorkbench'
 import type {CommitOrDiscardOrRecapture} from '@dreamerbird/workbench/StudioStore/StudioStore'
 import useContextMenu from '@dreamerbird/workbench/uiComponents/simpleContextMenu/useContextMenu'
@@ -96,6 +98,7 @@ const CurveHandle: React.FC<IProps> = (props) => {
   return (
     <g>
       <HitZone
+        data-graph-handle={props.which}
         ref={ref}
         style={{
           // @ts-ignore
@@ -128,134 +131,174 @@ function useOurDrags(node: SVGCircleElement | null, props: IProps): void {
   propsRef.current = props
 
   const handlers = useMemo<Parameters<typeof useDrag>[1]>(() => {
+    function start(
+      event: MouseEvent,
+      remote: boolean,
+    ):
+      | import('@dreamerbird/workbench/uiComponents/useDrag').DragHandlers
+      | false {
+      const current = propsRef.current
+      const originalFrames = keyframeUtils.getSortedKeyframesCached(
+        current.trackData.keyframes,
+      )
+      const shared = remote
+        ? captureGraphDrag(
+            current,
+            originalFrames.slice(current.index, current.index + 2),
+          )
+        : undefined
+      if (remote && !shared) return false
+      let tempTransaction: CommitOrDiscardOrRecapture | undefined
+
+      const propsAtStartOfDrag = propsRef.current
+
+      const scaledToUnitSpace = val(
+        propsAtStartOfDrag.layoutP.scaledSpace.toUnitSpace,
+      )
+      const verticalToExtremumSpace = val(
+        propsAtStartOfDrag.layoutP.graphEditorVerticalSpace.toExtremumSpace,
+      )
+
+      const unlockExtremums = propsAtStartOfDrag.extremumSpace.lock()
+
+      return {
+        onDrag(dxInScaledSpace, dy) {
+          if (tempTransaction) {
+            tempTransaction.discard()
+            tempTransaction = undefined
+          }
+
+          const {index, trackData} = propsAtStartOfDrag
+          const sortedKeyframes = keyframeUtils.getSortedKeyframesCached(
+            trackData.keyframes,
+          )
+          const cur = sortedKeyframes[index]
+          const next = sortedKeyframes[index + 1]
+
+          const dPosInUnitSpace = scaledToUnitSpace(dxInScaledSpace)
+          let dPosInKeyframeDiffSpace =
+            dPosInUnitSpace / (next.position - cur.position)
+
+          const dyInVerticalSpace = -dy
+          const dYInExtremumSpace = verticalToExtremumSpace(dyInVerticalSpace)
+
+          const dYInValueSpace =
+            propsAtStartOfDrag.extremumSpace.deltaToValueSpace(
+              dYInExtremumSpace,
+            )
+
+          const curValue = props.isScalar ? (cur.value as number) : 0
+          const nextValue = props.isScalar ? (next.value as number) : 1
+          const dyInKeyframeDiffSpace = dYInValueSpace / (nextValue - curValue)
+
+          if (propsAtStartOfDrag.which === 'left') {
+            const handleX = clamp(
+              cur.handles[2] + dPosInKeyframeDiffSpace,
+              0,
+              1,
+            )
+            const handleY = cur.handles[3] + dyInKeyframeDiffSpace
+
+            if (shared) {
+              shared.preview([
+                {
+                  ...cur,
+                  handles: [cur.handles[0], cur.handles[1], handleX, handleY],
+                },
+              ])
+              return
+            }
+            tempTransaction = getWorkbench()!.tempTransaction(
+              ({stateEditors}) => {
+                stateEditors.coreByProject.historic.sheetsById.sequence.replaceKeyframes(
+                  {
+                    ...propsAtStartOfDrag.sheetObject.address,
+                    snappingFunction: val(
+                      propsAtStartOfDrag.layoutP.sheet,
+                    ).getSequence().closestGridPosition,
+                    trackId: propsAtStartOfDrag.trackId,
+                    keyframes: [
+                      {
+                        ...cur,
+                        handles: [
+                          cur.handles[0],
+                          cur.handles[1],
+                          handleX,
+                          handleY,
+                        ],
+                      },
+                    ],
+                  },
+                )
+              },
+            )
+          } else {
+            const handleX = clamp(
+              next.handles[0] + dPosInKeyframeDiffSpace,
+              0,
+              1,
+            )
+            const handleY = next.handles[1] + dyInKeyframeDiffSpace
+
+            if (shared) {
+              shared.preview([
+                {
+                  ...next,
+                  handles: [handleX, handleY, next.handles[2], next.handles[3]],
+                },
+              ])
+              return
+            }
+            tempTransaction = getWorkbench()!.tempTransaction(
+              ({stateEditors}) => {
+                stateEditors.coreByProject.historic.sheetsById.sequence.replaceKeyframes(
+                  {
+                    ...propsAtStartOfDrag.sheetObject.address,
+                    trackId: propsAtStartOfDrag.trackId,
+                    snappingFunction: val(
+                      propsAtStartOfDrag.layoutP.sheet,
+                    ).getSequence().closestGridPosition,
+                    keyframes: [
+                      {
+                        ...next,
+                        handles: [
+                          handleX,
+                          handleY,
+                          next.handles[2],
+                          next.handles[3],
+                        ],
+                      },
+                    ],
+                  },
+                )
+              },
+            )
+          }
+        },
+        onDragEnd(dragHappened) {
+          unlockExtremums()
+          if (shared) {
+            void shared.end(dragHappened)
+            return
+          }
+          if (dragHappened) {
+            if (tempTransaction) {
+              tempTransaction.commit()
+            }
+          } else {
+            if (tempTransaction) {
+              tempTransaction.discard()
+            }
+          }
+        },
+      }
+    }
     return {
       debugName: 'CurveHandler/useOurDrags',
       lockCSSCursorTo: 'move',
-      onDragStart() {
-        let tempTransaction: CommitOrDiscardOrRecapture | undefined
-
-        const propsAtStartOfDrag = propsRef.current
-
-        const scaledToUnitSpace = val(
-          propsAtStartOfDrag.layoutP.scaledSpace.toUnitSpace,
-        )
-        const verticalToExtremumSpace = val(
-          propsAtStartOfDrag.layoutP.graphEditorVerticalSpace.toExtremumSpace,
-        )
-
-        const unlockExtremums = propsAtStartOfDrag.extremumSpace.lock()
-
-        return {
-          onDrag(dxInScaledSpace, dy) {
-            if (tempTransaction) {
-              tempTransaction.discard()
-              tempTransaction = undefined
-            }
-
-            const {index, trackData} = propsAtStartOfDrag
-            const sortedKeyframes = keyframeUtils.getSortedKeyframesCached(
-              trackData.keyframes,
-            )
-            const cur = sortedKeyframes[index]
-            const next = sortedKeyframes[index + 1]
-
-            const dPosInUnitSpace = scaledToUnitSpace(dxInScaledSpace)
-            let dPosInKeyframeDiffSpace =
-              dPosInUnitSpace / (next.position - cur.position)
-
-            const dyInVerticalSpace = -dy
-            const dYInExtremumSpace = verticalToExtremumSpace(dyInVerticalSpace)
-
-            const dYInValueSpace =
-              propsAtStartOfDrag.extremumSpace.deltaToValueSpace(
-                dYInExtremumSpace,
-              )
-
-            const curValue = props.isScalar ? (cur.value as number) : 0
-            const nextValue = props.isScalar ? (next.value as number) : 1
-            const dyInKeyframeDiffSpace =
-              dYInValueSpace / (nextValue - curValue)
-
-            if (propsAtStartOfDrag.which === 'left') {
-              const handleX = clamp(
-                cur.handles[2] + dPosInKeyframeDiffSpace,
-                0,
-                1,
-              )
-              const handleY = cur.handles[3] + dyInKeyframeDiffSpace
-
-              tempTransaction = getWorkbench()!.tempTransaction(
-                ({stateEditors}) => {
-                  stateEditors.coreByProject.historic.sheetsById.sequence.replaceKeyframes(
-                    {
-                      ...propsAtStartOfDrag.sheetObject.address,
-                      snappingFunction: val(
-                        propsAtStartOfDrag.layoutP.sheet,
-                      ).getSequence().closestGridPosition,
-                      trackId: propsAtStartOfDrag.trackId,
-                      keyframes: [
-                        {
-                          ...cur,
-                          handles: [
-                            cur.handles[0],
-                            cur.handles[1],
-                            handleX,
-                            handleY,
-                          ],
-                        },
-                      ],
-                    },
-                  )
-                },
-              )
-            } else {
-              const handleX = clamp(
-                next.handles[0] + dPosInKeyframeDiffSpace,
-                0,
-                1,
-              )
-              const handleY = next.handles[1] + dyInKeyframeDiffSpace
-
-              tempTransaction = getWorkbench()!.tempTransaction(
-                ({stateEditors}) => {
-                  stateEditors.coreByProject.historic.sheetsById.sequence.replaceKeyframes(
-                    {
-                      ...propsAtStartOfDrag.sheetObject.address,
-                      trackId: propsAtStartOfDrag.trackId,
-                      snappingFunction: val(
-                        propsAtStartOfDrag.layoutP.sheet,
-                      ).getSequence().closestGridPosition,
-                      keyframes: [
-                        {
-                          ...next,
-                          handles: [
-                            handleX,
-                            handleY,
-                            next.handles[2],
-                            next.handles[3],
-                          ],
-                        },
-                      ],
-                    },
-                  )
-                },
-              )
-            }
-          },
-          onDragEnd(dragHappened) {
-            unlockExtremums()
-            if (dragHappened) {
-              if (tempTransaction) {
-                tempTransaction.commit()
-              }
-            } else {
-              if (tempTransaction) {
-                tempTransaction.discard()
-              }
-            }
-          },
-        }
-      },
+      cancelOnEscape: true,
+      onDragStart: (event) => start(event, false),
+      onReadOnlyDragStart: (event) => start(event, true),
     }
   }, [])
 
@@ -265,6 +308,17 @@ function useOurDrags(node: SVGCircleElement | null, props: IProps): void {
 function useOurContextMenu(node: SVGCircleElement | null, props: IProps) {
   return useContextMenu(node, {
     projectId: props.sheetObject.address.projectId,
+    readOnlyItems: () => {
+      const captured = captureSharedSelection(val(props.layoutP), undefined, [
+        {
+          objectKey: props.sheetObject.address.objectKey,
+          trackId: props.trackId,
+          keyframeId: props.keyframe.id,
+        },
+      ])
+      if (captured)
+        return [{type: 'normal', label: 'Delete', callback: captured.remove}]
+    },
     items: () => {
       return [
         {

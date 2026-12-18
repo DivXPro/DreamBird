@@ -1,3 +1,4 @@
+import {sharedUiEditing} from './collaboration/sharedUiEditing'
 import {clickObjectSelection} from './boxSelect'
 import {useObjectVisible} from './outlineVisibility'
 // packages/workbench/src/scene/Anchors.tsx
@@ -408,7 +409,13 @@ function AnchorObject({
       additionalProps={anchorPropsFor(anchorKey)}
       onClick={select}
       onContextMenu={(event) => {
-        if (userEditing.readOnly) return
+        if (
+          userEditing.readOnly &&
+          !sharedUiEditing(objRef.current ?? undefined)?.accepts(
+            'anchor_delete',
+          )
+        )
+          return
         event.stopPropagation()
         event.nativeEvent.preventDefault()
         select(event)

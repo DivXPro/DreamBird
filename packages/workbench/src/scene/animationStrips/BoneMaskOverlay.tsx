@@ -32,10 +32,12 @@ export function BoneMaskOverlay({
   object,
   strip,
   readOnly,
+  onMask,
 }: {
   object: AnimationTracksObject
   strip: AnimationStrip
   readOnly: boolean
+  onMask?: (mask: {weights: Record<string, number>}) => void
 }) {
   const t = useT()
   const [active, setActive] = useState<string>()
@@ -59,7 +61,10 @@ export function BoneMaskOverlay({
           [name]: Object.hasOwn(weights, name) && weights[name]! > 0 ? 0 : 1,
         },
       }
-      if (isBoneMask(mask)) commitAnimationStripBlend(object, strip, {mask})
+      if (isBoneMask(mask)) {
+        if (onMask) onMask(mask)
+        else commitAnimationStripBlend(object, strip, {mask})
+      }
     })
     view.project = layer.project
     view.close = close
@@ -72,7 +77,7 @@ export function BoneMaskOverlay({
         view.close = undefined
       }
     }
-  }, [object, strip, enabled, instance])
+  }, [object, strip, enabled, instance, onMask])
   if (!instance || !views.has(object.sheet)) return null
   return (
     <Button

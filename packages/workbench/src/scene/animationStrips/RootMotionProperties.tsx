@@ -14,19 +14,23 @@ import type {AnimationTracksObject} from './storage'
 export function RootMotionProperties({
   object,
   strip,
-  readOnly,
+  readOnly: locked,
+  submit,
   canEdit,
 }: {
   object: AnimationTracksObject
   strip: AnimationStrip
   readOnly: boolean
+  submit?: (next: RootMotionSettings) => void
   canEdit: () => boolean
 }) {
   const t = useT()
+  const readOnly = locked && !submit
   const settings: RootMotionSettings = strip.rootMotion ?? {mode: 'original'}
   const inspection = useRootMotionInspection(object, strip)
   const info = inspection.analysis
   const applyPreset = (next: RootMotionSettings) => {
+    if (submit) return submit(next)
     if (!readOnly && canEdit())
       commitAnimationStripRootMotion(object, strip, next)
   }
@@ -42,10 +46,11 @@ export function RootMotionProperties({
     setBone(value)
   }, [settings.rootBone, strip.id])
   const update = (patch: Partial<RootMotionSettings>, preview?: IScrub) => {
-    if (readOnly || !canEdit()) return
+    if (readOnly || (!submit && !canEdit())) return
     const next = {...settings, ...patch}
     if (next.rootBone === undefined) delete next.rootBone
     if (next.mode === 'original') delete next.footPlacement
+    if (submit) return submit(next)
     if (preview) commitAnimationStripRootMotion(object, strip, next, preview)
     else commitAnimationStripRootMotion(object, strip, next)
   }
@@ -209,6 +214,7 @@ export function RootMotionProperties({
         projectId={object.address.projectId}
         settings={settings.footPlacement}
         disabled={readOnly || settings.mode === 'original'}
+        shared={!!submit}
         contacts={info?.footPlacement}
         onChange={(footPlacement, preview) => update({footPlacement}, preview)}
       />

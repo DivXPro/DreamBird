@@ -183,10 +183,68 @@ fn write(out: &mut Vec<u8>, v: &Value) -> Result<()> {
     }
     Ok(())
 }
+#[cfg(test)]
 pub(super) fn encode(v: &Value) -> Result<Vec<u8>> {
     let mut out = MAGIC.to_vec();
     write(&mut out, v)?;
     Ok(out)
+}
+
+// Bounded DBT1 sink for typed, already validated topology output.
+pub(super) struct Writer(Vec<u8>);
+
+impl Writer {
+    pub fn new() -> Self {
+        Self(MAGIC.to_vec())
+    }
+    pub fn object(&mut self, count: usize) {
+        self.0.push(7);
+        self.0.extend_from_slice(&(count as u32).to_le_bytes());
+    }
+    pub fn array(&mut self, count: usize) {
+        self.0.push(6);
+        self.0.extend_from_slice(&(count as u32).to_le_bytes());
+    }
+    pub fn key(&mut self, key: &str) -> Result<()> {
+        string(&mut self.0, key)
+    }
+    pub fn value(&mut self, value: &Value) -> Result<()> {
+        write(&mut self.0, value)
+    }
+    pub fn uint(&mut self, value: u64) {
+        if let Ok(word) = u32::try_from(value) {
+            self.0.push(3);
+            self.0.extend_from_slice(&word.to_le_bytes());
+        } else {
+            self.0.push(4);
+            self.0.extend_from_slice(&(value as f64).to_le_bytes());
+        }
+    }
+    pub fn element(&mut self, id: u64, key: &str, n: usize) -> Result<()> {
+        self.object(2);
+        self.key("id")?;
+        self.uint(id);
+        self.key(key)?;
+        self.array(n);
+        Ok(())
+    }
+    pub fn triangle(&mut self, ids: [u64; 4]) -> Result<()> {
+        self.array(4);
+        for id in ids {
+            self.uint(id);
+        }
+        self.check_limit()
+    }
+    fn check_limit(&self) -> Result<()> {
+        if self.0.len() > MAX_RESPONSE_BYTES {
+            return Err("editable result too large".into());
+        }
+        Ok(())
+    }
+    pub fn finish(self) -> Result<Vec<u8>> {
+        self.check_limit()?;
+        Ok(self.0)
+    }
 }
 
 #[cfg(test)]

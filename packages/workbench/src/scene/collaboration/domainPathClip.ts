@@ -1,5 +1,8 @@
 import {
+  addCharacterPathClip,
+  removeCharacterPathClip,
   parseCharacterPathTimeline,
+  type CharacterPathClip,
   serializeCharacterPathTimeline,
   updateCharacterPathClip,
 } from '../characterPaths/timeline'
@@ -36,23 +39,41 @@ export function allowsStaticPathClips(tracks: unknown) {
 export function editPathClip(index: SceneIndex, item: Item, op: Call) {
   const [id, payload] = op.args.map(String)
   const parsed = parseCharacterPathTimeline(
-    String(item.props.characterPathClips),
+    item.props.characterPathClips as string | undefined,
   )
-  ensure(parsed.kind === 'clips' && !parsed.legacy, '需要已有第 2 版路径片段')
-  const current = parsed.document.clips.find((clip) => clip.id === id)
-  ensure(current, '路径片段不存在')
+  ensure(parsed.kind !== 'invalid' && !parsed.legacy, '需要第 2 版路径片段')
   const patch: unknown = JSON.parse(payload)
+  ensure(fields(patch), '无效路径片段属性')
+  const {action, ...values} = patch
+  const adding = action === 'add'
+  const removing = action === 'remove'
   ensure(
-    fields(patch) &&
-      Object.keys(patch).length &&
-      Object.keys(patch).every((key) =>
-        ['startMs', 'endMs', 'progressCurve', 'orient'].includes(key),
+    adding || removing || !Object.hasOwn(patch, 'action'),
+    '无效路径片段操作',
+  )
+  const current = parsed.document.clips.find((clip) => clip.id === id)
+  ensure(adding ? !current : current, '路径片段标识失效')
+  const keys = Object.keys(values)
+  ensure(
+    (removing ? !keys.length : keys.length) &&
+      keys.every((key) =>
+        ['startMs', 'endMs', 'progressCurve', 'orient', 'pathKey'].includes(
+          key,
+        ),
       ),
     '无效路径片段属性',
   )
-  const next = {...current, ...patch}
+  const next = {...current, ...values, id} as CharacterPathClip
+  if (adding || Object.hasOwn(values, 'pathKey')) {
+    const binding = [...index.drivers.byId].find(
+      ([, key]) => key === values.pathKey,
+    )
+    ensure(binding, '路径缺少稳定标识')
+    next.pathId = binding[0]
+    pathSample(index.objects[binding[1]] ?? {})
+  }
   ensure(
-    validCurve(next.progressCurve, current.unwrapped === true),
+    validCurve(next.progressCurve, current?.unwrapped === true),
     '路径进度曲线超出范围或格式无效',
   )
   ensure(
@@ -63,6 +84,10 @@ export function editPathClip(index: SceneIndex, item: Item, op: Call) {
   ensure(
     typeof length === 'number' &&
       Number.isFinite(length) &&
+      Number.isFinite(next.startMs) &&
+      Number.isFinite(next.endMs) &&
+      next.startMs >= 0 &&
+      next.endMs > next.startMs &&
       next.endMs <= length * 1000,
     '路径片段超过时间轴范围',
   )
@@ -71,16 +96,26 @@ export function editPathClip(index: SceneIndex, item: Item, op: Call) {
     ensure(key, '路径片段引用失效')
     pathSample(index.objects[key] ?? {})
   }
-  const timeline = updateCharacterPathClip(parsed.document, id, next)
+  const timeline = adding
+    ? addCharacterPathClip(parsed.document, next)
+    : removing
+      ? removeCharacterPathClip(parsed.document, id)
+      : updateCharacterPathClip(parsed.document, id, next)
   const tracks = animation(item.props.animationTracks)
+  // Changing orientation also releases the old rotation channel.
+  const ignoresRotation =
+    next.orient === false && (adding || current?.orient === false)
   ensure(!item.props.animation || tracks, '无法验证原动画的根运动')
-  const firstAffectedTime = Math.min(current.startMs, next.startMs)
+  const firstAffectedTime = Math.min(
+    current?.startMs ?? next.startMs,
+    next.startMs,
+  )
   const track = index.tracks[item.key]
   if (fields(track) && fields(track.trackIdByPropPath))
     for (const encoded of Object.keys(track.trackIdByPropPath)) {
       const [field] = JSON.parse(encoded)
       ensure(
-        field !== 'position' && (field !== 'rotation' || next.orient === false),
+        field !== 'position' && (field !== 'rotation' || ignoresRotation),
         '原生变换轨道接管了路径通道',
       )
     }
@@ -94,20 +129,23 @@ export function editPathClip(index: SceneIndex, item: Item, op: Call) {
       ensure(
         !strip.baked &&
           !channels.includes('position') &&
-          ((next.orient === false && current.orient === false) ||
-            !channels.includes('quaternion')),
+          (ignoresRotation || !channels.includes('quaternion')),
         '对象动画或烘焙与路径通道重叠',
       )
     }
   const value = serializeCharacterPathTimeline(timeline)
   ensure(
-    parseCharacterPathTimeline(value).kind === 'clips',
+    parseCharacterPathTimeline(value).kind !== 'invalid',
     '无效路径片段时间或曲线',
   )
   const {uid, key} = item
   const reads = ['binding:' + uid]
   const writes = ['transform:' + uid, 'pathClip:' + JSON.stringify([uid, id])]
+  if (adding || removing || next.pathId !== current?.pathId)
+    writes.push('binding:' + uid)
   driverResources(index, [key], reads, writes)
+  if (!removing && next.pathId !== current?.pathId)
+    driverResources(index, [next.pathKey], reads, [])
   return {
     state: update(index, {
       ...index.objects,

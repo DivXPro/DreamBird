@@ -1,4 +1,9 @@
 import React, {useCallback, useMemo, useRef, useState} from 'react'
+import {
+  useSharedUiEditing,
+  type SharedUiEditing,
+} from './collaboration/sharedUiEditing'
+import {editPathPoints} from './collaboration/nativePath'
 import type {ISheet} from '@dreamerbird/core'
 import {useVal} from '@dreamerbird/react'
 import {DetailPanelPortal} from '../runtime'
@@ -21,6 +26,10 @@ import {
   isPathClosed,
   isPathPointTimingEditable,
   pathHandleType,
+  parsePathPoints,
+  serializePathPoints,
+  withHandleType,
+  withResetU,
 } from './pathModel'
 import type {PathHandleType, PathPointEntry, Vec3Like} from './pathModel'
 import {
@@ -54,7 +63,11 @@ export function PathInspector(props: InspectorProps) {
   const entries = usePathPointEntries(path)
   const closed = isPathClosed(entries)
   const index = entries.findIndex((entry) => entry.key === pointKey)
-  if (readOnly) return null
+  const shared = useSharedUiEditing(
+    readOnly ? path ?? undefined : undefined,
+    'path',
+  )
+  if (readOnly && !shared) return null
 
   return (
     <DetailPanelPortal
@@ -89,9 +102,20 @@ export function PathInspector(props: InspectorProps) {
                 <input
                   type="checkbox"
                   checked={closed}
-                  disabled={!closed && entries.length < 2}
+                  disabled={!closed && entries.length < (shared ? 3 : 2)}
                   onChange={() => {
-                    if (!editing.readOnly)
+                    if (shared?.ready())
+                      void shared.submit(
+                        [
+                          {
+                            object: path,
+                            operation: 'path',
+                            args: ['closed', !closed],
+                          },
+                        ],
+                        shared.revision(),
+                      )
+                    else if (!shared && !editing.readOnly)
                       setPathClosedDomain(
                         sheet,
                         path.address.objectKey,
@@ -117,6 +141,7 @@ export function PathInspector(props: InspectorProps) {
               path={path}
               entries={entries}
               index={index}
+              shared={shared}
               editing={editing}
             />
           ) : (
@@ -133,6 +158,7 @@ function PointProperties({
   entries,
   index,
   editing,
+  shared,
   menu,
   onDeleteSelected,
   onPinAtPlayhead,
@@ -140,6 +166,7 @@ function PointProperties({
   progressKeyframes,
 }: InspectorProps & {
   path: Path
+  shared?: SharedUiEditing
   entries: PathPointEntry[]
   index: number
   editing: ProjectUserEditing
@@ -163,16 +190,55 @@ function PointProperties({
     entries.length > 1 && (index < entries.length - 1 || isPathClosed(entries))
   const editableTiming = isPathPointTimingEditable(entries, index)
   const canReset = editableTiming && entry.u !== undefined
+  const submit = (args: unknown[]) => {
+    if (
+      !shared?.ready() ||
+      !shared.accepts('path') ||
+      serializePathPoints(parsePathPoints(path.value.points)) !==
+        serializePathPoints(entries)
+    )
+      return
+    return shared.submit(
+      [{object: path, operation: 'path', args}],
+      shared.revision(),
+    )
+  }
   const update = (patch: Parameters<typeof updatePathPointDomain>[3]) => {
-    if (!editing.readOnly) updatePathPointDomain(sheet, pathKey, key, patch)
+    if (shared) {
+      const {position, handleType, tilt} = patch
+      if (position)
+        void submit(['point', key, [position.x, position.y, position.z]])
+      else if (handleType)
+        void submit([
+          'points',
+          serializePathPoints(withHandleType(entries, key, handleType)),
+        ])
+      else if (tilt !== undefined) void submit(['tilt', key, tilt])
+    } else if (!editing.readOnly)
+      updatePathPointDomain(sheet, pathKey, key, patch)
   }
   const setHandleType = (handleType: PathHandleType) => update({handleType})
   const insert = () => {
-    if (!canInsert || editing.readOnly) return
+    if (!canInsert) return
+    if (shared) {
+      const next = editPathPoints(entries, 'insert', key)
+      if (next)
+        void submit(['points', next.json])?.then((ok) => {
+          if (ok && next.selected) onSelectPoint(next.selected)
+        })
+      return
+    }
+    if (editing.readOnly) return
     onSelectPoint(insertPathPointDomain(sheet, pathKey, key).pointKey)
   }
   const setTiming = (u: number | null) => {
-    if (!editing.readOnly) setPathPointTimingDomain(sheet, pathKey, key, u)
+    if (shared)
+      void submit(
+        u === null
+          ? ['points', serializePathPoints(withResetU(entries, key))]
+          : ['u', key, u],
+      )
+    else if (!editing.readOnly) setPathPointTimingDomain(sheet, pathKey, key, u)
   }
   const pin = () => onPinAtPlayhead(progress)
   const reset = () => setTiming(null)
@@ -217,6 +283,7 @@ function PointProperties({
             <NumberInput
               key={axis}
               editing={editing}
+              shared={shared}
               label={axis.toUpperCase()}
               title={t('pg.pathEdit.pointCoordinates')}
               value={entry.position[axis]}
@@ -246,6 +313,7 @@ function PointProperties({
       </label>
       <NumberInput
         editing={editing}
+        shared={shared}
         label={t('pg.pathEdit.tilt')}
         value={((entry.tilt ?? 0) * 180) / Math.PI}
         step={1}
@@ -259,6 +327,7 @@ function PointProperties({
           <div className="cs-path-progress">
             <NumberInput
               editing={editing}
+              shared={shared}
               label={t('pg.pathEdit.progress')}
               title={t('pg.pathEdit.progressHint')}
               value={Math.round(progress * 1000) / 1000}
@@ -306,6 +375,7 @@ function PointProperties({
 
 function NumberInput({
   editing,
+  shared,
   label,
   title,
   value,
@@ -313,6 +383,7 @@ function NumberInput({
   onCommit,
 }: {
   editing: ProjectUserEditing
+  shared?: SharedUiEditing
   label: string
   title?: string
   value: number
@@ -349,8 +420,17 @@ function NumberInput({
         step={step}
         value={shown}
         onFocus={() => {
-          if (editing.readOnly) return
-          guard.current = editing.guard()
+          if (shared) {
+            if (!shared.ready()) return
+            const base = shared.revision()
+            guard.current = () =>
+              shared.ready() &&
+              shared.accepts('path') &&
+              shared.revision() === base
+          } else {
+            if (editing.readOnly) return
+            guard.current = editing.guard()
+          }
           setDraft(shown)
         }}
         onChange={(e) => {

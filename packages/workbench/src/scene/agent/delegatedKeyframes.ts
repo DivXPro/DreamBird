@@ -25,13 +25,11 @@ export function delegatedTrack(
   state: unknown,
   input: {objectId: string; propPath: string[]},
 ) {
-  const uid = requireString(input, 'objectId')
-  const {kind, key} = parseSceneObjectId(uid)
-  if (kind !== 'camera' && kind !== 'path')
-    throw new AgentApiError(
-      'CAPABILITY_UNAVAILABLE',
-      '仅支持摄像机和路径的数值轨道',
-    )
+  const objectId = requireString(input, 'objectId')
+  const {kind: type, key} = parseSceneObjectId(objectId)
+  const kind = type === 'model' ? 'transform_key' : type
+  if (kind === 'anchor')
+    throw new AgentApiError('CAPABILITY_UNAVAILABLE', '不支持锚点关键帧')
   const path = input.propPath
   if (
     !Array.isArray(path) ||
@@ -46,7 +44,15 @@ export function delegatedTrack(
   if (!sequenceProperties[kind].includes(prop))
     throw new AgentApiError('CAPABILITY_UNAVAILABLE', '不支持该动画属性')
   const {cameras, paths, tracks, scene, items} = readScene(state)
-  if (!(kind === 'camera' ? cameras : paths).has(key) || items.has(uid))
+  const uid =
+    kind === 'transform_key'
+      ? [...items.values()].find((entry) => entry.key === key)?.uid
+      : objectId
+  if (
+    !uid ||
+    (kind !== 'transform_key' &&
+      (!(kind === 'camera' ? cameras : paths).has(key) || items.has(uid)))
+  )
     throw new AgentApiError('OBJECT_NOT_FOUND', '场景资源不存在或标识冲突')
   const sequence = scene.sequence
   validTrack(

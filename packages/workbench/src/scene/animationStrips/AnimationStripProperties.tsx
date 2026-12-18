@@ -2,7 +2,11 @@ import {BoneMaskOverlay} from './BoneMaskOverlay'
 import {getPlacementInstanceForObject} from '../PlacementManager'
 import {collectBoneNames} from '../assetLibrary/rig'
 import {boneMaskPresets, type BoneMaskPreset} from './boneMask'
-import {unpackTransform, needsBake} from './transformConversion'
+import {
+  unpackTransform,
+  needsBake,
+  submitUnpackTransform,
+} from './transformConversion'
 import {PlaybackCurveEditor} from './PlaybackCurveEditor'
 import {TransitionAlignment} from '../animationTools/TransitionAlignment'
 import {RootMotionProperties} from './RootMotionProperties'
@@ -85,7 +89,11 @@ export function AnimationStripProperties({
   const moveApi = useSharedUiEditing(object, 'move_strip')
   const layerApi = useSharedUiEditing(object, 'blend_track')
   const blendApi = useSharedUiEditing(object, 'blend_strip')
-  const api = moveApi ?? layerApi ?? blendApi
+  const rootApi = useSharedUiEditing(object, 'root_motion')
+  const actionApi = useSharedUiEditing(object, 'action_key')
+  const unpackApi = useSharedUiEditing(object, 'unpack_transform')
+  const api =
+    moveApi ?? layerApi ?? blendApi ?? rootApi ?? actionApi ?? unpackApi
   const ready = useSyncExternalStore(
     api?.subscribe ?? editing.subscribe,
     () => !!api?.ready(),
@@ -93,11 +101,33 @@ export function AnimationStripProperties({
   const move = ready ? moveApi : undefined
   const layer = ready ? layerApi : undefined
   const blend = ready ? blendApi : undefined
+  const root = ready ? rootApi : undefined
+  const editAction = !!(ready && actionApi && strip.actionId)
+  const revision = api?.revision()
+  function setMask(mask: NonNullable<AnimationStrip['mask']>) {
+    if (blend)
+      void blend.submit(
+        [
+          {
+            object,
+            operation: 'blend_strip',
+            args: [strip.id],
+            options: {
+              mask:
+                typeof mask === 'string' ? mask : Object.entries(mask.weights),
+            },
+          },
+        ],
+        revision!,
+      )
+    else if (!editing.readOnly) commitAnimationStripBlend(object, strip, {mask})
+  }
   function numberEdit(
     api: SharedUiEditing | undefined,
     operation: string,
     args: string[],
     option: string,
+    encode: (value: number) => unknown = (value) => value,
   ) {
     if (!api) return {disabled: readOnly}
     return {
@@ -105,7 +135,7 @@ export function AnimationStripProperties({
         const base = api.revision()
         return (value: number) => {
           void api.submit(
-            [{object, operation, args, options: {[option]: value}}],
+            [{object, operation, args, options: {[option]: encode(value)}}],
             base,
           )
         }
@@ -151,8 +181,23 @@ export function AnimationStripProperties({
       name={key}
       value={values[key]}
       label={t(label)}
-      {...(key === 'start' && trackId
-        ? numberEdit(move, 'move_strip', [strip.id, trackId], 'start')
+      {...(trackId
+        ? numberEdit(
+            move,
+            'move_strip',
+            [strip.id, trackId],
+            {
+              start: 'start',
+              end: 'source_out',
+              sourceIn: 'source_in',
+              sourceOut: 'source_out',
+              repeat: 'repeat',
+            }[key],
+            (value) =>
+              key === 'end'
+                ? values.sourceIn + (value - values.start) / repeat
+                : value,
+          )
         : {disabled: readOnly})}
       integer={key === 'repeat'}
       min={key === 'repeat' ? 1 : 0}
@@ -222,7 +267,7 @@ export function AnimationStripProperties({
         </fieldset>
         <fieldset
           className="cs-clip-pair"
-          disabled={readOnly}
+          disabled={readOnly && !move}
           aria-label={t('pg.strips.actionSection')}
         >
           {actionFields.map(field)}
@@ -305,11 +350,24 @@ export function AnimationStripProperties({
                 name="blendMode"
                 aria-label={t('pg.strips.blendMode')}
                 value={track.blend ?? 'replace'}
-                disabled={readOnly}
+                disabled={readOnly && !layer}
                 onValueChange={(blend) =>
-                  commitAnimationTrackBlend(object, track.id, {
-                    blend: blend as 'replace' | 'additive',
-                  })
+                  layer
+                    ? void layer.submit(
+                        [
+                          {
+                            object,
+                            operation: 'blend_track',
+                            args: [track.id],
+                            options: {mode: blend},
+                          },
+                        ],
+                        revision!,
+                      )
+                    : !editing.readOnly &&
+                      commitAnimationTrackBlend(object, track.id, {
+                        blend: blend as 'replace' | 'additive',
+                      })
                 }
               >
                 <SelectItem value="replace">
@@ -321,24 +379,50 @@ export function AnimationStripProperties({
               </Select>
               <Button
                 type="button"
-                disabled={readOnly}
+                disabled={readOnly && !layer}
                 aria-pressed={track.mute ?? false}
                 onClick={() =>
-                  commitAnimationTrackBlend(object, track.id, {
-                    mute: !track.mute,
-                  })
+                  layer
+                    ? void layer.submit(
+                        [
+                          {
+                            object,
+                            operation: 'blend_track',
+                            args: [track.id],
+                            options: {mute: !track.mute},
+                          },
+                        ],
+                        revision!,
+                      )
+                    : !editing.readOnly &&
+                      commitAnimationTrackBlend(object, track.id, {
+                        mute: !track.mute,
+                      })
                 }
               >
                 {t('pg.strips.mute')}
               </Button>
               <Button
                 type="button"
-                disabled={readOnly}
+                disabled={readOnly && !layer}
                 aria-pressed={track.solo ?? false}
                 onClick={() =>
-                  commitAnimationTrackBlend(object, track.id, {
-                    solo: !track.solo,
-                  })
+                  layer
+                    ? void layer.submit(
+                        [
+                          {
+                            object,
+                            operation: 'blend_track',
+                            args: [track.id],
+                            options: {solo: !track.solo},
+                          },
+                        ],
+                        revision!,
+                      )
+                    : !editing.readOnly &&
+                      commitAnimationTrackBlend(object, track.id, {
+                        solo: !track.solo,
+                      })
                 }
               >
                 {t('pg.strips.solo')}
@@ -349,9 +433,22 @@ export function AnimationStripProperties({
               <Switch
                 aria-label={t('pg.strips.autoCrossfade')}
                 checked={strip.autoCrossfade ?? false}
-                disabled={readOnly}
+                disabled={readOnly && !blend}
                 onCheckedChange={(autoCrossfade) =>
-                  commitAnimationStripBlend(object, strip, {autoCrossfade})
+                  blend
+                    ? void blend.submit(
+                        [
+                          {
+                            object,
+                            operation: 'blend_strip',
+                            args: [strip.id],
+                            options: {auto_crossfade: autoCrossfade},
+                          },
+                        ],
+                        revision!,
+                      )
+                    : !editing.readOnly &&
+                      commitAnimationStripBlend(object, strip, {autoCrossfade})
                 }
               />
             </div>
@@ -367,13 +464,10 @@ export function AnimationStripProperties({
                     ? 'custom'
                     : strip.mask ?? 'full'
                 }
-                disabled={readOnly}
+                disabled={readOnly && !blend}
                 onValueChange={(mask) => {
                   setCustomMask(mask === 'custom')
-                  if (mask !== 'custom')
-                    commitAnimationStripBlend(object, strip, {
-                      mask: mask as BoneMaskPreset,
-                    })
+                  if (mask !== 'custom') setMask(mask as BoneMaskPreset)
                 }}
               >
                 {boneMaskPresets.map((mask) => (
@@ -389,7 +483,8 @@ export function AnimationStripProperties({
                 <BoneMaskOverlay
                   object={object}
                   strip={strip}
-                  readOnly={readOnly}
+                  readOnly={readOnly && !blend}
+                  onMask={blend ? setMask : undefined}
                 />
               )}
             </div>
@@ -409,7 +504,13 @@ export function AnimationStripProperties({
                       value={weight}
                       min={0}
                       max={1}
-                      disabled={readOnly}
+                      {...numberEdit(
+                        blend,
+                        'blend_strip',
+                        [strip.id],
+                        'mask',
+                        (value) => Object.entries({...weights, [bone]: value}),
+                      )}
                       onPreview={(value, preview) =>
                         commitAnimationStripBlend(
                           object,
@@ -430,7 +531,7 @@ export function AnimationStripProperties({
                     />
                     <Button
                       type="button"
-                      disabled={readOnly}
+                      disabled={readOnly && !blend}
                       aria-label={`${t('pg.strips.removeBone')} ${bone}`}
                       onClick={() => {
                         const weights = {
@@ -439,14 +540,9 @@ export function AnimationStripProperties({
                             : {}),
                         }
                         delete weights[bone]
-                        if (Object.keys(weights).length)
-                          commitAnimationStripBlend(object, strip, {
-                            mask: {weights},
-                          })
+                        if (Object.keys(weights).length) setMask({weights})
                         else {
-                          commitAnimationStripBlend(object, strip, {
-                            mask: 'full',
-                          })
+                          setMask('full')
                           setCustomMask(false)
                         }
                       }}
@@ -461,7 +557,9 @@ export function AnimationStripProperties({
                       name="boneName"
                       aria-label={t('pg.strips.boneName')}
                       value={boneName}
-                      disabled={readOnly || availableBones.length === 0}
+                      disabled={
+                        (readOnly && !blend) || availableBones.length === 0
+                      }
                       onValueChange={setBoneName}
                     >
                       {availableBones.map((name) => (
@@ -474,7 +572,7 @@ export function AnimationStripProperties({
                     <Input
                       aria-label={t('pg.strips.boneName')}
                       value={boneName}
-                      disabled={readOnly}
+                      disabled={readOnly && !blend}
                       onChange={(event) => setBoneName(event.target.value)}
                     />
                   )}
@@ -483,7 +581,7 @@ export function AnimationStripProperties({
                     aria-label={t('pg.strips.addBone')}
                     title={t('pg.strips.addBone')}
                     disabled={
-                      readOnly ||
+                      (readOnly && !blend) ||
                       !boneName.trim() ||
                       Object.keys(weights).length >= 512 ||
                       Object.prototype.hasOwnProperty.call(
@@ -500,16 +598,7 @@ export function AnimationStripProperties({
                         ['__proto__', 'prototype', 'constructor'].includes(name)
                       )
                         return
-                      commitAnimationStripBlend(object, strip, {
-                        mask: {
-                          weights: {
-                            ...(typeof strip.mask === 'object'
-                              ? strip.mask.weights
-                              : {}),
-                            [name]: 1,
-                          },
-                        },
-                      })
+                      setMask({weights: {...weights, [name]: 1}})
                       setBoneName('')
                     }}
                   >
@@ -524,7 +613,24 @@ export function AnimationStripProperties({
       <PlaybackCurveEditor
         projectId={object.address.projectId}
         value={strip.playbackCurve}
-        disabled={readOnly}
+        disabled={readOnly && !(move && trackId)}
+        submit={
+          move && trackId
+            ? (curve) => {
+                void move.submit(
+                  [
+                    {
+                      object,
+                      operation: 'move_strip',
+                      args: [strip.id, trackId],
+                      options: {curve: curve ?? 'linear'},
+                    },
+                  ],
+                  revision!,
+                )
+              }
+            : undefined
+        }
         synchronized={
           strip.rootMotion?.mode !== 'original' &&
           (strip.rootMotion?.synchronization ?? 'manual') !== 'manual'
@@ -579,8 +685,20 @@ export function AnimationStripProperties({
           (strip.transformKeys || strip.actionId) && (
             <Button
               type="button"
-              disabled={readOnly}
+              disabled={readOnly && !(unpackApi && ready)}
               onClick={() => {
+                if (unpackApi && revision !== undefined) {
+                  void submitUnpackTransform(
+                    unpackApi,
+                    revision,
+                    object,
+                    strip,
+                  ).then((ok) => {
+                    if (ok) onClose()
+                    else setError(t('pg.strips.restoreConflict'))
+                  })
+                  return
+                }
                 if (editing.readOnly) return
                 if (unpackTransform(object, strip)) onClose()
                 else setError(t('pg.strips.restoreConflict'))
@@ -591,9 +709,9 @@ export function AnimationStripProperties({
           )}
         {!strip.transformKeys && onEditAction && (
           <Button
-            disabled={readOnly}
+            disabled={readOnly && !editAction}
             onClick={() => {
-              if (!editing.readOnly) onEditAction(strip)
+              if (!editing.readOnly || editAction) onEditAction(strip)
             }}
           >
             {t('pg.strips.editAction')}
@@ -616,6 +734,26 @@ export function AnimationStripProperties({
       )}
       {skeletal && (
         <RootMotionProperties
+          submit={
+            root
+              ? (settings) => {
+                  void root.submit(
+                    [
+                      {
+                        object,
+                        operation: 'root_motion',
+                        args: [settings.mode],
+                        options: {
+                          strip: strip.id,
+                          settings: JSON.stringify(settings),
+                        },
+                      },
+                    ],
+                    revision!,
+                  )
+                }
+              : undefined
+          }
           object={object}
           strip={strip}
           readOnly={readOnly}

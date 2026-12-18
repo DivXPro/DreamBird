@@ -18,6 +18,7 @@ export function ProgressEditor({
   keys,
   onChange,
   onPreview,
+  beginShared,
   startMs,
   endMs,
   archive,
@@ -26,6 +27,7 @@ export function ProgressEditor({
   object: CharacterPathTrackObject
   keys: ProgressKey[]
   onChange: (keys: ProgressKey[]) => void
+  beginShared?: () => (keys: ProgressKey[]) => void
   onPreview?: (keys: ProgressKey[], preview: IScrub) => void
   startMs: number
   endMs: number
@@ -72,6 +74,14 @@ export function ProgressEditor({
         max={max}
         precision={5}
         disabled={readOnly}
+        beginShared={
+          beginShared
+            ? () => {
+                const commit = beginShared()
+                return (v) => commit(setProgressKey(keys, at, v))
+              }
+            : undefined
+        }
         onPreview={(v, preview) =>
           onPreview(setProgressKey(keys, at, v), preview)
         }
@@ -193,6 +203,22 @@ export function ProgressEditor({
                       max={h % 2 ? undefined : 1}
                       disabled={readOnly}
                       precision={5}
+                      beginShared={
+                        beginShared
+                          ? () => {
+                              const commit = beginShared()
+                              return (v) => {
+                                const next: typeof handles = [...handles]
+                                next[h] = v
+                                commit(
+                                  keys.map((key, n) =>
+                                    n === at ? {...key, handles: next} : key,
+                                  ),
+                                )
+                              }
+                            }
+                          : undefined
+                      }
                       onPreview={(v, preview) => {
                         const next: typeof handles = [...handles]
                         next[h] = v

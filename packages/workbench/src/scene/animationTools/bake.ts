@@ -41,15 +41,21 @@ export function registerBakeSource(id: string, source: Source) {
   }
 }
 
-export function bakeObject(object: ISheetObject<any>, fps: number) {
+type Capture = (payload: string) => void
+export function bakeObject(
+  object: ISheetObject<any>,
+  fps: number,
+  capture?: Capture,
+) {
   const id = [...placements].find(([, source]) => source.object === object)?.[0]
-  return bake(id ?? '', {fps}, false)
+  return bake(id ?? '', {fps}, false, capture)
 }
 
 export function bake(
   id: string,
   options: Record<string, unknown>,
   validateOnly: boolean,
+  capture?: Capture,
 ) {
   const source = placements.get(id)
   if (!source)
@@ -69,7 +75,7 @@ export function bake(
   const editing = getProjectUserEditing(object.address.projectId)
   if (
     !studio ||
-    editing.readOnly ||
+    (editing.readOnly && !capture) ||
     val(sequence.pointer.playing) ||
     getSequenceEditorView(sequence) ||
     !source.ready()
@@ -81,7 +87,7 @@ export function bake(
         'Pause playback, finish editing and wait for the animation to load',
       ),
     )
-  const canApply = editing.guard()
+  const canApply = capture ? () => true : editing.guard()
   const raw = val(object.props.animationTracks) as string
   const state = parseAnimationTracks(raw)
   if (state.kind === 'invalid')
@@ -213,6 +219,18 @@ export function bake(
       'REVISION_CONFLICT',
       local('动画已变更，请重试', 'The animation changed. Try again.'),
     )
-  studio.transaction(({set}) => set(object.props.animationTracks, encoded))
+  if (capture) {
+    const layers = document.tracks.slice(-stripIds.length).map((track) => {
+      const {id, actionId} = track.strips[0]
+      return {
+        id,
+        trackId: track.id,
+        actionId,
+        channels: document.actions!.find((a) => a.id === actionId)!.channels,
+      }
+    })
+    capture(JSON.stringify({fps, layers}))
+  } else
+    studio.transaction(({set}) => set(object.props.animationTracks, encoded))
   return {...result, stripIds}
 }

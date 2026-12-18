@@ -1,3 +1,4 @@
+import {retargetTree} from './domainTree'
 import type {Item, SceneIndex} from './domainScene'
 import {fields} from './domainScene'
 import {ensure, identifier} from './domainPipe'
@@ -125,6 +126,7 @@ export function removeDisplayName(
   uid: string,
   writes: string[],
 ) {
+  retargetTree(index, objects, key, undefined, writes)
   if (!index.displayNames.has(key)) return
   ensure(index.writableOutline, '大纲不可编辑')
   setDisplayName(objects, key, '')

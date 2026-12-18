@@ -34,6 +34,7 @@ type IKeyframeEditorProps = {
   index: number
   keyframe: BasicKeyframe
   trackData: TrackData
+  previewFrames: (frames?: BasicKeyframe[]) => void
   itemKey: StudioSheetItemKey
   layoutP: Pointer<SequenceEditorPanelLayout>
   trackId: SequenceTrackId

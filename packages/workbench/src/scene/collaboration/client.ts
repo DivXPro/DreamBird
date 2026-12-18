@@ -1,3 +1,4 @@
+import {hasRetainedDocument} from './geometryAssets'
 import {encodeImportRequest, importMime} from './importTransport'
 import {geometryCache, geometryMime} from './geometryTransport'
 import {applySnapshotDelta, validSnapshot, validRevision} from './snapshotDelta'
@@ -190,7 +191,10 @@ export function createSharedClient({transport, pollMs = 1500}: Options) {
     if (value === null || typeof value !== 'object' || frozen.has(value))
       return value
     frozen.add(value)
-    for (const child of Object.values(value)) freeze(child)
+    for (const key of Object.keys(value)) {
+      if (key === 'modelingDocument' && hasRetainedDocument(value)) continue
+      freeze((value as Record<string, unknown>)[key])
+    }
     return Object.freeze(value)
   }
   function cancelRefresh() {

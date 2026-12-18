@@ -1821,7 +1821,24 @@ function PlacedModelCore({
   // 右键:选中自己 + 弹操作菜单(切换手柄模式/删除)。
   // 放置模式下右键是取消放置(PlacementRig 的监听),这里不抢。
   const openMenu = (event: ThreeEvent<MouseEvent>) => {
-    if (selectLocked || !onObjectMenu || editing.readOnly) return
+    if (selectLocked || !onObjectMenu) return
+    if (editing.readOnly) {
+      const api = sharedUiEditing(objRef.current ?? undefined)
+      if (
+        !api ||
+        ![
+          'delete',
+          'position',
+          'rotate',
+          'scale',
+          'fk',
+          'ik',
+          'pose_preset',
+          'insert_strip',
+        ].some((op) => api.accepts(op))
+      )
+        return
+    }
     event.stopPropagation()
     event.nativeEvent.preventDefault()
     const studio = getWorkbenchSync()

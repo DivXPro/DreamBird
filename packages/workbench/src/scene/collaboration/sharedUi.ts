@@ -4,6 +4,8 @@ import {
   getWorkbench,
   registerTransformEditing,
   registerKeyframeEditing,
+  registerOutlineEditing,
+  registerSequenceLengthEditing,
 } from '../../runtime'
 import {getInteractionSnapshot} from '../interaction'
 import {protectWorkbenchProject} from './sharedProtection'
@@ -13,7 +15,7 @@ import {getGizmoTargets} from '../PlacementManager'
 import type {SharedClient, SharedView} from './client'
 import {sharedTargets} from './domain'
 import {readScene} from './domainScene'
-import {createSharedEditBus} from './editBus'
+import {createSharedEditBus} from './sharedEditBus'
 import {acceptsSharedOperation} from './sharedUiAccess'
 import {sequenceProperties} from './domainPipe'
 import {
@@ -98,6 +100,7 @@ export async function connectSharedWorkbench(
   let closed = false
   let revision = -1
   let targets: Target[] = []
+  let writableOutline = false
   let drawingPath: EditorView['drawingPath']
   let drafts: Draft[] = []
   let nextDraftId = 0
@@ -176,6 +179,7 @@ export async function connectSharedWorkbench(
         projectSnapshot(snapshot.state, () =>
           studio.applySceneState(snapshot.state),
         )
+        writableOutline = readScene(snapshot.state).writableOutline
         targets = next
         revision = snapshot.revision
       } catch {
@@ -412,11 +416,19 @@ export async function connectSharedWorkbench(
     return (
       canEdit() &&
       !!uid &&
-      (operation === 'mesh' ||
-      operation === 'path_create' ||
-      operation === 'camera_create'
-        ? !target
-        : !!target?.operations.includes(operation)) &&
+      (operation === 'tree_layout'
+        ? uid === 'scene:tree'
+        : operation === 'sequence_length'
+          ? uid === 'scene:sequence'
+          : operation === 'collection'
+            ? uid.startsWith('collection:') && writableOutline
+            : operation === 'place_model' ||
+                operation === 'mesh' ||
+                operation === 'path_create' ||
+                operation === 'anchor_create' ||
+                operation === 'camera_create'
+              ? !target
+              : !!target?.operations.includes(operation)) &&
       acceptsSharedOperation(
         client.view().status,
         uid,
@@ -549,11 +561,57 @@ export async function connectSharedWorkbench(
       return () => listeners.delete(listener)
     },
   })
-  const offKeyframes = registerKeyframeEditing(projectId, {
-    properties: sequenceProperties,
-    forObject: sharedUiEditing,
+  const offOutline = registerOutlineEditing(projectId, {
+    sheetInstanceId:
+      studio.sceneProps.project.sheet('Scene').address.sheetInstanceId,
+    target: (key) => targets.find((target) => target.key === key),
+    accepts: acceptsTarget,
+    ready: () => nativeReady() && revision === client.view().snapshot?.revision,
+    revision: () => revision,
+    submit: (commands, base) => {
+      if (base !== revision || base !== client.view().snapshot?.revision) {
+        issue = 'CONFLICT'
+        publish()
+        return Promise.resolve(false)
+      }
+      return submitCommands(commands, base)
+    },
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
   })
-  const offSelection = api.onSelectionChange(presence)
+  const offLength = registerSequenceLengthEditing(projectId, {
+    sheetInstanceId:
+      studio.sceneProps.project.sheet('Scene').address.sheetInstanceId,
+    ready: () =>
+      nativeReady() &&
+      revision === client.view().snapshot?.revision &&
+      acceptsTarget('scene:sequence', 'sequence_length'),
+    revision: () => revision,
+    submit: (length, base) =>
+      base === revision && base === client.view().snapshot?.revision
+        ? submitCommands(
+            [
+              {
+                uid: 'scene:sequence',
+                operation: 'sequence_length',
+                args: [length],
+              },
+            ],
+            base,
+          )
+        : Promise.resolve(false),
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  })
+  let selectionVersion = 0
+  const offSelection = api.onSelectionChange(() => {
+    selectionVersion++
+    presence()
+  })
   const offNative = registerSharedUiEditing(projectId, {
     textures,
     accepts: acceptsNative,
@@ -570,6 +628,10 @@ export async function connectSharedWorkbench(
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
+  })
+  const offKeyframes = registerKeyframeEditing(projectId, {
+    properties: sequenceProperties,
+    forObject: sharedUiEditing,
   })
   presence()
   return {
@@ -624,6 +686,7 @@ export async function connectSharedWorkbench(
     },
     viewport: () => readPoints(),
     targets: () => sharedTargets(studio.getCommittedSceneState()),
+    selectionVersion: () => (closed ? -1 : selectionVersion),
     select(uid: string) {
       const t = targets.find((item) => item.uid === uid)
       const obj = t && getGizmoTargets().find(([o]) => forObject(o) === t)?.[0]
@@ -690,6 +753,8 @@ export async function connectSharedWorkbench(
       offSelection()
       offClient()
       offTransforms()
+      offLength()
+      offOutline()
       offKeyframes()
       offNative()
       active?.interrupt('DISABLED')

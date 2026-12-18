@@ -8,6 +8,7 @@ import {
 import {independent} from '../modeling/meshSources'
 import type {StaticPosition} from './staticMove'
 import {animation, pose} from './domainAnimation'
+import {canRemoveEmptyBoneTrack} from '../animationStrips/model'
 import {ensure, identifier, transformProperties} from './domainPipe'
 import {parseCharacterPathTimeline} from '../characterPaths/timeline'
 import {driverIndex} from './domainDrivers'
@@ -29,6 +30,7 @@ type Entry = {
   libraryEntryId?: string
   primitive?: string
   skeletonId?: string
+  poseRigId?: string
   rig?: SharedRig
   materialId?: string
   materialSlots?: string[]
@@ -45,7 +47,12 @@ type Project = {
   sheetsById: {
     Scene: {
       staticOverrides: {byObject: Record<string, Fields>}
-      sequence?: {length?: number; type: string; tracksByObject: Fields}
+      sequence?: {
+        length?: number
+        subUnitsPerUnit?: number
+        type: string
+        tracksByObject: Fields
+      }
     }
   }
 }
@@ -73,7 +80,31 @@ function vector(value: unknown) {
     )
   )
 }
+// A transaction rebuilds the dependency index at each step. Keep validated
+// document data only for this synchronous batch. Exact string identity by
+// value also catches edits that reuse the same key, generation and length.
+export function batchSceneReader() {
+  const cache = new Map<string, Solid['shape']>()
+  let units = 0
+  function readDocument(text: string) {
+    if (text.length < 1024) return decode(text)
+    const existing = cache.get(text)
+    if (existing) return existing
+    const shape = decode(text)
+    if (shape && cache.size < 16 && units + text.length <= 8 * 1024 * 1024) {
+      cache.set(text, shape)
+      units += text.length
+    }
+    return shape
+  }
+  return (state: unknown) => indexScene(state, readDocument)
+}
+
 export function readScene(state: unknown) {
+  return indexScene(state, decode)
+}
+
+function indexScene(state: unknown, readDocument: typeof decode) {
   const project = state as Project
   const scene = project?.sheetsById?.Scene
   const objects = scene?.staticOverrides?.byObject
@@ -120,10 +151,9 @@ export function readScene(state: unknown) {
     ensure(fields(props), '无效对象属性')
     let solid: Solid | undefined
     if (procedural !== undefined) {
+      const document = props.modelingDocument
       const shape =
-        typeof props.modelingDocument === 'string'
-          ? decode(props.modelingDocument)
-          : undefined
+        typeof document === 'string' ? readDocument(document) : undefined
       const size = {
         ...initialSize,
         ...(fields(props.modelingParams) ? props.modelingParams : {}),
@@ -156,6 +186,7 @@ export function readScene(state: unknown) {
     for (const id of [
       procedural?.resourceId,
       entry.skeletonId,
+      entry.poseRigId,
       entry.materialId,
       entry.textureId,
       entry.parentUid,
@@ -183,15 +214,23 @@ export function readScene(state: unknown) {
     }
     items.set(uid, item)
     const doc = animation(props.animationTracks)
-    if (props.animationTracks) ensure(doc, '无法分析动作引用')
+    if (props.animationTracks !== undefined && props.animationTracks !== '')
+      ensure(doc, '无法分析动作引用')
     if (
       !props.locked &&
       !entry.parentUid &&
-      typeof props.characterPathClips === 'string' &&
+      !props.parent &&
+      !props.aimTarget &&
+      !props.characterPathId &&
+      !props.characterPathKey &&
+      (typeof props.characterPathClips === 'string' ||
+        (props.characterPathClips === undefined &&
+          (entry.assetId || entry.libraryEntryId) &&
+          paths.size)) &&
       allowsStaticPathClips(tracks[key])
     ) {
       const timeline = parseCharacterPathTimeline(props.characterPathClips)
-      if (timeline.kind === 'clips' && !timeline.legacy)
+      if (timeline.kind !== 'invalid' && !timeline.legacy)
         item.operations.push('path_clip')
     }
     const bound = bindings.has(key) || bindings.has(uid)
@@ -212,30 +251,36 @@ export function readScene(state: unknown) {
       )
     )
       continue
-    if (key in tracks) {
-      // Existing axis tracks can be retimed independently of static transforms.
+    if (!bound && !props.animation && !entry.parentUid && scene.sequence) {
+      // Conversions can coexist with unrelated native axes. The authority
+      // verifies axis ownership and keyframe data on the affected curves.
       const data = tracks[key]
+      const paths = !(key in tracks)
+        ? []
+        : fields(data) && fields(data.trackIdByPropPath)
+          ? Object.keys(data.trackIdByPropPath)
+          : undefined
       if (
-        !bound &&
-        !doc &&
-        !props.animation &&
-        !entry.parentUid &&
-        fields(data) &&
-        fields(data.trackIdByPropPath)
+        paths?.every((path) =>
+          transformProperties.some(
+            (axis) => JSON.stringify(axis.split('.')) === path,
+          ),
+        )
       ) {
-        const paths = Object.keys(data.trackIdByPropPath)
+        if (!doc && (!(key in tracks) || paths.length))
+          item.operations.push('transform_key')
+        if (paths.length) item.operations.push('pack_transform')
         if (
-          paths.length &&
-          paths.every((path) =>
-            transformProperties.some(
-              (axis) => JSON.stringify(axis.split('.')) === path,
-            ),
+          doc?.tracks.some(
+            (t) =>
+              t.kind === 'object' &&
+              t.strips.some((s) => s.actionId || s.transformKeys),
           )
         )
-          item.operations.push('transform_key')
+          item.operations.push('unpack_transform')
       }
-      continue
     }
+    if (key in tracks) continue
     if (
       !bound &&
       !props.animation &&
@@ -244,8 +289,20 @@ export function readScene(state: unknown) {
       (!props.animationTracks || doc) &&
       !entry.parentUid &&
       scene.sequence?.length
-    )
+    ) {
       item.operations.push('action_create')
+      if (!doc?.tracks.some((t) => t.strips.some((s) => s.baked)))
+        item.operations.push('bake_animation')
+      if (
+        !entry.procedural &&
+        !entry.primitive &&
+        !!entry.libraryEntryId !== !!entry.assetId
+      ) {
+        item.operations.push('add_bone_track', 'insert_strip')
+        if (doc?.tracks.some(canRemoveEmptyBoneTrack))
+          item.operations.push('remove_bone_track')
+      }
+    }
     if (doc) {
       const strips = doc.tracks.flatMap((track) => track.strips)
       if (!bound) {
@@ -253,6 +310,8 @@ export function readScene(state: unknown) {
         const skeletalTracks = doc.tracks.filter(
           (track) => track.kind !== 'object',
         )
+        if (skeletalTracks.flatMap((track) => track.strips).length >= 2)
+          item.operations.push('align_strips')
         if (skeletalTracks.length) item.operations.push('blend_track')
         if (skeletalTracks.some((track) => track.strips.length))
           item.operations.push('blend_strip', 'root_motion')
@@ -263,15 +322,21 @@ export function readScene(state: unknown) {
     if (
       !bound &&
       (entry.assetId || entry.libraryEntryId) &&
-      pose(props.pose) &&
+      (pose(props.pose) ||
+        (entry.poseRigId &&
+          entry.libraryEntryId &&
+          props.pose === undefined)) &&
       !props.poseOverride &&
       !props.poseAdjustments &&
       !props.animation &&
       !doc?.tracks.some(
         (track) => track.kind !== 'object' && track.strips.length,
       )
-    )
-      item.operations.push('fk', ...(entry.rig ? ['ik'] : []))
+    ) {
+      item.operations.push('pose_preset')
+      if (pose(props.pose))
+        item.operations.push('fk', ...(entry.rig ? ['ik'] : []))
+    }
     if (
       !solid &&
       (entry.assetId || entry.libraryEntryId) &&
@@ -284,18 +349,28 @@ export function readScene(state: unknown) {
       )
     )
       item.operations.push('material', 'texture')
-    if (!solid) continue
+    // A library placement has a transform but no procedural control cage.
+    // Keep the existing driver, track and lock checks above for both types.
+    const library =
+      !solid &&
+      identifier(entry.libraryEntryId) &&
+      entry.primitive === undefined &&
+      entry.assetId === undefined &&
+      entry.parentUid === undefined
+    if (!solid && !library) continue
     if (
-      !Object.keys(props).every((k) =>
-        [
-          'position',
-          'rotation',
-          'scale',
-          'animationTracks',
-          'modelingDocument',
-          'modelingParams',
-          'materialOverrides',
-        ].includes(k),
+      !Object.keys(props).every(
+        (k) =>
+          [
+            'position',
+            'rotation',
+            'scale',
+            'animationTracks',
+            'materialOverrides',
+          ].includes(k) ||
+          (library
+            ? k === 'pose' && !!pose(props.pose)
+            : k === 'modelingDocument' || k === 'modelingParams'),
       )
     )
       continue
@@ -306,6 +381,10 @@ export function readScene(state: unknown) {
         Object.values(props.scale).every((value) => Number(value) > 0)
       )
         item.operations.push('scale')
+    }
+    if (!solid) {
+      if (!bound && !doc) item.operations.push('delete')
+      continue
     }
     item.operations.push('material', 'modeling')
     item.operations.push('texture')
@@ -369,6 +448,15 @@ export function readScene(state: unknown) {
       !item.entry.materialId
     )
       item.operations.push('joinMeshes', 'separateMesh')
+    if (
+      item.operations.includes('joinMeshes') &&
+      item.operations.includes('scale') &&
+      !item.entry.textureId &&
+      !item.entry.procedural?.sourceId &&
+      !item.solid?.shape.sources &&
+      !item.props.animationTracks
+    )
+      item.operations.push('paste_object')
     if (children.has(item))
       item.operations = item.operations.filter((op) => op !== 'delete')
     if (sources.get(item)?.length)
@@ -418,7 +506,11 @@ export function readScene(state: unknown) {
       )
     if (drivers.invalid.has(item.key))
       item.operations = item.operations.filter(
-        (op) => op !== 'path_clip' && op !== 'transform_key',
+        (op) =>
+          op !== 'path_clip' &&
+          op !== 'transform_key' &&
+          op !== 'pack_transform' &&
+          op !== 'unpack_transform',
       )
     if (
       !outline ||

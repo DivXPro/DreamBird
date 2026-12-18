@@ -1,3 +1,4 @@
+import {readCollections} from '../collaboration/domainOutline'
 import {validateMaterialValues} from './materialValues'
 import type {SharedClient} from '../collaboration/client'
 import {readScene} from '../collaboration/domainScene'
@@ -121,9 +122,13 @@ export function createDelegatedAgentApi(client: SharedClient) {
       !(grant.operations.includes('*') || grant.operations.includes(kind)) ||
       !(
         grant.resources.includes('*') ||
-        [uid, 'object:' + uid, 'sequence:' + key].every((resource) =>
-          grant.resources.includes(resource),
-        )
+        [
+          ...(kind === 'transform_key'
+            ? ['transform:' + uid, 'binding:' + uid]
+            : [uid]),
+          'object:' + uid,
+          'sequence:' + key,
+        ].every((resource) => grant.resources.includes(resource))
       )
     )
       throw new AgentApiError('FORBIDDEN', '需要该动画轨道的委托权限')
@@ -240,8 +245,131 @@ export function createDelegatedAgentApi(client: SharedClient) {
       )
     },
   }
+  function members(ids: unknown, min = 0) {
+    if (
+      !Array.isArray(ids) ||
+      ids.length < min ||
+      new Set(ids).size !== ids.length
+    )
+      throw new AgentApiError('INVALID_ARGUMENT', '需要不同的对象标识')
+    const index = readScene(snapshot().state)
+    const models = new Map(
+      [...index.items.values()].map((item) => [item.key, item.uid]),
+    )
+    return Array.from(ids, (objectId) => {
+      if (typeof objectId !== 'string')
+        throw new AgentApiError('INVALID_ARGUMENT', '需要场景对象 ID')
+      const {kind, key} = parseSceneObjectId(objectId)
+      const uid =
+        kind === 'model'
+          ? models.get(key)
+          : (kind === 'path'
+                ? index.paths
+                : kind === 'camera'
+                  ? index.cameras
+                  : index.anchors
+              ).has(key) && !index.items.has(objectId)
+            ? objectId
+            : undefined
+      if (!uid) throw new AgentApiError('OBJECT_NOT_FOUND', '场景成员不存在')
+      return uid
+    })
+  }
+  async function collection(
+    id: string,
+    revision: number,
+    ...args: unknown[][]
+  ) {
+    return committed(
+      await api.submit(
+        args.map((values) => ({
+          uid: 'collection:' + id,
+          operation: 'collection',
+          args: values,
+        })),
+        revision,
+      ),
+    )
+  }
   return {
     keyframes,
+    sequence: {
+      async setLength(input: Expected & {length: number}) {
+        const {revision} = guard(input, {length: true})
+        if (!Number.isFinite(input.length) || input.length <= 0)
+          throw new AgentApiError('INVALID_ARGUMENT', '无效动画时间轴')
+        return committed(
+          await api.submit(
+            [
+              {
+                uid: 'scene:sequence',
+                operation: 'sequence_length',
+                args: [input.length],
+              },
+            ],
+            revision,
+          ),
+        )
+      },
+    },
+    collections: {
+      async list(input: Expected) {
+        guard(input)
+        checkedEdit(await client.inspect())
+        const {state} = guard(input)
+        const {operations, resources} = client.view().status!.access.grant!
+        if (!operations.includes('*') && !operations.includes('collection'))
+          throw new AgentApiError('FORBIDDEN', '需要集合委托权限')
+        const index = readScene(state)
+        const {collections, byKey} = readCollections(index)
+        const allows = (resource: string) =>
+          resources.includes('*') || resources.includes(resource)
+        return collections
+          .filter(
+            ({id, members}) =>
+              allows('collection:' + id) &&
+              members.every(
+                (key) =>
+                  allows('object:' + byKey.get(key)) &&
+                  allows('outline:' + byKey.get(key)),
+              ),
+          )
+          .map(({id, name, members}) => ({
+            id,
+            name,
+            objectIds: members.map((key) =>
+              index.keys.has(key) ? 'model:' + key : byKey.get(key)!,
+            ),
+          }))
+      },
+      async create(input: Expected & {name: string; objectIds: string[]}) {
+        const {revision} = guard(input, {name: true, objectIds: true})
+        const id = crypto.randomUUID()
+        return {
+          id,
+          ...(await collection(id, revision, [
+            'create',
+            requireString(input, 'name').trim(),
+            members(input.objectIds, 2),
+          ])),
+        }
+      },
+      async update(
+        input: Expected & {id: string; name?: string; objectIds?: string[]},
+      ) {
+        const {revision} = guard(input, {id: true, name: true, objectIds: true})
+        const edits: unknown[][] = []
+        if (input.name !== undefined)
+          edits.push(['rename', requireString(input, 'name').trim()])
+        if (input.objectIds !== undefined)
+          edits.push(['replace', members(input.objectIds)])
+        return collection(requireString(input, 'id'), revision, ...edits)
+      },
+      async delete(input: Expected & {id: string}) {
+        const {revision} = guard(input, {id: true})
+        return collection(requireString(input, 'id'), revision, ['delete'])
+      },
+    },
     describe() {
       const {scene, incarnation, revision} = snapshot()
       return {scene, incarnation, revision, commands: api.describeEdits()}

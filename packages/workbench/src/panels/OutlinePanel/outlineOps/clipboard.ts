@@ -5,6 +5,11 @@ import type {SerializableValue} from '@dreamerbird/core/types/public'
 import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
 import getWorkbench from '@dreamerbird/workbench/getWorkbench'
 import {getDetailSection} from '@dreamerbird/workbench/propEditors/detailSections'
+import {
+  getOutlineEditing,
+  isProjectReadOnly,
+  type OutlineEditing,
+} from '@dreamerbird/workbench/projectUserEditing'
 import {fingerprintOfConfig} from './fingerprint'
 
 /**
@@ -17,6 +22,29 @@ export type ObjectSnapshot = {
 }
 
 let clipboard: ObjectSnapshot | undefined
+// No scene data is retained or transmitted for a shared copy. Replacing
+// the connection drops access even when the new project has the same ID.
+const sources = new WeakMap<
+  OutlineEditing,
+  {snapshot: ObjectSnapshot; uid: string; base: number}
+>()
+const sharedSnapshots = new WeakSet<ObjectSnapshot>()
+
+function sharedTarget(obj: SheetObject, editor: OutlineEditing) {
+  const {sheetId, sheetInstanceId, objectKey} = obj.address
+  if (
+    sheetId !== 'Scene' ||
+    sheetInstanceId !== editor.sheetInstanceId ||
+    !editor.ready()
+  )
+    return
+  const target = editor.target(objectKey)
+  if (
+    target?.operations.includes('paste_object') &&
+    editor.accepts(target.uid, 'paste_object')
+  )
+    return target.uid
+}
 
 export function snapshotSheetObject(obj: SheetObject): ObjectSnapshot {
   const props = obj.template.staticConfig.props
@@ -33,17 +61,35 @@ export function readObjectClipboard(): ObjectSnapshot | undefined {
   return clipboard
 }
 
-export function copySheetObject(obj: SheetObject): void {
+export function canCopySheetObject(obj: SheetObject): boolean {
   // Never propagate an unknown document or an invalid interpolated frame.
   const allowed = getDetailSection(obj.publicApi)?.canCopy?.()
   if (
     allowed === false ||
     ('modelingDocument' in obj.template.staticConfig.props && !allowed)
-  ) {
-    clipboard = undefined
+  )
+    return false
+  const editor = getOutlineEditing(obj.address?.projectId)
+  return !editor || !!sharedTarget(obj, editor)
+}
+
+export function copySheetObject(obj: SheetObject): void {
+  clipboard = undefined
+  if (!canCopySheetObject(obj)) return
+  const editor = getOutlineEditing(obj.address?.projectId)
+  if (!editor) {
+    clipboard = snapshotSheetObject(obj)
     return
   }
-  clipboard = snapshotSheetObject(obj)
+  const uid = sharedTarget(obj, editor)
+  const base = editor.revision()
+  if (!uid || base < 0) return
+  clipboard = {
+    fingerprint: fingerprintOfConfig(obj.template.staticConfig),
+    values: {},
+  }
+  sources.set(editor, {snapshot: clipboard, uid, base})
+  sharedSnapshots.add(clipboard)
 }
 
 export function canPasteSnapshot(
@@ -52,15 +98,37 @@ export function canPasteSnapshot(
 ): boolean {
   // 省略第二参才回落到模块剪贴板;显式传 undefined 表示"无快照",禁粘
   const effective = arguments.length < 2 ? clipboard : snap
-  if (!effective) return false
+  if (
+    !effective ||
+    effective.fingerprint !== fingerprintOfConfig(target.template.staticConfig)
+  )
+    return false
+  const editor = getOutlineEditing(target.address?.projectId)
+  if (editor) {
+    const source = sources.get(editor)
+    const uid = sharedTarget(target, editor)
+    if (
+      !source ||
+      source.base !== editor.revision() ||
+      source.snapshot !== effective ||
+      !uid ||
+      uid === source.uid ||
+      !editor.accepts(source.uid, 'paste_object')
+    )
+      return false
+    return getDetailSection(target.publicApi)?.canPasteShared?.() === true
+  }
+  if (
+    sharedSnapshots.has(effective) ||
+    isProjectReadOnly(target.address?.projectId)
+  )
+    return false
   // Check at menu open and again inside the paste handler. An unmounted
   // modeling target no longer has a controller to authorize this write.
   const allowed = getDetailSection(target.publicApi)?.canPaste?.()
   if (allowed === false || ('modelingDocument' in effective.values && !allowed))
     return false
-  return (
-    effective.fingerprint === fingerprintOfConfig(target.template.staticConfig)
-  )
+  return true
 }
 
 /** 纯写入逻辑:test 注入 setProp 收集调用;生产传事务 api 的 set */
@@ -77,6 +145,17 @@ export function pasteSnapshot(
 /** 事务内整体写入;指纹不匹配返回 false 不做事 */
 export function pasteSheetObject(target: SheetObject): boolean {
   if (!canPasteSnapshot(target)) return false
+  const editor = getOutlineEditing(target.address.projectId)
+  if (editor) {
+    const source = sources.get(editor)
+    const uid = sharedTarget(target, editor)
+    if (!source || !uid) return false
+    void editor.submit(
+      [{uid, operation: 'paste_object', args: [source.uid]}],
+      source.base,
+    )
+    return true
+  }
   const snap = clipboard!
   getWorkbench().transaction(({set}) => {
     pasteSnapshot(set, target, snap)

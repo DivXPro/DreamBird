@@ -31,9 +31,12 @@ export function registerKeyframeEditing(
   editor: KeyframeEditing,
 ) {
   keyframeEditors.set(projectId, editor)
+  transformListeners.forEach((listener) => listener())
   return () => {
-    if (keyframeEditors.get(projectId) === editor)
+    if (keyframeEditors.get(projectId) === editor) {
       keyframeEditors.delete(projectId)
+      transformListeners.forEach((listener) => listener())
+    }
   }
 }
 
@@ -193,4 +196,125 @@ export function useProjectUserEditingCancel(
       listenerRef.current()
     })
   }, [projectId])
+}
+
+export type OutlineCommand = {uid: string; operation: string; args: unknown[]}
+export type OutlineEditing = {
+  sheetInstanceId: string
+  ready(): boolean
+  revision(): number
+  target(key: string): {uid: string; operations: readonly string[]} | undefined
+  accepts(uid: string, operation: string): boolean
+  submit(commands: OutlineCommand[], base: number): Promise<boolean>
+  subscribe(listener: Listener): () => void
+}
+
+const outlineEditors = new Map<string, OutlineEditing>()
+const outlineListeners = new Set<Listener>()
+
+export function getOutlineEditing(projectId: string) {
+  return outlineEditors.get(projectId)
+}
+
+export function registerOutlineEditing(
+  projectId: string,
+  editor: OutlineEditing,
+) {
+  outlineEditors.set(projectId, editor)
+  const notify = () => outlineListeners.forEach((fn) => fn())
+  const off = editor.subscribe(notify)
+  notify()
+  return () => {
+    off()
+    if (outlineEditors.get(projectId) !== editor) return
+    outlineEditors.delete(projectId)
+    notify()
+  }
+}
+
+function subscribeOutline(listener: Listener) {
+  outlineListeners.add(listener)
+  return () => {
+    outlineListeners.delete(listener)
+  }
+}
+
+export function useOutlineEditing(address: {
+  projectId: string
+  sheetId: string
+  sheetInstanceId: string
+}) {
+  const editor = useSyncExternalStore(subscribeOutline, () =>
+    getOutlineEditing(address.projectId),
+  )
+  useSyncExternalStore(subscribeOutline, () =>
+    editor?.ready() ? editor.revision() : -1,
+  )
+  return address.sheetId === 'Scene' &&
+    editor?.sheetInstanceId === address.sheetInstanceId
+    ? editor
+    : undefined
+}
+
+export function useKeyframeEditing(
+  object: ISheetObject<any>,
+): KeyframeOperation | undefined {
+  const read = () => {
+    const editor = getKeyframeEditing(object.address.projectId)?.forObject(
+      object,
+    )
+    return (['path', 'camera', 'transform_key'] as const).find(
+      (op) => editor?.accepts(op),
+    )
+  }
+  return useSyncExternalStore(subscribeTransforms, read, read)
+}
+
+type SequenceLengthEditing = {
+  sheetInstanceId: string
+  ready(): boolean
+  revision(): number
+  submit(length: number, base: number): Promise<boolean>
+  subscribe(listener: Listener): () => void
+}
+const lengths = new Map<string, SequenceLengthEditing>()
+export function registerSequenceLengthEditing(
+  projectId: string,
+  editor: SequenceLengthEditing,
+) {
+  lengths.set(projectId, editor)
+  const notify = () => lengthListeners.forEach((fn) => fn())
+  const off = editor.subscribe(notify)
+  notify()
+  return () => {
+    off()
+    if (lengths.get(projectId) !== editor) return
+    lengths.delete(projectId)
+    notify()
+  }
+}
+export function getSequenceLengthEditing(projectId: string) {
+  return lengths.get(projectId)
+}
+
+const lengthListeners = new Set<Listener>()
+function subscribeLength(listener: Listener) {
+  lengthListeners.add(listener)
+  return () => {
+    lengthListeners.delete(listener)
+  }
+}
+export function useSequenceLengthEditing(
+  address:
+    | {projectId: string; sheetId: string; sheetInstanceId: string}
+    | undefined,
+) {
+  const read = () => {
+    if (address?.sheetId !== 'Scene') return
+    const editor = lengths.get(address.projectId)
+    return editor?.sheetInstanceId === address.sheetInstanceId && editor.ready()
+      ? editor
+      : undefined
+  }
+  return useSyncExternalStore(subscribeLength, read, read)
 }

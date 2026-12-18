@@ -135,6 +135,8 @@ export function useSolidBinding(
     const unregister = registerDetailSection(obj, {
       canCopy: controller.isExact,
       canPaste: controller.canPaste,
+      // Shared paste has no local write. The authority checks tracks and ownership.
+      canPasteShared: () => controller.editable && controller.isExact(),
       title: () =>
         translate(
           controller.read().shape.kind === 'profile'

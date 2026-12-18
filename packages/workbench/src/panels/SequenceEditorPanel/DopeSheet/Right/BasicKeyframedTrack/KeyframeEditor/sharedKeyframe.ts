@@ -67,12 +67,12 @@ const operations: KeyframeOperation[] = ['path', 'camera', 'transform_key']
 
 // Resolve every key before offering an edit. A missing key, unsupported track,
 // or changed session must never reduce the gesture to a smaller selection.
-export function captureSharedKeyframes(
-  targets: Target[],
-  origin: number,
-  length: number,
-  grid: (position: number) => number,
-) {
+export type NumericTarget = {
+  leaf: Pick<Target['leaf'], 'sheetObject' | 'propConf' | 'pathToProp'>
+  keyframe: Target['keyframe']
+}
+
+export function captureNumericTargets(targets: NumericTarget[]) {
   if (!targets.length || targets.length > 64) return
   const projectId = targets[0].leaf.sheetObject.publicApi.address.projectId
   const editor = getKeyframeEditing(projectId)
@@ -114,15 +114,27 @@ export function captureSharedKeyframes(
   const base = api.revision()
   if (base < 0 || entries.some((entry) => entry.api.revision() !== base)) return
 
+  const capturedEntries = entries
+  const ready = () =>
+    getKeyframeEditing(projectId) === editor &&
+    capturedEntries.every(
+      (entry) => entry.api.ready() && entry.api.accepts(entry.operation),
+    )
+  return {editor, projectId, entries, api, base, ready}
+}
+
+export function captureSharedKeyframes(
+  targets: Target[],
+  origin: number,
+  length: number,
+  grid: (position: number) => number,
+) {
+  const captured = captureNumericTargets(targets)
+  if (!captured) return
+  const {projectId, editor, api, entries, base, ready} = captured
   const orderedEntries = entries.sort((a, b) => a.position - b.position)
   function submit(action: 'delete_key' | 'move_key' | 'paste_key', delta = 0) {
-    if (
-      getKeyframeEditing(projectId) !== editor ||
-      orderedEntries.some(
-        (entry) => !entry.api.ready() || !entry.api.accepts(entry.operation),
-      )
-    )
-      return
+    if (!ready()) return
     // The authority validates each step of one atomic batch. Vacate selected
     // destinations first, retaining its collision checks for stationary keys.
     const ordered =

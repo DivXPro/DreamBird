@@ -1,3 +1,5 @@
+import {isRootMotionSettings} from '../rootMotion/types'
+import {isPlaybackCurve} from '../animationStrips/playbackCurve'
 import {
   channelId,
   isActionEditorChannels,
@@ -88,7 +90,12 @@ function actionEdit(doc: AnimationTracks, id: string, op: Call) {
   )
   const timeMs = Number(time) * 1000
   const key = existing?.keys.find((item) => sameKeyTime(item.timeMs, timeMs))
-  if (insert) ensure(!key, '关键帧时间重叠')
+  const replaces = op.options.get('replaces')
+  if (insert)
+    ensure(!existing?.keys.some((item) => item.id === keyId), '重复关键帧标识')
+  if (replaces !== undefined)
+    ensure(key && key.id === replaces, '替换关键帧不存在或时间已变化')
+  else if (insert) ensure(!key, '关键帧时间重叠')
   else ensure(key, '未找到关键帧')
   const keys = existing?.keys.filter((item) => item !== key) ?? []
   const value = () => {
@@ -179,8 +186,37 @@ export function editAnimation(
     const next = {...strip}
     if (text === 'move_strip' && options.has('start'))
       next.startMs = Number(options.get('start')) * 1000
-    if (text === 'root_motion')
-      Object.assign(next, {rootMotion: {...strip.rootMotion, mode: a}})
+    if (text === 'move_strip') {
+      if (options.has('source_in'))
+        next.sourceInMs = Number(options.get('source_in')) * 1000
+      if (options.has('source_out'))
+        next.sourceOutMs = Number(options.get('source_out')) * 1000
+      if (options.has('repeat')) {
+        const count = Number(options.get('repeat'))
+        ensure(Number.isSafeInteger(count) && count >= 1, '无效循环次数')
+        if (count === 1) delete next.repeat
+        else next.repeat = count
+      }
+      if (options.has('curve')) {
+        const curve = options.get('curve')
+        if (curve === 'linear') delete next.playbackCurve
+        else {
+          ensure(isPlaybackCurve(curve), '无效播放曲线')
+          next.playbackCurve = curve
+        }
+      }
+    }
+    if (text === 'root_motion') {
+      const raw = options.get('settings')
+      ensure(raw === undefined || typeof raw === 'string', '根运动配置无效')
+      const settings: unknown =
+        raw === undefined ? {...strip.rootMotion, mode: a} : JSON.parse(raw)
+      ensure(
+        isRootMotionSettings(settings) && settings.mode === a,
+        '根运动配置无效',
+      )
+      next.rootMotion = settings
+    }
     if (text === 'blend_strip') Object.assign(next, stripBlend(op))
     validateAnimationStripUpdate(
       doc,

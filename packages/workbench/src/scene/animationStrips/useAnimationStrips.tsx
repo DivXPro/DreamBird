@@ -1,3 +1,4 @@
+import {sharedUiEditing} from '../collaboration/sharedUiEditing'
 import {PendingPoseMarkers} from '../animationTools/PendingPoseMarkers'
 import {bakeLabel} from '../animationTools/bakeLabel'
 import {getWorkbenchSync, onChange, val} from '@dreamerbird/core'
@@ -456,9 +457,21 @@ export function useAnimationStrips(
   }, [object, state, invalidate, load, resources])
 
   function openAction(strip: AnimationStrip) {
-    if (!object || editing.readOnly || editorRef.current || getPoseSession())
+    if (!object || editorRef.current || getPoseSession()) return
+    const editor = sharedUiEditing(object)
+    if (
+      editor
+        ? !strip.actionId || !editor.ready() || !editor.accepts('action_key')
+        : editing.readOnly
+    )
       return
-    const canApply = editing.guard()
+    const shared = editor && {editor, base: editor.revision()}
+    const canApply = shared
+      ? () =>
+          shared.editor.ready() &&
+          shared.editor.revision() === shared.base &&
+          shared.editor.accepts('action_key')
+      : editing.guard()
     const sequence = object.sheet.sequence
     if (getSequenceEditorView(sequence)) return
     const found = readActionStrip(object, strip.id)
@@ -477,16 +490,21 @@ export function useAnimationStrips(
       return
     }
     setEditorError('')
-    const poseEditing = Boolean(ready && resolveControlSpec(instance))
+    const poseEditing = Boolean(
+      !shared && ready && resolveControlSpec(instance),
+    )
     const session = createStripActionSession({
       object,
       found,
       skeletalSource: ready && {...ready, sampler},
-      live: {
-        history: (direction) => {
-          if (canApply()) getWorkbenchSync()?.[direction]()
-        },
-      },
+      shared,
+      live: shared
+        ? undefined
+        : {
+            history: (direction) => {
+              if (canApply()) getWorkbenchSync()?.[direction]()
+            },
+          },
       canApply,
       onClose: () => {
         const pose = getPoseSession()

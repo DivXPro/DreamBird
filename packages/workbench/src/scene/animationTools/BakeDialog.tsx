@@ -1,3 +1,4 @@
+import type {SharedUiEditing} from '../collaboration/sharedUiEditing'
 import {privateAPI} from '@dreamerbird/core'
 import React, {useState} from 'react'
 import {revealAdditionalSequenceRows} from '../../runtime'
@@ -10,11 +11,15 @@ import {local} from './bakeLabel'
 
 export function BakeDialog({
   object,
+  shared,
   onClose,
 }: {
+  shared?: SharedUiEditing
   object: AnimationTracksObject
   onClose(): void
 }) {
+  const [base] = useState(() => shared?.revision())
+  const [pending, setPending] = useState(false)
   const label = local('烘焙动画', 'Bake animation')
   const [fps, setFps] = useState(() =>
     String(privateAPI(object.sheet.sequence).subUnitsPerUnit),
@@ -31,10 +36,41 @@ export function BakeDialog({
         <span>{object.address.objectKey}</span>
       </header>
       <form
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault()
           try {
-            const {stripIds} = bakeObject(object, Number(fps))
+            if (pending) return
+            let payload = ''
+            const {stripIds} = bakeObject(
+              object,
+              Number(fps),
+              shared
+                ? (value) => {
+                    payload = value
+                  }
+                : undefined,
+            )
+            if (shared) {
+              setPending(true)
+              try {
+                if (
+                  base === undefined ||
+                  !shared.ready() ||
+                  !(await shared.submit(
+                    [{object, operation: 'bake_animation', args: [payload]}],
+                    base,
+                  ))
+                )
+                  throw new Error(
+                    local(
+                      '烘焙提交失败，请重新打开',
+                      'Bake rejected. Reopen the dialog.',
+                    ),
+                  )
+              } finally {
+                setPending(false)
+              }
+            }
             revealAdditionalSequenceRows(object)
             selectAnimationStrip(object.address, stripIds[stripIds.length - 1]!)
             onClose()
@@ -68,7 +104,9 @@ export function BakeDialog({
           <Button type="button" onClick={onClose}>
             {local('取消', 'Cancel')}
           </Button>
-          <Button type="submit">{label}</Button>
+          <Button disabled={pending} type="submit">
+            {label}
+          </Button>
         </footer>
       </form>
     </AnimationStripDialog>

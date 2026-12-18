@@ -109,6 +109,7 @@ export type BasicNumberInputNudgeFn = (params: {
 
 const BasicNumberInput: React.FC<{
   value: number
+  beginNumericEdit?: () => () => boolean
   temporarilySetValue: (v: number) => void
   discardTemporaryValue: () => void
   permanentlySetValue: (v: number) => void
@@ -252,9 +253,9 @@ const BasicNumberInput: React.FC<{
 
     const transitionToEditingViaKeyboardMode = (select = true) => {
       const {projectId, value} = propsRef.current
-      const canEdit = projectId
-        ? getProjectUserEditing(projectId).guard()
-        : () => true
+      const canEdit =
+        propsRef.current.beginNumericEdit?.() ??
+        (projectId ? getProjectUserEditing(projectId).guard() : () => true)
       if (!canEdit()) return
       editGuardRef.current = canEdit
       stateRef.current = {
@@ -282,9 +283,12 @@ const BasicNumberInput: React.FC<{
 
     const transitionToDraggingMode = () => {
       if (propsRef.current.readOnly) return false
-      editGuardRef.current = propsRef.current.projectId
-        ? getProjectUserEditing(propsRef.current.projectId).guard()
-        : () => true
+      editGuardRef.current =
+        propsRef.current.beginNumericEdit?.() ??
+        (propsRef.current.projectId
+          ? getProjectUserEditing(propsRef.current.projectId).guard()
+          : () => true)
+      if (!editGuardRef.current()) return false
       const curValue = propsRef.current.value
       inputWidth = inputRef.current?.getBoundingClientRect().width!
 
@@ -325,7 +329,8 @@ const BasicNumberInput: React.FC<{
             ? clamp(snapped, range[0], range[1])
             : snapped
 
-          propsRef.current.temporarilySetValue(valueDuringDragging)
+          if (editGuardRef.current())
+            propsRef.current.temporarilySetValue(valueDuringDragging)
         },
         onDragEnd(happened: boolean) {
           if (!happened || !editGuardRef.current()) {

@@ -1,3 +1,5 @@
+import {captureSharedSelection} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Right/sharedSelection'
+import {val} from '@dreamerbird/dataverse'
 import {__private} from '@dreamerbird/core'
 import getWorkbench from '@dreamerbird/workbench/getWorkbench'
 import useContextMenu from '@dreamerbird/workbench/uiComponents/simpleContextMenu/useContextMenu'
@@ -120,6 +122,19 @@ function useConnectorContextMenu(node: SVGElement | null, props: IProps) {
 
   return useContextMenu(node, {
     projectId: props.sheetObject.address.projectId,
+    readOnlyItems: () => {
+      const captured = captureSharedSelection(
+        val(props.layoutP),
+        undefined,
+        [cur, next].map((frame) => ({
+          objectKey: props.sheetObject.address.objectKey,
+          trackId: props.trackId,
+          keyframeId: frame.id,
+        })),
+      )
+      if (captured)
+        return [{type: 'normal', label: 'Delete', callback: captured.remove}]
+    },
     items: () => {
       return [
         {

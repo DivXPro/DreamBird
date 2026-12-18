@@ -287,6 +287,7 @@ function useCardGesture<T>(
   editing: ProjectUserEditing,
   onClick: (item: T) => void,
   onDragStart?: (item: T) => void,
+  sharedPlacement = false,
 ) {
   const gestureRef = useRef<{
     item: T
@@ -306,7 +307,12 @@ function useCardGesture<T>(
   useEffect(() => {
     const onMove = (ev: PointerEvent) => {
       const gesture = gestureRef.current
-      if (!gesture || gesture.dragging || editing.readOnly) return
+      if (
+        !gesture ||
+        gesture.dragging ||
+        (editing.readOnly && !sharedPlacement)
+      )
+        return
       if (
         Math.hypot(ev.clientX - gesture.x, ev.clientY - gesture.y) >
         DRAG_THRESHOLD_PX
@@ -323,7 +329,11 @@ function useCardGesture<T>(
       if (ev.button !== 0) return
       const gesture = gestureRef.current
       onCancel()
-      if (gesture && !gesture.dragging && !editing.readOnly)
+      if (
+        gesture &&
+        !gesture.dragging &&
+        (sharedPlacement || !editing.readOnly)
+      )
         onClickRef.current(gesture.item)
     }
     // pointercancel/blur:手势被系统打断,清掉 gestureRef,否则陈旧手势
@@ -333,25 +343,28 @@ function useCardGesture<T>(
     window.addEventListener('pointercancel', onCancel)
     window.addEventListener('blur', onCancel)
     return () => {
+      onCancel()
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onCancel)
       window.removeEventListener('blur', onCancel)
     }
-  }, [editing, onCancel])
+  }, [editing, onCancel, sharedPlacement])
 
   return useCallback(
     (item: T) => (ev: React.PointerEvent) => {
-      if (ev.button !== 0 || editing.readOnly) return
+      if (ev.button !== 0 || (editing.readOnly && !sharedPlacement)) return
       gestureRef.current = {item, x: ev.clientX, y: ev.clientY, dragging: false}
     },
-    [editing],
+    [editing, sharedPlacement],
   )
 }
 
 export function AssetLibraryPanel({
   projectId,
   kind,
+  sharedPlacement = false,
+  allowModel,
   onPlaceModel,
   onDragStartModel,
   activeModelId,
@@ -363,6 +376,8 @@ export function AssetLibraryPanel({
   onClose,
   onApplyAnimation,
   onApplyPose,
+  sharedPose,
+  sharedAnimation,
   canMirrorPose,
   onSavePose,
   canSavePose,
@@ -375,6 +390,8 @@ export function AssetLibraryPanel({
 }: {
   projectId?: ProjectId
   kind: AssetKind
+  sharedPlacement?: boolean
+  allowModel?: (entry: ModelEntry) => boolean
   onPlaceModel?: (entry: ModelEntry) => void
   onDragStartModel?: (entry: ModelEntry) => void
   activeModelId?: string
@@ -386,6 +403,8 @@ export function AssetLibraryPanel({
   onClose: () => void
   onApplyAnimation?: (entry: AnimationEntry) => void
   onApplyPose?: (entry: PoseEntry, mirrored: boolean) => void
+  sharedPose?: boolean
+  sharedAnimation?: boolean
   canMirrorPose?: boolean
   onSavePose?: () => void
   canSavePose?: boolean
@@ -440,11 +459,13 @@ export function AssetLibraryPanel({
     editing,
     (entry) => onPlaceModel?.(entry),
     onDragStartModel,
+    sharedPlacement,
   )
   const presetGesture = useCardGesture<PathPreset>(
     editing,
     (preset) => onPlacePreset?.(preset),
     (preset) => onDragStartPreset?.(preset),
+    sharedPlacement,
   )
 
   const mountedRef = useRef(true)
@@ -576,6 +597,7 @@ export function AssetLibraryPanel({
   }
 
   const renderModelCard = (entry: ModelEntry) => {
+    if (allowModel && !allowModel(entry)) return null
     const url = thumbUrl(entry)
     const name = modelSourceName(entry.name)
     const label = modelDisplayName(entry, t)
@@ -585,11 +607,19 @@ export function AssetLibraryPanel({
         className="cs-asset-card cs-model-card"
         key={entry.id}
         data-placement-active={activeModelId === entry.id}
-        data-disabled={disabled || readOnly}
-        aria-disabled={disabled || readOnly}
-        onPointerDown={disabled || readOnly ? undefined : modelGesture(entry)}
+        data-disabled={disabled || (readOnly && !sharedPlacement)}
+        aria-disabled={disabled || (readOnly && !sharedPlacement)}
+        onPointerDown={
+          disabled || (readOnly && !sharedPlacement)
+            ? undefined
+            : modelGesture(entry)
+        }
         onClick={(event) => {
-          if (event.detail === 0 && !disabled && !editing.readOnly)
+          if (
+            event.detail === 0 &&
+            !disabled &&
+            (sharedPlacement || !editing.readOnly)
+          )
             onPlaceModel?.(entry)
         }}
         onDragStart={(ev) => ev.preventDefault()}
@@ -622,7 +652,11 @@ export function AssetLibraryPanel({
   const renderPoseCard = (entry: PoseEntry) => {
     const rigMismatch = filterRig ? entry.rig !== filterRig : false
     const cardDisabled =
-      readOnly || disabled || applyDisabled || !onApplyPose || rigMismatch
+      (readOnly && !sharedPose) ||
+      disabled ||
+      applyDisabled ||
+      !onApplyPose ||
+      rigMismatch
     const url = thumbUrl(entry)
     const label = poseEntryName(entry, t)
     return (
@@ -634,7 +668,7 @@ export function AssetLibraryPanel({
           cardDisabled
             ? undefined
             : () => {
-                if (!editing.readOnly)
+                if (sharedPose || !editing.readOnly)
                   onApplyPose!(entry, !!canMirrorPose && mirror)
               }
         }
@@ -675,14 +709,14 @@ export function AssetLibraryPanel({
           rigLabel(entry.rig) + (rigMismatch ? t('pg.lib.rigMismatch') : '')
         }
         disabled={
-          readOnly ||
+          (readOnly && !sharedAnimation) ||
           disabled ||
           applyDisabled ||
           !onApplyAnimation ||
           rigMismatch
         }
         onPick={() => {
-          if (!editing.readOnly) onApplyAnimation?.(entry)
+          if (sharedAnimation || !editing.readOnly) onApplyAnimation?.(entry)
         }}
         onContextMenu={canWrite ? openEntryMenu(entry.id) : undefined}
         onRenameRig={canWrite ? renameRig(entry.rig) : undefined}
@@ -695,8 +729,12 @@ export function AssetLibraryPanel({
     <div
       className="cs-asset-card"
       key={preset.id}
-      data-disabled={disabled || readOnly}
-      onPointerDown={disabled || readOnly ? undefined : presetGesture(preset)}
+      data-disabled={disabled || (readOnly && !sharedPlacement)}
+      onPointerDown={
+        disabled || (readOnly && !sharedPlacement)
+          ? undefined
+          : presetGesture(preset)
+      }
       onDragStart={(ev) => ev.preventDefault()}
       title={t('pg.lib.pathCardTitle')}
     >
@@ -906,7 +944,7 @@ export function AssetLibraryPanel({
           <Checkbox
             checked={mirror}
             onCheckedChange={setMirror}
-            disabled={disabled || applyDisabled || readOnly}
+            disabled={disabled || applyDisabled || (readOnly && !sharedPose)}
           />
           {t('pg.posebar.applyMirrored')}
         </label>
@@ -959,7 +997,7 @@ export function AssetLibraryPanel({
               className="cs-asset-card"
               onClick={onNewPath}
               style={{color: 'inherit', font: 'inherit', padding: 0}}
-              disabled={disabled || readOnly}
+              disabled={disabled || (readOnly && !sharedPlacement)}
               title={t('pg.pathEdit.drawHint')}
             >
               <span

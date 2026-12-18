@@ -1,4 +1,4 @@
-import {clearPackedGeometryCache} from './geometryAssets'
+import {clearPackedGeometryCache, copyGeometrySnapshot} from './geometryAssets'
 import {createLocalEditBus, type LocalEditBus} from './editBus'
 import type {LocalEditAuthorityOptions} from './authority'
 import type {SharedClient, SharedView} from './client'
@@ -29,6 +29,11 @@ export function createLocalEditClient(
       access: {
         ...sharedRuntimeCapabilities(),
         textures: !!options.domainContext?.textures,
+        ...(options.domainContext?.models?.size && {models: true}),
+        ...(options.domainContext?.animationCatalog?.modelRigs.size &&
+          options.domainContext?.animationCatalog?.clips.size && {
+            animations: true,
+          }),
       },
       peers: [],
       leases: [],
@@ -62,7 +67,7 @@ export function createLocalEditClient(
     if (!result.ok) publish({...view, error: result})
     else if (result.receipt) {
       const current = result.snapshot
-        ? structuredClone(result.snapshot)
+        ? copyGeometrySnapshot(result.snapshot)
         : bus.snapshot()
       publish({
         online: true,

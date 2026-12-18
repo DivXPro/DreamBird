@@ -1,3 +1,6 @@
+import {submitAnimationClip} from './animationStrips/sharedClip'
+import {presetDocument, editPathPoints} from './collaboration/nativePath'
+import {catalogModel, useNativePlacement} from './collaboration/nativePlacement'
 import {SharedPathDrawRig} from './collaboration/SharedPathDrawRig'
 import {HiddenObjects, useTreeVisibility} from './outlineVisibility'
 import {
@@ -1171,6 +1174,39 @@ export function WorkbenchViewport({
     () => !userCanEdit(),
     () => captureOnly,
   )
+  const insertMask = useSyncExternalStore(
+    collaboration?.subscribe ?? userEditing.subscribe,
+    () =>
+      !collaboration || captureOnly
+        ? ''
+        : [
+            collaboration.acceptsTarget('path:Pos Path new', 'path_create')
+              ? 'add.path'
+              : '',
+            collaboration.acceptsTarget(
+              'camera:Shot Camera new',
+              'camera_create',
+            )
+              ? 'add.camera'
+              : '',
+            collaboration.acceptsTarget('anchor:Anchor new', 'anchor_create')
+              ? 'add.anchor'
+              : '',
+            collaboration.acceptsTarget('new-model', 'place_model')
+              ? 'add.model'
+              : '',
+          ]
+            .filter(Boolean)
+            .join(','),
+    () => '',
+  )
+  const sharedInsert = insertMask ? insertMask.split(',') : []
+  const canPath = useCallback(
+    (key: string) =>
+      userCanEdit() ||
+      (!captureOnly && !!collaboration?.acceptsTarget('path:' + key, 'path')),
+    [userCanEdit, collaboration, captureOnly],
+  )
   const sharedTransformAllowed = useSyncExternalStore(
     collaboration?.subscribe ?? userEditing.subscribe,
     collaboration?.canEdit ?? userCanEdit,
@@ -1249,19 +1285,52 @@ export function WorkbenchViewport({
 
   // 添加相机:取景种子由 captureCameraSeed 从当前导演视角捕获
   const addCamera = useCallback(() => {
+    const seed = captureCameraSeed(directorCameraRef.current)
+    if (collaboration) {
+      const key = 'Shot Camera ' + crypto.randomUUID().slice(0, 8)
+      const uid = 'camera:' + key
+      if (!captureOnly && collaboration.acceptsTarget(uid, 'camera_create'))
+        void collaboration
+          .submitTarget(
+            {
+              uid,
+              operation: 'camera_create',
+              args: seed
+                ? [seed.position, seed.rotation].map(({x, y, z}) => [x, y, z])
+                : [],
+            },
+            collaboration.view().revision,
+          )
+          .then((ok) => {
+            if (ok) setActiveCameraKey(key)
+          })
+      return
+    }
     if (!userCanEdit()) return
     const entry = nextCameraEntry(sheet, cameras)
-    addCameraToRegistry(
-      sheet,
-      entry,
-      captureCameraSeed(directorCameraRef.current),
-    )
+    addCameraToRegistry(sheet, entry, seed)
     // 新相机落地即活动(用户刚加的就是他想看的)
     setActiveCameraKey(entry.cameraKey)
-  }, [cameras, sheet, userCanEdit])
+  }, [cameras, sheet, userCanEdit, collaboration, captureOnly])
 
   // 添加锚点:落点由 captureAnchorSeed 计算(导演视角前方约 5 单位)
   const addAnchor = useCallback(() => {
+    if (collaboration) {
+      const uid =
+        'anchor:' +
+        nextAnchorKey([
+          ...anchors,
+          ...collaboration.view().targets.map((t) => t.key),
+        ])
+      if (!captureOnly && collaboration.acceptsTarget(uid, 'anchor_create')) {
+        const {x, y, z} = captureAnchorSeed(directorCameraRef.current).position
+        void collaboration.submitTarget(
+          {uid, operation: 'anchor_create', args: [[x, y, z]]},
+          collaboration.view().revision,
+        )
+      }
+      return
+    }
     if (!userCanEdit()) return
     const key = nextAnchorKey(anchors)
     addAnchorToRegistry(
@@ -1269,7 +1338,7 @@ export function WorkbenchViewport({
       key,
       captureAnchorSeed(directorCameraRef.current),
     )
-  }, [anchors, sheet, userCanEdit])
+  }, [anchors, sheet, userCanEdit, collaboration, captureOnly])
 
   const getObjectMenuItems = (kind: SceneObjectKind, key: string) =>
     objectContextMenu?.({
@@ -1397,6 +1466,62 @@ export function WorkbenchViewport({
     close: closeMenu,
     remove: removeMenu,
   } = useCanvasMenus()
+  // Freeze the target identity when the menu opens. If a peer deletes and
+  // replaces that object before the click, never delete its replacement.
+  const menuDraft = useMemo(() => {
+    if (!menu || !collaboration || captureOnly) return
+    const key =
+      menu.kind === 'path'
+        ? menu.target.metaKey
+        : menu.kind === 'camera'
+          ? menu.target.cameraKey
+          : menu.target.key
+    const view = collaboration.view()
+    const target = view.targets.find((t) => t.key === key)
+    if (!target) return
+    const operation =
+      menu.kind === 'object'
+        ? ('delete' as const)
+        : menu.kind === 'path'
+          ? ('path_delete' as const)
+          : menu.kind === 'anchor'
+            ? ('anchor_delete' as const)
+            : ('camera_delete' as const)
+    return {
+      owner: collaboration,
+      uid: target.uid,
+      operation,
+      key,
+      base: view.revision,
+    }
+  }, [menu, collaboration, captureOnly])
+  useLayoutEffect(() => closeMenu(), [collaboration, closeMenu])
+  const canDeleteMenu = !!(
+    menuDraft &&
+    menuDraft.owner.acceptsTarget(menuDraft.uid, menuDraft.operation)
+  )
+  const deleteSharedMenu = () => {
+    if (
+      !menuDraft ||
+      !canDeleteMenu ||
+      menuDraft.owner.view().revision !== menuDraft.base
+    )
+      return
+    const {uid, operation, key, base, owner} = menuDraft
+    void owner.submitTarget({uid, operation, args: []}, base).then((ok) => {
+      if (ok)
+        afterSceneObjectDeleted(
+          operation === 'delete'
+            ? 'model'
+            : operation === 'path_delete'
+              ? 'path'
+              : operation === 'anchor_delete'
+                ? 'anchor'
+                : 'camera',
+          key,
+        )
+    })
+  }
   const pathMenu = menu?.kind === 'path' ? menu.target : null
   const objectMenu = menu?.kind === 'object' ? menu.target : null
   const anchorMenu = menu?.kind === 'anchor' ? menu.target : null
@@ -1540,7 +1665,11 @@ export function WorkbenchViewport({
     exitPathEdit()
     setSketch('free')
   }
-  const placing = readOnly ? null : placementPreview
+  const nativePlacement = useNativePlacement(
+    captureOnly ? undefined : collaboration,
+  )
+  const placing = readOnly ? nativePlacement.preview : placementPreview
+  const cancelPlacement = readOnly ? nativePlacement.cancel : cancelPlacing
   // 正在摆姿势的 placementKey(无会话为 null):Esc/双击空白/播放自动退出都靠它
   const poseSessionKey = usePoseSessionKey()
   const fullbodyAvailable = useFullbodyAvailable()
@@ -1565,10 +1694,22 @@ export function WorkbenchViewport({
   )
 
   const [drawing, setDrawing] = useState(false)
-  const [presetDrag, setPresetDrag] = useState<PathPreset | null>(null)
+  const [presetDrag, setPresetDrag] = useState<{
+    preset: PathPreset
+    owner: typeof collaboration
+    base?: number
+  } | null>(null)
+  useEffect(() => {
+    if (
+      presetDrag &&
+      (presetDrag.owner !== collaboration ||
+        (collaboration && !insertMask.includes('add.path')))
+    )
+      setPresetDrag(null)
+  }, [collaboration, presetDrag, insertMask])
   useLayoutEffect(() => {
     if (captureOnly || (!placing && !presetDrag)) return
-    const cancel = presetDrag ? () => setPresetDrag(null) : cancelPlacing
+    const cancel = presetDrag ? () => setPresetDrag(null) : cancelPlacement
     const owner = beginInteraction({
       mode: presetDrag ? 'path' : 'object',
       tool: presetDrag ? 'path.preset' : 'object.place',
@@ -1577,7 +1718,7 @@ export function WorkbenchViewport({
     })
     if (!owner) cancel()
     return owner?.end
-  }, [captureOnly, placing, presetDrag, cancelPlacing])
+  }, [captureOnly, !!placing, presetDrag, cancelPlacement])
   const modelPlacement = placing && 'mode' in placing ? placing : null
   const startModelPlacement = useCallback(
     (entry: ModelEntry, mode: 'click' | 'drag') => {
@@ -1633,7 +1774,7 @@ export function WorkbenchViewport({
       }
       removeMenu(kind === 'model' ? 'object' : kind, key)
       // deletePlacement already removed model membership in its transaction.
-      if (kind === 'model') return
+      if (kind === 'model' || !userCanEdit()) return
       const {projectId, sheetId, sheetInstanceId} = sheet.address
       pruneObjectFromOutlineCollections(
         projectId,
@@ -1642,7 +1783,7 @@ export function WorkbenchViewport({
         key,
       )
     },
-    [sheet],
+    [sheet, userCanEdit],
   )
 
   // 删除相机(右键菜单):真删——持久数据清掉、大纲行消失;
@@ -1653,7 +1794,7 @@ export function WorkbenchViewport({
       removeCamera(sheet, entry)
       afterSceneObjectDeleted('camera', entry.cameraKey)
     },
-    [sheet, afterSceneObjectDeleted, userCanEdit],
+    [sheet, afterSceneObjectDeleted, userCanEdit, collaboration, captureOnly],
   )
 
   const [outputBusy, setOutputBusy] = useState(false)
@@ -1714,6 +1855,7 @@ export function WorkbenchViewport({
   const sharedPoseObject = captureOnly
     ? undefined
     : selectedPlacement ?? undefined
+  const sharedPreset = useSharedUiEditing(sharedPoseObject, 'pose_preset')
   const sharedPoseFk = useSharedUiEditing(sharedPoseObject, 'fk')
   const sharedPoseIk = useSharedUiEditing(sharedPoseObject, 'ik')
   const canEditPose = useCallback(
@@ -1903,13 +2045,13 @@ export function WorkbenchViewport({
   useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (
-        (!userCanEdit() && !sharedModelingAllowed) ||
+        (!userCanEdit() && !sharedModelingAllowed && !collaboration) ||
         grabInProgress() ||
         !viewportChord(e)
       )
         return
       if (
-        userCanEdit() &&
+        (userCanEdit() || !!collaboration) &&
         e.key === 'Tab' &&
         !e.shiftKey &&
         !e.ctrlKey &&
@@ -1928,14 +2070,14 @@ export function WorkbenchViewport({
         const studio = getWorkbenchSync()
         if (studio && !shotView && studio.selection.length === 1) {
           const key = resolvePath(studio.selection[0])
-          if (key) {
+          if (key && canPath(key)) {
             e.preventDefault()
             enterPathEdit(key)
             return
           }
         }
       }
-      if (solidPicker) {
+      if (solidPicker && (userCanEdit() || sharedModelingAllowed)) {
         if (solidTools?.inspecting && e.key === 'Escape') return
         solidShortcut(e, solidPicker, modelingCanvas.current)
       }
@@ -1943,6 +2085,8 @@ export function WorkbenchViewport({
     return registerShortcuts('selection', onKey)
   }, [
     resolvePath,
+    canPath,
+    collaboration,
     shotView,
     enterPathEdit,
     exitPathEdit,
@@ -1975,8 +2119,12 @@ export function WorkbenchViewport({
     )
   }, [activeCamera])
   const placePresetPath = useCallback(
-    (preset: PathPreset, at?: {x: number; y: number; z: number}) => {
-      if (!userCanEdit()) return
+    (
+      preset: PathPreset,
+      at?: {x: number; y: number; z: number},
+      base?: number,
+    ) => {
+      if (!userCanEdit() && (!collaboration || captureOnly)) return
       // 落点三维都进来:拖拽放置的高度由视平面/表面吸附决定(所见即所得),
       // 点击放置没有落点,高度退回活动相机当前 Y
       const center = {
@@ -1984,12 +2132,41 @@ export function WorkbenchViewport({
         y: at?.y ?? pathPresetHeight(),
         z: at?.z ?? 0,
       }
+      if (collaboration) {
+        const key = 'Pos Path ' + crypto.randomUUID().slice(0, 8)
+        const uid = 'path:' + key
+        if (collaboration.acceptsTarget(uid, 'path_create'))
+          void collaboration
+            .submitTarget(
+              {
+                uid,
+                operation: 'path_create',
+                args: [crypto.randomUUID(), presetDocument(preset, center)],
+              },
+              base ?? collaboration.view().revision,
+            )
+            .then((ok) => {
+              if (ok && canPath(key)) {
+                setShotView(false)
+                enterPathEdit(key)
+              }
+            })
+        return
+      }
       const {pathKey} = createPresetPath(sheet, preset, center)
       setDrawing(false)
       setShotView(false)
       enterPathEdit(pathKey)
     },
-    [sheet, pathPresetHeight, enterPathEdit, userCanEdit],
+    [
+      sheet,
+      pathPresetHeight,
+      enterPathEdit,
+      userCanEdit,
+      collaboration,
+      captureOnly,
+      canPath,
+    ],
   )
 
   const finishDrawing = useCallback(() => setDrawing(false), [])
@@ -2026,6 +2203,19 @@ export function WorkbenchViewport({
   // 菜单/大纲集合/选区)走 afterSceneObjectDeleted 的共用实现
   const removePath = useCallback(
     (metaKey: string) => {
+      if (collaboration) {
+        const uid = 'path:' + metaKey
+        if (!captureOnly && collaboration.acceptsTarget(uid, 'path_delete'))
+          void collaboration
+            .submitTarget(
+              {uid, operation: 'path_delete', args: []},
+              collaboration.view().revision,
+            )
+            .then((ok) => {
+              if (ok) afterSceneObjectDeleted('path', metaKey)
+            })
+        return
+      }
       if (!userCanEdit()) return
       deletePathDomain(sheet, metaKey, {
         boundCameras: collectBoundCameraResets(
@@ -2036,10 +2226,34 @@ export function WorkbenchViewport({
       })
       afterSceneObjectDeleted('path', metaKey)
     },
-    [sheet, afterSceneObjectDeleted, userCanEdit],
+    [sheet, afterSceneObjectDeleted, userCanEdit, collaboration, captureOnly],
   )
 
+  const changeSharedPoints = useCallback(
+    (metaKey: string, action: 'append' | 'insert' | 'delete', key?: string) => {
+      if (!collaboration || !canPath(metaKey)) return
+      const next = editPathPoints(readPathPoints(sheet, metaKey), action, key)
+      if (next)
+        void collaboration
+          .submitTarget(
+            {
+              uid: 'path:' + metaKey,
+              operation: 'path',
+              args: ['points', next.json],
+            },
+            collaboration.view().revision,
+          )
+          .then((ok) => {
+            if (ok && editingPathRef.current === metaKey)
+              setSelectedPathPoint(
+                next.selected ? {metaKey, key: next.selected} : null,
+              )
+          })
+    },
+    [collaboration, canPath, sheet],
+  )
   const appendPathPoint = (metaKey: string) => {
+    if (collaboration) return changeSharedPoints(metaKey, 'append')
     if (!userCanEdit()) return
     const seed = readPathPoints(sheet, metaKey).length
       ? undefined
@@ -2056,9 +2270,20 @@ export function WorkbenchViewport({
       closed,
       onAppend: () => appendPathPoint(metaKey),
       onToggleClosed: () => {
-        if (userCanEdit()) setPathClosedDomain(sheet, metaKey, !closed)
+        if (collaboration && canPath(metaKey))
+          void collaboration.submitTarget(
+            {
+              uid: 'path:' + metaKey,
+              operation: 'path',
+              args: ['closed', !closed],
+            },
+            collaboration.view().revision,
+          )
+        else if (userCanEdit()) setPathClosedDomain(sheet, metaKey, !closed)
       },
       onInsert: () => {
+        if (collaboration)
+          return changeSharedPoints(metaKey, 'insert', afterKey)
         if (!userCanEdit()) return
         const {pointKey} = insertPathPointDomain(sheet, metaKey, afterKey)
         setSelectedPathPoint({metaKey, key: pointKey})
@@ -2067,18 +2292,31 @@ export function WorkbenchViewport({
   }
 
   const deleteSelectedPathPoint = useCallback(() => {
-    if (!selectedPathPoint || !userCanEdit()) return
+    if (!selectedPathPoint || !canPath(selectedPathPoint.metaKey)) return
     // 删掉最后一个点 = 删除整条路径("没点就不出现")
     if (readPathPoints(sheet, selectedPathPoint.metaKey).length <= 1) {
       removePath(selectedPathPoint.metaKey)
       return
     }
+    if (collaboration)
+      return changeSharedPoints(
+        selectedPathPoint.metaKey,
+        'delete',
+        selectedPathPoint.key,
+      )
     if (
       deletePathPoint(sheet, selectedPathPoint.metaKey, selectedPathPoint.key)
     ) {
       setSelectedPathPoint(null)
     }
-  }, [sheet, selectedPathPoint, removePath, userCanEdit])
+  }, [
+    sheet,
+    selectedPathPoint,
+    removePath,
+    canPath,
+    collaboration,
+    changeSharedPoints,
+  ])
 
   // 启动自检(只在挂载时跑一次):对象在但注册表没有 = 孤儿(老结构
   // 残留的空路径对象),真删——"没点就不出现"。legacy 只查 Pos Path 一个
@@ -2131,12 +2369,20 @@ export function WorkbenchViewport({
   // 这里是无相机面板时的入口(路径右键菜单)
   const bindPathToActiveCamera = useCallback(
     (pathKey: string) => {
-      if (!userCanEdit()) return
       const studio = getWorkbenchSync()
       const cam = activeCamera
         ? shotRefsMapRef.current.get(activeCamera.cameraKey)?.camera.current
         : undefined
       if (!studio || !cam) return
+      const api = sharedUiEditing(cam)
+      if (api?.ready() && api.accepts('camera')) {
+        void api.submit(
+          [{object: cam, operation: 'camera', args: ['pathKey', pathKey]}],
+          api.revision(),
+        )
+        return
+      }
+      if (!userCanEdit()) return
       const scrub = studio.scrub()
       scrub.capture(({set}) => {
         set(cam.props.pathKey, pathKey)
@@ -2152,6 +2398,26 @@ export function WorkbenchViewport({
   // 值=锚点的关键帧;拖关键帧 = 改抵达时间,删关键帧 = 解钉,撤销照常
   const pinPathPointAtPlayhead = useCallback(
     (u: number) => {
+      if (collaboration && editingPathMeta) {
+        const api = sharedUiEditing(editingPathMeta)
+        if (!api?.accepts('path') || !api.ready()) return
+        const sequence = privateAPI(editingPathMeta).sheet.getSequence()
+        const time = sequence.closestGridPosition(sequence.position)
+        const keys = sequence.publicApi.getKeyframes(
+          editingPathMeta.props.progress,
+        )
+        const existing =
+          keys.find((k) => k.position === sequence.position) ??
+          keys.find((k) => k.position === time)
+        const args = existing
+          ? ['key', 'progress', existing.id, u]
+          : ['add_key', 'progress', crypto.randomUUID(), time, u]
+        void api.submit(
+          [{object: editingPathMeta, operation: 'path', args}],
+          api.revision(),
+        )
+        return
+      }
       if (!userCanEdit()) return
       const studio = getWorkbenchSync()
       if (!studio || !editingPathMeta) return
@@ -2171,7 +2437,7 @@ export function WorkbenchViewport({
       scrub.capture(({set}) => set(editingPathMeta.props.progress, u))
       scrub.commit()
     },
-    [editingPathMeta, userCanEdit],
+    [editingPathMeta, userCanEdit, collaboration],
   )
 
   // 行进进度轨道的关键帧(响应式:打帧/拖帧/删帧/撤销都反映),
@@ -2250,8 +2516,26 @@ export function WorkbenchViewport({
       if (activeCamera && (workspaceVisible || shotView))
         actions['camera.toggleView'] = toggleShotView
     }
+    const sharedPath = !!(
+      readOnly &&
+      collaboration &&
+      editingPath &&
+      mode === 'path' &&
+      !exporting &&
+      canPath(editingPath)
+    )
+    if (sharedPath && collaboration) {
+      actions['path.exit'] = exitPathEdit
+      actions['path.draw'] = () => collaboration.drawPath('path:' + editingPath)
+    }
     const dispose = Object.entries(actions).map(([id, run]) =>
-      registerOperator({id, run, enabled: userCanEdit}),
+      registerOperator({
+        id,
+        run,
+        enabled: sharedPath
+          ? () => !!editingPath && canPath(editingPath)
+          : userCanEdit,
+      }),
     )
     const clear = setInteractionContext({
       mode,
@@ -2265,6 +2549,8 @@ export function WorkbenchViewport({
     }
   }, [
     captureOnly,
+    collaboration,
+    canPath,
     readOnly,
     exporting,
     shotView,
@@ -2390,12 +2676,20 @@ export function WorkbenchViewport({
     }
   }, [selectedPlacement])
 
+  const sharedAnimation = useSharedUiEditing(sharedPoseObject, 'insert_strip')
   const addLibraryAnimationClip = useCallback(
     async (animEntry: AnimationEntry) => {
-      if (!userCanEdit() || !selectedPlacement) return
+      if (
+        !selectedPlacement ||
+        (sharedAnimation ? !sharedAnimation.ready() : !userCanEdit())
+      )
+        return
+      const base = sharedAnimation?.revision()
       const studio = getWorkbenchSync()
       if (!studio) return
-      const canCommit = userEditing.guard()
+      const canCommit = sharedAnimation
+        ? () => sharedAnimation.ready() && sharedAnimation.revision() === base
+        : userEditing.guard()
       const sequence = selectedPlacement.sheet.sequence
       const startMs = sequence.closestGridPosition(sequence.position) * 1000
       const reportError = (message: string, cause?: unknown) => {
@@ -2414,12 +2708,22 @@ export function WorkbenchViewport({
         return
       }
       try {
-        const stripId = appendAnimationStrip(
-          selectedPlacement,
-          animEntry.id,
-          duration * 1000,
-          startMs,
-        )
+        const stripId = sharedAnimation
+          ? await submitAnimationClip(
+              sharedAnimation,
+              base!,
+              selectedPlacement,
+              animEntry.id,
+              {startMs, sourceInMs: 0, sourceOutMs: duration * 1000},
+            )
+          : appendAnimationStrip(
+              selectedPlacement,
+              animEntry.id,
+              duration * 1000,
+              startMs,
+            )
+        if (!stripId) return reportError(t('pg.strips.assetError'))
+        if (studio.selection[0] !== selectedPlacement) return
         selectAnimationStrip(selectedPlacement.address, stripId)
       } catch (error) {
         reportError(animationStripErrorMessage(t, error), error)
@@ -2427,13 +2731,44 @@ export function WorkbenchViewport({
       }
       revealAdditionalSequenceRows(selectedPlacement)
     },
-    [onError, selectedPlacement, t, userCanEdit, userEditing],
+    [onError, selectedPlacement, t, userCanEdit, userEditing, sharedAnimation],
   )
 
   const applyPose = useCallback(
     (poseEntry: PoseEntry, mirrored: boolean) => {
-      if (!selectedPlacement || !userCanEdit()) return
+      if (!selectedPlacement) return
       const session = getPoseSession()
+      if (sharedPreset) {
+        if (
+          session ||
+          !sharedPreset.ready() ||
+          !sharedPreset.accepts('pose_preset') ||
+          selectionCount !== 1 ||
+          rigLoading ||
+          poseEntry.rig !== selectedRig
+        )
+          return
+        const placement = getPlacementInstanceForObject(selectedPlacement)
+        const bones =
+          placement &&
+          resolvePlacementPreset(placement.instance, poseEntry, mirrored)
+        if (!bones) {
+          setFallbackError(t('pg.menu.poseModeUnsupported'))
+          return
+        }
+        void sharedPreset.submit(
+          [
+            {
+              object: selectedPlacement,
+              operation: 'pose_preset',
+              args: [JSON.stringify(bones)],
+            },
+          ],
+          sharedPreset.revision(),
+        )
+        return
+      }
+      if (!userCanEdit()) return
       if (session || mirrored) {
         const placement = getPlacementInstanceForObject(selectedPlacement)
         if (!placement || (session && session.key !== placement.entry.key))
@@ -2457,7 +2792,15 @@ export function WorkbenchViewport({
       // 意外多出轨道。旧「顺手清 poseOverride」随两字段合并消失。
       setPoseValue(selectedPlacement, serializeLibPose(poseEntry.id))
     },
-    [selectedPlacement, userCanEdit, t],
+    [
+      selectedPlacement,
+      userCanEdit,
+      t,
+      sharedPreset,
+      selectionCount,
+      selectedRig,
+      rigLoading,
+    ],
   )
 
   // 抽帧存姿势:从当前选中的已放置模型实例捕获骨骼状态入库。
@@ -2508,7 +2851,14 @@ export function WorkbenchViewport({
     selectionCount === 1 &&
     getPlacementEntryForObject(selectedPlacement)?.libraryEntryId !== undefined
 
+  const canSharedAnimation = !!(
+    canApplyAnimation &&
+    sharedAnimation &&
+    selectedRig &&
+    !rigLoading
+  )
   const canApplyPose = canApplyAnimation
+  const canSharedPose = !!(canApplyPose && sharedPreset && !poseSessionKey)
 
   const selectedPlacementInstance = selectedPlacement
     ? getPlacementInstanceForObject(selectedPlacement)?.instance
@@ -2599,16 +2949,21 @@ export function WorkbenchViewport({
   const hostFlowDepsRef = useRef<HostFlowDeps | null>(null)
   hostFlowDepsRef.current = {
     async startPlacingFromLibrary(entry) {
-      if (userCanEdit()) await startPlacingFromLibrary(entry)
+      if (collaboration) nativePlacement.start(entry, 'click')
+      else if (userCanEdit()) await startPlacingFromLibrary(entry)
     },
     placeLibraryEntryAt(entry, point) {
-      if (userCanEdit()) placeLibraryEntryAt(entry, point)
+      if (collaboration) {
+        if (nativePlacement.start(entry, 'click'))
+          nativePlacement.confirm(point)
+      } else if (userCanEdit()) placeLibraryEntryAt(entry, point)
     },
     placePresetPath,
     addCamera,
     addAnchor,
     cancelPlacing() {
-      if (userCanEdit()) cancelPlacing()
+      if (collaboration) nativePlacement.cancel()
+      else if (userCanEdit()) cancelPlacing()
     },
     async importModel(file) {
       const canWrite = userEditing.guard()
@@ -2842,15 +3197,16 @@ export function WorkbenchViewport({
   // WorkbenchViewport props 收紧为 {project, onFlows} 移除)
   const handleToggleModel = useMemo(
     () => () => {
-      if (userCanEdit()) toggleFrame('model')
+      if (userCanEdit() || insertMask.includes('add.model'))
+        toggleFrame('model')
     },
-    [toggleFrame, userCanEdit],
+    [toggleFrame, userCanEdit, insertMask],
   )
   const handleTogglePath = useMemo(
     () => () => {
-      if (userCanEdit()) toggleFrame('path')
+      if (userCanEdit() || insertMask.includes('add.path')) toggleFrame('path')
     },
-    [toggleFrame, userCanEdit],
+    [toggleFrame, userCanEdit, insertMask],
   )
 
   // 首屏闸门(firstScreenGate 机制):创建即安装——子树 effect 先于父 effect
@@ -3012,12 +3368,15 @@ export function WorkbenchViewport({
               }
               solidTools={showModelingTools ? toolbarTools : undefined}
               onEnterPath={
-                workspaceVisible &&
+                toolsVisible &&
+                !shotView &&
                 selectedPathKey &&
+                canPath(selectedPathKey) &&
                 !editingPath &&
                 !poseSessionKey
                   ? () => {
-                      if (userCanEdit()) enterPathEdit(selectedPathKey)
+                      if (canPath(selectedPathKey))
+                        enterPathEdit(selectedPathKey)
                     }
                   : undefined
               }
@@ -3079,6 +3438,7 @@ export function WorkbenchViewport({
                 })
               }
               sharedCreation={sharedCreation}
+              sharedInsert={sharedInsert}
               onSketch={modeling?.enabled ? startSketch : undefined}
               onAddBox={modeling?.enabled ? addBox : undefined}
               onAddEditableMesh={
@@ -3163,6 +3523,24 @@ export function WorkbenchViewport({
                     : t('pg.placement.drag')}
               </div>
             )}
+            {readOnly &&
+              sharedInsert.includes('add.model') &&
+              frameOpen.model && (
+                <AssetLibraryPanel
+                  projectId={sheet.address.projectId}
+                  kind="model"
+                  sharedPlacement
+                  allowModel={catalogModel}
+                  onPlaceModel={(entry) =>
+                    nativePlacement.start(entry, 'click')
+                  }
+                  onDragStartModel={(entry) =>
+                    nativePlacement.start(entry, 'drag')
+                  }
+                  activeModelId={modelPlacement?.source.entryId}
+                  onClose={() => closeFrame('model')}
+                />
+              )}
             {!readOnly && frameOpen.model && (
               <ModelPickerSlot
                 projectId={sheet.address.projectId}
@@ -3174,29 +3552,49 @@ export function WorkbenchViewport({
                 onClose={() => closeFrame('model')}
               />
             )}
-            {!readOnly && frameOpen.path && (
-              <AssetLibraryPanel
-                projectId={sheet.address.projectId}
-                kind="path"
-                onNewPath={() => {
-                  if (!userCanEdit()) return
-                  closeFrame('path')
-                  setShotView(false)
-                  exitPathEditOnBlur()
-                  getWorkbenchSync()?.setSelection([])
-                  setDrawing(true)
-                }}
-                onPlacePreset={(preset: PathPreset) => placePresetPath(preset)}
-                onDragStartPreset={(preset: PathPreset) => {
-                  if (userCanEdit()) setPresetDrag(preset)
-                }}
-                onClose={() => closeFrame('path')}
-              />
-            )}
-            {!readOnly && frameOpen.pose && (
+            {(!readOnly || sharedInsert.includes('add.path')) &&
+              frameOpen.path && (
+                <AssetLibraryPanel
+                  projectId={sheet.address.projectId}
+                  kind="path"
+                  sharedPlacement={readOnly}
+                  onNewPath={() => {
+                    if (collaboration) {
+                      closeFrame('path')
+                      setShotView(false)
+                      exitPathEditOnBlur()
+                      collaboration.drawPath(
+                        'path:Pos Path ' + crypto.randomUUID().slice(0, 8),
+                        true,
+                      )
+                      return
+                    }
+                    if (!userCanEdit()) return
+                    closeFrame('path')
+                    setShotView(false)
+                    exitPathEditOnBlur()
+                    getWorkbenchSync()?.setSelection([])
+                    setDrawing(true)
+                  }}
+                  onPlacePreset={(preset: PathPreset) =>
+                    placePresetPath(preset)
+                  }
+                  onDragStartPreset={(preset: PathPreset) => {
+                    if (userCanEdit() || sharedInsert.includes('add.path'))
+                      setPresetDrag({
+                        preset,
+                        owner: collaboration,
+                        base: collaboration?.view().revision,
+                      })
+                  }}
+                  onClose={() => closeFrame('path')}
+                />
+              )}
+            {(!readOnly || canSharedPose) && frameOpen.pose && (
               <AssetLibraryPanel
                 projectId={sheet.address.projectId}
                 kind="pose"
+                sharedPose={canSharedPose}
                 onApplyPose={applyPose}
                 onSavePose={onSavePose}
                 canSavePose={canSavePose}
@@ -3205,6 +3603,7 @@ export function WorkbenchViewport({
                 }
                 applyDisabled={
                   !canApplyPose ||
+                  (readOnly && (!selectedRig || !sharedPreset?.ready())) ||
                   (!!poseSessionKey &&
                     (poseSessionKey !== selectedPoseKey || !fullbodyAvailable))
                 }
@@ -3217,15 +3616,16 @@ export function WorkbenchViewport({
                 }
                 poseStatus={poseSessionKey ? undefined : poseStatus}
                 poseKeyframeCount={poseKeyframeCount}
-                onWritePoseKeyframe={onWritePoseKeyframe}
-                onClearPose={onClearPose}
+                onWritePoseKeyframe={readOnly ? undefined : onWritePoseKeyframe}
+                onClearPose={readOnly ? undefined : onClearPose}
                 onClose={() => closeFrame('pose')}
               />
             )}
-            {!readOnly && frameOpen.animation && (
+            {(!readOnly || canSharedAnimation) && frameOpen.animation && (
               <AssetLibraryPanel
                 projectId={sheet.address.projectId}
                 kind="animation"
+                sharedAnimation={canSharedAnimation}
                 onApplyAnimation={addLibraryAnimationClip}
                 applyDisabled={!canApplyAnimation}
                 disabled={rigLoading}
@@ -3233,14 +3633,27 @@ export function WorkbenchViewport({
                 onClose={() => closeFrame('animation')}
               />
             )}
-            {!readOnly && objectMenu && (
+            {objectMenu && (!readOnly || menuDraft) && (
               <CanvasContextMenu
                 position={{x: objectMenu.x, y: objectMenu.y}}
-                extensionItems={getObjectMenuItems('model', objectMenu.key)}
+                extensionItems={
+                  readOnly
+                    ? undefined
+                    : getObjectMenuItems('model', objectMenu.key)
+                }
                 items={buildObjectMenuItems(
                   {
                     mode: gizmoMode,
                     onSelectMode: setGizmoMode,
+                    canDelete: !readOnly || canDeleteMenu,
+                    canSelectMode: readOnly
+                      ? (mode) =>
+                          mode === 'select' ||
+                          !!menuDraft?.owner.acceptsTarget(
+                            menuDraft.uid,
+                            mode === 'translate' ? 'position' : mode,
+                          )
+                      : undefined,
                     onExportModel:
                       solidTools &&
                       !solidTools.multi &&
@@ -3253,20 +3666,34 @@ export function WorkbenchViewport({
                         ? () => solidTools.open({group: 'exportModel'})
                         : undefined,
                     onDelete: () => {
+                      if (readOnly) return deleteSharedMenu()
                       if (!userCanEdit()) return
                       deletePlacement(sheet, objectMenu.key)
                       afterSceneObjectDeleted('model', objectMenu.key)
                     },
                     // 库来源模型才有姿势/动作可套(本地遗留放置体没有库 id);
                     // 骨架不匹配的置灰由框体自己兜
-                    ...(readPlacementEntries(sheet).find(
-                      (e) => e.key === objectMenu.key,
-                    )?.libraryEntryId !== undefined
-                      ? {
-                          onChangePose: () => openFrame('pose'),
-                          onAddAnimationClip: () => openFrame('animation'),
-                        }
-                      : {}),
+                    ...(readOnly
+                      ? selectedPlacement &&
+                        getPlacementEntryForObject(selectedPlacement)?.key ===
+                          objectMenu.key
+                        ? {
+                            onChangePose: canSharedPose
+                              ? () => openFrame('pose')
+                              : undefined,
+                            onAddAnimationClip: canSharedAnimation
+                              ? () => openFrame('animation')
+                              : undefined,
+                          }
+                        : {}
+                      : readPlacementEntries(sheet).find(
+                            (e) => e.key === objectMenu.key,
+                          )?.libraryEntryId !== undefined
+                        ? {
+                            onChangePose: () => openFrame('pose'),
+                            onAddAnimationClip: () => openFrame('animation'),
+                          }
+                        : {}),
                     // 摆姿势:有骨骼就显示;映射不出人形关键骨的置灰带原因
                     // (独立于 libraryEntryId:本地人形模型也能摆)
                     ...(() => {
@@ -3317,23 +3744,28 @@ export function WorkbenchViewport({
                 onClose={closeObjectMenu}
               />
             )}
-            {!readOnly &&
-              !drawing &&
+            {!drawing &&
               pathMenu &&
+              canPath(pathMenu.metaKey) &&
               pathMenu.target !== 'point' && (
                 <CanvasContextMenu
                   position={{x: pathMenu.x, y: pathMenu.y}}
-                  extensionItems={getObjectMenuItems('path', pathMenu.metaKey)}
+                  extensionItems={
+                    readOnly
+                      ? undefined
+                      : getObjectMenuItems('path', pathMenu.metaKey)
+                  }
                   items={buildPathMenuItems(
                     {
                       metaKey: pathMenu.metaKey,
                       editing: editingPath === pathMenu.metaKey,
+                      canDelete: !readOnly || canDeleteMenu,
                       segment:
                         pathMenu.target === 'segment'
                           ? segmentActions(pathMenu)
                           : undefined,
                       onToggleEdit: () => {
-                        if (!userCanEdit()) return
+                        if (!canPath(pathMenu.metaKey)) return
                         if (editingPath === pathMenu.metaKey) {
                           exitPathEdit()
                         } else {
@@ -3346,12 +3778,18 @@ export function WorkbenchViewport({
                           ? shotRefsMapRef.current.get(activeCamera.cameraKey)
                               ?.camera.current
                           : undefined
-                        if (!cam) return undefined
+                        if (
+                          !cam ||
+                          (readOnly && !sharedUiEditing(cam)?.accepts('camera'))
+                        )
+                          return undefined
                         if (val(cam.props.pathKey) === pathMenu.metaKey)
                           return undefined
                         return () => bindPathToActiveCamera(pathMenu.metaKey)
                       })(),
-                      onDelete: () => removePath(pathMenu.metaKey),
+                      onDelete: readOnly
+                        ? deleteSharedMenu
+                        : () => removePath(pathMenu.metaKey),
                     },
                     t,
                   )}
@@ -3373,7 +3811,9 @@ export function WorkbenchViewport({
                       setShotView(true)
                     },
                     onDeleteCamera: readOnly
-                      ? undefined
+                      ? canDeleteMenu
+                        ? deleteSharedMenu
+                        : undefined
                       : () => {
                           const entry = cameras.find(
                             (e) => e.cameraKey === cameraMenu.cameraKey,
@@ -3386,12 +3826,17 @@ export function WorkbenchViewport({
                 onClose={closeCameraMenu}
               />
             )}
-            {!readOnly && anchorMenu && (
+            {(!readOnly || canDeleteMenu) && anchorMenu && (
               <CanvasContextMenu
                 position={{x: anchorMenu.x, y: anchorMenu.y}}
-                extensionItems={getObjectMenuItems('anchor', anchorMenu.key)}
+                extensionItems={
+                  readOnly
+                    ? undefined
+                    : getObjectMenuItems('anchor', anchorMenu.key)
+                }
                 items={buildAnchorMenuItems({
                   onDeleteAnchor: () => {
+                    if (readOnly) return deleteSharedMenu()
                     if (!userCanEdit()) return
                     // 真删:forgetObject 按地址清持久数据(静态覆盖/时间轴
                     // 轨道,不要求挂载句柄)+ 子锚点解绑定格折进同一事务;
@@ -3407,13 +3852,17 @@ export function WorkbenchViewport({
                 onClose={closeAnchorMenu}
               />
             )}
-            {!readOnly && !shotView && (drawing || editingPathMeta) && (
+            {!shotView && (drawing || editingPathMeta) && (
               <PathInspector
                 key={editingPath ?? 'drawing'}
                 sheet={sheet}
                 path={editingPathMeta}
                 drawing={drawing}
-                onDraw={() => setDrawing(true)}
+                onDraw={() => {
+                  if (collaboration && editingPath)
+                    collaboration.drawPath('path:' + editingPath)
+                  else if (userCanEdit()) setDrawing(true)
+                }}
                 onFinish={drawing ? finishDrawing : exitPathEdit}
                 onAddPoint={() => editingPath && appendPathPoint(editingPath)}
                 onDeleteSelected={deleteSelectedPathPoint}
@@ -3591,9 +4040,9 @@ export function WorkbenchViewport({
             )}
             <PlacementRig
               placing={placing}
-              getPlacing={getPlacing}
-              onConfirm={confirmPlacing}
-              onCancel={cancelPlacing}
+              getPlacing={readOnly ? () => nativePlacement.preview : getPlacing}
+              onConfirm={readOnly ? nativePlacement.confirm : confirmPlacing}
+              onCancel={cancelPlacement}
             />
             <ModelingContext.Provider value={solids}>
               <PlacedModels
@@ -3637,11 +4086,14 @@ export function WorkbenchViewport({
               outlineOnly={shotView}
               mode={gizmoMode}
             />
-            {!readOnly && presetDrag && (
+            {presetDrag && presetDrag.owner === collaboration && (
               <PathPresetDropRig
+                sharedGuard={
+                  collaboration ? () => collaboration.canEdit() : undefined
+                }
                 heightY={pathPresetHeight()}
                 onConfirm={(p) => {
-                  placePresetPath(presetDrag, p)
+                  placePresetPath(presetDrag.preset, p, presetDrag.base)
                   setPresetDrag(null)
                 }}
                 onCancel={() => setPresetDrag(null)}

@@ -104,6 +104,7 @@ export function buildPathMenuItems(
     metaKey: string
     editing: boolean
     onToggleEdit: () => void
+    canDelete?: boolean
     segment?: {
       onInsert: () => void
       onAppend: () => void
@@ -159,7 +160,9 @@ export function buildPathMenuItems(
       type: 'normal',
       key: 'delete',
       label: t('pg.menu.deletePath'),
-      callback: () => opts.onDelete(),
+      ...(opts.canDelete === false
+        ? {enabled: false}
+        : {callback: () => opts.onDelete()}),
     },
   ]
 }
@@ -175,6 +178,8 @@ export function buildObjectMenuItems(
   opts: {
     mode: GizmoMode
     onSelectMode: (mode: GizmoMode) => void
+    canSelectMode?: (mode: GizmoMode) => boolean
+    canDelete?: boolean
     onExportModel?: () => void
     onDelete: () => void
     /** 提供时菜单顶部出「摆姿势」(双击已选人形模型的入口同款) */
@@ -249,7 +254,9 @@ export function buildObjectMenuItems(
         type: 'normal',
         label: t(GIZMO_MODE_KEYS[m]),
         selection: {type: 'radio', checked: m === opts.mode},
-        callback: () => opts.onSelectMode(m),
+        ...(opts.canSelectMode && !opts.canSelectMode(m)
+          ? {enabled: false}
+          : {callback: () => opts.onSelectMode(m)}),
       }),
     ),
     {type: 'separator'},
@@ -257,7 +264,9 @@ export function buildObjectMenuItems(
       type: 'normal',
       key: 'delete',
       label: t('pg.menu.delete'),
-      callback: opts.onDelete,
+      ...(opts.canDelete === false
+        ? {enabled: false}
+        : {callback: opts.onDelete}),
     },
   ]
 }

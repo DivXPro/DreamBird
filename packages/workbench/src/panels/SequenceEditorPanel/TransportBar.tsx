@@ -1,3 +1,4 @@
+import {beginSharedLengthEdit, type SharedLengthEdit} from './lengthEditing'
 import {usePrism} from '@dreamerbird/react'
 import type {Pointer} from '@dreamerbird/dataverse'
 import type {SequenceEditorPanelLayout} from './layout/layout'
@@ -17,6 +18,7 @@ import {useT} from '@dreamerbird/workbench/i18n'
 import {
   getProjectUserEditing,
   useProjectReadOnly,
+  useSequenceLengthEditing,
   useProjectUserEditingCancel,
 } from '@dreamerbird/workbench/projectUserEditing'
 import useRefAndState from '@dreamerbird/workbench/utils/useRefAndState'
@@ -167,7 +169,7 @@ const LengthInput = styled.input`
  * 收拢模式下它自己就是整个停靠条;展开模式下它是面板的第一行。
  * 播放作用于当前选中的序列(和空格键同一对象),没选中时按钮置灰。
  * 时间读数斜杠后的总时长可点击编辑(秒),回车/失焦确认,Esc 取消——
- * 提交走 core 的 setLength 事务,与时间轴右缘的时长拖拽手柄同路径。
+ * 本地使用 core 的 setLength 事务，共享场景按开始编辑时的版本提交。
  */
 const TransportBar: React.FC<{
   sheet: Sheet | undefined
@@ -181,6 +183,7 @@ const TransportBar: React.FC<{
   const [lengthEdit, renderedEdit] = useRefAndState<
     | {
         sheet: Sheet
+        shared?: SharedLengthEdit
         canEdit: () => boolean
         frameRate: number | undefined
         initial: string
@@ -190,7 +193,9 @@ const TransportBar: React.FC<{
   const projectId = sheet?.address.projectId
   const editing =
     projectId === undefined ? undefined : getProjectUserEditing(projectId)
-  const readOnly = useProjectReadOnly(projectId)
+  const locked = useProjectReadOnly(projectId)
+  const sharedEditor = useSequenceLengthEditing(sheet?.address)
+  const readOnly = locked && !sharedEditor?.ready()
   const cancelLengthEdit = () => {
     lengthEdit.current = undefined
     setDraft(null)
@@ -279,6 +284,7 @@ const TransportBar: React.FC<{
       ? parsed / frameRate
       : Math.round(parsed * 100) / 100
     if (Math.abs(length - lengthSec) < 1e-9) return
+    if (renderedEdit.shared) return renderedEdit.shared.commit(length)
     getWorkbench().transaction(({stateEditors}) => {
       stateEditors.coreByProject.historic.sheetsById.sequence.setLength({
         ...sheet.address,
@@ -364,6 +370,7 @@ const TransportBar: React.FC<{
             onChange={(e) => {
               if (!editing || lengthEdit.current !== renderedEdit) return
               if (!renderedEdit.canEdit()) {
+                if (renderedEdit.shared) return
                 const canEdit = editing.guard()
                 if (!canEdit()) return
                 lengthEdit.current = {...renderedEdit, canEdit}
@@ -372,7 +379,7 @@ const TransportBar: React.FC<{
             }}
             onBlur={commitLength}
             onKeyDown={(e) => {
-              if (editing?.readOnly) return
+              if (readOnly && e.key !== 'Escape') return
               if (e.key === 'Enter') commitLength()
               else if (
                 e.key === 'Escape' &&
@@ -393,11 +400,13 @@ const TransportBar: React.FC<{
             aria-disabled={readOnly}
             onClick={() => {
               if (!sheet || !editing) return
-              const canEdit = editing.guard()
+              const shared = beginSharedLengthEdit(sheet.address)
+              const canEdit = shared?.valid ?? editing.guard()
               if (!canEdit()) return
               const initial = useTimecode ? lengthSec.toFixed(2) : lengthText
               lengthEdit.current = {
                 sheet,
+                shared,
                 canEdit,
                 initial,
                 frameRate: useTimecode ? undefined : fps,

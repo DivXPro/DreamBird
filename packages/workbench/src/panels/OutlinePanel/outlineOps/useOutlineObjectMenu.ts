@@ -15,6 +15,7 @@ import {translate} from '@dreamerbird/workbench/i18n'
 import {objectAddressKey} from './addressKey'
 import {fingerprintOfConfig} from './fingerprint'
 import {
+  canCopySheetObject,
   canPasteSnapshot,
   copySheetObject,
   pasteSheetObject,
@@ -33,7 +34,11 @@ import {
   setObjectDisplayName,
 } from './stateOps'
 import {setPendingCollectionRename} from './pendingCollectionRename'
-import {getProjectUserEditing} from '@dreamerbird/workbench/projectUserEditing'
+import {sharedOutline, type RenameAction} from './sharedOutline'
+import {
+  getProjectUserEditing,
+  useOutlineEditing,
+} from '@dreamerbird/workbench/projectUserEditing'
 
 /**
  * 对象行的右键菜单 + 显示名 + 行内编辑态。
@@ -51,7 +56,9 @@ export function useOutlineObjectMenu(sheetObject: SheetObject) {
       .outlineNamesByObjectAddress[addressKey],
   )
 
-  const [renameGuard, setRenameGuard] = useState<(() => boolean) | null>(null)
+  const editor = useOutlineEditing(address)
+  const [renameAction, setRenameGuard] = useState<RenameAction | null>(null)
+  const renameGuard = renameAction?.guard
   const cancelEditing = () => setRenameGuard(null)
 
   const optsFn = useCallback((): ChordialOpts => {
@@ -72,6 +79,80 @@ export function useOutlineObjectMenu(sheetObject: SheetObject) {
     const currentCollectionId = collections.find((c) =>
       c.members.includes(address.objectKey),
     )?.id
+
+    if (editor) {
+      const actions = sharedOutline(projectId, editor)
+      const target = editor.target(address.objectKey)
+      const uid = target?.uid ?? ''
+      const keys = menuTargets(sheetObject)
+      const deletion = target?.operations.find((op) =>
+        ['delete', 'camera_delete', 'path_delete', 'anchor_delete'].includes(
+          op,
+        ),
+      )
+      const rename = actions.rename(uid, 'display_name')
+      const items: ChordialOpts['items'] = [
+        {
+          type: 'normal',
+          label: translate('outline.ctx.copy'),
+          enabled: actions.current() && canCopySheetObject(sheetObject),
+          callback: () => {
+            if (actions.current()) copySheetObject(sheetObject)
+          },
+        },
+        {
+          type: 'normal',
+          label: translate('outline.ctx.paste'),
+          enabled: actions.current() && canPasteSnapshot(sheetObject),
+          callback: () => {
+            if (actions.current()) pasteSheetObject(sheetObject)
+          },
+        },
+        {
+          type: 'normal',
+          label: translate('outline.ctx.rename'),
+          enabled: rename.guard(),
+          callback: () => {
+            if (rename.guard()) setRenameGuard(rename)
+          },
+        },
+      ]
+      const membership = (label: string, id?: string) => {
+        const commands = actions.move(keys, collections, id)
+        items.push({
+          type: 'normal',
+          label,
+          enabled:
+            commands.length > 0 &&
+            commands.every((c) => actions.allows(c.uid, c.operation)),
+          callback: () => {
+            void actions.submit(commands)
+          },
+        })
+      }
+      for (const c of collections)
+        if (c.id !== currentCollectionId)
+          membership(
+            translate('outline.ctx.moveToCollection', {name: c.name}),
+            c.id,
+          )
+      if (currentCollectionId)
+        membership(translate('outline.ctx.removeFromCollection'))
+      items.push(
+        actions.create(collections, keys),
+        {type: 'separator'},
+        {
+          type: 'normal',
+          label: translate('outline.ctx.delete'),
+          enabled: !!deletion && actions.allows(uid, deletion),
+          callback: () => {
+            if (deletion)
+              void actions.submit([{uid, operation: deletion, args: []}])
+          },
+        },
+      )
+      return {title: address.objectKey, menuTitle: false, items}
+    }
 
     const extensionItems: OutlineMenuItem[] = []
     for (const extension of Object.values(extensionsById)) {
@@ -95,7 +176,10 @@ export function useOutlineObjectMenu(sheetObject: SheetObject) {
         onPaste: () => pasteSheetObject(sheetObject),
         onStartRename: () => {
           const canRename = getProjectUserEditing(projectId).guard()
-          setRenameGuard(() => canRename)
+          setRenameGuard({
+            guard: canRename,
+            save: (value) => setObjectDisplayName(projectId, addressKey, value),
+          })
         },
         onDelete: () => deleteOutlineObject(sheetObject),
         onMoveToCollection: (collectionId) =>
@@ -131,18 +215,18 @@ export function useOutlineObjectMenu(sheetObject: SheetObject) {
       menuTitle: false,
       items: allItems,
     }
-  }, [sheetObject, address, projectId])
+  }, [sheetObject, address, projectId, addressKey, editor])
 
-  const {targetRef} = useChordial(optsFn, projectId)
+  const {targetRef} = useChordial(optsFn, editor ? undefined : projectId)
 
   const submitEditing = useCallback(
     (value: string) => {
       if (renameGuard?.()) {
-        setObjectDisplayName(projectId, addressKey, value)
+        renameAction?.save(value)
       }
       setRenameGuard(null)
     },
-    [renameGuard, projectId, addressKey],
+    [renameGuard, renameAction],
   )
 
   return {

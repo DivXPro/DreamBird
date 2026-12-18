@@ -1,3 +1,5 @@
+import {sharedActionEdits} from './sharedAction'
+import type {SharedUiEditing} from '../collaboration/sharedUiEditing'
 import {onChange, privateAPI, val} from '@dreamerbird/core'
 import {translate} from '@dreamerbird/workbench/i18n'
 import type {AnimationClip} from 'three'
@@ -167,12 +169,14 @@ export function createStripActionSession({
   found,
   skeletalSource,
   live,
+  shared,
   canApply,
   onClose,
 }: {
   object: AnimationTracksObject
   found: ActionStrip
   skeletalSource: (ActionClip & {sampler: Sampler}) | undefined
+  shared?: {editor: SharedUiEditing; base: number}
   live?: {history: (direction: 'undo' | 'redo') => void}
   canApply: (commit: ActionEditorCommit) => boolean
   onClose: (() => void) | undefined
@@ -289,6 +293,21 @@ export function createStripActionSession({
         throw new ActionSessionConflictError(
           '共享片段不支持本次编辑的通道或关键帧时间',
         )
+      }
+      if (shared) {
+        const {editor, base} = shared
+        if (
+          !current ||
+          !editor.ready() ||
+          editor.revision() !== base ||
+          (references.length > 1 && commit.scope !== 'all')
+        )
+          throw new ActionSessionConflictError('编辑已过期或动作被多个片段引用')
+        const edits = sharedActionEdits(object, current.channels, commit)
+        if (!edits.every((edit) => editor.accepts(edit.operation)))
+          throw new ActionSessionConflictError('无权提交动作编辑')
+        if (edits.length) return editor.submit(edits, base)
+        return
       }
       commitAnimationAction(object, latest.strip, commit, durationMs)
     },

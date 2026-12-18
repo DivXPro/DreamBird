@@ -21,7 +21,11 @@ import {selectedKeyframeConnections} from '@dreamerbird/workbench/panels/Sequenc
 
 import type {BasicKeyframe} from '@dreamerbird/core'
 import {__private} from '@dreamerbird/core'
-import {isProjectReadOnly} from '@dreamerbird/workbench/projectUserEditing'
+import {
+  isProjectReadOnly,
+  getKeyframeEditing,
+  useProjectReadOnly,
+} from '@dreamerbird/workbench/projectUserEditing'
 
 const {keyframeUtils} = __private
 
@@ -42,6 +46,9 @@ const BasicKeyframeConnector: React.FC<IBasicKeyframeConnectorProps> = (
 
   const [nodeRef, node] = useRefAndState<HTMLDivElement | null>(null)
 
+  const projectId = props.leaf.sheetObject.address.projectId
+  const shared =
+    useProjectReadOnly(projectId) && !!getKeyframeEditing(projectId)
   const {
     node: popoverNode,
     toggle: togglePopover,
@@ -64,7 +71,7 @@ const BasicKeyframeConnector: React.FC<IBasicKeyframeConnectorProps> = (
         canEdit={canEdit}
       />
     ),
-    props.leaf.sheetObject.address.projectId,
+    shared ? undefined : projectId,
   )
 
   const [contextMenu] = useConnectorContextMenu(props, node, cur, next)
@@ -97,9 +104,9 @@ const BasicKeyframeConnector: React.FC<IBasicKeyframeConnectorProps> = (
         openPopover={(e) => {
           if (node) togglePopover(e, node)
         }}
-      >
-        {popoverNode}
-      </ConnectorLine>
+      />
+      {/* A portal still bubbles React clicks. Keep preset clicks off the connector. */}
+      {popoverNode}
       {/* contextMenu is placed outside of the ConnectorLine so that clicking on
       the contextMenu does not count as clicking on the ConnectorLine */}
       {contextMenu}
@@ -151,6 +158,7 @@ const SingleCurveEditorPopover: React.FC<
       ref={ref}
     >
       <CurveEditorPopover
+        layoutP={props.layoutP}
         curveConnection={curveConnection}
         additionalConnections={selectedConnections}
         onRequestClose={props.closePopover}

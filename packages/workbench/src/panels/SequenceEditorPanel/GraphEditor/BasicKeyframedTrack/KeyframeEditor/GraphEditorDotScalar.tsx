@@ -1,3 +1,5 @@
+import {captureGraphDrag} from '@dreamerbird/workbench/panels/SequenceEditorPanel/sharedGraph'
+import {captureSharedSelection} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Right/sharedSelection'
 import getWorkbench from '@dreamerbird/workbench/getWorkbench'
 import type {CommitOrDiscardOrRecapture} from '@dreamerbird/workbench/StudioStore/StudioStore'
 import useContextMenu from '@dreamerbird/workbench/uiComponents/simpleContextMenu/useContextMenu'
@@ -104,6 +106,7 @@ const GraphEditorDotScalar: React.FC<IProps> = (props) => {
   return (
     <>
       <HitZone
+        data-graph-keyframe={cur.id}
         ref={ref}
         style={{
           // @ts-ignore
@@ -145,126 +148,157 @@ function useDragKeyframe(options: {
   propsRef.current = options.props
 
   const gestureHandlers = useMemo<Parameters<typeof useDrag>[1]>(() => {
-    return {
-      debugName: 'GraphEditorDotScalar/useDragKeyframe',
-      lockCSSCursorTo: 'move',
-      onDragStart(event) {
-        setIsDragging(true)
-        const keepSpeeds = !!event.altKey
+    function start(
+      event: MouseEvent,
+      remote: boolean,
+    ):
+      | import('@dreamerbird/workbench/uiComponents/useDrag').DragHandlers
+      | false {
+      const current = propsRef.current
+      const originalFrames = keyframeUtils.getSortedKeyframesCached(
+        current.trackData.keyframes,
+      )
+      const shared = remote
+        ? captureGraphDrag(
+            current,
+            originalFrames.slice(
+              Math.max(0, current.index - 1),
+              current.index + 2,
+            ),
+          )
+        : undefined
+      if (remote && !shared) return false
+      setIsDragging(true)
+      const keepSpeeds = !!event.altKey
 
-        const propsAtStartOfDrag = propsRef.current
+      const propsAtStartOfDrag = propsRef.current
 
-        const toUnitSpace = val(
-          propsAtStartOfDrag.layoutP.scaledSpace.toUnitSpace,
-        )
-        const verticalToExtremumSpace = val(
-          propsAtStartOfDrag.layoutP.graphEditorVerticalSpace.toExtremumSpace,
-        )
-        const unlockExtremums = propsAtStartOfDrag.extremumSpace.lock()
-        let tempTransaction: CommitOrDiscardOrRecapture | undefined
+      const toUnitSpace = val(
+        propsAtStartOfDrag.layoutP.scaledSpace.toUnitSpace,
+      )
+      const verticalToExtremumSpace = val(
+        propsAtStartOfDrag.layoutP.graphEditorVerticalSpace.toExtremumSpace,
+      )
+      const unlockExtremums = propsAtStartOfDrag.extremumSpace.lock()
+      let tempTransaction: CommitOrDiscardOrRecapture | undefined
 
-        return {
-          onDrag(dx, dy) {
+      return {
+        onDrag(dx, dy) {
+          const sortedKeyframes = keyframeUtils.getSortedKeyframesCached(
+            propsAtStartOfDrag.trackData.keyframes,
+          )
+          const original = sortedKeyframes[propsAtStartOfDrag.index]
+
+          const deltaPos = toUnitSpace(dx)
+          const dyInVerticalSpace = -dy
+          const dYInExtremumSpace = verticalToExtremumSpace(dyInVerticalSpace)
+
+          const dYInValueSpace =
+            propsAtStartOfDrag.extremumSpace.deltaToValueSpace(
+              dYInExtremumSpace,
+            )
+
+          const updatedKeyframes: BasicKeyframe[] = []
+
+          const cur: BasicKeyframe = {
+            ...original,
+            position: original.position + deltaPos,
+            value: (original.value as number) + dYInValueSpace,
+            handles: [...original.handles],
+          }
+
+          updatedKeyframes.push(cur)
+
+          if (keepSpeeds) {
             const sortedKeyframes = keyframeUtils.getSortedKeyframesCached(
               propsAtStartOfDrag.trackData.keyframes,
             )
-            const original = sortedKeyframes[propsAtStartOfDrag.index]
+            const prev = sortedKeyframes[propsAtStartOfDrag.index - 1]
 
-            const deltaPos = toUnitSpace(dx)
-            const dyInVerticalSpace = -dy
-            const dYInExtremumSpace = verticalToExtremumSpace(dyInVerticalSpace)
-
-            const dYInValueSpace =
-              propsAtStartOfDrag.extremumSpace.deltaToValueSpace(
-                dYInExtremumSpace,
+            if (
+              prev &&
+              Math.abs((original.value as number) - (prev.value as number)) > 0
+            ) {
+              const newPrev: BasicKeyframe = {
+                ...prev,
+                handles: [...prev.handles],
+              }
+              updatedKeyframes.push(newPrev)
+              newPrev.handles[3] = preserveRightHandle(
+                prev.handles[3],
+                prev.value as number,
+                prev.value as number,
+                original.value as number,
+                cur.value as number,
               )
-
-            const updatedKeyframes: BasicKeyframe[] = []
-
-            const cur: BasicKeyframe = {
-              ...original,
-              position: original.position + deltaPos,
-              value: (original.value as number) + dYInValueSpace,
-              handles: [...original.handles],
             }
 
-            updatedKeyframes.push(cur)
+            const next = sortedKeyframes[propsAtStartOfDrag.index + 1]
 
-            if (keepSpeeds) {
-              const sortedKeyframes = keyframeUtils.getSortedKeyframesCached(
-                propsAtStartOfDrag.trackData.keyframes,
+            if (
+              next &&
+              Math.abs((original.value as number) - (next.value as number)) > 0
+            ) {
+              const newNext: BasicKeyframe = {
+                ...next,
+                handles: [...next.handles],
+              }
+              updatedKeyframes.push(newNext)
+              newNext.handles[1] = preserveLeftHandle(
+                newNext.handles[1],
+                newNext.value as number,
+                newNext.value as number,
+                original.value as number,
+                cur.value as number,
               )
-              const prev = sortedKeyframes[propsAtStartOfDrag.index - 1]
-
-              if (
-                prev &&
-                Math.abs((original.value as number) - (prev.value as number)) >
-                  0
-              ) {
-                const newPrev: BasicKeyframe = {
-                  ...prev,
-                  handles: [...prev.handles],
-                }
-                updatedKeyframes.push(newPrev)
-                newPrev.handles[3] = preserveRightHandle(
-                  prev.handles[3],
-                  prev.value as number,
-                  prev.value as number,
-                  original.value as number,
-                  cur.value as number,
-                )
-              }
-
-              const next = sortedKeyframes[propsAtStartOfDrag.index + 1]
-
-              if (
-                next &&
-                Math.abs((original.value as number) - (next.value as number)) >
-                  0
-              ) {
-                const newNext: BasicKeyframe = {
-                  ...next,
-                  handles: [...next.handles],
-                }
-                updatedKeyframes.push(newNext)
-                newNext.handles[1] = preserveLeftHandle(
-                  newNext.handles[1],
-                  newNext.value as number,
-                  newNext.value as number,
-                  original.value as number,
-                  cur.value as number,
-                )
-              }
             }
+          }
 
+          if (shared) {
+            cur.position = val(propsAtStartOfDrag.layoutP.sheet)
+              .getSequence()
+              .closestGridPosition(Math.max(0, cur.position))
+            shared.preview(updatedKeyframes)
+            return
+          }
+          tempTransaction?.discard()
+          tempTransaction = getWorkbench()!.tempTransaction(
+            ({stateEditors}) => {
+              stateEditors.coreByProject.historic.sheetsById.sequence.replaceKeyframes(
+                {
+                  ...propsAtStartOfDrag.sheetObject.address,
+                  trackId: propsAtStartOfDrag.trackId,
+                  keyframes: updatedKeyframes,
+                  snappingFunction: val(
+                    propsAtStartOfDrag.layoutP.sheet,
+                  ).getSequence().closestGridPosition,
+                },
+              )
+            },
+          )
+        },
+        onDragEnd(dragHappened) {
+          setIsDragging(false)
+          unlockExtremums()
+          if (shared) {
+            void shared.end(dragHappened)
+            return
+          }
+          if (dragHappened) {
+            tempTransaction?.commit()
+          } else {
             tempTransaction?.discard()
-            tempTransaction = getWorkbench()!.tempTransaction(
-              ({stateEditors}) => {
-                stateEditors.coreByProject.historic.sheetsById.sequence.replaceKeyframes(
-                  {
-                    ...propsAtStartOfDrag.sheetObject.address,
-                    trackId: propsAtStartOfDrag.trackId,
-                    keyframes: updatedKeyframes,
-                    snappingFunction: val(
-                      propsAtStartOfDrag.layoutP.sheet,
-                    ).getSequence().closestGridPosition,
-                  },
-                )
-              },
-            )
-          },
-          onDragEnd(dragHappened) {
-            setIsDragging(false)
-            unlockExtremums()
-            if (dragHappened) {
-              tempTransaction?.commit()
-            } else {
-              tempTransaction?.discard()
-            }
-          },
-          onClick: options.onDetectedClick,
-        }
-      },
+          }
+        },
+        onClick: options.onDetectedClick,
+      }
+    }
+    return {
+      debugName: 'GraphEditorDotScalar/useDragKeyframe',
+      lockCSSCursorTo: 'move',
+      cancelOnEscape: true,
+      onDragStart: (event) => start(event, false),
+      onReadOnlyDragStart: (event) => start(event, true),
     }
   }, [options.onDetectedClick])
 
@@ -279,6 +313,17 @@ function useDragKeyframe(options: {
 function useKeyframeContextMenu(node: SVGCircleElement | null, props: IProps) {
   return useContextMenu(node, {
     projectId: props.sheetObject.address.projectId,
+    readOnlyItems: () => {
+      const captured = captureSharedSelection(val(props.layoutP), undefined, [
+        {
+          objectKey: props.sheetObject.address.objectKey,
+          trackId: props.trackId,
+          keyframeId: props.keyframe.id,
+        },
+      ])
+      if (captured)
+        return [{type: 'normal', label: 'Delete', callback: captured.remove}]
+    },
     items: () => {
       return [
         {

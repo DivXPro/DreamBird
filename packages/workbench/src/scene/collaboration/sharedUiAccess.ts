@@ -33,6 +33,8 @@ export function acceptsSharedOperation(
   const mode = capability.concurrency
   const allows = (key: string) => grant.resources.includes(key)
   if (operation === 'path' || operation === 'camera') return allows(uid)
+  if (operation === 'collection' || operation === 'tree_layout')
+    return allows(uid)
   if (mode === 'scene' || !allows('object:' + uid)) return false
   if (operation === 'display_name') return allows('outline:' + uid)
   if (operation === 'anchor') return allows(uid) && allows('binding:' + uid)
@@ -46,8 +48,18 @@ export function acceptsSharedOperation(
       allows('binding:' + uid) &&
       allows('transform:' + uid)
     )
+  if (operation === 'paste_object')
+    return [
+      'transform:' + uid,
+      'binding:' + uid,
+      'mesh:' + item.mesh,
+      'modifiers:' + item.mesh,
+      'material:' + item.material,
+      'textureBinding:' + item.material,
+      ...materialTextureReads(item),
+    ].every(allows)
   const owners = Array.from(index.items.values())
-  if (operation === 'fk' || operation === 'ik') {
+  if (operation === 'fk' || operation === 'ik' || operation === 'pose_preset') {
     return (
       allows('skeleton:' + item.skeleton) &&
       owners

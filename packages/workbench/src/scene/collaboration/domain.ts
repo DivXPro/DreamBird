@@ -1,3 +1,14 @@
+import {bakeAnimation} from './domainBake'
+import {convertTransform} from './domainTransformConversion'
+import {applyPosePreset, registeredPreset, posePreset} from './domainPosePreset'
+import {editBoneAnimation} from './domainBoneAnimation'
+import {editTree} from './domainTree'
+import {
+  applyTransition,
+  transitionInputs,
+} from '../animationTools/transitionStructure'
+import {editLength} from './domainLength'
+import {editCollection} from './domainOutline'
 import {setDisplayName} from './domainReferences'
 import {DEFAULT_ANCHOR_POSITION} from './domainAnchor'
 import {solidImportOps} from './importTransport'
@@ -5,6 +16,7 @@ import {encode, type BooleanOp} from '../modeling/document'
 import type {SharedEdit, SharedChange} from './shared'
 import {
   readScene,
+  batchSceneReader,
   fields,
   update,
   type Item,
@@ -41,6 +53,7 @@ import {canDeleteResource, changeRegistry} from './domainRegistry'
 import {editSequence} from './domainSequence'
 import {editPathClip} from './domainPathClip'
 import {editCamera} from './domainCamera'
+import {pasteObject} from './domainClipboard'
 import {editParent, placementWorld} from './domainParent'
 import {
   editTexture,
@@ -130,7 +143,7 @@ function sceneResourceTargets(index: SceneIndex) {
           operations.length = 0
         if (index.writableOutline) operations.push('display_name')
         if (!operations.length) continue
-        if (type !== 'anchor' && canDeleteResource(index, type, key))
+        if (canDeleteResource(index, type, key))
           operations.push(type + '_delete')
         targets.push({uid, key, position, operations})
       } catch {
@@ -144,6 +157,7 @@ function editSceneResource(
   index: SceneIndex,
   uid: string,
   op: ReturnType<typeof validateEdit>,
+  readBatch: typeof readScene,
 ): SharedChange {
   const [field] = op.args
   const type = op.text
@@ -222,7 +236,29 @@ function editSceneResource(
   if (type === 'camera' && (field === 'pathKey' || field === 'aimTarget'))
     writes.push('binding:' + uid)
   const state = update(index, {...index.objects, [key]: next})
-  driverResources(readScene(state), [key], reads, writes)
+  driverResources(readBatch(state), [key], reads, writes)
+  if (
+    type === 'path' &&
+    storedField === 'points' &&
+    typeof props.points === 'string'
+  ) {
+    const previous = {
+      uid,
+      source: 'target | path("points",' + JSON.stringify(props.points) + ')',
+    }
+    try {
+      validateEdit(previous)
+      if (
+        pathPoints(props.points).length > 1 ||
+        index.drivers.consumers.has(key)
+      )
+        pathSample(props)
+      return {state, reads, writes, exclusive: false, inverse: [previous]}
+    } catch {
+      // A legacy path that exceeds the command budget or has no valid
+      // sampler can still be repaired, but is a history boundary.
+    }
+  }
   return {state, reads, writes, exclusive: false}
 }
 
@@ -230,13 +266,21 @@ function applyOne(
   state: unknown,
   edit: SharedEdit,
   context: SharedDomainContext | undefined,
+  readBatch: typeof readScene,
 ): SharedChange {
   const op = validateEdit(edit)
   const {text, args} = op
   if (edit.upload !== undefined) ensure(text === 'modeling', '无效导入操作')
   const {uid} = edit
-  const index = readScene(state)
-  if (text === 'path_delete' || text === 'camera_delete') {
+  const index = readBatch(state)
+  if (text === 'tree_layout') return editTree(index, args)
+  if (text === 'sequence_length') return editLength(index, uid, op)
+  if (text === 'collection') return editCollection(index, uid, op)
+  if (
+    text === 'anchor_delete' ||
+    text === 'path_delete' ||
+    text === 'camera_delete'
+  ) {
     ensure(
       sceneResourceTargets(index).some(
         (target) => target.uid === uid && target.operations.includes(text),
@@ -245,10 +289,14 @@ function applyOne(
     )
     return changeRegistry(index, uid, op)
   }
-  if (text === 'path_create' || text === 'camera_create')
+  if (
+    text === 'anchor_create' ||
+    text === 'path_create' ||
+    text === 'camera_create'
+  )
     return changeRegistry(index, uid, op)
   if (text === 'path' || text === 'camera')
-    return editSceneResource(index, uid, op)
+    return editSceneResource(index, uid, op, readBatch)
   const item = index.items.get(uid)
   if (text === 'display_name') {
     const target =
@@ -298,6 +346,10 @@ function applyOne(
       exclusive: false,
     }
   }
+  if (text === 'bake_animation') {
+    ensure(item && item.operations.includes(text), '对象不可烘焙')
+    return bakeAnimation(index, item, args[0], context)
+  }
   if (text === 'remove_strip') {
     ensure(item && item.operations.includes(text), '对象无法移除动画块')
     const change = removeStrip(index, item, String(args[0]))
@@ -315,6 +367,21 @@ function applyOne(
       removed: change.removed,
       exclusive: true,
     }
+  }
+  if (text === 'pack_transform' || text === 'unpack_transform') {
+    ensure(
+      item && item.operations.includes(text),
+      '对象存在其他驱动或不支持变换转换',
+    )
+    return convertTransform(index, item, op)
+  }
+  if (
+    text === 'insert_strip' ||
+    text === 'add_bone_track' ||
+    text === 'remove_bone_track'
+  ) {
+    ensure(item && item.operations.includes(text), '对象不支持骨骼动画')
+    return editBoneAnimation(index, item, op, context)
   }
   if (text === 'action_create') {
     ensure(item && item.operations.includes(text), '对象不可新增动作')
@@ -343,8 +410,10 @@ function applyOne(
     return editParent(index, item, String(args[0]))
   }
   if (sharedCapabilities[text as keyof typeof sharedCapabilities] === 'scene')
-    return structure(index, uid, item, op)
+    return structure(index, uid, item, op, context)
   ensure(item && item.operations.includes(text), '对象不可编辑或依赖未验证')
+  if (text === 'paste_object')
+    return pasteObject(index, item, String(args[0]), context)
   if (text === 'transform_key') {
     const reads: string[] = []
     const writes = ['sequence:' + item.key, 'transform:' + uid]
@@ -546,7 +615,10 @@ function applyOne(
         }
       }
     }
-  } else if (text === 'fk' || text === 'ik') {
+  } else if (text === 'fk' || text === 'ik' || text === 'pose_preset') {
+    const preset =
+      text === 'pose_preset' && args[0] !== '' ? posePreset(args[0]) : undefined
+    const prior = new Set<string | undefined>()
     for (const owner of all.filter((other) => other.skeleton === skeleton)) {
       ensure(owner.operations.includes(text), '共享骨架受动画驱动或不可编辑')
       reads.push(
@@ -557,6 +629,28 @@ function applyOne(
       const asset = owner.entry.assetId ?? owner.entry.libraryEntryId
       if (asset) reads.push('asset:' + asset)
       writes.push('pose:' + owner.uid, 'skeleton:' + skeleton)
+      if (text === 'pose_preset' && owner.entry.poseRigId) {
+        const {props, restore} = registeredPreset(
+          owner,
+          preset,
+          op.options.has('replace'),
+          context,
+        )
+        objects[owner.key] = props
+        prior.add(restore)
+        continue
+      }
+      if (text === 'pose_preset') {
+        ensure(preset && !op.options.has('replace'), '需要已登记的骨架')
+        const {value, restore} = applyPosePreset(
+          pose(owner.props.pose)!,
+          preset,
+          owner.entry.rig?.parents,
+        )
+        objects[owner.key] = {...owner.props, pose: value}
+        prior.add(restore && JSON.stringify(restore))
+        continue
+      }
       const next =
         text === 'fk'
           ? editPose(owner.props.pose, op)
@@ -571,6 +665,21 @@ function applyOne(
                 : [],
             )
       objects[owner.key] = {...owner.props, pose: next}
+    }
+    if (prior.size === 1) {
+      const [raw] = prior
+      if (raw) {
+        const back = {
+          uid,
+          source: 'target | pose_preset(' + raw + ')',
+        }
+        try {
+          validateEdit(back)
+          inverse = [back]
+        } catch {
+          // An unrepresentable legacy pose remains a history boundary.
+        }
+      }
     }
   } else if (sharedModelingOperations.has(text)) {
     ensure(item.solid, '缺少几何文档')
@@ -697,6 +806,28 @@ function applyOne(
         if (!strip.baked) reads.push('asset:' + strip.assetId)
       }
     }
+    if (text === 'align_strips') {
+      const [fromStripId, toStripId, blendMs, phaseMs, offset] = args
+      const [x, y, z, yaw] = offset as number[]
+      const plan = transitionInputs(doc, {fromStripId, toStripId, blendMs})
+      const aligned = applyTransition(doc, plan, Number(phaseMs), {
+        x,
+        y,
+        z,
+        yaw,
+      })
+      ensure(aligned.incomingEndMs <= length * 1000 + 1e-6, '过渡超出时间轴')
+      objects[key] = {...props, animationTracks: aligned.raw}
+      return {
+        state: update(index, objects),
+        reads,
+        writes,
+        exclusive: false,
+        ...(aligned.created
+          ? {created: ['track:' + JSON.stringify([uid, aligned.created])]}
+          : {}),
+      }
+    }
     objects[key] = {
       ...props,
       animationTracks: editAnimation(doc, op, length * 1000),
@@ -726,8 +857,9 @@ export function applySharedEdits(
     removed: string[] = []
   let inverse: SharedEdit[] | undefined = []
   let exclusive = false
+  const readBatch = batchSceneReader()
   for (const edit of edits) {
-    const change = applyOne(state, edit, context)
+    const change = applyOne(state, edit, context, readBatch)
     for (const key of change.reads) reads.add(key)
     for (const key of change.writes) writes.add(key)
     created.push(...(change.created ?? []))
@@ -737,7 +869,7 @@ export function applySharedEdits(
     else inverse = undefined
     state = change.state
   }
-  readScene(state)
+  readBatch(state)
   for (const key of created) writes.add(key)
   for (const key of removed) writes.add(key)
   for (const key of writes) reads.delete(key)

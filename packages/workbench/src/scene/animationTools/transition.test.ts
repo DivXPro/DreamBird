@@ -169,3 +169,36 @@ test('rejects unavailable, conflicting and malformed transitions', () => {
     ).kind,
   ).toBe('invalid')
 })
+
+test('shared alignment reconstructs a sampled transition and rejects invalid timing and offsets', async () => {
+  const {applySharedEdits} = await import('../collaboration/domain')
+  const {domainFixture} = await import('../collaboration/domainFixture')
+  const {bindEdit} = await import('../agent/editCommands')
+  const {readScene} = await import('../collaboration/domainScene')
+  const {model, clipFor} = rig()
+  const state = domainFixture()
+  const raw = JSON.stringify(document)
+  state.sheetsById.Scene.staticOverrides.byObject.Actor.animationTracks = raw
+  const plan = planTransition(model, document, clipFor, options)
+  const {x, y, z, yaw} = plan.result.offset
+  function apply(phase = plan.result.phaseMs, offset = [x, y, z, yaw]) {
+    return applySharedEdits(state, [
+      bindEdit('actor', {
+        operation: 'align_strips',
+        args: ['a', 'b', plan.result.blendMs, phase, offset],
+      }),
+    ])
+  }
+  const next = apply()
+  expect(readScene(next.state).objects.Actor.animationTracks).toBe(plan.raw)
+  expect(next.created).toEqual(['track:["actor","transition-b"]'])
+  expect(next.reads).toEqual(expect.arrayContaining(['asset:a', 'asset:b']))
+  expect(() => apply(-1)).toThrow()
+  expect(() => apply(501)).toThrow()
+  expect(() => apply(0, [0, 1, 2, Math.PI + 0.1])).toThrow()
+  state.sheetsById.Scene.sequence.length = 1
+  expect(() => apply()).toThrow()
+  expect(
+    state.sheetsById.Scene.staticOverrides.byObject.Actor.animationTracks,
+  ).toBe(raw)
+})

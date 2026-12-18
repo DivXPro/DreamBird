@@ -1332,7 +1332,8 @@ export function ActionEditorInspector({
             <Button
               className="ae-apply"
               type="button"
-              disabled={hasPreview}
+              disabled={hasPreview || snapshot.submitting}
+              aria-busy={snapshot.submitting}
               onClick={() => {
                 try {
                   session.apply(scope)

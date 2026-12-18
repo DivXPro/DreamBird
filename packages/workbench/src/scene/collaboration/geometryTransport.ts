@@ -17,7 +17,8 @@ export function fitsSnapshot(
   snapshot: SharedSnapshot,
   retention?: ReturnType<typeof createGeometryRetention>,
 ) {
-  if (!fitsExpandedScene({ok: true, snapshot})) return false
+  const fits = retention?.fits ?? fitsExpandedScene
+  if (!fits({ok: true, snapshot})) return false
   const chunks: [string, number][] = []
   let length = 0
   const value = packGeometry(

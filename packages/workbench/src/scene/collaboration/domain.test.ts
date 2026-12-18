@@ -492,6 +492,49 @@ test('skeletal animation uses Pipe mask weights, blending and root-motion settin
       footPlacement: {mode: 'ground', strength: 0.5},
     },
   })
+  const settings = JSON.stringify(
+    JSON.stringify({mode: 'original', rootBone: 'Hips'}),
+  )
+  const trimmed = apply(
+    changed.state,
+    edit(
+      'actor',
+      'root_motion("original",strip="walk",settings=' + settings + ')',
+    ),
+    edit(
+      'actor',
+      'move_strip("walk","main",source_in=0.1,source_out=0.8,repeat=2,curve=[0.1,0.2,0.8,1])',
+    ),
+  )
+  const clip = animation(objects(trimmed.state).Actor.animationTracks)!
+    .tracks[0].strips[0]
+  expect(clip.rootMotion).toEqual({mode: 'original', rootBone: 'Hips'})
+  expect(clip).toMatchObject({
+    sourceInMs: 100,
+    sourceOutMs: 800,
+    repeat: 2,
+    playbackCurve: [0.1, 0.2, 0.8, 1],
+  })
+  for (const invalid of [
+    'repeat=0',
+    'repeat=1.5',
+    'source_in=2',
+    'source_out=2',
+    'curve=[0,2,1,1]',
+  ]) {
+    expect(() =>
+      apply(state, edit('actor', 'move_strip("walk","main",' + invalid + ')')),
+    ).toThrow()
+  }
+  expect(() =>
+    apply(
+      state,
+      edit(
+        'actor',
+        'root_motion("apply",strip="walk",settings=' + settings + ')',
+      ),
+    ),
+  ).toThrow()
 })
 
 test('shared material writes every instance with its texture dependencies', () => {

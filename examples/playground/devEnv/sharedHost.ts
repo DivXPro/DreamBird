@@ -8,6 +8,7 @@ import {
   decodeImportRequest,
   importMime,
 } from '../../../packages/workbench/src/scene/collaboration/importTransport'
+import {editCatalog} from '../src/editCatalog'
 import {textureStorage} from './textureStorage'
 import {authorityStorage} from './authorityStorage'
 import {geometryMime} from '../../../packages/workbench/src/scene/collaboration/geometryTransport'
@@ -40,6 +41,8 @@ export function createExampleHost(options: {
   /** Exclusive maintenance restart, discards unused and staged uploads. */
   collectUnusedTextures?: boolean
   domainContext?: SharedDomainContext
+  registeredModels?: ReadonlySet<string>
+  animationCatalog?: SharedDomainContext['animationCatalog']
 }) {
   const {file, now, ttl, state, domainContext} = options
   const scene = 'playground'
@@ -146,7 +149,11 @@ export function createExampleHost(options: {
     state,
     now,
     ttl,
-    domainContext: domainContext ?? {textures: textureIds},
+    domainContext: domainContext ?? {
+      textures: textureIds,
+      models: options.registeredModels,
+      animationCatalog: options.animationCatalog,
+    },
     restore: stored,
     persist: file ? persist : undefined,
     notify(receipt) {
@@ -401,6 +408,7 @@ export async function installSharedHost(server: ViteDevServer) {
   )
   const host = createExampleHost({
     state: jointScene(),
+    ...editCatalog(),
     now: Date.now,
     ttl: 6000,
     file:

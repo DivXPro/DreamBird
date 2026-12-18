@@ -82,6 +82,8 @@ export type SharedStatus = {
   canEdit: boolean
   access: {
     textures?: boolean
+    models?: boolean
+    animations?: boolean
     modeling: boolean
     ik: boolean
     grant?: Omit<NonNullable<SharedActor['delegation']>, 'from'>

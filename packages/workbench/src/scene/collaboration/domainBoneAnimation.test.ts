@@ -1,0 +1,177 @@
+import {bindEdit} from '../agent/editCommands'
+import {createSharedAuthority} from './authority'
+import {animation} from './domainAnimation'
+import {domainFixture} from './domainFixture'
+import {readScene} from './domainScene'
+import {createLocalEditBus} from './editBus'
+import type {SharedActor} from './shared'
+
+const settings = {state: domainFixture(), scene: 'catalog', actorId: 'alice'}
+const domainContext = {
+  animationCatalog: {
+    modelRigs: new Map([['figure', 'human']]),
+    clips: new Map([
+      ['walk', {rig: 'human', durationMs: 1000}],
+      ['alien', {rig: 'alien', durationMs: 2000}],
+    ]),
+  },
+}
+const track = bindEdit('actor', {operation: 'add_bone_track', args: ['legs']})
+const arms = bindEdit('actor', {operation: 'add_bone_track', args: ['arms']})
+const remove = bindEdit('actor', {
+  operation: 'remove_bone_track',
+  args: ['legs'],
+})
+const clip = (asset = 'walk', duration = 800, start = 0, id = 'step') =>
+  bindEdit('actor', {
+    operation: 'insert_strip',
+    args: ['legs', id, asset, start, duration, 2],
+  })
+
+test('trusted animation catalog checks target rig, timing and overlap atomically', async () => {
+  const offline = createLocalEditBus(settings)
+  expect(
+    offline.describeEdits().some((d) => d.operation === 'insert_strip'),
+  ).toBe(false)
+  expect(await offline.submit([track, clip()], 0)).toMatchObject({ok: false})
+  const bus = createLocalEditBus({...settings, domainContext})
+  expect(
+    bus.describeEdits().find((d) => d.operation === 'insert_strip'),
+  ).toMatchObject({runtime: 'animations', permission: 'scene'})
+  for (const invalid of [
+    clip('unregistered'),
+    clip('alien'),
+    clip('walk', 1100),
+    clip('walk', 1000, 9000),
+  ]) {
+    expect(await bus.submit([track, invalid], 0)).toMatchObject({ok: false})
+    expect(bus.snapshot().revision).toBe(0)
+  }
+  expect(await bus.submit([track, clip()], 0)).toMatchObject({
+    ok: true,
+    receipt: {
+      reads: expect.arrayContaining(['asset:walk', 'asset:figure']),
+      reversible: false,
+    },
+  })
+  expect(
+    await bus.submit([clip('walk', 500, 100, 'conflict')], 1),
+  ).toMatchObject({ok: false})
+  const reopened = createLocalEditBus({
+    ...settings,
+    domainContext,
+    restore: bus.record(),
+  })
+  const doc = animation(
+    readScene(reopened.snapshot().state).objects.Actor.animationTracks,
+  )
+  expect(doc?.tracks).toMatchObject([
+    {
+      id: 'legs',
+      kind: 'bone',
+      strips: [
+        {
+          assetId: 'walk',
+          id: 'step',
+          sourceDurationMs: 1000,
+          sourceOutMs: 800,
+          repeat: 2,
+        },
+      ],
+    },
+  ])
+})
+
+test('empty bone track removal preserves neighbors and versions each deletion', async () => {
+  const bus = createLocalEditBus({...settings, domainContext})
+  expect(await bus.submit([track, arms], 0)).toMatchObject({ok: true})
+  expect(await bus.submit([remove], 0)).toMatchObject({ok: false})
+  expect(await bus.submit([remove], 1)).toMatchObject({ok: true})
+  const snapshot = bus.snapshot()
+  expect(snapshot.versions['track:["actor","legs"]']).toMatchObject({
+    generation: 2,
+    revision: 2,
+  })
+  expect(
+    animation(readScene(snapshot.state).objects.Actor.animationTracks)?.tracks,
+  ).toEqual([{id: 'arms', kind: 'bone', strips: []}])
+  const last = bindEdit('actor', {
+    operation: 'remove_bone_track',
+    args: ['arms'],
+  })
+  expect(await bus.submit([last], 2)).toMatchObject({ok: true})
+  expect(
+    readScene(bus.snapshot().state).objects.Actor.animationTracks,
+  ).toBeUndefined()
+})
+
+test('missing and populated tracks reject the entire batch', async () => {
+  const bus = createLocalEditBus({...settings, domainContext})
+  expect(await bus.submit([arms], 0)).toMatchObject({ok: true})
+  expect(await bus.submit([remove], 1)).toMatchObject({ok: false})
+  expect(await bus.submit([track, clip(), remove], 1)).toMatchObject({
+    ok: false,
+  })
+  expect(bus.snapshot().revision).toBe(1)
+  expect(await bus.submit([track, clip()], 1)).toMatchObject({ok: true})
+  expect(await bus.submit([remove], 2)).toMatchObject({ok: false})
+  expect(bus.snapshot().revision).toBe(2)
+})
+
+test('removal rejects locked owners, locked tracks and object tracks', async () => {
+  for (const [locked, target] of [
+    [true, {kind: 'bone'}],
+    [false, {kind: 'bone', locked: true}],
+    [false, {kind: 'object'}],
+  ] as const) {
+    const state = domainFixture()
+    const {objects} = readScene(state)
+    objects.Actor.locked = locked
+    objects.Actor.animationTracks = JSON.stringify({
+      version: 2,
+      tracks: [
+        {id: 'legs', ...target, strips: []},
+        {id: 'arms', kind: 'bone', strips: []},
+      ],
+    })
+    const bus = createLocalEditBus({...settings, domainContext, state})
+    expect(await bus.submit([remove], 0)).toMatchObject({ok: false})
+    expect(bus.snapshot().revision).toBe(0)
+  }
+})
+
+test('delegation for adding clips does not authorize track creation or scene-wide writes', () => {
+  const host = createSharedAuthority({
+    scene: settings.scene,
+    state: domainFixture(),
+    domainContext,
+    ttl: 20,
+    now: () => 1,
+  })
+  const actor: SharedActor = {
+    scene: settings.scene,
+    session: 'assistant',
+    type: 'agent',
+    id: 'agent',
+    delegation: {
+      from: 'alice',
+      expires: 100,
+      operations: ['insert_strip'],
+      resources: ['*'],
+      maxEdits: 2,
+    },
+  }
+  const check = () =>
+    host.handle(actor, {
+      kind: 'preflight',
+      intent: {kind: 'edit', edits: [track, clip()]},
+      base: 0,
+      incarnation: host.record().incarnation,
+    })
+  expect(check()).toMatchObject({ok: false, code: 'DENIED'})
+  actor.delegation!.operations.push('add_bone_track')
+  actor.delegation!.resources = ['object:actor']
+  expect(check()).toMatchObject({ok: false, code: 'DENIED'})
+  actor.delegation!.resources = ['*']
+  expect(check()).toMatchObject({ok: true, scope: {exclusive: true}})
+})

@@ -1,4 +1,7 @@
 import {FilmStrip, User} from '@phosphor-icons/react'
+import {submitAnimationClip} from './sharedClip'
+import type {AnimationStripTiming} from './model'
+import {sharedUiEditing} from '../collaboration/sharedUiEditing'
 import {getWorkbenchSync} from '@dreamerbird/core'
 import {revealAdditionalSequenceRows} from '../../runtime'
 import {selectAnimationStrip} from './stripSelection'
@@ -94,7 +97,18 @@ export function AddAnimationStripDialog({
 }) {
   const t = useT()
   const editing = useProjectUserEditing(object.address?.projectId)
-  const [canCommit] = useState(() => editing.guard())
+  const [shared] = useState(() => sharedUiEditing(object))
+  const [base] = useState(() => shared?.revision())
+  const [canCommit] = useState(() =>
+    shared
+      ? () =>
+          shared.ready() &&
+          shared.accepts('insert_strip') &&
+          shared.revision() === base
+      : editing.guard(),
+  )
+  const [submitting, setSubmitting] = useState(false)
+  const pending = useRef(false)
   const entries = useLibraryEntries('animation')
   const compatible = entries.filter(
     (entry): entry is AnimationEntry =>
@@ -127,25 +141,54 @@ export function AddAnimationStripDialog({
     revealAdditionalSequenceRows(object)
     onClose()
   }
-  const insertAction = (entry: AnimationEntry, seconds: number) => {
-    if (!canCommit()) return
+  const insert = async (
+    entry: AnimationEntry,
+    seconds: number,
+    timing: AnimationStripTiming,
+  ) => {
+    if (pending.current) return
+    if (!canCommit()) {
+      setError(t('pg.strips.rangeError'))
+      return
+    }
     try {
-      const id = insertAnimationStrip(
+      if (!shared) {
+        finish(
+          insertAnimationStrip(
+            object,
+            trackId,
+            entry.id,
+            seconds * 1000,
+            timing,
+          ),
+        )
+        return
+      }
+      pending.current = true
+      setSubmitting(true)
+      const id = await submitAnimationClip(
+        shared,
+        base!,
         object,
-        trackId,
         entry.id,
-        seconds * 1000,
-        {
-          startMs: start * 1000,
-          sourceInMs: 0,
-          sourceOutMs: seconds * 1000,
-        },
+        timing,
+        trackId,
       )
-      finish(id)
+      if (id) finish(id)
+      else setError(t('pg.strips.assetError'))
     } catch (cause) {
       setError(animationStripErrorMessage(t, cause))
+    } finally {
+      pending.current = false
+      setSubmitting(false)
     }
   }
+  const insertAction = (entry: AnimationEntry, seconds: number) =>
+    void insert(entry, seconds, {
+      startMs: start * 1000,
+      sourceInMs: 0,
+      sourceOutMs: seconds * 1000,
+    })
   useEffect(() => {
     const field = choosingAction ? searchRef : startRef
     field.current?.focus()
@@ -198,6 +241,7 @@ export function AddAnimationStripDialog({
           {trackName && ' · ' + trackName}
         </span>
       </header>
+      {choosingAction && error && <p role="alert">{error}</p>}
       <div className="cs-strip-asset-content" hidden={!choosingAction}>
         {compatible.length === 0 ? (
           <p className="cs-strip-empty-actions" role="status">
@@ -213,7 +257,11 @@ export function AddAnimationStripDialog({
                 entry={entry}
                 rigLabel={rigAliases[entry.rig]}
                 onPick={() => {
-                  if (!canCommit()) return
+                  if (pending.current) return
+                  if (!canCommit()) {
+                    setError(t('pg.strips.rangeError'))
+                    return
+                  }
                   setAssetId(entry.id)
                   setResolvedDuration(0)
                   setDuration(entry.duration > 0 ? entry.duration : 0)
@@ -236,29 +284,14 @@ export function AddAnimationStripDialog({
           onChange={() => setError('')}
           onSubmit={(event) => {
             event.preventDefault()
-            if (!canAdd || resolvingDuration || !canCommit()) return
+            if (!canAdd || resolvingDuration || submitting) return
             const timing = {
               startMs: start * 1000,
               sourceInMs: 0,
               sourceOutMs: duration * 1000,
               ...(repeat !== 1 ? {repeat} : {}),
             }
-            try {
-              if (asset) {
-                finish(
-                  insertAnimationStrip(
-                    object,
-                    trackId,
-                    asset.id,
-                    assetDuration * 1000,
-                    timing,
-                  ),
-                )
-              }
-            } catch (error) {
-              setError(animationStripErrorMessage(t, error))
-              return
-            }
+            if (asset) void insert(asset, assetDuration, timing)
           }}
         >
           <div className="cs-strip-add-fields">
@@ -276,7 +309,7 @@ export function AddAnimationStripDialog({
                   name="start"
                   label={t('pg.strips.timelineStart')}
                   value={start}
-                  projectId={object.address?.projectId}
+                  projectId={shared ? undefined : object.address?.projectId}
                   inputRef={startRef}
                   onCommit={setStart}
                 />
@@ -284,7 +317,7 @@ export function AddAnimationStripDialog({
                   name="duration"
                   label={t('pg.strips.clipLength')}
                   value={duration}
-                  projectId={object.address?.projectId}
+                  projectId={shared ? undefined : object.address?.projectId}
                   readOnly={resolvingDuration}
                   onCommit={setDuration}
                 />
@@ -292,7 +325,7 @@ export function AddAnimationStripDialog({
                   name="repeat"
                   label={t('pg.strips.repeat')}
                   value={repeat}
-                  projectId={object.address?.projectId}
+                  projectId={shared ? undefined : object.address?.projectId}
                   onCommit={setRepeat}
                 />
               </section>
@@ -304,7 +337,7 @@ export function AddAnimationStripDialog({
             <Button type="button" onClick={onClose}>
               {t('pg.strips.cancel')}
             </Button>
-            <Button type="submit" disabled={!canAdd}>
+            <Button type="submit" disabled={!canAdd || submitting}>
               {label}
             </Button>
           </footer>

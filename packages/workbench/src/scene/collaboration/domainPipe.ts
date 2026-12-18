@@ -1,11 +1,18 @@
+import {posePreset} from './domainPosePreset'
 import {maxScriptLength, parseScenePipe, type Call} from '../agent/pipe/parser'
 import {layerFields, stripFields} from '../agent/pipe/animationBlend'
 import {textureFields, type SharedDomainContext} from './domainTexture'
 import type {SharedEdit} from './shared'
 
 export const sharedCapabilities = {
+  place_model: 'scene',
+  tree_layout: 'exclusive',
+  sequence_length: 'scene',
+  collection: 'exclusive',
   display_name: 'exclusive',
   anchor: 'exclusive',
+  anchor_create: 'scene',
+  anchor_delete: 'scene',
   position: 'parallel',
   rotate: 'parallel',
   scale: 'parallel',
@@ -18,12 +25,20 @@ export const sharedCapabilities = {
   applyModifiers: 'exclusive',
   convertTopology: 'exclusive',
   restoreTopology: 'exclusive',
+  pose_preset: 'exclusive',
   fk: 'exclusive',
   ik: 'exclusive',
   blend_track: 'exclusive',
   blend_strip: 'exclusive',
   move_strip: 'exclusive',
+  align_strips: 'exclusive',
+  insert_strip: 'scene',
+  pack_transform: 'scene',
+  unpack_transform: 'scene',
+  add_bone_track: 'scene',
+  remove_bone_track: 'scene',
   action_create: 'scene',
+  bake_animation: 'scene',
   remove_strip: 'scene',
   action_move: 'exclusive',
   action_key: 'exclusive',
@@ -32,6 +47,7 @@ export const sharedCapabilities = {
   mesh: 'scene',
   joinMeshes: 'scene',
   separateMesh: 'scene',
+  paste_object: 'exclusive',
   duplicate: 'scene',
   name: 'scene',
   delete: 'scene',
@@ -108,7 +124,8 @@ function parseBoundEdit(source: string) {
     )
     return calls
   }
-  const prefix = /^target\s*\|\s*(meshEdit|modeling)\s*\(\s*/.exec(source)
+  const prefix =
+    /^target\s*\|\s*(meshEdit|modeling|bake_animation)\s*\(\s*/.exec(source)
   ensure(prefix && source.endsWith(')'), '仅建模数组可超过脚本长度上限')
   const end = source.lastIndexOf('"')
   ensure(
@@ -153,6 +170,106 @@ export function validateEdit(edit: SharedEdit): Call {
         '无效锚点位置',
       )
       break
+    case 'place_model': {
+      check(2, ['name'])
+      const key = options.get('name')
+      ensure(
+        identifier(a) &&
+          identifier(key) &&
+          key.length <= 64 &&
+          !key.includes('/') &&
+          !/^(camera|path|anchor|collection|scene):/.test(edit.uid),
+        '无效模型或对象标识',
+      )
+      tuple(b, 3)
+      break
+    }
+    case 'tree_layout':
+      check(2, [])
+      ensure(
+        edit.uid === 'scene:tree' &&
+          (a === 'hidden' || a === 'order') &&
+          Array.isArray(b) &&
+          b.length <= 4096 &&
+          b.every(identifier),
+        '无效树布局',
+      )
+      break
+    case 'sequence_length':
+      check(1, [])
+      ensure(
+        edit.uid === 'scene:sequence' &&
+          typeof a === 'number' &&
+          Number.isFinite(a) &&
+          a > 0,
+        '无效时间轴长度',
+      )
+      break
+    case 'collection': {
+      ensure(
+        edit.uid.startsWith('collection:') && identifier(edit.uid.slice(11)),
+        '无效集合标识',
+      )
+      if (a === 'assign') {
+        check(2, [])
+        ensure(
+          Array.isArray(b) &&
+            b.length > 0 &&
+            b.every(
+              (pair) =>
+                Array.isArray(pair) &&
+                pair.length === 2 &&
+                identifier(pair[0]) &&
+                Array.isArray(pair[1]) &&
+                pair[1].every(identifier),
+            ),
+          '无效集合分配',
+        )
+        break
+      }
+      ensure(
+        a === 'create' ||
+          a === 'rename' ||
+          a === 'delete' ||
+          a === 'move' ||
+          a === 'remove' ||
+          a === 'replace',
+        '无效集合操作',
+      )
+      check(
+        a === 'create' ? 3 : a === 'delete' ? 1 : 2,
+        a === 'create' ? ['index'] : [],
+      )
+      if (options.has('index')) {
+        const index = options.get('index')
+        ensure(
+          typeof index === 'number' &&
+            Number.isSafeInteger(index) &&
+            index >= 0,
+          '无效集合位置',
+        )
+      }
+      if (a === 'create' || a === 'rename')
+        ensure(
+          typeof b === 'string' &&
+            b.length > 0 &&
+            b.length <= 120 &&
+            b.trim() === b &&
+            !/[\x00-\x1f\x7f]/.test(b),
+          '无效集合名称',
+        )
+      if (a !== 'rename' && a !== 'delete') {
+        const ids = a === 'create' ? c : b
+        ensure(
+          Array.isArray(ids) &&
+            ids.every(identifier) &&
+            ids.length === new Set(ids).size &&
+            (ids.length > 0 || a === 'create' || a === 'replace'),
+          '无效成员列表',
+        )
+      }
+      break
+    }
     case 'display_name':
       check(1, [])
       ensure(
@@ -344,6 +461,12 @@ export function validateEdit(edit: SharedEdit): Call {
       )
       tuple(b, 3)
       break
+    case 'pose_preset':
+      check(1, ['replace'])
+      if (options.has('replace'))
+        ensure(options.get('replace') === true, '无效姿势替换模式')
+      if (a !== '' || !options.has('replace')) posePreset(a)
+      break
     case 'fk':
       check(2, [])
       ensure(
@@ -351,8 +474,72 @@ export function validateEdit(edit: SharedEdit): Call {
         '无效骨骼或四元数',
       )
       break
+    case 'pack_transform':
+      check(2, [])
+      ensure(
+        identifier(a) &&
+          typeof b === 'string' &&
+          [
+            '*',
+            'position',
+            'rotation',
+            'scale',
+            ...transformProperties,
+          ].includes(b),
+        '无效变换范围',
+      )
+      break
+    case 'unpack_transform':
+      check(2, [])
+      ensure(identifier(a) && typeof b === 'boolean', '需要动画块和烘焙选项')
+      break
+    case 'add_bone_track':
+    case 'remove_bone_track':
+      check(1, [])
+      ensure(identifier(a), '无效轨道标识')
+      break
+    case 'insert_strip':
+      check(6, [])
+      ensure(
+        identifier(a) &&
+          identifier(b) &&
+          identifier(c) &&
+          typeof args[3] === 'number' &&
+          Number.isFinite(args[3]) &&
+          args[3] >= 0 &&
+          typeof args[4] === 'number' &&
+          Number.isFinite(args[4]) &&
+          args[4] > 0 &&
+          typeof args[5] === 'number' &&
+          Number.isSafeInteger(args[5]) &&
+          args[5] > 0,
+        '无效动画片段',
+      )
+      break
+    case 'align_strips': {
+      check(5, [])
+      const [, , , yaw] = tuple(args[4], 4)
+      ensure(
+        identifier(a) &&
+          identifier(b) &&
+          a !== b &&
+          typeof c === 'number' &&
+          Number.isFinite(c) &&
+          c > 0 &&
+          typeof args[3] === 'number' &&
+          Number.isFinite(args[3]) &&
+          args[3] >= 0 &&
+          Math.abs(yaw) <= Math.PI,
+        '无效过渡对齐参数',
+      )
+      break
+    }
     case 'move_strip':
-      check(2, ['start'])
+      check(2, ['start', 'source_in', 'source_out', 'repeat', 'curve'])
+      for (const key of ['source_in', 'source_out', 'repeat']) {
+        if (options.has(key))
+          ensure(Number.isFinite(options.get(key)), '无效动画块时间')
+      }
       ensure(
         identifier(a) &&
           identifier(b) &&
@@ -366,11 +553,15 @@ export function validateEdit(edit: SharedEdit): Call {
       ensure(identifier(a) && options.size, '无效混合参数')
       break
     case 'root_motion':
-      check(1, ['strip'])
+      check(1, ['strip', 'settings'])
       ensure(
         identifier(options.get('strip')) && identifier(a),
         '缺少根运动参数',
       )
+      break
+    case 'bake_animation':
+      check(1, [])
+      ensure(typeof a === 'string', '烘焙数据无效')
       break
     case 'remove_strip':
       check(1, [])
@@ -407,7 +598,7 @@ export function validateEdit(edit: SharedEdit): Call {
             ? 5
             : 3,
         text === 'action_key'
-          ? ['strip', 'scope', 'keyId', 'interpolation', 'handles']
+          ? ['strip', 'scope', 'keyId', 'replaces', 'interpolation', 'handles']
           : ['strip', 'scope'],
       )
       ensure(
@@ -417,6 +608,13 @@ export function validateEdit(edit: SharedEdit): Call {
       )
       if (options.has('keyId'))
         ensure(identifier(options.get('keyId')), '无效关键帧 ID')
+      if (options.has('replaces'))
+        ensure(
+          identifier(options.get('replaces')) &&
+            identifier(options.get('keyId')) &&
+            options.get('replaces') !== options.get('keyId'),
+          '无效的替换关键帧',
+        )
       if (options.has('interpolation'))
         ensure(
           ['hold', 'linear', 'bezier'].includes(
@@ -445,6 +643,10 @@ export function validateEdit(edit: SharedEdit): Call {
         if (options.has(k))
           ensure(typeof options.get(k) === 'string', '需要绘制参数')
       break
+    case 'paste_object':
+      check(1, [])
+      ensure(identifier(a) && a !== edit.uid, '需要不同的来源对象')
+      break
     case 'duplicate':
       check(2, [])
       ensure(identifier(a) && identifier(b), '无效副本')
@@ -453,11 +655,29 @@ export function validateEdit(edit: SharedEdit): Call {
       check(1, [])
       ensure(identifier(a), '无效名称')
       break
+    case 'anchor_create':
+      check(1, [])
+      ensure(
+        edit.uid.startsWith('anchor:') && identifier(edit.uid.slice(7)),
+        '无效锚点标识',
+      )
+      tuple(a, 3)
+      break
+    case 'anchor_delete':
     case 'camera_create':
     case 'camera_delete':
     case 'path_delete': {
-      check(0, [])
-      const prefix = text === 'path_delete' ? 'path:' : 'camera:'
+      if (text === 'camera_create' && args.length) {
+        check(2, [])
+        tuple(a, 3)
+        tuple(b, 3)
+      } else check(0, [])
+      const prefix =
+        text === 'anchor_delete'
+          ? 'anchor:'
+          : text === 'path_delete'
+            ? 'path:'
+            : 'camera:'
       ensure(
         edit.uid.startsWith(prefix) &&
           identifier(edit.uid.slice(prefix.length)),
@@ -480,7 +700,12 @@ export function validateEdit(edit: SharedEdit): Call {
     case 'camera':
       if (text === 'transform_key')
         ensure(
-          a === 'delete_key' || a === 'move_key' || a === 'paste_key',
+          a === 'delete_key' ||
+            a === 'move_key' ||
+            a === 'paste_key' ||
+            a === 'add_key' ||
+            a === 'key' ||
+            a === 'curve',
           '无效变换关键帧',
         )
       if (a === 'paste_key') {
@@ -622,6 +847,14 @@ export function sharedOperation(
   context?: SharedDomainContext | number,
 ): string {
   const op = validateEdit(edit)
+  if (op.text === 'insert_strip' && context && typeof context !== 'number')
+    ensure(
+      context.animationCatalog?.clips.has(String(op.args[2])),
+      '动作未登记',
+    )
+  if (op.text === 'place_model' && context && typeof context !== 'number') {
+    ensure(context.models?.has(String(op.args[0])), '模型资源未登记')
+  }
   if (op.text === 'texture' && context && typeof context !== 'number') {
     const id = op.args[1]
     ensure(

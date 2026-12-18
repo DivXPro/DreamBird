@@ -20,12 +20,14 @@ const linear: PlaybackCurve = [0.25, 0.25, 0.75, 0.75]
 type PlaybackProps = {
   projectId: ProjectId
   value?: PlaybackCurve
+  submit?: (curve: PlaybackCurve | undefined) => void
   onChange: (curve: PlaybackCurve | undefined, preview: IScrub) => void
 }
 
 function PlaybackSession({
   projectId,
   value,
+  submit,
   onChange,
   canEdit,
   close,
@@ -34,12 +36,14 @@ function PlaybackSession({
   close: (reason: string) => void
 }) {
   // Every preview is relative to the strip as it was when the popover opened.
-  const original = useRef({value, onChange}).current
+  const original = useRef({value, onChange, submit}).current
+  const pending = useRef<null | {curve?: PlaybackCurve}>(null)
   const transaction = useRef<IScrub | null>(null)
   const lastEdit = useRef<string | null>(null)
   const hovering = useRef(false)
 
   function cancel() {
+    pending.current = null
     transaction.current?.discard()
     transaction.current = null
     hovering.current = false
@@ -47,6 +51,7 @@ function PlaybackSession({
   }
 
   function apply(text: string | null, preview: boolean) {
+    pending.current = null
     transaction.current?.discard()
     transaction.current = null
     hovering.current = preview
@@ -60,6 +65,10 @@ function PlaybackSession({
       next ? next.every((n, i) => n === original.value?.[i]) : !original.value
     )
       return
+    if (original.submit) {
+      if (!preview) pending.current = {curve: next}
+      return
+    }
     const scrub = getWorkbenchSync()?.scrub()
     if (!scrub) return
     original.onChange(next, scrub)
@@ -70,6 +79,7 @@ function PlaybackSession({
     () => () => {
       if (!canEdit()) return cancel()
       if (hovering.current) apply(lastEdit.current, false)
+      if (pending.current) original.submit?.(pending.current.curve)
       transaction.current?.commit()
       transaction.current = null
     },
@@ -94,6 +104,7 @@ export function PlaybackCurveEditor({
   value,
   disabled,
   synchronized,
+  submit,
   onChange,
 }: PlaybackProps & {
   disabled: boolean
@@ -124,6 +135,7 @@ export function PlaybackCurveEditor({
         <PlaybackSession
           projectId={projectId}
           value={value}
+          submit={submit}
           onChange={onChange}
           canEdit={canEdit}
           close={(reason) => {
@@ -133,7 +145,7 @@ export function PlaybackCurveEditor({
         />
       </EasingPopover>
     ),
-    projectId,
+    submit ? undefined : projectId,
   )
   return (
     <div className="cs-playback">

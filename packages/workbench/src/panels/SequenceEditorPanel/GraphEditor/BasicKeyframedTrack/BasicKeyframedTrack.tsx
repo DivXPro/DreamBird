@@ -40,7 +40,17 @@ const BasicKeyframedTrack: React.FC<{
   trackData: TrackData
   color: keyof GraphEditorColors
 }> = React.memo(
-  ({layoutP, trackData, sheetObject, trackId, color, pathToProp}) => {
+  ({layoutP, trackData: source, sheetObject, trackId, color, pathToProp}) => {
+    const [preview, setPreview] = useState<{
+      source: TrackData
+      frames: BasicKeyframe[]
+    }>()
+    const trackData = useMemo(() => {
+      if (preview?.source !== source) return source
+      const byId = {...source.keyframes.byId}
+      for (const frame of preview.frames) byId[frame.id] = frame
+      return {...source, keyframes: {...source.keyframes, byId}}
+    }, [source, preview])
     const propConfig = getPropConfigByPath(
       useVal(sheetObject.template.configPointer),
       pathToProp,
@@ -117,6 +127,9 @@ const BasicKeyframedTrack: React.FC<{
         )}
         keyframe={kf}
         index={index}
+        previewFrames={(frames) =>
+          setPreview(frames ? {source, frames} : undefined)
+        }
         trackData={trackData}
         layoutP={layoutP}
         sheetObject={sheetObject}

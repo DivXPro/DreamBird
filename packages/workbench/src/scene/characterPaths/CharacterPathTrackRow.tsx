@@ -1,3 +1,6 @@
+import {useSharedUiEditing} from '../collaboration/sharedUiEditing'
+import {capturePathClip} from './sharedPathClip'
+import {nanoid} from 'nanoid/non-secure'
 import {getWorkbenchSync, val, type IScrub} from '@dreamerbird/core'
 import {Atom} from '@dreamerbird/dataverse'
 import {Button, Input} from '../ui/controls'
@@ -84,12 +87,22 @@ function CharacterPathTrackHeader({
   const expanded = useVal(expansion(object).pointer)
   const editing = useProjectUserEditing(object.address.projectId)
   const addDialog = useUserEditDialog(editing)
+  const shared = useSharedUiEditing(object, 'path_clip')
+  const [adding, setAdding] = useState(false)
   return (
     <>
       <TrackMenu
         projectId={object.address.projectId}
         label={t('pg.characterPath.track')}
-        groups={[[{label: t('pg.characterPath.addClip'), run: addDialog.show}]]}
+        groups={[
+          [
+            {
+              label: t('pg.characterPath.addClip'),
+              navigation: !!shared,
+              run: shared ? () => setAdding(true) : addDialog.show,
+            },
+          ],
+        ]}
       >
         <div className="cs-strip-row-header">
           <SequenceRowIconButton
@@ -111,11 +124,14 @@ function CharacterPathTrackHeader({
           </span>
         </div>
       </TrackMenu>
-      {addDialog.open && (
+      {(addDialog.open || (adding && shared)) && (
         <CharacterPathClipDialog
           object={object}
           supportsOrientation={supportsOrientation}
-          onClose={addDialog.close}
+          onClose={() => {
+            setAdding(false)
+            addDialog.close()
+          }}
         />
       )}
     </>
@@ -201,7 +217,9 @@ function PathClipSpan({
 }) {
   const t = useT()
   const editing = useProjectUserEditing(object.address?.projectId)
-  const readOnly = useProjectReadOnly(editing)
+  const locked = useProjectReadOnly(editing)
+  const shared = useSharedUiEditing(object, 'path_clip')
+  const readOnly = locked && !shared
   const [nodeRef, node] = useRefAndState<HTMLDivElement | null>(null)
   const [draft, setDraft] = useState<{
     clip: CharacterPathClip
@@ -221,52 +239,78 @@ function PathClipSpan({
     readOnly ? null : node,
     {
       displayName: name,
-      items: () => [
-        {type: 'normal', label: t('pg.strips.properties'), callback: onSelect},
-        {
-          type: 'normal',
-          label: t('pg.characterPath.copy'),
-          callback: () => {
-            if (editing.readOnly || missing) return
-            const state = parseCharacterPathTimeline(
-              object.value.characterPathClips,
-            )
-            if (state.kind !== 'clips') return
-            const duration = clip.endMs - clip.startMs
-            let startMs = clip.endMs
-            for (const next of state.document.clips) {
-              if (next.startMs >= startMs + duration) break
-              startMs = Math.max(startMs, next.endMs)
-            }
-            const path = readScenePaths(object.sheet).find(
-              (p) => p.characterPathId === clip.pathId,
-            )
-            if (
-              !path ||
-              startMs + duration >
-                val(object.sheet.sequence.pointer.length) * 1000
-            ) {
-              setEditError(t('pg.characterPath.timeRange'))
-              return
-            }
-            const copy = addCharacterPathClip(object, {
-              ...clip,
-              pathKey: path.pathKey,
-              startMs,
-              endMs: startMs + duration,
-            })
-            selectAnimationStrip(object.address, copy.id, 'path')
+      items: () => {
+        const commit = shared && capturePathClip(shared, object, clip.id)
+        const id = nanoid(16)
+        const duplicate = shared && capturePathClip(shared, object, id)
+        return [
+          {
+            type: 'normal',
+            label: t('pg.strips.properties'),
+            callback: onSelect,
           },
-        },
-        {type: 'separator'},
-        {
-          type: 'normal',
-          label: t('pg.characterPath.removeClip'),
-          callback: () => {
-            if (!editing.readOnly) onRemove()
+          {
+            type: 'normal',
+            label: t('pg.characterPath.copy'),
+            callback: () => {
+              if ((!commit && editing.readOnly) || missing) return
+              const state = parseCharacterPathTimeline(
+                object.value.characterPathClips,
+              )
+              if (state.kind !== 'clips') return
+              const duration = clip.endMs - clip.startMs
+              let startMs = clip.endMs
+              for (const next of state.document.clips) {
+                if (next.startMs >= startMs + duration) break
+                startMs = Math.max(startMs, next.endMs)
+              }
+              const path = readScenePaths(object.sheet).find(
+                (p) => p.characterPathId === clip.pathId,
+              )
+              if (
+                !path ||
+                startMs + duration >
+                  val(object.sheet.sequence.pointer.length) * 1000
+              ) {
+                setEditError(t('pg.characterPath.timeRange'))
+                return
+              }
+              if (duplicate) {
+                void duplicate({
+                  action: 'add',
+                  pathKey: path.pathKey,
+                  startMs,
+                  endMs: startMs + duration,
+                  progressCurve: clip.progressCurve,
+                  orient: clip.orient,
+                }).then((ok) => {
+                  if (ok) selectAnimationStrip(object.address, id, 'path')
+                })
+                return
+              }
+              const copy = addCharacterPathClip(object, {
+                ...clip,
+                pathKey: path.pathKey,
+                startMs,
+                endMs: startMs + duration,
+              })
+              selectAnimationStrip(object.address, copy.id, 'path')
+            },
           },
-        },
-      ],
+          {type: 'separator'},
+          {
+            type: 'normal',
+            label: t('pg.characterPath.removeClip'),
+            callback: () => {
+              if (commit)
+                void commit({action: 'remove'}).then((ok) => {
+                  if (ok) clearAnimationStripSelection()
+                })
+              else if (!editing.readOnly) onRemove()
+            },
+          },
+        ]
+      },
     },
   )
   contextCancel.current = closeContextMenu
@@ -274,8 +318,11 @@ function PathClipSpan({
     debugName: 'CharacterPathClip',
     lockCSSCursorTo: 'grabbing',
     onDragStart(event) {
-      if (editing.readOnly) return false
-      const canEdit = editing.guard()
+      if (editing.readOnly && !shared?.ready()) return false
+      const commit = shared && capturePathClip(shared, object, clip.id)
+      const canEdit = shared
+        ? () => shared.accepts('path_clip')
+        : editing.guard()
       if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey)
         return false
       const sequence = object.sheet.sequence
@@ -331,10 +378,10 @@ function PathClipSpan({
             return
           }
           try {
-            updateCharacterPathClip(object, clip.id, {
-              startMs: candidate.startMs,
-              endMs: candidate.endMs,
-            })
+            const timing = {startMs: candidate.startMs, endMs: candidate.endMs}
+            if (commit) {
+              if (candidate.startMs !== clip.startMs) void commit(timing)
+            } else updateCharacterPathClip(object, clip.id, timing)
           } catch (error) {
             setEditError(
               error instanceof CharacterPathClipOverlapError
@@ -391,7 +438,15 @@ function PathClipSpan({
           if (event.key === 'Delete' || event.key === 'Backspace') {
             event.preventDefault()
             event.stopPropagation()
-            if (!editing.readOnly) onRemove()
+            if (shared)
+              void capturePathClip(
+                shared,
+                object,
+                clip.id,
+              )({action: 'remove'}).then((ok) => {
+                if (ok) clearAnimationStripSelection()
+              })
+            else if (!editing.readOnly) onRemove()
           }
           if ((event.key === 'Enter' || event.key === ' ') && node) {
             event.preventDefault()
@@ -431,7 +486,14 @@ export function CharacterPathClipDialog({
 }) {
   const t = useT()
   const editing = useProjectUserEditing(object.address?.projectId)
-  const readOnly = useProjectReadOnly(editing)
+  const locked = useProjectReadOnly(editing)
+  const shared = useSharedUiEditing(object, 'path_clip')
+  const [initialShared] = useState(shared)
+  const readOnly = (locked && !shared) || shared !== initialShared
+  const [newId] = useState(() => nanoid(16))
+  const [create] = useState(
+    () => shared && capturePathClip(shared, object, newId),
+  )
   const [canCommit] = useState(() => editing.guard())
   const [portalHost, setPortalHost] = useState<HTMLDivElement | null>(null)
   usePathsList(object.sheet)
@@ -481,7 +543,12 @@ export function CharacterPathClipDialog({
     patch: Partial<Parameters<typeof updateCharacterPathClip>[2]>,
     preview?: IScrub,
   ) {
-    if (!clip || !canCommit()) return
+    if (!clip || readOnly) return
+    if (shared) {
+      void capturePathClip(shared, object, clip.id)(patch)
+      return
+    }
+    if (!canCommit()) return
     try {
       updateCharacterPathClip(
         object,
@@ -539,7 +606,25 @@ export function CharacterPathClipDialog({
       }}
       onSubmit={(event) => {
         event.preventDefault()
-        if (clip || !validPath || !validTime || overlap || !canCommit()) return
+        if (clip || !validPath || !validTime || overlap || readOnly) return
+        if (create) {
+          void create({
+            action: 'add',
+            pathKey,
+            startMs,
+            endMs,
+            progressCurve,
+            orient: supportsOrientation ? orient : null,
+          }).then((ok) => {
+            if (!ok) return
+            getWorkbenchSync()?.setSelection([object])
+            selectAnimationStrip(object.address, newId, 'path')
+            revealAdditionalSequenceRows(object)
+            onClose()
+          })
+          return
+        }
+        if (!canCommit()) return
         try {
           const added = addCharacterPathClip(object, {
             pathKey,
@@ -576,6 +661,16 @@ export function CharacterPathClipDialog({
             aria-label={t('pg.characterPath.removeClip')}
             disabled={readOnly}
             onClick={() => {
+              if (shared) {
+                void capturePathClip(
+                  shared,
+                  object,
+                  clip.id,
+                )({action: 'remove'}).then((ok) => {
+                  if (ok) onClose()
+                })
+                return
+              }
               if (!canCommit()) return
               removeCharacterPathClip(object, clip.id)
               onClose()
@@ -605,7 +700,7 @@ export function CharacterPathClipDialog({
           <span>{t('pg.characterPath.path')}</span>
           <CharacterPathPicker
             sheet={object.sheet}
-            projectId={object.address?.projectId}
+            projectId={shared ? undefined : object.address?.projectId}
             label={t('pg.characterPath.path')}
             placeholder={t('pg.characterPath.choose')}
             pathKey={pathKey}
@@ -627,6 +722,18 @@ export function CharacterPathClipDialog({
               name="start"
               label={t('pg.characterPath.clipStart')}
               value={startMs / 1000}
+              beginShared={
+                shared
+                  ? () => {
+                      const commit = capturePathClip(shared, object, clip.id)
+                      return (seconds) =>
+                        void commit({
+                          startMs: seconds * 1000,
+                          endMs: seconds * 1000 + endMs - startMs,
+                        })
+                    }
+                  : undefined
+              }
               disabled={readOnly}
               onError={report}
               onPreview={(seconds, preview) =>
@@ -644,6 +751,15 @@ export function CharacterPathClipDialog({
               name="duration"
               label={t('pg.characterPath.clipDuration')}
               value={(endMs - startMs) / 1000}
+              beginShared={
+                shared
+                  ? () => {
+                      const commit = capturePathClip(shared, object, clip.id)
+                      return (seconds) =>
+                        void commit({endMs: startMs + seconds * 1000})
+                    }
+                  : undefined
+              }
               disabled={readOnly}
               onError={report}
               onPreview={(seconds, preview) =>
@@ -681,6 +797,14 @@ export function CharacterPathClipDialog({
         <ProgressEditor
           object={object}
           keys={progressCurve}
+          beginShared={
+            shared && clip
+              ? () => {
+                  const commit = capturePathClip(shared, object, clip.id)
+                  return (progressCurve) => void commit({progressCurve})
+                }
+              : undefined
+          }
           onChange={clip ? (keys) => update({progressCurve: keys}) : setCurve}
           onPreview={
             clip
@@ -703,7 +827,7 @@ export function CharacterPathClipDialog({
               label={t('pg.characterPath.clipOrientation')}
               value={orient}
               allowInheritance
-              projectId={object.address?.projectId}
+              projectId={shared ? undefined : object.address?.projectId}
               onPick={(value) => {
                 if (clip) update({orient: value})
                 else {
@@ -854,7 +978,9 @@ function ProgressTrack({
   const left = useVal(layout.scaledSpace.leftPadding)
   const sequence = object.sheet.sequence
   const editing = useProjectUserEditing(object.address.projectId)
-  const readOnly = useProjectReadOnly(editing)
+  const locked = useProjectReadOnly(editing)
+  const shared = useSharedUiEditing(object, 'path_clip')
+  const readOnly = locked && !shared
   return (
     <div className="cs-strip-row-track">
       {clips.map((clip) =>
@@ -880,24 +1006,34 @@ function ProgressTrack({
                 if (
                   !inside ||
                   readOnly ||
-                  editing.readOnly ||
+                  (editing.readOnly && !shared) ||
                   !['Delete', 'Backspace'].includes(e.key)
                 )
                   return
                 e.stopPropagation()
                 e.preventDefault()
-                updateCharacterPathClip(object, clip.id, {
-                  ...clip,
-                  pathKey: undefined,
-                  progressCurve: clip.progressCurve.filter((_, n) => n !== i),
-                })
+                const progressCurve = clip.progressCurve.filter(
+                  (_, n) => n !== i,
+                )
+                if (shared)
+                  void capturePathClip(shared, object, clip.id)({progressCurve})
+                else
+                  updateCharacterPathClip(object, clip.id, {
+                    startMs: clip.startMs,
+                    endMs: clip.endMs,
+                    progressCurve,
+                  })
               }}
               onPointerDown={(e) => {
                 if (readOnly || !inside || e.button !== 0) return
                 e.stopPropagation()
                 const button = e.currentTarget
                 const start = e.clientX
-                const canEdit = editing.guard()
+                const commit =
+                  shared && capturePathClip(shared, object, clip.id)
+                const canEdit = shared
+                  ? () => shared.accepts('path_clip')
+                  : editing.guard()
                 const units = val(layout.scaledSpace.toUnitSpace)
                 button.setPointerCapture(e.pointerId)
                 button.onpointermove = (event) => {
@@ -927,11 +1063,13 @@ function ProgressTrack({
                   const progressCurve = clip.progressCurve.map((k, n) =>
                     i === n ? {...k, time} : k,
                   )
-                  updateCharacterPathClip(object, clip.id, {
-                    startMs: clip.startMs,
-                    endMs: clip.endMs,
-                    progressCurve,
-                  })
+                  if (commit) void commit({progressCurve})
+                  else
+                    updateCharacterPathClip(object, clip.id, {
+                      startMs: clip.startMs,
+                      endMs: clip.endMs,
+                      progressCurve,
+                    })
                   selectAnimationStrip(object.address, clip.id, 'path')
                   sequence.position = ms / 1000
                 }

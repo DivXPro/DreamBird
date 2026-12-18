@@ -1,4 +1,4 @@
-import {packGeometry} from './geometryAssets'
+import {packGeometry, expandedSceneBytes} from './geometryAssets'
 import type {
   ResourceStamp,
   SharedCursor,
@@ -200,7 +200,7 @@ export function createSnapshotDeltaCache() {
         if (objects && Object.hasOwn(objects, key)) {
           const value = record(objects[key])
           if (!value) return
-          if (!binary) size += bytes(value)
+          if (!binary) size += expandedSceneBytes(value)
           if (size > maxDeltaBytes) return
           put[key] = value
         } else remove.push(key)
@@ -237,7 +237,7 @@ export function createSnapshotDeltaCache() {
         ) <= maxDeltaBytes
       )
         return delta
-      if (bytes(reply) <= maxDeltaBytes) return delta
+      if (expandedSceneBytes(reply) <= maxDeltaBytes) return delta
       return undefined
     },
   }

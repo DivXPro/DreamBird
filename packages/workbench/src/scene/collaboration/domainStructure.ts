@@ -1,3 +1,4 @@
+import {retargetTree} from './domainTree'
 import {Matrix4} from 'three'
 import {
   material as meshMaterial,
@@ -14,7 +15,7 @@ import type {SceneIndex, Item} from './domainScene'
 import {readScene, update} from './domainScene'
 import {checkStructuralReferences, removeDisplayName} from './domainReferences'
 import {ensure} from './domainPipe'
-import {materialTextureReads} from './domainTexture'
+import {materialTextureReads, type SharedDomainContext} from './domainTexture'
 
 const owned = (uid: string, mesh: string, material: string) => [
   'object:' + uid,
@@ -28,6 +29,7 @@ export function structure(
   uid: string,
   item: Item | undefined,
   op: Call,
+  context?: SharedDomainContext,
 ) {
   const {entries, keys, tracks} = index
   const objects = {...index.objects}
@@ -45,7 +47,9 @@ export function structure(
         !(key in objects) &&
         !(key in tracks) &&
         !key.includes('/') &&
-        !['Placements', 'Cameras', 'Paths', 'Anchors'].includes(key),
+        !['Key Light', 'Placements', 'Cameras', 'Paths', 'Anchors'].includes(
+          key,
+        ),
       '对象名称冲突',
     )
     return key
@@ -61,7 +65,31 @@ export function structure(
     )
     return key
   }
-  if (op.text === 'mesh') {
+  if (op.text === 'place_model') {
+    const libraryEntryId = String(op.args[0])
+    ensure(context?.models?.has(libraryEntryId), '模型资源未登记')
+    const key = name(op.options.get('name'))
+    const id = fresh(uid)
+    ensure(
+      ![...index.items.values()].some((owner) => owner.skeleton === id),
+      '骨架标识冲突',
+    )
+    const [x, y, z] = op.args[1] as number[]
+    const catalog = context?.animationCatalog
+    const rig = catalog?.modelRigs.get(libraryEntryId)
+    entries.push({
+      key,
+      uid,
+      libraryEntryId,
+      position: {x, y, z},
+      ...(rig && catalog?.rigBones?.get(rig)?.size ? {poseRigId: rig} : {}),
+    })
+    // Keep an explicit row so undoing the first transform restores the
+    // exact project, including the absence of authored transform channels.
+    objects[key] = {}
+    reads.push('asset:' + libraryEntryId)
+    created.push(...owned(uid, id, id))
+  } else if (op.text === 'mesh') {
     const id = fresh(uid)
     const key = name(op.options.get('name'))
     const drawing = drawMesh(op)
@@ -75,7 +103,11 @@ export function structure(
     }
     created.push(...owned(uid, id, id))
   } else {
-    ensure(item?.solid, '缺少结构编辑目标')
+    ensure(
+      item &&
+        (item.solid || (op.text === 'delete' && item.entry.libraryEntryId)),
+      '缺少结构编辑目标',
+    )
     if (op.text === 'delete' || op.text === 'name') {
       checkStructuralReferences(index, item, op.text === 'delete')
       ensure(!index.consumers.get(item)?.length, '对象仍被修改器引用')
@@ -266,9 +298,21 @@ export function structure(
       )
       if (op.text === 'name') {
         const next = name(op.args[0])
+        retargetTree(index, objects, key, next, writes)
         entry.key = next
         objects[next] = props
       } else {
+        if (!item.solid) {
+          reads.push('asset:' + entry.libraryEntryId, 'binding:' + uid)
+          reads.push(...materialTextureReads(item))
+          if (props.pose) {
+            removed.push('pose:' + uid)
+            const shared = all.some(
+              (other) => other !== item && other.skeleton === item.skeleton,
+            )
+            if (!shared) removed.push('skeleton:' + item.skeleton)
+          }
+        }
         removeDisplayName(index, objects, key, uid, writes)
         entries.splice(entries.indexOf(entry), 1)
         removed.push('object:' + uid, 'transform:' + uid)

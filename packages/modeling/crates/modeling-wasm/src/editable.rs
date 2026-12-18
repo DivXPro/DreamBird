@@ -8,7 +8,9 @@ use modeling_core::editable::{
 use modeling_core::topology::MAX_TRIANGLES;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
+mod output;
 mod pattern;
+use output::Evaluation;
 
 type R<T> = Result<T, String>;
 fn array<'a>(v: &'a Value, name: &str) -> R<&'a Vec<Value>> {
@@ -554,7 +556,7 @@ impl State {
         record["faces"] = Value::Array(faces);
         Ok(record)
     }
-    fn result(&self, generation: u64, selection: Value, remap: Value) -> R<Value> {
+    fn result(self, generation: u64, selection: Value, remap: Value) -> R<Evaluation> {
         let reve: BTreeMap<_, _> = self.edges.iter().map(|(&id, &h)| (h, id)).collect();
         let d = self.mesh.diagnostics();
         let revv: BTreeMap<_, _> = self.vertices.iter().map(|(&id, &h)| (h, id)).collect();
@@ -568,24 +570,24 @@ impl State {
                     t.map(|v| revv[&v]),
                     t.map(|v| glam::DVec3::from_array(self.mesh.vertices()[&v].position)),
                 ));
-                tris.push(json!([
-                    id,
-                    vs.iter().position(|v| *v == t[0]).unwrap(),
-                    vs.iter().position(|v| *v == t[1]).unwrap(),
-                    vs.iter().position(|v| *v == t[2]).unwrap()
-                ]));
+                let [a, b, c] = t.map(|v| vs.iter().position(|item| *item == v).unwrap() as u64);
+                tris.push([id, a, b, c]);
             }
         }
         let (pairs, incomplete) = crate::intersections::scan(candidates, false);
-        let mut result = json!({"diagnostics":{"solid":pairs.is_empty() && !incomplete && d == modeling_core::editable::Diagnostics::default() && self.mesh.solid_soup().is_ok(),
+        let diagnostics = json!({"solid":pairs.is_empty() && !incomplete && d == modeling_core::editable::Diagnostics::default() && self.mesh.solid_soup().is_ok(),
                 "intersections":pairs,"incomplete":incomplete,
                 "inconsistent":d.inconsistent_edges.iter().map(|h|reve[h]).collect::<Vec<_>>(),
-                "nonManifoldVertices":d.non_manifold_vertices.iter().map(|h|revv[h]).collect::<Vec<_>>(),"boundary":d.boundary_edges.iter().map(|h|reve[h]).collect::<Vec<_>>(),"nonManifold":d.non_manifold_edges.iter().map(|h|reve[h]).collect::<Vec<_>>()}});
-        result["mesh"] = self.record_with_ids(generation, &revv)?;
-        result["selection"] = selection;
-        result["remap"] = remap;
-        result["triangles"] = Value::Array(tris);
-        Ok(result)
+                "nonManifoldVertices":d.non_manifold_vertices.iter().map(|h|revv[h]).collect::<Vec<_>>(),"boundary":d.boundary_edges.iter().map(|h|reve[h]).collect::<Vec<_>>(),"nonManifold":d.non_manifold_edges.iter().map(|h|reve[h]).collect::<Vec<_>>()});
+        Ok(Evaluation {
+            state: self,
+            generation,
+            diagnostics,
+            selection,
+            remap,
+            revv,
+            triangles: tris,
+        })
     }
 }
 
@@ -639,7 +641,7 @@ pub(super) fn evaluate_binary(input: &[u8]) -> R<Vec<u8>> {
             }
             (state, generation)
         };
-        crate::binary::encode(&execute(request, state, generation)?)
+        execute(request, state, generation)?.binary()
     })
 }
 
@@ -662,10 +664,10 @@ fn load(request: &Value) -> R<(State, u64)> {
 
 pub(super) fn apply(request: Value) -> R<Value> {
     let (state, generation) = load(&request)?;
-    execute(request, state, generation)
+    execute(request, state, generation)?.json()
 }
 
-fn execute(mut request: Value, mut state: State, generation: u64) -> R<Value> {
+fn execute(mut request: Value, mut state: State, generation: u64) -> R<Evaluation> {
     // State owns every attribute and ID. Release the transport tree before
     // command expansion, triangulation and result allocation.
     request["mesh"] = Value::Null;
@@ -993,6 +995,34 @@ mod tests {
     use super::*;
     fn triangle_record() -> Value {
         json!({"version":1,"generation":0,"nextId":8,"vertices":[{"id":1,"position":[0,0,0]},{"id":2,"position":[1,0,0]},{"id":3,"position":[0,1,0]}],"edges":[{"id":4,"vertices":[1,2]},{"id":5,"vertices":[2,3]},{"id":6,"vertices":[3,1]}],"faces":[{"id":7,"vertices":[1,2,3]}]})
+    }
+
+    #[test]
+    fn typed_output_matches_value_encoding_for_plain_and_attributed_edits() {
+        let mut mesh = triangle_record();
+        let generation = 9_007_199_254_740_990_u64;
+        mesh["generation"] = json!(generation);
+        mesh["vertices"][0]["position"][0] = json!(-0.125);
+        mesh["vertices"].as_array_mut().unwrap().reverse();
+        mesh["edges"].as_array_mut().unwrap().reverse();
+        mesh["nextId"] = json!(u32::MAX);
+        mesh["faces"][0]["id"] = json!(u32::MAX - 1);
+        let check = |mesh: &Value| {
+            let request = json!({"mesh":mesh,"expectedGeneration":generation,"commands":[
+                {"op":"transform","selection":{"vertices":[1]},"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,-0.25,0,0,1]}
+            ]});
+            let frame = crate::binary::encode(&request).unwrap();
+            let expected = crate::binary::encode(&apply(request).unwrap()).unwrap();
+            for _ in 0..2 {
+                assert_eq!(evaluate_binary(&frame).unwrap(), expected);
+            }
+        };
+        check(&mesh);
+        mesh["faces"][0]["source"] = json!("边界");
+        check(&mesh);
+        mesh["edges"][0]["seam"] = json!(false);
+        mesh["vertices"][0]["weights"] = json!([0.15, 0.85]);
+        check(&mesh);
     }
 
     #[test]

@@ -625,20 +625,112 @@ function remember(key: string, packed: Packed) {
 const retainedReaders = new WeakMap<() => unknown, Packed>()
 const installers = new WeakMap<
   object,
-  (owner: object, packed: Packed, text: string) => void
+  (owner: object, packed: Packed, text?: string) => void
 >()
+function expandDocument(packed: Packed) {
+  const blocks = new Map<string, string>()
+  return readReference(
+    packed.document,
+    (id) => {
+      const cached = blocks.get(id)
+      if (cached !== undefined) return cached
+      const block = decodeBlock(packed.blocks.get(id)!)
+      blocks.set(id, block)
+      return block
+    },
+    0,
+    true,
+  ).join('')
+}
+
+function retainedDocument(owner: object) {
+  const get = Object.getOwnPropertyDescriptor(owner, 'modelingDocument')?.get
+  return get && retainedReaders.get(get)
+}
+
+// Only an authenticated reader is known to produce an immutable string.
+// Ordinary host fields with this name must still be recursively frozen.
+export function hasRetainedDocument(owner: object) {
+  return !!retainedDocument(owner)
+}
+
+function omitDocument(owner: object) {
+  return Object.fromEntries(
+    Object.keys(owner).map((key) => [
+      key,
+      key === 'modelingDocument' ? '' : (owner as Record<string, unknown>)[key],
+    ]),
+  )
+}
+
+function detachedReader(packed: Packed) {
+  let text: string | undefined
+  const get = () => (text ??= expandDocument(packed))
+  retainedReaders.set(get, packed)
+  return get
+}
+
+// Preserve the authority's JSON copy semantics (including omitted undefined
+// fields). Track locations out of band so user metadata cannot forge a reader.
+// A copied reader holds immutable blocks only, never the transaction's scope.
+export function copyGeometrySnapshot<T>(
+  value: T,
+  retention?: ReturnType<typeof createGeometryRetention>,
+): T {
+  // The replacer visits parents before children. Track only the current
+  // ancestry and save paths for actual readers, not every row in the audit.
+  const parents: object[] = []
+  const path: string[] = []
+  const pending: {path: string[]; packed: Packed}[] = []
+  const json = JSON.stringify(value, function (key, entry: unknown) {
+    if (!entry || typeof entry !== 'object') return entry
+    while (parents.length && parents[parents.length - 1] !== this) {
+      parents.pop()
+      path.pop()
+    }
+    path.push(key)
+    const packed = !Array.isArray(entry) && retainedDocument(entry)
+    if (
+      packed &&
+      Object.prototype.propertyIsEnumerable.call(entry, 'modelingDocument')
+    ) {
+      pending.push({path: path.slice(1), packed})
+      const copy = omitDocument(entry)
+      parents.push(copy)
+      return copy
+    }
+    parents.push(entry)
+    return entry
+  })
+  const result = JSON.parse(json)
+  const install = retention && installers.get(retention)
+  for (const {path, packed} of pending) {
+    let owner = result
+    for (const key of path) owner = owner[key]
+    if (install) install(owner, packed)
+    else installDocument(owner, detachedReader(packed))
+  }
+  return result as T
+}
+
 // Private authority records only. A transaction can read the same document
 // repeatedly. Drop its expanded text at the end, keeping only owned blocks.
-// Public snapshots are still plain, self-contained JSON.
+// Public copies have independent readers and serialize as ordinary JSON.
 export function createGeometryRetention() {
   const expanded = new Map<Packed, string>()
-  function install(owner: object, packed: Packed, text: string) {
+  const sizes = new Map<string, number>()
+  function install(owner: object, packed: Packed, text?: string) {
     const descriptor = Object.getOwnPropertyDescriptor(
       owner,
       'modelingDocument',
     )
     if (!descriptor?.configurable || descriptor.get) return
-    expanded.set(packed, text)
+    if (text !== undefined) {
+      expanded.set(packed, text)
+      // Reuse the exact UTF-8 measurement made just before packing.
+      const size = sizes.get(text)
+      if (size !== undefined) expandedBytes.set(packed, size)
+    }
     const get = reader(packed)
     retainedReaders.set(get, packed)
     Object.defineProperty(owner, 'modelingDocument', {
@@ -651,26 +743,23 @@ export function createGeometryRetention() {
     return () => {
       let text = expanded.get(packed)
       if (text === undefined) {
-        const blocks = new Map<string, string>()
-        text = readReference(
-          packed.document,
-          (id) => {
-            const cached = blocks.get(id)
-            if (cached !== undefined) return cached
-            const block = decodeBlock(packed.blocks.get(id)!)
-            blocks.set(id, block)
-            return block
-          },
-          0,
-          true,
-        ).join('')
+        text = expandDocument(packed)
         expanded.set(packed, text)
         remember('1' + text, packed)
       }
       return text
     }
   }
-  const scope = {release: () => expanded.clear()}
+  const scope = {
+    fits(value: unknown) {
+      sizes.clear()
+      return measureExpandedScene(value, sizes) <= maxSceneBytes
+    },
+    release() {
+      expanded.clear()
+      sizes.clear()
+    },
+  }
   installers.set(scope, install)
   return scope
 }
@@ -679,6 +768,22 @@ export function createGeometryRetention() {
 // Keep the verified pieces separate until a legacy reader asks for the text.
 class LazyDocument {
   constructor(readonly get: () => string) {}
+}
+
+function installDocument(result: object, get: () => string) {
+  Object.defineProperty(result, 'modelingDocument', {
+    configurable: true,
+    enumerable: true,
+    get,
+    set(this: object, value: unknown) {
+      Object.defineProperty(this, 'modelingDocument', {
+        configurable: true,
+        enumerable: true,
+        writable: true,
+        value,
+      })
+    },
+  })
 }
 
 function walk(
@@ -705,8 +810,7 @@ function walk(
   let changed = false
   const entries = Object.keys(value).map((key) => {
     if (emit && key === 'modelingDocument') {
-      const get = Object.getOwnPropertyDescriptor(value, key)?.get
-      const retained = get && retainedReaders.get(get)
+      const retained = retainedDocument(value)
       if (retained) {
         changed = true
         return [key, emit(retained)] as const
@@ -721,19 +825,7 @@ function walk(
   const result = Object.fromEntries(entries)
   const document = result.modelingDocument
   if (document instanceof LazyDocument) {
-    Object.defineProperty(result, 'modelingDocument', {
-      configurable: true,
-      enumerable: true,
-      get: document.get,
-      set(this: object, value: unknown) {
-        Object.defineProperty(this, 'modelingDocument', {
-          configurable: true,
-          enumerable: true,
-          writable: true,
-          value,
-        })
-      },
-    })
+    installDocument(result, document.get)
   }
   return result
 }
@@ -953,12 +1045,40 @@ export function geometryIds(value: unknown): string[] {
 
 export const maxSceneBytes = 128 * 1024 * 1024
 
+const expandedBytes = new WeakMap<Packed, number>()
 // Count repeated references without first allocating the entire legacy snapshot.
 export function fitsExpandedScene(value: unknown) {
+  return expandedSceneBytes(value) <= maxSceneBytes
+}
+
+// Exact JSON byte count up to the scene limit, also used for smaller delta budgets.
+export function expandedSceneBytes(value: unknown) {
+  return measureExpandedScene(value, new Map())
+}
+
+function measureExpandedScene(value: unknown, sizes: Map<string, number>) {
   const encoder = new TextEncoder()
-  const sizes = new Map<string, number>()
   let extra = 0
   const remainder = JSON.stringify(value, (_, entry: unknown) => {
+    if (isRecord(entry)) {
+      const packed = retainedDocument(entry)
+      if (
+        packed &&
+        Object.prototype.propertyIsEnumerable.call(entry, 'modelingDocument')
+      ) {
+        let size = expandedBytes.get(packed)
+        if (size === undefined) {
+          const get = Object.getOwnPropertyDescriptor(
+            entry,
+            'modelingDocument',
+          )!.get!
+          size = encoder.encode(JSON.stringify(get.call(entry))).length - 2
+          expandedBytes.set(packed, size)
+        }
+        extra += size
+        return omitDocument(entry)
+      }
+    }
     if (typeof entry !== 'string' || entry.length < 1024) return entry
     if (extra + entry.length > maxSceneBytes) {
       extra = maxSceneBytes + 1
@@ -972,8 +1092,7 @@ export function fitsExpandedScene(value: unknown) {
     extra += size
     return ''
   })
-  return (
-    extra <= maxSceneBytes &&
-    extra + encoder.encode(remainder).length <= maxSceneBytes
-  )
+  return extra > maxSceneBytes
+    ? Infinity
+    : extra + encoder.encode(remainder).length
 }

@@ -9,7 +9,13 @@ import {getPointerParts} from '@dreamerbird/dataverse'
 import type {Pointer} from '@dreamerbird/dataverse'
 import getWorkbench from '@dreamerbird/workbench/getWorkbench'
 import {encodePathToProp} from '@dreamerbird/utils/pathToProp'
-import {isProjectReadOnly} from '@dreamerbird/workbench/projectUserEditing'
+import {nanoid} from 'nanoid/non-secure'
+import {
+  getKeyframeEditing,
+  useKeyframeEditing,
+  type KeyframeOperation,
+  isProjectReadOnly,
+} from '@dreamerbird/workbench/projectUserEditing'
 
 export function findPropertyKeyframeAtPosition(
   keys: readonly BasicKeyframe[],
@@ -25,6 +31,107 @@ export function findPropertyKeyframeAtPosition(
   )
 }
 
+const operations: KeyframeOperation[] = ['path', 'camera', 'transform_key']
+
+function supports<T extends SerializablePrimitive>(
+  obj: SheetObject,
+  pointers: readonly Pointer<T>[],
+  operation: KeyframeOperation,
+) {
+  const {sheetId, sheetInstanceId, projectId} = obj.publicApi.address
+  const editor = getKeyframeEditing(projectId)
+  return (
+    sheetId === 'Scene' &&
+    sheetInstanceId === 'default' &&
+    !!editor &&
+    pointers.length > 0 &&
+    pointers.length <= 64 &&
+    pointers.every((pointer) => {
+      const {path} = getPointerParts(pointer)
+      const property = path.join('.')
+      return (
+        path.length === property.split('.').length &&
+        editor.properties[operation].includes(property)
+      )
+    })
+  )
+}
+
+export function useSharedPropertyKeys<T extends SerializablePrimitive>(
+  obj: SheetObject,
+  pointers: readonly Pointer<T>[],
+) {
+  const operation = useKeyframeEditing(obj.publicApi)
+  return operation && supports(obj, pointers, operation) ? operation : undefined
+}
+
+// Capture the session, revision, playhead and exact key IDs before a numeric
+// gesture. A replacement scene must never inherit a pending field edit.
+export function capturePropertyKeys<T extends SerializablePrimitive>(
+  obj: SheetObject,
+  pointers: readonly Pointer<T>[],
+) {
+  const object = obj.publicApi
+  const {projectId} = object.address
+  const editor = getKeyframeEditing(projectId)
+  const api = editor?.forObject(object)
+  if (!editor || !api?.ready() || !isProjectReadOnly(projectId)) return
+  const operation = operations.find((op) => api.accepts(op))
+  if (!operation || !supports(obj, pointers, operation)) return
+  const base = api.revision()
+  const sequence = obj.sheet.getSequence()
+  const at = sequence.position
+  const time = sequence.closestGridPosition(at)
+  if (base < 0 || !Number.isFinite(time) || time < 0) return
+  const entries = pointers.map((pointer) => ({
+    property: getPointerParts(pointer).path.join('.'),
+    key: findPropertyKeyframeAtPosition(
+      sequence.publicApi.getKeyframes(pointer),
+      at,
+      time,
+    ),
+    value: obj.getValueByPointer(pointer),
+  }))
+  if (
+    entries.some((entry) => !Number.isFinite(entry.value)) ||
+    new Set(entries.map((entry) => entry.property)).size !== entries.length
+  )
+    return
+  const valid = () =>
+    isProjectReadOnly(projectId) &&
+    getKeyframeEditing(projectId) === editor &&
+    api.ready() &&
+    api.accepts(operation) &&
+    api.revision() === base &&
+    sequence.position === at
+  const edit = (args: unknown[]) => ({object, operation, args})
+  return {
+    valid,
+    set(value: number) {
+      if (!valid() || entries.length !== 1 || !Number.isFinite(value)) return
+      const {key, property} = entries[0]
+      const args = key
+        ? ['key', property, key.id, value]
+        : ['add_key', property, nanoid(16), time, value]
+      return api.submit([edit(args)], base)
+    },
+    toggle() {
+      if (!valid()) return
+      const remove = entries.every((entry) => entry.key)
+      const edits = entries
+        .filter((entry) => remove || !entry.key)
+        .map(({property, key, value}) =>
+          edit(
+            key
+              ? ['delete_key', property, key.id]
+              : ['add_key', property, nanoid(16), time, value],
+          ),
+        )
+      return api.submit(edits, base)
+    },
+  }
+}
+
 export function togglePropertyKeyframe<T extends SerializablePrimitive>(
   obj: SheetObject,
   pointer: Pointer<T>,
@@ -38,7 +145,11 @@ export function togglePropertyKeyframes<T extends SerializablePrimitive>(
   obj: SheetObject,
   pointers: readonly Pointer<T>[],
 ): void {
-  if (!pointers.length || isProjectReadOnly(obj.address.projectId)) return
+  if (!pointers.length) return
+  if (isProjectReadOnly(obj.address.projectId)) {
+    void capturePropertyKeys(obj, pointers)?.toggle()
+    return
+  }
   const sequence = obj.sheet.getSequence()
   const currentTime = sequence.position
   const snappedTime = sequence.closestGridPosition(currentTime)

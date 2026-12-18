@@ -1,5 +1,9 @@
 import {checkImport, resolveImport} from './importTransport'
-import {createGeometryRetention, geometryId} from './geometryAssets'
+import {
+  createGeometryRetention,
+  geometryId,
+  copyGeometrySnapshot,
+} from './geometryAssets'
 import {encodeGeometryReply, fitsSnapshot} from './geometryTransport'
 import {createSnapshotDeltaCache, validCursor} from './snapshotDelta'
 import {StaleTopologyError} from './domainModeling'
@@ -81,6 +85,17 @@ type Options = {
 
 function copy<T>(value: T): T {
   return JSON.parse(JSON.stringify(value))
+}
+
+// Only state contains modeling documents. Keep the growing receipt and
+// command history on the native JSON fast path, without a per-field replacer.
+function copyRecord(
+  record: AuthorityRecord,
+  retention?: ReturnType<typeof createGeometryRetention>,
+): AuthorityRecord {
+  const result = copy({...record, state: null as unknown})
+  result.state = copyGeometrySnapshot(record.state, retention)
+  return result
 }
 
 class Refusal extends Error {
@@ -393,12 +408,13 @@ function createAuthority({
     (restore && (restore.scene !== scene || !valid(restore.incarnation)))
   )
     throw new Error('Invalid scene, TTL or authority record.')
+  const geometry = createGeometryRetention()
   let data: AuthorityRecord = restore
-    ? copy(restore)
+    ? copyRecord(restore, geometry)
     : {
         scene,
         incarnation: crypto.randomUUID(),
-        state: copy(state),
+        state: copyGeometrySnapshot(state, geometry),
         revision: 0,
         versions: {},
         audit: [],
@@ -408,7 +424,6 @@ function createAuthority({
         histories: {},
       }
   if (restore) validateRecord(data)
-  const geometry = createGeometryRetention()
   if (!fitsSnapshot(snapshot(), geometry))
     throw new Error('Scene exceeds the 128 MiB snapshot limit.')
   geometry.release()
@@ -421,7 +436,7 @@ function createAuthority({
 
   function save(next: AuthorityRecord) {
     try {
-      persist?.(copy(next))
+      persist?.(copyRecord(next))
     } catch {
       throw new Refusal(
         'OFFLINE',
@@ -466,6 +481,9 @@ function createAuthority({
       access: {
         ...sharedRuntimeCapabilities(),
         ...(domainContext?.textures && {textures: true}),
+        ...(domainContext?.models?.size && {models: true}),
+        ...(domainContext?.animationCatalog?.modelRigs.size &&
+          domainContext?.animationCatalog?.clips.size && {animations: true}),
         ...(grant && {
           grant: {
             operations: grant.operations,
@@ -981,7 +999,10 @@ function createAuthority({
       }
     busy = true
     try {
-      return copy(action())
+      const result = action()
+      return result.ok && (result.snapshot || result.delta)
+        ? copyGeometrySnapshot(result)
+        : copy(result)
     } catch (error) {
       if (error instanceof Refusal) {
         const actions = {
@@ -1138,9 +1159,9 @@ function createAuthority({
     return frame ?? reply
   }
 
-  function exportCopy<T>(value: T) {
+  function exportCopy<T>(read: () => T) {
     try {
-      return copy(value)
+      return read()
     } finally {
       if (!busy) geometry.release()
     }
@@ -1151,8 +1172,8 @@ function createAuthority({
       handle(() => dispatch(actor, request)),
     executeLocal,
     snapshotReply,
-    snapshot: () => exportCopy(snapshot()),
-    record: () => exportCopy(data),
+    snapshot: () => exportCopy(() => copyGeometrySnapshot(snapshot())),
+    record: () => exportCopy(() => copyRecord(data)),
     revoke,
     revokeAuthor,
   }

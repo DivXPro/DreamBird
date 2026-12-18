@@ -1,5 +1,6 @@
 import {useI18n} from '@dreamerbird/workbench/i18n'
-import React, {useState} from 'react'
+import {useSharedUiEditing} from '../collaboration/sharedUiEditing'
+import React, {useState, useSyncExternalStore} from 'react'
 import {useAnimationEntriesById} from '../assetLibrary/library'
 import {
   playableTracks,
@@ -10,6 +11,8 @@ import type {AnimationTracksObject} from '../animationStrips/storage'
 import {Button, Input} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
 import {alignObject} from './align'
+
+const noSubscription = () => () => {}
 
 export function TransitionAlignment({
   object,
@@ -24,6 +27,23 @@ export function TransitionAlignment({
   readOnly: boolean
   canEdit: () => boolean
 }) {
+  const shared = useSharedUiEditing(object, 'align_strips')
+  const ready = useSyncExternalStore(
+    shared?.subscribe ?? noSubscription,
+    () => !!shared?.ready(),
+  )
+  const [pending, setPending] = useState(false)
+  const [draft, setDraft] = useState<{
+    editor: typeof shared
+    revision: number | undefined
+  }>()
+  function change() {
+    setDraft(
+      (current) => current ?? {editor: shared, revision: shared?.revision()},
+    )
+    setResult(undefined)
+  }
+  const disabled = pending || (shared ? !ready : readOnly)
   const zh = useI18n().language.startsWith('zh')
   const assets = useAnimationEntriesById()
   const [selected, setSelected] = useState('')
@@ -45,11 +65,11 @@ export function TransitionAlignment({
       <label>
         {zh ? '前一片段' : 'Previous strip'}
         <Select
-          disabled={readOnly}
+          disabled={disabled}
           value={from.id}
           onValueChange={(id) => {
             setSelected(id)
-            setResult(undefined)
+            change()
           }}
         >
           {candidates.map((s) => (
@@ -63,27 +83,27 @@ export function TransitionAlignment({
       <label>
         {zh ? '过渡时长 (ms)' : 'Blend (ms)'}
         <Input
-          disabled={readOnly}
+          disabled={disabled}
           type="number"
           min={1}
           value={blend}
           placeholder={zh ? '自动' : 'Auto'}
           onChange={(e) => {
             setBlend(e.target.value)
-            setResult(undefined)
+            change()
           }}
         />
       </label>
       <label>
         {zh ? '步态搜索范围 (ms)' : 'Phase search (ms)'}
         <Input
-          disabled={readOnly}
+          disabled={disabled}
           type="number"
           min={0}
           value={window}
           onChange={(e) => {
             setWindow(e.target.value)
-            setResult(undefined)
+            change()
           }}
         />
       </label>
@@ -94,24 +114,54 @@ export function TransitionAlignment({
       </div>
       <Button
         type="button"
-        disabled={readOnly}
-        onClick={() => {
-          if (readOnly || !canEdit()) return
+        disabled={disabled}
+        onClick={async () => {
+          if (disabled || (!shared && !canEdit())) return
+          const base = shared?.revision()
+          if (draft && (draft.editor !== shared || draft.revision !== base)) {
+            setDraft(undefined)
+            setResult('error')
+            return
+          }
           try {
-            setResult(
-              alignObject(
-                object,
-                {
-                  fromStripId: from.id,
-                  toStripId: strip.id,
-                  blendMs: blend ? Number(blend) : undefined,
-                  phaseWindowMs: Number(window),
-                },
-                false,
-              ),
+            if (shared && !shared.ready()) return
+            const plan = alignObject(
+              object,
+              {
+                fromStripId: from.id,
+                toStripId: strip.id,
+                blendMs: blend ? Number(blend) : undefined,
+                phaseWindowMs: Number(window),
+              },
+              !!shared,
             )
+            if (shared) {
+              const {x, y, z, yaw} = plan.offset
+              setPending(true)
+              const ok = await shared.submit(
+                [
+                  {
+                    object,
+                    operation: 'align_strips',
+                    args: [
+                      plan.fromStripId,
+                      plan.toStripId,
+                      plan.blendMs,
+                      plan.phaseMs,
+                      [x, y, z, yaw],
+                    ],
+                  },
+                ],
+                base!,
+              )
+              if (!ok) throw new Error('Alignment rejected')
+            }
+            setResult(plan)
           } catch {
             setResult('error')
+          } finally {
+            setDraft(undefined)
+            setPending(false)
           }
         }}
       >

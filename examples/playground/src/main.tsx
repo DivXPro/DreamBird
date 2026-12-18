@@ -518,6 +518,8 @@ async function openLocalEditor(
   textures: Set<string>,
 ) {
   const {jointScene} = await import('./editScene')
+  const {editCatalog} = await import('./editCatalog')
+  const {registeredModels, animationCatalog} = editCatalog()
   const url = new URL(
     '../../../packages/workbench/src/scene/modeling/kernel.wasm',
     import.meta.url,
@@ -531,7 +533,7 @@ async function openLocalEditor(
     scene: 'playground',
     actorId: 'local',
     state: jointScene(),
-    domainContext: {textures},
+    domainContext: {textures, models: registeredModels, animationCatalog},
     ...store,
   })
 }

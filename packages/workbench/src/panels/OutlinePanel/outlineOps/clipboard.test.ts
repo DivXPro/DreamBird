@@ -1,10 +1,15 @@
 import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
 import {registerDetailSection} from '@dreamerbird/workbench/propEditors/detailSections'
+import {
+  registerOutlineEditing,
+  setProjectReadOnly,
+} from '@dreamerbird/workbench/projectUserEditing'
 import {Atom} from '@dreamerbird/dataverse'
 import {
   canPasteSnapshot,
   copySheetObject,
   pasteSnapshot,
+  pasteSheetObject,
   readObjectClipboard,
   snapshotSheetObject,
 } from './clipboard'
@@ -107,4 +112,72 @@ test('native paste rechecks the current controller and cannot overwrite an unmou
     unregister()
   }
   expect(canPasteSnapshot(obj, snap)).toBe(false)
+})
+
+test('shared paste sends only source identity and rechecks the session, revision and controller', () => {
+  const projectId = 'outline-copy'
+  const obj = (objectKey: string) =>
+    Object.assign(makeObject({fov: 1, pos: {x: 0, y: 0, z: 0}}), {
+      publicApi: {},
+      address: {
+        projectId,
+        sheetId: 'Scene',
+        sheetInstanceId: 'default',
+        objectKey,
+      },
+    })
+  const a = obj('a'),
+    b = obj('b')
+  const submit = jest.fn(async () => true)
+  let revision = 7,
+    exact = true,
+    allowed = true
+  const editor = {
+    sheetInstanceId: 'default',
+    ready: () => true,
+    revision: () => revision,
+    target: (key: string) => ({uid: key, operations: ['paste_object']}),
+    accepts: () => allowed,
+    submit,
+    subscribe: () => () => {},
+  }
+  const off = registerDetailSection(b.publicApi, {
+    title: () => '',
+    Editor: () => null,
+    canPaste: () => false,
+    canPasteShared: () => exact,
+  })
+  let close = registerOutlineEditing(projectId, editor)
+  setProjectReadOnly(projectId, true)
+  try {
+    copySheetObject(a)
+    expect(readObjectClipboard()?.values).toEqual({})
+    expect(canPasteSnapshot(b)).toBe(true)
+    expect(pasteSheetObject(b)).toBe(true)
+    expect(submit).toHaveBeenCalledWith(
+      [{uid: 'b', operation: 'paste_object', args: ['a']}],
+      7,
+    )
+    exact = false
+    expect(pasteSheetObject(b)).toBe(false)
+    exact = true
+    allowed = false
+    expect(pasteSheetObject(b)).toBe(false)
+    allowed = true
+    revision++
+    expect(pasteSheetObject(b)).toBe(false)
+    copySheetObject(a)
+    close()
+    close = registerOutlineEditing(projectId, {...editor})
+    expect(pasteSheetObject(b)).toBe(false)
+    copySheetObject(a)
+    off()
+    expect(pasteSheetObject(b)).toBe(false)
+    expect(submit).toHaveBeenCalledTimes(1)
+  } finally {
+    setProjectReadOnly(projectId, false)
+    off()
+    close()
+  }
+  expect(canPasteSnapshot(b)).toBe(false)
 })

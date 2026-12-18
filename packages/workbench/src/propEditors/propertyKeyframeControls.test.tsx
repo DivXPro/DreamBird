@@ -104,3 +104,142 @@ test('the property control removes an exact key before a nearby grid key', async
     container.remove()
   }
 })
+
+test('shared numeric fields capture the original key, session and revision and vector toggles submit one batch', async () => {
+  const {types} = await import('@dreamerbird/core')
+  const {privateAPI} = await import('@dreamerbird/core/privateAPIs')
+  const {setupTestSheet} = await import(
+    '@dreamerbird/workbench/integration-tests/testUtils'
+  )
+  const {useEditingToolsForSimplePropInDetailsPanel} = await import(
+    './useEditingToolsForSimpleProp'
+  )
+  const {togglePropertyKeyframe, togglePropertyKeyframes, capturePropertyKeys} =
+    await import('./propertyKeyframes')
+  const {registerKeyframeEditing, setProjectReadOnly} = await import(
+    '../projectUserEditing'
+  )
+  const {project, ticker} = await setupTestSheet({
+    staticOverrides: {byObject: {}},
+  })
+  const sheet = project.sheet('Scene')
+  const object = sheet.object('Box', {
+    position: {x: 1, y: 2, z: 3},
+    fov: 45,
+    progress: 0.5,
+  })
+  const obj = privateAPI(object)
+  const {x, y, z} = object.props.position
+  const id = object.address.projectId
+  const config = types.number(0)
+  togglePropertyKeyframe(obj, x)
+  ticker.tick()
+  const [original] = sheet.sequence.getKeyframes(x)
+  let revision = 4
+  let operation = 'transform_key'
+  const submit = jest.fn(async (_edits: unknown[], _base: number) => true)
+  const editor = {
+    properties: {
+      transform_key: ['position.x', 'position.y', 'position.z'],
+      camera: ['fov'],
+      path: ['progress'],
+    },
+    forObject: () => ({
+      ready: () => true,
+      accepts: (op: string) => op === operation,
+      revision: () => revision,
+      submit,
+    }),
+  }
+  setProjectReadOnly(id, true)
+  const unregister = registerKeyframeEditing(id, editor)
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  let tools!: ReturnType<
+    typeof useEditingToolsForSimplePropInDetailsPanel<number>
+  >
+  function Field() {
+    tools = useEditingToolsForSimplePropInDetailsPanel(
+      x,
+      obj,
+      config,
+      'Position X',
+    )
+    return tools.controlIndicators
+  }
+  try {
+    await act(async () => root.render(<Field />))
+    expect(tools.readOnly).toBe(false)
+    const valid = tools.beginNumericEdit!()
+    await act(async () => tools.temporarilySetValue(7))
+    expect(submit).not.toHaveBeenCalled()
+    expect(valid()).toBe(true)
+    await act(async () => tools.permanentlySetValue(7))
+    expect(submit).toHaveBeenLastCalledWith(
+      [{object, operation, args: ['key', 'position.x', original.id, 7]}],
+      4,
+    )
+    container.querySelector('button')!.click()
+    expect(submit).toHaveBeenLastCalledWith(
+      [{object, operation, args: ['delete_key', 'position.x', original.id]}],
+      4,
+    )
+    togglePropertyKeyframes(obj, [x, y, z])
+    expect(submit).toHaveBeenLastCalledWith(
+      [2, 3].map((value, i) => ({
+        object,
+        operation,
+        args: [
+          'add_key',
+          'position.' + ['y', 'z'][i],
+          expect.any(String),
+          0,
+          value,
+        ],
+      })),
+      4,
+    )
+    expect(sheet.sequence.getKeyframes(x)).toEqual([original])
+    expect(sheet.sequence.getKeyframes(y)).toEqual([])
+    submit.mockClear()
+    const stale = tools.beginNumericEdit!()
+    revision++
+    expect(stale()).toBe(false)
+    await act(async () => tools.permanentlySetValue(8))
+    expect(submit).not.toHaveBeenCalled()
+    const moved = capturePropertyKeys(obj, [x])!
+    await act(async () => {
+      sheet.sequence.position = 1
+      ticker.tick()
+    })
+    moved.set(10)
+    expect(submit).not.toHaveBeenCalled()
+    const old = capturePropertyKeys(obj, [x])!
+    const replace = registerKeyframeEditing(id, {...editor})
+    old.set(9)
+    expect(submit).not.toHaveBeenCalled()
+    for (const [kind, prop] of [
+      ['camera', 'fov'],
+      ['path', 'progress'],
+    ] as const) {
+      operation = kind
+      togglePropertyKeyframe(obj, object.props[prop])
+      expect(submit).toHaveBeenLastCalledWith(
+        [
+          {
+            object,
+            operation,
+            args: ['add_key', prop, expect.any(String), 1, object.value[prop]],
+          },
+        ],
+        5,
+      )
+    }
+    await act(async () => replace())
+  } finally {
+    await act(async () => root.unmount())
+    unregister()
+    setProjectReadOnly(id, false)
+    container.remove()
+  }
+})

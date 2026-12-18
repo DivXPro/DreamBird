@@ -1,3 +1,8 @@
+import {
+  beginSharedLengthEdit,
+  type SharedLengthEdit,
+} from '@dreamerbird/workbench/panels/SequenceEditorPanel/lengthEditing'
+import {useSequenceLengthEditing} from '@dreamerbird/workbench/projectUserEditing'
 import {usePrism, useVal} from '@dreamerbird/react'
 import type {Pointer} from '@dreamerbird/dataverse'
 import {val} from '@dreamerbird/dataverse'
@@ -137,9 +142,12 @@ const RENDER_OUT_OF_VIEW_X = -10000
  * Kinda looks like `< >` at the top bar at end of the sequence editor.
  */
 const LengthIndicator: React.FC<IProps> = ({layoutP}) => {
-  const projectId = useVal(layoutP.sheet.address.projectId)
+  const sheet = useVal(layoutP.sheet)
+  const projectId = sheet.address.projectId
+  const editor = useSequenceLengthEditing(sheet.address)
+  const pending = useRef<SharedLengthEdit | undefined>(undefined)
   const [nodeRef, node] = useRefAndState<HTMLDivElement | null>(null)
-  const [isDragging] = useDragBulge(node, {layoutP}, projectId)
+  const [isDragging, preview] = useDragBulge(node, {layoutP}, projectId)
   const {
     node: popoverNode,
     toggle: togglePopover,
@@ -151,11 +159,12 @@ const LengthIndicator: React.FC<IProps> = ({layoutP}) => {
         <LengthEditorPopover
           layoutP={layoutP}
           onRequestClose={closePopover}
+          shared={pending.current}
           canEdit={canEdit}
         />
       </BasicPopover>
     ),
-    projectId,
+    editor?.ready() ? undefined : projectId,
   )
 
   return usePrism(() => {
@@ -163,7 +172,7 @@ const LengthIndicator: React.FC<IProps> = ({layoutP}) => {
     const height = val(layoutP.rightDims.height)
 
     const sequence = sheet.getSequence()
-    const sequenceLength = sequence.length
+    const sequenceLength = preview ?? sequence.length
     const startInUnitSpace = sequenceLength
 
     let startX = val(layoutP.clippedSpace.fromUnitSpace)(startInUnitSpace)
@@ -197,6 +206,8 @@ const LengthIndicator: React.FC<IProps> = ({layoutP}) => {
               ref={nodeRef}
               // title="Length of the sequence. Drag or click to change."
               onClick={(e) => {
+                pending.current = beginSharedLengthEdit(sheet.address)
+                if (editor && !pending.current) return
                 togglePopover(e, node!)
               }}
               {...includeLockFrameStampAttrs('hide')}
@@ -219,14 +230,23 @@ const LengthIndicator: React.FC<IProps> = ({layoutP}) => {
         />
       </>
     )
-  }, [layoutP, nodeRef, isDragging, popoverNode])
+  }, [
+    layoutP,
+    nodeRef,
+    isDragging,
+    popoverNode,
+    editor,
+    togglePopover,
+    preview,
+  ])
 }
 
 function useDragBulge(
   node: HTMLDivElement | null,
   props: IProps,
   projectId: string,
-): [isDragging: boolean] {
+): [isDragging: boolean, preview: number | undefined] {
+  const [preview, setPreview] = React.useState<number>()
   const propsRef = useRef(props)
   propsRef.current = props
 
@@ -234,6 +254,31 @@ function useDragBulge(
     return {
       debugName: 'LengthIndicator/useDragBulge',
       lockCSSCursorTo: 'ew-resize',
+      onReadOnlyDragStart() {
+        const layout = propsRef.current.layoutP
+        const sheet = val(layout.sheet)
+        const edit = beginSharedLengthEdit(sheet.address)
+        if (!edit) return false
+        const initial = sheet.getSequence().length
+        const toUnits = val(layout.scaledSpace.toUnitSpace)
+        let length = initial
+        return {
+          onDrag(dx) {
+            if (!edit.valid()) return setPreview(undefined)
+            length = Math.max(0.01, initial + toUnits(dx))
+            setPreview(length)
+          },
+          onDragEnd(moved) {
+            setPreview(undefined)
+            if (
+              moved &&
+              length !== initial &&
+              sheet === val(propsRef.current.layoutP.sheet)
+            )
+              edit.commit(length)
+          },
+        }
+      },
       onDragStart(event) {
         let tempTransaction: CommitOrDiscardOrRecapture | undefined
 
@@ -282,7 +327,7 @@ function useDragBulge(
   const [isDragging] = useDrag(node, {...gestureHandlers, projectId})
   useLockFrameStampPosition(isDragging, -1)
 
-  return [isDragging]
+  return [isDragging, preview]
 }
 
 export default LengthIndicator

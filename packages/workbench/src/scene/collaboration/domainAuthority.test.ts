@@ -731,6 +731,38 @@ test('reparenting near gimbal lock cannot perturb a distant descendant', () => {
   expect(JSON.stringify(nested.state)).toBe(before)
 })
 
+test('path clip edits reject unreadable tracks and cannot release native rotation', () => {
+  const state = stage()
+  const index = readScene(state)
+  const timeline = characterTimeline()
+  index.objects.Actor.characterPathClips = JSON.stringify(timeline)
+  const patch = edit(
+    'actor',
+    'path_clip("walk",' + JSON.stringify('{"orient":false}') + ')',
+  )
+  for (const bad of [
+    'not json',
+    0,
+    false,
+    null,
+    1,
+    '{"version":2,"tracks":[{}]}',
+  ]) {
+    index.objects.Actor.animationTracks = bad
+    expect(() => apply(state, patch)).toThrow('无法分析动作引用')
+  }
+  index.objects.Actor.animationTracks = ''
+  expect(() => apply(state, patch)).not.toThrow()
+  index.tracks.Actor = {
+    ...nativeStringProperty('rotation', '0'),
+    trackIdByPropPath: {'["rotation","x"]': 'native'},
+  }
+  expect(() => apply(state, patch)).toThrow('原生变换轨道')
+  timeline.clips[0]!.orient = false
+  index.objects.Actor.characterPathClips = JSON.stringify(timeline)
+  expect(() => apply(state, patch)).not.toThrow()
+})
+
 test('path clips reject non-migrated overflow, baked object motion and native takeover', () => {
   const state = stage()
   const index = readScene(state)
@@ -1349,7 +1381,7 @@ test('mixed timeline edits reject a late collision, preserve all inputs and dele
   expect(readScene(deleted.state).tracks).toEqual({})
   expect(() =>
     apply(state, edit('box', 'transform_key("add_key","position.x","c",3,1)')),
-  ).toThrow()
+  ).not.toThrow()
   readScene(state).objects.Box.locked = true
   expect(() =>
     apply(

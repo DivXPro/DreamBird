@@ -4,6 +4,7 @@ import {Eye, EyeClosed} from '@phosphor-icons/react'
 import type Sheet from '@dreamerbird/core/sheets/Sheet'
 import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
 import type {ObjectAddressKey} from '@dreamerbird/core/types/public'
+import {sharedOutline} from '@dreamerbird/workbench/panels/OutlinePanel/outlineOps/sharedOutline'
 import {selectedObjectKeys} from '@dreamerbird/workbench/panels/OutlinePanel/outlineOps/stateOps'
 import {useVal} from '@dreamerbird/react'
 import getWorkbench from '@dreamerbird/workbench/getWorkbench'
@@ -11,6 +12,7 @@ import {outlineSelection} from '@dreamerbird/workbench/selectors'
 import {translate} from '@dreamerbird/workbench/i18n'
 import {
   getProjectUserEditing,
+  useOutlineEditing,
   useProjectReadOnly,
 } from '@dreamerbird/workbench/projectUserEditing'
 import {
@@ -22,12 +24,17 @@ import {
 
 export type TreeInteraction = {
   anchor?: string
-  dragging?: {keys: string[]; canDrop: () => boolean}
+  dragging?: {
+    keys: string[]
+    canDrop: () => boolean
+    shared?: ReturnType<typeof sharedOutline>
+  }
 }
 type TreeState = {
   primitives: Map<string, string>
   order: string[]
   membership: Map<string, string>
+  collections: import('@dreamerbird/core/types/private/studio').OutlineCollectionState[]
   hidden: Set<string>
   interaction: TreeInteraction
 }
@@ -68,6 +75,7 @@ export function useTreeRow(
   const tree = useContext(TreeRows)
   const {projectId, sheetId, sheetInstanceId} = sheet.address
   const readOnly = useProjectReadOnly(projectId)
+  const editor = useOutlineEditing(sheet.address)
   const selected = useVal(outlineSelection)
   const keys = objects.map((o) => String(o.address.objectKey))
   const key = keys[0]
@@ -113,42 +121,60 @@ export function useTreeRow(
       )
     })
   }
-  const eye = tree && keys.length > 0 && !readOnly && (
-    <EyeButton
-      type="button"
-      tabIndex={-1}
-      onMouseDown={(event) => event.preventDefault()}
-      title={label}
-      aria-label={label}
-      onClick={(e) => {
-        e.stopPropagation()
-        if (getProjectUserEditing(projectId).readOnly) return
-        const registry = treeRegistry(sheet.publicApi)
-        const layout = parseTreeLayout(registry.value.layout)
-        const updated = new Set(layout.hidden)
-        for (const k of targets()) hidden ? updated.delete(k) : updated.add(k)
-        getWorkbench().transaction(({set}) =>
-          set(
-            registry.props.layout,
-            JSON.stringify({...layout, hidden: [...updated]}),
-          ),
-        )
-      }}
-    >
-      {hidden ? <EyeClosed size={15} /> : <Eye size={15} />}
-    </EyeButton>
-  )
+  const sharedTree = editor && sharedOutline(projectId, editor)
+  const eye = tree &&
+    keys.length > 0 &&
+    (!readOnly || sharedTree?.allows('scene:tree', 'tree_layout')) && (
+      <EyeButton
+        type="button"
+        tabIndex={-1}
+        onMouseDown={(event) => event.preventDefault()}
+        title={label}
+        aria-label={label}
+        onClick={(e) => {
+          e.stopPropagation()
+          if (sharedTree && tree) {
+            const next = new Set(tree.hidden)
+            for (const k of targets()) hidden ? next.delete(k) : next.add(k)
+            void sharedTree.submit([
+              {
+                uid: 'scene:tree',
+                operation: 'tree_layout',
+                args: ['hidden', [...next]],
+              },
+            ])
+            return
+          }
+          if (getProjectUserEditing(projectId).readOnly) return
+          const registry = treeRegistry(sheet.publicApi)
+          const layout = parseTreeLayout(registry.value.layout)
+          const updated = new Set(layout.hidden)
+          for (const k of targets()) hidden ? updated.delete(k) : updated.add(k)
+          getWorkbench().transaction(({set}) =>
+            set(
+              registry.props.layout,
+              JSON.stringify({...layout, hidden: [...updated]}),
+            ),
+          )
+        }}
+      >
+        {hidden ? <EyeClosed size={15} /> : <Eye size={15} />}
+      </EyeButton>
+    )
   const drag: React.HTMLAttributes<HTMLDivElement> =
-    !tree || readOnly
+    !tree || (editor ? !editor.ready() : readOnly)
       ? {}
       : {
           draggable: !group,
           onDragStart(e) {
             if (group) return
             const moving = new Set(targets())
+            const shared = editor && sharedOutline(projectId, editor)
             tree.interaction.dragging = {
+              shared,
               keys: tree.order.filter((k) => moving.has(k)),
-              canDrop: getProjectUserEditing(projectId).guard(),
+              canDrop:
+                shared?.current ?? getProjectUserEditing(projectId).guard(),
             }
             e.dataTransfer.setData('text/plain', key)
             e.dataTransfer.effectAllowed = 'move'
@@ -159,6 +185,12 @@ export function useTreeRow(
           onDragOver(e) {
             if (
               !tree.interaction.dragging ||
+              (tree.interaction.dragging.shared &&
+                !group &&
+                !tree.interaction.dragging.shared.allows(
+                  'scene:tree',
+                  'tree_layout',
+                )) ||
               (!group && tree.interaction.dragging.keys.includes(key))
             )
               return
@@ -183,6 +215,26 @@ export function useTreeRow(
             if (!drag?.canDrop() || !where) return
             e.preventDefault()
             e.stopPropagation()
+            if (drag.shared) {
+              const destination = group ?? tree.membership.get(key)
+              const commands = drag.shared.move(
+                drag.keys,
+                tree.collections,
+                destination,
+              )
+              if (!group)
+                commands.push({
+                  uid: 'scene:tree',
+                  operation: 'tree_layout',
+                  args: [
+                    'order',
+                    moveRows(tree.order, drag.keys, key, where === 'after'),
+                  ],
+                })
+              void drag.shared.submit(commands)
+              return
+            }
+            if (editor || getProjectUserEditing(projectId).readOnly) return
             const collectionId = group ?? tree.membership.get(key)
             const registry = treeRegistry(sheet.publicApi)
             const layout = parseTreeLayout(registry.value.layout)

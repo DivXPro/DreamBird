@@ -181,6 +181,7 @@ export function editBridgeRegistry(client: SharedClient) {
     name: string,
     extra: Record<string, JsonSchema>,
     run: (args: Record<string, unknown>, revision: number) => Promise<unknown>,
+    optional: string[] = [],
   ) {
     const fields = {expectedRevision, ...extra}
     registry.register({
@@ -191,7 +192,7 @@ export function editBridgeRegistry(client: SharedClient) {
       inputSchema: {
         type: 'object',
         properties: fields,
-        required: Object.keys(fields),
+        required: Object.keys(fields).filter((key) => !optional.includes(key)),
         additionalProperties: false,
       },
       validate: (value) => requireKnownFields(value, fields),
@@ -202,6 +203,63 @@ export function editBridgeRegistry(client: SharedClient) {
       },
     })
   }
+  legacy(
+    'sequence.setLength',
+    {length: {type: 'number', exclusiveMinimum: 0}},
+    (args, expectedRevision) =>
+      delegated.sequence.setLength({
+        expectedRevision,
+        length: args.length as number,
+      }),
+  )
+  const collectionName = {type: 'string', minLength: 1, maxLength: 120}
+  const objectIds = {type: 'array', items: objectId, uniqueItems: true}
+  const id = {type: 'string'}
+  registry.register({
+    ...metadata,
+    name: 'collections.list',
+    kind: 'query',
+    inputSchema: {
+      type: 'object',
+      properties: {expectedRevision},
+      required: ['expectedRevision'],
+      additionalProperties: false,
+    },
+    outputSchema: {type: 'array', items: {type: 'object'}},
+    validate: (value) => requireKnownFields(value, {expectedRevision}),
+    execute: (args) =>
+      delegated.collections.list({
+        expectedRevision: args.expectedRevision as number,
+      }),
+  })
+  legacy(
+    'collections.create',
+    {name: collectionName, objectIds: {...objectIds, minItems: 2}},
+    (args, expectedRevision) =>
+      delegated.collections.create({
+        expectedRevision,
+        name: requireString(args, 'name'),
+        objectIds: args.objectIds as string[],
+      }),
+  )
+  legacy(
+    'collections.update',
+    {id, name: collectionName, objectIds},
+    (args, expectedRevision) =>
+      delegated.collections.update({
+        expectedRevision,
+        id: requireString(args, 'id'),
+        name: args.name as string | undefined,
+        objectIds: args.objectIds as string[] | undefined,
+      }),
+    ['name', 'objectIds'],
+  )
+  legacy('collections.delete', {id}, (args, expectedRevision) =>
+    delegated.collections.delete({
+      expectedRevision,
+      id: requireString(args, 'id'),
+    }),
+  )
   legacy(
     'objects.update',
     {
@@ -285,7 +343,7 @@ export function editBridgeRegistry(client: SharedClient) {
   ) {
     const fields = {
       expectedRevision,
-      objectId: {type: 'string', pattern: '^(camera|path):.+'},
+      objectId: {type: 'string', pattern: '^(camera|path|model):.+'},
       propPath: {
         type: 'array',
         minItems: 1,

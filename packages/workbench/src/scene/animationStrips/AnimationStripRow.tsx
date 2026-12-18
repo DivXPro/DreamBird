@@ -1,7 +1,11 @@
 import {BakeDialog} from '../animationTools/BakeDialog'
-import {useSharedUiEditing} from '../collaboration/sharedUiEditing'
+import {
+  sharedUiEditing,
+  useSharedUiEditing,
+} from '../collaboration/sharedUiEditing'
 import {bakeLabel, local} from '../animationTools/bakeLabel'
 import {
+  submitUnpackTransform,
   canPackTransform,
   packTransform,
   unpackTransform,
@@ -38,6 +42,7 @@ import {
 import {animationStripErrorMessage} from './AnimationStripProperties'
 import {AddAnimationStripDialog} from './AnimationStripDialog'
 import {
+  canRemoveEmptyBoneTrack,
   clampStripEditPosition,
   inlineObjectActionId,
   parseAnimationTracks,
@@ -49,6 +54,7 @@ import type {AnimationStrip, AnimationTrack, AnimationTrackKind} from './model'
 import {resolveStripDrag} from './snap'
 import {
   addAnimationTrack,
+  createId,
   commitAnimationStripEdit,
   previewAnimationStripEdit,
   removeAnimationStrip,
@@ -106,15 +112,46 @@ export function transformMenu(
   path?: readonly (string | number)[],
 ) {
   if (!canPackTransform(object, path)) return []
+  const editor = sharedUiEditing(object)
+  const base = editor?.revision()
+  const allowed = !!editor?.accepts('pack_transform')
+  function select(id: string) {
+    getWorkbenchSync()?.setSelection([object])
+    selectAnimationStrip(object.address, id)
+    revealAdditionalSequenceRows(object)
+  }
   return [
     {
       label: translate('pg.strips.toStrip'),
+      navigation: allowed,
       run: () => {
+        if (editor && base !== undefined) {
+          if (
+            !allowed ||
+            !editor.ready() ||
+            base !== editor.revision() ||
+            !editor.accepts('pack_transform')
+          )
+            return
+          const id = createId()
+          void editor
+            .submit(
+              [
+                {
+                  object,
+                  operation: 'pack_transform',
+                  args: [id, path?.join('.') || '*'],
+                },
+              ],
+              base,
+            )
+            .then((ok) => {
+              if (ok) select(id)
+            })
+          return
+        }
         const id = packTransform(object, path)
-        if (!id) return
-        getWorkbenchSync()?.setSelection([object])
-        selectAnimationStrip(object.address, id)
-        revealAdditionalSequenceRows(object)
+        if (id) select(id)
       },
     },
   ]
@@ -139,6 +176,10 @@ export function AddAnimationTrackControl({
   const editing = useProjectUserEditing(object.address?.projectId)
   const readOnly = useProjectReadOnly(editing)
   const state = parseAnimationTracks(useVal(object.props.animationTracks))
+  const sharedBake = useSharedUiEditing(object, 'bake_animation')
+  const sharedPath = useSharedUiEditing(object, 'path_clip')
+  const sharedTrack = useSharedUiEditing(object, 'add_bone_track')
+  const sharedClip = useSharedUiEditing(object, 'insert_strip')
   const unreadable = state.kind === 'invalid'
   const [dialog, setDialog] = useState<'bone' | 'path' | 'bake' | null>(null)
   useCancelUserEdit(
@@ -146,11 +187,32 @@ export function AddAnimationTrackControl({
     useCallback(() => setDialog(null), []),
   )
   const addTrack = (kind: AnimationTrackKind) => {
+    if (sharedTrack) {
+      if (!sharedTrack.ready()) return
+      void sharedTrack
+        .submit(
+          [{object, operation: 'add_bone_track', args: [createId()]}],
+          sharedTrack.revision(),
+        )
+        .then((ok) => {
+          if (ok) revealAdditionalSequenceRows(object)
+        })
+      return
+    }
+    if (editing.readOnly) return
     addAnimationTrack(object, kind)
     revealAdditionalSequenceRows(object)
   }
   const label = t('pg.strips.addMenu')
-  const conversions = usePrism(() => transformMenu(object), [object, label])
+  const packApi = useSharedUiEditing(object, 'pack_transform')
+  const packRevision = React.useSyncExternalStore(
+    packApi?.subscribe ?? editing.subscribe,
+    () => packApi?.revision(),
+  )
+  const conversions = usePrism(
+    () => transformMenu(object),
+    [object, label, packApi, packRevision],
+  )
   return (
     <>
       <TrackMenu
@@ -163,6 +225,7 @@ export function AddAnimationTrackControl({
               ? [
                   {
                     label: t('pg.strips.addClip'),
+                    navigation: !!sharedClip,
                     run: unreadable ? undefined : () => setDialog('bone'),
                   },
                 ]
@@ -171,6 +234,7 @@ export function AddAnimationTrackControl({
               ? [
                   {
                     label: t('pg.characterPath.addClip'),
+                    navigation: !!sharedPath,
                     run: () => setDialog('path'),
                   },
                 ]
@@ -181,6 +245,7 @@ export function AddAnimationTrackControl({
               ? [
                   {
                     label: t('pg.strips.addBoneTrack'),
+                    navigation: !!sharedTrack,
                     run: unreadable ? undefined : () => addTrack('bone'),
                   },
                 ]
@@ -190,6 +255,7 @@ export function AddAnimationTrackControl({
           [
             {
               label: local('烘焙动画…', 'Bake animation…'),
+              navigation: !!sharedBake,
               run: unreadable ? undefined : () => setDialog('bake'),
             },
           ],
@@ -207,17 +273,21 @@ export function AddAnimationTrackControl({
           </SequenceRowIconButton>
         )}
       </TrackMenu>
-      {dialog === 'bake' && !readOnly && (
-        <BakeDialog object={object} onClose={() => setDialog(null)} />
+      {dialog === 'bake' && (!readOnly || sharedBake) && (
+        <BakeDialog
+          shared={sharedBake}
+          object={object}
+          onClose={() => setDialog(null)}
+        />
       )}
-      {dialog === 'bone' && !readOnly && (
+      {dialog === 'bone' && (!readOnly || sharedClip) && (
         <AddAnimationStripDialog
           object={object}
           rig={rig}
           onClose={() => setDialog(null)}
         />
       )}
-      {canAddPath && dialog === 'path' && !readOnly && (
+      {canAddPath && dialog === 'path' && (!readOnly || sharedPath) && (
         <CharacterPathClipDialog
           object={object as unknown as CharacterPathTrackObject}
           supportsOrientation={supportsOrientation}
@@ -297,6 +367,15 @@ export function AnimationStripHeader({
   const readOnly = useProjectReadOnly(editing)
   const state = parseAnimationTracks(useVal(object.props.animationTracks))
   const addDialog = useUserEditDialog(editing)
+  const sharedClip = useSharedUiEditing(object, 'insert_strip')
+  const sharedRemove = useSharedUiEditing(object, 'remove_bone_track')
+  const emptyBone =
+    state.kind === 'tracks' &&
+    state.document.tracks.some(
+      (track) => track.id === trackId && canRemoveEmptyBoneTrack(track),
+    )
+  const [sharedDialog, setSharedDialog] = useState(false)
+  useEffect(() => setSharedDialog(false), [sharedClip, trackId])
   const trackName =
     state.kind === 'tracks'
       ? tracksForKind(state.document.tracks, trackKind, t).find(
@@ -314,13 +393,31 @@ export function AnimationStripHeader({
         label={trackName}
         groups={[
           trackKind === 'bone'
-            ? [{label: t('pg.strips.addClip'), run: addDialog.show}]
+            ? [
+                {
+                  label: t('pg.strips.addClip'),
+                  navigation: !!sharedClip,
+                  run: sharedClip
+                    ? () => setSharedDialog(true)
+                    : addDialog.show,
+                },
+              ]
             : [],
           [
             {
               label: t('pg.strips.removeTrack'),
               destructive: true,
-              run: () => removeAnimationTrack(object, trackId),
+              navigation: !!sharedRemove && emptyBone,
+              run: () => {
+                if (sharedRemove) {
+                  if (!emptyBone || !sharedRemove.ready()) return
+                  void sharedRemove.submit(
+                    [{object, operation: 'remove_bone_track', args: [trackId]}],
+                    sharedRemove.revision(),
+                  )
+                } else if (!editing.readOnly)
+                  removeAnimationTrack(object, trackId)
+              },
             },
           ],
         ]}
@@ -366,13 +463,16 @@ export function AnimationStripHeader({
           </div>
         </div>
       </TrackMenu>
-      {addDialog.open && !readOnly && (
+      {((addDialog.open && !readOnly) || (sharedClip && sharedDialog)) && (
         <AddAnimationStripDialog
           object={object}
           trackId={trackId}
           trackName={trackName}
           rig={rig}
-          onClose={addDialog.close}
+          onClose={() => {
+            setSharedDialog(false)
+            addDialog.close()
+          }}
         />
       )}
     </>
@@ -531,18 +631,98 @@ function Strip({
       : status === 'loading'
         ? t('pg.strips.loading')
         : ''
+  const actionEditor = useSharedUiEditing(object, 'action_key')
+  const removeEditor = useSharedUiEditing(object, 'remove_strip')
+  const unpackApi = useSharedUiEditing(object, 'unpack_transform')
+  const unpackEditor =
+    strip.assetId === inlineObjectActionId &&
+    (strip.transformKeys || strip.actionId)
+      ? unpackApi
+      : undefined
+  function remove(base = removeEditor?.revision()) {
+    if (!removeEditor) {
+      if (!editing.readOnly) onRemove()
+      return
+    }
+    if (!removeEditor.ready() || base !== removeEditor.revision()) return
+    void removeEditor.submit(
+      [{object, operation: 'remove_strip', args: [strip.id]}],
+      base,
+    )
+  }
   const editAction = strip.transformKeys
     ? undefined
     : onEditAction &&
       (() => {
-        if (editing.readOnly) return
+        if (editing.readOnly && (!strip.actionId || !actionEditor?.ready()))
+          return
         onSelect()
         onEditAction(strip)
       })
 
   const [contextMenu, closeContextMenu] = useContextMenu(
-    readOnly ? null : node,
+    readOnly && !actionEditor && !removeEditor && !unpackEditor ? null : node,
     {
+      projectId: object.address?.projectId,
+      readOnlyItems: () => {
+        const editor = actionEditor ?? removeEditor ?? unpackEditor
+        if (!editor?.ready()) return
+        const base = editor.revision()
+        return [
+          {
+            type: 'normal',
+            label: t('pg.strips.properties'),
+            callback: onSelect,
+          },
+          ...(actionEditor && strip.actionId && editAction
+            ? [
+                {
+                  type: 'normal' as const,
+                  label: t('pg.strips.editAction'),
+                  callback: () => {
+                    if (
+                      actionEditor.ready() &&
+                      actionEditor.revision() === base
+                    )
+                      editAction()
+                  },
+                },
+              ]
+            : []),
+          ...(unpackEditor
+            ? [
+                {
+                  type: 'normal' as const,
+                  label: t(
+                    needsBake(strip)
+                      ? 'pg.strips.bakeKeys'
+                      : 'pg.strips.toKeys',
+                  ),
+                  callback: () => {
+                    void submitUnpackTransform(
+                      unpackEditor,
+                      base,
+                      object,
+                      strip,
+                    ).then((ok) => {
+                      if (ok) clearAnimationStripSelection()
+                      else setEditError(t('pg.strips.restoreConflict'))
+                    })
+                  },
+                },
+              ]
+            : []),
+          ...(removeEditor
+            ? [
+                {
+                  type: 'normal' as const,
+                  label: t('pg.strips.remove'),
+                  callback: () => remove(base),
+                },
+              ]
+            : []),
+        ]
+      },
       displayName: name,
       items: () => [
         {type: 'normal', label: t('pg.strips.properties'), callback: onSelect},
@@ -810,7 +990,7 @@ function Strip({
           if (event.key === 'Delete' || event.key === 'Backspace') {
             event.preventDefault()
             event.stopPropagation()
-            if (!editing.readOnly) onRemove()
+            remove()
           }
           if ((event.key === 'Enter' || event.key === ' ') && node) {
             event.preventDefault()
@@ -856,7 +1036,7 @@ function Strip({
           style={{left: timelineLeft(leftPadding, draft.snapMs)}}
         />
       )}
-      {!readOnly && contextMenu}
+      {contextMenu}
     </>
   )
 }

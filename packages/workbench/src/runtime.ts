@@ -14,6 +14,10 @@ export {
   getProjectUserEditing,
   registerTransformEditing,
   registerKeyframeEditing,
+  registerOutlineEditing,
+  registerSequenceLengthEditing,
+  getSequenceLengthEditing,
+  useSequenceLengthEditing,
   type ProjectUserEditing,
 } from './projectUserEditing'
 

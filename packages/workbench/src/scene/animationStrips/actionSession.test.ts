@@ -75,7 +75,7 @@ async function open(name: string) {
     const {strip, document} = readActionStrip(actor, 'strip-' + index)!
     return editableActionFor(document, strip)!
   }
-  return {studio, session, read, action, onClose}
+  return {actor, studio, session, read, action, onClose}
 }
 
 const tick = () => getCoreTicker().tick()
@@ -184,4 +184,87 @@ test('consecutive edits and coalesced undo keep the redo branch, including repea
   expect(read()).toBe(final)
   expect(session.getSnapshot().canRedo).toBe(false)
   session.exit()
+})
+
+test('connected action drafts never write local tracks and submit only at the captured revision', async () => {
+  const {actor, session, read} = await open('shared-action')
+  session.exit()
+  const before = read()
+  let revision = 2
+  const submit = jest
+    .fn(async () => true)
+    .mockResolvedValueOnce(false)
+    .mockRejectedValueOnce(new Error('offline'))
+  const closed = jest.fn()
+  const draft = createStripActionSession({
+    object: actor,
+    found: readActionStrip(actor, 'strip-0')!,
+    skeletalSource: undefined,
+    shared: {
+      base: 2,
+      editor: {
+        ready: () => true,
+        revision: () => revision,
+        accepts: () => true,
+        subscribe: () => () => {},
+        ikPoints: () => undefined,
+        submit,
+      },
+    },
+    canApply: () => true,
+    onClose: closed,
+  })
+  draft.seek(200)
+  draft.setObjectPreview('position', {x: 3, y: 2, z: 1})
+  expect(draft.recordKey({kind: 'position'})).toBe(true)
+  expect(read()).toBe(before)
+  expect(() => draft.apply('strip')).toThrow()
+  revision++
+  expect(() => draft.apply('all')).toThrow()
+  expect(submit).not.toHaveBeenCalled()
+  revision = 2
+  const channels = draft.getSnapshot().channels
+  for (let i = 0; i < 2; i++) {
+    expect(draft.apply('all')).toBe(true)
+    expect(draft.getSnapshot()).toMatchObject({
+      status: 'open',
+      submitting: true,
+    })
+    expect(draft.apply('all')).toBe(false)
+    expect(draft.cancel()).toBe(false)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(draft.getSnapshot()).toMatchObject({
+      status: 'open',
+      commitFailed: true,
+      isDirty: true,
+      channels,
+      submitting: false,
+    })
+    expect(closed).not.toHaveBeenCalled()
+  }
+  expect(draft.apply('all')).toBe(true)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(draft.getSnapshot()).toMatchObject({
+    status: 'applied',
+    submitting: false,
+    commitFailed: false,
+  })
+  expect(closed).toHaveBeenCalledTimes(1)
+  expect(submit).toHaveBeenCalledTimes(3)
+  expect(submit).toHaveBeenCalledWith(
+    [
+      {
+        object: actor,
+        operation: 'action_key',
+        args: ['position', 0.2, [3, 2, 1]],
+        options: expect.objectContaining({
+          scope: 'all',
+          strip: 'strip-0',
+          keyId: expect.any(String),
+        }),
+      },
+    ],
+    2,
+  )
+  expect(read()).toBe(before)
 })

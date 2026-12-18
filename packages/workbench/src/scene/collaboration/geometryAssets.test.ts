@@ -1,3 +1,5 @@
+import {createSharedAuthority} from './authority'
+import {createSharedClient} from './client'
 import {encodeGeometryReply, geometryCache} from './geometryTransport'
 import {createHash} from 'node:crypto'
 import {
@@ -407,4 +409,70 @@ test('hot snapshots skip cached block decoding and clear drops decoded text', ()
   } finally {
     numbers.mockRestore()
   }
+})
+
+test('authority copies and restores retained documents without re-decoding blocks', () => {
+  const document = JSON.stringify(mesh(512))
+  const item = {modelingDocument: document, metadata: {name: 'original'}}
+  const options = {
+    scene: 'stage',
+    state: [[item], item],
+    now: () => 1,
+    ttl: 100,
+  }
+  const first = createSharedAuthority(options)
+  clearPackedGeometryCache()
+  const numbers = jest.spyOn(DataView.prototype, 'getFloat64')
+  try {
+    const record = first.record()
+    const restored = createSharedAuthority({...options, restore: record})
+    const next = createSharedAuthority({...options, restore: restored.record()})
+    const detached = next.record()
+    const [nested, other] = detached.state as [[typeof item], typeof item]
+    nested[0].metadata.name = 'changed'
+    nested[0].modelingDocument = 'replacement'
+    expect(geometryIds(pack(detached).packed).length).toBeGreaterThan(0)
+    expect(numbers).not.toHaveBeenCalled()
+    expect(other).toEqual(item)
+    expect(numbers).toHaveBeenCalled()
+    expect(structuredClone(next.record().state)).toEqual(options.state)
+    expect(JSON.parse(JSON.stringify(record.state))).toEqual(options.state)
+  } finally {
+    numbers.mockRestore()
+  }
+})
+
+test('client freezes retained geometry without invoking its reader or skipping host metadata', async () => {
+  const state = {
+    modelingDocument: JSON.stringify(mesh(512)),
+    metadata: {modelingDocument: {name: 'host'}},
+  }
+  const snapshot = {
+    state,
+    scene: 'stage',
+    incarnation: 'run',
+    revision: 1,
+    versions: {},
+  }
+  const frame = new Uint8Array(encodeGeometryReply({ok: true, snapshot}, [])!)
+  const result = geometryCache()().decode(frame.buffer)
+  if (!result.ok || !result.snapshot) throw Error('Missing snapshot')
+  const target = result.snapshot.state as typeof state
+  const guarded = new Proxy(target, {
+    get(owner, key, receiver) {
+      if (key === 'modelingDocument') throw Error('premature expansion')
+      return Reflect.get(owner, key, receiver)
+    },
+  })
+  result.snapshot.state = guarded
+  const client = createSharedClient({transport: {send: async () => result}})
+  expect((await client.refresh()).ok).toBe(true)
+  expect(client.view().snapshot?.state).toBe(guarded)
+  expect(Object.isFrozen(target)).toBe(true)
+  expect(Object.isFrozen(target.metadata.modelingDocument)).toBe(true)
+  expect(() => {
+    target.modelingDocument = 'changed'
+  }).toThrow()
+  expect(target.modelingDocument).toBe(state.modelingDocument)
+  await client.close()
 })

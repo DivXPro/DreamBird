@@ -89,11 +89,15 @@ function updateGuide(
   guide.visible = true
 }
 
+const ignoreLocalLock = () => {}
+
 export function PathPresetDropRig({
   onConfirm,
   onCancel,
   heightY,
+  sharedGuard,
 }: {
+  sharedGuard?: () => boolean
   onConfirm: (point: {x: number; y: number; z: number}) => void
   onCancel: () => void
   /** 视平面锚点的基准高度(活动相机当前 Y):起手落点保持旧版手感 */
@@ -101,8 +105,8 @@ export function PathPresetDropRig({
 }) {
   const sheet = useCurrentSheet()
   const editing = useProjectUserEditing(sheet?.address?.projectId)
-  const [canDrop] = useState(() => editing.guard())
-  useCancelUserEdit(editing, onCancel)
+  const [canDrop] = useState(() => sharedGuard ?? editing.guard())
+  useCancelUserEdit(editing, sharedGuard ? ignoreLocalLock : onCancel)
   const invalidate = useThree((s) => s.invalidate)
   const gl = useThree((s) => s.gl)
   const camera = useThree((s) => s.camera)

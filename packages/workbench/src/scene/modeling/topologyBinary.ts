@@ -40,24 +40,30 @@ export function encodeTopology(input: unknown) {
       bytes = utf8.encode(s)
       if (key) keys.set(s, bytes)
     }
-    word(bytes.length)
-    const offset = reserve(bytes.length)
-    buffer.set(bytes, offset)
+    const n = bytes.length
+    const offset = reserve(n + 4)
+    view.setUint32(offset, n, true)
+    if (key && n <= 16) {
+      for (let i = 0; i < n; i++) buffer[offset + 4 + i] = bytes[i]
+    } else buffer.set(bytes, offset + 4)
+  }
+  function number(x: number) {
+    if (x === x >>> 0) {
+      const offset = reserve(5)
+      view.setUint8(offset, 3)
+      view.setUint32(offset + 1, x, true)
+    } else {
+      if (!Number.isFinite(x)) invalid()
+      const offset = reserve(9)
+      view.setUint8(offset, 4)
+      view.setFloat64(offset + 1, x, true)
+    }
   }
   function write(x: unknown, depth: number) {
     if (depth > 32) invalid()
     if (x === null) return byte(0)
     if (typeof x === 'boolean') return byte(x ? 2 : 1)
-    if (typeof x === 'number') {
-      if (!Number.isFinite(x)) invalid()
-      if (x === x >>> 0) {
-        byte(3)
-        return word(x)
-      }
-      byte(4)
-      const offset = reserve(8)
-      return view.setFloat64(offset, x, true)
-    }
+    if (typeof x === 'number') return number(x)
     if (typeof x === 'string') {
       byte(5)
       return string(x)
@@ -65,7 +71,27 @@ export function encodeTopology(input: unknown) {
     if (Array.isArray(x)) {
       byte(6)
       word(x.length)
-      for (const item of x) write(item, depth + 1)
+      // Keep short vector and index tuples on a single pass. Checking space
+      // against the widest numeric encoding avoids a second read of getters.
+      for (const item of x) {
+        if (
+          typeof item !== 'number' ||
+          depth === 32 ||
+          end + 9 > view.byteLength ||
+          end + 9 > limit
+        ) {
+          write(item, depth + 1)
+        } else if (item === item >>> 0) {
+          buffer[end++] = 3
+          view.setUint32(end, item, true)
+          end += 4
+        } else {
+          if (!Number.isFinite(item)) invalid()
+          buffer[end++] = 4
+          view.setFloat64(end, item, true)
+          end += 8
+        }
+      }
       return
     }
     if (typeof x !== 'object') invalid()
@@ -76,7 +102,8 @@ export function encodeTopology(input: unknown) {
       const value = (x as Record<string, unknown>)[k]
       if (value === undefined) continue
       string(k, true)
-      write(value, depth + 1)
+      if (typeof value === 'number' && depth < 32) number(value)
+      else write(value, depth + 1)
       n++
     }
     view.setUint32(count, n, true)
@@ -144,8 +171,21 @@ export function decodeTopology(bytes: Uint8Array): unknown {
       case 6: {
         const n = word()
         if (n > bytes.length - pos) invalid()
+        if (n && depth === 32) invalid()
+        // Inline numeric tuple reads for positions, vertex IDs and weights.
+        // Keep untrusted lengths from driving a large upfront allocation.
         const result: unknown[] = []
-        for (let i = 0; i < n; i++) result.push(read(depth + 1))
+        for (let i = 0; i < n; i++) {
+          if (bytes[pos] === 3) {
+            pos++
+            result.push(word())
+          } else if (bytes[pos] === 4) {
+            pos++
+            const value = view.getFloat64(take(8), true)
+            if (!Number.isFinite(value)) invalid()
+            result.push(value)
+          } else result.push(read(depth + 1))
+        }
         return result
       }
       case 7: {

@@ -226,3 +226,45 @@ it('checks the request shape before the generation on both ABIs', () => {
     }
   }
 })
+
+it('packs mixed-width tuples in one pass across DBT1 buffer boundaries', () => {
+  let reads = 0
+  const pair = [0, -0.125]
+  Object.defineProperty(pair, 0, {
+    get() {
+      reads++
+      return 0xffffffff
+    },
+  })
+  const frame = encodeTopology({v: pair})
+  expect(reads).toBe(1)
+  expect(Array.from(frame)).toEqual([
+    68, 66, 84, 49, 7, 1, 0, 0, 0, 1, 0, 0, 0, 118, 6, 2, 0, 0, 0, 3, 255, 255,
+    255, 255, 4, 0, 0, 0, 0, 0, 0, 192, 191,
+  ])
+  expect(decodeTopology(frame)).toEqual({v: [0xffffffff, -0.125]})
+  for (let n = 980; n < 1025; n++) {
+    const record = {
+      ['z'.repeat(n)]: [1, 0.5, -4, Number.MAX_SAFE_INTEGER, {边: [3, 5]}],
+    }
+    expect(decodeTopology(encodeTopology(record))).toStrictEqual(record)
+  }
+})
+
+it('rejects truncated, non-finite and excessively nested numeric tuples', () => {
+  const frame = encodeTopology([42, 0.5])
+  for (let length = 9; length < frame.length; length++)
+    expect(() => decodeTopology(frame.subarray(0, length))).toThrow()
+  new DataView(frame.buffer).setFloat64(frame.byteLength - 8, Infinity, true)
+  expect(() => decodeTopology(frame)).toThrow()
+  expect(() => encodeTopology([1, NaN])).toThrow()
+  let leaf: unknown = 5
+  for (let i = 0; i < 32; i++) leaf = [leaf]
+  expect(decodeTopology(encodeTopology(leaf))).toEqual(leaf)
+  expect(() => encodeTopology([leaf])).toThrow()
+  const nested = encodeTopology(leaf)
+  const beyond = new Uint8Array(nested.length + 5)
+  beyond.set(nested.subarray(0, 9))
+  beyond.set(nested.subarray(4), 9)
+  expect(() => decodeTopology(beyond)).toThrow()
+})

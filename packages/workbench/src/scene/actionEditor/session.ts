@@ -92,13 +92,16 @@ export type ActionEditorOptions = {
         }
       | undefined
   }
-  onApply: (commit: ActionEditorCommit) => void
+  // Staged shared sessions return the authority acknowledgement. Synchronous
+  // callers may still return incidental values (for example Array.push).
+  onApply: (commit: ActionEditorCommit) => unknown
   onClose?: (reason: ActionEditorCloseReason) => void
 }
 
 export type ActionEditorSnapshot = Readonly<{
   status: 'open' | ActionEditorCloseReason
   scope: ActionEditorScope
+  submitting?: boolean
   commitFailed: boolean
   entry: ActionEditorEntry
   localTimeMs: number
@@ -331,7 +334,8 @@ export function createActionEditorSession(options: ActionEditorOptions) {
     discardedPreview: false,
   }
   const listeners = new Set<() => void>()
-  const isOpen = () => snapshot.status === 'open' && !applying
+  const isOpen = () =>
+    snapshot.status === 'open' && !applying && !snapshot.submitting
   const validTime = (timeMs: number) =>
     Number.isFinite(timeMs) && timeMs >= 0 && timeMs <= durationMs
   const findChannel = (target: ActionEditorChannelRef) =>
@@ -1079,11 +1083,30 @@ export function createActionEditorSession(options: ActionEditorOptions) {
       if (snapshot.isDirty) {
         if (!isActionEditorChannels(snapshot.channels, durationMs))
           throw new Error('Invalid action editor channels')
-        onApply({
+        const result = onApply({
           stripId: strip.id,
           channels: snapshot.channels.map(copyChannel),
           scope,
         })
+        if (
+          result &&
+          typeof result === 'object' &&
+          'then' in result &&
+          typeof result.then === 'function'
+        ) {
+          publish({submitting: true, commitFailed: false}, false)
+          const failed = () =>
+            publish({submitting: false, commitFailed: true}, false)
+          void Promise.resolve(result).then((accepted) => {
+            if (!accepted) return failed()
+            publish(
+              {submitting: false, status: 'applied', preview: emptyValues},
+              false,
+            )
+            onClose?.('applied')
+          }, failed)
+          return true
+        }
       }
     } finally {
       applying = false

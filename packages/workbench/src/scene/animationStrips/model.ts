@@ -52,6 +52,15 @@ export type AnimationTrack = AnimationTrackBlend & {
   kind?: AnimationTrackKind
   strips: AnimationStrip[]
 }
+
+export function canRemoveEmptyBoneTrack(track: AnimationTrack) {
+  return (
+    track.kind !== 'object' &&
+    track.strips.length === 0 &&
+    !('locked' in track && track.locked)
+  )
+}
+
 export type EditableAction = {
   id: string
   channels: readonly ActionEditorChannel[]

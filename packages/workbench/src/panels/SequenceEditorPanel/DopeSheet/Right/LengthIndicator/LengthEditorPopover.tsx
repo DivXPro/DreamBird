@@ -1,3 +1,4 @@
+import type {SharedLengthEdit} from '@dreamerbird/workbench/panels/SequenceEditorPanel/lengthEditing'
 import type {Pointer} from '@dreamerbird/dataverse'
 import React, {useLayoutEffect, useMemo, useRef} from 'react'
 import styled from 'styled-components'
@@ -32,8 +33,9 @@ const LengthEditorPopover: React.FC<{
    * Called when user hits enter/escape
    */
   onRequestClose: (reason: string) => void
+  shared?: SharedLengthEdit
   canEdit: () => boolean
-}> = ({layoutP, canEdit}) => {
+}> = ({layoutP, canEdit, shared, onRequestClose}) => {
   const sheet = useVal(layoutP.sheet)
 
   const fns = useMemo(() => {
@@ -41,7 +43,7 @@ const LengthEditorPopover: React.FC<{
 
     return {
       temporarilySetValue(newLength: number): void {
-        if (!canEdit()) return
+        if (shared || !canEdit()) return
         if (tempTransaction) {
           tempTransaction.discard()
           tempTransaction = undefined
@@ -60,6 +62,11 @@ const LengthEditorPopover: React.FC<{
         }
       },
       permanentlySetValue(newLength: number): void {
+        if (shared) {
+          if (canEdit()) shared.commit(newLength)
+          onRequestClose('commit')
+          return
+        }
         if (!canEdit()) return
         if (tempTransaction) {
           tempTransaction.discard()
@@ -73,7 +80,7 @@ const LengthEditorPopover: React.FC<{
         })
       },
     }
-  }, [sheet, canEdit])
+  }, [sheet, canEdit, shared, onRequestClose])
   useProjectUserEditingCancel(
     sheet.address.projectId,
     fns.discardTemporaryValue,
@@ -92,7 +99,7 @@ const LengthEditorPopover: React.FC<{
       <Container>
         <Label>Sequence length</Label>
         <BasicNumberInput
-          projectId={sheet.address.projectId}
+          projectId={shared ? undefined : sheet.address.projectId}
           value={sequenceLength}
           {...fns}
           isValid={greaterThanZero}

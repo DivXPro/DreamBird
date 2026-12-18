@@ -10,10 +10,15 @@ import BaseItem from '@dreamerbird/workbench/panels/OutlinePanel/BaseItem'
 import {useCollapseStateInOutlinePanel} from '@dreamerbird/workbench/panels/OutlinePanel/outlinePanelUtils'
 import getWorkbench from '@dreamerbird/workbench/getWorkbench'
 import {TreeRows, type TreeInteraction} from './TreeRows'
-import {parseTreeLayout, treeRegistry} from '@dreamerbird/workbench/panels/OutlinePanel/outlineOps/treeLayout'
+import {
+  parseTreeLayout,
+  treeRegistry,
+} from '@dreamerbird/workbench/panels/OutlinePanel/outlineOps/treeLayout'
 import {translate} from '@dreamerbird/workbench/i18n'
 
 import {nanoid as generateNonSecure} from 'nanoid/non-secure'
+import {sharedOutline} from '@dreamerbird/workbench/panels/OutlinePanel/outlineOps/sharedOutline'
+import {useOutlineEditing} from '@dreamerbird/workbench/projectUserEditing'
 import {CollectionItem} from './CollectionItem'
 import {createCollection} from '@dreamerbird/workbench/panels/OutlinePanel/outlineOps/stateOps'
 import {collectionsOfSheet} from '@dreamerbird/workbench/panels/OutlinePanel/outlineOps/collectOutlineMenuItems'
@@ -60,39 +65,55 @@ const ObjectsList: React.FC<{
 }> = ({sheet, depth}) => {
   // 空白处右键:仅"新建集合…"(容器上独立 chordial;行内菜单按 DOM 就近
   // 优先,右键落在对象行时自然落到行的菜单,spec §4)
+  const editor = useOutlineEditing(sheet.address)
   const {targetRef: emptyAreaRef} = useChordial(
     (): ChordialOpts => ({
       title: translate('outline.ctx.newCollection'),
-      items: [
-        {
-          type: 'normal',
-          label: translate('outline.ctx.newCollection'),
-          callback: () => {
-            const projectId = sheet.address.projectId
-            const allCollections =
-              val(
-                getWorkbench().atomP.historic.projects.stateByProjectId[
-                  projectId
-                ].outlineCollections,
-              ) ?? []
-            // 集合挂 sheet 维度(spec §4):默认名也只在当前 sheet 内顺延
-            const collections = collectionsOfSheet(
-              allCollections,
-              sheet.address.sheetId,
-              sheet.address.sheetInstanceId,
-            )
-            createCollection(
-              projectId,
-              sheet.address.sheetId,
-              sheet.address.sheetInstanceId,
-              generateNonSecure(10),
-              nextDefaultCollectionName(collections, translate),
-            )
-          },
-        },
-      ],
+      items: editor
+        ? [
+            sharedOutline(sheet.address.projectId, editor).create(
+              collectionsOfSheet(
+                val(
+                  getWorkbench().atomP.historic.projects.stateByProjectId[
+                    sheet.address.projectId
+                  ].outlineCollections,
+                ) ?? [],
+                sheet.address.sheetId,
+                sheet.address.sheetInstanceId,
+              ),
+              [],
+            ),
+          ]
+        : [
+            {
+              type: 'normal',
+              label: translate('outline.ctx.newCollection'),
+              callback: () => {
+                const projectId = sheet.address.projectId
+                const allCollections =
+                  val(
+                    getWorkbench().atomP.historic.projects.stateByProjectId[
+                      projectId
+                    ].outlineCollections,
+                  ) ?? []
+                // 集合挂 sheet 维度(spec §4):默认名也只在当前 sheet 内顺延
+                const collections = collectionsOfSheet(
+                  allCollections,
+                  sheet.address.sheetId,
+                  sheet.address.sheetInstanceId,
+                )
+                createCollection(
+                  projectId,
+                  sheet.address.sheetId,
+                  sheet.address.sheetInstanceId,
+                  generateNonSecure(10),
+                  nextDefaultCollectionName(collections, translate),
+                )
+              },
+            },
+          ],
     }),
-    sheet.address.projectId,
+    editor ? undefined : sheet.address.projectId,
   )
 
   const registry = React.useMemo(() => treeRegistry(sheet.publicApi), [sheet])
@@ -148,6 +169,7 @@ const ObjectsList: React.FC<{
           interaction: interaction.current,
           order: objects.map((o) => o.address.objectKey),
           membership: memberOf,
+          collections,
           hidden: new Set(layout.hidden),
         }}
       >
