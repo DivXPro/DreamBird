@@ -630,6 +630,18 @@ export function bindTopology(instance: WebAssembly.Instance) {
     }
   }
 }
+// Validate the contiguous XYZ, normal and UV block in one pass. A callback
+// per scalar boxes millions of values on large WASM frames.
+function finiteBuffer(values: Float32Array) {
+  for (let i = 0; i < values.length; i++)
+    if (!Number.isFinite(values[i])) return false
+  return true
+}
+function validIndices(values: Uint32Array, limit: number) {
+  for (let i = 0; i < values.length; i++) if (values[i] >= limit) return false
+  return true
+}
+
 export function bindKernel(
   instance: WebAssembly.Instance,
   cacheBytes = 8 * 1024 * 1024,
@@ -703,31 +715,28 @@ export function bindKernel(
           ? 6 + 4 * (shape.openings ?? []).filter((c) => c.enabled).length
           : 6
       if (
-        (packet.colors && !packet.colors.every(Number.isFinite)) ||
-        !packet.positions.every(Number.isFinite) ||
-        !packet.normals.every(Number.isFinite) ||
-        !packet.uv.every(Number.isFinite) ||
-        packet.indices.some((i) => i >= v) ||
-        packet.edgeEndpoints.some((i) => i >= v) ||
-        packet.triangleToFace.some((i) =>
-          modified
-            ? i < patchStart || i >= patchStart + t
-            : i >= end &&
-              !(
-                shape.bevel &&
-                i >= bevelStart &&
-                i <
-                  bevelStart +
-                    (shape.kind === 'profile' ? shape.points.length : 20)
-              ) &&
-              !(
-                shape.kind === 'profile' &&
-                i >= profileSideStart &&
-                i < profileSideStart + shape.points.length
-              ),
-        )
+        !finiteBuffer(new Float32Array(data, 0, 8 * v)) ||
+        (packet.colors && !finiteBuffer(packet.colors)) ||
+        !validIndices(packet.indices, v) ||
+        !validIndices(packet.edgeEndpoints, v)
       )
         throw new Error('Invalid modeling buffers')
+      const profileCount = shape.kind === 'profile' ? shape.points.length : 0
+      const bevelEnd =
+        bevelStart + (shape.kind === 'profile' ? profileCount : 20)
+      const faces = packet.triangleToFace
+      for (let k = 0; k < faces.length; k++) {
+        const i = faces[k]
+        if (modified) {
+          if (i >= patchStart && i < patchStart + t) continue
+        } else if (
+          i < end ||
+          (shape.bevel && i >= bevelStart && i < bevelEnd) ||
+          (i >= profileSideStart && i < profileSideStart + profileCount)
+        )
+          continue
+        throw new Error('Invalid modeling buffers')
+      }
       return packet
     }
     try {

@@ -541,3 +541,31 @@ test('changing a linked tool snapshot invalidates a cached boolean even with the
     expect(tiny(initialSize, shape)).toEqual(reference(initialSize, shape))
   }
 })
+
+test.each(['positions', 'normals', 'uv', 'index', 'face', 'edge'])(
+  'rejects a corrupt last %s value in a WASM frame',
+  (field) => {
+    const {exports} = createKernel()
+    const frame_packet = () => {
+      const ptr = (exports.frame_packet as () => number)()
+      const buffer = (exports.memory as WebAssembly.Memory).buffer
+      const [v, t, e] = new Uint32Array(buffer, ptr, 3)
+      const payload = ptr + 12
+      const ends: Record<string, number> = {
+        positions: 3 * v,
+        normals: 6 * v,
+        uv: 8 * v,
+        index: 8 * v + 3 * t,
+        face: 8 * v + 4 * t,
+        edge: 8 * v + 4 * t + 2 * e,
+      }
+      const offset = payload + 4 * (ends[field] - 1)
+      new Uint32Array(buffer, offset, 1)[0] = 0xffffffff
+      return ptr
+    }
+    const evaluate = bindKernel({
+      exports: {...exports, frame_packet},
+    } as WebAssembly.Instance)
+    expect(() => evaluate(initialSize)).toThrow('Invalid modeling buffers')
+  },
+)
