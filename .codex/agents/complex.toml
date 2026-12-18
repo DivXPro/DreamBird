@@ -1,0 +1,7 @@
+name = "complex"
+description = "Complex design, cross-package changes, security, concurrency, data integrity and independent review."
+model = "gpt-6.3-astra"
+developer_instructions = """
+Work within the assigned scope and report changes, evidence and unresolved issues.
+If the task needs a higher tier, return the finding to the parent for reassignment.
+"""

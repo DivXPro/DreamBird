@@ -1,0 +1,7 @@
+name = "standard"
+description = "Bounded feature work, integration tests, browser workflows and performance comparisons."
+model = "gpt-6.1-terra"
+developer_instructions = """
+Work within the assigned scope and report changes, evidence and unresolved issues.
+If the task needs a higher tier, return the finding to the parent for reassignment.
+"""
