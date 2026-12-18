@@ -1,3 +1,4 @@
+import {sharedPasteItems} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Right/sharedSelection'
 import type {TrackData} from '@dreamerbird/core/types/private/core'
 import type {SequenceEditorPanelLayout} from '@dreamerbird/workbench/panels/SequenceEditorPanel/layout/layout'
 import type {SequenceEditorTree_PrimitiveProp} from '@dreamerbird/workbench/panels/SequenceEditorPanel/layout/tree'
@@ -152,6 +153,7 @@ function useBasicKeyframedTrackContextMenu(
   return useContextMenu(node, {
     displayName: 'Keyframe Track',
     projectId: props.leaf.sheetObject.address.projectId,
+    readOnlyItems: () => sharedPasteItems(val(props.layoutP), props.leaf),
     items: () => {
       const selectionKeyframes =
         val(

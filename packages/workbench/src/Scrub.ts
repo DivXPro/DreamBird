@@ -55,9 +55,14 @@ export default class Scrub implements IScrub {
     const {_state: state} = this
 
     if (state.type === 'Captured') {
-      state.transaction.commit(undoable)
-      state.flagsTransaction.discard()
-      this._state = {type: 'Committed'}
+      // Saaz consumes the preview even when final write validation fails.
+      this._state = {type: 'Discarded'}
+      try {
+        state.transaction.commit(undoable)
+        this._state = {type: 'Committed'}
+      } finally {
+        state.flagsTransaction.discard()
+      }
     } else if (state.type === 'Ready') {
       console.warn(`Scrub is empty. Nothing to commit.`)
       return
@@ -70,7 +75,6 @@ export default class Scrub implements IScrub {
 
   capture(fn: (api: IScrubApi) => void): void {
     if (this._state.type === 'Ready' || this._state.type === 'Captured') {
-      let errored = true
       try {
         this._state = {
           type: 'Captured',
@@ -79,18 +83,14 @@ export default class Scrub implements IScrub {
             this._state.type === 'Captured' ? this._state : undefined,
           ),
         }
-        errored = false
       } catch (err) {
+        this._state = {type: 'Discarded'}
         // 原实现只提示"回调抛错了"但不带原始错误,排查时无从得知根因
         console.error(
           `This scrub's callback threw an error. We're undo-ing all of the changes made by this scrub, and marking it as discarded. Original error:`,
           err,
         )
         throw err
-      } finally {
-        if (errored) {
-          this._state = {type: 'Discarded'}
-        }
       }
     } else {
       if (this._state.type === 'Committed') {
@@ -118,8 +118,9 @@ export default class Scrub implements IScrub {
     flagsTransaction: CommitOrDiscardOrRecapture
   } {
     const sets: Array<Pointer<$FixMe>> = []
-    const transaction = this._studio.tempTransaction(
-      (transactionApi) => {
+    let transaction = existingTransactions?.transaction
+    try {
+      transaction = this._studio.tempTransaction((transactionApi) => {
         let running = true
 
         const api: IScrubApi = {
@@ -148,35 +149,44 @@ export default class Scrub implements IScrub {
         } finally {
           running = false
         }
-      },
-      existingTransactions?.transaction,
-    )
+      }, transaction)
 
-    const flagsTransaction = this._studio.tempTransaction(
-      ({stateEditors}) => {
-        sets.forEach((pointer) => {
-          const {root, path} = getPointerParts(pointer)
-          if (!isSheetObject(root)) {
-            return
-          }
+      const flagsTransaction = this._studio.tempTransaction(
+        ({stateEditors}) => {
+          sets.forEach((pointer) => {
+            const {root, path} = getPointerParts(pointer)
+            if (!isSheetObject(root)) {
+              return
+            }
 
-          const defaultValueOfProp = root.template.getDefaultsAtPointer(pointer)
+            const defaultValueOfProp =
+              root.template.getDefaultsAtPointer(pointer)
 
-          forEachPropDeep(
-            defaultValueOfProp,
-            (val, pathToProp) => {
-              stateEditors.studio.ephemeral.projects.stateByProjectId.stateBySheetId.stateByObjectKey.propsBeingScrubbed.flag(
-                {...root.address, pathToProp},
-              )
-            },
-            path,
-          )
-        })
-      },
-      existingTransactions?.flagsTransaction,
-    )
+            forEachPropDeep(
+              defaultValueOfProp,
+              (val, pathToProp) => {
+                stateEditors.studio.ephemeral.projects.stateByProjectId.stateBySheetId.stateByObjectKey.propsBeingScrubbed.flag(
+                  {...root.address, pathToProp},
+                )
+              },
+              path,
+            )
+          })
+        },
+        existingTransactions?.flagsTransaction,
+      )
 
-    return {transaction, flagsTransaction}
+      return {transaction, flagsTransaction}
+    } catch (error) {
+      // Recapture reuses both handles. If flag setup fails on the first
+      // capture, only the newly installed property preview exists.
+      try {
+        transaction?.discard()
+      } finally {
+        existingTransactions?.flagsTransaction.discard()
+      }
+      throw error
+    }
   }
 
   discard(): void {

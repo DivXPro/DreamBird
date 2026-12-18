@@ -1,3 +1,4 @@
+import {slotHash} from './slotHash'
 import {types as t} from '@dreamerbird/core'
 import {
   Mesh,
@@ -51,13 +52,8 @@ function rememberOriginal(material: Material): OriginalMaterialState {
 }
 
 function slotKey(slotId: string, meshName: string): string {
-  let hash = 2166136261
-  for (let index = 0; index < slotId.length; index++) {
-    hash ^= slotId.charCodeAt(index)
-    hash = Math.imul(hash, 16777619)
-  }
   const name = meshName.replace(/[^a-zA-Z0-9_-]/g, '_') || 'mesh'
-  return `${name}_${(hash >>> 0).toString(36)}`
+  return `${name}_${slotHash(slotId)}`
 }
 
 function materialValues(material: Material): MaterialValues {

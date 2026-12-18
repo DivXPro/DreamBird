@@ -101,3 +101,41 @@ test('un-acked optimistic updates stay in front storage; acked ones are removed'
 
   front.teardown()
 })
+
+test('denied history writes preserve the cursor and never enter storage', async () => {
+  const adapter = new FrontMemoryAdapter()
+  const front = new SaazFront({
+    schema,
+    dbName: 'history',
+    storageAdapter: adapter,
+    backend: new FakeBackend(),
+    peerId: 'history',
+  })
+  const deny = () => {
+    throw new Error('blocked')
+  }
+  try {
+    await front.ready
+    for (const value of [1, 2]) {
+      front.tx(undefined, (cell) => {
+        cell.cellCount = value
+      })
+    }
+    expect(() => front.undo(deny)).toThrow('blocked')
+    expect(front.committedState.cell.cellCount).toBe(2)
+    front.undo()
+    expect(front.committedState.cell.cellCount).toBe(1)
+    expect(() => front.redo(deny)).toThrow('blocked')
+    expect(front.committedState.cell.cellCount).toBe(1)
+    front.redo()
+    expect(front.committedState.cell.cellCount).toBe(2)
+    await front.waitForStorageSync()
+    const storage = new FrontStorage('history', adapter)
+    const updates = await storage.transaction((t) =>
+      t.getOptimisticUpdates('history'),
+    )
+    expect(updates).toHaveLength(4)
+  } finally {
+    front.teardown()
+  }
+})

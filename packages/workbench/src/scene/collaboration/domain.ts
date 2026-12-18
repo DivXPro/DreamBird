@@ -1,3 +1,5 @@
+import {setDisplayName} from './domainReferences'
+import {DEFAULT_ANCHOR_POSITION} from './domainAnchor'
 import {solidImportOps} from './importTransport'
 import {encode, type BooleanOp} from '../modeling/document'
 import type {SharedEdit, SharedChange} from './shared'
@@ -88,6 +90,7 @@ function sceneResourceTargets(index: SceneIndex) {
   for (const [type, keys] of [
     ['path', index.paths],
     ['camera', index.cameras],
+    ['anchor', index.anchors],
   ] as const)
     for (const key of keys) {
       if (type === 'path' && index.drivers.unknownPathBindings) continue
@@ -103,9 +106,11 @@ function sceneResourceTargets(index: SceneIndex) {
       try {
         if (type === 'path') pathPoints(props.points)
         const {x, y, z} =
-          type === 'camera'
+          type !== 'path'
             ? {
-                ...{x: 8, y: 3, z: 8},
+                ...(type === 'anchor'
+                  ? DEFAULT_ANCHOR_POSITION
+                  : {x: 8, y: 3, z: 8}),
                 ...(fields(props.position) ? props.position : {}),
               }
             : pathTransform(props).position
@@ -118,7 +123,14 @@ function sceneResourceTargets(index: SceneIndex) {
         )
         const position: [number, number, number] = [x, y, z]
         const operations: string[] = [type]
-        if (canDeleteResource(index, type, key))
+        if (
+          type === 'anchor' &&
+          (props.parent || Object.hasOwn(index.tracks, key))
+        )
+          operations.length = 0
+        if (index.writableOutline) operations.push('display_name')
+        if (!operations.length) continue
+        if (type !== 'anchor' && canDeleteResource(index, type, key))
           operations.push(type + '_delete')
         targets.push({uid, key, position, operations})
       } catch {
@@ -146,6 +158,7 @@ function editSceneResource(
   const sequence = [
     'key',
     'move_key',
+    'paste_key',
     'add_key',
     'delete_key',
     'curve',
@@ -157,26 +170,29 @@ function editSceneResource(
   const animated = fields(track) ? track.trackIdByPropPath : undefined
   const driven = (name: string) =>
     fields(animated) && Object.hasOwn(animated, JSON.stringify(name.split('.')))
-  if (axis && field !== 'delete_key') {
+  let canRestore = true
+  if (axis) {
     const group = property.split('.')[0]
-    ensure(!driven(group), '变换属性已受动画驱动')
+    canRestore = !driven(group)
+    if (field !== 'delete_key') ensure(canRestore, '变换属性已受动画驱动')
     if (type === 'camera') {
       const follows = props.pathKey || driven('pathKey')
-      ensure(
-        group === 'position'
+      canRestore =
+        canRestore &&
+        (group === 'position'
           ? !follows
           : !props.aimTarget &&
-              !driven('aimTarget') &&
-              !(follows && (props.pathOrient || driven('pathOrient'))),
-        '摄像机变换已受路径或目标驱动',
-      )
+            !driven('aimTarget') &&
+            !(follows && (props.pathOrient || driven('pathOrient'))))
+      if (field !== 'delete_key')
+        ensure(canRestore, '摄像机变换已受路径或目标驱动')
     }
   }
   if (sequence) {
     driverResources(index, [key], reads, writes)
     writes.push('sequence:' + key)
     return {
-      state: editSequence(index, key, op),
+      ...editSequence(index, key, op, uid, canRestore),
       reads,
       writes,
       exclusive: false,
@@ -234,6 +250,54 @@ function applyOne(
   if (text === 'path' || text === 'camera')
     return editSceneResource(index, uid, op)
   const item = index.items.get(uid)
+  if (text === 'display_name') {
+    const target =
+      item ?? sceneResourceTargets(index).find((entry) => entry.uid === uid)
+    ensure(target && target.operations.includes(text), '不支持显示名')
+    const key = target.key
+    const objects = {...index.objects}
+    const previous = setDisplayName(objects, key, String(args[0]))
+    return {
+      state: update(index, objects),
+      reads: ['object:' + uid],
+      writes: ['outline:' + uid],
+      exclusive: false,
+      inverse: [
+        {
+          uid,
+          source: 'target | display_name(' + JSON.stringify(previous) + ')',
+        },
+      ],
+    }
+  }
+  if (text === 'anchor') {
+    const target = sceneResourceTargets(index).find(
+      (entry) => entry.uid === uid && entry.operations.includes(text),
+    )
+    ensure(target, '无效锚点')
+    const {key} = target
+    const props = index.objects[key] ?? {}
+    const position = props.position ?? {}
+    ensure(
+      fields(position) && Object.values(position).every(Number.isFinite),
+      '无效锚点位置',
+    )
+    const reads: string[] = []
+    const writes = [uid]
+    driverResources(index, [key], reads, writes)
+    return {
+      state: update(index, {
+        ...index.objects,
+        [key]: {
+          ...props,
+          position: {...position, [String(args[0]).slice(-1)]: args[1]},
+        },
+      }),
+      reads,
+      writes,
+      exclusive: false,
+    }
+  }
   if (text === 'remove_strip') {
     ensure(item && item.operations.includes(text), '对象无法移除动画块')
     const change = removeStrip(index, item, String(args[0]))
@@ -281,6 +345,17 @@ function applyOne(
   if (sharedCapabilities[text as keyof typeof sharedCapabilities] === 'scene')
     return structure(index, uid, item, op)
   ensure(item && item.operations.includes(text), '对象不可编辑或依赖未验证')
+  if (text === 'transform_key') {
+    const reads: string[] = []
+    const writes = ['sequence:' + item.key, 'transform:' + uid]
+    driverResources(index, [item.key], reads, writes)
+    return {
+      ...editSequence(index, item.key, op, uid),
+      reads,
+      writes,
+      exclusive: false,
+    }
+  }
   if (text === 'path_clip') return editPathClip(index, item, op)
   if (text === 'texture') return editTexture(index, item, op, context)
   const {key, props, mesh, material, skeleton} = item
@@ -347,7 +422,7 @@ function applyOne(
   if (text === 'position' || text === 'rotate' || text === 'scale') {
     const field = text === 'rotate' ? 'rotation' : text
     const factor = text === 'rotate' ? Math.PI / 180 : 1
-    const [x, y, z] = args.map((n) => Number(n) * factor)
+    const selected = String(op.options.get('axes') ?? 'xyz')
     const previous = props[field]
     const old =
       text === 'position'
@@ -362,10 +437,18 @@ function applyOne(
     const axes = ['x', 'y', 'z'] as const
     const original = fields(previous) ? previous : {}
     const missing = axes
-      .filter((axis) => !Object.hasOwn(original, axis))
+      .filter(
+        (axis) => selected.includes(axis) && !Object.hasOwn(original, axis),
+      )
       .join('')
     const inherit = String(op.options.get('inherit') ?? '')
-    const values: Record<string, unknown> = {...original, x, y, z}
+    const values: Record<string, unknown> = {...original}
+    for (const [i, axis] of [...selected].entries())
+      values[axis] = Number(args[i]) * factor
+    ensure(
+      [...inherit].every((axis) => selected.includes(axis)),
+      '无效继承轴',
+    )
     for (const axis of axes) {
       if (!inherit.includes(axis)) continue
       const fallback =
@@ -380,8 +463,10 @@ function applyOne(
     // Preserve sparse authored channels instead of turning inherited values
     // into permanent overrides when undoing the first transform.
     const reset = missing ? ',inherit=' + JSON.stringify(missing) : ''
+    const prior = old.filter((_, i) => selected.includes(axes[i])).join(',')
+    const mask = selected === 'xyz' ? '' : ',axes=' + JSON.stringify(selected)
     inverse = [
-      {uid, source: 'target | ' + text + '(' + old.join(',') + reset + ')'},
+      {uid, source: 'target | ' + text + '(' + prior + mask + reset + ')'},
     ]
     geometryConsumers([item])
     if (index.drivers.consumers.has(key))
@@ -397,7 +482,11 @@ function applyOne(
     const scalars = [...op.options].filter(
       ([k]) => k !== 'slot' && k !== 'clear',
     )
-    const changed = new Set(['color', ...clear, ...scalars.map(([key]) => key)])
+    const changed = new Set([
+      ...(args.length ? ['color'] : []),
+      ...clear,
+      ...scalars.map(([key]) => key),
+    ])
     const candidates = new Set<string>()
     writes.push('material:' + material)
     for (const owner of all.filter((other) => other.material === material)) {
@@ -413,7 +502,7 @@ function applyOne(
       ensure(fields(body), '无效材质槽')
       const values: Record<string, unknown> = {
         ...body,
-        color: args[0],
+        ...(args.length ? {color: args[0]} : {}),
         ...Object.fromEntries(scalars),
       }
       for (const name of clear) delete values[name]
@@ -429,7 +518,7 @@ function applyOne(
       // divergent old values on distinct owners, or missing vs empty slots.
       const reset = [...changed].filter((k) => !Object.hasOwn(body, k))
       const restore = [
-        JSON.stringify(body.color ?? ''),
+        ...(args.length ? [JSON.stringify(body.color ?? '')] : []),
         'slot=' + JSON.stringify(slot),
       ]
       for (const k of changed) {

@@ -3,17 +3,19 @@ import type {IScrub, ISheetObject} from '@dreamerbird/core'
 
 type Listener = () => void
 
+export type KeyframeOperation = 'camera' | 'path' | 'transform_key'
+
 type KeyframeEditing = {
-  properties: Record<'camera' | 'path', readonly string[]>
+  properties: Record<KeyframeOperation, readonly string[]>
   forObject(object: ISheetObject<any>):
     | {
         ready(): boolean
-        accepts(operation: 'camera' | 'path'): boolean
+        accepts(operation: KeyframeOperation): boolean
         revision(): number
         submit(
           edits: {
             object: ISheetObject<any>
-            operation: 'camera' | 'path'
+            operation: KeyframeOperation
             args: unknown[]
           }[],
           base: number,

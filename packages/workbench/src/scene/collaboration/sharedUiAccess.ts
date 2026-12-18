@@ -34,10 +34,18 @@ export function acceptsSharedOperation(
   const allows = (key: string) => grant.resources.includes(key)
   if (operation === 'path' || operation === 'camera') return allows(uid)
   if (mode === 'scene' || !allows('object:' + uid)) return false
+  if (operation === 'display_name') return allows('outline:' + uid)
+  if (operation === 'anchor') return allows(uid) && allows('binding:' + uid)
   if (mode === 'parallel') return allows('transform:' + uid)
   const index = accessIndex(state)
   const item = index?.items.get(uid)
   if (!index || !item) return false
+  if (operation === 'transform_key')
+    return (
+      allows('sequence:' + item.key) &&
+      allows('binding:' + uid) &&
+      allows('transform:' + uid)
+    )
   const owners = Array.from(index.items.values())
   if (operation === 'fk' || operation === 'ik') {
     return (

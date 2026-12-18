@@ -38,7 +38,13 @@ test('HTTP registry never inherits the workbench user or exposes raw project mut
   try {
     await client.join()
     const registry = editBridgeRegistry(client)
-    expect(registry.has('project.patch')).toBe(false)
+    for (const name of [
+      'project.patch',
+      'assets.importModel',
+      'assets.importModels',
+      'clipboard.paste',
+    ])
+      expect(registry.has(name)).toBe(false)
     expect(registry.has('pipe.execute')).toBe(false)
     const args = {
       base: 0,
@@ -102,7 +108,7 @@ test('HTTP registry never inherits the workbench user or exposes raw project mut
       legacy.objects.update({...update, objectId: 'model:box'}),
     ).rejects.toMatchObject({code: 'OBJECT_NOT_FOUND'})
     await expect(
-      legacy.objects.update({...update, props: {position: {x: 1}}}),
+      legacy.objects.update({...update, props: {position: {w: 1}}}),
     ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
     await expect(
       legacy.objects.delete({objectId: update.objectId, expectedRevision: 1}),
@@ -247,6 +253,143 @@ test('delegated v1 keyframes resolve typed targets and adjacent segments only in
       js.delete({...path, at: 1, expectedRevision: 8}),
     ).rejects.toMatchObject({code: 'FORBIDDEN'})
     expect(authority.record().revision).toBe(8)
+  } finally {
+    await client.close()
+  }
+})
+
+test('delegated model patches preserve sparse fields, slot color and object identity', async () => {
+  const scene = 'legacy'
+  const state = domainFixture()
+  const source = state.sheetsById.Scene.staticOverrides.byObject
+  source.Box = {
+    ...source.Box,
+    position: {z: 7},
+    materialOverrides: {body_tbs0x9: {color: '#123456'}},
+  }
+  const actor: SharedActor = {
+    scene,
+    type: 'agent',
+    session: 'bridge',
+    id: 'bot',
+    delegation: {
+      from: 'owner',
+      expires: 100,
+      operations: ['position', 'material', 'display_name'],
+      resources: ['*'],
+      maxEdits: 1,
+    },
+  }
+  const authority = createSharedAuthority({scene, state, now: () => 5, ttl: 30})
+  const client = createSharedClient({
+    transport: {
+      async send(request) {
+        return authority.handle(actor, request)
+      },
+    },
+  })
+  try {
+    await client.join()
+    const registry = editBridgeRegistry(client)
+    const call = (
+      name: string,
+      expectedRevision: number,
+      args: Record<string, unknown>,
+    ) =>
+      registry.execute(
+        name,
+        {expectedRevision, objectId: 'model:Box', ...args},
+        {requestId: 'test', signal: new AbortController().signal},
+      )
+    const read = () =>
+      (client.view().snapshot!.state as typeof state).sheetsById.Scene
+        .staticOverrides.byObject
+    await call('objects.update', 0, {props: {position: {y: 4}}})
+    expect(read().Box.position).toEqual({z: 7, y: 4})
+    await call('objects.rename', 1, {name: '  Blue box  '})
+    expect(
+      JSON.parse(String(read()['Workbench / Outline'].data)),
+    ).toMatchObject({names: {Box: 'Blue box'}})
+    await expect(
+      call('materials.update', 2, {slotId: '0:0', values: {roughness: 2}}),
+    ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+    await call('materials.update', 2, {
+      slotId: '0:0',
+      values: {roughness: 0.2, emissive: '#334455'},
+    })
+    expect(read().Box.materialOverrides).toEqual({
+      body_tbs0x9: {color: '#123456', roughness: 0.2, emissive: '#334455'},
+    })
+    const api = createDelegatedAgentApi(client)
+    for (const expectedRevision of [3, 4, 5])
+      await api.history.undo({expectedRevision})
+    expect(read()).toEqual(source)
+    await call('objects.rename', 6, {name: 'Name'})
+    await call('objects.rename', 7, {name: ''})
+    expect(read()).toEqual(source)
+  } finally {
+    await client.close()
+  }
+})
+
+test('delegated non-model patches resolve typed IDs and reject domain-owned bindings atomically', async () => {
+  const scene = 'resources'
+  const state = domainFixture()
+  const source = state.sheetsById.Scene.staticOverrides.byObject
+  source.Cameras = {list: JSON.stringify([{cameraKey: 'Shot'}])}
+  source.Anchors = {list: JSON.stringify(['Aim'])}
+  source.Paths = {
+    list: JSON.stringify([{pathKey: 'Rail', characterPathId: 'rail'}]),
+  }
+  source.Rail = {points: '[]'}
+  const actor: SharedActor = {
+    scene,
+    type: 'agent',
+    session: 'bridge',
+    id: 'bot',
+    delegation: {
+      from: 'owner',
+      expires: 100,
+      operations: ['camera', 'anchor', 'path', 'display_name'],
+      resources: ['*'],
+      maxEdits: 4,
+    },
+  }
+  const authority = createSharedAuthority({scene, state, now: () => 5, ttl: 30})
+  const client = createSharedClient({
+    transport: {
+      async send(request) {
+        return authority.handle(actor, request)
+      },
+    },
+  })
+  try {
+    await client.join()
+    const {objects} = createDelegatedAgentApi(client)
+    const camera = {expectedRevision: 0, objectId: 'camera:Shot'}
+    await expect(
+      objects.update({...camera, props: {fov: 40, aimTarget: 'anchor:Aim'}}),
+    ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+    await objects.update({...camera, props: {fov: 35, rotation: {z: 0.5}}})
+    await objects.update({
+      expectedRevision: 1,
+      objectId: 'anchor:Aim',
+      props: {position: {x: 5, y: 2}},
+    })
+    await objects.update({
+      expectedRevision: 2,
+      objectId: 'path:Rail',
+      props: {progress: 0.4},
+    })
+    await objects.rename({...camera, expectedRevision: 3, name: 'Wide'})
+    const rows = (client.view().snapshot!.state as typeof state).sheetsById
+      .Scene.staticOverrides.byObject
+    expect(rows.Shot).toEqual({fov: 35, rotation: {z: 0.5}})
+    expect(rows.Aim).toEqual({position: {x: 5, y: 2}})
+    expect(rows.Rail.progress).toBe(0.4)
+    expect(JSON.parse(String(rows['Workbench / Outline'].data)).names).toEqual({
+      Shot: 'Wide',
+    })
   } finally {
     await client.close()
   }

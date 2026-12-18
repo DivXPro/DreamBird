@@ -145,9 +145,26 @@ async function snapshots(name: string, state: unknown) {
       assert(hot.known.length > 0)
       before = host.traffic()
       const repeat = await timed('hotMs', () => post(hot.known))
+      // Include the first legacy string read, which can assemble lazy blocks.
+      // Keep the original decode-only measurement for historical comparisons.
+      const start = performance.now()
       const repeated = await timed('hotDecodeMs', async () =>
         hot.decode(repeat),
       )
+      assert(repeated.ok && repeated.snapshot)
+      const scene = repeated.snapshot.state as ReturnType<typeof largeMeshScene>
+      let units = 0
+      for (const item of Object.values(
+        scene.sheetsById.Scene.staticOverrides.byObject,
+      )) {
+        if (
+          'modelingDocument' in item &&
+          typeof item.modelingDocument === 'string'
+        )
+          units += item.modelingDocument.length
+      }
+      assert(units > 0)
+      record('hotDecodeAndReadMs', performance.now() - start)
       assert.deepEqual(repeated, initial)
       const manifestBytes = new DataView(repeat).getUint32(0)
       const manifest = JSON.parse(

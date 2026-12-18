@@ -18,7 +18,7 @@ pub extern "C" fn evaluate_editable() -> u32 {
 
 #[no_mangle]
 pub extern "C" fn evaluate_editable_binary() -> u32 {
-    edit_response(|data| binary::encode(&editable::apply(binary::decode(data)?)?))
+    edit_response(editable::evaluate_binary)
 }
 
 fn edit_response(evaluate: fn(&[u8]) -> Result<Vec<u8>, String>) -> u32 {

@@ -219,13 +219,13 @@ test('a failed asynchronous save retries the same request exactly once', async (
   expect(local.record().audit).toHaveLength(1)
 })
 
-test('legacy static patches bind complete vectors in radians and reject partial writes', async () => {
+test('legacy static patches bind complete vectors in radians and reject unknown axes', async () => {
   const local = createLocalEditBus({...settings, state: domainFixture()})
   const agent = createAgentEditApi(local)
   const position = {x: 3, y: 2, z: 1}
   const rotation = {x: 0, y: Math.PI / 2, z: 0}
   for (const props of [
-    {position, rotation: {x: 0}},
+    {position, rotation: {w: 0}},
     {position, modelingDocument: 'forged'},
   ]) {
     expect(await agent.patch('box', props, 0)).toMatchObject({

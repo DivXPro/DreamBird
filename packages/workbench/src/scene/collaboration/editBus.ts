@@ -1,3 +1,4 @@
+import {createLocalCommandBus} from '../../localCommandBus'
 import {
   createLocalEditAuthority,
   type AuthorityRecord,
@@ -60,11 +61,10 @@ export function createLocalEditBus({
   // (including its request ID) without re-evaluating a possibly stale intent.
   let retrySave: (() => Promise<SharedResult>) | undefined
 
-  async function submit(
+  async function execute(
     intent: SharedIntent,
     base: number,
   ): Promise<SharedResult> {
-    if (saving) return busy
     retrySave = undefined
     if (!options.persistAsync)
       return authority.execute(intent, base, crypto.randomUUID())
@@ -99,9 +99,16 @@ export function createLocalEditBus({
     return save()
   }
 
-  async function history(kind: 'undo' | 'redo'): Promise<SharedResult> {
-    return draft ? busy : submit({kind}, authority.snapshot().revision)
-  }
+  const commands = createLocalCommandBus<
+    SharedEdit[],
+    number,
+    Promise<SharedResult>
+  >(
+    execute,
+    () => authority.snapshot().revision,
+    async () => busy,
+    () => saving || !!draft,
+  )
 
   return {
     snapshot: () => authority.snapshot(),
@@ -175,10 +182,7 @@ export function createLocalEditBus({
           }
         }
       }
-      return submit(
-        {kind: 'edit', edits: edits ?? reserved.edits},
-        reserved.base,
-      )
+      return commands.submit(edits ?? reserved.edits, reserved.base)
     },
     async cancel() {
       if (saving) return busy
@@ -186,10 +190,6 @@ export function createLocalEditBus({
       draft = undefined
       return {ok: true}
     },
-    async submit(edits, base) {
-      return draft ? busy : submit({kind: 'edit', edits}, base)
-    },
-    undo: () => history('undo'),
-    redo: () => history('redo'),
+    ...commands,
   }
 }

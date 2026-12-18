@@ -2,10 +2,10 @@ import {
   type createGeometryRetention,
   fitsExpandedScene,
   maxSceneBytes as maxBytes,
-  geometryId,
-  geometryIds,
+  createGeometryDecoder,
+  type VerifiedBlock,
   packGeometry,
-  unpackGeometry,
+  verifyGeometryBlock,
 } from './geometryAssets'
 import type {SharedResult, SharedSnapshot} from './shared'
 
@@ -76,7 +76,8 @@ export function encodeGeometryReply(result: SharedResult, known: unknown) {
 }
 
 export function geometryCache() {
-  const cache = new Map<string, Uint8Array>()
+  const cache = new Map<string, VerifiedBlock>()
+  const decoder = createGeometryDecoder()
   let total = 0
   let generation = 0
   function requestCache() {
@@ -107,19 +108,19 @@ export function geometryCache() {
           )
             throw new Error('Invalid geometry block')
           const bytes = new Uint8Array(buffer, offset, size)
-          if (geometryId(bytes) !== id)
-            throw new Error('Geometry checksum mismatch')
-          held.set(id, bytes.slice())
+          held.set(id, verifyGeometryBlock(id, bytes))
           offset += size
         }
         if (offset !== buffer.byteLength)
           throw new Error('Unexpected geometry data')
-        const result = unpackGeometry(value, (id) => {
+        const used = new Set<string>()
+        const result = decoder.decode(value, (id) => {
+          used.add(id)
           const bytes = held.get(id)
           if (!bytes) throw new Error('Missing geometry block')
           return bytes
         })
-        for (const id of geometryIds(value)) {
+        for (const id of used) {
           const bytes = held.get(id)!
           if (cache.delete(id)) total -= bytes.length
           cache.set(id, bytes)
@@ -138,6 +139,7 @@ export function geometryCache() {
     clear() {
       generation++
       cache.clear()
+      decoder.clear()
       total = 0
     },
   })

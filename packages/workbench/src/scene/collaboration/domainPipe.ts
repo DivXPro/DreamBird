@@ -4,6 +4,8 @@ import {textureFields, type SharedDomainContext} from './domainTexture'
 import type {SharedEdit} from './shared'
 
 export const sharedCapabilities = {
+  display_name: 'exclusive',
+  anchor: 'exclusive',
   position: 'parallel',
   rotate: 'parallel',
   scale: 'parallel',
@@ -39,6 +41,7 @@ export const sharedCapabilities = {
   camera_create: 'scene',
   camera_delete: 'scene',
   path_delete: 'scene',
+  transform_key: 'exclusive',
   path: 'exclusive',
   path_clip: 'exclusive',
   camera: 'exclusive',
@@ -141,32 +144,58 @@ export function validateEdit(edit: SharedEdit): Call {
     )
   }
   switch (text) {
+    case 'anchor':
+      check(2, [])
+      ensure(
+        typeof a === 'string' &&
+          /^position\.[xyz]$/.test(a) &&
+          Number.isFinite(b),
+        '无效锚点位置',
+      )
+      break
+    case 'display_name':
+      check(1, [])
+      ensure(
+        typeof a === 'string' &&
+          a.trim() === a &&
+          a.length <= 120 &&
+          !/[\x00-\x1f\x7f]/.test(a),
+        '无效显示名',
+      )
+      break
     case 'position':
     case 'rotate':
-    case 'scale':
-      check(3, ['inherit'])
+    case 'scale': {
+      const axes = options.has('axes') ? options.get('axes') : 'xyz'
+      ensure(
+        typeof axes === 'string' && /^(?:x|y|z|xy|xz|yz|xyz)$/.test(axes),
+        '无效变换轴',
+      )
+      check(axes.length, ['inherit', 'axes'])
       ensure(
         !options.has('inherit') ||
           (typeof options.get('inherit') === 'string' &&
             /^(?:x|y|z|xy|xz|yz|xyz)$/.test(String(options.get('inherit')))),
         '无效继承轴',
       )
-      tuple(args, 3)
+      tuple(args, axes.length)
       if (text === 'scale')
         ensure(
           args.every((n) => Number(n) > 0),
           '缩放值须为正数',
         )
       break
+    }
     case 'material': {
       const scalar = [
+        'emissive',
         'metalness',
         'roughness',
         'opacity',
         'transmission',
         'ior',
       ]
-      check(1, ['slot', 'clear', ...scalar])
+      check(args.length ? 1 : 0, ['slot', 'clear', ...scalar])
       const clear = options.get('clear') ?? []
       ensure(
         Array.isArray(clear) &&
@@ -183,11 +212,20 @@ export function validateEdit(edit: SharedEdit): Call {
       ensure(
         clear.includes('color')
           ? a === ''
-          : typeof a === 'string' && /^#[0-9a-f]{6}$/i.test(a),
+          : args.length
+            ? typeof a === 'string' && /^#[0-9a-f]{6}$/i.test(a)
+            : clear.length > 0 || scalar.some((k) => options.has(k)),
         '无效材质颜色',
       )
       for (const [key, value] of options) {
         if (key === 'clear') continue
+        if (key === 'emissive') {
+          ensure(
+            typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value),
+            '无效自发光颜色',
+          )
+          continue
+        }
         ensure(
           key === 'slot'
             ? value === 0 || identifier(value)
@@ -437,8 +475,33 @@ export function validateEdit(edit: SharedEdit): Call {
         '无效路径名称、标识或控制点',
       )
       break
+    case 'transform_key':
     case 'path':
     case 'camera':
+      if (text === 'transform_key')
+        ensure(
+          a === 'delete_key' || a === 'move_key' || a === 'paste_key',
+          '无效变换关键帧',
+        )
+      if (a === 'paste_key') {
+        check(8, [])
+        const [left, , right] = tuple(args[6], 4)
+        ensure(
+          identifier(c) &&
+            typeof b === 'string' &&
+            sequenceProperties[text].includes(b) &&
+            typeof args[3] === 'number' &&
+            validSequenceValue(text, b, args[4]) &&
+            (args[5] === 'bezier' || args[5] === 'hold') &&
+            left >= 0 &&
+            left <= 1 &&
+            right >= 0 &&
+            right <= 1 &&
+            typeof args[7] === 'boolean',
+          '无效粘贴关键帧',
+        )
+        break
+      }
       if (
         ['key', 'move_key', 'add_key', 'delete_key', 'curve'].includes(
           String(a),
@@ -590,6 +653,7 @@ const axes = (name: string) => ['x', 'y', 'z'].map((axis) => name + '.' + axis)
 const poseProperties = [...axes('position'), ...axes('rotation')]
 export const transformProperties = [...poseProperties, ...axes('scale')]
 export const sequenceProperties = {
+  transform_key: transformProperties,
   path: ['progress', ...transformProperties],
   camera: [
     'fov',

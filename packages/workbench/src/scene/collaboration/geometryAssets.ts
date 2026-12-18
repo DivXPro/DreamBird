@@ -558,7 +558,7 @@ function readReference(
   read: (id: string) => string | undefined,
   depth: number,
   unpack: boolean,
-): string {
+): string[] {
   if (
     depth > maxDocumentDepth ||
     value.$geometry !== 1 ||
@@ -594,11 +594,11 @@ function readReference(
     } else if (isReference(part)) {
       references++
       const nested = readReference(part, read, depth + 1, unpack)
-      if (unpack) append(JSON.stringify(nested))
+      if (unpack) append(JSON.stringify(nested.join('')))
     } else invalid()
   }
   if (!references || (unpack && count !== value.units)) invalid()
-  return text.join('')
+  return text
 }
 
 // A string-keyed memo is fast for repeated synchronous packing but must not
@@ -663,7 +663,7 @@ export function createGeometryRetention() {
           },
           0,
           true,
-        )
+        ).join('')
         expanded.set(packed, text)
         remember('1' + text, packed)
       }
@@ -673,6 +673,12 @@ export function createGeometryRetention() {
   const scope = {release: () => expanded.clear()}
   installers.set(scope, install)
   return scope
+}
+
+// A binary snapshot still exposes a writable, enumerable string property.
+// Keep the verified pieces separate until a legacy reader asks for the text.
+class LazyDocument {
+  constructor(readonly get: () => string) {}
 }
 
 function walk(
@@ -711,7 +717,25 @@ function walk(
     changed ||= result !== entry
     return [key, result] as const
   })
-  return changed ? Object.fromEntries(entries) : value
+  if (!changed) return value
+  const result = Object.fromEntries(entries)
+  const document = result.modelingDocument
+  if (document instanceof LazyDocument) {
+    Object.defineProperty(result, 'modelingDocument', {
+      configurable: true,
+      enumerable: true,
+      get: document.get,
+      set(this: object, value: unknown) {
+        Object.defineProperty(this, 'modelingDocument', {
+          configurable: true,
+          enumerable: true,
+          writable: true,
+          value,
+        })
+      },
+    })
+  }
+  return result
 }
 
 export function packGeometry<T>(
@@ -772,6 +796,103 @@ export function packGeometry<T>(
   ) as T
 }
 
+// Only this module can obtain the bytes behind a verified handle. Neither
+// a transferred frame nor a persistence callback can mutate a retained block.
+export type VerifiedBlock = {readonly id: string; readonly length: number}
+const verifiedBytes = new WeakMap<VerifiedBlock, Uint8Array>()
+export function verifyGeometryBlock(
+  id: string,
+  bytes: Uint8Array,
+): VerifiedBlock {
+  if (
+    !(bytes instanceof Uint8Array) ||
+    bytes.length > headerBytes + blockUnits * 3
+  )
+    return invalid()
+  const owned = new Uint8Array(bytes)
+  if (geometryId(owned) !== id) throw new Error('Geometry checksum mismatch')
+  const handle = Object.freeze({id, length: owned.length})
+  verifiedBytes.set(handle, owned)
+  return handle
+}
+
+// Scope decoded text to a single connection or archive load. Bound both
+// characters and entries independently of the transport's byte budget.
+export function createGeometryDecoder() {
+  const texts = new Map<string, string>()
+  let units = 0
+  function read(id: string, bytes: Uint8Array) {
+    const previous = texts.get(id)
+    if (previous !== undefined) {
+      texts.delete(id)
+      texts.set(id, previous)
+      return previous
+    }
+    const text = decodeBlock(bytes)
+    while (units + text.length > maxCacheUnits || texts.size >= 1024) {
+      const oldest = texts.keys().next().value!
+      units -= texts.get(oldest)!.length
+      texts.delete(oldest)
+    }
+    texts.set(id, text)
+    units += text.length
+    return text
+  }
+  function decode<T>(value: T, get: (id: string) => VerifiedBlock): T {
+    let expandedUnits = 0
+    return walk(
+      value,
+      '',
+      (entry, field, owner) => {
+        if (!isReference(entry)) return entry
+        expandedUnits += entry.units
+        if (expandedUnits > maxSceneBytes)
+          throw new RangeError('Geometry exceeds the scene size limit')
+        const blocks = new Map<string, Uint8Array>()
+        let size = 0
+        const parts = readReference(
+          entry,
+          (id) => {
+            const block = get(id)
+            const bytes = verifiedBytes.get(block)
+            if (!bytes || block.id !== id) return invalid()
+            if (!blocks.has(id)) {
+              blocks.set(id, bytes)
+              size += bytes.length
+            }
+            return read(id, bytes)
+          },
+          0,
+          true,
+        )
+        if (!owner || field !== 'modelingDocument') return parts.join('')
+        const reader = lazyReader(parts)
+        retainedReaders.set(reader, {
+          document: copyReference(entry),
+          blocks,
+          bytes: size + entry.units * 2,
+        })
+        return new LazyDocument(reader)
+      },
+      0,
+    ) as T
+  }
+  return {
+    decode,
+    clear() {
+      texts.clear()
+      units = 0
+    },
+  }
+}
+
+function lazyReader(parts: string[]) {
+  return () => {
+    if (parts.length > 1) parts = [parts.join('')]
+    return parts[0]
+  }
+}
+
 export function unpackGeometry<T>(value: T, get: Get): T {
   const blocks = new Map<string, string>()
   let cacheUnits = 0
@@ -801,7 +922,7 @@ export function unpackGeometry<T>(value: T, get: Get): T {
       expandedUnits += entry.units
       if (expandedUnits > maxSceneBytes)
         throw new RangeError('Geometry exceeds the scene size limit')
-      return readReference(entry, read, 0, true)
+      return readReference(entry, read, 0, true).join('')
     },
     0,
   ) as T

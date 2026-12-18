@@ -1,3 +1,4 @@
+import {aggregateAddresses, useSharedDelta} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Right/sharedSelection'
 import type {BasicKeyframe} from '@dreamerbird/core/types/public'
 import type {
   DopeSheetSelection,
@@ -65,6 +66,10 @@ export type IAggregateKeyframeEditorProps = {
 const AggregateKeyframeEditor: React.FC<IAggregateKeyframeEditorProps> =
   React.memo((props) => {
     const utils = useAggregateKeyframeEditorUtils(props)
+    const delta = useSharedDelta(
+      val(props.layoutP.sheet.address.projectId),
+      aggregateAddresses(utils.cur.keyframes),
+    )
     return (
       <AggregateKeyframeEditorContainer
         style={{
@@ -72,7 +77,7 @@ const AggregateKeyframeEditor: React.FC<IAggregateKeyframeEditorProps> =
           left: `calc(${val(
             props.layoutP.scaledSpace.leftPadding,
           )}px + calc(var(--unitSpaceToScaledSpaceMultiplier) * ${
-            utils.cur.position
+            utils.cur.position + (delta ?? 0)
           }px))`,
         }}
       >

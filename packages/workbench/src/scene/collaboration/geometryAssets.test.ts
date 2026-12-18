@@ -1,3 +1,4 @@
+import {encodeGeometryReply, geometryCache} from './geometryTransport'
 import {createHash} from 'node:crypto'
 import {
   clearPackedGeometryCache,
@@ -330,4 +331,80 @@ test('packing an owned document reuses its blocks without reading the legacy str
   expect(state.modelingDocument).toBe(document)
   Object.defineProperty(state, 'modelingDocument', {value: 'replacement'})
   expect(pack(state).packed.modelingDocument).toBe('replacement')
+})
+
+test('binary snapshots reuse verified chunks without expanding or trusting stale projects', () => {
+  const state = {modelingDocument: JSON.stringify(mesh(2048))}
+  const snapshot = {
+    state,
+    scene: 'scene',
+    incarnation: 'project',
+    revision: 1,
+    versions: {},
+  }
+  const encode = (known: string[]) =>
+    new Uint8Array(encodeGeometryReply({ok: true, snapshot}, known)!)
+  const cache = geometryCache()
+  const cold = encode([])
+  const bad = cold.slice()
+  bad[bad.length - 1] ^= 1
+  expect(() => cache().decode(bad.buffer)).toThrow('checksum')
+  expect(cache().known).toEqual([])
+  cache().decode(cold.buffer)
+  cold.fill(0)
+  const hot = cache()
+  const frame = encode(hot.known)
+  const result = hot.decode(frame.buffer)
+  if (!result.ok || !result.snapshot) throw Error('Missing snapshot')
+  const copy = result.snapshot.state as typeof state
+  const guarded = new Proxy(copy, {
+    get(target, key, receiver) {
+      if (key === 'modelingDocument') throw Error('premature expansion')
+      return Reflect.get(target, key, receiver)
+    },
+  })
+  expect(geometryIds(pack(guarded).packed)).toEqual(hot.known)
+  const manifest = JSON.parse(new TextDecoder().decode(frame.subarray(4)))
+  manifest.value.snapshot.state.modelingDocument.units++
+  const bytes = new TextEncoder().encode(JSON.stringify(manifest))
+  const invalid = new Uint8Array(4 + bytes.length)
+  new DataView(invalid.buffer).setUint32(0, bytes.length)
+  invalid.set(bytes, 4)
+  expect(() => hot.decode(invalid.buffer)).toThrow('Invalid binary geometry')
+  cache.clear()
+  expect(() => hot.decode(frame.buffer)).toThrow('Expired')
+  expect(() => cache().decode(frame.buffer)).toThrow('Missing geometry')
+  expect(structuredClone(copy)).toEqual(state)
+  copy.modelingDocument = 'replacement'
+  expect(pack(copy).packed.modelingDocument).toBe('replacement')
+})
+
+test('hot snapshots skip cached block decoding and clear drops decoded text', () => {
+  const state = {modelingDocument: JSON.stringify(mesh(512))}
+  const snapshot = {
+    state,
+    scene: 'scene',
+    incarnation: 'project',
+    revision: 1,
+    versions: {},
+  }
+  const cache = geometryCache()
+  const cold = new Uint8Array(encodeGeometryReply({ok: true, snapshot}, [])!)
+  const numbers = jest.spyOn(DataView.prototype, 'getFloat64')
+  try {
+    cache().decode(cold.buffer)
+    expect(numbers).toHaveBeenCalled()
+    const hot = cache()
+    const frame = new Uint8Array(
+      encodeGeometryReply({ok: true, snapshot}, hot.known)!,
+    )
+    numbers.mockClear()
+    expect(hot.decode(frame.buffer)).toEqual({ok: true, snapshot})
+    expect(numbers).not.toHaveBeenCalled()
+    cache.clear()
+    cache().decode(cold.buffer)
+    expect(numbers).toHaveBeenCalled()
+  } finally {
+    numbers.mockRestore()
+  }
 })

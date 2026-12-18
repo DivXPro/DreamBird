@@ -22,7 +22,7 @@ function registry(sheet: ISheet) {
   )
 }
 
-function parseOutline(data: string): SceneOutline {
+export function parseOutline(data: string): SceneOutline {
   if (!data) return emptyOutline()
   try {
     const state = JSON.parse(data) as SceneOutline
@@ -218,7 +218,7 @@ export function bindSceneOutline(sheet: ISheet): () => void {
       return
     }
     const native = encode(readSceneOutline(sheet))
-    if (native !== (data || encode(emptyOutline()))) {
+    if (native !== encode(parseOutline(data))) {
       lastSaved = native
       getWorkbench().transaction(
         ({set}) => set(persisted.props.data, native),

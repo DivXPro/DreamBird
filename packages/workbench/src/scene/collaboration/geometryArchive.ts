@@ -6,7 +6,9 @@ import {
   maxSceneBytes,
   packGeometry,
   packHistorySource,
-  unpackGeometry,
+  createGeometryDecoder,
+  verifyGeometryBlock,
+  type VerifiedBlock,
 } from './geometryAssets'
 import {validSnapshot} from './snapshotDelta'
 
@@ -60,7 +62,22 @@ export function restoreAuthorityGeometry<T extends AuthorityRecord>(
   get: (id: string) => Uint8Array,
 ): T {
   const {histories, ...current} = packed
-  const record = unpackGeometry(current, get)
+  // Undo and redo often share almost all blocks with the live document.
+  // Keep verification local to this restore, never across project opens.
+  const decoder = createGeometryDecoder()
+  const verified = new Map<string, VerifiedBlock>()
+  let bytes = 0
+  function read(id: string) {
+    const previous = verified.get(id)
+    if (previous) return previous
+    const block = verifyGeometryBlock(id, get(id))
+    if (verified.size < 1024 && bytes + block.length <= maxSceneBytes) {
+      verified.set(id, block)
+      bytes += block.length
+    }
+    return block
+  }
+  const record = decoder.decode(current, read)
   check(validSnapshot(record))
   check(Array.isArray(record.audit) && record.audit.length === record.revision)
   check(record.audit.every((item, i) => item.revision === i + 1))
@@ -77,7 +94,7 @@ export function restoreAuthorityGeometry<T extends AuthorityRecord>(
   const restored = Object.entries(histories).map(([id, history]) => {
     const steps = (stack: typeof history.undo) =>
       stack.map((entry) => {
-        const step = unpackGeometry(entry, get)
+        const step = decoder.decode(entry, read)
         const edits = (commands: typeof step.edits) =>
           commands.map((command) => {
             const source: unknown = command.source

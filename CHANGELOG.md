@@ -1,6 +1,10 @@
 # DreamBird changelog
 
-## Unreleased
+## 2.10.0-rc.0 (local candidate)
+
+- Route local Studio edits and history through a common dispatcher. Discard temporary flags on failed scrub, replacement and rejected commit.
+- Support atomic mixed timeline moves, deletion, duplication and paste on compatible numeric tracks. Add delegated partial transforms, registered material updates and shared display names.
+- Verify and reuse binary geometry blocks within one session. Defer document assembly until read. Reuse exact topology inputs in WASM and update only changed GPU buffer ranges.
 
 - Protect shared Studio writes and add revision-checked delegated Agent operations. Revoke delegated access with the granting user. Preserve absent transform, material and texture fields on reversible edits. Edits without a safe inverse end the current undo history.
 - Add camera creation, guarded camera and path deletion, per-axis transform keyframes and curves. Project copies and backups validate referenced geometry and texture bytes, including placement and animation references.

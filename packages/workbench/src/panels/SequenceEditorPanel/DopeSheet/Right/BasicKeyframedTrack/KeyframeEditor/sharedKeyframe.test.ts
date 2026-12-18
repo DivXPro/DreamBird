@@ -1,7 +1,9 @@
 import {registerKeyframeEditing} from '@dreamerbird/workbench/projectUserEditing'
-import {captureSharedKeyframe} from './sharedKeyframe'
+import {captureSharedKeyframes, captureSharedPaste} from './sharedKeyframe'
 
-type Target = Parameters<typeof captureSharedKeyframe>[0]
+type Target = Parameters<typeof captureSharedKeyframes>[0][number]
+const captureSharedKeyframe = (target: Target) =>
+  captureSharedKeyframes([target], target.keyframe.position, 10, (time) => time)
 
 function fixture(operation: 'camera' | 'path') {
   const projectId = 'shared-dot-test'
@@ -26,9 +28,20 @@ function fixture(operation: 'camera' | 'path') {
   let revision = 7
   let ready = true
   const unregister = registerKeyframeEditing(projectId, {
-    properties: {camera: ['position.x'], path: ['progress']},
+    properties: {
+      camera: ['position.x'],
+      path: ['progress'],
+      transform_key: ['scale.y'],
+    },
     forObject: (obj) => ({
-      accepts: (op) => obj.address.objectKey === 'Main' && op === operation,
+      accepts: (op) =>
+        op ===
+        (
+          {Main: operation, Rail: 'path', Box: 'transform_key'} as Record<
+            string,
+            string
+          >
+        )[obj.address.objectKey],
       revision: () => revision,
       ready: () => ready,
       submit,
@@ -113,16 +126,9 @@ test('path deletion pins menu-open revision and ignores cancelled, unchanged and
   }
 })
 
-test('shared dots reject multi-selection, foreign tracks, flattened paths and nonnumeric keys', () => {
+test('shared dots reject foreign tracks, flattened paths and nonnumeric keys', () => {
   const f = fixture('camera')
   try {
-    const byKeyframeId: Record<string, boolean> = {first: true}
-    const selection = {
-      byObjectKey: {Main: {byTrackId: {track: {byKeyframeId}}}},
-    } as unknown as Target['selection']
-    expect(captureSharedKeyframe({...f.target, selection})).toBeDefined()
-    byKeyframeId.other = true
-    expect(captureSharedKeyframe({...f.target, selection})).toBeUndefined()
     for (const pathToProp of [['position.x'], ['progress'], ['aimTarget']]) {
       expect(
         captureSharedKeyframe({
@@ -155,6 +161,145 @@ test('a replacement session cannot receive a gesture from the previous scene', (
     captured.remove()
     expect(previous.submit).not.toHaveBeenCalled()
     expect(replacement.submit).not.toHaveBeenCalled()
+  } finally {
+    replacement.unregister()
+  }
+})
+
+test('mixed native keys move as one revision-pinned batch in collision-safe order and delete together', () => {
+  const f = fixture('camera')
+  try {
+    function target(
+      objectKey: string,
+      pathToProp: string[],
+      id: string,
+      position: number,
+    ) {
+      return {
+        keyframe: {...f.target.keyframe, id, position},
+        leaf: {
+          ...f.target.leaf,
+          pathToProp,
+          sheetObject: {publicApi: {address: {...f.object.address, objectKey}}},
+        },
+      } as unknown as Target
+    }
+    const keys = [
+      f.target,
+      target('Main', ['position', 'x'], 'second', 2),
+      target('Rail', ['progress'], 'first', 3),
+      target('Box', ['scale', 'y'], 'first', 4),
+    ]
+    const capture = () => captureSharedKeyframes(keys, 2, 5, Math.round)
+    const shared = capture()!
+    f.advance()
+    for (const time of [0, 4]) {
+      const drag = shared.drag(jest.fn())
+      drag.preview(time)
+      drag.end(true)
+    }
+    expect(f.submit).not.toHaveBeenCalled()
+    for (const time of [3, 1]) {
+      const drag = shared.drag(jest.fn())
+      drag.preview(time)
+      drag.end(true)
+    }
+    shared.remove()
+    const order = ['camera', 'camera', 'path', 'transform_key']
+    expect(f.submit).toHaveBeenCalledTimes(3)
+    expect(
+      (f.submit as jest.Mock).mock.calls.map(([edits, base]) => [
+        base,
+        edits.map((edit: {operation: string}) => edit.operation),
+        edits.map((edit: {args: unknown[]}) => edit.args[3]),
+      ]),
+    ).toEqual([
+      [7, [...order].reverse(), [5, 4, 3, 2]],
+      [7, order, [0, 1, 2, 3]],
+      [7, order, [undefined, undefined, undefined, undefined]],
+    ])
+    keys.push(target('Unsupported', ['progress'], 'other', 1))
+    expect(capture()).toBeUndefined()
+    expect(
+      captureSharedKeyframes(Array(65).fill(f.target), 1, 5, Math.round),
+    ).toBeUndefined()
+  } finally {
+    f.unregister()
+  }
+})
+
+test('paste maps every clipboard track, preserves curves, and cannot cross sessions', () => {
+  const f = fixture('camera')
+  const handles = [0.25, 0, 0.75, 1]
+  const first = {
+    ...f.target,
+    keyframe: {
+      ...f.target.keyframe,
+      handles,
+      connectedRight: false,
+      type: 'hold',
+    },
+  } as Target
+  const second = {
+    keyframe: {...first.keyframe, position: 3, type: 'bezier'},
+    leaf: {
+      ...first.leaf,
+      pathToProp: ['progress'],
+      sheetObject: {
+        publicApi: {address: {...f.object.address, objectKey: 'Rail'}},
+      },
+    },
+  } as unknown as Target
+  const leaves = [first.leaf, second.leaf]
+  try {
+    const capture = captureSharedKeyframes([first, second], 4, 10, Math.round)!
+    capture.copy()
+    expect(f.submit).not.toHaveBeenCalled()
+    expect(captureSharedPaste([first.leaf], 5, 10, Math.round)).toBeUndefined()
+    captureSharedPaste(leaves, 10, 10, Math.round)!()
+    expect(f.submit).not.toHaveBeenCalled()
+    const paste = captureSharedPaste(leaves, 5, 10, Math.round)!
+    f.advance()
+    paste()
+    expect(f.submit).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          operation: 'camera',
+          args: [
+            'paste_key',
+            'position.x',
+            expect.any(String),
+            5,
+            0.5,
+            'hold',
+            handles,
+            false,
+          ],
+        }),
+        expect.objectContaining({
+          operation: 'path',
+          args: [
+            'paste_key',
+            'progress',
+            expect.any(String),
+            7,
+            0.5,
+            'bezier',
+            handles,
+            false,
+          ],
+        }),
+      ],
+      7,
+    )
+    capture.duplicate()
+    expect(f.submit).toHaveBeenCalledTimes(2)
+  } finally {
+    f.unregister()
+  }
+  const replacement = fixture('camera')
+  try {
+    expect(captureSharedPaste(leaves, 5, 10, Math.round)).toBeUndefined()
   } finally {
     replacement.unregister()
   }

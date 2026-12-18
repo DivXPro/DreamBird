@@ -1,3 +1,4 @@
+import {captureSharedSelection, sharedPaste} from './sharedSelection'
 import getWorkbench from '@dreamerbird/workbench/getWorkbench'
 import type {CommitOrDiscardOrRecapture} from '@dreamerbird/workbench/StudioStore/StudioStore'
 import {registerShortcuts} from '@dreamerbird/workbench/interaction'
@@ -49,6 +50,26 @@ const DopeSheetSelectionView: React.FC<{
     () =>
       registerShortcuts('timeline', (event) => {
         if (
+          (event.metaKey || event.ctrlKey) &&
+          !event.altKey &&
+          !event.shiftKey &&
+          ['KeyC', 'KeyV', 'KeyD'].includes(event.code) &&
+          isProjectReadOnly(val(layoutP.sheet).address.projectId)
+        ) {
+          const layout = val(layoutP)
+          const selection = layout.selectionAtom.get().current
+          if (event.code !== 'KeyV' && !selection) return
+          event.preventDefault()
+          if (event.repeat) return
+          if (event.code === 'KeyV') void sharedPaste(layout)?.()
+          else {
+            const captured = captureSharedSelection(layout, selection)
+            if (event.code === 'KeyC') captured?.copy()
+            else void captured?.duplicate()
+          }
+          return
+        }
+        if (
           event.altKey ||
           event.metaKey ||
           event.ctrlKey ||
@@ -63,7 +84,10 @@ const DopeSheetSelectionView: React.FC<{
         if (!current) return
         event.preventDefault()
         if (remove) {
-          if (isProjectReadOnly(val(layoutP.sheet).address.projectId)) return
+          if (isProjectReadOnly(val(layoutP.sheet).address.projectId)) {
+            void captureSharedSelection(val(layoutP), current)?.remove()
+            return
+          }
           current.delete()
         }
         selection.set({current: undefined})

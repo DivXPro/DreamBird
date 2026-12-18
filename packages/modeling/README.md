@@ -83,6 +83,7 @@ Workbench 将绘制平面的切向量、法向量和副切向量组成右手局�
 - `evaluate_editable_binary` 接收 mesh、expectedGeneration 和 commands，返回 mesh、selection、remap、diagnostics 和 triangles。顶点、边、面、面角、来源、法线、UV、颜色、权重、材质与稳定 ID 复用旧接口的字段及校验顺序。`evaluate_mesh_binary` 接收 [vertices, triangles, tags]，仍由 frame_packet 交付渲染数据。历史 JSON 入口保留用于兼容和对照，两条路径共用求值实现。
 - 帧从四个 ASCII 字节 DBT1 开始，后跟一个带标记的值。所有多字节数字均为小端，无填充。第一个字节 0、1、2 分别代表 null、false、true，3 后接 u32（包括元素 ID、索引），4 后接 IEEE 754 f64（坐标、属性、负值和超出 u32 的安全整数）。拒绝非有限数值。5 后接 u32 字节长度和 UTF-8 文本。6 后接 u32 元素数和依次排列的带标记值。7 后接 u32 字段数，每项由不带标记的长度前缀 UTF-8 键和带标记值组成。禁止重复键、截断数据、尾随字节及超过 32 层的嵌套。Rust 解码按数组元素 1、对象字段 3 计量，最多 4,194,304 单位。
 - WASM 独占 reserve_recipe 申请的输入槽和 response_ptr 指向的输出槽。输入上限 16 MiB、输出上限 32 MiB。调用方在分配后重新取得 memory.buffer 并检查偏移和长度。返回 0 时输出为 UTF-8 错误，不能作为二进制数据接收。直接绑定在 release 前同步解码，Worker 在 release 前复制一次响应。release 清空槽供下次复用，终止 Worker 后释放实例。取消操作和过期回复不能写入文档。
+- 每个 WASM 实例最多保留一份已校验的输入网格及其 DBT1 字节，限编码长度不超过 1 MiB 且解码计量不超过 300,000 单位，运行时拓扑另占内存。拖动预览时仅在整个 mesh 字段逐字节相同时复用，仍扣除原解码计量并校验 expectedGeneration。每次在独立副本上执行命令并重新生成诊断和三角形。release 不清除这份输入，换网格时替换，销毁实例时释放。
 - 对照测试见 `packages/workbench/src/scene/modeling/topologyBinary.test.ts`，覆盖带属性三角面的挤出、二进制转移、旧 JSON 入口、重开、代次冲突和坏帧。Rust 内部继续复用 Value 树，这个接口未消除求值阶段的所有临时分配。
 
 建模导入支持 OBJ、GLB 和 STL 原始字节。保存项目时，packGeometry 将网格、布尔三角面、散边和导入文件写入按 SHA-256 寻址的独立二进制块，JSON 清单保存参数、修改器、依赖与块引用。unpackGeometry 校验后恢复供旧接口使用的自包含 solid-v1 文档。新导入在这个字符串接口中临时使用 raw: 加每字节一个码元的表示，旧 Base64 存档仍可读取。

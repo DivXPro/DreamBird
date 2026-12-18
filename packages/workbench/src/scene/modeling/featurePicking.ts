@@ -34,6 +34,33 @@ export function featureKey(mode: Mode, {role, anchors, elementId}: Feature) {
   return [anchors.slice(0, 3).join(), anchors.slice(3).join()].sort().join('|')
 }
 
+// Per binding, not per packet array. A caller may reuse its typed arrays on
+// the next bind. Build only for point picks and retain original triangle order.
+type Topology = NonNullable<ReturnType<typeof topologyOf>>
+const faceLinks = new WeakMap<
+  Topology,
+  {first: Map<number, number>; next: Int32Array}
+>()
+export function visitFace(
+  topology: Topology,
+  role: number,
+  visit: (i: number) => void,
+) {
+  let links = faceLinks.get(topology)
+  if (!links) {
+    const first = new Map<number, number>()
+    const roles = topology.triangleToFace
+    const next = new Int32Array(roles.length)
+    for (let i = roles.length - 1; i >= 0; i--) {
+      next[i] = first.get(roles[i]) ?? -1
+      first.set(roles[i], i)
+    }
+    links = {first, next}
+    faceLinks.set(topology, links)
+  }
+  for (let i = links.first.get(role) ?? -1; i >= 0; i = links.next[i]) visit(i)
+}
+
 // IDs refer to buffer offsets, not semantic face ids (which can be 32-bit).
 // Keep the authored index and all render attributes intact. Duplicate seam
 // vertices and triangles of one logical face are welded after readback.
@@ -146,9 +173,7 @@ export function featureLayer(
     // One pass for all selected faces, including off-screen portions.
     if (mode === 'face' && features.size) {
       const seen = new Map<Feature, Set<string>>()
-      topology.triangleToFace.forEach((role, i) => {
-        const face = features.get(String(role))
-        if (!face) return
+      const collect = (face: Feature, i: number) => {
         let unique = seen.get(face)
         if (!unique) seen.set(face, (unique = new Set()))
         for (let j = i * 9; j < i * 9 + 9; j += 3) {
@@ -157,7 +182,15 @@ export function featureLayer(
           unique.add(key)
           face.anchors.push(xyz[j], xyz[j + 1], xyz[j + 2])
         }
-      })
+      }
+      if (features.size === 1) {
+        const face = features.values().next().value!
+        visitFace(topology, face.role!, (i) => collect(face, i))
+      } else
+        topology.triangleToFace.forEach((role, i) => {
+          const face = features.get(String(role))
+          if (face) collect(face, i)
+        })
     }
     return Array.from(features.values()).filter(
       (feature) => !visible || visible(feature),

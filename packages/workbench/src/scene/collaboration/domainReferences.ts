@@ -93,7 +93,49 @@ export function nativeTrackValues(data: unknown, property: string): unknown[] {
   })
 }
 
-export function outlineTargets(raw: unknown, containers: unknown[]) {
+export function setDisplayName(
+  objects: Record<string, SceneFields>,
+  key: string,
+  name: string,
+) {
+  const registry = 'Workbench / Outline'
+  const row = objects[registry]
+  const outline = row?.data
+    ? JSON.parse(String(row.data))
+    : {names: {}, collections: []}
+  const previous = outline.names[key] ?? ''
+  ensure(typeof previous === 'string', '无效显示名')
+  if (name) outline.names[key] = name
+  else delete outline.names[key]
+  if (
+    !Object.keys(outline.names).length &&
+    !outline.collections.length &&
+    Object.keys(outline).length === 2 &&
+    Object.keys(row ?? {}).every((k) => k === 'data')
+  )
+    delete objects[registry]
+  else objects[registry] = {...row, data: JSON.stringify(outline)}
+  return previous
+}
+
+export function removeDisplayName(
+  index: SceneIndex,
+  objects: Record<string, SceneFields>,
+  key: string,
+  uid: string,
+  writes: string[],
+) {
+  if (!index.displayNames.has(key)) return
+  ensure(index.writableOutline, '大纲不可编辑')
+  setDisplayName(objects, key, '')
+  writes.push('outline:' + uid)
+}
+
+export function outlineTargets(
+  raw: unknown,
+  containers: unknown[],
+  displayNames: Set<string>,
+) {
   const targets = new Set<string>()
   const members = (collections: unknown, native: boolean) => {
     ensure(Array.isArray(collections), '大纲集合格式无效')
@@ -119,7 +161,7 @@ export function outlineTargets(raw: unknown, containers: unknown[]) {
     ensure(typeof raw === 'string', '大纲注册表格式无效')
     const outline: unknown = JSON.parse(raw)
     ensure(fields(outline) && fields(outline.names), '大纲注册表格式无效')
-    for (const key of Object.keys(outline.names)) targets.add(key)
+    for (const key of Object.keys(outline.names)) displayNames.add(key)
     members(outline.collections, false)
   }
   for (const container of containers) {
@@ -152,7 +194,10 @@ export function checkStructuralReferences(
   )
   if (deleting) ensure(!index.children.get(item)?.length, '对象仍被子级引用')
   ensure(
-    !index.outline?.has(item.key) && index.outline,
+    !index.outline?.has(item.key) &&
+      index.outline &&
+      (!index.displayNames.has(item.key) ||
+        (deleting && index.writableOutline)),
     '对象仍被大纲或集合引用，或大纲格式无效',
   )
 }

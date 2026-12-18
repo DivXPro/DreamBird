@@ -1,8 +1,12 @@
+import {validateMaterialValues} from './materialValues'
 import type {SharedClient} from '../collaboration/client'
 import {readScene} from '../collaboration/domainScene'
 import {createSharedEditBus} from '../collaboration/sharedEditBus'
 import type {SharedResult} from '../collaboration/shared'
-import {createAgentEditApi} from './editCommands'
+import {cameraValue} from '../collaboration/domainPipe'
+import {slotHash} from '../materials/slotHash'
+import {textureFields} from '../collaboration/domainTexture'
+import {createAgentEditApi, type EditCommand} from './editCommands'
 import {delegatedTrack} from './delegatedKeyframes'
 import {AgentApiError} from './errors'
 import {parseSceneObjectId} from './objectIds'
@@ -76,21 +80,25 @@ export function createDelegatedAgentApi(client: SharedClient) {
       throw new AgentApiError('REVISION_CONFLICT', '场景版本已变化')
     return current
   }
-  function target(input: Target, patch: boolean) {
-    const {state, revision} = guard(
-      input,
-      patch ? {objectId: true, props: true} : {objectId: true},
-    )
+  function target(input: Target, extra?: Record<string, true>) {
+    const {state, revision} = guard(input, {objectId: true, ...extra})
     const objectId = requireString(input, 'objectId')
     const {kind, key} = parseSceneObjectId(objectId)
-    if (kind === 'anchor' || (patch && kind !== 'model'))
+    if ((!extra && kind === 'anchor') || (extra?.slotId && kind !== 'model'))
       throw new AgentApiError(
         'CAPABILITY_UNAVAILABLE',
         'Unsupported target for this edit',
       )
     const index = readScene(state)
     if (kind !== 'model') {
-      const keys = kind === 'camera' ? index.cameras : index.paths
+      const keys =
+        kind === 'camera'
+          ? index.cameras
+          : kind === 'anchor'
+            ? index.anchors
+            : index.paths
+      if (index.items.has(objectId))
+        throw new AgentApiError('INVALID_STATE', '目标标识冲突')
       if (!keys.has(key))
         throw new AgentApiError('OBJECT_NOT_FOUND', 'Unknown scene resource')
       return {uid: objectId, kind, revision}
@@ -98,7 +106,7 @@ export function createDelegatedAgentApi(client: SharedClient) {
     const item = [...index.items.values()].find((entry) => entry.key === key)
     if (!item)
       throw new AgentApiError('OBJECT_NOT_FOUND', 'Unknown scene object')
-    return {uid: item.uid, kind, revision}
+    return {uid: item.uid, kind, revision, item}
   }
   function track(input: Track, extra: Record<string, true> = {}) {
     const {state, revision} = guard(input, {
@@ -238,15 +246,92 @@ export function createDelegatedAgentApi(client: SharedClient) {
       const {scene, incarnation, revision} = snapshot()
       return {scene, incarnation, revision, commands: api.describeEdits()}
     },
+    materials: {
+      async update(
+        input: Target & {slotId: string; values: Record<string, unknown>},
+      ) {
+        const {uid, revision, item} = target(input, {
+          slotId: true,
+          values: true,
+        })
+        const slotId = requireString(input, 'slotId')
+        const slots = item?.solid
+          ? ['body_tbs0x9']
+          : item?.entry.materialSlots ?? []
+        const matches = slots.includes(slotId)
+          ? [slotId]
+          : slots.filter((key) => key.endsWith('_' + slotHash(slotId)))
+        if (matches.length !== 1)
+          throw new AgentApiError('INVALID_ARGUMENT', '材质槽不存在或不唯一')
+        const slot = matches[0]
+        const commands: EditCommand[] = []
+        const options: Record<string, unknown> = {slot}
+        const args: unknown[] = []
+        const values: Record<string, unknown> = validateMaterialValues(
+          input.values,
+        )
+        for (const [key, value] of Object.entries(values)) {
+          if (textureFields.includes(key))
+            commands.push({
+              uid,
+              operation: 'texture',
+              args: [key, value],
+              options: {slot},
+            })
+          else if (key === 'color') args.push(value)
+          else options[key] = value
+        }
+        if (args.length || Object.keys(options).length > 1)
+          commands.unshift({uid, operation: 'material', args, options})
+        return committed(await api.submit(commands, revision))
+      },
+    },
     objects: {
-      async update(input: Patch) {
-        const {uid, revision} = target(input, true)
+      async rename(input: Target & {name: string}) {
+        const {uid, revision} = target(input, {name: true})
+        const name =
+          input.name === '' ? '' : requireString(input, 'name').trim()
+        if (!name && input.name !== '')
+          throw new AgentApiError('INVALID_ARGUMENT', '显示名不能为空白')
         return committed(
-          await api.patch(uid, requireObject(input.props), revision),
+          await api.submit(
+            [{uid, operation: 'display_name', args: [name]}],
+            revision,
+          ),
         )
       },
+      async update(input: Patch) {
+        const {uid, revision, kind} = target(input, {props: true})
+        const props = requireObject(input.props)
+        if (kind === 'model')
+          return committed(await api.patch(uid, props, revision))
+        const commands: EditCommand[] = []
+        for (const [field, value] of Object.entries(props)) {
+          if (['position', 'rotation', 'scale'].includes(field)) {
+            const entries = Object.entries(
+              requireKnownFields(value, {x: true, y: true, z: true}),
+            )
+            if (!entries.length)
+              throw new AgentApiError('INVALID_ARGUMENT', '变换不能为空')
+            for (const [axis, component] of entries)
+              commands.push({
+                uid,
+                operation: kind,
+                args: [field + '.' + axis, component],
+              })
+          } else if (
+            (kind === 'path' && field === 'progress') ||
+            (kind === 'camera' &&
+              !['pathKey', 'aimTarget'].includes(field) &&
+              cameraValue(field, value))
+          )
+            commands.push({uid, operation: kind, args: [field, value]})
+          else throw new AgentApiError('INVALID_ARGUMENT', '不支持的对象属性')
+        }
+        return committed(await api.submit(commands, revision))
+      },
       async delete(input: Target) {
-        const {uid, kind, revision} = target(input, false)
+        const {uid, kind, revision} = target(input)
         const operation =
           kind === 'camera'
             ? 'camera_delete'

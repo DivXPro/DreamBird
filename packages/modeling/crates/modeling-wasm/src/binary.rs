@@ -7,7 +7,18 @@ const MAGIC: &[u8] = b"DBT1";
 type Result<T> = std::result::Result<T, String>;
 const INVALID: &str = "invalid binary topology frame";
 
+// Only the root mesh field may be reused. DBT1 values are self-delimiting,
+// so an exact byte match includes every attribute and generation.
+#[derive(Clone, Copy)]
+pub(super) struct MeshFrame<'a> {
+    pub bytes: &'a [u8],
+    pub cost: usize,
+    pub reused: bool,
+}
+
 struct Reader<'a> {
+    previous: Option<(&'a [u8], usize)>,
+    mesh: Option<MeshFrame<'a>>,
     input: &'a [u8],
     // Bound allocation even when a tiny payload claims millions of empty maps.
     remaining: usize,
@@ -27,6 +38,24 @@ impl<'a> Reader<'a> {
         Ok(std::str::from_utf8(self.take(n)?)
             .map_err(|_| INVALID)?
             .to_owned())
+    }
+    fn read_mesh(&mut self) -> Result<Value> {
+        let start = self.input;
+        let budget = self.remaining;
+        let (value, reused) = match self.previous {
+            Some((bytes, cost)) if start.starts_with(bytes) => {
+                self.take(bytes.len())?;
+                self.remaining = budget.checked_sub(cost).ok_or(INVALID)?;
+                (Value::Null, true)
+            }
+            _ => (self.read(1)?, false),
+        };
+        self.mesh = Some(MeshFrame {
+            bytes: &start[..start.len() - self.input.len()],
+            cost: budget - self.remaining,
+            reused,
+        });
+        Ok(value)
     }
     fn read(&mut self, depth: usize) -> Result<Value> {
         if depth > 32 {
@@ -67,7 +96,12 @@ impl<'a> Reader<'a> {
                     self.remaining = self.remaining.checked_sub(n * 2).ok_or(INVALID)?;
                     for _ in 0..n {
                         let key = self.string()?;
-                        if fields.insert(key, self.read(depth + 1)?).is_some() {
+                        let value = if depth == 0 && key == "mesh" {
+                            self.read_mesh()?
+                        } else {
+                            self.read(depth + 1)?
+                        };
+                        if fields.insert(key, value).is_some() {
                             return Err(INVALID.into());
                         }
                     }
@@ -80,10 +114,19 @@ impl<'a> Reader<'a> {
 }
 
 pub(super) fn decode(bytes: &[u8]) -> Result<Value> {
+    Ok(decode_edit(bytes, None)?.0)
+}
+
+pub(super) fn decode_edit<'a>(
+    bytes: &'a [u8],
+    previous: Option<(&'a [u8], usize)>,
+) -> Result<(Value, Option<MeshFrame<'a>>)> {
     if bytes.len() > MAX_REQUEST_BYTES {
         return Err(INVALID.into());
     }
     let mut r = Reader {
+        previous,
+        mesh: None,
         input: bytes.strip_prefix(MAGIC).ok_or(INVALID)?,
         remaining: 4 * 1024 * 1024,
     };
@@ -91,7 +134,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Value> {
     if !r.input.is_empty() {
         return Err(INVALID.into());
     }
-    Ok(value)
+    Ok((value, r.mesh))
 }
 
 fn string(out: &mut Vec<u8>, s: &str) -> Result<()> {

@@ -7,10 +7,13 @@ export type EditOperation = keyof typeof sharedCapabilities
 // The argument names describe the positional Pipe grammar. Bounds, variants,
 // referenced resources and driver conflicts are resolved by preflight.
 const signatures: Record<EditOperation, string> = {
-  position: 'x,y,z; inherit',
-  rotate: 'xDegrees,yDegrees,zDegrees; inherit',
-  scale: 'xPositive,yPositive,zPositive; inherit',
-  material: 'hexColor; slot,metalness,roughness,opacity,transmission,ior,clear',
+  position: 'x,y,z; inherit,axes',
+  rotate: 'xDegrees,yDegrees,zDegrees; inherit,axes',
+  scale: 'xPositive,yPositive,zPositive; inherit,axes',
+  anchor: 'positionAxis,value',
+  display_name: 'nameOrEmpty',
+  material:
+    'hexColor?; slot,emissive,metalness,roughness,opacity,transmission,ior,clear',
   texture: 'field,registeredAssetIdOrEmpty; slot,inherit',
   boolean: 'toolUid,operation; linked',
   bevel: 'width',
@@ -45,6 +48,8 @@ const signatures: Record<EditOperation, string> = {
   camera_delete: '',
   path_delete: '',
   path_create: 'characterPathId,pointsJson',
+  transform_key:
+    'move_keyOrDelete_keyOrPaste_key,axisPath,keyId,time?,value?,type?,handles?,connectedRight?',
   path: 'fieldOrCommand,parameters...',
   path_clip: 'clipId,payloadJson',
   camera: 'fieldOrCommand,parameters...',
@@ -72,11 +77,13 @@ export function editCapability(operation: EditOperation) {
       operation === 'path_create' ||
       operation === 'camera_create'
         ? 'newUid'
-        : operation === 'path' || operation === 'path_delete'
-          ? 'path'
-          : operation === 'camera' || operation === 'camera_delete'
-            ? 'camera'
-            : 'object',
+        : operation === 'anchor'
+          ? 'anchor'
+          : operation === 'path' || operation === 'path_delete'
+            ? 'path'
+            : operation === 'camera' || operation === 'camera_delete'
+              ? 'camera'
+              : 'object',
     runtime,
     runtimeByOption:
       operation === 'mesh'
@@ -86,6 +93,10 @@ export function editCapability(operation: EditOperation) {
     permission: concurrency === 'scene' ? 'scene' : 'resources',
     history:
       concurrency === 'parallel' ||
+      operation === 'transform_key' ||
+      operation === 'path' ||
+      operation === 'camera' ||
+      operation === 'display_name' ||
       operation === 'texture' ||
       operation === 'material'
         ? 'conditional'

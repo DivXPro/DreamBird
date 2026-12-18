@@ -32,6 +32,36 @@ export function createSolidGroup() {
   return group
 }
 
+// Three clears pending ranges after upload. Coalesce edits made while the
+// mesh is offscreen, keeping at most one range per owned attribute.
+function updateBuffer(
+  attribute: BufferAttribute,
+  data: Float32Array | Uint32Array,
+) {
+  const target = attribute.array
+  // Compare storage bits so -0 and NaN payloads round-trip on cancellation.
+  const before = new Uint32Array(
+    target.buffer,
+    target.byteOffset,
+    target.length,
+  )
+  const after = new Uint32Array(data.buffer, data.byteOffset, data.length)
+  let start = 0
+  let end = after.length
+  while (start < end && before[start] === after[start]) start++
+  if (start === end) return false
+  while (before[end - 1] === after[end - 1]) end--
+  before.set(after.subarray(start, end), start)
+  for (const range of attribute.updateRanges) {
+    start = Math.min(start, range.start)
+    end = Math.max(end, range.start + range.count)
+  }
+  attribute.clearUpdateRanges()
+  attribute.addUpdateRange(start, end - start)
+  attribute.needsUpdate = true
+  return true
+}
+
 export function bindMesh(mesh: Mesh, packet: Packet) {
   const {x, y, z} = packet.offset ?? {x: 0, y: 0, z: 0}
   mesh.position.set(x, y, z)
@@ -40,20 +70,26 @@ export function bindMesh(mesh: Mesh, packet: Packet) {
   const {positions, normals, uv, indices, triangleToFace, edgeEndpoints} =
     packet
   const position = geometry.getAttribute('position')
+  const normal = geometry.getAttribute('normal')
+  const texCoords = geometry.getAttribute('uv')
+  let moved = true
   if (
-    position &&
+    position instanceof BufferAttribute &&
+    position.array instanceof Float32Array &&
+    normal instanceof BufferAttribute &&
+    normal.array instanceof Float32Array &&
+    texCoords instanceof BufferAttribute &&
+    texCoords.array instanceof Float32Array &&
+    geometry.index?.array instanceof Uint32Array &&
     position.array.length === positions.length &&
-    geometry.index?.array.length === indices.length
+    normal.array.length === normals.length &&
+    texCoords.array.length === uv.length &&
+    geometry.index.array.length === indices.length
   ) {
-    for (const [attribute, data] of [
-      [position, positions],
-      [geometry.getAttribute('normal'), normals],
-      [geometry.getAttribute('uv'), uv],
-      [geometry.index, indices],
-    ] as const) {
-      attribute.array.set(data)
-      attribute.needsUpdate = true
-    }
+    moved = updateBuffer(position, positions)
+    updateBuffer(normal, normals)
+    updateBuffer(texCoords, uv)
+    updateBuffer(geometry.index, indices)
   } else {
     if (position) geometry.dispose()
     // Keep render data distinct from the packet used for cancellation.
@@ -64,9 +100,12 @@ export function bindMesh(mesh: Mesh, packet: Packet) {
   }
   const color = geometry.getAttribute('color')
   if (packet.colors) {
-    if (color && color.array.length === packet.colors.length) {
-      color.array.set(packet.colors)
-      color.needsUpdate = true
+    if (
+      color instanceof BufferAttribute &&
+      color.array instanceof Float32Array &&
+      color.array.length === packet.colors.length
+    ) {
+      updateBuffer(color, packet.colors)
     } else
       geometry.setAttribute(
         'color',
@@ -81,8 +120,8 @@ export function bindMesh(mesh: Mesh, packet: Packet) {
       mat.needsUpdate = true
     }
   }
-  geometry.computeBoundingBox()
-  geometry.computeBoundingSphere()
+  if (moved || !geometry.boundingBox) geometry.computeBoundingBox()
+  if (moved || !geometry.boundingSphere) geometry.computeBoundingSphere()
   bindWires(mesh, packet)
   topology.set(geometry, {
     editable: packet.editable,

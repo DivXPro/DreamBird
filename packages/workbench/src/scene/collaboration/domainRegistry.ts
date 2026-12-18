@@ -1,3 +1,4 @@
+import {removeDisplayName} from './domainReferences'
 import type {Call} from '../agent/pipe/parser'
 import {driverResources} from './domainDrivers'
 import {pathSample} from './domainPath'
@@ -11,6 +12,7 @@ export function canDeleteResource(index: SceneIndex, type: Kind, key: string) {
   return (
     !!index.outline &&
     !index.outline.has(key) &&
+    (!index.displayNames.has(key) || index.writableOutline) &&
     !index.objects[registry]?.locked &&
     !Object.hasOwn(index.tracks, registry) &&
     !Object.hasOwn(index.tracks, key) &&
@@ -38,6 +40,7 @@ export function changeRegistry(index: SceneIndex, uid: string, op: Call) {
       '场景资源仍有引用或动画，或注册表不可编辑',
     )
     driverResources(index, [key], reads, writes)
+    removeDisplayName(index, objects, key, uid, writes)
     delete objects[key]
     objects[registry] = {
       ...objects[registry],
@@ -57,6 +60,7 @@ export function changeRegistry(index: SceneIndex, uid: string, op: Call) {
       !['Placements', 'Paths', 'Anchors', 'Cameras'].includes(key) &&
       !index.items.has(uid) &&
       !index.keys.has(key) &&
+      !index.displayNames.has(key) &&
       !index.paths.has(key) &&
       !index.anchors.has(key) &&
       !index.cameras.has(key) &&

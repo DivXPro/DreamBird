@@ -171,3 +171,58 @@ it('preserves IDs, attributes and selection semantics for position-only edits', 
     ],
   })
 })
+
+it('isolates clients sharing a kernel across same-generation inputs', () => {
+  const other = bindTopology(instance)
+  const request: EditableRequest = {
+    mesh: triangle,
+    expectedGeneration: 8,
+    commands: [{op: 'inspect'}],
+  }
+  const peer: EditableRequest = {
+    ...request,
+    mesh: {
+      ...triangle,
+      faces: [{...triangle.faces[0], source: 'peer'}],
+    },
+  }
+  const first = edit(request)
+  expect(other(peer)).toStrictEqual(legacy(peer))
+  expect(() => other({...peer, expectedGeneration: 9})).toThrow(InvalidGeometry)
+  expect(other(peer)).toStrictEqual(legacy(peer))
+  expect(edit(request)).toStrictEqual(first)
+  expect(first).toStrictEqual(legacy(request))
+})
+
+it('checks the request shape before the generation on both ABIs', () => {
+  const api = instance.exports as unknown as {
+    memory: WebAssembly.Memory
+    reserve_recipe(length: number): number
+    evaluate_editable(): number
+    evaluate_editable_binary(): number
+    response_ptr(): number
+    response_bytes(): number
+    release(): void
+  }
+  for (const binary of [false, true]) {
+    try {
+      const input = new TextEncoder().encode(binary ? 'DBT1\0' : 'null')
+      const offset = api.reserve_recipe(input.length)
+      new Uint8Array(api.memory.buffer, offset, input.length).set(input)
+      expect(
+        binary ? api.evaluate_editable_binary() : api.evaluate_editable(),
+      ).toBe(0)
+      expect(
+        new TextDecoder().decode(
+          new Uint8Array(
+            api.memory.buffer,
+            api.response_ptr(),
+            api.response_bytes(),
+          ),
+        ),
+      ).toContain('expected object')
+    } finally {
+      api.release()
+    }
+  }
+})

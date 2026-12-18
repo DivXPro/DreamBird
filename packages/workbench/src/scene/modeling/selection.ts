@@ -18,6 +18,7 @@ import type {Camera, Scene, WebGLRenderer} from 'three'
 import type {BoxSelectMode, BoxSelectRect} from '../boxSelect'
 import {
   biasEditDepth,
+  visitFace,
   featureKey,
   featureLayer,
   type Feature,
@@ -417,9 +418,8 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
     if (mode !== 'face' && !coords) return
     const positions: number[] = []
     const attribute = geometry.getAttribute('position')
-    if (mode === 'face')
-      topology.triangleToFace.forEach((id, i) => {
-        if (!roles.has(id)) return
+    if (mode === 'face') {
+      const append = (i: number) => {
         for (let j = 0; j < 3; j++) {
           const v = index[i * 3 + j]
           positions.push(
@@ -428,7 +428,14 @@ export function faceSelection(mesh: Mesh, invalidate: () => void) {
             attribute.getZ(v),
           )
         }
-      })
+      }
+      const single = roles.size === 1 ? roles.values().next().value : undefined
+      if (single !== undefined) visitFace(topology, single, append)
+      else
+        topology.triangleToFace.forEach((id, i) => {
+          if (roles.has(id)) append(i)
+        })
+    }
     const overlay = new BufferGeometry().setAttribute(
       'position',
       new Float32BufferAttribute(mode === 'face' ? positions : coords!, 3),

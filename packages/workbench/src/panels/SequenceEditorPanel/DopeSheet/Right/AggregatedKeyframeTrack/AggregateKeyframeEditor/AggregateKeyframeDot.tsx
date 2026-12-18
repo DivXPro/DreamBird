@@ -1,3 +1,4 @@
+import {aggregateAddresses, captureSharedSelection} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Right/sharedSelection'
 import React from 'react'
 import useRefAndState from '@dreamerbird/workbench/utils/useRefAndState'
 import usePresence, {
@@ -132,6 +133,7 @@ export function AggregateKeyframeDot(
   return (
     <>
       <HitZone
+        data-aggregate-keyframe={cur.position}
         ref={ref}
         {...presence.attrs}
         // Need this for the dragging logic to be able to get the keyframe props
@@ -161,6 +163,27 @@ function useAggregateKeyframeContextMenu(
   return useContextMenu(target, {
     displayName: 'Aggregate Keyframe',
     projectId: val(props.editorProps.layoutP.sheet.address.projectId),
+    readOnlyItems: () => {
+      const {layoutP, selection} = props.editorProps
+      const shared = captureSharedSelection(
+        val(layoutP),
+        selection,
+        aggregateAddresses(props.utils.cur.keyframes),
+      )
+      if (!shared) return
+      return [
+        {
+          type: 'normal',
+          label: selection ? 'Copy (selection)' : 'Copy',
+          callback: shared.copy,
+        },
+        {
+          type: 'normal',
+          label: selection ? 'Delete (selection)' : 'Delete',
+          callback: shared.remove,
+        },
+      ]
+    },
     items: () => {
       const viewModel = props.editorProps.viewModel
       const selection = props.editorProps.selection

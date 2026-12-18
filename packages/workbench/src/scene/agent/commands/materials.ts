@@ -1,3 +1,8 @@
+import {
+  materialValueProperties,
+  materialValuesSchema,
+  validateMaterialValues,
+} from '../materialValues'
 import {AgentApiError} from '../errors'
 import {parseSceneObjectId} from '../objectIds'
 import {resolveSceneSheetObject} from '../objectResolver'
@@ -29,27 +34,6 @@ type UpdateArgs = {
   expectedRevision?: number
 }
 
-const materialValueProperties: Record<string, JsonSchema> = {
-  color: {type: 'string', description: '#RRGGBB'},
-  metalness: {type: 'number', description: '0..1'},
-  roughness: {type: 'number', description: '0..1'},
-  emissive: {type: 'string', description: '#RRGGBB'},
-  opacity: {type: 'number', minimum: 0, maximum: 1},
-  transmission: {type: 'number', minimum: 0, maximum: 1},
-  ior: {type: 'number', minimum: 1, maximum: 2.333},
-  mapBlobId: {type: 'string', description: '贴图 blob ID;空字符串恢复原图'},
-  normalMapBlobId: {type: 'string'},
-  roughnessMapBlobId: {type: 'string'},
-  metalnessMapBlobId: {type: 'string'},
-  emissiveMapBlobId: {type: 'string'},
-}
-
-const materialValuesSchema: JsonSchema = {
-  type: 'object',
-  properties: materialValueProperties,
-  additionalProperties: false,
-}
-
 const materialSlotSchema: JsonSchema = {
   type: 'object',
   properties: {
@@ -69,44 +53,6 @@ function optionalExpectedRevision(value: unknown): number | undefined {
   return value === undefined
     ? undefined
     : requireFiniteNumber(value, 'expectedRevision')
-}
-
-function validateMaterialValues(value: unknown): Partial<MaterialValues> {
-  const values = requireObject(value)
-  const entries = Object.entries(values)
-  if (entries.length === 0) {
-    throw new AgentApiError('INVALID_ARGUMENT', 'values 不能为空对象')
-  }
-  for (const [key, input] of entries) {
-    if (!(key in materialValueProperties)) {
-      throw new AgentApiError('INVALID_ARGUMENT', `未知材质属性: ${key}`)
-    }
-    if (
-      ['metalness', 'roughness', 'opacity', 'transmission', 'ior'].includes(key)
-    ) {
-      const number = requireFiniteNumber(input, `values.${key}`)
-      const [min, max] = key === 'ior' ? [1, 2.333] : [0, 1]
-      if (number < min || number > max) {
-        throw new AgentApiError(
-          'INVALID_ARGUMENT',
-          `values.${key} 必须在 ${min}..${max} 范围内`,
-        )
-      }
-    } else if (key === 'color' || key === 'emissive') {
-      if (typeof input !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(input)) {
-        throw new AgentApiError(
-          'INVALID_ARGUMENT',
-          `values.${key} 必须是 #RRGGBB 颜色`,
-        )
-      }
-    } else if (typeof input !== 'string') {
-      throw new AgentApiError(
-        'INVALID_ARGUMENT',
-        `values.${key} 必须是贴图 blob ID 或空字符串`,
-      )
-    }
-  }
-  return values as Partial<MaterialValues>
 }
 
 function mountedModel(runtime: AgentRuntime, objectId: string) {

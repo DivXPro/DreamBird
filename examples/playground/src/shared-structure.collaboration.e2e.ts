@@ -78,6 +78,9 @@ test('shared structure edits update committed state and rendered objects, and en
     await other.getByTestId('shared-structure-target').selectOption('box-a')
     await expect(other.getByTestId('shared-structure-mesh')).toBeDisabled()
     await expect(other.getByTestId('shared-structure-name')).toBeDisabled()
+    await expect(
+      other.getByTestId('shared-structure-display_name'),
+    ).toBeDisabled()
     expect(
       await other.evaluate(() =>
         window.__shared.submitTarget(
@@ -91,7 +94,6 @@ test('shared structure edits update committed state and rendered objects, and en
       ),
     ).toBe(false)
     expect(await revision(other)).toBe(0)
-    await other.close()
 
     await ready(page, url, 'alice', 'alice')
     const target = page.getByTestId('shared-structure-target')
@@ -159,6 +161,23 @@ test('shared structure edits update committed state and rendered objects, and en
     expect(afterParent.x).toBeCloseTo(beforeParent.x)
     expect(afterParent.y).toBeCloseTo(beforeParent.y)
 
+    await start('display_name')
+    await value.fill('Shared label')
+    await commit()
+    await expect(target.locator('option:checked')).toHaveText(
+      'Shared label (' + copy.key + ')',
+    )
+    await expect(
+      other
+        .getByTestId('shared-structure-target')
+        .locator('option[value="' + copyUid + '"]'),
+    ).toHaveText('Shared label (' + copy.key + ')')
+    expect((await viewport(page, copyUid))?.key).toBe(copy.key)
+    await start('display_name')
+    await expect(value).toHaveValue('Shared label')
+    await value.fill('')
+    await commit()
+    await expect(target.locator('option:checked')).toHaveText(copy.key)
     await start('delete')
     await commit()
     await expect.poll(() => viewport(page, copyUid)).toBeUndefined()

@@ -1,3 +1,4 @@
+import {materialValuesSchema} from './materialValues'
 import {createSharedEditBus} from '../collaboration/sharedEditBus'
 import type {SharedClient} from '../collaboration/client'
 import {
@@ -151,7 +152,7 @@ export function editBridgeRegistry(client: SharedClient) {
   }
   const vector = {
     type: 'object',
-    required: ['x', 'y', 'z'],
+    minProperties: 1,
     properties: {x: {type: 'number'}, y: {type: 'number'}, z: {type: 'number'}},
     additionalProperties: false,
   }
@@ -164,7 +165,7 @@ export function editBridgeRegistry(client: SharedClient) {
       uid: {type: 'string'},
       props: {
         type: 'object',
-        description: 'Complete XYZ vectors, rotation in radians',
+        description: 'Partial or complete XYZ vectors, rotation in radians',
         minProperties: 1,
         properties: {position: vector, rotation: vector, scale: vector},
         additionalProperties: false,
@@ -203,12 +204,69 @@ export function editBridgeRegistry(client: SharedClient) {
   }
   legacy(
     'objects.update',
-    {objectId, props: formats.Patch.props},
+    {
+      objectId,
+      props: {
+        ...formats.Patch.props,
+        properties: {
+          ...formats.Patch.props.properties,
+          ...Object.fromEntries(
+            [
+              'progress',
+              'fov',
+              'focalLength',
+              'sensorWidth',
+              'sensorHeight',
+              'pathProgress',
+              'pathInfluence',
+              'pathOffset',
+              'pathRoll',
+            ].map((key) => [key, {type: 'number'}]),
+          ),
+          sensorFit: {type: 'string'},
+          pathProgressMode: {type: 'string'},
+          pathOrient: {type: 'boolean'},
+          pathTilt: {type: 'boolean'},
+        },
+      },
+    },
     (args, expectedRevision) =>
       delegated.objects.update({
         expectedRevision,
         objectId: requireString(args, 'objectId'),
         props: requireObject(args.props),
+      }),
+  )
+  legacy(
+    'objects.rename',
+    {
+      objectId,
+      name: {
+        type: 'string',
+        maxLength: 120,
+        description: 'Empty string restores the scene key',
+      },
+    },
+    (args, expectedRevision) =>
+      delegated.objects.rename({
+        objectId: requireString(args, 'objectId'),
+        name: args.name === '' ? '' : requireString(args, 'name'),
+        expectedRevision,
+      }),
+  )
+  legacy(
+    'materials.update',
+    {
+      objectId,
+      slotId: {type: 'string'},
+      values: {...materialValuesSchema, minProperties: 1},
+    },
+    (args, expectedRevision) =>
+      delegated.materials.update({
+        objectId: requireString(args, 'objectId'),
+        slotId: requireString(args, 'slotId'),
+        values: requireObject(args.values),
+        expectedRevision,
       }),
   )
   legacy('objects.delete', {objectId}, (args, expectedRevision) =>

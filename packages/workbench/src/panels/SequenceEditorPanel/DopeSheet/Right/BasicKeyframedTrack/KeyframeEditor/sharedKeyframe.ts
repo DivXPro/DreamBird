@@ -1,71 +1,185 @@
-import {getKeyframeEditing} from '@dreamerbird/workbench/projectUserEditing'
+import {nanoid} from 'nanoid/non-secure'
+import {
+  getKeyframeEditing,
+  type KeyframeOperation,
+} from '@dreamerbird/workbench/projectUserEditing'
 import type {ISingleKeyframeEditorProps} from './SingleKeyframeEditor'
 
-type Target = Pick<
-  ISingleKeyframeEditorProps,
-  'leaf' | 'selection' | 'keyframe'
->
+type Target = Pick<ISingleKeyframeEditorProps, 'leaf' | 'keyframe'>
 
-// Take the identity and revision from the start of the gesture. Never turn
-// an aggregate selection into a partial edit of the pressed keyframe.
-export function captureSharedKeyframe({leaf, selection, keyframe}: Target) {
-  const object = leaf.sheetObject.publicApi
-  const {objectKey, sheetId, sheetInstanceId} = object.address
-  const {id, position} = keyframe
-  if (
-    sheetId !== 'Scene' ||
-    sheetInstanceId !== 'default' ||
-    leaf.propConf.type !== 'number' ||
-    typeof keyframe.value !== 'number'
+type Clipboard = Array<{
+  objectKey: string
+  property: string
+  keyframe: Target['keyframe']
+}>
+
+// Clipboard ownership follows the session, even if another connection reuses
+// the project ID. Only immutable frame data is retained, never a scene object.
+const clipboards = new WeakMap<
+  NonNullable<ReturnType<typeof getKeyframeEditing>>,
+  Clipboard
+>()
+
+export function captureSharedPaste(
+  leaves: Target['leaf'][],
+  playhead: number,
+  length: number,
+  grid: (position: number) => number,
+  destination?: (string | number)[],
+) {
+  if (!leaves.length) return
+  const editor = getKeyframeEditing(
+    leaves[0].sheetObject.publicApi.address.projectId,
   )
-    return
-  if (selection) {
-    const tracks = selection.byObjectKey[objectKey]?.byTrackId
-    const frames = tracks?.[leaf.trackId]?.byKeyframeId
-    if (
-      !tracks ||
-      !frames?.[id] ||
-      Object.keys(selection.byObjectKey).length !== 1 ||
-      Object.keys(tracks).length !== 1 ||
-      Object.keys(frames).length !== 1
-    )
-      return
+  const clipboard = editor && clipboards.get(editor)
+  if (!clipboard) return
+  const paths = clipboard.map(({objectKey, property}) => [
+    objectKey,
+    ...property.split('.'),
+  ])
+  const common = [...paths[0]]
+  while (
+    common.length &&
+    paths.some((path) => !common.every((part, i) => part === path[i]))
+  )
+    common.pop()
+  const targets: Target[] = []
+  for (const [i, {keyframe}] of clipboard.entries()) {
+    const suffix = paths[i].slice(common.length)
+    const wanted = destination ? [...destination, ...suffix] : paths[i]
+    const matches =
+      destination && !suffix.length
+        ? leaves
+        : leaves.filter(
+            (leaf) =>
+              JSON.stringify([
+                leaf.sheetObject.publicApi.address.objectKey,
+                ...leaf.pathToProp,
+              ]) === JSON.stringify(wanted),
+          )
+    if (!matches.length || targets.length + matches.length > 64) return
+    for (const leaf of matches) targets.push({leaf, keyframe})
   }
-  const editor = getKeyframeEditing(object.address.projectId)
+  return captureSharedKeyframes(targets, playhead, length, grid)?.duplicate
+}
+
+const operations: KeyframeOperation[] = ['path', 'camera', 'transform_key']
+
+// Resolve every key before offering an edit. A missing key, unsupported track,
+// or changed session must never reduce the gesture to a smaller selection.
+export function captureSharedKeyframes(
+  targets: Target[],
+  origin: number,
+  length: number,
+  grid: (position: number) => number,
+) {
+  if (!targets.length || targets.length > 64) return
+  const projectId = targets[0].leaf.sheetObject.publicApi.address.projectId
+  const editor = getKeyframeEditing(projectId)
   if (!editor) return
-  const api = editor.forObject(object)
-  if (!api?.ready()) return
-  const operation = api.accepts('path')
-    ? 'path'
-    : api.accepts('camera')
-      ? 'camera'
-      : undefined
-  const property = leaf.pathToProp.join('.')
-  if (
-    !operation ||
-    !editor.properties[operation].includes(property) ||
-    leaf.pathToProp.length !== property.split('.').length
-  )
-    return
-  const base = api.revision()
-  if (base < 0) return
-  const submit = (args: unknown[]) => {
+  const entries = []
+  for (const {leaf, keyframe} of targets) {
+    const object = leaf.sheetObject.publicApi
+    const {sheetId, sheetInstanceId} = object.address
     if (
-      getKeyframeEditing(object.address.projectId) !== editor ||
-      !api.ready() ||
-      !api.accepts(operation)
+      object.address.projectId !== projectId ||
+      sheetId !== 'Scene' ||
+      sheetInstanceId !== 'default' ||
+      leaf.propConf.type !== 'number' ||
+      !Number.isFinite(keyframe.value) ||
+      !Number.isFinite(keyframe.position)
     )
       return
-    void api.submit([{object, operation, args}], base)
+    const api = editor.forObject(object)
+    if (!api?.ready()) return
+    const operation = operations.find((op) => api.accepts(op))
+    const property = leaf.pathToProp.join('.')
+    if (
+      !operation ||
+      !editor.properties[operation].includes(property) ||
+      leaf.pathToProp.length !== property.split('.').length
+    )
+      return
+    entries.push({
+      object,
+      operation,
+      property,
+      api,
+      keyframe,
+      id: keyframe.id,
+      position: keyframe.position,
+    })
+  }
+  const api = entries[0].api
+  const base = api.revision()
+  if (base < 0 || entries.some((entry) => entry.api.revision() !== base)) return
+
+  const orderedEntries = entries.sort((a, b) => a.position - b.position)
+  function submit(action: 'delete_key' | 'move_key' | 'paste_key', delta = 0) {
+    if (
+      getKeyframeEditing(projectId) !== editor ||
+      orderedEntries.some(
+        (entry) => !entry.api.ready() || !entry.api.accepts(entry.operation),
+      )
+    )
+      return
+    // The authority validates each step of one atomic batch. Vacate selected
+    // destinations first, retaining its collision checks for stationary keys.
+    const ordered =
+      action === 'move_key' && delta > 0
+        ? [...orderedEntries].reverse()
+        : orderedEntries
+    const edits = []
+    for (const {
+      object,
+      operation,
+      property,
+      id,
+      position,
+      keyframe,
+    } of ordered) {
+      const args: unknown[] = [
+        action,
+        property,
+        action === 'paste_key' ? nanoid(16) : id,
+      ]
+      if (action !== 'delete_key') {
+        const time = grid(position + delta)
+        if (!Number.isFinite(time) || time < 0 || time > length) return
+        args.push(time)
+        if (action === 'paste_key')
+          args.push(
+            keyframe.value,
+            keyframe.type ?? 'bezier',
+            keyframe.handles,
+            keyframe.connectedRight,
+          )
+      }
+      edits.push({object, operation, args})
+    }
+    return api.submit(edits, base)
   }
   return {
-    remove: () => submit(['delete_key', property, id]),
-    drag(setPreview: (time: number | undefined) => void) {
-      let pending = position
+    copy() {
+      if (getKeyframeEditing(projectId) === editor)
+        clipboards.set(
+          editor,
+          orderedEntries.map(({object, property, keyframe}) => ({
+            objectKey: object.address.objectKey,
+            property,
+            keyframe,
+          })),
+        )
+    },
+    duplicate: () =>
+      submit('paste_key', grid(origin) - orderedEntries[0].position),
+    remove: () => submit('delete_key'),
+    drag(setPreview: (delta: number | undefined) => void) {
+      let pending = origin
       return {
         preview(time: number) {
           pending = time
-          setPreview(time)
+          setPreview(time - origin)
         },
         end(moved: boolean) {
           setPreview(undefined)
@@ -73,9 +187,9 @@ export function captureSharedKeyframe({leaf, selection, keyframe}: Target) {
             moved &&
             Number.isFinite(pending) &&
             pending >= 0 &&
-            pending !== position
+            pending !== origin
           )
-            submit(['move_key', property, id, pending])
+            return submit('move_key', pending - origin)
         },
       }
     },

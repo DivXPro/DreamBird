@@ -12,7 +12,7 @@ import {emptyTopology, topologyShape} from '../modeling/editable'
 import type {Call} from '../agent/pipe/parser'
 import type {SceneIndex, Item} from './domainScene'
 import {readScene, update} from './domainScene'
-import {checkStructuralReferences} from './domainReferences'
+import {checkStructuralReferences, removeDisplayName} from './domainReferences'
 import {ensure} from './domainPipe'
 import {materialTextureReads} from './domainTexture'
 
@@ -173,6 +173,7 @@ export function structure(
       const {solids, restored} = result
       for (const {owner} of snapshots.slice(1)) {
         entries.splice(entries.indexOf(owner.entry), 1)
+        removeDisplayName(index, objects, owner.key, owner.uid, writes)
         delete objects[owner.key]
         removed.push(...owned(owner.uid, owner.mesh, owner.material))
       }
@@ -268,6 +269,7 @@ export function structure(
         entry.key = next
         objects[next] = props
       } else {
+        removeDisplayName(index, objects, key, uid, writes)
         entries.splice(entries.indexOf(entry), 1)
         removed.push('object:' + uid, 'transform:' + uid)
         if (!all.some((other) => other !== item && other.mesh === mesh))

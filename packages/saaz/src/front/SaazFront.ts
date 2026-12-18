@@ -1398,10 +1398,11 @@ export class SaazFront<
     )
   }
 
-  undo() {
+  undo(validateWrites?: (ops: Ops) => void) {
     const undoRedo = this._atom.get().undoRedo
     if (undoRedo.cursor >= undoRedo.stack.length) return
     const item = undoRedo.stack[undoRedo.cursor]
+    validateWrites?.(item.backwardOps)
     this._atom.reduceByPointer(
       (p) => p.undoRedo,
       (o) => {
@@ -1423,10 +1424,11 @@ export class SaazFront<
     )
   }
 
-  redo() {
+  redo(validateWrites?: (ops: Ops) => void) {
     const undoRedo = this._atom.get().undoRedo
     if (undoRedo.cursor === 0) return
     const item = undoRedo.stack[undoRedo.cursor - 1]
+    validateWrites?.(item.forwardOps)
     this._atom.reduceByPointer(
       (p) => p.undoRedo,
       (o) => {

@@ -1,3 +1,8 @@
+import {
+  aggregateAddresses,
+  captureSharedSelection,
+  sharedPasteItems,
+} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Right/sharedSelection'
 import type {
   DopeSheetSelection,
   SequenceEditorPanelLayout,
@@ -185,8 +190,8 @@ function AggregatedKeyframeTrack_memo(props: IAggregatedKeyframeTracksProps) {
     },
   )
 
-  const keyframeEditors = keyframeEditorProps.map((props, i) => (
-    <Fragment key={'agg-' + posKfs[i].keyframes[0].kf.id}>
+  const keyframeEditors = keyframeEditorProps.map((props) => (
+    <Fragment key={props.position}>
       {snapToAllKeyframes && (
         <KeyframeSnapTarget
           layoutP={layoutP}
@@ -309,6 +314,7 @@ function useAggregatedKeyframeTrackContextMenu(
     onOpen: debugOnOpen,
     displayName: 'Aggregate Keyframe Track',
     projectId: val(props.layoutP.sheet.address.projectId),
+    readOnlyItems: () => sharedPasteItems(val(props.layoutP), props.viewModel),
     items: () => {
       const selectionKeyframes =
         pointerToPrism(
@@ -585,6 +591,29 @@ function earliestKeyframe(keyframes: BasicKeyframe[]) {
   return curEarliest
 }
 
+function aggregateSnaps(
+  props: IAggregateKeyframeEditorProps,
+  keyframes: KeyframeWithTrack[],
+) {
+  const {projectId, sheetId} = val(props.layoutP.sheet).address
+  const tracks = val(
+    getWorkbench().atomP.historic.coreByProject[projectId].sheetsById[sheetId]
+      .sequence.tracksByObject,
+  )!
+  return collectKeyframeSnapPositions(
+    tracks,
+    (frame, {trackId, objectKey}) =>
+      !props.selection?.byObjectKey[objectKey]?.byTrackId[trackId]
+        ?.byKeyframeId[frame.id] &&
+      !keyframes.some(
+        ({track, kf}) =>
+          track.sheetObject.address.objectKey === objectKey &&
+          track.id === trackId &&
+          kf.id === frame.id,
+      ),
+  )
+}
+
 function useDragForAggregateKeyframeDot(
   containerNode: HTMLDivElement | null,
   projectId: ProjectId,
@@ -606,6 +635,40 @@ function useDragForAggregateKeyframeDot(
     return {
       debugName: 'AggregateKeyframeDot/useDragKeyframe',
       projectId,
+      cancelOnEscape: true,
+      onReadOnlyDragStart(event) {
+        const node = event.target as HTMLElement
+        const origin = Number(node.dataset.pos)
+        const props = getPropsForPosition(origin)
+        if (!props) return false
+        const layout = val(props.layoutP)
+        const keys = props.aggregateKeyframes[props.index].keyframes
+        const shared = captureSharedSelection(
+          layout,
+          props.selection,
+          aggregateAddresses(keys),
+        )
+        if (!shared) return false
+        snapToSome(aggregateSnaps(props, keys))
+        const drag = shared.drag()
+        const grid = layout.sheet.getSequence().closestGridPosition
+        frameStampLock(true, origin)
+        return {
+          onDrag(dx, _, event) {
+            const target =
+              DopeSnap.checkIfMouseEventSnapToPos(event, {ignore: node}) ??
+              origin + layout.scaledSpace.toUnitSpace(dx)
+            const time = grid(Math.max(0, target))
+            frameStampLock(true, time)
+            drag.preview(time)
+          },
+          onDragEnd(moved) {
+            frameStampLock(false, -1)
+            snapToNone()
+            drag.end(moved)
+          },
+        }
+      },
       onDragStart(event) {
         logger._debug('onDragStart', {target: event.target})
         const positionToFind = Number((event.target as HTMLElement).dataset.pos)
@@ -626,35 +689,7 @@ function useDragForAggregateKeyframeDot(
             : props.viewModel.sheetObject.address
         if (isProjectReadOnly(address.projectId)) return false
 
-        const tracksByObject = val(
-          getWorkbench()!.atomP.historic.coreByProject[address.projectId]
-            .sheetsById[address.sheetId].sequence.tracksByObject,
-        )!
-
-        // Calculate all the valid snap positions in the sequence editor,
-        // excluding the child keyframes of this aggregate, and any selection it is part of.
-        const snapPositions = collectKeyframeSnapPositions(
-          tracksByObject,
-          function shouldIncludeKeyfram(keyframe, {trackId, objectKey}) {
-            return (
-              // we exclude all the child keyframes of this aggregate keyframe from being a snap target
-              keyframes.every(
-                (kfWithTrack) => keyframe.id !== kfWithTrack.kf.id,
-              ) &&
-              !(
-                // if all of the children of the current aggregate keyframe are in a selection,
-                (
-                  props.selection &&
-                  // then we exclude them and all other keyframes in the selection from being snap targets
-                  props.selection.byObjectKey[objectKey]?.byTrackId[trackId]
-                    ?.byKeyframeId[keyframe.id]
-                )
-              )
-            )
-          },
-        )
-
-        snapToSome(snapPositions)
+        snapToSome(aggregateSnaps(props, keyframes))
 
         if (
           props.selection &&

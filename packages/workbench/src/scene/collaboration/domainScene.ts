@@ -8,7 +8,7 @@ import {
 import {independent} from '../modeling/meshSources'
 import type {StaticPosition} from './staticMove'
 import {animation, pose} from './domainAnimation'
-import {ensure, identifier} from './domainPipe'
+import {ensure, identifier, transformProperties} from './domainPipe'
 import {parseCharacterPathTimeline} from '../characterPaths/timeline'
 import {driverIndex} from './domainDrivers'
 import {allowsStaticPathClips} from './domainPathClip'
@@ -196,7 +196,6 @@ export function readScene(state: unknown) {
     }
     const bound = bindings.has(key) || bindings.has(uid)
     if (
-      key in tracks ||
       props.locked ||
       props.parent ||
       props.aimTarget ||
@@ -213,6 +212,30 @@ export function readScene(state: unknown) {
       )
     )
       continue
+    if (key in tracks) {
+      // Existing axis tracks can be retimed independently of static transforms.
+      const data = tracks[key]
+      if (
+        !bound &&
+        !doc &&
+        !props.animation &&
+        !entry.parentUid &&
+        fields(data) &&
+        fields(data.trackIdByPropPath)
+      ) {
+        const paths = Object.keys(data.trackIdByPropPath)
+        if (
+          paths.length &&
+          paths.every((path) =>
+            transformProperties.some(
+              (axis) => JSON.stringify(axis.split('.')) === path,
+            ),
+          )
+        )
+          item.operations.push('transform_key')
+      }
+      continue
+    }
     if (
       !bound &&
       !props.animation &&
@@ -371,18 +394,32 @@ export function readScene(state: unknown) {
       : []
     return [...inputs, ...(drivers.sources.get(key) ?? [])]
   })
+  const displayNames = new Set<string>()
   let outline: Set<string> | undefined
   try {
-    outline = outlineTargets(objects['Workbench / Outline']?.data, [
-      project,
-      scene,
-    ])
+    outline = outlineTargets(
+      objects['Workbench / Outline']?.data,
+      [project, scene],
+      displayNames,
+    )
   } catch {
     outline = undefined
   }
+  const writableOutline =
+    !!outline &&
+    !objects['Workbench / Outline']?.locked &&
+    !Object.hasOwn(tracks, 'Workbench / Outline')
   for (const item of items.values()) {
+    if (writableOutline && item.operations.length && !item.props.locked)
+      item.operations.push('display_name')
+    if (displayNames.has(item.key))
+      item.operations = item.operations.filter(
+        (op) => op !== 'name' && (op !== 'delete' || writableOutline),
+      )
     if (drivers.invalid.has(item.key))
-      item.operations = item.operations.filter((op) => op !== 'path_clip')
+      item.operations = item.operations.filter(
+        (op) => op !== 'path_clip' && op !== 'transform_key',
+      )
     if (
       !outline ||
       outline.has(item.key) ||
@@ -411,6 +448,8 @@ export function readScene(state: unknown) {
     anchors,
     drivers,
     outline,
+    writableOutline,
+    displayNames,
   }
 }
 export type SceneIndex = ReturnType<typeof readScene>

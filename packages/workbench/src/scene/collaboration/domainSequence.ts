@@ -1,8 +1,20 @@
 import type {Call} from '../agent/pipe/parser'
-import {validSequenceValue, ensure, identifier, tuple} from './domainPipe'
+import {
+  validateEdit,
+  validSequenceValue,
+  ensure,
+  identifier,
+  tuple,
+} from './domainPipe'
 import {fields, type SceneIndex} from './domainScene'
 
-export function editSequence(index: SceneIndex, key: string, op: Call) {
+export function editSequence(
+  index: SceneIndex,
+  key: string,
+  op: Call,
+  uid: string,
+  canRestore = true,
+) {
   const [operation, prop, id, value] = op.args as [
     string,
     string,
@@ -15,7 +27,8 @@ export function editSequence(index: SceneIndex, key: string, op: Call) {
     typeof length === 'number' && Number.isFinite(length) && length > 0,
     '无效动画时间轴',
   )
-  const adding = operation === 'add_key'
+  const pasting = operation === 'paste_key'
+  const adding = operation === 'add_key' || pasting
   const data =
     tracks[key] ?? (adding ? {trackIdByPropPath: {}, trackData: {}} : undefined)
   ensure(
@@ -23,7 +36,8 @@ export function editSequence(index: SceneIndex, key: string, op: Call) {
     '需要已有原生轨道',
   )
   const path = JSON.stringify(prop.split('.'))
-  const creating = adding && !Object.hasOwn(data.trackIdByPropPath, path)
+  const creating =
+    !pasting && adding && !Object.hasOwn(data.trackIdByPropPath, path)
   const trackId = creating ? 'curve-' + prop : data.trackIdByPropPath[path]
   ensure(
     identifier(trackId) &&
@@ -43,6 +57,7 @@ export function editSequence(index: SceneIndex, key: string, op: Call) {
       fields(track.keyframes.allIds),
     '不支持该原生轨道',
   )
+  const keyframeFields = Object.keys(track.keyframes).length
   const {byId, allIds} = track.keyframes
   const previous = byId[id]
   const validValue = (value: unknown) =>
@@ -85,9 +100,9 @@ export function editSequence(index: SceneIndex, key: string, op: Call) {
       id,
       position: value,
       value: op.args[4],
-      connectedRight: true,
-      type: 'bezier',
-      handles: [0.5, 0.5, 0.5, 0.5],
+      connectedRight: pasting ? op.args[7] : true,
+      type: pasting ? op.args[5] : 'bezier',
+      handles: pasting ? op.args[6] : [0.5, 0.5, 0.5, 0.5],
     }
     ids[id] = true
   } else {
@@ -132,7 +147,84 @@ export function editSequence(index: SceneIndex, key: string, op: Call) {
     !Object.keys(paths).length
   )
     delete tracksByObject[key]
-  return {
+  // Use the same target and Pipe operation in both directions. In particular
+  // paste_key requires a surviving track. Only add_key can recreate a
+  // removed track, and only with its canonical id and default metadata.
+  const inverse = () => {
+    if (!canRestore) return
+    let args: unknown[]
+    if (adding) {
+      if (!Object.keys(byId).length) return
+      args = ['delete_key', prop, id]
+    } else {
+      if (!fields(previous)) return
+      if (operation === 'delete_key') {
+        if (
+          Object.keys(previous).some(
+            (key) =>
+              ![
+                'id',
+                'position',
+                'value',
+                'type',
+                'handles',
+                'connectedRight',
+              ].includes(key),
+          )
+        )
+          return
+        if (!Object.keys(updated).length) {
+          if (
+            trackId !== 'curve-' + prop ||
+            Object.keys(track).length !== 2 ||
+            keyframeFields !== 2 ||
+            previous.type !== 'bezier' ||
+            previous.connectedRight !== true ||
+            !tuple(previous.handles, 4).every((value) => value === 0.5)
+          )
+            return
+          args = ['add_key', prop, id, previous.position, previous.value]
+        } else
+          args = [
+            'paste_key',
+            prop,
+            id,
+            previous.position,
+            previous.value,
+            previous.type,
+            previous.handles,
+            previous.connectedRight,
+          ]
+      } else if (operation === 'curve') {
+        args = ['curve', prop, id, previous.type, previous.handles]
+      } else {
+        args = [
+          operation,
+          prop,
+          id,
+          operation === 'key' ? previous.value : previous.position,
+        ]
+      }
+    }
+    const edit = {
+      uid,
+      source:
+        'target | ' +
+        op.text +
+        '(' +
+        args.map((value) => JSON.stringify(value)).join(',') +
+        ')',
+    }
+    try {
+      // Old projects can omit interpolation type or use handles outside
+      // the range accepted for authoring. Preserve the forward edit only.
+      validateEdit(edit)
+      return [edit]
+    } catch {
+      return
+    }
+  }
+  const state = {
     ...project,
     sheetsById: {
       ...project.sheetsById,
@@ -145,4 +237,5 @@ export function editSequence(index: SceneIndex, key: string, op: Call) {
       },
     },
   }
+  return {state, inverse: inverse()}
 }

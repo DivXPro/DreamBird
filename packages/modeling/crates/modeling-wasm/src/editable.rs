@@ -78,6 +78,7 @@ fn err(e: impl std::fmt::Debug) -> String {
     format!("{e:?}")
 }
 
+#[derive(Clone)]
 struct State {
     mesh: EditableMesh,
     attrs: EditableAttributes,
@@ -576,7 +577,7 @@ impl State {
             }
         }
         let (pairs, incomplete) = crate::intersections::scan(candidates, false);
-        let mut result = json!({"diagnostics":{"solid":self.mesh.solid_soup().is_ok() && pairs.is_empty() && !incomplete,
+        let mut result = json!({"diagnostics":{"solid":pairs.is_empty() && !incomplete && d == modeling_core::editable::Diagnostics::default() && self.mesh.solid_soup().is_ok(),
                 "intersections":pairs,"incomplete":incomplete,
                 "inconsistent":d.inconsistent_edges.iter().map(|h|reve[h]).collect::<Vec<_>>(),
                 "nonManifoldVertices":d.non_manifold_vertices.iter().map(|h|revv[h]).collect::<Vec<_>>(),"boundary":d.boundary_edges.iter().map(|h|reve[h]).collect::<Vec<_>>(),"nonManifold":d.non_manifold_edges.iter().map(|h|reve[h]).collect::<Vec<_>>()}});
@@ -600,16 +601,71 @@ pub(crate) fn evaluate(input: &[u8]) -> R<Vec<u8>> {
     Ok(output)
 }
 
-pub(super) fn apply(mut request: Value) -> R<Value> {
-    fields(&request, &["mesh", "commands", "expectedGeneration"])?;
+struct Snapshot {
+    bytes: Vec<u8>,
+    cost: usize,
+    generation: u64,
+    state: State,
+}
+
+thread_local! {
+    static BASE: std::cell::RefCell<Option<Snapshot>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn evaluate_binary(input: &[u8]) -> R<Vec<u8>> {
+    BASE.with_borrow_mut(|base| {
+        let previous = base.as_ref().map(|s| (s.bytes.as_slice(), s.cost));
+        let (request, frame) = crate::binary::decode_edit(input, previous)?;
+        let (state, generation) = if frame.is_some_and(|f| f.reused) {
+            let snapshot = base.as_ref().unwrap();
+            fields(&request, &["mesh", "commands", "expectedGeneration"])?;
+            check_generation(&request, snapshot.generation)?;
+            (snapshot.state.clone(), snapshot.generation)
+        } else {
+            // One bounded, immutable input per instance. Drop the old state
+            // before building another. Never checkpoint partially applied edits.
+            let candidate = frame
+                .filter(|f| f.bytes.len() <= 1024 * 1024 && f.cost <= 300_000)
+                .map(|f| (f.bytes.to_vec(), f.cost));
+            *base = None;
+            let (state, generation) = load(&request)?;
+            if let Some((bytes, cost)) = candidate {
+                *base = Some(Snapshot {
+                    bytes,
+                    cost,
+                    generation,
+                    state: state.clone(),
+                });
+            }
+            (state, generation)
+        };
+        crate::binary::encode(&execute(request, state, generation)?)
+    })
+}
+
+fn check_generation(request: &Value, generation: u64) -> R<()> {
+    if request["expectedGeneration"].as_u64() != Some(generation) {
+        return Err("stale generation".into());
+    }
+    Ok(())
+}
+
+fn load(request: &Value) -> R<(State, u64)> {
+    fields(request, &["mesh", "commands", "expectedGeneration"])?;
     let generation = request["mesh"]["generation"]
         .as_u64()
         .filter(|n| *n <= 9_007_199_254_740_990)
         .ok_or("invalid generation")?;
-    if request["expectedGeneration"].as_u64() != Some(generation) {
-        return Err("stale generation".into());
-    }
-    let mut state = State::load(&request["mesh"])?;
+    check_generation(request, generation)?;
+    Ok((State::load(&request["mesh"])?, generation))
+}
+
+pub(super) fn apply(request: Value) -> R<Value> {
+    let (state, generation) = load(&request)?;
+    execute(request, state, generation)
+}
+
+fn execute(mut request: Value, mut state: State, generation: u64) -> R<Value> {
     // State owns every attribute and ID. Release the transport tree before
     // command expansion, triangulation and result allocation.
     request["mesh"] = Value::Null;
@@ -937,6 +993,51 @@ mod tests {
     use super::*;
     fn triangle_record() -> Value {
         json!({"version":1,"generation":0,"nextId":8,"vertices":[{"id":1,"position":[0,0,0]},{"id":2,"position":[1,0,0]},{"id":3,"position":[0,1,0]}],"edges":[{"id":4,"vertices":[1,2]},{"id":5,"vertices":[2,3]},{"id":6,"vertices":[3,1]}],"faces":[{"id":7,"vertices":[1,2,3]}]})
+    }
+
+    #[test]
+    fn binary_snapshot_reuses_only_the_validated_input() {
+        let edit = |request: &Value| {
+            let frame = crate::binary::encode(request)?;
+            evaluate_binary(&frame)
+        };
+        let mut request = json!({"mesh":triangle_record(),"commands":[],"expectedGeneration":0});
+        let original = edit(&request).unwrap();
+        BASE.with_borrow(|base| {
+            let snapshot = base.as_ref().unwrap();
+            let bytes = crate::binary::encode(&request).unwrap();
+            let (_, frame) =
+                crate::binary::decode_edit(&bytes, Some((&snapshot.bytes, snapshot.cost))).unwrap();
+            assert!(frame.unwrap().reused);
+            assert!(
+                crate::binary::decode_edit(&bytes, Some((&snapshot.bytes, usize::MAX))).is_err()
+            );
+        });
+        request["commands"] = json!([{"op":"createVertex","position":[0,0,1]}]);
+        assert_eq!(
+            edit(&request).unwrap(),
+            crate::binary::encode(&apply(request.clone()).unwrap()).unwrap()
+        );
+        request["commands"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"op":"invalid"}));
+        assert!(edit(&request).is_err());
+        request["commands"] = json!([]);
+        request["expectedGeneration"] = json!(1);
+        assert_eq!(edit(&request).unwrap_err(), "stale generation");
+        request["expectedGeneration"] = json!(0);
+        assert_eq!(edit(&request).unwrap(), original);
+
+        request["mesh"]["vertices"][0]["position"][2] = json!(1);
+        let changed = edit(&request).unwrap();
+        assert_ne!(changed, original);
+        assert_eq!(
+            changed,
+            crate::binary::encode(&apply(request.clone()).unwrap()).unwrap()
+        );
+        request["mesh"]["edges"][0]["id"] = json!(1);
+        assert!(edit(&request).is_err());
     }
 
     #[test]

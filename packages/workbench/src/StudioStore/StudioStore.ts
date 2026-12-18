@@ -22,7 +22,7 @@ import type {
   IStateEditors,
   StateEditorsAPI,
 } from '@dreamerbird/sync-server/state/schema'
-import createTransactionPrivateApi from './createTransactionPrivateApi'
+import {createStudioEditBus} from './studioEditBus'
 import {generateDiskStateRevision} from './generateDiskStateRevision'
 import {deriveSaazNames} from './saazNames'
 import {clearPersistentStorageFor} from './clearPersistentStorage'
@@ -122,6 +122,7 @@ export default class StudioStore {
     })
     this._saaz = saaz as $IntentionalAny
 
+    this.edits = createStudioEditBus(this._saaz)
     this._atom = new Atom({} as StudioState)
     this._atom.set(saaz.state.cell as $FixMe)
 
@@ -156,17 +157,16 @@ export default class StudioStore {
     return this._saaz.committedState.cell.historic?.coreByProject[projectId]
   }
 
-  private readonly sharedProjects = new Map<string, symbol>()
+  private readonly edits: ReturnType<typeof createStudioEditBus>
   private readonly projections = new Map<string, unknown>()
 
   // Only the connected client can authorize the exact snapshot handed to
   // applySceneState. Never use a global "applying" flag during notifications.
   protectProject(projectId: ProjectId) {
-    const connection = Symbol()
-    this.sharedProjects.set(projectId, connection)
+    const connection = this.edits.protect(projectId)
     this.discardProjectHistory(projectId)
     return (state: unknown, apply: () => void) => {
-      if (this.sharedProjects.get(projectId) !== connection)
+      if (this.edits.connection(projectId) !== connection)
         throw new Error('Shared project connection has been replaced')
       this.projections.set(projectId, state)
       try {
@@ -174,19 +174,6 @@ export default class StudioStore {
       } finally {
         this.projections.delete(projectId)
       }
-    }
-  }
-
-  private readonly validateWrites: NonNullable<
-    Parameters<typeof this._saaz.tx>[3]
-  > = (ops) => {
-    if (!this.sharedProjects.size) return
-    for (const {path} of ops) {
-      const [area, section, key] = path
-      if (area && area[1] !== 'historic') continue
-      if (section && section[1] !== 'coreByProject') continue
-      if (!key || this.sharedProjects.has(key[1]))
-        throw new Error('Shared project changes require an authorized edit bus')
     }
   }
 
@@ -208,20 +195,20 @@ export default class StudioStore {
 
   releaseProject(projectId: ProjectId): void {
     const selection = this.getState().historic?.panels?.outlinePanel?.selection
-    this.runTransaction(({stateEditors}) => {
+    this.edits.replace(projectId, ({stateEditors}) => {
       if (selection?.some((item) => item.projectId === projectId)) {
         stateEditors.studio.historic.panels.outline.selection.set(
           selection.filter((item) => item.projectId !== projectId),
         )
       }
       stateEditors.deleteProject({projectId})
-    }, false)
+    })
     this.discardProjectHistory(projectId)
-    this.sharedProjects.delete(projectId)
+    this.edits.release(projectId)
   }
 
   applyCommittedProjectState(projectId: ProjectId, state: OnDiskState): void {
-    if (this.sharedProjects.has(projectId)) {
+    if (this.edits.connection(projectId)) {
       if (
         !this.projections.has(projectId) ||
         this.projections.get(projectId) !== state
@@ -232,9 +219,9 @@ export default class StudioStore {
     const previous = this._applyingProjectState.get(projectId)
     this._applyingProjectState.set(projectId, state)
     try {
-      this.runTransaction(({stateEditors}) => {
+      this.edits.replace(projectId, ({stateEditors}) => {
         stateEditors.coreByProject.historic.setProjectState({projectId, state})
-      }, false)
+      })
       this.discardProjectHistory(projectId)
     } finally {
       if (previous) this._applyingProjectState.set(projectId, previous)
@@ -275,35 +262,7 @@ export default class StudioStore {
     fn: (api: ITransactionPrivateApi) => void,
     undoable: boolean = true,
   ) {
-    this.runTransaction(fn, undoable, this.validateWrites)
-  }
-
-  private runTransaction(
-    fn: (api: ITransactionPrivateApi) => void,
-    undoable: boolean,
-    validateWrites?: typeof this.validateWrites,
-  ) {
-    this._saaz.tx(
-      () => {},
-      (draft) => {
-        let running = true
-
-        let ensureRunning = () => {
-          if (!running) {
-            throw new Error(
-              `You seem to have called the transaction api after studio.transaction() has finished running`,
-            )
-          }
-        }
-        const transactionApi = createTransactionPrivateApi(ensureRunning, draft)
-        const ret = fn(transactionApi)
-        running = false
-        return ret
-      },
-      undoable,
-      validateWrites,
-    )
-    return
+    this.edits.submit(fn, undoable)
   }
 
   tempTransaction(
@@ -315,68 +274,21 @@ export default class StudioStore {
       return existingTransaction
     }
 
-    const t = this._saaz.tempTx(
-      () => {},
-      (draft) => {
-        let running = true
-
-        let ensureRunning = () => {
-          if (!running) {
-            throw new Error(
-              `You seem to have called the transaction api after studio.transaction() has finished running`,
-            )
-          }
-        }
-        const transactionApi = createTransactionPrivateApi(ensureRunning, draft)
-        const ret = fn(transactionApi)
-        running = false
-        return ret
-      },
-      undefined,
-      this.validateWrites,
-    )
-
-    return {
-      commit: t.commit,
-      discard: t.discard,
-      reset: t.reset,
-      recapture: (fn: (api: ITransactionPrivateApi) => void): void => {
-        t.recapture(
-          () => {},
-          (draft) => {
-            let running = true
-
-            let ensureRunning = () => {
-              if (!running) {
-                throw new Error(
-                  `You seem to have called the transaction api after studio.transaction() has finished running`,
-                )
-              }
-            }
-            const transactionApi = createTransactionPrivateApi(
-              ensureRunning,
-              draft,
-            )
-            const ret = fn(transactionApi)
-            running = false
-          },
-        )
-      },
-    }
+    return this.edits.begin(fn)
   }
 
   undo() {
-    this._saaz.undo()
+    this.edits.undo()
   }
 
   redo() {
-    this._saaz.redo()
+    this.edits.redo()
   }
 
   createContentOfSaveFile(projectId: ProjectId): OnDiskState {
     // `historic` may be missing if the saaz front has not finished restoring
     // persisted state yet (`_atom` is seeded with `{}` in the constructor).
-    const protectedProject = this.sharedProjects.has(projectId)
+    const protectedProject = this.edits.connection(projectId)
     const projectState = protectedProject
       ? this.getCommittedProjectState(projectId)
       : this._atom.get().historic?.coreByProject[projectId]

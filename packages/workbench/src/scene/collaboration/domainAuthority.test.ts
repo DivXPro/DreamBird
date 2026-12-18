@@ -161,10 +161,13 @@ test('path controls, camera lens and static bindings restore the native samplers
   const state = stage()
   expect(sharedTargets(state)).toEqual(
     expect.arrayContaining([
-      expect.objectContaining({uid: path, operations: ['path']}),
+      expect.objectContaining({
+        uid: path,
+        operations: ['path', 'display_name'],
+      }),
       expect.objectContaining({
         uid: camera,
-        operations: ['camera', 'camera_delete'],
+        operations: ['camera', 'display_name', 'camera_delete'],
       }),
     ]),
   )
@@ -1061,7 +1064,10 @@ test('registry deletion rejects bound paths, outline names, active tracks and ma
     {Shot: {locked: true}},
     {
       'Workbench / Outline': {
-        data: JSON.stringify({names: {Shot: 'View'}, collections: []}),
+        data: JSON.stringify({
+          names: {Shot: 'View'},
+          collections: [{id: 'set', name: 'Set', members: ['Shot']}],
+        }),
       },
     },
   ]) {
@@ -1199,4 +1205,189 @@ test('texture undo restores sparse overrides exactly and rejects divergent bindi
       ),
     ).toThrow()
   }
+})
+
+test('mixed timeline edits reject a late collision, preserve all inputs and delete the full selection atomically', () => {
+  const state = stage()
+  const tracks = state.sheetsById.Scene.sequence.tracksByObject
+  function track(path: string[], value: number) {
+    const frame = (id: string, position: number) => ({
+      id,
+      position,
+      value,
+      handles: [0.5, 0.5, 0.5, 0.5],
+      connectedRight: true,
+      type: 'bezier',
+    })
+    return {
+      trackIdByPropPath: {[JSON.stringify(path)]: 't'},
+      trackData: {
+        t: {
+          type: 'BasicKeyframedTrack',
+          keyframes: {
+            byId: {a: frame('a', 1), b: frame('b', 2)},
+            allIds: {a: true, b: true},
+          },
+        },
+      },
+    }
+  }
+  Object.assign(tracks, {
+    Rail: track(['progress'], 0.5),
+    Shot: track(['fov'], 50),
+    Box: track(['position', 'x'], 2),
+  })
+  const before = JSON.stringify(state)
+  const moves = [
+    edit(camera, 'camera("move_key","fov","b",3)'),
+    edit(camera, 'camera("move_key","fov","a",2)'),
+    edit(path, 'path("move_key","progress","b",3)'),
+  ]
+  expect(() =>
+    apply(
+      state,
+      ...moves,
+      edit('box', 'transform_key("move_key","position.x","a",2)'),
+    ),
+  ).toThrow('重叠')
+  expect(JSON.stringify(state)).toBe(before)
+  const host = createSharedAuthority({scene, state, now: () => 100, ttl: 50})
+  const original = host.record()
+  expect(
+    reserve(
+      host,
+      bob,
+      0,
+      ...moves,
+      edit('box', 'transform_key("move_key","position.x","a",2)'),
+    ),
+  ).toMatchObject({code: 'INVALID'})
+  expect(host.record()).toEqual(original)
+  const batch = [
+    ...moves,
+    edit('box', 'transform_key("move_key","position.x","b",3)'),
+  ]
+  const lease = reserve(host, alice, 0, ...batch)
+  if (!lease.ok || !lease.lease) throw new Error('Missing lease')
+  const {id, fence} = lease.lease
+  expect(reserve(host, bob, 0, batch[3])).toMatchObject({code: 'LOCKED'})
+  expect(commit(host, {id, fence}, 'mixed-move')).toMatchObject({ok: true})
+  expect(
+    reserve(
+      host,
+      bob,
+      0,
+      edit('box', 'transform_key("delete_key","position.x","a")'),
+    ),
+  ).toMatchObject({code: 'CONFLICT'})
+  const moved = apply(state, ...batch)
+  expect(host.record().state).toEqual(moved.state)
+  expect(moved.writes).toEqual(
+    expect.arrayContaining([
+      'sequence:Rail',
+      'sequence:Shot',
+      'sequence:Box',
+      'transform:box',
+    ]),
+  )
+  for (const key of ['Shot', 'Rail', 'Box'])
+    expect(readScene(moved.state).tracks[key]).toMatchObject({
+      trackData: {t: {keyframes: {byId: {b: {position: 3}}}}},
+    })
+  const pasted = [
+    edit(
+      camera,
+      'camera("paste_key","fov","copy",5,60,"hold",[0.2,0,0.8,1],false)',
+    ),
+    edit(
+      path,
+      'path("paste_key","progress","copy",5,0.8,"bezier",[0.2,0,0.8,1],true)',
+    ),
+    edit(
+      'box',
+      'transform_key("paste_key","position.x","copy",5,4,"hold",[0.2,0,0.8,1],false)',
+    ),
+  ]
+  const copied = apply(moved.state, ...pasted)
+  for (const key of ['Shot', 'Rail', 'Box'])
+    expect(readScene(copied.state).tracks[key]).toMatchObject({
+      trackData: {
+        t: {
+          keyframes: {
+            byId: {
+              copy: {
+                id: 'copy',
+                position: 5,
+                handles: [0.2, 0, 0.8, 1],
+                connectedRight: key === 'Rail',
+                type: key === 'Rail' ? 'bezier' : 'hold',
+              },
+            },
+          },
+        },
+      },
+    })
+  for (const command of [
+    'transform_key("paste_key","position.x","c",1,4,"hold",[0.2,0,0.8,1],false)',
+    'transform_key("paste_key","position.x","c",5,4,"hold",[2,0,0.8,1],false)',
+    'transform_key("paste_key","position.y","c",5,4,"hold",[0.2,0,0.8,1],false)',
+  ]) {
+    const before = host.record()
+    expect(
+      reserve(host, bob, 1, ...pasted.slice(0, 2), edit('box', command)),
+    ).toMatchObject({code: 'INVALID'})
+    expect(host.record()).toEqual(before)
+  }
+  const deleted = apply(
+    moved.state,
+    ...['a', 'b'].flatMap((id) => [
+      edit(camera, `camera("delete_key","fov","${id}")`),
+      edit(path, `path("delete_key","progress","${id}")`),
+      edit('box', `transform_key("delete_key","position.x","${id}")`),
+    ]),
+  )
+  expect(readScene(deleted.state).tracks).toEqual({})
+  expect(() =>
+    apply(state, edit('box', 'transform_key("add_key","position.x","c",3,1)')),
+  ).toThrow()
+  readScene(state).objects.Box.locked = true
+  expect(() =>
+    apply(
+      state,
+      ...moves,
+      edit('box', 'transform_key("delete_key","position.x","b")'),
+    ),
+  ).toThrow()
+})
+
+test('display-only names are cleared with deleted targets and never bypass collection guards', () => {
+  const state = stage()
+  const outline = 'Workbench / Outline'
+  const named = apply(
+    state,
+    ...['box', camera, path, 'lamp'].map((uid) =>
+      edit(uid, 'display_name("Label")'),
+    ),
+  )
+  const removed = apply(
+    named.state,
+    edit('box', 'delete()'),
+    edit(camera, 'camera_delete()'),
+    edit(path, 'path_delete()'),
+  )
+  expect(removed.writes).toEqual(
+    expect.arrayContaining([
+      'outline:box',
+      'outline:camera:Shot',
+      'outline:path:Rail',
+    ]),
+  )
+  const data = readScene(removed.state).objects[outline].data
+  expect(JSON.parse(String(data))).toEqual({
+    names: {Lamp: 'Label'},
+    collections: [],
+  })
+  const reset = apply(removed.state, edit('lamp', 'display_name("")'))
+  expect(readScene(reset.state).objects[outline]).toBeUndefined()
+  expect(readScene(reset.state).items.has('lamp')).toBe(true)
 })

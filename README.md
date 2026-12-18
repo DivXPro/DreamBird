@@ -308,6 +308,8 @@ Hosts can opt into [local human–Agent editing](docs/guides/workbench-embedding
 
 The unreleased collaboration SDK adds concurrent editing of independent resources. Open the Playground in separate browser profiles using `?collaboration=alice` and `?collaboration=bob`. Use the viewport gizmo to move separate objects, then try editing the same object to see how a lease protects an active edit. Undo and redo apply the author's reversible transforms while preserving unrelated remote changes. [Collaboration SDK guide](docs/guides/collaboration-sdk.md)
 
+The SDK candidate supports atomic timeline edits across numeric camera, path and model transform tracks. Select up to 64 keys to move or delete them together. Copy and paste use the active editing session. The shared structure panel can change a display name while preserving the object key.
+
 Run `DREAMBIRD_COLLABORATION=1 pnpm playground` for the reference host. Use `?collaboration=local` to try the same editing commands offline. A shared project with one editor still commits through the authority. The [integration guide](docs/guides/collaboration-host-integration.md) describes delegated Agent writes, permission checks and recovery. Pair Worker protocol 26 with ABI 25 when upgrading.
 
 Node.js agents can join the same shared scene through `@dreamerbird/workbench/collaboration`. They get revision-tagged observations and can run supported Scene Pipe operations on transforms, meshes, modifiers, poses and animation. Each agent uses its own host-issued session and grant. The host provides authentication, storage and transport, and can supply a renderer for image observations. [Headless guide](docs/guides/headless-collaboration.md) · [Host integration](docs/guides/collaboration-host-integration.md)

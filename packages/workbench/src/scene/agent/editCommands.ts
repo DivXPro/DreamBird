@@ -51,8 +51,8 @@ export function bindEdit(
   return upload === undefined ? edit : {...edit, upload}
 }
 
-// The legacy object API writes XYZ rotations in radians. Only complete, static
-// transforms can be translated without reading stale values from a preview.
+// The legacy object API writes XYZ rotations in radians. Omitted axes
+// stay untouched at the authority, including sparse inherited defaults.
 export function transformCommands(
   uid: string,
   props: Readonly<Record<string, unknown>>,
@@ -66,20 +66,23 @@ export function transformCommands(
       !value ||
       typeof value !== 'object' ||
       Array.isArray(value) ||
-      Object.keys(value).length !== 3
+      !Object.keys(value).length ||
+      Object.keys(value).some((key) => !['x', 'y', 'z'].includes(key))
     )
-      throw new Error('Expected complete XYZ components')
-    const args = ['x', 'y', 'z'].map((axis) => {
+      throw new Error('Expected XYZ components')
+    const axes = ['x', 'y', 'z'].filter((axis) => Object.hasOwn(value, axis))
+    const args = axes.map((axis) => {
       const component = (value as Record<string, unknown>)[axis]
-      if (
-        !Object.hasOwn(value, axis) ||
-        typeof component !== 'number' ||
-        !Number.isFinite(component)
-      )
+      if (typeof component !== 'number' || !Number.isFinite(component))
         throw new Error('Expected a finite component')
       return field === 'rotation' ? (component * 180) / Math.PI : component
     })
-    return {uid, operation: field === 'rotation' ? 'rotate' : field, args}
+    return {
+      uid,
+      operation: field === 'rotation' ? 'rotate' : field,
+      args,
+      ...(axes.length < 3 ? {options: {axes: axes.join('')}} : {}),
+    }
   })
 }
 

@@ -2,11 +2,14 @@ import React, {useState} from 'react'
 import {useT, useI18n} from '@dreamerbird/workbench/i18n'
 import type {EditCommand} from '../agent/editCommands'
 import {Button, Input} from '../ui/controls'
+import type {SceneIndex} from './domainScene'
+import {parseOutline} from '../sceneOutline'
 import {SharedProperties} from './SharedProperties'
 import type {SharedWorkbench} from './sharedUi'
 
 const operations = [
   'name',
+  'display_name',
   'duplicate',
   'parent',
   'makeIndependent',
@@ -23,6 +26,7 @@ function command({operation, uid, value}: Draft): EditCommand {
       return {uid, operation, args: [], options: {name: value}}
     case 'duplicate':
       return {uid, operation, args: [crypto.randomUUID(), value]}
+    case 'display_name':
     case 'name':
     case 'parent':
       return {uid, operation, args: [value]}
@@ -53,6 +57,12 @@ export function SharedStructure({
   const [draft, setDraft] = useState<Draft>()
   const target = view.targets.find(({uid}) => uid === selected)
   const uid = target?.uid ?? ''
+  const outline = (view.snapshot?.state as SceneIndex['project'] | undefined)
+    ?.sheetsById?.Scene?.staticOverrides?.byObject?.['Workbench / Outline']
+  const data = typeof outline?.data === 'string' ? outline.data : ''
+  const names = React.useMemo(() => parseOutline(data).names, [data])
+  const displayName =
+    target && Object.hasOwn(names, target.key) ? names[target.key] : ''
   const parents = target?.operations.includes('parent')
     ? shared.structureParents(uid)
     : undefined
@@ -66,10 +76,12 @@ export function SharedStructure({
   const named = draft && ['mesh', 'name', 'duplicate'].includes(draft.operation)
   const invalid =
     draft &&
-    ((named &&
-      (!draft.value ||
-        draft.value.trim() !== draft.value ||
-        view.targets.some(({key}) => key === draft.value))) ||
+    ((draft.operation === 'display_name' &&
+      (draft.value === displayName || draft.value.trim() !== draft.value)) ||
+      (named &&
+        (!draft.value ||
+          draft.value.trim() !== draft.value ||
+          view.targets.some(({key}) => key === draft.value))) ||
       (draft.operation === 'parent' &&
         (!parents || draft.value === parents.current)))
   const start = (operation: Operation, id: string) => {
@@ -80,11 +92,13 @@ export function SharedStructure({
       uid: id,
       base: view.revision,
       value:
-        operation === 'name'
-          ? target!.key
-          : operation === 'parent'
-            ? parents?.current ?? ''
-            : '',
+        operation === 'display_name'
+          ? displayName
+          : operation === 'name'
+            ? target!.key
+            : operation === 'parent'
+              ? parents?.current ?? ''
+              : '',
     })
   }
   return (
@@ -106,7 +120,9 @@ export function SharedStructure({
           <option value="">{t('shared.structureSelectTarget')}</option>
           {view.targets.map((item) => (
             <option key={item.uid} value={item.uid}>
-              {item.key}
+              {Object.hasOwn(names, item.key) && names[item.key]
+                ? names[item.key] + ' (' + item.key + ')'
+                : item.key}
             </option>
           ))}
         </select>
@@ -189,14 +205,16 @@ export function SharedStructure({
           }}
         >
           <section>
-            {named && (
+            {(named || draft.operation === 'display_name') && (
               <label>
-                {t('shared.structureObjectName')}{' '}
+                {draft.operation === 'display_name'
+                  ? label(draft.operation)
+                  : t('shared.structureObjectName')}{' '}
                 <Input
                   data-testid="shared-structure-value"
                   value={draft.value}
-                  maxLength={64}
-                  required
+                  maxLength={draft.operation === 'display_name' ? 120 : 64}
+                  required={named}
                   disabled={view.editing}
                   onChange={(event) =>
                     setDraft({...draft, value: event.target.value})
@@ -225,7 +243,9 @@ export function SharedStructure({
                 </select>
               </label>
             )}
-            <p>{t('shared.structureHistory')}</p>
+            {draft.operation !== 'display_name' && (
+              <p>{t('shared.structureHistory')}</p>
+            )}
           </section>
           <section className="cs-shared-draft-actions">
             <Button

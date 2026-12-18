@@ -1,4 +1,4 @@
-import React, {useMemo, useRef, useState} from 'react'
+import React, {useMemo, useRef} from 'react'
 import styled from 'styled-components'
 
 import getWorkbench from '@dreamerbird/workbench/getWorkbench'
@@ -16,7 +16,8 @@ import {useCssCursorLock} from '@dreamerbird/workbench/uiComponents/PointerEvent
 import DopeSnap from '@dreamerbird/workbench/panels/SequenceEditorPanel/RightOverlay/DopeSnap'
 import {DOT_SIZE_PX} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Right/keyframeRowUI/ConnectorLine'
 
-import {captureSharedKeyframe} from './sharedKeyframe'
+import {captureSharedSelection, useSharedDelta} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Right/sharedSelection'
+
 import type {ISingleKeyframeEditorProps} from './SingleKeyframeEditor'
 import {absoluteDims} from '@dreamerbird/workbench/utils/absoluteDims'
 import {useLogger} from '@dreamerbird/workbench/uiComponents/useLogger'
@@ -34,6 +35,19 @@ import usePresence, {
 } from '@dreamerbird/workbench/uiComponents/usePresence'
 import {__private} from '@dreamerbird/core'
 import {isProjectReadOnly} from '@dreamerbird/workbench/projectUserEditing'
+
+function address({leaf, keyframe}: ISingleKeyframeEditorProps) {
+  return {
+    objectKey: leaf.sheetObject.address.objectKey,
+    trackId: leaf.trackId,
+    keyframeId: keyframe.id,
+  }
+}
+function captureSharedKeyframe(props: ISingleKeyframeEditorProps) {
+  return captureSharedSelection(val(props.layoutP), props.selection, [
+    address(props),
+  ])
+}
 
 const {keyframeUtils} = __private
 
@@ -164,6 +178,11 @@ const SingleKeyframeDot: React.FC<ISingleKeyframeDotProps> = (props) => {
   return (
     <>
       <HitZone
+        data-shared-keyframe={JSON.stringify([
+          props.leaf.sheetObject.address.objectKey,
+          props.leaf.pathToProp,
+          props.keyframe.id,
+        ])}
         style={previewStyle}
         ref={ref}
         $isInlineEditorPopoverOpen={isInlineEditorPopoverOpen}
@@ -203,7 +222,18 @@ function useSingleKeyframeContextMenu(
     readOnlyItems: () => {
       const shared = captureSharedKeyframe(props)
       if (!shared) return
-      return [{type: 'normal', label: 'Delete', callback: shared.remove}]
+      return [
+        {
+          type: 'normal',
+          label: props.selection ? 'Copy (selection)' : 'Copy',
+          callback: shared.copy,
+        },
+        {
+          type: 'normal',
+          label: props.selection ? 'Delete (selection)' : 'Delete',
+          callback: shared.remove,
+        },
+      ]
     },
     items: () => {
       const copyableKeyframes = copyableKeyframesFromSelection(
@@ -275,7 +305,11 @@ function useDragForSingleKeyframeDot(
     onClickFromDrag(dragStartEvent: MouseEvent): void
   },
 ): [isDragging: boolean, preview: number | undefined] {
-  const [preview, setPreview] = useState<number>()
+  const delta = useSharedDelta(props.leaf.sheetObject.address.projectId, [
+    address(props),
+  ])
+  const preview =
+    delta === undefined ? undefined : props.keyframe.position + delta
   const propsRef = useRef(props)
   propsRef.current = props
 
@@ -298,21 +332,14 @@ function useDragForSingleKeyframeDot(
         tracksByObject,
         // Calculate all the valid snap positions in the sequence editor,
         // excluding this keyframe, and any selection it is part of.
-        function shouldIncludeKeyfram(keyframe, {trackId, objectKey}) {
-          return (
-            // we exclude this keyframe from being a snap target
-            keyframe.id !== props.keyframe.id &&
-            !(
-              // if the current dragged keyframe is in the selection,
-              (
-                props.selection &&
-                // then we exclude it and all other keyframes in the selection from being snap targets
-                props.selection.byObjectKey[objectKey]?.byTrackId[trackId]
-                  ?.byKeyframeId[keyframe.id]
-              )
-            )
-          )
-        },
+        (frame, {trackId, objectKey}) =>
+          !(
+            frame.id === props.keyframe.id &&
+            trackId === props.leaf.trackId &&
+            objectKey === props.leaf.sheetObject.address.objectKey
+          ) &&
+          !props.selection?.byObjectKey[objectKey]?.byTrackId[trackId]
+            ?.byKeyframeId[frame.id],
       )
 
       snapToSome(snapPositions)
@@ -354,7 +381,7 @@ function useDragForSingleKeyframeDot(
       if (shared) {
         // Keep the preview in the dot. Only the authority may change the track.
         const grid = val(props.layoutP.sheet).getSequence().closestGridPosition
-        const drag = shared.drag(setPreview)
+        const drag = shared.drag()
         return {
           onDrag(dx, _, event) {
             const target =
