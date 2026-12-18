@@ -2,8 +2,8 @@
  * i18n 公共入口。宿主应用与 playground 从这里拿 t()/useT()。
  *
  * 模块加载即注册内置词条并完成一次语言决策
- * (持久化的用户选择 > 浏览器语言 > 'en');宿主通过
- * studio.extend({i18n:{language}}) 或 studio.i18n.setLanguage
+ * 优先使用持久化的用户选择，其次为浏览器语言，最后使用 `en`。宿主通过
+ * `studio.extend({i18n:{language}})` 或 `studio.i18n.setLanguage`
  * 覆盖/切换。
  */
 export {
@@ -30,6 +30,7 @@ export {
 
 import {studioMessages} from './dicts'
 import {motionMessages} from './motionMessages'
+import {sharedMessages} from './sharedMessages'
 import {r3fMessages} from './r3f/i18nDicts'
 import {
   getLanguage,
@@ -45,6 +46,7 @@ for (const [locale, messages] of Object.entries(studioMessages)) {
     ...messages,
     ...r3fMessages[locale],
     ...motionMessages[locale],
+    ...sharedMessages[locale],
   })
 }
 initI18nLanguage()

@@ -37,7 +37,9 @@ function NumberPropEditor({
       aria-label={ariaLabel}
       inputMode="decimal"
       readOnly={readOnly}
-      projectId={obj?.address.projectId}
+      projectId={
+        editingTools.sharedTransform ? undefined : obj?.address.projectId
+      }
     />
   )
 }

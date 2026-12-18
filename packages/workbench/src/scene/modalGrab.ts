@@ -19,6 +19,7 @@ import {
 export type {ModalDelta} from './modalTransform'
 
 export type ModalGrabStart = {
+  openScrub?: (onInterrupted: () => void) => IScrub | undefined
   startPos: Vector3
   dragging: boolean
   initialPointer?: {x: number; y: number}
@@ -84,7 +85,11 @@ export function useModalGrab(
         confirm: () => end(true),
       })
       if (!interaction) return false
-      const scrub = studio.scrub()
+      const scrub = opts.openScrub ? opts.openScrub(cancel) : studio.scrub()
+      if (!scrub) {
+        interaction.end()
+        return false
+      }
       const canEdit = editing.guard()
       const view = camera.getWorldDirection(new Vector3()).negate()
       const plane = new Plane().setFromNormalAndCoplanarPoint(view, startPos)

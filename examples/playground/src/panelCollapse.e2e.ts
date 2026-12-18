@@ -175,8 +175,16 @@ test('outline visibility buttons stay out of keyboard focus', async ({
   const light = tree.locator('[data-object-key="Key Light"]')
   const eye = light.getByRole('button')
   await expect(eye).toHaveAttribute('tabindex', '-1')
+  await page.mouse.move(800, 500)
+  await expect(eye).toHaveCSS('opacity', '0')
+  await light.hover()
+  await expect(eye).toHaveCSS('opacity', '0.65')
+  const openIcon = await eye.locator('svg').innerHTML()
   await eye.click()
   await expect(eye).not.toBeFocused()
+  await page.mouse.move(800, 500)
+  await expect(eye).toHaveCSS('opacity', '0.65')
+  expect(await eye.locator('svg').innerHTML()).not.toBe(openIcon)
   await expect(tree.locator('[data-object-hidden]')).toHaveCount(1)
   for (const key of ['Tab', 'Shift+Tab']) {
     await page.keyboard.press(key)
@@ -184,6 +192,8 @@ test('outline visibility buttons stay out of keyboard focus', async ({
   }
   await eye.click()
   await expect(tree.locator('[data-object-hidden]')).toHaveCount(0)
+  await page.mouse.move(800, 500)
+  await expect(eye).toHaveCSS('opacity', '0')
 })
 
 test('outline object menu ends with Delete', async ({page}) => {

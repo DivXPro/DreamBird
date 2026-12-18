@@ -47,7 +47,13 @@ for key in keys:
     cube.keyframe_insert(data_path="location", frame=key["frame"])
 
 # Free X handles, linear motion along Y and a step along Z.
-for curve in cube.animation_data.action.fcurves:
+action = cube.animation_data.action
+curves = (
+    action.fcurves
+    if hasattr(action, "fcurves")
+    else action.layers[0].strips[0].channelbag(cube.animation_data.action_slot).fcurves
+)
+for curve in curves:
     points = curve.keyframe_points
     for i, key in enumerate(keys[:-1]):
         left, right = points[i], points[i + 1]

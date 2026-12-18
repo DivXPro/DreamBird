@@ -3,7 +3,7 @@
  *
  * - 命名空间方法直接返回领域结果并以 AgentApiError 抛错,绝不包装
  *   `{ok,result}` 信封(信封是 HTTP 桥接层的传输形态,spec 8.3)。
- * - 每次调用捕获当前执行代次({runtime, registry} 对),生成新 requestId
+ * - 每次调用捕获当前执行代次（`{runtime, registry}`），生成新 requestId
  *   与 AbortController,等待该代次 ready 后复核代次未被替换,再以
  *   `{requestId, signal}` 调注册表;`expectedRevision` 保留在 args 内透传。
  * - `ready` getter 返回当前代次的 promise:handlers 解绑使代次失效
@@ -114,7 +114,7 @@ type Session = {
 type RegistryFactory = (runtime: AgentRuntime) => AgentCommandRegistry
 
 const defaultRegistryFactory: RegistryFactory = (runtime) => {
-  const registry = new AgentCommandRegistry()
+  const registry = new AgentCommandRegistry(runtime.project)
   registerAllAgentCommands(registry, runtime)
   return registry
 }

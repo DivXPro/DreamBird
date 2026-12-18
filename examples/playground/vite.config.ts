@@ -7,6 +7,7 @@ import {getAliasesFromTsConfigForRollup} from '../../devEnv/getAliasesFromTsConf
 import {definedGlobals} from '../../packages/core/devEnv/definedGlobals'
 import {createSceneStateServer} from './devEnv/sceneStateServer'
 import {sceneStatePath} from './src/sceneRevisionProtocol'
+import {installSharedHost} from './devEnv/sharedHost'
 
 // Playground 使用仓库源码:@dreamerbird/* 别名从
 // tsconfig.base.json 的 paths 派生(getAliasesFromTsConfigForRollup),
@@ -31,6 +32,10 @@ export default defineConfig(({mode}) => {
     },
     plugins: [
       react(),
+      (env.DREAMBIRD_COLLABORATION === '1' || !!process.env.STUDIO_E2E) && {
+        name: 'dreambird-shared-host',
+        configureServer: installSharedHost,
+      },
       {
         name: 'workbench-scene-catalog',
         apply: 'build',

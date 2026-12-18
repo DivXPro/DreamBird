@@ -1,4 +1,9 @@
 import {HiddenObjects, useTreeVisibility} from './outlineVisibility'
+import {
+  SharedPanel,
+  SharedMarkers,
+  SharedLabels,
+} from './collaboration/sharedUiPanel'
 import {LockSimple, LockSimpleOpen} from '@phosphor-icons/react'
 import {flushSync} from 'react-dom'
 import {isMouseWheel, type CameraNavigation} from './cameraViewNavigation'
@@ -1043,6 +1048,7 @@ function captureAnchorSeed(mainCam: PerspectiveCameraImpl | null): AnchorSeed {
  * (宿主已包 I18nProvider 时语言以宿主为准,ui.locale 仅自包时生效)。
  */
 export function WorkbenchViewport({
+  collaboration,
   project,
   modeling,
   onFlows,
@@ -1158,6 +1164,11 @@ export function WorkbenchViewport({
     userEditing.subscribe,
     () => !userCanEdit(),
     () => captureOnly,
+  )
+  const sharedTransformAllowed = useSyncExternalStore(
+    collaboration?.subscribe ?? userEditing.subscribe,
+    collaboration?.canEdit ?? userCanEdit,
+    () => false,
   )
   const applyBoxSelection = useCallback(
     (hits: ISheetObject<any>[], mode: BoxSelectMode) => {
@@ -1770,10 +1781,17 @@ export function WorkbenchViewport({
     return bounds.isEmpty() ? undefined : bounds
   }, [editingSolid, solidTools])
   const canTransformObject = useCallback(
-    () => !editingSolid && workspaceVisible && !poseSessionKey && userCanEdit(),
-    [editingSolid, workspaceVisible, poseSessionKey, userCanEdit],
+    () =>
+      !editingSolid &&
+      workspaceVisible &&
+      !poseSessionKey &&
+      sharedTransformAllowed,
+    [editingSolid, workspaceVisible, poseSessionKey, sharedTransformAllowed],
   )
-  const [gizmoMode, setGizmoMode] = useGizmoMode(canTransformObject)
+  const [gizmoMode, setGizmoMode] = useGizmoMode(
+    canTransformObject,
+    collaboration ? 'translate' : 'select',
+  )
 
   // 路径注册表清单:每条已注册路径一个 CameraPath + 一套面板动作
   const paths = usePathsList(sheet)
@@ -2785,6 +2803,9 @@ export function WorkbenchViewport({
   return (
     <SceneI18nRoot>
       <div ref={sceneRef} className="cs-editor">
+        {collaboration && !captureOnly && (
+          <SharedLabels shared={collaboration} />
+        )}
         {posePrompt && (
           <ModelDialog
             className="cs-operator-menu cs-pose-name"
@@ -2938,8 +2959,18 @@ export function WorkbenchViewport({
               readOnly={readOnly}
               gizmoMode={gizmoMode}
               headerActions={headerActions}
+              sharedTools={
+                collaboration && (
+                  <SharedPanel shared={collaboration} onLeave={onCloseScene} />
+                )
+              }
+              sharedModeEnabled={
+                collaboration
+                  ? (mode) => collaboration.supportsMode(selectedSolids, mode)
+                  : undefined
+              }
               onSelectGizmoMode={(mode) => {
-                if (userCanEdit() && !getInteractionSnapshot().busy)
+                if (sharedTransformAllowed && !getInteractionSnapshot().busy)
                   setGizmoMode(mode)
               }}
               renderMode={renderMode}
@@ -2967,7 +2998,7 @@ export function WorkbenchViewport({
               onExportVideo={handleExportVideo}
               onStopExport={handleStopExport}
               exportDisabled={readOnly || !activeCamera || outputBusy}
-              onCloseScene={onCloseScene}
+              onCloseScene={collaboration ? undefined : onCloseScene}
               shotView={shotView}
               onToggleShotView={toggleShotView}
               hasCamera={!!activeCamera}
@@ -3486,9 +3517,13 @@ export function WorkbenchViewport({
                 }
               />
             </ModelingContext.Provider>
+            {collaboration && !captureOnly && (
+              <SharedMarkers shared={collaboration} />
+            )}
             <SelectionGizmo
+              collaboration={collaboration}
               hidden={
-                readOnly ||
+                !sharedTransformAllowed ||
                 !!placing ||
                 exporting ||
                 editingSolid ||

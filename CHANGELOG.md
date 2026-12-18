@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Extend `@dreamerbird/workbench/collaboration` with resource revisions, generation tracking, short leases and idempotent commits. Workbench supports shared position, rotation and scale through existing viewport controls. [P4 verification](docs/verification/p4.md)
+- Add shared Scene Pipe operations for selected mesh, modifier, material, pose, animation and structure edits. The authority derives resource dependencies before acquiring a lease and again before committing. [P5 verification](docs/verification/p5.md) · [Operation matrix](docs/plans/P4-P7-collaboration.md#协作操作矩阵)
+- Show collaborator selection, resource occupancy and connection status in Workbench. Add author-scoped undo and redo for reversible transforms. [P6 verification](docs/verification/p6.md)
+- Add Node.js headless sessions, host-issued Agent grants, revision-linked observations and transaction audit records. The Playground reference host exercises browsers and Agents over HTTP and WebSocket. [P7 verification](docs/verification/p7.md) · [Headless guide](docs/guides/headless-collaboration.md)
+
 - Add the browser and server ESM entry `@dreamerbird/workbench/collaboration` for [two-browser editing](docs/verification/p3.md). It supports absolute static positions, conditional writes, lost-acknowledgement recovery, draft conflicts and notification catch-up. Existing hosts opt in explicitly.
 
 - Add opt-in [local coediting](docs/verification/p2.md) with a delegated static position command, a restricted Scene Pipe binding, human editing guards and a local snapshot/receipt journal. Existing hosts keep single-editor behavior. No network synchronization or concurrent topology edits.

@@ -170,6 +170,16 @@ test('P2 coediting respects human edits and persists absolute moves', async ({
   const width = page.locator('input[name=width]')
   await expect(width).toHaveValue('1 m')
   const observe = () => page.evaluate(() => window.takeoverAgent!.observe())
+  const committed = () =>
+    page.evaluate(() =>
+      JSON.stringify(window.takeoverHost.getCommittedSceneState()),
+    )
+  async function confirmWidth(before: string, value: string) {
+    await expect.poll(committed).not.toBe(before)
+    await expect(width).toHaveJSProperty('readOnly', false)
+    await expect(width).toHaveValue(value)
+  }
+  const beforeDraft = await committed()
   const initial = await observe()
   const target = initial.targets.find((t) => t.uid === 'courier-0')!
   const move = (
@@ -189,7 +199,7 @@ test('P2 coediting respects human edits and persists absolute moves', async ({
   const locked = await move('draft', initial.revision, [3, 0, 0])
   expect(locked.status).toBe('LOCKED')
   await width.press('Enter')
-  await expect(width).toHaveValue('2 m')
+  await confirmWidth(beforeDraft, '2 m')
   await expect
     .poll(async () => (await observe()).revision)
     .toBeGreaterThan(initial.revision)
@@ -239,21 +249,23 @@ test('P2 coediting respects human edits and persists absolute moves', async ({
         (await observe()).targets.find((t) => t.uid === target.uid)?.position,
     )
     .toEqual([3, 0, 0])
+  const beforeThird = await committed()
   await width.focus()
   await width.selectText()
   await page.keyboard.insertText('3')
   await width.press('Enter')
-  await expect(width).toHaveValue('3 m')
+  await confirmWidth(beforeThird, '3 m')
   await page.evaluate(() => window.takeoverHost.flushState())
   await page.evaluate(() => window.takeoverAgent!.close())
   expect((await move('closed', afterHuman.revision, [4, 0, 0])).status).toBe(
     'PERMISSION_DENIED',
   )
+  const beforeFourth = await committed()
   await width.focus()
   await width.selectText()
   await page.keyboard.insertText('4')
   await width.press('Enter')
-  await expect(width).toHaveValue('4 m')
+  await confirmWidth(beforeFourth, '4 m')
   await page.evaluate(() => window.takeoverHost.flushState())
   expect(
     await page.evaluate(
@@ -722,7 +734,13 @@ test('M23 E02 keep cube edges, undo and redo, reopen and fill the same boundary'
     ({header, face}) =>
       window.takeoverHost.api.modeling.apply({
         ...header,
-        ops: [{op: 'delete', mode: 'onlyFaces', selection: {faces: [face]}}],
+        ops: [
+          {
+            op: 'delete',
+            mode: 'onlyFaces' as const,
+            selection: {faces: [face]},
+          },
+        ],
       }),
     {header: header(original), face: cap.id},
   )
@@ -1041,10 +1059,12 @@ test('M26 source layers survive Scene Pipe, stale HTTP input, save, reopen and t
   await pipe(active + 'meshSeparate(wall)')
   expect((await inspect()).inputHash).toBe(a.inputHash)
   const restored = await page.evaluate(() => {
-    const values =
-      window.takeoverHost.getCommittedSceneState().sheetsById.Scene
-        .staticOverrides.byObject
-    return JSON.parse(String(values.Placements.list)).map(
+    const {sheetsById} = window.takeoverHost.getCommittedSceneState()
+    const scene = Object.entries(sheetsById).find(([id]) => id === 'Scene')?.[1]
+    if (!scene) throw new Error('Missing committed Scene')
+    const entries = Object.entries(scene.staticOverrides.byObject)
+    const values = new Map<string, (typeof entries)[number][1]>(entries)
+    return JSON.parse(String(values.get('Placements')!.list)).map(
       ({
         key,
         procedural,
@@ -1052,7 +1072,7 @@ test('M26 source layers survive Scene Pipe, stale HTTP input, save, reopen and t
         key: string
         procedural: {sourceId?: string; uid: string}
       }) => ({
-        position: values[key].position,
+        position: values.get(key)!.position,
         sourceId: procedural.sourceId ?? procedural.uid,
         placementId: procedural.uid,
       }),

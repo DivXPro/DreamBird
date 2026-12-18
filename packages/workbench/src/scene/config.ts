@@ -17,6 +17,7 @@ import type {OutlineMenuItem} from '@dreamerbird/core'
 import type {SceneObjectId} from './agent/types'
 import type {WritableLibrarySource} from './assetLibrary/source'
 import type {SceneObserver} from './collaboration'
+import type {SharedWorkbench} from './collaboration/sharedUi'
 import type {WorkbenchErrorHandler} from './errors'
 import type {WorkbenchFlows} from './hostFlows'
 import type {WorkbenchApi} from './agent/api'
@@ -129,6 +130,7 @@ export interface WorkbenchConfig {
 
 /** Props for the viewport and its workspace header. */
 export type WorkbenchViewportProps = {
+  collaboration?: SharedWorkbench
   modeling?: ModelingConfig
   project: IProject
   onFlows?: (flows: WorkbenchFlows) => void

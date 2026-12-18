@@ -24,12 +24,14 @@ import type {NearbyKeyframesControls} from './NextPrevKeyframeCursors'
 import NextPrevKeyframeCursors from './NextPrevKeyframeCursors'
 import type {ContextMenuItem} from '@dreamerbird/workbench/uiComponents/chordial/chordialInternals'
 import {__private} from '@dreamerbird/core'
+import type {IScrub} from '@dreamerbird/core'
 import type {$IntentionalAny} from '@dreamerbird/core/types/public'
 import {useT} from '@dreamerbird/workbench/i18n'
 import {
   getProjectUserEditing,
   isProjectReadOnly,
   useProjectReadOnly,
+  useTransformEditing,
   useProjectUserEditingCancel,
 } from '@dreamerbird/workbench/projectUserEditing'
 
@@ -41,6 +43,7 @@ const {
 type PropMenuItem = Extract<ContextMenuItem, {type: 'normal'}> & {label: string}
 
 interface EditingToolsCommon<T> {
+  sharedTransform?: boolean
   value: T
   readOnly: boolean
   beingScrubbed: boolean
@@ -401,6 +404,31 @@ export function useEditingToolsForSimplePropInDetailsPanel<
   const der = getPrism(pointerToProp, obj, propConfig)
   const tools = usePrismInstance(der)
   const readOnly = useProjectReadOnly(obj.address.projectId)
+  const {path} = getPointerParts(pointerToProp)
+  const [field, axis] = path
+  const operation =
+    field === 'rotation'
+      ? 'rotate'
+      : field === 'scale' || field === 'position'
+        ? field
+        : undefined
+  const transforms = useTransformEditing(
+    obj.publicApi,
+    readOnly &&
+      path.length === 2 &&
+      ['x', 'y', 'z'].includes(String(axis)) &&
+      tools.type !== 'Sequenced'
+      ? operation
+      : undefined,
+  )
+  const preview = React.useRef<IScrub | undefined>(undefined)
+  React.useLayoutEffect(
+    () => () => {
+      preview.current?.discard()
+      preview.current = undefined
+    },
+    [transforms, obj, field, axis],
+  )
   useProjectUserEditingCancel(obj.address.projectId, () => {
     tools.discardTemporaryValue()
   })
@@ -413,6 +441,29 @@ export function useEditingToolsForSimplePropInDetailsPanel<
     />
   ) : null
 
+  if (transforms && operation) {
+    const setValue = (v: T) => {
+      preview.current ??= transforms.begin([obj.publicApi], operation)
+      preview.current?.capture(({set}) => set(pointerToProp, v))
+    }
+    return {
+      ...tools,
+      controlIndicators,
+      contextMenuItems: [],
+      readOnly: false,
+      sharedTransform: true,
+      temporarilySetValue: setValue,
+      discardTemporaryValue() {
+        preview.current?.discard()
+        preview.current = undefined
+      },
+      permanentlySetValue(v) {
+        setValue(v)
+        preview.current?.commit()
+        preview.current = undefined
+      },
+    }
+  }
   if (!readOnly) {
     return {
       ...tools,

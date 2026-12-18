@@ -37,6 +37,7 @@
       "types": "./dist/scene/poses.d.ts",
       "default": "./dist/scene/poses.js"
     },
+    "./collaboration/kernel.wasm": "./dist/scene/modeling/kernel.wasm",
     "./collaboration": {
       "types": "./dist/scene/collaboration/protocol.d.ts",
       "import": "./dist/collaboration.mjs"

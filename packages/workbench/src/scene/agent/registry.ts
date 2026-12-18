@@ -6,6 +6,26 @@
 import {assertIdleScene} from './commands/context'
 import {AgentApiError, asAgentApiError} from './errors'
 import type {CommandContext, CommandDefinition} from './types'
+import type {IProject} from '@dreamerbird/core'
+
+const sharedProjects = new WeakSet<IProject>()
+
+export function protectSharedProject(project: IProject) {
+  sharedProjects.add(project)
+}
+
+function allowedInSharedProject({
+  kind,
+  stateDomain,
+  name,
+}: CommandDefinition<unknown, unknown>) {
+  if (kind === 'query') return true
+  if (stateDomain !== 'session') return false
+  return (
+    /^(exports|selection|sequence|ui|jobs)\./.test(name) ||
+    (name.startsWith('view.') && name !== 'view.setCameraLock')
+  )
+}
 
 /** 命令的可发布元数据:`describe()` 与后续 SKILL/HTTP schema 共用 */
 export type CommandDescription = {
@@ -47,6 +67,15 @@ function requiresIdleScene({
 }
 
 export class AgentCommandRegistry {
+  constructor(private readonly project?: IProject) {}
+
+  private allowed(definition: CommandDefinition<unknown, unknown>) {
+    return (
+      !this.project ||
+      !sharedProjects.has(this.project) ||
+      allowedInSharedProject(definition)
+    )
+  }
   private readonly definitions = new Map<
     string,
     CommandDefinition<unknown, unknown>
@@ -63,7 +92,8 @@ export class AgentCommandRegistry {
   }
 
   has(name: string): boolean {
-    return this.definitions.has(name)
+    const definition = this.definitions.get(name)
+    return !!definition && this.allowed(definition)
   }
 
   /**
@@ -78,6 +108,10 @@ export class AgentCommandRegistry {
     if (!definition) {
       throw new AgentApiError('COMMAND_NOT_FOUND', `未知命令: ${name}`)
     }
+    if (!this.allowed(definition))
+      throw new AgentApiError('FORBIDDEN', '共享工程的编辑须经协作客户端提交', {
+        details: {command: name, action: 'useSharedClient'},
+      })
     try {
       const validated = definition.validate(args)
       if (requiresIdleScene(definition)) assertIdleScene()
@@ -90,6 +124,7 @@ export class AgentCommandRegistry {
   /** 返回按 name 排序的元数据快照;不含 validate/execute 函数 */
   describe(): RegistryDescription {
     const commands = [...this.definitions.values()]
+      .filter((definition) => this.allowed(definition))
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
       .map(
         (definition): CommandDescription => ({

@@ -37,13 +37,21 @@ export function useTransformScrub(
     controlsRef,
     scrubRef,
     cancel,
-    start() {
+    start(
+      open?: (onInterrupted: () => void) => IScrub | undefined,
+      onInterrupted: () => void = cancel,
+    ) {
       const studio = getWorkbenchSync()
       if (editing.readOnly || !studio) {
         cancel()
         return false
       }
-      scrubRef.current = {scrub: studio.scrub(), canEdit: editing.guard()}
+      const scrub = open ? open(onInterrupted) : studio.scrub()
+      if (!scrub) {
+        cancel()
+        return false
+      }
+      scrubRef.current = {scrub, canEdit: editing.guard()}
       return true
     },
     finish() {

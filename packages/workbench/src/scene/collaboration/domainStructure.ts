@@ -1,0 +1,136 @@
+import {encode} from '../modeling/document'
+import {emptyTopology, topologyShape} from '../modeling/editable'
+import type {Call} from '../agent/pipe/parser'
+import type {SceneIndex, Item} from './domainScene'
+import {readScene, update} from './domainScene'
+import {checkStructuralReferences} from './domainReferences'
+import {ensure} from './domainPipe'
+import {materialTextureReads} from './domainTexture'
+
+const owned = (uid: string, mesh: string, material: string) => [
+  'object:' + uid,
+  'transform:' + uid,
+  'mesh:' + mesh,
+  'modifiers:' + mesh,
+  'material:' + material,
+]
+export function structure(
+  index: SceneIndex,
+  uid: string,
+  item: Item | undefined,
+  op: Call,
+) {
+  const {entries, keys, tracks} = index
+  const objects = {...index.objects}
+  const created: string[] = [],
+    removed: string[] = []
+  const writes = ['scene:registry', 'object:' + uid]
+  const reads: string[] = []
+  const name = (v: unknown) => {
+    const key = String(v)
+    ensure(
+      key.length > 0 &&
+        key.length <= 64 &&
+        key.trim() === key &&
+        !keys.has(key) &&
+        !(key in objects) &&
+        !(key in tracks) &&
+        !key.includes('/') &&
+        !['Placements', 'Cameras', 'Paths', 'Anchors'].includes(key),
+      '对象名称冲突',
+    )
+    return key
+  }
+  const fresh = (id: string) => {
+    const key = 'embedded:' + id
+    ensure(
+      !index.items.has(id) &&
+        ![...index.items.values()].some(
+          (other) => other.mesh === key || other.material === key,
+        ),
+      '资源标识冲突',
+    )
+    return key
+  }
+  if (op.text === 'mesh') {
+    const id = fresh(uid)
+    const key = name(op.options.get('name'))
+    entries.push({
+      key,
+      position: {x: 0, y: 0, z: 0},
+      procedural: {schema: 1, uid},
+    })
+    objects[key] = {modelingDocument: encode(topologyShape(emptyTopology()))}
+    created.push(...owned(uid, id, id))
+  } else {
+    ensure(item?.solid, '缺少结构编辑目标')
+    if (op.text === 'delete' || op.text === 'name') {
+      checkStructuralReferences(index, item, op.text === 'delete')
+      ensure(!index.consumers.get(item)?.length, '对象仍被修改器引用')
+    }
+    ensure(item.operations.includes(op.text), '暂不支持此结构变化')
+    const {entry, props, key, mesh, material} = item
+    const all = [...index.items.values()]
+    if (op.text === 'duplicate') {
+      const [newUid, newKey] = op.args.map(String)
+      const id = fresh(newUid)
+      const copy = name(newKey)
+      ensure(!index.sources.get(item)?.length, '不能复制关联输入')
+      entries.push({
+        key: copy,
+        position: entry.position,
+        procedural: {schema: 1, uid: newUid},
+        ...(entry.textureId ? {textureId: entry.textureId} : {}),
+      })
+      objects[copy] = {...props}
+      created.push(...owned(newUid, id, id))
+      reads.push(...owned(uid, mesh, material))
+      reads.push(...materialTextureReads(item))
+    } else if (op.text === 'makeIndependent') {
+      const id = 'embedded:' + uid
+      ensure(!all.some((other) => other.mesh === id), '网格标识冲突')
+      delete entry.procedural!.resourceId
+      reads.push('mesh:' + mesh, 'modifiers:' + mesh)
+      created.push('mesh:' + id, 'modifiers:' + id)
+      if (!all.some((other) => other !== item && other.mesh === mesh))
+        removed.push('mesh:' + mesh, 'modifiers:' + mesh)
+    } else {
+      ensure(
+        entries.every(
+          (other) => !other.procedural || other.procedural.uid || other.uid,
+        ),
+        '旧对象缺少可验证的标识',
+      )
+      if (op.text === 'name') {
+        const next = name(op.args[0])
+        entry.key = next
+        objects[next] = props
+      } else {
+        entries.splice(entries.indexOf(entry), 1)
+        removed.push('object:' + uid, 'transform:' + uid)
+        if (!all.some((other) => other !== item && other.mesh === mesh))
+          removed.push('mesh:' + mesh, 'modifiers:' + mesh)
+        if (!all.some((other) => other !== item && other.material === material))
+          removed.push('material:' + material)
+      }
+      delete objects[key]
+    }
+  }
+  objects.Placements = {...objects.Placements, list: JSON.stringify(entries)}
+  const state = update(index, objects)
+  if (op.text === 'name' || op.text === 'delete') {
+    const {drivers} = readScene(state)
+    ensure(
+      [...drivers.invalid].every((key) => index.drivers.invalid.has(key)),
+      '结构变化会留下悬空场景引用',
+    )
+  }
+  return {
+    state,
+    reads,
+    writes: [...writes, ...created, ...removed],
+    exclusive: true,
+    created,
+    removed,
+  }
+}

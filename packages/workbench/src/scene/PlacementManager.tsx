@@ -24,6 +24,7 @@ import {
   useProjectUserEditing,
 } from './projectUserEditing'
 import {useTransformScrub} from './useTransformScrub'
+import type {SharedWorkbench} from './collaboration/sharedUi'
 // 内部 Workbench 通道:删除合并事务需要 stateEditors.forgetObject
 // (按地址清持久数据,不要求对象已挂载)——与 keyframeTracks 同先例
 import {getWorkbench} from '../runtime'
@@ -189,6 +190,8 @@ import {
 
 export type PlacementEntry = {
   key: string
+  uid?: string
+  parentUid?: string
   /** 本地 FBX 路径的 theatre 资产 id;库来源的条目没有此字段 */
   assetId?: string
   /** 库来源条目的 id;存在时优先从资产库加载 GLB */
@@ -1270,6 +1273,8 @@ const CharacterNameStyleContext = React.createContext<
 >(undefined)
 
 /** 已放置的模型们:按清单渲染(外加刚确认、待提交的那条),每个是独立的 theatre 可编辑对象 */
+const PlacementChildren = React.createContext<React.ReactNode>(null)
+
 export function PlacedModels({
   sheet,
   project,
@@ -1308,23 +1313,43 @@ export function PlacedModels({
     // entries 用 join 串做依赖:内容没变不重复跑
   }, [ready, entriesKey])
   if (!ready) return null
+  const byUid = new Map(
+    entries.flatMap((entry) => {
+      const uid = entry.procedural?.uid ?? entry.uid
+      return entry.procedural && uid ? [[uid, entry] as const] : []
+    }),
+  )
+  const children = new Map<PlacementEntry, PlacementEntry[]>()
+  const roots = entries.filter((entry) => {
+    const parent = entry.parentUid ? byUid.get(entry.parentUid) : undefined
+    if (!entry.procedural || !parent) return true
+    const visited = new Set([entry])
+    let ancestor: PlacementEntry | undefined = parent
+    while (ancestor) {
+      if (visited.has(ancestor)) return true
+      visited.add(ancestor)
+      ancestor = ancestor.parentUid ? byUid.get(ancestor.parentUid) : undefined
+    }
+    children.set(parent, [...(children.get(parent) ?? []), entry])
+    return false
+  })
+  const render = (entry: PlacementEntry): React.ReactNode => (
+    <Suspense key={`${entry.key}:${entry.loadAttempt ?? 0}`} fallback={null}>
+      <PlacementChildren.Provider value={children.get(entry)?.map(render)}>
+        <PlacedModelErrorBoundary
+          entry={entry}
+          project={project}
+          sheet={sheet}
+          onPersisted={onPersisted}
+          selectLocked={selectLocked}
+          onObjectMenu={onObjectMenu}
+        />
+      </PlacementChildren.Provider>
+    </Suspense>
+  )
   return (
     <CharacterNameStyleContext.Provider value={characterNameStyle}>
-      {entries.map((entry) => (
-        <Suspense
-          key={`${entry.key}:${entry.loadAttempt ?? 0}`}
-          fallback={null}
-        >
-          <PlacedModelErrorBoundary
-            entry={entry}
-            project={project}
-            sheet={sheet}
-            onPersisted={onPersisted}
-            selectLocked={selectLocked}
-            onObjectMenu={onObjectMenu}
-          />
-        </Suspense>
-      ))}
+      {roots.map(render)}
     </CharacterNameStyleContext.Provider>
   )
 }
@@ -2428,6 +2453,7 @@ function PlacedModelCore({
     () => (showCharacterName ? findCharacterNameAnchor(instance) : null),
     [instance, showCharacterName],
   )
+  const children = React.useContext(PlacementChildren)
   const modelContent = <primitive object={instance} position={[0, lift, 0]} />
   return (
     <e.group
@@ -2457,6 +2483,7 @@ function PlacedModelCore({
       ) : (
         <group scale={modelScale}>{modelContent}</group>
       )}
+      {children}
       {sheetObject && poseModeActive && (
         <PoseModeRig
           instance={instance}
@@ -2490,15 +2517,41 @@ export function createFailedModelPlaceholder(key: string): Group {
   return group
 }
 
-function FailedPlacedModel({entry}: {entry: PlacementEntry}) {
+function FailedPlacedModel({
+  entry,
+  sheet,
+}: {
+  entry: PlacementEntry
+  sheet: ISheet
+}) {
   const group = useMemo(
     () => createFailedModelPlaceholder(entry.key),
     [entry.key],
   )
   useEffect(() => () => disposeObjectTree(group), [group])
+  const children = React.useContext(PlacementChildren)
+  const {project, address} = privateAPI(sheet)
+  const stored = useVal(
+    project.pointers.historic.sheetsById[address.sheetId].staticOverrides
+      .byObject[entry.key as ObjectAddressKey],
+  ) as
+    | {
+        position?: Partial<Vec3>
+        rotation?: Partial<Vec3>
+        scale?: Partial<Vec3>
+      }
+    | undefined
+  const position = {...entry.position, ...stored?.position}
+  const rotation = stored?.rotation
+  const scale = stored?.scale
   return (
-    <group position={[entry.position.x, entry.position.y, entry.position.z]}>
+    <group
+      position={[position.x, position.y, position.z]}
+      rotation={[rotation?.x ?? 0, rotation?.y ?? 0, rotation?.z ?? 0]}
+      scale={[scale?.x ?? 1, scale?.y ?? 1, scale?.z ?? 1]}
+    >
       <primitive object={group} />
+      {children}
     </group>
   )
 }
@@ -2531,7 +2584,9 @@ class PlacedModelErrorBoundary extends React.Component<
   render() {
     if (!this.state.failed) return <PlacedModel {...this.props} />
     if ('pending' in this.props.entry && this.props.entry.pending) return null
-    return <FailedPlacedModel entry={this.props.entry} />
+    return (
+      <FailedPlacedModel entry={this.props.entry} sheet={this.props.sheet} />
+    )
   }
 }
 
@@ -2541,8 +2596,9 @@ export type GizmoMode = 'select' | 'translate' | 'rotate' | 'scale'
 /** W returns to selection. G/R/S are temporary modal operations. */
 export function useGizmoMode(
   canEdit: () => boolean,
+  initialMode: GizmoMode = 'select',
 ): [GizmoMode, (mode: GizmoMode) => void] {
-  const [mode, setMode] = useState<GizmoMode>('select')
+  const [mode, setMode] = useState<GizmoMode>(initialMode)
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
       if (!canEdit()) return
@@ -2606,7 +2662,11 @@ export function deletePlacement(sheet: ISheet, key: string) {
   const studio = getWorkbench()
   if (!studio) return
   const registry = getRegistry(sheet)
-  const list = readRegistry(registry).filter((e) => e.key !== key)
+  const entries = readRegistry(registry)
+  const entry = entries.find((entry) => entry.key === key)
+  const uid = entry?.procedural?.uid ?? entry?.uid
+  if (uid && entries.some((entry) => entry.parentUid === uid)) return
+  const list = entries.filter((entry) => entry.key !== key)
   studio.transaction(({set, stateEditors}) => {
     stateEditors.coreByProject.historic.sheetsById.forgetObject({
       projectId: sheet.address.projectId,
@@ -2635,10 +2695,12 @@ export function deletePlacement(sheet: ISheet, key: string) {
  * TransformControls 拖动期间会自动禁用它,视角不会跟着转。
  */
 export function SelectionGizmo({
+  collaboration,
   hidden,
   outlineOnly,
   mode,
 }: {
+  collaboration?: SharedWorkbench
   hidden: boolean
   outlineOnly: boolean
   mode: GizmoMode
@@ -2652,7 +2714,9 @@ export function SelectionGizmo({
   const showMotionPath = useMotionPathsVisible()
   const canvas = useThree((s) => s.gl.domElement)
   const sheet = useCurrentSheet()
-  const editing = useProjectUserEditing(sheet?.address?.projectId)
+  const editing = useProjectUserEditing(
+    collaboration ? undefined : sheet?.address?.projectId,
+  )
   const readOnly = useProjectReadOnly(editing)
   const transform = useTransformScrub(editing, invalidate)
   const {scrubRef, cancel} = transform
@@ -2725,8 +2789,22 @@ export function SelectionGizmo({
     (operation: Exclude<GizmoMode, 'select'>): ModalGrabStart => {
       const nodes = targets.map(({node}) => node)
       const objects = new Map(targets.map(({node, obj}) => [node, obj]))
-      const selection = captureSelectionTransform(nodes, readSettings(canvas))
+      const settings = readSettings(canvas)
+      const selection = captureSelectionTransform(
+        nodes,
+        collaboration && operation !== 'translate'
+          ? {...settings, pivot: 'individual'}
+          : settings,
+      )
       return {
+        openScrub: collaboration
+          ? (onInterrupted) =>
+              collaboration.begin(
+                Array.from(objects.values()),
+                operation === 'translate' ? 'position' : operation,
+                onInterrupted,
+              )
+          : undefined,
         mode: operation,
         startPos: selection.pivot,
         orientation: selection.orientation,
@@ -2755,7 +2833,7 @@ export function SelectionGizmo({
         },
       }
     },
-    [canvas, targets, pointer],
+    [canvas, targets, pointer, collaboration],
   )
 
   useEffect(() => {
@@ -2765,6 +2843,11 @@ export function SelectionGizmo({
       if (
         !operation ||
         operation === 'select' ||
+        (collaboration &&
+          !collaboration.supportsMode(
+            targets.map(({obj}) => obj),
+            operation,
+          )) ||
         getPoseSession() ||
         scrubRef.current
       )
@@ -2781,6 +2864,8 @@ export function SelectionGizmo({
     target,
     poseKey,
     readOnly,
+    collaboration,
+    targets,
     prepare,
     startGrab,
     scrubRef,
@@ -2812,6 +2897,11 @@ export function SelectionGizmo({
     !!target.node.parent &&
     !grabActive &&
     mode !== 'select' &&
+    (!collaboration ||
+      collaboration.supportsMode(
+        targets.map(({obj}) => obj),
+        mode,
+      )) &&
     !isPosingTarget
   return (
     <>
@@ -2822,6 +2912,7 @@ export function SelectionGizmo({
         />
       )}
       {showMotionPath &&
+        !collaboration &&
         !hidden &&
         !outlineOnly &&
         !readOnly &&

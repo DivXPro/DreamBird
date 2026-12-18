@@ -10,6 +10,8 @@ import {Button} from './ui/button'
 import ReactDOM from 'react-dom/client'
 import {getLanguage, onLanguageChange} from '@dreamerbird/workbench/i18n'
 import {
+  connectSharedWorkbench,
+  type SharedWorkbench,
   useWorkbench,
   WorkbenchViewport,
   loadSceneSyncState,
@@ -20,6 +22,11 @@ import {
   type SceneSyncAdapter,
   type SceneSyncState,
 } from '@dreamerbird/workbench'
+import {
+  createSharedClient,
+  sharedHttp,
+  type SharedClient,
+} from '@dreamerbird/workbench/collaboration'
 import {createDemoSceneSyncAdapter} from './sceneSync'
 import {bridgeConfigFromEnv} from './agentBridge'
 import hostMessages from './hostMessages.json'
@@ -395,12 +402,107 @@ function App({
   )
 }
 
+function SharedRoute({
+  client,
+  initialState,
+}: {
+  client: SharedClient
+  initialState: unknown
+}) {
+  const studio = useWorkbench({
+    project: 'Space',
+    scene: {includeDemoModel: false},
+    modeling: {enabled: true},
+    ui: {projectName: 'DreamBird Workbench'},
+    state: {initialState},
+    sync: false,
+    storage: false,
+    assets: import.meta.env.PROD
+      ? {baseUrl: new URL('./catalog/', document.baseURI).href}
+      : undefined,
+  })
+  const [editor, setEditor] = useState<SharedWorkbench>()
+  const [error, setError] = useState<Error>()
+  const handle = useRef(studio)
+  handle.current = studio
+  useEffect(() => {
+    if (!studio.ready) return
+    let cancelled = false
+    let active: SharedWorkbench | undefined
+    const host = window as Window & {__shared?: SharedWorkbench}
+    void connectSharedWorkbench(handle.current, client).then(
+      (connection) => {
+        if (cancelled) return void connection.close()
+        active = connection
+        if (import.meta.env.DEV) host.__shared = connection
+        setEditor(connection)
+      },
+      (error: Error) => {
+        if (cancelled) return
+        void client.close()
+        setError(error)
+      },
+    )
+    return () => {
+      cancelled = true
+      if (active) void active.close()
+      if (host.__shared === active) delete host.__shared
+    }
+  }, [client, studio.ready])
+  useEffect(() => {
+    function onPageHide(event: PageTransitionEvent) {
+      if (!event.persisted) void (editor ?? client).close()
+    }
+    window.addEventListener('pagehide', onPageHide)
+    return () => window.removeEventListener('pagehide', onPageHide)
+  }, [client, editor])
+  useEffect(() => () => void client.close(), [client])
+  if (studio.error || error)
+    return (
+      <Welcome>
+        <p role="alert">{(studio.error ?? error)?.message}</p>
+      </Welcome>
+    )
+  if (!editor) return <Welcome />
+  return (
+    <WorkbenchViewport
+      {...studio.sceneProps}
+      collaboration={editor}
+      onCloseScene={() => {
+        const url = new URL(window.location.href)
+        url.searchParams.delete('collaboration')
+        void editor.close().then(() => window.location.assign(url))
+      }}
+    />
+  )
+}
+
+async function openShared(token: string) {
+  const client = createSharedClient({
+    transport: sharedHttp('/collaboration', token),
+    pollMs: 500,
+  })
+  const result = await client.join()
+  const snapshot = client.view().snapshot
+  if (!result.ok || !snapshot) {
+    await client.close()
+    throw new Error(result.ok ? 'Missing scene' : result.message)
+  }
+  return <SharedRoute client={client} initialState={snapshot.state} />
+}
+
 // 以宿主页面声明的语言为初值。宿主运行时可调用同一个 API 更新语言。
 setWorkbenchLocale(document.documentElement.lang || 'en')
 const root = ReactDOM.createRoot(document.getElementById('root')!)
-void loadSceneState().then(
-  ({adapter, sync, store}) =>
-    root.render(<App store={store} adapter={adapter} initialSync={sync} />),
+const actor = new URLSearchParams(location.search).get('collaboration')
+const app =
+  actor === 'alice' || actor === 'bob'
+    ? openShared(actor)
+    : loadSceneState().then(({adapter, sync, store}) => (
+        <App store={store} adapter={adapter} initialSync={sync} />
+      ))
+void app.then(
+  (element) => root.render(element),
   (error: Error) =>
     root.render(
       <Welcome>

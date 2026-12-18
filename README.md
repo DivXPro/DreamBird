@@ -306,6 +306,10 @@ Hosts can opt into [local human–Agent editing](docs/guides/workbench-embedding
 
 [Two-browser collaboration](docs/guides/workbench-embedding.md#p3-双客户端协作) lets authorized editors take turns moving static solids. The host checks scene revisions, persists receipts and notifies peers. Unconfirmed coordinates stay in the open tab during reconnect.
 
+The unreleased collaboration SDK adds concurrent editing of independent resources. With `pnpm playground` running, open the Playground in separate browser profiles using `?collaboration=alice` and `?collaboration=bob`. Use the viewport gizmo to move separate objects, then try editing the same object to see how a lease protects an active edit. Undo and redo apply the author's reversible transforms while preserving unrelated remote changes. [Collaboration SDK guide](docs/guides/collaboration-sdk.md)
+
+Node.js agents can join the same shared scene through `@dreamerbird/workbench/collaboration`. They get revision-tagged observations and can run supported Scene Pipe operations on transforms, meshes, modifiers, poses and animation. Each agent uses its own host-issued session and grant. The host provides authentication, storage and transport, and can supply a renderer for image observations. [Headless guide](docs/guides/headless-collaboration.md) · [Host integration](docs/guides/collaboration-host-integration.md)
+
 ## Code and documentation
 
 | Module | What it does | Resources |
@@ -315,6 +319,7 @@ Hosts can opt into [local human–Agent editing](docs/guides/workbench-embedding
 | [Modeling](packages/modeling) | Rust geometry kernel, WebAssembly, and worker | [Kernel and tests](packages/modeling/README.md) |
 | [Scene Pipe](examples/pipe/character-walk.pipe) | Script models, character animation, camera movement, and exports | [Command reference](docs/guides/scene-pipe.md) · [Tests](#test-the-pipe-examples) |
 | [Workbench Bridge](packages/workbench-bridge) | Give external agents HTTP access to an open scene | [HTTP API](docs/guides/studio-agent-http.md) · [Skill](.claude/skills/studio-agent/SKILL.md) |
+| [Collaboration SDK](packages/workbench/src/scene/collaboration) | Resource leases, conditional edits, personal history and headless sessions | [Operation matrix and verification](docs/plans/P4-P7-collaboration.md) |
 | [Playground](examples/playground) | Browser host with local project storage | [Starter scene source](examples/playground/src/playgroundScene.ts) |
 
 ## Test the Pipe examples

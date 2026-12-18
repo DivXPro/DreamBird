@@ -22,6 +22,7 @@ import React, {
 import type {MutableRefObject} from 'react'
 import {BufferGeometry, Float32BufferAttribute, Vector3} from 'three'
 import type {Group, Mesh, MeshBasicMaterial} from 'three'
+import {DEFAULT_ANCHOR_POSITION} from './collaboration/domainAnchor'
 import {invalidate, useFrame} from '@react-three/fiber'
 import type {ThreeEvent} from '@react-three/fiber'
 import {translate} from '@dreamerbird/workbench/i18n'
@@ -144,7 +145,7 @@ function AnchorObject({
   sheet: ISheet
   anchorKey: string
   shotView: boolean
-  homeRef: MutableRefObject<import('three').Group | null>
+  homeRef: MutableRefObject<Group | null>
   objRef: MutableRefObject<ISheetObject<any> | undefined>
 }) {
   const userEditing = useProjectUserEditing(sheet.address?.projectId)
@@ -398,7 +399,11 @@ function AnchorObject({
       theatreKey={anchorKey}
       objRef={setObjRef}
       ref={nodeRef}
-      position={[0, 1, 0]}
+      position={[
+        DEFAULT_ANCHOR_POSITION.x,
+        DEFAULT_ANCHOR_POSITION.y,
+        DEFAULT_ANCHOR_POSITION.z,
+      ]}
       visible={!shotView && shown}
       additionalProps={anchorPropsFor(anchorKey)}
       onClick={select}

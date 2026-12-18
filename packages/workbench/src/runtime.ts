@@ -12,6 +12,7 @@ export {TrackMenu} from './panels/SequenceEditorPanel/DopeSheet/Left/TrackMenu'
 export {timelineControls} from './panels/SequenceEditorPanel/timelineControls'
 export {
   getProjectUserEditing,
+  registerTransformEditing,
   type ProjectUserEditing,
 } from './projectUserEditing'
 

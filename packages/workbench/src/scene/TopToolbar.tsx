@@ -333,6 +333,8 @@ export function TopToolbar({
   viewLocked,
   libraryDisabled = false,
   headerActions,
+  sharedTools,
+  sharedModeEnabled,
   onCloseScene,
 }: {
   onSearch?: () => void
@@ -372,6 +374,8 @@ export function TopToolbar({
   /** 放置中/拖拽中禁用添加入口,避免再开一次放置流程 */
   libraryDisabled?: boolean
   headerActions?: React.ReactNode
+  sharedTools?: React.ReactNode
+  sharedModeEnabled?: (mode: GizmoMode) => boolean
   onCloseScene?: () => void
 }) {
   const t = useT()
@@ -681,7 +685,9 @@ export function TopToolbar({
                             : gizmoMode === mode
                         }
                         disabled={
-                          editingDisabled ||
+                          (sharedModeEnabled
+                            ? context.busy || !sharedModeEnabled(mode)
+                            : editingDisabled) ||
                           shotView ||
                           (!!poseSessionKey &&
                             (mode === 'translate'
@@ -1016,6 +1022,7 @@ export function TopToolbar({
             {selection}
           </ContextBar>
         )}
+        {sharedTools}
         {panel}
       </div>
     </div>

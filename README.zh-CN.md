@@ -303,6 +303,10 @@ export function Editor() {
 
 [双客户端协作](docs/guides/workbench-embedding.md#p3-双客户端协作)支持两位授权用户交替移动静态物体。宿主校验场景版本、保存回执并通知另一端。断线时，当前标签页保留未确认的位置草稿。
 
+尚未发布的协作 SDK 支持并行编辑独立资源。运行 `pnpm playground` 后，用独立的浏览器配置分别打开带有 `?collaboration=alice` 和 `?collaboration=bob` 的 Playground。通过视口变换控件分别移动不同物体，也可同时尝试编辑同一个物体，观察租约如何保护进行中的编辑。撤销与重做作用于作者本人的可逆变换，保留对方的无关修改。[协作 SDK 指南](docs/guides/collaboration-sdk.md)
+
+Node.js Agent 可通过 `@dreamerbird/workbench/collaboration` 加入同一共享场景，获取带工程版本的观察结果并执行受支持的场景 Pipe 操作，涵盖变换、网格、修改器、姿势和动画。每个 Agent 使用宿主签发的独立会话和委托权限。宿主提供认证、存储与传输，并可提供图像观察的渲染适配器。[Headless 指南](docs/guides/headless-collaboration.md) · [宿主接入](docs/guides/collaboration-host-integration.md)
+
 ## 代码与文档
 
 | 模块 | 用途 | 指南 |
@@ -312,6 +316,7 @@ export function Editor() {
 | [Modeling](packages/modeling) | Rust 几何计算、WebAssembly 和 Worker | [内核与测试](packages/modeling/README.md) |
 | [Scene Pipe](examples/pipe/character-walk.pipe) | 用脚本创建模型、编排角色动作与相机、提交导出任务 | [命令参考](docs/guides/scene-pipe.zh-CN.md) · [示例测试](#验证-pipe-示例) |
 | [Workbench Bridge](packages/workbench-bridge) | 外部 Agent 通过 HTTP 访问已打开的场景 | [HTTP 接口](docs/guides/studio-agent-http.md) · [Skill](.claude/skills/studio-agent/SKILL.md) |
+| [协作 SDK](packages/workbench/src/scene/collaboration) | 资源租约、条件编辑、个人历史与无头会话 | [操作矩阵与验收](docs/plans/P4-P7-collaboration.md) |
 | [Playground](examples/playground) | 完整的浏览器宿主与本地项目存储 | [示例场景源码](examples/playground/src/playgroundScene.ts) |
 
 ## 验证 Pipe 示例

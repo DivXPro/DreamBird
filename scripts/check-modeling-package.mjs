@@ -147,6 +147,41 @@ try {
     ),
   )
   const {instance} = await WebAssembly.instantiate(wasm)
+  execFileSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `
+    import {readFileSync} from 'node:fs'
+    import {createSharedAuthority, createHeadlessSession, sharedCapabilities, configureSharedModeling}
+      from '@dreamerbird/workbench/collaboration'
+    const wasm = readFileSync(new URL(import.meta.resolve('@dreamerbird/workbench/collaboration/kernel.wasm')))
+    configureSharedModeling((await WebAssembly.instantiate(wasm)).instance)
+    const actor = {scene:'test', type:'human', id:'user', session:'node'}
+    const state = {sheetsById:{Scene:{staticOverrides:{byObject:{Placements:{list:'[]'}}}}}}
+    const host = createSharedAuthority({scene:'test',state,now:Date.now,ttl:5000})
+    const client = createHeadlessSession({transport:{async send(request){return host.handle(actor,request)}}})
+    await client.join()
+    if (client.view().snapshot?.revision !== 0 || sharedCapabilities.position !== 'parallel')
+      throw Error('Invalid collaboration entry')
+    const create = {uid:'external',source:'target = mesh(name="External")'}
+    const plan = await client.preflight([create], 0)
+    if (!plan.ok || !plan.scope.exclusive || host.record().reservedFence !== 0)
+      throw Error('Unexpected external preflight')
+    const created = await client.pipe({...create, base:0})
+    const moved = await client.pipe({uid:'external',source:'target | position(1,2,3)',base:1})
+    if (!created.ok || !moved.ok || moved.receipt.revision !== 2 ||
+        client.targets()[0]?.position.join(',') !== '1,2,3')
+      throw Error('External Pipe transaction failed')
+    const undone = await client.undo()
+    if (!undone.ok || undone.receipt.linkedRevision !== 2 || host.record().audit.length !== 3)
+      throw Error('External personal history failed')
+    await client.close()
+  `,
+    ],
+    {cwd: dir, timeout: 15000},
+  )
   const abi = instance.exports.abi_version()
   assert.equal(
     abi,

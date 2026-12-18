@@ -16,6 +16,7 @@
     "stripInternal": true,
     "declaration": true,
     "paths": {
+      "@dreamerbird/workbench/collaboration": ["./packages/workbench/src/scene/collaboration/protocol.ts"],
       "@dreamerbird/workbench/contract-tests": ["./packages/workbench/src/scene/assetLibrary/contractTests.ts"],
       "@dreamerbird/workbench/scene-sync": ["./packages/workbench/src/scene/sceneSync.ts"],
       "@dreamerbird/workbench/library-source": ["./packages/workbench/src/scene/assetLibrary/source.ts"],

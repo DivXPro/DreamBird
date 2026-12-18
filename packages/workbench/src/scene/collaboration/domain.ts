@@ -1,0 +1,452 @@
+import {encode} from '../modeling/document'
+import type {SharedEdit, SharedChange} from './shared'
+import {
+  readScene,
+  fields,
+  update,
+  type Item,
+  type SceneIndex,
+} from './domainScene'
+import {validateEdit, sharedCapabilities, ensure} from './domainPipe'
+import {
+  animation,
+  editAnimation,
+  editPose,
+  pose,
+  sharedActionDocuments,
+} from './domainAnimation'
+import {hasSharedIK, solvePose} from './domainIK'
+import {
+  applyStack,
+  editSolid,
+  hasSharedModeling,
+  sameSolid,
+} from './domainModeling'
+import {driverResources} from './domainDrivers'
+import {editPath, pathPoints, pathSample, pathTransform} from './domainPath'
+import {editSequence} from './domainSequence'
+import {editPathClip} from './domainPathClip'
+import {editCamera} from './domainCamera'
+import {editParent} from './domainParent'
+import {
+  editTexture,
+  materialTextureReads,
+  type SharedDomainContext,
+} from './domainTexture'
+import {structure} from './domainStructure'
+
+export {sharedCapabilities, sharedOperation} from './domainPipe'
+export {
+  configureSharedTextures,
+  type SharedDomainContext,
+} from './domainTexture'
+export {upgradeSharedScene} from './domainScene'
+export {configureSharedModeling} from './domainModeling'
+export {configureSharedIK} from './domainIK'
+export type {SharedRig} from './domainIK'
+
+export function sharedRuntimeCapabilities() {
+  return {modeling: hasSharedModeling(), ik: hasSharedIK()}
+}
+
+export function sharedTargets(state: unknown) {
+  try {
+    const index = readScene(state)
+    const placements = [...index.items.values()]
+      .filter((item) => item.operations.length)
+      .map(({uid, key, position, operations}) => ({
+        uid,
+        key,
+        position,
+        operations,
+      }))
+    return [...placements, ...sceneResourceTargets(index)]
+  } catch {
+    return []
+  }
+}
+
+function sceneResourceTargets(index: SceneIndex) {
+  const targets = []
+  for (const [type, keys] of [
+    ['path', index.paths],
+    ['camera', index.cameras],
+  ] as const)
+    for (const key of keys) {
+      if (type === 'path' && index.drivers.unknownPathBindings) continue
+      const uid = type + ':' + key
+      if (
+        uid.length > 256 ||
+        index.items.has(uid) ||
+        index.drivers.invalid.has(key)
+      )
+        continue
+      const props = index.objects[key] ?? {}
+      if (props.locked) continue
+      try {
+        if (type === 'path') pathPoints(props.points)
+        const {x, y, z} =
+          type === 'camera'
+            ? {
+                ...{x: 8, y: 3, z: 8},
+                ...(fields(props.position) ? props.position : {}),
+              }
+            : pathTransform(props).position
+        ensure(
+          typeof x === 'number' &&
+            typeof y === 'number' &&
+            typeof z === 'number' &&
+            [x, y, z].every(Number.isFinite),
+          '无效场景资源位置',
+        )
+        const position: [number, number, number] = [x, y, z]
+        targets.push({uid, key, position, operations: [type]})
+      } catch {
+        continue
+      }
+    }
+  return targets
+}
+
+function editSceneResource(
+  index: SceneIndex,
+  uid: string,
+  op: ReturnType<typeof validateEdit>,
+): SharedChange {
+  const [field] = op.args
+  const type = op.text
+  ensure(type === 'path' || type === 'camera', '无效场景资源类型')
+  const target = sceneResourceTargets(index).find(
+    (item) => item.uid === uid && item.operations.includes(type),
+  )
+  ensure(target, '场景资源不支持此操作')
+  const {key} = target
+  const reads: string[] = []
+  const writes = [type + ':' + key]
+  if (field === 'key' || field === 'move_key') {
+    driverResources(index, [key], reads, writes)
+    writes.push('sequence:' + key)
+    return {
+      state: editSequence(index, key, op),
+      reads,
+      writes,
+      exclusive: false,
+    }
+  }
+  const track = index.tracks[key]
+  const animated = fields(track) ? track.trackIdByPropPath : undefined
+  const storedField = type === 'path' && field !== 'progress' ? 'points' : field
+  ensure(
+    !fields(animated) ||
+      !Object.hasOwn(animated, JSON.stringify([storedField])),
+    '静态属性受原生关键帧驱动',
+  )
+  const props = index.objects[key] ?? {}
+  driverResources(index, [key], reads, writes)
+  const next: Record<string, unknown> =
+    type === 'path' ? editPath(props, op) : editCamera(index, key, op)
+  if (
+    type === 'path' &&
+    storedField === 'points' &&
+    (pathPoints(next.points).length > 1 || index.drivers.consumers.has(key))
+  )
+    pathSample(next)
+  if (type === 'camera' && (field === 'pathKey' || field === 'aimTarget'))
+    writes.push('binding:' + uid)
+  const state = update(index, {...index.objects, [key]: next})
+  driverResources(readScene(state), [key], reads, writes)
+  return {state, reads, writes, exclusive: false}
+}
+
+function applyOne(
+  state: unknown,
+  edit: SharedEdit,
+  context: SharedDomainContext | undefined,
+): SharedChange {
+  const op = validateEdit(edit)
+  const {text, args} = op
+  const {uid} = edit
+  const index = readScene(state)
+  if (text === 'path' || text === 'camera')
+    return editSceneResource(index, uid, op)
+  const item = index.items.get(uid)
+  if (text === 'parent') {
+    ensure(item && item.operations.includes(text), '对象不支持层级变换')
+    return editParent(index, item, String(args[0]))
+  }
+  if (sharedCapabilities[text as keyof typeof sharedCapabilities] === 'scene')
+    return structure(index, uid, item, op)
+  ensure(item && item.operations.includes(text), '对象不可编辑或依赖未验证')
+  if (text === 'path_clip') return editPathClip(index, item, op)
+  if (text === 'texture') return editTexture(index, item, op, context)
+  const {key, props, mesh, material, skeleton} = item
+  const objects = {...index.objects}
+  const reads = ['object:' + uid],
+    writes: string[] = []
+  let inverse: SharedEdit[] | undefined
+  const all = [...index.items.values()]
+  const transform = 'transform:' + uid
+  const inspected = new Set<Item>()
+  function geometry(target: Item) {
+    reads.push(
+      'object:' + target.uid,
+      'transform:' + target.uid,
+      'mesh:' + target.mesh,
+      'modifiers:' + target.mesh,
+    )
+  }
+  function dependencies(target: Item, visiting: Set<Item>) {
+    ensure(!visiting.has(target), '修改器循环引用')
+    if (inspected.has(target)) return
+    visiting.add(target)
+    const parent = index.parents.get(target)
+    if (parent) {
+      reads.push(
+        'object:' + parent.uid,
+        'transform:' + parent.uid,
+        'binding:' + target.uid,
+      )
+      dependencies(parent, visiting)
+    }
+    for (const source of index.sources.get(target) ?? []) {
+      geometry(source)
+      dependencies(source, visiting)
+    }
+    visiting.delete(target)
+    inspected.add(target)
+  }
+  function geometryConsumers(roots: Item[]) {
+    const seen = new Set(roots)
+    const pending = [...roots]
+    for (const owner of pending) {
+      if (index.sources.get(owner)?.length) {
+        reads.push('modifiers:' + owner.mesh)
+        writes.push('mesh:' + owner.mesh)
+      }
+      dependencies(owner, new Set())
+      for (const child of index.children.get(owner) ?? []) {
+        reads.push('object:' + child.uid, 'binding:' + child.uid)
+        writes.push('transform:' + child.uid)
+        if (seen.has(child)) continue
+        seen.add(child)
+        pending.push(child)
+      }
+      for (const consumer of index.consumers.get(owner) ?? []) {
+        geometry(consumer)
+        writes.push('mesh:' + consumer.mesh)
+        if (seen.has(consumer)) continue
+        seen.add(consumer)
+        pending.push(consumer)
+      }
+    }
+  }
+  if (text === 'position' || text === 'rotate' || text === 'scale') {
+    const field = text === 'rotate' ? 'rotation' : text
+    const factor = text === 'rotate' ? Math.PI / 180 : 1
+    const [x, y, z] = args.map((n) => Number(n) * factor)
+    const previous = props[field]
+    const old =
+      text === 'position'
+        ? item.position
+        : ['x', 'y', 'z'].map(
+            (axis) =>
+              Number(
+                (fields(previous) ? previous[axis] : undefined) ??
+                  (text === 'scale' ? 1 : 0),
+              ) / factor,
+          )
+    inverse = [{uid, source: 'target | ' + text + '(' + old.join(',') + ')'}]
+    geometryConsumers([item])
+    if (index.drivers.consumers.has(key))
+      driverResources(index, [key], reads, writes)
+    writes.push(transform)
+    objects[key] = {...props, [field]: {x, y, z}}
+  } else if (text === 'material') {
+    writes.push('material:' + material)
+    for (const owner of all.filter((other) => other.material === material)) {
+      ensure(owner.operations.includes(text), '共享材质存在不可编辑的实例')
+      reads.push('object:' + owner.uid)
+      reads.push(...materialTextureReads(owner))
+      const overrides = owner.props.materialOverrides ?? {}
+      ensure(fields(overrides), '无效材质')
+      const body = overrides.body_tbs0x9 ?? {}
+      ensure(fields(body), '无效材质槽')
+      const values = {
+        ...body,
+        color: args[0],
+        ...Object.fromEntries(
+          [...op.options].filter(([key]) => key !== 'slot'),
+        ),
+      }
+      objects[owner.key] = {
+        ...owner.props,
+        materialOverrides: {...overrides, body_tbs0x9: values},
+      }
+    }
+  } else if (text === 'fk' || text === 'ik') {
+    for (const owner of all.filter((other) => other.skeleton === skeleton)) {
+      ensure(owner.operations.includes(text), '共享骨架受动画驱动或不可编辑')
+      reads.push(
+        'object:' + owner.uid,
+        'transform:' + owner.uid,
+        'binding:' + owner.uid,
+      )
+      const asset = owner.entry.assetId ?? owner.entry.libraryEntryId
+      if (asset) reads.push('asset:' + asset)
+      writes.push('pose:' + owner.uid, 'skeleton:' + skeleton)
+      const next =
+        text === 'fk'
+          ? editPose(owner.props.pose, op)
+          : solvePose(pose(owner.props.pose)!, owner, String(args[0]), args[1])
+      objects[owner.key] = {...owner.props, pose: next}
+    }
+  } else if (
+    ['modeling', 'bevel', 'resize', 'meshEdit', 'applyModifiers'].includes(text)
+  ) {
+    ensure(item.solid, '缺少几何文档')
+    const owners = all.filter((other) => other.mesh === mesh)
+    writes.push('mesh:' + mesh, 'modifiers:' + mesh)
+    for (const owner of owners) {
+      ensure(
+        owner.operations.includes(text) &&
+          owner.solid &&
+          sameSolid(item.solid, owner.solid),
+        '共享几何不一致',
+      )
+      reads.push('object:' + owner.uid, 'transform:' + owner.uid)
+    }
+    geometryConsumers(owners)
+    const driven = owners.filter((owner) =>
+      index.drivers.consumers.has(owner.key),
+    )
+    if (driven.length)
+      driverResources(
+        index,
+        driven.map((owner) => owner.key),
+        reads,
+        writes,
+      )
+    const next =
+      text === 'applyModifiers'
+        ? applyStack(item.solid)
+        : editSolid(item.solid, op)
+    const document = encode(next.shape)
+    for (const owner of owners)
+      objects[owner.key] = {
+        ...owner.props,
+        modelingDocument: document,
+        modelingParams: next.size,
+      }
+  } else if (text.startsWith('action_')) {
+    const {action, references} = sharedActionDocuments(index, item, op)
+    const length = index.scene.sequence?.length
+    ensure(
+      typeof length === 'number' && Number.isFinite(length) && length > 0,
+      '无效动画时间轴',
+    )
+    writes.push('action:' + action.id)
+    for (const {owner, doc, tracks, op: command} of references) {
+      const {uid, key, props, skeleton} = owner
+      reads.push('object:' + uid, 'binding:' + uid, 'transform:' + uid)
+      const asset = owner.entry.assetId ?? owner.entry.libraryEntryId
+      if (asset) reads.push('asset:' + asset)
+      geometryConsumers([owner])
+      if (index.drivers.consumers.has(key))
+        driverResources(index, [key], reads, writes)
+      for (const {track, strip} of tracks) {
+        writes.push(
+          'track:' + JSON.stringify([uid, track.id]),
+          'clip:' + JSON.stringify([uid, strip.id]),
+        )
+        if (!strip.baked) reads.push('asset:' + strip.assetId)
+        if (track.kind !== 'object')
+          writes.push('skeleton:' + skeleton, 'pose:' + uid)
+      }
+      objects[key] = {
+        ...props,
+        animationTracks: editAnimation(doc, command, length * 1000),
+      }
+    }
+  } else {
+    const doc = animation(props.animationTracks)
+    const length = index.scene.sequence?.length
+    ensure(
+      doc &&
+        typeof length === 'number' &&
+        Number.isFinite(length) &&
+        length > 0,
+      '无效动画时间轴',
+    )
+    reads.push('binding:' + uid, transform)
+    geometryConsumers([item])
+    if (index.drivers.consumers.has(key))
+      driverResources(index, [key], reads, writes)
+    if (doc.tracks.some((track) => track.kind !== 'object')) {
+      for (const owner of all.filter((other) => other.skeleton === skeleton)) {
+        reads.push('object:' + owner.uid, 'binding:' + owner.uid)
+        const asset = owner.entry.assetId ?? owner.entry.libraryEntryId
+        if (asset) reads.push('asset:' + asset)
+      }
+    }
+    for (const track of doc.tracks) {
+      writes.push('track:' + JSON.stringify([uid, track.id]))
+      if (track.kind !== 'object')
+        writes.push('skeleton:' + skeleton, 'pose:' + uid)
+      for (const strip of track.strips) {
+        writes.push('clip:' + JSON.stringify([uid, strip.id]))
+        if (strip.actionId) writes.push('action:' + strip.actionId)
+        if (!strip.baked) reads.push('asset:' + strip.assetId)
+      }
+    }
+    objects[key] = {
+      ...props,
+      animationTracks: editAnimation(doc, op, length * 1000),
+    }
+  }
+  return {
+    state: update(index, objects),
+    reads,
+    writes,
+    exclusive: false,
+    inverse,
+  }
+}
+
+export function applySharedEdits(
+  state: unknown,
+  edits: SharedEdit[],
+  context?: SharedDomainContext,
+): SharedChange {
+  ensure(
+    Array.isArray(edits) && edits.length && edits.length <= 64,
+    '事务需包含 1 至 64 个操作',
+  )
+  const reads = new Set<string>(),
+    writes = new Set<string>()
+  const created: string[] = [],
+    removed: string[] = []
+  let inverse: SharedEdit[] | undefined = []
+  let exclusive = false
+  for (const edit of edits) {
+    const change = applyOne(state, edit, context)
+    for (const key of change.reads) reads.add(key)
+    for (const key of change.writes) writes.add(key)
+    created.push(...(change.created ?? []))
+    removed.push(...(change.removed ?? []))
+    exclusive ||= change.exclusive
+    if (change.inverse) inverse?.unshift(...change.inverse)
+    else inverse = undefined
+    state = change.state
+  }
+  readScene(state)
+  for (const key of writes) reads.delete(key)
+  return {
+    state,
+    reads: [...reads].sort(),
+    writes: [...writes].sort(),
+    exclusive,
+    ...(inverse ? {inverse} : {}),
+    ...(created.length ? {created} : {}),
+    ...(removed.length ? {removed} : {}),
+  }
+}

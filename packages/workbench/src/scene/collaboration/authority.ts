@@ -1,0 +1,803 @@
+import {createSnapshotDeltaCache, validCursor} from './snapshotDelta'
+import {
+  applySharedEdits,
+  sharedOperation,
+  sharedRuntimeCapabilities,
+  type SharedDomainContext,
+} from './domain'
+import type {
+  ResourceScope,
+  SharedActor,
+  SharedChange,
+  SharedCode,
+  SharedEdit,
+  SharedIntent,
+  SharedLease,
+  SharedPresence,
+  SharedReceipt,
+  SharedRequest,
+  SharedResult,
+  SharedSnapshot,
+} from './shared'
+
+type Step = {revision: number; edits: SharedEdit[]; inverse: SharedEdit[]}
+type History = {revision: number; undo: Step[]; redo: Step[]}
+type Session = Pick<SharedActor, 'id' | 'type' | 'scene' | 'session'> & {
+  from?: string
+  delegation?: SharedActor['delegation']
+}
+type Reservation = {
+  owner: Session
+  lease: SharedLease
+  intent: SharedIntent
+  operations: string[]
+  linked?: number
+}
+type Commit = Extract<SharedRequest, {kind: 'commit'}>
+
+export type AuthorityRecord = SharedSnapshot & {
+  audit: SharedReceipt[]
+  barrier: number
+  reservedFence: number
+  requests: Record<string, {revision: number; signature: string}>
+  histories: Record<string, History>
+}
+
+type Options = {
+  scene: string
+  state: unknown
+  now: () => number
+  ttl: number
+  domainContext?: SharedDomainContext
+  restore?: AuthorityRecord
+  persist?: (record: AuthorityRecord) => void
+  notify?: (receipt: SharedReceipt) => void
+}
+
+function copy<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value))
+}
+
+class Refusal extends Error {
+  constructor(
+    readonly code: SharedCode,
+    message: string,
+    readonly details?: Record<string, unknown>,
+    readonly nextAction?: string,
+  ) {
+    super(message)
+  }
+}
+
+function check(
+  condition: unknown,
+  code: SharedCode,
+  message: string,
+  details?: Record<string, unknown>,
+  nextAction?: string,
+): asserts condition {
+  if (!condition) throw new Refusal(code, message, details, nextAction)
+}
+
+function valid(value: unknown): value is string {
+  return (
+    typeof value === 'string' && value.trim().length > 0 && value.length <= 256
+  )
+}
+
+function author({type, id, delegation, from}: Session) {
+  return JSON.stringify(
+    type === 'agent' ? [type, id, delegation?.from ?? from] : [type, id],
+  )
+}
+
+function session(actor: Session) {
+  return JSON.stringify([author(actor), actor.session])
+}
+
+function identity({type, id, scene, session}: SharedActor): Session {
+  return {type, id, scene, session}
+}
+
+function edits(input: SharedEdit[]): SharedEdit[] {
+  check(
+    Array.isArray(input) && input.length,
+    'INVALID',
+    'Supply a nonempty transaction.',
+  )
+  return input.map((edit) => {
+    check(
+      valid(edit?.uid) && typeof edit.source === 'string',
+      'INVALID',
+      'Supply a target UID and Pipe source.',
+    )
+    return {uid: edit.uid, source: edit.source}
+  })
+}
+
+function conflicts(a: ResourceScope, b: ResourceScope) {
+  return (
+    a.exclusive ||
+    b.exclusive ||
+    a.writes.some((key) => b.writes.includes(key) || b.reads.includes(key)) ||
+    b.writes.some((key) => a.reads.includes(key))
+  )
+}
+
+function sameScope(a: ResourceScope, b: ResourceScope) {
+  return (
+    a.exclusive === b.exclusive &&
+    a.writes.length === b.writes.length &&
+    a.writes.every((key) => b.writes.includes(key)) &&
+    a.reads.length === b.reads.length &&
+    a.reads.every((key) => b.reads.includes(key))
+  )
+}
+
+function authorize(
+  actor: SharedActor,
+  operations: string[],
+  scope: ResourceScope,
+) {
+  const grant = actor.delegation
+  if (!grant) return
+  check(
+    operations.length <= grant.maxEdits &&
+      operations.every(
+        (name) =>
+          grant.operations.includes('*') || grant.operations.includes(name),
+      ),
+    'DENIED',
+    'Request a grant covering these operations.',
+  )
+  check(
+    grant.resources.includes('*') ||
+      (!scope.exclusive &&
+        [...scope.reads, ...scope.writes].every((key) =>
+          grant.resources.includes(key),
+        )),
+    'DENIED',
+    'Request a grant covering the affected resources.',
+  )
+}
+
+function changedHistory(
+  history: History,
+  kind: SharedIntent['kind'],
+  revision: number,
+  forward: SharedEdit[],
+  change: SharedChange,
+): History {
+  const {undo, redo} = history
+  if (kind === 'undo')
+    return {
+      revision,
+      undo: undo.slice(0, -1),
+      redo: [...redo, undo[undo.length - 1]],
+    }
+  if (kind === 'redo')
+    return {
+      revision,
+      undo: [...undo, redo[redo.length - 1]],
+      redo: redo.slice(0, -1),
+    }
+  const inverse = change.inverse
+  if (
+    !inverse?.length ||
+    change.exclusive ||
+    change.created?.length ||
+    change.removed?.length
+  )
+    return {revision, undo: [], redo: []}
+  return {
+    revision,
+    undo: [...undo, {revision, edits: forward, inverse}],
+    redo: [],
+  }
+}
+
+export function createSharedAuthority({
+  scene,
+  state,
+  now,
+  ttl,
+  domainContext,
+  restore,
+  persist,
+  notify,
+}: Options) {
+  if (
+    !valid(scene) ||
+    !Number.isFinite(ttl) ||
+    ttl <= 0 ||
+    (restore && (restore.scene !== scene || !valid(restore.incarnation)))
+  )
+    throw new Error('Invalid scene, TTL or authority record.')
+  let data: AuthorityRecord = restore
+    ? copy(restore)
+    : {
+        scene,
+        incarnation: crypto.randomUUID(),
+        state: copy(state),
+        revision: 0,
+        versions: {},
+        audit: [],
+        barrier: 0,
+        reservedFence: 0,
+        requests: {},
+        histories: {},
+      }
+  const deltas = createSnapshotDeltaCache()
+  let fence = data.reservedFence
+  let busy = false
+  const leases = new Map<number, Reservation>()
+  const peers = new Map<string, {value: SharedPresence; expires: number}>()
+  const departed = new Map<string, number>()
+
+  function save(next: AuthorityRecord) {
+    try {
+      persist?.(copy(next))
+    } catch {
+      throw new Refusal(
+        'OFFLINE',
+        'Persistence failed. Check the receipt before retrying.',
+      )
+    }
+    data = next
+  }
+
+  function revoke(actor: SharedActor) {
+    if (actor.scene !== scene) return
+    const key = session(actor)
+    peers.delete(key)
+    for (const [token, {owner}] of leases) {
+      if (session(owner) === key) leases.delete(token)
+    }
+  }
+
+  function expiry(actor: SharedActor, time: number) {
+    const grant = actor.delegation
+    if (!grant) return time + ttl
+    if (grant.expires <= time) {
+      revoke(actor)
+      throw new Refusal('DENIED', 'Delegation expired. Obtain a new grant.')
+    }
+    return Math.min(time + ttl, grant.expires)
+  }
+
+  function status(actor: SharedActor) {
+    const grant = actor.delegation
+    const active = new Map<string, string>()
+    for (const {owner, operations, intent} of leases.values())
+      active.set(
+        session(owner),
+        intent.kind === 'edit'
+          ? [...new Set(operations)].join(', ')
+          : intent.kind,
+      )
+    return {
+      self: actor.session,
+      canEdit: actor.canEdit !== false,
+      access: {
+        ...sharedRuntimeCapabilities(),
+        ...(grant && {
+          grant: {
+            operations: grant.operations,
+            resources: grant.resources,
+            expires: grant.expires,
+            maxEdits: grant.maxEdits,
+          },
+        }),
+      },
+      incarnation: data.incarnation,
+      revision: data.revision,
+      leases: Array.from(leases.values(), ({lease}) => lease),
+      peers: Array.from(peers, ([key, {value}]) => ({
+        ...value,
+        action: active.get(key) ?? value.action,
+      })),
+    }
+  }
+
+  function prepare(actor: SharedActor, intent: SharedIntent, base: number) {
+    check(
+      Number.isSafeInteger(base) &&
+        base >= 0 &&
+        base <= data.revision &&
+        base >= data.barrier,
+      'CONFLICT',
+      'Scene changed. Observe the latest revision.',
+      {
+        ...(Number.isSafeInteger(base) && {base}),
+        targets: intent.kind === 'edit' ? intent.edits.map(({uid}) => uid) : [],
+      },
+    )
+    const history = data.histories[author(actor)] ?? {
+      revision: 0,
+      undo: [],
+      redo: [],
+    }
+    let step: Step | undefined
+    let forward: SharedEdit[]
+    if (intent.kind === 'edit') {
+      forward = intent.edits
+    } else {
+      check(
+        history.revision <= base,
+        'CONFLICT',
+        'Personal history changed. Refresh before retrying.',
+        {base, historyRevision: history.revision},
+      )
+      const stack = history[intent.kind]
+      step = stack[stack.length - 1]
+      check(step, 'BOUNDARY', 'No reversible transaction in this direction.')
+      const original = data.audit[step.revision - 1]
+      authorize(actor, original.operations, {...original, exclusive: false})
+      check(
+        step.revision >= data.barrier,
+        'BOUNDARY',
+        'An exclusive operation changed the scene.',
+      )
+      for (let i = step.revision; i < data.audit.length; i++) {
+        const later = data.audit[i]
+        if (author({...later.actor, from: later.from}) === author(actor))
+          continue
+        check(
+          !conflicts(
+            {...original, exclusive: false},
+            {...later, exclusive: false},
+          ),
+          'CONFLICT',
+          'Another participant changed a related resource. Review the latest scene.',
+          {base, resources: [...original.reads, ...original.writes]},
+        )
+      }
+      forward = intent.kind === 'undo' ? step.inverse : step.edits
+    }
+    if (actor.delegation) {
+      check(
+        forward.length <= actor.delegation.maxEdits,
+        'DENIED',
+        'Reduce transaction size.',
+      )
+    }
+    const operations = forward.map(sharedOperation)
+    authorize(actor, operations, {reads: [], writes: [], exclusive: false})
+    let change: SharedChange
+    try {
+      change = applySharedEdits(data.state, forward, domainContext)
+    } catch {
+      throw new Refusal(
+        base < data.revision || step ? 'CONFLICT' : 'INVALID',
+        'Cannot apply this transaction. Inspect targets and dependencies.',
+        {base, targets: forward.map(({uid}) => uid)},
+      )
+    }
+    if (change.created?.length || change.removed?.length) {
+      change.writes = [
+        ...new Set([
+          ...change.writes,
+          ...(change.created ?? []),
+          ...(change.removed ?? []),
+        ]),
+      ].sort()
+    }
+    authorize(actor, operations, change)
+    if (step) {
+      const original = data.audit[step.revision - 1]
+      check(
+        sameScope(change, {...original, exclusive: false}),
+        'CONFLICT',
+        'History dependencies changed.',
+        {base, resources: [...change.reads, ...change.writes]},
+      )
+    }
+    const keys = [...new Set([...change.reads, ...change.writes])]
+    if (base !== data.revision) {
+      const resources = change.exclusive
+        ? keys
+        : keys.filter((key) => (data.versions[key]?.revision ?? 0) > base)
+      check(
+        !change.exclusive && !resources.length,
+        'CONFLICT',
+        'A target or dependency changed. Observe the latest scene.',
+        {base, resources, targets: forward.map(({uid}) => uid)},
+      )
+    }
+    return {change, history, step, forward, operations}
+  }
+
+  function reserve(
+    actor: SharedActor,
+    base: number,
+    input: SharedIntent,
+    preview: boolean,
+  ): SharedResult {
+    check(
+      input?.kind === 'edit' ||
+        input?.kind === 'undo' ||
+        input?.kind === 'redo',
+      'INVALID',
+      'Supply an edit, undo or redo intent.',
+    )
+    const intent: SharedIntent =
+      input.kind === 'edit'
+        ? {kind: 'edit', edits: edits(input.edits)}
+        : {kind: input.kind}
+    const {change, operations, step} = prepare(actor, intent, base)
+    for (const pending of leases.values()) {
+      if (!conflicts(change, pending.lease)) continue
+      const {targets, reads, writes, expires} = pending.lease
+      throw new Refusal(
+        'LOCKED',
+        'Resource busy. Inspect leases before retrying.',
+        {
+          base,
+          targets,
+          resources: [...new Set([...reads, ...writes])],
+          expires,
+        },
+      )
+    }
+    const {reads, writes, exclusive} = change
+    if (preview) return {ok: true, scope: {reads, writes, exclusive}}
+    // Reserve a range durably so crashes cannot reuse a token issued before restart.
+    if (fence === data.reservedFence) {
+      check(
+        Number.isSafeInteger(fence + 1024),
+        'DISABLED',
+        'Fencing token limit reached.',
+      )
+      save({...data, reservedFence: fence + 1024})
+    }
+    const lease = {
+      id: crypto.randomUUID(),
+      targets: [
+        ...new Set(
+          [...reads, ...writes]
+            .filter((key) => key.startsWith('object:'))
+            .map((key) => key.slice(7)),
+        ),
+      ],
+      session: actor.session,
+      fence: ++fence,
+      expires: expiry(actor, now()),
+      base,
+      reads,
+      writes,
+      exclusive,
+    }
+    leases.set(fence, {
+      owner: {...identity(actor), from: actor.delegation?.from},
+      lease,
+      intent,
+      operations,
+      linked: step?.revision,
+    })
+    return {ok: true, lease}
+  }
+
+  function owned(actor: SharedActor, request: {id: string; fence: number}) {
+    const pending = leases.get(request.fence)
+    check(
+      pending,
+      'EXPIRED',
+      'Lease lost. Inspect the scene and acquire a new lease.',
+    )
+    check(
+      request.id === pending.lease.id &&
+        session(pending.owner) === session(actor),
+      'DENIED',
+      'Lease belongs to a different session.',
+    )
+    return pending
+  }
+
+  function commit(actor: SharedActor, request: Commit, key: string) {
+    const {requestId, id, fence} = request
+    const override =
+      request.edits === undefined ? undefined : edits(request.edits)
+    const signature = JSON.stringify([id, fence, override])
+    const previous = data.requests[key]
+    if (previous) {
+      check(
+        previous.signature === signature,
+        'INVALID',
+        'Request ID already used for another transaction.',
+      )
+      return data.audit[previous.revision - 1]
+    }
+    const pending = owned(actor, request)
+    const {lease, intent} = pending
+    if (override) {
+      check(
+        intent.kind === 'edit' &&
+          override.length === intent.edits.length &&
+          override.every(
+            (edit, index) =>
+              ['position', 'rotate', 'scale'].includes(
+                pending.operations[index],
+              ) &&
+              edit.uid === intent.edits[index].uid &&
+              sharedOperation(edit) === pending.operations[index],
+          ),
+        'INVALID',
+        'Keep the reserved target and transform operation.',
+      )
+    }
+    const {change, history, step, forward, operations} = prepare(
+      actor,
+      override ? {kind: 'edit', edits: override} : intent,
+      lease.base,
+    )
+    check(
+      step?.revision === pending.linked && sameScope(lease, change),
+      'CONFLICT',
+      'The reserved dependencies changed. Acquire a new lease.',
+      {
+        base: lease.base,
+        targets: lease.targets,
+        resources: [...change.reads, ...change.writes],
+      },
+    )
+    const time = now()
+    expiry(actor, time)
+    check(
+      lease.expires > time,
+      'EXPIRED',
+      'Lease expired before commit. Recheck the scene.',
+      {base: lease.base, targets: lease.targets},
+    )
+    const revision = data.revision + 1
+    const versions = {...data.versions}
+    const lifecycle = new Map<string, number>()
+    for (const key of [...(change.removed ?? []), ...(change.created ?? [])]) {
+      lifecycle.set(key, (lifecycle.get(key) ?? 0) + 1)
+    }
+    for (const resource of change.writes) {
+      const generation =
+        versions[resource]?.generation ??
+        (change.created?.includes(resource) &&
+        !change.removed?.includes(resource)
+          ? 0
+          : 1)
+      versions[resource] = {
+        generation: generation + (lifecycle.get(resource) ?? 0),
+        revision,
+      }
+    }
+    const receipt: SharedReceipt = {
+      requestId,
+      revision,
+      base: lease.base,
+      actor: identity(actor),
+      time,
+      ...(actor.delegation && {from: actor.delegation.from}),
+      operations: step ? [intent.kind, ...operations] : operations,
+      reads: change.reads,
+      writes: change.writes,
+      result: 'COMMITTED',
+      ...(step && {
+        linked: data.audit[step.revision - 1].requestId,
+        linkedRevision: step.revision,
+      }),
+    }
+    const next = changedHistory(history, intent.kind, revision, forward, change)
+    const before = data
+    save({
+      ...data,
+      revision,
+      state: change.state,
+      versions,
+      barrier: change.exclusive ? revision : data.barrier,
+      histories: {...data.histories, [author(actor)]: next},
+      audit: [...data.audit, receipt],
+      requests: {...data.requests, [key]: {revision, signature}},
+    })
+    leases.delete(fence)
+    try {
+      deltas.append(before, data, change.writes)
+    } catch {
+      deltas.clear()
+    }
+    try {
+      notify?.(copy(receipt))
+    } catch {
+      // Subscribers recover missed notifications by comparing revisions.
+    }
+    return receipt
+  }
+
+  function dispatch(
+    actor: SharedActor | undefined,
+    request: SharedRequest,
+  ): SharedResult {
+    const time = now()
+    for (const [token, entry] of leases)
+      if (entry.lease.expires <= time) leases.delete(token)
+    for (const [key, peer] of peers) if (peer.expires <= time) peers.delete(key)
+    for (const [key, expires] of departed)
+      if (expires <= time) departed.delete(key)
+    check(
+      actor &&
+        actor.scene === scene &&
+        valid(actor.id) &&
+        valid(actor.session) &&
+        (actor.type === 'human' || actor.type === 'agent'),
+      'DENIED',
+      'Sign in to this scene.',
+    )
+    const grant = actor.delegation
+    check(
+      (actor.type === 'human' && !grant) ||
+        (grant &&
+          valid(grant.from) &&
+          Number.isFinite(grant.expires) &&
+          Number.isSafeInteger(grant.maxEdits) &&
+          Array.isArray(grant.operations) &&
+          Array.isArray(grant.resources)),
+      'DENIED',
+      'Obtain a valid delegation.',
+    )
+    const expires = expiry(actor, time)
+    const key = session(actor)
+    if (request?.kind === 'presence' || request?.kind === 'acquire')
+      check(
+        !departed.has(key),
+        'EXPIRED',
+        'Session ended. Open a new session.',
+        undefined,
+        'join',
+      )
+    if (actor.canEdit === false) {
+      for (const [fence, entry] of leases)
+        if (session(entry.owner) === key) leases.delete(fence)
+      check(
+        ['snapshot', 'inspect', 'presence', 'receipt', 'leave'].includes(
+          request?.kind,
+        ),
+        'DENIED',
+        'Read-only session. Request edit permission.',
+      )
+    }
+    switch (request?.kind) {
+      case 'snapshot': {
+        const {revision, state, versions, incarnation} = data
+        const snapshot = {scene, incarnation, revision, state, versions}
+        if (request.since !== undefined) {
+          check(
+            validCursor(request.since),
+            'INVALID',
+            'Invalid snapshot cursor.',
+          )
+          const delta = deltas.read(request.since, snapshot)
+          if (delta) return {ok: true, delta}
+        }
+        return {ok: true, snapshot}
+      }
+      case 'inspect':
+        return {ok: true, status: status(actor)}
+      case 'presence': {
+        const {selection, action} = request
+        check(
+          Array.isArray(selection) &&
+            selection.length <= 256 &&
+            selection.every(valid) &&
+            typeof action === 'string' &&
+            action.length <= 256,
+          'INVALID',
+          'Invalid selection or action.',
+        )
+        const {id, type, session: client} = actor
+        peers.set(session(actor), {
+          value: {id, type, session: client, selection: [...selection], action},
+          expires,
+        })
+        return {ok: true, status: status(actor)}
+      }
+      case 'leave':
+        revoke(actor)
+        // Late presence and acquisition requests can outlive the HTTP leave request.
+        departed.set(key, time + Math.max(ttl, 10000))
+        return {ok: true}
+      case 'preflight':
+      case 'acquire':
+        check(
+          request.incarnation === data.incarnation,
+          'CONFLICT',
+          'Scene replaced. Start a new session and observe again.',
+          undefined,
+          'join',
+        )
+        return reserve(
+          actor,
+          request.base,
+          request.intent,
+          request.kind === 'preflight',
+        )
+      case 'release':
+        owned(actor, request)
+        leases.delete(request.fence)
+        return {ok: true}
+      case 'renew': {
+        const {lease, operations} = owned(actor, request)
+        authorize(actor, operations, lease)
+        lease.expires = expires
+        return {ok: true, lease}
+      }
+      case 'commit':
+      case 'receipt': {
+        check(valid(request.requestId), 'INVALID', 'Supply a request ID.')
+        const key = JSON.stringify([session(actor), request.requestId])
+        if (request.kind === 'commit')
+          return {ok: true, receipt: commit(actor, request, key)}
+        const previous = data.requests[key]
+        check(
+          previous,
+          'UNKNOWN',
+          'No committed receipt for this session and request.',
+        )
+        return {ok: true, receipt: data.audit[previous.revision - 1]}
+      }
+      default:
+        throw new Refusal('INVALID', 'Unknown collaboration request.')
+    }
+  }
+
+  function handle(
+    actor: SharedActor | undefined,
+    request: SharedRequest,
+  ): SharedResult {
+    if (busy)
+      return {
+        ok: false,
+        code: 'LOCKED',
+        message: 'Authority is processing a transaction.',
+      }
+    busy = true
+    try {
+      return copy(dispatch(actor, request))
+    } catch (error) {
+      if (error instanceof Refusal) {
+        const actions = {
+          CONFLICT: 'observe',
+          LOCKED: 'inspect',
+          EXPIRED: 'acquire',
+        } as const
+        const {code, message, details, nextAction} = error
+        if (code === 'CONFLICT' || code === 'LOCKED' || code === 'EXPIRED')
+          return copy({
+            ok: false,
+            code,
+            message,
+            details: {
+              revision: data.revision,
+              incarnation: data.incarnation,
+              ...details,
+            },
+            nextAction: nextAction ?? actions[code],
+          })
+        return {ok: false, code, message}
+      }
+      return {
+        ok: false,
+        code: 'INVALID',
+        message: 'Check the request and Pipe syntax.',
+      }
+    } finally {
+      busy = false
+    }
+  }
+
+  function revokeAuthor(actor: SharedActor) {
+    if (actor.scene !== scene) return
+    for (const [key, peer] of peers)
+      if (peer.value.type === actor.type && peer.value.id === actor.id)
+        peers.delete(key)
+    for (const [token, {owner}] of leases)
+      if (owner.type === actor.type && owner.id === actor.id)
+        leases.delete(token)
+  }
+
+  return {handle, record: () => copy(data), revoke, revokeAuthor}
+}

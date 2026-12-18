@@ -1105,3 +1105,44 @@ client.close()
 提交返回的 Promise 结束仅表示本次尝试结束。通过 `status()` 或 `onChange` 区分 ready、saving、offline、pending、conflict、denied、disabled 和 rejected。断线保留当前页面的草稿，重连以原键、原版本和原载荷重试，再追赶最新场景。409 或 412 停止自动提交。由用户明确选择 `discard()` 放弃草稿并重新观察，已落盘的请求不会被撤销。401、403 和 404 均停止写入。关闭页面不会持久化草稿。
 
 远程应用建立本地撤销边界，不产生保存回写。仍按整场景版本串行提交，不能自动合并不同对象的改动。多人拓扑编辑和个人协作撤销未开放。
+
+## 资源级共享场景
+
+浏览器使用协议 4 客户端加入场景，再初始化 Workbench 并接入协作控制器。共享场景的写入从协议提交，配置使用
+`sync: false` 和权威快照作为
+`state.initialState`。省略本地整场景保存回调，关闭可写 Agent
+Bridge 和其他旧写入入口。资产库可按宿主的独立授权加载，示例使用
+`storage: false`。
+
+在进入编辑器路由前建立客户端。
+
+```ts
+import {
+  createSharedClient,
+  sharedHttp,
+} from '@dreamerbird/workbench/collaboration'
+
+export async function joinSharedScene(url: string, token: string) {
+  const client = createSharedClient({transport: sharedHttp(url, token)})
+  const joined = await client.join()
+  const snapshot = client.view().snapshot
+  if (!joined.ok || !snapshot) {
+    await client.close()
+    throw new Error(joined.ok ? '共享场景缺少快照' : joined.message)
+  }
+  return {client, snapshot}
+}
+```
+
+将返回的 `snapshot.state` 传给
+`useWorkbench({project: sceneId, state: {initialState}, sync: false, storage: false})`。当句柄的
+`ready` 为真时，调用 `connectSharedWorkbench(studio, client)`，连接成功后渲染
+`<WorkbenchViewport {...studio.sceneProps} collaboration={connection} />`。出错时关闭客户端，切换场景或卸载时关闭
+`connection`。关闭前核对未决提交。完整 React 生命周期见
+[Playground 共享路由](../../examples/playground/src/main.tsx)。
+
+共享工程加载时启用写保护，已有 API 查询仍可使用。编辑受支持的静态物体可用视口 Gizmo、变换快捷键和属性面板。选择物体只广播临时选区，开始编辑时才申请租约。多选支持移动，旋转和缩放限单选。按 Esc 取消预览并释放租约。远程提交会更新权威快照，本地选区、观察视角和播放位置独立于协作提交。
+
+协作工具栏显示连接和事务状态，可切换协作者提示。视口显示远程选区及编辑状态，冲突或断线时保留本页草稿信息，未确认提交先核对回执。Ctrl/Cmd+Z 撤销当前作者的可逆共享事务，Ctrl/Cmd+Shift+Z 重做。关联资源已被其他作者编辑时会提示冲突。
+
+复杂网格、姿势及动画操作可从专用协作客户端通过 Pipe 提交。支持范围见[协作 SDK](./collaboration-sdk.md#协作操作范围)。鉴权、协议与持久化见[宿主接入](./collaboration-host-integration.md)，独立 Agent 示例见[无头协作](./headless-collaboration.md)。

@@ -1,5 +1,10 @@
 // Pure ESM entry for hosts, including Node servers without a renderer.
 export {createRemoteScene} from './remote'
+export * from './shared'
+export * from './authority'
+export * from './client'
+export * from './domain'
+export * from './headless'
 export type {RemoteScene, RemoteStatus, RemoteOptions} from './remote'
 export {staticTargets, moveStaticTarget} from './staticMove'
 export type {StaticPosition, StaticTarget} from './staticMove'

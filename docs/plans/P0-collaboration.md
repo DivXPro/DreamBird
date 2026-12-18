@@ -1,14 +1,16 @@
 # DreamBird 多人协作 P0 决策记录
 
-后续排期见 [M26～M37 建模与 P1～P7 协作实施计划](M26-M31-modeling-and-collaboration.md)。
+排期见 [M26～M37 建模与 P1～P7 协作实施计划](M26-M31-modeling-and-collaboration.md)。P4～P7 的实现范围、能力矩阵与待验收项见 [P4～P7 协作实施计划](P4-P7-collaboration.md)。
 
-研究基线为 DreamBird 868546ae 和 DreamLoom 10fa4858。P0 完成源码核查和进程内对照实验。[P1 本地预览](../verification/p1.md)和 [P2 本地人机协作](../verification/p2.md)已实现。[P3 双客户端验收](../verification/p3.md)记录联网位置提交和恢复范围，P4 至 P7 仍为计划。
+研究基线为 DreamBird 868546ae 和 DreamLoom 10fa4858。P0 完成源码核查和进程内对照实验。[P1 本地预览](../verification/p1.md)和 [P2 本地人机协作](../verification/p2.md)已实现。[P3 双客户端验收](../verification/p3.md)记录联网位置提交和恢复范围。P4～P7 已实现权威端资源保护、受控领域操作、协作者状态及 Headless SDK，完整验收以各阶段记录为准。
 
 ## 产品目标和限制
 
 两位用户能在同一个场景同时移动不同的物体。Agent 以受委托的参与者身份加入，独立观察和提交。用户拖动沙发时，其他人可以移动灯光，不能抢写沙发。协作以在线服务端确认为准，允许重新连接。暂不承诺离线自动合并、并发拓扑编辑或实时同步每帧拖动。
 
 **选择** 保留 Saaz 作为 Workbench 本地事务与预览机制。DreamBird 定义会话、变更校验和协调协议，提供本地适配器。联网时 DreamLoom 作为唯一提交裁决方，沿用场景条件保存、回执和变更通知。剧本文档继续使用 Loro。先验证双客户端完整流程，再决定是否优化增量传输。
+
+P4～P7 沿用唯一权威写入方，并将资源校验、租约、领域执行和个人历史封装于共享 SDK。Playground 的参考宿主负责测试传输、授权和持久化。DreamLoom 仍需在现有成员鉴权和场景保存入口接入新协议，确保启用共享后所有写入使用同一权威状态。[宿主接入指南](../guides/collaboration-host-integration.md)
 
 ## P0 结论与后续验收
 
@@ -67,7 +69,7 @@ DreamLoom 中另有两组对照。
 - Multi-User 的 [DynamicRightSelectTimer](https://gitlab.com/slumber/multi-user/-/blob/74c20b5cbc7a89b80fc55fcc28dbc4b78745a169/multi_user/timers.py#L188-255) 按选区差异调用 lock 和 unlock。[handlers](https://gitlab.com/slumber/multi-user/-/blob/74c20b5cbc7a89b80fc55fcc28dbc4b78745a169/multi_user/handlers.py#L53-108) 结合所有权判断是否提交。DreamBird 允许多人同时查看选中对象，写入开始时再申请排他权，避免 Agent 观察占锁。
 - [Unreal Multi-User](https://dev.epicgames.com/documentation/en-us/unreal-engine/multi-user-editing-overview-for-unreal-engine) 拖动期间独占 Actor。借鉴短时保护。以上仅参考设计，不引入插件源码。
 
-## 统一协议草案
+## P0 协议草案
 
 1. 宿主校验成员和委托权限，签发作用于剧目、场景和编辑器实例的 sessionId。actorId 记录实际执行者，Agent 另记委托人。peerId 只用于传输。重开窗口生成新会话。
 2. 共享对象、资源引用、动画和项目摄像机。观察视角、播放头、选择、工具、临时拖动及面板独立。在线状态可丢弃，不写入工程。Agent 从同一次已提交快照获取图像和对象信息，等待推理时释放保护。
@@ -76,6 +78,8 @@ DreamLoom 中另有两组对照。
 5. P4 才允许不同资源并行。宿主原子取得有序资源集合的短租约，每次授予生成递增代号，提交时复核代号、到期时间、读写依赖版本。旧持有者迟到一律拒绝。仅在读写依赖未变化时，在当前场景上重新求值受支持的语义命令。旧 JSON Patch 不可直接套用。其余命令继续整场景版本校验。协作启用时旧客户端和其他写入口同样受限。
 6. P5 的实例移动锁 Object，网格编辑锁共享 Mesh，修改器或布尔操作检查输入及输出，骨架与动作各按实际共享资源保护。删除、改父级等无法可靠列举依赖时退回场景独占。断线停止共享写入，过期草稿保留供检查。
 7. P3 起对远程更新前的历史设置撤销边界。P6 的个人撤销作为新提交，要求原操作影响的资源及依赖未再变更。即使值相同也核对版本，冲突时拒绝。租约不替代版本检查。
+
+当前实现使用 `ResourceScope` 和 `ResourceStamp` 表示事务影响范围及资源版本。P4 参考传输以 WebSocket 发送版本通知，客户端按版本游标请求增量快照，缓存缺失或校验失败时回退完整快照，并通过状态查询追赶。P5 使用已验证的网格、动画、路径、相机、贴图和结构操作集合。P6 对可逆变换及满足条件且可生成逆操作的贴图绑定维护个人历史。P7 沿用同一协议接入 Node.js，并由可选渲染适配器提供图像观察。[P4～P7 架构与能力矩阵](P4-P7-collaboration.md#架构与-p3-对照)
 
 ## 交付与停止条件
 

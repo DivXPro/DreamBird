@@ -1,0 +1,90 @@
+.cs-shared,
+.cs-shared-label {
+  position: absolute;
+  z-index: 9;
+  color: var(--cs-theme-text, #eee);
+  background: var(--cs-theme-surface, #181a1d);
+  border-radius: 7px;
+  font: 12px/1.35 var(--cs-theme-font-family, sans-serif);
+  box-shadow:
+    inset 0 0 0 1px var(--cs-theme-border, #383b40),
+    0 2px 8px #0003;
+}
+.cs-shared {
+  position: relative;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 4px;
+  pointer-events: auto;
+}
+.cs-shared-tools,
+.cs-shared-details > div,
+.cs-shared-label span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.cs-shared-tools {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+}
+.cs-shared-tools [data-slot='button'] {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 7px;
+  min-height: 26px;
+}
+.cs-shared [role='status'] {
+  color: var(--cs-theme-accent, #8ad4b3);
+}
+.cs-shared[data-warning='true'] [role='status'] {
+  color: #d79043;
+}
+.cs-shared-details {
+  min-width: min(220px, 65vw);
+  padding: 7px;
+  max-height: 35vh;
+  overflow: auto;
+}
+.cs-shared-details > div,
+.cs-shared-label span {
+  border-left: 3px solid;
+  padding: 3px 7px;
+  overflow-wrap: anywhere;
+}
+.cs-shared-details > div + div {
+  margin-top: 4px;
+}
+.cs-shared-details span {
+  color: var(--cs-theme-secondary-text, #b9bdc6);
+  margin-left: auto;
+}
+.cs-shared-details section {
+  margin-top: 6px;
+  user-select: text;
+}
+.cs-shared-details code {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.cs-shared-draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.cs-shared-label {
+  top: 0;
+  left: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: 4px;
+}
+@media (max-width: 640px) {
+  .cs-shared {
+    width: max-content;
+  }
+}

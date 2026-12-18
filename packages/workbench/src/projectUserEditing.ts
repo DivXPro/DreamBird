@@ -1,6 +1,59 @@
 import {useLayoutEffect, useRef, useSyncExternalStore} from 'react'
+import type {IScrub, ISheetObject} from '@dreamerbird/core'
 
 type Listener = () => void
+
+export type SharedTransform = 'position' | 'rotate' | 'scale'
+export interface TransformEditing {
+  accepts(object: ISheetObject<any>, operation: SharedTransform): boolean
+  subscribe(listener: Listener): () => void
+  begin(
+    objects: ISheetObject<any>[],
+    operation: SharedTransform,
+  ): IScrub | undefined
+}
+
+const transforms = new Map<string, TransformEditing>()
+const transformListeners = new Set<Listener>()
+
+export function registerTransformEditing(
+  projectId: string,
+  editor: TransformEditing,
+) {
+  transforms.set(projectId, editor)
+  const notify = () => transformListeners.forEach((listener) => listener())
+  const unsubscribe = editor.subscribe(notify)
+  notify()
+  return () => {
+    unsubscribe()
+    if (transforms.get(projectId) !== editor) return
+    transforms.delete(projectId)
+    notify()
+  }
+}
+
+function subscribeTransforms(listener: Listener) {
+  transformListeners.add(listener)
+  return () => {
+    transformListeners.delete(listener)
+  }
+}
+
+export function useTransformEditing(
+  object: ISheetObject<any>,
+  operation: SharedTransform | undefined,
+) {
+  const read = () => {
+    if (!operation) return
+    const editor = transforms.get(object.address.projectId)
+    return editor?.accepts(object, operation) ? editor : undefined
+  }
+  return useSyncExternalStore(
+    operation ? subscribeTransforms : subscribeToNothing,
+    read,
+    read,
+  )
+}
 
 export type ProjectUserEditing = {
   readonly readOnly: boolean

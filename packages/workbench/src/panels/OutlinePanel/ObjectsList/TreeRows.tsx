@@ -1,6 +1,6 @@
 import React, {createContext, useContext} from 'react'
 import styled from 'styled-components'
-import {Eye, EyeSlash} from '@phosphor-icons/react'
+import {Eye, EyeClosed} from '@phosphor-icons/react'
 import type Sheet from '@dreamerbird/core/sheets/Sheet'
 import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
 import type {ObjectAddressKey} from '@dreamerbird/core/types/public'
@@ -44,6 +44,11 @@ const EyeButton = styled.button`
   padding: 0;
   color: inherit;
   opacity: 0.65;
+  @media (hover: hover) {
+    [data-header]:not(:hover):not([data-object-hidden]) > & {
+      opacity: 0;
+    }
+  }
   background: transparent;
   border: none;
   border-radius: 4px;
@@ -130,7 +135,7 @@ export function useTreeRow(
         )
       }}
     >
-      {hidden ? <EyeSlash size={15} /> : <Eye size={15} />}
+      {hidden ? <EyeClosed size={15} /> : <Eye size={15} />}
     </EyeButton>
   )
   const drag: React.HTMLAttributes<HTMLDivElement> =

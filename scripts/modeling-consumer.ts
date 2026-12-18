@@ -1,5 +1,9 @@
 // Copied to an independent Vite project by check-modeling-package.mjs.
-import {createRemoteScene} from '@dreamerbird/workbench/collaboration'
+import {
+  createRemoteScene,
+  createSharedAuthority,
+  createHeadlessSession,
+} from '@dreamerbird/workbench/collaboration'
 import {
   createLocalSceneSync,
   createLocalCoediting,
@@ -35,6 +39,26 @@ async function run() {
   const observer = await desk.openObserver('guest')
   observer.view.update({playhead: 1, selection: ['model:independent']})
   const original = observer.snapshot()
+  const authority = createSharedAuthority({
+    scene: 'consumer',
+    state: original.state,
+    now: Date.now,
+    ttl: 5000,
+  })
+  const session = createHeadlessSession({
+    transport: {
+      async send(request) {
+        return authority.handle(
+          {scene: 'consumer', type: 'human', id: 'guest', session: 'browser'},
+          request,
+        )
+      },
+    },
+  })
+  await session.join()
+  if (session.view().snapshot?.revision !== 0)
+    throw new Error('Resource protocol unavailable')
+  await session.close()
   const remote = createRemoteScene({
     url: '/scene',
     initial: {state: original.state, revision: 1},

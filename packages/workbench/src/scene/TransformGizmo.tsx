@@ -169,19 +169,21 @@ export function TransformGizmo({
   const begin = () => {
     const start = prepare()
     if (!start) return
+    const cancelCurrent = () => {
+      cancel()
+      interaction.current?.end()
+      interaction.current = undefined
+      drag.current = null
+      setTransformStatus(canvas, null)
+    }
     const session = beginInteraction({
       tool: mode,
       mode: interactionMode,
       element: canvas,
-      cancel: () => {
-        cancel()
-        interaction.current = undefined
-        drag.current = null
-        setTransformStatus(canvas, null)
-      },
+      cancel: cancelCurrent,
     })
     if (!session) return
-    if (!transform.start()) {
+    if (!transform.start(start.openScrub, cancelCurrent)) {
       session.end()
       return
     }
