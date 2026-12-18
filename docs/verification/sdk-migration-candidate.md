@@ -31,8 +31,10 @@
 
 ## 本地候选核验
 
-源码和 dist 中的 kernel.wasm SHA-256 均为 `c0279e444ec54caffebb58d8e1e676aaf5aaeeaa7e36de5c52f1270dcb3b4c5f`。运行 `node scripts/check-modeling-abi.mjs` 通过，ABI 为 25，Worker 协议为 26。
+候选提交 `98749d8629db66851019f5c5ddd8fb46c9c2e0d5` 的源码和 dist 中的 kernel.wasm SHA-256 均为 `c0279e444ec54caffebb58d8e1e676aaf5aaeeaa7e36de5c52f1270dcb3b4c5f`。运行 `node scripts/check-modeling-abi.mjs` 通过，ABI 为 25，Worker 协议为 26。
 
 用独立工作树检出基线 `d3e243876` 并构建依赖后，在候选仓库运行 `node scripts/check-collaboration-upgrade.mjs ../base`。两套包分别安装到独立目录。基线 ABI 24 生成的 AuthorityRecord 在候选 ABI 25 下可编辑、撤销、归档和重开。两侧包仍标记为 2.9.0，不可按此版本直接覆盖发布。此测试只覆盖旧记录向前升级，未证明任意新记录可由旧端读取。
+
+在该提交执行 `CHROMIUM_PATH=/usr/bin/chromium node scripts/check-modeling-package.mjs`，独立安装和浏览器消费验证通过，Worker 和 WASM 各请求 4 次。
 
 接入前仍须关闭[验收矩阵中的缺口](p8-p10-matrix.md#尚未关闭的风险)并核对[性能数据](p10-storage-performance.md)。
