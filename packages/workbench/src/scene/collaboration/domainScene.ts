@@ -251,6 +251,8 @@ function indexScene(state: unknown, readDocument: typeof decode) {
       )
     )
       continue
+    const hasNative = key in tracks
+    let mixedBone = false
     if (!bound && !props.animation && !entry.parentUid && scene.sequence) {
       // Conversions can coexist with unrelated native axes. The authority
       // verifies axis ownership and keyframe data on the affected curves.
@@ -267,7 +269,12 @@ function indexScene(state: unknown, readDocument: typeof decode) {
           ),
         )
       ) {
-        if (!doc && (!(key in tracks) || paths.length))
+        // Unpacking a baked object strip can leave its skeletal layer intact.
+        mixedBone =
+          paths.length > 0 &&
+          !!doc &&
+          doc.tracks.every((t) => t.kind !== 'object')
+        if (mixedBone || (!doc && (!hasNative || paths.length)))
           item.operations.push('transform_key')
         if (paths.length) item.operations.push('pack_transform')
         if (
@@ -280,8 +287,9 @@ function indexScene(state: unknown, readDocument: typeof decode) {
           item.operations.push('unpack_transform')
       }
     }
-    if (key in tracks) continue
+    if (hasNative && !mixedBone) continue
     if (
+      !hasNative &&
       !bound &&
       !props.animation &&
       !props.poseOverride &&
@@ -319,6 +327,7 @@ function indexScene(state: unknown, readDocument: typeof decode) {
           item.operations.push('action_move', 'action_key', 'action_delete')
       }
     } else if (props.animationTracks) continue
+    if (hasNative) continue
     if (
       !bound &&
       (entry.assetId || entry.libraryEntryId) &&
@@ -369,7 +378,8 @@ function indexScene(state: unknown, readDocument: typeof decode) {
             'materialOverrides',
           ].includes(k) ||
           (library
-            ? k === 'pose' && !!pose(props.pose)
+            ? (k === 'pose' && !!pose(props.pose)) ||
+              (k === 'characterPathClips' && props.characterPathClips === '')
             : k === 'modelingDocument' || k === 'modelingParams'),
       )
     )

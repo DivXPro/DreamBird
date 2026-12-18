@@ -73,3 +73,58 @@ test('rendered frame samples become removable tracks after commit and restart', 
   ).toMatchObject({ok: true})
   expect(doc()).toBeUndefined()
 })
+
+test('unpacking the object layer preserves edits on native curves and the remaining bone layer', async () => {
+  const bus = createLocalEditBus({
+    scene: 'unpack',
+    actorId: 'alice',
+    state: domainFixture(),
+  })
+  expect(await bus.submit([command(sample())], 0)).toMatchObject({ok: true})
+  expect(
+    await bus.submit(
+      [
+        bindEdit('actor', {
+          operation: 'unpack_transform',
+          args: ['move', true],
+        }),
+      ],
+      1,
+    ),
+  ).toMatchObject({ok: true})
+  const current = () => readScene(bus.snapshot().state)
+  const ops = current().items.get('actor')!.operations
+  expect(ops).toEqual(
+    expect.arrayContaining(['transform_key', 'remove_strip', 'action_key']),
+  )
+  expect(ops).not.toContain('position')
+  const curve = () =>
+    (
+      current().tracks.Actor as {
+        trackData: Record<
+          string,
+          {keyframes: {byId: Record<string, {value: number}>}}
+        >
+      }
+    ).trackData['curve-position.x'].keyframes.byId
+  const id = Object.keys(curve())[0]
+  expect(
+    await bus.submit(
+      [
+        bindEdit('actor', {
+          operation: 'transform_key',
+          args: ['key', 'position.x', id, 3],
+        }),
+      ],
+      2,
+    ),
+  ).toMatchObject({ok: true})
+  expect(
+    await bus.submit(
+      [bindEdit('actor', {operation: 'remove_strip', args: ['bones']})],
+      3,
+    ),
+  ).toMatchObject({ok: true})
+  expect(curve()[id].value).toBe(3)
+  expect(current().objects.Actor.animationTracks).toBeUndefined()
+})

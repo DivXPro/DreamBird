@@ -1423,3 +1423,32 @@ test('display-only names are cleared with deleted targets and never bypass colle
   expect(readScene(reset.state).objects[outline]).toBeUndefined()
   expect(readScene(reset.state).items.has('lamp')).toBe(true)
 })
+
+test('removing the final path clip restores library placement controls, including old empty strings', () => {
+  const state = stage()
+  const ops = (value: unknown) =>
+    readScene(value).items.get('actor')!.operations
+  const controls = expect.arrayContaining([
+    'position',
+    'rotate',
+    'scale',
+    'delete',
+  ])
+  readScene(state).objects.Actor.characterPathClips = ''
+  expect(ops(state)).toEqual(controls)
+  const change = (payload: unknown) =>
+    edit(
+      'actor',
+      'path_clip("walk",' + JSON.stringify(JSON.stringify(payload)) + ')',
+    )
+  const {pathKey, startMs, endMs, orient, progressCurve} =
+    characterTimeline().clips[0]
+  const active = apply(
+    state,
+    change({action: 'add', pathKey, startMs, endMs, orient, progressCurve}),
+  ).state
+  expect(ops(active)).not.toContain('position')
+  const cleared = apply(active, change({action: 'remove'})).state
+  expect(readScene(cleared).objects.Actor.characterPathClips).toBe('')
+  expect(ops(cleared)).toEqual(controls)
+})
