@@ -223,6 +223,8 @@ Playground 的 `?collaboration=local`、`alice` 和 `bob` 从同一份 `jointSce
 
 #### DreamLoom 接入前验收
 
+候选 `986ceed9` 在同一提交上通过 210 项 Chromium 回归，零跳过。旧版独立 Studio 写入、混合多键操作和兼容快照展开等限制仍需逐项复核。详见[第二轮验收与性能记录](../verification/dreamloom-readiness-986ceed9.md)。
+
 以下各项均须在 DreamBird 仓库记录候选提交、测试用例、结果和未解决问题。以接入前已有的单人能力为基准，逐项复核上方矩阵中的限制。保留旧单人入口期间，未迁移的工作流继续列为待办。
 
 - [ ] **P8** 所有持久化编辑入口均经过统一命令总线。Workbench、Agent API、Scene Pipe 和 Headless 共用领域校验、资源依赖、并发规则和撤销边界。共享场景只有一人在线时也由权威端提交。

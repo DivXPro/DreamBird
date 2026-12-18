@@ -1,0 +1,4137 @@
+{
+  "6b9abd85": {
+    "assets": [
+      {
+        "name": "4MiBImport",
+        "rounds": 20,
+        "warmup": 3,
+        "metrics": {
+          "importMs": {
+            "median": 995.4991000000005,
+            "p95": 1396.8291060000001
+          },
+          "importRequestWireBytes": {
+            "median": 4196486,
+            "p95": 4196486
+          },
+          "importResponseWireBytes": {
+            "median": 138026,
+            "p95": 138026
+          },
+          "heapMiB": {
+            "median": 52.00218963623047,
+            "p95": 52.17400360107422
+          },
+          "rssMiB": {
+            "median": 321.419921875,
+            "p95": 329.47265625
+          },
+          "reopenMs": {
+            "median": 185.07937899999888,
+            "p95": 226.53418299999976
+          }
+        },
+        "cumulativePeakRssKiB": 503364
+      },
+      {
+        "name": "grid71",
+        "rounds": 20,
+        "warmup": 3,
+        "metrics": {
+          "coldMs": {
+            "median": 6.596480499998506,
+            "p95": 8.730478999998013
+          },
+          "coldDecodeMs": {
+            "median": 24.978848499999003,
+            "p95": 29.435782000000472
+          },
+          "coldRequestWireBytes": {
+            "median": 377,
+            "p95": 377
+          },
+          "coldResponseWireBytes": {
+            "median": 471485,
+            "p95": 471485
+          },
+          "hotMs": {
+            "median": 5.492607000000135,
+            "p95": 6.746290000002773
+          },
+          "hotDecodeMs": {
+            "median": 17.209075999999186,
+            "p95": 22.023376000001008
+          },
+          "reusedBlocks": {
+            "median": 44,
+            "p95": 44
+          },
+          "hotRequestWireBytes": {
+            "median": 3326,
+            "p95": 3326
+          },
+          "hotResponseWireBytes": {
+            "median": 6981,
+            "p95": 6981
+          },
+          "heapMiB": {
+            "median": 24.04721450805664,
+            "p95": 24.15899658203125
+          },
+          "rssMiB": {
+            "median": 309.55859375,
+            "p95": 309.56640625
+          }
+        },
+        "cumulativePeakRssKiB": 503364
+      },
+      {
+        "name": "nearLimitInput",
+        "units": 4147311,
+        "maxDocumentUnits": 4194304,
+        "triangles": 52488
+      },
+      {
+        "name": "nearLimit",
+        "rounds": 20,
+        "warmup": 3,
+        "metrics": {
+          "coldMs": {
+            "median": 30.61102199999732,
+            "p95": 40.295224000001326
+          },
+          "coldDecodeMs": {
+            "median": 144.7853914999978,
+            "p95": 179.43337600000086
+          },
+          "coldRequestWireBytes": {
+            "median": 377,
+            "p95": 377
+          },
+          "coldResponseWireBytes": {
+            "median": 2629520,
+            "p95": 2629520
+          },
+          "hotMs": {
+            "median": 20.71272350000072,
+            "p95": 26.279537000002165
+          },
+          "hotDecodeMs": {
+            "median": 98.2164440000015,
+            "p95": 121.0590630000006
+          },
+          "reusedBlocks": {
+            "median": 211,
+            "p95": 211
+          },
+          "hotRequestWireBytes": {
+            "median": 14516,
+            "p95": 14516
+          },
+          "hotResponseWireBytes": {
+            "median": 18173,
+            "p95": 18173
+          },
+          "heapMiB": {
+            "median": 41.367271423339844,
+            "p95": 41.400413513183594
+          },
+          "rssMiB": {
+            "median": 365.57421875,
+            "p95": 365.578125
+          }
+        },
+        "cumulativePeakRssKiB": 503364
+      },
+      {
+        "name": "sharedGridObjects",
+        "rounds": 20,
+        "warmup": 3,
+        "metrics": {
+          "coldMs": {
+            "median": 9.8909474999964,
+            "p95": 13.653188999996928
+          },
+          "coldDecodeMs": {
+            "median": 23.30298849999963,
+            "p95": 30.26072999999451
+          },
+          "coldRequestWireBytes": {
+            "median": 377,
+            "p95": 377
+          },
+          "coldResponseWireBytes": {
+            "median": 474344,
+            "p95": 474344
+          },
+          "hotMs": {
+            "median": 8.555648500001553,
+            "p95": 14.36881700000231
+          },
+          "hotDecodeMs": {
+            "median": 16.71895349999977,
+            "p95": 21.60425899999973
+          },
+          "reusedBlocks": {
+            "median": 44,
+            "p95": 44
+          },
+          "hotRequestWireBytes": {
+            "median": 3326,
+            "p95": 3326
+          },
+          "hotResponseWireBytes": {
+            "median": 9840,
+            "p95": 9840
+          },
+          "heapMiB": {
+            "median": 35.917869567871094,
+            "p95": 35.94420623779297
+          },
+          "rssMiB": {
+            "median": 356.84375,
+            "p95": 356.84375
+          }
+        },
+        "cumulativePeakRssKiB": 503364
+      }
+    ],
+    "collaboration": [
+      {
+        "node": "v24.22.3",
+        "os": "linux",
+        "release": "6.18.64",
+        "cpu": "AMD EPYC 9V74 80-Core Processor",
+        "rounds": 20,
+        "warmup": 3
+      },
+      {
+        "name": "meshEdit",
+        "triangles": 648,
+        "meshCancel": [
+          24.3,
+          59.268
+        ],
+        "meshCommit": [
+          23.812,
+          63.823
+        ],
+        "meshReopen": [
+          0.946,
+          4.166
+        ]
+      },
+      {
+        "name": "meshEdit",
+        "triangles": 3200,
+        "meshCancel": [
+          102.156,
+          321.867
+        ],
+        "meshCommit": [
+          99.57,
+          428.013
+        ],
+        "meshReopen": [
+          3.519,
+          6.486
+        ]
+      },
+      {
+        "name": "meshEdit",
+        "triangles": 10082,
+        "meshCancel": [
+          358.272,
+          638.158
+        ],
+        "meshCommit": [
+          413.419,
+          655.777
+        ],
+        "meshReopen": [
+          9.945,
+          16.665
+        ]
+      },
+      {
+        "name": "meshLimit",
+        "triangles": 10082,
+        "documentBytes": 755599,
+        "decodeMs": 47.462955999999394,
+        "manifestBytes": 6618,
+        "binaryBytes": 461214,
+        "accepted": true
+      },
+      {
+        "name": "simple",
+        "uid": "box-a",
+        "targets": 4,
+        "localCancel": [
+          0.279,
+          0.745
+        ],
+        "localSubmit": [
+          0.347,
+          0.587
+        ],
+        "localReopen": [
+          0.312,
+          0.459
+        ],
+        "p3Targets": [
+          0.04,
+          0.088
+        ],
+        "p3Move": [
+          0.032,
+          0.15
+        ],
+        "p4Targets": [
+          0.074,
+          0.289
+        ],
+        "p4Analyze": [
+          0.156,
+          0.249
+        ],
+        "acquire": [
+          0.228,
+          0.738
+        ],
+        "commit": [
+          0.361,
+          0.702
+        ],
+        "p3Bytes": [
+          2501,
+          2501
+        ],
+        "p4Bytes": [
+          2629,
+          2629
+        ],
+        "versionsBytes": [
+          50,
+          50
+        ],
+        "notificationBytes": [
+          2,
+          2
+        ],
+        "storedBytes": [
+          10594,
+          15592
+        ],
+        "restore": [
+          0.294,
+          0.859
+        ],
+        "join": [
+          2.307,
+          4.954
+        ],
+        "p3Submit": [
+          1.031,
+          2.003
+        ],
+        "p3Refresh": [
+          0.906,
+          2.024
+        ],
+        "p3Visible": [
+          2.051,
+          4.177
+        ],
+        "p4Submit": [
+          3.698,
+          9.039
+        ],
+        "p4Visible": [
+          7.067,
+          12.935
+        ],
+        "writerSnapshotRequests": [
+          1,
+          1
+        ],
+        "readerSnapshotRequests": [
+          3,
+          3
+        ],
+        "fourClientBytesPerCommit": [
+          4223,
+          4223
+        ],
+        "deltaRefresh": [
+          0.96,
+          2.845
+        ],
+        "deltaBytes": [
+          658,
+          658
+        ],
+        "sinceRequestBytes": [
+          142,
+          142
+        ],
+        "p4Refresh": [
+          0.774,
+          1.09
+        ],
+        "sameRevisionBytes": [
+          154,
+          154
+        ],
+        "fullRefresh": [
+          1.033,
+          3.845
+        ],
+        "fullBytes": [
+          2629,
+          2629
+        ],
+        "observeSnapshotRequests": [
+          0,
+          0
+        ],
+        "fourPerSecond": [
+          306.344,
+          403.089
+        ],
+        "multiRevisionRefresh": [
+          0.815,
+          1.359
+        ],
+        "multiRevisionBytes": [
+          2114,
+          2120
+        ],
+        "fallbackRefresh": [
+          0.799,
+          3.959
+        ],
+        "fallbackBytes": [
+          2772,
+          2772
+        ]
+      },
+      {
+        "name": "playground",
+        "uid": "courier-0",
+        "targets": 42,
+        "localCancel": [
+          2.93,
+          8.01
+        ],
+        "localSubmit": [
+          4.397,
+          11.139
+        ],
+        "localReopen": [
+          1.854,
+          7.026
+        ],
+        "p3Targets": [
+          1.162,
+          4.154
+        ],
+        "p3Move": [
+          1.045,
+          3.174
+        ],
+        "p4Targets": [
+          1.632,
+          7.23
+        ],
+        "p4Analyze": [
+          3.031,
+          8.052
+        ],
+        "acquire": [
+          3.238,
+          6.424
+        ],
+        "commit": [
+          4.186,
+          10.793
+        ],
+        "p3Bytes": [
+          37447,
+          37447
+        ],
+        "p4Bytes": [
+          37579,
+          37579
+        ],
+        "versionsBytes": [
+          54,
+          54
+        ],
+        "notificationBytes": [
+          2,
+          2
+        ],
+        "storedBytes": [
+          45757,
+          50891
+        ],
+        "restore": [
+          1.357,
+          3.534
+        ],
+        "join": [
+          3.583,
+          6.209
+        ],
+        "p3Submit": [
+          3.794,
+          6.774
+        ],
+        "p3Refresh": [
+          2.381,
+          3.467
+        ],
+        "p3Visible": [
+          6.014,
+          10.457
+        ],
+        "p4Submit": [
+          9.728,
+          14.6
+        ],
+        "p4Visible": [
+          11.783,
+          16.836
+        ],
+        "writerSnapshotRequests": [
+          1,
+          1
+        ],
+        "readerSnapshotRequests": [
+          3,
+          3
+        ],
+        "fourClientBytesPerCommit": [
+          4947,
+          4947
+        ],
+        "deltaRefresh": [
+          1.251,
+          1.974
+        ],
+        "deltaBytes": [
+          833,
+          833
+        ],
+        "sinceRequestBytes": [
+          142,
+          142
+        ],
+        "p4Refresh": [
+          0.656,
+          1.095
+        ],
+        "sameRevisionBytes": [
+          154,
+          154
+        ],
+        "fullRefresh": [
+          2.12,
+          5.1
+        ],
+        "fullBytes": [
+          37579,
+          37579
+        ],
+        "observeSnapshotRequests": [
+          0,
+          0
+        ],
+        "fourPerSecond": [
+          123.394,
+          141.872
+        ],
+        "multiRevisionRefresh": [
+          1.16,
+          2.141
+        ],
+        "multiRevisionBytes": [
+          3143,
+          3149
+        ],
+        "fallbackRefresh": [
+          2.333,
+          2.828
+        ],
+        "fallbackBytes": [
+          37732,
+          37732
+        ]
+      },
+      {
+        "name": "dependencies",
+        "uid": "box",
+        "targets": 5,
+        "localCancel": [
+          0.495,
+          0.881
+        ],
+        "localSubmit": [
+          0.611,
+          0.984
+        ],
+        "localReopen": [
+          0.307,
+          1.188
+        ],
+        "p3Targets": [
+          0.103,
+          0.201
+        ],
+        "p3Move": [
+          0.066,
+          0.097
+        ],
+        "p4Targets": [
+          0.146,
+          0.416
+        ],
+        "p4Analyze": [
+          0.302,
+          0.651
+        ],
+        "acquire": [
+          0.382,
+          0.574
+        ],
+        "commit": [
+          0.493,
+          0.909
+        ],
+        "p3Bytes": [
+          3966,
+          3966
+        ],
+        "p4Bytes": [
+          4092,
+          4092
+        ],
+        "versionsBytes": [
+          48,
+          48
+        ],
+        "notificationBytes": [
+          2,
+          2
+        ],
+        "storedBytes": [
+          11943,
+          16873
+        ],
+        "restore": [
+          0.244,
+          0.406
+        ],
+        "join": [
+          1.632,
+          2.128
+        ],
+        "p3Submit": [
+          1.122,
+          1.773
+        ],
+        "p3Refresh": [
+          0.891,
+          1.448
+        ],
+        "p3Visible": [
+          2.18,
+          2.746
+        ],
+        "p4Submit": [
+          3.438,
+          9.129
+        ],
+        "p4Visible": [
+          5.962,
+          10.196
+        ],
+        "writerSnapshotRequests": [
+          1,
+          1
+        ],
+        "readerSnapshotRequests": [
+          3,
+          3
+        ],
+        "fourClientBytesPerCommit": [
+          3907,
+          3907
+        ],
+        "deltaRefresh": [
+          0.681,
+          1.084
+        ],
+        "deltaBytes": [
+          582,
+          582
+        ],
+        "sinceRequestBytes": [
+          142,
+          142
+        ],
+        "p4Refresh": [
+          0.51,
+          0.932
+        ],
+        "sameRevisionBytes": [
+          154,
+          154
+        ],
+        "fullRefresh": [
+          0.828,
+          1.167
+        ],
+        "fullBytes": [
+          4092,
+          4092
+        ],
+        "observeSnapshotRequests": [
+          0,
+          0
+        ],
+        "fourPerSecond": [
+          384.167,
+          488.181
+        ],
+        "multiRevisionRefresh": [
+          0.721,
+          1.199
+        ],
+        "multiRevisionBytes": [
+          2388,
+          2394
+        ],
+        "fallbackRefresh": [
+          0.694,
+          1.097
+        ],
+        "fallbackBytes": [
+          4347,
+          4347
+        ]
+      },
+      {
+        "name": "largeMesh",
+        "uid": "lamp",
+        "targets": 5,
+        "localCancel": [
+          4.59,
+          6.203
+        ],
+        "localSubmit": [
+          5.099,
+          7.045
+        ],
+        "localReopen": [
+          0.777,
+          0.928
+        ],
+        "p3Targets": [
+          1.957,
+          2.735
+        ],
+        "p3Move": [
+          2.07,
+          3.705
+        ],
+        "p4Targets": [
+          2.283,
+          3.305
+        ],
+        "p4Analyze": [
+          4.85,
+          6.923
+        ],
+        "acquire": [
+          4.543,
+          5.666
+        ],
+        "commit": [
+          4.888,
+          7.317
+        ],
+        "p3Bytes": [
+          54977,
+          54977
+        ],
+        "p4Bytes": [
+          55104,
+          55104
+        ],
+        "versionsBytes": [
+          49,
+          49
+        ],
+        "notificationBytes": [
+          2,
+          2
+        ],
+        "storedBytes": [
+          63009,
+          67973
+        ],
+        "restore": [
+          0.612,
+          0.86
+        ],
+        "join": [
+          3.788,
+          6.281
+        ],
+        "p3Submit": [
+          7.449,
+          9.792
+        ],
+        "p3Refresh": [
+          3.25,
+          4.643
+        ],
+        "p3Visible": [
+          10.854,
+          13.912
+        ],
+        "p4Submit": [
+          13.713,
+          21.881
+        ],
+        "p4Visible": [
+          15.014,
+          22.963
+        ],
+        "writerSnapshotRequests": [
+          1,
+          1
+        ],
+        "readerSnapshotRequests": [
+          3,
+          3
+        ],
+        "fourClientBytesPerCommit": [
+          3921,
+          3921
+        ],
+        "deltaRefresh": [
+          0.929,
+          2.588
+        ],
+        "deltaBytes": [
+          584,
+          584
+        ],
+        "sinceRequestBytes": [
+          142,
+          142
+        ],
+        "p4Refresh": [
+          0.556,
+          1.715
+        ],
+        "sameRevisionBytes": [
+          154,
+          154
+        ],
+        "fullRefresh": [
+          2.031,
+          3.267
+        ],
+        "fullBytes": [
+          55104,
+          55104
+        ],
+        "observeSnapshotRequests": [
+          0,
+          0
+        ],
+        "fourPerSecond": [
+          55.237,
+          74.801
+        ],
+        "multiRevisionRefresh": [
+          3.282,
+          4.95
+        ],
+        "multiRevisionBytes": [
+          53399,
+          53405
+        ],
+        "fallbackRefresh": [
+          2.121,
+          3.135
+        ],
+        "fallbackBytes": [
+          55358,
+          55358
+        ]
+      },
+      {
+        "name": "large",
+        "uid": "box-a",
+        "targets": 512,
+        "localCancel": [
+          5.655,
+          8.352
+        ],
+        "localSubmit": [
+          11.394,
+          14.65
+        ],
+        "localReopen": [
+          8.212,
+          9.649
+        ],
+        "p3Targets": [
+          1.542,
+          2.502
+        ],
+        "p3Move": [
+          1.47,
+          3.13
+        ],
+        "p4Targets": [
+          2.343,
+          5.236
+        ],
+        "p4Analyze": [
+          5.26,
+          10.859
+        ],
+        "acquire": [
+          5.295,
+          9.939
+        ],
+        "commit": [
+          9.374,
+          14.853
+        ],
+        "p3Bytes": [
+          287219,
+          287219
+        ],
+        "p4Bytes": [
+          287347,
+          287347
+        ],
+        "versionsBytes": [
+          50,
+          50
+        ],
+        "notificationBytes": [
+          2,
+          2
+        ],
+        "storedBytes": [
+          295312,
+          300310
+        ],
+        "restore": [
+          5.961,
+          7.84
+        ],
+        "join": [
+          12.492,
+          18.694
+        ],
+        "p3Submit": [
+          6.097,
+          9.976
+        ],
+        "p3Refresh": [
+          5.819,
+          11.648
+        ],
+        "p3Visible": [
+          12.011,
+          17.981
+        ],
+        "p4Submit": [
+          24.338,
+          32.742
+        ],
+        "p4Visible": [
+          25.738,
+          33.919
+        ],
+        "writerSnapshotRequests": [
+          1,
+          1
+        ],
+        "readerSnapshotRequests": [
+          3,
+          3
+        ],
+        "fourClientBytesPerCommit": [
+          4223,
+          4223
+        ],
+        "deltaRefresh": [
+          1.884,
+          5.238
+        ],
+        "deltaBytes": [
+          658,
+          658
+        ],
+        "sinceRequestBytes": [
+          142,
+          142
+        ],
+        "p4Refresh": [
+          0.697,
+          1.192
+        ],
+        "sameRevisionBytes": [
+          154,
+          154
+        ],
+        "fullRefresh": [
+          11.024,
+          20.676
+        ],
+        "fullBytes": [
+          287347,
+          287347
+        ],
+        "observeSnapshotRequests": [
+          0,
+          0
+        ],
+        "fourPerSecond": [
+          49.642,
+          60.363
+        ],
+        "multiRevisionRefresh": [
+          2.119,
+          5.91
+        ],
+        "multiRevisionBytes": [
+          2114,
+          2120
+        ],
+        "fallbackRefresh": [
+          7.618,
+          15.204
+        ],
+        "fallbackBytes": [
+          287490,
+          287490
+        ]
+      },
+      {
+        "activeHeapMiB": [
+          37.37,
+          37.497
+        ],
+        "release100": [
+          7.372,
+          11.371
+        ],
+        "afterHeapMiB": [
+          37.271,
+          37.4
+        ]
+      },
+      {
+        "peakRssKiB": 506576
+      }
+    ],
+    "browser": {
+      "summary": {
+        "device": {
+          "os": "linux",
+          "kernel": "6.18.64",
+          "cpu": "AMD EPYC 9V74 80-Core Processor",
+          "memoryBytes": 18882637824,
+          "chromium": "156.0.8078.79"
+        },
+        "warm": 5,
+        "count": 30,
+        "archive": {
+          "peakHeapBytes": 227717285,
+          "hostOpenMs": 10011.199999999255,
+          "hostExactMs": 10015.099999999627,
+          "projectBytes": 1536,
+          "p95": {
+            "saveMs": 0.2,
+            "reopenMs": 1.8
+          }
+        },
+        "prism": {
+          "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+          "peakHeapBytes": 20823894,
+          "wasmCapacityBytes": 1245184,
+          "abi": 25,
+          "wasmBytes": 1784809,
+          "documentUnits": 1010,
+          "documentBytes": 1010,
+          "requestBytes": 994,
+          "resultBytes": 1209,
+          "packetBytes": 1200,
+          "p95": {
+            "wasmMs": 1.1,
+            "workerMs": 1.7,
+            "projectMs": 0.3,
+            "pickMs": 3.2,
+            "drawSubmitMs": 4.3,
+            "frameMs": 31
+          }
+        },
+        "grid": {
+          "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+          "peakHeapBytes": 191091570,
+          "wasmCapacityBytes": 31326208,
+          "abi": 25,
+          "wasmBytes": 1784809,
+          "documentUnits": 769218,
+          "documentBytes": 769218,
+          "requestBytes": 769186,
+          "resultBytes": 907721,
+          "packetBytes": 1001800,
+          "p95": {
+            "wasmMs": 224.7,
+            "workerMs": 318.6,
+            "projectMs": 19.3,
+            "pickMs": 8.1,
+            "drawSubmitMs": 4.9,
+            "frameMs": 47.2
+          }
+        }
+      },
+      "prism": [
+        {
+          "wasmMs": 0.599999999627471,
+          "workerMs": 1,
+          "projectMs": 0.19999999925494194,
+          "pickMs": 2.099999999627471,
+          "drawSubmitMs": 2.699999999254942,
+          "frameMs": 23.09999999962747
+        },
+        {
+          "wasmMs": 0.30000000074505806,
+          "workerMs": 0.8000000007450581,
+          "projectMs": 0.09999999962747097,
+          "pickMs": 2.200000001117587,
+          "drawSubmitMs": 3.299999998882413,
+          "frameMs": 22.09999999962747
+        },
+        {
+          "wasmMs": 0.40000000037252903,
+          "workerMs": 1.299999998882413,
+          "projectMs": 0.5,
+          "pickMs": 2.400000000372529,
+          "drawSubmitMs": 6.199999999254942,
+          "frameMs": 33.59999999962747
+        },
+        {
+          "wasmMs": 0.5,
+          "workerMs": 1.3999999985098839,
+          "projectMs": 0.10000000149011612,
+          "pickMs": 2.400000000372529,
+          "drawSubmitMs": 2.5,
+          "frameMs": 22.300000000745058
+        },
+        {
+          "wasmMs": 0.2999999988824129,
+          "workerMs": 0.6999999992549419,
+          "projectMs": 0.09999999962747097,
+          "pickMs": 2.099999999627471,
+          "drawSubmitMs": 2.599999999627471,
+          "frameMs": 27.199999999254942
+        },
+        {
+          "wasmMs": 0.6000000014901161,
+          "workerMs": 1.099999999627471,
+          "projectMs": 0.19999999925494194,
+          "pickMs": 2.400000000372529,
+          "drawSubmitMs": 4.300000000745058,
+          "frameMs": 26.59999999962747
+        },
+        {
+          "wasmMs": 0.40000000037252903,
+          "workerMs": 1.5,
+          "projectMs": 0.09999999962747097,
+          "pickMs": 2.5,
+          "drawSubmitMs": 2.299999998882413,
+          "frameMs": 20.699999999254942
+        },
+        {
+          "wasmMs": 0.30000000074505806,
+          "workerMs": 0.6999999992549419,
+          "projectMs": 0.09999999962747097,
+          "pickMs": 3.200000001117587,
+          "drawSubmitMs": 2.399999998509884,
+          "frameMs": 23.40000000037253
+        },
+        {
+          "wasmMs": 0.30000000074505806,
+          "workerMs": 0.6999999992549419,
+          "projectMs": 0.09999999962747097,
+          "pickMs": 2.900000000372529,
+          "drawSubmitMs": 4,
+          "frameMs": 31
+        },
+        {
+          "wasmMs": 0.2999999988824129,
+          "workerMs": 0.5,
+          "projectMs": 0.09999999962747097,
+          "pickMs": 2.700000001117587,
+          "drawSubmitMs": 2.599999999627471,
+          "frameMs": 23.90000000037253
+        },
+        {
+          "wasmMs": 0.40000000037252903,
+          "workerMs": 0.599999999627471,
+          "projectMs": 0,
+          "pickMs": 1.900000000372529,
+          "drawSubmitMs": 3.199999999254942,
+          "frameMs": 21.90000000037253
+        },
+        {
+          "wasmMs": 0.30000000074505806,
+          "workerMs": 1.900000000372529,
+          "projectMs": 0.09999999962747097,
+          "pickMs": 1.599999999627471,
+          "drawSubmitMs": 2.599999999627471,
+          "frameMs": 22.40000000037253
+        },
+        {
+          "wasmMs": 0.599999999627471,
+          "workerMs": 0.8000000007450581,
+          "projectMs": 0.09999999962747097,
+          "pickMs": 1.900000000372529,
+          "drawSubmitMs": 2.699999999254942,
+          "frameMs": 21.90000000037253
+        },
+        {
+          "wasmMs": 0.40000000037252903,
+          "workerMs": 1.699999999254942,
+          "projectMs": 0,
+          "pickMs": 2.400000000372529,
+          "drawSubmitMs": 2,
+          "frameMs": 21.09999999962747
+        },
+        {
+          "wasmMs": 0.30000000074505806,
+          "workerMs": 0.599999999627471,
+          "projectMs": 0.10000000149011612,
+          "pickMs": 2.099999999627471,
+          "drawSubmitMs": 2.5,
+          "frameMs": 20.59999999962747
+        },
+        {
+          "wasmMs": 0.3999999985098839,
+          "workerMs": 0.6000000014901161,
+          "projectMs": 0.09999999962747097,
+          "pickMs": 1.699999999254942,
+          "drawSubmitMs": 2.800000000745058,
+          "frameMs": 20.90000000037253
+        },
+        {
+          "wasmMs": 0.40000000037252903,
+          "workerMs": 0.599999999627471,
+          "projectMs": 0.2000000011175871,
+          "pickMs": 1.699999999254942,
+          "drawSubmitMs": 2,
+          "frameMs": 19.5
+        },
+        {
+          "wasmMs": 0.5,
+          "workerMs": 0.6999999992549419,
+          "projectMs": 0.10000000149011612,
+          "pickMs": 1.799999998882413,
+          "drawSubmitMs": 2.300000000745058,
+          "frameMs": 20.799999998882413
+        },
+        {
+          "wasmMs": 0.2999999988824129,
+          "workerMs": 0.8000000007450581,
+          "projectMs": 0.30000000074505806,
+          "pickMs": 1.599999999627471,
+          "drawSubmitMs": 2,
+          "frameMs": 20
+        },
+        {
+          "wasmMs": 0.5,
+          "workerMs": 0.599999999627471,
+          "projectMs": 0.09999999962747097,
+          "pickMs": 1.400000000372529,
+          "drawSubmitMs": 2.5,
+          "frameMs": 19.200000001117587
+        },
+        {
+          "wasmMs": 0.40000000037252903,
+          "workerMs": 0.6999999992549419,
+          "projectMs": 0.10000000149011612,
+          "pickMs": 1.400000000372529,
+          "drawSubmitMs": 2.299999998882413,
+          "frameMs": 20.300000000745058
+        },
+        {
+          "wasmMs": 0.19999999925494194,
+          "workerMs": 1.6000000014901161,
+          "projectMs": 0,
+          "pickMs": 3.299999998882413,
+          "drawSubmitMs": 2.400000000372529,
+          "frameMs": 23.59999999962747
+        },
+        {
+          "wasmMs": 0.40000000037252903,
+          "workerMs": 0.599999999627471,
+          "projectMs": 0,
+          "pickMs": 2.400000000372529,
+          "drawSubmitMs": 1.699999999254942,
+          "frameMs": 22.300000000745058
+        },
+        {
+          "wasmMs": 0.40000000037252903,
+          "workerMs": 0.599999999627471,
+          "projectMs": 0,
+          "pickMs": 1.5,
+          "drawSubmitMs": 2.299999998882413,
+          "frameMs": 24.09999999962747
+        },
+        {
+          "wasmMs": 1.300000000745058,
+          "workerMs": 0.8000000007450581,
+          "projectMs": 0.2999999988824129,
+          "pickMs": 1.5,
+          "drawSubmitMs": 1.900000000372529,
+          "frameMs": 19.699999999254942
+        },
+        {
+          "wasmMs": 0.40000000037252903,
+          "workerMs": 1.700000001117587,
+          "projectMs": 0,
+          "pickMs": 1.5,
+          "drawSubmitMs": 2,
+          "frameMs": 21
+        },
+        {
+          "wasmMs": 0.599999999627471,
+          "workerMs": 0.599999999627471,
+          "projectMs": 0,
+          "pickMs": 1.5,
+          "drawSubmitMs": 2.099999999627471,
+          "frameMs": 21.199999999254942
+        },
+        {
+          "wasmMs": 0.40000000037252903,
+          "workerMs": 0.6999999992549419,
+          "projectMs": 0.09999999962747097,
+          "pickMs": 1.900000000372529,
+          "drawSubmitMs": 1.900000000372529,
+          "frameMs": 18.90000000037253
+        },
+        {
+          "wasmMs": 1.099999999627471,
+          "workerMs": 0.900000000372529,
+          "projectMs": 0.09999999962747097,
+          "pickMs": 1.5,
+          "drawSubmitMs": 2.800000000745058,
+          "frameMs": 23.199999999254942
+        },
+        {
+          "wasmMs": 0.40000000037252903,
+          "workerMs": 0.5,
+          "projectMs": 0.09999999962747097,
+          "pickMs": 2,
+          "drawSubmitMs": 1.900000000372529,
+          "frameMs": 21.59999999962747
+        }
+      ],
+      "grid": [
+        {
+          "wasmMs": 96.59999999962747,
+          "workerMs": 112.60000000149012,
+          "projectMs": 9.900000000372529,
+          "pickMs": 3.799999998882413,
+          "drawSubmitMs": 2.800000000745058,
+          "frameMs": 33.79999999888241
+        },
+        {
+          "wasmMs": 97,
+          "workerMs": 138.5,
+          "projectMs": 11.199999999254942,
+          "pickMs": 3.099999999627471,
+          "drawSubmitMs": 2.900000000372529,
+          "frameMs": 31
+        },
+        {
+          "wasmMs": 110.20000000111759,
+          "workerMs": 131.7999999988824,
+          "projectMs": 9.5,
+          "pickMs": 3.299999998882413,
+          "drawSubmitMs": 2.700000001117587,
+          "frameMs": 33.09999999962747
+        },
+        {
+          "wasmMs": 86.39999999850988,
+          "workerMs": 379.59999999962747,
+          "projectMs": 12.300000000745058,
+          "pickMs": 4.5,
+          "drawSubmitMs": 2.799999998882413,
+          "frameMs": 33.79999999888241
+        },
+        {
+          "wasmMs": 127.29999999888241,
+          "workerMs": 138.09999999962747,
+          "projectMs": 17.5,
+          "pickMs": 3.200000001117587,
+          "drawSubmitMs": 2.899999998509884,
+          "frameMs": 27.90000000037253
+        },
+        {
+          "wasmMs": 124.30000000074506,
+          "workerMs": 126.70000000111759,
+          "projectMs": 10.599999999627471,
+          "pickMs": 3.699999999254942,
+          "drawSubmitMs": 2.199999999254942,
+          "frameMs": 27.899999998509884
+        },
+        {
+          "wasmMs": 96.90000000037253,
+          "workerMs": 121.80000000074506,
+          "projectMs": 11.900000000372529,
+          "pickMs": 3.099999999627471,
+          "drawSubmitMs": 2.400000000372529,
+          "frameMs": 33.69999999925494
+        },
+        {
+          "wasmMs": 89.29999999888241,
+          "workerMs": 144.19999999925494,
+          "projectMs": 12.700000001117587,
+          "pickMs": 3.900000000372529,
+          "drawSubmitMs": 3.400000000372529,
+          "frameMs": 37.5
+        },
+        {
+          "wasmMs": 103.29999999888241,
+          "workerMs": 147,
+          "projectMs": 12,
+          "pickMs": 8.099999999627471,
+          "drawSubmitMs": 2.5,
+          "frameMs": 36.19999999925494
+        },
+        {
+          "wasmMs": 103.40000000037253,
+          "workerMs": 110.79999999888241,
+          "projectMs": 10.599999999627471,
+          "pickMs": 4.800000000745058,
+          "drawSubmitMs": 3.399999998509884,
+          "frameMs": 35.30000000074506
+        },
+        {
+          "wasmMs": 98,
+          "workerMs": 110.5,
+          "projectMs": 8.900000000372529,
+          "pickMs": 3.300000000745058,
+          "drawSubmitMs": 2.799999998882413,
+          "frameMs": 33.09999999962747
+        },
+        {
+          "wasmMs": 224.69999999925494,
+          "workerMs": 300.40000000037253,
+          "projectMs": 13.599999999627471,
+          "pickMs": 6.299999998882413,
+          "drawSubmitMs": 2.900000000372529,
+          "frameMs": 36.79999999888241
+        },
+        {
+          "wasmMs": 121.70000000111759,
+          "workerMs": 126.59999999962747,
+          "projectMs": 9.600000001490116,
+          "pickMs": 3.699999999254942,
+          "drawSubmitMs": 2.199999999254942,
+          "frameMs": 29.40000000037253
+        },
+        {
+          "wasmMs": 86.39999999850988,
+          "workerMs": 175.5,
+          "projectMs": 16.699999999254942,
+          "pickMs": 3,
+          "drawSubmitMs": 2,
+          "frameMs": 32.79999999888241
+        },
+        {
+          "wasmMs": 105,
+          "workerMs": 126.90000000037253,
+          "projectMs": 12.599999999627471,
+          "pickMs": 4.5,
+          "drawSubmitMs": 9.299999998882413,
+          "frameMs": 192.40000000037253
+        },
+        {
+          "wasmMs": 133.59999999962747,
+          "workerMs": 126.59999999962747,
+          "projectMs": 11,
+          "pickMs": 13,
+          "drawSubmitMs": 4.900000000372529,
+          "frameMs": 47.20000000111759
+        },
+        {
+          "wasmMs": 107.09999999962747,
+          "workerMs": 159.40000000037253,
+          "projectMs": 14.900000000372529,
+          "pickMs": 5.700000001117587,
+          "drawSubmitMs": 3.899999998509884,
+          "frameMs": 34.09999999962747
+        },
+        {
+          "wasmMs": 117.70000000111759,
+          "workerMs": 127,
+          "projectMs": 13.099999999627471,
+          "pickMs": 3.199999999254942,
+          "drawSubmitMs": 2.600000001490116,
+          "frameMs": 29.90000000037253
+        },
+        {
+          "wasmMs": 110,
+          "workerMs": 318.59999999962747,
+          "projectMs": 11.300000000745058,
+          "pickMs": 3.599999999627471,
+          "drawSubmitMs": 3.699999999254942,
+          "frameMs": 31.799999998882413
+        },
+        {
+          "wasmMs": 122.30000000074506,
+          "workerMs": 122.79999999888241,
+          "projectMs": 10.399999998509884,
+          "pickMs": 3,
+          "drawSubmitMs": 2,
+          "frameMs": 29.799999998882413
+        },
+        {
+          "wasmMs": 103.19999999925494,
+          "workerMs": 126.30000000074506,
+          "projectMs": 18.59999999962747,
+          "pickMs": 4.099999999627471,
+          "drawSubmitMs": 2.699999999254942,
+          "frameMs": 33.59999999962747
+        },
+        {
+          "wasmMs": 105.40000000037253,
+          "workerMs": 137.60000000149012,
+          "projectMs": 12.399999998509884,
+          "pickMs": 3.800000000745058,
+          "drawSubmitMs": 2.400000000372529,
+          "frameMs": 28.5
+        },
+        {
+          "wasmMs": 121,
+          "workerMs": 132.59999999962747,
+          "projectMs": 11.5,
+          "pickMs": 3.099999999627471,
+          "drawSubmitMs": 3.099999999627471,
+          "frameMs": 35.09999999962747
+        },
+        {
+          "wasmMs": 117.5,
+          "workerMs": 119.40000000037253,
+          "projectMs": 9.800000000745058,
+          "pickMs": 2.900000000372529,
+          "drawSubmitMs": 3.099999999627471,
+          "frameMs": 30.09999999962747
+        },
+        {
+          "wasmMs": 88.20000000111759,
+          "workerMs": 119.90000000037253,
+          "projectMs": 11.400000000372529,
+          "pickMs": 3.099999999627471,
+          "drawSubmitMs": 2.699999999254942,
+          "frameMs": 31.199999999254942
+        },
+        {
+          "wasmMs": 91.19999999925494,
+          "workerMs": 137,
+          "projectMs": 14.900000000372529,
+          "pickMs": 2.599999999627471,
+          "drawSubmitMs": 2.100000001490116,
+          "frameMs": 29
+        },
+        {
+          "wasmMs": 402.69999999925494,
+          "workerMs": 158.7000000011176,
+          "projectMs": 19.300000000745058,
+          "pickMs": 4.100000001490116,
+          "drawSubmitMs": 2.5,
+          "frameMs": 28.700000001117587
+        },
+        {
+          "wasmMs": 101.20000000111759,
+          "workerMs": 149.5,
+          "projectMs": 21.199999999254942,
+          "pickMs": 3.400000000372529,
+          "drawSubmitMs": 2.399999998509884,
+          "frameMs": 27.5
+        },
+        {
+          "wasmMs": 107.70000000111759,
+          "workerMs": 125,
+          "projectMs": 11.799999998882413,
+          "pickMs": 2.799999998882413,
+          "drawSubmitMs": 2.100000001490116,
+          "frameMs": 24.799999998882413
+        },
+        {
+          "wasmMs": 100,
+          "workerMs": 116.90000000037253,
+          "projectMs": 13.699999999254942,
+          "pickMs": 3.199999999254942,
+          "drawSubmitMs": 2.099999999627471,
+          "frameMs": 29.5
+        }
+      ],
+      "archive": [
+        {
+          "saveMs": 0,
+          "reopenMs": 1.699999999254942
+        },
+        {
+          "saveMs": 0,
+          "reopenMs": 1.1000000014901161
+        },
+        {
+          "saveMs": 0.09999999962747097,
+          "reopenMs": 1.099999999627471
+        },
+        {
+          "saveMs": 0.10000000149011612,
+          "reopenMs": 0.8999999985098839
+        },
+        {
+          "saveMs": 0.19999999925494194,
+          "reopenMs": 1.400000000372529
+        },
+        {
+          "saveMs": 0,
+          "reopenMs": 1
+        },
+        {
+          "saveMs": 0.09999999962747097,
+          "reopenMs": 1.800000000745058
+        },
+        {
+          "saveMs": 0.2000000011175871,
+          "reopenMs": 1.099999999627471
+        },
+        {
+          "saveMs": 0.09999999962747097,
+          "reopenMs": 1.900000000372529
+        },
+        {
+          "saveMs": 0.19999999925494194,
+          "reopenMs": 1
+        },
+        {
+          "saveMs": 0.10000000149011612,
+          "reopenMs": 1.3999999985098839
+        },
+        {
+          "saveMs": 0.40000000037252903,
+          "reopenMs": 1.200000001117587
+        },
+        {
+          "saveMs": 0.09999999962747097,
+          "reopenMs": 1.400000000372529
+        },
+        {
+          "saveMs": 0.19999999925494194,
+          "reopenMs": 1.1000000014901161
+        },
+        {
+          "saveMs": 0.09999999962747097,
+          "reopenMs": 1
+        },
+        {
+          "saveMs": 0.09999999962747097,
+          "reopenMs": 0.900000000372529
+        },
+        {
+          "saveMs": 0.09999999962747097,
+          "reopenMs": 1.400000000372529
+        },
+        {
+          "saveMs": 0.09999999962747097,
+          "reopenMs": 0.900000000372529
+        },
+        {
+          "saveMs": 0.09999999962747097,
+          "reopenMs": 1
+        },
+        {
+          "saveMs": 0.2000000011175871,
+          "reopenMs": 0.8999999985098839
+        },
+        {
+          "saveMs": 0.10000000149011612,
+          "reopenMs": 0.7999999988824129
+        },
+        {
+          "saveMs": 0.09999999962747097,
+          "reopenMs": 0.7000000011175871
+        },
+        {
+          "saveMs": 0.09999999962747097,
+          "reopenMs": 0.599999999627471
+        },
+        {
+          "saveMs": 0.10000000149011612,
+          "reopenMs": 0.7999999988824129
+        },
+        {
+          "saveMs": 0.2000000011175871,
+          "reopenMs": 0.900000000372529
+        },
+        {
+          "saveMs": 0.09999999962747097,
+          "reopenMs": 1.099999999627471
+        },
+        {
+          "saveMs": 0.10000000149011612,
+          "reopenMs": 1.199999999254942
+        },
+        {
+          "saveMs": 0.09999999962747097,
+          "reopenMs": 0.7000000011175871
+        },
+        {
+          "saveMs": 0.09999999962747097,
+          "reopenMs": 1.200000001117587
+        },
+        {
+          "saveMs": 0.19999999925494194,
+          "reopenMs": 1.200000001117587
+        }
+      ]
+    },
+    "storage": [
+      {
+        "sample": "prism",
+        "storage": "embedded",
+        "method": "PUT",
+        "units": 1010,
+        "initialBytes": 1536,
+        "edit": {
+          "minBytes": 1536,
+          "maxBytes": 1553,
+          "p95Ms": 17.374
+        },
+        "move": {
+          "minBytes": 1536,
+          "maxBytes": 1553,
+          "p95Ms": 13.829
+        },
+        "peakKiB": 116660
+      },
+      {
+        "sample": "prism",
+        "storage": "embedded",
+        "method": "PATCH",
+        "units": 1010,
+        "initialBytes": 1536,
+        "edit": {
+          "minBytes": 1278,
+          "maxBytes": 1295,
+          "p95Ms": 57.833
+        },
+        "move": {
+          "minBytes": 244,
+          "maxBytes": 244,
+          "p95Ms": 55.164
+        },
+        "peakKiB": 100820
+      },
+      {
+        "sample": "grid",
+        "storage": "embedded",
+        "method": "PUT",
+        "units": 769218,
+        "initialBytes": 850844,
+        "edit": {
+          "minBytes": 850844,
+          "maxBytes": 850849,
+          "p95Ms": 350.654
+        },
+        "move": {
+          "minBytes": 850844,
+          "maxBytes": 850849,
+          "p95Ms": 121.552
+        },
+        "peakKiB": 366364
+      },
+      {
+        "sample": "grid",
+        "storage": "embedded",
+        "method": "PATCH",
+        "units": 769218,
+        "initialBytes": 850844,
+        "edit": {
+          "minBytes": 850586,
+          "maxBytes": 850591,
+          "p95Ms": 305.133
+        },
+        "move": {
+          "minBytes": 244,
+          "maxBytes": 244,
+          "p95Ms": 187.555
+        },
+        "peakKiB": 373572
+      }
+    ],
+    "maxTriangles": {
+      "triangles": 65536,
+      "warmup": 3,
+      "rounds": 20,
+      "coldMs": 519.20095,
+      "medianMs": 313.734156,
+      "p95Ms": 708.0541069999999,
+      "samplesMs": [
+        713.1888319999998,
+        323.11066500000015,
+        342.88389899999993,
+        320.220382,
+        299.026934,
+        331.55364899999995,
+        708.0541069999999,
+        318.19509599999947,
+        309.7473650000002,
+        317.7209469999998,
+        288.1152780000002,
+        320.2559139999994,
+        293.4605100000008,
+        459.83986899999945,
+        270.1892630000002,
+        267.68649299999925,
+        261.65614900000037,
+        291.6374999999998,
+        280.3663260000003,
+        275.2325070000006
+      ],
+      "peakRssKiB": 266616,
+      "wasmCapacityBytes": 107544576
+    }
+  },
+  "lifecycle": {
+    "simulated": [
+      {
+        "simulatedHours": 24,
+        "sessions": 34560,
+        "heapMiB": [
+          15.375,
+          15.402,
+          15.415,
+          15.33,
+          15.334,
+          15.332,
+          15.364,
+          15.416,
+          15.422,
+          15.342,
+          15.354,
+          15.389,
+          15.39,
+          15.452,
+          15.494,
+          15.41,
+          15.419,
+          15.441,
+          15.424,
+          15.426,
+          15.462,
+          15.5,
+          15.422,
+          15.421
+        ]
+      }
+    ],
+    "chromium": [
+      {
+        "cycle": 1,
+        "elapsedMs": 15072.123945,
+        "rendererAfterClose": {
+          "usedSize": 86387900,
+          "totalSize": 87965696,
+          "embedderHeapUsedSize": 5398056,
+          "backingStorageSize": 51456322
+        },
+        "server": {
+          "rss": 445755392,
+          "heapTotal": 282222592,
+          "heapUsed": 133975240,
+          "external": 51393099,
+          "arrayBuffers": 3378592
+        }
+      },
+      {
+        "cycle": 2,
+        "elapsedMs": 29192.754743999998,
+        "rendererAfterClose": {
+          "usedSize": 88370668,
+          "totalSize": 93208576,
+          "embedderHeapUsedSize": 5354928,
+          "backingStorageSize": 52054501
+        },
+        "server": {
+          "rss": 448212992,
+          "heapTotal": 147480576,
+          "heapUsed": 133693792,
+          "external": 53571455,
+          "arrayBuffers": 3378592
+        }
+      },
+      {
+        "cycle": 3,
+        "elapsedMs": 41863.519451,
+        "rendererAfterClose": {
+          "usedSize": 89279484,
+          "totalSize": 91635712,
+          "embedderHeapUsedSize": 5521592,
+          "backingStorageSize": 52049656
+        },
+        "server": {
+          "rss": 444755968,
+          "heapTotal": 147742720,
+          "heapUsed": 133977296,
+          "external": 50701509,
+          "arrayBuffers": 3378593
+        }
+      },
+      {
+        "cycle": 4,
+        "elapsedMs": 53766.714216,
+        "rendererAfterClose": {
+          "usedSize": 86214432,
+          "totalSize": 87703552,
+          "embedderHeapUsedSize": 5400600,
+          "backingStorageSize": 51460251
+        },
+        "server": {
+          "rss": 442630144,
+          "heapTotal": 149217280,
+          "heapUsed": 130296440,
+          "external": 47571969,
+          "arrayBuffers": 3378593
+        }
+      },
+      {
+        "cycle": 5,
+        "elapsedMs": 66864.76426,
+        "rendererAfterClose": {
+          "usedSize": 86855648,
+          "totalSize": 87965696,
+          "embedderHeapUsedSize": 5395496,
+          "backingStorageSize": 52138241
+        },
+        "server": {
+          "rss": 438157312,
+          "heapTotal": 173035520,
+          "heapUsed": 120817440,
+          "external": 51648604,
+          "arrayBuffers": 3378593
+        }
+      },
+      {
+        "cycle": 6,
+        "elapsedMs": 80445.800149,
+        "rendererAfterClose": {
+          "usedSize": 87729552,
+          "totalSize": 90324992,
+          "embedderHeapUsedSize": 5647792,
+          "backingStorageSize": 52050542
+        },
+        "server": {
+          "rss": 439324672,
+          "heapTotal": 210259968,
+          "heapUsed": 121214640,
+          "external": 53362502,
+          "arrayBuffers": 8788635
+        }
+      },
+      {
+        "cycle": 7,
+        "elapsedMs": 93341.32062299999,
+        "rendererAfterClose": {
+          "usedSize": 86441864,
+          "totalSize": 87703552,
+          "embedderHeapUsedSize": 5391272,
+          "backingStorageSize": 51460320
+        },
+        "server": {
+          "rss": 443596800,
+          "heapTotal": 135286784,
+          "heapUsed": 121222912,
+          "external": 51456006,
+          "arrayBuffers": 3378593
+        }
+      },
+      {
+        "cycle": 8,
+        "elapsedMs": 109179.750659,
+        "rendererAfterClose": {
+          "usedSize": 87731220,
+          "totalSize": 90587136,
+          "embedderHeapUsedSize": 5649088,
+          "backingStorageSize": 52050541
+        },
+        "server": {
+          "rss": 442470400,
+          "heapTotal": 143613952,
+          "heapUsed": 119241360,
+          "external": 48863404,
+          "arrayBuffers": 3378593
+        }
+      },
+      {
+        "cycle": 9,
+        "elapsedMs": 123844.709764,
+        "rendererAfterClose": {
+          "usedSize": 88523612,
+          "totalSize": 92946432,
+          "embedderHeapUsedSize": 5415832,
+          "backingStorageSize": 52058494
+        },
+        "server": {
+          "rss": 450162688,
+          "heapTotal": 136572928,
+          "heapUsed": 122805320,
+          "external": 51589846,
+          "arrayBuffers": 3378571
+        }
+      },
+      {
+        "cycle": 10,
+        "elapsedMs": 146699.430789,
+        "rendererAfterClose": {
+          "usedSize": 86478244,
+          "totalSize": 87703552,
+          "embedderHeapUsedSize": 5374216,
+          "backingStorageSize": 51724550
+        },
+        "server": {
+          "rss": 450539520,
+          "heapTotal": 137621504,
+          "heapUsed": 122941688,
+          "external": 48857880,
+          "arrayBuffers": 3378593
+        }
+      },
+      {
+        "cycle": 11,
+        "elapsedMs": 168726.209055,
+        "rendererAfterClose": {
+          "usedSize": 86376700,
+          "totalSize": 87441408,
+          "embedderHeapUsedSize": 5579336,
+          "backingStorageSize": 52130118
+        },
+        "server": {
+          "rss": 450596864,
+          "heapTotal": 137097216,
+          "heapUsed": 122934352,
+          "external": 48646238,
+          "arrayBuffers": 3378593
+        }
+      },
+      {
+        "cycle": 12,
+        "elapsedMs": 183824.719507,
+        "rendererAfterClose": {
+          "usedSize": 88496064,
+          "totalSize": 93208576,
+          "embedderHeapUsedSize": 5485912,
+          "backingStorageSize": 52058498
+        },
+        "server": {
+          "rss": 450297856,
+          "heapTotal": 136679424,
+          "heapUsed": 122574640,
+          "external": 51036697,
+          "arrayBuffers": 3378593
+        }
+      }
+    ],
+    "chromiumRevision": "5a682c4f",
+    "simulatedRevision": "fad80f07"
+  },
+  "packages": {
+    "version": "2.9.0",
+    "abi": 25,
+    "commit": "986ceed9b15adc35ef19f74fcf6338fc7e884dc4",
+    "hashes": {
+      "package.json": "edf501ae8c8773726177defcf1484d861bd59159c54dea6476eed8ad200a0e44",
+      "pnpm-lock.yaml": "f7fb8d29749dd910c980d21ae0dc6eedff803507f1471c16c7068a87334f5f00",
+      "core.tgz": "27e8d8f7748256a9f3ac9a8c6f5c5ec3542a9b697fe77e5131a8369dfdc6ba25",
+      "dataverse.tgz": "c05e1a2107cb79ce62149c08fc08741876ffa7014c35f5772a6f18db359b9234",
+      "r3f.tgz": "8333d7c8a89b81aef8d9dd2e042fce15e5ee254dc96490e147cd8ebabf89e584",
+      "react.tgz": "db730f0e5acf0cba88928066c9d2d5c7baee5a160ba71ae6654ca5eb7dc92b10",
+      "workbench.tgz": "d609c2341402a97bfdef43211dc934bf95445261769c5af92f3e551bd23e040b"
+    }
+  },
+  "maxTrianglesRevision": "986ceed9",
+  "checks": {
+    "commit": "986ceed9b15adc35ef19f74fcf6338fc7e884dc4",
+    "playwright": {
+      "passed": 210,
+      "failed": 0,
+      "skipped": 0,
+      "workers": 1,
+      "retries": 0,
+      "cases": [
+        "advanced.collaboration.e2e.ts:7:5 › native generator and extrusion converge across three collaboration modes",
+        "agent-skill.e2e.ts:133:7 › agent skill e2e › Skill context.inspect supplies the mode for guarded Scene Pipe commands",
+        "agent-skill.e2e.ts:157:7 › agent skill e2e › agent skill 通过命令行编辑路径、设置相机跟随并检查时间轴视图",
+        "agent-skill.e2e.ts:359:7 › agent skill e2e › agent skill: 冒烟——SKILL 示例命令逐条真实执行",
+        "agent-skill.e2e.ts:714:7 › agent skill e2e › agent skill: revision 冲突 / requestId 去重 / 资产删除不可撤销",
+        "agent-skill.e2e.ts:881:5 › Workbench 2.0 skill selects native solids and round-trips motion curves through the bridge",
+        "agent-skill.e2e.ts:1001:5 › scene Pipe CLI validates and executes the README file through the HTTP bridge",
+        "agent-skill.e2e.ts:1036:5 › Skill executes segmented bevel Geometry Pipe and rejects invalid profile",
+        "agent.e2e.ts:246:7 › agent http bridge e2e › HTTP context.inspect exposes session state and Pipe rejects an unmet precondition without editing",
+        "agent.e2e.ts:290:7 › agent http bridge e2e › A7-A12 HTTP and Pipe share motion keys and reject stale writes",
+        "agent.e2e.ts:323:7 › agent http bridge e2e › agent saves generated meshes and places the model after reopening the scene",
+        "agent.e2e.ts:368:7 › agent http bridge e2e › camera lens parameters control the rendered view",
+        "agent.e2e.ts:452:7 › agent http bridge e2e › agent api: 纯 HTTP 完整场景工作流",
+        "agent.e2e.ts:1712:7 › agent http bridge e2e › agent api: 视频导出(任务 + 文件下载)",
+        "collaboration.e2e.ts:80:5 › Alice, Bob and two agents share native edits, conditional history, observations and leases",
+        "collaboration.e2e.ts:419:5 › local Workbench keeps edits offline across cancellation, undo and reload",
+        "collaboration.e2e.ts:479:5 › native modeling converts and restores the same mesh locally and on the shared host",
+        "collaboration.e2e.ts:526:5 › native cancellation, interrupted submission, draft reconciliation and narrow layout",
+        "collaboration.e2e.ts:606:5 › a disconnected native preview cannot overwrite a takeover and the draft can be discarded",
+        "collaboration.e2e.ts:752:5 › wall openings and occluded props appear in versioned room observations",
+        "collaboration.e2e.ts:912:5 › native previews surface busy, expired and revoked resources",
+        "collaboration.e2e.ts:980:5 › a lost commit reply remains recoverable after connectivity returns",
+        "collaboration.e2e.ts:1049:5 › an expired old renewal leaves a new preview active and cancellation releases its delayed lease",
+        "collaboration.e2e.ts:1141:5 › shared native FK cancels previews and submits after exiting pose mode",
+        "collaboration.e2e.ts:1218:5 › native material controls persist identical local and shared edits",
+        "collaboration.e2e.ts:1257:5 › overlapping material drafts require an explicit reload before resubmission",
+        "collaboration.e2e.ts:1295:5 › native action keys and linked boolean inputs persist in both modes",
+        "collaboration.e2e.ts:1355:5 › local binary storage migrates large legacy records, saves offline and reloads history",
+        "collaboration.e2e.ts:1465:5 › duplicated local tabs keep independent revisions after a divergent save",
+        "collaboration.e2e.ts:1508:5 › native OBJ import persists the same resource in local and shared modeling",
+        "collaboration.e2e.ts:1592:5 › native path and camera controls converge offline, alone and with a peer after reload",
+        "collaboration.e2e.ts:1706:5 › native local and fullbody IK agree after reload offline, alone and with a peer",
+        "collaboration.e2e.ts:1789:7 › native texture upload, replacement and removal persist in local mode",
+        "collaboration.e2e.ts:1789:7 › native texture upload, replacement and removal persist in single mode",
+        "collaboration.e2e.ts:1789:7 › native texture upload, replacement and removal persist in multi mode",
+        "curve.collaboration.e2e.ts:16:5 › native path and camera creation and deletion propagate in all modes",
+        "meshPicking.e2e.ts:17:5 › large meshes remain pickable during worker builds and discard stale indices",
+        "meshPicking.e2e.ts:86:5 › picking remains available when the host blocks workers",
+        "modeling-frames.e2e.ts:117:5 › M4 V08 exact wall volume over 48 linear frames and cancellation restores the playhead",
+        "modeling-frames.e2e.ts:198:5 › M4 V09 a wall, baked GLB, IK character and path camera share the same scene and video",
+        "modeling-frames.e2e.ts:293:5 › M4 V10 a nonuniformly scaled wall retains its pivot and mesh across material and camera edits",
+        "modeling-http.e2e.ts:37:5 › P1 observers follow committed UI edits without sharing view state",
+        "modeling-http.e2e.ts:159:5 › P2 coediting respects human edits and persists absolute moves",
+        "modeling-http.e2e.ts:285:5 › M4 UI, JS and HTTP produce equivalent native models and reject stale or read-only writes",
+        "modeling-http.e2e.ts:486:5 › HTTP binary modeling imports a 4 MiB OBJ and enforces authorization and limits",
+        "modeling-http.e2e.ts:529:7 › HTTP binary modeling imports GLB bytes",
+        "modeling-http.e2e.ts:529:7 › HTTP binary modeling imports STL bytes",
+        "modeling-http.e2e.ts:594:5 › HTTP modeling imports a 4 MiB OBJ through the browser bridge",
+        "modeling-http.e2e.ts:632:5 › M23 E11 UI vertices, JS fill, HTTP extrusion and Geometry Pipe agree",
+        "modeling-http.e2e.ts:828:5 › M23 duplicate, weld and separate return persistent element IDs",
+        "modeling-http.e2e.ts:871:5 › M23 E02 keep cube edges, undo and redo, reopen and fill the same boundary",
+        "modeling-http.e2e.ts:965:5 › Editable polyline, slide and proportional transform agree across HTTP and named Pipe",
+        "modeling-http.e2e.ts:1064:5 › M25 scene Pipe, atomic HTTP edits, undo and named Geometry Pipe edges",
+        "modeling-http.e2e.ts:1135:5 › M26 source layers survive Scene Pipe, stale HTTP input, save, reopen and translation",
+        "modeling-http.e2e.ts:1272:5 › M27 Scene Pipe knife cuts front and back in one history entry",
+        "modeling-http.e2e.ts:1305:5 › M30 centered door, chamfer and resize agree between inspector and HTTP",
+        "modeling-http.e2e.ts:1429:5 › M30 preview a linked opening in Workbench, reload it and change the source",
+        "modeling.e2e.ts:6:5 › editable mesh creates a point and preserves it through history and reload",
+        "modeling.e2e.ts:34:5 › editable points support transform and duplicate shortcuts",
+        "modeling.e2e.ts:142:5 › M23 E03 E05 mixed face and attached wire transform and delete in one undo",
+        "modeling.e2e.ts:213:5 › M23 E10 convert a legacy box, reopen and restore the original stack",
+        "modeling.e2e.ts:243:5 › native box edits, history, serialization, reload and read-only rendering",
+        "modeling.e2e.ts:338:5 › a failed WASM fetch cannot commit a placement and retry starts a fresh worker",
+        "modeling.e2e.ts:359:5 › a future solid is preserved as a read-only placeholder",
+        "modeling.e2e.ts:415:5 › draw a wall, pick its front, edit the opening, undo, reload and disable it",
+        "modeling.e2e.ts:482:5 › reject a crossing without writing history and edit a concave footprint",
+        "modeling.e2e.ts:522:5 › draw on the ground, reorder openings, reject an overlap and restore the wall",
+        "modeling.e2e.ts:601:5 › push a face, move a door in the viewport, cancel a drag and reopen the chamfered wall",
+        "modeling.e2e.ts:698:5 › pick an existing wall as a work plane and persist the normal as object rotation",
+        "modeling.e2e.ts:745:5 › split a picked edge, displace a welded vertex and restore the stack",
+        "modeling.e2e.ts:787:5 › combine two native solids and undo a snapshot boolean",
+        "modeling.e2e.ts:806:5 › multi-pick two corners, bevel a crease and extrude a flat inset",
+        "modeling.e2e.ts:860:5 › linked boolean refreshes on tool movement and restores after undo without a second transaction",
+        "modeling.e2e.ts:920:5 › weld two corners, bevel adjacent edges and reopen a loop cut",
+        "modeling.e2e.ts:982:5 › bridge the front and rear inset of a wall and undo the hole",
+        "modeling.e2e.ts:1046:5 › parametric array edits roll back on failure and persist through history and reload",
+        "modeling.e2e.ts:1098:5 › sweep and loft consume the footprint before array and topology steps",
+        "modeling.e2e.ts:1163:5 › modifier handle previews, cancels and commits a single array spacing edit",
+        "modeling.e2e.ts:1186:5 › section handles move only the selected loft level along the local axis",
+        "modeling.e2e.ts:1206:5 › viewport modifier edits survive reopening mirror, radius and path parameters",
+        "modeling.e2e.ts:1231:5 › curved sweeps edit controls in the viewport and reject a collinear arc without a history entry",
+        "modeling.e2e.ts:1292:5 › a revolved profile supports an axis contact, partial turn, radius drag and reload",
+        "modeling.e2e.ts:1325:5 › shell a wall, reject a collapsed cavity, then fillet a picked edge and reopen it",
+        "modeling.e2e.ts:1374:5 › edit a weighted NURBS sweep and extend a composite sweep in the viewport",
+        "modeling.e2e.ts:1413:7 › sketch interaction isolation › ignore additional touches, release a drag without changing the sketch and isolate numeric input",
+        "modeling.e2e.ts:1471:5 › modeling API commits a wall batch once, rejects stale edits and bakes an animated frame",
+        "modeling.e2e.ts:1609:5 › dimension keys from the inspector animate the evaluated size and honor read-only mode",
+        "modeling.e2e.ts:1644:5 › M4 disabled rollout preserves rendered solids and rejects modeling writes",
+        "modeling.e2e.ts:1723:5 › M4 failed kernel network request preserves scene and recovers after reconnect",
+        "modeling.e2e.ts:1751:5 › M4 copied solid remains independent and editable after reload",
+        "modeling.e2e.ts:1798:5 › Tab keeps focus in the idle workbench",
+        "modeling.e2e.ts:1812:5 › M5 solid toolbar and shortcuts share one transient selection",
+        "modeling.e2e.ts:1875:5 › M5 box selects visible solid features and keeps the object active",
+        "modeling.e2e.ts:1986:5 › M5 gestures preview, cancel, transform, cut and replay with one undo each",
+        "modeling.e2e.ts:2055:5 › M5 direct tools inspect and reselect the correct modifier input without committing the prefix",
+        "modeling.e2e.ts:2146:5 › M5 narrow toolbar previews a 64-opening wall and cancels under load",
+        "modeling.e2e.ts:2235:5 › M5 mouse confirmation preserves the constrained move and a resize cancels the next gesture",
+        "modeling.e2e.ts:2295:5 › object context menu exports GLB and OBJ without changing the solid",
+        "modeling.e2e.ts:2313:5 › M6 advanced modeling saves, rejects invalid scripts, inspects, exports and imports editable geometry",
+        "modeling.e2e.ts:2396:5 › M6 compares native solids after an Agent recipe edit in the same viewport",
+        "modeling.e2e.ts:2449:5 › M13 constraints preserve the gap after resizing the referenced solid",
+        "modeling.e2e.ts:2531:5 › M14 array edits preserve count and tilt across drag, cancel and undo",
+        "modeling.e2e.ts:2568:5 › M14 draw an extrusion with a hole and undo a single committed profile",
+        "modeling.e2e.ts:2640:5 › M14 primitive placement previews a gear, cancels, then creates an editable solid",
+        "modeling.e2e.ts:2702:5 › M14 oblique plane, deformation cage and direct shell share cancel and single undo",
+        "modeling.e2e.ts:2770:5 › M14 selected face material and UV viewport preview preserve the document until confirmation",
+        "modeling.e2e.ts:2802:5 › M14 pick boolean operands in the viewport and preview a constraint gap",
+        "modeling.e2e.ts:2849:5 › M15 mode-aware commands, context menu, plane scale, F9 adjustment and undo",
+        "modeling.e2e.ts:2922:5 › M15 F9 reopens a committed deformation but never a cancelled draft or an undone step",
+        "modeling.e2e.ts:2957:5 › M15 object transforms preview without committing, cancel and undo as single steps",
+        "modeling.e2e.ts:3007:5 › M15 viewport settings and 3D cursor are accessible without changing the scene",
+        "modeling.e2e.ts:3083:5 › M15 F9 edits the newly authored base and the command search starts a specific primitive",
+        "modeling.e2e.ts:3145:5 › M16 X-ray, selection, delete preview rollback, open surface and undo",
+        "modeling.e2e.ts:3192:5 › M16 Knife accepts a stroke and undoes just one step",
+        "modeling.e2e.ts:3221:5 › camera view preserves modeling toolbar buttons and order",
+        "modeling.e2e.ts:3255:5 › Toolbar mode follows selection and Tab",
+        "modeling.e2e.ts:3271:5 › Tab exposes selection transforms for vertices, edges and faces in the top toolbar",
+        "modeling.e2e.ts:3334:5 › M16 proportional editing, GG slide and F9 subdivision use the same selection",
+        "modeling.e2e.ts:3494:5 › Shift picks objects in the viewport and the platform modifier toggles nonadjacent tree rows",
+        "modeling.e2e.ts:3556:5 › M16 box-select two solids and translate all vertices in one transaction",
+        "modeling.e2e.ts:3591:5 › M17 multi-object subdivision, cancellation and F9 preserve one undo step per commit",
+        "modeling.e2e.ts:3647:5 › M17 rejected grouped deletion leaves both documents and the selection intact",
+        "modeling.e2e.ts:3665:5 › M17 extrudes the visible faces of two solids with one depth and one undo",
+        "modeling.e2e.ts:3708:5 › M18 continue from generated caps through scale, inset, undo and redo",
+        "modeling.e2e.ts:3743:5 › M19 join, edit and separate two loose parts with one undo per command",
+        "modeling.e2e.ts:3780:5 › M20 linked selection, hide and reveal, repeat extrusion and undo",
+        "modeling.e2e.ts:3813:5 › M19 duplicate a face and separate the selected copy",
+        "modeling.e2e.ts:3847:5 › M20 grouped F9 updates both extrusions in place and undoes the adjustment together",
+        "modeling.e2e.ts:3886:5 › M19 cut across two solids by stroke and by plane with atomic undo",
+        "modeling.e2e.ts:3922:5 › M20 frame selected face changes the working view without changing the scene",
+        "modeling.e2e.ts:3936:5 › M21 Shift+D drags a face, cancels, then keeps a movable copy and its modifier history",
+        "modeling.e2e.ts:3988:7 › M21 duplicate, move and delete loose vertices",
+        "modeling.e2e.ts:3988:7 › M21 duplicate, move and delete loose edges",
+        "modeling.e2e.ts:4039:5 › M23 E08 E09 join and separate a connected wire with UV and material seams",
+        "modeling.e2e.ts:4093:5 › M22 join, reload and separate restore both original editable modifier stacks",
+        "modeling.e2e.ts:4157:5 › modeling controls follow the Workbench theme and fit the narrow inspector",
+        "modeling.e2e.ts:4198:5 › the top add menu owns mesh creation and search opens primitive presets",
+        "modeling.e2e.ts:4232:5 › grouped creation, nested Escape and the contextual face tools preserve the draft boundary",
+        "modeling.e2e.ts:4337:5 › context toolbar scrubs in place, keeps settings across collapse and cancels without history",
+        "modeling.e2e.ts:4383:5 › viewport toolbars share one center, control size and settings group across widths",
+        "modeling.e2e.ts:4476:5 › editable plate is built, extruded and its top restored through the viewport",
+        "modeling.e2e.ts:4602:5 › editable viewport drawing and gestures commit once and cancel cleanly",
+        "modeling.e2e.ts:4696:5 › M24 context inspection tracks viewport selection and draft ownership",
+        "modeling.e2e.ts:4797:7 › free modeling via start",
+        "modeling.e2e.ts:4797:7 › free modeling via f",
+        "modeling.e2e.ts:4797:7 › free modeling via Enter",
+        "modeling.e2e.ts:4849:5 › mesh selection stays on the edited object until Tab exits",
+        "modeling.e2e.ts:4886:5 › M25 bevel previews, cancels and commits both editable boxes in one step",
+        "modeling.e2e.ts:4916:5 › M25 cross-object face picks transform and extrude both meshes with one undo",
+        "modeling.e2e.ts:4970:5 › M26 source split panel can cancel and restore the last join",
+        "modeling.e2e.ts:5008:5 › M27 check mesh previews one hole, cancels, repairs and undoes",
+        "panelCollapse.e2e.ts:3:5 › toolbar stays centered when the inspector collapses or hides",
+        "panelCollapse.e2e.ts:32:5 › camera side panels collapse independently to matching headers",
+        "panelCollapse.e2e.ts:95:5 › model picker fits its results and reuses the collapsed outline space",
+        "panelCollapse.e2e.ts:126:5 › narrow panels share a column without changing the wide layout",
+        "panelCollapse.e2e.ts:169:5 › outline visibility buttons stay out of keyboard focus",
+        "panelCollapse.e2e.ts:199:5 › outline object menu ends with Delete",
+        "panelCollapse.e2e.ts:209:5 › outline selection, order, grouping and visibility stay in sync",
+        "panelCollapse.e2e.ts:252:5 › native Tab navigation skips the viewport toolbar in both directions",
+        "playground.e2e.ts:26:5 › Playground opens one editable project, saves, replaces and restores it",
+        "playground.e2e.ts:104:5 › Playground persists a native solid edit across a reload",
+        "playground.e2e.ts:154:5 › display options toggle independently and export and exit stay at the end",
+        "playground.e2e.ts:221:5 › Playground keeps a continuous modeling session editable after reload",
+        "scene-pipe.e2e.ts:26:5 › JS context.inspect and Scene Pipe detect selection changes at the same revision",
+        "scene-pipe.e2e.ts:65:5 › README scene Pipe drives the character and tracking camera and exports stills and video",
+        "scene-pipe.e2e.ts:153:5 › scene Pipe reuses native modeling recipes and material slots",
+        "scene-pipe.e2e.ts:174:5 › camera edits keep the playhead and target only the written keyframe segment",
+        "scene-pipe.e2e.ts:193:5 › A123 layered motion preserves the action curve, exposes fades and supports mute undo",
+        "scene-pipe.e2e.ts:269:5 › A123 pose sessions support constrained FK, mirrored preview, cancellation and Pipe commit",
+        "scene-pipe.e2e.ts:328:5 › A456 mask presets isolate the legs, custom picking and lane dragging are undoable",
+        "scene-pipe.e2e.ts:437:5 › A456 batch editing and F-curves share a live object strip",
+        "scene-pipe.e2e.ts:552:5 › A7-A12 motion tools edit a live rig, sample a transition and bake editable keys",
+        "scene-pipe.e2e.ts:656:5 › A7-A12 Pipe example follows a curve, layers a wave, contacts a platform and undoes the bake",
+        "scene-pipe.e2e.ts:718:5 › Scene Pipe creates and edits a semantic wall and preflights a follow-up",
+        "shared-drawing.e2e.ts:48:5 › native free drawing in local, solo and two browser sessions persists one face and cancels cleanly",
+        "shared-modeling.e2e.ts:6:5 › native modeling commits a generator and cancels then commits an extrusion",
+        "shared-structure.collaboration.e2e.ts:61:5 › shared structure edits update committed state and rendered objects, and enforce write grants",
+        "takeover.e2e.ts:27:5 › camera view switches the viewport and restores the director perspective",
+        "takeover.e2e.ts:137:5 › camera lock edits the active camera with grouped undo, pan and dolly",
+        "takeover.e2e.ts:219:5 › camera lock respects keyframes, read-only takeover and camera constraints",
+        "takeover.e2e.ts:300:5 › camera lock follows the aim target and keeps tracked rotation untouched",
+        "takeover.e2e.ts:338:5 › camera lock supports sequential Agent navigation and checks the target and revision",
+        "takeover.e2e.ts:417:5 › export menu groups image and video actions",
+        "takeover.e2e.ts:597:5 › editor labels resist drag selection while editable text stays selectable",
+        "takeover.e2e.ts:625:5 › takeover cancels focused property, duration and rename drafts",
+        "takeover.e2e.ts:712:5 › outline scrolls long object names with its horizontal scrollbar",
+        "takeover.e2e.ts:770:5 › keyframe connectors use the same curve grid and allow overshoot and hold",
+        "takeover.e2e.ts:804:5 › takeover cancels an in-flight keyframe drag before mouseup",
+        "takeover.e2e.ts:858:5 › Agent commits update the shared viewport while user browsing stays local",
+        "takeover.e2e.ts:949:5 › explicit capture and external Agent updates coexist with a read-only playhead drag",
+        "takeover.e2e.ts:1093:5 › track names open scoped menus, cancel on takeover and undo deletion",
+        "takeover.e2e.ts:1182:5 › timeline creates an action strip at the playhead and edits it in the sidebar",
+        "takeover.e2e.ts:1344:5 › root motion settings round trip between the Walking strip inspector and API",
+        "takeover.e2e.ts:1770:5 › timeline shares selection and editable properties between transform and path strips",
+        "takeover.e2e.ts:1888:5 › draw, close, subdivide and time a custom path in the viewport",
+        "takeover.e2e.ts:1975:5 › independent camera progress, offsets and influence survive path removal",
+        "takeover.e2e.ts:2024:5 › closed presets expose follow settings and zero influence preserves manual edits",
+        "takeover.e2e.ts:2081:5 › a blank path can be populated, saved and sampled after reopening",
+        "takeover.e2e.ts:2133:5 › path origin and progress stay eight CSS pixels across zoom and path scaling",
+        "takeover.e2e.ts:2243:5 › object picking passes through a camera and starts a box on a surface",
+        "takeover.e2e.ts:2288:5 › path picking follows the visible stroke for clicks and box selection",
+        "takeover.e2e.ts:2321:7 › path stroke on a high density display › path width follows edit, selected and normal states",
+        "takeover.e2e.ts:2390:5 › path tools allow direct drag, undo, shared gizmos and modal G/R/S",
+        "takeover.e2e.ts:2500:5 › path context menu targets the clicked point or segment",
+        "takeover.e2e.ts:2565:5 › path inspector follows point selection, collapses and restores object properties",
+        "takeover.e2e.ts:2612:5 › camera controls and shot frame stay clear of narrow panels",
+        "takeover.e2e.ts:2637:5 › live pose gestures undo individually and keying stays explicit",
+        "timelineMenus.e2e.ts:8:5 › 时间轴模式切换和选中对象过滤保持轨道与曲线一致",
+        "timelineMenus.e2e.ts:87:5 › 关键帧范围、播放头定位和完整时间范围分别调整视图",
+        "timelineMenus.e2e.ts:124:5 › 视图菜单、时间单位和播放控制"
+      ]
+    },
+    "jest": {
+      "passed": 2674,
+      "suites": 306
+    },
+    "node": {
+      "passed": 63
+    },
+    "rust": {
+      "core": 173,
+      "wasm": 95,
+      "releaseOnly": 1
+    }
+  },
+  "986ceed9": {
+    "assets": [
+      {
+        "name": "4MiBImport",
+        "rounds": 20,
+        "warmup": 3,
+        "metrics": {
+          "importMs": {
+            "median": 712.3888779999993,
+            "p95": 860.1451629999992
+          },
+          "importRequestWireBytes": {
+            "median": 4196486,
+            "p95": 4196486
+          },
+          "importResponseWireBytes": {
+            "median": 138026,
+            "p95": 138026
+          },
+          "heapMiB": {
+            "median": 26.13491439819336,
+            "p95": 26.297378540039062
+          },
+          "rssMiB": {
+            "median": 281.939453125,
+            "p95": 286.171875
+          },
+          "reopenMs": {
+            "median": 193.8687385000003,
+            "p95": 334.15452599999844
+          }
+        },
+        "cumulativePeakRssKiB": 410600
+      },
+      {
+        "name": "grid71",
+        "rounds": 20,
+        "warmup": 3,
+        "metrics": {
+          "coldMs": {
+            "median": 3.0497565000005125,
+            "p95": 4.2672029999994265
+          },
+          "coldDecodeMs": {
+            "median": 24.93207699999948,
+            "p95": 38.81021799999871
+          },
+          "coldRequestWireBytes": {
+            "median": 377,
+            "p95": 377
+          },
+          "coldResponseWireBytes": {
+            "median": 471485,
+            "p95": 471485
+          },
+          "hotMs": {
+            "median": 2.1427700000003824,
+            "p95": 3.3153050000000803
+          },
+          "hotDecodeMs": {
+            "median": 17.43882300000041,
+            "p95": 25.194956999999704
+          },
+          "reusedBlocks": {
+            "median": 44,
+            "p95": 44
+          },
+          "hotRequestWireBytes": {
+            "median": 3326,
+            "p95": 3326
+          },
+          "hotResponseWireBytes": {
+            "median": 6981,
+            "p95": 6981
+          },
+          "heapMiB": {
+            "median": 20.723907470703125,
+            "p95": 20.833908081054688
+          },
+          "rssMiB": {
+            "median": 280.1875,
+            "p95": 280.27734375
+          }
+        },
+        "cumulativePeakRssKiB": 410600
+      },
+      {
+        "name": "nearLimitInput",
+        "units": 4147311,
+        "maxDocumentUnits": 4194304,
+        "triangles": 52488
+      },
+      {
+        "name": "nearLimit",
+        "rounds": 20,
+        "warmup": 3,
+        "metrics": {
+          "coldMs": {
+            "median": 6.84223799999927,
+            "p95": 10.536235999999917
+          },
+          "coldDecodeMs": {
+            "median": 135.38680299999942,
+            "p95": 175.67296199999691
+          },
+          "coldRequestWireBytes": {
+            "median": 377,
+            "p95": 377
+          },
+          "coldResponseWireBytes": {
+            "median": 2629520,
+            "p95": 2629520
+          },
+          "hotMs": {
+            "median": 2.256836499998826,
+            "p95": 2.778570000002219
+          },
+          "hotDecodeMs": {
+            "median": 96.70573750000221,
+            "p95": 121.8550780000005
+          },
+          "reusedBlocks": {
+            "median": 211,
+            "p95": 211
+          },
+          "hotRequestWireBytes": {
+            "median": 14516,
+            "p95": 14516
+          },
+          "hotResponseWireBytes": {
+            "median": 18173,
+            "p95": 18173
+          },
+          "heapMiB": {
+            "median": 31.467693328857422,
+            "p95": 31.507659912109375
+          },
+          "rssMiB": {
+            "median": 347.751953125,
+            "p95": 347.7890625
+          }
+        },
+        "cumulativePeakRssKiB": 410600
+      },
+      {
+        "name": "sharedGridObjects",
+        "rounds": 20,
+        "warmup": 3,
+        "metrics": {
+          "coldMs": {
+            "median": 3.1810584999984712,
+            "p95": 4.298510000000533
+          },
+          "coldDecodeMs": {
+            "median": 24.376069499998266,
+            "p95": 36.46275700000115
+          },
+          "coldRequestWireBytes": {
+            "median": 377,
+            "p95": 377
+          },
+          "coldResponseWireBytes": {
+            "median": 474344,
+            "p95": 474344
+          },
+          "hotMs": {
+            "median": 2.135659499996109,
+            "p95": 3.727002999999968
+          },
+          "hotDecodeMs": {
+            "median": 19.081254000000627,
+            "p95": 33.35976099999971
+          },
+          "reusedBlocks": {
+            "median": 44,
+            "p95": 44
+          },
+          "hotRequestWireBytes": {
+            "median": 3326,
+            "p95": 3326
+          },
+          "hotResponseWireBytes": {
+            "median": 9840,
+            "p95": 9840
+          },
+          "heapMiB": {
+            "median": 31.746444702148438,
+            "p95": 31.77130889892578
+          },
+          "rssMiB": {
+            "median": 344.13671875,
+            "p95": 344.13671875
+          }
+        },
+        "cumulativePeakRssKiB": 410600
+      }
+    ],
+    "maxTriangles": {
+      "triangles": 65536,
+      "warmup": 3,
+      "rounds": 20,
+      "coldMs": 496.714834,
+      "medianMs": 325.7566845000001,
+      "p95Ms": 512.3194290000001,
+      "samplesMs": [
+        588.5300189999998,
+        353.10146399999985,
+        298.11763999999994,
+        301.42241300000023,
+        283.20817099999977,
+        299.122296,
+        477.42449799999986,
+        318.5335409999998,
+        369.8290390000002,
+        337.26556999999957,
+        386.7333690000005,
+        332.97982800000045,
+        512.3194290000001,
+        307.98866799999996,
+        312.3089120000004,
+        341.8745060000001,
+        312.57678699999997,
+        287.12392100000034,
+        287.8131109999995,
+        473.3570559999989
+      ],
+      "peakRssKiB": 266028,
+      "wasmCapacityBytes": 107544576
+    },
+    "collaboration": [
+      {
+        "node": "v24.22.3",
+        "os": "linux",
+        "release": "6.18.64",
+        "cpu": "AMD EPYC 9V74 80-Core Processor",
+        "rounds": 20,
+        "warmup": 3
+      },
+      {
+        "name": "meshEdit",
+        "triangles": 648,
+        "meshCancel": [
+          18.897,
+          20.535
+        ],
+        "meshCommit": [
+          20.363,
+          23.781
+        ],
+        "meshReopen": [
+          1.433,
+          1.924
+        ]
+      },
+      {
+        "name": "meshEdit",
+        "triangles": 3200,
+        "meshCancel": [
+          86.977,
+          109.855
+        ],
+        "meshCommit": [
+          94.206,
+          186.468
+        ],
+        "meshReopen": [
+          6.381,
+          8.019
+        ]
+      },
+      {
+        "name": "meshEdit",
+        "triangles": 10082,
+        "meshCancel": [
+          307.052,
+          461.561
+        ],
+        "meshCommit": [
+          335.758,
+          426.495
+        ],
+        "meshReopen": [
+          23.461,
+          39.032
+        ]
+      },
+      {
+        "name": "meshLimit",
+        "triangles": 10082,
+        "documentBytes": 755599,
+        "decodeMs": 46.9577500000014,
+        "manifestBytes": 6618,
+        "binaryBytes": 461214,
+        "accepted": true
+      },
+      {
+        "name": "simple",
+        "uid": "box-a",
+        "targets": 4,
+        "localCancel": [
+          0.18,
+          0.301
+        ],
+        "localSubmit": [
+          0.389,
+          0.67
+        ],
+        "localReopen": [
+          0.763,
+          1.099
+        ],
+        "p3Targets": [
+          0.04,
+          0.096
+        ],
+        "p3Move": [
+          0.032,
+          0.073
+        ],
+        "p4Targets": [
+          0.059,
+          0.108
+        ],
+        "p4Analyze": [
+          0.121,
+          0.331
+        ],
+        "acquire": [
+          0.209,
+          0.474
+        ],
+        "commit": [
+          0.296,
+          0.388
+        ],
+        "p3Bytes": [
+          2501,
+          2501
+        ],
+        "p4Bytes": [
+          2629,
+          2629
+        ],
+        "versionsBytes": [
+          50,
+          50
+        ],
+        "notificationBytes": [
+          2,
+          2
+        ],
+        "storedBytes": [
+          11620,
+          17264
+        ],
+        "restore": [
+          0.659,
+          0.93
+        ],
+        "join": [
+          2.074,
+          3.277
+        ],
+        "p3Submit": [
+          1.031,
+          1.884
+        ],
+        "p3Refresh": [
+          0.922,
+          2.254
+        ],
+        "p3Visible": [
+          2.134,
+          4.148
+        ],
+        "p4Submit": [
+          3.594,
+          4.956
+        ],
+        "p4Visible": [
+          6.662,
+          8.4
+        ],
+        "writerSnapshotRequests": [
+          1,
+          1
+        ],
+        "readerSnapshotRequests": [
+          3,
+          3
+        ],
+        "fourClientBytesPerCommit": [
+          4223,
+          4223
+        ],
+        "deltaRefresh": [
+          0.95,
+          1.864
+        ],
+        "deltaBytes": [
+          658,
+          658
+        ],
+        "sinceRequestBytes": [
+          142,
+          142
+        ],
+        "p4Refresh": [
+          0.836,
+          1.802
+        ],
+        "sameRevisionBytes": [
+          154,
+          154
+        ],
+        "fullRefresh": [
+          0.999,
+          1.779
+        ],
+        "fullBytes": [
+          2629,
+          2629
+        ],
+        "observeSnapshotRequests": [
+          0,
+          0
+        ],
+        "fourPerSecond": [
+          330.211,
+          429.425
+        ],
+        "multiRevisionRefresh": [
+          1.012,
+          2.273
+        ],
+        "multiRevisionBytes": [
+          2114,
+          2120
+        ],
+        "fallbackRefresh": [
+          0.872,
+          1.674
+        ],
+        "fallbackBytes": [
+          2772,
+          2772
+        ]
+      },
+      {
+        "name": "playground",
+        "uid": "courier-0",
+        "targets": 42,
+        "localCancel": [
+          2.007,
+          3.459
+        ],
+        "localSubmit": [
+          3.009,
+          4.757
+        ],
+        "localReopen": [
+          1.809,
+          2.628
+        ],
+        "p3Targets": [
+          0.92,
+          1.46
+        ],
+        "p3Move": [
+          0.743,
+          1.314
+        ],
+        "p4Targets": [
+          1.254,
+          2.617
+        ],
+        "p4Analyze": [
+          2.077,
+          3.006
+        ],
+        "acquire": [
+          2.186,
+          2.936
+        ],
+        "commit": [
+          2.881,
+          5.092
+        ],
+        "p3Bytes": [
+          37447,
+          37447
+        ],
+        "p4Bytes": [
+          37579,
+          37579
+        ],
+        "versionsBytes": [
+          54,
+          54
+        ],
+        "notificationBytes": [
+          2,
+          2
+        ],
+        "storedBytes": [
+          46783,
+          52563
+        ],
+        "restore": [
+          1.513,
+          2.379
+        ],
+        "join": [
+          2.77,
+          5.18
+        ],
+        "p3Submit": [
+          3.305,
+          4.889
+        ],
+        "p3Refresh": [
+          1.995,
+          4.11
+        ],
+        "p3Visible": [
+          5.409,
+          7.284
+        ],
+        "p4Submit": [
+          7.981,
+          11.737
+        ],
+        "p4Visible": [
+          10.409,
+          14.48
+        ],
+        "writerSnapshotRequests": [
+          1,
+          1
+        ],
+        "readerSnapshotRequests": [
+          3,
+          3
+        ],
+        "fourClientBytesPerCommit": [
+          4947,
+          4947
+        ],
+        "deltaRefresh": [
+          0.724,
+          2.83
+        ],
+        "deltaBytes": [
+          833,
+          833
+        ],
+        "sinceRequestBytes": [
+          142,
+          142
+        ],
+        "p4Refresh": [
+          0.592,
+          0.793
+        ],
+        "sameRevisionBytes": [
+          154,
+          154
+        ],
+        "fullRefresh": [
+          2.124,
+          2.861
+        ],
+        "fullBytes": [
+          37579,
+          37579
+        ],
+        "observeSnapshotRequests": [
+          0,
+          0
+        ],
+        "fourPerSecond": [
+          141.624,
+          164.388
+        ],
+        "multiRevisionRefresh": [
+          0.908,
+          1.178
+        ],
+        "multiRevisionBytes": [
+          3143,
+          3149
+        ],
+        "fallbackRefresh": [
+          1.738,
+          2.128
+        ],
+        "fallbackBytes": [
+          37732,
+          37732
+        ]
+      },
+      {
+        "name": "dependencies",
+        "uid": "box",
+        "targets": 5,
+        "localCancel": [
+          0.5,
+          0.852
+        ],
+        "localSubmit": [
+          0.574,
+          1.03
+        ],
+        "localReopen": [
+          0.696,
+          1.275
+        ],
+        "p3Targets": [
+          0.095,
+          0.362
+        ],
+        "p3Move": [
+          0.07,
+          0.204
+        ],
+        "p4Targets": [
+          0.146,
+          0.26
+        ],
+        "p4Analyze": [
+          0.303,
+          0.568
+        ],
+        "acquire": [
+          0.409,
+          1.01
+        ],
+        "commit": [
+          0.538,
+          2.056
+        ],
+        "p3Bytes": [
+          3966,
+          3966
+        ],
+        "p4Bytes": [
+          4092,
+          4092
+        ],
+        "versionsBytes": [
+          48,
+          48
+        ],
+        "notificationBytes": [
+          2,
+          2
+        ],
+        "storedBytes": [
+          12985,
+          18561
+        ],
+        "restore": [
+          0.653,
+          1.413
+        ],
+        "join": [
+          1.454,
+          2.982
+        ],
+        "p3Submit": [
+          1.024,
+          2.147
+        ],
+        "p3Refresh": [
+          0.772,
+          1.107
+        ],
+        "p3Visible": [
+          1.933,
+          2.73
+        ],
+        "p4Submit": [
+          3.535,
+          10.644
+        ],
+        "p4Visible": [
+          5.881,
+          11.407
+        ],
+        "writerSnapshotRequests": [
+          1,
+          1
+        ],
+        "readerSnapshotRequests": [
+          3,
+          3
+        ],
+        "fourClientBytesPerCommit": [
+          3907,
+          3907
+        ],
+        "deltaRefresh": [
+          0.642,
+          1.603
+        ],
+        "deltaBytes": [
+          582,
+          582
+        ],
+        "sinceRequestBytes": [
+          142,
+          142
+        ],
+        "p4Refresh": [
+          0.537,
+          0.773
+        ],
+        "sameRevisionBytes": [
+          154,
+          154
+        ],
+        "fullRefresh": [
+          0.772,
+          1.259
+        ],
+        "fullBytes": [
+          4092,
+          4092
+        ],
+        "observeSnapshotRequests": [
+          0,
+          0
+        ],
+        "fourPerSecond": [
+          355.057,
+          434.57
+        ],
+        "multiRevisionRefresh": [
+          0.76,
+          1.138
+        ],
+        "multiRevisionBytes": [
+          2388,
+          2394
+        ],
+        "fallbackRefresh": [
+          0.674,
+          1.08
+        ],
+        "fallbackBytes": [
+          4347,
+          4347
+        ]
+      },
+      {
+        "name": "largeMesh",
+        "uid": "lamp",
+        "targets": 5,
+        "localCancel": [
+          4.889,
+          6.334
+        ],
+        "localSubmit": [
+          5.731,
+          6.67
+        ],
+        "localReopen": [
+          1.937,
+          2.332
+        ],
+        "p3Targets": [
+          2.027,
+          2.383
+        ],
+        "p3Move": [
+          2.09,
+          2.536
+        ],
+        "p4Targets": [
+          2.106,
+          3.163
+        ],
+        "p4Analyze": [
+          4.348,
+          5.997
+        ],
+        "acquire": [
+          5.214,
+          7.291
+        ],
+        "commit": [
+          5.508,
+          7.008
+        ],
+        "p3Bytes": [
+          54977,
+          54977
+        ],
+        "p4Bytes": [
+          55104,
+          55104
+        ],
+        "versionsBytes": [
+          49,
+          49
+        ],
+        "notificationBytes": [
+          2,
+          2
+        ],
+        "storedBytes": [
+          64051,
+          69661
+        ],
+        "restore": [
+          1.069,
+          1.7
+        ],
+        "join": [
+          3.337,
+          4.399
+        ],
+        "p3Submit": [
+          7.646,
+          12.968
+        ],
+        "p3Refresh": [
+          3.243,
+          4.276
+        ],
+        "p3Visible": [
+          10.775,
+          17.325
+        ],
+        "p4Submit": [
+          14.7,
+          21.725
+        ],
+        "p4Visible": [
+          17.004,
+          27.485
+        ],
+        "writerSnapshotRequests": [
+          1,
+          1
+        ],
+        "readerSnapshotRequests": [
+          3,
+          3
+        ],
+        "fourClientBytesPerCommit": [
+          3921,
+          3921
+        ],
+        "deltaRefresh": [
+          0.762,
+          1.213
+        ],
+        "deltaBytes": [
+          584,
+          584
+        ],
+        "sinceRequestBytes": [
+          142,
+          142
+        ],
+        "p4Refresh": [
+          0.502,
+          0.887
+        ],
+        "sameRevisionBytes": [
+          154,
+          154
+        ],
+        "fullRefresh": [
+          1.809,
+          4.992
+        ],
+        "fullBytes": [
+          55104,
+          55104
+        ],
+        "observeSnapshotRequests": [
+          0,
+          0
+        ],
+        "fourPerSecond": [
+          67.964,
+          76.776
+        ],
+        "multiRevisionRefresh": [
+          2.303,
+          2.787
+        ],
+        "multiRevisionBytes": [
+          53399,
+          53405
+        ],
+        "fallbackRefresh": [
+          1.508,
+          1.773
+        ],
+        "fallbackBytes": [
+          55358,
+          55358
+        ]
+      },
+      {
+        "name": "large",
+        "uid": "box-a",
+        "targets": 512,
+        "localCancel": [
+          4.717,
+          6.699
+        ],
+        "localSubmit": [
+          9.017,
+          10.691
+        ],
+        "localReopen": [
+          6.42,
+          8.693
+        ],
+        "p3Targets": [
+          1.363,
+          2.955
+        ],
+        "p3Move": [
+          1.177,
+          1.639
+        ],
+        "p4Targets": [
+          2.027,
+          3.674
+        ],
+        "p4Analyze": [
+          4.201,
+          6.616
+        ],
+        "acquire": [
+          4.448,
+          6.515
+        ],
+        "commit": [
+          7.55,
+          12.897
+        ],
+        "p3Bytes": [
+          287219,
+          287219
+        ],
+        "p4Bytes": [
+          287347,
+          287347
+        ],
+        "versionsBytes": [
+          50,
+          50
+        ],
+        "notificationBytes": [
+          2,
+          2
+        ],
+        "storedBytes": [
+          296338,
+          301982
+        ],
+        "restore": [
+          4.929,
+          8.502
+        ],
+        "join": [
+          8.425,
+          13.689
+        ],
+        "p3Submit": [
+          4.795,
+          7.399
+        ],
+        "p3Refresh": [
+          4.043,
+          5.839
+        ],
+        "p3Visible": [
+          9.01,
+          12.503
+        ],
+        "p4Submit": [
+          16.917,
+          26.882
+        ],
+        "p4Visible": [
+          18.865,
+          29.454
+        ],
+        "writerSnapshotRequests": [
+          1,
+          1
+        ],
+        "readerSnapshotRequests": [
+          3,
+          3
+        ],
+        "fourClientBytesPerCommit": [
+          4223,
+          4223
+        ],
+        "deltaRefresh": [
+          1.607,
+          4.213
+        ],
+        "deltaBytes": [
+          658,
+          658
+        ],
+        "sinceRequestBytes": [
+          142,
+          142
+        ],
+        "p4Refresh": [
+          0.563,
+          0.961
+        ],
+        "sameRevisionBytes": [
+          154,
+          154
+        ],
+        "fullRefresh": [
+          7.969,
+          11.08
+        ],
+        "fullBytes": [
+          287347,
+          287347
+        ],
+        "observeSnapshotRequests": [
+          0,
+          0
+        ],
+        "fourPerSecond": [
+          60.391,
+          69.398
+        ],
+        "multiRevisionRefresh": [
+          1.555,
+          2.639
+        ],
+        "multiRevisionBytes": [
+          2114,
+          2120
+        ],
+        "fallbackRefresh": [
+          10.814,
+          17.84
+        ],
+        "fallbackBytes": [
+          287490,
+          287490
+        ]
+      },
+      {
+        "activeHeapMiB": [
+          37.916,
+          38.046
+        ],
+        "release100": [
+          5.816,
+          7.451
+        ],
+        "afterHeapMiB": [
+          37.818,
+          37.947
+        ]
+      },
+      {
+        "peakRssKiB": 445804
+      }
+    ],
+    "browser": {
+      "summary": {
+        "device": {
+          "os": "linux",
+          "kernel": "6.18.64",
+          "cpu": "AMD EPYC 9V74 80-Core Processor",
+          "memoryBytes": 18882637824,
+          "chromium": "156.0.8078.79"
+        },
+        "warm": 5,
+        "count": 30,
+        "archive": {
+          "peakHeapBytes": 144734962,
+          "hostOpenMs": 11404.699999999255,
+          "hostExactMs": 11409.79999999702,
+          "projectBytes": 1536,
+          "p95": {
+            "saveMs": 0.4,
+            "reopenMs": 2.5
+          }
+        },
+        "prism": {
+          "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+          "peakHeapBytes": 20562460,
+          "wasmCapacityBytes": 1245184,
+          "abi": 25,
+          "wasmBytes": 1781339,
+          "documentUnits": 1010,
+          "documentBytes": 1010,
+          "requestBytes": 994,
+          "resultBytes": 1209,
+          "packetBytes": 1200,
+          "p95": {
+            "wasmMs": 1.3,
+            "workerMs": 1.7,
+            "projectMs": 0.5,
+            "pickMs": 9.5,
+            "drawSubmitMs": 4.5,
+            "frameMs": 30.8
+          }
+        },
+        "grid": {
+          "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+          "peakHeapBytes": 217133428,
+          "wasmCapacityBytes": 25755648,
+          "abi": 25,
+          "wasmBytes": 1781339,
+          "documentUnits": 769218,
+          "documentBytes": 769218,
+          "requestBytes": 769186,
+          "resultBytes": 907721,
+          "packetBytes": 1001800,
+          "p95": {
+            "wasmMs": 120.6,
+            "workerMs": 117,
+            "projectMs": 15.3,
+            "pickMs": 4.6,
+            "drawSubmitMs": 4.4,
+            "frameMs": 37.8
+          }
+        }
+      },
+      "prism": [
+        {
+          "wasmMs": 0.30000000074505806,
+          "workerMs": 1.0999999977648258,
+          "projectMs": 0.19999999925494194,
+          "pickMs": 2.300000000745058,
+          "drawSubmitMs": 2.699999999254942,
+          "frameMs": 21
+        },
+        {
+          "wasmMs": 0.20000000298023224,
+          "workerMs": 0.6000000014901161,
+          "projectMs": 0.20000000298023224,
+          "pickMs": 1.800000000745058,
+          "drawSubmitMs": 2.2999999970197678,
+          "frameMs": 20.699999999254942
+        },
+        {
+          "wasmMs": 0.5,
+          "workerMs": 0.5999999977648258,
+          "projectMs": 0.5,
+          "pickMs": 1.5,
+          "drawSubmitMs": 2.5,
+          "frameMs": 20.899999998509884
+        },
+        {
+          "wasmMs": 0.5,
+          "workerMs": 1.9000000022351742,
+          "projectMs": 0.09999999776482582,
+          "pickMs": 2.399999998509884,
+          "drawSubmitMs": 2.100000001490116,
+          "frameMs": 21.399999998509884
+        },
+        {
+          "wasmMs": 0.30000000074505806,
+          "workerMs": 0.6999999992549419,
+          "projectMs": 0,
+          "pickMs": 3.100000001490116,
+          "drawSubmitMs": 2.199999999254942,
+          "frameMs": 21.100000001490116
+        },
+        {
+          "wasmMs": 0.5999999977648258,
+          "workerMs": 1.7000000029802322,
+          "projectMs": 0.10000000149011612,
+          "pickMs": 10.400000002235174,
+          "drawSubmitMs": 2.199999999254942,
+          "frameMs": 29.200000002980232
+        },
+        {
+          "wasmMs": 0.30000000074505806,
+          "workerMs": 1,
+          "projectMs": 0.09999999776482582,
+          "pickMs": 1.6000000014901161,
+          "drawSubmitMs": 2.199999999254942,
+          "frameMs": 22.300000000745058
+        },
+        {
+          "wasmMs": 0.19999999925494194,
+          "workerMs": 0.8999999985098839,
+          "projectMs": 0.10000000149011612,
+          "pickMs": 1.5999999977648258,
+          "drawSubmitMs": 2.600000001490116,
+          "frameMs": 23.699999999254942
+        },
+        {
+          "wasmMs": 0.19999999925494194,
+          "workerMs": 0.7000000029802322,
+          "projectMs": 0.19999999925494194,
+          "pickMs": 1.9000000022351742,
+          "drawSubmitMs": 4.5,
+          "frameMs": 24.800000000745058
+        },
+        {
+          "wasmMs": 0.19999999925494194,
+          "workerMs": 0.3999999985098839,
+          "projectMs": 0.19999999925494194,
+          "pickMs": 2,
+          "drawSubmitMs": 2,
+          "frameMs": 22.800000000745058
+        },
+        {
+          "wasmMs": 0.19999999925494194,
+          "workerMs": 0.6000000014901161,
+          "projectMs": 0,
+          "pickMs": 1.4000000022351742,
+          "drawSubmitMs": 2,
+          "frameMs": 19.100000001490116
+        },
+        {
+          "wasmMs": 0.3999999985098839,
+          "workerMs": 1.7000000029802322,
+          "projectMs": 0,
+          "pickMs": 1.7000000029802322,
+          "drawSubmitMs": 2.199999999254942,
+          "frameMs": 23.100000001490116
+        },
+        {
+          "wasmMs": 0.19999999925494194,
+          "workerMs": 0.6999999992549419,
+          "projectMs": 0.10000000149011612,
+          "pickMs": 1.699999999254942,
+          "drawSubmitMs": 2.399999998509884,
+          "frameMs": 23.699999999254942
+        },
+        {
+          "wasmMs": 0.30000000074505806,
+          "workerMs": 1.699999999254942,
+          "projectMs": 0,
+          "pickMs": 2,
+          "drawSubmitMs": 3.100000001490116,
+          "frameMs": 24.800000000745058
+        },
+        {
+          "wasmMs": 0.30000000074505806,
+          "workerMs": 0.5999999977648258,
+          "projectMs": 0,
+          "pickMs": 1.5,
+          "drawSubmitMs": 2.300000000745058,
+          "frameMs": 20
+        },
+        {
+          "wasmMs": 0.19999999925494194,
+          "workerMs": 0.3999999985098839,
+          "projectMs": 0.10000000149011612,
+          "pickMs": 1.7000000029802322,
+          "drawSubmitMs": 3.399999998509884,
+          "frameMs": 30.800000000745058
+        },
+        {
+          "wasmMs": 0.3999999985098839,
+          "workerMs": 0.6000000014901161,
+          "projectMs": 0.10000000149011612,
+          "pickMs": 1.699999999254942,
+          "drawSubmitMs": 2.800000000745058,
+          "frameMs": 24.600000001490116
+        },
+        {
+          "wasmMs": 0.29999999701976776,
+          "workerMs": 0.7000000029802322,
+          "projectMs": 0.19999999925494194,
+          "pickMs": 9.5,
+          "drawSubmitMs": 2.300000000745058,
+          "frameMs": 29.199999999254942
+        },
+        {
+          "wasmMs": 0.19999999925494194,
+          "workerMs": 0.3999999985098839,
+          "projectMs": 0,
+          "pickMs": 1.3999999985098839,
+          "drawSubmitMs": 2.300000000745058,
+          "frameMs": 20.300000000745058
+        },
+        {
+          "wasmMs": 0.19999999925494194,
+          "workerMs": 0.4000000022351742,
+          "projectMs": 0.09999999776482582,
+          "pickMs": 1.800000000745058,
+          "drawSubmitMs": 2.100000001490116,
+          "frameMs": 21.5
+        },
+        {
+          "wasmMs": 0.30000000074505806,
+          "workerMs": 0.8000000007450581,
+          "projectMs": 0.09999999776482582,
+          "pickMs": 2.099999997764826,
+          "drawSubmitMs": 2.7000000029802322,
+          "frameMs": 21
+        },
+        {
+          "wasmMs": 0.4000000022351742,
+          "workerMs": 0.6999999992549419,
+          "projectMs": 0,
+          "pickMs": 1.6000000014901161,
+          "drawSubmitMs": 2.300000000745058,
+          "frameMs": 23.400000002235174
+        },
+        {
+          "wasmMs": 0.5,
+          "workerMs": 0.9000000022351742,
+          "projectMs": 0,
+          "pickMs": 1.699999999254942,
+          "drawSubmitMs": 2.600000001490116,
+          "frameMs": 27.399999998509884
+        },
+        {
+          "wasmMs": 0.20000000298023224,
+          "workerMs": 0.5,
+          "projectMs": 0,
+          "pickMs": 2,
+          "drawSubmitMs": 11.700000002980232,
+          "frameMs": 36.900000002235174
+        },
+        {
+          "wasmMs": 0.5,
+          "workerMs": 1.6000000014901161,
+          "projectMs": 0,
+          "pickMs": 2,
+          "drawSubmitMs": 2.5,
+          "frameMs": 21.399999998509884
+        },
+        {
+          "wasmMs": 0.5,
+          "workerMs": 0.6999999992549419,
+          "projectMs": 0,
+          "pickMs": 1.7000000029802322,
+          "drawSubmitMs": 2.199999999254942,
+          "frameMs": 20.700000002980232
+        },
+        {
+          "wasmMs": 1.0999999977648258,
+          "workerMs": 0.6000000014901161,
+          "projectMs": 0,
+          "pickMs": 1.5,
+          "drawSubmitMs": 2.099999997764826,
+          "frameMs": 20.299999997019768
+        },
+        {
+          "wasmMs": 1.5,
+          "workerMs": 0.8999999985098839,
+          "projectMs": 1.699999999254942,
+          "pickMs": 1.9000000022351742,
+          "drawSubmitMs": 2.199999999254942,
+          "frameMs": 21.400000002235174
+        },
+        {
+          "wasmMs": 1.2999999970197678,
+          "workerMs": 0.8000000007450581,
+          "projectMs": 0,
+          "pickMs": 1.800000000745058,
+          "drawSubmitMs": 2.399999998509884,
+          "frameMs": 22.800000000745058
+        },
+        {
+          "wasmMs": 0.3999999985098839,
+          "workerMs": 0.5,
+          "projectMs": 0.09999999776482582,
+          "pickMs": 1.7999999970197678,
+          "drawSubmitMs": 1.9000000022351742,
+          "frameMs": 21.299999997019768
+        }
+      ],
+      "grid": [
+        {
+          "wasmMs": 83.69999999925494,
+          "workerMs": 103.09999999776483,
+          "projectMs": 20.700000002980232,
+          "pickMs": 5,
+          "drawSubmitMs": 2.5,
+          "frameMs": 31.100000001490116
+        },
+        {
+          "wasmMs": 75,
+          "workerMs": 95.80000000074506,
+          "projectMs": 11.399999998509884,
+          "pickMs": 3.2000000029802322,
+          "drawSubmitMs": 4.399999998509884,
+          "frameMs": 35.400000002235174
+        },
+        {
+          "wasmMs": 120.60000000149012,
+          "workerMs": 96.5,
+          "projectMs": 12.199999999254942,
+          "pickMs": 3.5,
+          "drawSubmitMs": 2.100000001490116,
+          "frameMs": 31.400000002235174
+        },
+        {
+          "wasmMs": 73.40000000223517,
+          "workerMs": 86.30000000074506,
+          "projectMs": 9,
+          "pickMs": 3.899999998509884,
+          "drawSubmitMs": 2.5,
+          "frameMs": 30.199999999254942
+        },
+        {
+          "wasmMs": 65.19999999925494,
+          "workerMs": 103.69999999925494,
+          "projectMs": 10.699999999254942,
+          "pickMs": 3.600000001490116,
+          "drawSubmitMs": 2.100000001490116,
+          "frameMs": 29.199999999254942
+        },
+        {
+          "wasmMs": 68.39999999850988,
+          "workerMs": 98.19999999925494,
+          "projectMs": 11.800000000745058,
+          "pickMs": 3.100000001490116,
+          "drawSubmitMs": 1.8999999985098839,
+          "frameMs": 28
+        },
+        {
+          "wasmMs": 75.89999999850988,
+          "workerMs": 105.30000000074506,
+          "projectMs": 12.5,
+          "pickMs": 3.099999997764826,
+          "drawSubmitMs": 3.5,
+          "frameMs": 33
+        },
+        {
+          "wasmMs": 84.29999999701977,
+          "workerMs": 93.29999999701977,
+          "projectMs": 14.300000000745058,
+          "pickMs": 3.099999997764826,
+          "drawSubmitMs": 2.300000000745058,
+          "frameMs": 32.29999999701977
+        },
+        {
+          "wasmMs": 74.19999999925494,
+          "workerMs": 99.59999999776483,
+          "projectMs": 10.400000002235174,
+          "pickMs": 2.899999998509884,
+          "drawSubmitMs": 1.5,
+          "frameMs": 27.800000000745058
+        },
+        {
+          "wasmMs": 64.60000000149012,
+          "workerMs": 107.90000000223517,
+          "projectMs": 10.800000000745058,
+          "pickMs": 3.800000000745058,
+          "drawSubmitMs": 2.400000002235174,
+          "frameMs": 31.200000002980232
+        },
+        {
+          "wasmMs": 67.19999999925494,
+          "workerMs": 100.30000000074506,
+          "projectMs": 9.600000001490116,
+          "pickMs": 2.7999999970197678,
+          "drawSubmitMs": 2,
+          "frameMs": 25.699999999254942
+        },
+        {
+          "wasmMs": 88.30000000074506,
+          "workerMs": 101.60000000149012,
+          "projectMs": 10.5,
+          "pickMs": 3.399999998509884,
+          "drawSubmitMs": 2.699999999254942,
+          "frameMs": 30.899999998509884
+        },
+        {
+          "wasmMs": 67.80000000074506,
+          "workerMs": 99.89999999850988,
+          "projectMs": 10.5,
+          "pickMs": 2.699999999254942,
+          "drawSubmitMs": 1.8999999985098839,
+          "frameMs": 27.099999997764826
+        },
+        {
+          "wasmMs": 149.60000000149012,
+          "workerMs": 136.09999999776483,
+          "projectMs": 9.5,
+          "pickMs": 3.199999999254942,
+          "drawSubmitMs": 3.5,
+          "frameMs": 29.599999997764826
+        },
+        {
+          "wasmMs": 69.59999999776483,
+          "workerMs": 100.80000000074506,
+          "projectMs": 10.699999999254942,
+          "pickMs": 2.800000000745058,
+          "drawSubmitMs": 2,
+          "frameMs": 29.099999997764826
+        },
+        {
+          "wasmMs": 64.69999999925494,
+          "workerMs": 117,
+          "projectMs": 13.199999999254942,
+          "pickMs": 3,
+          "drawSubmitMs": 1.800000000745058,
+          "frameMs": 26.5
+        },
+        {
+          "wasmMs": 73.69999999925494,
+          "workerMs": 97.80000000074506,
+          "projectMs": 12.199999999254942,
+          "pickMs": 2.899999998509884,
+          "drawSubmitMs": 1.8999999985098839,
+          "frameMs": 25.5
+        },
+        {
+          "wasmMs": 80.19999999925494,
+          "workerMs": 107,
+          "projectMs": 13.699999999254942,
+          "pickMs": 4.600000001490116,
+          "drawSubmitMs": 2.399999998509884,
+          "frameMs": 33.900000002235174
+        },
+        {
+          "wasmMs": 82.39999999850988,
+          "workerMs": 96.39999999850988,
+          "projectMs": 14.099999997764826,
+          "pickMs": 3,
+          "drawSubmitMs": 5.600000001490116,
+          "frameMs": 46.29999999701977
+        },
+        {
+          "wasmMs": 78.69999999925494,
+          "workerMs": 116,
+          "projectMs": 14.300000000745058,
+          "pickMs": 3.800000000745058,
+          "drawSubmitMs": 2.800000000745058,
+          "frameMs": 37.80000000074506
+        },
+        {
+          "wasmMs": 72.39999999850988,
+          "workerMs": 91.90000000223517,
+          "projectMs": 11.400000002235174,
+          "pickMs": 3.199999999254942,
+          "drawSubmitMs": 2.699999999254942,
+          "frameMs": 28.599999997764826
+        },
+        {
+          "wasmMs": 73,
+          "workerMs": 97.5,
+          "projectMs": 12.899999998509884,
+          "pickMs": 3.400000002235174,
+          "drawSubmitMs": 1.8999999985098839,
+          "frameMs": 25.900000002235174
+        },
+        {
+          "wasmMs": 71,
+          "workerMs": 106.60000000149012,
+          "projectMs": 10.800000000745058,
+          "pickMs": 3.5,
+          "drawSubmitMs": 2.100000001490116,
+          "frameMs": 30.300000000745058
+        },
+        {
+          "wasmMs": 71,
+          "workerMs": 80.60000000149012,
+          "projectMs": 9.400000002235174,
+          "pickMs": 3.600000001490116,
+          "drawSubmitMs": 3,
+          "frameMs": 30.300000000745058
+        },
+        {
+          "wasmMs": 63.5,
+          "workerMs": 80.60000000149012,
+          "projectMs": 9.899999998509884,
+          "pickMs": 2.899999998509884,
+          "drawSubmitMs": 2.199999999254942,
+          "frameMs": 27.399999998509884
+        },
+        {
+          "wasmMs": 67,
+          "workerMs": 94.80000000074506,
+          "projectMs": 10.100000001490116,
+          "pickMs": 3.399999998509884,
+          "drawSubmitMs": 2.300000000745058,
+          "frameMs": 29.199999999254942
+        },
+        {
+          "wasmMs": 79.10000000149012,
+          "workerMs": 98.5,
+          "projectMs": 9.299999997019768,
+          "pickMs": 4.300000000745058,
+          "drawSubmitMs": 2.2999999970197678,
+          "frameMs": 29
+        },
+        {
+          "wasmMs": 68.19999999925494,
+          "workerMs": 108,
+          "projectMs": 15.299999997019768,
+          "pickMs": 3.2000000029802322,
+          "drawSubmitMs": 2.599999997764826,
+          "frameMs": 32.100000001490116
+        },
+        {
+          "wasmMs": 79.69999999925494,
+          "workerMs": 93.19999999925494,
+          "projectMs": 14.699999999254942,
+          "pickMs": 3.899999998509884,
+          "drawSubmitMs": 2.2000000029802322,
+          "frameMs": 28.800000000745058
+        },
+        {
+          "wasmMs": 72.29999999701977,
+          "workerMs": 98.5,
+          "projectMs": 10.5,
+          "pickMs": 3.600000001490116,
+          "drawSubmitMs": 2.399999998509884,
+          "frameMs": 29.100000001490116
+        }
+      ],
+      "archive": [
+        {
+          "saveMs": 0.09999999776482582,
+          "reopenMs": 1.4000000022351742
+        },
+        {
+          "saveMs": 0.3999999985098839,
+          "reopenMs": 1.300000000745058
+        },
+        {
+          "saveMs": 0.10000000149011612,
+          "reopenMs": 1.0999999977648258
+        },
+        {
+          "saveMs": 0.10000000149011612,
+          "reopenMs": 1.1000000014901161
+        },
+        {
+          "saveMs": 0.09999999776482582,
+          "reopenMs": 1
+        },
+        {
+          "saveMs": 0,
+          "reopenMs": 1.4000000022351742
+        },
+        {
+          "saveMs": 0,
+          "reopenMs": 3.5
+        },
+        {
+          "saveMs": 0.10000000149011612,
+          "reopenMs": 0.8999999985098839
+        },
+        {
+          "saveMs": 0,
+          "reopenMs": 2.5
+        },
+        {
+          "saveMs": 0,
+          "reopenMs": 1.0999999977648258
+        },
+        {
+          "saveMs": 0.20000000298023224,
+          "reopenMs": 1.2999999970197678
+        },
+        {
+          "saveMs": 0.10000000149011612,
+          "reopenMs": 0.8999999985098839
+        },
+        {
+          "saveMs": 0.09999999776482582,
+          "reopenMs": 0.7000000029802322
+        },
+        {
+          "saveMs": 0,
+          "reopenMs": 0.6999999992549419
+        },
+        {
+          "saveMs": 0,
+          "reopenMs": 0.6999999992549419
+        },
+        {
+          "saveMs": 0.20000000298023224,
+          "reopenMs": 0.7999999970197678
+        },
+        {
+          "saveMs": 0,
+          "reopenMs": 0.6999999992549419
+        },
+        {
+          "saveMs": 0,
+          "reopenMs": 0.8000000007450581
+        },
+        {
+          "saveMs": 0.09999999776482582,
+          "reopenMs": 1
+        },
+        {
+          "saveMs": 1.1000000014901161,
+          "reopenMs": 1.1000000014901161
+        },
+        {
+          "saveMs": 0.10000000149011612,
+          "reopenMs": 1
+        },
+        {
+          "saveMs": 0,
+          "reopenMs": 1
+        },
+        {
+          "saveMs": 0.10000000149011612,
+          "reopenMs": 0.6999999992549419
+        },
+        {
+          "saveMs": 0,
+          "reopenMs": 1.1000000014901161
+        },
+        {
+          "saveMs": 0.30000000074505806,
+          "reopenMs": 1
+        },
+        {
+          "saveMs": 0,
+          "reopenMs": 1.4000000022351742
+        },
+        {
+          "saveMs": 0.30000000074505806,
+          "reopenMs": 1.3999999985098839
+        },
+        {
+          "saveMs": 0.20000000298023224,
+          "reopenMs": 0.8999999985098839
+        },
+        {
+          "saveMs": 0.19999999925494194,
+          "reopenMs": 1.699999999254942
+        },
+        {
+          "saveMs": 0.09999999776482582,
+          "reopenMs": 1.300000000745058
+        }
+      ]
+    },
+    "storage": [
+      {
+        "sample": "prism",
+        "storage": "embedded",
+        "method": "PUT",
+        "units": 1010,
+        "initialBytes": 1536,
+        "edit": {
+          "minBytes": 1536,
+          "maxBytes": 1553,
+          "p95Ms": 5.951
+        },
+        "move": {
+          "minBytes": 1536,
+          "maxBytes": 1553,
+          "p95Ms": 4.898
+        },
+        "peakKiB": 102188
+      },
+      {
+        "sample": "prism",
+        "storage": "embedded",
+        "method": "PATCH",
+        "units": 1010,
+        "initialBytes": 1536,
+        "edit": {
+          "minBytes": 1278,
+          "maxBytes": 1295,
+          "p95Ms": 6.3
+        },
+        "move": {
+          "minBytes": 244,
+          "maxBytes": 244,
+          "p95Ms": 4.426
+        },
+        "peakKiB": 102208
+      },
+      {
+        "sample": "grid",
+        "storage": "embedded",
+        "method": "PUT",
+        "units": 769218,
+        "initialBytes": 850844,
+        "edit": {
+          "minBytes": 850844,
+          "maxBytes": 850849,
+          "p95Ms": 102.112
+        },
+        "move": {
+          "minBytes": 850844,
+          "maxBytes": 850849,
+          "p95Ms": 133.674
+        },
+        "peakKiB": 309040
+      },
+      {
+        "sample": "grid",
+        "storage": "embedded",
+        "method": "PATCH",
+        "units": 769218,
+        "initialBytes": 850844,
+        "edit": {
+          "minBytes": 850586,
+          "maxBytes": 850591,
+          "p95Ms": 165.048
+        },
+        "move": {
+          "minBytes": 244,
+          "maxBytes": 244,
+          "p95Ms": 222.449
+        },
+        "peakKiB": 296676
+      }
+    ]
+  }
+}

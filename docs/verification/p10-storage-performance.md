@@ -1,5 +1,7 @@
 # 10.3 存储性能实测记录
 
+> 后续候选 `986ceed9` 的构建、完整浏览器回归、性能复测及接入限制见[第二轮验收记录](dreamloom-readiness-986ceed9.md)。以下保留此前候选的证据。
+
 本次未完成性能验收。测试机器为 Linux 6.18.64 x86_64、AMD EPYC 9V74，Node v24.22.3，容器 CPU 配额为 4 核。基线 `d3e24387` 与当前树在同一机器顺序运行；运行时协作基准及其他任务并发，CPU 争用不均，延迟不可解释为优化比例。[原始数据](samples/p10/cloud.json)。
 
 存储测试使用 `node --import tsx scripts/bench-modeling-storage.mjs <prism|grid> embedded <PUT|PATCH>`，每项单独进程，前 5 次预热、后 30 次采样。脚本报告 P95，不报告中位数；字节为请求体计数，不含 HTTP 头和响应，峰值为进程 RSS。网格文档长度 769218 字符，初始请求体 850844 字节。以下为基线 → 当前，单位 ms；峰值 KiB。

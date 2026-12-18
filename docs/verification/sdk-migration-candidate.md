@@ -1,5 +1,7 @@
 # Modeling ABI / Worker 升级候选说明
 
+> 后续候选 `986ceed9` 的构建、完整浏览器回归、性能复测及接入限制见[第二轮验收记录](dreamloom-readiness-986ceed9.md)。以下保留此前候选的证据。
+
 > 候选升级说明，依据候选源码与 `packages/modeling/README.md` 汇总。不是发布记录，也不表示已验收。当前源码标记 ABI 25、Worker 协议 26；两者需成套升级。
 
 ## 升级步骤
