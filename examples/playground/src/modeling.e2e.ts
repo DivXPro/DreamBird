@@ -2112,6 +2112,8 @@ test('M5 direct tools inspect and reselect the correct modifier input without co
   await press('Enter')
   await expect(op).toContainText('Bevel edge')
   await expect(op.getByRole('checkbox')).toBeEnabled()
+  // The panel shows the accepted preview before the committed snapshot advances.
+  await expect.poll(() => saved(page)).toContain('edgeBevel')
   const beveled = await saved(page)
   await action(page, 'Preview step Bevel edge #1').click()
   await expect(page.locator('[data-inspection=op1]')).toBeVisible()
