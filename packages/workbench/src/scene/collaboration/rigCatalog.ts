@@ -1,5 +1,5 @@
-import {suggestBoneMap} from '@dreamerbird/threeik'
 import {Quaternion, Vector3} from 'three'
+import {humanoidBoneMap} from '../poseMode/jointEditing'
 import {glbSkeleton} from './boneIdentity'
 import type {SharedRig} from './domainIK'
 
@@ -46,66 +46,6 @@ function pointMap(name: (profile: string) => string | undefined) {
   add('chest', hips, name('UpperChest') ?? name('Chest'))
   add('spine', hips, name('Spine'))
   return points
-}
-
-const ueCandidates: Record<string, string[]> = {
-  Hips: ['pelvis'],
-  Spine: ['spine_01'],
-  Chest: ['spine_03'],
-  UpperChest: ['spine_05'],
-  Neck: ['neck_01'],
-  Head: ['head'],
-  LeftUpperArm: ['upperarm_l'],
-  LeftLowerArm: ['lowerarm_l'],
-  LeftHand: ['hand_l'],
-  LeftUpperLeg: ['thigh_l'],
-  LeftLowerLeg: ['calf_l'],
-  LeftFoot: ['foot_l'],
-  LeftToes: ['ball_l'],
-  RightUpperArm: ['upperarm_r'],
-  RightLowerArm: ['lowerarm_r'],
-  RightHand: ['hand_r'],
-  RightUpperLeg: ['thigh_r'],
-  RightLowerLeg: ['calf_r'],
-  RightFoot: ['foot_r'],
-  RightToes: ['ball_r'],
-}
-
-function profileSampler(names: string[]) {
-  try {
-    const {map, coverage} = suggestBoneMap(names)
-    if (coverage >= 1) {
-      const byProfile = (profile: string) => {
-        const boneName = map.findModelBone(profile)
-        return boneName && names.includes(boneName) ? boneName : undefined
-      }
-      if (byProfile('Head') && byProfile('LeftFoot') && byProfile('RightFoot'))
-        return byProfile
-    }
-  } catch {
-    // Fall back to the explicit UE profile below.
-  }
-  const available = new Set(names)
-  if (!names.includes('pelvis') || !names.includes('head')) return
-  const byProfile = (profile: string) =>
-    ueCandidates[profile]?.find((name) => available.has(name))
-  const required = [
-    'Hips',
-    'Head',
-    'LeftUpperArm',
-    'LeftLowerArm',
-    'LeftHand',
-    'LeftUpperLeg',
-    'LeftLowerLeg',
-    'LeftFoot',
-    'RightUpperArm',
-    'RightLowerArm',
-    'RightHand',
-    'RightUpperLeg',
-    'RightLowerLeg',
-    'RightFoot',
-  ]
-  return required.every((profile) => byProfile(profile)) ? byProfile : undefined
 }
 
 // Derive the authority-side rig description from the verified GLB rest pose.
@@ -185,8 +125,13 @@ export function sharedRigFromGltf(
     }
   }
   let scale = 1
-  const byProfile = profileSampler(names)
-  if (byProfile) {
+  const map = humanoidBoneMap(names)
+  if (map) {
+    const available = new Set(names)
+    const byProfile = (profile: string) => {
+      const name = map.findModelBone(profile)
+      return name && available.has(name) ? name : undefined
+    }
     const points = pointMap(byProfile)
     const head = byProfile('Head')
     const feet = [byProfile('LeftFoot'), byProfile('RightFoot')].filter(

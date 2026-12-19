@@ -53,9 +53,18 @@ export function humanoidBoneMap(names: string[]) {
   const suggested = suggestBoneMap(names)
   if (suggested.coverage >= 1) return suggested.map
   const available = new Set(names)
+  const byLowerCase = new Map<string, string | null>()
+  for (const name of available) {
+    const key = name.toLowerCase()
+    byLowerCase.set(key, byLowerCase.has(key) ? null : name)
+  }
   const preset: Record<string, string> = {}
   for (const [profile, candidates] of Object.entries(UE_PROFILE_BONES)) {
-    const name = candidates.find((candidate) => available.has(candidate))
+    const exact = candidates.find((candidate) => available.has(candidate))
+    const matches = candidates
+      .map((candidate) => byLowerCase.get(candidate))
+      .filter((name) => name !== undefined)
+    const name = exact ?? (matches.length === 1 ? matches[0] : undefined)
     if (name) preset[profile] = name
   }
   return UE_REQUIRED_PROFILES.every((profile) => preset[profile])

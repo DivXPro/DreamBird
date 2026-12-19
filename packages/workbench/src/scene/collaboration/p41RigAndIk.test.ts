@@ -9,7 +9,8 @@ import {createLocalEditBus} from './editBus'
 import {cachedRigFromGltf, sharedRigFromGltf} from './rigCatalog'
 import {serializeCustomPose} from '../poseMode/poseValue'
 import {maxJointAngle} from '../poseMode/jointEditing'
-import {Quaternion} from 'three'
+import {resolveFullbodyRig} from '../poseMode/fullbodyPoints'
+import {Bone, Quaternion, Vector3} from 'three'
 
 type Graph = Parameters<typeof sharedRigFromGltf>[0]
 
@@ -196,6 +197,44 @@ test('rig catalog derives parents, rest transforms and twelve IK points for Mixa
   expect(ue.points.legL).toEqual({root: 'thigh_l', bone: 'foot_l'})
   expect(ue.points.chest).toEqual({root: 'pelvis', bone: 'spine_05'})
 })
+
+test.each([
+  {heads: ['Head'], expected: 'Head'},
+  {heads: ['Head', 'HEAD', 'head'], expected: 'head'},
+  {heads: ['Head', 'HEAD'], expected: undefined},
+])(
+  'Studio and authority resolve UE head variants $heads consistently',
+  ({heads, expected}) => {
+    const doc = ueGraph()
+    const neck = doc.nodes.find((node) => node.name === 'neck_01')!
+    const head = doc.nodes[neck.children![0]!]!
+    head.name = heads[0]
+    for (const name of heads.slice(1)) {
+      const index = doc.nodes.push({...head, name}) - 1
+      neck.children!.push(index)
+      doc.skins![0]!.joints.push(index)
+    }
+    const bones = doc.nodes.map((node) => {
+      const bone = new Bone()
+      bone.name = node.name!
+      bone.position.fromArray(node.translation!)
+      return bone
+    })
+    for (const [index, node] of doc.nodes.entries()) {
+      for (const child of node.children ?? []) bones[index]!.add(bones[child]!)
+    }
+    const studio = resolveFullbodyRig(bones[0]!, new Vector3(0, 0, 1))
+    const authority = sharedRigFromGltf(doc)
+    expect(studio?.points.find((point) => point.id === 'head')?.bone.name).toBe(
+      expected,
+    )
+    expect(authority.points.head?.bone).toBe(expected)
+    expect(studio?.points.find((point) => point.id === 'armL')?.bone.name).toBe(
+      expected ? 'hand_l' : undefined,
+    )
+    expect(authority.points.armL?.bone).toBe(expected ? 'hand_l' : undefined)
+  },
+)
 
 test('non-human graphs keep the rest skeleton without inventing humanoid IK points', () => {
   const rig = sharedRigFromGltf(
