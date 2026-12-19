@@ -160,6 +160,18 @@ target | action_key("scale",0,[1,1,1],strip="jump",keyId="initial",interpolation
 target | remove_strip("jump")
 ```
 
+`action_key` 的 `componentCurves` 选项接受 JSON 字符串，覆盖该关键帧的整张分量曲线表。省略时保留已有分量曲线，传 `"{}"` 则清除所有分量覆盖，恢复整键插值。修改单个分量时，先从当前快照读取原表并保留其他分量。对象通道只能指定本通道分量，骨骼通道可指定位置、四元数和缩放分量。贝塞尔插值需要四个控制柄数值，横坐标在 0 至 1 之间。
+
+```ts
+const options = {
+  strip: 'jump',
+  componentCurves: JSON.stringify({
+    ...key.componentCurves,
+    'scale.x': {interpolation: 'bezier', handles: [0.25, 0.1, 0.75, -0.1]},
+  }),
+}
+```
+
 给新路径指定 `uid: "path:Route"`，将 `path_create` 的两个参数设为唯一的角色路径 ID 和序列化后的控制点列表。创建时同时写入 Paths 注册表和路径对象。示例使用结构化 API。
 
 ```ts

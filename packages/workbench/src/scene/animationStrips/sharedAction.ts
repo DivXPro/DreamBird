@@ -85,10 +85,10 @@ export function sharedActionEdits(
     }
     for (const key of channel.keys) {
       const prior = keys.get(key.id)
-      if (!isEqual(prior?.componentCurves, key.componentCurves))
-        throw new Error('Component curves require an independent edit')
+      const sameCurves = isEqual(prior?.componentCurves, key.componentCurves)
       if (
         prior &&
+        sameCurves &&
         isEqual(prior.value, key.value) &&
         prior.interpolation === key.interpolation &&
         isEqual(prior.handles, key.handles)
@@ -100,6 +100,8 @@ export function sharedActionEdits(
       if (key.interpolation || prior?.interpolation)
         options.interpolation = key.interpolation ?? 'linear'
       if (key.handles) options.handles = key.handles
+      if (!sameCurves)
+        options.componentCurves = JSON.stringify(key.componentCurves ?? {})
       edits.splice(key === seed ? insertAt : edits.length, 0, {
         object,
         operation: 'action_key',

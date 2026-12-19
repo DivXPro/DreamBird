@@ -111,6 +111,10 @@ function actionEdit(doc: AnimationTracks, id: string, op: Call) {
   const curve = interpolation
     ? {interpolation, handles: op.options.get('handles')}
     : {}
+  // Omission preserves existing per-axis overrides. An explicit empty map
+  // restores whole-key interpolation, including quaternion slerp.
+  const raw = op.options.get('componentCurves')
+  const components = typeof raw === 'string' ? JSON.parse(raw) : undefined
   const updated =
     op.text === 'action_move'
       ? [...keys, {...key, timeMs: Number(to) * 1000}]
@@ -120,6 +124,11 @@ function actionEdit(doc: AnimationTracks, id: string, op: Call) {
             {
               ...(insert ? {id: keyId, timeMs} : key!),
               ...curve,
+              ...(components && {
+                componentCurves: Object.keys(components).length
+                  ? components
+                  : undefined,
+              }),
               value: value(),
             },
           ]

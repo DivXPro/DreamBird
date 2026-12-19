@@ -70,7 +70,7 @@ const signatures: Record<EditOperation, string> = {
     'trackId,stripId,actionId,start,duration,channel,value,rotation?,scale?',
   action_move: 'channel,time,newTime; strip,scope',
   action_key:
-    'channel,time,value,rotation?,scale?; strip,scope,keyId,replaces,interpolation,handles',
+    'channel,time,value,rotation?,scale?; strip,scope,keyId,replaces,interpolation,handles,componentCurves',
   action_delete: 'channel,time; strip,scope',
   root_motion: 'mode; strip,settings',
   mesh: '; name,draw,profile',

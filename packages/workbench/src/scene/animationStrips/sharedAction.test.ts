@@ -1,3 +1,4 @@
+import {sampleActionEditorChannels} from '../actionEditor/keys'
 import {bindEdit} from '../agent/editCommands'
 import {applySharedEdits} from '../collaboration/domain'
 import {domainFixture} from '../collaboration/domainFixture'
@@ -46,27 +47,78 @@ test('apply stages identity-preserving move, delete, curve and insert as a singl
   expect(read(state)).toEqual(before)
 })
 
-test('unsupported component curves never become a lossy shared value edit', () => {
-  const before = read(domainFixture())
-  expect(() =>
-    sharedActionEdits(object, before, {
-      stripId: 'slide',
-      scope: 'strip',
-      channels: [
-        {
-          kind: 'position',
-          keys: [
-            {
-              id: 'origin',
-              timeMs: 0,
-              value: {x: 0, y: 0, z: 0},
-              componentCurves: {'position.x': {interpolation: 'hold'}},
-            },
-          ],
-        },
+test('component-only edits preserve other axes, survive reload and can be cleared', () => {
+  const state = domainFixture()
+  const before = read(state)
+  const componentCurves = {
+    'position.x': {interpolation: 'hold'},
+    'position.y': {interpolation: 'bezier', handles: [0.25, 2, 0.75, 2]},
+  } as const
+  const channels = [
+    {
+      kind: 'position' as const,
+      keys: [
+        {id: 'origin', timeMs: 0, value: {x: 0, y: 0, z: 0}, componentCurves},
+        {id: 'destination', timeMs: 1000, value: {x: 1, y: 0, z: 0}},
       ],
+    },
+  ]
+  const edits = sharedActionEdits(object, before, {
+    stripId: 'slide',
+    scope: 'strip',
+    channels,
+  })
+  expect(edits).toHaveLength(1)
+  const result = applySharedEdits(
+    state,
+    edits.map((edit) => bindEdit('film', edit)),
+  )
+  const loaded = read(JSON.parse(JSON.stringify(result.state)))
+  expect(loaded).toEqual(channels)
+  const value = sampleActionEditorChannels(loaded, 500).object.position!
+  expect(value.x).toBe(0)
+  expect(value.y).toBeGreaterThan(0)
+  const legacy = bindEdit('film', {
+    operation: 'action_key',
+    args: ['position', 0, [0, 0, 1]],
+    options: {strip: 'slide'},
+  })
+  const changed = applySharedEdits(result.state, [legacy])
+  expect(read(changed.state)[0].keys[0].componentCurves).toEqual(
+    componentCurves,
+  )
+  const clear = sharedActionEdits(object, loaded, {
+    stripId: 'slide',
+    scope: 'strip',
+    channels: before,
+  })
+  expect(clear[0].options?.componentCurves).toBe('{}')
+  expect(
+    read(
+      applySharedEdits(
+        result.state,
+        clear.map((edit) => bindEdit('film', edit)),
+      ).state,
+    ),
+  ).toEqual(before)
+})
+
+test.each([
+  'bad-json',
+  'null',
+  '[]',
+  '{"scale.x":{"interpolation":"linear"}}',
+  '{"position.x":{"interpolation":"bezier"}}',
+  '{"position.x":{"interpolation":"bezier","handles":[-1,0,1,0]}}',
+  '{"position.x":{"interpolation":"hold","extra":1}}',
+])('rejects invalid component curves %s', (componentCurves) => {
+  expect(() =>
+    bindEdit('film', {
+      operation: 'action_key',
+      args: ['position', 0, [0, 0, 0]],
+      options: {strip: 'slide', componentCurves},
     }),
-  ).toThrow(/Component curves/)
+  ).toThrow()
 })
 
 test.each([0, 350])(

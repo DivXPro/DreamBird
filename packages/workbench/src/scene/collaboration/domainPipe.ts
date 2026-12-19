@@ -1,4 +1,8 @@
 import {PRIMITIVE_KINDS} from '../primitives'
+import {
+  isActionEditorComponent,
+  validComponentCurve,
+} from '../actionEditor/keys'
 import {posePreset} from './domainPosePreset'
 import {maxScriptLength, parseScenePipe, type Call} from '../agent/pipe/parser'
 import {layerFields, stripFields} from '../agent/pipe/animationBlend'
@@ -710,7 +714,15 @@ export function validateEdit(edit: SharedEdit): Call {
             ? 5
             : 3,
         text === 'action_key'
-          ? ['strip', 'scope', 'keyId', 'replaces', 'interpolation', 'handles']
+          ? [
+              'strip',
+              'scope',
+              'keyId',
+              'replaces',
+              'interpolation',
+              'handles',
+              'componentCurves',
+            ]
           : ['strip', 'scope'],
       )
       ensure(
@@ -740,6 +752,26 @@ export function validateEdit(edit: SharedEdit): Call {
           '控制柄需要贝塞尔插值',
         )
         tuple(options.get('handles'), 4)
+      }
+      if (options.has('componentCurves')) {
+        const raw = options.get('componentCurves')
+        ensure(typeof raw === 'string', '无效分量曲线')
+        const curves: unknown = JSON.parse(raw)
+        ensure(
+          curves &&
+            typeof curves === 'object' &&
+            !Array.isArray(curves) &&
+            Object.entries(curves).every(
+              ([name, curve]) =>
+                isActionEditorComponent(name) &&
+                (a.startsWith('bone:') || name.startsWith(a + '.')) &&
+                validComponentCurve(curve) &&
+                Object.keys(curve).every(
+                  (key) => key === 'interpolation' || key === 'handles',
+                ),
+            ),
+          '无效分量曲线',
+        )
       }
       if (text === 'action_move')
         ensure(typeof c === 'number' && c >= 0 && c !== b, '无效移动时间')
