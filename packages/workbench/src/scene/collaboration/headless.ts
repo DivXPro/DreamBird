@@ -62,11 +62,10 @@ export function createHeadlessSession(options: {
     capabilities: sharedCapabilities,
     targets: () => targets(snapshot()),
     analyze(edits: SharedEdit[]) {
-      const change = applySharedEdits(
-        snapshot().state,
-        edits,
-        options.domainContext,
-      )
+      const change = applySharedEdits(snapshot().state, edits, {
+        ...options.domainContext,
+        runtimePhase: 'preview',
+      })
       const {reads, writes, exclusive} = change
       return {
         reads,

@@ -1,3 +1,4 @@
+import {jointBindings} from './boneIdentity'
 import {
   Bone,
   DoubleSide,
@@ -256,7 +257,13 @@ function triangleIndices(
 
 // Build only the scene graph and attributes used by Three's bounds sampler.
 // Never instantiate lights, materials, images, URLs, or embedded scripts.
-function reconstruct(doc: Glb, binary: Uint8Array, raycast: boolean) {
+function reconstruct(
+  doc: Glb,
+  binary: Uint8Array,
+  raycast: boolean,
+  stable = false,
+) {
+  const bindings = stable ? jointBindings(doc) : undefined
   const scene = new Group()
   const selected = doc.scenes[doc.scene ?? 0]
   const nodes = new Map<number, Object3D>()
@@ -270,9 +277,9 @@ function reconstruct(doc: Glb, binary: Uint8Array, raycast: boolean) {
     const def = doc.nodes[i]
     const obj = joints.has(i) ? new Bone() : new Object3D()
     nodes.set(i, obj)
-    const base = def.name
-      ? PropertyBinding.sanitizeNodeName(def.name)
-      : '__node_' + i
+    const base =
+      bindings?.get(i) ??
+      (def.name ? PropertyBinding.sanitizeNodeName(def.name) : '__node_' + i)
     // Duplicate wrappers and mesh labels receive the loader's suffix.
     // A joint must still be addressable unambiguously by its own label.
     const n = labels.get(base) ?? 0
@@ -494,7 +501,7 @@ function reconstruct(doc: Glb, binary: Uint8Array, raycast: boolean) {
 // The caller verifies the container and hierarchy via validateGlb first.
 // Rebuild geometry per evaluation, retaining no mesh data across revisions.
 export function anchorSurface(doc: Glb, binary: Uint8Array) {
-  const {scene} = reconstruct(doc, binary, true)
+  const {scene} = reconstruct(doc, binary, true, true)
   scene.traverse((node) => {
     const det = node.matrixWorld.determinant()
     ensure(
@@ -505,8 +512,12 @@ export function anchorSurface(doc: Glb, binary: Uint8Array) {
   return scene
 }
 
-export function calibrateAnchor(doc: Glb, binary: Uint8Array): AnchorPivot {
-  const {scene, bones} = reconstruct(doc, binary, false)
+export function calibrateAnchor(
+  doc: Glb,
+  binary: Uint8Array,
+  stable = false,
+): AnchorPivot {
+  const {scene, bones} = reconstruct(doc, binary, false, stable)
   const mixamo = measureMixamoCalibration(scene)
   const box = new Box3().setFromObject(scene)
   const extent = box.getSize(new Vector3())

@@ -1,3 +1,5 @@
+import {hasBoneMapping, mappedPose} from './collaboration/boneMapping'
+import {mappingProject} from './collaboration/mappingProject'
 import {poseCommand} from './collaboration/projectModels'
 import {getRestCoordinates} from './poseMode/poseCoordinates'
 import {guardedMenu} from './interaction'
@@ -2760,6 +2762,12 @@ export function WorkbenchViewport({
     (poseEntry: PoseEntry, mirrored: boolean) => {
       if (!selectedPlacement) return
       const session = getPoseSession()
+      const target =
+        getPlacementEntryForObject(selectedPlacement)?.libraryEntryId
+      const project = mappingProject(getLibrary())
+      const mapped = target && hasBoneMapping(project, target, poseEntry.id)
+      if (target && mapped)
+        poseEntry = mappedPose(project, target, poseEntry.id)
       const shared = sharedPreset ?? sharedKeyPose
       if (shared) {
         if (
@@ -2794,7 +2802,7 @@ export function WorkbenchViewport({
         return
       }
       if (!userCanEdit()) return
-      if (session || mirrored) {
+      if (session || mirrored || mapped) {
         const placement = getPlacementInstanceForObject(selectedPlacement)
         if (!placement || (session && session.key !== placement.entry.key))
           return
@@ -3630,6 +3638,7 @@ export function WorkbenchViewport({
                 <AssetLibraryPanel
                   projectId={sheet.address.projectId}
                   kind="model"
+                  healthEditor={collaboration}
                   sharedPlacement
                   allowModel={catalogModel}
                   assetEditor={
@@ -3650,6 +3659,7 @@ export function WorkbenchViewport({
             {!readOnly && frameOpen.model && (
               <ModelPickerSlot
                 projectId={sheet.address.projectId}
+                healthEditor={collaboration}
                 onPlaceModel={(entry) => startModelPlacement(entry, 'click')}
                 onDragStartModel={(entry) => startModelPlacement(entry, 'drag')}
                 onImport={flows.importModel}
@@ -3722,6 +3732,12 @@ export function WorkbenchViewport({
                 }
                 disabled={rigLoading}
                 filterRig={selectedRig}
+                targetModelId={
+                  selectedPlacement
+                    ? getPlacementEntryForObject(selectedPlacement)
+                        ?.libraryEntryId
+                    : undefined
+                }
                 targetBoneNames={
                   selectedPlacementInstance
                     ? collectBoneNames(selectedPlacementInstance)
@@ -3752,6 +3768,12 @@ export function WorkbenchViewport({
                 applyDisabled={!canApplyAnimation}
                 disabled={rigLoading}
                 filterRig={selectedRig}
+                targetModelId={
+                  selectedPlacement
+                    ? getPlacementEntryForObject(selectedPlacement)
+                        ?.libraryEntryId
+                    : undefined
+                }
                 onClose={() => closeFrame('animation')}
               />
             )}

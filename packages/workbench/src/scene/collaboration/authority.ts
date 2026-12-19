@@ -1,3 +1,5 @@
+import {scanAssetHealth} from './assetHealth'
+import {runtimeForward} from './runtimeExtensions'
 import {checkImport, resolveImport} from './importTransport'
 import {
   createGeometryRetention,
@@ -37,6 +39,10 @@ type Step = {
   edits: SharedEdit[]
   inverse: SharedEdit[]
   digest?: string
+  // Trusted storage can replace an unreadable step with a non-executable
+  // boundary. The original packed step stays private to that storage adapter.
+  quarantined?: true
+  retainedBlocks?: string[]
 }
 
 // Verify the two directions together. The checksum detects torn history
@@ -365,10 +371,14 @@ function validateRecord(data: AuthorityRecord) {
           author({...original.actor, from: original.from}) === key &&
           !seen.has(step.revision) &&
           Array.isArray(step.edits) &&
-          step.edits.length &&
-          Array.isArray(step.inverse) &&
-          step.inverse.length,
+          Array.isArray(step.inverse),
       )
+      if (step.quarantined === true) {
+        requireValid(!step.edits.length && !step.inverse.length)
+        seen.add(step.revision)
+        continue
+      }
+      requireValid(step.edits.length && step.inverse.length)
       // Older records have no digest. Validate their command and target
       // correspondence as well, without resolving assets during recovery.
       requireValid(
@@ -435,7 +445,26 @@ function createAuthority({
   const peers = new Map<string, {value: SharedPresence; expires: number}>()
   const departed = new Map<string, number>()
 
+  // A damaged project can open and save unrelated work. Reject any edit
+  // introducing a new failure, including a new reference to a bad asset.
+  let quarantine = scanAssetHealth(data.state)
   function save(next: AuthorityRecord) {
+    const issues =
+      next.state === data.state ? quarantine : scanAssetHealth(next.state)
+    if (issues !== quarantine && issues.length) {
+      const prior = new Map(quarantine.map((issue) => [issue.id, issue]))
+      for (const issue of issues) {
+        const known = prior.get(issue.id)
+        const refs = new Set(known?.references)
+        check(
+          known?.code === issue.code &&
+            issue.references.every((id) => refs.has(id)),
+          'INVALID',
+          issue.message,
+          {assetId: issue.id, code: issue.code},
+        )
+      }
+    }
     try {
       persist?.(copyRecord(next))
     } catch {
@@ -445,6 +474,7 @@ function createAuthority({
       )
     }
     data = next
+    quarantine = issues
   }
 
   function revoke(actor: SharedActor) {
@@ -537,6 +567,12 @@ function createAuthority({
       const stack = history[intent.kind]
       step = stack[stack.length - 1]
       check(step, 'BOUNDARY', 'No reversible transaction in this direction.')
+      check(
+        !step.quarantined,
+        'BOUNDARY',
+        'This history entry is damaged. Restore its blocks from a project backup.',
+        {revision: step.revision},
+      )
       const original = data.audit[step.revision - 1]
       authorize(actor, original.operations, {...original, exclusive: false})
       check(
@@ -568,10 +604,22 @@ function createAuthority({
       )
     }
     const operations = forward.map(sharedOperation)
-    authorize(actor, operations, {reads: [], writes: [], exclusive: false})
+    authorize(actor, operations, {
+      reads: [],
+      writes: [],
+      exclusive: operations.some(
+        (op) => op === 'repair_asset' || op === 'map_bones',
+      ),
+    })
     let change: SharedChange
     try {
-      change = applySharedEdits(data.state, forward, domainContext)
+      change = applySharedEdits(
+        data.state,
+        forward,
+        operations.includes('runtime_extension')
+          ? {...domainContext, runtimePhase: step ? 'history' : 'preview'}
+          : domainContext,
+      )
     } catch (error) {
       if (error instanceof StaleTopologyError)
         throw new Refusal('CONFLICT', error.message, {base})
@@ -777,6 +825,39 @@ function createAuthority({
     time: number,
     fence: number | undefined,
   ) {
+    // Acquisition and preflight must not call host adapters. Only evaluate
+    // after lease, base, expiry and complete resource authorization checks.
+    if (!step && operations.includes('runtime_extension')) {
+      let result: SharedChange
+      try {
+        result = applySharedEdits(data.state, forward, {
+          ...domainContext,
+          runtimePhase: 'commit',
+        })
+        forward = forward.map((edit) => runtimeForward(result.state, edit))
+      } catch {
+        throw new Refusal(
+          'INVALID',
+          'Extension execution failed. No changes committed.',
+        )
+      }
+      check(
+        sameScope(change, result),
+        'CONFLICT',
+        'Extension dependencies changed.',
+      )
+      authorize(actor, operations, result)
+      if (fence !== undefined) {
+        const finished = now()
+        expiry(actor, finished)
+        check(
+          (leases.get(fence)?.lease.expires ?? 0) > finished,
+          'EXPIRED',
+          'Extension lease expired before publication.',
+        )
+      }
+      change = result
+    }
     const revision = data.revision + 1
     const versions = {...data.versions}
     const lifecycle = new Map<string, number>()

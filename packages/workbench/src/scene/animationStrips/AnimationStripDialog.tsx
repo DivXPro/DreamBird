@@ -1,3 +1,5 @@
+import {hasBoneMapping} from '../collaboration/boneMapping'
+import {mappingProject} from '../collaboration/mappingProject'
 import {FilmStrip, User} from '@phosphor-icons/react'
 import {submitAnimationClip} from './sharedClip'
 import type {AnimationStripTiming} from './model'
@@ -12,7 +14,11 @@ import {
   AnimationAssetCard,
   animationAssetLabel,
 } from '../assetLibrary/AnimationAssetBrowser'
-import {useLibraryEntries, useRigAliases} from '../assetLibrary/library'
+import {
+  getLibrary,
+  useLibraryEntries,
+  useRigAliases,
+} from '../assetLibrary/library'
 import type {AnimationEntry} from '../assetLibrary/types'
 import {useProjectUserEditing} from '../projectUserEditing'
 import {Button} from '../ui/controls'
@@ -87,12 +93,14 @@ export function AddAnimationStripDialog({
   trackId,
   trackName,
   rig,
+  targetModelId,
   onClose,
 }: {
   object: AnimationTracksObject
   trackId?: string
   trackName?: string
   rig: string | null
+  targetModelId?: string
   onClose: () => void
 }) {
   const t = useT()
@@ -112,7 +120,14 @@ export function AddAnimationStripDialog({
   const entries = useLibraryEntries('animation')
   const compatible = entries.filter(
     (entry): entry is AnimationEntry =>
-      entry.kind === 'animation' && entry.rig === rig,
+      entry.kind === 'animation' &&
+      (entry.rig === rig ||
+        (!!targetModelId &&
+          hasBoneMapping(
+            mappingProject(getLibrary()),
+            targetModelId,
+            entry.id,
+          ))),
   )
   const rigAliases = useRigAliases()
   const searchRef = useRef<HTMLInputElement>(null)

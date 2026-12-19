@@ -467,3 +467,54 @@ test('delegated pose keys require the pose grant and submit custom snapshots to 
     await client.close()
   }
 })
+
+test('advanced bridge commands are discoverable and enforce delegation', async () => {
+  const context = {requestId: 'advanced', signal: new AbortController().signal}
+  const scene = 'advanced'
+  const state = domainFixture()
+  const authority = createSharedAuthority({scene, state, now: () => 5, ttl: 30})
+  const actor: SharedActor = {
+    id: 'bot',
+    session: 'bridge',
+    type: 'agent',
+    scene,
+    delegation: {
+      from: 'owner',
+      expires: 100,
+      operations: ['position'],
+      resources: ['*'],
+      maxEdits: 1,
+    },
+  }
+  const client = createSharedClient({
+    transport: {send: async (request) => authority.handle(actor, request)},
+  })
+  try {
+    await client.join()
+    const registry = editBridgeRegistry(client)
+    for (const name of [
+      'assetHealth.list',
+      'assetHealth.repair',
+      'bones.get',
+      'bones.preview',
+      'bones.map',
+      'runtimeExtensions.catalog',
+      'runtimeExtensions.list',
+      'runtimeExtensions.run',
+      'runtimeExtensions.bake',
+    ])
+      expect(registry.has(name)).toBe(true)
+    await expect(
+      registry.execute(
+        'runtimeExtensions.catalog',
+        {expectedRevision: 0},
+        context,
+      ),
+    ).rejects.toMatchObject({code: 'FORBIDDEN'})
+    await expect(
+      registry.execute('assetHealth.list', {expectedRevision: 1}, context),
+    ).rejects.toMatchObject({code: 'REVISION_CONFLICT'})
+  } finally {
+    await client.close()
+  }
+})

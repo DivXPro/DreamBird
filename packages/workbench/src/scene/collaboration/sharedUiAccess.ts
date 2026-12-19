@@ -32,6 +32,7 @@ export function acceptsSharedOperation(
   if (!grant || grant.resources.includes('*')) return true
   const mode = capability.concurrency
   const allows = (key: string) => grant.resources.includes(key)
+  if (operation === 'runtime_extension') return allows(uid)
   if (operation === 'path' || operation === 'camera') return allows(uid)
   if (operation === 'collection' || operation === 'tree_layout')
     return allows(uid)

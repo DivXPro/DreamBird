@@ -1,3 +1,6 @@
+import {assetFailure} from './assetValidation'
+import {readAnchorClip} from './readAnchorClip'
+import {modelBoneNames} from './boneIdentity'
 import {createProjectAnchorSampler} from './projectAnchorSampler'
 import {calibrateAnchor, anchorSurface} from './anchorCalibration'
 import type {AnchorPivot} from './domainAnchor'
@@ -12,18 +15,36 @@ import {inlineBytes, readAssetBytes} from '../modeling/importBytes'
 import type {SharedChange, SharedEdit} from './shared'
 import type {SceneIndex} from './domainScene'
 
-type StoredModel = {
+export type StoredModel = {
+  boneMappings?: import('./boneMapping').BoneMapping[]
   entry: ModelEntry
   modelBytes: string
   bones: string[]
   materialSlots: string[]
 }
-type StoredAsset =
+export type StoredAsset =
   | StoredModel
   | {entry: AnimationEntry; modelBytes: string}
-  | {entry: PoseEntry}
+  | {entry: PoseEntry; poseDigest?: string}
+export function rawProjectAssets(state: unknown): StoredAsset[] {
+  const value = (state as {libraryAssets?: StoredAsset[]})?.libraryAssets
+  return Array.isArray(value) ? value : []
+}
 export function projectAssets(state: unknown): StoredAsset[] {
-  return (state as {libraryAssets?: StoredAsset[]})?.libraryAssets ?? []
+  return rawProjectAssets(state).filter(
+    (asset) =>
+      identifier(asset?.entry?.id) &&
+      ['model', 'animation', 'pose'].includes(asset.entry.kind),
+  )
+}
+export function usableAssets(state: unknown) {
+  const counts = new Map<string, number>()
+  const assets = projectAssets(state)
+  for (const {entry} of assets)
+    counts.set(entry.id, (counts.get(entry.id) ?? 0) + 1)
+  return assets.filter(
+    (asset) => counts.get(asset.entry.id) === 1 && !assetFailure(asset),
+  )
 }
 export function catalogContext(state: unknown, context?: SharedDomainContext) {
   const assets = projectAssets(state)
@@ -35,7 +56,7 @@ export function catalogContext(state: unknown, context?: SharedDomainContext) {
   const rigBones = new Map(catalog?.rigBones)
   const clips = new Map(catalog?.clips)
   const gestures = new Map(catalog?.gestures)
-  for (const asset of assets) {
+  for (const asset of usableAssets(state)) {
     const {entry} = asset
     if (entry.kind === 'model' && 'modelBytes' in asset) {
       models.add(entry.id)
@@ -82,11 +103,11 @@ export function projectModels(state: unknown): StoredModel[] {
 // An explicit upgrade also repairs unplaced assets, so future placements
 // and replacements use the same verified slots as a fresh upload.
 export function upgradeProjectModelSlots(state: unknown) {
-  const assets = projectAssets(state)
+  const assets = rawProjectAssets(state)
   let changed = false
   const next = assets.map((asset) => {
     if (
-      asset.entry.kind !== 'model' ||
+      asset?.entry?.kind !== 'model' ||
       !('modelBytes' in asset) ||
       ('materialSlots' in asset && asset.materialSlots !== undefined)
     )
@@ -176,6 +197,56 @@ export function validateGlb(bytes: Uint8Array, animation: boolean) {
       'Invalid GLB buffer',
     )
   }
+  // Check the byte spans actually read by GLTFLoader. A valid container
+  // digest alone cannot exclude a bad stride or a nonfinite position.
+  const widths = new Map([
+    [5120, 1],
+    [5121, 1],
+    [5122, 2],
+    [5123, 2],
+    [5125, 4],
+    [5126, 4],
+  ])
+  const sizes = new Map([
+    ['SCALAR', 1],
+    ['VEC2', 2],
+    ['VEC3', 3],
+    ['VEC4', 4],
+    ['MAT2', 4],
+    ['MAT3', 9],
+    ['MAT4', 16],
+  ])
+  let budget = 16_000_000
+  for (const accessor of gltf.accessors ?? []) {
+    const size = sizes.get(accessor.type)
+    const width = widths.get(accessor.componentType)
+    ensure(
+      size && width && (budget -= size * accessor.count) >= 0,
+      'Invalid GLB accessor',
+    )
+    if (accessor.bufferView === undefined) continue // compressed geometry
+    const buffer = gltf.bufferViews[accessor.bufferView]
+    const offset = accessor.byteOffset ?? 0
+    const stride = buffer.byteStride ?? size * width
+    ensure(
+      Number.isSafeInteger(offset) &&
+        offset >= 0 &&
+        Number.isSafeInteger(stride) &&
+        stride >= size * width &&
+        offset + (accessor.count - 1) * stride + size * width <=
+          buffer.byteLength,
+      'Invalid GLB accessor bounds',
+    )
+    if (accessor.componentType === 5126 && !buffer.extensions) {
+      let start = end + 8 + (buffer.byteOffset ?? 0) + offset
+      for (let i = 0; i < accessor.count; i++, start += stride)
+        for (let k = 0; k < size; k++)
+          ensure(
+            Number.isFinite(view.getFloat32(start + k * 4, true)),
+            'Invalid GLB float',
+          )
+    }
+  }
   const seen = new Set<number>()
   function visit(i: number, depth: number) {
     ensure(
@@ -186,12 +257,30 @@ export function validateGlb(bytes: Uint8Array, animation: boolean) {
     for (const child of gltf.nodes[i].children ?? []) visit(child, depth + 1)
   }
   for (const root of gltf.scenes[gltf.scene ?? 0].nodes) visit(root, 0)
-  const bones = new Set<string>()
-  for (const skin of gltf.skins ?? [])
-    for (const i of skin.joints) {
-      const name = gltf.nodes[i]?.name
-      if (identifier(name)) bones.add(name)
-    }
+  const binary = bytes.subarray(end + 8, end + 8 + gltf.buffers[0].byteLength)
+  if (!animation) {
+    ensure(
+      [...seen].some((i) => gltf.nodes[i].mesh !== undefined),
+      'Missing GLB mesh',
+    )
+    for (const mesh of gltf.meshes)
+      for (const primitive of mesh.primitives) {
+        const position = gltf.accessors?.[primitive.attributes.POSITION]
+        const compression = primitive.extensions?.KHR_draco_mesh_compression
+        ensure(
+          position?.type === 'VEC3' &&
+            (position.bufferView !== undefined ||
+              (compression && gltf.bufferViews?.[compression.bufferView])),
+          'Invalid mesh positions',
+        )
+      }
+  } else
+    readAnchorClip(
+      gltf,
+      binary,
+      new Map(gltf.nodes.map((_: unknown, i: number) => [i, 'joint_' + i])),
+    )
+  const bones = new Set<string>(modelBoneNames(gltf))
   if (animation)
     for (const channel of gltf.animations[0].channels) {
       ensure(
@@ -202,7 +291,7 @@ export function validateGlb(bytes: Uint8Array, animation: boolean) {
     }
   return {
     gltf,
-    binary: bytes.subarray(end + 8, end + 8 + gltf.buffers[0].byteLength),
+    binary,
     bones: [...bones],
     materialSlots: animation ? [] : glbSlots(gltf),
   }
@@ -237,7 +326,7 @@ function projectAnchorPivot(asset: StoredModel) {
   if (known && known.id === id && known.source === source) return known.pivot
   try {
     const {gltf, binary} = verifiedAssetGlb(id, source, false)
-    const pivot = calibrateAnchor(gltf, binary)
+    const pivot = calibrateAnchor(gltf, binary, true)
     pivot.surface = () => {
       const verified = verifiedAssetGlb(id, source, false)
       return anchorSurface(verified.gltf, verified.binary)
@@ -258,8 +347,8 @@ export function editLibraryAsset(
   args: unknown[],
 ): SharedChange {
   const {uid} = edit
-  const models = projectAssets(index.project).slice()
-  const at = models.findIndex((m) => m.entry.id === uid)
+  const models = rawProjectAssets(index.project).slice()
+  const at = models.findIndex((m) => m?.entry?.id === uid)
   const key = 'asset:' + uid
   if (operation === 'import_asset') {
     ensure(at < 0, 'Duplicate model')
@@ -283,7 +372,10 @@ export function editLibraryAsset(
       const pose = validatePoseJson(data)
       ensure(pose && pose.rig === rig, 'Invalid pose')
       posePreset(JSON.stringify(pose.bones))
-      models.push({entry: {...metadata, ...pose, kind: 'pose'}})
+      models.push({
+        entry: {...metadata, ...pose, kind: 'pose'},
+        poseDigest: geometryId(new TextEncoder().encode(JSON.stringify(pose))),
+      })
     } else {
       const animation = uid.startsWith('animation-')
       const {bones, materialSlots} = validateGlb(bytes, animation)
@@ -324,6 +416,15 @@ export function editLibraryAsset(
       )
       if (models[at].entry.kind !== 'model')
         ensure(!JSON.stringify(index.scene).includes(uid), 'Asset in use')
+      ensure(
+        !models.some(
+          (m) =>
+            m &&
+            'boneMappings' in m &&
+            JSON.stringify(m.boneMappings ?? []).includes(uid),
+        ),
+        'Asset used by a bone mapping',
+      )
       models.splice(at, 1)
     }
   }

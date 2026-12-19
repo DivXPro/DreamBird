@@ -2,6 +2,7 @@ import {
   exportProjectArchive,
   importProjectArchive,
   projectTextureIds,
+  packAuthorityGeometry,
 } from '../../../packages/workbench/src/scene/collaboration/geometryArchive'
 import {clearPackedGeometryCache} from '../../../packages/workbench/src/scene/collaboration/geometryAssets'
 import {
@@ -10,6 +11,8 @@ import {
 } from '../../../packages/workbench/src/scene/collaboration/importTransport'
 import {nodeEditCatalog} from './nodeEditCatalog'
 import {fileMime, isFileKey} from '../src/textureAssets'
+import {playgroundRuntime} from '../src/playgroundRuntime'
+import {assetRecovery} from '../src/assetRecovery'
 import {textureStorage} from './textureStorage'
 import {authorityStorage} from './authorityStorage'
 import {geometryMime} from '../../../packages/workbench/src/scene/collaboration/geometryTransport'
@@ -37,6 +40,7 @@ export function createExampleHost(options: {
   ttl: number
   file?: string
   recoveryArchive?: Uint8Array
+  isolateAssets?: boolean
   /** Trusted operator only. Restore to an empty file with fresh fencing and an explicit owner. */
   importArchive?: {bytes: Uint8Array; owner: 'alice' | 'bob'}
   /** Exclusive maintenance restart, discards unused and staged uploads. */
@@ -58,7 +62,9 @@ export function createExampleHost(options: {
       }[]
     }
   }
-  const storage = file ? authorityStorage<Stored>(file) : undefined
+  const recovery =
+    options.isolateAssets && !domainContext ? assetRecovery() : undefined
+  const storage = file ? authorityStorage<Stored>(file, recovery) : undefined
   const recovered = new Map<string, Uint8Array>()
   const imported = options.importArchive
   if (
@@ -121,20 +127,65 @@ export function createExampleHost(options: {
   const sockets = new WebSocketServer({noServer: true, maxPayload: 512})
   const authenticated = new Map<WebSocket, string>()
   let durableRevision = stored?.revision
+  const volatile = new Map<string, Uint8Array>()
+  if (recovery && !file)
+    recovery.connect(
+      (id) => volatile.get(id),
+      (id) => volatile.get(id),
+    )
   function persist(record: AuthorityRecord) {
-    if (!file) return
+    if (!file && (!recovery || durableRevision === record.revision)) return
     // Registrations can outlive the file they point to. Check the blocks
     // before publishing a new revision, including references retained by redo.
     // Membership revocation must remain possible even on a damaged project.
-    if (!domainContext && record.revision !== durableRevision) {
-      for (const id of projectTextureIds(record)) textureStore.read(id)
+    const blocks = new Map<string, Uint8Array>()
+    const live =
+      !domainContext && (recovery || record.revision !== durableRevision)
+        ? projectTextureIds(record)
+        : new Set<string>()
+    const repaired = new Map<string, Uint8Array>()
+    for (const id of live) {
+      const repair = recovery?.texture(record, id)
+      if (repair) {
+        blocks.set(id, repair)
+        repaired.set(id, repair)
+        continue
+      }
+      try {
+        blocks.set(id, textureStore.read(id).bytes)
+      } catch (error) {
+        if (record.revision === durableRevision) continue
+        if (
+          recovery &&
+          (record.state as {assetFailures?: Record<string, string>})
+            .assetFailures?.[id]
+        )
+          continue
+        throw error
+      }
     }
     const participants = Array.from(
       actors.values(),
       ({id, canEdit, delegation}) => ({id, canEdit, delegation}),
     )
     const value: Stored = {...record, membership: {enabled, participants}}
-    storage!.write(value)
+    textureStore.withRepairs(repaired, () => {
+      if (storage) storage.write(value, blocks, live)
+      else if (recovery) {
+        // In a fileless dev session retain the same bounded version history
+        // only until the authority closes.
+        const packed = structuredClone(
+          packAuthorityGeometry(record, (id, bytes) => blocks.set(id, bytes)),
+        )
+        const staged = recovery.prepare(packed, live, record.state)
+        staged.commit(blocks)
+        for (const hash of volatile.keys())
+          if (!staged.keys.has(hash)) volatile.delete(hash)
+        for (const [hash, bytes] of blocks)
+          if (staged.keys.has(hash)) volatile.set(hash, bytes)
+      }
+    })
+    for (const id of repaired.keys()) registrations(id).add(id)
     durableRevision = record.revision
   }
   function resolveActor(token: string) {
@@ -148,12 +199,40 @@ export function createExampleHost(options: {
   const textureIds = new Set<string>()
   const fileIds = new Set<string>()
   const registrations = (id: string) => (isFileKey(id) ? fileIds : textureIds)
+  const quarantine = new Set<string>()
+  function openTextures(incarnation: string) {
+    return textureStorage(
+      file
+        ? file +
+            '.textures-' +
+            createHash('sha256').update(incarnation).digest('hex')
+        : undefined,
+    )
+  }
+  let textureStore = stored
+    ? openTextures(stored.incarnation)
+    : textureStorage()
+  if (stored && recovery && !imported) {
+    for (const id of projectTextureIds(stored)) {
+      try {
+        textureStore.read(id)
+      } catch {
+        if (!recovered.has(id)) {
+          recovery.unavailable(stored, id, textureStore.raw(id))
+          quarantine.add(id)
+        }
+      }
+    }
+  }
+  recovery?.opened(stored?.state ?? state)
   const authority = createSharedAuthority({
     scene,
     state,
     now,
     ttl,
     domainContext: domainContext ?? {
+      runtime: playgroundRuntime(),
+      assetRecovery: recovery?.recover,
       textures: textureIds,
       files: fileIds,
       models: options.registeredModels,
@@ -161,7 +240,7 @@ export function createExampleHost(options: {
       animationCatalog: options.animationCatalog,
     },
     restore: stored,
-    persist: file ? persist : undefined,
+    persist: file || recovery ? persist : undefined,
     notify(receipt) {
       for (const [socket, token] of authenticated) {
         const actor = resolveActor(token)
@@ -173,17 +252,12 @@ export function createExampleHost(options: {
     },
   })
   const incarnation = authority.record().incarnation
-  const textureStore = textureStorage(
-    file
-      ? file +
-          '.textures-' +
-          createHash('sha256').update(incarnation).digest('hex')
-      : undefined,
-  )
+  if (!stored) textureStore = openTextures(incarnation)
   try {
     if (stored && !domainContext) {
       const live = projectTextureIds(stored)
       for (const id of live) {
+        if (quarantine.has(id)) continue
         try {
           textureStore.read(id)
         } catch (error) {
@@ -195,8 +269,9 @@ export function createExampleHost(options: {
       if (options.collectUnusedTextures) textureStore.collect(live)
     }
     recovered.clear()
-    for (const id of textureStore.ids) registrations(id).add(id)
-    if (file && (!stored || imported)) persist(authority.record())
+    for (const id of textureStore.ids)
+      if (!quarantine.has(id)) registrations(id).add(id)
+    if ((file || recovery) && (!stored || imported)) persist(authority.record())
   } catch (error) {
     sockets.close()
     if (imported) {
@@ -399,6 +474,8 @@ export function createExampleHost(options: {
       for (const token of actors.keys()) disconnect(token)
       for (const socket of sockets.clients) socket.terminate()
       sockets.close()
+      recovery?.close()
+      volatile.clear()
       clearPackedGeometryCache()
     },
   }
@@ -421,6 +498,7 @@ export async function installSharedHost(server: ViteDevServer) {
   )
   const host = createExampleHost({
     state: jointScene(),
+    isolateAssets: true,
     ...(await nodeEditCatalog()),
     now: Date.now,
     ttl: 6000,

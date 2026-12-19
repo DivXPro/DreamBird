@@ -1,3 +1,4 @@
+import {playgroundRuntime} from './playgroundRuntime'
 import {textureAssets} from './textureAssets'
 import {FullbodySolver} from '@dreamerbird/threeik/fullbody'
 /** Web Playground. Keep the editor and its document owned by one Workbench session. */
@@ -487,9 +488,12 @@ function SharedRoute({
 async function openShared(token: string) {
   const localStore =
     token === 'local'
-      ? await (await import('./localGeometryStore')).localGeometryStore()
+      ? await (
+          await import('./localGeometryStore')
+        ).localGeometryStore(undefined, true)
       : undefined
   const textures = await textureAssets(token, localStore?.textures)
+  localStore?.bindRegistrations(textures)
   const client = localStore
     ? await openLocalEditor(localStore, textures.ids, textures.files)
     : createSharedClient({
@@ -537,6 +541,8 @@ async function openLocalEditor(
     actorId: 'local',
     state: jointScene(),
     domainContext: {
+      runtime: playgroundRuntime(),
+      assetRecovery: store.assetRecovery,
       textures,
       files,
       models: registeredModels,

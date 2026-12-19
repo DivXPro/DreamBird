@@ -1,3 +1,5 @@
+import {localBlobFailure, type LocalBinary} from './localBlobHealth'
+import type {AssetCode} from '../collaboration/assetValidation'
 import {useEffect, useMemo, useState} from 'react'
 import {IndexedDBBackend} from './indexedDBBackend'
 import {isWritableSource, LibraryError} from './source'
@@ -262,6 +264,37 @@ export class Library {
       throw new LibraryError('auth', '纯查看器模式:未配置可写存储')
     }
     return this.writable
+  }
+
+  localStoreFor(id: string) {
+    return this.writable instanceof IndexedDBBackend &&
+      this.getEntrySource(id) === this.writable
+      ? this.writable
+      : undefined
+  }
+
+  /** Restore shared bytes only. Never recreate or redirect an entry. */
+  restoreLocalBlob(
+    entry: LocalBinary,
+    file: Blob,
+  ): Promise<AssetCode | undefined> {
+    return this.enqueue<AssetCode | undefined>(async () => {
+      const store = this.localStoreFor(entry.id)
+      if (!store) return 'INVALID_REFERENCE'
+      const failure = await localBlobFailure(entry, file)
+      if (failure) return failure
+      const current = await store.getEntry(entry.id)
+      if (
+        current?.kind !== entry.kind ||
+        current.blobId !== entry.blobId ||
+        current.contentHash !== entry.contentHash ||
+        store !== this.localStoreFor(entry.id)
+      )
+        return 'INVALID_REFERENCE'
+      await store.putBlob(file, {restoreId: entry.blobId})
+      this.emit()
+      return undefined
+    })
   }
 
   async putEntry(entry: LibraryEntry): Promise<void> {

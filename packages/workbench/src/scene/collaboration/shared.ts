@@ -84,6 +84,7 @@ export type SharedStatus = {
     textures?: boolean
     models?: boolean
     animations?: boolean
+    runtimeCatalog?: import('./runtimeExtensions').RuntimeManifest[]
     propertyKeys?: string[]
     modeling: boolean
     ik: boolean

@@ -1,10 +1,12 @@
+import {hasBoneMapping, mappedPose} from '../collaboration/boneMapping'
 import {pose as authoredPose} from '../collaboration/domainAnimation'
 import {poseCommand} from '../collaboration/projectModels'
-import {projectAssets} from '../collaboration/domainAssets'
+import {projectAssets, usableAssets} from '../collaboration/domainAssets'
 import {StaticCatalogSource} from '../assetLibrary/staticCatalogSource'
 import {delegatedResources} from './delegatedResources'
 import {serializeLibPose} from '../poseMode/poseValue'
 import {delegatedAssets} from './delegatedAssets'
+import {delegatedAdvanced} from './delegatedAdvanced'
 import {readCollections} from '../collaboration/domainOutline'
 import {validateMaterialValues} from './materialValues'
 import type {SharedClient} from '../collaboration/client'
@@ -323,6 +325,7 @@ export function createDelegatedAgentApi(client: SharedClient) {
       },
     ),
     ...delegatedAssets(client, guard, api.submit, committed),
+    ...delegatedAdvanced(client, guard, api.submit, committed),
     keyframes,
     poses: {
       async saveCurrent(input: Target & {name?: string}) {
@@ -359,9 +362,17 @@ export function createDelegatedAgentApi(client: SharedClient) {
             'FORBIDDEN',
             'Pose asset is outside delegated scope',
           )
+        const state = snapshot().state
+        const modelId = item?.entry.libraryEntryId
+        const canReadTarget =
+          modelId &&
+          (grant.resources.includes('*') ||
+            grant.resources.includes('asset:' + modelId))
         const entry =
-          projectAssets(snapshot().state).find((m) => m.entry.id === assetId)
-            ?.entry ?? (await new StaticCatalogSource().getEntry(assetId))
+          canReadTarget && hasBoneMapping(state, modelId, assetId)
+            ? mappedPose(state, modelId, assetId)
+            : usableAssets(state).find((m) => m.entry.id === assetId)?.entry ??
+              (await new StaticCatalogSource().getEntry(assetId))
         if (
           !item ||
           entry?.kind !== 'pose' ||

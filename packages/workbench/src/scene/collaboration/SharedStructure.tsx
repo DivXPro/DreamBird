@@ -1,3 +1,4 @@
+import {RuntimePanel} from './RuntimePanel'
 import React, {useState} from 'react'
 import {useT, useI18n} from '@dreamerbird/workbench/i18n'
 import type {EditCommand} from '../agent/editCommands'
@@ -127,6 +128,14 @@ export function SharedStructure({
           ))}
         </select>
       </label>
+      <RuntimePanel
+        key={uid}
+        shared={shared}
+        disabled={disabled}
+        view={view}
+        target={target?.operations.includes('transform_key') ? uid : undefined}
+        zh={zh}
+      />
       <section className="cs-shared-draft-actions">
         <Button
           data-testid="shared-structure-mesh"

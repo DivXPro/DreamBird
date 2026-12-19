@@ -1,3 +1,6 @@
+import {anchorGlbFixture} from '../../../packages/workbench/src/scene/collaboration/anchorGlbFixture'
+import {modelCommand} from '../../../packages/workbench/src/scene/collaboration/projectModels'
+import {bindEdit} from '../../../packages/workbench/src/scene/agent/editCommands'
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {createServer} from 'node:http'
@@ -10,6 +13,7 @@ import {
   mkdirSync,
   rmSync,
   readdirSync,
+  readFileSync,
   writeFileSync,
   existsSync,
 } from 'node:fs'
@@ -372,4 +376,223 @@ void test('file properties use authenticated opaque blocks isolated from texture
     server.close()
     rmSync(dir, {recursive: true, force: true})
   }
+})
+
+void test('quarantined shared texture permits independent commits and repair through the normal lease', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'damaged-texture-'))
+  t.after(() => rmSync(dir, {recursive: true, force: true}))
+  const state = exampleScene()
+  const box = state.sheetsById.Scene.staticOverrides.byObject['Box A'] as {
+    materialOverrides: {body_tbs0x9: {mapBlobId: string}}
+  }
+  box.materialOverrides.body_tbs0x9.mapBlobId = id
+  const options = {
+    state,
+    now: Date.now,
+    ttl: 5000,
+    isolateAssets: true,
+    registeredModels: new Set(['fixture']),
+  }
+  const source = createExampleHost({...options, state: exampleScene()})
+  const archive = exportProjectArchive(
+    {...source.authority.record(), state},
+    () => new Uint8Array(data),
+  )
+  source.close()
+  const file = join(dir, 'project')
+  createExampleHost({
+    ...options,
+    file,
+    importArchive: {bytes: archive, owner: 'alice'},
+  }).close()
+  const folder = readdirSync(dir).find((key) =>
+    key.startsWith('project.textures-'),
+  )!
+  const path = join(dir, folder, id)
+  writeFileSync(path, 'broken')
+  let host = createExampleHost({...options, file})
+  t.after(() => host.close())
+  assert.throws(() => host.copyArchive('alice'), /damaged/)
+  assert.throws(() => host.backup(), /damaged/)
+  function commit(uid: string, source: string) {
+    const {revision: base, incarnation} = host.authority.record()
+    const actor = host.actors.get('alice')
+    const request = {
+      base,
+      incarnation,
+      intent: {kind: 'edit' as const, edits: [{uid, source}]},
+    }
+    const acquired = host.authority.handle(actor, {kind: 'acquire', ...request})
+    assert.ok(acquired.ok && acquired.lease, JSON.stringify(acquired))
+    const {id, fence} = acquired.lease
+    const submit = () =>
+      host.authority.handle(actor, {
+        kind: 'commit',
+        id,
+        fence,
+        requestId: 'check-' + base,
+      })
+    if (base === 1) {
+      mkdirSync(file + '.next')
+      const failed = submit()
+      assert.ok(!failed.ok && failed.code === 'OFFLINE')
+      assert.equal(readFileSync(path, 'utf8'), 'broken')
+      assert.equal(host.authority.record().revision, 1)
+      rmSync(file + '.next', {recursive: true})
+    }
+    const result = submit()
+    assert.ok(result.ok, JSON.stringify(result))
+  }
+  commit('box-b', 'target | position(3,1,0)')
+  host.close()
+  host = createExampleHost({...options, file})
+  assert.equal(host.authority.record().revision, 1)
+  assert.throws(() => host.backup(), /damaged/)
+  commit(
+    'asset:' + id,
+    'target | repair_asset(' +
+      JSON.stringify(JSON.stringify({action: 'backup'})) +
+      ')',
+  )
+  host.close()
+  host = createExampleHost({...options, file})
+  const textures = new Map<string, Uint8Array>()
+  const result = importProjectArchive(host.backup(), textures)
+  assert.equal(result.revision, 2)
+  assert.deepEqual(textures.get(id), new Uint8Array(data))
+})
+
+void test('project GLB damage is visible and a repair restores the same verified payload', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'damaged-model-'))
+  t.after(() => rmSync(dir, {recursive: true, force: true}))
+  const cmd = modelCommand({
+    name: 'Actor',
+    rig: 'human',
+    boneCount: 2,
+    vertexCount: 3,
+    glb: anchorGlbFixture(),
+  })
+  const registeredModels = new Set(['fixture'])
+  const state = applySharedEdits(exampleScene(), [bindEdit(cmd.uid, cmd)], {
+    models: registeredModels,
+  }).state
+  const file = join(dir, 'project')
+  const options = {
+    state,
+    now: Date.now,
+    ttl: 5000,
+    isolateAssets: true,
+    registeredModels,
+    file,
+  }
+  createExampleHost(options).close()
+  const block = join(file + '.geometry', readdirSync(file + '.geometry')[0])
+  writeFileSync(block, 'broken')
+  const host = createExampleHost(options)
+  t.after(() => host.close())
+  assert.throws(() => host.backup(), /damaged/)
+  const {state: quarantined, incarnation} = host.authority.record()
+  assert.deepEqual((quarantined as {assetFailures: unknown}).assetFailures, {
+    [cmd.uid]: 'DIGEST_MISMATCH',
+  })
+  const source =
+    'target | repair_asset(' +
+    JSON.stringify(JSON.stringify({action: 'backup'})) +
+    ')'
+  const actor = host.actors.get('alice')
+  const acquired = host.authority.handle(actor, {
+    kind: 'acquire',
+    incarnation,
+    base: 0,
+    intent: {kind: 'edit', edits: [{uid: 'asset:' + cmd.uid, source}]},
+  })
+  assert.ok(acquired.ok && acquired.lease, JSON.stringify(acquired))
+  const {id, fence} = acquired.lease
+  const submit = () =>
+    host.authority.handle(actor, {
+      kind: 'commit',
+      id,
+      fence,
+      requestId: 'model-restore',
+    })
+  mkdirSync(file + '.next')
+  const failed = submit()
+  assert.ok(!failed.ok && failed.code === 'OFFLINE')
+  assert.equal(readFileSync(block, 'utf8'), 'broken')
+  assert.equal(host.authority.record().revision, 0)
+  rmSync(file + '.next', {recursive: true})
+  const result = submit()
+  assert.ok(result.ok, JSON.stringify(result))
+  const restored = importProjectArchive(host.backup())
+  assert.deepEqual(
+    (restored.state as {libraryAssets: unknown}).libraryAssets,
+    (state as {libraryAssets: unknown}).libraryAssets,
+  )
+})
+
+void test('a damaged history block is a boundary, earlier receipts and subsequent undo remain valid', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'damaged-history-'))
+  t.after(() => rmSync(dir, {recursive: true, force: true}))
+  const file = join(dir, 'project')
+  const options = {
+    state: exampleScene(),
+    now: Date.now,
+    ttl: 5000,
+    isolateAssets: true,
+    file,
+  }
+  let host = createExampleHost(options)
+  t.after(() => host.close())
+  function move(uid: string, spaces = 1) {
+    const actor = host.actors.get('alice')
+    const {incarnation, revision: base} = host.authority.record()
+    const source = 'target |' + ' '.repeat(spaces) + 'position(2,1,0)'
+    const result = host.authority.handle(actor, {
+      kind: 'acquire',
+      base,
+      incarnation,
+      intent: {kind: 'edit', edits: [{uid, source}]},
+    })
+    assert.ok(result.ok && result.lease, JSON.stringify(result))
+    const {id, fence} = result.lease
+    const save = host.authority.handle(actor, {
+      kind: 'commit',
+      id,
+      fence,
+      requestId: 'move-' + base,
+    })
+    assert.ok(save.ok, JSON.stringify(save))
+  }
+  function undo() {
+    const {incarnation, revision: base} = host.authority.record()
+    return host.authority.handle(host.actors.get('alice'), {
+      kind: 'preflight',
+      incarnation,
+      base,
+      intent: {kind: 'undo'},
+    })
+  }
+  move('box-a', 640)
+  const archive = host.backup()
+  host.close()
+  const hash = readdirSync(file + '.geometry')[0]
+  const mirror = readdirSync(dir).find((name) =>
+    name.startsWith('project.recovery-'),
+  )!
+  writeFileSync(join(file + '.geometry', hash), 'broken')
+  writeFileSync(join(dir, mirror, hash), 'broken as well')
+  host = createExampleHost(options)
+  assert.throws(() => host.backup(), /damaged history/)
+  const blocked = undo()
+  assert.ok(!blocked.ok && blocked.code === 'BOUNDARY', JSON.stringify(blocked))
+  move('box-b')
+  host.close()
+  host = createExampleHost(options)
+  assert.ok(undo().ok)
+  assert.equal(host.authority.record().revision, 2)
+  assert.throws(() => host.backup(), /damaged history/)
+  host.close()
+  host = createExampleHost({...options, recoveryArchive: archive})
+  assert.equal(importProjectArchive(host.backup()).revision, 2)
+  assert.ok(undo().ok)
 })

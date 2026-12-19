@@ -84,41 +84,58 @@ export class IndexedDBBackend implements WritableLibrarySource {
 
   async putBlob(
     data: Blob,
-    opts?: {onProgress?: (ratio: number) => void; signal?: AbortSignal},
+    opts?: {
+      onProgress?: (ratio: number) => void
+      signal?: AbortSignal
+      restoreId?: string
+    },
   ): Promise<string> {
     const id = hashBytes(new Uint8Array(await data.arrayBuffer()))
+    if (opts?.restoreId !== undefined && opts.restoreId !== id)
+      throw new Error('Invalid restore digest')
     const db = await this.db()
-    const req = db
-      .transaction('blobs', 'readwrite')
-      .objectStore('blobs')
-      .put(data, id)
-    await requestToPromise(req)
+    const tx = db.transaction('blobs', 'readwrite')
+    tx.objectStore('blobs').put(data, id)
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve()
+      tx.onabort = () => reject(tx.error)
+    })
+    if (opts?.restoreId) this.invalidateUrl(id)
     // 本地 IDB 写入无进度概念;signal 对本地写同样忽略(不可中断)
     opts?.onProgress?.(1)
     return id
   }
 
-  async getBlobUrl(blobId: string): Promise<string> {
-    const cached = this.urlCache.get(blobId)
-    if (cached) return cached
+  /** Inspect persisted data even if a previous load has a cached object URL. */
+  async readBlob(blobId: string): Promise<Blob | undefined> {
     const db = await this.db()
     const req = db
       .transaction('blobs', 'readonly')
       .objectStore('blobs')
       .get(blobId)
-    const data = (await requestToPromise(req)) as Blob | undefined
+    return requestToPromise(req)
+  }
+
+  async getBlobUrl(blobId: string): Promise<string> {
+    const cached = this.urlCache.get(blobId)
+    if (cached) return cached
+    const data = await this.readBlob(blobId)
     if (!data) throw new Error(`资产数据不存在: ${blobId}`)
     const url = URL.createObjectURL(data)
     this.urlCache.set(blobId, url)
     return url
   }
 
-  async deleteBlob(blobId: string): Promise<void> {
+  private invalidateUrl(blobId: string) {
     const cached = this.urlCache.get(blobId)
     if (cached) {
       URL.revokeObjectURL(cached)
       this.urlCache.delete(blobId)
     }
+  }
+
+  async deleteBlob(blobId: string): Promise<void> {
+    this.invalidateUrl(blobId)
     const db = await this.db()
     const req = db
       .transaction('blobs', 'readwrite')

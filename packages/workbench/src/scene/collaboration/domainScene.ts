@@ -307,24 +307,8 @@ function indexScene(
         entry.procedural)
     ) {
       item.operations.push('retry_model')
-      if (
-        !entry.procedural &&
-        !entry.rig &&
-        !entry.skeletonId &&
-        !entry.materialId &&
-        !props.animationTracks &&
-        !props.pose &&
-        !props.animation &&
-        !props.materialOverrides &&
-        !props.defaultPose &&
-        !props.poseAdjustments &&
-        !props.animationContacts &&
-        !props.gestureL &&
-        !props.gestureR &&
-        !props.poseOverride &&
-        !(key in tracks)
-      )
-        item.operations.push('replace_model')
+      // Binding compatibility depends on the selected replacement.
+      if (!entry.procedural) item.operations.push('replace_model')
     }
     const doc = animation(props.animationTracks)
     if (props.animationTracks !== undefined && props.animationTracks !== '')

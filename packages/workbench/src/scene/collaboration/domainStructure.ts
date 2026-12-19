@@ -1,5 +1,6 @@
+import {rebaseBoneMappings} from './boneMapping'
 import {duplicateSnapshot} from './domainSnapshot'
-import {projectModels} from './domainAssets'
+import {replacement, compatibleReplacement} from './modelReplacement'
 import {retargetTree} from './domainTree'
 import {Matrix4} from 'three'
 import {
@@ -39,6 +40,7 @@ export function structure(
     removed: string[] = []
   const writes = ['scene:registry', 'object:' + uid]
   const reads: string[] = []
+  let reimport: [string, string] | undefined
   const name = (v: unknown) => {
     const key = String(v)
     ensure(
@@ -77,30 +79,22 @@ export function structure(
     entry.loadAttempt = attempt
     if (op.text === 'replace_model') {
       const id = String(op.args[0])
-      const imported = projectModels(index.project).find(
-        (m) => m.entry.id === id,
-      )
-      ensure(
-        context?.models?.size && (imported || context.models.has(id)),
-        'Unknown model',
-      )
+      const model = replacement(index, id, context)
       reads.push('asset:' + id)
       writes.push(
         'mesh:' + item.mesh,
         'skeleton:' + item.skeleton,
         'material:' + item.material,
       )
-      delete entry.assetId
-      delete entry.primitive
-      delete entry.poseRigId
-      const slots = imported?.materialSlots ?? context.modelSlots?.get(id)
-      if (slots?.length) entry.materialSlots = [...slots]
-      else delete entry.materialSlots
-      entry.libraryEntryId = id
-      const rig =
-        imported?.entry.rig ?? context.animationCatalog?.modelRigs.get(id)
-      if (rig && context.animationCatalog?.rigBones?.get(rig)?.size)
-        entry.poseRigId = rig
+      compatibleReplacement(index, item, model, context)
+      if (old && id !== old) reimport = [old, id]
+      reads.push(
+        ...materialTextureReads(item),
+        'sequence:' + item.key,
+        'pose:' + uid,
+        'animation:' + uid,
+        'binding:' + uid,
+      )
     }
   } else if (op.text === 'place_primitive') {
     const key = name(op.options.get('name'))
@@ -117,13 +111,7 @@ export function structure(
     created.push(...owned(uid, id, id))
   } else if (op.text === 'place_model') {
     const libraryEntryId = String(op.args[0])
-    const imported = projectModels(index.project).find(
-      (m) => m.entry.id === libraryEntryId,
-    )
-    ensure(
-      context?.models?.size && (imported || context.models.has(libraryEntryId)),
-      '模型资源未登记',
-    )
+    const {imported, rig, slots} = replacement(index, libraryEntryId, context)
     const key = name(op.options.get('name'))
     const id = fresh(uid)
     ensure(
@@ -132,16 +120,15 @@ export function structure(
     )
     const [x, y, z] = op.args[1] as number[]
     const catalog = context?.animationCatalog
-    const rig = imported?.entry.rig ?? catalog?.modelRigs.get(libraryEntryId)
-    const slots =
-      imported?.materialSlots ?? context.modelSlots?.get(libraryEntryId)
     entries.push({
       key,
       uid,
       libraryEntryId,
       ...(slots?.length ? {materialSlots: [...slots]} : {}),
       position: {x, y, z},
-      ...(rig && catalog?.rigBones?.get(rig)?.size ? {poseRigId: rig} : {}),
+      ...(rig && (imported?.bones.length || catalog?.rigBones?.get(rig)?.size)
+        ? {poseRigId: rig}
+        : {}),
     })
     // Keep an explicit row so undoing the first transform restores the
     // exact project, including the absence of authored transform channels.
@@ -388,7 +375,12 @@ export function structure(
     }
   }
   objects.Placements = {...objects.Placements, list: JSON.stringify(entries)}
-  const state = update(index, objects)
+  let state = update(index, objects)
+  if (reimport) {
+    const migrated = rebaseBoneMappings(index.project, state, ...reimport)
+    if (migrated !== state) writes.push('asset:' + reimport[1])
+    state = migrated
+  }
   if (op.text === 'delete' && item && item.key in tracks) {
     const scene = state.sheetsById.Scene
     ensure(scene.sequence && !item.solid, '无效模型动画轨道')

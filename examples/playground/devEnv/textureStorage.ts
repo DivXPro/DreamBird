@@ -40,6 +40,39 @@ export function textureStorage(directory?: string) {
       } else memory.set(id, new Uint8Array(bytes))
       ids.add(id)
     },
+    raw(id: string) {
+      if (!ids.has(id) || (!isTextureKey(id) && !isFileKey(id))) return
+      if (!directory) return memory.get(id)?.slice()
+      const path = join(directory, id)
+      return existsSync(path) ? new Uint8Array(readFileSync(path)) : undefined
+    },
+    withRepairs(repairs: Map<string, Uint8Array>, persist: () => void) {
+      const previous = new Map<string, Uint8Array | undefined>()
+      try {
+        for (const [id, bytes] of repairs) {
+          const before = this.raw(id)
+          this.register(id, bytes)
+          previous.set(id, before)
+        }
+        persist()
+      } catch (error) {
+        for (const [id, bytes] of previous) {
+          try {
+            if (bytes) {
+              if (directory) replace(join(directory, id), bytes)
+              else memory.set(id, bytes)
+            } else {
+              if (directory) unlinkSync(join(directory, id))
+              else memory.delete(id)
+              ids.delete(id)
+            }
+          } catch (failure) {
+            console.warn('Asset repair rollback failed', failure)
+          }
+        }
+        throw error
+      }
+    },
     read(id: string) {
       if (!ids.has(id) || (!isTextureKey(id) && !isFileKey(id)))
         throw new Error('Unknown texture')

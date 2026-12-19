@@ -1,3 +1,6 @@
+import {anchorGlbFixture} from '../collaboration/anchorGlbFixture'
+import {hashBytes} from './hash'
+import {localBlobFailure} from './localBlobHealth'
 import {indexedDB as fakeIndexedDB} from 'fake-indexeddb'
 import {Library} from './library'
 import {IndexedDBBackend} from './indexedDBBackend'
@@ -668,4 +671,36 @@ describe('blob 生命周期', () => {
     expect(await lib.listBlobIds()).toContain(blobId)
     expect(await lib.getEntry('m-delete-reimport')).toBeTruthy()
   })
+})
+
+test('private recovery validates GLB bytes and preserves all existing references', async () => {
+  const store = new IndexedDBBackend({dbName: 'local-restore'})
+  const glb = anchorGlbFixture()
+  const blobId = hashBytes(new Uint8Array(glb))
+  const entry = {...model('private'), blobId, contentHash: blobId}
+  const alias = {...entry, id: 'alias'}
+  await store.putEntry(entry)
+  await store.putEntry(alias)
+  const lib = new Library({sources: [store]})
+  const [visible] = await lib.listEntries()
+  if (visible.kind !== 'model') throw Error()
+  const wrong = new Blob(['wrong'])
+  expect(await lib.restoreLocalBlob(visible, wrong)).toBe('DIGEST_MISMATCH')
+  expect(await store.listBlobIds()).toEqual([])
+  const backup = new Blob([glb])
+  expect(await lib.restoreLocalBlob(visible, backup)).toBeUndefined()
+  expect(
+    await localBlobFailure(entry, await store.readBlob(blobId)),
+  ).toBeUndefined()
+  expect(await store.getEntry(entry.id)).toEqual(entry)
+  expect(await store.getEntry(alias.id)).toEqual(alias)
+  await store.deleteEntry(visible.id)
+  expect(await lib.restoreLocalBlob(visible, backup)).toBe('INVALID_REFERENCE')
+  const badHash = hashBytes(new Uint8Array(await wrong.arrayBuffer()))
+  expect(
+    await localBlobFailure(
+      {...entry, blobId: badHash, contentHash: badHash},
+      wrong,
+    ),
+  ).toBe('INVALID_GLB')
 })

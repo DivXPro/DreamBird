@@ -1,6 +1,13 @@
 import {parseScenePipe} from './pipe/parser'
+import {delegatedAdvanced} from './delegatedAdvanced'
+import {AgentApiError} from './errors'
+import {requireKnownFields} from './validation'
 import {describeEdits} from '../collaboration/editCapabilities'
-import type {EditBus, TransactionBus} from '../collaboration/editBus'
+import type {
+  EditBus,
+  LocalEditBus,
+  TransactionBus,
+} from '../collaboration/editBus'
 import {
   identifier,
   sharedCapabilities,
@@ -180,7 +187,12 @@ export function scriptCommands({script, bindings}: EditScript): EditCommand[] {
   })
 }
 
-export function createAgentEditApi(bus: EditBus & Partial<TransactionBus>) {
+export function createAgentEditApi(
+  bus: EditBus &
+    Partial<TransactionBus> &
+    Partial<Pick<LocalEditBus, 'localCapabilities'>>,
+  options?: {trustedLocal?: boolean},
+) {
   async function dispatch(
     method: 'preview' | 'begin' | 'submit',
     commands: readonly EditCommand[],
@@ -223,7 +235,58 @@ export function createAgentEditApi(bus: EditBus & Partial<TransactionBus>) {
     code: 'DISABLED',
     message: 'This adapter does not support recovery.',
   })
+  // Snapshot queries are only available when the caller explicitly owns this
+  // local bus. Remote buses must use the delegated facade's scope checks.
+  const advanced =
+    options?.trustedLocal && bus.localCapabilities
+      ? delegatedAdvanced(
+          {
+            inspect: async () => ({ok: true}),
+            view: () => ({
+              status: {
+                access: {
+                  ...bus.localCapabilities!(),
+                  grant: {operations: ['*'], resources: ['*']},
+                },
+              },
+            }),
+          },
+          (input, fields = {}) => {
+            requireKnownFields(input, {expectedRevision: true, ...fields})
+            const snapshot = bus.snapshot()
+            if (!snapshot)
+              throw new AgentApiError('INVALID_STATE', 'Missing scene snapshot')
+            if (
+              !Number.isSafeInteger(input.expectedRevision) ||
+              input.expectedRevision < 0
+            )
+              throw new AgentApiError('INVALID_ARGUMENT', 'Invalid revision')
+            if (snapshot.revision !== input.expectedRevision)
+              throw new AgentApiError(
+                'REVISION_CONFLICT',
+                'Scene revision changed',
+              )
+            return snapshot
+          },
+          (commands, revision) => dispatch('submit', commands, revision),
+          (result) => {
+            if (!result.ok)
+              throw new AgentApiError(
+                result.code === 'CONFLICT'
+                  ? 'REVISION_CONFLICT'
+                  : result.code === 'DENIED'
+                    ? 'FORBIDDEN'
+                    : 'INVALID_ARGUMENT',
+                result.message,
+              )
+            if (!result.receipt)
+              throw new AgentApiError('INVALID_STATE', 'Missing edit receipt')
+            return {revision: result.receipt.revision, receipt: result.receipt}
+          },
+        )
+      : undefined
   return {
+    advanced,
     describeEdits: () => bus.describeEdits?.() ?? describeEdits(),
     preflight: (commands: readonly EditCommand[], base: number) =>
       dispatch('preview', commands, base),

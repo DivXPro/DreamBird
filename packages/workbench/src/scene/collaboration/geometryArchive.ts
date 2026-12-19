@@ -1,3 +1,4 @@
+import {scanAssetHealth} from './assetHealth'
 import {maxScriptLength, parseScenePipe} from '../agent/pipe/parser'
 import type {AuthorityRecord} from './authority'
 import {
@@ -145,6 +146,10 @@ export function projectTextureIds(record: AuthorityRecord) {
   }
   for (const history of Object.values(record.histories)) {
     for (const step of [...history.undo, ...history.redo]) {
+      if (step.quarantined) {
+        for (const id of step.retainedBlocks ?? []) add(id, true)
+        continue
+      }
       for (const {source} of [...step.edits, ...step.inverse]) {
         // Parse escaped Pipe literals as the editor does.
         if (
@@ -211,6 +216,15 @@ export function exportProjectArchive(
   readTexture?: (id: string) => Uint8Array,
 ): Uint8Array {
   check(validSnapshot(record))
+  for (const history of Object.values(record.histories))
+    if ([...history.undo, ...history.redo].some((step) => step.quarantined))
+      throw new Error('Cannot export damaged history')
+  const issues = scanAssetHealth(record.state)
+  if (issues.length)
+    throw new Error(
+      'Cannot export damaged assets: ' +
+        issues.map((issue) => issue.id).join(', '),
+    )
   const blocks = new Map<string, Uint8Array>()
   const packed = packAuthorityGeometry(record, (id, bytes) =>
     blocks.set(id, bytes),

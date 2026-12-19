@@ -159,6 +159,7 @@ export function transformMenu(
 
 export function AddAnimationTrackControl({
   rig,
+  targetModelId,
   header,
   object,
   canAddBone,
@@ -170,6 +171,7 @@ export function AddAnimationTrackControl({
   canAddPath: boolean
   supportsOrientation: boolean
   rig: string | null
+  targetModelId?: string
   header?: React.ReactElement
 }) {
   const t = useT()
@@ -284,6 +286,7 @@ export function AddAnimationTrackControl({
         <AddAnimationStripDialog
           object={object}
           rig={rig}
+          targetModelId={targetModelId}
           onClose={() => setDialog(null)}
         />
       )}
@@ -353,12 +356,14 @@ export function AnimationStripHeader({
   object,
   trackId,
   rig,
+  targetModelId,
   trackKind = 'bone',
   pathWarnings = [],
 }: {
   object: AnimationTracksObject
   trackId: string
   rig: string | null
+  targetModelId?: string
   trackKind?: AnimationTrackKind
   pathWarnings?: TrackPathWarning[]
 }) {
@@ -469,6 +474,7 @@ export function AnimationStripHeader({
           trackId={trackId}
           trackName={trackName}
           rig={rig}
+          targetModelId={targetModelId}
           onClose={() => {
             setSharedDialog(false)
             addDialog.close()

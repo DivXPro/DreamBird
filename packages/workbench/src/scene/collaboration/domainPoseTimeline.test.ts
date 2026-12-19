@@ -183,7 +183,29 @@ test('default poses, pending poses, and cleared keys preserve placement edits', 
         'transform_key',
       ]),
     )
-    expect(operations).not.toContain('replace_model')
+    // The catalog determines compatibility at preflight, including pose tracks.
+    expect(operations).toContain('replace_model')
+    const catalog = {
+      models: new Set(['figure', 'other', 'static']),
+      animationCatalog: {
+        modelRigs: new Map([
+          ['figure', 'human'],
+          ['other', 'human'],
+          ['static', 'static'],
+        ]),
+        clips: new Map(),
+        rigBones: new Map([['human', new Set(['Head'])]]),
+      },
+    }
+    expect(() =>
+      applySharedEdits(snapshot, [edit('replace_model', 'static')], catalog),
+    ).toThrow(/骨架/)
+    const replaced = readScene(
+      applySharedEdits(snapshot, [edit('replace_model', 'other')], catalog)
+        .state,
+    )
+    expect(replaced.objects.Actor).toEqual(readScene(snapshot).objects.Actor)
+    expect(replaced.tracks.Actor).toEqual(readScene(snapshot).tracks.Actor)
     const moved = applySharedEdits(snapshot, [edit('position', 1, 2, 3)])
     expect(readScene(moved.state).objects.Actor.position).toEqual({
       x: 1,

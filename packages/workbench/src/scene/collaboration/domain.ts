@@ -1,3 +1,10 @@
+import {editRepair, assertQuarantine} from './assetHealth'
+import {editBoneMapping} from './boneMapping'
+import {
+  editRuntime,
+  runtimeCatalog,
+  validateRuntimeBindings,
+} from './runtimeExtensions'
 import {animatedDimension, initialSize, dimensions} from '../modeling/document'
 import {pasteSceneSnapshot, withSnapshotTargets} from './domainSceneSnapshot'
 import {bakeAnimation} from './domainBake'
@@ -124,6 +131,12 @@ export function sharedRuntimeCapabilities(
           ].every((resource) => grant.resources.includes(resource)))),
   )
   return {
+    ...(context?.runtime &&
+      (!grant ||
+        grant.operations.includes('*') ||
+        grant.operations.includes('runtime_extension')) && {
+        runtimeCatalog: [...runtimeCatalog(context)],
+      }),
     modeling: hasSharedModeling(),
     ik: hasSharedIK(),
     ...(propertyKeys.length ? {propertyKeys} : {}),
@@ -331,13 +344,28 @@ function applyOne(
   edit: SharedEdit,
   context: SharedDomainContext | undefined,
   readBatch: typeof readScene,
+  standalone: boolean,
 ): SharedChange {
   const op = validateEdit(edit)
+  if (!standalone)
+    ensure(
+      !['repair_asset', 'runtime_extension'].includes(op.text),
+      'Runtime and repair requests require a separate transaction',
+    )
   const {text, args} = op
   if (edit.upload !== undefined)
     ensure(text === 'modeling' || text === 'import_asset', '无效导入操作')
   const {uid} = edit
   const index = readBatch(state)
+  if (text === 'runtime_extension')
+    return editRuntime(index, uid, String(args[0]), context)
+  if (text === 'repair_asset' || text === 'map_bones') {
+    if (text === 'map_bones')
+      ensure(context?.models?.size, 'Missing model catalog')
+    return text === 'repair_asset'
+      ? editRepair(index, uid, String(args[0]), context)
+      : editBoneMapping(index, uid, String(args[0]), context)
+  }
   context = catalogContext(state, context)
   if (['import_asset', 'rename_asset', 'delete_asset'].includes(text)) {
     ensure(context?.models?.size, 'Missing model catalog')
@@ -1020,6 +1048,7 @@ export function applySharedEdits(
     Array.isArray(edits) && edits.length && edits.length <= 64,
     '事务需包含 1 至 64 个操作',
   )
+  const original = state
   const reads = new Set<string>(),
     writes = new Set<string>()
   const created: string[] = [],
@@ -1028,7 +1057,7 @@ export function applySharedEdits(
   let exclusive = false
   const readBatch = batchSceneReader()
   for (const edit of edits) {
-    const change = applyOne(state, edit, context, readBatch)
+    const change = applyOne(state, edit, context, readBatch, edits.length === 1)
     for (const key of change.reads) reads.add(key)
     for (const key of change.writes) writes.add(key)
     created.push(...(change.created ?? []))
@@ -1038,7 +1067,14 @@ export function applySharedEdits(
     else inverse = undefined
     state = change.state
   }
-  readBatch(state)
+  const finalIndex = readBatch(state)
+  if (finalIndex.objects.Placements.runtime)
+    validateRuntimeBindings(readBatch(original), finalIndex)
+  if (
+    !edits[0].uid.startsWith('asset:') ||
+    validateEdit(edits[0]).text !== 'repair_asset'
+  )
+    assertQuarantine(original, state)
   for (const key of created) writes.add(key)
   for (const key of removed) writes.add(key)
   for (const key of writes) reads.delete(key)

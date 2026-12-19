@@ -358,6 +358,143 @@ export function editBridgeRegistry(client: SharedClient) {
       },
     })
   }
+  const stringMap = {type: 'object', additionalProperties: {type: 'string'}}
+  const numberMap = {type: 'object', additionalProperties: {type: 'number'}}
+  legacy(
+    'assetHealth.list',
+    {},
+    (a, expectedRevision) => delegated.assetHealth.list({expectedRevision}),
+    [],
+    true,
+  )
+  legacy(
+    'assetHealth.repair',
+    {
+      assetId,
+      action: {enum: ['retry', 'cache', 'backup', 'history', 'replace']},
+      replacementId: assetId,
+      revision: {type: 'integer', minimum: 0},
+    },
+    (a, expectedRevision) =>
+      delegated.assetHealth.repair({
+        expectedRevision,
+        assetId: requireString(a, 'assetId'),
+        action: requireString(a, 'action'),
+        replacementId: a.replacementId as string | undefined,
+        revision: a.revision as number | undefined,
+      }),
+    ['replacementId', 'revision'],
+  )
+  legacy(
+    'bones.get',
+    {assetId},
+    (a, expectedRevision) =>
+      delegated.bones.get({
+        expectedRevision,
+        assetId: requireString(a, 'assetId'),
+      }),
+    [],
+    true,
+  )
+  const boneFields = {
+    targetId: assetId,
+    sourceId: assetId,
+    overrides: stringMap,
+  }
+  legacy(
+    'bones.preview',
+    boneFields,
+    (a, expectedRevision) =>
+      delegated.bones.preview({
+        expectedRevision,
+        targetId: requireString(a, 'targetId'),
+        sourceId: requireString(a, 'sourceId'),
+        overrides: a.overrides as Record<string, string> | undefined,
+      }),
+    ['overrides'],
+    true,
+  )
+  legacy(
+    'bones.remove',
+    {
+      targetId: assetId,
+      sourceId: assetId,
+      version: {type: 'integer', minimum: 1},
+    },
+    (a, expectedRevision) =>
+      delegated.bones.remove({
+        expectedRevision,
+        targetId: requireString(a, 'targetId'),
+        sourceId: requireString(a, 'sourceId'),
+        version: a.version as number,
+      }),
+  )
+  legacy(
+    'bones.map',
+    {...boneFields, version: {type: 'integer', minimum: 0}},
+    (a, expectedRevision) =>
+      delegated.bones.map({
+        expectedRevision,
+        targetId: requireString(a, 'targetId'),
+        sourceId: requireString(a, 'sourceId'),
+        overrides: requireObject(a.overrides) as Record<string, string>,
+        version: a.version as number,
+      }),
+  )
+  legacy(
+    'runtimeExtensions.catalog',
+    {},
+    (a, expectedRevision) =>
+      delegated.runtimeExtensions.catalog({expectedRevision}),
+    [],
+    true,
+  )
+  legacy(
+    'runtimeExtensions.list',
+    {},
+    (a, expectedRevision) =>
+      delegated.runtimeExtensions.list({expectedRevision}),
+    [],
+    true,
+  )
+  legacy(
+    'runtimeExtensions.run',
+    {
+      instanceId: assetId,
+      extension: assetId,
+      version: assetId,
+      target: assetId,
+      inputs: numberMap,
+      seed: {type: 'number'},
+      start: {type: 'number'},
+      end: {type: 'number'},
+      fps: {type: 'number'},
+    },
+    (a, expectedRevision) =>
+      delegated.runtimeExtensions.run({
+        expectedRevision,
+        instanceId: requireString(a, 'instanceId'),
+        extension: requireString(a, 'extension'),
+        version: requireString(a, 'version'),
+        target: requireString(a, 'target'),
+        inputs: requireObject(a.inputs) as Record<string, number>,
+        seed: a.seed as number,
+        start: a.start as number,
+        end: a.end as number,
+        fps: a.fps as number,
+      }),
+  )
+  for (const action of ['bake', 'pause', 'replay', 'remove'] as const)
+    legacy(
+      'runtimeExtensions.' + action,
+      {instanceId: assetId},
+      (a, expectedRevision) =>
+        delegated.runtimeExtensions.change({
+          expectedRevision,
+          instanceId: requireString(a, 'instanceId'),
+          action,
+        }),
+    )
   const collectionName = {type: 'string', minLength: 1, maxLength: 120}
   const objectIds = {type: 'array', items: objectId, uniqueItems: true}
   const id = {type: 'string'}

@@ -1,3 +1,6 @@
+import {RuntimePlayback} from './collaboration/RuntimePlayback'
+import {bindJointNames, mappingProject} from './collaboration/mappingProject'
+import {mappedClip} from './collaboration/boneMapping'
 import {observationRoots} from './videoExport/observationRoots'
 import {MotionPath} from './animationTools/MotionPath'
 import {useMotionPathsVisible} from './animationTools/trajectoryVisibility'
@@ -69,7 +72,7 @@ import {measureMixamoCalibration} from './assetLibrary/mixamoScale'
 import {getFirstScreenGate} from './firstScreenGate'
 import {getLibrary} from './assetLibrary/library'
 import type {Library} from './assetLibrary/library'
-import {LibraryError} from './assetLibrary/source'
+import {LibraryError, retryAssetRead} from './assetLibrary/source'
 import {entryOptions} from './assetLibrary/options'
 import {animationTracksProp} from './animationStrips/storage'
 import type {AnimationTracksObject} from './animationStrips/storage'
@@ -353,8 +356,8 @@ export function getRegistry(sheet: ISheet) {
   // 注册表只是存数据的对象,不出现在大纲树
   return sheet.object(
     PLACEMENTS_REGISTRY_KEY,
-    {list: t.string('[]')},
-    {hideFromOutline: true},
+    {list: t.string('[]'), runtime: t.string('[]')},
+    {hideFromOutline: true, reconfigure: true},
   )
 }
 
@@ -1350,6 +1353,12 @@ export function PlacedModels({
   )
   return (
     <CharacterNameStyleContext.Provider value={characterNameStyle}>
+      <RuntimePlayback
+        sheet={sheet}
+        registry={getRegistry(sheet)}
+        entries={entries}
+        targets={getGizmoTargets}
+      />
       {roots.map(render)}
     </CharacterNameStyleContext.Provider>
   )
@@ -1499,24 +1508,21 @@ function FBXPlacedModel({
   )
 }
 
-/**
- * 库模型加载:条目解析 → blob URL → GLTFLoader。fetch/解析失败统一包成
- * LibraryError('network') 并经库的 onError 通道上告(宿主错误条提示),
- * 条目缺失是数据问题报 not-found;两种都继续抛给调用方走错误边界,
- * 选择框/画布照常。
- */
 export async function loadLibraryModel(
   entryId: string,
   lib: Library = getLibrary(),
 ): Promise<LoadedLibraryModel> {
   try {
-    const libEntry = await lib.getEntry(entryId)
-    if (!libEntry || libEntry.kind !== 'model') {
-      throw new LibraryError('not-found', `库模型条目不存在: ${entryId}`)
-    }
-    const url = await lib.getBlobUrl(libEntry.blobId)
-    const gltf = await createGLTFLoader().loadAsync(url)
-    return {group: gltf.scene as Group, animations: gltf.animations}
+    return await retryAssetRead(async () => {
+      const libEntry = await lib.getEntry(entryId)
+      if (!libEntry || libEntry.kind !== 'model') {
+        throw new LibraryError('not-found', `库模型条目不存在: ${entryId}`)
+      }
+      const url = await lib.getBlobUrl(libEntry.blobId)
+      const gltf = await createGLTFLoader().loadAsync(url)
+      if (libEntry.blobId.startsWith('project:')) bindJointNames(gltf)
+      return {group: gltf.scene as Group, animations: gltf.animations}
+    })
   } catch (err) {
     const wrapped =
       err instanceof LibraryError
@@ -1988,6 +1994,23 @@ function PlacedModelCore({
         }
         return
       }
+      const mapped =
+        entry.libraryEntryId &&
+        mappedClip(
+          mappingProject(getLibrary()),
+          entry.libraryEntryId,
+          animationId,
+        )
+      if (mapped) {
+        if (!cancelled) {
+          setClip(mapped)
+          setAnimationLoadStatus(entry.key, {
+            assetId: animationId,
+            loaded: true,
+          })
+        }
+        return
+      }
       const url = await getLibrary().getBlobUrl(animEntry.blobId)
       const gltf = await createGLTFLoader().loadAsync(url)
       if (!cancelled) {
@@ -1995,7 +2018,9 @@ function PlacedModelCore({
         setAnimationLoadStatus(entry.key, {assetId: animationId, loaded: true})
       }
     }
-    load().catch((err) => {
+    retryAssetRead(async () => {
+      if (!cancelled) await load()
+    }).catch((err) => {
       console.warn('[placement] 动画加载失败', err)
       if (!cancelled) {
         setClip(null)
@@ -2014,7 +2039,14 @@ function PlacedModelCore({
       cancelled = true
       clearAnimationLoadStatus(entry.key)
     }
-  }, [animationId, entry.key, instance, rootSettings, loadStrip])
+  }, [
+    animationId,
+    entry.key,
+    entry.libraryEntryId,
+    instance,
+    rootSettings,
+    loadStrip,
+  ])
 
   const [libResolveTick, setLibResolveTick] = useState(0)
   // 旧两字段 → 新 pose 值迁移(spec §9):一个事务(可撤销、经 saaz 同步),
@@ -2667,20 +2699,13 @@ export function retryPlacement(
   if (!current || (current.procedural && replacementEntryId !== undefined))
     return false
   const next: PlacementEntry = {
-    key: current.key,
-    position: current.position,
+    ...current,
     loadAttempt: (current.loadAttempt ?? 0) + 1,
-    ...(replacementEntryId === undefined
-      ? current.procedural
-        ? {procedural: current.procedural}
-        : current.libraryEntryId
-          ? {libraryEntryId: current.libraryEntryId}
-          : current.assetId
-            ? {assetId: current.assetId}
-            : current.primitive
-              ? {primitive: current.primitive}
-              : {}
-      : {libraryEntryId: replacementEntryId}),
+  }
+  if (replacementEntryId !== undefined) {
+    delete next.assetId
+    delete next.primitive
+    next.libraryEntryId = replacementEntryId
   }
   studio.transaction(({set}) => {
     set(

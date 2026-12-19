@@ -1,3 +1,4 @@
+import {hasBoneMapping} from './boneMapping'
 import {
   addStrip,
   canRemoveEmptyBoneTrack,
@@ -87,7 +88,7 @@ export function editBoneAnimation(
     const clip = catalog.clips.get(assetId)
     ensure(
       clip &&
-        clip.rig === rig &&
+        (clip.rig === rig || hasBoneMapping(index.project, model, assetId)) &&
         Number.isFinite(clip.durationMs) &&
         clip.durationMs > 0,
       '动作未登记或骨架不匹配',

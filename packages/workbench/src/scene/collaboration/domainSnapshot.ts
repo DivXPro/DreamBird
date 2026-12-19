@@ -1,3 +1,4 @@
+import {hasBoneMapping} from './boneMapping'
 import {checkGesture} from './domainGesture'
 import {projectModels} from './domainAssets'
 import {mixPoseBones} from '../poseMode/mixPoseBones'
@@ -145,7 +146,8 @@ function inspect(
           model &&
             catalog &&
             clip &&
-            clip.rig === catalog.modelRigs.get(model) &&
+            (clip.rig === catalog.modelRigs.get(model) ||
+              hasBoneMapping(index.project, model, strip.assetId)) &&
             strip.sourceOutMs <= clip.durationMs,
           '动作未登记或骨架不匹配',
         )

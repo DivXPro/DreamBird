@@ -8,6 +8,9 @@ import type {SharedEdit} from './shared'
 export const sharedCapabilities = {
   replace_model: 'scene',
   retry_model: 'scene',
+  repair_asset: 'scene',
+  map_bones: 'scene',
+  runtime_extension: 'exclusive',
   import_asset: 'scene',
   rename_asset: 'scene',
   delete_asset: 'scene',
@@ -145,7 +148,9 @@ function parseBoundEdit(source: string) {
     return calls
   }
   const prefix =
-    /^target\s*\|\s*(meshEdit|modeling|bake_animation)\s*\(\s*/.exec(source)
+    /^target\s*\|\s*(meshEdit|modeling|bake_animation|runtime_extension|map_bones|repair_asset)\s*\(\s*/.exec(
+      source,
+    )
   ensure(prefix && source.endsWith(')'), '仅建模数组可超过脚本长度上限')
   const end = source.lastIndexOf('"')
   ensure(
@@ -209,6 +214,24 @@ export function validateEdit(edit: SharedEdit): Call {
     case 'retry_model':
       check(0, [])
       break
+    case 'repair_asset':
+    case 'map_bones':
+    case 'runtime_extension': {
+      check(1, [])
+      const prefix = text === 'runtime_extension' ? 'runtime:' : 'asset:'
+      ensure(
+        edit.uid.startsWith(prefix) &&
+          identifier(edit.uid.slice(prefix.length)) &&
+          typeof a === 'string',
+        'Invalid extension or asset edit',
+      )
+      const value = JSON.parse(a)
+      ensure(
+        value && typeof value === 'object' && !Array.isArray(value),
+        'Invalid command payload',
+      )
+      break
+    }
     case 'import_asset':
     case 'rename_asset':
     case 'delete_asset':

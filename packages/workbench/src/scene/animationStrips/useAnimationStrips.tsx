@@ -1,3 +1,8 @@
+import {
+  mappingProject,
+  useMappingVersion,
+} from '../collaboration/mappingProject'
+import {mappedClip} from '../collaboration/boneMapping'
 import {sharedUiEditing} from '../collaboration/sharedUiEditing'
 import {PendingPoseMarkers} from '../animationTools/PendingPoseMarkers'
 import {bakeLabel} from '../animationTools/bakeLabel'
@@ -187,9 +192,10 @@ export function useAnimationStrips(
   >(() => new Map())
   const [rig, setRig] = useState<string | null>(null)
   const sampler = useMemo(() => createStripSampler(instance), [instance])
+  const mappingVersion = useMappingVersion(libraryEntryId)
   const resources = useMemo(
     () => new Map<string, ClipResource>(),
-    [sampler, object],
+    [sampler, object, mappingVersion],
   )
   const state = useMemo(() => parseAnimationTracks(config), [config])
   const pathObject = object as ISheetObject<any> | undefined
@@ -360,16 +366,24 @@ export function useAnimationStrips(
           library.getEntry(assetId),
           modelRig(),
         ])
+        const mapped = libraryEntryId
+          ? mappedClip(mappingProject(library), libraryEntryId, assetId)
+          : undefined
         if (
           entry?.kind !== 'animation' ||
           targetRig === null ||
-          entry.rig !== targetRig
+          (!mapped && entry.rig !== targetRig)
         ) {
           throw new Error('Animation asset is missing or incompatible')
         }
-        const url = await library.getBlobUrl(entry.blobId)
-        const gltf = await createGLTFLoader().loadAsync(url)
-        const clip = animationClipForModel(gltf, instance)
+        const clip =
+          mapped ??
+          animationClipForModel(
+            await createGLTFLoader().loadAsync(
+              await library.getBlobUrl(entry.blobId),
+            ),
+            instance,
+          )
         if (!clip) throw new Error('Animation asset contains no clip')
         name = entry.name
         sampler.prepare(clip)
@@ -395,7 +409,7 @@ export function useAnimationStrips(
       )
       return promise
     }
-  }, [invalidate, instance, modelRig, resources, sampler])
+  }, [invalidate, instance, modelRig, resources, sampler, libraryEntryId])
 
   useLayoutEffect(() => {
     if (!object) return
@@ -737,6 +751,7 @@ export function useAnimationStrips(
               key={animationObjectAddressKey(object.address)}
               object={object}
               rig={rig}
+              targetModelId={libraryEntryId}
               canAddBone={rig !== null}
               canAddPath
               supportsOrientation={supportsPathOrientation}
@@ -748,6 +763,7 @@ export function useAnimationStrips(
             <AddAnimationTrackControl
               header={header}
               rig={rig}
+              targetModelId={libraryEntryId}
               object={object}
               canAddBone={rig !== null}
               canAddPath
@@ -775,6 +791,7 @@ export function useAnimationStrips(
             <AnimationStripHeader
               object={object}
               rig={rig}
+              targetModelId={libraryEntryId}
               trackId={track.id}
               trackKind={track.kind}
               pathWarnings={pathWarnings}
@@ -797,6 +814,7 @@ export function useAnimationStrips(
   }, [
     object,
     rig,
+    libraryEntryId,
     statuses,
     editorError,
     editing,

@@ -1,3 +1,5 @@
+import {hasBoneMapping} from '../collaboration/boneMapping'
+import {mappingProject} from '../collaboration/mappingProject'
 /**
  * 资产库框体:模型/路径/姿势/动作四种类型的选择面板,一个组件四个实例。
  *
@@ -42,6 +44,8 @@ import {
 } from './AnimationAssetBrowser'
 import {Checkbox} from '../ui/controls'
 import {getUiConfig} from '../uiConfig'
+import {AssetHealthPanel} from './AssetHealthPanel'
+import {LocalAssetHealthPanel} from './LocalAssetHealthPanel'
 
 export type AssetKind = 'model' | 'pose' | 'animation' | 'path'
 type ModelGroup = (typeof modelGroupOrder)[number]
@@ -366,6 +370,7 @@ export function AssetLibraryPanel({
   sharedPlacement = false,
   allowModel,
   assetEditor,
+  healthEditor,
   onPlaceModel,
   onDragStartModel,
   activeModelId,
@@ -373,6 +378,7 @@ export function AssetLibraryPanel({
   onPlacePreset,
   onDragStartPreset,
   filterRig,
+  targetModelId,
   targetBoneNames,
   onClose,
   onApplyAnimation,
@@ -393,6 +399,7 @@ export function AssetLibraryPanel({
   kind: AssetKind
   sharedPlacement?: boolean
   assetEditor?: import('../collaboration/sharedUi').SharedWorkbench
+  healthEditor?: import('../collaboration/sharedUi').SharedWorkbench
   allowModel?: (entry: ModelEntry) => boolean
   onPlaceModel?: (entry: ModelEntry) => void
   onDragStartModel?: (entry: ModelEntry) => void
@@ -401,6 +408,7 @@ export function AssetLibraryPanel({
   onPlacePreset?: (preset: PathPreset) => void
   onDragStartPreset?: (preset: PathPreset) => void
   filterRig?: string
+  targetModelId?: string
   targetBoneNames?: string[]
   onClose: () => void
   onApplyAnimation?: (entry: AnimationEntry) => void
@@ -686,8 +694,17 @@ export function AssetLibraryPanel({
     })
   }
 
+  const mismatched = (entry: AnimationEntry | PoseEntry) =>
+    Boolean(
+      filterRig &&
+        entry.rig !== filterRig &&
+        !(
+          targetModelId &&
+          hasBoneMapping(mappingProject(getLibrary()), targetModelId, entry.id)
+        ),
+    )
   const renderPoseCard = (entry: PoseEntry) => {
-    const rigMismatch = filterRig ? entry.rig !== filterRig : false
+    const rigMismatch = mismatched(entry)
     const cardDisabled =
       (readOnly && !sharedPose) ||
       disabled ||
@@ -742,7 +759,7 @@ export function AssetLibraryPanel({
   }
 
   const renderAnimationCard = (entry: AnimationEntry) => {
-    const rigMismatch = Boolean(filterRig && entry.rig !== filterRig)
+    const rigMismatch = mismatched(entry)
     return (
       <AnimationAssetCard
         key={entry.id}
@@ -933,6 +950,13 @@ export function AssetLibraryPanel({
           <CloseIcon />
         </button>
       </div>
+
+      {kind === 'model' &&
+        (healthEditor ?? assetEditor ? (
+          <AssetHealthPanel editor={(healthEditor ?? assetEditor)!} />
+        ) : (
+          <LocalAssetHealthPanel />
+        ))}
 
       <input
         ref={fileRef}

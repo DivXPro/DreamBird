@@ -23,6 +23,7 @@ import {modelPickerEntries} from './modelPickerEntries'
 
 export type ModelPickerSlotProps = {
   projectId: ProjectId
+  healthEditor?: import('../collaboration/sharedUi').SharedWorkbench
   onPlaceModel: (entry: ModelEntry) => void
   onDragStartModel: (entry: ModelEntry) => void
   onImport: (file: File) => Promise<ModelEntry>
@@ -33,6 +34,7 @@ export type ModelPickerSlotProps = {
 
 export function ModelPickerSlot({
   projectId,
+  healthEditor,
   onPlaceModel,
   onDragStartModel,
   onImport,
@@ -62,6 +64,7 @@ export function ModelPickerSlot({
     <AssetLibraryPanel
       projectId={projectId}
       kind="model"
+      healthEditor={healthEditor}
       onPlaceModel={onPlaceModel}
       onDragStartModel={onDragStartModel}
       activeModelId={activeModelId}

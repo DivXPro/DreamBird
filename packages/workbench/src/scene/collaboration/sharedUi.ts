@@ -439,9 +439,14 @@ export async function connectSharedWorkbench(
             ? uid === 'scene:sequence'
             : operation === 'collection'
               ? uid.startsWith('collection:') && writableOutline
-              : ['import_asset', 'rename_asset', 'delete_asset'].includes(
-                    operation,
-                  ) ||
+              : [
+                    'repair_asset',
+                    'map_bones',
+                    'runtime_extension',
+                    'import_asset',
+                    'rename_asset',
+                    'delete_asset',
+                  ].includes(operation) ||
                   operation === 'place_primitive' ||
                   operation === 'place_model' ||
                   operation === 'mesh' ||

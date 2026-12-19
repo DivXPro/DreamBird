@@ -16,6 +16,9 @@ const signatures: Record<EditOperation, string> = {
   anchor_delete: '',
   replace_model: 'modelId',
   retry_model: '',
+  repair_asset: 'repairJson',
+  map_bones: 'mappingJson',
+  runtime_extension: 'requestJson',
   import_asset: 'name,rig,boneCount,vertexCount,createdAt',
   rename_asset: 'name',
   delete_asset: '',
@@ -111,6 +114,7 @@ export function editCapability(operation: EditOperation) {
         : [
               'place_model',
               'replace_model',
+              'map_bones',
               'import_asset',
               'rename_asset',
               'delete_asset',
@@ -126,7 +130,14 @@ export function editCapability(operation: EditOperation) {
     args: args ? args.split(',') : [],
     options: options ? options.split(',') : [],
     target:
-      ['import_asset', 'rename_asset', 'delete_asset'].includes(operation) ||
+      [
+        'repair_asset',
+        'map_bones',
+        'runtime_extension',
+        'import_asset',
+        'rename_asset',
+        'delete_asset',
+      ].includes(operation) ||
       operation === 'forget_scene' ||
       operation === 'sequence_length' ||
       operation === 'tree_layout'
@@ -159,6 +170,7 @@ export function editCapability(operation: EditOperation) {
     history:
       concurrency === 'parallel' ||
       operation === 'modeling_key' ||
+      operation === 'runtime_extension' ||
       operation === 'transform_key' ||
       operation === 'path' ||
       operation === 'camera' ||

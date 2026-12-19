@@ -55,3 +55,4 @@ export async function submitRemotePosition(
 export {prepareAnchorDecoder} from './anchorDecoder'
 export {createAnchorWorldSampler, configureAnchorIK} from './sampleAnchorWorld'
 export {createProjectAnchorSampler} from './projectAnchorSampler'
+export * from './advanced'

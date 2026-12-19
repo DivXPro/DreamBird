@@ -30,3 +30,4 @@ export type {
 } from './coediting'
 export {createLocalJournal} from './localJournal'
 export type {StaticTarget, StaticPosition} from './staticMove'
+export * from './advanced'

@@ -9,6 +9,7 @@ export type LibraryErrorCode =
   | 'auth'
   | 'quota'
   | 'network'
+  | 'corrupt'
   | 'conflict'
   | 'not-found'
   | 'unknown'
@@ -60,4 +61,21 @@ export interface WritableLibrarySource extends LibrarySource {
 
 export function isWritableSource(s: LibrarySource): s is WritableLibrarySource {
   return typeof (s as WritableLibrarySource).putEntry === 'function'
+}
+
+// Retry transport failures twice. Invalid local data stays quarantined.
+// A failed attempt never publishes a partial model or reports duplicate errors.
+export async function retryAssetRead<T>(read: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await read()
+    } catch (error) {
+      if (
+        attempt >= 2 ||
+        (error instanceof LibraryError && error.code !== 'network')
+      )
+        throw error
+      await new Promise((resolve) => setTimeout(resolve, 100 * 2 ** attempt))
+    }
+  }
 }

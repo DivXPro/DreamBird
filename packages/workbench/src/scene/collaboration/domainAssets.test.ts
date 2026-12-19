@@ -1,3 +1,6 @@
+import {scanAssetHealth} from './assetHealth'
+import {boxDocument} from '../modeling/document'
+import {LibraryError, retryAssetRead} from '../assetLibrary/source'
 import {bindEdit} from '../agent/editCommands'
 import {attachProjectAssets, modelCommand, poseCommand} from './projectModels'
 import {projectAssets, projectModels} from './domainAssets'
@@ -570,4 +573,226 @@ test('explicit upgrades recover imported and catalog slots without changing IDs 
   expect(() => upgradeSharedScene(state, context)).toThrow(
     'Invalid model digest',
   )
+})
+
+function repair(
+  id: string,
+  action: string,
+  options: Record<string, unknown> = {},
+) {
+  return bindEdit('asset:' + id, {
+    operation: 'repair_asset',
+    args: [JSON.stringify({action, ...options})],
+  })
+}
+
+async function damagedProject() {
+  const bus = createLocalEditBus(settings)
+  const edit = triangle()
+  const place = bindEdit('prop', {
+    operation: 'place_model',
+    args: [edit.uid, [1, 2, 3]],
+    options: {name: 'Prop'},
+  })
+  expect(await bus.submit([edit], 0)).toMatchObject({ok: true})
+  expect(await bus.submit([place], 1)).toMatchObject({ok: true})
+  const state = bus.snapshot().state as ReturnType<typeof domainFixture>
+  const current = projectModels(state)[0]
+  const backup = structuredClone(current)
+  current.modelBytes += 'Ā'
+  return {state, backup, current, id: edit.uid}
+}
+
+test('a changed payload invalidates cached URLs and cannot mask a missing, malformed or duplicate record', async () => {
+  const {state, backup, current, id} = await damagedProject()
+  const library = new Library({sources: []})
+  const source = attachProjectAssets(library)
+  source.sync({libraryAssets: [backup]})
+  const url = await library.getBlobUrl(backup.entry.blobId)
+  expect(scanAssetHealth(state)).toMatchObject([
+    {id, code: 'DIGEST_MISMATCH', references: ['prop']},
+  ])
+  source.sync(state)
+  await expect(fetch(url)).rejects.toThrow('Unknown URL')
+  await expect(library.getBlobUrl(backup.entry.blobId)).rejects.toMatchObject({
+    code: 'corrupt',
+  })
+  source.sync({libraryAssets: [backup]})
+  expect(await library.getBlobUrl(backup.entry.blobId)).not.toBe(url)
+  source.close()
+  current.modelBytes = 'raw:invalid'
+  expect(scanAssetHealth(state)[0].code).toBe('INVALID_BYTES')
+  expect(scanAssetHealth({...state, libraryAssets: []})).toMatchObject([
+    {code: 'MISSING', id},
+  ])
+  expect(
+    scanAssetHealth({...state, libraryAssets: [null, backup, backup]}),
+  ).toMatchObject([{code: 'INVALID_METADATA'}, {code: 'DUPLICATE'}])
+})
+
+test('retry verifies each source, refuses untrusted bytes and does not roll back unrelated state', async () => {
+  const {state, current, backup, id} = await damagedProject()
+  const recover = jest.fn((_id: string, source: string) =>
+    source === 'backup' ? backup : current,
+  )
+  const bus = createLocalEditBus({
+    ...settings,
+    state,
+    domainContext: {...settings.domainContext, assetRecovery: recover},
+  })
+  expect(await bus.submit([repair(id, 'cache')], 0)).toMatchObject({ok: false})
+  expect(
+    await bus.submit([repair(id, 'retry', {modelBytes: 'x'})], 0),
+  ).toMatchObject({ok: false})
+  expect(
+    await bus.submit(
+      [bindEdit('prop', {operation: 'position', args: [5, 6, 7]})],
+      0,
+    ),
+  ).toMatchObject({ok: true})
+  recover.mockClear()
+  expect(await bus.submit([repair(id, 'retry')], 1)).toMatchObject({ok: true})
+  expect(recover.mock.calls.slice(0, 3).map((row) => row[1])).toEqual([
+    'retry',
+    'cache',
+    'backup',
+  ])
+  const next = bus.snapshot().state
+  expect(scanAssetHealth(next)).toEqual([])
+  expect(readScene(next).items.get('prop')).toMatchObject({
+    position: [5, 6, 7],
+    entry: {loadAttempt: 1},
+  })
+  expect(projectModels(next)[0]).toEqual(backup)
+  expect(scanAssetHealth(state)).toHaveLength(1)
+})
+
+test('replacement preserves material and animation bindings only with compatible slots and rigs', async () => {
+  const {state, backup, id} = await damagedProject()
+  const slot = backup.materialSlots[0]
+  const props = state.sheetsById.Scene.staticOverrides.byObject
+  props.Prop.materialOverrides = {[slot]: {color: '#cc0000'}}
+  props.Prop.animationTracks = props.Film.animationTracks
+  const domainContext = {
+    models: new Set(['chair', 'bad', 'figure', 'actor2']),
+    modelSlots: new Map([
+      ['chair', [slot]],
+      ['bad', ['Seat']],
+    ]),
+    animationCatalog: {
+      modelRigs: new Map([
+        ['figure', 'human'],
+        ['actor2', 'human'],
+        ['bad', 'static'],
+      ]),
+      clips: new Map(),
+      rigBones: new Map([['human', new Set(['Head'])]]),
+    },
+  }
+  const bus = createLocalEditBus({...settings, state, domainContext})
+  expect(
+    await bus.submit([repair(id, 'replace', {replacementId: 'bad'})], 0),
+  ).toMatchObject({ok: false})
+  expect(
+    await bus.submit([repair(id, 'replace', {replacementId: 'chair'})], 0),
+  ).toMatchObject({ok: true})
+  const change = (id: string) =>
+    bindEdit('actor', {operation: 'replace_model', args: [id]})
+  expect(await bus.submit([change('bad')], 1)).toMatchObject({ok: false})
+  expect(await bus.submit([change('actor2')], 1)).toMatchObject({ok: true})
+  const snapshot = bus.snapshot().state
+  const index = readScene(snapshot)
+  expect(index.items.get('prop')).toMatchObject({
+    entry: {libraryEntryId: 'chair', loadAttempt: 1},
+    props: props.Prop,
+  })
+  expect(index.items.get('actor')).toMatchObject({
+    entry: {libraryEntryId: 'actor2'},
+    props: props.Actor,
+  })
+  expect(scanAssetHealth(snapshot)).toEqual([])
+})
+
+test('geometry recovery pins both owners until a verified historical version is selected', async () => {
+  const state = {
+    ...domainFixture(),
+    assetFailures: {
+      'geometry-panel': 'MISSING',
+      'geometry-panelcopy': 'MISSING',
+    },
+  }
+  const objects = state.sheetsById.Scene.staticOverrides.byObject
+  const original = objects.Panel.modelingDocument
+  objects.Panel.modelingDocument = objects.PanelCopy.modelingDocument =
+    boxDocument
+  const bus = createLocalEditBus({
+    ...settings,
+    state,
+    domainContext: {
+      ...settings.domainContext,
+      assetRecovery: (_id, action, revision) =>
+        action === 'history' && revision === 3 ? original : undefined,
+    },
+  })
+  expect(
+    await bus.submit([bindEdit('panel', {operation: 'delete', args: []})], 0),
+  ).toMatchObject({ok: false})
+  expect(
+    await bus.submit([repair('geometry-panel', 'history', {revision: 4})], 0),
+  ).toMatchObject({ok: false})
+  expect(
+    await bus.submit([repair('geometry-panel', 'history', {revision: 3})], 0),
+  ).toMatchObject({ok: true})
+  const next = bus.snapshot().state
+  expect(scanAssetHealth(next)).toEqual([])
+  for (const owner of ['Panel', 'PanelCopy'])
+    expect(readScene(next).objects[owner].modelingDocument).toBe(original)
+})
+
+test('runtime retries transient loads and stops immediately on corrupt project data', async () => {
+  const read = jest
+    .fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue('ready')
+  await expect(retryAssetRead(read)).resolves.toBe('ready')
+  expect(read).toHaveBeenCalledTimes(2)
+  const bad = jest.fn().mockRejectedValue(new LibraryError('corrupt', 'bad'))
+  await expect(retryAssetRead(bad)).rejects.toMatchObject({code: 'corrupt'})
+  expect(bad).toHaveBeenCalledTimes(1)
+})
+
+test('rejects nonfinite mesh data even when the uploaded digest matches', async () => {
+  const upload = triangle().upload!
+  new DataView(upload.buffer, upload.byteOffset).setFloat32(
+    upload.byteLength - 36,
+    NaN,
+    true,
+  )
+  const command = bindEdit('model-' + geometryId(upload), {
+    operation: 'import_asset',
+    args: ['Bad model', 'static', 0, 3, 0],
+    upload,
+  })
+  expect(await createLocalEditBus(settings).submit([command], 0)).toMatchObject(
+    {ok: false},
+  )
+})
+
+test('pose content tampering and wrong-kind placement references are distinguished', async () => {
+  const p = poseCommand('Wave', {
+    rig: 'human',
+    bones: {Head: {rotation: [0, 0, 0, 1]}},
+  })
+  const bus = createLocalEditBus(settings)
+  expect(await bus.submit([bindEdit(p.uid, p)], 0)).toMatchObject({ok: true})
+  const state = bus.snapshot().state as ReturnType<typeof domainFixture>
+  const pose = projectAssets(state)[0].entry
+  if (pose.kind !== 'pose') throw new Error('Expected a pose')
+  const {Placements} = state.sheetsById.Scene.staticOverrides.byObject
+  Placements.list = String(Placements.list).replace('figure', p.uid)
+  expect(scanAssetHealth(state)).toMatchObject([
+    {code: 'INVALID_REFERENCE', references: ['actor']},
+  ])
+  pose.bones.Head.rotation = [0, 1, 0, 0]
+  expect(scanAssetHealth(state)).toMatchObject([{code: 'DIGEST_MISMATCH'}])
 })

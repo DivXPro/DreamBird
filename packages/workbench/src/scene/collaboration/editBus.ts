@@ -34,6 +34,7 @@ export interface TransactionBus extends EditBus {
 }
 
 export interface LocalEditBus extends TransactionBus {
+  localCapabilities(): ReturnType<typeof sharedRuntimeCapabilities>
   snapshot(): SharedSnapshot
   record(): AuthorityRecord
 }
@@ -111,6 +112,7 @@ export function createLocalEditBus({
   )
 
   return {
+    localCapabilities: () => sharedRuntimeCapabilities(options.domainContext),
     snapshot: () => authority.snapshot(),
     record: () => authority.record(),
     describeEdits: () =>

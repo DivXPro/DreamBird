@@ -59,7 +59,11 @@ createSpline.isInterpolantFactoryMethodGLTFCubicSpline = true
 
 // Decode only the named skeletal tracks emitted by exportAnimationGLB and
 // shipped in the catalog. The caller has validated the GLB and scene graph.
-export function readAnchorClip(gltf: any, binary: Uint8Array): AnimationClip {
+export function readAnchorClip(
+  gltf: any,
+  binary: Uint8Array,
+  nodeBindings?: ReadonlyMap<number, string>,
+): AnimationClip {
   const animation = gltf.animations?.[0]
   ensure(
     Array.isArray(gltf.animations) &&
@@ -89,7 +93,9 @@ export function readAnchorClip(gltf: any, binary: Uint8Array): AnimationClip {
     return key
   }
   label(gltf.scenes?.[gltf.scene ?? 0]?.name)
-  const names = gltf.nodes.map((node: {name?: string}) => label(node?.name))
+  const names = gltf.nodes.map((node: {name?: string}, i: number) =>
+    nodeBindings ? nodeBindings.get(i) : label(node?.name),
+  )
 
   // Charge each use, even if many channels alias a single accessor.
   let remaining = 8_000_000

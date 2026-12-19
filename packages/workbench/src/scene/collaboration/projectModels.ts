@@ -2,10 +2,16 @@ import type {Library} from '../assetLibrary/library'
 import type {LibrarySource} from '../assetLibrary/source'
 import type {EditCommand} from '../agent/editCommands'
 import {geometryId} from '../modeling/geometryId'
-import {projectAssets} from './domainAssets'
+import {usableAssets, projectAssets} from './domainAssets'
+import {setMappingProject} from './mappingState'
+import {readAssetBytes} from '../modeling/importBytes'
+import {LibraryError} from '../assetLibrary/source'
+import {assetFailure, assetMessages} from './assetValidation'
 
 export function attachProjectAssets(library: Library) {
   let models = projectAssets(undefined)
+  let signatures: string[] = []
+  let failures = new Map<string, string>()
   const urls = new Map<string, string>()
   const source: LibrarySource = {
     id: 'project',
@@ -15,9 +21,12 @@ export function attachProjectAssets(library: Library) {
         .filter((entry) => !kind || entry.kind === kind)
     },
     async getEntry(id) {
+      if (failures.has(id)) throw new LibraryError('corrupt', failures.get(id)!)
       return models.find((m) => m.entry.id === id)?.entry
     },
     async getBlobUrl(blobId) {
+      const id = blobId.slice('project:'.length)
+      if (failures.has(id)) throw new LibraryError('corrupt', failures.get(id)!)
       const known = urls.get(blobId)
       if (known) return known
       const model = models.find(
@@ -25,12 +34,9 @@ export function attachProjectAssets(library: Library) {
       )
       if (!model || !('modelBytes' in model))
         throw new Error('Missing project model')
-      const data = model.modelBytes
-      const bytes = new Uint8Array(data.length - 4)
-      for (let i = 0; i < bytes.length; i++)
-        bytes[i] = data.charCodeAt(i + 4) - 256
-      if (model.entry.kind + '-' + geometryId(bytes) !== model.entry.id)
-        throw new Error('Invalid model digest')
+      const failure = assetFailure(model)
+      if (failure) throw new LibraryError('corrupt', assetMessages[failure])
+      const bytes = new Uint8Array(readAssetBytes(model.modelBytes))
       const url = URL.createObjectURL(
         new Blob([bytes], {type: 'model/gltf-binary'}),
       )
@@ -41,16 +47,28 @@ export function attachProjectAssets(library: Library) {
   const release = library.mountSource(source)
   return {
     sync(state: unknown) {
-      const next = projectAssets(state)
+      setMappingProject(library, state)
+      const next = usableAssets(state)
+      const valid = new Set(next)
+      failures = new Map()
+      for (const asset of projectAssets(state))
+        if (!valid.has(asset))
+          failures.set(
+            asset.entry.id,
+            assetMessages[assetFailure(asset) ?? 'DUPLICATE'],
+          )
+      const keys = next.map((asset) =>
+        JSON.stringify([
+          asset.entry,
+          'boneMappings' in asset && asset.boneMappings,
+        ]),
+      )
       if (
-        next.length === models.length &&
-        next.every(
-          ({entry}, i) =>
-            models[i].entry.id === entry.id &&
-            models[i].entry.name === entry.name,
-        )
+        keys.length === signatures.length &&
+        keys.every((key, i) => key === signatures[i])
       )
         return
+      signatures = keys
       models = next
       for (const [id, url] of urls)
         if (
@@ -62,6 +80,8 @@ export function attachProjectAssets(library: Library) {
       library.refreshSources()
     },
     close() {
+      setMappingProject(library, undefined)
+      failures.clear()
       for (const url of urls.values()) URL.revokeObjectURL(url)
       urls.clear()
       models = []

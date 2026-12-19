@@ -1,4 +1,5 @@
-import type { Object3D} from 'three';
+import {mappedClip} from './boneMapping'
+import type {Object3D} from 'three'
 import {AnimationClip, AnimationMixer, Group, Quaternion} from 'three'
 import {
   mergeKeyed,
@@ -153,6 +154,15 @@ export function createAnchorWorldSampler(
       function clipFor(id: string) {
         const cached = clips.get(id)
         if (cached) return cached
+        const retargeted = mappedClip(
+          project,
+          entry.libraryEntryId ?? entry.assetId ?? '',
+          id,
+        )
+        if (retargeted) {
+          clips.set(id, retargeted)
+          return retargeted
+        }
         const catalog = context.animationCatalog
         const actorRig = catalog?.modelRigs.get(
           entry.libraryEntryId ?? entry.assetId ?? '',

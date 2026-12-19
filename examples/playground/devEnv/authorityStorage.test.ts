@@ -1,3 +1,4 @@
+import {assetRecovery} from '../src/assetRecovery'
 import {identifyTexture, textureAssets} from '../src/textureAssets'
 import {localGeometryStore} from '../src/localGeometryStore'
 import {test} from 'node:test'
@@ -340,4 +341,175 @@ void test('archive retains every binding in a multi-call historical Pipe', () =>
   const textures = new Map<string, Uint8Array>()
   assert.deepEqual(importProjectArchive(backup, textures), record)
   assert.deepEqual(textures.get(id), image)
+})
+
+function assetScene(document = modelingDocument) {
+  return {
+    sheetsById: {
+      Scene: {
+        staticOverrides: {
+          byObject: {
+            Placements: {
+              list: JSON.stringify([{key: 'Cube', procedural: {uid: 'cube'}}]),
+            },
+            Cube: {modelingDocument: document},
+          },
+        },
+      },
+    },
+  }
+}
+
+void test('isolated geometry retains its original references across unrelated saves and verified recovery', (t) => {
+  const folder = mkdtempSync(join(tmpdir(), 'isolated-'))
+  t.after(() => rmSync(folder, {recursive: true, force: true}))
+  const file = join(folder, 'record')
+  const source = {...initial(), state: assetScene()}
+  const first = assetRecovery()
+  const store = authorityStorage<AuthorityRecord>(file, first)
+  store.write(source)
+  const id = 'geometry-cube'
+  assert.equal(first.recover(id, 'cache'), modelingDocument)
+  first.close()
+  assert.equal(first.recover(id, 'cache'), undefined)
+  const block = join(file + '.geometry', readdirSync(file + '.geometry')[0])
+  writeFileSync(block, 'corrupt')
+  const vault = assetRecovery()
+  const open = authorityStorage(file, vault)
+  const isolated = open.read()!
+  assert.deepEqual((isolated.state as {assetFailures: unknown}).assetFailures, {
+    [id]: 'DIGEST_MISMATCH',
+  })
+  assert.throws(() => exportProjectArchive(isolated), /damaged assets/)
+  open.write({...isolated, reservedFence: 24})
+  assert.throws(() => authorityStorage(file).read(), /Corrupt/)
+  assert.equal(readFileSync(block, 'utf8'), 'corrupt')
+  const latest = assetRecovery()
+  const reopened = authorityStorage(file, latest)
+  const current = reopened.read()!
+  assert.equal(current.reservedFence, 24)
+  assert.equal(latest.recover(id, 'retry'), undefined)
+  assert.equal(latest.recover('geometry-other', 'backup'), undefined)
+  assert.equal(latest.recover(id, 'backup'), modelingDocument)
+  assert.equal(latest.recover(id, 'history', 0), modelingDocument)
+  assert.equal(latest.recover(id, 'history', 99), undefined)
+  reopened.write({
+    ...current,
+    state: assetScene(latest.recover(id, 'backup') as string),
+  })
+  assert.deepEqual(authorityStorage(file).read(), {
+    ...source,
+    reservedFence: 24,
+  })
+  reopened.write({...current, state: {}})
+  assert.equal(latest.recover(id, 'backup'), undefined)
+  const recoveryFolder = readdirSync(folder).find((name) =>
+    name.startsWith('record.recovery-'),
+  )!
+  assert.deepEqual(readdirSync(join(folder, recoveryFolder)), [])
+})
+
+void test('isolated local file is repaired only by a committed attempt, preserving independent edits', async (t) => {
+  const {IDBFactory} = await import('fake-indexeddb')
+  const storage = new Map()
+  const db = new IDBFactory()
+  for (const [key, value] of Object.entries({
+    indexedDB: db,
+    sessionStorage: {
+      getItem: storage.get.bind(storage),
+      setItem: storage.set.bind(storage),
+      removeItem: storage.delete.bind(storage),
+    },
+  })) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, {value, configurable: true})
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, key, previous)
+      else Reflect.deleteProperty(globalThis, key)
+    })
+  }
+  const open = () => localGeometryStore(undefined, true)
+  const store = await open()
+  const adapter = await textureAssets('local', store.textures)
+  const id = await adapter.uploadFile(new File(['contents'], 'file.txt'))
+  const state = {attachment: {type: 'file', id}}
+  const record = {...initial(), state}
+  await store.persistAsync(record)
+  store.closeStorage()
+  const conn = await new Promise<IDBDatabase>((resolve) => {
+    const req = db.open('dreambird-local-edits')
+    req.onsuccess = () => resolve(req.result)
+  })
+  await new Promise<void>((resolve) => {
+    const write = conn.transaction('geometry', 'readwrite')
+    write.objectStore('geometry').clear()
+    write.oncomplete = () => resolve()
+  })
+  conn.close()
+  const damaged = await open()
+  assert.deepEqual(damaged.restore?.state, {
+    ...state,
+    assetFailures: {[id]: 'MISSING'},
+  })
+  assert.throws(() => damaged.backup())
+  assert.equal(damaged.assetRecovery(id, 'backup'), id)
+  assert.equal(damaged.textures.size, 0)
+  await damaged.persistAsync({...damaged.restore!, reservedFence: 12})
+  damaged.closeStorage()
+  const repaired = await open()
+  const reader = await textureAssets('local', repaired.textures)
+  repaired.bindRegistrations(reader)
+  assert.equal(reader.files.has(id), false)
+  await repaired.persistAsync({
+    ...repaired.restore!,
+    state: {...state, assetRepairs: {[id]: {action: 'backup', attempt: 1}}},
+  })
+  assert.ok(reader.files.has(id))
+  assert.equal(await (await reader.read(id)).text(), 'contents')
+  assert.equal(importProjectArchive(repaired.backup()).reservedFence, 12)
+  repaired.closeStorage()
+  const latest = await open()
+  assert.deepEqual(
+    latest.textures.get(id),
+    new TextEncoder().encode('contents'),
+  )
+  latest.closeStorage()
+})
+
+void test('asset versions retain only eight changes, reject damaged copies and never reuse another project', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'versions-'))
+  t.after(() => rmSync(dir, {recursive: true, force: true}))
+  const file = join(dir, 'scene')
+  const vault = assetRecovery()
+  const store = authorityStorage(file, vault)
+  const id = 'geometry-cube'
+  function document(index: number) {
+    return modelingDocument.replace('[1,2,3]', JSON.stringify([index, 2, 3]))
+  }
+  for (let revision = 0; revision < 10; revision++) {
+    store.write({...initial(), revision, state: assetScene(document(revision))})
+  }
+  assert.equal(vault.recover(id, 'history', 1), undefined)
+  assert.equal(vault.recover(id, 'history', 2), document(2))
+  assert.equal(vault.recover(id, 'history'), document(8))
+  assert.equal(vault.recover(id, 'backup'), document(9))
+  assert.equal(vault.recover(id, 'cache'), document(9))
+  const other = assetRecovery()
+  authorityStorage(join(dir, 'other'), other).write({
+    ...initial(),
+    state: assetScene(document(100)),
+    incarnation: 'another',
+  })
+  assert.equal(other.recover(id, 'history', 2), undefined)
+  const name = readdirSync(dir).find((name) =>
+    name.startsWith('scene.recovery-'),
+  )!
+  const mirror = join(dir, name)
+  const hashes = readdirSync(mirror)
+  assert.equal(hashes.length, 8)
+  for (const hash of hashes) writeFileSync(join(mirror, hash), 'spoiled')
+  assert.equal(vault.recover(id, 'backup'), undefined)
+  assert.equal(vault.recover(id, 'history', 8), undefined)
+  assert.equal(vault.recover(id, 'cache'), document(9))
+  assert.equal(other.recover(id, 'backup'), document(100))
 })

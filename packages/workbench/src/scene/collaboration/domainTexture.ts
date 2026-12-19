@@ -11,6 +11,15 @@ export const textureFields = [
 ]
 
 export type SharedDomainContext = {
+  runtime?: import('./runtimeExtensions').RuntimeRegistry
+  /** Selected internally by the authority. Never accepted in client requests. */
+  runtimePhase?: 'preview' | 'commit' | 'history'
+  /** Host-only lookup. Never deserialize a replacement or URL from an edit. */
+  assetRecovery?(
+    id: string,
+    action: 'retry' | 'cache' | 'backup' | 'history',
+    revision?: number,
+  ): unknown
   /** Host-declared Scene properties and file IDs. Never supplied by an edit. */
   properties?: ReadonlyMap<
     string,

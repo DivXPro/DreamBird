@@ -155,7 +155,7 @@ try {
       '-e',
       `
     import {readFileSync} from 'node:fs'
-    import {createSharedAuthority, createHeadlessSession, sharedCapabilities, configureSharedModeling, packGeometry, unpackGeometry, geometryId, geometryIds}
+    import {RuntimeRegistry, runtimeEdit, listRuntime, sampleRuntime, scanAssetHealth, matchSkeletons, createSharedAuthority, createHeadlessSession, sharedCapabilities, configureSharedModeling, packGeometry, unpackGeometry, geometryId, geometryIds}
       from '@dreamerbird/workbench/collaboration'
     const wasm = readFileSync(new URL(import.meta.resolve('@dreamerbird/workbench/collaboration/kernel.wasm')))
     configureSharedModeling((await WebAssembly.instantiate(wasm)).instance)
@@ -169,7 +169,11 @@ try {
       throw Error('Invalid geometry round trip')
     const actor = {scene:'test', type:'human', id:'user', session:'node'}
     const state = {sheetsById:{Scene:{staticOverrides:{byObject:{Placements:{list:'[]'}}}}}}
-    const host = createSharedAuthority({scene:'test',state,now:Date.now,ttl:5000})
+    state.sheetsById.Scene.sequence = {type:'PositionalSequence',length:2,subUnitsPerUnit:30,tracksByObject:{}}
+    const runtime = new RuntimeRegistry()
+    const access = {reads:['transform'],writes:['transform']}
+    runtime.register({...access,id:'demo',version:'1.0.0',mode:'deterministic',property:'position.x',inputs:{}},['base','time','+'],access)
+    const host = createSharedAuthority({scene:'test',state,now:Date.now,ttl:5000,domainContext:{runtime}})
     const client = createHeadlessSession({transport:{async send(request){return host.handle(actor,request)}}})
     await client.join()
     if (client.view().snapshot?.revision !== 0 || sharedCapabilities.position !== 'parallel')
@@ -186,6 +190,13 @@ try {
     const undone = await client.undo()
     if (!undone.ok || undone.receipt.linkedRevision !== 2 || host.record().audit.length !== 3)
       throw Error('External personal history failed')
+    const edit = runtimeEdit('demo01',{action:'run',target:'external',extension:'demo',version:'1.0.0',start:0,end:1,seed:2,fps:10,inputs:{}})
+    const result = await client.pipe({...edit,base:3})
+    const snapshot = host.record().state
+    const [record] = listRuntime(snapshot,{runtime})
+    if (!result.ok || !record || record.missing || sampleRuntime(record,0.5)!==0.5 ||
+        scanAssetHealth(snapshot).length || typeof matchSkeletons!=='function')
+      throw Error('External runtime or asset SDK failed: '+JSON.stringify(result))
     await client.close()
   `,
     ],
