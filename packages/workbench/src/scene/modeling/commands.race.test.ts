@@ -211,7 +211,7 @@ test.each([
   const {controller, transaction, apply, value, seed} = mount(runtime)
   try {
     const edit = controller.change(solid(2), true)
-    if (error === 'timeout') jest.advanceTimersByTime(5001)
+    if (error === 'timeout') jest.advanceTimersByTime(30_000)
     else
       workers[0].onmessage({
         data: {id: 1, protocol: modelingWorkerProtocol, invalid: false, error},

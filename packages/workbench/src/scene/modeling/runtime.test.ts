@@ -46,7 +46,9 @@ test('watchdog rejects queued work, a terminated worker cannot answer for a new 
     const first = runtime.evaluate({}, initialSize)
     const next = runtime.evaluate({}, initialSize)
     const old = worker.onmessage
-    jest.advanceTimersByTime(5001)
+    jest.advanceTimersByTime(29_999)
+    expect(worker.terminate).not.toHaveBeenCalled()
+    jest.advanceTimersByTime(1)
     await expect(first).rejects.toThrow('timed out')
     await expect(next).rejects.toThrow('timed out')
     expect(worker.terminate).toHaveBeenCalledTimes(1)
@@ -54,6 +56,12 @@ test('watchdog rejects queued work, a terminated worker cannot answer for a new 
     old({data: {protocol: modelingWorkerProtocol, id: 1, mesh: {id: 1}}})
     answer(3)
     expect(await fresh).toEqual({id: 3})
+    const reused = runtime.evaluate({}, initialSize)
+    jest.advanceTimersByTime(14_999)
+    expect(worker.terminate).toHaveBeenCalledTimes(1)
+    jest.advanceTimersByTime(1)
+    await expect(reused).rejects.toThrow('timed out')
+    expect(worker.terminate).toHaveBeenCalledTimes(2)
     runtime.dispose()
   } finally {
     jest.useRealTimers()
