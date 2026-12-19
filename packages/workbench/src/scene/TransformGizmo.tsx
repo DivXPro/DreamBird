@@ -19,6 +19,7 @@ import {identityDelta, roundStep, type TransformMode} from './modalTransform'
 import type {useTransformScrub} from './useTransformScrub'
 import {setTransformStatus, useViewportSettings} from './viewportSettings'
 import {snapPoint} from './viewportSnap'
+import {alignUniformScalePlane} from './uniformScalePlane'
 
 /**
  * 给 three-stdlib 版缩放手柄补一个居中的等比缩放块。drei 封装的这个
@@ -34,6 +35,7 @@ function ensureUniformScaleHandle(controls: any) {
   const gizmoScale = controls?.gizmo?.gizmo?.scale as Object3D | undefined
   const pickerScale = controls?.gizmo?.picker?.scale as Object3D | undefined
   if (!gizmoScale || !pickerScale) return
+  controls.addEventListener('axis-changed', alignUniformScalePlane)
   if (gizmoScale.children.some((child) => child.name === 'XYZ')) return
   const visual = new Mesh(
     new BoxGeometry(0.16, 0.16, 0.16),
