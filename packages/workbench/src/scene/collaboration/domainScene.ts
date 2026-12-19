@@ -161,7 +161,7 @@ function vector(value: unknown) {
 // A transaction rebuilds the dependency index at each step. Keep validated
 // document data only for this synchronous batch. Exact string identity by
 // value also catches edits that reuse the same key, generation and length.
-export function batchSceneReader() {
+export function batchSceneReader(rigs?: ReadonlyMap<string, SharedRig>) {
   const cache = new Map<string, Solid['shape']>()
   let units = 0
   function readDocument(text: string) {
@@ -175,17 +175,21 @@ export function batchSceneReader() {
     }
     return shape
   }
-  return (state: unknown) => indexScene(state, readDocument)
+  return (state: unknown) => indexScene(state, readDocument, false, rigs)
 }
 
-export function readScene(state: unknown) {
-  return indexScene(state, decode)
+export function readScene(
+  state: unknown,
+  rigs?: ReadonlyMap<string, SharedRig>,
+) {
+  return indexScene(state, decode, false, rigs)
 }
 
 function indexScene(
   state: unknown,
   readDocument: typeof decode,
   upgrading = false,
+  rigs?: ReadonlyMap<string, SharedRig>,
 ) {
   const project = state as Project
   const scene = project?.sheetsById?.Scene
@@ -231,6 +235,13 @@ function indexScene(
       '注册表名称冲突',
     )
     const {key, procedural} = entry
+    if (!entry.rig && entry.poseRigId) {
+      const rig =
+        (entry.libraryEntryId ? rigs?.get(entry.libraryEntryId) : undefined) ??
+        (entry.assetId ? rigs?.get(entry.assetId) : undefined) ??
+        rigs?.get(entry.poseRigId)
+      if (rig) entry.rig = rig
+    }
     keys.add(key)
     const uid = procedural?.uid ?? entry.uid
     const props = objects[key] ?? {}
@@ -550,7 +561,12 @@ function indexScene(
         if (skeletalTracks.some((track) => track.strips.length))
           item.operations.push('blend_strip', 'root_motion')
         if (strips.some((strip) => strip.actionId))
-          item.operations.push('action_move', 'action_key', 'action_delete')
+          item.operations.push(
+            'action_move',
+            'action_key',
+            'action_delete',
+            'action_fork',
+          )
       }
     } else if (props.animationTracks) continue
     if (hasNative && !skeletalOnly) continue
@@ -574,7 +590,11 @@ function indexScene(
     ) {
       item.operations.push('pose_preset')
       if (pose(props.pose))
-        item.operations.push('fk', ...(entry.rig ? ['ik'] : []))
+        item.operations.push(
+          'fk',
+          ...(entry.rig ? ['ik'] : []),
+          ...(entry.rig?.rest ? ['mirror_pose'] : []),
+        )
     }
     if (
       !solid &&
@@ -873,6 +893,16 @@ export function upgradeSharedScene(
         (context?.models?.has(id) ? context.modelSlots?.get(id) : undefined)
       if (slots?.length) {
         entry.materialSlots = [...slots]
+        changed = true
+      }
+    }
+    if (entry.poseRigId && !entry.rig && context?.animationCatalog?.rigs) {
+      const rigs = context.animationCatalog.rigs
+      const source = entry.libraryEntryId ?? entry.assetId
+      const rig =
+        (source ? rigs.get(source) : undefined) ?? rigs.get(entry.poseRigId)
+      if (rig) {
+        entry.rig = rig
         changed = true
       }
     }

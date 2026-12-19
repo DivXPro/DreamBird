@@ -1,6 +1,7 @@
 import {scanAssetHealth} from './assetHealth'
 import {runtimeForward} from './runtimeExtensions'
 import {checkImport, resolveImport} from './importTransport'
+import {readScene} from './domainScene'
 import {
   createGeometryRetention,
   geometryId,
@@ -10,6 +11,11 @@ import {encodeGeometryReply, fitsSnapshot} from './geometryTransport'
 import {createSnapshotDeltaCache, validCursor} from './snapshotDelta'
 import {StaleTopologyError} from './domainModeling'
 import {matchesTransformEdit} from './domainPipe'
+import {
+  maxTransactionEdits,
+  maxTransactionSourceUnits,
+  maxTransactionUploadBytes,
+} from './transactionLimits'
 import {
   applySharedEdits,
   reversibleSharedChange,
@@ -43,17 +49,31 @@ type Step = {
   // boundary. The original packed step stays private to that storage adapter.
   quarantined?: true
   retainedBlocks?: string[]
+  snapshot?: ObjectSnapshot
+}
+
+type ObjectRow = Record<string, unknown>
+type PlacementRow = {id: string; index: number; entry: ObjectRow}
+type ObjectSnapshot = {
+  rows: Record<string, {before: ObjectRow | null; after: ObjectRow | null}>
+  placements: {before: PlacementRow[]; after: PlacementRow[]}
+  created: string[]
+  removed: string[]
 }
 
 // Verify the two directions together. The checksum detects torn history
 // payloads, not authorship. Authorization and current scope are rechecked
 // independently for every undo and redo.
-function historyDigest({revision, edits, inverse}: Step) {
+function historyDigest({revision, edits, inverse, snapshot}: Step) {
   const rows = (items: SharedEdit[]) =>
     items.map(({uid, source}) => [uid, source])
   return geometryId(
     new TextEncoder().encode(
-      JSON.stringify([revision, rows(edits), rows(inverse)]),
+      JSON.stringify(
+        snapshot
+          ? [revision, rows(edits), rows(inverse), snapshot]
+          : [revision, rows(edits), rows(inverse)],
+      ),
     ),
   )
 }
@@ -148,21 +168,42 @@ function identity({type, id, scene, session}: SharedActor): Session {
 
 function edits(input: SharedEdit[]): SharedEdit[] {
   check(
-    Array.isArray(input) && input.length && input.length <= 64,
+    Array.isArray(input) && input.length && input.length <= maxTransactionEdits,
     'INVALID',
-    'Supply 1 to 64 edits.',
+    `Supply 1 to ${maxTransactionEdits} edits.`,
   )
-  return input.map((edit) => {
+  let sourceUnits = 0
+  let uploadBytes = 0
+  const result = input.map((edit) => {
     check(
       valid(edit?.uid) && typeof edit.source === 'string',
       'INVALID',
       'Supply a target UID and Pipe source.',
     )
-    const {uid, source, upload} = edit
-    if (upload === undefined) return {uid, source}
+    const {uid, source, upload, blobId} = edit
+    check(
+      blobId === undefined ||
+        (typeof blobId === 'string' && /^[a-f0-9]{64}$/.test(blobId)),
+      'INVALID',
+      'Invalid external asset reference.',
+    )
+    sourceUnits += source.length
+    check(
+      sourceUnits <= maxTransactionSourceUnits,
+      'INVALID',
+      'Transaction exceeds the source budget.',
+    )
+    if (upload === undefined) return {...(blobId ? {blobId} : {}), uid, source}
     check(upload instanceof Uint8Array, 'INVALID', 'Invalid upload.')
-    return {uid, source, upload}
+    uploadBytes += upload.byteLength
+    check(
+      uploadBytes <= maxTransactionUploadBytes,
+      'INVALID',
+      'Transaction exceeds the upload budget.',
+    )
+    return {...(blobId ? {blobId} : {}), uid, source, upload}
   })
+  return result
 }
 
 function validateIntent(input: SharedIntent): SharedIntent {
@@ -228,6 +269,7 @@ function changedHistory(
   revision: number,
   forward: SharedEdit[],
   change: SharedChange,
+  snapshot?: ObjectSnapshot,
 ): History {
   const {undo, redo} = history
   if (kind === 'undo')
@@ -242,10 +284,12 @@ function changedHistory(
       undo: [...undo, redo[redo.length - 1]],
       redo: redo.slice(0, -1),
     }
-  const inverse = change.inverse
+  const inverse = snapshot ? [...forward].reverse() : change.inverse
   if (!inverse || !reversibleSharedChange(change))
     return {revision, undo: [], redo: []}
-  const step: Step = {revision, edits: forward, inverse}
+  const step: Step = snapshot
+    ? {revision, edits: forward, inverse, snapshot}
+    : {revision, edits: forward, inverse}
   step.digest = historyDigest(step)
   return {
     revision,
@@ -392,13 +436,236 @@ function validateRecord(data: AuthorityRecord) {
               !back.upload &&
               edit.uid === back.uid &&
               sharedOperation(edit) === original.operations[i] &&
-              sharedOperation(back) === original.operations[i]
+              inverseOperationCompatible(
+                original.operations[i]!,
+                sharedOperation(back),
+              )
             )
           }) &&
-          (step.digest === undefined || step.digest === historyDigest(step)),
+          (step.digest === undefined || step.digest === historyDigest(step)) &&
+          (step.snapshot === undefined ||
+            validObjectSnapshot(step.snapshot, original.operations)),
       )
       seen.add(step.revision)
     }
+  }
+}
+
+function inverseOperationCompatible(forward: string, backward: string) {
+  if (forward === backward) return true
+  if (forward === 'mirror_pose' && backward === 'pose_preset') return true
+  if (forward === 'action_key' && backward === 'action_delete') return true
+  if (forward === 'action_delete' && backward === 'action_key') return true
+  return false
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value)
+}
+
+function cloneValue<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T
+}
+
+function entryIdentity(entry: unknown) {
+  if (!isRecord(entry)) return 'invalid'
+  const procedural = isRecord(entry.procedural) ? entry.procedural : undefined
+  const uid =
+    typeof entry.uid === 'string' && entry.uid
+      ? entry.uid
+      : typeof procedural?.uid === 'string' && procedural.uid
+        ? procedural.uid
+        : undefined
+  return uid ? 'u:' + uid : 'k:' + String(entry.key)
+}
+
+function objectSnapshot(
+  beforeState: unknown,
+  afterState: unknown,
+  created: string[],
+  removed: string[],
+): ObjectSnapshot {
+  const before = (
+    beforeState as {
+      sheetsById?: {Scene?: {staticOverrides?: {byObject?: unknown}}}
+    }
+  )?.sheetsById?.Scene?.staticOverrides?.byObject
+  const after = (
+    afterState as {
+      sheetsById?: {Scene?: {staticOverrides?: {byObject?: unknown}}}
+    }
+  )?.sheetsById?.Scene?.staticOverrides?.byObject
+  if (!isRecord(before) || !isRecord(after))
+    throw new Error('Missing scene object rows.')
+  const rows: ObjectSnapshot['rows'] = {}
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)])
+  keys.delete('Placements')
+  for (const key of keys) {
+    const previous = before[key]
+    const next = after[key]
+    if (JSON.stringify(previous ?? null) === JSON.stringify(next ?? null))
+      continue
+    rows[key] = {
+      before: previous === undefined ? null : cloneValue(previous as ObjectRow),
+      after: next === undefined ? null : cloneValue(next as ObjectRow),
+    }
+  }
+  const list = (rowsValue: unknown) => {
+    if (!isRecord(rowsValue) || typeof rowsValue.list !== 'string')
+      throw new Error('Missing object registry.')
+    const entries: unknown = JSON.parse(rowsValue.list)
+    if (!Array.isArray(entries) || entries.some((entry) => !isRecord(entry)))
+      throw new Error('Invalid object registry.')
+    return entries as ObjectRow[]
+  }
+  const beforeEntries = list(before.Placements)
+  const afterEntries = list(after.Placements)
+  const index = (entries: ObjectRow[]) => {
+    const result = new Map<string, PlacementRow>()
+    entries.forEach((entry, position) => {
+      const id = entryIdentity(entry)
+      if (result.has(id)) throw new Error('Duplicate object identity.')
+      result.set(id, {id, index: position, entry: cloneValue(entry)})
+    })
+    return result
+  }
+  const beforeMap = index(beforeEntries),
+    afterMap = index(afterEntries)
+  const placementRows: ObjectSnapshot['placements'] = {before: [], after: []}
+  const ids = new Set([...beforeMap.keys(), ...afterMap.keys()])
+  for (const id of ids) {
+    const previous = beforeMap.get(id),
+      next = afterMap.get(id)
+    if (
+      JSON.stringify(previous?.entry ?? null) ===
+      JSON.stringify(next?.entry ?? null)
+    )
+      continue
+    if (previous) placementRows.before.push(previous)
+    if (next) placementRows.after.push(next)
+  }
+  return {
+    rows,
+    placements: placementRows,
+    created: [...created],
+    removed: [...removed],
+  }
+}
+
+function validObjectSnapshot(
+  value: unknown,
+  operations: string[],
+): value is ObjectSnapshot {
+  if (
+    !operations.every(
+      (operation) => operation === 'joinMeshes' || operation === 'separateMesh',
+    )
+  )
+    return false
+  if (!isRecord(value) || !isRecord(value.rows) || !isRecord(value.placements))
+    return false
+  if (Object.keys(value.rows).some((key) => !key || key === 'Placements'))
+    return false
+  for (const change of Object.values(value.rows)) {
+    if (
+      !isRecord(change) ||
+      Object.keys(change).some((key) => key !== 'before' && key !== 'after') ||
+      !('before' in change) ||
+      !('after' in change) ||
+      (change.before !== null && !isRecord(change.before)) ||
+      (change.after !== null && !isRecord(change.after))
+    )
+      return false
+  }
+  const placements = value.placements
+  if (!Array.isArray(placements.before) || !Array.isArray(placements.after))
+    return false
+  for (const row of [...placements.before, ...placements.after]) {
+    if (
+      !isRecord(row) ||
+      Object.keys(row).some((key) => !['id', 'index', 'entry'].includes(key)) ||
+      typeof row.id !== 'string' ||
+      !row.id ||
+      !Number.isSafeInteger(row.index) ||
+      (row.index as number) < 0 ||
+      !isRecord(row.entry)
+    )
+      return false
+  }
+  return (['created', 'removed'] as const).every((key) => {
+    const items = (value as Record<string, unknown>)[key]
+    return (
+      Array.isArray(items) && items.every((item) => typeof item === 'string')
+    )
+  })
+}
+
+function applyObjectSnapshot(
+  state: unknown,
+  snapshot: ObjectSnapshot,
+  side: 'before' | 'after',
+  original: {reads: string[]; writes: string[]},
+): SharedChange {
+  const project = state as {
+    sheetsById?: Record<
+      string,
+      {
+        staticOverrides?: {byObject?: Record<string, unknown>}
+      }
+    >
+  }
+  const scene = project?.sheetsById?.Scene
+  const byObject = scene?.staticOverrides?.byObject
+  if (!scene || !isRecord(byObject))
+    throw new Error('Missing scene object rows.')
+  const rows = {...byObject}
+  for (const [key, change] of Object.entries(snapshot.rows)) {
+    const value = change[side]
+    if (value === null) delete rows[key]
+    else rows[key] = cloneValue(value)
+  }
+  if (!isRecord(rows.Placements) || typeof rows.Placements.list !== 'string')
+    throw new Error('Missing object registry.')
+  const entries: unknown = JSON.parse(rows.Placements.list)
+  if (!Array.isArray(entries) || entries.some((entry) => !isRecord(entry)))
+    throw new Error('Invalid object registry.')
+  const affected = new Set(
+    [...snapshot.placements.before, ...snapshot.placements.after].map(
+      (row) => row.id,
+    ),
+  )
+  const next = entries.filter((entry) => !affected.has(entryIdentity(entry)))
+  const placementRows = [...snapshot.placements[side]].sort(
+    (left, right) => left.index - right.index,
+  )
+  for (const row of placementRows) {
+    const index = Math.max(0, Math.min(next.length, row.index))
+    next.splice(index, 0, cloneValue(row.entry))
+  }
+  rows.Placements = {...rows.Placements, list: JSON.stringify(next)}
+  const nextState = {
+    ...project,
+    sheetsById: {
+      ...project.sheetsById,
+      Scene: {
+        ...scene,
+        staticOverrides: {
+          ...scene.staticOverrides,
+          byObject: rows,
+        },
+      },
+    },
+  }
+  readScene(nextState)
+  const created = side === 'before' ? snapshot.removed : snapshot.created
+  const removed = side === 'before' ? snapshot.created : snapshot.removed
+  return {
+    state: nextState,
+    reads: [...original.reads],
+    writes: [...original.writes],
+    exclusive: false,
+    created: [...created],
+    removed: [...removed],
   }
 }
 
@@ -606,6 +873,51 @@ function createAuthority(
           'Another participant changed a related resource. Review the latest scene.',
           {base, resources: [...original.reads, ...original.writes]},
         )
+      }
+      if (step.snapshot) {
+        const operations = original.operations
+        if (actor.delegation) {
+          check(
+            operations.length <= actor.delegation.maxEdits,
+            'DENIED',
+            'Reduce transaction size.',
+          )
+        }
+        let change: SharedChange
+        try {
+          change = applyObjectSnapshot(
+            data.state,
+            step.snapshot,
+            intent.kind === 'undo' ? 'before' : 'after',
+            original,
+          )
+        } catch {
+          throw new Refusal(
+            'INVALID',
+            'Cannot restore the recorded object snapshot.',
+            {base},
+          )
+        }
+        authorize(actor, operations, change)
+        check(
+          sameScope(change, {...original, exclusive: false}),
+          'CONFLICT',
+          'History dependencies changed.',
+          {base, resources: [...change.reads, ...change.writes]},
+        )
+        const keys = [...new Set([...change.reads, ...change.writes])]
+        if (base !== data.revision) {
+          const resources = keys.filter(
+            (key) => (data.versions[key]?.revision ?? 0) > base,
+          )
+          check(
+            !resources.length,
+            'CONFLICT',
+            'A target or dependency changed. Observe the latest scene.',
+            {base, resources, targets: []},
+          )
+        }
+        return {change, history, step, forward: [], operations}
       }
       forward = intent.kind === 'undo' ? step.inverse : step.edits
     }
@@ -928,7 +1240,28 @@ function createAuthority(
         linkedRevision: step.revision,
       }),
     }
-    const next = changedHistory(history, intent.kind, revision, forward, change)
+    const storedForward = forward.map((edit) => {
+      if (!edit.blobId || edit.upload === undefined) return edit
+      const {upload: _upload, ...reference} = edit
+      return reference
+    })
+    const snapshot =
+      intent.kind === 'edit' && change.reversibleObjects === true
+        ? objectSnapshot(
+            data.state,
+            change.state,
+            change.created ?? [],
+            change.removed ?? [],
+          )
+        : undefined
+    const next = changedHistory(
+      history,
+      intent.kind,
+      revision,
+      storedForward,
+      change,
+      snapshot,
+    )
     const before = data
     return save(
       {
@@ -1194,10 +1527,10 @@ function createAuthority(
         binary && intent.kind === 'edit'
           ? {
               kind: intent.kind,
-              edits: intent.edits.map(({uid, source, upload}) =>
+              edits: intent.edits.map(({uid, source, upload, blobId}) =>
                 upload === undefined
-                  ? {uid, source}
-                  : {uid, source, binary: true},
+                  ? {...(blobId ? {blobId} : {}), uid, source}
+                  : {...(blobId ? {blobId} : {}), uid, source, binary: true},
               ),
             }
           : intent

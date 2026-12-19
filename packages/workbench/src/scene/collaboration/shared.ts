@@ -1,4 +1,9 @@
-export type SharedEdit = {uid: string; source: string; upload?: Uint8Array}
+export type SharedEdit = {
+  uid: string
+  source: string
+  upload?: Uint8Array
+  blobId?: string
+}
 export type SharedIntent =
   | {kind: 'edit'; edits: SharedEdit[]}
   | {kind: 'undo' | 'redo'}
@@ -13,6 +18,7 @@ export type SharedChange = ResourceScope & {
   inverse?: SharedEdit[]
   created?: string[]
   removed?: string[]
+  reversibleObjects?: true
 }
 export type ResourceStamp = {generation: number; revision: number}
 export type SharedSnapshot = {
