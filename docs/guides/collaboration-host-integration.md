@@ -66,6 +66,39 @@ configureSharedModeling(instance)
 `createHeadlessSession({..., domainContext})` 传入该场景的上下文。空登记表可用于
 只允许解除已有贴图绑定，并拒绝新增未登记引用。
 
+## 动画锚点与模型校准
+
+Playground 的本地和服务端入口分别见 `examples/playground/src/browserEditCatalog.ts` 和 `examples/playground/devEnv/nodeEditCatalog.ts`。两端使用同一份校准目录和动画求值器。已导入工程的模型和动画从工程保存的 GLB 解码。内置和宿主资产通过可信 ID 查找，调用者只提交目标和时间，不能提交视口矩阵。
+
+```ts
+import {
+  configureAnchorIK,
+  createProjectAnchorSampler,
+  prepareAnchorDecoder,
+  type SharedDomainContext,
+} from '@dreamerbird/workbench/collaboration'
+
+async function withAnchorSampling(
+  context: SharedDomainContext,
+  getClipBytes: (id: string) => Uint8Array | undefined,
+): Promise<SharedDomainContext> {
+  await prepareAnchorDecoder()
+  configureAnchorIK(await import('@dreamerbird/threeik'))
+  if (!context.animationCatalog) throw new Error('Missing animation catalog')
+  return {
+    ...context,
+    animationCatalog: {
+      ...context.animationCatalog,
+      sampleAnchorWorld: createProjectAnchorSampler(context, getClipBytes),
+    },
+  }
+}
+```
+
+浏览器部署时需提供 `/draco/` 下的解码器 WASM。服务端可根据登记的动画 ID 同步读取文件，浏览器先用 `createLocalEditClient` 的 `prepareEdit` 加载所需数据。不要将请求中的 ID 直接用作文件名。启用场景地面求解时，宿主静态模型的 `anchorPivots` 可提供 `surface()`，每次返回新建的可射线检测几何体。
+
+宿主也可以通过 `createAnchorWorldSampler` 提供已解码的动画，或者实现 `sampleAnchorWorld`。自定义回调应按传入的工程版本和秒数确定性地重建世界变换，返回列主序 4×4 可逆仿射矩阵。返回 `undefined` 时使用内置静态求值。宿主自定义的实时脚本和未保存的预览不会自动复制到权威端。
+
 ## 请求身份与委托
 
 HTTP 入口使用 `POST /collaboration`。SDK 发送

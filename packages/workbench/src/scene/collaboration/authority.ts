@@ -12,6 +12,7 @@ import {
   applySharedEdits,
   reversibleSharedChange,
   sharedOperation,
+  hasProjectAnimations,
   sharedRuntimeCapabilities,
   type SharedDomainContext,
 } from './domain'
@@ -482,8 +483,9 @@ function createAuthority({
         ...sharedRuntimeCapabilities(domainContext, grant),
         ...(domainContext?.textures && {textures: true}),
         ...(domainContext?.models?.size && {models: true}),
-        ...(domainContext?.animationCatalog?.modelRigs.size &&
-          domainContext?.animationCatalog?.clips.size && {animations: true}),
+        ...(hasProjectAnimations(data.state, domainContext) && {
+          animations: true,
+        }),
         ...(grant && {
           grant: {
             operations: grant.operations,

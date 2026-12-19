@@ -52,3 +52,6 @@ export async function submitRemotePosition(
   if (command.uid !== 'target') throw new TypeError('Expected bound target')
   return client.move(uid, command.position, baseRevision)
 }
+export {prepareAnchorDecoder} from './anchorDecoder'
+export {createAnchorWorldSampler, configureAnchorIK} from './sampleAnchorWorld'
+export {createProjectAnchorSampler} from './projectAnchorSampler'

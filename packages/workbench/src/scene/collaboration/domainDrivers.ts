@@ -1,3 +1,4 @@
+import {isRootMotionSettings} from '../rootMotion/types'
 import {parseCharacterPathTimeline} from '../characterPaths/timeline'
 import {animation} from './domainAnimation'
 import {ensure, identifier} from './domainPipe'
@@ -171,7 +172,8 @@ export function driverResources(
 ) {
   const {drivers, paths, cameras, anchors} = index
   const visited = new Set<string>()
-  function input(key: string) {
+  let terrainRead = false
+  function input(key: string, dependencies: string[]) {
     const model = drivers.models.get(key)
     const props = index.objects[key]
     for (const target of [props?.parent, props?.aimTarget]) {
@@ -188,13 +190,58 @@ export function driverResources(
       )
       const asset = model.entry.assetId ?? model.entry.libraryEntryId
       if (asset) reads.push('asset:' + asset)
+      if (identifier(model.props.animation))
+        reads.push('asset:' + model.props.animation)
+      for (const field of ['gestureL', 'gestureR', 'pose', 'defaultPose']) {
+        for (const value of [
+          model.props[field],
+          ...nativeTrackValues(index.tracks[key], field),
+        ]) {
+          if (typeof value !== 'string' || !value.startsWith('{')) continue
+          let ref
+          try {
+            ref = JSON.parse(value)
+          } catch {
+            continue
+          }
+          if (ref?.kind === 'lib' && identifier(ref.id))
+            reads.push('asset:' + ref.id)
+        }
+      }
+      let terrain = false
+      if (
+        model.props.animation &&
+        typeof model.props.animationRootMotion === 'string'
+      ) {
+        let settings: unknown
+        try {
+          settings = JSON.parse(model.props.animationRootMotion)
+        } catch {
+          settings = undefined
+        }
+        terrain =
+          isRootMotionSettings(settings) &&
+          settings.footPlacement?.surface === 'scene'
+      }
       for (const track of animation(model.props.animationTracks)?.tracks ??
         []) {
         reads.push('track:' + JSON.stringify([model.uid, track.id]))
         for (const strip of track.strips) {
+          if (strip.rootMotion?.footPlacement?.surface === 'scene')
+            terrain = true
           reads.push('clip:' + JSON.stringify([model.uid, strip.id]))
           if (strip.actionId) reads.push('action:' + strip.actionId)
           if (!strip.baked) reads.push('asset:' + strip.assetId)
+        }
+      }
+      // A scene-grounded foot can rest on any static surface. Include
+      // surface geometry and upstream transforms in the same preflight.
+      if (terrain && !terrainRead) {
+        terrainRead = true
+        for (const surface of drivers.models.values()) {
+          if (surface === model) continue
+          dependencies.push(surface.key)
+          reads.push('mesh:' + surface.mesh, 'modifiers:' + surface.mesh)
         }
       }
     } else {
@@ -217,7 +264,7 @@ export function driverResources(
       ensure(!drivers.unidentified.has(current), '场景驱动对象缺少稳定标识')
       ensure(!drivers.invalid.has(current), '场景驱动引用缺失或格式无效')
       visited.add(current)
-      input(current)
+      input(current, dependencies)
       dependencies.push(...(drivers.sources.get(current) ?? []))
       const model = drivers.models.get(current)
       if (!model) continue

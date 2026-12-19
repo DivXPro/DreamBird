@@ -12,6 +12,7 @@
  *   setPoseValue:右键菜单/弹框应用姿势。永不建轨:有轨道写帧、无轨道
  *   写静态,theatre track-aware set 原生行为。
  */
+import {adjustments} from './poseAdjustment'
 import {__private, getWorkbenchSync} from '@dreamerbird/core'
 import {getPointerParts, val} from '@dreamerbird/dataverse'
 import type {ISheetObject} from '@dreamerbird/core'
@@ -259,29 +260,7 @@ export function collectLibPoseIdsForProps(
   return [...ids]
 }
 
-// Keep off-key edits on a driven character in project history. They are
-// visible at the paused playhead, never interpolated or sampled by playback.
-// Multiple positions can be adjusted independently before explicit keying.
-function adjustments(json?: string): Record<string, string> {
-  if (!json) return {}
-  try {
-    const parsed = JSON.parse(json)
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed))
-      return parsed
-  } catch {
-    // A malformed adjustment must not prevent evaluation of the animation.
-  }
-  return {}
-}
-
-export function readPoseAdjustment(
-  json: string | undefined,
-  position: number,
-): string {
-  const value = adjustments(json)[position]
-  return typeof value === 'string' ? value : ''
-}
-
+export {readPoseAdjustment} from './poseAdjustment'
 export function writeLivePose(
   object: ISheetObject<$IntentionalAny>,
   json: string,

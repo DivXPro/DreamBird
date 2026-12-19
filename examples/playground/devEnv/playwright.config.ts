@@ -37,6 +37,8 @@ process.env.VITE_STUDIO_AGENT_TOKEN = E2E_TOKEN
 const repoRoot = path.resolve(__dirname, '../../..')
 
 const config: PlaywrightTestConfig = {
+  // Keep native ESM and its dynamic chunks intact in Node workers.
+  build: {external: ['**/workbench/dist/**/*.mjs']},
   testDir: '../src',
   testMatch:
     /(?:collaboration|shared-drawing|agent(?:-skill)?|takeover|modeling(?:-frames|-http)?|meshPicking|panelCollapse|timelineMenus|scene-pipe|playground)\.e2e\.ts$/,

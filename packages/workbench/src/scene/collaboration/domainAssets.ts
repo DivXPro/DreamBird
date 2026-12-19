@@ -1,3 +1,6 @@
+import {createProjectAnchorSampler} from './projectAnchorSampler'
+import {calibrateAnchor, anchorSurface} from './anchorCalibration'
+import type {AnchorPivot} from './domainAnchor'
 import {glbSlots} from '../materials/glbSlots'
 import type {SharedDomainContext} from './domainTexture'
 import {posePreset} from './domainPosePreset'
@@ -27,16 +30,17 @@ export function catalogContext(state: unknown, context?: SharedDomainContext) {
   if (!assets.length || !context?.models?.size) return context
   const catalog = context.animationCatalog
   const models = new Set(context.models)
+  let pivots: Map<string, AnchorPivot> | undefined
   const modelRigs = new Map(catalog?.modelRigs)
   const rigBones = new Map(catalog?.rigBones)
   const clips = new Map(catalog?.clips)
   const gestures = new Map(catalog?.gestures)
   for (const asset of assets) {
     const {entry} = asset
-    if (entry.kind === 'model' && 'bones' in asset) {
+    if (entry.kind === 'model' && 'modelBytes' in asset) {
       models.add(entry.id)
       modelRigs.set(entry.id, entry.rig)
-      if (!rigBones.has(entry.rig) && asset.bones.length)
+      if (!rigBones.has(entry.rig) && 'bones' in asset && asset.bones?.length)
         rigBones.set(entry.rig, new Set(asset.bones))
     }
     if (entry.kind === 'pose') gestures.set(entry.id, entry)
@@ -46,7 +50,27 @@ export function catalogContext(state: unknown, context?: SharedDomainContext) {
   return {
     ...context,
     models,
-    animationCatalog: {...catalog, modelRigs, rigBones, clips, gestures},
+    animationCatalog: {
+      ...catalog,
+      sampleAnchorWorld:
+        catalog?.sampleAnchorWorld ?? createProjectAnchorSampler(context),
+      // Avoid decoding all imported meshes for unrelated scene edits.
+      get anchorPivots() {
+        if (!pivots) {
+          pivots = new Map(catalog?.anchorPivots)
+          for (const model of projectModels(state)) {
+            const pivot = projectAnchorPivot(model)
+            if (pivot) pivots.set(model.entry.id, pivot)
+            else pivots.delete(model.entry.id)
+          }
+        }
+        return pivots
+      },
+      modelRigs,
+      rigBones,
+      clips,
+      gestures,
+    },
   }
 }
 export function projectModels(state: unknown): StoredModel[] {
@@ -93,7 +117,7 @@ export function verifyAssetUpload({uid, upload}: SharedEdit) {
 
 // Only accept standalone GLB files. Never let another user's upload trigger
 // URL resolution on a collaborator's device.
-function validateGlb(bytes: Uint8Array, animation: boolean) {
+export function validateGlb(bytes: Uint8Array, animation: boolean) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length)
   const read = (i: number) => view.getUint32(i, true)
   const end = 20 + read(12)
@@ -120,6 +144,8 @@ function validateGlb(bytes: Uint8Array, animation: boolean) {
   ensure(
     gltf.asset?.version === '2.0' &&
       gltf.buffers?.length === 1 &&
+      Number.isSafeInteger(gltf.buffers[0].byteLength) &&
+      gltf.buffers[0].byteLength > 0 &&
       gltf.buffers[0].byteLength <= read(end) &&
       (animation
         ? gltf.animations?.length === 1
@@ -146,7 +172,7 @@ function validateGlb(bytes: Uint8Array, animation: boolean) {
         offset >= 0 &&
         Number.isSafeInteger(buffer.byteLength) &&
         buffer.byteLength > 0 &&
-        offset + buffer.byteLength <= read(end),
+        offset + buffer.byteLength <= gltf.buffers[0].byteLength,
       'Invalid GLB buffer',
     )
   }
@@ -174,7 +200,55 @@ function validateGlb(bytes: Uint8Array, animation: boolean) {
         'Invalid animation channel',
       )
     }
-  return {bones: [...bones], materialSlots: animation ? [] : glbSlots(gltf)}
+  return {
+    gltf,
+    binary: bytes.subarray(end + 8, end + 8 + gltf.buffers[0].byteLength),
+    bones: [...bones],
+    materialSlots: animation ? [] : glbSlots(gltf),
+  }
+}
+
+export function verifiedAssetGlb(
+  id: string,
+  modelBytes: string,
+  animation: boolean,
+) {
+  const bytes = readAssetBytes(modelBytes)
+  ensure(
+    bytes.length <= 4 * 1024 * 1024 &&
+      id === (animation ? 'animation-' : 'model-') + geometryId(bytes),
+    'Invalid asset digest',
+  )
+  return validateGlb(bytes, animation)
+}
+
+// Derived data stays out of the project and is recomputed on restore. Never
+// authorize a serialized pivot, or reuse one after the stored bytes change.
+const calibrationCache = new WeakMap<
+  StoredModel,
+  {id: string; source: string; pivot: AnchorPivot}
+>()
+function projectAnchorPivot(asset: StoredModel) {
+  const {
+    entry: {id},
+    modelBytes: source,
+  } = asset
+  const known = calibrationCache.get(asset)
+  if (known && known.id === id && known.source === source) return known.pivot
+  try {
+    const {gltf, binary} = verifiedAssetGlb(id, source, false)
+    const pivot = calibrateAnchor(gltf, binary)
+    pivot.surface = () => {
+      const verified = verifiedAssetGlb(id, source, false)
+      return anchorSurface(verified.gltf, verified.binary)
+    }
+    calibrationCache.set(asset, {id, source, pivot})
+    return pivot
+  } catch {
+    // An unsupported or damaged asset cannot supply an anchor transform.
+    // Other edits, including removing the asset, must remain available.
+    return undefined
+  }
 }
 
 export function editLibraryAsset(

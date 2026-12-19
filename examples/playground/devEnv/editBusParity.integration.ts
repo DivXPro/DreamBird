@@ -46,17 +46,28 @@ import {
 import {readScene} from '../../../packages/workbench/src/scene/collaboration/domainScene'
 import {sampleObjectActions} from '../../../packages/workbench/src/scene/animationStrips/actionSampling'
 import {parseAnimationTracks} from '../../../packages/workbench/src/scene/animationStrips/model'
+import {Vector3} from 'three'
+import {nodeEditCatalog} from './nodeEditCatalog'
+import {editCatalog} from '../src/editCatalog'
+import {jointScene} from '../src/editScene'
+import {modelCommand} from '../../../packages/workbench/src/scene/collaboration/projectModels'
+import {anchorGlbFixture} from '../../../packages/workbench/src/scene/collaboration/anchorGlbFixture'
+import {catalogContext} from '../../../packages/workbench/src/scene/collaboration/domainAssets'
+import {anchorWorld} from '../../../packages/workbench/src/scene/collaboration/domainAnchor'
+import type {SharedDomainContext} from '../../../packages/workbench/src/scene/collaboration/domainTexture'
 
 async function parity(
   initial: unknown,
   first: {uid: string; source: string}[],
   second: {uid: string; source: string}[],
   verify?: (state: unknown) => void,
+  domainContext?: SharedDomainContext,
 ) {
   const local = createLocalEditBus({
     scene: 'playground',
     state: initial,
     actorId: 'alice',
+    domainContext,
   })
   const directory = mkdtempSync(join(tmpdir(), 'parity-'))
   const options = [0, 1, 2].map((i) => ({
@@ -64,6 +75,7 @@ async function parity(
     now: Date.now,
     ttl: 30000,
     file: join(directory, String(i)),
+    domainContext,
   }))
   const hosts = options.map(createExampleHost)
   const servers = hosts.map((host) => createServer(host.handle))
@@ -116,6 +128,7 @@ async function parity(
       state: initial,
       actorId: 'alice',
       restore: local.record(),
+      domainContext,
     })
     assert.deepEqual(restored.snapshot().state, local.snapshot().state)
     for (const [index, host] of hosts.entries()) {
@@ -745,5 +758,83 @@ void test('Studio fields, dimension keys and reset converge for local, remote, p
       assert.equal(tracks.Box, undefined)
       assert.equal(tracks['Key Light'], undefined)
     },
+  )
+})
+
+void test('imported skeletal model anchor binding converges across all authorities and restart', async () => {
+  const catalog = editCatalog()
+  const context = {...catalog, models: catalog.registeredModels}
+  const command = modelCommand({
+    glb: anchorGlbFixture(),
+    name: 'Third party',
+    rig: 'third-party',
+    boneCount: 2,
+    vertexCount: 3,
+  })
+  const target = 'anchor:Child'
+  await parity(
+    jointScene(),
+    [
+      bindEdit(command.uid!, command),
+      bindEdit('imported', {
+        operation: 'place_model',
+        args: [command.uid, [0, 0, 0]],
+        options: {name: 'Imported'},
+      }),
+      bindEdit(target, {operation: 'anchor_create', args: [[2, 3, 4]]}),
+    ],
+    [
+      bindEdit(target, {
+        operation: 'anchor_parent',
+        args: ['bone:Imported#head', 0],
+      }),
+    ],
+    (state) => {
+      const index = readScene(state)
+      assert.equal(index.objects.Child.parent, 'bone:Imported#head')
+      assert.ok(
+        anchorWorld(index, target, catalogContext(state, context)).distanceTo(
+          new Vector3(2, 3, 4),
+        ) < 1e-8,
+      )
+    },
+    context,
+  )
+})
+
+void test('animated skeletal anchor binding converges across all authorities and restart', async () => {
+  const context = await nodeEditCatalog()
+  const target = 'anchor:Animated Child'
+  await parity(
+    jointScene(),
+    [
+      bindEdit(target, {operation: 'anchor_create', args: [[2, 3, 4]]}),
+      bindEdit('actor', {operation: 'add_bone_track', args: ['body']}),
+      bindEdit('actor', {
+        operation: 'insert_strip',
+        args: ['body', 'walk', 'seed-animation-c16ee0ef2ad05154', 0, 1000, 1],
+      }),
+    ],
+    [
+      bindEdit(target, {
+        operation: 'anchor_parent',
+        args: ['bone:Actor#head', 0.5],
+      }),
+    ],
+    (state) => {
+      const index = readScene(state)
+      assert.equal(index.objects['Animated Child'].parent, 'bone:Actor#head')
+      assert.ok(
+        anchorWorld(index, target, context, 0.5).distanceTo(
+          new Vector3(2, 3, 4),
+        ) < 1e-8,
+      )
+      assert.ok(
+        anchorWorld(index, target, context, 0).distanceTo(
+          new Vector3(2, 3, 4),
+        ) > 1e-5,
+      )
+    },
+    context,
   )
 })

@@ -77,11 +77,15 @@ export function sampleNumericKeys(keys: BasicKeyframe[], seconds: number) {
   return sampleProgress(curve, seconds / end.position)
 }
 
+export type PropertyKeySource =
+  | ISheetObject<any>
+  | ((property: TransformProperty, axis: Axis) => boolean)
 export function hasPropertyKeys(
-  object: ISheetObject<any> | undefined,
+  object: PropertyKeySource | undefined,
   property: TransformProperty,
   axis: Axis,
 ) {
+  if (typeof object === 'function') return object(property, axis)
   return !!object?.sheet.sequence.getKeyframes(object.props[property][axis])
     .length
 }

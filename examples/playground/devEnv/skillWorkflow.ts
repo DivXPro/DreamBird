@@ -1,3 +1,4 @@
+import {nodeEditCatalog} from './nodeEditCatalog'
 import assert from 'node:assert/strict'
 import {readFile, mkdtemp, rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
@@ -169,7 +170,7 @@ async function startExampleHost(options: {
   configureSharedIK(
     (await import('@dreamerbird/threeik/fullbody')).FullbodySolver,
   )
-  const host = createExampleHost(options)
+  const host = createExampleHost({...(await nodeEditCatalog()), ...options})
   const server = createServer(host.handle)
   server.on('upgrade', (req, socket, head) =>
     host.sockets.handleUpgrade(req, socket, head, (client) =>

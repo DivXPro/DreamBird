@@ -120,43 +120,25 @@ test.describe('setting-static-props', () => {
     await expect(addKeyframe).toHaveAttribute('data-keyframe-state', 'off')
   })
 
-  // temporarily skipping this test until undo/redo is implemented in Saaz
-  test.skip('Undo/redo', async ({page}) => {
-    await page.goto('./setting-static-props/')
-    // https://github.com/microsoft/playwright/issues/12298
-    // The div does in fact intercept pointer events, but it is meant to 🤦‍
-    await page
-      .locator('span:has-text("sample object")')
-      .first()
-      .click({force: true})
+  test('Undo/redo', async ({page}) => {
+    await page.goto('./setting-static-props/?selectObject')
+    const detailPanel = page.getByTestId('DetailPanel-Object')
+    const firstInput = detailPanel.getByRole('textbox', {name: 'position X'})
+    const secondInput = detailPanel.getByRole('textbox', {name: 'position Y'})
 
-    const detailPanel = page.locator('[data-testid="DetailPanel-Object"]')
-
-    const firstInput = detailPanel.locator('input[type="text"]').first()
-    // Click input[type="text"] >> nth=0
-    await firstInput.click()
-    // Fill input[type="text"] >> nth=0
     await firstInput.fill('1')
-    // Press Enter
     await firstInput.press('Enter')
-    const secondInput = detailPanel.locator('input[type="text"]').nth(1)
-    // Click input[type="text"] >> nth=1
-    await secondInput.click()
-    // Fill input[type="text"] >> nth=1
     await secondInput.fill('2')
-    // Press Enter
     await secondInput.press('Enter')
+    await expect(firstInput).toHaveValue('1')
+    await expect(secondInput).toHaveValue('2')
 
     const metaKey = isMac ? 'Meta' : 'Control'
-
-    // Press z with modifiers
     await page.locator('body').press(`${metaKey}+z`)
-    await expect(firstInput).toHaveAttribute('value', '1')
-    await expect(secondInput).toHaveAttribute('value', '0')
+    await expect(firstInput).toHaveValue('1')
+    await expect(secondInput).toHaveValue('0')
     await page.locator('body').press(`${metaKey}+Shift+z`)
-    await expect(firstInput).toHaveAttribute('value', '1')
-    await expect(secondInput).toHaveAttribute('value', '2')
-
-    await expect(page).toHaveScreenshot()
+    await expect(firstInput).toHaveValue('1')
+    await expect(secondInput).toHaveValue('2')
   })
 })

@@ -13,12 +13,12 @@ test.describe('hot-reload-extension-pane', () => {
 
     const pane = page.locator('[data-testid="theatre-pane-content-pane1 \\#1"]')
 
-    expect(await pane.textContent()).toEqual('pane1-config1')
+    await expect(pane).toHaveText('pane1-config1')
     await forwardButton.click()
-    expect(await pane.textContent()).toEqual('pane1-config2')
+    await expect(pane).toHaveText('pane1-config2')
     await forwardButton.click()
     await expect(pane).not.toBeAttached()
     await forwardButton.click()
-    expect(await pane.textContent()).toEqual('pane1-config2')
+    await expect(pane).toHaveText('pane1-config2')
   })
 })

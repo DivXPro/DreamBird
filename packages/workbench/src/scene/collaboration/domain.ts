@@ -16,7 +16,7 @@ import {editLength} from './domainLength'
 import {editCollection} from './domainOutline'
 import {setDisplayName} from './domainReferences'
 import {DEFAULT_ANCHOR_POSITION, reparentAnchor} from './domainAnchor'
-import {editLibraryAsset, catalogContext} from './domainAssets'
+import {editLibraryAsset, catalogContext, projectAssets} from './domainAssets'
 import {solidImportOps} from './importTransport'
 import {encode, type BooleanOp} from '../modeling/document'
 import type {SharedEdit, SharedChange} from './shared'
@@ -86,6 +86,24 @@ export {upgradeSharedScene} from './domainScene'
 export {configureSharedModeling} from './domainModeling'
 export {configureSharedIK} from './domainIK'
 export type {SharedRig} from './domainIK'
+
+// Status is polled frequently. Do not decode GLBs or copy geometry here.
+export function hasProjectAnimations(
+  state: unknown,
+  context?: SharedDomainContext,
+) {
+  const catalog = context?.animationCatalog
+  let models = !!catalog?.modelRigs.size
+  let clips = !!catalog?.clips.size
+  if (models && clips) return true
+  if (!context?.models?.size) return false
+  for (const {entry} of projectAssets(state)) {
+    if (entry.kind === 'model' && entry.boneCount) models = true
+    if (entry.kind === 'animation') clips = true
+    if (models && clips) return true
+  }
+  return false
+}
 
 export function sharedRuntimeCapabilities(
   context?: SharedDomainContext,

@@ -1,4 +1,4 @@
-import {Bone, type Object3D, Euler, Matrix4, Quaternion, Vector3} from 'three'
+import {Bone, Object3D, Euler, Matrix4, Quaternion, Vector3} from 'three'
 import {isFingerBoneName} from '../gestureValidation'
 import {checkGesture} from './domainGesture'
 import {parseBoneAnchorId, resolveAnchorBones} from '../boneAnchors'
@@ -26,11 +26,14 @@ import type {SharedDomainContext} from './domainTexture'
 
 export const DEFAULT_ANCHOR_POSITION = {x: 0, y: 1, z: 0}
 export type AnchorPivot = {
+  surface?: () => Object3D
+  modelScale?: number
   lift: number
   scale: number
   bones?: Record<
     string,
     {
+      nonBone?: boolean
       parent: string | null
       position: number[]
       rotation: number[]
@@ -39,7 +42,10 @@ export type AnchorPivot = {
   >
 }
 
-function vector(value: unknown, defaults: {x: number; y: number; z: number}) {
+export function vector(
+  value: unknown,
+  defaults: {x: number; y: number; z: number},
+) {
   const raw = value ?? {}
   ensure(
     fields(raw) && Object.values(raw).every(Number.isFinite),
@@ -50,12 +56,13 @@ function vector(value: unknown, defaults: {x: number; y: number; z: number}) {
 
 // The request supplies a sequence time only. Sample the authority's own
 // curves, rejecting drivers that require an unavailable animation mixer.
-function sampled(
+export function sampled(
   index: SceneIndex,
   key: string,
   type: 'camera' | 'path' | 'transform_key',
   at: number,
   context?: SharedDomainContext,
+  keyed?: Set<string>,
 ) {
   const props = {...index.objects[key]}
   const model = type === 'transform_key' && index.drivers.models.get(key)
@@ -80,6 +87,7 @@ function sampled(
     ) {
       const keys = readKeys(tracks.trackData[id])
       if (!keys.length) continue
+      keyed?.add('pose')
       ensure(
         isTransformKeys([
           {
@@ -124,7 +132,12 @@ function sampled(
       Array.isArray(path) &&
         path.length <= 2 &&
         path.every((part) => typeof part === 'string' && !part.includes('.')) &&
-        sequenceProperties[type].includes(path.join('.')) &&
+        (sequenceProperties[type].includes(path.join('.')) ||
+          (type === 'transform_key' &&
+            (raw === '["characterPathInfluence"]' ||
+              (model &&
+                model.solid &&
+                sequenceProperties.modeling_key.includes(path.join('.')))))) &&
         typeof id === 'string',
       '暂不支持该父级驱动',
     )
@@ -134,6 +147,7 @@ function sampled(
       isTransformKeys([{property: 'position', axis: 'x', keys}]),
       '无效父级关键帧',
     )
+    keyed?.add(path.join('.'))
     const value = sampleNumericKeys(keys, at)
     const [field, axis] = path
     const previous = props[field] ?? {}
@@ -159,12 +173,20 @@ function bonePivot(
       !props.poseOverride,
     '缺少可验证的骨骼姿势',
   )
-  const root = new Bone()
-  const bones = new Map<string, Bone>()
+  const root = createAnchorRig(bind, custom)
+  return anchorJoint(root, props, part).matrixWorld
+}
+
+export function createAnchorRig(
+  bind: NonNullable<AnchorPivot['bones']>,
+  custom?: ReturnType<typeof pose>,
+) {
+  const root = new Object3D()
+  const bones = new Map<string, Object3D>()
   for (const [name, joint] of Object.entries(bind)) {
-    const bone = new Bone()
+    const bone = joint.nonBone ? new Object3D() : new Bone()
     bone.name = name
-    const authored = custom?.[name]
+    const authored = !joint.nonBone ? custom?.[name] : undefined
     bone.position.fromArray(tuple(authored?.position ?? joint.position, 3))
     bone.quaternion.fromArray(tuple(authored?.rotation ?? joint.rotation, 4))
     ensure(Math.abs(bone.quaternion.length() - 1) < 1e-5, '无效关节旋转')
@@ -177,6 +199,17 @@ function bonePivot(
     ensure(owner, '无效骨架层级')
     owner.add(bone)
   }
+  let count = 0
+  root.traverse(() => count++)
+  ensure(count === bones.size + 1, '无效骨架层级')
+  return root
+}
+
+export function anchorJoint(
+  root: Object3D,
+  props: Record<string, unknown>,
+  part: NonNullable<ReturnType<typeof parseBoneAnchorId>>['part'],
+) {
   const target = resolveAnchorBones(root)[part]
   ensure(target, '骨骼部位不存在')
   if (props.gestureL || props.gestureR) {
@@ -184,7 +217,7 @@ function bonePivot(
       ensure(!isFingerBoneName(node.name), '手势驱动的锚点需要姿势采样')
   }
   target.updateWorldMatrix(true, false)
-  return target.matrixWorld
+  return target
 }
 
 const zero = {x: 0, y: 0, z: 0},

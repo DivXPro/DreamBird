@@ -8,7 +8,7 @@ import {
   decodeImportRequest,
   importMime,
 } from '../../../packages/workbench/src/scene/collaboration/importTransport'
-import {editCatalog} from '../src/editCatalog'
+import {nodeEditCatalog} from './nodeEditCatalog'
 import {fileMime, isFileKey} from '../src/textureAssets'
 import {textureStorage} from './textureStorage'
 import {authorityStorage} from './authorityStorage'
@@ -421,7 +421,7 @@ export async function installSharedHost(server: ViteDevServer) {
   )
   const host = createExampleHost({
     state: jointScene(),
-    ...editCatalog(),
+    ...(await nodeEditCatalog()),
     now: Date.now,
     ttl: 6000,
     file:

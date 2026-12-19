@@ -13,10 +13,10 @@ test.describe('hot-reload-extension-toolbar', () => {
 
     const otherButton = toolbar.getByRole('button').nth(1)
 
-    expect(await otherButton.textContent()).toEqual('1')
+    await expect(otherButton).toHaveText('1')
 
     await forwardButton.click()
-    expect(await otherButton.textContent()).toEqual('2')
+    await expect(otherButton).toHaveText('2')
     await forwardButton.click()
 
     // expect otherButton not to exist

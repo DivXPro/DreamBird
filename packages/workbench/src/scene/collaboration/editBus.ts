@@ -4,7 +4,7 @@ import {
   type AuthorityRecord,
   type LocalEditAuthorityOptions,
 } from './authority'
-import {sharedRuntimeCapabilities} from './domain'
+import {hasProjectAnimations, sharedRuntimeCapabilities} from './domain'
 import {availableEdits, type describeEdits} from './editCapabilities'
 import {matchesTransformEdit, sharedOperation} from './domainPipe'
 import type {
@@ -120,10 +120,10 @@ export function createLocalEditBus({
           ...sharedRuntimeCapabilities(options.domainContext),
           textures: !!options.domainContext?.textures,
           ...(options.domainContext?.models?.size && {models: true}),
-          ...(options.domainContext?.animationCatalog?.modelRigs.size &&
-            options.domainContext?.animationCatalog?.clips.size && {
-              animations: true,
-            }),
+          ...(hasProjectAnimations(
+            authority.snapshot().state,
+            options.domainContext,
+          ) && {animations: true}),
         },
       }),
     async receipt(requestId) {

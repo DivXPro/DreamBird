@@ -1,6 +1,6 @@
-import type {ISheetObject} from '@dreamerbird/core'
 import {
   axes,
+  type PropertyKeySource,
   hasPropertyKeys,
   originOf,
   sampleNumericKeys,
@@ -65,7 +65,7 @@ type Keyed = {x: boolean; y: boolean; z: boolean; yaw: boolean}
 export function samplePropertyStrips<T extends RootTransformProps>(
   state: AnimationTrackState,
   ms: number,
-  object: ISheetObject<any> | undefined,
+  object: PropertyKeySource | undefined,
   base: T,
 ) {
   let values = base
@@ -112,7 +112,7 @@ export function mergeKeyed(
 export function sampleObjectActions(
   state: AnimationTrackState,
   sceneTimeMs: number,
-  actor?: ISheetObject<any>,
+  actor?: PropertyKeySource,
   base?: RootTransformProps,
 ): ActionEditorObjectValues | undefined {
   if (state.kind !== 'tracks') return

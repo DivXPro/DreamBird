@@ -37,6 +37,14 @@ export function evaluatePart(solid: Solid) {
   return kernel.evaluate(solid.size, solid.shape)
 }
 
+export function evaluateTerrain(index: SceneIndex, item: Item, solid: Solid) {
+  ensure(kernel, '宿主未加载建模内核')
+  const resolved = resolveModelingInputs(index, item, 1, () => {}).resolved(
+    solid,
+  )
+  return kernel.evaluate(resolved.size, resolved.shape)
+}
+
 export class StaleTopologyError extends Error {}
 
 // PointPlacement emits one transaction containing vertex creation, edges

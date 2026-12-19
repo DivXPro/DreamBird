@@ -33,8 +33,31 @@
 | 模型和动作导入、替换、重试、改名、删除，材质槽和纹理 | 导入时验证内容和槽位。旧项目由宿主在首次建立权威记录前调用 `upgradeSharedScene(state, context)` 并持久化，已保存的槽位优先 | `domainAssets.test.ts`、`domainPlacement.test.ts` |
 | 双击骨骼动作草稿、手势、默认姿势、待提交姿势、IK 接触 | 草稿应用前只做预览。场景和局部动作分别提交，校验骨架、左右手和会话版本 | `domainPoseTimeline.test.ts`、`PosePropEditor.test.tsx`、`useAnimationStrips.tsx` |
 | 锁定相机视图后平移、环绕和推拉 | 按手势开始版本批量提交静态轴和关键帧，拒绝过期手势 | `cameraViewNavigation.test.ts` |
-| 锚点换父、相机绑定、角色路径方向与片段 | 使用可信模型枢轴、骨架和可重建轨道求值。内置目录提供 216 个模型的元数据。第三方模型需要宿主提供校准，已验证的手指手势保留手腕和头部换父能力，实时混合器驱动的骨骼需宿主提供权威采样 | `devEnv/domainAnchor.test.ts`、`delegatedResources.test.ts` |
+| 锚点换父、相机绑定、角色路径方向与片段 | 使用可信模型枢轴、骨架和可重建轨道求值。内置目录提供 216 个模型的元数据。导入模型从经验证的 GLB 重建校准数据，骨骼按指定时间和权威工程的动画、姿势及接触求值 | `devEnv/domainAnchor.test.ts`、`delegatedResources.test.ts` |
 
 `editBusParity.integration.ts` 对照本地、单人共享、双人共享和带委托的 Agent 在重开后的项目状态。相同编辑要求相同权限、资产目录、工程版本和依赖。视图模式、运动轨迹显隐、面板布局、播放头及未应用草稿保留为个人状态。测试覆盖的流程不能替代逐个宿主扩展的接入验收。
 
-依赖动画混合器或未内置校准数据的模型可以在 `animationCatalog.sampleAnchorWorld` 中接入宿主采样。单人和协作权威端使用同一实现，根据传入的 `project`、`uid`、`target` 和秒数 `seconds` 确定性地重建世界变换，返回列主序 4×4 仿射矩阵。返回 `undefined` 时走内置求值。不能读取当前视口，也不能接受客户端传入矩阵。示例 Playground 未配置外部混合器。
+## 第三方模型和动画混合
+
+- `anchorCalibration.test.ts` 对照静态模型、带骨骼模型、压缩网格、形态目标和实例化网格。校准只读取宿主登记的数据或通过摘要验证的工程 GLB，重开旧项目时仍从原始数据重建。
+- `sampleAnchorWorld.test.ts` 检查根运动、角色路径、动作叠加、接触和地面求解。`readAnchorClip.test.ts` 将解码结果与 Three.js 加载器对照。
+- `devEnv/crossModeAnchors.test.ts` 独立构造含两段等权动画及对象动作的项目，核对锚点、相机和权限。剔除必要的素材、动作或骨架授权后，拒绝请求并保留原版本。
+- `examples/playground/devEnv/editBusParity.integration.ts` 通过 HTTP 和本地总线对照导入模型、内置动画、委托提交和重开。宿主接线见[协作 SDK 接入指南](../guides/collaboration-host-integration.md)。
+
+可重建范围以场景数据及登记的素材为准。无法可靠绑定的重名关节、损坏数据、缺失素材或外部脚本临时修改的骨骼，不能视作已验证的可回放动画。地面射线检测只使用可重建的碰撞表面，排除蒙皮网格。
+
+### 本轮验收记录
+
+基线为 `dabbb53b`。浏览器使用 Chromium 和 SwiftShader，在独立端口及独立场景记录上执行。完整主套件开始后新增的动画锚点用例单独执行。
+
+| 验收范围 | 结果 |
+| --- | --- |
+| Playground 主套件 | 213 项通过，用时约 1.4 小时 |
+| `anchor.collaboration.e2e.ts` | 1 项通过，包括本地、单人共享、双人同步及刷新恢复 |
+| Workbench 浏览器组件，包括恢复执行的撤销和重做 | 10 项通过 |
+| Node 集成 | 67 项通过，包含导入骨架、动画绑定、授权和重启 |
+| 全仓 Jest | 402 组通过，3361 项通过，4 组共 9 项跳过 |
+| 独立构造的跨模式验收 | 15 项通过，计入 Jest 总数 |
+| 外部消费项目 | SDK 安装、构建、Worker、WASM 加载及失败恢复通过 |
+
+上述结果针对 DreamBird 的内置目录、可验证的工程资产和相同权限下的编辑结果。播放器的瞬时预览、宿主独有脚本及未提供的外部素材不在比对范围内。未运行 DreamLoom 宿主集成。

@@ -2,11 +2,17 @@ import {clearPackedGeometryCache, copyGeometrySnapshot} from './geometryAssets'
 import {createLocalEditBus, type LocalEditBus} from './editBus'
 import type {LocalEditAuthorityOptions} from './authority'
 import type {SharedClient, SharedView} from './client'
-import {sharedRuntimeCapabilities} from './domain'
-import type {SharedResult} from './shared'
+import {hasProjectAnimations, sharedRuntimeCapabilities} from './domain'
+import type {SharedResult, SharedEdit} from './shared'
 
 export function createLocalEditClient(
-  options: LocalEditAuthorityOptions & {closeStorage?: () => void},
+  options: LocalEditAuthorityOptions & {
+    closeStorage?: () => void
+    prepareEdit?: (
+      state: unknown,
+      edits: readonly SharedEdit[],
+    ) => Promise<void>
+  },
 ): SharedClient {
   let bus: LocalEditBus | undefined = createLocalEditBus(options)
   let closeStorage = options.closeStorage
@@ -30,10 +36,9 @@ export function createLocalEditClient(
         ...sharedRuntimeCapabilities(options.domainContext),
         textures: !!options.domainContext?.textures,
         ...(options.domainContext?.models?.size && {models: true}),
-        ...(options.domainContext?.animationCatalog?.modelRigs.size &&
-          options.domainContext?.animationCatalog?.clips.size && {
-            animations: true,
-          }),
+        ...(hasProjectAnimations(snapshot.state, options.domainContext) && {
+          animations: true,
+        }),
       },
       peers: [],
       leases: [],
@@ -73,10 +78,38 @@ export function createLocalEditClient(
         online: true,
         receipt: result.receipt,
         snapshot: current,
-        status: {...view.status!, revision: current.revision},
+        status: {
+          ...view.status!,
+          revision: current.revision,
+          access: {
+            ...view.status!.access,
+            animations:
+              hasProjectAnimations(current.state, options.domainContext) ||
+              undefined,
+          },
+        },
       })
     } else if (view.error) publish({...view, error: undefined})
     return result
+  }
+  function prepared(
+    edits: readonly SharedEdit[] | undefined,
+    action: (current: LocalEditBus) => Promise<SharedResult>,
+  ) {
+    const prepare = options.prepareEdit
+    if (!prepare || !edits) return run(action)
+    return run(async (current) => {
+      try {
+        await prepare(view.snapshot?.state, edits)
+      } catch (error) {
+        return {
+          ok: false,
+          code: 'INVALID',
+          message: error instanceof Error ? error.message : 'Asset unavailable',
+        }
+      }
+      return bus === current ? action(current) : disabled
+    })
   }
   const inspect = async (): Promise<SharedResult> =>
     !bus ? disabled : {ok: true, status: view.status, snapshot: view.snapshot}
@@ -89,10 +122,13 @@ export function createLocalEditClient(
     presence: inspect,
     recover: () => run((current) => current.recover()),
     refresh: inspect,
-    preflight: (edits, base) => run((current) => current.preview(edits, base)),
-    begin: (edits, base) => run((current) => current.begin(edits, base)),
-    commit: (edits) => run((current) => current.commit(edits)),
-    submit: (edits, base) => run((current) => current.submit(edits, base)),
+    preflight: (edits, base) =>
+      prepared(edits, (current) => current.preview(edits, base)),
+    begin: (edits, base) =>
+      prepared(edits, (current) => current.begin(edits, base)),
+    commit: (edits) => prepared(edits, (current) => current.commit(edits)),
+    submit: (edits, base) =>
+      prepared(edits, (current) => current.submit(edits, base)),
     cancel: () => run((current) => current.cancel()),
     undo: () => run((current) => current.undo()),
     redo: () => run((current) => current.redo()),

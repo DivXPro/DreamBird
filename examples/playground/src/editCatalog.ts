@@ -1,3 +1,6 @@
+import {anchorSurface} from '../../../packages/workbench/src/scene/collaboration/anchorCalibration'
+import {validateGlb} from '../../../packages/workbench/src/scene/collaboration/domainAssets'
+import {Group} from 'three'
 import anchorPivots from './anchorPivots.json'
 import seedSlots from './seedMaterialSlots.json'
 import {buildBuiltinPoseEntries} from '../../../packages/workbench/src/scene/assetLibrary/seedBuiltinPoses'
@@ -6,16 +9,31 @@ import {seedAssetsManifest} from '../../../packages/workbench/src/scene/assetLib
 
 // Both playground hosts authorize the same bundled assets. A client cannot
 // register additional IDs by sending an edit or importing a scene.
-export function editCatalog() {
+export function editCatalog(
+  modelBytes?: (id: string) => Uint8Array | undefined,
+) {
   return {
     animationCatalog: {
       // Generated from the bundled GLBs by build_anchor_pivots.mjs.
       anchorPivots: new Map(
         seedAssetsManifest.models.flatMap((m) => {
           const pivot = anchorPivots[m.file as keyof typeof anchorPivots]
-          return pivot
-            ? [[m.entryId ?? 'seed-model-' + m.contentHash, pivot] as const]
-            : []
+          if (!pivot) return []
+          const id = m.entryId ?? 'seed-model-' + m.contentHash
+          function surface() {
+            // The viewport excludes skinned characters from static ground.
+            if (m.boneCount > 0) return new Group()
+            const bytes = modelBytes?.(id)
+            if (!bytes) throw new Error('Missing terrain model: ' + id)
+            const {gltf, binary} = validateGlb(bytes, false)
+            return anchorSurface(gltf, binary)
+          }
+          return [
+            [
+              id,
+              {...pivot, modelScale: pivot.scale, ...(modelBytes && {surface})},
+            ] as const,
+          ]
         }),
       ),
       gestures: new Map(

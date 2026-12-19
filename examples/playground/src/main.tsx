@@ -519,8 +519,9 @@ async function openLocalEditor(
   files: Set<string>,
 ) {
   const {jointScene} = await import('./editScene')
-  const {editCatalog} = await import('./editCatalog')
-  const {registeredModels, animationCatalog, modelSlots} = editCatalog()
+  const {browserEditCatalog} = await import('./browserEditCatalog')
+  const {registeredModels, animationCatalog, modelSlots, prepareEdit} =
+    await browserEditCatalog()
   const url = new URL(
     '../../../packages/workbench/src/scene/modeling/kernel.wasm',
     import.meta.url,
@@ -531,6 +532,7 @@ async function openLocalEditor(
   configureSharedIK(FullbodySolver)
   configureSharedModeling(instance)
   return createLocalEditClient({
+    prepareEdit,
     scene: 'playground',
     actorId: 'local',
     state: jointScene(),

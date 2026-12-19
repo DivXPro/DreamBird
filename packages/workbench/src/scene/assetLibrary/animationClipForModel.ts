@@ -8,8 +8,15 @@ export function animationClipForModel(
   const clip = gltf.animations[0]
   const metersPerUnit =
     gltf.scene.getObjectByName('AnimationRig')?.userData.animationMetersPerUnit
+  return clip && convertAnimationUnits(clip, model, metersPerUnit)
+}
+
+export function convertAnimationUnits(
+  clip: AnimationClip,
+  model: Object3D,
+  metersPerUnit?: number,
+) {
   if (
-    !clip ||
     typeof metersPerUnit !== 'number' ||
     !Number.isFinite(metersPerUnit) ||
     metersPerUnit <= 0
