@@ -243,3 +243,152 @@ test('shared numeric fields capture the original key, session and revision and v
     container.remove()
   }
 })
+
+test('standalone and hand controls capture typed values, session and property owner', async () => {
+  const {privateAPI} = await import('@dreamerbird/core/privateAPIs')
+  const {setupTestSheet} = await import(
+    '@dreamerbird/workbench/integration-tests/testUtils'
+  )
+  const {registerOutlineEditing, setProjectReadOnly} = await import(
+    '../projectUserEditing'
+  )
+  const {capturePropertyEdit} = await import('./propertyKeyframes')
+  const {types} = await import('@dreamerbird/core')
+  const {project} = await setupTestSheet({staticOverrides: {byObject: {}}})
+  const object = project.sheet('Scene').object('Widget', {
+    visible: true,
+    gestureL: '',
+    color: types.rgba({r: 0, g: 1, b: 0, a: 1}),
+  })
+  const obj = privateAPI(object)
+  const id = object.address.projectId
+  const submit = jest.fn(async (_commands: unknown[], _base: number) => true)
+  let revision = 1
+  setProjectReadOnly(id, true)
+  const off = registerOutlineEditing(id, {
+    sheetInstanceId: object.address.sheetInstanceId,
+    ready: () => true,
+    revision: () => revision,
+    target: () => ({
+      uid: 'property:Widget',
+      operations: ['property', 'gesture'],
+    }),
+    accepts: () => true,
+    submit,
+    subscribe: () => () => {},
+  })
+  try {
+    const edit = capturePropertyEdit(obj, [object.props.visible])!
+    expect(edit.valid()).toBe(true)
+    await edit.set(false, false)
+    expect(submit).toHaveBeenLastCalledWith(
+      [
+        {
+          uid: 'property:Widget',
+          operation: 'property',
+          args: ['set', 'visible', false],
+        },
+      ],
+      1,
+    )
+    await capturePropertyEdit(obj, [object.props.color])!.toggle()
+    expect(submit).toHaveBeenLastCalledWith(
+      [
+        {
+          uid: 'property:Widget',
+          operation: 'property',
+          args: ['add_key', 'color', expect.any(String), 0, [0, 1, 0, 1]],
+        },
+      ],
+      1,
+    )
+    await capturePropertyEdit(obj, [object.props.gestureL])!.set('', false)
+    expect(submit).toHaveBeenLastCalledWith(
+      [
+        {
+          uid: 'property:Widget',
+          operation: 'gesture',
+          args: ['set', 'gestureL', ''],
+        },
+      ],
+      1,
+    )
+    revision++
+    await edit.reset()
+    expect(submit).toHaveBeenCalledTimes(3)
+  } finally {
+    off()
+    setProjectReadOnly(id, false)
+  }
+})
+
+test('inline shared checkbox edits the clicked frame, never the playhead or a newer revision', async () => {
+  const {privateAPI} = await import('@dreamerbird/core/privateAPIs')
+  const {setupTestSheet} = await import(
+    '@dreamerbird/workbench/integration-tests/testUtils'
+  )
+  const {registerKeyframeEditing, setProjectReadOnly} = await import(
+    '../projectUserEditing'
+  )
+  const {DeterminePropEditorForKeyframeTree: Inline} = await import(
+    '../panels/SequenceEditorPanel/DopeSheet/Right/BasicKeyframedTrack/KeyframeEditor/DeterminePropEditorForSingleKeyframe'
+  )
+  const {types} = await import('@dreamerbird/core')
+  const {project} = await setupTestSheet({staticOverrides: {byObject: {}}})
+  const object = project.sheet('Scene').object('Widget', {visible: true})
+  const obj = privateAPI(object)
+  const id = object.address.projectId
+  const submit = jest.fn(async () => true)
+  let revision = 3
+  setProjectReadOnly(id, true)
+  const off = registerKeyframeEditing(id, {
+    properties: {camera: [], path: [], transform_key: []},
+    forObject: () => ({
+      accepts: (op) => op === 'property',
+      revision: () => revision,
+      ready: () => true,
+      submit,
+    }),
+  })
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  try {
+    const props = {
+      sheetObject: obj,
+      indent: 0,
+      propConfig: types.boolean(true),
+      type: 'primitiveProp',
+      pathToProp: ['visible'],
+      trackId: 'track',
+      keyframe: {
+        id: 'clicked',
+        value: true,
+        position: 5,
+        connectedRight: true,
+        handles: [0, 0, 1, 1],
+      },
+    } as unknown as React.ComponentProps<typeof Inline>
+    await act(async () => root.render(<Inline {...props} />))
+    const box = container.querySelector('input')!
+    expect(box.disabled).toBe(false)
+    await act(async () => box.click())
+    expect(submit).toHaveBeenLastCalledWith(
+      [
+        {
+          object,
+          operation: 'property',
+          args: ['key', 'visible', 'clicked', false],
+        },
+      ],
+      3,
+    )
+    revision++
+    await act(async () => box.click())
+    expect(submit).toHaveBeenCalledTimes(1)
+  } finally {
+    await act(async () => root.unmount())
+    container.remove()
+    off()
+    setProjectReadOnly(id, false)
+  }
+})

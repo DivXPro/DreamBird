@@ -428,11 +428,19 @@ export function bindSolid(
   // Evaluate the actual input of a modifier. The committed document and
   // packet remain untouched, including when repairing a failed saved stack.
   async function inspect(input: Solid, expected: string) {
+    const shared = sharedUiEditing(obj)
+    const base = shared?.revision()
+    const allowed = shared
+      ? () =>
+          shared.ready() &&
+          shared.accepts('modeling') &&
+          shared.revision() === base
+      : editing.guard()
     if (
       closed ||
       preview ||
       !runtime.config.enabled ||
-      editing.readOnly ||
+      !allowed() ||
       (state.status !== 'ready' &&
         !(state.status === 'failed' && state.failedStep)) ||
       baseline !== expected ||
@@ -440,7 +448,6 @@ export function bindSolid(
     )
       return false
     const ticket = ++generation
-    const allowed = editing.guard()
     const at = obj.sheet.sequence.position
     beforeInspection = state
     preview = true
@@ -856,6 +863,30 @@ export function bindSolid(
     },
     read: () => state,
     revision: () => baseline,
+    // A local repeat is valid only for a confirmed submission whose exact
+    // document was projected into this controller. Never infer authorship
+    // from remote updates, snapshots, undo or redo.
+    captureAuthorship(next: Solid) {
+      const edit = committed && authoredEdit(committed, next)
+      if (!edit) return
+      const time = obj.sheet.sequence.position
+      const expected = keyOf({
+        modelingDocument: encode(next.shape),
+        modelingParams: next.size,
+      })
+      return (batch: EditBatch) => {
+        if (
+          closed ||
+          time !== obj.sheet.sequence.position ||
+          expected !== keyOf(obj.value)
+        )
+          return
+        refresh()
+        if (baseline !== expected) return
+        lastEdit = {edit, time, stamp: resolvedStamp, batch}
+        listeners.forEach((notify) => notify())
+      }
+    },
     lastBatch: () => lastEdit?.batch,
     lastEdit: () =>
       lastEdit &&

@@ -7,6 +7,9 @@ import {
   registerOutlineEditing,
   registerSequenceLengthEditing,
 } from '../../runtime'
+import {attachProjectAssets, prepareModels} from './projectModels'
+import {projectModels} from './domainAssets'
+import {getLibrary} from '../assetLibrary/library'
 import {getInteractionSnapshot} from '../interaction'
 import {protectWorkbenchProject} from './sharedProtection'
 import {bindEdit as nativeEdit, type EditCommand} from '../agent/editCommands'
@@ -92,6 +95,7 @@ export async function connectSharedWorkbench(
     getWorkbench()._store,
     () => studio.setReadOnly(true),
   )
+  const catalog = attachProjectAssets(getLibrary())
   const bus = createSharedEditBus(client)
   const projectId = studio.sceneProps.project.address.projectId
   const listeners = new Set<() => void>()
@@ -100,6 +104,7 @@ export async function connectSharedWorkbench(
   let closed = false
   let revision = -1
   let targets: Target[] = []
+  let propertyKeys: readonly string[] | undefined
   let writableOutline = false
   let drawingPath: EditorView['drawingPath']
   let drafts: Draft[] = []
@@ -172,10 +177,12 @@ export async function connectSharedWorkbench(
       active?.interrupt(error)
     const snapshot = view.snapshot
     if (snapshot && snapshot.revision > revision) {
-      const next = sharedTargets(snapshot.state)
+      propertyKeys = view.status?.access.propertyKeys
+      const next = sharedTargets(snapshot.state, undefined, propertyKeys)
       if (active?.conflicts(snapshot, next)) active.interrupt('CONFLICT')
       active?.suspend()
       try {
+        catalog.sync(snapshot.state)
         projectSnapshot(snapshot.state, () =>
           studio.applySceneState(snapshot.state),
         )
@@ -187,6 +194,14 @@ export async function connectSharedWorkbench(
       } finally {
         active?.resume()
       }
+    } else if (
+      snapshot &&
+      snapshot.revision === revision &&
+      JSON.stringify(propertyKeys) !==
+        JSON.stringify(view.status?.access.propertyKeys)
+    ) {
+      propertyKeys = view.status?.access.propertyKeys
+      targets = sharedTargets(snapshot.state, undefined, propertyKeys)
     }
     publish()
   }
@@ -416,19 +431,25 @@ export async function connectSharedWorkbench(
     return (
       canEdit() &&
       !!uid &&
-      (operation === 'tree_layout'
-        ? uid === 'scene:tree'
-        : operation === 'sequence_length'
-          ? uid === 'scene:sequence'
-          : operation === 'collection'
-            ? uid.startsWith('collection:') && writableOutline
-            : operation === 'place_model' ||
-                operation === 'mesh' ||
-                operation === 'path_create' ||
-                operation === 'anchor_create' ||
-                operation === 'camera_create'
-              ? !target
-              : !!target?.operations.includes(operation)) &&
+      (operation === 'forget_scene'
+        ? uid === 'scene:Scene'
+        : operation === 'tree_layout'
+          ? uid === 'scene:tree'
+          : operation === 'sequence_length'
+            ? uid === 'scene:sequence'
+            : operation === 'collection'
+              ? uid.startsWith('collection:') && writableOutline
+              : ['import_asset', 'rename_asset', 'delete_asset'].includes(
+                    operation,
+                  ) ||
+                  operation === 'place_primitive' ||
+                  operation === 'place_model' ||
+                  operation === 'mesh' ||
+                  operation === 'path_create' ||
+                  operation === 'anchor_create' ||
+                  operation === 'camera_create'
+                ? !target
+                : !!target?.operations.includes(operation)) &&
       acceptsSharedOperation(
         client.view().status,
         uid,
@@ -562,6 +583,18 @@ export async function connectSharedWorkbench(
     },
   })
   const offOutline = registerOutlineEditing(projectId, {
+    canUploadFile: !!textures?.uploadFile,
+    readPropertyImage: textures ? (id) => textures.read(id) : undefined,
+    uploadPropertyAsset: textures
+      ? async (file, kind) => {
+          if (!nativeReady()) return null
+          return kind === 'image'
+            ? textures.upload(file)
+            : textures.uploadFile?.(file) ?? null
+        }
+      : undefined,
+    ownsSheet: (sheet) => sheet === studio.sceneProps.project.sheet('Scene'),
+    owns: (object) => object.project === studio.sceneProps.project,
     sheetInstanceId:
       studio.sceneProps.project.sheet('Scene').address.sheetInstanceId,
     target: (key) => targets.find((target) => target.key === key),
@@ -653,6 +686,25 @@ export async function connectSharedWorkbench(
       drawingPath = uid ? {uid, base: revision, create} : undefined
       publish()
     },
+    async importModels(
+      files: File[],
+      options?: Parameters<typeof prepareModels>[1],
+    ) {
+      const base = revision
+      if (!acceptsTarget('model', 'import_asset'))
+        throw new Error('Model import unavailable')
+      const commands = await prepareModels(files, options)
+      if (!(await submitCommands(commands, base)))
+        throw new Error('Model import failed')
+      const models = projectModels(client.view().snapshot?.state)
+      return commands
+        .filter((c) => c.uid.startsWith('model-'))
+        .map((command) => {
+          const model = models.find((m) => m.entry.id === command.uid)
+          if (!model) throw new Error('Model unavailable')
+          return model.entry
+        })
+    },
     submitTarget(command: EditCommand, base: number) {
       return submitCommands([command], base)
     },
@@ -685,7 +737,8 @@ export async function connectSharedWorkbench(
       }
     },
     viewport: () => readPoints(),
-    targets: () => sharedTargets(studio.getCommittedSceneState()),
+    targets: () =>
+      sharedTargets(studio.getCommittedSceneState(), undefined, propertyKeys),
     selectionVersion: () => (closed ? -1 : selectionVersion),
     select(uid: string) {
       const t = targets.find((item) => item.uid === uid)
@@ -757,6 +810,7 @@ export async function connectSharedWorkbench(
       offOutline()
       offKeyframes()
       offNative()
+      catalog.close()
       active?.interrupt('DISABLED')
       state = {
         ...state,

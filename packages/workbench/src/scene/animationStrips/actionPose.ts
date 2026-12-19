@@ -25,16 +25,19 @@ export function beginActionDraftPose(
   action: ActionEditorSession,
   sampler: ActionPoseSampler,
   invalidate: () => void,
+  canEditSharedAction?: () => boolean,
 ): boolean {
   if (getPoseSession()) return true
   const actionBefore = action.getSnapshot().values.bones
   let baseline: ReturnType<ActionPoseSampler['capturePose']> | null = null
   enterDraftPoseSession(placementKey, {
+    canEditSharedAction,
     applyPreview: () => {
       sampler.applyPose(toBonePose(actionBefore))
       baseline = sampler.capturePose()
     },
     onCapture: (bones) => {
+      if (canEditSharedAction && !canEditSharedAction()) return
       const captured: Record<string, (typeof actionBefore)[string]> =
         Object.create(null)
       for (const [name, transform] of Object.entries(bones)) {

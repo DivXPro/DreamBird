@@ -38,12 +38,7 @@ test('HTTP registry never inherits the workbench user or exposes raw project mut
   try {
     await client.join()
     const registry = editBridgeRegistry(client)
-    for (const name of [
-      'project.patch',
-      'assets.importModel',
-      'assets.importModels',
-      'clipboard.paste',
-    ])
+    for (const name of ['project.patch', 'clipboard.paste'])
       expect(registry.has(name)).toBe(false)
     expect(registry.has('pipe.execute')).toBe(false)
     const args = {
@@ -390,6 +385,84 @@ test('delegated non-model patches resolve typed IDs and reject domain-owned bind
     expect(JSON.parse(String(rows['Workbench / Outline'].data)).names).toEqual({
       Shot: 'Wide',
     })
+  } finally {
+    await client.close()
+  }
+})
+
+test('delegated pose keys require the pose grant and submit custom snapshots to the same authority', async () => {
+  const scene = 'delegated-poses'
+  const actor: SharedActor = {
+    scene,
+    type: 'agent',
+    id: 'bot',
+    session: 'bridge',
+    delegation: {
+      from: 'owner',
+      expires: 100,
+      operations: ['pose_key', 'pose_preset', 'pose_clear'],
+      resources: [
+        'object:actor',
+        'binding:actor',
+        'transform:actor',
+        'sequence:Actor',
+        'pose:actor',
+        'skeleton:embedded:actor',
+        'asset:figure',
+      ],
+      maxEdits: 2,
+    },
+  }
+  const host = createSharedAuthority({
+    scene,
+    state: domainFixture(),
+    now: () => 5,
+    ttl: 30,
+  })
+  const client = createSharedClient({
+    transport: {
+      async send(request) {
+        return host.handle(actor, request)
+      },
+    },
+  })
+  try {
+    await client.join()
+    const registry = editBridgeRegistry(client)
+    const context = {requestId: 'request', signal: new AbortController().signal}
+    const input = {objectId: 'model:Actor', propPath: ['pose']}
+    const value = JSON.stringify({
+      kind: 'custom',
+      bones: {Head: {rotation: [0, 1, 0, 0]}},
+    })
+    await expect(
+      registry.execute(
+        'keyframes.set',
+        {...input, at: 1, value, expectedRevision: 0},
+        context,
+      ),
+    ).resolves.toMatchObject({revision: 1})
+    await expect(
+      registry.execute(
+        'keyframes.list',
+        {...input, expectedRevision: 1},
+        context,
+      ),
+    ).resolves.toEqual([{position: 1, value}])
+    await expect(
+      registry.execute(
+        'keyframes.list',
+        {...input, propPath: ['position', 'x'], expectedRevision: 1},
+        context,
+      ),
+    ).rejects.toMatchObject({code: 'FORBIDDEN'})
+    await expect(
+      registry.execute(
+        'poses.clear',
+        {objectId: input.objectId, expectedRevision: 1},
+        context,
+      ),
+    ).resolves.toMatchObject({revision: 2, cleared: true})
   } finally {
     await client.close()
   }

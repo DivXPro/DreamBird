@@ -11,10 +11,19 @@ const signatures: Record<EditOperation, string> = {
   rotate: 'xDegrees,yDegrees,zDegrees; inherit,axes',
   scale: 'xPositive,yPositive,zPositive; inherit,axes',
   anchor: 'positionAxis,value',
+  anchor_parent: 'parentIdOrEmpty,seconds?',
   anchor_create: 'position',
   anchor_delete: '',
+  replace_model: 'modelId',
+  retry_model: '',
+  import_asset: 'name,rig,boneCount,vertexCount,createdAt',
+  rename_asset: 'name',
+  delete_asset: '',
+  place_primitive: 'kind,position; name',
   place_model: 'registeredModelId,position; name',
   tree_layout: 'orderOrHidden,objectKeys',
+  forget_object: 'objectKey',
+  forget_scene: '',
   sequence_length: 'seconds',
   collection:
     'createOrRenameOrDeleteOrMoveOrRemoveOrReplace,nameOrMemberUids?,memberUids?; index',
@@ -32,6 +41,14 @@ const signatures: Record<EditOperation, string> = {
   restoreTopology: '',
   joinMeshes: 'otherUidsJson',
   separateMesh: 'mode,uidPrefix,selectionJson?',
+  gesture:
+    'setOrResetOrMake_staticOrAdd_trackOrKeyCommand,gestureLOrGestureR,serializedLibraryPoseOrEmptyOrKeyId?,timeOrValue?,value?,type?,handles?,connectedRight?',
+  pose_key:
+    'keyOrAdd_keyOrCurveOrMove_keyOrDelete_keyOrPaste_key,pose,keyId,time?,customPoseJson?,type?,handles?,connectedRight?; inheritDefault',
+  pose_contact: 'contactId,contactJsonOrEmptyToRemove',
+  pose_clear: '',
+  pose_default: 'customPoseJsonOrEmpty',
+  pose_discard: '',
   pose_preset: 'bonesJsonOrEmpty; replace',
   fk: 'bone,quaternion',
   ik: 'control,position; mode,targets',
@@ -55,6 +72,7 @@ const signatures: Record<EditOperation, string> = {
   root_motion: 'mode; strip,settings',
   mesh: '; name,draw,profile',
   paste_object: 'sourceUid',
+  paste_snapshot: 'sourceUid,copySeconds,pasteSeconds',
   duplicate: 'newUid,newKey',
   name: 'name',
   delete: '',
@@ -63,10 +81,15 @@ const signatures: Record<EditOperation, string> = {
   camera_create: 'position?,rotationRadians?',
   camera_delete: '',
   path_delete: '',
-  path_create: 'characterPathId,pointsJson',
+  path_create: 'characterPathId,pointsJson; position',
+  property:
+    'setOrResetOrMake_staticOrAdd_trackOrKeyCommand,dottedPath,valueOrKeyId?,timeOrValue?,value?,type?,handles?,connectedRight?',
+  modeling_key:
+    'keyCommand,dimensionPath,keyId?,time?,value?,type?,handles?,connectedRight?',
   transform_key:
     'keyOrAdd_keyOrCurveOrMove_keyOrDelete_keyOrPaste_key,axisPath,keyId,time?,value?,type?,handles?,connectedRight?',
   path: 'fieldOrCommand,parameters...',
+  path_orientation: 'follow?; influence,tilt',
   path_clip: 'clipId,payloadJson',
   camera: 'fieldOrCommand,parameters...',
 }
@@ -77,13 +100,21 @@ export function editCapability(operation: EditOperation) {
   const [args, options = ''] = signatures[operation].split('; ')
   const concurrency = sharedCapabilities[operation]
   const runtime: keyof SharedStatus['access'] | undefined =
-    sharedModelingOperations.has(operation) || operation === 'paste_object'
+    sharedModelingOperations.has(operation) ||
+    operation === 'modeling_key' ||
+    operation === 'paste_object'
       ? 'modeling'
       : operation === 'insert_strip' ||
           operation === 'add_bone_track' ||
           operation === 'remove_bone_track'
         ? 'animations'
-        : operation === 'place_model'
+        : [
+              'place_model',
+              'replace_model',
+              'import_asset',
+              'rename_asset',
+              'delete_asset',
+            ].includes(operation)
           ? 'models'
           : operation === 'ik'
             ? 'ik'
@@ -95,17 +126,23 @@ export function editCapability(operation: EditOperation) {
     args: args ? args.split(',') : [],
     options: options ? options.split(',') : [],
     target:
-      operation === 'sequence_length' || operation === 'tree_layout'
+      ['import_asset', 'rename_asset', 'delete_asset'].includes(operation) ||
+      operation === 'forget_scene' ||
+      operation === 'sequence_length' ||
+      operation === 'tree_layout'
         ? 'scene'
         : operation === 'collection'
           ? 'collection'
-          : operation === 'place_model' ||
+          : operation === 'place_primitive' ||
+              operation === 'place_model' ||
               operation === 'mesh' ||
               operation === 'path_create' ||
               operation === 'anchor_create' ||
               operation === 'camera_create'
             ? 'newUid'
-            : operation === 'anchor' || operation === 'anchor_delete'
+            : operation === 'anchor' ||
+                operation === 'anchor_parent' ||
+                operation === 'anchor_delete'
               ? 'anchor'
               : operation === 'path' || operation === 'path_delete'
                 ? 'path'
@@ -121,10 +158,14 @@ export function editCapability(operation: EditOperation) {
     permission: concurrency === 'scene' ? 'scene' : 'resources',
     history:
       concurrency === 'parallel' ||
+      operation === 'modeling_key' ||
       operation === 'transform_key' ||
       operation === 'path' ||
       operation === 'camera' ||
       operation === 'collection' ||
+      operation === 'property' ||
+      operation === 'gesture' ||
+      operation === 'pose_key' ||
       operation === 'pose_preset' ||
       operation === 'tree_layout' ||
       operation === 'display_name' ||

@@ -1,0 +1,267 @@
+import {glbSlots} from '../materials/glbSlots'
+import type {SharedDomainContext} from './domainTexture'
+import {posePreset} from './domainPosePreset'
+import {validatePoseJson} from '../assetLibrary/classify'
+import {ensure, identifier} from './domainPipe'
+import type {ModelEntry, PoseEntry, AnimationEntry} from '../assetLibrary/types'
+import {geometryId} from '../modeling/geometryId'
+import {inlineBytes, readAssetBytes} from '../modeling/importBytes'
+import type {SharedChange, SharedEdit} from './shared'
+import type {SceneIndex} from './domainScene'
+
+type StoredModel = {
+  entry: ModelEntry
+  modelBytes: string
+  bones: string[]
+  materialSlots: string[]
+}
+type StoredAsset =
+  | StoredModel
+  | {entry: AnimationEntry; modelBytes: string}
+  | {entry: PoseEntry}
+export function projectAssets(state: unknown): StoredAsset[] {
+  return (state as {libraryAssets?: StoredAsset[]})?.libraryAssets ?? []
+}
+export function catalogContext(state: unknown, context?: SharedDomainContext) {
+  const assets = projectAssets(state)
+  if (!assets.length || !context?.models?.size) return context
+  const catalog = context.animationCatalog
+  const models = new Set(context.models)
+  const modelRigs = new Map(catalog?.modelRigs)
+  const rigBones = new Map(catalog?.rigBones)
+  const clips = new Map(catalog?.clips)
+  const gestures = new Map(catalog?.gestures)
+  for (const asset of assets) {
+    const {entry} = asset
+    if (entry.kind === 'model' && 'bones' in asset) {
+      models.add(entry.id)
+      modelRigs.set(entry.id, entry.rig)
+      if (!rigBones.has(entry.rig) && asset.bones.length)
+        rigBones.set(entry.rig, new Set(asset.bones))
+    }
+    if (entry.kind === 'pose') gestures.set(entry.id, entry)
+    if (entry.kind === 'animation')
+      clips.set(entry.id, {durationMs: entry.duration * 1000, rig: entry.rig})
+  }
+  return {
+    ...context,
+    models,
+    animationCatalog: {...catalog, modelRigs, rigBones, clips, gestures},
+  }
+}
+export function projectModels(state: unknown): StoredModel[] {
+  return projectAssets(state).filter(
+    (m): m is StoredModel => m.entry.kind === 'model',
+  )
+}
+
+// An explicit upgrade also repairs unplaced assets, so future placements
+// and replacements use the same verified slots as a fresh upload.
+export function upgradeProjectModelSlots(state: unknown) {
+  const assets = projectAssets(state)
+  let changed = false
+  const next = assets.map((asset) => {
+    if (
+      asset.entry.kind !== 'model' ||
+      !('modelBytes' in asset) ||
+      ('materialSlots' in asset && asset.materialSlots !== undefined)
+    )
+      return asset
+    const bytes = readAssetBytes(asset.modelBytes)
+    ensure(
+      asset.entry.id === 'model-' + geometryId(bytes),
+      'Invalid model digest',
+    )
+    const {materialSlots} = validateGlb(bytes, false)
+    changed = true
+    return {...asset, materialSlots}
+  })
+  return changed ? {...(state as object), libraryAssets: next} : state
+}
+
+export function verifyAssetUpload({uid, upload}: SharedEdit) {
+  ensure(
+    upload &&
+      upload.length > 28 &&
+      upload.length <= 4 * 1024 * 1024 &&
+      /^(model|animation|pose)-/.test(uid) &&
+      uid.split('-')[1] === geometryId(upload),
+    'Invalid model upload',
+  )
+  return upload
+}
+
+// Only accept standalone GLB files. Never let another user's upload trigger
+// URL resolution on a collaborator's device.
+function validateGlb(bytes: Uint8Array, animation: boolean) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length)
+  const read = (i: number) => view.getUint32(i, true)
+  const end = 20 + read(12)
+  ensure(
+    read(0) === 0x46546c67 &&
+      read(4) === 2 &&
+      read(8) === bytes.length &&
+      read(16) === 0x4e4f534a &&
+      end + 8 < bytes.length &&
+      read(end + 4) === 0x004e4942 &&
+      end + 8 + read(end) === bytes.length,
+    'Invalid GLB container',
+  )
+  const gltf = JSON.parse(
+    new TextDecoder('utf-8', {fatal: true}).decode(bytes.subarray(20, end)),
+    (key, value) => {
+      ensure(
+        !['uri', '__proto__', 'constructor', 'prototype'].includes(key),
+        'Unsafe model resource',
+      )
+      return value
+    },
+  )
+  ensure(
+    gltf.asset?.version === '2.0' &&
+      gltf.buffers?.length === 1 &&
+      gltf.buffers[0].byteLength <= read(end) &&
+      (animation
+        ? gltf.animations?.length === 1
+        : Array.isArray(gltf.meshes) && gltf.meshes.length) &&
+      Array.isArray(gltf.nodes) &&
+      gltf.nodes.length <= 16384,
+    'Expected embedded GLB mesh',
+  )
+  let total = 0
+  for (const accessor of gltf.accessors ?? [])
+    ensure(
+      Number.isSafeInteger(accessor.count) &&
+        accessor.count > 0 &&
+        accessor.count <= 4000000 &&
+        (total += accessor.count) <= 8000000 &&
+        !accessor.sparse,
+      'Invalid mesh accessor',
+    )
+  for (const buffer of gltf.bufferViews ?? []) {
+    const offset = buffer.byteOffset ?? 0
+    ensure(
+      buffer.buffer === 0 &&
+        Number.isSafeInteger(offset) &&
+        offset >= 0 &&
+        Number.isSafeInteger(buffer.byteLength) &&
+        buffer.byteLength > 0 &&
+        offset + buffer.byteLength <= read(end),
+      'Invalid GLB buffer',
+    )
+  }
+  const seen = new Set<number>()
+  function visit(i: number, depth: number) {
+    ensure(
+      depth < 256 && Number.isInteger(i) && gltf.nodes[i] && !seen.has(i),
+      'Invalid GLB hierarchy',
+    )
+    seen.add(i)
+    for (const child of gltf.nodes[i].children ?? []) visit(child, depth + 1)
+  }
+  for (const root of gltf.scenes[gltf.scene ?? 0].nodes) visit(root, 0)
+  const bones = new Set<string>()
+  for (const skin of gltf.skins ?? [])
+    for (const i of skin.joints) {
+      const name = gltf.nodes[i]?.name
+      if (identifier(name)) bones.add(name)
+    }
+  if (animation)
+    for (const channel of gltf.animations[0].channels) {
+      ensure(
+        ['rotation', 'translation', 'scale'].includes(channel.target.path) &&
+          seen.has(channel.target.node),
+        'Invalid animation channel',
+      )
+    }
+  return {bones: [...bones], materialSlots: animation ? [] : glbSlots(gltf)}
+}
+
+export function editLibraryAsset(
+  index: SceneIndex,
+  edit: SharedEdit,
+  operation: string,
+  args: unknown[],
+): SharedChange {
+  const {uid} = edit
+  const models = projectAssets(index.project).slice()
+  const at = models.findIndex((m) => m.entry.id === uid)
+  const key = 'asset:' + uid
+  if (operation === 'import_asset') {
+    ensure(at < 0, 'Duplicate model')
+    const bytes = verifyAssetUpload(edit)
+    const [name, rig, boneCount, vertexCount, createdAt] = args as [
+      string,
+      string,
+      number,
+      number,
+      number,
+    ]
+    const metadata = {id: uid, name, rig, createdAt}
+    if (uid.startsWith('pose-')) {
+      const data = JSON.parse(
+        new TextDecoder('utf-8', {fatal: true}).decode(bytes),
+        (key, value) => {
+          ensure(!key || identifier(key), 'Invalid pose key')
+          return value
+        },
+      )
+      const pose = validatePoseJson(data)
+      ensure(pose && pose.rig === rig, 'Invalid pose')
+      posePreset(JSON.stringify(pose.bones))
+      models.push({entry: {...metadata, ...pose, kind: 'pose'}})
+    } else {
+      const animation = uid.startsWith('animation-')
+      const {bones, materialSlots} = validateGlb(bytes, animation)
+      const entry = {
+        ...metadata,
+        blobId: 'project:' + uid,
+        contentHash: uid.split('-')[1],
+      }
+      const modelBytes = inlineBytes(bytes)
+      if (animation) {
+        ensure(boneCount > 0 && boneCount <= 86400000000, 'Invalid clip length')
+        models.push({
+          entry: {...entry, kind: 'animation', duration: boneCount / 1000000},
+          modelBytes,
+        })
+      } else
+        models.push({
+          entry: {...entry, kind: 'model', boneCount, vertexCount},
+          modelBytes,
+          bones,
+          materialSlots,
+        })
+    }
+  } else {
+    ensure(at >= 0 && !edit.upload, 'Unknown project model')
+    if (operation === 'rename_asset') {
+      const model = models[at]
+      models[at] = {
+        ...model,
+        entry: {...model.entry, name: String(args[0])},
+      } as StoredAsset
+    } else {
+      ensure(
+        !index.entries.some(
+          (e) => e.libraryEntryId === uid || e.assetId === uid,
+        ),
+        'Model in use',
+      )
+      if (models[at].entry.kind !== 'model')
+        ensure(!JSON.stringify(index.scene).includes(uid), 'Asset in use')
+      models.splice(at, 1)
+    }
+  }
+  return {
+    state: {...index.project, libraryAssets: models},
+    reads: [],
+    writes: [key],
+    exclusive: true,
+    ...(operation === 'import_asset'
+      ? {created: [key]}
+      : operation === 'delete_asset'
+        ? {removed: [key]}
+        : {}),
+  }
+}

@@ -15,6 +15,7 @@ type TrackAction = {
   run?: () => void
   destructive?: boolean
   navigation?: boolean
+  shared?: boolean
 }
 
 /** The toolbar and the associated object row share the same actions. */
@@ -51,7 +52,9 @@ export function TrackMenu({
         )
       : []
   const sections = [extra, ...groups]
-    .map((group) => group.filter((action) => !readOnly || action.navigation))
+    .map((group) =>
+      group.filter((action) => !readOnly || action.navigation || action.shared),
+    )
     .filter((group) => group.length)
   const disabled = !sections.some((group) => group.some((action) => action.run))
   const onOpenChange = (next: boolean) => {
@@ -63,14 +66,15 @@ export function TrackMenu({
       {sections.map((section, index) => (
         <React.Fragment key={index}>
           {index > 0 && <Menu.Separator className="cs-ui-separator" />}
-          {section.map(({label, run, destructive, navigation}) => (
+          {section.map(({label, run, destructive, navigation, shared}) => (
             <Menu.Item
               key={label}
               className="cs-ui-item"
               data-destructive={destructive || undefined}
               disabled={!run}
               onClick={() => {
-                if (navigation || guard.current?.()) run?.()
+                if (navigation || (shared && readOnly) || guard.current?.())
+                  run?.()
               }}
             >
               {label}

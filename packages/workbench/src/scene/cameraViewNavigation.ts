@@ -1,3 +1,11 @@
+import {nanoid} from 'nanoid/non-secure'
+import {findPropertyKeyframeAtPosition} from '../runtime'
+import {getTrackIdForPath} from './agent/keyframeTracks'
+import {
+  sharedUiEditing,
+  type SharedUiEditing,
+  type SharedUiEdit,
+} from './collaboration/sharedUiEditing'
 import {
   beginInteraction,
   registerShortcuts,
@@ -23,12 +31,14 @@ export type CameraMotion =
 
 export type CameraNavigation = {
   cameraKey: string
-  navigate: (motion: CameraMotion) => boolean
+  navigate: (motion: CameraMotion) => boolean | Promise<boolean>
 }
 
 type Motion = CameraMotion['motion']
 type Gesture = {
-  scrub: IScrub
+  scrub?: IScrub
+  shared?: SharedUiEditing
+  base: number
   canEdit: () => boolean
   time: number
   motion: Motion
@@ -104,6 +114,43 @@ export function bindCameraViewNavigation({
   }
   let wheelTimer: number | undefined
 
+  function canNavigate() {
+    const api = sharedUiEditing(object)
+    return api ? api.ready() && api.accepts('camera') : !editing.readOnly
+  }
+
+  // Keep a shared preview on the Three camera only. The authority receives
+  // one batch for the entire gesture, including any animated components.
+  function submit(api: SharedUiEditing, base: number, motion: Motion) {
+    const edits: SharedUiEdit[] = []
+    const at = sequence.position
+    const time = sequence.closestGridPosition(at)
+    function append(field: 'position' | 'rotation', vector: Vector3 | Euler) {
+      for (const axis of ['x', 'y', 'z'] as const) {
+        const path = field + '.' + axis
+        const value = vector[axis]
+        const pointer = object.props[field][axis]
+        const sequenced = !!getTrackIdForPath(pointer, [field, axis])
+        const key =
+          sequenced &&
+          findPropertyKeyframeAtPosition(
+            sequence.getKeyframes(pointer),
+            at,
+            time,
+          )
+        const args = !sequenced
+          ? [path, value]
+          : key
+            ? ['key', path, key.id, value]
+            : ['add_key', path, nanoid(16), time, value]
+        edits.push({object, operation: 'camera', args})
+      }
+    }
+    append('position', position)
+    if (motion === 'orbit' && !aim) append('rotation', rotation)
+    return api.submit(edits, base)
+  }
+
   function finish(commit: boolean) {
     window.clearTimeout(wheelTimer)
     const release = owner
@@ -116,9 +163,17 @@ export function bindCameraViewNavigation({
       canvas.releasePointerCapture(pointer.id)
     release?.end()
     if (!current) return
-    if (commit && current.canEdit()) current.scrub.commit()
+    const valid =
+      commit && current.canEdit() && current.time === sequence.position
+    if (current.shared) {
+      const {position: p, rotation: r} = object.value
+      camera.position.set(p.x, p.y, p.z)
+      if (!aim) camera.rotation.set(r.x, r.y, r.z)
+      if (valid) void submit(current.shared, current.base, current.motion)
+      else distance = 0
+    } else if (valid) current.scrub?.commit()
     else {
-      current.scrub.discard()
+      current.scrub?.discard()
       distance = 0
     }
     invalidate()
@@ -151,11 +206,20 @@ export function bindCameraViewNavigation({
 
   function start(motion: Motion) {
     const studio = getWorkbenchSync()
-    if (!studio || editing.readOnly || !acquire(motion)) return
+    if (!studio || !canNavigate() || !acquire(motion)) return
+    const shared = sharedUiEditing(object)
+    const base = shared?.revision() ?? 0
     prepare()
     gesture = {
-      scrub: studio.scrub(),
-      canEdit: editing.guard(),
+      scrub: shared ? undefined : studio.scrub(),
+      shared,
+      base,
+      canEdit: shared
+        ? () =>
+            shared.ready() &&
+            shared.accepts('camera') &&
+            shared.revision() === base
+        : editing.guard(),
       time: sequence.position,
       motion,
     }
@@ -170,7 +234,11 @@ export function bindCameraViewNavigation({
       cancel()
       return
     }
-    gesture.scrub.capture(transform(fromPixels(motion, x, y)))
+    const apply = transform(fromPixels(motion, x, y))
+    if (gesture.shared) {
+      camera.position.copy(position)
+      if (!aim && motion === 'orbit') camera.rotation.copy(rotation)
+    } else gesture.scrub?.capture(apply)
     invalidate()
   }
 
@@ -229,7 +297,7 @@ export function bindCameraViewNavigation({
   }
 
   function onDown(event: PointerEvent) {
-    if (event.button !== 1 || editing.readOnly || drag) return
+    if (event.button !== 1 || !canNavigate() || drag) return
     event.preventDefault()
     const motion =
       event.ctrlKey || event.metaKey
@@ -266,7 +334,7 @@ export function bindCameraViewNavigation({
     if (drag?.id === event.pointerId) finish(event.type === 'pointerup')
   }
   function onWheel(event: WheelEvent) {
-    if (editing.readOnly) return
+    if (!canNavigate()) return
     event.preventDefault()
     event.stopPropagation()
     if (drag) return
@@ -310,8 +378,12 @@ export function bindCameraViewNavigation({
     const studio = getWorkbenchSync()
     if (gesture || drag || !studio || getInteractionSnapshot().busy)
       return false
+    const shared = sharedUiEditing(object)
+    if (shared && !canNavigate()) return false
     prepare()
-    studio.transaction(transform(args))
+    const apply = transform(args)
+    if (shared) return submit(shared, shared.revision(), args.motion)
+    studio.transaction(apply)
     invalidate()
     return true
   }

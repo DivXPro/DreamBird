@@ -20,6 +20,7 @@ import {
   findPropertyKeyframeAtPosition,
   togglePropertyKeyframe,
   capturePropertyKeys,
+  capturePropertyEdit,
   useSharedPropertyKeys,
 } from './propertyKeyframes'
 import type {NearbyKeyframesControls} from './NextPrevKeyframeCursors'
@@ -31,9 +32,11 @@ import type {$IntentionalAny} from '@dreamerbird/core/types/public'
 import {useT} from '@dreamerbird/workbench/i18n'
 import {
   getProjectUserEditing,
+  getOutlineEditing,
   isProjectReadOnly,
   useProjectReadOnly,
   useTransformEditing,
+  useOutlineEditing,
   useProjectUserEditingCancel,
 } from '@dreamerbird/workbench/projectUserEditing'
 
@@ -46,6 +49,7 @@ type PropMenuItem = Extract<ContextMenuItem, {type: 'normal'}> & {label: string}
 
 interface EditingToolsCommon<T> {
   sharedTransform?: boolean
+  sharedProperty?: boolean
   beginNumericEdit?: () => () => boolean
   value: T
   readOnly: boolean
@@ -437,26 +441,150 @@ export function useEditingToolsForSimplePropInDetailsPanel<
   })
 
   const shared = useSharedPropertyKeys(obj, [pointerToProp])
+  const editor = useOutlineEditing(obj.address)
+  const captureEdit = () => capturePropertyEdit(obj, [pointerToProp])
+  const edit = readOnly && editor ? captureEdit() : undefined
+  const contextMenuItems: PropMenuItem[] = edit
+    ? tools.contextMenuItems.map((item) => ({
+        ...item,
+        label: t(item.label),
+        callback: () => {
+          if (item.label === 'property.makeStatic') void edit.makeStatic()
+          else if (item.label === 'property.reset') void edit.reset()
+          else if (item.label === 'property.addTrack') void edit.addTrack()
+          else if (
+            item.label === 'keyframes.remove' ||
+            item.label === 'keyframes.add'
+          )
+            void edit.toggle()
+        },
+      }))
+    : []
   const keyable = readOnly && shared && propConfig.type === 'number'
   const [draft, setDraft] = React.useState<T | undefined>()
+  const propertyGesture =
+    React.useRef<ReturnType<typeof captureEdit>>(undefined)
   const gesture =
     React.useRef<ReturnType<typeof capturePropertyKeys>>(undefined)
   React.useLayoutEffect(() => {
+    propertyGesture.current = undefined
     gesture.current = undefined
     setDraft(undefined)
     return () => {
+      propertyGesture.current = undefined
       gesture.current = undefined
     }
-  }, [keyable, obj, pointerToProp, tools.type])
+  }, [keyable, obj, pointerToProp, tools.type, editor])
   const controlIndicators = tools.keyframeControls ? (
     <NextPrevKeyframeCursors
       {...tools.keyframeControls}
       projectId={obj.address.projectId}
       detailLabel={detailLabel}
-      sharedToggle={keyable ? tools.keyframeControls.cur.toggle : undefined}
+      sharedToggle={
+        edit
+          ? () => void captureEdit()?.toggle()
+          : keyable
+            ? tools.keyframeControls.cur.toggle
+            : undefined
+      }
     />
   ) : null
 
+  // Dynamic target menus are domain bindings. Submit the selected ID
+  // and sample time only. The authority computes the frozen transform.
+  const binding =
+    field === 'parent'
+      ? 'anchor_parent'
+      : field === 'aimTarget' || field === 'pathKey'
+        ? 'camera'
+        : undefined
+  if (
+    binding &&
+    path.length === 1 &&
+    readOnly &&
+    editor?.ready() &&
+    tools.type !== 'Sequenced' &&
+    propConfig.type === 'stringLiteral' &&
+    (!editor.owns || editor.owns(obj.publicApi))
+  ) {
+    const target = editor.target(obj.address.objectKey)
+    const base = editor.revision()
+    if (
+      target?.operations.includes(binding) &&
+      editor.accepts(target.uid, binding)
+    ) {
+      return {
+        ...tools,
+        sharedProperty: true,
+        readOnly: false,
+        contextMenuItems: [],
+        controlIndicators: null,
+        temporarilySetValue() {},
+        discardTemporaryValue() {},
+        permanentlySetValue(value) {
+          if (
+            typeof value !== 'string' ||
+            getOutlineEditing(obj.address.projectId) !== editor ||
+            !editor.ready() ||
+            editor.revision() !== base ||
+            !editor.accepts(target.uid, binding)
+          )
+            return
+          const args =
+            binding === 'anchor_parent'
+              ? [value, obj.sheet.getSequence().position]
+              : field === 'aimTarget'
+                ? [field, value, obj.sheet.getSequence().position]
+                : [field, value]
+          void editor.submit(
+            [{uid: target.uid, operation: binding, args}],
+            base,
+          )
+        },
+      }
+    }
+  }
+  if (edit && (!transforms || tools.type === 'Sequenced')) {
+    const discard = () => {
+      propertyGesture.current = undefined
+      setDraft(undefined)
+    }
+    return {
+      ...tools,
+      sharedProperty: true,
+      readOnly: false,
+      value: propertyGesture.current?.valid()
+        ? draft ?? tools.value
+        : tools.value,
+      contextMenuItems,
+      controlIndicators,
+      async createAsset(file) {
+        if (
+          !edit.valid() ||
+          !editor?.uploadPropertyAsset ||
+          (propConfig.type !== 'image' && propConfig.type !== 'file')
+        )
+          return null
+        const id = await editor.uploadPropertyAsset(file, propConfig.type)
+        return edit.valid() ? id : null
+      },
+      beginNumericEdit() {
+        const start = (propertyGesture.current = captureEdit())
+        return () =>
+          !!start && propertyGesture.current === start && start.valid()
+      },
+      temporarilySetValue(v) {
+        propertyGesture.current ??= captureEdit()
+        if (propertyGesture.current?.valid()) setDraft(v)
+      },
+      discardTemporaryValue: discard,
+      permanentlySetValue(v) {
+        const start = propertyGesture.current ?? captureEdit()
+        discard()
+        void start?.set(v, tools.type === 'Sequenced')
+      },
+    }
+  }
   if (keyable && tools.type === 'Sequenced') {
     const capture = () => capturePropertyKeys(obj, [pointerToProp])
     const discard = () => {
@@ -493,7 +621,8 @@ export function useEditingToolsForSimplePropInDetailsPanel<
     return {
       ...tools,
       controlIndicators,
-      contextMenuItems: [],
+      contextMenuItems,
+      sharedProperty: !!edit,
       readOnly: false,
       sharedTransform: true,
       temporarilySetValue: setValue,

@@ -49,7 +49,9 @@ export function GesturePropEditor({
   const {t} = useI18n()
   const poseEntries = useResolvedPoseEntries((value as string) ?? '')
   // 内置手势由 StaticCatalogSource 目录提供(2026-10-10 去播种),无需触发
-  const editing = useProjectUserEditing(obj?.address?.projectId)
+  const editing = useProjectUserEditing(
+    editingTools.sharedProperty ? undefined : obj?.address?.projectId,
+  )
   const readOnly = useProjectReadOnly(editing)
   const picker = useUserEditDialog(editing)
   // 停靠框打开期间持父弹框锁(时间轴帧弹框嵌套场景,同 PosePropEditor)

@@ -1,3 +1,5 @@
+import {propertyLiteral} from './propertyLiteral'
+export {propertyLiteral} from './propertyLiteral'
 import {__private} from '@dreamerbird/core'
 import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
 import type {HistoricPositionalSequence} from '@dreamerbird/core/types/private/core'
@@ -12,6 +14,8 @@ import {encodePathToProp} from '@dreamerbird/utils/pathToProp'
 import {nanoid} from 'nanoid/non-secure'
 import {
   getKeyframeEditing,
+  getOutlineEditing,
+  useOutlineEditing,
   useKeyframeEditing,
   type KeyframeOperation,
   isProjectReadOnly,
@@ -31,7 +35,12 @@ export function findPropertyKeyframeAtPosition(
   )
 }
 
-const operations: KeyframeOperation[] = ['path', 'camera', 'transform_key']
+const operations: KeyframeOperation[] = [
+  'path',
+  'camera',
+  'transform_key',
+  'modeling_key',
+]
 
 function supports<T extends SerializablePrimitive>(
   obj: SheetObject,
@@ -51,7 +60,7 @@ function supports<T extends SerializablePrimitive>(
       const property = path.join('.')
       return (
         path.length === property.split('.').length &&
-        editor.properties[operation].includes(property)
+        !!editor.properties[operation]?.includes(property)
       )
     })
   )
@@ -62,7 +71,9 @@ export function useSharedPropertyKeys<T extends SerializablePrimitive>(
   pointers: readonly Pointer<T>[],
 ) {
   const operation = useKeyframeEditing(obj.publicApi)
-  return operation && supports(obj, pointers, operation) ? operation : undefined
+  const editor = useOutlineEditing(obj.address)
+  if (operation && supports(obj, pointers, operation)) return operation
+  return editor ? capturePropertyEdit(obj, pointers)?.operation : undefined
 }
 
 // Capture the session, revision, playhead and exact key IDs before a numeric
@@ -76,7 +87,9 @@ export function capturePropertyKeys<T extends SerializablePrimitive>(
   const editor = getKeyframeEditing(projectId)
   const api = editor?.forObject(object)
   if (!editor || !api?.ready() || !isProjectReadOnly(projectId)) return
-  const operation = operations.find((op) => api.accepts(op))
+  const operation = operations.find(
+    (op) => api.accepts(op) && supports(obj, pointers, op),
+  )
   if (!operation || !supports(obj, pointers, operation)) return
   const base = api.revision()
   const sequence = obj.sheet.getSequence()
@@ -147,7 +160,9 @@ export function togglePropertyKeyframes<T extends SerializablePrimitive>(
 ): void {
   if (!pointers.length) return
   if (isProjectReadOnly(obj.address.projectId)) {
-    void capturePropertyKeys(obj, pointers)?.toggle()
+    const edit = capturePropertyEdit(obj, pointers)
+    if (edit) void edit.toggle()
+    else void capturePropertyKeys(obj, pointers)?.toggle()
     return
   }
   const sequence = obj.sheet.getSequence()
@@ -208,4 +223,130 @@ export function togglePropertyKeyframes<T extends SerializablePrimitive>(
       }
     }
   })
+}
+
+export function capturePropertyEdit<T extends SerializablePrimitive>(
+  obj: SheetObject,
+  pointers: readonly Pointer<T>[],
+) {
+  const {projectId, sheetId, sheetInstanceId, objectKey} = obj.publicApi.address
+  const editor = getOutlineEditing(projectId)
+  if (
+    !isProjectReadOnly(projectId) ||
+    sheetId !== 'Scene' ||
+    !editor?.ready() ||
+    editor.sheetInstanceId !== sheetInstanceId ||
+    !pointers.length ||
+    pointers.length > 64
+  )
+    return
+  if (pointers.some((pointer) => getPointerParts(pointer).root !== obj)) return
+  const target = editor.target(objectKey)
+  if (!target) return
+  const {uid} = target
+  const gesture = pointers.every((pointer) =>
+    ['gestureL', 'gestureR'].includes(getPointerParts(pointer).path.join('.')),
+  )
+  const operation: KeyframeOperation | 'property' | 'gesture' | undefined =
+    gesture &&
+    target.operations.includes('gesture') &&
+    editor.accepts(uid, 'gesture')
+      ? 'gesture'
+      : [...operations, 'property' as const].find(
+          (op) =>
+            target.operations.includes(op) &&
+            editor.accepts(uid, op) &&
+            (op === 'property' || supports(obj, pointers, op)),
+        )
+  if (!operation) return
+  if (
+    operation !== 'property' &&
+    operation !== 'gesture' &&
+    !supports(obj, pointers, operation)
+  )
+    return
+  const sequence = obj.sheet.getSequence()
+  const at = sequence.position
+  const time = sequence.closestGridPosition(at)
+  const base = editor.revision()
+  const entries = pointers.map((pointer) => {
+    const {path} = getPointerParts(pointer)
+    const property = path.join('.')
+    const key = findPropertyKeyframeAtPosition(
+      sequence.publicApi.getKeyframes(pointer),
+      at,
+      time,
+    )
+    return {property, key, pointer, path}
+  })
+  if (
+    entries.some(
+      ({path, property}) =>
+        !path.length || property.split('.').length !== path.length,
+    ) ||
+    new Set(entries.map((e) => e.property)).size !== entries.length
+  )
+    return
+  const valid = () =>
+    isProjectReadOnly(projectId) &&
+    getOutlineEditing(projectId) === editor &&
+    editor.ready() &&
+    editor.revision() === base &&
+    editor.accepts(uid, operation) &&
+    sequence.position === at
+  function submit(args: unknown[][]) {
+    if (!valid() || !args.length) return
+    return editor!.submit(
+      args.map((args) => ({uid, operation: operation!, args})),
+      base,
+    )
+  }
+  return {
+    valid,
+    uid,
+    operation,
+    entries,
+    time,
+    reset: () => submit(entries.map(({property}) => ['reset', property])),
+    addTrack: () =>
+      submit(entries.map(({property}) => ['add_track', property])),
+    makeStatic: () =>
+      submit(
+        entries.map(({property, pointer}) => [
+          'make_static',
+          property,
+          propertyLiteral(obj.getValueByPointer(pointer)),
+        ]),
+      ),
+    set(value: unknown, sequenced: boolean) {
+      if (entries.length !== 1) return
+      const {property, key} = entries[0]
+      const literal = propertyLiteral(value)
+      return submit([
+        !sequenced
+          ? ['set', property, literal]
+          : key
+            ? ['key', property, key.id, literal]
+            : ['add_key', property, nanoid(16), time, literal],
+      ])
+    },
+    toggle() {
+      const remove = entries.every((e) => e.key)
+      return submit(
+        entries
+          .filter((e) => remove || !e.key)
+          .map(({key, property, pointer}) =>
+            key
+              ? ['delete_key', property, key.id]
+              : [
+                  'add_key',
+                  property,
+                  nanoid(16),
+                  time,
+                  propertyLiteral(obj.getValueByPointer(pointer)),
+                ],
+          ),
+      )
+    },
+  }
 }

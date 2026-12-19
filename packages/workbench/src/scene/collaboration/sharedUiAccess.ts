@@ -36,12 +36,29 @@ export function acceptsSharedOperation(
   if (operation === 'collection' || operation === 'tree_layout')
     return allows(uid)
   if (mode === 'scene' || !allows('object:' + uid)) return false
+  if (operation === 'property')
+    return allows(uid) && allows('sequence:' + uid.slice('property:'.length))
   if (operation === 'display_name') return allows('outline:' + uid)
-  if (operation === 'anchor') return allows(uid) && allows('binding:' + uid)
+  if (operation === 'anchor' || operation === 'anchor_parent')
+    return allows(uid) && allows('binding:' + uid)
   if (mode === 'parallel') return allows('transform:' + uid)
   const index = accessIndex(state)
   const item = index?.items.get(uid)
   if (!index || !item) return false
+  if (operation === 'gesture')
+    return (
+      allows('sequence:' + item.key) &&
+      allows('skeleton:' + item.skeleton) &&
+      allows('pose:' + uid) &&
+      allows('asset:' + item.entry.libraryEntryId)
+    )
+  if (operation === 'modeling_key')
+    return [
+      'sequence:' + item.key,
+      'mesh:' + item.mesh,
+      'modifiers:' + item.mesh,
+      'dimensions:' + uid,
+    ].every(allows)
   if (operation === 'transform_key')
     return (
       allows('sequence:' + item.key) &&
@@ -59,7 +76,11 @@ export function acceptsSharedOperation(
       ...materialTextureReads(item),
     ].every(allows)
   const owners = Array.from(index.items.values())
-  if (operation === 'fk' || operation === 'ik' || operation === 'pose_preset') {
+  if (
+    operation === 'fk' ||
+    operation === 'ik' ||
+    operation.startsWith('pose_')
+  ) {
     return (
       allows('skeleton:' + item.skeleton) &&
       owners
@@ -67,6 +88,9 @@ export function acceptsSharedOperation(
         .every((owner) => {
           const asset = owner.entry.assetId ?? owner.entry.libraryEntryId
           return (
+            (operation === 'pose_preset' ||
+              !operation.startsWith('pose_') ||
+              allows('sequence:' + owner.key)) &&
             (!asset || allows('asset:' + asset)) &&
             ['object', 'transform', 'binding', 'pose'].every((field) =>
               allows(field + ':' + owner.uid),

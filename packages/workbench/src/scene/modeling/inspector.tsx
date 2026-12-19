@@ -1,3 +1,4 @@
+import {inspectorChange} from './inspectorChange'
 import {registerShortcuts} from '../interaction'
 import {Button, Checkbox} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
@@ -33,7 +34,8 @@ import {
 } from '../../runtime'
 import {useProjectReadOnly, useProjectUserEditing} from '../projectUserEditing'
 import {useSharedUiEditing} from '../collaboration/sharedUiEditing'
-import {changeModeling} from './sharedModeling'
+import {capturePropertyEdit} from '../../propEditors/propertyKeyframes'
+import {isPropSequenced} from '../agent/propAccess'
 import type {SolidController} from './commands'
 import {
   generator,
@@ -146,6 +148,7 @@ export function SolidInspector({
               : ['+X', '−X', '−Y', '+Y'][(role - 6) % 4]
   const locked = useProjectReadOnly(useProjectUserEditing(controller.projectId))
   const shared = useSharedUiEditing(controller.object, 'modeling')
+  const keyed = useSharedUiEditing(controller.object, 'modeling_key')
   const sharedReady = useSyncExternalStore(
     shared?.subscribe ?? (() => () => {}),
     () => shared?.ready() ?? false,
@@ -153,11 +156,15 @@ export function SolidInspector({
   const inspection = useModifierInspection(
     controller,
     faces,
-    locked,
+    locked && !sharedReady,
     viewport.mesh,
   )
-  const readOnly = locked || !controller.editable || status !== 'ready'
-  const [draft, setDraft] = useState<{initial: Solid; revision: string}>()
+  const readOnly =
+    (locked && !sharedReady) || !controller.editable || status !== 'ready'
+  const [draft, setDraft] = useState<{
+    initial: Solid
+    edit: ReturnType<typeof inspectorChange>
+  }>()
   useEffect(() => {
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !controller.inspecting()) {
@@ -202,46 +209,7 @@ export function SolidInspector({
   if (inspection.panel) return inspection.panel
   if (status === 'unsupported')
     return <div role="status">{t('pg.modeling.unsupported')}</div>
-  if (shared) {
-    const revision = controller.revision()
-    return (
-      <>
-        {tool && (
-          <ModelTool
-            request={tool}
-            controller={controller}
-            faces={faces}
-            viewport={viewport}
-            close={closeTool}
-          />
-        )}
-        <Modifiers
-          sharedMode
-          create={setTool}
-          controller={controller}
-          inspect={inspection.inspect}
-          failedStep={failedStep}
-          drag={(id) => {
-            const effect = shape.effects?.find((item) => item.id === id)
-            if (effect) setTool(adjustment(effect))
-          }}
-          revision={revision}
-          size={size}
-          shape={shape}
-          viewport={viewport}
-          readOnly={!sharedReady || !controller.editable || status !== 'ready'}
-          apply={(next) =>
-            changeModeling(
-              controller,
-              {shape: next, size},
-              revision,
-              shared.revision(),
-            )
-          }
-        />
-      </>
-    )
-  }
+  const edit = inspectorChange(controller)
   function field(
     name: string,
     value: number,
@@ -251,6 +219,19 @@ export function SolidInspector({
     binding?: [string, string],
   ) {
     const label = t('pg.modeling.' + name)
+    const sequenced =
+      !!dimension &&
+      isPropSequenced(controller.object, 'modelingParams.' + dimension)
+    const keyEditor =
+      dimension && keyed && (sequenced || !shared)
+        ? capturePropertyEdit(privateAPI(controller.object), [
+            controller.object.props.modelingParams[dimension],
+          ])
+        : undefined
+    const disabled =
+      dimension && keyed
+        ? !keyed.ready() || !controller.editable || status !== 'ready'
+        : readOnly
     return (
       <div key={name} className="cs-model-dimension">
         <span>{label}</span>
@@ -259,13 +240,16 @@ export function SolidInspector({
             cancelOnEscape
             aria-label={label}
             name={name}
-            projectId={controller.projectId}
+            projectId={shared || keyed ? undefined : controller.projectId}
+            beginNumericEdit={
+              shared || keyed ? () => keyEditor?.valid ?? edit.valid : undefined
+            }
             suffix="m"
             value={value}
             inputMode="decimal"
             range={[min, 10000]}
             readOnly={
-              readOnly ||
+              disabled ||
               (!!binding &&
                 !!shape.bindings?.some(
                   (b) => b.id === binding[0] && b.field === binding[1],
@@ -275,17 +259,21 @@ export function SolidInspector({
             nudge={({deltaX}) => deltaX * 0.01}
             isValid={(v) => v >= min && v <= 10000}
             temporarilySetValue={(v) =>
-              void controller.change(update(v), false)
+              !keyEditor && void edit.apply(update(v), false)
             }
             discardTemporaryValue={controller.cancel}
-            permanentlySetValue={(v) => void controller.change(update(v), true)}
+            permanentlySetValue={(v) =>
+              keyEditor
+                ? void keyEditor.set(v, sequenced)
+                : void edit.apply(update(v))
+            }
           />
         </PropertyNumberField>
         {dimension && (
           <DimensionKeyframe
             controller={controller}
             name={dimension}
-            disabled={readOnly}
+            disabled={disabled || (locked && !keyed)}
           />
         )}
       </div>
@@ -304,8 +292,7 @@ export function SolidInspector({
     ? []
     : modelActions(label, controller, faces, viewport, setTool, setActive)
   const command = (id: string) => commands.find((action) => action.id === id)
-  const apply = (next: Solid['shape']) =>
-    controller.change({shape: next, size}, true)
+  const apply = (next: Solid['shape']) => edit.apply({shape: next, size})
   const reorder = (delta: 1 | -1) => {
     setActive(cut.id)
     void apply(modifyStack(shape, cut.id, delta))
@@ -351,7 +338,7 @@ export function SolidInspector({
             </Button>
           </div>
         )}
-      {tool && !locked && (
+      {tool && (!locked || sharedReady) && (
         <ModelTool
           key={tool.group}
           request={tool}
@@ -368,7 +355,7 @@ export function SolidInspector({
         readOnly={readOnly}
         picking={picking}
       />
-      {direct && !locked && (
+      {direct && (!locked || sharedReady) && (
         <DirectEdit
           controller={controller}
           target={direct}
@@ -432,7 +419,7 @@ export function SolidInspector({
               faces.stop()
               setDraft({
                 initial: {shape, size},
-                revision: controller.revision(),
+                edit,
               })
             }}
           >
@@ -588,6 +575,7 @@ export function SolidInspector({
         </>
       )}
       <Modifiers
+        sharedMode={!!shared}
         create={setTool}
         controller={controller}
         inspect={inspection.inspect}
@@ -615,11 +603,11 @@ export function SolidInspector({
         readOnly={readOnly}
         apply={apply}
       />
-      {draft && !locked && (
+      {draft && (!locked || sharedReady) && (
         <Sketch
           initial={draft.initial}
           close={() => setDraft(undefined)}
-          submit={(solid) => controller.change(solid, true, draft.revision)}
+          submit={(solid) => draft.edit.apply(solid)}
         />
       )}
       {status === 'loading' && (
@@ -647,7 +635,7 @@ export function SolidInspector({
           {failedStep && (
             <div>
               {t('pg.modeling.failedStep')} #{failedStep.slice(2)}
-              {!locked &&
+              {(!locked || sharedReady) &&
                 controller.editable &&
                 shape.effects?.some(
                   (e) => e.id === failedStep && 'anchors' in e,

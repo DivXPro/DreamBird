@@ -9,6 +9,8 @@ esbuild
     metafile: true,
     format: 'esm',
     platform: 'neutral',
+    mainFields: ['module', 'main'],
+    external: ['draco3dgltf', '@gltf-transform/*', 'three-stdlib', 'node:*'],
     plugins: [
       {
         name: 'three-math',
@@ -20,7 +22,11 @@ esbuild
       },
     ],
     target: 'es2020',
-    outfile: 'dist/collaboration.mjs',
+    splitting: true,
+    outdir: 'dist',
+    entryNames: 'collaboration',
+    chunkNames: 'collaboration/[name]-[hash]',
+    outExtension: {'.js': '.mjs'},
     banner: {
       js: '// DreamBird Workbench · Apache-2.0 · generated from src/scene/collaboration/protocol.ts',
     },

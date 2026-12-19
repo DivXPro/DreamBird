@@ -2,8 +2,18 @@ import type {ISheetObject} from '@dreamerbird/core'
 import {
   sharedUiEditing,
   type SharedUiEdit,
+  type SharedUiEditing,
 } from '../collaboration/sharedUiEditing'
-import {decode, dimensions, encode, modifierStack, type Solid} from './document'
+import {
+  appendEffect,
+  decode,
+  dimensions,
+  encode,
+  modifierStack,
+  type Solid,
+  type Shape,
+  type BooleanOp,
+} from './document'
 import type {SolidController} from './commands'
 import type {EditableCommand} from './editable'
 import {applyEdits, type ModelingOp} from './edits'
@@ -21,14 +31,53 @@ export function topologyEdit(
   }
 }
 
+// A snapshot preview does not persist its cutter ID. Retain that identity
+// only for this draft so the authority can recompute the triangles itself.
+const cutters = new WeakMap<Shape, string>()
+export function booleanDraft(
+  shape: Shape,
+  operation: BooleanOp,
+  triangles: number[],
+  id: string,
+  linked: boolean,
+) {
+  const next = appendEffect(shape, {
+    kind: 'boolean',
+    operation,
+    triangles,
+    ...(linked ? {source: id} : {}),
+  })
+  cutters.set(next, id)
+  return next
+}
+
 export function modifierEdit(
   object: ISheetObject<any>,
   before: Solid,
   after: Solid,
+  frame?: ReturnType<SolidController['packet']>,
 ): SharedUiEdit | undefined {
+  const cutter = cutters.get(after.shape)
+  if (cutter) {
+    const effect = after.shape.effects?.at(-1)
+    if (effect?.kind !== 'boolean') return
+    const [, uid] = JSON.parse(cutter)
+    return {
+      object,
+      operation: 'boolean',
+      args: [uid, effect.operation],
+      options: {linked: !!effect.source},
+    }
+  }
   const previous = modifierStack(before.shape)
   const next = modifierStack(after.shape)
   const ops: ModelingOp[] = []
+  if (JSON.stringify(before.shape.wires) !== JSON.stringify(after.shape.wires))
+    ops.push({
+      op: 'wires',
+      vertices: after.shape.wires?.vertices ?? [],
+      edges: after.shape.wires?.edges ?? [],
+    })
   if (
     before.shape.kind === 'profile' &&
     after.shape.kind === 'profile' &&
@@ -55,6 +104,12 @@ export function modifierEdit(
       continue
     if (item.kind === 'boolean') {
       if (old?.kind !== 'boolean') return
+      if (old.source && !item.source)
+        return {
+          object,
+          operation: 'modeling',
+          args: [JSON.stringify([{op: 'freeze', id: item.id}])],
+        }
     }
     if (item.kind === 'constraint' && !old) {
       const {source, bounds, ...base} = item
@@ -62,6 +117,15 @@ export function modifierEdit(
       const [, relativeTo] = JSON.parse(source)
       ops.push({op: 'append', modifier: {...base, relativeTo}})
       continue
+    }
+    if (
+      item.kind === 'constraint' &&
+      old?.kind === 'constraint' &&
+      (item.source !== old.source ||
+        JSON.stringify(item.bounds) !== JSON.stringify(old.bounds))
+    ) {
+      const [, uid] = JSON.parse(item.source)
+      ops.push({op: 'setParam', id: item.id, field: 'relativeTo', value: uid})
     }
     if (!old) {
       ops.push({
@@ -81,6 +145,8 @@ export function modifierEdit(
       ops.push({op: 'setEnabled', id: item.id, enabled: item.enabled ?? true})
     for (const [field, value] of Object.entries(fields)) {
       if (
+        (item.kind === 'constraint' &&
+          (field === 'source' || field === 'bounds')) ||
         (item.kind !== 'operation' &&
           ['id', 'kind', 'enabled'].includes(field)) ||
         JSON.stringify(value) === JSON.stringify(values[field])
@@ -138,7 +204,7 @@ export function modifierEdit(
     const result = applyEdits(
       before,
       JSON.parse(serialized),
-      undefined,
+      () => frame,
       (id) => {
         for (const effect of next) {
           if (
@@ -164,6 +230,22 @@ export function modifierEdit(
   return {object, operation: 'modeling', args: [serialized]}
 }
 
+export async function submitModeling(
+  shared: SharedUiEditing,
+  commands: SharedUiEdit[],
+  base: number,
+  changes: {controller: SolidController; solid: Solid}[],
+) {
+  const callbacks = changes.map(
+    ({controller, solid}) => controller.captureAuthorship?.(solid),
+  )
+  if (!(await shared.submit(commands, base))) return false
+  const batch = {count: changes.length}
+  if (shared.revision() === base + 1)
+    callbacks.forEach((record) => record?.(batch))
+  return true
+}
+
 export async function changeModeling(
   controller: SolidController,
   solid: Solid,
@@ -180,9 +262,10 @@ export async function changeModeling(
     controller.object,
     {shape, size: modelingParams},
     solid,
+    controller.packet?.(),
   )
   if (!edit) return false
-  const ok = await shared.submit([edit], base)
+  const ok = await submitModeling(shared, [edit], base, [{controller, solid}])
   if (!ok && controller.revision() === revision) controller.cancel()
   return ok
 }

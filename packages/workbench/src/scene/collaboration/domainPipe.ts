@@ -1,3 +1,4 @@
+import {PRIMITIVE_KINDS} from '../primitives'
 import {posePreset} from './domainPosePreset'
 import {maxScriptLength, parseScenePipe, type Call} from '../agent/pipe/parser'
 import {layerFields, stripFields} from '../agent/pipe/animationBlend'
@@ -5,12 +6,21 @@ import {textureFields, type SharedDomainContext} from './domainTexture'
 import type {SharedEdit} from './shared'
 
 export const sharedCapabilities = {
+  replace_model: 'scene',
+  retry_model: 'scene',
+  import_asset: 'scene',
+  rename_asset: 'scene',
+  delete_asset: 'scene',
+  place_primitive: 'scene',
   place_model: 'scene',
   tree_layout: 'exclusive',
+  forget_object: 'scene',
+  forget_scene: 'scene',
   sequence_length: 'scene',
   collection: 'exclusive',
   display_name: 'exclusive',
   anchor: 'exclusive',
+  anchor_parent: 'exclusive',
   anchor_create: 'scene',
   anchor_delete: 'scene',
   position: 'parallel',
@@ -25,6 +35,12 @@ export const sharedCapabilities = {
   applyModifiers: 'exclusive',
   convertTopology: 'exclusive',
   restoreTopology: 'exclusive',
+  pose_contact: 'exclusive',
+  gesture: 'exclusive',
+  pose_key: 'exclusive',
+  pose_clear: 'exclusive',
+  pose_default: 'exclusive',
+  pose_discard: 'exclusive',
   pose_preset: 'exclusive',
   fk: 'exclusive',
   ik: 'exclusive',
@@ -48,6 +64,7 @@ export const sharedCapabilities = {
   joinMeshes: 'scene',
   separateMesh: 'scene',
   paste_object: 'exclusive',
+  paste_snapshot: 'scene',
   duplicate: 'scene',
   name: 'scene',
   delete: 'scene',
@@ -57,8 +74,11 @@ export const sharedCapabilities = {
   camera_create: 'scene',
   camera_delete: 'scene',
   path_delete: 'scene',
+  property: 'exclusive',
+  modeling_key: 'exclusive',
   transform_key: 'exclusive',
   path: 'exclusive',
+  path_orientation: 'exclusive',
   path_clip: 'exclusive',
   camera: 'exclusive',
   texture: 'exclusive',
@@ -161,6 +181,18 @@ export function validateEdit(edit: SharedEdit): Call {
     )
   }
   switch (text) {
+    case 'anchor_parent':
+      check(args.length === 2 ? 2 : 1, [])
+      if (args.length === 2)
+        ensure(
+          typeof b === 'number' && Number.isFinite(b) && b >= 0,
+          '无效采样时间',
+        )
+      ensure(
+        a === '' || (identifier(a) && /^(anchor|camera|model|bone):./.test(a)),
+        '无效锚点父级',
+      )
+      break
     case 'anchor':
       check(2, [])
       ensure(
@@ -170,7 +202,41 @@ export function validateEdit(edit: SharedEdit): Call {
         '无效锚点位置',
       )
       break
+    case 'replace_model':
+      check(1, [])
+      ensure(identifier(a), 'Invalid replacement')
+      break
+    case 'retry_model':
+      check(0, [])
+      break
+    case 'import_asset':
+    case 'rename_asset':
+    case 'delete_asset':
+      check(text === 'import_asset' ? 5 : text === 'rename_asset' ? 1 : 0, [])
+      ensure(
+        /^(model|animation|pose)-[a-f0-9]{64}$/.test(edit.uid),
+        'Invalid model ID',
+      )
+      if (text !== 'delete_asset') ensure(identifier(a), 'Invalid model name')
+      if (text === 'import_asset')
+        ensure(
+          identifier(b) &&
+            args
+              .slice(2)
+              .every(
+                (n) =>
+                  typeof n === 'number' && Number.isSafeInteger(n) && n >= 0,
+              ),
+          'Invalid model metadata',
+        )
+      break
+    case 'place_primitive':
     case 'place_model': {
+      if (text === 'place_primitive')
+        ensure(
+          PRIMITIVE_KINDS.some((kind) => kind === a),
+          '未知基础几何体类型',
+        )
       check(2, ['name'])
       const key = options.get('name')
       ensure(
@@ -178,7 +244,7 @@ export function validateEdit(edit: SharedEdit): Call {
           identifier(key) &&
           key.length <= 64 &&
           !key.includes('/') &&
-          !/^(camera|path|anchor|collection|scene):/.test(edit.uid),
+          !/^(camera|path|anchor|collection|scene|property):/.test(edit.uid),
         '无效模型或对象标识',
       )
       tuple(b, 3)
@@ -194,6 +260,14 @@ export function validateEdit(edit: SharedEdit): Call {
           b.every(identifier),
         '无效树布局',
       )
+      break
+    case 'forget_object':
+      check(1, [])
+      ensure(identifier(a), '无效对象键')
+      break
+    case 'forget_scene':
+      check(0, [])
+      ensure(edit.uid === 'scene:Scene', '无效场景标识')
       break
     case 'sequence_length':
       check(1, [])
@@ -461,6 +535,21 @@ export function validateEdit(edit: SharedEdit): Call {
       )
       tuple(b, 3)
       break
+    case 'pose_contact':
+      check(2, [])
+      ensure(identifier(a) && typeof b === 'string', '无效接触约束')
+      break
+    case 'pose_clear':
+    case 'pose_discard':
+      check(0, [])
+      break
+    case 'pose_default':
+      check(1, [])
+      ensure(
+        a === '' || validSequenceValue('pose_key', 'pose', a),
+        '无效默认姿势',
+      )
+      break
     case 'pose_preset':
       check(1, ['replace'])
       if (options.has('replace'))
@@ -643,6 +732,18 @@ export function validateEdit(edit: SharedEdit): Call {
         if (options.has(k))
           ensure(typeof options.get(k) === 'string', '需要绘制参数')
       break
+    case 'paste_snapshot':
+      check(3, [])
+      ensure(
+        identifier(a) &&
+          a !== edit.uid &&
+          typeof b === 'number' &&
+          b >= 0 &&
+          typeof c === 'number' &&
+          c >= 0,
+        '无效快照或时间',
+      )
+      break
     case 'paste_object':
       check(1, [])
       ensure(identifier(a) && a !== edit.uid, '需要不同的来源对象')
@@ -686,7 +787,8 @@ export function validateEdit(edit: SharedEdit): Call {
       break
     }
     case 'path_create':
-      check(2, [])
+      check(2, ['position'])
+      if (options.has('position')) tuple(options.get('position'), 3)
       ensure(
         edit.uid.startsWith('path:') &&
           identifier(edit.uid.slice(5)) &&
@@ -695,10 +797,45 @@ export function validateEdit(edit: SharedEdit): Call {
         '无效路径名称、标识或控制点',
       )
       break
+    case 'gesture':
+    case 'pose_key':
+    case 'property':
+    case 'modeling_key':
     case 'transform_key':
     case 'path':
     case 'camera':
-      if (text === 'transform_key')
+      const validPath = (path: unknown): path is string =>
+        identifier(path) &&
+        (text === 'property'
+          ? path.length <= 240 &&
+            path.split('.').length <= 16 &&
+            path.split('.').every(identifier)
+          : sequenceProperties[text].includes(path))
+      if (
+        text !== 'pose_key' &&
+        (a === 'reset' ||
+          a === 'add_track' ||
+          a === 'make_static' ||
+          a === 'set')
+      ) {
+        const writesValue = a === 'make_static' || a === 'set'
+        check(writesValue ? 3 : 2, [])
+        ensure(
+          validPath(b) &&
+            (!writesValue ||
+              text === 'property' ||
+              validSequenceValue(text, b, c)),
+          '无效属性或数值',
+        )
+        break
+      }
+      if (
+        text === 'gesture' ||
+        text === 'modeling_key' ||
+        text === 'transform_key' ||
+        text === 'pose_key' ||
+        text === 'property'
+      )
         ensure(
           a === 'delete_key' ||
             a === 'move_key' ||
@@ -713,10 +850,9 @@ export function validateEdit(edit: SharedEdit): Call {
         const [left, , right] = tuple(args[6], 4)
         ensure(
           identifier(c) &&
-            typeof b === 'string' &&
-            sequenceProperties[text].includes(b) &&
+            validPath(b) &&
             typeof args[3] === 'number' &&
-            validSequenceValue(text, b, args[4]) &&
+            (text === 'property' || validSequenceValue(text, b, args[4])) &&
             (args[5] === 'bezier' || args[5] === 'hold') &&
             left >= 0 &&
             left <= 1 &&
@@ -734,8 +870,10 @@ export function validateEdit(edit: SharedEdit): Call {
       ) {
         check(
           a === 'delete_key' ? 3 : a === 'add_key' || a === 'curve' ? 5 : 4,
-          [],
+          text === 'pose_key' && a === 'delete_key' ? ['inheritDefault'] : [],
         )
+        if (options.has('inheritDefault'))
+          ensure(options.get('inheritDefault') === true, '无效默认姿势恢复选项')
         if (a === 'curve') {
           ensure(args[3] === 'bezier' || args[3] === 'hold', '无效插值模式')
           const [left, , right] = tuple(args[4], 4)
@@ -744,18 +882,27 @@ export function validateEdit(edit: SharedEdit): Call {
             '控制柄位置超出范围',
           )
         }
-        if (a === 'add_key') ensure(typeof args[4] === 'number', '无效关键帧值')
+        if (a === 'add_key' && text !== 'property')
+          ensure(
+            text === 'pose_key' || text === 'gesture'
+              ? validSequenceValue(text, String(b), args[4])
+              : typeof args[4] === 'number',
+            '无效关键帧值',
+          )
         ensure(
           identifier(c) &&
             (a === 'delete_key' ||
               a === 'curve' ||
-              typeof args[3] === 'number') &&
-            typeof b === 'string' &&
-            sequenceProperties[text].includes(b),
+              ((text === 'pose_key' || text === 'gesture') && a === 'key'
+                ? validSequenceValue(text, String(b), args[3])
+                : (a === 'key' && text === 'property') ||
+                  typeof args[3] === 'number')) &&
+            validPath(b),
           '无效原生动画属性或关键帧',
         )
         break
       }
+      ensure(text !== 'property', '无效属性操作')
       if (typeof a === 'string' && transformProperties.includes(a)) {
         check(2, [])
         ensure(
@@ -766,7 +913,12 @@ export function validateEdit(edit: SharedEdit): Call {
         break
       }
       if (text === 'camera') {
-        check(2, [])
+        check(a === 'aimTarget' && args.length === 3 ? 3 : 2, [])
+        if (args.length === 3)
+          ensure(
+            typeof c === 'number' && Number.isFinite(c) && c >= 0,
+            '无效采样时间',
+          )
         ensure(
           typeof a === 'string' && cameraValue(a, b),
           '无效摄像机属性或参数',
@@ -795,6 +947,17 @@ export function validateEdit(edit: SharedEdit): Call {
             '无效路径属性或参数',
           )
       }
+      break
+    case 'path_orientation':
+      check(args.length ? 1 : 0, ['influence', 'tilt'])
+      ensure(
+        args.length ? typeof a === 'boolean' : options.size > 0,
+        '无效角色路径朝向',
+      )
+      if (options.has('influence'))
+        ensure(bounded(options.get('influence'), 0, 1), '无效角色路径权重')
+      if (options.has('tilt'))
+        ensure(typeof options.get('tilt') === 'boolean', '无效角色路径倾斜')
       break
     case 'path_clip':
       check(2, [])
@@ -886,6 +1049,13 @@ const axes = (name: string) => ['x', 'y', 'z'].map((axis) => name + '.' + axis)
 const poseProperties = [...axes('position'), ...axes('rotation')]
 export const transformProperties = [...poseProperties, ...axes('scale')]
 export const sequenceProperties = {
+  gesture: ['gestureL', 'gestureR'],
+  pose_key: ['pose'],
+  modeling_key: [
+    'modelingParams.width',
+    'modelingParams.height',
+    'modelingParams.depth',
+  ],
   transform_key: transformProperties,
   path: ['progress', ...transformProperties],
   camera: [
@@ -902,7 +1072,37 @@ export const sequenceProperties = {
 }
 
 export function validSequenceValue(type: string, prop: string, value: unknown) {
+  if (type === 'gesture') {
+    if (!sequenceProperties.gesture.includes(prop) || typeof value !== 'string')
+      return false
+    if (!value) return true
+    try {
+      const {id} = JSON.parse(value)
+      return identifier(id) && value === JSON.stringify({kind: 'lib', id})
+    } catch {
+      return false
+    }
+  }
+  if (type === 'pose_key') {
+    if (prop !== 'pose' || typeof value !== 'string') return false
+    try {
+      const {bones} = JSON.parse(value)
+      return (
+        JSON.stringify({
+          kind: 'custom',
+          bones: posePreset(JSON.stringify(bones)),
+        }) === value
+      )
+    } catch {
+      return false
+    }
+  }
   if (typeof value !== 'number' || !Number.isFinite(value)) return false
+  if (type === 'modeling_key')
+    return (
+      sequenceProperties.modeling_key.includes(prop) &&
+      bounded(value, 0.001, 10000)
+    )
   if (transformProperties.includes(prop))
     return !prop.startsWith('scale.') || value > 0
   return type === 'path' ? bounded(value, 0, 1) : cameraValue(prop, value)

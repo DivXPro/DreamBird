@@ -159,6 +159,33 @@ export function editSolid(
     )
   )
     throw new Error('修改器依赖需要宿主求值')
+  // Freeze only the selected link, using the live host-side cutter even
+  // when this modifier is currently disabled. Never accept client triangles.
+  if (ops.length === 1 && ops[0]?.op === 'freeze') {
+    const {id} = ops[0]
+    const effect = current.shape.effects?.find((e) => e.id === id)
+    ensure(
+      resolver &&
+        typeof id === 'string' &&
+        Object.keys(ops[0]).length === 2 &&
+        effect?.kind === 'boolean' &&
+        effect.source,
+      '需要关联布尔修改器',
+    )
+    const {source, ...snapshot} = effect
+    const triangles = resolver.triangles(JSON.parse(source)[1])
+    const next = {
+      ...current,
+      shape: {
+        ...current.shape,
+        effects: current.shape.effects?.map((e) =>
+          e === effect ? {...snapshot, triangles} : e,
+        ),
+      },
+    }
+    solve(next)
+    return next
+  }
   const next = applyEdits(current, ops, solve, resolver?.link)
   solve(next)
   return next
@@ -216,7 +243,10 @@ export function resolveModelingInputs(
     visiting.delete(owner)
     return {...solid, shape: {...solid.shape, effects}}
   }
-  return {link, resolved}
+  function triangles(id: string) {
+    return booleanTriangles(...inputs(target, id).args)
+  }
+  return {link, resolved, triangles}
 }
 
 function constraintBounds(
@@ -335,4 +365,23 @@ export function sameSolid(a: Solid, b: Solid) {
     a.size.height === b.size.height &&
     a.size.depth === b.size.depth
   )
+}
+
+// Clipboard snapshots retain modifier references. Validate their live mesh in
+// the destination coordinate system without baking it into the stored document.
+export function evaluateSnapshot(index: SceneIndex, item: Item) {
+  ensure(kernel && item.solid, '宿主未加载建模内核')
+  const owners = [...index.items.values()].filter(
+    (owner) => owner.mesh === item.mesh,
+  )
+  const resolver = resolveModelingInputs(
+    index,
+    item,
+    owners.length,
+    (source) => {
+      ensure(!source.props.locked, '修改器来源已锁定')
+    },
+  )
+  const solid = resolver.resolved(item.solid)
+  kernel.evaluate(solid.size, solid.shape)
 }

@@ -1,3 +1,4 @@
+import {inspectorChange} from './inspectorChange'
 import {beginInteraction} from '../interaction'
 import React, {useEffect, useRef} from 'react'
 import {useT} from '@dreamerbird/workbench/i18n'
@@ -53,6 +54,7 @@ export function OpeningHandles({
     const inverse = svg.getScreenCTM()!.inverse()
     const origin = new DOMPoint(e.clientX, e.clientY).matrixTransform(inverse)
     const revision = controller.revision()
+    const edit = inspectorChange(controller)
     const owner = beginInteraction({
       mode: 'mesh',
       tool: 'mesh.opening',
@@ -78,13 +80,12 @@ export function OpeningHandles({
         const next = moveOpening(cut, kind, dx, dy)
         const updated = cuts.map((c) => (c.id === next.id ? next : c))
         if (fits(size, updated)) latest = updated
-        void controller.change(
+        void edit.apply(
           {
             shape: {...controller.read().shape, kind: 'box', openings: latest},
             size,
           },
           exact,
-          revision,
         )
       },
     }

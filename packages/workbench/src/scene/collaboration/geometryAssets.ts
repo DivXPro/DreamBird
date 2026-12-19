@@ -34,7 +34,12 @@ export function clearPackedGeometryCache() {
   packedBytes = 0
 }
 
-const fields = new Set(['modelingDocument', 'document', 'editableSource'])
+const fields = new Set([
+  'modelingDocument',
+  'document',
+  'editableSource',
+  'modelBytes',
+])
 const importFormats = new Set<unknown>(['glb', 'obj', 'stl'])
 const dictionary = [
   '"id"',
@@ -351,6 +356,12 @@ function packDocument(
     if (field === 'modelingDocument') invalid()
     return text
   }
+  if (field === 'modelBytes' && /^raw:[\u0100-\u01ff]+$/.test(text))
+    return {
+      $geometry: 1,
+      units: text.length,
+      parts: ['raw:', rawAssetBlocks(text, 4, text.length, store)],
+    }
   let document: unknown
   try {
     document = JSON.parse(text)
@@ -852,7 +863,12 @@ export function packGeometry<T>(
     '',
     (entry, field, owner) => {
       if (typeof entry !== 'string') return entry
-      const key = (field === 'modelingDocument' ? '1' : '0') + entry
+      const key =
+        (field === 'modelBytes'
+          ? '2'
+          : field === 'modelingDocument'
+            ? '1'
+            : '0') + entry
       let packed = packedDocuments.get(key)
       if (packed) {
         packedDocuments.delete(key)

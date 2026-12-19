@@ -2,6 +2,7 @@ import type {
   SequenceEditorTree_PrimitiveProp,
   SequenceEditorTree_PropWithChildren,
 } from '@dreamerbird/workbench/panels/SequenceEditorPanel/layout/tree'
+import {propertyTracks} from '@dreamerbird/workbench/panels/SequenceEditorPanel/layout/tree'
 import {__private} from '@dreamerbird/core'
 import type {$IntentionalAny} from '@dreamerbird/core/types/public'
 import {useT} from '@dreamerbird/workbench/i18n'
@@ -12,6 +13,11 @@ import React from 'react'
 import AnyCompositeRow from './AnyCompositeRow'
 import PrimitivePropRow from './PrimitivePropRow'
 import {setCollapsedSheetItem} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/setCollapsedSheetObjectOrCompoundProp'
+import {capturePropertyEdit} from '@dreamerbird/workbench/propEditors/propertyKeyframes'
+import {
+  useOutlineEditing,
+  useProjectReadOnly,
+} from '@dreamerbird/workbench/projectUserEditing'
 
 const {iteratePropType, isPropConfigComposite} = __private.propTypeUtils
 
@@ -35,6 +41,14 @@ const PropWithChildrenRow: React.FC<{
 }> = ({leaf}) => {
   const t = useT()
   const label = leaf.pathToProp[leaf.pathToProp.length - 1]
+  const readOnly = useProjectReadOnly(leaf.sheetObject.address.projectId)
+  useOutlineEditing(leaf.sheetObject.publicApi.address)
+  const pointers = propertyTracks(leaf).map(
+    (track) =>
+      pointerDeep(leaf.sheetObject.propsP, track.pathToProp) as $IntentionalAny,
+  )
+  const sharedRemove =
+    readOnly && !!capturePropertyEdit(leaf.sheetObject, pointers)
   const remove = () => {
     getWorkbench()!.transaction(({stateEditors}) => {
       for (const descendant of iteratePropType(leaf.propConf, [])) {
@@ -68,7 +82,15 @@ const PropWithChildrenRow: React.FC<{
             [
               {
                 label: t('workspace.timeline.removeProp'),
-                run: remove,
+                run: sharedRemove
+                  ? () => {
+                      void capturePropertyEdit(
+                        leaf.sheetObject,
+                        pointers,
+                      )?.makeStatic()
+                    }
+                  : remove,
+                shared: sharedRemove,
                 destructive: true,
               },
             ],

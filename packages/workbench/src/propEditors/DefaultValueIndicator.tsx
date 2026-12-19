@@ -1,4 +1,7 @@
 import React from 'react'
+import pointerDeep from '@dreamerbird/utils/pointerDeep'
+import type {Pointer} from '@dreamerbird/dataverse'
+import {capturePropertyEdit} from './propertyKeyframes'
 import styled from 'styled-components'
 import getWorkbench from '@dreamerbird/workbench/getWorkbench'
 import type {PathToProp} from '@dreamerbird/utils/pathToProp'
@@ -9,6 +12,7 @@ import {useT} from '@dreamerbird/workbench/i18n'
 import {
   isProjectReadOnly,
   useProjectReadOnly,
+  useOutlineEditing,
 } from '@dreamerbird/workbench/projectUserEditing'
 const {isPropConfigComposite, iteratePropType} = __private.propTypeUtils
 
@@ -62,7 +66,19 @@ const DefaultOrStaticValueIndicator: React.FC<{
   const t = useT()
   const action = t('property.addAllTracks')
   const readOnly = useProjectReadOnly(obj.address.projectId)
+  const editor = useOutlineEditing(obj.address)
+  const pointers: Pointer<any>[] = []
+  if (readOnly && editor)
+    for (const {path, conf} of iteratePropType(propConfig, pathToProp)) {
+      if (!isPropConfigComposite(conf))
+        pointers.push(pointerDeep(obj.propsP, path) as Pointer<any>)
+    }
+  const edit = capturePropertyEdit(obj, pointers)
   const sequenceCb = () => {
+    if (edit) {
+      void edit.addTrack()
+      return
+    }
     if (isProjectReadOnly(obj.address.projectId)) return
     getWorkbench()!.transaction(({stateEditors}) => {
       for (const {path, conf} of iteratePropType(propConfig, pathToProp)) {
@@ -79,7 +95,7 @@ const DefaultOrStaticValueIndicator: React.FC<{
     <Container
       type="button"
       $hasStaticOverride={hasStaticOverride}
-      disabled={readOnly}
+      disabled={readOnly && !edit}
       onClick={sequenceCb}
       aria-label={action}
       title={action}

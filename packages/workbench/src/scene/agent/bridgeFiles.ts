@@ -81,6 +81,8 @@ async function downloadFile(
   transport: BridgeFileTransport,
   fetchImpl: typeof fetch,
 ): Promise<File> {
+  if (!/^[a-zA-Z0-9_-]+$/.test(ref.fileId))
+    throw new AgentApiError('INVALID_ARGUMENT', 'Invalid file id')
   const url = `${transport.httpUrl}/v1/files/${ref.fileId}`
   let response: Response
   try {
@@ -143,6 +145,19 @@ export async function hydrateCommandArgs(
   fetchImpl?: typeof fetch,
 ): Promise<unknown> {
   if (typeof args !== 'object' || args === null) return args
+  const files = (args as {files?: unknown}).files
+  if (Array.isArray(files) && files.length && files.every(isFileRef)) {
+    if (files.length > 64)
+      throw new AgentApiError('INVALID_ARGUMENT', 'Too many files')
+    return {
+      ...args,
+      files: await Promise.all(
+        files.map((file) =>
+          downloadFile(file, transport, resolveFetch(fetchImpl)),
+        ),
+      ),
+    }
+  }
   const candidate = (args as {file?: unknown}).file
   if (!isFileRef(candidate)) return args
   const file = await downloadFile(candidate, transport, resolveFetch(fetchImpl))

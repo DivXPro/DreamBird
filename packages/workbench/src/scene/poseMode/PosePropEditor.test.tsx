@@ -2,6 +2,8 @@
  * @jest-environment jsdom
  * @jest-environment-options {"customExportConditions":["node","node-addons"]}
  */
+import {setProjectReadOnly} from '@dreamerbird/workbench/projectUserEditing'
+import {registerSharedUiEditing} from '../collaboration/sharedUiEditing'
 import React, {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import theatre, {getProject, types} from '@dreamerbird/core'
@@ -135,6 +137,44 @@ test('empty diamond inserts a key directly and a filled diamond enters pose mode
     })
     expect(coverage()).toBe('between')
     expect(diamond()?.textContent).toBe('◇')
+    const submit = jest.fn(async () => true)
+    let release = () => {}
+    act(() => {
+      setProjectReadOnly(object.address.projectId, true)
+      release = registerSharedUiEditing(object.address.projectId, {
+        accepts: (target, op) => target === object && op === 'pose_key',
+        ready: () => true,
+        revision: () => 8,
+        subscribe: () => () => {},
+        submit,
+      })
+    })
+    try {
+      act(() => diamond()?.click())
+      expect(submit).toHaveBeenCalledWith(
+        [
+          {
+            object,
+            operation: 'pose_key',
+            args: [
+              'add_key',
+              'pose',
+              expect.any(String),
+              1,
+              expect.stringContaining('mixamorig:Head'),
+            ],
+          },
+        ],
+        8,
+        undefined,
+      )
+      expect(coverage()).toBe('between')
+    } finally {
+      act(() => {
+        release()
+        setProjectReadOnly(object.address.projectId, false)
+      })
+    }
   } finally {
     act(() => root.unmount())
     clearPoseSession()

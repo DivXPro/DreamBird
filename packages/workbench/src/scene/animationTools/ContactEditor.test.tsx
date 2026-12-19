@@ -2,6 +2,8 @@
  * @jest-environment jsdom
  * @jest-environment-options {"customExportConditions":["node","node-addons"]}
  */
+import {setProjectReadOnly} from '@dreamerbird/workbench/projectUserEditing'
+import {registerSharedUiEditing} from '../collaboration/sharedUiEditing'
 import React, {act} from 'react'
 import {createRoot} from 'react-dom/client'
 import theatre, {getCoreTicker, getProject, types} from '@dreamerbird/core'
@@ -69,6 +71,42 @@ test('the IK contact dialog saves and removes a world lock on a mounted placemen
       getCoreTicker().tick()
     })
     expect(object.value.animationContacts).toBe('')
+    const submit = jest.fn(async () => true)
+    let release = () => {}
+    act(() => {
+      setProjectReadOnly(object.address.projectId, true)
+      release = registerSharedUiEditing(object.address.projectId, {
+        accepts: (target, op) => target === object && op === 'pose_contact',
+        ready: () => true,
+        revision: () => 5,
+        subscribe: () => () => {},
+        submit,
+      })
+    })
+    try {
+      await act(async () => container.querySelector('button')!.click())
+      await act(async () => button('Pin current position').click())
+      expect(submit).toHaveBeenCalledWith(
+        [
+          {
+            object,
+            operation: 'pose_contact',
+            args: [
+              expect.any(String),
+              expect.stringContaining('"point":{"x":4,"y":0,"z":0}'),
+            ],
+          },
+        ],
+        5,
+        undefined,
+      )
+      expect(object.value.animationContacts).toBe('')
+    } finally {
+      act(() => {
+        release()
+        setProjectReadOnly(object.address.projectId, false)
+      })
+    }
   } finally {
     act(() => root.unmount())
     container.remove()

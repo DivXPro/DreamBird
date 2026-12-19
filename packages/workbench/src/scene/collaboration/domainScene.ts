@@ -1,5 +1,11 @@
+import {projectModels, upgradeProjectModelSlots} from './domainAssets'
+import type {SharedDomainContext} from './domainTexture'
+import {slotHash} from '../materials/slotHash'
+import {PRIMITIVE_KINDS} from '../primitives'
 import {
   decode,
+  animatedDimension,
+  dimensions,
   initialSize,
   validSize,
   type Offset,
@@ -9,13 +15,20 @@ import {independent} from '../modeling/meshSources'
 import type {StaticPosition} from './staticMove'
 import {animation, pose} from './domainAnimation'
 import {canRemoveEmptyBoneTrack} from '../animationStrips/model'
-import {ensure, identifier, transformProperties} from './domainPipe'
+import {parse as parseContacts} from '../animationTools/contactData'
+import {
+  ensure,
+  identifier,
+  transformProperties,
+  validSequenceValue,
+} from './domainPipe'
 import {parseCharacterPathTimeline} from '../characterPaths/timeline'
 import {driverIndex} from './domainDrivers'
 import {allowsStaticPathClips} from './domainPathClip'
 import {
   assertAcyclic,
   modelBindings,
+  nativeTrackValues,
   outlineTargets,
   registryKeys,
 } from './domainReferences'
@@ -27,6 +40,7 @@ type Entry = {
   uid?: string
   parentUid?: string
   assetId?: string
+  loadAttempt?: number
   libraryEntryId?: string
   primitive?: string
   skeletonId?: string
@@ -72,6 +86,70 @@ export type Item = {
 export function fields(value: unknown): value is Fields {
   return !!value && typeof value === 'object' && !Array.isArray(value)
 }
+const skeletalPaths = new Map(
+  ['pose', 'gestureL', 'gestureR'].map((name) => [
+    JSON.stringify([name]),
+    name,
+  ]),
+)
+
+// A pose or gesture track drives bones, not the placement's transform.
+// Only classify a complete set of validated native tracks this way.
+function skeletalTracksOnly(data: unknown) {
+  if (
+    !fields(data) ||
+    !fields(data.trackIdByPropPath) ||
+    !fields(data.trackData)
+  )
+    return false
+  const paths = Object.entries(data.trackIdByPropPath)
+  const ids = new Set(Object.keys(data.trackData))
+  if (!paths.length || paths.length !== ids.size) return false
+  try {
+    return paths.every(([path, id]) => {
+      const name = skeletalPaths.get(path)
+      return (
+        name &&
+        identifier(id) &&
+        ids.delete(id) &&
+        nativeTrackValues(data, name).every((value) =>
+          validSequenceValue(
+            name === 'pose' ? 'pose_key' : 'gesture',
+            name,
+            value,
+          ),
+        )
+      )
+    })
+  } catch {
+    return false
+  }
+}
+
+function placementPoseField(name: string, value: unknown) {
+  if (typeof value !== 'string') return false
+  if (name === 'pose' || name === 'defaultPose') return !value || !!pose(value)
+  if (name === 'animationContacts') return !!parseContacts(value)
+  if (name === 'gestureL' || name === 'gestureR')
+    return validSequenceValue('gesture', name, value)
+  if (name !== 'poseAdjustments') return false
+  if (!value) return true
+  try {
+    const edits: unknown = JSON.parse(value)
+    return (
+      fields(edits) &&
+      Object.entries(edits).every(
+        ([at, json]) =>
+          Number.isFinite(Number(at)) &&
+          Number(at) >= 0 &&
+          validSequenceValue('pose_key', 'pose', json),
+      )
+    )
+  } catch {
+    return false
+  }
+}
+
 function vector(value: unknown) {
   return (
     fields(value) &&
@@ -104,7 +182,11 @@ export function readScene(state: unknown) {
   return indexScene(state, decode)
 }
 
-function indexScene(state: unknown, readDocument: typeof decode) {
+function indexScene(
+  state: unknown,
+  readDocument: typeof decode,
+  upgrading = false,
+) {
   const project = state as Project
   const scene = project?.sheetsById?.Scene
   const objects = scene?.staticOverrides?.byObject
@@ -170,7 +252,7 @@ function indexScene(state: unknown, readDocument: typeof decode) {
           !procedural?.resourceId &&
           !entry.skeletonId &&
           !entry.materialId &&
-          !props.animationTracks &&
+          (!props.animationTracks || (upgrading && !procedural)) &&
           !solid?.shape.effects?.some(
             (e) =>
               (e.kind === 'boolean' || e.kind === 'constraint') && e.source,
@@ -213,6 +295,33 @@ function indexScene(state: unknown, readDocument: typeof decode) {
       skeleton: entry.skeletonId ?? 'embedded:' + uid,
     }
     items.set(uid, item)
+    if (
+      !props.locked &&
+      (entry.libraryEntryId ||
+        entry.assetId ||
+        entry.primitive ||
+        entry.procedural)
+    ) {
+      item.operations.push('retry_model')
+      if (
+        !entry.procedural &&
+        !entry.rig &&
+        !entry.skeletonId &&
+        !entry.materialId &&
+        !props.animationTracks &&
+        !props.pose &&
+        !props.animation &&
+        !props.materialOverrides &&
+        !props.defaultPose &&
+        !props.poseAdjustments &&
+        !props.animationContacts &&
+        !props.gestureL &&
+        !props.gestureR &&
+        !props.poseOverride &&
+        !(key in tracks)
+      )
+        item.operations.push('replace_model')
+    }
     const doc = animation(props.animationTracks)
     if (props.animationTracks !== undefined && props.animationTracks !== '')
       ensure(doc, '无法分析动作引用')
@@ -225,15 +334,29 @@ function indexScene(state: unknown, readDocument: typeof decode) {
       !props.characterPathKey &&
       (typeof props.characterPathClips === 'string' ||
         (props.characterPathClips === undefined &&
-          (entry.assetId || entry.libraryEntryId) &&
-          paths.size)) &&
+          (entry.assetId || entry.libraryEntryId))) &&
       allowsStaticPathClips(tracks[key])
     ) {
       const timeline = parseCharacterPathTimeline(props.characterPathClips)
-      if (timeline.kind !== 'invalid' && !timeline.legacy)
-        item.operations.push('path_clip')
+      if (timeline.kind !== 'invalid' && !timeline.legacy) {
+        if (paths.size || props.characterPathClips !== undefined)
+          item.operations.push('path_clip')
+        if (entry.libraryEntryId || entry.assetId)
+          item.operations.push('path_orientation')
+      }
     }
     const bound = bindings.has(key) || bindings.has(uid)
+    if (
+      !props.locked &&
+      !bound &&
+      entry.libraryEntryId &&
+      !entry.primitive &&
+      !entry.assetId &&
+      !entry.procedural &&
+      !props.poseOverride &&
+      !entry.skeletonId
+    )
+      item.operations.push('gesture')
     if (
       props.locked ||
       props.parent ||
@@ -252,6 +375,86 @@ function indexScene(state: unknown, readDocument: typeof decode) {
     )
       continue
     const hasNative = key in tracks
+    // The authority resolves snapshots from these stored channels. Unknown
+    // controls and live drivers cannot be inferred from a matching UI shape.
+    const nativeTracks = tracks[key]
+    const skeletalOnly =
+      hasNative &&
+      !solid &&
+      !!(entry.assetId || entry.libraryEntryId) &&
+      skeletalTracksOnly(nativeTracks)
+    if (
+      !bound &&
+      [solid, entry.assetId, entry.libraryEntryId, entry.primitive].filter(
+        Boolean,
+      ).length === 1 &&
+      Object.keys(props).every(
+        (name) =>
+          [
+            'position',
+            'rotation',
+            'scale',
+            'materialOverrides',
+            'animationTracks',
+          ].includes(name) ||
+          (solid && ['modelingDocument', 'modelingParams'].includes(name)) ||
+          ((entry.assetId || entry.libraryEntryId) &&
+            ['pose', 'defaultPose', 'gestureL', 'gestureR'].includes(name)) ||
+          (name === 'characterPathClips' && props[name] === ''),
+      ) &&
+      (!hasNative ||
+        (fields(nativeTracks) &&
+          fields(nativeTracks.trackIdByPropPath) &&
+          Object.keys(nativeTracks.trackIdByPropPath).every(
+            (path) =>
+              ((entry.assetId || entry.libraryEntryId) &&
+                path === '["pose"]') ||
+              transformProperties.some(
+                (axis) => JSON.stringify(axis.split('.')) === path,
+              ),
+          )))
+    )
+      item.operations.push('paste_snapshot', 'duplicate')
+
+    if (
+      !bound &&
+      !props.poseOverride &&
+      !props.animation &&
+      (!props.animationTracks || doc) &&
+      (entry.assetId || entry.libraryEntryId) &&
+      !entry.primitive &&
+      !entry.procedural
+    ) {
+      if (
+        props.pose ||
+        props.poseAdjustments ||
+        (fields(nativeTracks) &&
+          fields(nativeTracks.trackIdByPropPath) &&
+          Object.hasOwn(nativeTracks.trackIdByPropPath, '["pose"]'))
+      )
+        item.operations.push('pose_clear')
+      if (props.poseAdjustments) item.operations.push('pose_discard')
+      if (
+        entry.poseRigId ||
+        entry.rig ||
+        pose(props.pose) ||
+        pose(props.defaultPose)
+      ) {
+        item.operations.push('pose_default')
+        if (
+          scene.sequence?.length &&
+          (!hasNative ||
+            (fields(nativeTracks) &&
+              fields(nativeTracks.trackIdByPropPath) &&
+              !Object.hasOwn(
+                nativeTracks.trackIdByPropPath,
+                '["animationContacts"]',
+              )))
+        )
+          item.operations.push('pose_contact')
+        if (scene.sequence?.length) item.operations.push('pose_key')
+      }
+    }
     let mixedBone = false
     if (!bound && !props.animation && !entry.parentUid && scene.sequence) {
       // Conversions can coexist with unrelated native axes. The authority
@@ -262,6 +465,41 @@ function indexScene(state: unknown, readDocument: typeof decode) {
         : fields(data) && fields(data.trackIdByPropPath)
           ? Object.keys(data.trackIdByPropPath)
           : undefined
+      if (
+        solid &&
+        independent(solid.shape) &&
+        !entry.procedural?.resourceId &&
+        !doc &&
+        dimensions.some((field) => animatedDimension(solid.shape, field)) &&
+        paths?.every(
+          (path) =>
+            transformProperties.some(
+              (axis) => JSON.stringify(axis.split('.')) === path,
+            ) ||
+            dimensions.some(
+              (field) =>
+                JSON.stringify(['modelingParams', field]) === path &&
+                animatedDimension(solid.shape, field),
+            ),
+        )
+      ) {
+        item.operations.push('modeling_key')
+        if (paths.some((path) => path.startsWith('["modelingParams",')))
+          item.operations.push('transform_key')
+      }
+      if (
+        (entry.assetId || entry.libraryEntryId) &&
+        paths?.some((path) => skeletalPaths.has(path)) &&
+        (!doc || doc.tracks.every((track) => track.kind !== 'object')) &&
+        paths.every(
+          (path) =>
+            skeletalPaths.has(path) ||
+            transformProperties.some(
+              (axis) => JSON.stringify(axis.split('.')) === path,
+            ),
+        )
+      )
+        item.operations.push('transform_key')
       if (
         paths?.every((path) =>
           transformProperties.some(
@@ -287,9 +525,9 @@ function indexScene(state: unknown, readDocument: typeof decode) {
           item.operations.push('unpack_transform')
       }
     }
-    if (hasNative && !mixedBone) continue
+    if (hasNative && !mixedBone && !skeletalOnly) continue
     if (
-      !hasNative &&
+      (!hasNative || skeletalOnly) &&
       !bound &&
       !props.animation &&
       !props.poseOverride &&
@@ -327,9 +565,13 @@ function indexScene(state: unknown, readDocument: typeof decode) {
           item.operations.push('action_move', 'action_key', 'action_delete')
       }
     } else if (props.animationTracks) continue
-    if (hasNative) continue
+    if (hasNative && !skeletalOnly) continue
     if (
       !bound &&
+      (!skeletalOnly ||
+        (fields(nativeTracks) &&
+          fields(nativeTracks.trackIdByPropPath) &&
+          !Object.hasOwn(nativeTracks.trackIdByPropPath, '["pose"]'))) &&
       (entry.assetId || entry.libraryEntryId) &&
       (pose(props.pose) ||
         (entry.poseRigId &&
@@ -348,7 +590,7 @@ function indexScene(state: unknown, readDocument: typeof decode) {
     }
     if (
       !solid &&
-      (entry.assetId || entry.libraryEntryId) &&
+      (entry.assetId || entry.libraryEntryId || entry.primitive) &&
       Array.isArray(entry.materialSlots) &&
       entry.materialSlots.length > 0 &&
       entry.materialSlots.length <= 256 &&
@@ -358,15 +600,25 @@ function indexScene(state: unknown, readDocument: typeof decode) {
       )
     )
       item.operations.push('material', 'texture')
-    // A library placement has a transform but no procedural control cage.
-    // Keep the existing driver, track and lock checks above for both types.
-    const library =
+    // Non-procedural placements have transforms but no control cage.
+    // A legacy local source must resolve to the registered file.
+    const source = props.source
+    const localFile =
+      identifier(entry.assetId) &&
+      (source === undefined ||
+        (fields(source) &&
+          source.type === 'file' &&
+          source.id === entry.assetId))
+    const placement =
       !solid &&
-      identifier(entry.libraryEntryId) &&
-      entry.primitive === undefined &&
-      entry.assetId === undefined &&
-      entry.parentUid === undefined
-    if (!solid && !library) continue
+      !entry.parentUid &&
+      [entry.libraryEntryId, entry.primitive, entry.assetId].filter(
+        (value) => value !== undefined,
+      ).length === 1 &&
+      (identifier(entry.libraryEntryId) ||
+        localFile ||
+        PRIMITIVE_KINDS.some((kind) => kind === entry.primitive))
+    if (!solid && !placement) continue
     if (
       !Object.keys(props).every(
         (k) =>
@@ -377,8 +629,16 @@ function indexScene(state: unknown, readDocument: typeof decode) {
             'animationTracks',
             'materialOverrides',
           ].includes(k) ||
-          (library
-            ? (k === 'pose' && !!pose(props.pose)) ||
+          (localFile && k === 'source') ||
+          (placement
+            ? placementPoseField(k, props[k]) ||
+              ([
+                'characterPathOrient',
+                'characterPathModelOrient',
+                'characterPathTilt',
+              ].includes(k) &&
+                typeof props[k] === 'boolean') ||
+              (k === 'characterPathInfluence' && Number.isFinite(props[k])) ||
               (k === 'characterPathClips' && props.characterPathClips === '')
             : k === 'modelingDocument' || k === 'modelingParams'),
       )
@@ -415,7 +675,8 @@ function indexScene(state: unknown, readDocument: typeof decode) {
       item.operations.push('applyModifiers')
     if (doc) continue
     if (procedural?.resourceId) item.operations.push('makeIndependent')
-    if (!entry.parentUid && !bound) item.operations.push('duplicate')
+    if (!entry.parentUid && !bound && !item.operations.includes('duplicate'))
+      item.operations.push('duplicate')
     if (!bound) item.operations.push('delete', 'name')
     if (
       !bound &&
@@ -439,6 +700,13 @@ function indexScene(state: unknown, readDocument: typeof decode) {
       consumers.set(input, owners)
     }
   }
+  // A duplicate retains every live reference, including disabled effects.
+  // Propagate locks once so the menu and the authority agree on nested inputs.
+  const lockedInputs = new Set(
+    [...items.values()].filter((item) => item.props.locked),
+  )
+  for (const input of lockedInputs)
+    for (const owner of consumers.get(input) ?? []) lockedInputs.add(owner)
   const parents = new Map<Item, Item>()
   const children = new Map<Item, Item[]>()
   for (const item of items.values()) {
@@ -469,8 +737,10 @@ function indexScene(state: unknown, readDocument: typeof decode) {
       item.operations.push('paste_object')
     if (children.has(item))
       item.operations = item.operations.filter((op) => op !== 'delete')
-    if (sources.get(item)?.length)
+    if (lockedInputs.has(item))
       item.operations = item.operations.filter((op) => op !== 'duplicate')
+    if (consumers.has(item))
+      item.operations = item.operations.filter((op) => op !== 'modeling_key')
     if (consumers.has(item))
       item.operations = item.operations.filter(
         (op) => op !== 'name' && op !== 'delete',
@@ -508,6 +778,18 @@ function indexScene(state: unknown, readDocument: typeof decode) {
     !objects['Workbench / Outline']?.locked &&
     !Object.hasOwn(tracks, 'Workbench / Outline')
   for (const item of items.values()) {
+    if (
+      !item.solid &&
+      !item.props.locked &&
+      !item.entry.parentUid &&
+      !item.entry.materialId &&
+      !item.entry.skeletonId &&
+      !drivers.invalid.has(item.key) &&
+      !drivers.consumers.has(item.key) &&
+      !drivers.sources.get(item.key)?.size &&
+      item.operations.includes('delete')
+    )
+      item.operations.push('forget_object')
     if (writableOutline && item.operations.length && !item.props.locked)
       item.operations.push('display_name')
     if (displayNames.has(item.key))
@@ -517,8 +799,13 @@ function indexScene(state: unknown, readDocument: typeof decode) {
     if (drivers.invalid.has(item.key))
       item.operations = item.operations.filter(
         (op) =>
+          !(
+            item.props.animationContacts &&
+            ['position', 'rotate', 'scale', 'delete'].includes(op)
+          ) &&
           op !== 'path_clip' &&
           op !== 'transform_key' &&
+          op !== 'modeling_key' &&
           op !== 'pack_transform' &&
           op !== 'unpack_transform',
       )
@@ -556,10 +843,51 @@ function indexScene(state: unknown, readDocument: typeof decode) {
 }
 export type SceneIndex = ReturnType<typeof readScene>
 
-export function upgradeSharedScene(state: unknown) {
-  const index = readScene(state)
+// PlacedPrimitive mounts a group with exactly one direct mesh child.
+export function primitiveSlots(kind: string) {
+  return ['Primitive_' + kind + '_' + slotHash('0:0')]
+}
+
+export function upgradeSharedScene(
+  state: unknown,
+  context?: SharedDomainContext,
+) {
+  state = upgradeProjectModelSlots(state)
+  const imported = new Map(
+    projectModels(state).map((model) => [model.entry.id, model.materialSlots]),
+  )
+  // Only this first pass may defer checking legacy animation metadata.
+  // Reindex the complete project with its new identities before returning.
+  const index = indexScene(state, decode, true)
   let changed = false
   for (const entry of index.entries) {
+    if (
+      entry.primitive &&
+      PRIMITIVE_KINDS.some((kind) => kind === entry.primitive) &&
+      !entry.procedural &&
+      !entry.assetId &&
+      !entry.libraryEntryId &&
+      entry.materialSlots === undefined
+    ) {
+      entry.materialSlots = primitiveSlots(entry.primitive)
+      changed = true
+    }
+    if (
+      entry.libraryEntryId &&
+      !entry.assetId &&
+      !entry.primitive &&
+      !entry.procedural &&
+      entry.materialSlots === undefined
+    ) {
+      const id = entry.libraryEntryId
+      const slots =
+        imported.get(id) ??
+        (context?.models?.has(id) ? context.modelSlots?.get(id) : undefined)
+      if (slots?.length) {
+        entry.materialSlots = [...slots]
+        changed = true
+      }
+    }
     if (entry.procedural?.uid !== undefined || entry.uid !== undefined) continue
     const target = entry.procedural ?? entry
     target.uid = crypto.randomUUID()

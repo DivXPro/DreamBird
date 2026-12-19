@@ -1,3 +1,4 @@
+import {verifyAssetUpload} from './domainAssets'
 import {geometryId} from './geometryAssets'
 import {bindImport, inlineBytes} from '../modeling/importBytes'
 import {maxImportBytes} from '../modeling/limits'
@@ -53,6 +54,10 @@ function parseImport({source, upload}: SharedEdit) {
 }
 
 export function checkImport(edit: SharedEdit) {
+  if (/^\s*target\s*\|\s*import_asset\s*\(/.test(edit.source)) {
+    verifyAssetUpload(edit)
+    return []
+  }
   const ops = parseImport(edit)
   check(ops[0].modifier.asset.data === 'sha256:' + geometryId(edit.upload!))
   return ops

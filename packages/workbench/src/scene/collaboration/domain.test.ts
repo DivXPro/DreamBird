@@ -242,7 +242,78 @@ test('authority evaluates Boolean operands in target space and retains linked de
     'mesh:embedded:box',
   )
   expect(() => apply(result.state, edit('lamp', 'delete()'))).toThrow()
+  const freeze = {op: 'freeze', id: shape.effects![0].id}
+  const shifted = apply(
+    result.state,
+    edit('lamp', 'position(0.5,0.2,0.1)'),
+  ).state
+  const frozen = apply(shifted, edit('box', batch([freeze])))
+  const detached = decode(String(objects(frozen.state).Box.modelingDocument))!
+    .effects![0]
+  expect(detached).not.toHaveProperty('source')
+  expect(detached).toHaveProperty('operation', 'difference')
+  expect(detached.kind === 'boolean' && detached.triangles).not.toEqual(
+    shape.effects![0].kind === 'boolean' && shape.effects![0].triangles,
+  )
+  expect(() => apply(frozen.state, edit('lamp', 'delete()'))).not.toThrow()
+  expect(() =>
+    apply(shifted, edit('box', batch([{...freeze, triangles: [1]}]))),
+  ).toThrow()
+  expect(() => apply(frozen.state, edit('box', batch([freeze])))).toThrow()
   expect(() => apply(moved, edit('box', 'boolean("box","union")'))).toThrow()
+})
+
+test('shared loose edges round-trip through modeling and reject invalid endpoints', () => {
+  const wire = {
+    op: 'wires',
+    vertices: [
+      [5, 7, 9],
+      [6, 7, 8],
+    ],
+    edges: [[0, 1]],
+  }
+  const state = domainFixture()
+  const added = apply(state, edit('box', batch([wire]))).state
+  expect(decode(String(objects(added).Box.modelingDocument))?.wires).toEqual({
+    vertices: wire.vertices,
+    edges: wire.edges,
+  })
+  expect(() =>
+    apply(state, edit('box', batch([{...wire, edges: [[1, 2]]}]))),
+  ).toThrow()
+  const removed = apply(
+    added,
+    edit('box', batch([{op: 'wires', vertices: [], edges: []}])),
+  ).state
+  expect(
+    decode(String(objects(removed).Box.modelingDocument))?.wires,
+  ).toBeUndefined()
+})
+
+test('changing a constraint source recomputes its bounds on the authority', () => {
+  const state = domainFixture()
+  const attach = {
+    op: 'append',
+    modifier: {
+      kind: 'constraint',
+      id: 'op1',
+      enabled: true,
+      axis: 'X',
+      mode: 'above',
+      gap: 0,
+      relativeTo: 'lamp',
+    },
+  }
+  const initial = apply(state, edit('box', batch([attach]))).state
+  const change = {op: 'setParam', id: 'op1', field: 'relativeTo', value: 'wall'}
+  const result = apply(initial, edit('box', batch([change])))
+  expect(result.reads).toContain('object:wall')
+  expect(
+    decode(String(objects(result.state).Box.modelingDocument))?.effects?.[0],
+  ).toMatchObject({source: '["Wall","wall"]'})
+  expect(() =>
+    apply(initial, edit('box', batch([{...change, value: 'box'}]))),
+  ).toThrow()
 })
 
 test('boolean inputs participate in leases and block removal or rename even when disabled', () => {
@@ -274,9 +345,15 @@ test('boolean inputs participate in leases and block removal or rename even when
   expect(targets.find(({uid}) => uid === 'box')?.operations).not.toContain(
     'delete',
   )
-  expect(targets.find(({uid}) => uid === 'wall')?.operations).not.toContain(
+  expect(targets.find(({uid}) => uid === 'wall')?.operations).toContain(
     'duplicate',
   )
+  const copy = apply(state, edit('wall', 'duplicate("other","Other")'))
+  expect(copy.reads).toContain('mesh:embedded:box')
+  expect(objects(copy.state).Other.modelingDocument).toBe(
+    objects(state).Wall.modelingDocument,
+  )
+  expect(() => apply(copy.state, edit('box', 'delete()'))).toThrow()
   const authority = createSharedAuthority({
     scene: 'scene',
     state,
@@ -853,4 +930,47 @@ test('undo preserves sparse transform channels, including inherited nonzero posi
   expect(() =>
     apply(state, edit('lamp', 'scale(1,1,1,inherit="zz")')),
   ).toThrow()
+})
+
+test('modeling dimensions coexist with transform curves and validate geometry before commit', async () => {
+  const bus = createLocalEditBus({
+    scene: 'dimensions',
+    state: domainFixture(),
+    actorId: 'alice',
+  })
+  const dimension = (value: number) =>
+    edit(
+      'box',
+      'modeling_key("add_key","modelingParams.width","width",1,' + value + ')',
+    )
+  const axis = edit('box', 'transform_key("add_key","position.x","x",2,7)')
+  for (const command of [
+    dimension(0),
+    dimension(10001),
+    edit(
+      'panel',
+      'modeling_key("add_key","modelingParams.height","height",1,3)',
+    ),
+  ]) {
+    expect(await bus.submit([command], 0)).toMatchObject({ok: false})
+  }
+  expect(await bus.submit([dimension(5), axis], 0)).toMatchObject({ok: true})
+  const change = edit(
+    'box',
+    'modeling_key("key","modelingParams.width","width",6)',
+  )
+  expect(await bus.submit([change], 1)).toMatchObject({ok: true})
+  const clear = edit(
+    'box',
+    'modeling_key("make_static","modelingParams.width",6)',
+  )
+  expect(await bus.submit([clear], 2)).toMatchObject({ok: true})
+  const scene = readScene(bus.snapshot().state)
+  expect(scene.objects.Box.modelingParams).toMatchObject({width: 6})
+  expect(scene.tracks.Box).toMatchObject({
+    trackIdByPropPath: {'["position","x"]': 'curve-position.x'},
+  })
+  expect(
+    (scene.tracks.Box as {trackIdByPropPath: object}).trackIdByPropPath,
+  ).not.toHaveProperty('["modelingParams","width"]')
 })

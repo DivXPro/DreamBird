@@ -1,3 +1,4 @@
+import {inspectorChange} from './inspectorChange'
 import {ArrowsOutCardinal} from '@phosphor-icons/react'
 import {
   ModelToolbar,
@@ -62,6 +63,7 @@ export function DirectEdit({
   const gesture = useRef<Gesture | null>(null)
   const [start] = useState(() => ({
     solid: controller.read(),
+    edit: inspectorChange(controller),
     revision: controller.revision(),
     matrix: mesh.matrixWorld.clone(),
   }))
@@ -144,7 +146,7 @@ export function DirectEdit({
     }
     setError(false)
     try {
-      const ok = await controller.change(solid, exact, start.revision)
+      const ok = await start.edit.apply(solid, exact)
       if (exact) {
         if (ok) close()
         else setError(true)

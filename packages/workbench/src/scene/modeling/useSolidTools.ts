@@ -149,8 +149,8 @@ export function useSolidTools(
         gesture ||
         (shared &&
           (!shared.ready() ||
-            duplicate ||
-            !['G', 'R', 'S', 'E'].includes(tool) ||
+            (mounts?.some((m) => m.controller.read().shape.editable) &&
+              !['G', 'R', 'S', 'E'].includes(tool)) ||
             !mounts?.every(
               ({controller}) =>
                 sharedUiEditing(controller.object)?.accepts(

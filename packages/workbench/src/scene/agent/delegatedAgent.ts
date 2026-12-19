@@ -1,3 +1,10 @@
+import {pose as authoredPose} from '../collaboration/domainAnimation'
+import {poseCommand} from '../collaboration/projectModels'
+import {projectAssets} from '../collaboration/domainAssets'
+import {StaticCatalogSource} from '../assetLibrary/staticCatalogSource'
+import {delegatedResources} from './delegatedResources'
+import {serializeLibPose} from '../poseMode/poseValue'
+import {delegatedAssets} from './delegatedAssets'
 import {readCollections} from '../collaboration/domainOutline'
 import {validateMaterialValues} from './materialValues'
 import type {SharedClient} from '../collaboration/client'
@@ -8,6 +15,7 @@ import {cameraValue} from '../collaboration/domainPipe'
 import {slotHash} from '../materials/slotHash'
 import {textureFields} from '../collaboration/domainTexture'
 import {createAgentEditApi, type EditCommand} from './editCommands'
+import {acceptsSharedOperation} from '../collaboration/sharedUiAccess'
 import {delegatedTrack} from './delegatedKeyframes'
 import {AgentApiError} from './errors'
 import {parseSceneObjectId} from './objectIds'
@@ -85,7 +93,7 @@ export function createDelegatedAgentApi(client: SharedClient) {
     const {state, revision} = guard(input, {objectId: true, ...extra})
     const objectId = requireString(input, 'objectId')
     const {kind, key} = parseSceneObjectId(objectId)
-    if ((!extra && kind === 'anchor') || (extra?.slotId && kind !== 'model'))
+    if (extra?.slotId && kind !== 'model')
       throw new AgentApiError(
         'CAPABILITY_UNAVAILABLE',
         'Unsupported target for this edit',
@@ -115,17 +123,27 @@ export function createDelegatedAgentApi(client: SharedClient) {
       propPath: true,
       ...extra,
     })
-    const resolved = delegatedTrack(state, input)
+    const resolved = delegatedTrack(
+      state,
+      input,
+      client.view().status?.access.propertyKeys,
+    )
     const {uid, kind, key, prop} = resolved
     const grant = client.view().status!.access.grant!
     if (
+      ((kind === 'pose_key' || kind === 'gesture' || kind === 'modeling_key') &&
+        !acceptsSharedOperation(client.view().status, uid, kind, state)) ||
       !(grant.operations.includes('*') || grant.operations.includes(kind)) ||
       !(
         grant.resources.includes('*') ||
         [
-          ...(kind === 'transform_key'
-            ? ['transform:' + uid, 'binding:' + uid]
-            : [uid]),
+          ...(kind === 'pose_key' ||
+          kind === 'gesture' ||
+          kind === 'modeling_key'
+            ? []
+            : kind === 'transform_key'
+              ? ['transform:' + uid, 'binding:' + uid]
+              : [uid]),
           'object:' + uid,
           'sequence:' + key,
         ].every((resource) => grant.resources.includes(resource))
@@ -185,7 +203,7 @@ export function createDelegatedAgentApi(client: SharedClient) {
         }),
       }
     },
-    async set(input: At & {value: number}) {
+    async set(input: At & {value: number | string | boolean | number[]}) {
       const {frames, time, submit} = track(input, {...point, value: true})
       const at = time(input.at, input.snap)
       const existing = frames.find((f) => f.position === at)
@@ -292,7 +310,137 @@ export function createDelegatedAgentApi(client: SharedClient) {
     )
   }
   return {
+    ...delegatedResources(
+      guard,
+      async (commands, revision) =>
+        committed(await api.submit(commands, revision)),
+      async () => {
+        checkedEdit(await client.inspect())
+        return {
+          snapshot: snapshot(),
+          grant: client.view().status!.access.grant!,
+        }
+      },
+    ),
+    ...delegatedAssets(client, guard, api.submit, committed),
     keyframes,
+    poses: {
+      async saveCurrent(input: Target & {name?: string}) {
+        const {item, revision} = target(input, {name: true})
+        const rig = item?.entry.poseRigId ?? item?.entry.skeletonId
+        const bones = authoredPose(item?.props.pose)
+        if (!item || !rig || !bones || !item.operations.includes('pose_preset'))
+          throw new AgentApiError(
+            'INVALID_STATE',
+            'Expected a stored static pose on a registered rig',
+          )
+        const name =
+          input.name === undefined
+            ? 'Pose ' + (revision + 1)
+            : requireString(input, 'name').trim()
+        const edit = poseCommand(name, {rig, bones})
+        const result = committed(await api.submit([edit], revision))
+        return {
+          ...result,
+          entry: projectAssets(snapshot().state).find(
+            (m) => m.entry.id === edit.uid,
+          )?.entry,
+        }
+      },
+      async apply(input: Target & {assetId: string}) {
+        const {uid, item, revision} = target(input, {assetId: true})
+        const assetId = requireString(input, 'assetId')
+        const grant = client.view().status!.access.grant!
+        if (
+          !grant.resources.includes('*') &&
+          !grant.resources.includes('asset:' + assetId)
+        )
+          throw new AgentApiError(
+            'FORBIDDEN',
+            'Pose asset is outside delegated scope',
+          )
+        const entry =
+          projectAssets(snapshot().state).find((m) => m.entry.id === assetId)
+            ?.entry ?? (await new StaticCatalogSource().getEntry(assetId))
+        if (
+          !item ||
+          entry?.kind !== 'pose' ||
+          entry.rig !== (item.entry.poseRigId ?? item.entry.skeletonId)
+        )
+          throw new AgentApiError(
+            'INVALID_ARGUMENT',
+            'Missing pose or mismatched rig',
+          )
+        guard(input, {objectId: true, assetId: true})
+        return committed(
+          await api.submit(
+            [
+              {
+                uid,
+                operation: 'pose_preset',
+                args: [JSON.stringify(entry.bones)],
+                ...(item.entry.poseRigId ? {options: {replace: true}} : {}),
+              },
+            ],
+            revision,
+          ),
+        )
+      },
+      async clear(input: Target) {
+        const {uid, revision, kind} = target(input)
+        if (kind !== 'model')
+          throw new AgentApiError('INVALID_ARGUMENT', '需要模型')
+        return {
+          ...committed(
+            await api.submit(
+              [{uid, operation: 'pose_clear', args: []}],
+              revision,
+            ),
+          ),
+          cleared: true,
+        }
+      },
+      async applyCustom(input: Target & {bones: Record<string, unknown>}) {
+        const {uid, revision, kind, item} = target(input, {bones: true})
+        if (kind !== 'model')
+          throw new AgentApiError('INVALID_ARGUMENT', '需要模型')
+        const bones = JSON.stringify(requireObject(input.bones))
+        return committed(
+          await api.submit(
+            [
+              {
+                uid,
+                operation: 'pose_preset',
+                args: [bones],
+                ...(item?.entry.poseRigId ? {options: {replace: true}} : {}),
+              },
+            ],
+            revision,
+          ),
+        )
+      },
+      async setGesture(
+        input: Target & {side: 'left' | 'right'; assetId: string | null},
+      ) {
+        const {uid, revision, kind} = target(input, {side: true, assetId: true})
+        if (
+          kind !== 'model' ||
+          (input.side !== 'left' && input.side !== 'right')
+        )
+          throw new AgentApiError('INVALID_ARGUMENT', '需要模型和手势侧别')
+        const value =
+          input.assetId === null
+            ? ''
+            : serializeLibPose(requireString(input, 'assetId'))
+        const prop = input.side === 'left' ? 'gestureL' : 'gestureR'
+        return committed(
+          await api.submit(
+            [{uid, operation: 'gesture', args: ['set', prop, value]}],
+            revision,
+          ),
+        )
+      },
+    },
     sequence: {
       async setLength(input: Expected & {length: number}) {
         const {revision} = guard(input, {length: true})
@@ -429,6 +577,19 @@ export function createDelegatedAgentApi(client: SharedClient) {
         )
       },
       async update(input: Patch) {
+        if (
+          typeof input?.objectId === 'string' &&
+          input.objectId.startsWith('property:')
+        ) {
+          const {revision} = guard(input, {objectId: true, props: true})
+          return committed(
+            await api.patch(
+              input.objectId,
+              requireObject(input.props),
+              revision,
+            ),
+          )
+        }
         const {uid, revision, kind} = target(input, {props: true})
         const props = requireObject(input.props)
         if (kind === 'model')
@@ -465,7 +626,9 @@ export function createDelegatedAgentApi(client: SharedClient) {
             ? 'camera_delete'
             : kind === 'path'
               ? 'path_delete'
-              : 'delete'
+              : kind === 'anchor'
+                ? 'anchor_delete'
+                : 'delete'
         const result = await api.submit([{uid, operation, args: []}], revision)
         return {...committed(result), deleted: input.objectId}
       },

@@ -5,7 +5,8 @@ import {
   resolveShotCameraPathOrientation,
   type ShotCameraPathValues,
 } from '../followPath'
-import {DEFAULT_ANCHOR_POSITION} from './domainAnchor'
+import type {SharedDomainContext} from './domainTexture'
+import {anchorWorld} from './domainAnchor'
 import {pathSample} from './domainPath'
 import {ensure} from './domainPipe'
 import {fields, type SceneIndex} from './domainScene'
@@ -19,7 +20,12 @@ function position(value: unknown, defaults: {x: number; y: number; z: number}) {
   return {...defaults, ...vector}
 }
 
-export function editCamera(index: SceneIndex, key: string, op: Call) {
+export function editCamera(
+  index: SceneIndex,
+  key: string,
+  op: Call,
+  context?: SharedDomainContext,
+) {
   const [field, value] = op.args as [string, string | number | boolean]
   const props = index.objects[key] ?? {}
   if (field !== 'pathKey' && field !== 'aimTarget')
@@ -43,20 +49,9 @@ export function editCamera(index: SceneIndex, key: string, op: Call) {
       pathKey,
     })
   }
-  const anchor = (target: string) => {
-    const anchorKey = target.slice(7)
-    const anchorProps = index.objects[anchorKey] ?? {}
-    ensure(
-      target.startsWith('anchor:') &&
-        index.anchors.has(anchorKey) &&
-        !index.tracks[anchorKey] &&
-        !anchorProps.parent,
-      '需要独立静态锚点',
-    )
-    return new Vector3().copy(
-      position(anchorProps.position, DEFAULT_ANCHOR_POSITION),
-    )
-  }
+  const at = Number(op.args[2] ?? 0)
+  ensure(at >= 0 && at <= (index.scene.sequence?.length ?? 0), '无效采样时间')
+  const anchor = (target: string) => anchorWorld(index, target, context, at)
   if (field === 'pathKey') {
     if (value) path(String(value))
     if (!value && values.pathKey) {

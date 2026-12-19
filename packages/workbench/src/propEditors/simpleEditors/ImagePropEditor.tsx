@@ -1,3 +1,4 @@
+import {getOutlineEditing} from '@dreamerbird/workbench/projectUserEditing'
 import type {PropTypeConfig_Image} from '@dreamerbird/core/types/public'
 import {Trash} from '@dreamerbird/workbench/uiComponents/icons'
 import React, {useEffect} from 'react'
@@ -109,15 +110,33 @@ function ImagePropEditor({
   const readOnly = readOnlyProp ?? editingTools.readOnly ?? false
 
   useEffect(() => {
+    const read =
+      obj &&
+      editingTools.sharedProperty &&
+      getOutlineEditing(obj.address.projectId)?.readPropertyImage
+    if (read && value?.id) {
+      let closed = false
+      let url: string | undefined
+      setPreviewUrl(undefined)
+      void read(value.id)
+        .then((blob) => {
+          if (!closed) setPreviewUrl((url = URL.createObjectURL(blob)))
+        })
+        .catch(() => {})
+      return () => {
+        closed = true
+        if (url) URL.revokeObjectURL(url)
+      }
+    }
     if (value) {
       setPreviewUrl(editingTools.getAssetUrl(value))
     } else {
       setPreviewUrl(undefined)
     }
-  }, [value])
+  }, [value, obj, editingTools.sharedProperty])
 
   const upload = useAssetInput(
-    obj?.address.projectId,
+    editingTools.sharedProperty ? undefined : obj?.address.projectId,
     readOnly,
     editingTools.createAsset,
     (id) => editingTools.permanentlySetValue({type: 'image', id}),

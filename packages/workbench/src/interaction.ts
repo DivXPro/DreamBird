@@ -350,3 +350,4 @@ export function useInteractionSnapshot() {
     manager.getSnapshot,
   )
 }
+export {guardedMenu} from './guardedMenu'

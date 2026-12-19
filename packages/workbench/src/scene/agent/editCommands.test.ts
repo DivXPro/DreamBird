@@ -281,3 +281,35 @@ test('bound Scene Pipe scripts preflight and commit atomically without legacy re
   expect(await api.undo()).toMatchObject({ok: true})
   expect(bus.snapshot().state).toEqual(before.state)
 })
+
+test('typed Studio patches preserve other axes and reject invalid compound writes atomically', async () => {
+  const bus = createLocalEditBus({...settings, state: domainFixture()})
+  const agent = createAgentEditApi(bus)
+  const id = 'property:Key Light'
+  const color = {r: 0.2, g: 0.5, b: 1, a: 1}
+  expect(
+    await agent.patch(id, {position: {x: 7}, intensity: 2, color}, 0),
+  ).toMatchObject({ok: true})
+  const before = bus.record()
+  for (const invalid of [
+    {intensity: 3, locked: true},
+    {intensity: -2},
+    {'position.x': 4},
+    {color: {...color, r: 3}},
+    JSON.parse('{"__proto__":{"test":true}}'),
+  ])
+    expect(await agent.patch(id, invalid, 1)).toMatchObject({ok: false})
+  expect(bus.record()).toEqual(before)
+  expect(await agent.patch(id, {position: {z: 9}}, 1)).toMatchObject({ok: true})
+  expect(bus.snapshot().state).toMatchObject({
+    sheetsById: {
+      Scene: {
+        staticOverrides: {
+          byObject: {
+            'Key Light': {position: {x: 7, z: 9}, intensity: 2, color},
+          },
+        },
+      },
+    },
+  })
+})

@@ -1,7 +1,7 @@
 import {bindEdit} from '../agent/editCommands'
 import {domainFixture} from './domainFixture'
 import {createLocalEditBus} from './editBus'
-import {readScene} from './domainScene'
+import {readScene, upgradeSharedScene} from './domainScene'
 import {acceptsSharedOperation} from './sharedUiAccess'
 import {createLocalEditClient} from './localEditClient'
 
@@ -176,4 +176,39 @@ test('library placement respects locks, native animation, driver references and 
       ok: kind === 'collection',
     })
   }
+})
+
+test('upgrading legacy placements preserves scene aliases, local sources and inline actions', async () => {
+  const state = domainFixture()
+  const {entries, objects} = readScene(state)
+  for (const entry of entries) if (!entry.procedural) delete entry.uid
+  const source = {type: 'file', id: 'old-fbx'}
+  entries.push({key: 'Local', assetId: source.id, position: {x: 0, y: 0, z: 0}})
+  objects.Local = {source}
+  objects.Placements.list = JSON.stringify(entries)
+  const before = JSON.stringify(state)
+  const upgraded = upgradeSharedScene(state)
+  const index = readScene(upgraded)
+  const film = index.drivers.models.get('Film')!
+  expect(film.uid).toMatch(/^[0-9a-f-]{36}$/)
+  expect(film.entry.materialSlots).toHaveLength(1)
+  expect(film.props.animationTracks).toBe(objects.Film.animationTracks)
+  expect(index.drivers.models.get('Actor')?.entry.libraryEntryId).toBe('figure')
+  expect(index.drivers.models.get('Box')?.uid).toBe('box')
+  expect(upgradeSharedScene(upgraded)).toBe(upgraded)
+  expect(JSON.stringify(state)).toBe(before)
+  const local = index.drivers.models.get('Local')!
+  const bus = createLocalEditBus({...settings, state: upgraded})
+  const move = bindEdit(local.uid, {operation: 'position', args: [1, 2, 3]})
+  expect(await bus.submit([move], 0)).toMatchObject({ok: true})
+  const restored = createLocalEditBus({...settings, restore: bus.record()})
+  const reopened = readScene(restored.snapshot().state)
+  expect(reopened.drivers.models.get('Local')?.uid).toBe(local.uid)
+  expect(reopened.objects.Local.source).toEqual(source)
+  const drop = bindEdit(local.uid, {operation: 'delete', args: []})
+  expect(await restored.preflight([drop], 1)).toMatchObject({
+    ok: true,
+    scope: {reads: expect.arrayContaining(['asset:old-fbx'])},
+  })
+  expect(await restored.submit([drop], 1)).toMatchObject({ok: true})
 })

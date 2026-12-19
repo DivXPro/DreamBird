@@ -19,3 +19,20 @@
 - 旧接口保留原有调用形式。对未注册素材、已受其他驱动控制的轴、锁定对象、无法无损表达的动作差异，按可用能力和预检结果处理。用户选区、当前视角、播放头、临时草稿不写入共享快照。
 - 在提交前查看 `describeEdits()` 和预检的资源范围、权限、可逆性。可逆编辑按事务撤销和重做。创建或移除资源、变换转换、烘焙等操作可能形成历史边界，宿主应提示用户。烘焙可通过移除烘焙片段恢复原有轨道。
 - 烘焙支持每秒 1 至 240 帧，最多 250,000 个通道关键帧，仍受单条命令 8 MiB 文本长度上限及宿主请求大小限制。超限时应缩短序列或降低帧率。快照格式、建模 ABI 和回滚步骤见 [SDK 迁移说明](sdk-migration-candidate.md)。
+
+## 从原生控件追踪写入
+
+在仓库根目录运行 `node scripts/audit-studio-entrypoints.mjs`。脚本按文件、行号和调用名列出 Studio 源码中的候选写入和只读分支，不读取命令注册表。它也会列出预览、面板布局和组件状态。需要从调用方继续核对提交、取消、授权、断线和重开行为。动态回调、别名和第三方扩展可能不在扫描结果中，不能用行数推算迁移率。
+
+| 用户操作 | 提交与校验 | 复核位置 |
+| --- | --- | --- |
+| 大纲、视口的扩展菜单，公开事务中的组合属性、删除覆盖值 | `sharedTransaction.ts` 按项目和版本归并命令。回调失败时整批放弃。清除单对象和场景另行检查绑定、锁和授权 | `sharedTransaction.test.ts`、`outline.collaboration.e2e.ts` |
+| 灯光、颜色、字符串、布尔、文件、复合字段，轨道增删、行内编辑和图表 | `property` 和专用轨道命令共用属性采集。未保存过的自定义字段需要宿主提供可信类型。普通文件和纹理分别验证 | `domainProperty.test.ts`、`propertyKeyframeControls.test.tsx`、`textureStorage.integration.ts` |
+| 复制、粘贴当前帧、带父级或实时修改器的对象 | 检查源模板、依赖闭包、锁和引用身份，使用权威状态采样。拒绝循环和会连带覆盖其他实例的修改 | `domainSnapshot.test.ts`、`domainSceneSnapshot.test.ts` |
+| 尺寸轨道、草图、开孔、表达式、布尔、约束、重选输入、重复与调整、网格手势 | 从原检查器和工具栏进入建模事务。独立实体的宽高深轨道用 `modeling_key`，受驱动或共享资源限制的字段按能力开放 | `inspectorChange.ts`、`repeat.test.ts`、`advanced.collaboration.e2e.ts` |
+| 模型和动作导入、替换、重试、改名、删除，材质槽和纹理 | 导入时验证内容和槽位。旧项目由宿主在首次建立权威记录前调用 `upgradeSharedScene(state, context)` 并持久化，已保存的槽位优先 | `domainAssets.test.ts`、`domainPlacement.test.ts` |
+| 双击骨骼动作草稿、手势、默认姿势、待提交姿势、IK 接触 | 草稿应用前只做预览。场景和局部动作分别提交，校验骨架、左右手和会话版本 | `domainPoseTimeline.test.ts`、`PosePropEditor.test.tsx`、`useAnimationStrips.tsx` |
+| 锁定相机视图后平移、环绕和推拉 | 按手势开始版本批量提交静态轴和关键帧，拒绝过期手势 | `cameraViewNavigation.test.ts` |
+| 锚点换父、相机绑定、角色路径方向与片段 | 使用可信模型枢轴、骨架和可重建轨道求值。内置目录提供 216 个模型的元数据。第三方模型需要宿主提供校准，依赖实时混合器或叠加手势的骨骼换父仍会拒绝 | `devEnv/domainAnchor.test.ts`、`delegatedResources.test.ts` |
+
+`editBusParity.integration.ts` 对照本地、单人共享、双人共享和带委托的 Agent 在重开后的项目状态。相同编辑要求相同权限、资产目录、工程版本和依赖。视图模式、运动轨迹显隐、面板布局、播放头及未应用草稿保留为个人状态。测试覆盖的流程不能替代逐个宿主扩展的接入验收。

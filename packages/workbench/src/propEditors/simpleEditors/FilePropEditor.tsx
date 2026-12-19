@@ -1,3 +1,5 @@
+import {getOutlineEditing} from '@dreamerbird/workbench/projectUserEditing'
+import {useI18n} from '@dreamerbird/workbench/i18n'
 import type {PropTypeConfig_File} from '@dreamerbird/core/types/public'
 import {Package, Trash} from '@dreamerbird/workbench/uiComponents/icons'
 import React, {useEffect} from 'react'
@@ -108,25 +110,57 @@ function FilePropEditor({
   }, [value])
 
   const upload = useAssetInput(
-    obj?.address.projectId,
+    editingTools.sharedProperty ? undefined : obj?.address.projectId,
     readOnly,
     editingTools.createAsset,
     (id) => editingTools.permanentlySetValue({type: 'file', id}),
   )
 
   const empty = !value?.id
+  const zh = useI18n().language.startsWith('zh')
+  const canUpload =
+    !editingTools.sharedProperty ||
+    (obj && getOutlineEditing(obj.address.projectId)?.canUploadFile)
+  const label = zh ? '已登记文件 ID' : 'Registered file ID'
 
   return (
     <Container $empty={empty}>
-      <InputLabel
-        $empty={empty}
-        title={
-          empty ? 'Upload file' : `"${value.id}" (Click to upload new file)`
-        }
-      >
-        <Input type="file" {...upload} autoFocus={autoFocus} />
-        {previewUrl ? <Package /> : <AddFile />}
-      </InputLabel>
+      {editingTools.sharedProperty && (
+        <form
+          style={{minWidth: 0, flex: 1}}
+          key={value?.id ?? ''}
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (readOnly) return
+            const id = String(
+              new FormData(event.currentTarget).get('assetId') ?? '',
+            ).trim()
+            if (id !== value?.id)
+              editingTools.permanentlySetValue({type: 'file', id})
+          }}
+        >
+          <input
+            className="cs-ui-input"
+            style={{width: '100%'}}
+            name="assetId"
+            readOnly={readOnly}
+            aria-label={label}
+            placeholder={label}
+            defaultValue={value?.id ?? ''}
+          />
+        </form>
+      )}
+      {canUpload && (
+        <InputLabel
+          $empty={empty}
+          title={
+            empty ? 'Upload file' : `"${value.id}" (Click to upload new file)`
+          }
+        >
+          <Input type="file" {...upload} autoFocus={autoFocus} />
+          {previewUrl ? <Package /> : <AddFile />}
+        </InputLabel>
+      )}
 
       {!readOnly && !empty && (
         <DeleteButton

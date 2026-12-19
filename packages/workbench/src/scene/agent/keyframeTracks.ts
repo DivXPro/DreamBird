@@ -63,7 +63,7 @@ function leafPointer(
 }
 
 /** 叶子路径的轨道 id(未建轨返回 undefined);数据源同 getTrackIdForProp */
-function getTrackIdForPath(
+export function getTrackIdForPath(
   pointer: Pointer<$IntentionalAny>,
   propPath: string[],
 ): string | undefined {

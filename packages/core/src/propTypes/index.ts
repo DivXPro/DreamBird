@@ -1,13 +1,7 @@
 import type {$FixMe, $IntentionalAny} from '@dreamerbird/core/types/public'
 import userReadableTypeOfValue from '@dreamerbird/utils/userReadableTypeOfValue'
 
-import {
-  decorateRgba,
-  linearSrgbToOklab,
-  oklabToLinearSrgb,
-  srgbToLinearSrgb,
-  linearSrgbToSrgb,
-} from '@dreamerbird/utils/color'
+import {decorateRgba, interpolateRgba} from '@dreamerbird/utils/color'
 import {clamp, mapValues} from 'lodash-es'
 import {
   propTypeSymbol,
@@ -575,19 +569,7 @@ const _interpolateRgba = (
   right: Rgba,
   progression: number,
 ): Rgba => {
-  const leftLab = linearSrgbToOklab(srgbToLinearSrgb(left))
-  const rightLab = linearSrgbToOklab(srgbToLinearSrgb(right))
-
-  const interpolatedLab = {
-    L: (1 - progression) * leftLab.L + progression * rightLab.L,
-    a: (1 - progression) * leftLab.a + progression * rightLab.a,
-    b: (1 - progression) * leftLab.b + progression * rightLab.b,
-    alpha: (1 - progression) * leftLab.alpha + progression * rightLab.alpha,
-  }
-
-  const interpolatedRgba = linearSrgbToSrgb(oklabToLinearSrgb(interpolatedLab))
-
-  return decorateRgba(interpolatedRgba)
+  return decorateRgba(interpolateRgba(left, right, progression))
 }
 
 /**

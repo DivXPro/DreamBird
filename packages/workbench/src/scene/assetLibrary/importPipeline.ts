@@ -1,5 +1,6 @@
 import type {AnimationClip, Group, Object3D} from 'three'
-import {translate, type TFunction} from '@dreamerbird/workbench/i18n'
+import {translate} from '../../i18n/core'
+import type {TFunction} from '@dreamerbird/workbench/i18n'
 import {classifyModel, validatePoseJson} from './classify'
 import {createGLTFLoader} from './gltfLoader'
 import {createResourceUrlModifier} from './gltfResourceSet'
@@ -24,8 +25,11 @@ export type ImportDeps = {
   exportAnimation: (root: Object3D, clip: AnimationClip) => Promise<ArrayBuffer>
 }
 
-export const realImportDeps: (files?: File[]) => ImportDeps = (files) => ({
-  load: (file) => defaultLoad(file, files),
+export const realImportDeps: (
+  files?: File[],
+  offline?: boolean,
+) => ImportDeps = (files, offline) => ({
+  load: (file) => defaultLoad(file, files, offline),
   exportModel: exportModelGLB,
   exportAnimation: exportAnimationGLB,
 })
@@ -33,11 +37,12 @@ export const realImportDeps: (files?: File[]) => ImportDeps = (files) => ({
 async function defaultLoad(
   file: File,
   resourceFiles?: File[],
+  offline = false,
 ): Promise<LoadedModel> {
   const {FBXLoader} = await import('three-stdlib')
   const {LoadingManager} = await import('three')
   if (resourceFiles && /\.gltf$/i.test(file.name)) {
-    const resources = createResourceUrlModifier(resourceFiles)
+    const resources = createResourceUrlModifier(resourceFiles, offline)
     try {
       const gltf = await createGLTFLoader(resources.manager).parseAsync(
         await file.text(),
@@ -48,10 +53,17 @@ async function defaultLoad(
       resources.dispose()
     }
   }
+  const manager = new LoadingManager()
+  if (offline)
+    manager.setURLModifier((url) => {
+      if (!/^(?:blob:|data:)/.test(url))
+        throw new Error('External resource unavailable')
+      return url
+    })
   const url = URL.createObjectURL(file)
   try {
     if (/\.glb$|\.gltf$/i.test(file.name)) {
-      const gltf = await createGLTFLoader().loadAsync(url)
+      const gltf = await createGLTFLoader(manager).loadAsync(url)
       return {root: gltf.scene as Group, animations: gltf.animations}
     }
     // FBX 内嵌贴图走 TextureLoader 异步解码:loadAsync 在解析完成时就返回,
@@ -59,7 +71,6 @@ async function defaultLoad(
     // 用 LoadingManager.onLoad 等全部贴图解码完再交卷;贴图加载失败不
     // 阻塞(manager 照样 onLoad),无效贴图由导出侧的 strip 兜底
     return await new Promise<LoadedModel>((resolve, reject) => {
-      const manager = new LoadingManager()
       let loaded: LoadedModel | undefined
       manager.onLoad = () => {
         if (loaded) resolve(loaded)

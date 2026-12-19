@@ -382,3 +382,23 @@ describe('dehydrateJobResult', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })
+
+test('hydrates model bundles in order and rejects file references outside the bridge store', async () => {
+  const fetchFile = jest.fn(async () => fakeResponse({ok: true, status: 200}))
+  const fetchImpl = fetchFile as unknown as typeof fetch
+  const {files} = (await hydrateCommandArgs(
+    {
+      files: [
+        {fileId: 'a', fileName: 'chair.gltf'},
+        {fileId: 'b', fileName: 'chair.bin'},
+      ],
+    },
+    transport,
+    fetchImpl,
+  )) as {files: File[]}
+  expect(files.map((file) => file.name)).toEqual(['chair.gltf', 'chair.bin'])
+  await expect(
+    hydrateCommandArgs({file: {fileId: '../scene'}}, transport, fetchImpl),
+  ).rejects.toMatchObject({code: 'INVALID_ARGUMENT'})
+  expect(fetchFile).toHaveBeenCalledTimes(2)
+})

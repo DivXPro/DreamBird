@@ -117,11 +117,13 @@ export function restoreAuthorityGeometry<T extends AuthorityRecord>(
   return {...record, histories: Object.fromEntries(restored)} as T
 }
 
-// Only content-addressed textures have archive blocks. Other host-defined
+// Only content-addressed textures and file properties have archive blocks. Other host-defined
 // material IDs remain external. Receipts and version keys are not live bindings.
 export function projectTextureIds(record: AuthorityRecord) {
   const ids = new Set<string>()
-  function add(value: unknown) {
+  function add(value: unknown, file = false) {
+    if (file && typeof value === 'string' && /^file-[0-9a-f]{64}$/.test(value))
+      ids.add(value)
     if (typeof value === 'string' && /^texture-[0-9a-f]{64}$/.test(value))
       ids.add(value)
   }
@@ -131,6 +133,10 @@ export function projectTextureIds(record: AuthorityRecord) {
   while (pending.length) {
     const value = pending.pop()
     if (!value || typeof value !== 'object') continue
+    if ('type' in value && value.type === 'image' && 'id' in value)
+      add(value.id)
+    if ('type' in value && value.type === 'file' && 'id' in value)
+      add(value.id, true)
     for (const key of Object.keys(value)) {
       const child = (value as Record<string, unknown>)[key]
       if (typeof child === 'string' && textureField(key)) add(child)
@@ -141,9 +147,21 @@ export function projectTextureIds(record: AuthorityRecord) {
     for (const step of [...history.undo, ...history.redo]) {
       for (const {source} of [...step.edits, ...step.inverse]) {
         // Parse escaped Pipe literals as the editor does.
-        if (source.length <= maxScriptLength && source.includes('texture')) {
-          for (const call of parseScenePipe(source))
+        if (
+          source.length <= maxScriptLength &&
+          (source.includes('texture') || source.includes('property'))
+        ) {
+          for (const call of parseScenePipe(source)) {
             if (call.text === 'texture') add(call.args[1])
+            if (call.text === 'property') {
+              const [action] = call.args
+              if (action === 'set' || action === 'make_static')
+                add(call.args[2], true)
+              else if (action === 'key') add(call.args[3], true)
+              else if (action === 'add_key' || action === 'paste_key')
+                add(call.args[4], true)
+            }
+          }
         }
       }
     }
@@ -206,7 +224,8 @@ export function exportProjectArchive(
     check(
       bytes &&
         bytes.length <= 4 * 1024 * 1024 &&
-        'texture-' + geometryId(bytes) === id,
+        bytes.length > 0 &&
+        geometryId(bytes) === id.slice(-64),
     )
     blocks.set(id, bytes)
   }
@@ -285,10 +304,10 @@ export function importProjectArchive(
       textures[index] === id &&
         block &&
         block.length <= 4 * 1024 * 1024 &&
-        'texture-' + geometryId(block) === id,
+        geometryId(block) === id.slice(-64),
     )
   }
-  // Copy just the retained images, without pinning the whole input archive.
+  // Copy just the retained blocks, without pinning the whole input archive.
   for (const id of live) texturesOut?.set(id, new Uint8Array(blocks.get(id)!))
   return restored
 }

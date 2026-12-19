@@ -11,10 +11,26 @@ export const textureFields = [
 ]
 
 export type SharedDomainContext = {
+  /** Host-declared Scene properties and file IDs. Never supplied by an edit. */
+  properties?: ReadonlyMap<
+    string,
+    ReadonlyMap<string, import('./domainProperty').PropertyKind>
+  >
+  assets?: ReadonlySet<string>
+  /** Opaque uploads never qualify as images or material textures. */
+  files?: ReadonlySet<string>
   textures?: ReadonlySet<string>
   /** Trusted host catalog. A request cannot supply model data or URLs. */
   models?: ReadonlySet<string>
+  /** Keys returned by collectMaterialSlots on each authorized model. */
+  modelSlots?: ReadonlyMap<string, readonly string[]>
   animationCatalog?: {
+    /** Host-calibrated model origins and rest skeletons, keyed by asset ID. */
+    anchorPivots?: ReadonlyMap<string, import('./domainAnchor').AnchorPivot>
+    gestures?: ReadonlyMap<
+      string,
+      Pick<import('../assetLibrary/types').PoseEntry, 'name' | 'rig' | 'bones'>
+    >
     modelRigs: ReadonlyMap<string, string>
     rigBones?: ReadonlyMap<string, ReadonlySet<string>>
     clips: ReadonlyMap<string, {rig: string; durationMs: number}>

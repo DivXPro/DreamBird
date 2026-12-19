@@ -304,3 +304,126 @@ test('paste maps every clipboard track, preserves curves, and cannot cross sessi
     replacement.unregister()
   }
 })
+
+test('pose dots use the skeletal key operation even when transforms are also editable', () => {
+  const f = fixture('camera')
+  const submit = jest.fn(async () => true)
+  const release = registerKeyframeEditing(f.object.address.projectId, {
+    properties: {
+      camera: [],
+      path: [],
+      transform_key: ['position.x'],
+      pose_key: ['pose'],
+    },
+    forObject: () => ({
+      accepts: (op) => op === 'transform_key' || op === 'pose_key',
+      revision: () => 9,
+      ready: () => true,
+      submit,
+    }),
+  })
+  try {
+    const target = {
+      ...f.target,
+      leaf: {
+        ...f.target.leaf,
+        pathToProp: ['pose'],
+        propConf: {type: 'string'},
+      },
+      keyframe: {
+        ...f.target.keyframe,
+        value: '{"kind":"custom","bones":{"Head":{"rotation":[0,1,0,0]}}}',
+      },
+    } as unknown as Target
+    captureSharedKeyframe(target)!.remove()
+    expect(submit).toHaveBeenCalledWith(
+      [
+        {
+          object: f.object,
+          operation: 'pose_key',
+          args: ['delete_key', 'pose', 'first'],
+        },
+      ],
+      9,
+    )
+  } finally {
+    release()
+    f.unregister()
+  }
+})
+
+test('standalone RGBA keys preserve their value and easing on copy, move and delete', () => {
+  const f = fixture('path')
+  const submit = jest.fn(async () => true)
+  const release = registerKeyframeEditing(f.object.address.projectId, {
+    properties: {camera: [], path: [], transform_key: []},
+    forObject: () => ({
+      accepts: (op) => op === 'property',
+      revision: () => 8,
+      ready: () => true,
+      submit,
+    }),
+  })
+  try {
+    const target = {
+      ...f.target,
+      leaf: {...f.target.leaf, pathToProp: ['tint'], propConf: {type: 'rgba'}},
+      keyframe: {
+        ...f.target.keyframe,
+        value: {r: 1, g: 0, b: 0, a: 1},
+        type: 'hold',
+        handles: [0, 0, 1, 1],
+        connectedRight: false,
+      },
+    } as unknown as Target
+    const capture = captureSharedKeyframe(target)!
+    capture.copy()
+    captureSharedPaste([target.leaf], 4, 10, Math.round)!()
+    expect(submit).toHaveBeenCalledWith(
+      [
+        {
+          object: f.object,
+          operation: 'property',
+          args: [
+            'paste_key',
+            'tint',
+            expect.any(String),
+            4,
+            [1, 0, 0, 1],
+            'hold',
+            [0, 0, 1, 1],
+            false,
+          ],
+        },
+      ],
+      8,
+    )
+    const drag = capture.drag(jest.fn())
+    drag.preview(2)
+    drag.end(true)
+    expect(submit).toHaveBeenLastCalledWith(
+      [
+        {
+          object: f.object,
+          operation: 'property',
+          args: ['move_key', 'tint', 'first', 2],
+        },
+      ],
+      8,
+    )
+    capture.remove()
+    expect(submit).toHaveBeenLastCalledWith(
+      [
+        {
+          object: f.object,
+          operation: 'property',
+          args: ['delete_key', 'tint', 'first'],
+        },
+      ],
+      8,
+    )
+  } finally {
+    release()
+    f.unregister()
+  }
+})

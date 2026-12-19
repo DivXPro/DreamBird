@@ -3,6 +3,7 @@ import {
   sequenceProperties,
   validSequenceValue,
 } from '../collaboration/domainPipe'
+import {kindOf, propertyTargets} from '../collaboration/domainProperty'
 import {fields, readScene} from '../collaboration/domainScene'
 import {AgentApiError} from './errors'
 import {parseSceneObjectId} from './objectIds'
@@ -11,7 +12,7 @@ import {requireFiniteNumber, requireString} from './validation'
 type Frame = {
   id: string
   position: number
-  value: number
+  value: unknown
   handles: number[]
   type: 'hold' | 'bezier'
   connectedRight: boolean
@@ -24,33 +25,49 @@ function validTrack(ok: unknown): asserts ok {
 export function delegatedTrack(
   state: unknown,
   input: {objectId: string; propPath: string[]},
+  propertyKeys?: readonly string[],
 ) {
   const objectId = requireString(input, 'objectId')
-  const {kind: type, key} = parseSceneObjectId(objectId)
-  const kind = type === 'model' ? 'transform_key' : type
-  if (kind === 'anchor')
+  const {kind: type, key} = objectId.startsWith('property:')
+    ? {kind: 'property' as const, key: objectId.slice('property:'.length)}
+    : parseSceneObjectId(objectId)
+  if (type === 'anchor')
     throw new AgentApiError('CAPABILITY_UNAVAILABLE', '不支持锚点关键帧')
   const path = input.propPath
   if (
     !Array.isArray(path) ||
     path.length < 1 ||
-    path.length > 2 ||
-    !Array.from(path).every(
-      (part) => typeof part === 'string' && part && !part.includes('.'),
-    )
+    path.length > (type === 'property' ? 16 : 2) ||
+    !Array.from(path).every((part) => identifier(part) && !part.includes('.'))
   )
     throw new AgentApiError('INVALID_ARGUMENT', '需要分段属性路径')
   const prop = path.join('.')
-  if (!sequenceProperties[kind].includes(prop))
+  const kind =
+    type === 'model' && sequenceProperties.modeling_key.includes(prop)
+      ? 'modeling_key'
+      : type === 'model'
+        ? prop === 'pose'
+          ? 'pose_key'
+          : sequenceProperties.gesture.includes(prop)
+            ? 'gesture'
+            : 'transform_key'
+        : type
+  if (kind !== 'property' && !sequenceProperties[kind].includes(prop))
     throw new AgentApiError('CAPABILITY_UNAVAILABLE', '不支持该动画属性')
-  const {cameras, paths, tracks, scene, items} = readScene(state)
+  const index = readScene(state)
+  const {cameras, paths, tracks, scene, items} = index
   const uid =
-    kind === 'transform_key'
+    type === 'model'
       ? [...items.values()].find((entry) => entry.key === key)?.uid
       : objectId
   if (
     !uid ||
-    (kind !== 'transform_key' &&
+    (type === 'property' &&
+      !propertyTargets(index, undefined, propertyKeys).some(
+        (target) => target.uid === uid,
+      )) ||
+    (type !== 'property' &&
+      type !== 'model' &&
       (!(kind === 'camera' ? cameras : paths).has(key) || items.has(uid)))
   )
     throw new AgentApiError('OBJECT_NOT_FOUND', '场景资源不存在或标识冲突')
@@ -125,8 +142,9 @@ export function delegatedTrack(
             position >= 0 &&
             position <= length &&
             !times.has(position) &&
-            typeof value === 'number' &&
-            validSequenceValue(kind, prop, value) &&
+            (kind === 'property'
+              ? !!kindOf(value)
+              : validSequenceValue(kind, prop, value)) &&
             Array.isArray(handles) &&
             handles.length === 4 &&
             handles.every(Number.isFinite) &&

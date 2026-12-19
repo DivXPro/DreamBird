@@ -31,10 +31,10 @@ test('Studio outline actions persist through the authority without opening the s
   const host = await startBrowserTestHost('boxes')
   const peer = await browser.newPage({baseURL})
   try {
-    async function ready(client: Page) {
+    async function ready(client: Page, count = 4) {
       await client.waitForFunction(
-        () => window.__shared?.viewport().length >= 4,
-        undefined,
+        (minimum) => window.__shared?.viewport().length >= minimum,
+        count,
         {timeout: 180000},
       )
       await client.locator('.cs-first-screen').waitFor({state: 'detached'})
@@ -130,6 +130,26 @@ test('Studio outline actions persist through the authority without opening the s
     await expect(row(peer, 'Box D')).toHaveCount(0)
     await expect(row(peer, 'Walls')).toHaveCount(0)
     await expect(row(peer, 'North side')).toBeVisible()
+    await page.addScriptTag({
+      type: 'module',
+      url: '/devEnv/extensionFixture.ts',
+    })
+    await menu(page, 'Key Light', 'Change key light')
+    await committed()
+    await expect.poll(() => revision(peer)).toBe(expected)
+    const readLight = (client: Page) =>
+      client.evaluate(
+        () =>
+          (window.__shared.studio.getCommittedSceneState() as any).sheetsById
+            .Scene.staticOverrides.byObject['Key Light'],
+      )
+    await expect
+      .poll(() => readLight(peer))
+      .toMatchObject({intensity: 2.125, position: {x: 6}})
+    await page.reload()
+    await ready(page, 3)
+    await expect(row(page, 'Box D')).toHaveCount(0)
+    expect(await readLight(page)).toEqual(await readLight(peer))
   } catch (error) {
     console.log(
       await page

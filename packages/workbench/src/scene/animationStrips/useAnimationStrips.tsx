@@ -289,6 +289,7 @@ export function useAnimationStrips(
   const editorRef = useRef<{
     strip: AnimationStrip
     session: ActionEditorSession
+    enterPose?: () => void
   } | null>(null)
   const cancelEditor = useCallback(() => {
     editorRef.current?.session.exit()
@@ -490,9 +491,7 @@ export function useAnimationStrips(
       return
     }
     setEditorError('')
-    const poseEditing = Boolean(
-      !shared && ready && resolveControlSpec(instance),
-    )
+    const poseEditing = Boolean(ready && resolveControlSpec(instance))
     const session = createStripActionSession({
       object,
       found,
@@ -529,6 +528,18 @@ export function useAnimationStrips(
         invalidate()
       },
     })
+    const enterPose = poseEditing
+      ? () => {
+          if (!canApply() || session.getSnapshot().submitting) return
+          beginActionDraftPose(
+            placementKey,
+            session,
+            sampler,
+            invalidate,
+            shared ? canApply : undefined,
+          )
+        }
+      : undefined
     const unsubscribe = session.subscribe(invalidate)
     const closeView = registerSequenceEditorView(sequence, {
       timeline: (
@@ -542,19 +553,7 @@ export function useAnimationStrips(
         <DockedActionInspector
           session={session}
           placementKey={placementKey}
-          onRequestBoneGizmo={
-            poseEditing
-              ? () => {
-                  if (!canApply()) return
-                  beginActionDraftPose(
-                    placementKey,
-                    session,
-                    sampler,
-                    invalidate,
-                  )
-                }
-              : undefined
-          }
+          onRequestBoneGizmo={enterPose}
         />
       ),
     })
@@ -563,7 +562,7 @@ export function useAnimationStrips(
       return
     }
     sequence.pause()
-    editorRef.current = {strip: found.strip, session}
+    editorRef.current = {strip: found.strip, session, enterPose}
     invalidate()
   }
 
@@ -1031,9 +1030,12 @@ export function useAnimationStrips(
     },
     pathConflict: readPathConflict,
     enterActionPose() {
-      const action = editorRef.current?.session
-      if (editing.readOnly || !action?.boneNames.length) return false
-      return beginActionDraftPose(placementKey, action, sampler, invalidate)
+      const editor = editorRef.current
+      if (!editor?.session.boneNames.length) return false
+      // Even a stale skeletal draft owns this double click. Never fall
+      // through to editing the scene pose at a different time.
+      editor.enterPose?.()
+      return true
     },
     frameAt(
       timeMs: number,

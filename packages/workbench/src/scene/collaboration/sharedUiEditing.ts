@@ -26,6 +26,8 @@ export type SharedUiEditing = {
 }
 
 export type SharedTextureAssets = {
+  /** Optional non-image asset store. Register IDs with the authority before resolving. */
+  uploadFile?(file: File): Promise<string>
   upload(file: File): Promise<string>
   read(id: string): Promise<Blob>
 }

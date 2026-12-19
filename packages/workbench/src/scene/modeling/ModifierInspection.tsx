@@ -12,6 +12,7 @@ import {
   modifyStack,
   type Solid,
 } from './document'
+import {sharedUiEditing} from '../collaboration/sharedUiEditing'
 import {applyEdits} from './edits'
 import type {SolidController} from './commands'
 import type {FaceSelection} from './selection'
@@ -50,6 +51,7 @@ function modeFor(step: Step): Mode {
       return 'edge'
   }
 }
+const reselections = new WeakMap<Solid, string>()
 export function reselected(
   original: Solid,
   step: Step,
@@ -85,13 +87,17 @@ export function reselected(
       : {}),
   }
   try {
-    return applyEdits(original, [op], () => topologyOf(mesh.geometry))
+    const result = applyEdits(original, [op], () => topologyOf(mesh.geometry))
+    reselections.set(result, JSON.stringify([op]))
+    return result
   } catch {
     return
   }
 }
 
 type Inspection = {
+  shared?: ReturnType<typeof sharedUiEditing>
+  base?: number
   original: Solid
   step: Step
   revision: string
@@ -119,7 +125,10 @@ export function useModifierInspection(
     )
       return
     faces.stop()
+    const shared = sharedUiEditing(controller.object)
     const request = {
+      shared,
+      base: shared?.revision(),
       step,
       revision: current,
       original: {shape: state.shape, size: state.size},
@@ -178,7 +187,19 @@ export function useModifierInspection(
       return
     set(undefined)
     faces.stop()
-    void controller.change(next, true, current).then(
+    const save = view.shared
+      ? view.shared.submit(
+          [
+            {
+              object: controller.object,
+              operation: 'modeling',
+              args: [reselections.get(next)!],
+            },
+          ],
+          view.base!,
+        )
+      : controller.change(next, true, current)
+    void save.then(
       (ok) => {
         if (!ok && controller.inspecting()) controller.cancel()
       },

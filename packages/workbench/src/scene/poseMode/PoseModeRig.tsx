@@ -35,7 +35,12 @@ import {
   type SharedPoseControl,
 } from './fullbodyControls'
 import {resolveFullbodyRig} from './fullbodyPoints'
-import {commitPoseSession, preparePoseSession, writeLivePose} from './poseTrack'
+import {
+  poseKeyEdit,
+  commitPoseSession,
+  preparePoseSession,
+  writeLivePose,
+} from './poseTrack'
 import {
   parsePoseValue,
   serializeCustomPose,
@@ -107,22 +112,32 @@ export function PoseModeRig({
   const sharedObject = session?.target === 'scene' ? sheetObject : undefined
   const sharedFk = useSharedUiEditing(sharedObject, 'fk')
   const sharedIk = useSharedUiEditing(sharedObject, 'ik')
-  const shared = sharedFk ?? sharedIk
+  const sharedKey = useSharedUiEditing(sharedObject, 'pose_key')
+  const shared = sharedFk ?? sharedIk ?? sharedKey
+  const draftGuard =
+    session?.target === 'draft' ? session.draft.canEditSharedAction : undefined
+  const sharedDraft = useSharedUiEditing(
+    draftGuard ? sheetObject : undefined,
+    'action_key',
+  )
   const editing = useMemo(() => {
-    if (!shared) return userEditing
-    const canEdit = () => shared.accepts('fk') || shared.accepts('ik')
+    const api = shared ?? sharedDraft
+    if (!api) return userEditing
+    const canEdit =
+      draftGuard ??
+      (() => api.accepts('fk') || api.accepts('ik') || api.accepts('pose_key'))
     return {
       get readOnly() {
         return !canEdit()
       },
-      subscribe: shared.subscribe,
+      subscribe: api.subscribe,
       guard: () => canEdit,
       onCancel: (cancel: () => void) =>
-        shared.subscribe(() => {
+        api.subscribe(() => {
           if (!canEdit()) cancel()
         }),
     }
-  }, [shared, userEditing])
+  }, [shared, sharedDraft, draftGuard, userEditing])
   const modal = useModalGrab(editing, 'pose')
   const ctlRef = useRef<
     | ReturnType<typeof createFullbodyControls>
@@ -179,12 +194,13 @@ export function PoseModeRig({
       }
       return pose?.kind === 'custom' ? pose.bones : undefined
     }
-    let sharedOperation: 'fk' | 'ik' | undefined
+    let sharedOperation: 'fk' | 'ik' | 'pose_key' | undefined
     let rigRevision: number | undefined
     let ikPoints: ReturnType<NonNullable<typeof shared>['ikPoints']>
     const sharedControls: SharedPoseControl | undefined = shared && {
       allows(mode, point) {
         if (mode === 'fk') {
+          if (!shared.accepts('fk') && shared.accepts('pose_key')) return true
           const bones = committedBones()
           return (
             !!bones &&
@@ -206,7 +222,10 @@ export function PoseModeRig({
       begin(mode, point) {
         if (!shared.ready() || !sharedControls?.allows(mode, point)) return
         const base = shared.revision()
-        const operation = mode === 'fk' ? 'fk' : 'ik'
+        const operation =
+          mode === 'fk' ? (shared.accepts('fk') ? 'fk' : 'pose_key') : 'ik'
+        const sequence = sheetObject.sheet.sequence
+        const at = sequence.closestGridPosition(sequence.position)
         sharedOperation = operation
         const before = point.bone.quaternion.clone()
         const origin = point.bone.getWorldPosition(new Vector3())
@@ -215,11 +234,35 @@ export function PoseModeRig({
           if (!shared.accepts(operation)) return
           const {quaternion, name} = point.bone
           if (
-            operation === 'fk'
+            operation !== 'ik'
               ? 1 - Math.abs(before.dot(quaternion)) < 1e-10
               : origin.distanceToSquared(position) < 1e-12
           )
             return
+          if (operation === 'pose_key') {
+            if (sequence.closestGridPosition(sequence.position) !== at) return
+            const bones = committedBones()
+            const next =
+              bones && Object.hasOwn(bones, name)
+                ? {
+                    ...bones,
+                    [name]: {
+                      ...bones[name],
+                      rotation: quaternion.toArray() as [
+                        number,
+                        number,
+                        number,
+                        number,
+                      ],
+                    },
+                  }
+                : capturePose(instance)
+            void shared.submit(
+              [poseKeyEdit(sheetObject, serializeCustomPose(next), at)],
+              base,
+            )
+            return
+          }
           const args =
             operation === 'fk'
               ? [name, quaternion.toArray()]
@@ -233,7 +276,7 @@ export function PoseModeRig({
       },
     }
     const finishEdit = () => {
-      if (shared || getPoseSession() !== session || userEditing.readOnly) return
+      if (shared || getPoseSession() !== session || editing.readOnly) return
       if (!live) return markPoseDirty()
       ctlRef.current?.flush()
       if (session.target === 'scene') {
@@ -249,7 +292,7 @@ export function PoseModeRig({
         if (
           solverRef.current === 'legacy' &&
           !legacyGesture &&
-          !userEditing.readOnly
+          !editing.readOnly
         ) {
           const before = capturePose(instance)
           moved = false
@@ -331,7 +374,7 @@ export function PoseModeRig({
         const defaultToFk =
           sharedControls &&
           mode === 'local' &&
-          sharedFk &&
+          (shared?.accepts('fk') || shared?.accepts('pose_key')) &&
           !fullbody!.points.some((point) => sharedControls.allows(mode, point))
         fullbodyControls.setPoseSettings({
           mode: defaultToFk ? 'fk' : mode,
@@ -445,7 +488,7 @@ export function PoseModeRig({
       let changed = false
       let position = target.startPos
       const started = modal.start({
-        ...(shared ? {openScrub: emptyScrub} : {}),
+        ...(shared || sharedDraft ? {openScrub: emptyScrub} : {}),
         startPos: target.startPos,
         dragging: false,
         mode: action,
@@ -631,10 +674,9 @@ export function PoseModeRig({
     gl,
     orbitControls,
     invalidate,
-    userEditing,
+    sharedDraft,
     editing,
     shared,
-    sharedFk,
     modal.start,
     modal.cancel,
   ])

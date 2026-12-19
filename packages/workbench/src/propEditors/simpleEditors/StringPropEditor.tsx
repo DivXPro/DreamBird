@@ -19,7 +19,9 @@ function StringPropEditor({
       permanentlySetValue={editingTools.permanentlySetValue}
       autoFocus={autoFocus}
       readOnly={readOnly}
-      projectId={obj?.address.projectId}
+      projectId={
+        editingTools.sharedProperty ? undefined : obj?.address.projectId
+      }
     />
   )
 }

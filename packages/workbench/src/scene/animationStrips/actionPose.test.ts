@@ -116,6 +116,19 @@ describe('beginActionDraftPose', () => {
     expect(invalidate).toHaveBeenCalled()
   })
 
+  test('stale shared action revisions cannot record a viewport pose', () => {
+    let current = true
+    const action = {
+      getSnapshot: () => ({values: {bones: {}}}),
+      recordBonePose: jest.fn(),
+    } as unknown as ActionEditorSession
+    const sampler = {applyPose: jest.fn(), capturePose: jest.fn()}
+    beginActionDraftPose('model', action, sampler, jest.fn(), () => current)
+    current = false
+    enterDraftPoseSession.mock.calls[0][1].onCapture({})
+    expect(action.recordBonePose).not.toHaveBeenCalled()
+  })
+
   test('已有姿势会话时不再重复进入', () => {
     getPoseSession.mockReturnValue({key: 'model:Other', target: 'scene'})
     const action = {

@@ -1,5 +1,9 @@
+import {animatedDimension, initialSize, dimensions} from '../modeling/document'
+import {pasteSceneSnapshot, withSnapshotTargets} from './domainSceneSnapshot'
 import {bakeAnimation} from './domainBake'
 import {convertTransform} from './domainTransformConversion'
+import {editContact} from './domainContact'
+import {editPoseTimeline} from './domainPoseTimeline'
 import {applyPosePreset, registeredPreset, posePreset} from './domainPosePreset'
 import {editBoneAnimation} from './domainBoneAnimation'
 import {editTree} from './domainTree'
@@ -7,10 +11,12 @@ import {
   applyTransition,
   transitionInputs,
 } from '../animationTools/transitionStructure'
+import {forgetOverrides, forgetScene} from './domainForget'
 import {editLength} from './domainLength'
 import {editCollection} from './domainOutline'
 import {setDisplayName} from './domainReferences'
-import {DEFAULT_ANCHOR_POSITION} from './domainAnchor'
+import {DEFAULT_ANCHOR_POSITION, reparentAnchor} from './domainAnchor'
+import {editLibraryAsset, catalogContext} from './domainAssets'
 import {solidImportOps} from './importTransport'
 import {encode, type BooleanOp} from '../modeling/document'
 import type {SharedEdit, SharedChange} from './shared'
@@ -45,14 +51,18 @@ import {
   resolveModelingInputs,
   editSolid,
   hasSharedModeling,
+  evaluatePart,
   sameSolid,
 } from './domainModeling'
 import {driverResources} from './domainDrivers'
 import {editPath, pathPoints, pathSample, pathTransform} from './domainPath'
 import {canDeleteResource, changeRegistry} from './domainRegistry'
+import {editGesture} from './domainGesture'
+import {editProperty, propertyCommand, propertyTargets} from './domainProperty'
 import {editSequence} from './domainSequence'
 import {editPathClip} from './domainPathClip'
 import {editCamera} from './domainCamera'
+import {pasteSnapshot} from './domainSnapshot'
 import {pasteObject} from './domainClipboard'
 import {editParent, placementWorld} from './domainParent'
 import {
@@ -77,11 +87,36 @@ export {configureSharedModeling} from './domainModeling'
 export {configureSharedIK} from './domainIK'
 export type {SharedRig} from './domainIK'
 
-export function sharedRuntimeCapabilities() {
-  return {modeling: hasSharedModeling(), ik: hasSharedIK()}
+export function sharedRuntimeCapabilities(
+  context?: SharedDomainContext,
+  grant?: import('./shared').SharedStatus['access']['grant'],
+) {
+  // Only advertise target names. Property schemas, validators and asset
+  // catalogs remain authoritative on the host.
+  const propertyKeys = Array.from(context?.properties?.keys() ?? []).filter(
+    (key) =>
+      !grant ||
+      ((grant.operations.includes('*') ||
+        grant.operations.includes('property')) &&
+        (grant.resources.includes('*') ||
+          [
+            'object:property:' + key,
+            'property:' + key,
+            'sequence:' + key,
+          ].every((resource) => grant.resources.includes(resource)))),
+  )
+  return {
+    modeling: hasSharedModeling(),
+    ik: hasSharedIK(),
+    ...(propertyKeys.length ? {propertyKeys} : {}),
+  }
 }
 
-export function sharedTargets(state: unknown) {
+export function sharedTargets(
+  state: unknown,
+  context?: SharedDomainContext,
+  propertyKeys?: readonly string[],
+) {
   try {
     const index = readScene(state)
     const placements = [...index.items.values()]
@@ -92,7 +127,13 @@ export function sharedTargets(state: unknown) {
         position,
         operations,
       }))
-    return [...placements, ...sceneResourceTargets(index)]
+    return [
+      ...placements,
+      ...withSnapshotTargets([
+        ...sceneResourceTargets(index),
+        ...propertyTargets(index, context, propertyKeys),
+      ]),
+    ]
   } catch {
     return []
   }
@@ -141,6 +182,8 @@ function sceneResourceTargets(index: SceneIndex) {
           (props.parent || Object.hasOwn(index.tracks, key))
         )
           operations.length = 0
+        if (type === 'anchor' && !Object.hasOwn(index.tracks, key))
+          operations.push('anchor_parent')
         if (index.writableOutline) operations.push('display_name')
         if (!operations.length) continue
         if (canDeleteResource(index, type, key))
@@ -158,6 +201,7 @@ function editSceneResource(
   uid: string,
   op: ReturnType<typeof validateEdit>,
   readBatch: typeof readScene,
+  context?: SharedDomainContext,
 ): SharedChange {
   const [field] = op.args
   const type = op.text
@@ -169,14 +213,11 @@ function editSceneResource(
   const {key} = target
   const reads: string[] = []
   const writes = [type + ':' + key]
-  const sequence = [
-    'key',
-    'move_key',
-    'paste_key',
-    'add_key',
-    'delete_key',
-    'curve',
-  ].includes(String(field))
+  const sequence =
+    propertyCommand(op) ||
+    ['key', 'move_key', 'paste_key', 'add_key', 'delete_key', 'curve'].includes(
+      String(field),
+    )
   const property = String(sequence ? op.args[1] : field)
   const axis = transformProperties.includes(property)
   const props = index.objects[key] ?? {}
@@ -206,7 +247,9 @@ function editSceneResource(
     driverResources(index, [key], reads, writes)
     writes.push('sequence:' + key)
     return {
-      ...editSequence(index, key, op, uid, canRestore),
+      ...(propertyCommand(op)
+        ? editProperty(index, key, uid, op, reads)
+        : editSequence(index, key, op, uid, canRestore)),
       reads,
       writes,
       exclusive: false,
@@ -226,7 +269,10 @@ function editSceneResource(
     )
     next = {...props, [group]: {...previous, [component]: op.args[1]}}
   } else
-    next = type === 'path' ? editPath(props, op) : editCamera(index, key, op)
+    next =
+      type === 'path'
+        ? editPath(props, op)
+        : editCamera(index, key, op, context)
   if (
     type === 'path' &&
     storedField !== 'progress' &&
@@ -270,9 +316,28 @@ function applyOne(
 ): SharedChange {
   const op = validateEdit(edit)
   const {text, args} = op
-  if (edit.upload !== undefined) ensure(text === 'modeling', '无效导入操作')
+  if (edit.upload !== undefined)
+    ensure(text === 'modeling' || text === 'import_asset', '无效导入操作')
   const {uid} = edit
   const index = readBatch(state)
+  context = catalogContext(state, context)
+  if (['import_asset', 'rename_asset', 'delete_asset'].includes(text)) {
+    ensure(context?.models?.size, 'Missing model catalog')
+    return editLibraryAsset(index, edit, text, args)
+  }
+  if (text === 'property') {
+    const key = uid.slice('property:'.length)
+    const reads = ['object:' + uid]
+    return {
+      ...editProperty(index, key, uid, op, reads, context),
+      reads,
+      writes: ['sequence:' + key, uid],
+      exclusive: false,
+    }
+  }
+  if (text === 'forget_scene') return forgetScene(index)
+  if (text === 'forget_object')
+    return forgetOverrides(index, uid, String(args[0]))
   if (text === 'tree_layout') return editTree(index, args)
   if (text === 'sequence_length') return editLength(index, uid, op)
   if (text === 'collection') return editCollection(index, uid, op)
@@ -296,7 +361,7 @@ function applyOne(
   )
     return changeRegistry(index, uid, op)
   if (text === 'path' || text === 'camera')
-    return editSceneResource(index, uid, op, readBatch)
+    return editSceneResource(index, uid, op, readBatch, context)
   const item = index.items.get(uid)
   if (text === 'display_name') {
     const target =
@@ -317,6 +382,28 @@ function applyOne(
         },
       ],
     }
+  }
+  if (text === 'anchor_parent') {
+    const target = sceneResourceTargets(index).find(
+      (entry) => entry.uid === uid && entry.operations.includes(text),
+    )
+    ensure(target, '无效锚点')
+    const {key} = target
+    const reads: string[] = []
+    const writes = [uid, 'binding:' + uid]
+    driverResources(index, [key], reads, writes)
+    const state = update(index, {
+      ...index.objects,
+      [key]: reparentAnchor(
+        index,
+        uid,
+        String(args[0]),
+        context,
+        Number(args[1] ?? 0),
+      ),
+    })
+    driverResources(readBatch(state), [key], reads, writes)
+    return {state, reads, writes, exclusive: false}
   }
   if (text === 'anchor') {
     const target = sceneResourceTargets(index).find(
@@ -405,6 +492,20 @@ function applyOne(
       exclusive: true,
     }
   }
+  if (text === 'paste_snapshot') {
+    if (!item)
+      return pasteSceneSnapshot(
+        index,
+        uid,
+        args,
+        withSnapshotTargets([
+          ...sceneResourceTargets(index),
+          ...propertyTargets(index, context),
+        ]),
+        context,
+      )
+    return pasteSnapshot(index, item, args, context)
+  }
   if (text === 'parent') {
     ensure(item && item.operations.includes(text), '对象不支持层级变换')
     return editParent(index, item, String(args[0]))
@@ -412,20 +513,70 @@ function applyOne(
   if (sharedCapabilities[text as keyof typeof sharedCapabilities] === 'scene')
     return structure(index, uid, item, op, context)
   ensure(item && item.operations.includes(text), '对象不可编辑或依赖未验证')
+  if (text === 'gesture') return editGesture(index, item, op, context)
   if (text === 'paste_object')
     return pasteObject(index, item, String(args[0]), context)
-  if (text === 'transform_key') {
-    const reads: string[] = []
-    const writes = ['sequence:' + item.key, 'transform:' + uid]
-    driverResources(index, [item.key], reads, writes)
+  if (text === 'modeling_key') {
+    const [action, property, id, at, value] = args
+    const field = dimensions.find((k) => property === 'modelingParams.' + k)
+    ensure(
+      item.solid && field && animatedDimension(item.solid.shape, field),
+      '尺寸通道不可动画',
+    )
+    const candidate =
+      action === 'key'
+        ? at
+        : action === 'set' || action === 'make_static'
+          ? id
+          : action === 'reset'
+            ? initialSize[field]
+            : action === 'add_key' || action === 'paste_key'
+              ? value
+              : undefined
+    if (typeof candidate === 'number') {
+      evaluatePart({
+        ...item.solid,
+        size: {...item.solid.size, [field]: candidate},
+      })
+    }
+    const reads = [
+      'object:' + uid,
+      'mesh:' + item.mesh,
+      'modifiers:' + item.mesh,
+    ]
+    const writes = ['sequence:' + item.key, 'dimensions:' + uid]
     return {
-      ...editSequence(index, item.key, op, uid),
+      ...(propertyCommand(op)
+        ? editProperty(index, item.key, uid, op, reads, context)
+        : editSequence(index, item.key, op, uid)),
       reads,
       writes,
       exclusive: false,
     }
   }
-  if (text === 'path_clip') return editPathClip(index, item, op)
+  if (text === 'transform_key') {
+    const reads: string[] = []
+    const writes = ['sequence:' + item.key, 'transform:' + uid]
+    driverResources(index, [item.key], reads, writes)
+    return {
+      ...(propertyCommand(op)
+        ? editProperty(index, item.key, uid, op, reads)
+        : editSequence(index, item.key, op, uid)),
+      reads,
+      writes,
+      exclusive: false,
+    }
+  }
+  if (text === 'pose_contact') return editContact(index, item, op)
+  if (
+    text === 'pose_clear' ||
+    text === 'pose_key' ||
+    text === 'pose_default' ||
+    text === 'pose_discard'
+  )
+    return editPoseTimeline(index, item, op, context)
+  if (text === 'path_clip' || text === 'path_orientation')
+    return editPathClip(index, item, op)
   if (text === 'texture') return editTexture(index, item, op, context)
   const {key, props, mesh, material, skeleton} = item
   const objects = {...index.objects}
@@ -538,7 +689,7 @@ function applyOne(
       {uid, source: 'target | ' + text + '(' + prior + mask + reset + ')'},
     ]
     geometryConsumers([item])
-    if (index.drivers.consumers.has(key))
+    if (index.drivers.consumers.has(key) || props.animationContacts)
       driverResources(index, [key], reads, writes)
     writes.push(transform)
     const next = {...props}

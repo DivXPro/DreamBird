@@ -25,7 +25,7 @@ import {
   sharedUiEditing,
   type SharedUiEdit,
 } from '../collaboration/sharedUiEditing'
-import {modifierEdit, topologyEdit} from './sharedModeling'
+import {modifierEdit, topologyEdit, submitModeling} from './sharedModeling'
 import {groupEdits, type GestureEdit, type MeshGesture} from './multiEdit'
 import {resolveEditableGesture} from './editableGesture'
 import {useT} from '@dreamerbird/workbench/i18n'
@@ -269,6 +269,7 @@ export function GestureDialog({
               edit.controller.object,
               {shape: before.shape, size: before.size},
               edit.solid,
+              edit.controller.packet(),
             )
             if (!command) return false
             commands[index] = command
@@ -280,7 +281,7 @@ export function GestureDialog({
               commands.length === edits.length &&
               current() &&
               active() &&
-              (await shared.submit(commands, base!))
+              (await submitModeling(shared, commands, base!, edits))
             : await changeTogether(
                 edits,
                 exact,

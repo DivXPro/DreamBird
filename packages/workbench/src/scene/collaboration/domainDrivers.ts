@@ -173,6 +173,12 @@ export function driverResources(
   const visited = new Set<string>()
   function input(key: string) {
     const model = drivers.models.get(key)
+    const props = index.objects[key]
+    for (const target of [props?.parent, props?.aimTarget]) {
+      if (typeof target !== 'string' || !target.startsWith('bone:')) continue
+      const owner = drivers.models.get(target.slice(5, target.lastIndexOf('#')))
+      if (owner) reads.push('pose:' + owner.uid, 'skeleton:' + owner.skeleton)
+    }
     if (index.tracks[key]) reads.push('sequence:' + key)
     if (model) {
       reads.push(

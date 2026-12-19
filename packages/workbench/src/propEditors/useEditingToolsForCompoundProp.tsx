@@ -24,7 +24,11 @@ import {useI18n} from '@dreamerbird/workbench/i18n'
 const {iteratePropType, compoundHasSimpleDescendants, isPropConfigComposite} =
   __private.propTypeUtils
 
+import {capturePropertyEdit} from './propertyKeyframes'
+import {useOutlineEditing, useProjectReadOnly} from '@dreamerbird/workbench/projectUserEditing'
+
 interface CommonStuff {
+  sharedProperty?: boolean
   beingScrubbed: boolean
   contextMenuItems: Array<ContextMenuItem>
   controlIndicators: React.ReactElement
@@ -54,7 +58,9 @@ export function useEditingToolsForCompoundProp(
   const {t, language} = useI18n()
   const pathToProp = getPointerParts(pointerToProp).path
 
-  return usePrism((): Stuff => {
+  const editor = useOutlineEditing(obj.address)
+  const readOnly = useProjectReadOnly(obj.address.projectId)
+  const tools = usePrism((): Stuff => {
     // if the compound has no simple descendants, then there isn't much the user can do with it
     if (!compoundHasSimpleDescendants(propConfig)) {
       return {
@@ -238,6 +244,72 @@ export function useEditingToolsForCompoundProp(
       }
     }
   }, [pointerToProp, obj, propConfig, t, language])
+  if (!readOnly || !editor) return tools
+  const tracks = val(obj.template.getMapOfValidSequenceTracks_forStudio())
+  const all: Pointer<any>[] = []
+  const animated: Pointer<any>[] = []
+  const untracked: Pointer<any>[] = []
+  for (const {path, conf} of iteratePropType(propConfig, [])) {
+    if (isPropConfigComposite(conf)) continue
+    const pointer = pointerDeep(pointerToProp, path) as Pointer<any>
+    all.push(pointer)
+    if (typeof getDeep(tracks, [...pathToProp, ...path]) === 'string')
+      animated.push(pointer)
+    else untracked.push(pointer)
+  }
+  const reset = capturePropertyEdit(obj, all)
+  const makeStatic = capturePropertyEdit(obj, animated)
+  const addTrack = capturePropertyEdit(obj, untracked)
+  const contextMenuItems: ContextMenuItem[] = []
+  if (
+    reset &&
+    tools.contextMenuItems.some(
+      (item) => item.type === 'normal' && item.label === t('property.resetAll'),
+    )
+  )
+    contextMenuItems.push({
+      type: 'normal',
+      label: t('property.resetAll'),
+      callback: () => {
+        void reset.reset()
+      },
+    })
+  if (makeStatic)
+    contextMenuItems.push({
+      type: 'normal',
+      label: t('property.makeAllStatic'),
+      callback: () => {
+        void makeStatic.makeStatic()
+      },
+    })
+  if (addTrack)
+    contextMenuItems.push({
+      type: 'normal',
+      label: t('property.addAllTracks'),
+      callback: () => {
+        void addTrack.addTrack()
+      },
+    })
+  return {
+    ...tools,
+    sharedProperty: contextMenuItems.length > 0,
+    contextMenuItems,
+    controlIndicators:
+      tools.type === 'HasSequences'
+        ? React.cloneElement(
+            tools.controlIndicators as React.ReactElement<{
+              sharedToggle?: () => void
+            }>,
+            {
+              sharedToggle: makeStatic
+                ? () => {
+                    void capturePropertyEdit(obj, animated)?.toggle()
+                  }
+                : undefined,
+            },
+          )
+        : tools.controlIndicators,
+  }
 }
 
 function ControlIndicators({
@@ -245,7 +317,9 @@ function ControlIndicators({
   obj,
   possibleSequenceTrackIds,
   listOfDescendantTrackIds,
+  sharedToggle,
 }: {
+  sharedToggle?: () => void
   pointerToProp: Pointer<{}>
   obj: SheetObject
   possibleSequenceTrackIds: IPropPathToTrackIdTree
@@ -385,6 +459,18 @@ function ControlIndicators({
           : undefined,
     }
 
-    return <NextPrevKeyframeCursors {...pr} projectId={obj.address.projectId} />
-  }, [pointerToProp, obj, possibleSequenceTrackIds, listOfDescendantTrackIds])
+    return (
+      <NextPrevKeyframeCursors
+        {...pr}
+        projectId={obj.address.projectId}
+        sharedToggle={sharedToggle}
+      />
+    )
+  }, [
+    sharedToggle,
+    pointerToProp,
+    obj,
+    possibleSequenceTrackIds,
+    listOfDescendantTrackIds,
+  ])
 }

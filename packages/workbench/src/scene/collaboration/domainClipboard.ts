@@ -19,11 +19,15 @@ function resources({uid, mesh, material}: Item) {
   ]
 }
 
-function checkMaterials(overrides: unknown, context?: SharedDomainContext) {
+export function checkMaterials(
+  overrides: unknown,
+  context?: SharedDomainContext,
+  slots: readonly string[] = ['body_tbs0x9'],
+) {
   if (overrides === undefined) return
   ensure(fields(overrides), '无效材质')
   for (const [slot, body] of Object.entries(overrides)) {
-    ensure(slot === 'body_tbs0x9' && fields(body), '无效材质槽')
+    ensure(slots.includes(slot) && fields(body), '无效材质槽')
     for (const [key, value] of Object.entries(body)) {
       if (textureFields.includes(key))
         ensure(

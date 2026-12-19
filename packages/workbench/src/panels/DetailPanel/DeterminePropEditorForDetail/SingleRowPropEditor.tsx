@@ -109,12 +109,15 @@ export function SingleRowPropEditor({
   const animationState = propertyAnimationState(editingTools)
   const isHighlighted = useVal(isPropHighlightedD)
 
-  const {targetRef} = useChordial(() => {
-    return {
-      title: inputLabel,
-      items: editingTools.contextMenuItems,
-    }
-  }, obj.address.projectId)
+  const {targetRef} = useChordial(
+    () => {
+      return {
+        title: inputLabel,
+        items: editingTools.contextMenuItems,
+      }
+    },
+    editingTools.sharedProperty ? undefined : obj.address.projectId,
+  )
 
   return (
     <Container>

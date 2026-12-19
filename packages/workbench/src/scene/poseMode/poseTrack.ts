@@ -36,6 +36,7 @@ import {determinePoseFrameMode} from './poseFrame'
 import type {PoseFrameMode} from './poseFrame'
 import type {PoseSession, PoseSessionTarget} from './poseSession'
 import {parsePoseValue, serializeCustomPose} from './poseValue'
+import {nanoid} from 'nanoid/non-secure'
 import {getAutoKey} from '../animationTools/autoKeyState'
 
 type InternalSheetObject = {
@@ -110,6 +111,26 @@ function poseTrackData(
   | {keyframes: {byId: Record<string, {position: number; value: unknown}>}}
   | undefined {
   return propTrackData(sheetObject, 'pose')
+}
+
+export function poseKeyEdit(
+  object: ISheetObject<$IntentionalAny>,
+  json: string,
+  at?: number,
+) {
+  const sequence = object.sheet.sequence
+  const position = at ?? sequence.closestGridPosition(sequence.position)
+  const frames = poseTrackData(object)?.keyframes.byId ?? {}
+  const existing = Object.keys(frames).find(
+    (id) => frames[id].position === position,
+  )
+  return {
+    object,
+    operation: 'pose_key',
+    args: existing
+      ? ['key', 'pose', existing, json]
+      : ['add_key', 'pose', nanoid(16), position, json],
+  }
 }
 
 export function getPoseKeyframePositions(

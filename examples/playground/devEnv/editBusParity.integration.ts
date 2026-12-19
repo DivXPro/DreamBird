@@ -59,7 +59,7 @@ async function parity(
     actorId: 'alice',
   })
   const directory = mkdtempSync(join(tmpdir(), 'parity-'))
-  const options = [0, 1].map((i) => ({
+  const options = [0, 1, 2].map((i) => ({
     state: initial,
     now: Date.now,
     ttl: 30000,
@@ -88,15 +88,16 @@ async function parity(
       return client
     }
     const single = createSharedEditBus(await open(urls[0], 'alice'))
+    const delegated = createSharedEditBus(await open(urls[2], 'agent-a'))
     const alice = createSharedEditBus(await open(urls[1], 'alice'))
     const bobClient = await open(urls[1], 'bob')
     const bob = createSharedEditBus(bobClient)
-    for (const bus of [local, single, alice]) {
+    for (const bus of [local, single, alice, delegated]) {
       const result = await bus.submit(first, 0)
       assert.ok(result.ok, 'first: ' + JSON.stringify(result))
     }
     assert.ok((await bobClient.refresh()).ok)
-    for (const bus of [local, single, bob]) {
+    for (const bus of [local, single, bob, delegated]) {
       const result = await bus.submit(second, 1)
       assert.ok(result.ok, 'second: ' + JSON.stringify(result))
     }
@@ -690,6 +691,59 @@ void test('geometry parity: draw and fill an open boundary while adding a constr
           [2, 1, 0],
         ],
       )
+    },
+  )
+})
+
+void test('Studio fields, dimension keys and reset converge for local, remote, peer and delegated Agent after reopening', async () => {
+  configureSharedModeling(
+    new WebAssembly.Instance(
+      new WebAssembly.Module(
+        readFileSync(
+          resolve('packages/workbench/src/scene/modeling/kernel.wasm'),
+        ),
+      ),
+    ),
+  )
+  const light = 'property:Key Light'
+  const width = 'modelingParams.width'
+  await parity(
+    domainFixture(),
+    [
+      bindEdit(light, {
+        operation: 'property',
+        args: ['set', 'color', [0.2, 0.3, 0.4, 1]],
+      }),
+      bindEdit(light, {
+        operation: 'property',
+        args: ['add_track', 'intensity'],
+      }),
+      bindEdit(light, {
+        operation: 'property',
+        args: ['add_key', 'intensity', 'lamp', 1, 3],
+      }),
+      bindEdit('box', {
+        operation: 'modeling_key',
+        args: ['add_key', width, 'width-key', 1, 4],
+      }),
+    ],
+    [
+      bindEdit(light, {
+        operation: 'property',
+        args: ['make_static', 'intensity', 3],
+      }),
+      bindEdit('box', {
+        operation: 'modeling_key',
+        args: ['make_static', width, 4],
+      }),
+      bindEdit(light, {operation: 'property', args: ['reset', 'color']}),
+    ],
+    (state) => {
+      const {objects, tracks} = readScene(state)
+      assert.deepEqual(objects['Key Light'], {intensity: 3})
+      assert.equal((objects.Box.modelingParams as {width: number}).width, 4)
+      assert.equal(tracks.Box, undefined)
+      assert.equal(tracks['Key Light'], undefined)
     },
   )
 })

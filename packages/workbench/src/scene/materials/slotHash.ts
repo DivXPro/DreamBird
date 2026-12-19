@@ -6,3 +6,8 @@ export function slotHash(slotId: string) {
   }
   return (hash >>> 0).toString(36)
 }
+
+export function slotKey(slotId: string, meshName: string): string {
+  const name = meshName.replace(/[^a-zA-Z0-9_-]/g, '_') || 'mesh'
+  return `${name}_${slotHash(slotId)}`
+}

@@ -21,3 +21,14 @@ fs.cpSync(
   path.join(root, 'dist/scene/modeling/kernel.wasm'),
 )
 require('./buildCollaboration.cjs')
+
+// The scene entry ships as separate JS modules. Inline private workspace
+// utilities at this boundary so external hosts can load the same color math.
+require('esbuild').buildSync({
+  absWorkingDir: root,
+  entryPoints: ['src/scene/collaboration/snapshotColor.ts'],
+  bundle: true,
+  format: 'esm',
+  target: 'es2020',
+  outfile: 'dist/scene/collaboration/snapshotColor.js',
+})

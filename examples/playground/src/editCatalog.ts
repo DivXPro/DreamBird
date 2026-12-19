@@ -1,3 +1,6 @@
+import anchorPivots from './anchorPivots.json'
+import seedSlots from './seedMaterialSlots.json'
+import {buildBuiltinPoseEntries} from '../../../packages/workbench/src/scene/assetLibrary/seedBuiltinPoses'
 import {actorRig} from './editRig'
 import {seedAssetsManifest} from '../../../packages/workbench/src/scene/assetLibrary/seedAssetsManifest'
 
@@ -6,6 +9,20 @@ import {seedAssetsManifest} from '../../../packages/workbench/src/scene/assetLib
 export function editCatalog() {
   return {
     animationCatalog: {
+      // Generated from the bundled GLBs by build_anchor_pivots.mjs.
+      anchorPivots: new Map(
+        seedAssetsManifest.models.flatMap((m) => {
+          const pivot = anchorPivots[m.file as keyof typeof anchorPivots]
+          return pivot
+            ? [[m.entryId ?? 'seed-model-' + m.contentHash, pivot] as const]
+            : []
+        }),
+      ),
+      gestures: new Map(
+        buildBuiltinPoseEntries()
+          .filter((entry) => entry.id.startsWith('seed-pose-qbx-hands-'))
+          .map((entry) => [entry.id, entry] as const),
+      ),
       // X Bot and Y Bot share joint names, but have different bind transforms.
       rigBones: new Map([
         ['rig-16a71e249f45355b', new Set(Object.keys(actorRig().rig.parents))],
@@ -27,6 +44,15 @@ export function editCatalog() {
         ),
       ),
     },
+    modelSlots: new Map(
+      seedAssetsManifest.models.map(
+        (m) =>
+          [
+            m.entryId ?? 'seed-model-' + m.contentHash,
+            (seedSlots as Record<string, string[]>)[m.contentHash] ?? [],
+          ] as const,
+      ),
+    ),
     registeredModels: new Set(
       seedAssetsManifest.models.map(
         (model) => model.entryId ?? 'seed-model-' + model.contentHash,

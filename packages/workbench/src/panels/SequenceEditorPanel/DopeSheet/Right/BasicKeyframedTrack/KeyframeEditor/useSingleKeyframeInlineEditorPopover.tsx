@@ -1,4 +1,8 @@
 import React from 'react'
+import {
+  useProjectReadOnly,
+  getKeyframeEditing,
+} from '@dreamerbird/workbench/projectUserEditing'
 import usePopover from '@dreamerbird/workbench/uiComponents/Popover/usePopover'
 import BasicPopover from '@dreamerbird/workbench/uiComponents/Popover/BasicPopover'
 import {DeterminePropEditorForKeyframeTree} from './DeterminePropEditorForSingleKeyframe'
@@ -18,6 +22,7 @@ export function useKeyframeInlineEditorPopover(
   props: EditingOptionsTree[] | null,
   projectId: ProjectId,
 ) {
+  const shared = useProjectReadOnly(projectId) && getKeyframeEditing(projectId)
   return usePopover(
     {debugName: 'useKeyframeInlineEditorPopover'},
     () => (
@@ -32,7 +37,7 @@ export function useKeyframeInlineEditorPopover(
         ))}
       </BasicPopover>
     ),
-    projectId,
+    shared ? undefined : projectId,
   )
 }
 

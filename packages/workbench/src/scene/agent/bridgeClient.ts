@@ -159,9 +159,11 @@ export function createAgentBridgeClient(
         throw new AgentApiError('API_DISPOSED', '桥接客户端已关闭')
       }
       // 二进制水合在领域命令之前:失败结构化上抛,不调用 registry
-      const hydrated = config.editClient
-        ? request.args
-        : await hydrateCommandArgs(request.args, transport)
+      const hydrated =
+        config.editClient &&
+        !['assets.importModel', 'assets.importModels'].includes(request.name)
+          ? request.args
+          : await hydrateCommandArgs(request.args, transport)
       if (closed) throw new AgentApiError('API_DISPOSED', '桥接客户端已关闭')
       const result = await registry.execute(request.name, hydrated, {
         // requestId 原样透传(桥接去重依赖;spec 8.5)

@@ -1,3 +1,4 @@
+import {isWires} from './wires'
 import {importLength} from './importBytes'
 import {maxRuntimeDocumentUnits} from './limits'
 import {BindingError} from './expressions'
@@ -106,6 +107,7 @@ type Modifier =
   | Exclude<Effect, {kind: 'boolean'}>
 
 export type ModelingOp =
+  | {op: 'wires'; vertices: number[][]; edges: number[][]}
   | {op: 'bindParam'; id: string; field: string; expression: string | null}
   | {op: 'append'; modifier: Modifier | ConstraintInput}
   | {
@@ -415,6 +417,19 @@ function applyOne(
   link?: LinkResolver,
 ): Solid {
   const {shape, size} = solid
+  if (op.op === 'wires') {
+    fields(op, ['op', 'vertices', 'edges'])
+    const {vertices, edges} = op
+    check(
+      !shape.editable && Array.isArray(vertices) && Array.isArray(edges),
+      'wires',
+    )
+    if (!vertices.length && !edges.length)
+      return {shape: {...shape, wires: undefined}, size}
+    const wires = {vertices, edges}
+    check(isWires(wires), 'wires')
+    return {shape: {...shape, wires}, size}
+  }
   if (op.op === 'append') {
     fields(op, ['op', 'modifier'])
     let item = op.modifier
@@ -507,6 +522,10 @@ function applyOne(
     case 'setParam': {
       const {field, value} = op
       if (item.kind === 'constraint') {
+        if (field === 'relativeTo') {
+          check(link && typeof value === 'string', 'relativeTo', id)
+          return {size, shape: put(solid, {...item, ...link(value)})}
+        }
         check(
           ['gap', 'axis', 'mode'].includes(field),
           'field',

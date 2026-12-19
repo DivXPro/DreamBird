@@ -6,7 +6,8 @@ import {Select, SelectItem} from '../ui/select'
 import {confirmOnEnter} from './modalInput'
 import React, {useEffect, useLayoutEffect, useState} from 'react'
 import type {SolidController} from './commands'
-import {appendEffect, booleanOps, type BooleanOp} from './document'
+import {booleanDraft} from './sharedModeling'
+import {booleanOps, type BooleanOp} from './document'
 import {snapshot} from './topology'
 import {useToolPreview} from './useToolPreview'
 import {Raycaster, Vector2, type Object3D} from 'three'
@@ -139,12 +140,13 @@ export function BooleanPreview({
       triangles
         ? {
             ...initial,
-            shape: appendEffect(initial.shape, {
-              kind: 'boolean',
+            shape: booleanDraft(
+              initial.shape,
               operation,
               triangles,
-              ...(linked ? {source: operand.id} : {}),
-            }),
+              operand.id,
+              linked,
+            ),
           }
         : undefined,
     )

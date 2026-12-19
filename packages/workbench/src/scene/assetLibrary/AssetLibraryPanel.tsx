@@ -365,6 +365,7 @@ export function AssetLibraryPanel({
   kind,
   sharedPlacement = false,
   allowModel,
+  assetEditor,
   onPlaceModel,
   onDragStartModel,
   activeModelId,
@@ -391,6 +392,7 @@ export function AssetLibraryPanel({
   projectId?: ProjectId
   kind: AssetKind
   sharedPlacement?: boolean
+  assetEditor?: import('../collaboration/sharedUi').SharedWorkbench
   allowModel?: (entry: ModelEntry) => boolean
   onPlaceModel?: (entry: ModelEntry) => void
   onDragStartModel?: (entry: ModelEntry) => void
@@ -497,9 +499,11 @@ export function AssetLibraryPanel({
   }
 
   const openImport = () => {
-    if (!canWrite || editing.readOnly || busy) return
+    if (busy || (!assetEditor && (!canWrite || editing.readOnly))) return
     setImportError(false)
-    fileSelection.current = editing.guard()
+    fileSelection.current = assetEditor
+      ? () => assetEditor.canEdit()
+      : editing.guard()
     fileRef.current?.click()
   }
 
@@ -509,6 +513,15 @@ export function AssetLibraryPanel({
     if (!files?.length || !canCommit?.()) return
     setBusy(true)
     try {
+      if (assetEditor) {
+        await assetEditor.importModels(Array.from(files), {
+          glbAsPose: kind === 'pose',
+          targetRig: filterRig,
+          targetBoneNames,
+        })
+        if (kind === 'model' && mountedRef.current) setModelGroup('imported')
+        return
+      }
       const p = await planImport(
         [...files],
         getLibrary(),
@@ -565,8 +578,11 @@ export function AssetLibraryPanel({
   }
 
   const removeEntry = async (id: string) => {
-    if (editing.readOnly) return
-    const canFinish = editing.guard()
+    if (editing.readOnly && !assetEditor) return
+    const canFinish = assetEditor
+      ? () => assetEditor.canEdit()
+      : editing.guard()
+    const base = assetEditor?.view().revision
     const entry = await getLibrary().getEntry(id)
     if (!entry || !mountedRef.current || !canFinish()) return
     const usage = countLibraryEntryUsage(id)
@@ -575,6 +591,13 @@ export function AssetLibraryPanel({
         ? t('pg.lib.delete.inUse', {name: entry.name, count: usage})
         : t('pg.lib.delete.unused', {name: entry.name})
     if (!window.confirm(message) || !canFinish()) return
+    if (assetEditor) {
+      await assetEditor.submitTarget(
+        {uid: id, operation: 'delete_asset', args: []},
+        base!,
+      )
+      return
+    }
     await getLibrary().deleteEntryDeep(id)
     if (mountedRef.current) {
       dropThumbUrl(id)
@@ -582,16 +605,26 @@ export function AssetLibraryPanel({
   }
 
   const renameEntry = async (id: string) => {
-    if (editing.readOnly) return
-    const canFinish = editing.guard()
+    if (editing.readOnly && !assetEditor) return
+    const canFinish = assetEditor
+      ? () => assetEditor.canEdit()
+      : editing.guard()
+    const base = assetEditor?.view().revision
     const entry = await getLibrary().getEntry(id)
     if (!entry || !mountedRef.current || !canFinish()) return
     const name = window.prompt(t('pg.lib.renamePrompt'), entry.name)?.trim()
-    if (name && canFinish()) await getLibrary().renameEntry(id, name)
+    if (name && canFinish()) {
+      if (assetEditor)
+        await assetEditor.submitTarget(
+          {uid: id, operation: 'rename_asset', args: [name]},
+          base!,
+        )
+      else await getLibrary().renameEntry(id, name)
+    }
   }
 
   const openEntryMenu = (id: string) => (event: React.MouseEvent) => {
-    if (editing.readOnly || !getLibrary().canWrite) return
+    if (!assetEditor && (editing.readOnly || !getLibrary().canWrite)) return
     event.preventDefault()
     setMenu({x: event.clientX, y: event.clientY, id})
   }
@@ -624,7 +657,11 @@ export function AssetLibraryPanel({
         }}
         onDragStart={(ev) => ev.preventDefault()}
         title={t('pg.lib.modelCardTitle')}
-        onContextMenu={canWrite ? openEntryMenu(entry.id) : undefined}
+        onContextMenu={
+          canWrite || (assetEditor && entry.blobId.startsWith('project:'))
+            ? openEntryMenu(entry.id)
+            : undefined
+        }
       >
         <span className="cs-picker-preview">
           {url ? (
@@ -672,7 +709,12 @@ export function AssetLibraryPanel({
                   onApplyPose!(entry, !!canMirrorPose && mirror)
               }
         }
-        onContextMenu={canWrite ? openEntryMenu(entry.id) : undefined}
+        onContextMenu={
+          canWrite ||
+          (assetEditor && /^(pose|animation)-[a-f0-9]{64}$/.test(entry.id))
+            ? openEntryMenu(entry.id)
+            : undefined
+        }
       >
         <div className="cs-picker-preview">
           {url ? (
@@ -718,7 +760,12 @@ export function AssetLibraryPanel({
         onPick={() => {
           if (sharedAnimation || !editing.readOnly) onApplyAnimation?.(entry)
         }}
-        onContextMenu={canWrite ? openEntryMenu(entry.id) : undefined}
+        onContextMenu={
+          canWrite ||
+          (assetEditor && /^(pose|animation)-[a-f0-9]{64}$/.test(entry.id))
+            ? openEntryMenu(entry.id)
+            : undefined
+        }
         onRenameRig={canWrite ? renameRig(entry.rig) : undefined}
       />
     )
@@ -748,6 +795,7 @@ export function AssetLibraryPanel({
   const modelGroups = new Map<ReturnType<typeof modelGroupOf>, ModelEntry[]>()
   if (kind === 'model') {
     for (const entry of modelPickerEntries(models)) {
+      if (allowModel && !allowModel(entry)) continue
       const group = modelGroupOf(entry)
       const entries = modelGroups.get(group)
       if (entries) entries.push(entry)
@@ -863,7 +911,7 @@ export function AssetLibraryPanel({
           )}
         </div>
         <div className="cs-asset-head-spacer" />
-        {kind !== 'path' && canWrite && (
+        {kind !== 'path' && (canWrite || assetEditor) && (
           <button
             type="button"
             className={`cs-asset-head-button${
@@ -890,7 +938,7 @@ export function AssetLibraryPanel({
         ref={fileRef}
         type="file"
         multiple
-        disabled={!canWrite}
+        disabled={!canWrite && !assetEditor}
         style={{display: 'none'}}
         onChange={(ev) => {
           void onPickFiles(ev.target.files)
@@ -925,12 +973,12 @@ export function AssetLibraryPanel({
       )}
 
       {/* 姿势框体顶部工具行:抽帧存姿势(纯查看器模式隐藏) */}
-      {kind === 'pose' && canWrite && (
+      {kind === 'pose' && (canWrite || assetEditor) && (
         <div className="cs-asset-tool-row">
           <DetailPanelButton
             disabled={!canSavePose}
             onClick={() => {
-              if (!editing.readOnly) void onSavePose?.()
+              if (assetEditor || !editing.readOnly) void onSavePose?.()
             }}
             title={canSavePose ? undefined : t('pg.lib.savePoseDisabled')}
           >
@@ -961,9 +1009,9 @@ export function AssetLibraryPanel({
           {onWritePoseKeyframe && (
             <DetailPanelButton
               className="cs-asset-overlay-action cs-asset-ghost-button"
-              disabled={readOnly}
+              disabled={readOnly && !sharedPose}
               onClick={() => {
-                if (!editing.readOnly) onWritePoseKeyframe()
+                if (sharedPose || !editing.readOnly) onWritePoseKeyframe()
               }}
             >
               {t('pg.pose.addKeyframe')}
@@ -972,9 +1020,9 @@ export function AssetLibraryPanel({
           {onClearPose && (
             <DetailPanelButton
               className="cs-asset-overlay-action cs-asset-ghost-button"
-              disabled={readOnly}
+              disabled={readOnly && !sharedPose}
               onClick={() => {
-                if (!editing.readOnly) onClearPose()
+                if (sharedPose || !editing.readOnly) onClearPose()
               }}
             >
               {t('pg.pose.clear')}
@@ -1171,7 +1219,7 @@ export function AssetLibraryPanel({
 
       {/* 卡片右键菜单:studio 原生 ContextMenu(点外/Esc 关闭由它处理)。
           纯查看器模式整体隐藏:菜单项全是写操作(重命名/删除) */}
-      {menu && canWrite && (
+      {menu && (canWrite || assetEditor) && (
         <CanvasContextMenu
           position={{x: menu.x, y: menu.y}}
           onClose={() => setMenu(null)}

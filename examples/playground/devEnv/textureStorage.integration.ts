@@ -19,7 +19,7 @@ import {
   projectTextureIds,
   importProjectArchive,
 } from '../../../packages/workbench/src/scene/collaboration/geometryArchive'
-import {identifyTexture} from '../src/textureAssets'
+import {identifyTexture, textureAssets, fileMime} from '../src/textureAssets'
 import {applySharedEdits} from '../../../packages/workbench/src/scene/collaboration/domain'
 
 const data = Buffer.from(
@@ -276,6 +276,97 @@ void test('project texture registration is authenticated, immutable and scoped t
     assert.throws(() => open('other', backup), /another project/)
     assert.equal((await request('bob')).status, 404)
     assert.equal(canApply(), false)
+  } finally {
+    host.close()
+    server.close()
+    rmSync(dir, {recursive: true, force: true})
+  }
+})
+
+void test('file properties use authenticated opaque blocks isolated from textures', async () => {
+  const local = new Map<string, Uint8Array>()
+  const adapter = await textureAssets('local', local)
+  const file = new File(['<script>alert(1)</script>'], 'unsafe.html', {
+    type: 'text/html',
+  })
+  const key = await adapter.uploadFile(file)
+  assert.match(key, /^file-[a-f0-9]{64}$/)
+  assert.equal(adapter.ids.has(key), false)
+  assert.equal((await adapter.read(key)).type, fileMime)
+  assert.ok((await textureAssets('local', local)).files.has(key))
+  await assert.rejects(adapter.uploadFile(new File([], 'empty')))
+  const dir = mkdtempSync(join(tmpdir(), 'file-props-'))
+  const state = exampleScene()
+  Object.assign(state.sheetsById.Scene.staticOverrides.byObject, {
+    Widget: {
+      document: {type: 'file', id: ''},
+      picture: {type: 'image', id: ''},
+    },
+  })
+  const options = {state, file: join(dir, 'scene'), ttl: 5000, now: Date.now}
+  let host = createExampleHost(options)
+  const server = createServer((req, res) => void host.handle(req, res))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const url =
+    'http://127.0.0.1:' +
+    (server.address() as AddressInfo).port +
+    '/collaboration/texture/' +
+    key
+  const post = (token: string, type = fileMime, body: Blob = file) =>
+    fetch(url, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer ' + token, 'Content-Type': type},
+      body,
+    })
+  try {
+    assert.equal((await post('agent-a')).status, 403)
+    host.actors.get('bob')!.canEdit = false
+    assert.equal((await post('bob')).status, 403)
+    assert.equal((await post('alice', 'text/html')).status, 415)
+    assert.equal(
+      (await post('alice', fileMime, new Blob(['wrong']))).status,
+      400,
+    )
+    assert.equal((await post('alice')).status, 200)
+    const acquire = (path: string) =>
+      host.authority.handle(host.actors.get('alice'), {
+        kind: 'acquire',
+        base: 0,
+        incarnation: host.authority.record().incarnation,
+        intent: {
+          kind: 'edit',
+          edits: [
+            {
+              uid: 'property:Widget',
+              source: 'target | property("set","' + path + '","' + key + '")',
+            },
+          ],
+        },
+      })
+    assert.equal(acquire('picture').ok, false)
+    const result = acquire('document')
+    assert.ok(result.ok && result.lease, JSON.stringify(result))
+    const {id, fence} = result.lease
+    assert.ok(
+      host.authority.handle(host.actors.get('alice'), {
+        kind: 'commit',
+        id,
+        fence,
+        requestId: 'file-commit',
+      }).ok,
+    )
+    host.close()
+    host = createExampleHost({...options, collectUnusedTextures: true})
+    assert.equal((await fetch(url)).status, 403)
+    const response = await fetch(url, {headers: {Authorization: 'Bearer bob'}})
+    assert.equal(response.headers.get('content-type'), fileMime)
+    assert.equal(response.headers.get('content-disposition'), 'attachment')
+    assert.equal(response.headers.get('x-content-type-options'), 'nosniff')
+    assert.equal(await response.text(), await file.text())
+    const blocks = new Map<string, Uint8Array>()
+    importProjectArchive(host.backup(), blocks)
+    assert.deepEqual(blocks.get(key), local.get(key))
   } finally {
     host.close()
     server.close()

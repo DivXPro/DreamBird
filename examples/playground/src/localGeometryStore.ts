@@ -1,4 +1,4 @@
-import {identifyTexture} from './textureAssets'
+import {identifyBlock} from './textureAssets'
 import type {AuthorityRecord} from '@dreamerbird/workbench/collaboration'
 import {
   geometryIds,
@@ -96,7 +96,7 @@ export async function localGeometryStore(recoveryArchive?: Uint8Array) {
         let bytes = assets.get(hash)
         if (
           !(bytes instanceof Uint8Array) ||
-          'texture-' + geometryId(bytes) !== hash
+          geometryId(bytes) !== hash.slice(-64)
         ) {
           bytes = recovered.get(hash)
           // Pre-migration Cache Storage is scoped to the current tab project.
@@ -108,7 +108,7 @@ export async function localGeometryStore(recoveryArchive?: Uint8Array) {
           if (!bytes) throw new Error('Missing local texture block')
           repaired = true
         }
-        if (identifyTexture(bytes).id !== hash)
+        if (identifyBlock(hash, bytes).id !== hash)
           throw new Error('Corrupt local texture')
         textures.set(hash, bytes)
       }
@@ -135,7 +135,7 @@ export async function localGeometryStore(recoveryArchive?: Uint8Array) {
       const textureBlocks = [...projectTextureIds(record)]
       for (const hash of textureBlocks) {
         const bytes = textures.get(hash)
-        if (!bytes || identifyTexture(bytes).id !== hash)
+        if (!bytes || identifyBlock(hash, bytes).id !== hash)
           throw new Error('Missing or corrupt local texture')
         chunks.set(hash, bytes)
       }

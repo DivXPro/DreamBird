@@ -26,7 +26,7 @@ import {
 import {fields, update, type Item, type SceneIndex} from './domainScene'
 import type {SharedChange} from './shared'
 
-function readKeys(raw: unknown): BasicKeyframe[] {
+export function readKeys(raw: unknown): BasicKeyframe[] {
   ensure(
     fields(raw) &&
       raw.type === 'BasicKeyframedTrack' &&

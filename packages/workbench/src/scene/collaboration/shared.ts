@@ -84,6 +84,7 @@ export type SharedStatus = {
     textures?: boolean
     models?: boolean
     animations?: boolean
+    propertyKeys?: string[]
     modeling: boolean
     ik: boolean
     grant?: Omit<NonNullable<SharedActor['delegation']>, 'from'>

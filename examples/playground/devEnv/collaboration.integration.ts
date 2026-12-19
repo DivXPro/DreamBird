@@ -64,7 +64,19 @@ void test(
         clients.map((client) => client.join()),
       ))
         assert.ok(result.ok)
-      assert.equal(first.targets().length, 4)
+      assert.deepEqual(
+        first
+          .targets()
+          .map((t) => t.uid)
+          .sort(),
+        ['box-a', 'box-b', 'box-c', 'box-d', 'property:Key Light'],
+      )
+      assert.ok(
+        first
+          .targets()
+          .find((t) => t.uid === 'property:Key Light')
+          ?.operations.includes('property'),
+      )
       const roster = await first.inspect()
       assert.ok(roster.ok && roster.status)
       assert.equal(roster.status.peers.length, 4)
@@ -221,7 +233,7 @@ void test(
       assert.doesNotMatch(JSON.stringify(record.audit), /"token"|"delegation"/)
       assert.deepEqual(
         sharedTargets(record.state).map((item) => item.position[0]),
-        [15, 12, 0.75, 27],
+        [15, 12, 0.75, 27, 10],
       )
       const old = await fetch(url, {
         method: 'POST',

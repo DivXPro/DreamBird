@@ -26,7 +26,13 @@ let clipboard: ObjectSnapshot | undefined
 // the connection drops access even when the new project has the same ID.
 const sources = new WeakMap<
   OutlineEditing,
-  {snapshot: ObjectSnapshot; uid: string; base: number}
+  {
+    snapshot: ObjectSnapshot
+    uid: string
+    base: number
+    seconds: number
+    operations: string[]
+  }
 >()
 const sharedSnapshots = new WeakSet<ObjectSnapshot>()
 
@@ -35,15 +41,16 @@ function sharedTarget(obj: SheetObject, editor: OutlineEditing) {
   if (
     sheetId !== 'Scene' ||
     sheetInstanceId !== editor.sheetInstanceId ||
+    (editor.owns && !editor.owns(obj.publicApi)) ||
     !editor.ready()
   )
     return
   const target = editor.target(objectKey)
-  if (
-    target?.operations.includes('paste_object') &&
-    editor.accepts(target.uid, 'paste_object')
+  if (!target) return
+  const operations = ['paste_object', 'paste_snapshot'].filter(
+    (op) => target.operations.includes(op) && editor.accepts(target.uid, op),
   )
-    return target.uid
+  if (operations.length) return {uid: target.uid, operations}
 }
 
 export function snapshotSheetObject(obj: SheetObject): ObjectSnapshot {
@@ -81,15 +88,55 @@ export function copySheetObject(obj: SheetObject): void {
     clipboard = snapshotSheetObject(obj)
     return
   }
-  const uid = sharedTarget(obj, editor)
+  const target = sharedTarget(obj, editor)
   const base = editor.revision()
-  if (!uid || base < 0) return
+  if (!target || base < 0) return
   clipboard = {
     fingerprint: fingerprintOfConfig(obj.template.staticConfig),
     values: {},
   }
-  sources.set(editor, {snapshot: clipboard, uid, base})
+  sources.set(editor, {
+    snapshot: clipboard,
+    ...target,
+    base,
+    seconds: target.operations.includes('paste_snapshot')
+      ? obj.sheet.getSequence().position
+      : 0,
+  })
   sharedSnapshots.add(clipboard)
+}
+
+function sharedPaste(target: SheetObject, editor: OutlineEditing) {
+  const source = sources.get(editor)
+  const dest = sharedTarget(target, editor)
+  if (
+    !source ||
+    !dest ||
+    dest.uid === source.uid ||
+    source.base !== editor.revision()
+  )
+    return
+  const operation = dest.operations.find(
+    (op) => source.operations.includes(op) && editor.accepts(source.uid, op),
+  )
+  if (!operation) return
+  const guard = getDetailSection(target.publicApi)?.canPasteShared
+  if (
+    guard
+      ? !guard()
+      : operation === 'paste_object' ||
+        'modelingDocument' in target.template.staticConfig.props
+  )
+    return
+  const args =
+    operation === 'paste_object'
+      ? [source.uid]
+      : [
+          source.uid,
+          source.seconds,
+          target.sheet.getSequence().positionSnappedToGrid,
+        ]
+  return {uid: dest.uid, operation, args}
 }
 
 export function canPasteSnapshot(
@@ -105,18 +152,10 @@ export function canPasteSnapshot(
     return false
   const editor = getOutlineEditing(target.address?.projectId)
   if (editor) {
-    const source = sources.get(editor)
-    const uid = sharedTarget(target, editor)
-    if (
-      !source ||
-      source.base !== editor.revision() ||
-      source.snapshot !== effective ||
-      !uid ||
-      uid === source.uid ||
-      !editor.accepts(source.uid, 'paste_object')
+    return (
+      sources.get(editor)?.snapshot === effective &&
+      !!sharedPaste(target, editor)
     )
-      return false
-    return getDetailSection(target.publicApi)?.canPasteShared?.() === true
   }
   if (
     sharedSnapshots.has(effective) ||
@@ -147,13 +186,10 @@ export function pasteSheetObject(target: SheetObject): boolean {
   if (!canPasteSnapshot(target)) return false
   const editor = getOutlineEditing(target.address.projectId)
   if (editor) {
+    const command = sharedPaste(target, editor)
     const source = sources.get(editor)
-    const uid = sharedTarget(target, editor)
-    if (!source || !uid) return false
-    void editor.submit(
-      [{uid, operation: 'paste_object', args: [source.uid]}],
-      source.base,
-    )
+    if (!command || !source) return false
+    void editor.submit([command], source.base)
     return true
   }
   const snap = clipboard!

@@ -11,6 +11,11 @@ import {
 import {Button, Input} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
 import {ModelDialog} from '../ui/dialog'
+import {useSharedDialogGuard} from '../collaboration/useSharedDialogGuard'
+import {
+  useSharedUiEditing,
+  type SharedUiEditing,
+} from '../collaboration/sharedUiEditing'
 import {contact, limbs} from './contact'
 
 export function ContactEditor({
@@ -23,7 +28,12 @@ export function ContactEditor({
   const {language} = useI18n()
   const zh = language.startsWith('zh')
   const title = zh ? 'IK 接触约束' : 'IK contacts'
-  const editing = useProjectUserEditing(object.address.projectId)
+  const shared = useSharedUiEditing(object, 'pose_contact')
+  const editing = useSharedDialogGuard(
+    useProjectUserEditing(object.address.projectId),
+    shared,
+    'pose_contact',
+  )
   const readOnly = useProjectReadOnly(editing)
   const dialog = useUserEditDialog(editing)
   return (
@@ -46,7 +56,7 @@ export function ContactEditor({
           dismissOnOutside
         >
           <Panel
-            {...{object, id, zh, title}}
+            {...{object, id, zh, title, shared}}
             close={dialog.close}
             canApply={dialog.canApply}
           />
@@ -57,6 +67,7 @@ export function ContactEditor({
 }
 
 function Panel({
+  shared,
   object,
   id,
   zh,
@@ -66,6 +77,7 @@ function Panel({
 }: {
   object: ISheetObject<any>
   id: string
+  shared?: SharedUiEditing
   zh: boolean
   title: string
   close: () => void
@@ -97,6 +109,27 @@ function Panel({
   function apply(options: Record<string, unknown>) {
     if (!canApply()) return
     try {
+      if (shared) {
+        const removing = options.action === 'remove'
+        const result = contact(id, options, true)
+        const added = result.contacts.find(
+          (row) => !rows?.some((old) => old.contactId === row.contactId),
+        )
+        if (!removing && !added) throw new Error('Missing contact')
+        const args = removing
+          ? [options.contactId, '']
+          : [added!.contactId, JSON.stringify(added)]
+        void shared
+          .submit(
+            [{object, operation: 'pose_contact', args}],
+            shared.revision(),
+          )
+          .then(
+            (ok) => (ok ? close() : setError(true)),
+            () => setError(true),
+          )
+        return
+      }
       contact(id, options, false)
       setError(false)
     } catch {

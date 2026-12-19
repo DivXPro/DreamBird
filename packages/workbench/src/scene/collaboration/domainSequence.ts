@@ -14,6 +14,10 @@ export function editSequence(
   op: Call,
   uid: string,
   canRestore = true,
+  codec?: {
+    decode(value: unknown): unknown
+    encode(value: unknown): unknown
+  },
 ) {
   const [operation, prop, id, value] = op.args as [
     string,
@@ -28,7 +32,9 @@ export function editSequence(
     '无效动画时间轴',
   )
   const pasting = operation === 'paste_key'
-  const adding = operation === 'add_key' || pasting
+  const addTrack = operation === 'add_track'
+  const dropping = operation === 'reset' || operation === 'make_static'
+  const adding = operation === 'add_key' || pasting || addTrack
   const data =
     tracks[key] ?? (adding ? {trackIdByPropPath: {}, trackData: {}} : undefined)
   ensure(
@@ -38,6 +44,7 @@ export function editSequence(
   const path = JSON.stringify(prop.split('.'))
   const creating =
     !pasting && adding && !Object.hasOwn(data.trackIdByPropPath, path)
+  ensure(!addTrack || creating, '属性已有轨道')
   const trackId = creating ? 'curve-' + prop : data.trackIdByPropPath[path]
   ensure(
     identifier(trackId) &&
@@ -64,11 +71,13 @@ export function editSequence(
   )
   const keyframeFields = Object.keys(track.keyframes).length
   const {byId, allIds} = track.keyframes
-  const previous = byId[id]
+  const previous = dropping || addTrack ? undefined : byId[id]
   const validValue = (value: unknown) =>
-    validSequenceValue(op.text, prop, value)
+    codec
+      ? codec.encode(value) !== undefined
+      : validSequenceValue(op.text, prop, value)
   ensure(
-    (adding ? !Object.hasOwn(byId, id) : previous) &&
+    (dropping || addTrack || (adding ? !Object.hasOwn(byId, id) : previous)) &&
       Object.keys(byId).length === Object.keys(allIds).length,
     '关键帧标识失效',
   )
@@ -95,22 +104,23 @@ export function editSequence(
   }
   const updated = {...byId}
   const ids = {...allIds}
-  if (adding) {
+  if (adding && !addTrack) {
     ensure(
       value >= 0 && value <= length && !positions.has(value),
       '关键帧时间超出范围或重叠',
     )
-    ensure(validValue(op.args[4]), '关键帧属性值超出范围')
+    const decoded = codec ? codec.decode(op.args[4]) : op.args[4]
+    ensure(validValue(decoded), '关键帧属性值超出范围')
     updated[id] = {
       id,
       position: value,
-      value: op.args[4],
+      value: decoded,
       connectedRight: pasting ? op.args[7] : true,
       type: pasting ? op.args[5] : 'bezier',
       handles: pasting ? op.args[6] : [0.5, 0.5, 0.5, 0.5],
     }
     ids[id] = true
-  } else {
+  } else if (!addTrack && !dropping) {
     ensure(fields(previous), '关键帧不存在')
     if (operation === 'delete_key') {
       delete updated[id]
@@ -119,7 +129,9 @@ export function editSequence(
       updated[id] = {...previous, type: op.args[3], handles: op.args[4]}
     } else {
       const field = operation === 'key' ? 'value' : 'position'
-      if (operation === 'key') ensure(validValue(value), '关键帧属性值超出范围')
+      const decoded = codec && operation === 'key' ? codec.decode(value) : value
+      if (operation === 'key')
+        ensure(validValue(decoded), '关键帧属性值超出范围')
       else
         ensure(
           value >= 0 &&
@@ -127,7 +139,7 @@ export function editSequence(
             (!positions.has(value) || previous.position === value),
           '关键帧时间超出范围或重叠',
         )
-      updated[id] = {...previous, [field]: value}
+      updated[id] = {...previous, [field]: decoded}
     }
   }
   const paths = {...data.trackIdByPropPath, [path]: trackId}
@@ -138,7 +150,7 @@ export function editSequence(
       keyframes: {...track.keyframes, byId: updated, allIds: ids},
     },
   }
-  if (!Object.keys(updated).length) {
+  if (dropping || (!addTrack && !Object.keys(updated).length)) {
     delete paths[path]
     delete trackData[trackId]
   }
@@ -156,7 +168,7 @@ export function editSequence(
   // paste_key requires a surviving track. Only add_key can recreate a
   // removed track, and only with its canonical id and default metadata.
   const inverse = () => {
-    if (!canRestore) return
+    if (!canRestore || dropping || addTrack) return
     let args: unknown[]
     if (adding) {
       // Removing the last key also drops the track, and possibly its owner.
@@ -165,6 +177,7 @@ export function editSequence(
       args = ['delete_key', prop, id]
     } else {
       if (!fields(previous)) return
+      const oldValue = codec ? codec.encode(previous.value) : previous.value
       if (operation === 'delete_key') {
         if (
           Object.keys(previous).some(
@@ -190,14 +203,14 @@ export function editSequence(
             !tuple(previous.handles, 4).every((value) => value === 0.5)
           )
             return
-          args = ['add_key', prop, id, previous.position, previous.value]
+          args = ['add_key', prop, id, previous.position, oldValue]
         } else
           args = [
             'paste_key',
             prop,
             id,
             previous.position,
-            previous.value,
+            oldValue,
             previous.type,
             previous.handles,
             previous.connectedRight,
@@ -209,7 +222,7 @@ export function editSequence(
           operation,
           prop,
           id,
-          operation === 'key' ? previous.value : previous.position,
+          operation === 'key' ? oldValue : previous.position,
         ]
       }
     }

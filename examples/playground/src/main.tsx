@@ -491,7 +491,7 @@ async function openShared(token: string) {
       : undefined
   const textures = await textureAssets(token, localStore?.textures)
   const client = localStore
-    ? await openLocalEditor(localStore, textures.ids)
+    ? await openLocalEditor(localStore, textures.ids, textures.files)
     : createSharedClient({
         transport: sharedHttp('/collaboration', token),
         pollMs: 500,
@@ -516,10 +516,11 @@ async function openLocalEditor(
     ReturnType<typeof import('./localGeometryStore').localGeometryStore>
   >,
   textures: Set<string>,
+  files: Set<string>,
 ) {
   const {jointScene} = await import('./editScene')
   const {editCatalog} = await import('./editCatalog')
-  const {registeredModels, animationCatalog} = editCatalog()
+  const {registeredModels, animationCatalog, modelSlots} = editCatalog()
   const url = new URL(
     '../../../packages/workbench/src/scene/modeling/kernel.wasm',
     import.meta.url,
@@ -533,7 +534,13 @@ async function openLocalEditor(
     scene: 'playground',
     actorId: 'local',
     state: jointScene(),
-    domainContext: {textures, models: registeredModels, animationCatalog},
+    domainContext: {
+      textures,
+      files,
+      models: registeredModels,
+      animationCatalog,
+      modelSlots,
+    },
     ...store,
   })
 }

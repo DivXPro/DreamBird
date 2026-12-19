@@ -78,7 +78,9 @@ function RgbaPropEditor({
     [editingTools, readOnly],
   )
 
-  const projectId = obj?.address.projectId
+  const projectId = editingTools.sharedProperty
+    ? undefined
+    : obj?.address.projectId
   const popover = usePopover(
     {debugName: 'RgbaPropEditor'},
     (canEdit) => (

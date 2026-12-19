@@ -1,3 +1,6 @@
+import {useSharedUiEditing} from '../collaboration/sharedUiEditing'
+import {val} from '@dreamerbird/dataverse'
+import {progressRamp} from './progress'
 import React from 'react'
 import {Button} from '../ui/controls'
 import {selectAnimationStrip} from '../animationStrips/stripSelection'
@@ -16,6 +19,7 @@ import {pathObjectName} from '../CameraPath'
 import {PickerMenu} from '../PickerMenu'
 import {useProjectReadOnly, useProjectUserEditing} from '../projectUserEditing'
 import {
+  createCharacterPathId,
   CHARACTER_PATH_EDITOR,
   CHARACTER_PATH_ORIENTATION_EDITOR,
   readCharacterPathChoices,
@@ -96,6 +100,8 @@ function CharacterPathRow({character}: {character: CharacterPathObject}) {
   const projectId = character.address?.projectId
   const editing = useProjectUserEditing(projectId)
   const readOnly = useProjectReadOnly(editing)
+  const shared = useSharedUiEditing(character, 'path_clip')
+  const base = shared?.revision()
   const timeline = usePrism(
     () => parseCharacterPathTimeline(character.value.characterPathClips),
     [character],
@@ -122,11 +128,37 @@ function CharacterPathRow({character}: {character: CharacterPathObject}) {
   return (
     <CharacterPathPicker
       sheet={character.sheet}
-      projectId={projectId}
+      projectId={shared ? undefined : projectId}
       label={placeholder}
       placeholder={placeholder}
-      disabled={readOnly}
+      disabled={readOnly && !shared?.ready()}
       onPick={(pathKey) => {
+        if (shared && base !== undefined) {
+          if (!shared.ready() || shared.revision() !== base || !pathKey) return
+          const patch = {
+            action: 'add',
+            pathKey,
+            startMs: 0,
+            endMs: val(character.sheet.sequence.pointer.length) * 1000,
+            orient: null,
+            progressCurve: progressRamp(),
+          }
+          void shared
+            .submit(
+              [
+                {
+                  object: character,
+                  operation: 'path_clip',
+                  args: [createCharacterPathId('clip'), JSON.stringify(patch)],
+                },
+              ],
+              base,
+            )
+            .then((ok) => {
+              if (ok) reveal()
+            })
+          return
+        }
         const result = setCharacterPathBinding(character, {pathKey})
         if (!result.ok) return result.message
         if (pathKey) reveal()
@@ -182,15 +214,25 @@ function CharacterPathOrientationEditor({obj, value}: EditorProps) {
   const object = obj?.publicApi
   const projectId = object?.address.projectId
   const readOnly = useProjectReadOnly(useProjectUserEditing(projectId))
+  const shared = useSharedUiEditing(object, 'path_orientation')
+  const base = shared?.revision()
   if (!object) return null
   return (
     <CharacterPathOrientationPicker
       label={t('pg.characterPath.defaultOrientation')}
       value={value === true}
-      projectId={projectId}
-      disabled={readOnly}
+      projectId={shared ? undefined : projectId}
+      disabled={readOnly && !shared?.ready()}
       onPick={(value) => {
         if (value === null) return
+        if (shared && base !== undefined) {
+          if (shared.ready() && shared.revision() === base)
+            void shared.submit(
+              [{object, operation: 'path_orientation', args: [value]}],
+              base,
+            )
+          return
+        }
         const address = {...object.address, pathToProp: ['characterPathOrient']}
         getWorkbench()?.transaction(({stateEditors}) => {
           const editors = stateEditors.coreByProject.historic.sheetsById

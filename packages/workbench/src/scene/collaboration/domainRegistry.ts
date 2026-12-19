@@ -1,7 +1,7 @@
 import {removeDisplayName} from './domainReferences'
 import type {Call} from '../agent/pipe/parser'
 import {driverResources} from './domainDrivers'
-import {pathSample} from './domainPath'
+import {pathPoints, pathSample} from './domainPath'
 import {ensure} from './domainPipe'
 import {readScene, update, type SceneIndex} from './domainScene'
 
@@ -94,9 +94,14 @@ export function changeRegistry(index: SceneIndex, uid: string, op: Call) {
       ),
       '路径标识重复',
     )
-    pathSample({points})
+    const position = op.options.get('position') as number[] | undefined
+    const props = position
+      ? {points, position: {x: position[0], y: position[1], z: position[2]}}
+      : {points}
+    // An empty path can be authored incrementally before binding a camera.
+    if (pathPoints(points).length) pathSample(props)
     entries.push({pathKey: key, characterPathId})
-    objects[key] = {points}
+    objects[key] = props
   } else {
     entries.push({cameraKey: key})
     if (op.args.length) {

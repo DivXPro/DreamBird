@@ -1,4 +1,4 @@
-import {slotHash} from './slotHash'
+import {slotKey} from './slotHash'
 import {types as t} from '@dreamerbird/core'
 import {
   Mesh,
@@ -49,11 +49,6 @@ function rememberOriginal(material: Material): OriginalMaterialState {
   }
   originalStates.set(material, state)
   return state
-}
-
-function slotKey(slotId: string, meshName: string): string {
-  const name = meshName.replace(/[^a-zA-Z0-9_-]/g, '_') || 'mesh'
-  return `${name}_${slotHash(slotId)}`
 }
 
 function materialValues(material: Material): MaterialValues {

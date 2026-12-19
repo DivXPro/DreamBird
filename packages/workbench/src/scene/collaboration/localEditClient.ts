@@ -27,7 +27,7 @@ export function createLocalEditClient(
       incarnation: snapshot.incarnation,
       canEdit: true,
       access: {
-        ...sharedRuntimeCapabilities(),
+        ...sharedRuntimeCapabilities(options.domainContext),
         textures: !!options.domainContext?.textures,
         ...(options.domainContext?.models?.size && {models: true}),
         ...(options.domainContext?.animationCatalog?.modelRigs.size &&

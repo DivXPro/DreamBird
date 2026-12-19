@@ -42,6 +42,42 @@ export function editPathClip(index: SceneIndex, item: Item, op: Call) {
     item.props.characterPathClips as string | undefined,
   )
   ensure(parsed.kind !== 'invalid' && !parsed.legacy, '需要第 2 版路径片段')
+  if (op.text === 'path_orientation') {
+    const {uid, key, props} = item
+    const follow = op.args[0]
+    const model = props.characterPathModelOrient !== undefined
+    // Changes to tilt and weight affect the entire track. Validate from the
+    // earliest affected clip, including explicit heading overrides.
+    const affected = parsed.document.clips.find(
+      (clip) => op.options.size || model || clip.orient == null,
+    )
+    if (affected) {
+      const orient =
+        follow !== undefined && (model || affected.orient == null)
+          ? follow
+          : affected.orient
+      editPathClip(index, item, {
+        ...op,
+        text: 'path_clip',
+        args: [affected.id, JSON.stringify({orient})],
+      })
+    }
+    const reads = ['object:' + uid]
+    const writes = ['transform:' + uid, 'binding:' + uid]
+    driverResources(index, [key], reads, writes)
+    const next = {...props}
+    if (follow !== undefined)
+      next[model ? 'characterPathModelOrient' : 'characterPathOrient'] = follow
+    if (op.options.has('influence'))
+      next.characterPathInfluence = op.options.get('influence')
+    if (op.options.has('tilt')) next.characterPathTilt = op.options.get('tilt')
+    return {
+      state: update(index, {...index.objects, [key]: next}),
+      reads,
+      writes,
+      exclusive: false,
+    }
+  }
   const patch: unknown = JSON.parse(payload)
   ensure(fields(patch), '无效路径片段属性')
   const {action, ...values} = patch
@@ -103,8 +139,11 @@ export function editPathClip(index: SceneIndex, item: Item, op: Call) {
       : updateCharacterPathClip(parsed.document, id, next)
   const tracks = animation(item.props.animationTracks)
   // Changing orientation also releases the old rotation channel.
+  const inherited =
+    item.props.characterPathModelOrient ?? item.props.characterPathOrient
   const ignoresRotation =
-    next.orient === false && (adding || current?.orient === false)
+    (next.orient ?? inherited) === false &&
+    (adding || (current?.orient ?? inherited) === false)
   ensure(!item.props.animation || tracks, '无法验证原动画的根运动')
   const firstAffectedTime = Math.min(
     current?.startMs ?? next.startMs,

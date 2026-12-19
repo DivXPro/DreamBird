@@ -210,7 +210,7 @@ function VectorComponentEditor<TPropTypeConfig extends PropTypeConfig_Number>({
   )
   const {targetRef} = useChordial(
     () => ({title: inputLabel, items: editingTools.contextMenuItems}),
-    obj.address.projectId,
+    editingTools.sharedProperty ? undefined : obj.address.projectId,
   )
 
   return (
@@ -355,7 +355,7 @@ function CompoundPropHeader<
       title: label,
       items: tools.contextMenuItems,
     }),
-    obj.address.projectId,
+    tools.sharedProperty ? undefined : obj.address.projectId,
   )
 
   return (

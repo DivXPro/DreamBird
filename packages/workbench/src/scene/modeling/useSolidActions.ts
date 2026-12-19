@@ -117,6 +117,10 @@ export function useSolidActions(tools?: SolidTools) {
     controller?.subscribe ?? idle,
     () => controller?.revision(),
   )
+  useSyncExternalStore(
+    controller?.subscribe ?? idle,
+    () => controller?.lastEdit(),
+  )
   useSyncExternalStore(faces?.subscribe ?? idle, () => faces?.read()?.xray)
   const settings = useViewportSettings(tools?.viewport?.canvas ?? null)
   const actions: Action[] = []
@@ -129,7 +133,8 @@ export function useSolidActions(tools?: SolidTools) {
     !tools.inspecting
   ) {
     actions.push(...selectionActions(label, faces))
-    if (!tools.shared) actions.push(...repeatActions(tools, label))
+    if (!tools.shared || (sharedReady && tools.shared.accepts('modeling')))
+      actions.push(...repeatActions(tools, label))
     const editing = faces.read()
     const editableTopology = !!controller.read().shape.editable
     const currentShape = controller.read().shape
@@ -244,6 +249,21 @@ export function useSolidActions(tools?: SolidTools) {
           patchSettings(canvas, {proportional: !settings.proportional}),
       })
     if (tools.shared) {
+      if (sharedReady && tools.shared.accepts('modeling')) {
+        const last = tools.members && lastMeshBatch(tools.members)?.[0]
+        if (last && tools.members) {
+          const group = tools.members
+          actions.push({
+            id: 'operator.adjust',
+            chord: 'F9',
+            label: label('adjustLast'),
+            run: () => {
+              if (lastMeshBatch(group)?.[0] === last)
+                tools.open({group: 'meshEdit', initialOp: last.op, edit: last})
+            },
+          })
+        }
+      }
       if (
         sharedReady &&
         !editing &&
@@ -270,9 +290,23 @@ export function useSolidActions(tools?: SolidTools) {
           ({controller}) =>
             sharedUiEditing(controller.object)?.accepts(operation),
         )
-      const editable = participants.every(
+      const editable = (participants.length ? participants : members).every(
         ({controller}) => controller.read().shape.editable,
       )
+      if (
+        !tools.multi &&
+        pinned &&
+        tools.shared.accepts(editableTopology ? 'meshEdit' : 'modeling')
+      ) {
+        if (pinned.mode === 'face' && !editableTopology)
+          meshCommand('duplicate')
+        actions.push({
+          id: 'mesh.duplicateMove',
+          label: label('mesh.duplicateMove'),
+          chord: 'Shift+D',
+          run: () => tools.start('G', true),
+        })
+      }
       if (editable && accepts('meshEdit')) {
         actions.push(...editableMeshActions(label, picks, tools.multi, open))
         if (members.every((m) => m.controller.read().shape.editable)) {
@@ -296,18 +330,18 @@ export function useSolidActions(tools?: SolidTools) {
         }
       } else if (
         participants.every(
-          ({controller}) =>
-            !controller.read().shape.editable && !controller.read().shape.wires,
+          ({controller}) => !controller.read().shape.editable,
         ) &&
         accepts('modeling')
       ) {
-        actions.push(...meshEditActions(label, picks, open))
+        if (tools.multi && tools.room)
+          actions.push(...meshEditActions(label, picks, open))
         if (
-          picks.length &&
+          editing &&
           members.every(
             (m) =>
               !m.controller.read().shape.editable &&
-              !m.controller.read().shape.wires,
+              sharedUiEditing(m.controller.object)?.accepts('modeling'),
           )
         ) {
           actions.push(
@@ -318,8 +352,6 @@ export function useSolidActions(tools?: SolidTools) {
               tools.room,
               tools.start,
               tools.multi ? picks : undefined,
-            ).filter(({gesture}) =>
-              ['G', 'R', 'S', 'E'].includes(gesture ?? ''),
             ),
           )
         }
@@ -350,9 +382,10 @@ export function useSolidActions(tools?: SolidTools) {
       if (
         tools.viewport &&
         !tools.multi &&
-        !editing &&
+        (!editing || !editableTopology) &&
         tools.shared.accepts('modeling')
-      )
+      ) {
+        const allowBoolean = tools.shared.accepts('boolean')
         actions.push(
           ...modelActions(
             label,
@@ -360,21 +393,9 @@ export function useSolidActions(tools?: SolidTools) {
             faces,
             tools.viewport,
             open,
-          ).filter(
-            (action) =>
-              action.id.startsWith('opening.') ||
-              [
-                'pattern',
-                'modify',
-                'deform',
-                'profile',
-                'surface',
-                'constraint',
-                'base',
-                'recipe',
-              ].some((group) => action.toolGroup === group),
-          ),
+          ).filter((action) => action.toolGroup !== 'boolean' || allowBoolean),
         )
+      }
       if (
         !tools.multi &&
         !editing &&

@@ -179,3 +179,21 @@ function _hexInEightValueSyntax(hex: string): string {
 
   return hex
 }
+
+export function interpolateRgba(
+  left: Rgba,
+  right: Rgba,
+  progression: number,
+): Rgba {
+  const leftLab = linearSrgbToOklab(srgbToLinearSrgb(left))
+  const rightLab = linearSrgbToOklab(srgbToLinearSrgb(right))
+
+  const interpolatedLab = {
+    L: (1 - progression) * leftLab.L + progression * rightLab.L,
+    a: (1 - progression) * leftLab.a + progression * rightLab.a,
+    b: (1 - progression) * leftLab.b + progression * rightLab.b,
+    alpha: (1 - progression) * leftLab.alpha + progression * rightLab.alpha,
+  }
+
+  return linearSrgbToSrgb(oklabToLinearSrgb(interpolatedLab))
+}

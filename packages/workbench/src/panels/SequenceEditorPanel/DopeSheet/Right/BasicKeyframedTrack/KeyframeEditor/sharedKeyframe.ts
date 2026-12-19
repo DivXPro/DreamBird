@@ -1,3 +1,4 @@
+import {propertyLiteral} from '@dreamerbird/workbench/propEditors/propertyLiteral'
 import {nanoid} from 'nanoid/non-secure'
 import {
   getKeyframeEditing,
@@ -63,7 +64,12 @@ export function captureSharedPaste(
   return captureSharedKeyframes(targets, playhead, length, grid)?.duplicate
 }
 
-const operations: KeyframeOperation[] = ['path', 'camera', 'transform_key']
+const operations: KeyframeOperation[] = [
+  'path',
+  'camera',
+  'transform_key',
+  'modeling_key',
+]
 
 // Resolve every key before offering an edit. A missing key, unsupported track,
 // or changed session must never reduce the gesture to a smaller selection.
@@ -73,6 +79,10 @@ export type NumericTarget = {
 }
 
 export function captureNumericTargets(targets: NumericTarget[]) {
+  return captureTargets(targets, false)
+}
+
+export function captureTargets(targets: NumericTarget[], allowTyped: boolean) {
   if (!targets.length || targets.length > 64) return
   const projectId = targets[0].leaf.sheetObject.publicApi.address.projectId
   const editor = getKeyframeEditing(projectId)
@@ -81,22 +91,42 @@ export function captureNumericTargets(targets: NumericTarget[]) {
   for (const {leaf, keyframe} of targets) {
     const object = leaf.sheetObject.publicApi
     const {sheetId, sheetInstanceId} = object.address
+    const property = leaf.pathToProp.join('.')
+    const stringKey =
+      allowTyped &&
+      leaf.propConf.type === 'string' &&
+      typeof keyframe.value === 'string'
     if (
       object.address.projectId !== projectId ||
       sheetId !== 'Scene' ||
       sheetInstanceId !== 'default' ||
-      leaf.propConf.type !== 'number' ||
-      !Number.isFinite(keyframe.value) ||
+      (!allowTyped &&
+        (leaf.propConf.type !== 'number' ||
+          !Number.isFinite(keyframe.value))) ||
+      (leaf.propConf.type === 'number' && !Number.isFinite(keyframe.value)) ||
       !Number.isFinite(keyframe.position)
     )
       return
     const api = editor.forObject(object)
     if (!api?.ready()) return
-    const operation = operations.find((op) => api.accepts(op))
-    const property = leaf.pathToProp.join('.')
+    const operation = api.accepts('property')
+      ? 'property'
+      : stringKey
+        ? (['pose_key', 'gesture'] as const).find(
+            (op) =>
+              editor.properties[op]?.includes(property) && api.accepts(op),
+          )
+        : operations.find(
+            (op) =>
+              api.accepts(op) && editor.properties[op]?.includes(property),
+          )
     if (
       !operation ||
-      !editor.properties[operation].includes(property) ||
+      (operation !== 'property' &&
+        !stringKey &&
+        leaf.propConf.type !== 'number') ||
+      (operation !== 'property' &&
+        !editor.properties[operation]?.includes(property)) ||
       leaf.pathToProp.length !== property.split('.').length
     )
       return
@@ -108,7 +138,7 @@ export function captureNumericTargets(targets: NumericTarget[]) {
       keyframe,
       id: keyframe.id,
       position: keyframe.position,
-    })
+    } as const)
   }
   const api = entries[0].api
   const base = api.revision()
@@ -129,7 +159,7 @@ export function captureSharedKeyframes(
   length: number,
   grid: (position: number) => number,
 ) {
-  const captured = captureNumericTargets(targets)
+  const captured = captureTargets(targets, true)
   if (!captured) return
   const {projectId, editor, api, entries, base, ready} = captured
   const orderedEntries = entries.sort((a, b) => a.position - b.position)
@@ -161,7 +191,7 @@ export function captureSharedKeyframes(
         args.push(time)
         if (action === 'paste_key')
           args.push(
-            keyframe.value,
+            propertyLiteral(keyframe.value),
             keyframe.type ?? 'bezier',
             keyframe.handles,
             keyframe.connectedRight,

@@ -41,7 +41,11 @@ export function createHeadlessSession(options: {
   }
   function targets(value: SharedSnapshot) {
     const status = client.view().status
-    return sharedTargets(value.state).flatMap((target) => {
+    return sharedTargets(
+      value.state,
+      options.domainContext,
+      status?.access.propertyKeys,
+    ).flatMap((target) => {
       const operations = target.operations.filter((name) => {
         if (name === 'texture' && options.domainContext?.textures === undefined)
           return false

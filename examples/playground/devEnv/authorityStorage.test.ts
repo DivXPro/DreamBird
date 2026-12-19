@@ -244,7 +244,19 @@ void test('offline migration and repair preserve the latest local record', async
     new Uint8Array(await (await files.read(id)).arrayBuffer()),
     image,
   )
+  const fileId = await files.uploadFile(new File(['sample'], 'sample.txt'))
+  await local.persistAsync({
+    ...record,
+    state: {mapBlobId: id, attachment: {type: 'file', id: fileId}},
+  })
   local.closeStorage()
+  const reloaded = await localGeometryStore()
+  const reloadedFiles = await textureAssets('local', reloaded.textures)
+  assert.equal(await (await reloadedFiles.read(fileId)).text(), 'sample')
+  assert.ok(reloadedFiles.files.has(fileId))
+  assert.ok(!reloadedFiles.ids.has(fileId))
+  await reloaded.persistAsync(textured)
+  reloaded.closeStorage()
   assert.equal(local.textures.size, 0)
   assert.throws(() => local.backup(), /Missing local project/)
   await assert.rejects(files.read(id), /Missing texture/)

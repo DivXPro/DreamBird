@@ -31,6 +31,19 @@ function actions(zh: boolean): Action[] {
   const {camera, path} = sequenceProperties
   const list: Action[] = [
     {
+      operation: 'anchor_parent',
+      label: zh ? '锚点父级' : 'Anchor parent',
+      fields: [
+        [
+          'parent',
+          zh ? '父级 ID（留空解除）' : 'Parent ID (empty to unbind)',
+          'text',
+          true,
+        ],
+        ['at', zh ? '采样时间（秒）' : 'Sample time (seconds)', 'number', true],
+      ],
+    },
+    {
       operation: 'material',
       label: zh ? '材质' : 'Material',
       fields: [['color', zh ? '颜色' : 'Color', 'color']],

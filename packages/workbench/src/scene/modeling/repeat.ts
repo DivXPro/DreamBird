@@ -1,6 +1,8 @@
 import {duplicateFaces} from './duplicate'
 import {Matrix3, Vector3} from 'three'
 import {readSettings} from '../viewportSettings'
+import {sharedUiEditing} from '../collaboration/sharedUiEditing'
+import {modifierEdit, submitModeling} from './sharedModeling'
 import {changeTogether} from './commands'
 import type {Viewport} from './DirectEdit'
 import {appendEffect, type Effect} from './document'
@@ -213,6 +215,8 @@ export function repeatSession(
       )?.members
     : undefined
   if (transform && !gestures) return
+  const shared = sharedUiEditing(members[0].controller.object)
+  const base = shared?.revision()
   const frames = members.map(({controller, faces}, i) => {
     const {shape, size} = controller.read()
     const revision = controller.revision()
@@ -253,6 +257,7 @@ export function repeatSession(
       controller,
       revision,
       original,
+      before: {shape, size},
       size,
       next,
       basis,
@@ -262,7 +267,9 @@ export function repeatSession(
         controller.object.sheet.sequence.position === time,
     }
   })
-  const current = () => frames.every((f) => f.current())
+  const current = () =>
+    frames.every((f) => f.current()) &&
+    (!shared || (shared.revision() === base && shared.accepts('modeling')))
   const rollback = () =>
     frames.forEach((f) => {
       if (f.controller.revision() === f.revision) f.controller.cancel()
@@ -302,11 +309,34 @@ export function repeatSession(
           return {controller, revision, solid: {shape, size}}
         },
       )
-      const ok = await changeTogether(
-        changes,
-        exact,
-        () => active() && current(),
-      )
+      let ok: boolean
+      if (shared && exact) {
+        if (!active() || !current()) return false
+        if (unchanged) {
+          rollback()
+          return true
+        }
+        const commands = []
+        for (const [i, {controller, solid}] of changes.entries()) {
+          const cmd = modifierEdit(
+            controller.object,
+            frames[i].before,
+            solid,
+            controller.packet(),
+          )
+          if (!cmd) return false
+          commands.push(cmd)
+        }
+        ok = await submitModeling(shared, commands, base!, changes)
+        if (!ok && active()) rollback()
+      } else
+        ok = await changeTogether(
+          changes,
+          exact,
+          () => active() && current(),
+          undefined,
+          !!shared,
+        )
       if (ok && exact) committed = true
       if (!ok && active() && !current()) rollback()
       return ok

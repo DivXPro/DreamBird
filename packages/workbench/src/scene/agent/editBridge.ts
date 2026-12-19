@@ -1,3 +1,4 @@
+import {saveModelInput} from './commands/generatedModel'
 import {materialValuesSchema} from './materialValues'
 import {createSharedEditBus} from '../collaboration/sharedEditBus'
 import type {SharedClient} from '../collaboration/client'
@@ -10,7 +11,7 @@ import {sharedCapabilities} from '../collaboration/domainPipe'
 import {
   createAgentEditApi,
   scriptCommands,
-  transformCommands,
+  patchCommands,
   type EditCommand,
 } from './editCommands'
 import {AGENT_API_ERROR_CODES, AgentApiError} from './errors'
@@ -165,10 +166,19 @@ export function editBridgeRegistry(client: SharedClient) {
       uid: {type: 'string'},
       props: {
         type: 'object',
-        description: 'Partial or complete XYZ vectors, rotation in radians',
+        description:
+          'XYZ vectors in radians, or typed fields for a property: target',
         minProperties: 1,
         properties: {position: vector, rotation: vector, scale: vector},
-        additionalProperties: false,
+        additionalProperties: {
+          anyOf: [
+            {type: 'number'},
+            {type: 'boolean'},
+            {type: 'string'},
+            {type: 'object'},
+            {type: 'array', items: {type: 'number'}, minItems: 4, maxItems: 4},
+          ],
+        },
       },
     },
   }
@@ -182,13 +192,14 @@ export function editBridgeRegistry(client: SharedClient) {
     extra: Record<string, JsonSchema>,
     run: (args: Record<string, unknown>, revision: number) => Promise<unknown>,
     optional: string[] = [],
+    query = false,
   ) {
     const fields = {expectedRevision, ...extra}
     registry.register({
       ...metadata,
       name,
-      kind: 'mutation',
-      completion: 'committed',
+      kind: query ? 'query' : 'mutation',
+      ...(query ? {} : {completion: 'committed' as const}),
       inputSchema: {
         type: 'object',
         properties: fields,
@@ -203,6 +214,33 @@ export function editBridgeRegistry(client: SharedClient) {
       },
     })
   }
+  for (const group of [
+    'primitives',
+    'anchors',
+    'cameras',
+    'paths',
+    'characterPaths',
+    'characterPathClips',
+  ] as const) {
+    const commands: Record<
+      string,
+      ((
+        input: {expectedRevision: number} & Record<string, unknown>,
+      ) => Promise<unknown>) & {
+        fields: Record<string, JsonSchema>
+        optional: string[]
+      }
+    > = delegated[group]
+    for (const [name, command] of Object.entries(commands)) {
+      legacy(
+        group + '.' + name,
+        command.fields,
+        (args, expectedRevision) => command({...args, expectedRevision}),
+        command.optional,
+        name === 'get' || name === 'list',
+      )
+    }
+  }
   legacy(
     'sequence.setLength',
     {length: {type: 'number', exclusiveMinimum: 0}},
@@ -212,6 +250,114 @@ export function editBridgeRegistry(client: SharedClient) {
         length: args.length as number,
       }),
   )
+  const assetId = {type: 'string'}
+  const file = {
+    type: 'object',
+    properties: {
+      fileId: {type: 'string'},
+      fileName: {type: 'string'},
+      mimeType: {type: 'string'},
+    },
+    required: ['fileId'],
+  }
+  const modelName = {type: 'string'}
+  legacy('assets.importModel', {file}, (a, expectedRevision) =>
+    delegated.assets.importModel({expectedRevision, file: a.file as File}),
+  )
+  legacy(
+    'assets.importModels',
+    {files: {type: 'array', items: file}},
+    (a, expectedRevision) =>
+      delegated.assets.importModels({
+        expectedRevision,
+        files: a.files as File[],
+      }),
+  )
+  legacy(
+    'assets.saveModel',
+    saveModelInput.properties!,
+    (a, expectedRevision) =>
+      delegated.assets.saveModel({
+        expectedRevision,
+        name: requireString(a, 'name'),
+        meshes:
+          a.meshes as import('./commands/generatedModel').GeneratedModelMesh[],
+      }),
+  )
+  legacy('assets.rename', {assetId, name: modelName}, (a, expectedRevision) =>
+    delegated.assets.rename({
+      expectedRevision,
+      assetId: requireString(a, 'assetId'),
+      name: requireString(a, 'name'),
+    }),
+  )
+  legacy('assets.delete', {assetId}, (a, expectedRevision) =>
+    delegated.assets.delete({
+      expectedRevision,
+      assetId: requireString(a, 'assetId'),
+    }),
+  )
+  legacy(
+    'models.create',
+    {assetId, position: vector, name: modelName},
+    (a, expectedRevision) =>
+      delegated.models.create({
+        expectedRevision,
+        assetId: requireString(a, 'assetId'),
+        position: a.position as import('./types').Vec3,
+        name: a.name as string | undefined,
+      }),
+    ['name'],
+  )
+  legacy('models.replace', {objectId, assetId}, (a, expectedRevision) =>
+    delegated.models.replace({
+      expectedRevision,
+      assetId: requireString(a, 'assetId'),
+      objectId: requireString(a, 'objectId'),
+    }),
+  )
+  legacy('models.retry', {objectId}, (a, expectedRevision) =>
+    delegated.models.retry({
+      expectedRevision,
+      objectId: requireString(a, 'objectId'),
+    }),
+  )
+  for (const method of ['get', 'list'] as const) {
+    const fields: Record<string, JsonSchema> =
+      method === 'get'
+        ? {expectedRevision, assetId}
+        : {
+            expectedRevision,
+            kind: {type: 'string', enum: ['model', 'animation', 'pose']},
+          }
+    registry.register({
+      ...metadata,
+      name: 'assets.' + method,
+      kind: 'query',
+      inputSchema: {
+        type: 'object',
+        properties: fields,
+        required:
+          method === 'get'
+            ? ['expectedRevision', 'assetId']
+            : ['expectedRevision'],
+        additionalProperties: false,
+      },
+      validate: (value) => requireKnownFields(value, fields),
+      async execute(args) {
+        const expectedRevision = args.expectedRevision as number
+        return method === 'get'
+          ? delegated.assets.get({
+              expectedRevision,
+              assetId: requireString(args, 'assetId'),
+            })
+          : delegated.assets.list({
+              expectedRevision,
+              kind: args.kind as 'model' | 'animation' | 'pose' | undefined,
+            })
+      },
+    })
+  }
   const collectionName = {type: 'string', minLength: 1, maxLength: 120}
   const objectIds = {type: 'array', items: objectId, uniqueItems: true}
   const id = {type: 'string'}
@@ -259,6 +405,55 @@ export function editBridgeRegistry(client: SharedClient) {
       expectedRevision,
       id: requireString(args, 'id'),
     }),
+  )
+  legacy(
+    'poses.saveCurrent',
+    {objectId, name: modelName},
+    (args, expectedRevision) =>
+      delegated.poses.saveCurrent({
+        expectedRevision,
+        objectId: requireString(args, 'objectId'),
+        name: args.name as string | undefined,
+      }),
+    ['name'],
+  )
+  legacy('poses.apply', {objectId, assetId}, (args, expectedRevision) =>
+    delegated.poses.apply({
+      expectedRevision,
+      objectId: requireString(args, 'objectId'),
+      assetId: requireString(args, 'assetId'),
+    }),
+  )
+  legacy('poses.clear', {objectId}, (args, expectedRevision) =>
+    delegated.poses.clear({
+      expectedRevision,
+      objectId: requireString(args, 'objectId'),
+    }),
+  )
+  legacy(
+    'poses.applyCustom',
+    {objectId, bones: {type: 'object'}},
+    (args, expectedRevision) =>
+      delegated.poses.applyCustom({
+        expectedRevision,
+        objectId: requireString(args, 'objectId'),
+        bones: requireObject(args.bones),
+      }),
+  )
+  legacy(
+    'poses.setGesture',
+    {
+      objectId,
+      side: {enum: ['left', 'right']},
+      assetId: {oneOf: [{type: 'string'}, {type: 'null'}]},
+    },
+    (args, expectedRevision) =>
+      delegated.poses.setGesture({
+        expectedRevision,
+        objectId: requireString(args, 'objectId'),
+        side: args.side as 'left' | 'right',
+        assetId: args.assetId as string | null,
+      }),
   )
   legacy(
     'objects.update',
@@ -343,11 +538,11 @@ export function editBridgeRegistry(client: SharedClient) {
   ) {
     const fields = {
       expectedRevision,
-      objectId: {type: 'string', pattern: '^(camera|path|model):.+'},
+      objectId: {type: 'string', pattern: '^(camera|path|model|property):.+'},
       propPath: {
         type: 'array',
         minItems: 1,
-        maxItems: 2,
+        maxItems: 16,
         items: {type: 'string'},
       },
       ...extra,
@@ -382,7 +577,31 @@ export function editBridgeRegistry(client: SharedClient) {
     {at: {...seconds, description: 'Sample time in seconds, defaults to zero'}},
     keys.inspect,
   )
-  keyframe('set', {at: seconds, value: {type: 'number'}, snap}, keys.set)
+  keyframe(
+    'set',
+    {
+      at: seconds,
+      value: {
+        oneOf: [
+          {type: 'number'},
+          {
+            type: 'string',
+            description:
+              'Text, registered asset ID, serialized pose or gesture',
+          },
+          {type: 'boolean'},
+          {
+            type: 'array',
+            minItems: 4,
+            maxItems: 4,
+            items: {type: 'number', minimum: 0, maximum: 1},
+          },
+        ],
+      },
+      snap,
+    },
+    keys.set,
+  )
   keyframe('move', {...range, snap}, keys.move)
   keyframe('delete', {at: seconds, snap}, keys.delete)
   keyframe(
@@ -425,7 +644,7 @@ export function editBridgeRegistry(client: SharedClient) {
           let commands: EditCommand[]
           try {
             if (format === 'Patch') {
-              commands = transformCommands(
+              commands = patchCommands(
                 requireString(args, 'uid'),
                 requireObject(args.props),
               )

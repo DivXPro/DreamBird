@@ -53,6 +53,7 @@ import {
 import {buildPoseOptions} from './poseOptions'
 import {poseDisplayText} from './poseDisplayText'
 import {poseEntryName} from '../poseNames'
+import {resolvePlacementPreset} from '../placementPoseProps'
 import {capturePose} from '../assetLibrary/pose'
 import {serializeCustomPose, serializeLibPose} from './poseValue'
 import {isHandPoseEntry} from '../gestureProps'
@@ -76,12 +77,14 @@ import {
   subscribeAutoKey,
 } from '../animationTools/autoKeyState'
 import {getScenePoseCoverage} from './poseFrame'
+import {useSharedDialogGuard} from '../collaboration/useSharedDialogGuard'
 import {useSharedUiEditing} from '../collaboration/sharedUiEditing'
 import {enterPoseSession, usePoseSession} from './poseSession'
 import {
   getPoseKeyframePositions,
   resolveDefaultPose,
   writeDefaultPose,
+  poseKeyEdit,
   writePoseKeyframe,
   readPoseAdjustment,
 } from './poseTrack'
@@ -100,8 +103,17 @@ const PosePropEditor: React.FC<EditorProps & {isDefaultPose?: boolean}> = ({
   const poseEntries = useResolvedPoseEntries((value as string) ?? '')
   // 内置姿势由 StaticCatalogSource 目录提供(2026-10-10 去播种),无需触发
   const userEditing = useProjectUserEditing(obj?.address?.projectId)
-  const readOnly = useProjectReadOnly(userEditing)
-  const picker = useUserEditDialog(userEditing)
+  const sharedDefault = useSharedUiEditing(
+    isDefaultPose ? obj?.publicApi : undefined,
+    'pose_default',
+  )
+  const editing = useSharedDialogGuard(
+    userEditing,
+    sharedDefault,
+    'pose_default',
+  )
+  const readOnly = useProjectReadOnly(editing)
+  const picker = useUserEditDialog(editing)
   // 值区域 hover 态:对齐 BasicStringInput(静态透明无边框,hover 出底出边)
   // 停靠框打开期间持父弹框锁:本编辑器也会渲染在时间轴帧弹框里,帧弹框
   // 有「挪远/点外部自动关」;停靠框 portal 到 body 不在其 DOM 内,不持锁
@@ -169,6 +181,28 @@ const PosePropEditor: React.FC<EditorProps & {isDefaultPose?: boolean}> = ({
   // 高亮随值刷新;关闭走 ✕/Esc
   const handlePick = (key: string): void => {
     if (!picker.canApply()) return
+    if (sharedDefault && obj) {
+      const entry = bodyPoseEntries.find((e) => e.id === key.slice(4))
+      const instance = getPlacementInstanceForObject(obj.publicApi)?.instance
+      const bones =
+        instance &&
+        entry &&
+        entry.rig === rig &&
+        resolvePlacementPreset(instance, entry, false)
+      if (key !== 'bind' && !bones) return
+      void sharedDefault.submit(
+        [
+          {
+            object: obj.publicApi,
+            operation: 'pose_default',
+            args: [bones ? serializeCustomPose(bones) : ''],
+          },
+        ],
+        sharedDefault.revision(),
+      )
+      picker.close()
+      return
+    }
     editingTools.permanentlySetValue(
       key === 'bind' ? '' : serializeLibPose(key.slice(4)),
     )
@@ -258,6 +292,7 @@ export function DefaultPosePropEditor(props: EditorProps): React.ReactElement {
   const object = props.obj?.publicApi
   const userEditing = useProjectUserEditing(object?.address?.projectId)
   const readOnly = useProjectReadOnly(userEditing)
+  const sharedDefault = useSharedUiEditing(object, 'pose_default')
   const placement = usePoseEditorPlacement(object)
   const session = usePoseSession()
   const editing = session?.target === 'scene' && session.key === placement.key
@@ -279,8 +314,27 @@ export function DefaultPosePropEditor(props: EditorProps): React.ReactElement {
         <button
           className="cs-pose-pose-row-button"
           type="button"
-          disabled={readOnly}
+          disabled={readOnly && !sharedDefault}
           onClick={() => {
+            if (sharedDefault && object && placement.instance) {
+              if (
+                sharedDefault.ready() &&
+                sharedDefault.accepts('pose_default')
+              )
+                void sharedDefault.submit(
+                  [
+                    {
+                      object,
+                      operation: 'pose_default',
+                      args: [
+                        serializeCustomPose(capturePose(placement.instance)),
+                      ],
+                    },
+                  ],
+                  sharedDefault.revision(),
+                )
+              return
+            }
             if (!userEditing.readOnly && object && placement.instance)
               writeDefaultPose(
                 object,
@@ -350,6 +404,8 @@ function ScenePoseRow({
   const object = obj?.publicApi
   const sharedFk = useSharedUiEditing(object, 'fk')
   const sharedIk = useSharedUiEditing(object, 'ik')
+  const sharedKey = useSharedUiEditing(object, 'pose_key')
+  const sharedDiscard = useSharedUiEditing(object, 'pose_discard')
   const sharedPose = sharedFk ?? sharedIk
   const userEditing = useProjectUserEditing(object?.address?.projectId)
   const readOnly = useProjectReadOnly(userEditing)
@@ -362,8 +418,24 @@ function ScenePoseRow({
       .map(Number)
       .sort((a, b) => a - b)
   }, [object])
-  const trigger = (action: string, position?: number) =>
-    placement.key && autoKey(placement.key, {action, position}, false)
+  const trigger = (action: string, position?: number) => {
+    if (object && action === 'keyAll' && sharedKey) {
+      if (!sharedKey.ready() || !sharedKey.accepts('pose_key')) return
+      const edits = pendingPoses(object)
+      void sharedKey.submit(
+        pending.map((at) => poseKeyEdit(object, edits[at], at)),
+        sharedKey.revision(),
+      )
+    } else if (object && action === 'discard' && sharedDiscard) {
+      if (!sharedDiscard.ready() || !sharedDiscard.accepts('pose_discard'))
+        return
+      void sharedDiscard.submit(
+        [{object, operation: 'pose_discard', args: []}],
+        sharedDiscard.revision(),
+      )
+    } else if (placement.key && (!userEditing.readOnly || action === 'jump'))
+      autoKey(placement.key, {action, position}, false)
+  }
   const zh = language.startsWith('zh')
   const {coverage, label, adjusted} = usePrism(() => {
     if (!object) return {coverage: 'none' as const, label: '', adjusted: false}
@@ -389,7 +461,9 @@ function ScenePoseRow({
     (session.target ?? 'scene') === 'scene'
   const isKey = coverage === 'key'
   const action = t(
-    isKey || sharedPose ? 'pg.pose.editFrame' : 'pg.pose.addKeyframe',
+    isKey || (sharedPose && !sharedKey)
+      ? 'pg.pose.editFrame'
+      : 'pg.pose.addKeyframe',
   )
   const status = t(adjusted ? 'pg.pose.unkeyed' : coverageLabels[coverage])
   const title =
@@ -403,9 +477,9 @@ function ScenePoseRow({
         type="button"
         data-testid="ScenePoseDiamond"
         disabled={
-          (readOnly && !sharedPose) ||
+          (readOnly && !sharedPose && !sharedKey) ||
           !placement.supported ||
-          (editing && (isKey || !!sharedPose)) ||
+          (editing && (isKey || (!!sharedPose && !sharedKey))) ||
           session?.target === 'draft'
         }
         aria-label={action}
@@ -414,14 +488,26 @@ function ScenePoseRow({
           if (
             (userEditing.readOnly &&
               !sharedPose?.accepts('fk') &&
-              !sharedPose?.accepts('ik')) ||
+              !sharedPose?.accepts('ik') &&
+              !sharedKey?.accepts('pose_key')) ||
             !object ||
             !placement.key ||
             !placement.instance
           )
             return
-          if (sharedPose) enterPoseSession(placement.key, 'scene')
-          else if (isKey)
+          if (sharedKey && !isKey) {
+            if (sharedKey.ready() && sharedKey.accepts('pose_key'))
+              void sharedKey.submit(
+                [
+                  poseKeyEdit(
+                    object,
+                    serializeCustomPose(capturePose(placement.instance)),
+                    keyframePosition,
+                  ),
+                ],
+                sharedKey.revision(),
+              )
+          } else if (sharedPose || sharedKey || isKey)
             enterPoseSession(placement.key, 'scene', keyframePosition)
           else
             writePoseKeyframe(
@@ -430,7 +516,7 @@ function ScenePoseRow({
             )
         }}
       >
-        {isKey || sharedPose ? '◆' : '◇'}
+        {isKey || (sharedPose && !sharedKey) ? '◆' : '◇'}
       </button>
       <Button
         className="cs-pose-pose-row-button"
@@ -456,13 +542,13 @@ function ScenePoseRow({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem
-              disabled={readOnly}
+              disabled={readOnly && !sharedKey}
               onClick={() => trigger('keyAll')}
             >
               {zh ? '全部插帧' : 'Key all poses'}
             </DropdownMenuItem>
             <DropdownMenuItem
-              disabled={readOnly}
+              disabled={readOnly && !sharedDiscard}
               onClick={() => trigger('discard')}
             >
               {zh ? '丢弃未插帧的姿势' : 'Discard pending poses'}

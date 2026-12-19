@@ -1,4 +1,5 @@
 /* @jest-environment jsdom */
+import {registerSharedUiEditing} from '../collaboration/sharedUiEditing'
 import type * as modalGrabModule from '../modalGrab'
 import type * as PoseModeRigModule from './PoseModeRig'
 import React, {act} from 'react'
@@ -92,7 +93,7 @@ function press(...codes: string[]) {
       )
   })
 }
-function mount(live = false) {
+function mount(live = false, canEditSharedAction?: () => boolean) {
   const model = new Group()
   const base = new Bone()
   base.name = 'base'
@@ -113,13 +114,19 @@ function mount(live = false) {
   state.camera.updateMatrixWorld()
   const root = createRoot(document.createElement('div'))
   if (live) enterPoseSession('model', 'scene')
-  else enterDraftPoseSession('model', {onCapture() {}})
+  else enterDraftPoseSession('model', {onCapture() {}, canEditSharedAction})
   act(() => {
     root.render(
       <PoseModeRig
         instance={model}
         placementKey="model"
-        sheetObject={{value: {}, onValuesChange: () => () => {}} as any}
+        sheetObject={
+          {
+            address: {projectId: 'draft'},
+            value: {},
+            onValuesChange: () => () => {},
+          } as any
+        }
         sheet={{sequence: {position: 0, pointer: {}}} as any}
       />,
     )
@@ -283,5 +290,38 @@ test('live gestures write once each, Escape rolls back only the active grab and 
     expect(commitPose).not.toHaveBeenCalled()
   } finally {
     dispose()
+  }
+})
+
+test('shared action gestures stage the pose without a local scrub or scene write', () => {
+  editing.readOnly = true
+  const submit = jest.fn()
+  const unregister = registerSharedUiEditing('draft', {
+    accepts: (_, op) => op === 'action_key',
+    ready: () => true,
+    revision: () => 2,
+    subscribe: () => () => {},
+    submit,
+  })
+  const {dispose} = mount(false, () => true)
+  try {
+    controls().select('base')
+    press('KeyR', 'KeyY', 'Digit4', 'Digit5', 'Enter')
+    frame()
+    expect(isPoseDirty()).toBe(true)
+    act(() => requestPoseSave())
+    expect(commitPose).toHaveBeenCalledWith(
+      expect.objectContaining({target: 'draft'}),
+      expect.anything(),
+      expect.anything(),
+      null,
+    )
+    expect(scrub.commit).not.toHaveBeenCalled()
+    expect(writeLivePose).not.toHaveBeenCalled()
+    expect(submit).not.toHaveBeenCalled()
+  } finally {
+    dispose()
+    unregister()
+    editing.readOnly = false
   }
 })

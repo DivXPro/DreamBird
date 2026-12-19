@@ -1,3 +1,5 @@
+import {duplicateFaces} from './duplicate'
+import {changeModeling} from './sharedModeling'
 import {MathUtils} from 'three'
 import {getRegistry, readRegistry} from '../PlacementManager'
 import {sharedUiEditing} from '../collaboration/sharedUiEditing'
@@ -46,6 +48,17 @@ export function MeshObjectDialog({
     let reason: SourceIssue | undefined
     const submit = async () => {
       if (!shared || base === undefined) return false
+      if (mode === 'duplicate') {
+        if (!packet || !pick?.pinned || pick.mode !== 'face') return false
+        const next = duplicateFaces(shape, pick, packet, delta.map(Number))
+        if (next === shape) return false
+        return changeModeling(
+          controller,
+          {shape: next, size: controller.read().size},
+          controller.revision(),
+          base,
+        )
+      }
       const entries = readRegistry(getRegistry(controller.object.sheet))
       const args =
         mode === 'join'

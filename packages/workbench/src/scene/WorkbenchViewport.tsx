@@ -1,3 +1,6 @@
+import {poseCommand} from './collaboration/projectModels'
+import {getRestCoordinates} from './poseMode/poseCoordinates'
+import {guardedMenu} from './interaction'
 import {submitAnimationClip} from './animationStrips/sharedClip'
 import {presetDocument, editPathPoints} from './collaboration/nativePath'
 import {catalogModel, useNativePlacement} from './collaboration/nativePlacement'
@@ -66,6 +69,7 @@ import type {ThreeEvent} from '@react-three/fiber'
 import {useGLTF} from '@react-three/drei'
 import {
   addAnimationTrack,
+  createId,
   appendAnimationStrip,
 } from './animationStrips/storage'
 import {resolveAnimationDuration} from './animationStrips/assetDuration'
@@ -277,6 +281,7 @@ import {
 } from './poseMode/poseSession'
 import {
   getPoseKeyframeCount,
+  poseKeyEdit,
   readPoseAdjustment,
   setPoseValue,
   writePoseKeyframe,
@@ -1496,6 +1501,19 @@ export function WorkbenchViewport({
     }
   }, [menu, collaboration, captureOnly])
   useLayoutEffect(() => closeMenu(), [collaboration, closeMenu])
+  const canvasExtensions = (kind: SceneObjectKind, key: string) => {
+    if (!readOnly) return getObjectMenuItems(kind, key)
+    if (!menuDraft || menuDraft.key !== key) return
+    const {owner, base, uid} = menuDraft
+    return guardedMenu(getObjectMenuItems(kind, key), () => {
+      const view = owner.view()
+      return (
+        owner.canEdit() &&
+        view.revision === base &&
+        view.targets.some((t) => t.uid === uid && t.key === key)
+      )
+    })
+  }
   const canDeleteMenu = !!(
     menuDraft &&
     menuDraft.owner.acceptsTarget(menuDraft.uid, menuDraft.operation)
@@ -1855,6 +1873,9 @@ export function WorkbenchViewport({
   const sharedPoseObject = captureOnly
     ? undefined
     : selectedPlacement ?? undefined
+  const sharedKeyPose = useSharedUiEditing(sharedPoseObject, 'pose_key')
+  const sharedClearPose = useSharedUiEditing(sharedPoseObject, 'pose_clear')
+  const sharedBoneTrack = useSharedUiEditing(sharedPoseObject, 'add_bone_track')
   const sharedPreset = useSharedUiEditing(sharedPoseObject, 'pose_preset')
   const sharedPoseFk = useSharedUiEditing(sharedPoseObject, 'fk')
   const sharedPoseIk = useSharedUiEditing(sharedPoseObject, 'ik')
@@ -1862,8 +1883,9 @@ export function WorkbenchViewport({
     () =>
       userCanEdit() ||
       !!sharedPoseFk?.accepts('fk') ||
-      !!sharedPoseIk?.accepts('ik'),
-    [userCanEdit, sharedPoseFk, sharedPoseIk],
+      !!sharedPoseIk?.accepts('ik') ||
+      !!sharedKeyPose?.accepts('pose_key'),
+    [userCanEdit, sharedPoseFk, sharedPoseIk, sharedKeyPose],
   )
   const [selectedPathKey, setSelectedPathKey] = useState<string>()
   const resolvePath = useCallback(
@@ -2738,11 +2760,12 @@ export function WorkbenchViewport({
     (poseEntry: PoseEntry, mirrored: boolean) => {
       if (!selectedPlacement) return
       const session = getPoseSession()
-      if (sharedPreset) {
+      const shared = sharedPreset ?? sharedKeyPose
+      if (shared) {
         if (
           session ||
-          !sharedPreset.ready() ||
-          !sharedPreset.accepts('pose_preset') ||
+          !shared.ready() ||
+          !shared.accepts(sharedPreset ? 'pose_preset' : 'pose_key') ||
           selectionCount !== 1 ||
           rigLoading ||
           poseEntry.rig !== selectedRig
@@ -2756,15 +2779,17 @@ export function WorkbenchViewport({
           setFallbackError(t('pg.menu.poseModeUnsupported'))
           return
         }
-        void sharedPreset.submit(
-          [
-            {
-              object: selectedPlacement,
-              operation: 'pose_preset',
-              args: [JSON.stringify(bones)],
-            },
-          ],
-          sharedPreset.revision(),
+        void shared.submit(
+          sharedPreset
+            ? [
+                {
+                  object: selectedPlacement,
+                  operation: 'pose_preset',
+                  args: [JSON.stringify(bones)],
+                },
+              ]
+            : [poseKeyEdit(selectedPlacement, serializeCustomPose(bones))],
+          shared.revision(),
         )
         return
       }
@@ -2797,6 +2822,7 @@ export function WorkbenchViewport({
       userCanEdit,
       t,
       sharedPreset,
+      sharedKeyPose,
       selectionCount,
       selectedRig,
       rigLoading,
@@ -2812,6 +2838,30 @@ export function WorkbenchViewport({
   }>()
   useEffect(() => setPosePrompt(undefined), [selectedPlacement, readOnly])
   const onSavePose = useCallback(async () => {
+    if (collaboration) {
+      const instance =
+        selectedPlacement &&
+        getPlacementInstanceForObject(selectedPlacement)?.instance
+      if (
+        !instance ||
+        !selectedRig ||
+        !collaboration.acceptsTarget('asset', 'import_asset')
+      )
+        return
+      const base = collaboration.view().revision
+      const pose = {
+        rig: selectedRig,
+        bones: capturePose(instance),
+        coordinateSystem: getRestCoordinates(instance),
+      }
+      setPosePrompt({
+        name: t('pg.props.pose'),
+        async save(name) {
+          await collaboration.submitTarget(poseCommand(name, pose), base)
+        },
+      })
+      return
+    }
     if (!userCanEdit()) return
     const canFinish = userEditing.guard()
     try {
@@ -2844,7 +2894,14 @@ export function WorkbenchViewport({
     } catch (err) {
       console.warn('[assetLibrary] 存姿势失败', err)
     }
-  }, [selectedPlacement, userCanEdit, userEditing, t])
+  }, [
+    selectedPlacement,
+    userCanEdit,
+    userEditing,
+    t,
+    collaboration,
+    selectedRig,
+  ])
 
   const canApplyAnimation =
     selectedPlacement !== null &&
@@ -2858,7 +2915,11 @@ export function WorkbenchViewport({
     !rigLoading
   )
   const canApplyPose = canApplyAnimation
-  const canSharedPose = !!(canApplyPose && sharedPreset && !poseSessionKey)
+  const canSharedPose = !!(
+    canApplyPose &&
+    (sharedPreset || sharedKeyPose) &&
+    !poseSessionKey
+  )
 
   const selectedPlacementInstance = selectedPlacement
     ? getPlacementInstanceForObject(selectedPlacement)?.instance
@@ -2910,7 +2971,11 @@ export function WorkbenchViewport({
       : null
   const poseStatus = poseStatusText(selectedPoseJson, poseLibName, t)
   const onWritePoseKeyframe = useCallback(() => {
-    if (!selectedPlacement || !userCanEdit() || getInteractionSnapshot().busy)
+    if (
+      !selectedPlacement ||
+      (!sharedKeyPose && !userCanEdit()) ||
+      getInteractionSnapshot().busy
+    )
       return
     const session = getPoseSession()
     if (
@@ -2922,20 +2987,42 @@ export function WorkbenchViewport({
       selectedPlacementInstance && (session || !selectedPoseJson)
         ? serializeCustomPose(capturePose(selectedPlacementInstance))
         : selectedPoseJson
-    writePoseKeyframe(selectedPlacement, current)
+    if (sharedKeyPose) {
+      if (!sharedKeyPose.ready() || !sharedKeyPose.accepts('pose_key')) return
+      const value =
+        parsePoseValue(current)?.kind === 'custom'
+          ? current
+          : selectedPlacementInstance &&
+            serializeCustomPose(capturePose(selectedPlacementInstance))
+      if (value)
+        void sharedKeyPose.submit(
+          [poseKeyEdit(selectedPlacement, value)],
+          sharedKeyPose.revision(),
+        )
+    } else writePoseKeyframe(selectedPlacement, current)
   }, [
     selectedPlacement,
     selectedPlacementInstance,
     selectedPoseJson,
     selectedPoseKey,
+    sharedKeyPose,
     userCanEdit,
   ])
   const onClearPose = useCallback(() => {
-    if (!selectedPlacement || !userCanEdit()) return
+    if (!selectedPlacement) return
+    if (sharedClearPose) {
+      if (sharedClearPose.ready() && sharedClearPose.accepts('pose_clear'))
+        void sharedClearPose.submit(
+          [{object: selectedPlacement, operation: 'pose_clear', args: []}],
+          sharedClearPose.revision(),
+        )
+      return
+    }
+    if (!userCanEdit()) return
     // 单事务删轨 + 清静态(一个撤销步骤),与 Agent poses.clear 共用
     // poseTrack.clearPoseValue;空姿势是明确 no-op,不产生空撤销步
     clearPoseValue(selectedPlacement)
-  }, [selectedPlacement, userCanEdit])
+  }, [selectedPlacement, sharedClearPose, userCanEdit])
 
   // ── 宿主能力句柄(规格:host-picker-integration)────────────
   // 纯转发既有函数;宿主注入自己的选择框后,经 onFlows 拿到句柄,
@@ -2966,6 +3053,9 @@ export function WorkbenchViewport({
       else if (userCanEdit()) cancelPlacing()
     },
     async importModel(file) {
+      if (captureOnly)
+        throw new AgentApiError('INVALID_STATE', 'Workbench is read-only')
+      if (collaboration) return (await collaboration.importModels([file]))[0]
       const canWrite = userEditing.guard()
       const checkPermission = () => {
         if (!userCanEdit() || !canWrite())
@@ -3087,7 +3177,7 @@ export function WorkbenchViewport({
       },
       setActiveCamera: ({cameraKey}) =>
         flushSync(() => setActiveCameraKey(cameraKey)),
-      navigateCamera: (cameraKey, motion) => {
+      navigateCamera: async (cameraKey, motion) => {
         const state = deps()
         const controller = navigationRef.current
         if (
@@ -3095,7 +3185,7 @@ export function WorkbenchViewport({
           !state.canLock ||
           state.activeCameraKey !== cameraKey ||
           controller?.cameraKey !== cameraKey ||
-          !controller.navigate(motion)
+          !(await controller.navigate(motion))
         ) {
           throw new AgentApiError(
             'INVALID_STATE',
@@ -3380,6 +3470,8 @@ export function WorkbenchViewport({
                     }
                   : undefined
               }
+              sharedKeyPose={!!sharedKeyPose}
+              sharedPoseLibrary={canSharedPose}
               unkeyedPose={!!selectedPoseKey && !!selectedAdjustment}
               onKeyPose={
                 selectedPoseKey &&
@@ -3396,7 +3488,8 @@ export function WorkbenchViewport({
               }
               onEnterPose={
                 (showViewportTools ||
-                  (toolsVisible && (sharedPoseFk || sharedPoseIk))) &&
+                  (toolsVisible &&
+                    (sharedPoseFk || sharedPoseIk || sharedKeyPose))) &&
                 selectedPoseKey &&
                 !editingPath &&
                 !poseSessionKey
@@ -3407,8 +3500,8 @@ export function WorkbenchViewport({
                   : undefined
               }
               sharedPose={
-                sharedPoseFk || sharedPoseIk
-                  ? {fk: !!sharedPoseFk, ik: !!sharedPoseIk}
+                sharedPoseFk || sharedPoseIk || sharedKeyPose
+                  ? {fk: !!sharedPoseFk || !!sharedKeyPose, ik: !!sharedPoseIk}
                   : undefined
               }
               readOnly={readOnly}
@@ -3486,7 +3579,15 @@ export function WorkbenchViewport({
                     <Button
                       type="button"
                       className="cs-camera-lock"
-                      disabled={readOnly || pathDriven}
+                      disabled={
+                        pathDriven ||
+                        (readOnly &&
+                          (captureOnly ||
+                            !collaboration?.acceptsTarget(
+                              'camera:' + activeCamera.cameraKey,
+                              'camera',
+                            )))
+                      }
                       aria-label={t('pg.camera.lock')}
                       aria-pressed={cameraLocked}
                       title={
@@ -3531,6 +3632,11 @@ export function WorkbenchViewport({
                   kind="model"
                   sharedPlacement
                   allowModel={catalogModel}
+                  assetEditor={
+                    collaboration?.acceptsTarget('model', 'import_asset')
+                      ? collaboration
+                      : undefined
+                  }
                   onPlaceModel={(entry) =>
                     nativePlacement.start(entry, 'click')
                   }
@@ -3594,6 +3700,11 @@ export function WorkbenchViewport({
               <AssetLibraryPanel
                 projectId={sheet.address.projectId}
                 kind="pose"
+                assetEditor={
+                  collaboration?.acceptsTarget('asset', 'import_asset')
+                    ? collaboration
+                    : undefined
+                }
                 sharedPose={canSharedPose}
                 onApplyPose={applyPose}
                 onSavePose={onSavePose}
@@ -3603,7 +3714,9 @@ export function WorkbenchViewport({
                 }
                 applyDisabled={
                   !canApplyPose ||
-                  (readOnly && (!selectedRig || !sharedPreset?.ready())) ||
+                  (readOnly &&
+                    (!selectedRig ||
+                      !(sharedPreset ?? sharedKeyPose)?.ready())) ||
                   (!!poseSessionKey &&
                     (poseSessionKey !== selectedPoseKey || !fullbodyAvailable))
                 }
@@ -3616,8 +3729,12 @@ export function WorkbenchViewport({
                 }
                 poseStatus={poseSessionKey ? undefined : poseStatus}
                 poseKeyframeCount={poseKeyframeCount}
-                onWritePoseKeyframe={readOnly ? undefined : onWritePoseKeyframe}
-                onClearPose={readOnly ? undefined : onClearPose}
+                onWritePoseKeyframe={
+                  readOnly && !sharedKeyPose ? undefined : onWritePoseKeyframe
+                }
+                onClearPose={
+                  readOnly && !sharedClearPose ? undefined : onClearPose
+                }
                 onClose={() => closeFrame('pose')}
               />
             )}
@@ -3625,6 +3742,11 @@ export function WorkbenchViewport({
               <AssetLibraryPanel
                 projectId={sheet.address.projectId}
                 kind="animation"
+                assetEditor={
+                  collaboration?.acceptsTarget('asset', 'import_asset')
+                    ? collaboration
+                    : undefined
+                }
                 sharedAnimation={canSharedAnimation}
                 onApplyAnimation={addLibraryAnimationClip}
                 applyDisabled={!canApplyAnimation}
@@ -3636,11 +3758,7 @@ export function WorkbenchViewport({
             {objectMenu && (!readOnly || menuDraft) && (
               <CanvasContextMenu
                 position={{x: objectMenu.x, y: objectMenu.y}}
-                extensionItems={
-                  readOnly
-                    ? undefined
-                    : getObjectMenuItems('model', objectMenu.key)
-                }
+                extensionItems={canvasExtensions('model', objectMenu.key)}
                 items={buildObjectMenuItems(
                   {
                     mode: gizmoMode,
@@ -3720,22 +3838,66 @@ export function WorkbenchViewport({
                             val(
                               selectedPlacement.props.animationTracks,
                             ) as string,
-                          ).kind === 'legacy'
+                          ).kind === 'legacy' &&
+                          (!readOnly || sharedBoneTrack)
                             ? () => {
+                                if (sharedBoneTrack) {
+                                  if (
+                                    !sharedBoneTrack.ready() ||
+                                    !sharedBoneTrack.accepts(
+                                      'add_bone_track',
+                                    ) ||
+                                    menuDraft?.base !==
+                                      sharedBoneTrack.revision()
+                                  )
+                                    return
+                                  void sharedBoneTrack
+                                    .submit(
+                                      [
+                                        {
+                                          object: selectedPlacement,
+                                          operation: 'add_bone_track',
+                                          args: [createId()],
+                                        },
+                                      ],
+                                      menuDraft.base,
+                                    )
+                                    .then((ok) => {
+                                      if (ok)
+                                        revealAdditionalSequenceRows(
+                                          selectedPlacement,
+                                        )
+                                    })
+                                  return
+                                }
                                 if (!userCanEdit()) return
                                 addAnimationTrack(selectedPlacement)
                                 revealAdditionalSequenceRows(selectedPlacement)
                               }
                             : undefined,
-                        onPoseMode: () => {
-                          if (userCanEdit())
-                            enterPoseSession(objectMenu.key, 'scene')
-                        },
+                        onPoseMode:
+                          readOnly &&
+                          !sharedPoseFk &&
+                          !sharedPoseIk &&
+                          !sharedKeyPose
+                            ? undefined
+                            : () => {
+                                if (canEditPose())
+                                  enterPoseSession(objectMenu.key, 'scene')
+                              },
                         poseModeEnabled: supported,
                         poseModeHint: t('pg.menu.poseModeUnsupported'),
                         // 清除姿势(删轨道+回 T 姿势):有骨骼的模型都可能有
                         // 姿势值/轨道;对无姿势者点击=空事务,saaz 不入栈
-                        onClearPose,
+                        onClearPose: readOnly
+                          ? sharedClearPose &&
+                            (() => {
+                              if (
+                                menuDraft?.base === sharedClearPose.revision()
+                              )
+                                onClearPose()
+                            })
+                          : onClearPose,
                       }
                     })(),
                   },
@@ -3750,11 +3912,7 @@ export function WorkbenchViewport({
               pathMenu.target !== 'point' && (
                 <CanvasContextMenu
                   position={{x: pathMenu.x, y: pathMenu.y}}
-                  extensionItems={
-                    readOnly
-                      ? undefined
-                      : getObjectMenuItems('path', pathMenu.metaKey)
-                  }
+                  extensionItems={canvasExtensions('path', pathMenu.metaKey)}
                   items={buildPathMenuItems(
                     {
                       metaKey: pathMenu.metaKey,
@@ -3799,7 +3957,7 @@ export function WorkbenchViewport({
             {cameraMenu && (
               <CanvasContextMenu
                 position={cameraMenu}
-                extensionItems={getObjectMenuItems(
+                extensionItems={canvasExtensions(
                   'camera',
                   cameraMenu.cameraKey,
                 )}
@@ -3826,14 +3984,10 @@ export function WorkbenchViewport({
                 onClose={closeCameraMenu}
               />
             )}
-            {(!readOnly || canDeleteMenu) && anchorMenu && (
+            {(!readOnly || menuDraft) && anchorMenu && (
               <CanvasContextMenu
                 position={{x: anchorMenu.x, y: anchorMenu.y}}
-                extensionItems={
-                  readOnly
-                    ? undefined
-                    : getObjectMenuItems('anchor', anchorMenu.key)
-                }
+                extensionItems={canvasExtensions('anchor', anchorMenu.key)}
                 items={buildAnchorMenuItems({
                   onDeleteAnchor: () => {
                     if (readOnly) return deleteSharedMenu()

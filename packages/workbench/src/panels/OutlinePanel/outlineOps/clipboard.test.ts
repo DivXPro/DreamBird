@@ -181,3 +181,45 @@ test('shared paste sends only source identity and rechecks the session, revision
   }
   expect(canPasteSnapshot(b)).toBe(false)
 })
+
+test('shared model snapshots send only source identity and playhead positions', () => {
+  const projectId = 'snapshot'
+  let seconds = 2
+  const object = (objectKey: string) =>
+    Object.assign(makeObject({fov: 1, pos: {x: 0, y: 0, z: 0}}), {
+      publicApi: {},
+      address: {
+        projectId,
+        sheetId: 'Scene',
+        sheetInstanceId: 'default',
+        objectKey,
+      },
+      sheet: {
+        getSequence: () => ({
+          position: seconds,
+          positionSnappedToGrid: Math.round(seconds),
+        }),
+      },
+    })
+  const submit = jest.fn(async () => true)
+  const close = registerOutlineEditing(projectId, {
+    sheetInstanceId: 'default',
+    ready: () => true,
+    revision: () => 3,
+    target: (uid) => ({uid, operations: ['paste_snapshot']}),
+    accepts: () => true,
+    submit,
+    subscribe: () => () => {},
+  })
+  try {
+    copySheetObject(object('first'))
+    seconds = 3.8
+    expect(pasteSheetObject(object('second'))).toBe(true)
+    expect(submit).toHaveBeenCalledWith(
+      [{uid: 'second', operation: 'paste_snapshot', args: ['first', 2, 4]}],
+      3,
+    )
+  } finally {
+    close()
+  }
+})

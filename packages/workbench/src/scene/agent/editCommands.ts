@@ -1,7 +1,11 @@
 import {parseScenePipe} from './pipe/parser'
 import {describeEdits} from '../collaboration/editCapabilities'
 import type {EditBus, TransactionBus} from '../collaboration/editBus'
-import {sharedCapabilities, validateEdit} from '../collaboration/domainPipe'
+import {
+  identifier,
+  sharedCapabilities,
+  validateEdit,
+} from '../collaboration/domainPipe'
 import type {SharedEdit, SharedResult} from '../collaboration/shared'
 
 export type EditCommand = {
@@ -49,6 +53,60 @@ export function bindEdit(
   const edit = {uid, source: prefix + operation + '(' + values.join(', ') + ')'}
   validateEdit(edit)
   return upload === undefined ? edit : {...edit, upload}
+}
+
+// Only standalone Studio objects accept generic property patches. Registered
+// resources keep their specific validators, axis ownership and lease scopes.
+export function patchCommands(
+  uid: string,
+  props: Readonly<Record<string, unknown>>,
+): EditCommand[] {
+  if (!uid.startsWith('property:')) return transformCommands(uid, props)
+  const commands: EditCommand[] = []
+  function visit(path: string[], value: unknown) {
+    if (path.length > 16 || commands.length >= 64)
+      throw new Error('Property patch too large')
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const data = value as Record<string, unknown>
+      const keys = Object.keys(data)
+      const rgba =
+        keys.length === 4 &&
+        ['r', 'g', 'b', 'a'].every((key) => Object.hasOwn(data, key))
+      const asset =
+        (data.type === 'image' || data.type === 'file') &&
+        keys.every((key) => key === 'type' || key === 'id')
+      if (path.length && rgba) value = [data.r, data.g, data.b, data.a]
+      else if (path.length && asset) value = data.id ?? ''
+      else {
+        if (!keys.length) throw new Error('Empty property patch')
+        for (const key of keys) {
+          if (!identifier(key) || key.includes('.'))
+            throw new Error('Invalid property name')
+          visit([...path, key], data[key])
+        }
+        return
+      }
+    }
+    if (
+      !path.length ||
+      !(
+        typeof value === 'boolean' ||
+        typeof value === 'string' ||
+        Number.isFinite(value) ||
+        (Array.isArray(value) &&
+          value.length === 4 &&
+          value.every(Number.isFinite))
+      )
+    )
+      throw new Error('Invalid property value')
+    commands.push({
+      uid,
+      operation: 'property',
+      args: ['set', path.join('.'), value],
+    })
+  }
+  visit([], props)
+  return commands
 }
 
 // The legacy object API writes XYZ rotations in radians. Omitted axes
@@ -187,7 +245,7 @@ export function createAgentEditApi(bus: EditBus & Partial<TransactionBus>) {
     ): Promise<SharedResult> {
       let commands: EditCommand[]
       try {
-        commands = transformCommands(uid, props)
+        commands = patchCommands(uid, props)
       } catch (error) {
         return {
           ok: false,

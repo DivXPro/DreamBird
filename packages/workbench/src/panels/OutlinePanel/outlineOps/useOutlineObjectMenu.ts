@@ -1,3 +1,4 @@
+import {guardedMenu} from '@dreamerbird/workbench/guardedMenu'
 import {useCallback, useState} from 'react'
 import {useVal} from '@dreamerbird/react'
 import {val} from '@dreamerbird/dataverse'
@@ -80,6 +81,26 @@ export function useOutlineObjectMenu(sheetObject: SheetObject) {
       c.members.includes(address.objectKey),
     )?.id
 
+    const extensionItems: OutlineMenuItem[] = []
+    for (const extension of Object.values(extensionsById)) {
+      const contribution = extension?.outlineObjectMenu?.(
+        sheetObject.publicApi as ISheetObject<UnknownShorthandCompoundProps>,
+      )
+      if (contribution) {
+        for (const item of contribution.items) {
+          // The built-in registry delete is replaced by the authoritative
+          // deletion below. Host overrides still own their menu role.
+          if (
+            editor &&
+            item.role === 'delete' &&
+            extension?.id === '@dreamerbird/camera-outline-menu'
+          )
+            continue
+          extensionItems.push(item)
+        }
+      }
+    }
+
     if (editor) {
       const actions = sharedOutline(projectId, editor)
       const target = editor.target(address.objectKey)
@@ -117,6 +138,25 @@ export function useOutlineObjectMenu(sheetObject: SheetObject) {
           },
         },
       ]
+      if (target?.operations.includes('duplicate')) {
+        items.splice(2, 0, {
+          type: 'normal',
+          label: translate('shared.structure.duplicate'),
+          enabled: actions.allows(uid, 'duplicate'),
+          callback: () => {
+            const prefix = address.objectKey.replaceAll('/', '-').slice(0, 48)
+            let n = 2
+            while (editor.target(prefix + ' ' + n)) n++
+            void actions.submit([
+              {
+                uid,
+                operation: 'duplicate',
+                args: [crypto.randomUUID(), prefix + ' ' + n],
+              },
+            ])
+          },
+        })
+      }
       const membership = (label: string, id?: string) => {
         const commands = actions.move(keys, collections, id)
         items.push({
@@ -138,28 +178,40 @@ export function useOutlineObjectMenu(sheetObject: SheetObject) {
           )
       if (currentCollectionId)
         membership(translate('outline.ctx.removeFromCollection'))
-      items.push(
-        actions.create(collections, keys),
-        {type: 'separator'},
-        {
+      items.push(actions.create(collections, keys))
+      const guarded = guardedMenu(extensionItems, actions.current) ?? []
+      for (const item of guarded) {
+        items.push({
           type: 'normal',
-          label: translate('outline.ctx.delete'),
-          enabled: !!deletion && actions.allows(uid, deletion),
-          callback: () => {
-            if (deletion)
-              void actions.submit([{uid, operation: deletion, args: []}])
+          label: item.label,
+          enabled: item.enabled,
+          callback: item.onSelect,
+        })
+      }
+      if (!guarded.some((item) => item.role === 'delete')) {
+        const remove =
+          deletion ??
+          (uid.startsWith('property:') ? 'forget_object' : undefined)
+        items.push(
+          {type: 'separator'},
+          {
+            type: 'normal',
+            label: translate('outline.ctx.delete'),
+            enabled: !!remove && actions.allows(uid, remove),
+            callback: () => {
+              if (remove)
+                void actions.submit([
+                  {
+                    uid,
+                    operation: remove,
+                    args: remove === 'forget_object' ? [address.objectKey] : [],
+                  },
+                ])
+            },
           },
-        },
-      )
+        )
+      }
       return {title: address.objectKey, menuTitle: false, items}
-    }
-
-    const extensionItems: OutlineMenuItem[] = []
-    for (const extension of Object.values(extensionsById)) {
-      const contribution = extension?.outlineObjectMenu?.(
-        sheetObject.publicApi as ISheetObject<UnknownShorthandCompoundProps>,
-      )
-      if (contribution) extensionItems.push(...contribution.items)
     }
 
     const allItems = collectOutlineMenuItems({

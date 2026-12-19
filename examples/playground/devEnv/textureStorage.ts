@@ -7,14 +7,15 @@ import {
 } from 'node:fs'
 import {join} from 'node:path'
 import {replace} from './authorityStorage'
-import {identifyTexture, isTextureKey} from '../src/textureAssets'
+import {identifyBlock, isTextureKey, isFileKey} from '../src/textureAssets'
 
 export function textureStorage(directory?: string) {
   const memory = new Map<string, Uint8Array>()
   const ids = new Set<string>()
   if (directory) {
     mkdirSync(directory, {recursive: true, mode: 0o700})
-    for (const id of readdirSync(directory)) if (isTextureKey(id)) ids.add(id)
+    for (const id of readdirSync(directory))
+      if (isTextureKey(id) || isFileKey(id)) ids.add(id)
   }
   return {
     ids,
@@ -29,7 +30,7 @@ export function textureStorage(directory?: string) {
       }
     },
     register(id: string, bytes: Uint8Array) {
-      if (identifyTexture(bytes).id !== id)
+      if (identifyBlock(id, bytes).id !== id)
         throw new Error('Texture digest mismatch')
       if (directory) {
         const path = join(directory, id)
@@ -40,11 +41,12 @@ export function textureStorage(directory?: string) {
       ids.add(id)
     },
     read(id: string) {
-      if (!ids.has(id) || !isTextureKey(id)) throw new Error('Unknown texture')
+      if (!ids.has(id) || (!isTextureKey(id) && !isFileKey(id)))
+        throw new Error('Unknown texture')
       const bytes = directory
         ? new Uint8Array(readFileSync(join(directory, id)))
         : memory.get(id)!.slice()
-      const info = identifyTexture(bytes)
+      const info = identifyBlock(id, bytes)
       if (info.id !== id) throw new Error('Texture digest mismatch')
       return {bytes, type: info.type}
     },

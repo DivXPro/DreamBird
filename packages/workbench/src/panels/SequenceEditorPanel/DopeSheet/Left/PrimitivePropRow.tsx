@@ -21,6 +21,11 @@ import {
 } from './AnyCompositeRow'
 import {usePropHighlightMouseEnter} from './usePropHighlightMouseEnter'
 import {graphEditorColors} from '@dreamerbird/sync-server/state/schema'
+import {capturePropertyEdit} from '@dreamerbird/workbench/propEditors/propertyKeyframes'
+import {
+  useOutlineEditing,
+  useProjectReadOnly,
+} from '@dreamerbird/workbench/projectUserEditing'
 
 const PrimitivePropRowContainer = styled(BaseContainer)<{}>``
 
@@ -67,6 +72,9 @@ const PrimitivePropRow: React.FC<{
   ) as Pointer<$IntentionalAny>
 
   const obj = leaf.sheetObject
+  const readOnly = useProjectReadOnly(obj.address.projectId)
+  useOutlineEditing(obj.publicApi.address)
+  const sharedRemove = readOnly && !!capturePropertyEdit(obj, [pointerToProp])
   const {keyframeControls} = useEditingToolsForSimplePropInDetailsPanel(
     pointerToProp,
     obj,
@@ -157,10 +165,15 @@ const PrimitivePropRow: React.FC<{
             {
               label: removeFromTimeline,
               destructive: true,
-              run: () =>
-                getWorkbench().publicApi.transaction(({unsequenceProp}) =>
-                  unsequenceProp(pointerToProp),
-                ),
+              shared: sharedRemove,
+              run: sharedRemove
+                ? () => {
+                    void capturePropertyEdit(obj, [pointerToProp])?.makeStatic()
+                  }
+                : () =>
+                    getWorkbench().publicApi.transaction(({unsequenceProp}) =>
+                      unsequenceProp(pointerToProp),
+                    ),
             },
           ],
         ]}

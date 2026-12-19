@@ -47,7 +47,7 @@ export class Library {
   private entrySourceMap = new Map<string, LibrarySource>()
 
   constructor(opts: LibraryOpts) {
-    this.sources = opts.sources
+    this.sources = [...opts.sources]
     this.writable = opts.writable ?? opts.sources.find(isWritableSource)
     this.onError = opts.onError
     // 源 id 撞名守卫(终审 M-5;宿主源撞内置保留名 'catalog'/'idb' 同理):
@@ -110,6 +110,22 @@ export class Library {
     return () => {
       this.listeners.delete(fn)
     }
+  }
+
+  /** Temporary read-only catalog for the connected project's binary assets. */
+  mountSource(source: LibrarySource) {
+    if (this.sources.some((s) => s.id === source.id))
+      throw new Error('Duplicate library source')
+    this.sources.unshift(source)
+    return () => {
+      const index = this.sources.indexOf(source)
+      if (index >= 0) this.sources.splice(index, 1)
+      this.emit()
+    }
+  }
+
+  refreshSources() {
+    this.emit()
   }
 
   private emit() {

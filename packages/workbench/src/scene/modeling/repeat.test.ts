@@ -1,3 +1,9 @@
+import {
+  registerSharedUiEditing,
+  type SharedUiEdit,
+} from '../collaboration/sharedUiEditing'
+import {booleanDraft, modifierEdit} from './sharedModeling'
+import {applyEdits} from './edits'
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {Mesh, PerspectiveCamera} from 'three'
@@ -5,7 +11,14 @@ import type * as Commands from './commands'
 import type * as Selection from './selection'
 import type * as Replay from './repeat'
 import type {SolidTools} from './useSolidTools'
-import {appendEffect, box, encode, initialSize, type Effect} from './document'
+import {
+  appendEffect,
+  box,
+  decode,
+  encode,
+  initialSize,
+  type Effect,
+} from './document'
 import {bindKernel} from './kernel'
 import {bindMesh} from './mesh'
 import {applyMeshStep, meshReferences} from './meshStep'
@@ -312,3 +325,75 @@ test('accepting unchanged F9 parameters preserves the original batch without a t
   expect(mockStudio.transaction).toHaveBeenCalledTimes(1)
   for (const {controller} of members) expect(controller.lastBatch()).toBe(batch)
 })
+
+test.each([true, false])(
+  'Boolean preview addresses cutter UID and linked=%s without sending triangles',
+  async (linked) => {
+    const {members} = await setup()
+    const {controller} = members[0]
+    const before = controller.read()
+    const next = booleanDraft(
+      before.shape,
+      'difference',
+      [1, 2, 3],
+      '["Lamp","lamp"]',
+      linked,
+    )
+    expect(
+      modifierEdit(controller.object, before, {...before, shape: next}),
+    ).toEqual({
+      object: controller.object,
+      operation: 'boolean',
+      args: ['lamp', 'difference'],
+      options: {linked},
+    })
+  },
+)
+
+test.each(['G', 'E'] as const)(
+  'shared repeat %s submits both members at one revision without a local transaction',
+  async (tool) => {
+    const {members, session, faces, actions} = await setup(2, false, tool)
+    let revision = 11
+    const submit = jest.fn(async (edits: SharedUiEdit[], base: number) => {
+      expect(base).toBe(revision)
+      expect(edits).toHaveLength(2)
+      for (const [i, edit] of edits.entries()) {
+        const {controller} = members[i]
+        const {modelingDocument, modelingParams} = controller.object.value
+        const next = applyEdits(
+          {shape: decode(modelingDocument)!, size: modelingParams},
+          JSON.parse(String(edit.args[0])),
+          () => controller.packet(),
+        )
+        Object.assign(controller.object.value, {
+          modelingDocument: encode(next.shape),
+        })
+      }
+      revision++
+      return true
+    })
+    const off = registerSharedUiEditing('test', {
+      ready: () => true,
+      revision: () => revision,
+      accepts: (op) => !!op,
+      subscribe: () => () => {},
+      submit,
+    })
+    try {
+      const replay = session(true)
+      const resume = continuation(members)
+      faces.stop()
+      replay.preview({})
+      replay.commit()
+      await settle()
+      resume()
+      expect(submit).toHaveBeenCalledTimes(1)
+      expect(replay.committed()).toBe(true)
+      expect(mockStudio.transaction).toHaveBeenCalledTimes(1)
+      expect(actions().map((a) => a.chord)).toContain('Shift+R')
+    } finally {
+      off()
+    }
+  },
+)

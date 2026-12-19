@@ -9,6 +9,7 @@ import {
   importMime,
 } from '../../../packages/workbench/src/scene/collaboration/importTransport'
 import {editCatalog} from '../src/editCatalog'
+import {fileMime, isFileKey} from '../src/textureAssets'
 import {textureStorage} from './textureStorage'
 import {authorityStorage} from './authorityStorage'
 import {geometryMime} from '../../../packages/workbench/src/scene/collaboration/geometryTransport'
@@ -42,6 +43,7 @@ export function createExampleHost(options: {
   collectUnusedTextures?: boolean
   domainContext?: SharedDomainContext
   registeredModels?: ReadonlySet<string>
+  modelSlots?: SharedDomainContext['modelSlots']
   animationCatalog?: SharedDomainContext['animationCatalog']
 }) {
   const {file, now, ttl, state, domainContext} = options
@@ -144,6 +146,8 @@ export function createExampleHost(options: {
     return actor
   }
   const textureIds = new Set<string>()
+  const fileIds = new Set<string>()
+  const registrations = (id: string) => (isFileKey(id) ? fileIds : textureIds)
   const authority = createSharedAuthority({
     scene,
     state,
@@ -151,7 +155,9 @@ export function createExampleHost(options: {
     ttl,
     domainContext: domainContext ?? {
       textures: textureIds,
+      files: fileIds,
       models: options.registeredModels,
+      modelSlots: options.modelSlots,
       animationCatalog: options.animationCatalog,
     },
     restore: stored,
@@ -189,7 +195,7 @@ export function createExampleHost(options: {
       if (options.collectUnusedTextures) textureStore.collect(live)
     }
     recovered.clear()
-    for (const id of textureStore.ids) textureIds.add(id)
+    for (const id of textureStore.ids) registrations(id).add(id)
     if (file && (!stored || imported)) persist(authority.record())
   } catch (error) {
     sockets.close()
@@ -224,7 +230,9 @@ export function createExampleHost(options: {
     res.setHeader('Content-Type', 'application/json')
     const textureId =
       !domainContext &&
-      req.url?.match(/^\/collaboration\/texture\/(texture-[0-9a-f]{64})$/)?.[1]
+      req.url?.match(
+        /^\/collaboration\/texture\/((?:texture|file)-[0-9a-f]{64})$/,
+      )?.[1]
     if (!textureId && (req.method !== 'POST' || req.url !== '/collaboration'))
       return res.writeHead(404).end()
     if (!enabled && textureId) return res.writeHead(403).end()
@@ -244,13 +252,18 @@ export function createExampleHost(options: {
         const actor = resolveActor(token)
         if (!actor || actor.type !== 'human') return res.writeHead(403).end()
         if (req.method === 'GET') {
-          if (!textureIds.has(textureId)) return res.writeHead(404).end()
+          if (!registrations(textureId).has(textureId))
+            return res.writeHead(404).end()
           const {type, bytes} = textureStore.read(textureId)
           res.setHeader('Content-Type', type)
+          if (isFileKey(textureId))
+            res.setHeader('Content-Disposition', 'attachment')
           res.setHeader('X-Content-Type-Options', 'nosniff')
           return res.end(bytes)
         }
         if (req.method !== 'POST') return res.writeHead(405).end()
+        if (isFileKey(textureId) && req.headers['content-type'] !== fileMime)
+          return res.writeHead(415).end()
       }
       const chunks: Uint8Array[] = []
       let bytes = 0
@@ -273,7 +286,7 @@ export function createExampleHost(options: {
             content.byteLength,
           ),
         )
-        textureIds.add(textureId)
+        registrations(textureId).add(textureId)
         return res.end(JSON.stringify({id: textureId}))
       }
       const body =

@@ -1,3 +1,4 @@
+import {inspectorChange} from './inspectorChange'
 import React, {useMemo, useState} from 'react'
 import {Select, SelectItem} from '../ui/select'
 import {useT} from '@dreamerbird/workbench/i18n'
@@ -36,6 +37,7 @@ export function SemanticTools({
   const [bindingPreview, setBindingPreview] = useState<{
     revision: string
     solid: Solid
+    edit: ReturnType<typeof inspectorChange>
   } | null>(null)
   const packet = controller.packet()
   const shape = controller.read().shape
@@ -109,7 +111,7 @@ export function SemanticTools({
           expression: expression.trim() || null,
         },
       ])
-      setBindingPreview({revision, solid})
+      setBindingPreview({revision, solid, edit: inspectorChange(controller)})
       setError('')
     } catch (e) {
       setBindingPreview(null)
@@ -120,11 +122,7 @@ export function SemanticTools({
     if (
       !bindingPreview ||
       bindingPreview.revision !== controller.revision() ||
-      !(await controller.change(
-        bindingPreview.solid,
-        true,
-        bindingPreview.revision,
-      ))
+      !(await bindingPreview.edit.apply(bindingPreview.solid))
     )
       setError(label('stale'))
     else {

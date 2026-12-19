@@ -128,3 +128,23 @@ test('a shared path gesture keeps the original revision and cannot write through
     close()
   }
 })
+
+test('default orientation is a guarded shared edit and leaves explicit overrides intact', () => {
+  const initial = stage()
+  const follow = (value: boolean) =>
+    bindEdit('actor', {operation: 'path_orientation', args: [value]})
+  const active = applySharedEdits(initial, [
+    clip('a', add),
+    clip('b', {...add, orient: true, startMs: 1000, endMs: 2000}),
+  ])
+  const next = applySharedEdits(active.state, [follow(false)])
+  const before = readScene(active.state).objects.Actor
+  expect(readScene(next.state).objects.Actor).toMatchObject({
+    characterPathClips: before.characterPathClips,
+    characterPathOrient: false,
+  })
+  expect(next.writes).toContain('transform:actor')
+  expect(() =>
+    applySharedEdits(next.state, [{...follow(true), uid: 'box'}]),
+  ).toThrow()
+})

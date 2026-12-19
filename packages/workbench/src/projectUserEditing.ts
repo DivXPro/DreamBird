@@ -3,19 +3,31 @@ import type {IScrub, ISheetObject} from '@dreamerbird/core'
 
 type Listener = () => void
 
-export type KeyframeOperation = 'camera' | 'path' | 'transform_key'
+export type KeyframeOperation =
+  | 'camera'
+  | 'path'
+  | 'transform_key'
+  | 'modeling_key'
 
+type AdditionalKeyframeOperation = 'pose_key' | 'gesture' | 'property'
 type KeyframeEditing = {
-  properties: Record<KeyframeOperation, readonly string[]>
+  properties: Record<
+    Exclude<KeyframeOperation, 'modeling_key'>,
+    readonly string[]
+  > & {modeling_key?: readonly string[]} & Partial<
+      Record<AdditionalKeyframeOperation, readonly string[]>
+    >
   forObject(object: ISheetObject<any>):
     | {
         ready(): boolean
-        accepts(operation: KeyframeOperation): boolean
+        accepts(
+          operation: KeyframeOperation | AdditionalKeyframeOperation,
+        ): boolean
         revision(): number
         submit(
           edits: {
             object: ISheetObject<any>
-            operation: KeyframeOperation
+            operation: KeyframeOperation | AdditionalKeyframeOperation
             args: unknown[]
           }[],
           base: number,
@@ -200,6 +212,14 @@ export function useProjectUserEditingCancel(
 
 export type OutlineCommand = {uid: string; operation: string; args: unknown[]}
 export type OutlineEditing = {
+  canUploadFile?: boolean
+  readPropertyImage?(id: string): Promise<Blob>
+  uploadPropertyAsset?(
+    file: File,
+    kind: 'image' | 'file',
+  ): Promise<string | null>
+  ownsSheet?(sheet: import('@dreamerbird/core').ISheet): boolean
+  owns?(object: ISheetObject<any>): boolean
   sheetInstanceId: string
   ready(): boolean
   revision(): number

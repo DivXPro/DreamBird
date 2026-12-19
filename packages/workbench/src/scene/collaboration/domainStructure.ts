@@ -1,3 +1,5 @@
+import {duplicateSnapshot} from './domainSnapshot'
+import {projectModels} from './domainAssets'
 import {retargetTree} from './domainTree'
 import {Matrix4} from 'three'
 import {
@@ -12,7 +14,7 @@ import {encode} from '../modeling/document'
 import {emptyTopology, topologyShape} from '../modeling/editable'
 import type {Call} from '../agent/pipe/parser'
 import type {SceneIndex, Item} from './domainScene'
-import {readScene, update} from './domainScene'
+import {primitiveSlots, readScene, update} from './domainScene'
 import {checkStructuralReferences, removeDisplayName} from './domainReferences'
 import {ensure} from './domainPipe'
 import {materialTextureReads, type SharedDomainContext} from './domainTexture'
@@ -65,9 +67,63 @@ export function structure(
     )
     return key
   }
-  if (op.text === 'place_model') {
+  if (op.text === 'replace_model' || op.text === 'retry_model') {
+    ensure(item && item.operations.includes(op.text), 'Unavailable model')
+    const entry = item.entry
+    const old = entry.assetId ?? entry.libraryEntryId
+    if (old) reads.push('asset:' + old)
+    const attempt = (entry.loadAttempt ?? 0) + 1
+    ensure(Number.isSafeInteger(attempt), 'Invalid attempt')
+    entry.loadAttempt = attempt
+    if (op.text === 'replace_model') {
+      const id = String(op.args[0])
+      const imported = projectModels(index.project).find(
+        (m) => m.entry.id === id,
+      )
+      ensure(
+        context?.models?.size && (imported || context.models.has(id)),
+        'Unknown model',
+      )
+      reads.push('asset:' + id)
+      writes.push(
+        'mesh:' + item.mesh,
+        'skeleton:' + item.skeleton,
+        'material:' + item.material,
+      )
+      delete entry.assetId
+      delete entry.primitive
+      delete entry.poseRigId
+      const slots = imported?.materialSlots ?? context.modelSlots?.get(id)
+      if (slots?.length) entry.materialSlots = [...slots]
+      else delete entry.materialSlots
+      entry.libraryEntryId = id
+      const rig =
+        imported?.entry.rig ?? context.animationCatalog?.modelRigs.get(id)
+      if (rig && context.animationCatalog?.rigBones?.get(rig)?.size)
+        entry.poseRigId = rig
+    }
+  } else if (op.text === 'place_primitive') {
+    const key = name(op.options.get('name'))
+    const id = fresh(uid)
+    ensure(
+      ![...index.items.values()].some((owner) => owner.skeleton === id),
+      '骨架标识冲突',
+    )
+    const primitive = String(op.args[0])
+    const [x, y, z] = op.args[1] as number[]
+    const materialSlots = primitiveSlots(primitive)
+    entries.push({key, uid, primitive, materialSlots, position: {x, y, z}})
+    objects[key] = {}
+    created.push(...owned(uid, id, id))
+  } else if (op.text === 'place_model') {
     const libraryEntryId = String(op.args[0])
-    ensure(context?.models?.has(libraryEntryId), '模型资源未登记')
+    const imported = projectModels(index.project).find(
+      (m) => m.entry.id === libraryEntryId,
+    )
+    ensure(
+      context?.models?.size && (imported || context.models.has(libraryEntryId)),
+      '模型资源未登记',
+    )
     const key = name(op.options.get('name'))
     const id = fresh(uid)
     ensure(
@@ -76,11 +132,14 @@ export function structure(
     )
     const [x, y, z] = op.args[1] as number[]
     const catalog = context?.animationCatalog
-    const rig = catalog?.modelRigs.get(libraryEntryId)
+    const rig = imported?.entry.rig ?? catalog?.modelRigs.get(libraryEntryId)
+    const slots =
+      imported?.materialSlots ?? context.modelSlots?.get(libraryEntryId)
     entries.push({
       key,
       uid,
       libraryEntryId,
+      ...(slots?.length ? {materialSlots: [...slots]} : {}),
       position: {x, y, z},
       ...(rig && catalog?.rigBones?.get(rig)?.size ? {poseRigId: rig} : {}),
     })
@@ -105,7 +164,12 @@ export function structure(
   } else {
     ensure(
       item &&
-        (item.solid || (op.text === 'delete' && item.entry.libraryEntryId)),
+        (item.solid ||
+          op.text === 'duplicate' ||
+          (op.text === 'delete' &&
+            (item.entry.libraryEntryId ||
+              item.entry.primitive ||
+              item.entry.assetId))),
       '缺少结构编辑目标',
     )
     if (op.text === 'delete' || op.text === 'name') {
@@ -268,19 +332,8 @@ export function structure(
       }
     } else if (op.text === 'duplicate') {
       const [newUid, newKey] = op.args.map(String)
-      const id = fresh(newUid)
-      const copy = name(newKey)
-      ensure(!index.sources.get(item)?.length, '不能复制关联输入')
-      entries.push({
-        key: copy,
-        position: entry.position,
-        procedural: {schema: 1, uid: newUid},
-        ...(entry.textureId ? {textureId: entry.textureId} : {}),
-      })
-      objects[copy] = {...props}
-      created.push(...owned(newUid, id, id))
-      reads.push(...owned(uid, mesh, material))
-      reads.push(...materialTextureReads(item))
+      fresh(newUid)
+      return duplicateSnapshot(index, item, newUid, name(newKey), context)
     } else if (op.text === 'makeIndependent') {
       const id = 'embedded:' + uid
       ensure(!all.some((other) => other.mesh === id), '网格标识冲突')
@@ -303,9 +356,19 @@ export function structure(
         objects[next] = props
       } else {
         if (!item.solid) {
-          reads.push('asset:' + entry.libraryEntryId, 'binding:' + uid)
+          const asset = entry.libraryEntryId ?? entry.assetId
+          if (asset) reads.push('asset:' + asset)
+          reads.push('binding:' + uid)
           reads.push(...materialTextureReads(item))
-          if (props.pose) {
+          if (
+            props.pose ||
+            props.defaultPose ||
+            props.poseAdjustments ||
+            props.animationContacts ||
+            props.gestureL ||
+            props.gestureR ||
+            key in tracks
+          ) {
             removed.push('pose:' + uid)
             const shared = all.some(
               (other) => other !== item && other.skeleton === item.skeleton,
@@ -326,6 +389,14 @@ export function structure(
   }
   objects.Placements = {...objects.Placements, list: JSON.stringify(entries)}
   const state = update(index, objects)
+  if (op.text === 'delete' && item && item.key in tracks) {
+    const scene = state.sheetsById.Scene
+    ensure(scene.sequence && !item.solid, '无效模型动画轨道')
+    const tracksByObject = {...tracks}
+    delete tracksByObject[item.key]
+    scene.sequence = {...scene.sequence, tracksByObject}
+    removed.push('sequence:' + item.key)
+  }
   if (['name', 'delete', 'joinMeshes', 'separateMesh'].includes(op.text)) {
     const {drivers} = readScene(state)
     ensure(

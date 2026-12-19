@@ -10,7 +10,7 @@ import {
   sharedUiEditing,
   type SharedUiEdit,
 } from '../collaboration/sharedUiEditing'
-import {modifierEdit, topologyEdit} from './sharedModeling'
+import {modifierEdit, topologyEdit, submitModeling} from './sharedModeling'
 import {editableSlots, type Selection} from './continuation'
 import {
   editableTool,
@@ -227,11 +227,19 @@ export function meshEditSession(
           indices,
         } of targets) {
           if (indices) {
-            if (shared) return false
             const next = deleteWires(shape, legacy!, indices)
             if (!next) {
               cancelEdits()
               return false
+            }
+            if (shared && exact) {
+              const cmd = modifierEdit(
+                controller.object,
+                {shape, size},
+                {shape: next, size},
+              )
+              if (!cmd) return false
+              commands.push(cmd)
             }
             edits.push({controller, revision, solid: {size, shape: next}})
             continue
@@ -255,6 +263,7 @@ export function meshEditSession(
               controller.object,
               {shape, size},
               solid,
+              controller.packet(),
             )
             if (!command) return false
             commands.push(command)
@@ -262,7 +271,10 @@ export function meshEditSession(
         }
       let ok: boolean
       if (shared && exact) {
-        ok = active() && current() && (await shared.submit(commands, base!))
+        ok =
+          active() &&
+          current() &&
+          (await submitModeling(shared, commands, base!, edits))
         if (!ok && active()) cancelEdits()
       } else {
         ok = await changeTogether(

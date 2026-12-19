@@ -1834,6 +1834,9 @@ function PlacedModelCore({
           'fk',
           'ik',
           'pose_preset',
+          'pose_key',
+          'pose_clear',
+          'add_bone_track',
           'insert_strip',
         ].some((op) => api.accepts(op))
       )
@@ -1860,16 +1863,24 @@ function PlacedModelCore({
     const studio = getWorkbenchSync()
     const object = objRef.current
     if (!studio || !object) return
-    const shared = sharedUiEditing(object)
-    if (editing.readOnly && !shared?.accepts('fk') && !shared?.accepts('ik'))
-      return
     // 未选中不进:双击的第一击已由 selectSelf 选中,第二击这里自然满足
     if (!studio.selection.includes(object)) return
     if (!resolveControlSpec(instance)) return // 骨架不支持:静默不进
-    event.stopPropagation()
     // 动作编辑器打开时，双击模型沿用局部帧的骨骼姿势进入 draft 会话；
     // 否则场景姿势会话会按时间轴当前帧重新求值，画面会跳到另一套姿势。
-    if (!shared && strips.enterActionPose()) return
+    if (strips.enterActionPose()) {
+      event.stopPropagation()
+      return
+    }
+    const shared = sharedUiEditing(object)
+    if (
+      editing.readOnly &&
+      !shared?.accepts('fk') &&
+      !shared?.accepts('ik') &&
+      !shared?.accepts('pose_key')
+    )
+      return
+    event.stopPropagation()
     enterPoseSession(entry.key, 'scene')
   }
 

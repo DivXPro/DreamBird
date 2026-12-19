@@ -18,7 +18,11 @@ const ids = new Set(
   ),
 )
 export function catalogModel(entry: ModelEntry) {
-  return ids.has(entry.id) && entry.blobId.startsWith('catalog:models/')
+  return (
+    (ids.has(entry.id) && entry.blobId.startsWith('catalog:models/')) ||
+    (/^model-[a-f0-9]{64}$/.test(entry.id) &&
+      entry.blobId === 'project:' + entry.id)
+  )
 }
 
 // The editable targets omit locked and unsupported objects. Read only registry

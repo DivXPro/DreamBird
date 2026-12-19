@@ -479,7 +479,7 @@ function createAuthority({
       self: actor.session,
       canEdit: actor.canEdit !== false,
       access: {
-        ...sharedRuntimeCapabilities(),
+        ...sharedRuntimeCapabilities(domainContext, grant),
         ...(domainContext?.textures && {textures: true}),
         ...(domainContext?.models?.size && {models: true}),
         ...(domainContext?.animationCatalog?.modelRigs.size &&

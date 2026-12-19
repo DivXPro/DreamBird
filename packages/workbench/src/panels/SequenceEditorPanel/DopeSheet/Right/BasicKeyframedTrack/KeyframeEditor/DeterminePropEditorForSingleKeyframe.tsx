@@ -1,4 +1,7 @@
 import React from 'react'
+import {captureTargets} from './sharedKeyframe'
+import {getOutlineEditing} from '@dreamerbird/workbench/projectUserEditing'
+import {propertyLiteral} from '@dreamerbird/workbench/propEditors/propertyLiteral'
 import styled from 'styled-components'
 
 import type {PropTypeConfig_AllSimples} from '@dreamerbird/core/types/public'
@@ -155,7 +158,7 @@ function useEditingToolsForKeyframeEditorPopover(
   props: PrimitivePropEditingOptions,
 ) {
   const obj = props.sheetObject
-  return useTempTransactionEditingTools(({stateEditors}, value) => {
+  const local = useTempTransactionEditingTools(({stateEditors}, value) => {
     const newKeyframe = {...props.keyframe, value}
     stateEditors.coreByProject.historic.sheetsById.sequence.replaceKeyframes({
       ...obj.address,
@@ -164,4 +167,59 @@ function useEditingToolsForKeyframeEditorPopover(
       snappingFunction: obj.sheet.getSequence().closestGridPosition,
     })
   }, obj)
+  // Capture the actual frame, including its revision. A field in a popup
+  // edits that frame even when the playhead is parked somewhere else.
+  const capture = React.useMemo(() => {
+    if (!local.readOnly || props.propConfig.type === 'enum') return
+    return captureTargets(
+      [
+        {
+          leaf: {
+            sheetObject: obj,
+            propConf: props.propConfig,
+            pathToProp: props.pathToProp,
+          },
+          keyframe: props.keyframe,
+        },
+      ],
+      true,
+    )
+  }, [obj, local.readOnly, props.keyframe, props.trackId])
+  if (!capture) return local
+  const {api, ready, base, entries} = capture
+  const valid = () => ready() && api.revision() === base
+  const {object, operation, property, id} = entries[0]
+  const shared: typeof local = {
+    ...local,
+    sharedProperty: true,
+    readOnly: !valid(),
+    beginNumericEdit: () => valid,
+    async createAsset(file) {
+      const type = props.propConfig.type
+      if (
+        !valid() ||
+        !(file instanceof File) ||
+        (type !== 'file' && type !== 'image')
+      )
+        return null
+      const uploaded = await getOutlineEditing(
+        obj.address.projectId,
+      )?.uploadPropertyAsset?.(file, type)
+      return valid() ? uploaded ?? null : null
+    },
+    permanentlySetValue(value) {
+      if (!valid()) return
+      void api.submit(
+        [
+          {
+            object,
+            operation,
+            args: ['key', property, id, propertyLiteral(value)],
+          },
+        ],
+        base,
+      )
+    },
+  }
+  return shared
 }

@@ -1,3 +1,4 @@
+import {publicTransaction} from './sharedTransaction'
 import type {ISheet, ISheetObject} from '@dreamerbird/core'
 import type {Prism, Pointer} from '@dreamerbird/dataverse'
 import {getPointerParts, prism} from '@dreamerbird/dataverse'
@@ -155,77 +156,81 @@ export default class TheatreStudio implements IWorkbench {
   }
 
   transaction(fn: (api: ITransactionAPI) => void) {
-    getWorkbench().transaction(({set, unset, stateEditors}) => {
-      const forgetObject = (object: TheatreSheetObject) => {
-        if (!isSheetObjectPublicAPI(object)) {
-          throw new Error(
-            `object in transactionApi.forgetObject(object) must be the return type of sheet.object(...)`,
-          )
-        }
+    return publicTransaction(
+      (apply) =>
+        getWorkbench().transaction(({set, unset, stateEditors}) => {
+          const forgetObject = (object: TheatreSheetObject) => {
+            if (!isSheetObjectPublicAPI(object)) {
+              throw new Error(
+                `object in transactionApi.forgetObject(object) must be the return type of sheet.object(...)`,
+              )
+            }
 
-        stateEditors.coreByProject.historic.sheetsById.forgetObject(
-          object.address,
-        )
-      }
+            stateEditors.coreByProject.historic.sheetsById.forgetObject(
+              object.address,
+            )
+          }
 
-      const forgetSheet = (sheet: TheatreSheet) => {
-        if (!isSheetPublicAPI(sheet)) {
-          throw new Error(
-            `sheet in transactionApi.forgetSheet(sheet) must be the return type of project.sheet()`,
-          )
-        }
+          const forgetSheet = (sheet: TheatreSheet) => {
+            if (!isSheetPublicAPI(sheet)) {
+              throw new Error(
+                `sheet in transactionApi.forgetSheet(sheet) must be the return type of project.sheet()`,
+              )
+            }
 
-        stateEditors.coreByProject.historic.sheetsById.forgetSheet(
-          sheet.address,
-        )
-      }
+            stateEditors.coreByProject.historic.sheetsById.forgetSheet(
+              sheet.address,
+            )
+          }
 
-      const sequenceProp = <V>(prop: Pointer<V>) => {
-        const {path, root} = getPointerParts(prop)
+          const sequenceProp = <V>(prop: Pointer<V>) => {
+            const {path, root} = getPointerParts(prop)
 
-        if (!isSheetObject(root)) {
-          throw new Error(
-            'Argument prop must be a pointer to a SheetObject property',
-          )
-        }
+            if (!isSheetObject(root)) {
+              throw new Error(
+                'Argument prop must be a pointer to a SheetObject property',
+              )
+            }
 
-        const propAdress = {...root.address, pathToProp: path}
+            const propAdress = {...root.address, pathToProp: path}
 
-        stateEditors.coreByProject.historic.sheetsById.sequence.setPrimitivePropAsSequenced(
-          propAdress,
-        )
-      }
+            stateEditors.coreByProject.historic.sheetsById.sequence.setPrimitivePropAsSequenced(
+              propAdress,
+            )
+          }
 
-      const unsequenceProp = <V>(prop: Pointer<V>) => {
-        const {path, root} = getPointerParts(prop)
+          const unsequenceProp = <V>(prop: Pointer<V>) => {
+            const {path, root} = getPointerParts(prop)
 
-        if (!isSheetObject(root)) {
-          throw new Error(
-            'Argument prop must be a pointer to a SheetObject property',
-          )
-        }
+            if (!isSheetObject(root)) {
+              throw new Error(
+                'Argument prop must be a pointer to a SheetObject property',
+              )
+            }
 
-        stateEditors.coreByProject.historic.sheetsById.sequence.setPrimitivePropAsStatic(
-          {
-            ...root.address,
-            pathToProp: path,
-            // V 无约束(接口签名如此),getValueByPointer 要求 SerializableValue
-            value: root.getValueByPointer(
-              prop as Pointer<$IntentionalAny>,
-            ) as SerializablePrimitive,
-          },
-        )
-      }
+            stateEditors.coreByProject.historic.sheetsById.sequence.setPrimitivePropAsStatic(
+              {
+                ...root.address,
+                pathToProp: path,
+                // V 无约束(接口签名如此),getValueByPointer 要求 SerializableValue
+                value: root.getValueByPointer(
+                  prop as Pointer<$IntentionalAny>,
+                ) as SerializablePrimitive,
+              },
+            )
+          }
 
-      return fn({
-        set,
-        unset,
-        forgetObject,
-        forgetSheet,
-        sequenceProp,
-        unsequenceProp,
-      })
-    })
+          return apply({
+            set,
+            unset,
+            forgetObject,
+            forgetSheet,
+            sequenceProp,
+            unsequenceProp,
+          })
+        }),
+      fn,
+    )
   }
 
   private _getSelectionPrism(): Prism<(ISheetObject | ISheet)[]> {

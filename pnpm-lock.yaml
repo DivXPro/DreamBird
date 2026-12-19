@@ -967,6 +967,9 @@ importers:
       immer:
         specifier: 9.0.6
         version: 9.0.6
+      nanoid:
+        specifier: 3.3.1
+        version: 3.3.1
       styled-components:
         specifier: ^6.5.3
         version: 6.5.3(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -1064,9 +1067,6 @@ importers:
       marked:
         specifier: ^4.1.1
         version: 4.3.0
-      nanoid:
-        specifier: 3.3.1
-        version: 3.3.1
       oauth4webapi:
         specifier: 2.4.0
         version: 2.4.0

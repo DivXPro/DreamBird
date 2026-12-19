@@ -1,3 +1,4 @@
+import {booleanDraft} from './sharedModeling'
 import {sharedUiEditing} from '../collaboration/sharedUiEditing'
 import {importCommand} from '../collaboration/importTransport'
 import {createImport} from './importBytes'
@@ -314,6 +315,35 @@ export function TopologyEdit({
   )
 }
 
+// Both entry points use the captured session and revision, including
+// when reading a large local file spans a remote edit.
+export async function submitGeometry(
+  controller: SolidController,
+  shared: ReturnType<typeof sharedUiEditing>,
+  base: number | undefined,
+  shape: Shape,
+  format: Parameters<typeof importCommand>[1],
+  bytes: Uint8Array,
+) {
+  if (
+    base === undefined ||
+    !shared?.ready() ||
+    !shared.accepts('modeling') ||
+    shared.revision() !== base
+  )
+    return false
+  const next = appendEffect(shape, {kind: 'recipe', code: 'result = base'})
+  return shared.submit(
+    [
+      {
+        object: controller.object,
+        ...importCommand(next.effects!.at(-1)!.id, format, bytes),
+      },
+    ],
+    base,
+  )
+}
+
 type CreateRequest = Extract<ToolRequest, {group: 'pattern' | 'recipe'}>
 
 export function Modifiers({
@@ -351,6 +381,8 @@ export function Modifiers({
   const t = useT()
   const [error, setError] = useState(false)
   const stack = modifierStack(shape)
+  const shared = sharedMode ? sharedUiEditing(controller.object) : undefined
+  const base = shared?.revision()
   const run = async (next?: Shape) => {
     setError(false)
     if (!next || !(await apply(next))) setError(true)
@@ -392,23 +424,14 @@ export function Modifiers({
           viewport={viewport}
           disabled={readOnly || (shape.effects?.length ?? 0) >= maxEffects}
           onAsset={async (format, bytes) => {
-            const shared = sharedUiEditing(controller.object)
-            if (!shared?.ready() || !shared.accepts('modeling'))
-              return setError(true)
-            const next = appendEffect(shape, {
-              kind: 'recipe',
-              code: 'result = base',
-            })
-            const id = next.effects!.at(-1)!.id
             setError(false)
-            const ok = await shared.submit(
-              [
-                {
-                  object: controller.object,
-                  ...importCommand(id, format, bytes),
-                },
-              ],
-              shared.revision(),
+            const ok = await submitGeometry(
+              controller,
+              shared,
+              base,
+              shape,
+              format,
+              bytes,
             )
             if (!ok) setError(true)
             else close()
@@ -461,7 +484,8 @@ export function Modifiers({
           />
         )
       )}
-      {!sharedMode && (
+      {(!sharedMode ||
+        sharedUiEditing(controller.object)?.accepts('boolean')) && (
         <BooleanTools
           controller={controller}
           viewport={viewport}
@@ -553,20 +577,17 @@ export function Modifiers({
                   />
                   {label}
                 </label>
-                {!sharedMode && (
-                  <Button
-                    type="button"
-                    className="cs-modifier-action"
-                    title={t('pg.modeling.previewStep')}
-                    aria-label={t('pg.modeling.previewStep') + ' ' + label}
-                    disabled={readOnly}
-                    onClick={() => inspect(m.id, false)}
-                  >
-                    <Eye size={15} aria-hidden />
-                  </Button>
-                )}
-                {!sharedMode &&
-                  'anchors' in m &&
+                <Button
+                  type="button"
+                  className="cs-modifier-action"
+                  title={t('pg.modeling.previewStep')}
+                  aria-label={t('pg.modeling.previewStep') + ' ' + label}
+                  disabled={readOnly}
+                  onClick={() => inspect(m.id, false)}
+                >
+                  <Eye size={15} aria-hidden />
+                </Button>
+                {'anchors' in m &&
                   !(m.kind === 'meshEdit' && m.op === 'knife') && (
                     <Button
                       type="button"
@@ -598,10 +619,9 @@ export function Modifiers({
                 {(quickKinds.includes(m.kind) ||
                   m.kind === 'recipe' ||
                   m.kind === 'operation' ||
-                  (!sharedMode &&
-                    (m.kind === 'constraint' ||
-                      m.kind === 'facePaint' ||
-                      (m.kind === 'meshEdit' && m.amount !== undefined)))) && (
+                  m.kind === 'constraint' ||
+                  m.kind === 'facePaint' ||
+                  (m.kind === 'meshEdit' && m.amount !== undefined)) && (
                   <Button
                     type="button"
                     className="cs-modifier-action"
@@ -625,7 +645,7 @@ export function Modifiers({
                     <PencilSimple size={15} aria-hidden />
                   </Button>
                 )}
-                {!sharedMode && m.kind === 'boolean' && m.source && (
+                {m.kind === 'boolean' && m.source && (
                   <Button
                     type="button"
                     className="cs-modifier-action"
@@ -743,13 +763,8 @@ export function BooleanTools({
     if (preview && tool) return setBooleanPreview(tool)
     const triangles = tool && snapshot(viewport.mesh, tool.mesh)
     void run(
-      triangles
-        ? appendEffect(shape, {
-            kind: 'boolean',
-            operation,
-            triangles,
-            ...(linked ? {source: tool?.id} : {}),
-          })
+      triangles && tool
+        ? booleanDraft(shape, operation, triangles, tool.id, linked)
         : undefined,
     )
   }

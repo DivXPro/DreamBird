@@ -15,6 +15,7 @@ import type {PoseFrameMode} from './poseFrame'
 
 export type PoseSessionTarget = 'static' | 'scene'
 export type DraftPoseSessionOptions = {
+  canEditSharedAction?: () => boolean
   onCapture: (bones: PoseBones) => void
   applyPreview?: (instance: Group) => void
   onCancel?: () => void

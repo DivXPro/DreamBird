@@ -76,7 +76,10 @@ declare module '../runtime' {
      * 会话态,不进项目历史;key 的存在性由命令侧先校验。
      */
     setActiveCamera(args: {cameraKey: string}): void
-    navigateCamera(cameraKey: string, motion: CameraMotion): void
+    navigateCamera(
+      cameraKey: string,
+      motion: CameraMotion,
+    ): void | Promise<void>
   }
 }
 
@@ -676,7 +679,7 @@ export function registerCameraCommands(
       const navigate = runtime.handlers.navigateCamera
       if (!navigate)
         throw new AgentApiError('SCENE_UNAVAILABLE', '相机运镜控制器未绑定')
-      navigate(parseSceneObjectId(args.objectId).key, args)
+      await navigate(parseSceneObjectId(args.objectId).key, args)
       return {revision: await runtime.nextRevision()}
     },
   })

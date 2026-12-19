@@ -17,7 +17,7 @@ import {ProfileDraw} from './ProfileDraw'
 import {SurfaceTools} from './SurfaceTools'
 import {OperationEdit} from './OperationEdit'
 import {ConstraintTools} from './ConstraintTools'
-import {BooleanTools, RecipeEditor} from './Modifiers'
+import {BooleanTools, RecipeEditor, submitGeometry} from './Modifiers'
 import {ModifierEditor, useLiveSolidEdit} from './ModifierEditor'
 import {ExportModel, GeometryTools, type RecipeAsset} from './GeometryTools'
 import {DirectEdit, type Viewport} from './DirectEdit'
@@ -116,6 +116,7 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
         : undefined,
     ...controller.read(),
     revision: controller.revision(),
+    shared: sharedUiEditing(controller.object),
     sharedRevision: sharedUiEditing(controller.object)?.revision(),
     time: controller.object.sheet.sequence.position,
     stamp: controller.linkStamp(),
@@ -290,9 +291,28 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
                 controller={controller}
                 revision={revision}
                 disabled={!current() || !hasRoom(shape)}
-                onAsset={(format, bytes) =>
-                  setImported(createImport(format, bytes))
-                }
+                onAsset={async (format, bytes) => {
+                  if (!source.shared)
+                    return setImported(createImport(format, bytes))
+                  if (!current()) return fail(true)
+                  setSaving(true)
+                  try {
+                    if (
+                      await submitGeometry(
+                        controller,
+                        source.shared,
+                        source.sharedRevision,
+                        shape,
+                        format,
+                        bytes,
+                      )
+                    )
+                      close()
+                    else fail(true)
+                  } finally {
+                    setSaving(false)
+                  }
+                }}
               />
             )}
             {(request.group === 'recipe' || asset) && (

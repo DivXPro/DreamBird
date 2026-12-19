@@ -16,7 +16,10 @@ import {useCssCursorLock} from '@dreamerbird/workbench/uiComponents/PointerEvent
 import DopeSnap from '@dreamerbird/workbench/panels/SequenceEditorPanel/RightOverlay/DopeSnap'
 import {DOT_SIZE_PX} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Right/keyframeRowUI/ConnectorLine'
 
-import {captureSharedSelection, useSharedDelta} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Right/sharedSelection'
+import {
+  captureSharedSelection,
+  useSharedDelta,
+} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Right/sharedSelection'
 
 import type {ISingleKeyframeEditorProps} from './SingleKeyframeEditor'
 import {absoluteDims} from '@dreamerbird/workbench/utils/absoluteDims'
@@ -159,7 +162,6 @@ const SingleKeyframeDot: React.FC<ISingleKeyframeDotProps> = (props) => {
   )
   const [isDragging, preview] = useDragForSingleKeyframeDot(node, props, {
     onClickFromDrag(dragStartEvent) {
-      if (isProjectReadOnly(props.leaf.sheetObject.address.projectId)) return
       toggleEditor(dragStartEvent, ref.current!)
     },
   })
@@ -383,6 +385,7 @@ function useDragForSingleKeyframeDot(
         const grid = val(props.layoutP.sheet).getSequence().closestGridPosition
         const drag = shared.drag()
         return {
+          onClick: onClickFromDrag,
           onDrag(dx, _, event) {
             const target =
               DopeSnap.checkIfMouseEventSnapToPos(event, {ignore: node}) ??

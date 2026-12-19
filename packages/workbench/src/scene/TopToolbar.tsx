@@ -304,6 +304,8 @@ export function TopToolbar({
   onEnterPath,
   onEnterPose,
   sharedPose,
+  sharedKeyPose,
+  sharedPoseLibrary,
   onTogglePoseLibrary,
   onKeyPose,
   unkeyedPose,
@@ -346,6 +348,8 @@ export function TopToolbar({
   onEnterPath?: () => void
   onEnterPose?: () => void
   sharedPose?: {fk: boolean; ik: boolean}
+  sharedKeyPose?: boolean
+  sharedPoseLibrary?: boolean
   onTogglePoseLibrary?: () => void
   onKeyPose?: () => void
   unkeyedPose?: boolean
@@ -935,7 +939,10 @@ export function TopToolbar({
             )}
           </div>
         </ContextBar>
-        {(poseSessionKey || onEnterPose) && (
+        {(poseSessionKey ||
+          onEnterPose ||
+          sharedKeyPose ||
+          sharedPoseLibrary) && (
           <ContextBar row="selection" label={t('pg.posebar.mode')}>
             <div
               className="cs-toolbar-tray cs-toolbar-pose-modes"
@@ -1017,7 +1024,9 @@ export function TopToolbar({
               {onTogglePoseLibrary && (
                 <ToolbarBtn
                   tip={t('pg.lib.title.pose')}
-                  disabled={editingDisabled || shotView}
+                  disabled={
+                    context.busy || (readOnly && !sharedPoseLibrary) || shotView
+                  }
                   onClick={onTogglePoseLibrary}
                 >
                   <Books size={18} aria-hidden />
@@ -1027,7 +1036,9 @@ export function TopToolbar({
                 onKeyPose && (
                   <ToolbarBtn
                     tip={t('pg.pose.addKeyframe')}
-                    disabled={editingDisabled || shotView || context.busy}
+                    disabled={
+                      (readOnly && !sharedKeyPose) || shotView || context.busy
+                    }
                     onClick={onKeyPose}
                   >
                     <Diamond size={18} aria-hidden />
