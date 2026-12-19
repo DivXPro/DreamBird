@@ -207,7 +207,7 @@ test('connected action drafts never write local tracks and submit only at the ca
         revision: () => revision,
         accepts: () => true,
         subscribe: () => () => {},
-        ikPoints: () => undefined,
+        rig: () => undefined,
         submit,
       },
     },

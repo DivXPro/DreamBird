@@ -331,7 +331,8 @@ export function createFullbodyControls({
     if (!selected || !startGesture(selected)) return
     blankPress = null
     selected?.effector.getWorldPosition(rootOrigin)
-    selected?.target.beginExternalDrag()
+    // DragTarget's own pointer listener projects onto its free-drag plane.
+    // Only TransformControls owns pointer motion while a gizmo is active.
     for (const {target} of points) target.setInteractive(false)
   }
   driver.onDragChange = () => {
@@ -515,7 +516,8 @@ export function createFullbodyControls({
     }
     for (const point of points) {
       const {effector, target, positionEnabled, rotationEnabled} = point
-      if (target.isDragging) continue
+      if (target.isDragging || (driver.controls.dragging && selected === point))
+        continue
       if (editMode === 'fk') {
         point.spec.bone.getWorldPosition(target.position)
         point.spec.bone.getWorldQuaternion(target.quaternion)

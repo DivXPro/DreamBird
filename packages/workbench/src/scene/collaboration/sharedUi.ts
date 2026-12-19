@@ -659,11 +659,11 @@ export async function connectSharedWorkbench(
     accepts: acceptsNative,
     ready: nativeReady,
     revision: () => revision,
-    ikPoints: (object) => {
+    rig: (object) => {
       const snapshot = client.view().snapshot
       const target = forObject(object)
       if (!target || snapshot?.revision !== revision) return
-      return readScene(snapshot.state).items.get(target.uid)?.entry.rig?.points
+      return readScene(snapshot.state).items.get(target.uid)?.entry.rig
     },
     submit: submitNative,
     subscribe: (listener) => {

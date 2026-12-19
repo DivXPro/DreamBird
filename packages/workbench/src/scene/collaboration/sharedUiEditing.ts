@@ -16,7 +16,7 @@ export type SharedUiEditing = {
   accepts(operation: string): boolean
   ready(): boolean
   revision(): number
-  ikPoints(): SharedRig['points'] | undefined
+  rig(): SharedRig | undefined
   subscribe(listener: () => void): () => void
   submit(
     edits: SharedUiEdit[],
@@ -41,7 +41,7 @@ type ProjectEditing = {
   accepts(object: ObjectRef, operation: string): boolean
   ready(): boolean
   revision(): number
-  ikPoints?(object: ObjectRef): SharedRig['points'] | undefined
+  rig?(object: ObjectRef): SharedRig | undefined
   subscribe(listener: () => void): () => void
   submit: SharedUiEditing['submit']
 }
@@ -82,7 +82,7 @@ export function sharedUiEditing(
     accepts: (operation) => !!current()?.accepts(object, operation),
     ready: () => !!current()?.ready(),
     revision: () => current()?.revision() ?? -1,
-    ikPoints: () => current()?.ikPoints?.(object),
+    rig: () => current()?.rig?.(object),
     subscribe: (listener) => current()?.subscribe(listener) ?? empty(),
     submit: async (edits, base, signal) =>
       (await current()?.submit(edits, base, signal)) ?? false,

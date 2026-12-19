@@ -29,7 +29,7 @@ function setup() {
     accepts: () => permission,
     ready: () => true,
     submit,
-    ikPoints: () => undefined,
+    rig: () => undefined,
     subscribe(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)

@@ -963,7 +963,7 @@ export function TopToolbar({
               <ToolbarBtn
                 tip={t('pg.posebar.fullbody')}
                 disabled={
-                  editingDisabled ||
+                  poseEditingDisabled ||
                   sharedPose?.ik === false ||
                   shotView ||
                   (!!poseSessionKey && !fullbodyAvailable)

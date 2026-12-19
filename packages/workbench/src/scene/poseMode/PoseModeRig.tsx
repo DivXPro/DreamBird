@@ -41,11 +41,8 @@ import {
   preparePoseSession,
   writeLivePose,
 } from './poseTrack'
-import {
-  parsePoseValue,
-  serializeCustomPose,
-  type PosePropValue,
-} from './poseValue'
+import {parsePoseValue, serializeCustomPose} from './poseValue'
+import {composePose, type SharedRig} from '../collaboration/domainIK'
 import type {PreparePose} from './poseTrack'
 import {
   supportedModesForSelection,
@@ -184,19 +181,22 @@ export function PoseModeRig({
       return {pose, poseAdjustments, defaultPose}
     }
     let applied = live ? poseState() : undefined
-    let rawPose: string | undefined
-    let pose: PosePropValue | null = null
-    const committedBones = () => {
-      const raw = sheetObject.value.pose
-      if (raw !== rawPose) {
-        rawPose = raw
-        pose = parsePoseValue(raw)
-      }
-      return pose?.kind === 'custom' ? pose.bones : undefined
-    }
     let sharedOperation: 'fk' | 'ik' | 'pose_key' | undefined
     let rigRevision: number | undefined
-    let ikPoints: ReturnType<NonNullable<typeof shared>['ikPoints']>
+    let rig: SharedRig | undefined
+    let rawPose: string | undefined
+    let bones: ReturnType<typeof composePose>
+    const committedBones = () => {
+      const raw = sheetObject.value.pose
+      const revision = shared?.revision()
+      if (raw !== rawPose || revision !== rigRevision) {
+        rawPose = raw
+        rigRevision = revision
+        rig = shared?.rig()
+        bones = composePose(raw, rig)
+      }
+      return bones
+    }
     const sharedControls: SharedPoseControl | undefined = shared && {
       allows(mode, point) {
         if (mode === 'fk') {
@@ -209,11 +209,8 @@ export function PoseModeRig({
           )
         }
         if (point.offset || !shared.accepts('ik')) return false
-        if (rigRevision !== shared.revision()) {
-          rigRevision = shared.revision()
-          ikPoints = shared.ikPoints()
-        }
-        const registered = ikPoints?.[point.id]
+        committedBones()
+        const registered = rig?.points[point.id]
         return (
           registered?.bone === point.bone.name &&
           registered.root === point.localRoot.name
@@ -227,7 +224,7 @@ export function PoseModeRig({
         const sequence = sheetObject.sheet.sequence
         const at = sequence.closestGridPosition(sequence.position)
         sharedOperation = operation
-        const before = point.bone.quaternion.clone()
+        const before = point.bone.quaternion.clone().normalize()
         const origin = point.bone.getWorldPosition(new Vector3())
         return (position) => {
           sharedOperation = undefined
@@ -235,13 +232,14 @@ export function PoseModeRig({
           const {quaternion, name} = point.bone
           if (
             operation !== 'ik'
-              ? 1 - Math.abs(before.dot(quaternion)) < 1e-10
+              ? before.angleTo(quaternion.clone().normalize()) < 1e-5
               : origin.distanceToSquared(position) < 1e-12
           )
             return
           if (operation === 'pose_key') {
             if (sequence.closestGridPosition(sequence.position) !== at) return
-            const bones = committedBones()
+            const pose = parsePoseValue(sheetObject.value.pose)
+            const bones = pose?.kind === 'custom' ? pose.bones : undefined
             const next =
               bones && Object.hasOwn(bones, name)
                 ? {
