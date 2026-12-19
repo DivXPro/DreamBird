@@ -172,6 +172,7 @@ test('rejects unavailable, conflicting and malformed transitions', () => {
 
 test('shared alignment reconstructs a sampled transition and rejects invalid timing and offsets', async () => {
   const {applySharedEdits} = await import('../collaboration/domain')
+  const {createLocalEditBus} = await import('../collaboration/editBus')
   const {domainFixture} = await import('../collaboration/domainFixture')
   const {bindEdit} = await import('../agent/editCommands')
   const {readScene} = await import('../collaboration/domainScene')
@@ -181,14 +182,13 @@ test('shared alignment reconstructs a sampled transition and rejects invalid tim
   state.sheetsById.Scene.staticOverrides.byObject.Actor.animationTracks = raw
   const plan = planTransition(model, document, clipFor, options)
   const {x, y, z, yaw} = plan.result.offset
-  function apply(phase = plan.result.phaseMs, offset = [x, y, z, yaw]) {
-    return applySharedEdits(state, [
-      bindEdit('actor', {
-        operation: 'align_strips',
-        args: ['a', 'b', plan.result.blendMs, phase, offset],
-      }),
-    ])
-  }
+  const command = (phase = plan.result.phaseMs, offset = [x, y, z, yaw]) =>
+    bindEdit('actor', {
+      operation: 'align_strips',
+      args: ['a', 'b', plan.result.blendMs, phase, offset],
+    })
+  const apply = (phase?: number, offset?: number[]) =>
+    applySharedEdits(state, [command(phase, offset)])
   const next = apply()
   expect(readScene(next.state).objects.Actor.animationTracks).toBe(plan.raw)
   expect(next.created).toEqual(['track:["actor","transition-b"]'])
@@ -196,6 +196,44 @@ test('shared alignment reconstructs a sampled transition and rejects invalid tim
   expect(() => apply(-1)).toThrow()
   expect(() => apply(501)).toThrow()
   expect(() => apply(0, [0, 1, 2, Math.PI + 0.1])).toThrow()
+  const scene = 'match-motion'
+  const alice = createLocalEditBus({scene, actorId: 'alice', state})
+  expect(await alice.submit([command()], 0)).toMatchObject({
+    ok: true,
+    receipt: {reversible: true},
+  })
+  const reopened = createLocalEditBus({
+    scene,
+    actorId: 'alice',
+    state: undefined,
+    restore: JSON.parse(JSON.stringify(alice.record())),
+  })
+  expect(await reopened.undo()).toMatchObject({ok: true})
+  expect(reopened.snapshot().state).toEqual(state)
+  expect(await reopened.redo()).toMatchObject({ok: true})
+  expect(reopened.snapshot().state).toEqual(next.state)
+
+  const bob = createLocalEditBus({
+    scene,
+    actorId: 'bob',
+    state: undefined,
+    restore: reopened.record(),
+  })
+  const blend = bindEdit('actor', {
+    operation: 'blend_strip',
+    args: ['b'],
+    options: {influence: 0.5},
+  })
+  expect(await bob.submit([blend], 3)).toMatchObject({ok: true})
+  const conflicted = createLocalEditBus({
+    scene,
+    actorId: 'alice',
+    state: undefined,
+    restore: bob.record(),
+  })
+  expect(await conflicted.undo()).toMatchObject({ok: false, code: 'CONFLICT'})
+  expect(conflicted.snapshot().state).toEqual(bob.snapshot().state)
+
   state.sheetsById.Scene.sequence.length = 1
   expect(() => apply()).toThrow()
   expect(

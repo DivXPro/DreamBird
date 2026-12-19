@@ -96,6 +96,7 @@ type Commit = Extract<SharedRequest, {kind: 'commit'}>
 export type AuthorityRecord = SharedSnapshot & {
   audit: SharedReceipt[]
   barrier: number
+  historyBarrier?: number
   reservedFence: number
   requests: Record<string, {revision: number; signature: string}>
   histories: Record<string, History>
@@ -277,6 +278,14 @@ function authorize(
   )
 }
 
+function isReversibleBake(receipt: SharedReceipt | undefined) {
+  return (
+    receipt?.reversible === true &&
+    receipt.operations.length === 1 &&
+    receipt.operations[0] === 'bake_animation'
+  )
+}
+
 function changedHistory(
   history: History,
   kind: SharedIntent['kind'],
@@ -327,6 +336,12 @@ function validateRecord(data: AuthorityRecord) {
       Array.isArray(data.audit) &&
       data.audit.length === data.revision &&
       Object.keys(data.requests).length === data.revision,
+  )
+  requireValid(
+    data.historyBarrier === undefined ||
+      (natural(data.historyBarrier) &&
+        data.historyBarrier < data.barrier &&
+        isReversibleBake(data.audit[data.barrier - 1])),
   )
   const writes = new Map<string, number>()
   const authors = new Map<
@@ -955,9 +970,12 @@ function createAuthority(
         {revision: step.revision},
       )
       const original = data.audit[step.revision - 1]
-      authorize(actor, original.operations, {...original, exclusive: false})
+      authorize(actor, original.operations, {
+        ...original,
+        exclusive: original.operations.includes('bake_animation'),
+      })
       check(
-        step.revision >= data.barrier,
+        step.revision >= (data.historyBarrier ?? data.barrier),
         'BOUNDARY',
         'An exclusive operation changed the scene.',
       )
@@ -1363,6 +1381,11 @@ function createAuthority(
       change,
       snapshot,
     )
+    const historyBarrier = change.exclusive
+      ? isReversibleBake(receipt)
+        ? data.historyBarrier ?? data.barrier
+        : undefined
+      : data.historyBarrier
     const before = data
     return save(
       {
@@ -1371,6 +1394,7 @@ function createAuthority(
         state: change.state,
         versions,
         barrier: change.exclusive ? revision : data.barrier,
+        historyBarrier,
         histories: {...data.histories, [historyAuthor(actor)]: next},
         audit: [...data.audit, receipt],
         requests: {...data.requests, [key]: {revision, signature}},

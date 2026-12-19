@@ -55,7 +55,18 @@ export function bakeAnimation(
   const registered = rig ? catalog?.rigBones?.get(rig) : undefined
   const bones = entry.rig?.parents ?? pose(props.pose)
   const created: string[] = []
+  const reads = ['object:' + uid, 'binding:' + uid, 'scene:sequence']
+  const modelId = entry.assetId ?? entry.libraryEntryId
+  if (modelId) reads.push('asset:' + modelId)
   const writes = ['sequence:' + key, 'transform:' + uid]
+  for (const track of doc.tracks) {
+    writes.push('track:' + JSON.stringify([uid, track.id]))
+    for (const strip of track.strips) {
+      reads.push('asset:' + strip.assetId)
+      writes.push('clip:' + JSON.stringify([uid, strip.id]))
+      if (strip.actionId) writes.push('action:' + strip.actionId)
+    }
+  }
   for (const [i, layer] of layers.entries()) {
     ensure(fields(layer), '无效轨道')
     const {id, trackId, actionId, channels} = layer
@@ -137,7 +148,7 @@ export function bakeAnimation(
       ...index.objects,
       [key]: {...props, animationTracks},
     }),
-    reads: ['object:' + uid, 'binding:' + uid, 'scene:sequence'],
+    reads,
     writes: [...writes, ...created],
     created,
     exclusive: true,

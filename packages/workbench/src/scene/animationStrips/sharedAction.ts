@@ -8,6 +8,7 @@ import {
 } from '../actionEditor/keys'
 import type {ActionEditorCommit} from '../actionEditor/session'
 import type {SharedUiEdit} from '../collaboration/sharedUiEditing'
+import {maxTransactionEdits} from '../collaboration/transactionLimits'
 import type {AnimationTracksObject} from './storage'
 
 function vector(v: ActionEditorXYZ) {
@@ -122,7 +123,7 @@ export function sharedActionEdits(
       })
   }
   edits.push(...removed)
-  if (!commit.channels.length || edits.length > 64)
+  if (!commit.channels.length || edits.length > maxTransactionEdits)
     throw new Error('Invalid action edit batch')
   return edits
 }

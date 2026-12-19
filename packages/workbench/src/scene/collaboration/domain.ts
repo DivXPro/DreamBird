@@ -1125,6 +1125,7 @@ function applyOne(
       }
     }
     if (text === 'align_strips') {
+      reads.push('scene:sequence')
       const [fromStripId, toStripId, blendMs, phaseMs, offset] = args
       const [x, y, z, yaw] = offset as number[]
       const plan = transitionInputs(doc, {fromStripId, toStripId, blendMs})
@@ -1237,7 +1238,7 @@ export function applySharedEdits(
   }
 }
 
-const structuralEdits = new Set([
+const objectSnapshotEdits = new Set([
   ...sharedModelingOperations,
   'makeIndependent',
   'anchor',
@@ -1255,9 +1256,11 @@ const structuralEdits = new Set([
   'place_primitive',
   'place_model',
   'delete',
+  'align_strips',
+  'bake_animation',
 ])
 const objectRowEdits = new Set([
-  ...structuralEdits,
+  ...objectSnapshotEdits,
   'position',
   'rotate',
   'scale',
@@ -1269,7 +1272,7 @@ const objectRowEdits = new Set([
 
 export function supportsObjectSnapshot(operations: string[]) {
   return (
-    operations.some((operation) => structuralEdits.has(operation)) &&
+    operations.some((operation) => objectSnapshotEdits.has(operation)) &&
     operations.every((operation) => objectRowEdits.has(operation))
   )
 }

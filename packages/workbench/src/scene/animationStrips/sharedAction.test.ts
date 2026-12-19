@@ -4,6 +4,7 @@ import {applySharedEdits} from '../collaboration/domain'
 import {domainFixture} from '../collaboration/domainFixture'
 import {animation} from '../collaboration/domainAnimation'
 import {readScene} from '../collaboration/domainScene'
+import {createLocalEditBus} from '../collaboration/editBus'
 import {sharedActionEdits} from './sharedAction'
 import type {AnimationTracksObject} from './storage'
 
@@ -195,3 +196,40 @@ test.each([
     ])
   },
 )
+
+test('dense key removal submits one reversible action edit transaction', async () => {
+  const state = domainFixture()
+  const film = state.sheetsById.Scene.staticOverrides.byObject.Film
+  const doc = animation(film.animationTracks)!
+  const keys = Array.from({length: 149}, (_, i) => ({
+    id: String(i),
+    timeMs: i * 5,
+    value: {x: i, y: 0, z: 0},
+  }))
+  const original = [{kind: 'position' as const, keys}]
+  doc.actions![0].channels = original
+  film.animationTracks = JSON.stringify(doc)
+  const channels = [{kind: 'position' as const, keys: [keys[0], keys[148]]}]
+  const edits = sharedActionEdits(object, original, {
+    stripId: 'slide',
+    scope: 'strip',
+    channels,
+  })
+  expect(edits).toHaveLength(147)
+  const bus = createLocalEditBus({
+    scene: 'dense-action',
+    actorId: 'alice',
+    state,
+  })
+  expect(
+    await bus.submit(
+      edits.map((edit) => bindEdit('film', edit)),
+      0,
+    ),
+  ).toMatchObject({ok: true, receipt: {revision: 1, reversible: true}})
+  expect(read(bus.snapshot().state)).toEqual(channels)
+  expect(await bus.undo()).toMatchObject({ok: true})
+  expect(read(bus.snapshot().state)).toEqual(original)
+  expect(await bus.redo()).toMatchObject({ok: true})
+  expect(read(bus.snapshot().state)).toEqual(channels)
+})
