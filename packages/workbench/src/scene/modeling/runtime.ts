@@ -131,6 +131,7 @@ export class ModelingRuntime {
     const [job] = this.queue.splice(Math.max(0, exact), 1)
     this.active = job
     try {
+      const cold = !this.worker
       if (!this.worker) {
         const worker =
           this.config.workerFactory?.() ??
@@ -173,7 +174,7 @@ export class ModelingRuntime {
         this.config.wasmUrl ?? new URL('./kernel.wasm', import.meta.url).href
       this.timer = setTimeout(
         () => this.dispose(new Error('Modeling timed out')),
-        5000,
+        cold ? 30000 : 15000,
       )
       const editableMesh =
         job.shape.editable && packEditableMesh(job.shape.editable)

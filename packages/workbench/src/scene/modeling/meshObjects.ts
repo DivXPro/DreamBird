@@ -127,7 +127,10 @@ export async function meshObjectCommand(
     })
   let prepared: PreparedEdit | undefined
   try {
-    if (!current() || !members.every((m) => m.controller.canPaste()))
+    if (
+      !current() ||
+      !members.every((m) => m.controller.canPaste(options.guard))
+    )
       return false
     const editable =
       snapshots.some((s) => s.packet.editable || s.packet.wires) ||
@@ -257,7 +260,10 @@ export async function meshObjectCommand(
     }
     // Plan detached geometry without staging a viewport edit or allocating placements.
     if (options.preflight) {
-      if (!current() || !members.every((m) => m.controller.canPaste()))
+      if (
+        !current() ||
+        !members.every((m) => m.controller.canPaste(options.guard))
+      )
         return false
       options.preflight(solids[0])
       return true
@@ -267,7 +273,7 @@ export async function meshObjectCommand(
         solids[0],
         true,
         controller.revision(),
-        undefined,
+        options.guard,
         true,
         (edit) => {
           prepared = edit
@@ -276,7 +282,7 @@ export async function meshObjectCommand(
       !prepared ||
       !prepared.current() ||
       !current() ||
-      !members.slice(1).every((m) => m.controller.canPaste())
+      !members.slice(1).every((m) => m.controller.canPaste(options.guard))
     )
       return false
     const edit = prepared

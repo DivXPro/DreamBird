@@ -8,6 +8,7 @@ import {
   requireDelegation,
 } from './delegatedAgent'
 import {sharedCapabilities} from '../collaboration/domainPipe'
+import {maxTransactionEdits} from '../collaboration/transactionLimits'
 import {
   createAgentEditApi,
   scriptCommands,
@@ -48,7 +49,7 @@ export function editBridgeRegistry(client: SharedClient) {
         incarnation,
         revision,
         commands,
-        maxEdits: Math.min(64, grant.maxEdits),
+        maxEdits: Math.min(maxTransactionEdits, grant.maxEdits),
         modeling: access.modeling,
         pending: client.view().pending,
       }
@@ -81,7 +82,7 @@ export function editBridgeRegistry(client: SharedClient) {
     commands: {
       type: 'array',
       minItems: 1,
-      maxItems: 64,
+      maxItems: maxTransactionEdits,
       items: {
         type: 'object',
         required: ['uid', 'operation', 'args'],
@@ -118,7 +119,7 @@ export function editBridgeRegistry(client: SharedClient) {
           typeof incarnation !== 'string' ||
           !Array.isArray(commands) ||
           !commands.length ||
-          commands.length > 64
+          commands.length > maxTransactionEdits
         )
           throw new AgentApiError('INVALID_ARGUMENT', '无效的编辑请求')
         for (const item of commands) {

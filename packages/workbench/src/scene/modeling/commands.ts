@@ -491,6 +491,8 @@ export function bindSolid(
     stage?: (edit: PreparedEdit) => void,
     sharedPreview = false,
   ): Promise<boolean> {
+    const lease =
+      exact && agentGuard && runtime.config.agentEditLease?.(obj.sheet.project)
     const studio = getWorkbenchSync()
     const shared =
       sharedPreview && !exact && !agentGuard && sharedUiEditing(obj)
@@ -500,7 +502,7 @@ export function bindSolid(
       closed ||
       !studio ||
       !runtime.config.enabled ||
-      (editing.readOnly && !canPreview()) ||
+      (editing.readOnly && !canPreview() && !lease) ||
       state.status !== 'ready' ||
       (expected !== undefined && expected !== baseline)
     )
@@ -549,7 +551,11 @@ export function bindSolid(
       return true
     }
     const ticket = ++generation
-    const allowed = shared ? canPreview : editing.guard()
+    const allowed = lease
+      ? () => runtime.config.agentEditLease?.(obj.sheet.project) === lease
+      : shared
+        ? canPreview
+        : editing.guard()
     const at = obj.sheet.sequence.position
     if (retainValidPreview && committed && !previewSource) {
       previewSource = {shape: committed.shape, stamp: resolvedStamp, time: at}
@@ -849,9 +855,10 @@ export function bindSolid(
     available,
     syncLinks,
     editable: !!runtime.config.enabled,
-    canPaste: () =>
+    canPaste: (agentGuard?: () => boolean) =>
       !!runtime.config.enabled &&
-      !editing.readOnly &&
+      (!editing.readOnly ||
+        !!(agentGuard && runtime.config.agentEditLease?.(obj.sheet.project))) &&
       isExact() &&
       !isPropSequenced(obj, 'modelingDocument') &&
       !isPropSequenced(obj, 'modelingParams'),

@@ -182,7 +182,7 @@ export async function editTopology(
       signal?.addEventListener('abort', abort, {once: true})
       timer = setTimeout(
         () => reject(new Error('Topology evaluation timed out')),
-        10000,
+        reused ? 15000 : 30000,
       )
       worker.onerror = (e) => reject(new Error(e.message))
       worker.onmessage = ({data}) => {

@@ -45,6 +45,9 @@ const waiters = new Map<string, RigWaiter>()
 // 会话生灭看护:等待中的 key 对应的会话消失/被切换时,拒绝其 waiter。
 // 模块级单次订阅(单页单会话,同 poseSession 的全局唯一语义)。
 onPoseSessionChange((session) => {
+  for (const key of rigs.keys()) {
+    if (session?.key !== key) rigs.delete(key)
+  }
   for (const [key, waiter] of waiters) {
     if (session?.key === key) continue
     waiters.delete(key)

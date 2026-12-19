@@ -276,7 +276,12 @@ export function PoseModeRig({
       },
     }
     const finishEdit = () => {
-      if (shared || getPoseSession() !== session || editing.readOnly) return
+      if (
+        shared ||
+        getPoseSession() !== session ||
+        (editing.readOnly && session.target !== undefined)
+      )
+        return
       if (!live) return markPoseDirty()
       ctlRef.current?.flush()
       if (session.target === 'scene') {

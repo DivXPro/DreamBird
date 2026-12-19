@@ -13,12 +13,14 @@ import {
   sharedCapabilities,
   validateEdit,
 } from '../collaboration/domainPipe'
+import {maxTransactionEdits} from '../collaboration/transactionLimits'
 import type {SharedEdit, SharedResult} from '../collaboration/shared'
 
 export type EditCommand = {
   uid: string
   operation: keyof typeof sharedCapabilities
   upload?: Uint8Array
+  blobId?: string
   args: readonly unknown[]
   options?: Readonly<Record<string, unknown>>
 }
@@ -39,6 +41,7 @@ export function bindEdit(
   {
     operation,
     upload,
+    blobId,
     args,
     options,
   }: Omit<EditCommand, 'uid' | 'operation'> & {
@@ -59,7 +62,11 @@ export function bindEdit(
   const prefix = operation === 'mesh' ? 'target = ' : 'target | '
   const edit = {uid, source: prefix + operation + '(' + values.join(', ') + ')'}
   validateEdit(edit)
-  return upload === undefined ? edit : {...edit, upload}
+  return {
+    ...edit,
+    ...(upload === undefined ? {} : {upload}),
+    ...(blobId === undefined ? {} : {blobId}),
+  }
 }
 
 // Only standalone Studio objects accept generic property patches. Registered
@@ -71,7 +78,7 @@ export function patchCommands(
   if (!uid.startsWith('property:')) return transformCommands(uid, props)
   const commands: EditCommand[] = []
   function visit(path: string[], value: unknown) {
-    if (path.length > 16 || commands.length >= 64)
+    if (path.length > 16 || commands.length >= maxTransactionEdits)
       throw new Error('Property patch too large')
     if (value && typeof value === 'object' && !Array.isArray(value)) {
       const data = value as Record<string, unknown>
@@ -200,8 +207,12 @@ export function createAgentEditApi(
   ): Promise<SharedResult> {
     let edits: SharedEdit[]
     try {
-      if (!Array.isArray(commands) || !commands.length || commands.length > 64)
-        throw new Error('Expected 1 to 64 edits')
+      if (
+        !Array.isArray(commands) ||
+        !commands.length ||
+        commands.length > maxTransactionEdits
+      )
+        throw new Error(`Expected 1 to ${maxTransactionEdits} edits`)
       edits = commands.map((command) => bindEdit(command.uid, command))
     } catch (error) {
       return {
