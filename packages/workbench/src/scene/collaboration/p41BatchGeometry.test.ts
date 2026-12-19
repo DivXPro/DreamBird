@@ -98,6 +98,30 @@ test.each([65, 256, 1000])(
   },
 )
 
+test('geometry undo and redo retain a concurrent material edit on the same object', () => {
+  const {run, record} = setup()
+  const bob = {...alice, id: 'bob', session: 'b'}
+  const row = () => readScene(record().state).objects.Box
+  const original = row()
+  run(alice, intent([{uid: 'box', source: 'target | convertTopology()'}]))
+  run(
+    bob,
+    intent([
+      {uid: 'box', source: 'target | material("#fff111",roughness=0.2)'},
+    ]),
+  )
+  const edited = row()
+  expect(edited.modelingDocument).not.toBe(original.modelingDocument)
+  run(alice, {kind: 'undo'})
+  const {modelingParams, modelingDocument, ...rest} = row()
+  expect(modelingDocument).toEqual(original.modelingDocument)
+  expect(modelingParams).toEqual(original.modelingParams)
+  expect(Object.keys(rest).length).toBeGreaterThan(0)
+  expect(edited).toMatchObject(rest)
+  run(alice, {kind: 'redo'})
+  expect(row()).toEqual(edited)
+})
+
 test('rejects partial failures without persisting an intermediate state', () => {
   const {record, reserve} = setup()
   const edits = [

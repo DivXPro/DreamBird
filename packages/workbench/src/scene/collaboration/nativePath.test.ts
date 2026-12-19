@@ -4,6 +4,7 @@ import {PATH_PRESETS} from '../pathPresets'
 import {applySharedEdits} from './domain'
 import {domainFixture} from './domainFixture'
 import {readScene} from './domainScene'
+import {createLocalEditBus} from './editBus'
 import {editPathPoints, presetDocument} from './nativePath'
 
 test.each(PATH_PRESETS)(
@@ -40,6 +41,34 @@ test.each(PATH_PRESETS)(
     )
   },
 )
+
+test('anchor parenting, camera aim and resource creation undo together after reopening', async () => {
+  const state = domainFixture()
+  const settings = {scene: 'rig', actorId: 'alice'}
+  const bus = createLocalEditBus({...settings, state})
+  const anchor = 'anchor:Aim'
+  const shot = 'camera:Shot'
+  const receipt = await bus.submit(
+    [
+      bindEdit(anchor, {operation: 'anchor_create', args: [[1, 2, 3]]}),
+      bindEdit(anchor, {operation: 'anchor_parent', args: ['model:Box']}),
+      bindEdit(shot, {operation: 'camera_create', args: []}),
+      bindEdit(shot, {operation: 'camera', args: ['aimTarget', anchor]}),
+    ],
+    0,
+  )
+  expect(receipt).toMatchObject({ok: true, receipt: {reversible: true}})
+  const after = bus.snapshot().state
+  const reopened = createLocalEditBus({
+    ...settings,
+    state: undefined,
+    restore: JSON.parse(JSON.stringify(bus.record())),
+  })
+  expect(await reopened.undo()).toMatchObject({ok: true})
+  expect(reopened.snapshot().state).toEqual(state)
+  expect(await reopened.redo()).toMatchObject({ok: true})
+  expect(reopened.snapshot().state).toEqual(after)
+})
 
 test('anchor registry commands preserve coordinates and reject collisions and bound deletes', () => {
   const uid = 'anchor:Anchor 1'

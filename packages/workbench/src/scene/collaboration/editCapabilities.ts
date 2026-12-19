@@ -171,6 +171,16 @@ export function editCapability(operation: EditOperation) {
     permission: concurrency === 'scene' ? 'scene' : 'resources',
     history:
       concurrency === 'parallel' ||
+      sharedModelingOperations.has(operation) ||
+      operation === 'makeIndependent' ||
+      operation === 'anchor' ||
+      operation === 'anchor_parent' ||
+      operation === 'anchor_create' ||
+      operation === 'anchor_delete' ||
+      operation === 'camera_create' ||
+      operation === 'camera_delete' ||
+      operation === 'path_create' ||
+      operation === 'path_delete' ||
       operation === 'modeling_key' ||
       operation === 'runtime_extension' ||
       operation === 'transform_key' ||

@@ -687,6 +687,23 @@ function applyObjectSnapshot(
   const rows = {...byObject}
   for (const [key, change] of Object.entries(snapshot.rows)) {
     const value = change[side]
+    const previous = change[side === 'before' ? 'after' : 'before']
+    const current = rows[key]
+    // Mesh and material leases can cover different properties of one row.
+    if (previous && value && isRecord(current)) {
+      const restored = {...current}
+      for (const field of new Set([
+        ...Object.keys(previous),
+        ...Object.keys(value),
+      ])) {
+        if (JSON.stringify(previous[field]) === JSON.stringify(value[field]))
+          continue
+        if (!Object.hasOwn(value, field)) delete restored[field]
+        else restored[field] = cloneValue(value[field])
+      }
+      rows[key] = restored
+      continue
+    }
     if (value === null) delete rows[key]
     else rows[key] = cloneValue(value)
   }

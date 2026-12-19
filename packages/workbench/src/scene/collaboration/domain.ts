@@ -351,13 +351,21 @@ function editSceneResource(
         index.drivers.consumers.has(key)
       )
         pathSample(props)
-      return {state, reads, writes, exclusive: false, inverse: [previous]}
+      return {
+        state,
+        reads,
+        writes,
+        exclusive: false,
+        inverse: [previous],
+        reversibleObjects: true,
+      }
     } catch {
       // A legacy path that exceeds the command budget or has no valid
       // sampler can still be repaired, but is a history boundary.
+      return {state, reads, writes, exclusive: false}
     }
   }
-  return {state, reads, writes, exclusive: false}
+  return {state, reads, writes, exclusive: false, reversibleObjects: true}
 }
 
 function applyOne(
@@ -1181,10 +1189,10 @@ export function applySharedEdits(
   let inverse: SharedEdit[] | undefined = []
   let exclusive = false
   const operations = edits.map((edit) => sharedOperation(edit))
-  const reversibleObjects = supportsObjectSnapshot(operations)
+  let reversibleObjects = supportsObjectSnapshot(operations)
   const effective = catalogContext(state, context)
   const readBatch = batchSceneReader(effective?.animationCatalog?.rigs)
-  for (const edit of edits) {
+  for (const [i, edit] of edits.entries()) {
     const change = applyOne(
       state,
       edit,
@@ -1197,6 +1205,11 @@ export function applySharedEdits(
     created.push(...(change.created ?? []))
     removed.push(...(change.removed ?? []))
     exclusive ||= change.exclusive
+    if (
+      (operations[i] === 'camera' || operations[i] === 'path') &&
+      !change.reversibleObjects
+    )
+      reversibleObjects = false
     if (change.inverse) inverse?.unshift(...change.inverse)
     else inverse = undefined
     state = change.state
@@ -1220,13 +1233,23 @@ export function applySharedEdits(
     ...(inverse ? {inverse} : {}),
     ...(created.length ? {created} : {}),
     ...(removed.length ? {removed} : {}),
-    ...(reversibleObjects ? {reversibleObjects: true} : {}),
+    ...(reversibleObjects && !inverse ? {reversibleObjects: true} : {}),
   }
 }
 
 const structuralEdits = new Set([
-  'joinMeshes',
-  'separateMesh',
+  ...sharedModelingOperations,
+  'makeIndependent',
+  'anchor',
+  'anchor_parent',
+  'anchor_create',
+  'anchor_delete',
+  'camera',
+  'camera_create',
+  'camera_delete',
+  'path',
+  'path_create',
+  'path_delete',
   'duplicate',
   'parent',
   'place_primitive',

@@ -108,6 +108,31 @@ test('real topology edit propagates to instances, retains stable IDs and never m
   expect(JSON.stringify(state)).toEqual(original)
 })
 
+test.each([
+  [edit('box', 'convertTopology()')],
+  [edit('wall', 'bevel(0.1)'), edit('wall', 'applyModifiers()')],
+  [edit('panelcopy', 'makeIndependent()'), {uid: 'panel', source: extrusion}],
+])('geometry history survives reopening %j', async (...edits: SharedEdit[]) => {
+  const state = domainFixture()
+  const settings = {actorId: 'alice', scene: 'modeling'}
+  const bus = createLocalEditBus({...settings, state})
+  expect(await bus.submit(edits, 0)).toMatchObject({
+    ok: true,
+    receipt: {reversible: true},
+  })
+  const changed = bus.snapshot().state
+  expect(changed).not.toEqual(state)
+  const reopened = createLocalEditBus({
+    ...settings,
+    state: undefined,
+    restore: JSON.parse(JSON.stringify(bus.record())),
+  })
+  expect(await reopened.undo()).toMatchObject({ok: true})
+  expect(reopened.snapshot().state).toEqual(state)
+  expect(await reopened.redo()).toMatchObject({ok: true})
+  expect(reopened.snapshot().state).toEqual(changed)
+})
+
 test('topology conversion retains its procedural source for restoration', () => {
   const original = domainFixture()
   const {modelingDocument} = objects(original).Box
