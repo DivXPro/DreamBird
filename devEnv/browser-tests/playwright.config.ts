@@ -23,8 +23,10 @@ export default defineConfig({
         ...devices['Desktop Chrome'],
         launchOptions: {
           executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
-          executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
-          args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
+          args:
+            process.platform === 'darwin'
+              ? []
+              : ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
         },
       },
     },
