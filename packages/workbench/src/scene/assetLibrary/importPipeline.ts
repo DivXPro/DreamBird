@@ -52,8 +52,15 @@ async function defaultLoad(
       resources.dispose()
     }
   }
-  const manager = new LoadingManager()
-  if (offline)
+  const textures =
+    /\.fbx$/i.test(file.name) &&
+    resourceFiles?.some((other) =>
+      /\.(png|jpe?g|webp|gif|bmp)$/i.test(other.name),
+    )
+      ? createResourceUrlModifier(resourceFiles, true)
+      : undefined
+  const manager = textures?.manager ?? new LoadingManager()
+  if (offline && !textures)
     manager.setURLModifier((url) => {
       if (!/^(?:blob:|data:)/.test(url))
         throw new Error('External resource unavailable')
@@ -65,16 +72,18 @@ async function defaultLoad(
       const gltf = await createGLTFLoader(manager).loadAsync(url)
       return {root: gltf.scene as Group, animations: gltf.animations}
     }
-    // FBX 内嵌贴图走 TextureLoader 异步解码:loadAsync 在解析完成时就返回,
-    // 此时 texture.image 还是空的,直接导出会被当无效贴图剥掉(灰模)。
-    // 用 LoadingManager.onLoad 等全部贴图解码完再交卷;贴图加载失败不
-    // 阻塞(manager 照样 onLoad),无效贴图由导出侧的 strip 兜底
+    // FBX 解析结束早于贴图解码，须等资源管理器完成后再导出。
     return await new Promise<LoadedModel>((resolve, reject) => {
       let loaded: LoadedModel | undefined
       manager.onLoad = () => {
         if (loaded) resolve(loaded)
       }
-      new FBXLoader(manager).load(
+      const loader = new FBXLoader(manager)
+      if (textures || offline) {
+        loader.setResourcePath('./')
+        manager.onError = () => reject(new Error('Invalid FBX resource'))
+      }
+      loader.load(
         url,
         (root) => {
           loaded = {root: root as Group, animations: root.animations}
@@ -85,6 +94,7 @@ async function defaultLoad(
     })
   } finally {
     URL.revokeObjectURL(url)
+    textures?.dispose()
   }
 }
 
