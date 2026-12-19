@@ -201,7 +201,7 @@ export function solvePose(
   }
   const topJoint = (joint: Bone) => {
     let current = joint
-    while (current.parent) current = current.parent as Bone
+    while (current.parent instanceof Bone) current = current.parent
     return current
   }
   let solverRoot: Bone | undefined

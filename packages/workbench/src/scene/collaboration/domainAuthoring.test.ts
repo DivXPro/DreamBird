@@ -127,10 +127,48 @@ test('fullbody IK changes the chain above a local root and never trusts unknown 
     ])
   const result = solve('hand')
   expect(
+    pose(readScene(result.state).objects.Actor.pose)!.Upper.position,
+  ).not.toEqual(bones.Upper.position)
+  expect(
     pose(readScene(result.state).objects.Actor.pose)!.Upper.rotation,
   ).not.toEqual(bones.Upper.rotation)
   expect(result.writes).toContain('pose:actor')
   expect(() => solve('unknown')).toThrow()
+})
+
+test('fullbody IK persists a reach beyond the length of the bone chain', () => {
+  configureSharedIK(FullbodySolver)
+  const state = domainFixture()
+  const {objects, entries} = readScene(state)
+  const rig = {
+    parents: {Root: null, Hand: 'Root'},
+    points: {hand: {root: 'Root', bone: 'Hand'}},
+    scale: 1,
+  }
+  objects.Placements.list = JSON.stringify(
+    entries.map((entry) => (entry.key === 'Actor' ? {...entry, rig} : entry)),
+  )
+  objects.Actor.pose = JSON.stringify({
+    kind: 'custom',
+    bones: {
+      Root: {position: [0, 0, 0], rotation: [0, 0, 0, 1]},
+      Hand: {position: [1, 0, 0], rotation: [0, 0, 0, 1]},
+    },
+  })
+  const result = applySharedEdits(state, [
+    bindEdit('actor', {
+      operation: 'ik',
+      args: ['hand', [1.2, 0, 0]],
+      options: {mode: 'fullbody'},
+    }),
+  ])
+  const next = readScene(result.state).objects.Actor
+  const solved = pose(next.pose)!
+  expect(solved.Root.position![0] + solved.Hand.position![0]).toBeCloseTo(
+    1.2,
+    3,
+  )
+  expect(next.position).toEqual(objects.Actor.position)
 })
 
 test('an animated solid remains editable and removing the last new strip releases its driven transforms', () => {
@@ -196,11 +234,14 @@ test('fullbody IK resolves several registered limbs together and rejects duplica
       Right: 'Torso',
       HandL: 'Left',
       HandR: 'Right',
+      Other: null,
+      OtherHand: 'Other',
     },
     points: {
       left: {bone: 'HandL', root: 'Left'},
       right: {bone: 'HandR', root: 'Right'},
       bad: {bone: 'HandL', root: 'Right'},
+      other: {bone: 'OtherHand', root: 'Other'},
     },
     scale: 1,
   }
@@ -229,6 +270,7 @@ test('fullbody IK resolves several registered limbs together and rejects duplica
   expect(() => apply('left')).toThrow()
   expect(() => apply('missing')).toThrow()
   expect(() => apply('bad')).toThrow()
+  expect(() => apply('other')).toThrow('IK 控制点不属于同一骨架根')
   expect(() => apply('right', 'local')).toThrow()
 })
 
