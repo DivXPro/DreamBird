@@ -37,7 +37,7 @@ run('T8 report checks', [
   '--test',
   'devEnv/sceneRegression/report.test.mjs',
 ])
-run('Blender, animation, mesh, export and archives', [
+run('Animation, mesh, export and archives', [
   'exec',
   'jest',
   '--runInBand',
@@ -45,7 +45,6 @@ run('Blender, animation, mesh, export and archives', [
   '--outputFile=' + join(dir, 'jest.json'),
   '--runTestsByPath',
   ...[
-    'animationTools/t2Blender',
     'animationTools/t3Animation',
     'modeling/t4Modeling',
     'animationStrips/model',

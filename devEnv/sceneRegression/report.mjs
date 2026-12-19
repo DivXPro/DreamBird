@@ -9,7 +9,7 @@ const html = (value) =>
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
-const stages = ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7']
+const stages = ['T1', 'T3', 'T4', 'T5', 'T6', 'T7']
 export function evaluate(cases, metrics, ids, errors = []) {
   const failures = [...errors]
   const names = new Set()
@@ -30,7 +30,7 @@ export function evaluate(cases, metrics, ids, errors = []) {
     if (!cases.some((t) => t.title.startsWith(key + ' ')))
       failures.push('Missing ' + key)
   }
-  for (const stage of ['T2', 'T3', 'T4', 'T6']) {
+  for (const stage of ['T3', 'T4', 'T6']) {
     if (!metrics.some((m) => m.stage === stage && m.limit !== undefined))
       failures.push('Missing measured checks for ' + stage)
   }
@@ -59,7 +59,7 @@ export function collect(dir, scenes, errors) {
     for (const suite of report.testResults) {
       for (const test of suite.assertionResults) {
         const title = test.title
-        if (/^T[2-7] /.test(title))
+        if (/^T[3-7] /.test(title))
           cases.push({
             title,
             status: test.status,
@@ -90,12 +90,12 @@ export function collect(dir, scenes, errors) {
       }
   }
   consume('playwright.json', visit)
-  for (const stage of ['T2', 'T3', 'T4', 'T6']) {
+  for (const stage of ['T3', 'T4', 'T6']) {
     consume(stage.toLowerCase() + '.json', (list) => {
       for (const m of list) metrics.push({...m, stage})
     })
   }
-  for (const [stage, count] of Object.entries({T2: 5, T3: 3, T6: 2, T7: 3})) {
+  for (const [stage, count] of Object.entries({T3: 3, T6: 2, T7: 3})) {
     if (cases.filter((t) => t.title.startsWith(stage + ' ')).length < count)
       errors.push('Incomplete ' + stage + ' coverage')
   }

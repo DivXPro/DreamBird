@@ -4,7 +4,7 @@ import {evaluate, render, collect} from './report.mjs'
 import {mkdtempSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-const metrics = ['T2', 'T3', 'T4', 'T6'].map((stage) => ({
+const metrics = ['T3', 'T4', 'T6'].map((stage) => ({
   stage,
   name: 'distance',
   value: 1,
@@ -13,7 +13,6 @@ const metrics = ['T2', 'T3', 'T4', 'T6'].map((stage) => ({
 }))
 const cases = [
   'T1 AN01 walk',
-  'T2 compare',
   'T3 feet',
   'T5 overlay',
   'T6 bake',

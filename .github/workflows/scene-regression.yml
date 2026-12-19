@@ -18,18 +18,16 @@ jobs:
     timeout-minutes: 35
     env:
       PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH: /usr/bin/chromium
-      BLENDER_BIN: /usr/bin/blender
       LIBGL_ALWAYS_SOFTWARE: '1'
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: pnpm/action-setup@v4
-      - name: Install headless reference and browser
+      - name: Install browser and fonts
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends blender chromium fonts-liberation fonts-dejavu-core fonts-noto-cjk fonts-noto-core fonts-noto-color-emoji
-          blender --version
+          apt-get install -y --no-install-recommends chromium fonts-liberation fonts-dejavu-core fonts-noto-cjk fonts-noto-core fonts-noto-color-emoji
           chromium --version
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:ts

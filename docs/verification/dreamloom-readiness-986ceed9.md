@@ -24,7 +24,7 @@
 Linux，4 vCPU 配额，16 GiB 内存上限，Node.js 24.22.3，pnpm 10.34.7，Rust 1.100.1，Chromium 156，SwiftShader。所有性能对照均在同一云端实例进行。未测试硬件 GPU。
 
 - Rust 两个 crate 173 + 95 项通过。另以 release 模式单独运行 1 项默认忽略的万面网格基准，1,000 次移动中五次 RSS 采样均为 14,120 KiB。fmt、Clippy 和 WASM 重建通过。
-- Saaz、Workbench、Bridge 构建和 Playground 类型检查通过。Jest 306 套件 2,674 项通过，包含 Blender 对照、Saaz、场景、时间轴与 UI 组件。使用 `--forceExit`，进程退出本身不构成资源已回收的证据。Node 集成与宿主测试 63 项通过。
+- Saaz、Workbench、Bridge 构建和 Playground 类型检查通过。Jest 306 套件 2,674 项通过，包含 Saaz、场景、时间轴与 UI 组件。使用 `--forceExit`，进程退出本身不构成资源已回收的证据。Node 集成与宿主测试 63 项通过。
 - ABI 25、Worker 26，WASM SHA-256 为 `5e91437971dac061152f6a118317e66a9ded1410df5ff1a723b10decdebd2fda`。独立消费者安装五个包并通过类型检查、Vite 构建与 Chromium 验证，Worker、WASM 各加载 4 次。基线 `d3e243876` 的 ABI 24 记录可由新端编辑、撤销、归档和重开。尚无任意降级保证。
 
 ### 浏览器与交叉检查

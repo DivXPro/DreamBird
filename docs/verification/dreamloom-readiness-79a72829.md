@@ -61,7 +61,7 @@ Linux 4 vCPU、16 GiB，AMD EPYC 9V74，Node 24.22.3，pnpm 10.34.7，Rust 1.100
 
 ## 复现入口
 
-从仓库根目录运行，先按仓库说明安装锁定依赖、构建 WASM 和工作区包，准备 Chromium 和 Blender。各基准按相同设备与样本分别在基线和候选上运行，跨版本对照脚本须使用同一份基准工具。
+从仓库根目录运行，先按仓库说明安装锁定依赖、构建 WASM 和工作区包，准备 Chromium。各基准按相同设备与样本分别在基线和候选上运行，跨版本对照脚本须使用同一份基准工具。
 
 ```sh
 pnpm --filter @dreamerbird/workbench build:scene
