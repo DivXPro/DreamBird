@@ -41,7 +41,7 @@ async function defaultLoad(
   const {FBXLoader} = await import('three-stdlib')
   const {LoadingManager} = await import('three')
   if (resourceFiles && /\.gltf$/i.test(file.name)) {
-    const resources = createResourceUrlModifier(resourceFiles, offline)
+    const resources = createResourceUrlModifier(resourceFiles, offline, file)
     try {
       const gltf = await createGLTFLoader(resources.manager).parseAsync(
         await file.text(),
@@ -57,7 +57,7 @@ async function defaultLoad(
     resourceFiles?.some((other) =>
       /\.(png|jpe?g|webp|gif|bmp)$/i.test(other.name),
     )
-      ? createResourceUrlModifier(resourceFiles, true)
+      ? createResourceUrlModifier(resourceFiles, true, file)
       : undefined
   const manager = textures?.manager ?? new LoadingManager()
   if (offline && !textures)
