@@ -622,7 +622,6 @@ function indexScene(
           source.id === entry.assetId))
     const placement =
       !solid &&
-      !entry.parentUid &&
       [entry.libraryEntryId, entry.primitive, entry.assetId].filter(
         (value) => value !== undefined,
       ).length === 1 &&
@@ -665,6 +664,7 @@ function indexScene(
     }
     if (!solid) {
       if (!bound && !doc) item.operations.push('delete')
+      if (item.operations.includes('scale')) item.operations.push('parent')
       continue
     }
     item.operations.push('material', 'modeling')
@@ -723,12 +723,18 @@ function indexScene(
   for (const item of items.values()) {
     if (!item.entry.parentUid) continue
     const parent = items.get(item.entry.parentUid)
-    ensure(parent?.solid && item.solid, '模型父级引用失效')
+    ensure(
+      parent &&
+        (parent.solid || parent.operations.includes('parent')) &&
+        (item.solid || item.operations.includes('parent')),
+      '模型父级引用失效',
+    )
     parents.set(item, parent)
     children.set(parent, [...(children.get(parent) ?? []), item])
   }
   for (const item of items.values()) {
     if (
+      item.solid &&
       item.operations.includes('parent') &&
       !children.has(item) &&
       !consumers.has(item) &&

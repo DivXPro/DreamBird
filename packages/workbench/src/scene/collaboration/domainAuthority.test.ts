@@ -100,6 +100,28 @@ function commit(
   return host.handle(alice, {kind: 'commit', ...lease, requestId})
 }
 
+test('static primitives preserve world transforms across mixed hierarchy edits', () => {
+  const created = apply(
+    stage(),
+    edit('cube', 'place_primitive("box", [3,0,0], name="Cube")'),
+  )
+  const attached = apply(created.state, edit('cube', 'parent("lamp")'))
+  const index = readScene(attached.state)
+  const cube = index.items.get('cube')!
+  expect(cube.position).toEqual([1, 0, 0])
+  expect(placementWorld(index, cube).world.elements[12]).toBe(3)
+  expect(cube.operations).not.toContain('joinMeshes')
+  expect(() => apply(attached.state, edit('lamp', 'parent("cube")'))).toThrow()
+  const nested = apply(attached.state, edit('box', 'parent("cube")'))
+  expect(readScene(nested.state).items.get('cube')!.operations).not.toContain(
+    'delete',
+  )
+  const detached = apply(nested.state, edit('cube', 'parent("")'))
+  expect(readScene(detached.state).items.get('cube')!.position).toEqual([
+    3, 0, 0,
+  ])
+})
+
 test('static hierarchy restores the native group world transform, propagates parent motion and rejects cycles', () => {
   const state = stage()
   const parented = apply(state, edit('lamp', 'parent("box")'))

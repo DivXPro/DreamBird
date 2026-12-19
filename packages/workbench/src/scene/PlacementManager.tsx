@@ -1320,13 +1320,13 @@ export function PlacedModels({
   const byUid = new Map(
     entries.flatMap((entry) => {
       const uid = entry.procedural?.uid ?? entry.uid
-      return entry.procedural && uid ? [[uid, entry] as const] : []
+      return uid ? [[uid, entry] as const] : []
     }),
   )
   const children = new Map<PlacementEntry, PlacementEntry[]>()
   const roots = entries.filter((entry) => {
     const parent = entry.parentUid ? byUid.get(entry.parentUid) : undefined
-    if (!entry.procedural || !parent) return true
+    if (!parent) return true
     const visited = new Set([entry])
     let ancestor: PlacementEntry | undefined = parent
     while (ancestor) {
