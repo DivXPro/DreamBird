@@ -1181,11 +1181,7 @@ export function applySharedEdits(
   let inverse: SharedEdit[] | undefined = []
   let exclusive = false
   const operations = edits.map((edit) => sharedOperation(edit))
-  const reversibleObjects =
-    operations.length > 0 &&
-    operations.every((operation) =>
-      ['joinMeshes', 'separateMesh', 'duplicate', 'parent'].includes(operation),
-    )
+  const reversibleObjects = supportsObjectSnapshot(operations)
   const effective = catalogContext(state, context)
   const readBatch = batchSceneReader(effective?.animationCatalog?.rigs)
   for (const edit of edits) {
@@ -1226,6 +1222,33 @@ export function applySharedEdits(
     ...(removed.length ? {removed} : {}),
     ...(reversibleObjects ? {reversibleObjects: true} : {}),
   }
+}
+
+const structuralEdits = new Set([
+  'joinMeshes',
+  'separateMesh',
+  'duplicate',
+  'parent',
+  'place_primitive',
+  'place_model',
+  'delete',
+])
+const objectRowEdits = new Set([
+  ...structuralEdits,
+  'position',
+  'rotate',
+  'scale',
+  'material',
+  'texture',
+  'display_name',
+  'property',
+])
+
+export function supportsObjectSnapshot(operations: string[]) {
+  return (
+    operations.some((operation) => structuralEdits.has(operation)) &&
+    operations.every((operation) => objectRowEdits.has(operation))
+  )
 }
 
 export function reversibleSharedChange(change: SharedChange): boolean {

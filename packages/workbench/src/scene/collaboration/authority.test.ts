@@ -338,6 +338,41 @@ test('issuer can undo a delegated batch after restart without granting access to
   ).toEqual(reopened.record())
 })
 
+test('placement and transform are a single reversible delegated edit', () => {
+  const {run, record, options, position} = setup()
+  const delegated: SharedActor = {
+    ...agent,
+    delegation: {
+      ...grant,
+      issuerHistory: true,
+      maxEdits: 2,
+      operations: ['place_primitive', 'position'],
+      resources: ['*'],
+    },
+  }
+  const before = record().state
+  const receipt = run(
+    delegated,
+    edit(
+      {
+        uid: 'fresh',
+        source: 'target | place_primitive("box", [0,0,0], name="Fresh")',
+      },
+      move('fresh', 3),
+    ),
+  )
+  expect(receipt.reversible).toBe(true)
+  expect(position('fresh')).toEqual([3, 0, 0])
+  const placed = record().state
+  run(alice, {kind: 'undo'})
+  expect(record().state).toEqual(before)
+  run(alice, {kind: 'redo'})
+  expect(record().state).toEqual(placed)
+  expect(
+    createSharedAuthority({...options, restore: record()}).record().state,
+  ).toEqual(placed)
+})
+
 test('a remote ABA change blocks multi-resource undo even after a more recent personal edit is undone', () => {
   const {run, position, reserve, record} = setup()
   run(alice, edit(move('box', 1), move('lamp', 7)))

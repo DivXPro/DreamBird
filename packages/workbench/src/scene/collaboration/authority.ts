@@ -19,6 +19,7 @@ import {
 import {
   applySharedEdits,
   reversibleSharedChange,
+  supportsObjectSnapshot,
   sharedOperation,
   hasProjectAnimations,
   sharedRuntimeCapabilities,
@@ -607,16 +608,7 @@ function validObjectSnapshot(
   value: unknown,
   operations: string[],
 ): value is ObjectSnapshot {
-  if (
-    !operations.every(
-      (operation) =>
-        operation === 'joinMeshes' ||
-        operation === 'separateMesh' ||
-        operation === 'duplicate' ||
-        operation === 'parent',
-    )
-  )
-    return false
+  if (!supportsObjectSnapshot(operations)) return false
   if (!isRecord(value) || !isRecord(value.rows) || !isRecord(value.placements))
     return false
   if (Object.keys(value.rows).some((key) => !key || key === 'Placements'))
