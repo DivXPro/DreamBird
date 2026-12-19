@@ -16,8 +16,61 @@ import {animation} from './domainAnimation'
 import type {Call} from '../agent/pipe/parser'
 import {driverResources} from './domainDrivers'
 import {pathSample} from './domainPath'
-import {ensure} from './domainPipe'
+import {ensure, validateEdit} from './domainPipe'
 import {fields, update, type Item, type SceneIndex} from './domainScene'
+import type {SharedEdit} from './shared'
+
+function replayable(edit: SharedEdit) {
+  try {
+    validateEdit(edit)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function pathClipEdit(
+  uid: string,
+  id: string,
+  patch: Record<string, unknown>,
+): SharedEdit {
+  return {
+    uid,
+    source:
+      'target | path_clip(' +
+      JSON.stringify(id) +
+      ',' +
+      JSON.stringify(JSON.stringify(patch)) +
+      ')',
+  }
+}
+
+function pathOrientationEdit(
+  uid: string,
+  follow: boolean | 'default' | undefined,
+  options: Record<string, boolean | number | 'default'>,
+): SharedEdit {
+  const values: string[] = []
+  if (follow !== undefined) values.push(JSON.stringify(follow))
+  for (const [key, value] of Object.entries(options))
+    values.push(key + '=' + JSON.stringify(value))
+  return {uid, source: 'target | path_orientation(' + values.join(',') + ')'}
+}
+
+function uniqueBinding(index: SceneIndex, pathKey: unknown, pathId: string) {
+  if (typeof pathKey !== 'string') return false
+  let match: string | undefined
+  for (const [id, key] of index.drivers.byId) {
+    if (key !== pathKey) continue
+    if (match !== undefined) return false
+    match = id
+  }
+  return match === pathId
+}
+
+function unwrappedCurve(curve: CharacterPathClip['progressCurve']) {
+  return curve.some((key) => key.value < 0 || key.value > 100)
+}
 
 export function allowsStaticPathClips(tracks: unknown) {
   if (tracks === undefined) return true
@@ -44,8 +97,15 @@ export function editPathClip(index: SceneIndex, item: Item, op: Call) {
   ensure(parsed.kind !== 'invalid' && !parsed.legacy, '需要第 2 版路径片段')
   if (op.text === 'path_orientation') {
     const {uid, key, props} = item
-    const follow = op.args[0]
+    const requested = op.args[0]
     const model = props.characterPathModelOrient !== undefined
+    const fallback = model ? false : true
+    const follow =
+      requested === 'default'
+        ? fallback
+        : typeof requested === 'boolean'
+          ? requested
+          : undefined
     // Changes to tilt and weight affect the entire track. Validate from the
     // earliest affected clip, including explicit heading overrides.
     const affected = parsed.document.clips.find(
@@ -66,16 +126,56 @@ export function editPathClip(index: SceneIndex, item: Item, op: Call) {
     const writes = ['transform:' + uid, 'binding:' + uid]
     driverResources(index, [key], reads, writes)
     const next = {...props}
-    if (follow !== undefined)
-      next[model ? 'characterPathModelOrient' : 'characterPathOrient'] = follow
-    if (op.options.has('influence'))
-      next.characterPathInfluence = op.options.get('influence')
-    if (op.options.has('tilt')) next.characterPathTilt = op.options.get('tilt')
+    const orientation = model
+      ? 'characterPathModelOrient'
+      : 'characterPathOrient'
+    if (requested !== undefined) {
+      if (requested === 'default') delete next[orientation]
+      else next[orientation] = requested
+    }
+    if (op.options.has('influence')) {
+      const value = op.options.get('influence')
+      if (value === 'default') delete next.characterPathInfluence
+      else next.characterPathInfluence = value
+    }
+    if (op.options.has('tilt')) {
+      const value = op.options.get('tilt')
+      if (value === 'default') delete next.characterPathTilt
+      else next.characterPathTilt = value
+    }
+    let inverse: SharedEdit[] | undefined
+    let restoreFollow: boolean | 'default' | undefined
+    const restoreOptions: Record<string, boolean | number | 'default'> = {}
+    let possible = true
+    if (requested !== undefined) {
+      const old = props[orientation]
+      if (old === undefined) restoreFollow = 'default'
+      else if (typeof old === 'boolean') restoreFollow = old
+      else possible = false
+    }
+    if (op.options.has('influence')) {
+      const old = props.characterPathInfluence
+      if (old === undefined) restoreOptions.influence = 'default'
+      else if (typeof old === 'number' && Number.isFinite(old))
+        restoreOptions.influence = old
+      else possible = false
+    }
+    if (op.options.has('tilt')) {
+      const old = props.characterPathTilt
+      if (old === undefined) restoreOptions.tilt = 'default'
+      else if (typeof old === 'boolean') restoreOptions.tilt = old
+      else possible = false
+    }
+    if (possible) {
+      const candidate = pathOrientationEdit(uid, restoreFollow, restoreOptions)
+      if (replayable(candidate)) inverse = [candidate]
+    }
     return {
       state: update(index, {...index.objects, [key]: next}),
       reads,
       writes,
       exclusive: false,
+      ...(inverse ? {inverse} : {}),
     }
   }
   const patch: unknown = JSON.parse(payload)
@@ -178,6 +278,47 @@ export function editPathClip(index: SceneIndex, item: Item, op: Call) {
     '无效路径片段时间或曲线',
   )
   const {uid, key} = item
+  let inverse: SharedEdit[] | undefined
+  if (adding) {
+    inverse = [pathClipEdit(uid, id, {action: 'remove'})]
+  } else if (removing) {
+    if (
+      current &&
+      validCurve(current.progressCurve, false) &&
+      uniqueBinding(index, current.pathKey, current.pathId)
+    ) {
+      const candidate = pathClipEdit(uid, id, {
+        action: 'add',
+        pathKey: current.pathKey,
+        startMs: current.startMs,
+        endMs: current.endMs,
+        progressCurve: current.progressCurve,
+        orient: current.orient,
+      })
+      if (replayable(candidate)) inverse = [candidate]
+    }
+  } else if (current) {
+    const patch: Record<string, unknown> = {}
+    let possible = true
+    for (const field of keys) {
+      if (field === 'pathKey') {
+        if (uniqueBinding(index, current.pathKey, current.pathId))
+          patch.pathKey = current.pathKey
+        else possible = false
+      } else if (field === 'progressCurve') {
+        if (
+          unwrappedCurve(current.progressCurve) &&
+          !unwrappedCurve(next.progressCurve)
+        )
+          possible = false
+        else patch.progressCurve = current.progressCurve
+      } else patch[field] = current[field as keyof CharacterPathClip]
+    }
+    if (possible) {
+      const candidate = pathClipEdit(uid, id, patch)
+      if (replayable(candidate)) inverse = [candidate]
+    }
+  }
   const reads = ['binding:' + uid]
   const writes = ['transform:' + uid, 'pathClip:' + JSON.stringify([uid, id])]
   if (adding || removing || next.pathId !== current?.pathId)
@@ -193,5 +334,6 @@ export function editPathClip(index: SceneIndex, item: Item, op: Call) {
     reads,
     writes,
     exclusive: false,
+    ...(inverse ? {inverse} : {}),
   }
 }

@@ -8,8 +8,12 @@ import {applySharedEdits} from '../collaboration/domain'
 import {readScene} from '../collaboration/domainScene'
 import {domainFixture} from '../collaboration/domainFixture'
 import {progressRamp} from './progress'
-import {parseCharacterPathTimeline} from './timeline'
+import {
+  parseCharacterPathTimeline,
+  serializeCharacterPathTimeline,
+} from './timeline'
 import {bindEdit} from '../agent/editCommands'
+import {createLocalEditBus} from '../collaboration/editBus'
 
 const clip = (id: string, patch: unknown) =>
   bindEdit('actor', {operation: 'path_clip', args: [id, JSON.stringify(patch)]})
@@ -147,4 +151,171 @@ test('default orientation is a guarded shared edit and leaves explicit overrides
   expect(() =>
     applySharedEdits(next.state, [{...follow(true), uid: 'box'}]),
   ).toThrow()
+})
+
+test('path clip creation, editing and removal are reversible across reopen', async () => {
+  const state = stage()
+  readScene(state).objects.Actor.characterPathClips = ''
+  const original = JSON.parse(JSON.stringify(state))
+  const settings = {scene: 'path-clip-history', actorId: 'alice'}
+  const bus = createLocalEditBus({...settings, state})
+  const created = await bus.submit([clip('a', add)], 0)
+  if (!created.ok) throw new Error(JSON.stringify(created))
+  expect(created).toMatchObject({ok: true, receipt: {reversible: true}})
+  const afterAdd = JSON.parse(JSON.stringify(bus.snapshot().state))
+
+  const reopened = createLocalEditBus({
+    ...settings,
+    state: undefined,
+    restore: JSON.parse(JSON.stringify(bus.record())),
+  })
+  expect(await reopened.undo()).toMatchObject({ok: true})
+  expect(reopened.snapshot().state).toStrictEqual(original)
+  expect(await reopened.redo()).toMatchObject({ok: true})
+  expect(reopened.snapshot().state).toStrictEqual(afterAdd)
+
+  const updated = await bus.submit(
+    [
+      clip('a', {
+        startMs: 2000,
+        endMs: 3500,
+        pathKey: 'Other',
+        orient: false,
+        progressCurve: progressRamp(5, 65),
+      }),
+    ],
+    1,
+  )
+  if (!updated.ok) throw new Error(JSON.stringify(updated))
+  expect(updated).toMatchObject({ok: true, receipt: {reversible: true}})
+  const afterUpdate = JSON.parse(JSON.stringify(bus.snapshot().state))
+  expect(await bus.undo()).toMatchObject({ok: true})
+  expect(bus.snapshot().state).toStrictEqual(afterAdd)
+  expect(await bus.redo()).toMatchObject({ok: true})
+  expect(bus.snapshot().state).toStrictEqual(afterUpdate)
+
+  const removed = await bus.submit(
+    [clip('a', {action: 'remove'})],
+    bus.snapshot().revision,
+  )
+  if (!removed.ok) throw new Error(JSON.stringify(removed))
+  expect(removed).toMatchObject({ok: true, receipt: {reversible: true}})
+  const afterRemove = JSON.parse(JSON.stringify(bus.snapshot().state))
+  expect(await bus.undo()).toMatchObject({ok: true})
+  expect(bus.snapshot().state).toStrictEqual(afterUpdate)
+  expect(await bus.redo()).toMatchObject({ok: true})
+  expect(bus.snapshot().state).toStrictEqual(afterRemove)
+})
+
+test('path orientation restores explicit overrides and clears authored defaults', async () => {
+  const explicit = stage()
+  Object.assign(readScene(explicit).objects.Actor, {
+    characterPathClips: '',
+    characterPathOrient: true,
+    characterPathInfluence: 0.25,
+    characterPathTilt: false,
+  })
+  const original = JSON.parse(JSON.stringify(explicit))
+  const bus = createLocalEditBus({
+    scene: 'path-orientation-history',
+    actorId: 'alice',
+    state: explicit,
+  })
+  const committed = await bus.submit(
+    [
+      bindEdit('actor', {
+        operation: 'path_orientation',
+        args: [false],
+        options: {influence: 0.75, tilt: true},
+      }),
+    ],
+    0,
+  )
+  if (!committed.ok) throw new Error(JSON.stringify(committed))
+  expect(committed).toMatchObject({ok: true, receipt: {reversible: true}})
+  const after = JSON.parse(JSON.stringify(bus.snapshot().state))
+  expect(readScene(after).objects.Actor).toMatchObject({
+    characterPathOrient: false,
+    characterPathInfluence: 0.75,
+    characterPathTilt: true,
+  })
+  const reopened = createLocalEditBus({
+    scene: 'path-orientation-history',
+    actorId: 'alice',
+    state: undefined,
+    restore: JSON.parse(JSON.stringify(bus.record())),
+  })
+  expect(await reopened.undo()).toMatchObject({ok: true})
+  expect(reopened.snapshot().state).toStrictEqual(original)
+  expect(await reopened.redo()).toMatchObject({ok: true})
+  expect(reopened.snapshot().state).toStrictEqual(after)
+  expect(await bus.undo()).toMatchObject({ok: true})
+  expect(bus.snapshot().state).toStrictEqual(original)
+  expect(await bus.redo()).toMatchObject({ok: true})
+  expect(bus.snapshot().state).toStrictEqual(after)
+
+  const unset = stage()
+  readScene(unset).objects.Actor.characterPathClips = ''
+  const before = JSON.parse(JSON.stringify(unset))
+  const absent = createLocalEditBus({
+    scene: 'path-orientation-defaults',
+    actorId: 'alice',
+    state: unset,
+  })
+  const applied = await absent.submit(
+    [
+      bindEdit('actor', {
+        operation: 'path_orientation',
+        args: [false],
+        options: {influence: 0.5, tilt: true},
+      }),
+    ],
+    0,
+  )
+  if (!applied.ok) throw new Error(JSON.stringify(applied))
+  expect(applied).toMatchObject({ok: true, receipt: {reversible: true}})
+  expect(await absent.undo()).toMatchObject({ok: true})
+  expect(absent.snapshot().state).toStrictEqual(before)
+  expect(await absent.redo()).toMatchObject({ok: true})
+  expect(readScene(absent.snapshot().state).objects.Actor).toMatchObject({
+    characterPathOrient: false,
+    characterPathInfluence: 0.5,
+    characterPathTilt: true,
+  })
+})
+
+test('migrated unwrapped clip overflow remains a history boundary', () => {
+  const state = stage()
+  const raw = serializeCharacterPathTimeline({
+    version: 2,
+    clips: [
+      {
+        id: 'walk',
+        pathId: 'route',
+        pathKey: 'Rail',
+        startMs: 0,
+        endMs: 3000,
+        orient: true,
+        progressCurve: [
+          {time: 0, value: 0, interpolation: 'linear'},
+          {time: 1, value: 150, interpolation: 'linear'},
+        ],
+      },
+    ],
+  })
+  readScene(state).objects.Actor.characterPathClips = raw
+  const removal = applySharedEdits(state, [clip('walk', {action: 'remove'})])
+  expect(removal.inverse).toBeUndefined()
+
+  const retime = applySharedEdits(state, [
+    clip('walk', {startMs: 100, endMs: 2500}),
+  ])
+  expect(retime.inverse).toBeDefined()
+  const restored = applySharedEdits(retime.state, retime.inverse!)
+  expect(readScene(restored.state).objects.Actor.characterPathClips).toBe(raw)
+
+  const normalized = applySharedEdits(state, [
+    clip('walk', {progressCurve: progressRamp()}),
+  ])
+  expect(normalized.inverse).toBeUndefined()
 })
