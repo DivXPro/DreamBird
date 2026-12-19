@@ -49,7 +49,7 @@ const UE_REQUIRED_PROFILES = [
   'RightFoot',
 ]
 
-function humanoidBoneMap(names: string[]) {
+export function humanoidBoneMap(names: string[]) {
   const suggested = suggestBoneMap(names)
   if (suggested.coverage >= 1) return suggested.map
   const available = new Set(names)

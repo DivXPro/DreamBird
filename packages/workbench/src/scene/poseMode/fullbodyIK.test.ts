@@ -2,6 +2,11 @@
 import {Bone, Group, PerspectiveCamera, Quaternion, Scene, Vector3} from 'three'
 import {beginInteraction} from '../interaction'
 import {applyPose, capturePose} from '../assetLibrary/pose'
+import {
+  deriveHumanoidFacing,
+  measureSkeletonScale,
+  resolveControlSpec,
+} from './controlSpec'
 import {createFullbodyControls} from './fullbodyControls'
 import {resolveFullbodyRig} from './fullbodyPoints'
 import {FullbodySolver} from '@dreamerbird/threeik/fullbody'
@@ -49,6 +54,58 @@ test('resolves Fullbody IK controls on a rig with optional bones missing', () =>
     rig.points.filter(({positionEnabled}) => positionEnabled).map(({id}) => id),
   ).toEqual(['armL', 'legL', 'armR', 'legR'])
   expect(rig.points.some(({id}) => id === 'legL:toe')).toBe(false)
+})
+
+test('UE humanoid controls match the arm hierarchy across both pose solvers', () => {
+  const {model} = humanoid(2)
+  const names: Record<string, string> = {
+    Hips: 'pelvis',
+    Spine: 'spine_01',
+    Spine1: 'spine_03',
+    Spine2: 'spine_05',
+    Head: 'head',
+  }
+  const limbs = {
+    Shoulder: 'clavicle',
+    Arm: 'upperarm',
+    ForeArm: 'lowerarm',
+    Hand: 'hand',
+    UpLeg: 'thigh',
+    Leg: 'calf',
+    Foot: 'foot',
+  }
+  for (const [side, suffix] of [
+    ['Left', 'l'],
+    ['Right', 'r'],
+  ]) {
+    for (const [joint, name] of Object.entries(limbs))
+      names[side + joint] = `${name}_${suffix}`
+  }
+  model.traverse((object) => {
+    if ((object as Bone).isBone)
+      object.name = names[object.name.slice('mixamorig'.length)]
+  })
+
+  const facing = deriveHumanoidFacing(model)!
+  expect(facing.length()).toBeCloseTo(1)
+  expect(measureSkeletonScale(model)).toBeGreaterThan(1.5)
+  expect(resolveControlSpec(model, facing)).toContainEqual(
+    expect.objectContaining({
+      name: 'armL',
+      rootBone: 'upperarm_l',
+      middleBone: 'lowerarm_l',
+      endBone: 'hand_l',
+    }),
+  )
+  const rig = resolveFullbodyRig(model, facing)
+  expect(rig?.points.find((point) => point.id === 'armL')).toMatchObject({
+    bone: {name: 'hand_l'},
+    localRoot: {name: 'upperarm_l'},
+    positionEnabled: true,
+  })
+  expect(rig?.points.find((point) => point.id === 'armL:root')?.bone.name).toBe(
+    'upperarm_l',
+  )
 })
 
 test('local mode shows one hand, elbow and knee point per side', () => {

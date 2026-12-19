@@ -1,6 +1,6 @@
-import {suggestBoneMap} from '@dreamerbird/threeik'
 import {Vector3} from 'three'
 import type {Bone, Object3D} from 'three'
+import {humanoidBoneMap} from './jointEditing'
 
 type Tier = 'primary' | 'joint' | 'detail'
 export type FullbodyPointSpec = {
@@ -19,15 +19,16 @@ export function resolveFullbodyRig(model: Object3D, facing: Vector3) {
   model.traverse((object) => {
     if ((object as Bone).isBone) bones.set(object.name, object as Bone)
   })
-  const {map, coverage} = suggestBoneMap([...bones.keys()])
-  if (coverage < 1) return null
+  const map = humanoidBoneMap([...bones.keys()])
+  if (!map) return null
   const bone = (profile: string) => bones.get(map.findModelBone(profile) ?? '')
   const end = (name: string) =>
     [...bones.values()].find((candidate) =>
       candidate.name.toLowerCase().endsWith(name.toLowerCase()),
     )
   const hips = bone('Hips')!
-  const spine = bone('Spine')!
+  const spine = bone('Spine')
+  if (!spine) return null
   const midSpine = bone('Chest') ?? spine
   const chest = bone('UpperChest') ?? midSpine
   const neck = bone('Neck')

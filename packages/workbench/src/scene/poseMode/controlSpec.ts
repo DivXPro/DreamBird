@@ -6,9 +6,9 @@
  */
 import {Vector3} from 'three'
 import type {Object3D, Bone} from 'three'
-import {suggestBoneMap} from '@dreamerbird/threeik'
 import type {ControlPointSpec} from '@dreamerbird/threeik/controls'
 import {collectBoneNames} from '../assetLibrary/rig'
+import {humanoidBoneMap} from './jointEditing'
 
 /** 父不是 Bone 的第一根 Bone = 骨架根(SkeletonRig 的构造参数) */
 export function findRootBone(root: Object3D): Bone | null {
@@ -31,9 +31,8 @@ const REFERENCE_HUMANOID_HEIGHT = 1.7
  */
 export function measureSkeletonScale(root: Object3D): number {
   const names = collectBoneNames(root)
-  if (names.length === 0) return 1
-  const {map, coverage} = suggestBoneMap(names)
-  if (coverage < 1) return 1
+  const map = humanoidBoneMap(names)
+  if (!map) return 1
   root.updateWorldMatrix(true, true)
   const worldY = (profile: string): number | null => {
     const name = map.findModelBone(profile)
@@ -61,9 +60,8 @@ export function measureSkeletonScale(root: Object3D): number {
  */
 export function deriveHumanoidFacing(root: Object3D): Vector3 | null {
   const names = collectBoneNames(root)
-  if (names.length === 0) return null
-  const {map, coverage} = suggestBoneMap(names)
-  if (coverage < 1) return null
+  const map = humanoidBoneMap(names)
+  if (!map) return null
   root.updateWorldMatrix(true, true)
   const worldPosOf = (profile: string): Vector3 | null => {
     const name = map.findModelBone(profile)
@@ -87,9 +85,8 @@ export function resolveControlSpec(
   facing: Vector3 = new Vector3(0, 0, -1),
 ): ControlPointSpec[] | null {
   const names = collectBoneNames(root)
-  if (names.length === 0) return null
-  const {map, coverage} = suggestBoneMap(names)
-  if (coverage < 1) return null // coverage 只算关键骨;1 = 关键骨全映射
+  const map = humanoidBoneMap(names)
+  if (!map?.findModelBone('Spine')) return null
 
   const bone = (profile: string): string => map.findModelBone(profile)!
   const optional = (profile: string): string | null =>

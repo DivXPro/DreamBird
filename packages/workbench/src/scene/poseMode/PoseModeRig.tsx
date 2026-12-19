@@ -37,6 +37,7 @@ import {
 import {resolveFullbodyRig} from './fullbodyPoints'
 import {
   poseKeyEdit,
+  getPoseKeyframeValue,
   commitPoseSession,
   preparePoseSession,
   writeLivePose,
@@ -222,7 +223,7 @@ export function PoseModeRig({
         const operation =
           mode === 'fk' ? (shared.accepts('fk') ? 'fk' : 'pose_key') : 'ik'
         const sequence = sheetObject.sheet.sequence
-        const at = sequence.closestGridPosition(sequence.position)
+        const at = sequence.position
         sharedOperation = operation
         const before = point.bone.quaternion.clone().normalize()
         const origin = point.bone.getWorldPosition(new Vector3())
@@ -237,8 +238,10 @@ export function PoseModeRig({
           )
             return
           if (operation === 'pose_key') {
-            if (sequence.closestGridPosition(sequence.position) !== at) return
-            const pose = parsePoseValue(sheetObject.value.pose)
+            if (sequence.position !== at) return
+            const pose = parsePoseValue(
+              getPoseKeyframeValue(sheetObject, at) ?? sheetObject.value.pose,
+            )
             const bones = pose?.kind === 'custom' ? pose.bones : undefined
             const next =
               bones && Object.hasOwn(bones, name)
