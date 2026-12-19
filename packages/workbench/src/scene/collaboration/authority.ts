@@ -343,6 +343,8 @@ function validateRecord(data: AuthorityRecord) {
         data.historyBarrier < data.barrier &&
         isReversibleBake(data.audit[data.barrier - 1])),
   )
+  let lastExclusive: number | undefined
+  let lastBoundary: number | undefined
   const writes = new Map<string, number>()
   const authors = new Map<
     string,
@@ -374,6 +376,18 @@ function validateRecord(data: AuthorityRecord) {
           valid(from) &&
           linkedRevision === undefined),
     )
+    if (receipt.previousBarrier !== undefined) {
+      const previous = receipt.previousBarrier
+      requireValid(
+        natural(previous) &&
+          previous < revision &&
+          (lastExclusive === undefined || previous === lastExclusive),
+      )
+      lastBoundary = isReversibleBake(receipt)
+        ? lastBoundary ?? previous
+        : revision
+      lastExclusive = revision
+    }
     const historyKey = receiptAuthor(receipt)
     const stack = authors.get(historyKey) ?? {
       revision: 0,
@@ -410,6 +424,12 @@ function validateRecord(data: AuthorityRecord) {
     }
     authors.set(historyKey, stack)
     for (const resource of receipt.writes) writes.set(resource, revision)
+  }
+  if (lastExclusive === undefined)
+    requireValid(data.historyBarrier === undefined)
+  else {
+    requireValid(lastExclusive === data.barrier)
+    requireValid((data.historyBarrier ?? data.barrier) === lastBoundary)
   }
   requireValid(Object.keys(data.versions).length === writes.size)
   for (const [key, revision] of writes) {
@@ -1342,6 +1362,7 @@ function createAuthority(
       'Scene exceeds the 128 MiB snapshot limit.',
     )
     const receipt: SharedReceipt = {
+      ...(change.exclusive && {previousBarrier: data.barrier}),
       reversible: reversibleSharedChange(change),
       requestId,
       revision,

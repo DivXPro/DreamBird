@@ -70,6 +70,7 @@ export type SharedPresence = {
   action: string
 }
 export type SharedReceipt = {
+  previousBarrier?: number
   reversible?: boolean
   requestId: string
   revision: number

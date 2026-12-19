@@ -244,6 +244,7 @@ test('bake preserves earlier alignment history while rejecting stale edits', asy
 
   const legacy = bus.record()
   delete legacy.historyBarrier
+  for (const receipt of legacy.audit) delete receipt.previousBarrier
   const legacyBus = createLocalEditBus({
     ...options,
     state: undefined,
@@ -311,4 +312,33 @@ test('a delegated bake needs scene permission to undo and redo', () => {
     code: 'DENIED',
   })
   expect(commit({kind: 'redo'}, 2)).toMatchObject({ok: true})
+})
+
+test('restoration cannot move history behind a prior exclusive transaction', async () => {
+  const options = {
+    scene: 'restored-barriers',
+    actorId: 'alice',
+    state: undefined,
+  }
+  const state = domainFixture()
+  state.sheetsById.Scene.sequence.length = 15
+  const bus = createLocalEditBus({...options, state})
+  const resize = bindEdit('scene:sequence', {
+    operation: 'sequence_length',
+    args: [10],
+  })
+  expect(await bus.submit([resize], 0)).toMatchObject({ok: true})
+  expect(await bus.submit([command(sample())], 1)).toMatchObject({ok: true})
+  const record = bus.record()
+  expect(record).toMatchObject({barrier: 2, historyBarrier: 1})
+  expect(
+    createLocalEditBus({...options, restore: record}).snapshot()?.revision,
+  ).toBe(2)
+  expect(() =>
+    createLocalEditBus({...options, restore: {...record, historyBarrier: 0}}),
+  ).toThrow('Inconsistent authority record.')
+  record.audit[1].previousBarrier = 0
+  expect(() =>
+    createLocalEditBus({...options, restore: {...record, historyBarrier: 0}}),
+  ).toThrow('Inconsistent authority record.')
 })
