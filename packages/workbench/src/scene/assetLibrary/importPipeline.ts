@@ -1,6 +1,5 @@
 import type {AnimationClip, Group, Object3D} from 'three'
-import {translate} from '../../i18n/core'
-import type {TFunction} from '@dreamerbird/workbench/i18n'
+import {translate, type TFunction} from '@dreamerbird/workbench/i18n'
 import {classifyModel, validatePoseJson} from './classify'
 import {createGLTFLoader} from './gltfLoader'
 import {createResourceUrlModifier} from './gltfResourceSet'

@@ -212,6 +212,35 @@ function world(
         : id.startsWith('anchor:') && index.anchors.has(key),
     '父级不存在',
   )
+  const sampleWorld = context?.animationCatalog?.sampleAnchorWorld
+  if (item && sampleWorld) {
+    const values = sampleWorld({
+      project: index.project,
+      uid: item.uid,
+      target: id,
+      seconds: at,
+    })
+    if (values !== undefined) {
+      ensure(
+        Array.isArray(values) &&
+          values.length === 16 &&
+          values[3] === 0 &&
+          values[7] === 0 &&
+          values[11] === 0 &&
+          values[15] === 1,
+        '无效的宿主锚点矩阵',
+      )
+      const matrix = new Matrix4().fromArray(values)
+      const determinant = matrix.determinant()
+      ensure(
+        matrix.elements.every(Number.isFinite) &&
+          Number.isFinite(determinant) &&
+          Math.abs(determinant) > 1e-12,
+        '宿主锚点矩阵不可逆',
+      )
+      return matrix
+    }
+  }
   const props =
     item || camera
       ? sampled(index, key, camera ? 'camera' : 'transform_key', at, context)

@@ -83,6 +83,7 @@ export {default as useContextMenu} from './uiComponents/simpleContextMenu/useCon
 export {default as useMenu} from './uiComponents/simpleContextMenu/useMenu'
 export {default as useDrag} from './uiComponents/useDrag'
 export {
+  capturePropertyEdit,
   findPropertyKeyframeAtPosition,
   togglePropertyKeyframe,
 } from './propEditors/propertyKeyframes'

@@ -25,6 +25,16 @@ export type SharedDomainContext = {
   /** Keys returned by collectMaterialSlots on each authorized model. */
   modelSlots?: ReadonlyMap<string, readonly string[]>
   animationCatalog?: {
+    /** Deterministic authority-side sampler for mixer-driven models or bones.
+     * Read the provided project at the requested time, never a live viewport.
+     * Return a column-major affine world matrix or undefined for native sampling.
+     */
+    sampleAnchorWorld?(request: {
+      project: unknown
+      uid: string
+      target: string
+      seconds: number
+    }): readonly number[] | undefined
     /** Host-calibrated model origins and rest skeletons, keyed by asset ID. */
     anchorPivots?: ReadonlyMap<string, import('./domainAnchor').AnchorPivot>
     gestures?: ReadonlyMap<

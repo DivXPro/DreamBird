@@ -31,10 +31,10 @@ import {
   PropertyNumberField,
   findPropertyKeyframeAtPosition,
   togglePropertyKeyframe,
+  capturePropertyEdit,
 } from '../../runtime'
 import {useProjectReadOnly, useProjectUserEditing} from '../projectUserEditing'
 import {useSharedUiEditing} from '../collaboration/sharedUiEditing'
-import {capturePropertyEdit} from '../../propEditors/propertyKeyframes'
 import {isPropSequenced} from '../agent/propAccess'
 import type {SolidController} from './commands'
 import {

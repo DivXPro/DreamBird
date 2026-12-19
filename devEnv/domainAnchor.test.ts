@@ -166,3 +166,48 @@ test('verified finger gestures leave the wrist anchor unchanged', () => {
     }),
   ).toThrow()
 })
+
+test('authority samples animated bone parents at the requested time and rejects invalid matrices', () => {
+  const state = applySharedEdits(jointScene(), [add]).state
+  const parent = 'bone:Actor#head'
+  const catalog = editCatalog()
+  const context = {
+    ...catalog,
+    animationCatalog: {
+      ...catalog.animationCatalog,
+      sampleAnchorWorld: ({
+        uid,
+        target,
+        seconds,
+      }: {
+        uid: string
+        target: string
+        seconds: number
+      }) => {
+        expect(uid).toBe('actor')
+        expect(target).toBe(parent)
+        return [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, seconds, 0, 0, 1]
+      },
+    },
+  }
+  const change = applySharedEdits(state, [bind(parent, 2)], context)
+  const index = readScene(change.state)
+  expect(anchorWorld(index, target, context, 2).toArray()).toEqual([2, 3, 4])
+  expect(anchorWorld(index, target, context, 1).toArray()).toEqual([1, 3, 4])
+  expect(change.reads).toContain('pose:actor')
+  for (const matrix of [
+    [],
+    Array(16).fill(0),
+    [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, NaN, 0, 0, 1],
+  ]) {
+    expect(() =>
+      applySharedEdits(state, [bind(parent, 2)], {
+        ...context,
+        animationCatalog: {
+          ...context.animationCatalog,
+          sampleAnchorWorld: () => matrix,
+        },
+      }),
+    ).toThrow()
+  }
+})

@@ -10,6 +10,8 @@ esbuild
     format: 'esm',
     platform: 'neutral',
     mainFields: ['module', 'main'],
+    // Use the renderer-free translator in the headless protocol bundle.
+    alias: {'@dreamerbird/workbench/i18n': './src/i18n/core.ts'},
     external: ['draco3dgltf', '@gltf-transform/*', 'three-stdlib', 'node:*'],
     plugins: [
       {
