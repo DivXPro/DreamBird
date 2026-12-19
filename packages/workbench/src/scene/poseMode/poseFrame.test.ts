@@ -18,6 +18,44 @@ test('播放头贴网格后落在帧上 = edit', () => {
   })
 })
 
+test('保留毫秒网格命中的既有姿势键时间', () => {
+  const authored = 1 / 30
+  const snapMilliseconds = (position: number) =>
+    Number(snap(position).toFixed(3))
+  expect(
+    determinePoseFrameMode([0, authored, 2], 0.033, snapMilliseconds),
+  ).toEqual({
+    mode: 'edit',
+    position: authored,
+  })
+  expect(
+    determinePoseFrameMode([0, 0.033, authored, 2], 0.033, snapMilliseconds),
+  ).toEqual({
+    mode: 'edit',
+    position: 0.033,
+  })
+  expect(determinePoseFrameMode([0, 0.04, 2], 0.033, snapMilliseconds)).toEqual(
+    {
+      mode: 'new',
+      position: 0.033,
+    },
+  )
+})
+
+test('姿势键毫秒精度匹配先于不同帧率的网格吸附', () => {
+  const authored = 1 / 30
+  const snap24 = (position: number) =>
+    Number((Math.round(position * 24) / 24).toFixed(3))
+  expect(determinePoseFrameMode([0, authored, 2], 0.033, snap24)).toEqual({
+    mode: 'edit',
+    position: authored,
+  })
+  expect(determinePoseFrameMode([0, authored, 2], 0.04, snap24)).toEqual({
+    mode: 'new',
+    position: 0.042,
+  })
+})
+
 test('两帧之间 = new', () => {
   expect(determinePoseFrameMode([1, 2, 3], 2.5, snap)).toEqual({
     mode: 'new',

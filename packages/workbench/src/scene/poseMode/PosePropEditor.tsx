@@ -76,7 +76,7 @@ import {
   setAutoKey,
   subscribeAutoKey,
 } from '../animationTools/autoKeyState'
-import {getScenePoseCoverage} from './poseFrame'
+import {determinePoseFrameMode, getScenePoseCoverage} from './poseFrame'
 import {useSharedDialogGuard} from '../collaboration/useSharedDialogGuard'
 import {useSharedUiEditing} from '../collaboration/sharedUiEditing'
 import {enterPoseSession, usePoseSession} from './poseSession'
@@ -440,18 +440,18 @@ function ScenePoseRow({
   const {coverage, label, adjusted} = usePrism(() => {
     if (!object) return {coverage: 'none' as const, label: '', adjusted: false}
     const sequence = object.sheet.sequence
-    const position =
-      keyframePosition ??
-      sequence.closestGridPosition(val(sequence.pointer.position))
+    const keyframes = getPoseKeyframePositions(object)
+    const {position} = determinePoseFrameMode(
+      keyframes,
+      keyframePosition ?? val(sequence.pointer.position),
+      (time) => sequence.closestGridPosition(time),
+    )
     return {
       adjusted: !!readPoseAdjustment(
         val(object.props.poseAdjustments) as string,
         position,
       ),
-      coverage: getScenePoseCoverage(
-        getPoseKeyframePositions(object),
-        position,
-      ),
+      coverage: getScenePoseCoverage(keyframes, position),
       label: privateAPI(sequence).positionFormatter.formatForPlayhead(position),
     }
   }, [object, keyframePosition])

@@ -53,14 +53,32 @@ export function getScenePoseCoverageSpans(
   ].filter(({start, end}) => end > start)
 }
 
+function keyWithinMillisecond(positions: readonly number[], position: number) {
+  const millisecond = position.toFixed(3)
+  let closest: number | undefined
+  for (const candidate of positions) {
+    if (candidate === position) return candidate
+    if (candidate.toFixed(3) !== millisecond) continue
+    if (
+      closest === undefined ||
+      Math.abs(candidate - position) < Math.abs(closest - position)
+    )
+      closest = candidate
+  }
+  return closest
+}
+
 export function determinePoseFrameMode(
-  keyframePositions: number[],
+  keyframePositions: readonly number[],
   position: number,
   snap: (t: number) => number,
 ): PoseFrameMode {
+  // The playhead rounds to milliseconds; preserve the authored time of a matching key.
+  const exact = keyWithinMillisecond(keyframePositions, position)
+  if (exact !== undefined) return {mode: 'edit', position: exact}
   const snapped = snap(position)
-  return {
-    mode: keyframePositions.includes(snapped) ? 'edit' : 'new',
-    position: snapped,
-  }
+  const onGrid = keyWithinMillisecond(keyframePositions, snapped)
+  return onGrid === undefined
+    ? {mode: 'new', position: snapped}
+    : {mode: 'edit', position: onGrid}
 }

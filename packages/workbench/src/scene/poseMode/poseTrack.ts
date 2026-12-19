@@ -120,8 +120,14 @@ export function poseKeyEdit(
   at?: number,
 ) {
   const sequence = object.sheet.sequence
-  const position = at ?? sequence.closestGridPosition(sequence.position)
   const frames = poseTrackData(object)?.keyframes.byId ?? {}
+  const position =
+    at ??
+    determinePoseFrameMode(
+      Object.values(frames).map((frame) => frame.position),
+      sequence.position,
+      (time) => sequence.closestGridPosition(time),
+    ).position
   const existing = Object.keys(frames).find(
     (id) => frames[id].position === position,
   )
@@ -132,6 +138,17 @@ export function poseKeyEdit(
       ? ['key', 'pose', existing, json]
       : ['add_key', 'pose', nanoid(16), position, json],
   }
+}
+
+export function getPoseKeyframeValue(
+  object: ISheetObject<$IntentionalAny>,
+  position: number,
+): string | undefined {
+  const frames = poseTrackData(object)?.keyframes.byId ?? {}
+  const value = Object.values(frames).find(
+    (frame) => frame.position === position,
+  )?.value
+  return typeof value === 'string' ? value : undefined
 }
 
 export function getPoseKeyframePositions(
@@ -268,10 +285,13 @@ export function writeLivePose(
   const studio = getWorkbench()
   if (!studio) return
   const sequence = object.sheet.sequence
-  const position = sequence.closestGridPosition(sequence.position)
-  const keys = getPoseKeyframePositions(object)
+  const {mode, position} = determinePoseFrameMode(
+    getPoseKeyframePositions(object),
+    sequence.position,
+    (time) => sequence.closestGridPosition(time),
+  )
   const values = object.value
-  if (getAutoKey() || keys.includes(position)) {
+  if (getAutoKey() || mode === 'edit') {
     if (values.pose !== json) writePoseKeyframe(object, json)
     return
   }
@@ -311,9 +331,12 @@ export function writePoseKeyframe(
   json: string,
 ): void {
   const sequence = sheetObject.sheet.sequence
-  writePoseKeyframes(sheetObject, [
-    {position: sequence.closestGridPosition(sequence.position), json},
-  ])
+  const {position} = determinePoseFrameMode(
+    getPoseKeyframePositions(sheetObject),
+    sequence.position,
+    (time) => sequence.closestGridPosition(time),
+  )
+  writePoseKeyframes(sheetObject, [{position, json}])
 }
 
 /** Write pending poses in one transaction so key all is one undo step. */
@@ -328,6 +351,7 @@ export function writePoseKeyframes(
   const sequence = sheetObject.sheet.sequence
   const template = internalRoot(sheetObject).template
   const existingTrackId = getPoseTrackId(sheetObject)
+  const existingPositions = new Set(getPoseKeyframePositions(sheetObject))
   const storedDefaultPose = template.getStaticValues().getValue()?.defaultPose
   const defaultPose =
     storedDefaultPose === undefined &&
@@ -381,7 +405,10 @@ export function writePoseKeyframes(
           trackId: existingTrackId as SequenceTrackId,
           position,
           value: json,
-          snappingFunction: (time) => sequence.closestGridPosition(time),
+          snappingFunction: (time) =>
+            existingPositions.has(time)
+              ? time
+              : sequence.closestGridPosition(time),
           type: 'bezier',
         })
     }

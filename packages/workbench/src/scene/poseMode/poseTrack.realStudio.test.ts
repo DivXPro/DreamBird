@@ -110,6 +110,35 @@ test('replacing an existing scene key leaves the default pose and gesture track 
   ])
 })
 
+test('the rounded playhead edits the existing precisely timed pose key', async () => {
+  const {sheet, object} = await setup()
+  const position = 1 / 30
+  poseTrack.writePoseKeyframes(object, [{position, json: scene}])
+  const [key] = sheet.sequence.getKeyframes(object.props.pose)
+
+  sheet.sequence.position = 0.033
+  expect(poseTrack.poseKeyEdit(object, differentScene).args).toEqual([
+    'key',
+    'pose',
+    key.id,
+    differentScene,
+  ])
+  expect(poseTrack.poseKeyEdit(object, differentScene, 0.033).args).toEqual([
+    'add_key',
+    'pose',
+    expect.any(String),
+    0.033,
+    differentScene,
+  ])
+  poseTrack.writeLivePose(object, differentScene)
+
+  expect(sheet.sequence.getKeyframes(object.props.pose)).toEqual([
+    {...key, value: differentScene},
+  ])
+  studio.undo()
+  expect(sheet.sequence.getKeyframes(object.props.pose)).toEqual([key])
+})
+
 test('static capture previews the base and commits only to the default field', async () => {
   const {sheet, object} = await setup()
   const model = new Group()
