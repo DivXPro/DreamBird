@@ -14,7 +14,7 @@ type Leaf = NumericTarget['leaf']
 function captureChanges(targets: NumericTarget[]) {
   const batch = captureNumericTargets(targets)
   if (!batch) return
-  const {api, entries, ready, base} = batch
+  const {api, entries, ready, base, editor} = batch
   function submit(frames: Frame[]) {
     if (!ready() || frames.length !== entries.length) return
     const edits: Parameters<typeof api.submit>[0] = []
@@ -38,7 +38,8 @@ function captureChanges(targets: NumericTarget[]) {
       )
         add('curve', frame.type ?? 'bezier', frame.handles)
     }
-    if (edits.length && edits.length <= 64) return api.submit(edits, base)
+    if (edits.length && edits.length <= editor.maxEdits)
+      return api.submit(edits, base)
   }
   return {submit, ready}
 }

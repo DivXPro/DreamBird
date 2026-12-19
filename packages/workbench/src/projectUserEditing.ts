@@ -11,6 +11,7 @@ export type KeyframeOperation =
 
 type AdditionalKeyframeOperation = 'pose_key' | 'gesture' | 'property'
 type KeyframeEditing = {
+  maxEdits: number
   properties: Record<
     Exclude<KeyframeOperation, 'modeling_key'>,
     readonly string[]
@@ -40,8 +41,9 @@ const keyframeEditors = new Map<string, KeyframeEditing>()
 
 export function registerKeyframeEditing(
   projectId: string,
-  editor: KeyframeEditing,
+  registration: Omit<KeyframeEditing, 'maxEdits'> & {maxEdits?: number},
 ) {
+  const editor = {...registration, maxEdits: registration.maxEdits ?? 64}
   keyframeEditors.set(projectId, editor)
   transformListeners.forEach((listener) => listener())
   return () => {

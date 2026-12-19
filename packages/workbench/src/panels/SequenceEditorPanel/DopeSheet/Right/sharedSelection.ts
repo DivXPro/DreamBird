@@ -1,5 +1,6 @@
 import {Atom, val} from '@dreamerbird/dataverse'
 import {usePrism} from '@dreamerbird/react'
+import {getKeyframeEditing} from '@dreamerbird/workbench/projectUserEditing'
 import getWorkbench from '@dreamerbird/workbench/getWorkbench'
 import type {
   DopeSheetSelection,
@@ -52,11 +53,12 @@ export function captureSharedSelection(
   pressed: Keys = [],
 ) {
   const keys = selection ? flatSelectionKeyframeIds(selection) : pressed
-  if (!keys.length || keys.length > 64) return
-  const ids = new Set(keys.map(identity))
-  if (pressed.length && !pressed.some((key) => ids.has(identity(key)))) return
   const {sheet, tree} = layout
   const {projectId, sheetId} = sheet.address
+  const editor = getKeyframeEditing(projectId)
+  if (!keys.length || !editor || keys.length > editor.maxEdits) return
+  const ids = new Set(keys.map(identity))
+  if (pressed.length && !pressed.some((key) => ids.has(identity(key)))) return
   const tracks = val(
     getWorkbench().atomP.historic.coreByProject[projectId].sheetsById[sheetId]
       .sequence.tracksByObject,

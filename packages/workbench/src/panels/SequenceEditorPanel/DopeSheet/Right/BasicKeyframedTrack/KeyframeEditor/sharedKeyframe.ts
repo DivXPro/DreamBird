@@ -33,7 +33,7 @@ export function captureSharedPaste(
     leaves[0].sheetObject.publicApi.address.projectId,
   )
   const clipboard = editor && clipboards.get(editor)
-  if (!clipboard) return
+  if (!editor || !clipboard) return
   const paths = clipboard.map(({objectKey, property}) => [
     objectKey,
     ...property.split('.'),
@@ -58,7 +58,8 @@ export function captureSharedPaste(
                 ...leaf.pathToProp,
               ]) === JSON.stringify(wanted),
           )
-    if (!matches.length || targets.length + matches.length > 64) return
+    if (!matches.length || targets.length + matches.length > editor.maxEdits)
+      return
     for (const leaf of matches) targets.push({leaf, keyframe})
   }
   return captureSharedKeyframes(targets, playhead, length, grid)?.duplicate
@@ -83,10 +84,11 @@ export function captureNumericTargets(targets: NumericTarget[]) {
 }
 
 export function captureTargets(targets: NumericTarget[], allowTyped: boolean) {
-  if (!targets.length || targets.length > 64) return
+  if (!targets.length) return
   const projectId = targets[0].leaf.sheetObject.publicApi.address.projectId
   const editor = getKeyframeEditing(projectId)
-  if (!editor) return
+  if (!editor || targets.length > editor.maxEdits) return
+  const seen = new Set<string>()
   const entries = []
   for (const {leaf, keyframe} of targets) {
     const object = leaf.sheetObject.publicApi
@@ -130,6 +132,13 @@ export function captureTargets(targets: NumericTarget[], allowTyped: boolean) {
       leaf.pathToProp.length !== property.split('.').length
     )
       return
+    const address = JSON.stringify([
+      object.address.objectKey,
+      property,
+      keyframe.id,
+    ])
+    if (seen.has(address)) return
+    seen.add(address)
     entries.push({
       object,
       operation,

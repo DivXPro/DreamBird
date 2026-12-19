@@ -1,3 +1,4 @@
+import {maxTransactionEdits} from './transactionLimits'
 import {getWorkbenchSync} from '@dreamerbird/core'
 import type {ISheetObject, IScrub} from '@dreamerbird/core'
 import {
@@ -673,6 +674,7 @@ export async function connectSharedWorkbench(
   })
   const offKeyframes = registerKeyframeEditing(projectId, {
     properties: sequenceProperties,
+    maxEdits: maxTransactionEdits,
     forObject: sharedUiEditing,
   })
   presence()
