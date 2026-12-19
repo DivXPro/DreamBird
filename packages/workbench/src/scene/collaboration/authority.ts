@@ -402,16 +402,15 @@ function validateRecord(data: AuthorityRecord) {
   }
 }
 
-function createAuthority({
-  scene,
-  state,
-  now,
-  ttl,
-  domainContext,
-  restore,
-  persist,
-  notify,
-}: Options) {
+type PendingSave = {
+  record: AuthorityRecord
+  publish: () => SharedResult
+}
+
+function createAuthority(
+  {scene, state, now, ttl, domainContext, restore, persist, notify}: Options,
+  persistAsync?: AsyncSharedAuthorityOptions['persist'],
+) {
   if (
     !valid(scene) ||
     !Number.isFinite(ttl) ||
@@ -448,7 +447,11 @@ function createAuthority({
   // A damaged project can open and save unrelated work. Reject any edit
   // introducing a new failure, including a new reference to a bad asset.
   let quarantine = scanAssetHealth(data.state)
-  function save(next: AuthorityRecord) {
+  let pendingSave: PendingSave | undefined
+  function save(
+    next: AuthorityRecord,
+    finish: () => SharedResult,
+  ): SharedResult {
     const issues =
       next.state === data.state ? quarantine : scanAssetHealth(next.state)
     if (issues !== quarantine && issues.length) {
@@ -465,6 +468,17 @@ function createAuthority({
         )
       }
     }
+    const publish = () => {
+      data = next
+      quarantine = issues
+      return finish()
+    }
+    // The async dispatcher consumes the continuation before returning a reply.
+    // Nothing reachable from record(), the delta cache or leases changes yet.
+    if (persistAsync) {
+      pendingSave = {record: copyRecord(next), publish}
+      return {ok: true}
+    }
     try {
       persist?.(copyRecord(next))
     } catch {
@@ -473,8 +487,7 @@ function createAuthority({
         'Persistence failed. Check the receipt before retrying.',
       )
     }
-    data = next
-    quarantine = issues
+    return publish()
   }
 
   function revoke(actor: SharedActor) {
@@ -687,38 +700,42 @@ function createAuthority({
         'DISABLED',
         'Fencing token limit reached.',
       )
-      save({...data, reservedFence: fence + 1024})
+      return save({...data, reservedFence: fence + 1024}, issue)
     }
-    const lease = {
-      id: crypto.randomUUID(),
-      targets: [
-        ...new Set(
-          [...reads, ...writes]
-            .filter((key) => key.startsWith('object:'))
-            .map((key) => key.slice(7)),
-        ),
-      ],
-      session: actor.session,
-      fence: ++fence,
-      expires: expiry(actor, now()),
-      base,
-      reads,
-      writes,
-      exclusive,
+    return issue()
+
+    function issue(): SharedResult {
+      const lease = {
+        id: crypto.randomUUID(),
+        targets: [
+          ...new Set(
+            [...reads, ...writes]
+              .filter((key) => key.startsWith('object:'))
+              .map((key) => key.slice(7)),
+          ),
+        ],
+        session: actor.session,
+        fence: ++fence,
+        expires: expiry(actor, now()),
+        base,
+        reads,
+        writes,
+        exclusive,
+      }
+      // The caller may reuse its buffer after acquire. Keep only the exact
+      // upload range, never a view retaining the entire network frame.
+      if (intent.kind === 'edit')
+        for (const edit of intent.edits)
+          if (edit.upload) edit.upload = new Uint8Array(edit.upload)
+      leases.set(fence, {
+        owner: {...identity(actor), from: actor.delegation?.from},
+        lease,
+        intent,
+        operations,
+        linked: step?.revision,
+      })
+      return {ok: true, lease, reversible}
     }
-    // The caller may reuse its buffer after acquire. Keep only the exact
-    // upload range, never a view retaining the entire network frame.
-    if (intent.kind === 'edit')
-      for (const edit of intent.edits)
-        if (edit.upload) edit.upload = new Uint8Array(edit.upload)
-    leases.set(fence, {
-      owner: {...identity(actor), from: actor.delegation?.from},
-      lease,
-      intent,
-      operations,
-      linked: step?.revision,
-    })
-    return {ok: true, lease, reversible}
   }
 
   function owned(actor: SharedActor, request: {id: string; fence: number}) {
@@ -737,7 +754,11 @@ function createAuthority({
     return pending
   }
 
-  function commit(actor: SharedActor, request: Commit, key: string) {
+  function commit(
+    actor: SharedActor,
+    request: Commit,
+    key: string,
+  ): SharedResult {
     const {requestId, id, fence} = request
     const override =
       request.edits === undefined ? undefined : edits(request.edits)
@@ -758,7 +779,7 @@ function createAuthority({
         'INVALID',
         'Request ID already used for another transaction.',
       )
-      return data.audit[previous.revision - 1]
+      return {ok: true, receipt: data.audit[previous.revision - 1]}
     }
     const pending = owned(actor, request)
     const {lease, intent} = pending
@@ -909,28 +930,32 @@ function createAuthority({
     }
     const next = changedHistory(history, intent.kind, revision, forward, change)
     const before = data
-    save({
-      ...data,
-      revision,
-      state: change.state,
-      versions,
-      barrier: change.exclusive ? revision : data.barrier,
-      histories: {...data.histories, [author(actor)]: next},
-      audit: [...data.audit, receipt],
-      requests: {...data.requests, [key]: {revision, signature}},
-    })
-    if (fence !== undefined) leases.delete(fence)
-    try {
-      deltas.append(before, data, change.writes)
-    } catch {
-      deltas.clear()
-    }
-    try {
-      notify?.(copy(receipt))
-    } catch {
-      // Subscribers recover missed notifications by comparing revisions.
-    }
-    return receipt
+    return save(
+      {
+        ...data,
+        revision,
+        state: change.state,
+        versions,
+        barrier: change.exclusive ? revision : data.barrier,
+        histories: {...data.histories, [author(actor)]: next},
+        audit: [...data.audit, receipt],
+        requests: {...data.requests, [key]: {revision, signature}},
+      },
+      () => {
+        if (fence !== undefined) leases.delete(fence)
+        try {
+          deltas.append(before, data, change.writes)
+        } catch {
+          deltas.clear()
+        }
+        try {
+          notify?.(copy(receipt))
+        } catch {
+          // Subscribers recover missed notifications by comparing revisions.
+        }
+        return {ok: true, receipt}
+      },
+    )
   }
 
   function dispatch(
@@ -1058,8 +1083,7 @@ function createAuthority({
       case 'receipt': {
         check(valid(request.requestId), 'INVALID', 'Supply a request ID.')
         const key = JSON.stringify([session(actor), request.requestId])
-        if (request.kind === 'commit')
-          return {ok: true, receipt: commit(actor, request, key)}
+        if (request.kind === 'commit') return commit(actor, request, key)
         const previous = data.requests[key]
         check(
           previous,
@@ -1117,6 +1141,26 @@ function createAuthority({
       geometry.release()
       busy = false
     }
+  }
+
+  async function handleAsync(
+    actor: SharedActor | undefined,
+    request: SharedRequest,
+  ): Promise<SharedResult> {
+    const result = handle(() => dispatch(actor, request))
+    const pending = pendingSave
+    pendingSave = undefined
+    if (!pending || !persistAsync || !result.ok) return result
+    try {
+      await persistAsync(pending.record)
+    } catch {
+      return {
+        ok: false,
+        code: 'OFFLINE',
+        message: 'Persistence failed. Check the receipt before retrying.',
+      }
+    }
+    return handle(pending.publish)
   }
 
   function revokeAuthor(actor: SharedActor) {
@@ -1201,7 +1245,7 @@ function createAuthority({
         }
       }
       const prepared = prepare(actor, intent, base)
-      const receipt = confirm(
+      const result = confirm(
         actor,
         intent,
         base,
@@ -1212,7 +1256,9 @@ function createAuthority({
         now(),
         undefined,
       )
-      return {ok: true, receipt, snapshot: snapshot()}
+      return result.ok
+        ? {ok: true, receipt: result.receipt, snapshot: snapshot()}
+        : result
     })
   }
 
@@ -1254,6 +1300,7 @@ function createAuthority({
     handle: (actor: SharedActor | undefined, request: SharedRequest) =>
       handle(() => dispatch(actor, request)),
     executeLocal,
+    handleAsync,
     snapshotReply,
     snapshot: () => exportCopy(() => copyGeometrySnapshot(snapshot())),
     record: () => exportCopy(() => copyRecord(data)),
@@ -1266,6 +1313,62 @@ export function createSharedAuthority(options: Options) {
   const {handle, snapshotReply, record, revoke, revokeAuthor} =
     createAuthority(options)
   return {handle, snapshotReply, record, revoke, revokeAuthor}
+}
+
+export type AsyncSharedAuthorityOptions = Omit<Options, 'persist'> & {
+  /** Resolve after durable storage. Rejection must leave the prior record intact. */
+  persist: (record: AuthorityRecord) => Promise<void>
+}
+
+/** One FIFO per scene. Direct reads always return the last published state. */
+export function createAsyncSharedAuthority({
+  persist,
+  ...options
+}: AsyncSharedAuthorityOptions) {
+  if (typeof persist !== 'function')
+    throw new TypeError('Missing persistence adapter.')
+  const authority = createAuthority(options, persist)
+  let tail = Promise.resolve()
+  function enqueue<T>(work: () => T | Promise<T>) {
+    const result = tail.then(work)
+    tail = result.then(
+      () => undefined,
+      () => undefined,
+    )
+    return result
+  }
+  return {
+    record: authority.record,
+    snapshot: authority.snapshot,
+    handle(
+      actor: SharedActor | undefined,
+      request: SharedRequest,
+    ): Promise<SharedResult> {
+      // A queued caller may reuse the wire buffer or change its grant.
+      try {
+        const input = structuredClone({actor, request})
+        return enqueue(() => authority.handleAsync(input.actor, input.request))
+      } catch {
+        return Promise.resolve({
+          ok: false,
+          code: 'INVALID',
+          message: 'Invalid request.',
+        })
+      }
+    },
+    snapshotReply(...args: Parameters<typeof authority.snapshotReply>) {
+      const input = structuredClone(args)
+      return enqueue(() => authority.snapshotReply(...input))
+    },
+    revoke(actor: SharedActor) {
+      const input = structuredClone(actor)
+      return enqueue(() => authority.revoke(input))
+    },
+    revokeAuthor(actor: SharedActor) {
+      const input = structuredClone(actor)
+      return enqueue(() => authority.revokeAuthor(input))
+    },
+  }
 }
 
 export type LocalEditAuthorityOptions = Omit<

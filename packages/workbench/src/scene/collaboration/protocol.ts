@@ -8,8 +8,12 @@ export {
   encodeImportRequest,
   decodeImportRequest,
 } from './importTransport'
-export {createSharedAuthority} from './authority'
-export type {AuthorityRecord, LocalEditAuthorityOptions} from './authority'
+export {createSharedAuthority, createAsyncSharedAuthority} from './authority'
+export type {
+  AuthorityRecord,
+  AsyncSharedAuthorityOptions,
+  LocalEditAuthorityOptions,
+} from './authority'
 export * from './client'
 export * from './domain'
 export * from './headless'
