@@ -47,6 +47,7 @@ export type SharedActor = {
   type: 'human' | 'agent'
   delegation?: {
     from: string
+    issuerHistory?: true
     expires: number
     operations: string[]
     resources: string[]
@@ -75,6 +76,7 @@ export type SharedReceipt = {
   base: number
   actor: Omit<SharedActor, 'delegation'>
   from?: string
+  issuerHistory?: true
   time: number
   operations: string[]
   reads: string[]

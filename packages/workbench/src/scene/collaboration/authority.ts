@@ -163,6 +163,18 @@ function session(actor: Session) {
   return JSON.stringify([author(actor), actor.session])
 }
 
+function historyAuthor(actor: Session) {
+  return actor.type === 'agent' && actor.delegation?.issuerHistory
+    ? JSON.stringify(['human', actor.delegation.from])
+    : author(actor)
+}
+
+function receiptAuthor({actor, from, issuerHistory}: SharedReceipt) {
+  return issuerHistory
+    ? JSON.stringify(['human', from])
+    : author({...actor, from})
+}
+
 function identity({type, id, scene, session}: SharedActor): Session {
   return {type, id, scene, session}
 }
@@ -339,7 +351,15 @@ function validateRecord(data: AuthorityRecord) {
         request.signature.length > 0 &&
         Array.isArray(receipt.writes),
     )
-    const stack = authors.get(author(owner)) ?? {
+    requireValid(
+      receipt.issuerHistory === undefined ||
+        (receipt.issuerHistory === true &&
+          actor.type === 'agent' &&
+          valid(from) &&
+          linkedRevision === undefined),
+    )
+    const historyKey = receiptAuthor(receipt)
+    const stack = authors.get(historyKey) ?? {
       revision: 0,
       undo: [],
       redo: [],
@@ -357,7 +377,7 @@ function validateRecord(data: AuthorityRecord) {
           linkedRevision <= base &&
           original &&
           original.requestId === receipt.linked &&
-          author({...original.actor, from: original.from}) === author(owner),
+          receiptAuthor(original) === historyKey,
       )
       requireValid(op === 'undo' || op === 'redo')
       requireValid(stack[op].pop() === linkedRevision)
@@ -372,7 +392,7 @@ function validateRecord(data: AuthorityRecord) {
         stack.undo.push(revision)
       }
     }
-    authors.set(author(owner), stack)
+    authors.set(historyKey, stack)
     for (const resource of receipt.writes) writes.set(resource, revision)
   }
   requireValid(Object.keys(data.versions).length === writes.size)
@@ -413,7 +433,7 @@ function validateRecord(data: AuthorityRecord) {
         original &&
           original.reversible !== false &&
           original.linkedRevision === undefined &&
-          author({...original.actor, from: original.from}) === key &&
+          receiptAuthor(original) === key &&
           !seen.has(step.revision) &&
           Array.isArray(step.edits) &&
           Array.isArray(step.inverse),
@@ -895,7 +915,12 @@ function createAuthority(
         targets: intent.kind === 'edit' ? intent.edits.map(({uid}) => uid) : [],
       },
     )
-    const history = data.histories[author(actor)] ?? {
+    check(
+      !actor.delegation?.issuerHistory || intent.kind === 'edit',
+      'DENIED',
+      'Only the issuer can undo or redo delegated edits.',
+    )
+    const history = data.histories[historyAuthor(actor)] ?? {
       revision: 0,
       undo: [],
       redo: [],
@@ -929,8 +954,7 @@ function createAuthority(
       )
       for (let i = step.revision; i < data.audit.length; i++) {
         const later = data.audit[i]
-        if (author({...later.actor, from: later.from}) === author(actor))
-          continue
+        if (receiptAuthor(later) === historyAuthor(actor)) continue
         check(
           !conflicts(
             {...original, exclusive: false},
@@ -1298,6 +1322,7 @@ function createAuthority(
       actor: identity(actor),
       time,
       ...(actor.delegation && {from: actor.delegation.from}),
+      ...(actor.delegation?.issuerHistory && {issuerHistory: true as const}),
       operations: step ? [intent.kind, ...operations] : operations,
       reads: change.reads,
       writes: change.writes,
@@ -1337,7 +1362,7 @@ function createAuthority(
         state: change.state,
         versions,
         barrier: change.exclusive ? revision : data.barrier,
-        histories: {...data.histories, [author(actor)]: next},
+        histories: {...data.histories, [historyAuthor(actor)]: next},
         audit: [...data.audit, receipt],
         requests: {...data.requests, [key]: {revision, signature}},
       },

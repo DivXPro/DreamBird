@@ -299,6 +299,45 @@ test('personal undo and redo preserve unrelated work across multiple steps and c
   })
 })
 
+test('issuer can undo a delegated batch after restart without granting access to personal history', () => {
+  const {run, options, record, reserve, position} = setup()
+  const delegated: SharedActor = {
+    ...agent,
+    delegation: {...grant, issuerHistory: true, maxEdits: 2},
+  }
+  run(alice, edit(move('box', 1)))
+  expect(reserve(delegated, 1, {kind: 'undo'})).toMatchObject({code: 'DENIED'})
+  const receipt = run(delegated, edit(move('box', 2), move('box', 3)))
+  expect(receipt).toMatchObject({
+    actor: {id: agent.id, type: 'agent'},
+    from: alice.id,
+    issuerHistory: true,
+  })
+  expect(position('box')).toEqual([3, 0, 0])
+  expect(reserve(bob, 2, {kind: 'undo'})).toMatchObject({code: 'BOUNDARY'})
+  const reopened = createSharedAuthority({...options, restore: record()})
+  for (const kind of ['undo', 'redo'] as const) {
+    const {revision, incarnation} = reopened.record()
+    const lease = ok(
+      reopened.handle(alice, {
+        kind: 'acquire',
+        base: revision,
+        incarnation,
+        intent: {kind},
+      }),
+    ).lease!
+    const result = ok(reopened.handle(alice, transaction(lease, kind)))
+    expect(result.receipt?.linkedRevision).toBe(2)
+    const box = sharedTargets(reopened.record().state).find(
+      (target) => target.uid === 'box',
+    )
+    expect(box?.position).toEqual([kind === 'undo' ? 1 : 3, 0, 0])
+  }
+  expect(
+    createSharedAuthority({...options, restore: reopened.record()}).record(),
+  ).toEqual(reopened.record())
+})
+
 test('a remote ABA change blocks multi-resource undo even after a more recent personal edit is undone', () => {
   const {run, position, reserve, record} = setup()
   run(alice, edit(move('box', 1), move('lamp', 7)))
