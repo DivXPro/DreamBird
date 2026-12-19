@@ -1,3 +1,4 @@
+import {serializeCustomPose} from '../poseMode/poseValue'
 import {bindEdit} from '../agent/editCommands'
 import {createLocalEditBus} from './editBus'
 import {animation} from './domainAnimation'
@@ -45,6 +46,40 @@ const command = (payload: unknown) =>
     operation: 'bake_animation',
     args: [JSON.stringify(payload)],
   })
+test('a skeletal bake protects the underlying pose until undone', async () => {
+  const bus = createLocalEditBus({
+    scene: 'bake',
+    actorId: 'artist',
+    state: domainFixture(),
+  })
+  const pose = serializeCustomPose({Head: {rotation: [0, 1, 0, 0]}})
+  const key = (...args: unknown[]) =>
+    bindEdit('actor', {operation: 'pose_key', args})
+  const first = key('add_key', 'pose', 'first', 1, pose)
+  const second = key('add_key', 'pose', 'second', 2, pose)
+  expect(await bus.submit([first], 0)).toMatchObject({ok: true})
+  const before = bus.snapshot().state
+  expect(await bus.submit([command(sample())], 1)).toMatchObject({ok: true})
+  const baked = bus.snapshot().state
+  const other = serializeCustomPose({Head: {rotation: [1, 0, 0, 0]}})
+  for (const edit of [
+    key('key', 'pose', 'first', other),
+    second,
+    key('move_key', 'pose', 'first', 3),
+    key('delete_key', 'pose', 'first'),
+  ]) {
+    expect(await bus.preflight([edit], 2)).toMatchObject({ok: false})
+    expect(await bus.submit([edit], 2)).toMatchObject({ok: false})
+    expect(bus.snapshot().state).toEqual(baked)
+  }
+  expect(await bus.undo()).toMatchObject({ok: true})
+  expect(bus.snapshot().state).toEqual(before)
+  const objectOnly = sample()
+  objectOnly.layers.pop()
+  expect(await bus.submit([command(objectOnly)], 3)).toMatchObject({ok: true})
+  expect(await bus.submit([second], 4)).toMatchObject({ok: true})
+})
+
 test('rendered frame samples become removable tracks after commit and restart', async () => {
   const options = {scene: 'bake', actorId: 'alice'}
   const state = domainFixture()

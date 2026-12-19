@@ -1,3 +1,4 @@
+import {hasBakedPoseAt} from '../animationStrips/model'
 import type {Call} from '../agent/pipe/parser'
 import {
   validateEdit,
@@ -101,6 +102,16 @@ export function editSequence(
     )
     tuple(frame.handles, 4)
     positions.add(frame.position)
+  }
+  if (op.text === 'pose_key') {
+    const locations: number[] = []
+    if (fields(previous) && typeof previous.position === 'number')
+      locations.push(previous.position)
+    if ((adding && !addTrack) || operation === 'move_key') locations.push(value)
+    ensure(
+      !hasBakedPoseAt(index.objects[key]?.animationTracks, ...locations),
+      '当前帧由骨骼烘焙片段控制，请先移除该片段',
+    )
   }
   const updated = {...byId}
   const ids = {...allIds}

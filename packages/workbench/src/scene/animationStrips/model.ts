@@ -159,6 +159,12 @@ export function bakedAt(state: AnimationTrackState, ms: number) {
   return {pose, object}
 }
 
+export function hasBakedPoseAt(raw: unknown, ...seconds: number[]) {
+  if (typeof raw !== 'string' || !raw) return false
+  const state = parseAnimationTracks(raw)
+  return seconds.some((time) => bakedAt(state, time * 1000).pose)
+}
+
 export function hasSkeletalStripLayer(state: AnimationTrackState): boolean {
   if (state.kind !== 'tracks') return state.kind === 'invalid'
   const {document} = state

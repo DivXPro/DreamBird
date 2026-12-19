@@ -34,6 +34,7 @@ import {
   MARKER_COLOR,
   type SharedPoseControl,
 } from './fullbodyControls'
+import {hasBakedPoseAt} from '../animationStrips/model'
 import {resolveFullbodyRig} from './fullbodyPoints'
 import {
   poseKeyEdit,
@@ -230,12 +231,16 @@ export function PoseModeRig({
         const operation = shared.accepts(direct) ? direct : 'pose_key'
         const sequence = sheetObject.sheet.sequence
         const at = sequence.position
+        const covered = () =>
+          operation === 'pose_key' &&
+          hasBakedPoseAt(sheetObject.value.animationTracks, at)
+        if (covered()) return
         sharedOperation = operation
         const before = point.bone.quaternion.clone().normalize()
         const origin = point.bone.getWorldPosition(new Vector3())
         return (position) => {
           sharedOperation = undefined
-          if (!shared.accepts(operation)) return
+          if (!shared.accepts(operation) || covered()) return
           const {quaternion, name} = point.bone
           if (
             mode === 'fk'
