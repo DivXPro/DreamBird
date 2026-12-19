@@ -230,6 +230,14 @@ export function createFullbodyControls({
         if (submit) {
           if (gestureChanged) {
             const position = point.target.position.clone()
+            // Recompute the final IK target from the committed pose, independent of pointer event frequency.
+            if (editMode !== 'fk') {
+              applyPose(poseRoot, before)
+              poseRoot.updateMatrixWorld(true)
+              activePoint = null
+              captureTorso()
+              recordEdit(point, false)
+            }
             flush()
             submit(position)
           }

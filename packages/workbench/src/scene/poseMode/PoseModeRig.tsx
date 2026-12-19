@@ -38,6 +38,7 @@ import {resolveFullbodyRig} from './fullbodyPoints'
 import {
   poseKeyEdit,
   getPoseKeyframeValue,
+  getPoseKeyframeCount,
   commitPoseSession,
   preparePoseSession,
   writeLivePose,
@@ -209,7 +210,12 @@ export function PoseModeRig({
             Object.hasOwn(bones, point.bone.name)
           )
         }
-        if (point.offset || !shared.accepts('ik')) return false
+        if (point.offset) return false
+        if (
+          !shared.accepts('ik') &&
+          !(shared.accepts('pose_key') && getPoseKeyframeCount(sheetObject))
+        )
+          return false
         committedBones()
         const registered = rig?.points[point.id]
         return (
@@ -220,8 +226,8 @@ export function PoseModeRig({
       begin(mode, point) {
         if (!shared.ready() || !sharedControls?.allows(mode, point)) return
         const base = shared.revision()
-        const operation =
-          mode === 'fk' ? (shared.accepts('fk') ? 'fk' : 'pose_key') : 'ik'
+        const direct = mode === 'fk' ? 'fk' : 'ik'
+        const operation = shared.accepts(direct) ? direct : 'pose_key'
         const sequence = sheetObject.sheet.sequence
         const at = sequence.position
         sharedOperation = operation
@@ -232,7 +238,7 @@ export function PoseModeRig({
           if (!shared.accepts(operation)) return
           const {quaternion, name} = point.bone
           if (
-            operation !== 'ik'
+            mode === 'fk'
               ? before.angleTo(quaternion.clone().normalize()) < 1e-5
               : origin.distanceToSquared(position) < 1e-12
           )
@@ -244,7 +250,7 @@ export function PoseModeRig({
             )
             const bones = pose?.kind === 'custom' ? pose.bones : undefined
             const next =
-              bones && Object.hasOwn(bones, name)
+              mode === 'fk' && bones && Object.hasOwn(bones, name)
                 ? {
                     ...bones,
                     [name]: {

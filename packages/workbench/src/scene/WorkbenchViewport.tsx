@@ -1882,6 +1882,18 @@ export function WorkbenchViewport({
   const sharedPreset = useSharedUiEditing(sharedPoseObject, 'pose_preset')
   const sharedPoseFk = useSharedUiEditing(sharedPoseObject, 'fk')
   const sharedPoseIk = useSharedUiEditing(sharedPoseObject, 'ik')
+  const poseRevision = sharedKeyPose?.revision()
+  const keyedIk = useMemo(
+    () =>
+      Boolean(
+        !sharedPoseIk &&
+          sharedKeyPose &&
+          sharedPoseObject &&
+          getPoseKeyframeCount(sharedPoseObject) &&
+          sharedKeyPose.rig(),
+      ),
+    [sharedPoseIk, sharedKeyPose, sharedPoseObject, poseRevision],
+  )
   const canEditPose = useCallback(
     () =>
       userCanEdit() ||
@@ -3510,7 +3522,10 @@ export function WorkbenchViewport({
               }
               sharedPose={
                 sharedPoseFk || sharedPoseIk || sharedKeyPose
-                  ? {fk: !!sharedPoseFk || !!sharedKeyPose, ik: !!sharedPoseIk}
+                  ? {
+                      fk: !!sharedPoseFk || !!sharedKeyPose,
+                      ik: !!sharedPoseIk || keyedIk,
+                    }
                   : undefined
               }
               readOnly={readOnly}
