@@ -3,6 +3,8 @@ import {verifiedAssetGlb, type StoredAsset} from './domainAssets'
 import {validatePoseJson} from '../assetLibrary/classify'
 import {posePreset} from './domainPosePreset'
 import {geometryId} from '../modeling/geometryId'
+import {hasExternalAssetBytes} from '../modeling/importBytes'
+import {maxImportBytes} from '../modeling/limits'
 
 export const assetMessages = {
   MISSING: '资产文件缺失，请从缓存、备份或历史版本恢复。',
@@ -14,7 +16,7 @@ export const assetMessages = {
   INVALID_POSE: '姿势文件中的骨骼数据无效。',
   DUPLICATE: '项目内有多个相同标识的资产。',
   INVALID_REFERENCE: '引用的资产类型不符合要求。',
-  SIZE_LIMIT: '资产文件超过 4 MiB 限制。',
+  SIZE_LIMIT: '资产文件超过大小限制。',
 }
 export type AssetCode = keyof typeof assetMessages
 export const projectId = /^(model|animation|pose)-[a-f0-9]{64}$/
@@ -93,9 +95,13 @@ export function assetFailure(asset: StoredAsset): AssetCode | undefined {
   }
   if (!('modelBytes' in asset) || !asset.modelBytes) return 'MISSING'
   if (typeof asset.modelBytes !== 'string') return 'INVALID_BYTES'
-  if (asset.modelBytes.length > 4 * 1024 * 1024 + 4) return 'SIZE_LIMIT'
+  const external = /^blob:[a-f0-9]{64}$/.test(asset.modelBytes)
+  if (external) {
+    if (entry.blobId !== asset.modelBytes.slice(5)) return 'INVALID_METADATA'
+    if (!hasExternalAssetBytes(entry.blobId)) return
+  } else if (asset.modelBytes.length > maxImportBytes + 4) return 'SIZE_LIMIT'
   if (
-    entry.blobId !== 'project:' + entry.id ||
+    (!external && entry.blobId !== 'project:' + entry.id) ||
     entry.contentHash !== entry.id.split('-')[1]
   )
     return 'INVALID_METADATA'

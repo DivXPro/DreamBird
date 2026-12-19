@@ -7,7 +7,11 @@ import {
   registerOutlineEditing,
   registerSequenceLengthEditing,
 } from '../../runtime'
-import {attachProjectAssets, prepareModels} from './projectModels'
+import {
+  attachProjectAssets,
+  externalizeModelImports,
+  prepareModels,
+} from './projectModels'
 import {projectModels} from './domainAssets'
 import {getLibrary} from '../assetLibrary/library'
 import {getInteractionSnapshot} from '../interaction'
@@ -698,7 +702,10 @@ export async function connectSharedWorkbench(
       const base = revision
       if (!acceptsTarget('model', 'import_asset'))
         throw new Error('Model import unavailable')
-      const commands = await prepareModels(files, options)
+      const commands = await externalizeModelImports(
+        getLibrary(),
+        await prepareModels(files, options),
+      )
       if (!(await submitCommands(commands, base)))
         throw new Error('Model import failed')
       const models = projectModels(client.view().snapshot?.state)

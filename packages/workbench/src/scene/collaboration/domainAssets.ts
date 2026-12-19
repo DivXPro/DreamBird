@@ -11,9 +11,18 @@ import {validatePoseJson} from '../assetLibrary/classify'
 import {ensure, identifier} from './domainPipe'
 import type {ModelEntry, PoseEntry, AnimationEntry} from '../assetLibrary/types'
 import {geometryId} from '../modeling/geometryId'
-import {inlineBytes, readAssetBytes} from '../modeling/importBytes'
+import {
+  externalAssetBytes,
+  hasExternalAssetBytes,
+  inlineBytes,
+  readAssetBytes,
+  registerExternalAssetBytes,
+} from '../modeling/importBytes'
+import {maxModelAssetBytes} from '../modeling/limits'
 import type {SharedChange, SharedEdit} from './shared'
 import type {SceneIndex} from './domainScene'
+import {cachedRigFromGltf, sharedRigFromGltf} from './rigCatalog'
+import type {SharedRig} from './domainIK'
 
 export type StoredModel = {
   boneMappings?: import('./boneMapping').BoneMapping[]
@@ -54,6 +63,7 @@ export function catalogContext(state: unknown, context?: SharedDomainContext) {
   let pivots: Map<string, AnchorPivot> | undefined
   const modelRigs = new Map(catalog?.modelRigs)
   const rigBones = new Map(catalog?.rigBones)
+  const rigs = new Map(catalog?.rigs)
   const clips = new Map(catalog?.clips)
   const gestures = new Map(catalog?.gestures)
   for (const asset of usableAssets(state)) {
@@ -63,6 +73,37 @@ export function catalogContext(state: unknown, context?: SharedDomainContext) {
       modelRigs.set(entry.id, entry.rig)
       if (!rigBones.has(entry.rig) && 'bones' in asset && asset.bones?.length)
         rigBones.set(entry.rig, new Set(asset.bones))
+      const key =
+        entry.id +
+        (asset.modelBytes.startsWith('blob:') ? '@' + asset.modelBytes : '')
+      let rig: SharedRig | null = rigs.get(entry.id) ?? null
+      if (!rig && derivedProjectRigs.has(key))
+        rig = derivedProjectRigs.get(key)!
+      if (!rig && !derivedProjectRigs.has(key)) {
+        try {
+          if (
+            entry.boneCount === 0 ||
+            ('bones' in asset && asset.bones.length === 0)
+          )
+            rig = null
+          else {
+            const {gltf} = verifiedAssetGlb(entry.id, asset.modelBytes, false)
+            rig = cachedRigFromGltf(key, gltf)
+          }
+        } catch {
+          // A damaged asset still lists its declared rig ID; IK stays unavailable.
+          rig = null
+        }
+        if (derivedProjectRigs.size >= maxDerivedProjectRigs)
+          derivedProjectRigs.delete(derivedProjectRigs.keys().next().value!)
+        derivedProjectRigs.set(key, rig)
+      }
+      if (rig) {
+        rigs.set(entry.id, rig)
+        if (!rigs.has(entry.rig)) rigs.set(entry.rig, rig)
+        if (!rigBones.has(entry.rig))
+          rigBones.set(entry.rig, new Set(Object.keys(rig.parents)))
+      }
     }
     if (entry.kind === 'pose') gestures.set(entry.id, entry)
     if (entry.kind === 'animation')
@@ -89,6 +130,7 @@ export function catalogContext(state: unknown, context?: SharedDomainContext) {
       },
       modelRigs,
       rigBones,
+      rigs,
       clips,
       gestures,
     },
@@ -98,6 +140,14 @@ export function projectModels(state: unknown): StoredModel[] {
   return projectAssets(state).filter(
     (m): m is StoredModel => m.entry.kind === 'model',
   )
+}
+
+const maxDerivedProjectRigs = 128
+const derivedProjectRigs = new Map<string, SharedRig | null>()
+
+export function sharedRigFromGlb(bytes: Uint8Array): SharedRig {
+  const {gltf} = validateGlb(bytes, false)
+  return sharedRigFromGltf(gltf)
 }
 
 // An explicit upgrade also repairs unplaced assets, so future placements
@@ -124,16 +174,22 @@ export function upgradeProjectModelSlots(state: unknown) {
   return changed ? {...(state as object), libraryAssets: next} : state
 }
 
-export function verifyAssetUpload({uid, upload}: SharedEdit) {
+export function verifyAssetUpload({uid, upload, blobId}: SharedEdit) {
+  const bytes =
+    upload ??
+    (blobId && hasExternalAssetBytes(blobId)
+      ? externalAssetBytes(blobId)
+      : undefined)
   ensure(
-    upload &&
-      upload.length > 28 &&
-      upload.length <= 4 * 1024 * 1024 &&
+    bytes &&
+      bytes.length > 28 &&
+      bytes.length <= maxModelAssetBytes &&
       /^(model|animation|pose)-/.test(uid) &&
-      uid.split('-')[1] === geometryId(upload),
+      uid.split('-')[1] === geometryId(bytes) &&
+      (blobId === undefined || blobId === geometryId(bytes)),
     'Invalid model upload',
   )
-  return upload
+  return bytes
 }
 
 // Only accept standalone GLB files. Never let another user's upload trigger
@@ -304,7 +360,7 @@ export function verifiedAssetGlb(
 ) {
   const bytes = readAssetBytes(modelBytes)
   ensure(
-    bytes.length <= 4 * 1024 * 1024 &&
+    bytes.length <= maxModelAssetBytes &&
       id === (animation ? 'animation-' : 'model-') + geometryId(bytes),
     'Invalid asset digest',
   )
@@ -346,7 +402,7 @@ export function editLibraryAsset(
   operation: string,
   args: unknown[],
 ): SharedChange {
-  const {uid} = edit
+  const {uid, blobId} = edit
   const models = rawProjectAssets(index.project).slice()
   const at = models.findIndex((m) => m?.entry?.id === uid)
   const key = 'asset:' + uid
@@ -384,7 +440,15 @@ export function editLibraryAsset(
         blobId: 'project:' + uid,
         contentHash: uid.split('-')[1],
       }
-      const modelBytes = inlineBytes(bytes)
+      const externalBlob = blobId === geometryId(bytes) ? blobId : undefined
+      const modelBytes = externalBlob
+        ? 'blob:' + externalBlob
+        : inlineBytes(bytes)
+      if (externalBlob) {
+        if (!hasExternalAssetBytes(externalBlob))
+          registerExternalAssetBytes(externalBlob, bytes)
+        entry.blobId = externalBlob
+      }
       if (animation) {
         ensure(boneCount > 0 && boneCount <= 86400000000, 'Invalid clip length')
         models.push({

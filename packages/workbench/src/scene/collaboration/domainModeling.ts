@@ -5,7 +5,7 @@ import {geometryLimits} from '../modeling/budget'
 import {multiTopologyBatch} from '../agent/commands/topology'
 import type {Call} from '../agent/pipe/parser'
 import {pointPath} from '../modeling/pointPath'
-import {presetFields} from '../modeling/recipes'
+import {validRecipeCode} from '../modeling/recipes'
 import {applyEdits, maxBatch} from '../modeling/edits'
 import {Matrix4, Vector3} from 'three'
 import {
@@ -149,8 +149,7 @@ export function editSolid(
           item.field === 'code' &&
           (item.op !== 'setParam' ||
             typeof item.value !== 'string' ||
-            item.value.length > 8192 ||
-            presetFields(item.value).index < 0 ||
+            !validRecipeCode(item.value) ||
             !current.shape.effects?.some(
               (e) => e.id === item.id && e.kind === 'recipe' && !e.asset,
             ))) ||
@@ -162,8 +161,7 @@ export function editSolid(
               (item.modifier.asset
                 ? item.modifier.code !== 'result = base'
                 : typeof item.modifier.code !== 'string' ||
-                  item.modifier.code.length > 8192 ||
-                  presetFields(item.modifier.code).index < 0)))),
+                  !validRecipeCode(item.modifier.code))))),
     )
   )
     throw new Error('修改器依赖需要宿主求值')

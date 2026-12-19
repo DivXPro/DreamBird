@@ -13,6 +13,7 @@ import {evaluatePart} from './domainModeling'
 import {fields} from './domainScene'
 import {encode} from '../modeling/document'
 import {emptyTopology, topologyShape} from '../modeling/editable'
+import type {ElementSet} from '../modeling/editable'
 import type {Call} from '../agent/pipe/parser'
 import type {SceneIndex, Item} from './domainScene'
 import {primitiveSlots, readScene, update} from './domainScene'
@@ -112,6 +113,10 @@ export function structure(
   } else if (op.text === 'place_model') {
     const libraryEntryId = String(op.args[0])
     const {imported, rig, slots} = replacement(index, libraryEntryId, context)
+    const rigDefinition = rig
+      ? context?.animationCatalog?.rigs?.get(libraryEntryId) ??
+        context?.animationCatalog?.rigs?.get(rig)
+      : undefined
     const key = name(op.options.get('name'))
     const id = fresh(uid)
     ensure(
@@ -129,6 +134,7 @@ export function structure(
       ...(rig && (imported?.bones.length || catalog?.rigBones?.get(rig)?.size)
         ? {poseRigId: rig}
         : {}),
+      ...(rigDefinition ? {rig: rigDefinition} : {}),
     })
     // Keep an explicit row so undoing the first transform restores the
     // exact project, including the absence of authored transform channels.
@@ -171,8 +177,30 @@ export function structure(
       const mode = join
         ? 'join'
         : (op.args[0] as 'selected' | 'loose' | 'sources')
-      const selection =
+      const rawSelection =
         mode === 'selected' ? JSON.parse(String(op.args[2])) : undefined
+      const legacy =
+        rawSelection &&
+        typeof rawSelection === 'object' &&
+        'mode' in rawSelection
+          ? (rawSelection as {mode: string; ids: number[]})
+          : undefined
+      const elements: ElementSet | undefined = legacy
+        ? undefined
+        : rawSelection && typeof rawSelection === 'object'
+          ? {
+              ...(rawSelection.vertices?.length
+                ? {vertices: rawSelection.vertices}
+                : {}),
+              ...(rawSelection.edges?.length
+                ? {edges: rawSelection.edges}
+                : {}),
+              ...(rawSelection.faces?.length
+                ? {faces: rawSelection.faces}
+                : {}),
+            }
+          : undefined
+      const selection = legacy
       const ids: string[] = join
         ? [uid, ...JSON.parse(String(op.args[0]))]
         : [uid]
@@ -232,9 +260,20 @@ export function structure(
           sourceId: owner.entry.procedural!.sourceId ?? id,
           key: owner.key,
           material: meshMaterial(props),
-          roles: selection?.mode === 'face' ? selection.ids : [],
+          roles:
+            elements?.faces ??
+            (selection?.mode === 'face' ? selection.ids : []),
           pick: selection,
-          ids: selection?.ids ?? [],
+          selection: elements,
+          ids: elements
+            ? [
+                ...new Set([
+                  ...(elements.vertices ?? []),
+                  ...(elements.edges ?? []),
+                  ...(elements.faces ?? []),
+                ]),
+              ]
+            : selection?.ids ?? [],
           owner,
         }
       })

@@ -51,6 +51,7 @@ export const sharedCapabilities = {
   pose_preset: 'exclusive',
   fk: 'exclusive',
   ik: 'exclusive',
+  mirror_pose: 'exclusive',
   blend_track: 'exclusive',
   blend_strip: 'exclusive',
   move_strip: 'exclusive',
@@ -66,6 +67,7 @@ export const sharedCapabilities = {
   action_move: 'exclusive',
   action_key: 'exclusive',
   action_delete: 'exclusive',
+  action_fork: 'exclusive',
   root_motion: 'exclusive',
   mesh: 'scene',
   joinMeshes: 'scene',
@@ -480,12 +482,36 @@ export function validateEdit(edit: SharedEdit): Call {
       if (a === 'selected') {
         const pick = JSON.parse(String(c))
         ensure(
-          ['vertex', 'edge', 'face'].includes(pick?.mode) &&
-            Array.isArray(pick.ids) &&
-            pick.ids.length &&
-            pick.ids.every(Number.isSafeInteger),
+          pick && typeof pick === 'object' && !Array.isArray(pick),
           '无效网格选区',
         )
+        if ('mode' in pick) {
+          ensure(
+            ['vertex', 'edge', 'face'].includes(pick.mode) &&
+              Array.isArray(pick.ids) &&
+              pick.ids.length &&
+              pick.ids.every((id: unknown) => Number.isSafeInteger(id)),
+            '无效网格选区',
+          )
+        } else {
+          const keys = Object.keys(pick)
+          ensure(
+            keys.length > 0 &&
+              keys.every((key) => ['vertices', 'edges', 'faces'].includes(key)),
+            '无效网格选区',
+          )
+          let total = 0
+          for (const key of keys) {
+            const ids = pick[key]
+            ensure(
+              Array.isArray(ids) &&
+                ids.every((id: unknown) => Number.isSafeInteger(id)),
+              '无效网格选区',
+            )
+            total += ids.length
+          }
+          ensure(total > 0, '无效网格选区')
+        }
       }
       break
     }
@@ -528,7 +554,13 @@ export function validateEdit(edit: SharedEdit): Call {
       )
       break
     case 'ik':
-      check(2, ['mode', 'targets'])
+      check(2, ['mode', 'targets', 'rotation', 'limits'])
+      if (options.has('limits'))
+        ensure(options.get('limits') === false, '协作 IK 不支持关节限制')
+      if (options.has('rotation')) {
+        const rotation = tuple(options.get('rotation'), 4)
+        ensure(Math.hypot(...rotation) > 1e-10, '无效目标旋转')
+      }
       if (options.has('targets')) {
         const raw = options.get('targets')
         ensure(
@@ -544,13 +576,15 @@ export function validateEdit(edit: SharedEdit): Call {
         for (const point of targets) {
           ensure(
             Array.isArray(point) &&
-              point.length === 2 &&
+              (point.length === 2 || point.length === 3) &&
               identifier(point[0]) &&
               !ids.has(point[0]),
             '控制点重复或无效',
           )
           ids.add(point[0])
           tuple(point[1], 3)
+          if (point.length === 3)
+            ensure(Math.hypot(...tuple(point[2], 4)) > 1e-10, '无效目标旋转')
         }
       }
       ensure(
@@ -561,6 +595,13 @@ export function validateEdit(edit: SharedEdit): Call {
         '需要已登记的 IK 控制点和有效求解模式',
       )
       tuple(b, 3)
+      break
+    case 'mirror_pose':
+      check(1, [])
+      ensure(
+        ['swap', 'leftToRight', 'rightToLeft'].includes(String(a)),
+        '无效镜像方向',
+      )
       break
     case 'pose_contact':
       check(2, [])
@@ -699,7 +740,7 @@ export function validateEdit(edit: SharedEdit): Call {
       break
     case 'action_move':
     case 'action_key':
-    case 'action_delete':
+    case 'action_delete': {
       ensure(
         identifier(a) &&
           typeof b === 'number' &&
@@ -741,7 +782,7 @@ export function validateEdit(edit: SharedEdit): Call {
         )
       if (options.has('interpolation'))
         ensure(
-          ['hold', 'linear', 'bezier'].includes(
+          ['hold', 'linear', 'bezier', 'default'].includes(
             String(options.get('interpolation')),
           ),
           '无效插值模式',
@@ -775,6 +816,16 @@ export function validateEdit(edit: SharedEdit): Call {
       }
       if (text === 'action_move')
         ensure(typeof c === 'number' && c >= 0 && c !== b, '无效移动时间')
+      break
+    }
+    case 'action_fork':
+      check(1, ['strip', 'revert'])
+      ensure(
+        identifier(a) && identifier(options.get('strip')),
+        '无效动作或动画片段',
+      )
+      if (options.has('revert'))
+        ensure(typeof options.get('revert') === 'boolean', '无效回退标记')
       break
     case 'mesh':
       check(0, ['name', 'draw', 'profile'])

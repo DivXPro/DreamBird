@@ -4,7 +4,12 @@ import type {EditCommand} from '../agent/editCommands'
 import {geometryId} from '../modeling/geometryId'
 import {usableAssets, projectAssets} from './domainAssets'
 import {setMappingProject} from './mappingState'
-import {readAssetBytes} from '../modeling/importBytes'
+import {
+  hasExternalAssetBytes,
+  readAssetBytes,
+  registerExternalAssetBytes,
+} from '../modeling/importBytes'
+import {maxImportBytes, maxModelAssetBytes} from '../modeling/limits'
 import {LibraryError} from '../assetLibrary/source'
 import {assetFailure, assetMessages} from './assetValidation'
 
@@ -13,6 +18,31 @@ export function attachProjectAssets(library: Library) {
   let signatures: string[] = []
   let failures = new Map<string, string>()
   const urls = new Map<string, string>()
+  const hydrating = new Set<string>()
+  let released = false
+  function hydrateExternal(blobId: string) {
+    if (
+      released ||
+      hasExternalAssetBytes(blobId) ||
+      hydrating.has(blobId) ||
+      !library.writable
+    )
+      return
+    hydrating.add(blobId)
+    void library.writable
+      .getBlobUrl(blobId)
+      .then((url) => fetch(url))
+      .then((response) => {
+        if (!response.ok) throw new Error('External asset unavailable')
+        return response.arrayBuffer()
+      })
+      .then((buffer) => {
+        if (!released)
+          registerExternalAssetBytes(blobId, new Uint8Array(buffer))
+      })
+      .catch(() => undefined)
+      .finally(() => hydrating.delete(blobId))
+  }
   const source: LibrarySource = {
     id: 'project',
     async listEntries(kind) {
@@ -25,6 +55,12 @@ export function attachProjectAssets(library: Library) {
       return models.find((m) => m.entry.id === id)?.entry
     },
     async getBlobUrl(blobId) {
+      if (!blobId.startsWith('project:'))
+        return library.writable
+          ? library.writable.getBlobUrl(blobId)
+          : Promise.reject(
+              new LibraryError('not-found', 'External asset unavailable'),
+            )
       const id = blobId.slice('project:'.length)
       if (failures.has(id)) throw new LibraryError('corrupt', failures.get(id)!)
       const known = urls.get(blobId)
@@ -70,6 +106,9 @@ export function attachProjectAssets(library: Library) {
         return
       signatures = keys
       models = next
+      for (const model of models)
+        if ('modelBytes' in model && model.modelBytes.startsWith('blob:'))
+          hydrateExternal(model.modelBytes.slice(5))
       for (const [id, url] of urls)
         if (
           !models.some((m) => m.entry.kind !== 'pose' && m.entry.blobId === id)
@@ -80,6 +119,7 @@ export function attachProjectAssets(library: Library) {
       library.refreshSources()
     },
     close() {
+      released = true
       setMappingProject(library, undefined)
       failures.clear()
       for (const url of urls.values()) URL.revokeObjectURL(url)
@@ -104,7 +144,8 @@ export function modelCommand({
   glb: ArrayBuffer
 }): EditCommand {
   const upload = new Uint8Array(glb)
-  if (upload.length > 4 * 1024 * 1024) throw new Error('Model exceeds 4 MiB')
+  if (upload.length > maxModelAssetBytes)
+    throw new Error(`Model exceeds ${maxModelAssetBytes / (1024 * 1024)} MiB`)
   return {
     uid: 'model-' + geometryId(upload),
     operation: 'import_asset',
@@ -128,6 +169,51 @@ export function poseCommand(
     upload,
   }
 }
+
+export async function externalizeModelImports(
+  library: Pick<Library, 'writable'>,
+  commands: EditCommand[],
+  opts?: {signal?: AbortSignal; onProgress?: (ratio: number) => void},
+) {
+  const total = commands.reduce(
+    (sum, command) => sum + (command.upload?.byteLength ?? 0),
+    0,
+  )
+  if (total > maxModelAssetBytes * 2)
+    throw new Error('Asset upload batch exceeds the size budget')
+  const result: EditCommand[] = []
+  let uploadedBytes = 0
+  for (const command of commands) {
+    const upload = command.upload
+    if (!upload || upload.byteLength <= maxImportBytes) {
+      result.push(command)
+      continue
+    }
+    if (
+      command.operation !== 'import_asset' ||
+      upload.byteLength > maxModelAssetBytes
+    )
+      throw new Error('Asset upload exceeds size limit')
+    if (!library.writable)
+      throw new Error('External asset storage is unavailable')
+    const blobId = await library.writable.putBlob(
+      new Blob([upload.slice().buffer], {type: 'model/gltf-binary'}),
+      {
+        ...(opts?.signal ? {signal: opts.signal} : {}),
+        onProgress: (ratio) => {
+          const completed = uploadedBytes + upload.byteLength * ratio
+          opts?.onProgress?.(total ? completed / total : 1)
+        },
+      },
+    )
+    uploadedBytes += upload.byteLength
+    const {upload: _upload, ...rest} = command
+    result.push({...rest, blobId})
+  }
+  opts?.onProgress?.(1)
+  return result
+}
+
 export async function prepareModels(
   files: File[],
   options: {
@@ -192,8 +278,8 @@ export async function prepareModels(
     throw new Error('Expected a valid GLB, GLTF or FBX model')
   const unique = [...new Map(commands.map((e) => [e.uid, e])).values()]
   if (
-    unique.some((e) => e.upload!.length > 4 * 1024 * 1024) ||
-    unique.reduce((n, e) => n + e.upload!.length, 0) > 8 * 1024 * 1024 - 65536
+    unique.some((e) => e.upload!.length > maxModelAssetBytes) ||
+    unique.reduce((n, e) => n + e.upload!.length, 0) > maxModelAssetBytes * 2
   )
     throw new Error('Asset upload exceeds size limit')
   return unique

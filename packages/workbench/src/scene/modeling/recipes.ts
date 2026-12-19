@@ -192,6 +192,29 @@ export function hasFileAccess(code: string): boolean {
   )
 }
 
+// The WASM kernel parses and evaluates recipe programs. Reject obviously
+// unbounded input early so the synchronous authority path stays bounded.
+export function validRecipeCode(code: string): boolean {
+  if (
+    typeof code !== 'string' ||
+    !code.trim() ||
+    code.length > 8192 ||
+    code.includes('\0') ||
+    hasFileAccess(code)
+  )
+    return false
+  const statements = code
+    .replace(/#[^\n]*/g, '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+  if (statements.length === 0 || statements.length > 32) return false
+  if (!/(?:^|[;\n])\s*result\s*=/.test(statements.join('\n'))) return false
+  const tokens = (code.match(/[|(]/g)?.length ?? 0) + 1
+  if (tokens > 64) return false
+  return !/[`;]|=>|<\/?script|\$\{/.test(code)
+}
+
 // Restore editable fields only for an exact template match. Delimiters inside
 // a quoted string, vector, nested call or profile belong to that argument.
 export function presetFields(code: string) {

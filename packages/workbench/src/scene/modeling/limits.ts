@@ -1,6 +1,7 @@
 export const maxDocumentUnits = 4 * 1024 * 1024
 export const maxTriangles = 65536
 export const maxImportBytes = 4 * 1024 * 1024
+export const maxModelAssetBytes = 128 * 1024 * 1024
 export const maxRuntimeDocumentUnits = maxDocumentUnits + 4 * maxImportBytes
 export const maxAssetUnits = 4 * Math.ceil(maxImportBytes / 3)
 

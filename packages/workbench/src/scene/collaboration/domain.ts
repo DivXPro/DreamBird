@@ -26,6 +26,11 @@ import {DEFAULT_ANCHOR_POSITION, reparentAnchor} from './domainAnchor'
 import {editLibraryAsset, catalogContext, projectAssets} from './domainAssets'
 import {solidImportOps} from './importTransport'
 import {encode, type BooleanOp} from '../modeling/document'
+import {
+  maxTransactionEdits,
+  maxTransactionSourceUnits,
+  maxTransactionUploadBytes,
+} from './transactionLimits'
 import type {SharedEdit, SharedChange} from './shared'
 import {
   readScene,
@@ -40,18 +45,22 @@ import {
   transformProperties,
   sharedCapabilities,
   sharedModelingOperations,
+  sharedOperation,
   ensure,
 } from './domainPipe'
 import {
   animation,
+  actionInverseEdit,
   createAction,
   removeStrip,
   editAnimation,
   editPose,
+  forkAction,
   pose,
   sharedActionDocuments,
 } from './domainAnimation'
-import {hasSharedIK, solvePose} from './domainIK'
+import {findAnimationStrip} from '../animationStrips/model'
+import {hasSharedIK, mirrorPose, solvePose} from './domainIK'
 import {
   applyStack,
   combineSolids,
@@ -93,6 +102,7 @@ export {upgradeSharedScene} from './domainScene'
 export {configureSharedModeling} from './domainModeling'
 export {configureSharedIK} from './domainIK'
 export type {SharedRig} from './domainIK'
+export {sharedRigFromGlb} from './domainAssets'
 
 // Status is polled frequently. Do not decode GLBs or copy geometry here.
 export function hasProjectAnimations(
@@ -812,7 +822,12 @@ function applyOne(
         }
       }
     }
-  } else if (text === 'fk' || text === 'ik' || text === 'pose_preset') {
+  } else if (
+    text === 'fk' ||
+    text === 'ik' ||
+    text === 'pose_preset' ||
+    text === 'mirror_pose'
+  ) {
     const preset =
       text === 'pose_preset' && args[0] !== '' ? posePreset(args[0]) : undefined
     const prior = new Set<string | undefined>()
@@ -848,6 +863,16 @@ function applyOne(
         prior.add(restore && JSON.stringify(restore))
         continue
       }
+      if (text === 'mirror_pose') {
+        const {value, restore} = mirrorPose(
+          owner.props.pose,
+          owner.entry.rig,
+          String(args[0]) as 'swap' | 'leftToRight' | 'rightToLeft',
+        )
+        objects[owner.key] = {...owner.props, pose: value}
+        prior.add(restore && JSON.stringify(restore))
+        continue
+      }
       const next =
         text === 'fk'
           ? editPose(owner.props.pose, op)
@@ -860,6 +885,7 @@ function applyOne(
               op.options.has('targets')
                 ? JSON.parse(String(op.options.get('targets')))
                 : [],
+              op.options.get('rotation'),
             )
       objects[owner.key] = {...owner.props, pose: next}
     }
@@ -942,6 +968,39 @@ function applyOne(
         modelingDocument: document,
         modelingParams: next.size,
       }
+  } else if (text === 'action_fork') {
+    const length = index.scene.sequence?.length
+    ensure(
+      typeof length === 'number' && Number.isFinite(length) && length > 0,
+      '无效动画时间轴',
+    )
+    const raw = props.animationTracks
+    const doc = animation(raw)
+    const stripId = String(op.options.get('strip'))
+    const found = doc && findAnimationStrip(doc, stripId)
+    ensure(found?.strip.actionId, '需要可编辑动作')
+    const next = forkAction(raw, op)
+    const afterDoc = animation(next)
+    const after = afterDoc && findAnimationStrip(afterDoc, stripId)
+    ensure(after?.strip.actionId, '动作分叉失败')
+    const asset = item.entry.assetId ?? item.entry.libraryEntryId
+    reads.push('object:' + uid, 'binding:' + uid, 'transform:' + uid)
+    if (asset) reads.push('asset:' + asset)
+    geometryConsumers([item])
+    writes.push(
+      'action:' + found.strip.actionId,
+      'action:' + after.strip.actionId,
+      'track:' + JSON.stringify([uid, found.track.id]),
+      'clip:' + JSON.stringify([uid, stripId]),
+      'object:' + uid,
+    )
+    if (found.track.kind !== 'object')
+      writes.push('skeleton:' + skeleton, 'pose:' + uid)
+    if (index.drivers.consumers.has(key))
+      driverResources(index, [key], reads, writes)
+    const back = actionInverseEdit(uid, raw, next, op)
+    if (back) inverse = [back]
+    objects[key] = {...props, animationTracks: next}
   } else if (text.startsWith('action_')) {
     const {action, references} = sharedActionDocuments(index, item, op)
     const length = index.scene.sequence?.length
@@ -952,6 +1011,7 @@ function applyOne(
     writes.push('action:' + action.id)
     for (const {owner, doc, tracks, op: command} of references) {
       const {uid, key, props, skeleton} = owner
+      const beforeRaw = props.animationTracks
       reads.push('object:' + uid, 'binding:' + uid, 'transform:' + uid)
       const asset = owner.entry.assetId ?? owner.entry.libraryEntryId
       if (asset) reads.push('asset:' + asset)
@@ -967,9 +1027,14 @@ function applyOne(
         if (track.kind !== 'object')
           writes.push('skeleton:' + skeleton, 'pose:' + uid)
       }
+      const afterRaw = editAnimation(doc, command, length * 1000)
+      if (owner.uid === item.uid) {
+        const back = actionInverseEdit(uid, beforeRaw, afterRaw, command)
+        inverse = back ? [back] : undefined
+      }
       objects[key] = {
         ...props,
-        animationTracks: editAnimation(doc, command, length * 1000),
+        animationTracks: afterRaw,
       }
     }
   } else {
@@ -1045,9 +1110,21 @@ export function applySharedEdits(
   context?: SharedDomainContext,
 ): SharedChange {
   ensure(
-    Array.isArray(edits) && edits.length && edits.length <= 64,
-    '事务需包含 1 至 64 个操作',
+    Array.isArray(edits) && edits.length && edits.length <= maxTransactionEdits,
+    `事务需包含 1 至 ${maxTransactionEdits} 个操作`,
   )
+  let sourceUnits = 0
+  let uploadBytes = 0
+  for (const edit of edits) {
+    ensure(typeof edit?.source === 'string', '无效编辑来源')
+    sourceUnits += edit.source.length
+    ensure(sourceUnits <= maxTransactionSourceUnits, '事务源码超过大小预算')
+    if (edit.upload !== undefined) {
+      ensure(edit.upload instanceof Uint8Array, '无效上传')
+      uploadBytes += edit.upload.byteLength
+      ensure(uploadBytes <= maxTransactionUploadBytes, '事务上传超过大小预算')
+    }
+  }
   const original = state
   const reads = new Set<string>(),
     writes = new Set<string>()
@@ -1055,9 +1132,21 @@ export function applySharedEdits(
     removed: string[] = []
   let inverse: SharedEdit[] | undefined = []
   let exclusive = false
-  const readBatch = batchSceneReader()
+  const operations = edits.map((edit) => sharedOperation(edit))
+  const reversibleObjects =
+    operations.every(
+      (operation) => operation === 'joinMeshes' || operation === 'separateMesh',
+    ) && operations.length > 0
+  const effective = catalogContext(state, context)
+  const readBatch = batchSceneReader(effective?.animationCatalog?.rigs)
   for (const edit of edits) {
-    const change = applyOne(state, edit, context, readBatch, edits.length === 1)
+    const change = applyOne(
+      state,
+      edit,
+      effective,
+      readBatch,
+      edits.length === 1,
+    )
     for (const key of change.reads) reads.add(key)
     for (const key of change.writes) writes.add(key)
     created.push(...(change.created ?? []))
@@ -1086,14 +1175,16 @@ export function applySharedEdits(
     ...(inverse ? {inverse} : {}),
     ...(created.length ? {created} : {}),
     ...(removed.length ? {removed} : {}),
+    ...(reversibleObjects ? {reversibleObjects: true} : {}),
   }
 }
 
 export function reversibleSharedChange(change: SharedChange): boolean {
   return (
-    !!change.inverse?.length &&
-    !change.exclusive &&
-    !change.created?.length &&
-    !change.removed?.length
+    change.reversibleObjects === true ||
+    (!!change.inverse?.length &&
+      !change.exclusive &&
+      !change.created?.length &&
+      !change.removed?.length)
   )
 }

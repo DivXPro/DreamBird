@@ -80,6 +80,7 @@ export function acceptsSharedOperation(
   if (
     operation === 'fk' ||
     operation === 'ik' ||
+    operation === 'mirror_pose' ||
     operation.startsWith('pose_')
   ) {
     return (

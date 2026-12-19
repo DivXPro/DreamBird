@@ -52,6 +52,8 @@ export type SharedDomainContext = {
     >
     modelRigs: ReadonlyMap<string, string>
     rigBones?: ReadonlyMap<string, ReadonlySet<string>>
+    /** Authority-derived rig topology and rest transforms, keyed by rig ID. */
+    rigs?: ReadonlyMap<string, import('./domainIK').SharedRig>
     clips: ReadonlyMap<string, {rig: string; durationMs: number}>
   }
 }

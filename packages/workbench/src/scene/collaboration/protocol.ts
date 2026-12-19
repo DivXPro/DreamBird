@@ -1,6 +1,11 @@
 // Pure ESM entry for hosts, including Node servers without a renderer.
 export {createRemoteScene} from './remote'
 export * from './shared'
+export * from './transactionLimits'
+export {
+  hasExternalAssetBytes,
+  registerExternalAssetBytes,
+} from '../modeling/importBytes'
 export {exportProjectArchive, importProjectArchive} from './geometryArchive'
 export {
   importCommand,

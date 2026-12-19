@@ -113,4 +113,9 @@ export function compatibleReplacement(
   entry.libraryEntryId = id
   if (rig && (imported?.bones.length || catalog?.rigBones?.get(rig)?.size))
     entry.poseRigId = rig
+  const rigDefinition = rig
+    ? catalog?.rigs?.get(id) ?? catalog?.rigs?.get(rig)
+    : undefined
+  if (rigDefinition) entry.rig = rigDefinition
+  else if (entry.rig) delete entry.rig
 }

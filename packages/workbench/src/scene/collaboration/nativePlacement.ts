@@ -10,20 +10,7 @@ import {disposeObjectTree} from '../assetLibrary/dispose'
 import type {ModelEntry} from '../assetLibrary/types'
 import type {SharedWorkbench} from './sharedUi'
 import type {Vec3Like} from '../pathModel'
-import {seedAssetsManifest} from '../assetLibrary/seedAssetsManifest'
-
-const ids = new Set(
-  seedAssetsManifest.models.map(
-    (model) => model.entryId ?? 'seed-model-' + model.contentHash,
-  ),
-)
-export function catalogModel(entry: ModelEntry) {
-  return (
-    (ids.has(entry.id) && entry.blobId.startsWith('catalog:models/')) ||
-    (/^model-[a-f0-9]{64}$/.test(entry.id) &&
-      entry.blobId === 'project:' + entry.id)
-  )
-}
+import {catalogModel} from './modelCatalog'
 
 // The editable targets omit locked and unsupported objects. Read only registry
 // metadata here so naming a model does not decode every mesh in the scene.

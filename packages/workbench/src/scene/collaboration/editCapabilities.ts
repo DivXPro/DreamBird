@@ -54,7 +54,8 @@ const signatures: Record<EditOperation, string> = {
   pose_discard: '',
   pose_preset: 'bonesJsonOrEmpty; replace',
   fk: 'bone,quaternion',
-  ik: 'control,position; mode,targets',
+  ik: 'control,position; mode,targets,rotation,limits',
+  mirror_pose: 'direction',
   blend_track: 'trackId; mode,' + layerFields.join(','),
   blend_strip: 'stripId; ' + stripFields.join(','),
   bake_animation: 'sampledLayersJson',
@@ -72,6 +73,7 @@ const signatures: Record<EditOperation, string> = {
   action_key:
     'channel,time,value,rotation?,scale?; strip,scope,keyId,replaces,interpolation,handles,componentCurves',
   action_delete: 'channel,time; strip,scope',
+  action_fork: 'actionId; strip,revert',
   root_motion: 'mode; strip,settings',
   mesh: '; name,draw,profile',
   paste_object: 'sourceUid',
@@ -120,7 +122,7 @@ export function editCapability(operation: EditOperation) {
               'delete_asset',
             ].includes(operation)
           ? 'models'
-          : operation === 'ik'
+          : operation === 'ik' || operation === 'mirror_pose'
             ? 'ik'
             : operation === 'texture'
               ? 'textures'
@@ -179,6 +181,10 @@ export function editCapability(operation: EditOperation) {
       operation === 'gesture' ||
       operation === 'pose_key' ||
       operation === 'pose_preset' ||
+      operation === 'action_key' ||
+      operation === 'action_move' ||
+      operation === 'action_delete' ||
+      operation === 'action_fork' ||
       operation === 'tree_layout' ||
       operation === 'display_name' ||
       operation === 'texture' ||

@@ -1,6 +1,6 @@
 import {geometryId} from './geometryId'
 import type {Shape} from './document'
-import {maxImportBytes} from './limits'
+import {maxImportBytes, maxModelAssetBytes} from './limits'
 
 // The legacy solid-v1 encoding requires a string. This range needs no JSON escaping.
 export function inlineBytes(bytes: Uint8Array) {
@@ -36,6 +36,48 @@ type Asset = {format: 'obj' | 'glb' | 'stl'; data: string}
 // Possession of the immutable asset object, never just a digest, authorizes
 // reads. History retains the bytes only while it retains this asset.
 const resources = new WeakMap<object, Uint8Array>()
+const externalResources = new Map<string, Uint8Array>()
+let retainedExternalBytes = 0
+const maxRetainedExternalBytes = maxModelAssetBytes * 2
+
+export function registerExternalAssetBytes(
+  blobId: string,
+  input: Uint8Array,
+): Uint8Array {
+  if (!/^[a-f0-9]{64}$/.test(blobId))
+    throw new RangeError('Invalid external asset identifier')
+  if (!input.length || input.length > maxModelAssetBytes)
+    throw new RangeError('Invalid asset size')
+  const bytes = new Uint8Array(input)
+  if (geometryId(bytes) !== blobId) throw new RangeError('Invalid asset digest')
+  const existing = externalResources.get(blobId)
+  if (existing) {
+    externalResources.delete(blobId)
+    externalResources.set(blobId, existing)
+    return existing.slice()
+  }
+  externalResources.set(blobId, bytes)
+  retainedExternalBytes += bytes.byteLength
+  while (
+    retainedExternalBytes > maxRetainedExternalBytes &&
+    externalResources.size > 1
+  ) {
+    const [oldId, old] = externalResources.entries().next().value!
+    externalResources.delete(oldId)
+    retainedExternalBytes -= old.byteLength
+  }
+  return bytes.slice()
+}
+
+export function hasExternalAssetBytes(blobId: string) {
+  return externalResources.has(blobId)
+}
+
+export function externalAssetBytes(blobId: string) {
+  const bytes = externalResources.get(blobId)
+  if (!bytes) throw new RangeError('External asset bytes unavailable')
+  return bytes.slice()
+}
 
 export function bindImport(asset: Asset, upload: Uint8Array) {
   if (!upload.length || upload.length > maxImportBytes)
@@ -79,6 +121,12 @@ export function readAssetBytes(input: string | Asset) {
     if (bytes) return bytes.slice()
   }
   const data = typeof input === 'string' ? input : input.data
+  if (data.startsWith('blob:')) {
+    const blobId = data.slice(5)
+    if (!/^[a-f0-9]{64}$/.test(blobId))
+      throw new RangeError('Invalid external asset identifier')
+    return externalAssetBytes(blobId)
+  }
   if (!data.startsWith('raw:'))
     return Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
   if (!validRawAsset(data)) throw new RangeError('Invalid asset bytes')

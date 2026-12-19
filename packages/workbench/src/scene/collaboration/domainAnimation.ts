@@ -4,9 +4,12 @@ import {
   channelId,
   isActionEditorChannels,
   sameKeyTime,
+  type ActionEditorChannel,
+  type ActionEditorKey,
 } from '../actionEditor/keys'
 import {
   bakedPosePrefix,
+  editableActionFor,
   inlineObjectActionId,
   parseAnimationTracks,
   findAnimationStrip,
@@ -18,6 +21,7 @@ import {stripBlend, trackBlend} from '../agent/pipe/animationBlend'
 import {parsePoseValue, serializeCustomPose} from '../poseMode/poseValue'
 import type {Item, SceneIndex} from './domainScene'
 import {ensure, identifier, tuple} from './domainPipe'
+import type {SharedEdit} from './shared'
 
 export function animation(raw: unknown) {
   if (typeof raw !== 'string') return
@@ -58,6 +62,239 @@ function vector(value: unknown) {
 function rotation(value: unknown) {
   const [x, y, z, w] = quaternion(value)
   return {x, y, z, w}
+}
+
+function actionValues(value: ActionEditorKey['value']) {
+  const xyz = (vector: {x: number; y: number; z: number}) => [
+    vector.x,
+    vector.y,
+    vector.z,
+  ]
+  const quat = (q: {x: number; y: number; z: number; w: number}) => [
+    q.x,
+    q.y,
+    q.z,
+    q.w,
+  ]
+  if ('position' in value)
+    return [xyz(value.position), quat(value.quaternion), xyz(value.scale)]
+  return 'w' in value ? [quat(value)] : [xyz(value)]
+}
+
+function editLiteral(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(editLiteral).join(', ') + ']'
+  if (
+    typeof value === 'string' ||
+    typeof value === 'boolean' ||
+    (typeof value === 'number' && Number.isFinite(value))
+  )
+    return JSON.stringify(value)
+  throw new Error('无效动作编辑参数')
+}
+
+function actionSource(
+  uid: string,
+  operation: string,
+  args: readonly unknown[],
+  options: Record<string, unknown>,
+): SharedEdit {
+  const values = args.map(editLiteral)
+  for (const [key, value] of Object.entries(options)) {
+    if (value === undefined) continue
+    values.push(key + '=' + editLiteral(value))
+  }
+  return {
+    uid,
+    source: 'target | ' + operation + '(' + values.join(', ') + ')',
+  }
+}
+
+function actionCurveOptions(prior: ActionEditorKey, after?: ActionEditorKey) {
+  const options: Record<string, unknown> = {}
+  if (prior.interpolation !== undefined)
+    options.interpolation = prior.interpolation
+  else if (after?.interpolation !== undefined) options.interpolation = 'default'
+  if (prior.handles) options.handles = [...prior.handles]
+  if (prior.componentCurves)
+    options.componentCurves = JSON.stringify(prior.componentCurves)
+  else if (after?.componentCurves !== undefined) options.componentCurves = '{}'
+  return options
+}
+
+export function actionInverseEdit(
+  uid: string,
+  beforeRaw: unknown,
+  afterRaw: unknown,
+  op: Call,
+) {
+  const before = animation(beforeRaw)
+  const after = animation(afterRaw)
+  const stripId = String(op.options.get('strip'))
+  const beforeStrip = before && findAnimationStrip(before, stripId)
+  const afterStrip = after && findAnimationStrip(after, stripId)
+  if (!before || !after || !beforeStrip || !afterStrip) return
+  if (op.text === 'action_fork') {
+    const previous = beforeStrip.strip.actionId
+    const current = afterStrip.strip.actionId
+    if (!previous || !current || previous === current) return
+    return actionSource(uid, 'action_fork', [previous], {
+      strip: stripId,
+      revert: true,
+    })
+  }
+  if (
+    op.text !== 'action_key' &&
+    op.text !== 'action_move' &&
+    op.text !== 'action_delete'
+  )
+    return
+  const beforeAction = editableActionFor(before, beforeStrip.strip)
+  const afterAction = editableActionFor(after, afterStrip.strip)
+  if (!beforeAction || !afterAction) return
+  const name = String(op.args[0])
+  const options: Record<string, unknown> = {strip: stripId}
+  if (op.options.has('scope')) options.scope = op.options.get('scope')
+  const beforeChannel = beforeAction.channels.find(
+    (channel) => channelId(channel) === name,
+  )
+  const afterChannel = afterAction.channels.find(
+    (channel) => channelId(channel) === name,
+  )
+  if (op.text === 'action_move') {
+    const from = Number(op.args[1])
+    const to = Number(op.args[2])
+    return actionSource(uid, 'action_move', [name, to, from], options)
+  }
+  if (op.text === 'action_delete') {
+    const time = Number(op.args[1])
+    const timeMs = time * 1000
+    const prior = beforeChannel?.keys.find((key) =>
+      sameKeyTime(key.timeMs, timeMs),
+    )
+    if (!prior) return
+    return actionSource(
+      uid,
+      'action_key',
+      [name, time, ...actionValues(prior.value)],
+      {
+        ...options,
+        keyId: prior.id,
+        ...(prior.interpolation !== undefined && {
+          interpolation: prior.interpolation,
+        }),
+        ...(prior.handles && {handles: [...prior.handles]}),
+        ...(prior.componentCurves && {
+          componentCurves: JSON.stringify(prior.componentCurves),
+        }),
+      },
+    )
+  }
+  const time = Number(op.args[1])
+  const timeMs = time * 1000
+  const afterKey = afterChannel?.keys.find((key) =>
+    sameKeyTime(key.timeMs, timeMs),
+  )
+  if (!afterKey) return
+  const replaces = op.options.get('replaces')
+  if (typeof replaces === 'string') {
+    const prior = beforeChannel?.keys.find((key) => key.id === replaces)
+    if (!prior) return
+    return actionSource(
+      uid,
+      'action_key',
+      [name, time, ...actionValues(prior.value)],
+      {
+        ...options,
+        keyId: prior.id,
+        replaces: afterKey.id,
+        ...actionCurveOptions(prior, afterKey),
+      },
+    )
+  }
+  const prior = beforeChannel?.keys.find((key) =>
+    sameKeyTime(key.timeMs, timeMs),
+  )
+  if (prior)
+    return actionSource(
+      uid,
+      'action_key',
+      [name, time, ...actionValues(prior.value)],
+      {
+        ...options,
+        ...actionCurveOptions(prior, afterKey),
+      },
+    )
+  const insertId = op.options.get('keyId')
+  if (typeof insertId === 'string' && afterKey.id !== insertId) return
+  return actionSource(uid, 'action_delete', [name, time], options)
+}
+
+function compatibleChannels(
+  channels: readonly ActionEditorChannel[],
+  found: NonNullable<ReturnType<typeof findAnimationStrip>>,
+  durationMs: number,
+) {
+  if (!isActionEditorChannels(channels, durationMs)) return false
+  if (found.track.kind === 'object') {
+    const supported = found.strip.objectChannels ?? [
+      'position',
+      'quaternion',
+      'scale',
+    ]
+    return channels.every(
+      (channel) => channel.kind !== 'bone' && supported.includes(channel.kind),
+    )
+  }
+  return channels.every((channel) => channel.kind === 'bone')
+}
+
+export function forkAction(raw: unknown, op: Call) {
+  const doc = animation(raw)
+  ensure(doc, '无法读取动画轨道')
+  const stripId = op.options.get('strip')
+  ensure(identifier(stripId), '需要动画片段')
+  const target = op.args[0]
+  ensure(identifier(target), '无效动作标识')
+  const found = findAnimationStrip(doc, stripId)
+  ensure(found?.strip.actionId, '需要可编辑动作')
+  const current = doc.actions?.find(
+    (action) => action.id === found.strip.actionId,
+  )
+  ensure(current, '需要可编辑动作')
+  ensure(target !== current.id, '动作标识未变化')
+  const existing = doc.actions?.find((action) => action.id === target)
+  const durationMs = found.strip.sourceDurationMs ?? found.strip.sourceOutMs
+  const revert = op.options.get('revert') === true
+  if (revert) {
+    ensure(existing, '目标动作不存在')
+    ensure(
+      compatibleChannels(existing.channels, found, durationMs),
+      '动作通道与轨道不匹配',
+    )
+    found.strip.actionId = existing.id
+    const referenced = doc.tracks.some((track) =>
+      track.strips.some((strip) => strip.actionId === current.id),
+    )
+    if (!referenced)
+      doc.actions = doc.actions?.filter((action) => action !== current)
+  } else {
+    ensure(!existing, '目标动作标识已存在')
+    ensure(
+      compatibleChannels(current.channels, found, durationMs),
+      '动作通道与轨道不匹配',
+    )
+    doc.actions = [
+      ...(doc.actions ?? []),
+      {
+        id: target,
+        channels: JSON.parse(JSON.stringify(current.channels)),
+      },
+    ]
+    found.strip.actionId = target
+  }
+  const next = JSON.stringify(doc)
+  ensure(animation(next), '无效的动画配置')
+  return next
 }
 
 function actionEdit(doc: AnimationTracks, id: string, op: Call) {
@@ -107,10 +344,15 @@ function actionEdit(doc: AnimationTracks, id: string, op: Call) {
       }
     return kind === 'quaternion' ? rotation(to) : vector(to)
   }
-  const interpolation = op.options.get('interpolation')
-  const curve = interpolation
-    ? {interpolation, handles: op.options.get('handles')}
-    : {}
+  const interpolationOption = op.options.get('interpolation')
+  const interpolation =
+    interpolationOption === 'default' ? undefined : interpolationOption
+  const curve =
+    interpolationOption === 'default'
+      ? {interpolation: undefined, handles: undefined}
+      : interpolation
+        ? {interpolation, handles: op.options.get('handles')}
+        : {}
   // Omission preserves existing per-axis overrides. An explicit empty map
   // restores whole-key interpolation, including quaternion slerp.
   const raw = op.options.get('componentCurves')
@@ -177,6 +419,11 @@ export function editAnimation(
     const track = doc.tracks.find((item) => item.id === a)
     ensure(track && track.kind !== 'object', '无法混合此轨道')
     Object.assign(track, trackBlend(op, 'mode'))
+  } else if (text === 'action_fork') {
+    const parsed = animation(forkAction(JSON.stringify(doc), op))
+    ensure(parsed, '无效动画轨道')
+    doc.tracks = parsed.tracks
+    doc.actions = parsed.actions
   } else if (text.startsWith('action_')) {
     actionEdit(doc, String(options.get('strip')), op)
   } else {
