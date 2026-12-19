@@ -2,8 +2,15 @@ import {indexedDB as fakeIndexedDB} from 'fake-indexeddb'
 
 // jsdom 没有 indexedDB,也没有 URL.createObjectURL——都在 import 被测模块前装好
 ;(globalThis as any).indexedDB = fakeIndexedDB
-;(URL as any).createObjectURL = jest.fn(() => 'blob:mock-url')
-;(URL as any).revokeObjectURL = jest.fn()
+const originalCreateObjectURL = URL.createObjectURL
+const originalRevokeObjectURL = URL.revokeObjectURL
+URL.createObjectURL = jest.fn(() => 'blob:mock-url')
+URL.revokeObjectURL = jest.fn()
+
+afterAll(() => {
+  URL.createObjectURL = originalCreateObjectURL
+  URL.revokeObjectURL = originalRevokeObjectURL
+})
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const {IndexedDBBackend} =

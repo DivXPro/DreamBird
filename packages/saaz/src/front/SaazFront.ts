@@ -20,7 +20,7 @@ import {
 } from '../shared/transactions'
 import {FrontStorage} from './FrontStorage'
 import {ensureStateIsUptodate} from '../shared/utils'
-import {debounce} from 'lodash-es'
+import {debounceBackgroundTask} from '@dreamerbird/utils/debounceBackgroundTask'
 import type {Prism} from '@dreamerbird/dataverse'
 import {Atom, prism, val} from '@dreamerbird/dataverse'
 import waitForPrism from '@dreamerbird/utils/waitForPrism'
@@ -578,13 +578,17 @@ export class SaazFront<
   }
 
   private _removeStalePeerPresenceStates() {
-    const schedule = debounce(() => {
+    const {schedule, cancel} = debounceBackgroundTask(() => {
       this._atom.setByPointer((p) => p.allPeersPresenceState, emptyObject)
     }, 1000 * 15)
-    return this._atom.onChangeByPointer(
+    const unsubscribe = this._atom.onChangeByPointer(
       (p) => p.allPeersPresenceState,
       schedule,
     )
+    return () => {
+      unsubscribe()
+      cancel()
+    }
   }
 
   private _reflectPresenceToBackend() {

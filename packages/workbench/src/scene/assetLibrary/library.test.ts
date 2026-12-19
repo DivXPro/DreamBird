@@ -10,8 +10,15 @@ import type {LibraryBackend, LibraryEntry, ModelEntry} from './types'
 
 // jsdom 没有 indexedDB,新测 IndexedDBBackend 前装好
 ;(globalThis as any).indexedDB = fakeIndexedDB
-;(URL as any).createObjectURL = jest.fn(() => 'blob:mock-url')
-;(URL as any).revokeObjectURL = jest.fn()
+const originalCreateObjectURL = URL.createObjectURL
+const originalRevokeObjectURL = URL.revokeObjectURL
+URL.createObjectURL = jest.fn(() => 'blob:mock-url')
+URL.revokeObjectURL = jest.fn()
+
+afterAll(() => {
+  URL.createObjectURL = originalCreateObjectURL
+  URL.revokeObjectURL = originalRevokeObjectURL
+})
 
 function memoryBackend(): LibraryBackend & {
   entries: Map<string, LibraryEntry>

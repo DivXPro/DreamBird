@@ -5,8 +5,7 @@ import type {$FixMe, VoidFn} from '@dreamerbird/core/types/public'
 import type {Prism, Pointer} from '@dreamerbird/dataverse'
 import {prism, val} from '@dreamerbird/dataverse'
 import type SheetObject from './SheetObject'
-import {debounce} from 'lodash-es'
-import type {DebouncedFunc} from 'lodash-es'
+import {debounceBackgroundTask} from '@dreamerbird/utils/debounceBackgroundTask'
 import type {
   IProject,
   IRafDriver,
@@ -31,7 +30,9 @@ export default class TheatreSheetObject<
   }
   private readonly _cache = new SimpleCache()
   /** @internal See https://linear.app/theatre/issue/P-217/if-objvalue-is-read-make-sure-its-derivation-remains-hot-for-a-while */
-  private _keepHotUntapDebounce: undefined | DebouncedFunc<VoidFn> = undefined
+  private _keepHotUntapDebounce:
+    | ReturnType<typeof debounceBackgroundTask>
+    | undefined
 
   /**
    * @internal
@@ -94,7 +95,7 @@ export default class TheatreSheetObject<
 
         const untap = der.keepHot()
         // add a debounced function, so we keep this hot for some period of time that this .value is being read
-        this._keepHotUntapDebounce = debounce(() => {
+        this._keepHotUntapDebounce = debounceBackgroundTask(() => {
           untap()
           this._keepHotUntapDebounce = undefined
         }, KEEP_HOT_FOR_MS)
@@ -103,7 +104,7 @@ export default class TheatreSheetObject<
       if (this._keepHotUntapDebounce) {
         // we enabled this "keep hot" and need to keep refreshing the timer on the debounce
         // See https://linear.app/theatre/issue/P-217/if-objvalue-is-read-make-sure-its-derivation-remains-hot-for-a-while
-        this._keepHotUntapDebounce()
+        this._keepHotUntapDebounce.schedule()
       }
     }
     return der.getValue()
