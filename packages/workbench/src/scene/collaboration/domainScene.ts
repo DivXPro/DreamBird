@@ -219,6 +219,10 @@ function indexScene(
     ensure(!registered.has(key), '场景注册表名称冲突')
     registered.add(key)
   }
+  const skeletonOwners = new Map<string, number>()
+  for (const id of entries.map((e) => e?.skeletonId)) {
+    if (id) skeletonOwners.set(id, (skeletonOwners.get(id) ?? 0) + 1)
+  }
   for (const entry of entries) {
     ensure(
       identifier(entry?.key) &&
@@ -354,7 +358,7 @@ function indexScene(
       !entry.assetId &&
       !entry.procedural &&
       !props.poseOverride &&
-      !entry.skeletonId
+      (!entry.skeletonId || skeletonOwners.get(entry.skeletonId) === 1)
     )
       item.operations.push('gesture')
     if (

@@ -33,6 +33,6 @@
 | 模型和动作导入、替换、重试、改名、删除，材质槽和纹理 | 导入时验证内容和槽位。旧项目由宿主在首次建立权威记录前调用 `upgradeSharedScene(state, context)` 并持久化，已保存的槽位优先 | `domainAssets.test.ts`、`domainPlacement.test.ts` |
 | 双击骨骼动作草稿、手势、默认姿势、待提交姿势、IK 接触 | 草稿应用前只做预览。场景和局部动作分别提交，校验骨架、左右手和会话版本 | `domainPoseTimeline.test.ts`、`PosePropEditor.test.tsx`、`useAnimationStrips.tsx` |
 | 锁定相机视图后平移、环绕和推拉 | 按手势开始版本批量提交静态轴和关键帧，拒绝过期手势 | `cameraViewNavigation.test.ts` |
-| 锚点换父、相机绑定、角色路径方向与片段 | 使用可信模型枢轴、骨架和可重建轨道求值。内置目录提供 216 个模型的元数据。第三方模型需要宿主提供校准，依赖实时混合器或叠加手势的骨骼换父仍会拒绝 | `devEnv/domainAnchor.test.ts`、`delegatedResources.test.ts` |
+| 锚点换父、相机绑定、角色路径方向与片段 | 使用可信模型枢轴、骨架和可重建轨道求值。内置目录提供 216 个模型的元数据。第三方模型需要宿主提供校准，已验证的手指手势保留手腕和头部换父能力，依赖实时混合器的骨骼换父仍会拒绝 | `devEnv/domainAnchor.test.ts`、`delegatedResources.test.ts` |
 
 `editBusParity.integration.ts` 对照本地、单人共享、双人共享和带委托的 Agent 在重开后的项目状态。相同编辑要求相同权限、资产目录、工程版本和依赖。视图模式、运动轨迹显隐、面板布局、播放头及未应用草稿保留为个人状态。测试覆盖的流程不能替代逐个宿主扩展的接入验收。

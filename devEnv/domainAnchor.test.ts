@@ -120,3 +120,49 @@ test('skeletal parents sample authored pose keys in the host skeleton', () => {
   expect(anchorWorld(index, target, context, 2).y).toBeCloseTo(3)
   expect(anchorWorld(index, target, context, 0).y).toBeCloseTo(2)
 })
+
+test('verified finger gestures leave the wrist anchor unchanged', () => {
+  const catalog = editCatalog()
+  const context = {...catalog, models: catalog.registeredModels}
+  const state = applySharedEdits(jointScene(), [add]).state
+  const gesture = [...context.animationCatalog.gestures.values()].find(
+    (entry) =>
+      entry.name.endsWith('· 右手') || entry.name.endsWith('· Right Hand'),
+  )!
+  expect(gesture).toBeDefined()
+  const set = edit(
+    'actor',
+    'gesture',
+    'set',
+    'gestureR',
+    JSON.stringify({kind: 'lib', id: gesture.id}),
+  )
+  const changed = applySharedEdits(state, [set], context).state
+  const keyed = applySharedEdits(
+    state,
+    [
+      edit(
+        'actor',
+        'gesture',
+        'add_key',
+        'gestureR',
+        'right',
+        1,
+        JSON.stringify({kind: 'lib', id: gesture.id}),
+      ),
+    ],
+    context,
+  ).state
+  const wrist = 'bone:Actor#handR'
+  expect(() => applySharedEdits(keyed, [bind(wrist, 1)], context)).not.toThrow()
+  expect(anchorWorld(readScene(changed), wrist, context)).toEqual(
+    anchorWorld(readScene(state), wrist, context),
+  )
+  expect(() => applySharedEdits(changed, [bind(wrist)], context)).not.toThrow()
+  expect(() =>
+    applySharedEdits(changed, [bind(wrist)], {
+      ...context,
+      animationCatalog: {...context.animationCatalog, gestures: new Map()},
+    }),
+  ).toThrow()
+})

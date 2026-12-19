@@ -1,4 +1,6 @@
-import {Bone, Euler, Matrix4, Quaternion, Vector3} from 'three'
+import {Bone, type Object3D, Euler, Matrix4, Quaternion, Vector3} from 'three'
+import {isFingerBoneName} from '../gestureValidation'
+import {checkGesture} from './domainGesture'
 import {parseBoneAnchorId, resolveAnchorBones} from '../boneAnchors'
 import {
   sampleShotCameraPath,
@@ -53,8 +55,15 @@ function sampled(
   key: string,
   type: 'camera' | 'path' | 'transform_key',
   at: number,
+  context?: SharedDomainContext,
 ) {
   const props = {...index.objects[key]}
+  const model = type === 'transform_key' && index.drivers.models.get(key)
+  if (model) {
+    for (const prop of ['gestureL', 'gestureR']) {
+      if (props[prop]) checkGesture(model, prop, props[prop], context, [])
+    }
+  }
   const tracks = index.tracks[key]
   if (!tracks) return props
   ensure(
@@ -100,6 +109,16 @@ function sampled(
       }
       continue
     }
+    // Every allowed hand sample (including interpolation) only moves
+    // fingers. The wrist, head and their ancestors are checked below.
+    if (model && (raw === '["gestureL"]' || raw === '["gestureR"]')) {
+      ensure(typeof id === 'string', '无效手势轨道')
+      const [prop] = JSON.parse(raw)
+      for (const frame of readKeys(tracks.trackData[id]))
+        checkGesture(model, prop, frame.value, context, [])
+      props[prop] = true
+      continue
+    }
     const path = JSON.parse(raw)
     ensure(
       Array.isArray(path) &&
@@ -137,9 +156,7 @@ function bonePivot(
     bind &&
       (!(props.pose || props.defaultPose) || custom) &&
       !props.poseAdjustments &&
-      !props.poseOverride &&
-      !props.gestureL &&
-      !props.gestureR,
+      !props.poseOverride,
     '缺少可验证的骨骼姿势',
   )
   const root = new Bone()
@@ -162,6 +179,10 @@ function bonePivot(
   }
   const target = resolveAnchorBones(root)[part]
   ensure(target, '骨骼部位不存在')
+  if (props.gestureL || props.gestureR) {
+    for (let node: Object3D | null = target; node; node = node.parent)
+      ensure(!isFingerBoneName(node.name), '手势驱动的锚点需要姿势采样')
+  }
   target.updateWorldMatrix(true, false)
   return target.matrixWorld
 }
@@ -193,7 +214,7 @@ function world(
   )
   const props =
     item || camera
-      ? sampled(index, key, camera ? 'camera' : 'transform_key', at)
+      ? sampled(index, key, camera ? 'camera' : 'transform_key', at, context)
       : index.objects[key] ?? {}
   const p = vector(
     props.position,

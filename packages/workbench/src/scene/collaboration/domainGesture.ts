@@ -23,6 +23,7 @@ export function checkGesture(
     model &&
       context?.models?.has(model) &&
       rig &&
+      (!item.entry.skeletonId || item.entry.skeletonId === rig) &&
       (!item.entry.poseRigId || item.entry.poseRigId === rig),
     '模型骨架未登记',
   )
