@@ -106,8 +106,7 @@ export function resolveFullbodyRig(model: Object3D, facing: Vector3) {
 
   add('hips', hips, 'primary', 'torso', true)
   add('neck', neck, 'primary', 'head', false)
-  if (midSpine !== chest) add('spine', midSpine, 'joint', 'torso', false)
-  else if (spine !== chest) add('spine', spine, 'joint', 'torso', false)
+  if (spine !== chest) add('spine', spine, 'joint', 'torso', false)
   add('chest', chest, 'joint', 'torso', true)
   add('head', head, 'joint', 'head', true, crown)
   add(

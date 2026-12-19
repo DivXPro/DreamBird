@@ -229,6 +229,16 @@ test.each([
       expected,
     )
     expect(authority.points.head?.bone).toBe(expected)
+    for (const point of studio?.points ?? []) {
+      if (point.offset || !authority.points[point.id]) continue
+      expect(authority.points[point.id]).toEqual({
+        root: point.localRoot.name,
+        bone: point.bone.name,
+      })
+    }
+    expect(studio?.points.find((p) => p.id === 'spine')?.bone.name).toBe(
+      expected ? 'spine_01' : undefined,
+    )
     expect(studio?.points.find((point) => point.id === 'armL')?.bone.name).toBe(
       expected ? 'hand_l' : undefined,
     )
