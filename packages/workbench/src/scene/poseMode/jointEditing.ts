@@ -1,4 +1,4 @@
-import {suggestBoneMap} from '@dreamerbird/threeik'
+import {BoneMap, suggestBoneMap} from '@dreamerbird/threeik'
 import {MathUtils, Quaternion, Vector3} from 'three'
 import type {Object3D} from 'three'
 import type {captureRestCoordinates} from './poseCoordinates'
@@ -6,6 +6,62 @@ import type {PoseBones} from './poseOverride'
 
 export type MirrorDirection = 'swap' | 'leftToRight' | 'rightToLeft'
 type Rest = ReturnType<typeof captureRestCoordinates>['bones']
+
+const UE_PROFILE_BONES: Record<string, string[]> = {
+  Hips: ['pelvis'],
+  Spine: ['spine_01'],
+  Chest: ['spine_03'],
+  UpperChest: ['spine_05'],
+  Neck: ['neck_01'],
+  Head: ['head'],
+  LeftShoulder: ['clavicle_l', 'shoulder_l'],
+  LeftUpperArm: ['upperarm_l'],
+  LeftLowerArm: ['lowerarm_l'],
+  LeftHand: ['hand_l'],
+  RightShoulder: ['clavicle_r', 'shoulder_r'],
+  RightUpperArm: ['upperarm_r'],
+  RightLowerArm: ['lowerarm_r'],
+  RightHand: ['hand_r'],
+  LeftUpperLeg: ['thigh_l'],
+  LeftLowerLeg: ['calf_l'],
+  LeftFoot: ['foot_l'],
+  LeftToes: ['ball_l'],
+  RightUpperLeg: ['thigh_r'],
+  RightLowerLeg: ['calf_r'],
+  RightFoot: ['foot_r'],
+  RightToes: ['ball_r'],
+}
+
+const UE_REQUIRED_PROFILES = [
+  'Hips',
+  'Head',
+  'LeftUpperArm',
+  'LeftLowerArm',
+  'LeftHand',
+  'LeftUpperLeg',
+  'LeftLowerLeg',
+  'LeftFoot',
+  'RightUpperArm',
+  'RightLowerArm',
+  'RightHand',
+  'RightUpperLeg',
+  'RightLowerLeg',
+  'RightFoot',
+]
+
+function humanoidBoneMap(names: string[]) {
+  const suggested = suggestBoneMap(names)
+  if (suggested.coverage >= 1) return suggested.map
+  const available = new Set(names)
+  const preset: Record<string, string> = {}
+  for (const [profile, candidates] of Object.entries(UE_PROFILE_BONES)) {
+    const name = candidates.find((candidate) => available.has(candidate))
+    if (name) preset[profile] = name
+  }
+  return UE_REQUIRED_PROFILES.every((profile) => preset[profile])
+    ? BoneMap.fromPreset(preset)
+    : null
+}
 
 /** Conservative rotation envelopes, in degrees relative to each local bind
  * rotation. No axis assumptions about the imported skeleton's bone roll. */
@@ -35,8 +91,8 @@ export function mirrorPoseBones(
   rest: Rest,
   direction: MirrorDirection,
 ): PoseBones | null {
-  const {map, coverage} = suggestBoneMap(Object.keys(rest))
-  if (coverage < 1) return null
+  const map = humanoidBoneMap(Object.keys(rest))
+  if (!map) return null
   const thigh = (side: string) => {
     const joint = rest[map.findModelBone(side + 'UpperLeg')!]
     return new Vector3()

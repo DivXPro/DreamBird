@@ -57,6 +57,7 @@ type PlacementRow = {id: string; index: number; entry: ObjectRow}
 type ObjectSnapshot = {
   rows: Record<string, {before: ObjectRow | null; after: ObjectRow | null}>
   placements: {before: PlacementRow[]; after: PlacementRow[]}
+  tracks?: Record<string, {before: ObjectRow | null; after: ObjectRow | null}>
   created: string[]
   removed: string[]
 }
@@ -454,6 +455,8 @@ function validateRecord(data: AuthorityRecord) {
 function inverseOperationCompatible(forward: string, backward: string) {
   if (forward === backward) return true
   if (forward === 'mirror_pose' && backward === 'pose_preset') return true
+  if ((forward === 'fk' || forward === 'ik') && backward === 'pose_preset')
+    return true
   if (forward === 'action_key' && backward === 'action_delete') return true
   if (forward === 'action_delete' && backward === 'action_key') return true
   return false
@@ -485,6 +488,16 @@ function objectSnapshot(
   created: string[],
   removed: string[],
 ): ObjectSnapshot {
+  const sequenceTracks = (state: unknown) => {
+    const scene = (
+      state as {
+        sheetsById?: {Scene?: {sequence?: {tracksByObject?: unknown}}}
+      }
+    )?.sheetsById?.Scene
+    return scene?.sequence && isRecord(scene.sequence.tracksByObject)
+      ? scene.sequence.tracksByObject
+      : undefined
+  }
   const before = (
     beforeState as {
       sheetsById?: {Scene?: {staticOverrides?: {byObject?: unknown}}}
@@ -544,9 +557,27 @@ function objectSnapshot(
     if (previous) placementRows.before.push(previous)
     if (next) placementRows.after.push(next)
   }
+  const beforeTracks = sequenceTracks(beforeState) ?? {}
+  const afterTracks = sequenceTracks(afterState) ?? {}
+  const tracks: NonNullable<ObjectSnapshot['tracks']> = {}
+  for (const key of new Set([
+    ...Object.keys(beforeTracks),
+    ...Object.keys(afterTracks),
+  ])) {
+    if (key === 'Placements') continue
+    const previous = beforeTracks[key]
+    const next = afterTracks[key]
+    if (JSON.stringify(previous ?? null) === JSON.stringify(next ?? null))
+      continue
+    tracks[key] = {
+      before: previous === undefined ? null : cloneValue(previous as ObjectRow),
+      after: next === undefined ? null : cloneValue(next as ObjectRow),
+    }
+  }
   return {
     rows,
     placements: placementRows,
+    ...(Object.keys(tracks).length ? {tracks} : {}),
     created: [...created],
     removed: [...removed],
   }
@@ -558,7 +589,11 @@ function validObjectSnapshot(
 ): value is ObjectSnapshot {
   if (
     !operations.every(
-      (operation) => operation === 'joinMeshes' || operation === 'separateMesh',
+      (operation) =>
+        operation === 'joinMeshes' ||
+        operation === 'separateMesh' ||
+        operation === 'duplicate' ||
+        operation === 'parent',
     )
   )
     return false
@@ -592,6 +627,24 @@ function validObjectSnapshot(
     )
       return false
   }
+  if (value.tracks !== undefined) {
+    if (!isRecord(value.tracks)) return false
+    for (const [key, change] of Object.entries(value.tracks)) {
+      if (
+        !key ||
+        key === 'Placements' ||
+        !isRecord(change) ||
+        Object.keys(change).some(
+          (field) => field !== 'before' && field !== 'after',
+        ) ||
+        !('before' in change) ||
+        !('after' in change) ||
+        (change.before !== null && !isRecord(change.before)) ||
+        (change.after !== null && !isRecord(change.after))
+      )
+        return false
+    }
+  }
   return (['created', 'removed'] as const).every((key) => {
     const items = (value as Record<string, unknown>)[key]
     return (
@@ -611,6 +664,7 @@ function applyObjectSnapshot(
       string,
       {
         staticOverrides?: {byObject?: Record<string, unknown>}
+        sequence?: Record<string, unknown>
       }
     >
   }
@@ -643,12 +697,25 @@ function applyObjectSnapshot(
     next.splice(index, 0, cloneValue(row.entry))
   }
   rows.Placements = {...rows.Placements, list: JSON.stringify(next)}
+  let nextScene: Record<string, unknown> = scene as Record<string, unknown>
+  if (snapshot.tracks) {
+    const sequence = scene.sequence
+    if (!isRecord(sequence) || !isRecord(sequence.tracksByObject))
+      throw new Error('Missing scene sequence tracks.')
+    const tracks = {...sequence.tracksByObject}
+    for (const [key, change] of Object.entries(snapshot.tracks)) {
+      const value = change[side]
+      if (value === null) delete tracks[key]
+      else tracks[key] = cloneValue(value)
+    }
+    nextScene = {...nextScene, sequence: {...sequence, tracksByObject: tracks}}
+  }
   const nextState = {
     ...project,
     sheetsById: {
       ...project.sheetsById,
       Scene: {
-        ...scene,
+        ...nextScene,
         staticOverrides: {
           ...scene.staticOverrides,
           byObject: rows,

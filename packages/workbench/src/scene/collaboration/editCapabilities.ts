@@ -53,7 +53,7 @@ const signatures: Record<EditOperation, string> = {
   pose_default: 'customPoseJsonOrEmpty',
   pose_discard: '',
   pose_preset: 'bonesJsonOrEmpty; replace',
-  fk: 'bone,quaternion',
+  fk: 'bone,quaternion; limits',
   ik: 'control,position; mode,targets,rotation,limits',
   mirror_pose: 'direction',
   blend_track: 'trackId; mode,' + layerFields.join(','),

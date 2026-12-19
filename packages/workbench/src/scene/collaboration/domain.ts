@@ -11,7 +11,13 @@ import {bakeAnimation} from './domainBake'
 import {convertTransform} from './domainTransformConversion'
 import {editContact} from './domainContact'
 import {editPoseTimeline} from './domainPoseTimeline'
-import {applyPosePreset, registeredPreset, posePreset} from './domainPosePreset'
+import {
+  applyPosePreset,
+  posePreset,
+  poseRestore,
+  registeredPreset,
+} from './domainPosePreset'
+import {serializeCustomPose} from '../poseMode/poseValue'
 import {editBoneAnimation} from './domainBoneAnimation'
 import {editTree} from './domainTree'
 import {
@@ -54,13 +60,18 @@ import {
   createAction,
   removeStrip,
   editAnimation,
-  editPose,
   forkAction,
   pose,
   sharedActionDocuments,
 } from './domainAnimation'
 import {findAnimationStrip} from '../animationStrips/model'
-import {hasSharedIK, mirrorPose, solvePose} from './domainIK'
+import {
+  composePose,
+  editLimitedPose,
+  hasSharedIK,
+  mirrorPose,
+  solvePose,
+} from './domainIK'
 import {
   applyStack,
   combineSolids,
@@ -831,6 +842,12 @@ function applyOne(
     const preset =
       text === 'pose_preset' && args[0] !== '' ? posePreset(args[0]) : undefined
     const prior = new Set<string | undefined>()
+    const restoreFor = (owner: Item) => {
+      if (owner.entry.poseRigId || owner.entry.rig)
+        return poseRestore(owner.props.pose)
+      const old = pose(owner.props.pose)
+      return old ? JSON.stringify(JSON.stringify(old)) : undefined
+    }
     for (const owner of all.filter((other) => other.skeleton === skeleton)) {
       ensure(owner.operations.includes(text), '共享骨架受动画驱动或不可编辑')
       reads.push(
@@ -853,7 +870,27 @@ function applyOne(
         continue
       }
       if (text === 'pose_preset') {
-        ensure(preset && !op.options.has('replace'), '需要已登记的骨架')
+        if (op.options.has('replace')) {
+          ensure(owner.entry.rig, '需要已登记的骨架')
+          const old = pose(owner.props.pose)
+          for (const name of [
+            ...Object.keys(old ?? {}),
+            ...Object.keys(preset ?? {}),
+          ])
+            ensure(Object.hasOwn(owner.entry.rig.parents, name), '骨骼未登记')
+          const props = {...owner.props}
+          if (preset) {
+            ensure(Object.keys(preset).length <= 512, '无效骨骼数目')
+            props.pose = serializeCustomPose(preset)
+          } else {
+            ensure(old, '没有可撤销的姿势')
+            delete props.pose
+          }
+          objects[owner.key] = props
+          prior.add(poseRestore(owner.props.pose))
+          continue
+        }
+        ensure(preset, '需要已登记的骨架')
         const {value, restore} = applyPosePreset(
           pose(owner.props.pose)!,
           preset,
@@ -864,30 +901,41 @@ function applyOne(
         continue
       }
       if (text === 'mirror_pose') {
-        const {value, restore} = mirrorPose(
+        const {value} = mirrorPose(
           owner.props.pose,
           owner.entry.rig,
           String(args[0]) as 'swap' | 'leftToRight' | 'rightToLeft',
         )
         objects[owner.key] = {...owner.props, pose: value}
-        prior.add(restore && JSON.stringify(restore))
+        prior.add(restoreFor(owner))
         continue
       }
-      const next =
-        text === 'fk'
-          ? editPose(owner.props.pose, op)
-          : solvePose(
-              pose(owner.props.pose)!,
-              owner,
-              String(args[0]),
-              args[1],
-              op.options.get('mode') === 'fullbody',
-              op.options.has('targets')
-                ? JSON.parse(String(op.options.get('targets')))
-                : [],
-              op.options.get('rotation'),
-            )
+      let next: string
+      if (text === 'fk') {
+        next = editLimitedPose(
+          owner.props.pose,
+          owner,
+          op,
+          op.options.get('limits') === true,
+        )
+      } else {
+        const bones = composePose(owner.props.pose, owner.entry.rig)
+        ensure(bones, '需要已有自定义姿势')
+        next = solvePose(
+          bones,
+          owner,
+          String(args[0]),
+          args[1],
+          op.options.get('mode') === 'fullbody',
+          op.options.has('targets')
+            ? JSON.parse(String(op.options.get('targets')))
+            : [],
+          op.options.get('rotation'),
+          op.options.get('limits') === true,
+        )
+      }
       objects[owner.key] = {...owner.props, pose: next}
+      prior.add(restoreFor(owner))
     }
     if (prior.size === 1) {
       const [raw] = prior
@@ -1134,9 +1182,10 @@ export function applySharedEdits(
   let exclusive = false
   const operations = edits.map((edit) => sharedOperation(edit))
   const reversibleObjects =
-    operations.every(
-      (operation) => operation === 'joinMeshes' || operation === 'separateMesh',
-    ) && operations.length > 0
+    operations.length > 0 &&
+    operations.every((operation) =>
+      ['joinMeshes', 'separateMesh', 'duplicate', 'parent'].includes(operation),
+    )
   const effective = catalogContext(state, context)
   const readBatch = batchSceneReader(effective?.animationCatalog?.rigs)
   for (const edit of edits) {

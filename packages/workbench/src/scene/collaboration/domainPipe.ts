@@ -556,7 +556,7 @@ export function validateEdit(edit: SharedEdit): Call {
     case 'ik':
       check(2, ['mode', 'targets', 'rotation', 'limits'])
       if (options.has('limits'))
-        ensure(options.get('limits') === false, '协作 IK 不支持关节限制')
+        ensure(typeof options.get('limits') === 'boolean', 'limits 需要布尔值')
       if (options.has('rotation')) {
         const rotation = tuple(options.get('rotation'), 4)
         ensure(Math.hypot(...rotation) > 1e-10, '无效目标旋转')
@@ -625,7 +625,9 @@ export function validateEdit(edit: SharedEdit): Call {
       if (a !== '' || !options.has('replace')) posePreset(a)
       break
     case 'fk':
-      check(2, [])
+      check(2, ['limits'])
+      if (options.has('limits'))
+        ensure(typeof options.get('limits') === 'boolean', 'limits 需要布尔值')
       ensure(
         identifier(a) && Math.hypot(...tuple(b, 4)) >= 1e-10,
         '无效骨骼或四元数',
@@ -1057,13 +1059,23 @@ export function validateEdit(edit: SharedEdit): Call {
     case 'path_orientation':
       check(args.length ? 1 : 0, ['influence', 'tilt'])
       ensure(
-        args.length ? typeof a === 'boolean' : options.size > 0,
+        args.length
+          ? a === 'default' || typeof a === 'boolean'
+          : options.size > 0,
         '无效角色路径朝向',
       )
       if (options.has('influence'))
-        ensure(bounded(options.get('influence'), 0, 1), '无效角色路径权重')
+        ensure(
+          options.get('influence') === 'default' ||
+            bounded(options.get('influence'), 0, 1),
+          '无效角色路径权重',
+        )
       if (options.has('tilt'))
-        ensure(typeof options.get('tilt') === 'boolean', '无效角色路径倾斜')
+        ensure(
+          options.get('tilt') === 'default' ||
+            typeof options.get('tilt') === 'boolean',
+          '无效角色路径倾斜',
+        )
       break
     case 'path_clip':
       check(2, [])

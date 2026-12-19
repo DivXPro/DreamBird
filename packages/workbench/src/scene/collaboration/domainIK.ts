@@ -1,11 +1,17 @@
 import type {FullbodySolver} from '@dreamerbird/threeik/fullbody'
 import {Bone, Object3D, Quaternion, Vector3} from 'three'
+import type {Call} from '../agent/pipe/parser'
 import type {Item} from './domainScene'
 import {applyPose, capturePose} from '../assetLibrary/pose'
-import {mirrorPoseBones, type MirrorDirection} from '../poseMode/jointEditing'
+import {
+  limitJoint,
+  maxJointAngle,
+  mirrorPoseBones,
+  type MirrorDirection,
+} from '../poseMode/jointEditing'
 import type {PoseBones} from '../poseMode/poseOverride'
 import {serializeCustomPose} from '../poseMode/poseValue'
-import {pose} from './domainAnimation'
+import {editPose, pose} from './domainAnimation'
 import {ensure, identifier, tuple} from './domainPipe'
 
 let solverType: typeof FullbodySolver | undefined
@@ -32,11 +38,121 @@ export type SharedRig = {
   >
 }
 
+export function composePose(
+  raw: unknown,
+  rig: SharedRig | undefined,
+): PoseBones | undefined {
+  const authored = pose(raw)
+  const rest = rig?.rest
+  const hasNonCustomPose =
+    typeof raw === 'string' && raw.trim().length > 0 && authored === undefined
+  if (hasNonCustomPose || !rest || !Object.keys(rest).length) return authored
+  const bones: PoseBones = {}
+  for (const [name, bind] of Object.entries(rest)) {
+    const current =
+      authored && Object.hasOwn(authored, name) ? authored[name] : undefined
+    bones[name] = {
+      position: [...(current?.position ?? bind.position)] as [
+        number,
+        number,
+        number,
+      ],
+      rotation: [...(current?.rotation ?? bind.rotation)] as [
+        number,
+        number,
+        number,
+        number,
+      ],
+    }
+  }
+  for (const [name, value] of Object.entries(authored ?? {}))
+    if (!Object.hasOwn(bones, name)) bones[name] = value
+  return bones
+}
+
 function targetRotation(value: unknown) {
   const [x, y, z, w] = tuple(value, 4)
   const length = Math.hypot(x, y, z, w)
   ensure(Number.isFinite(length) && length > 1e-10, '无效旋转目标')
   return new Quaternion(x / length, y / length, z / length, w / length)
+}
+
+type JointLimit = {bind: Quaternion; degrees: number}
+
+function restRotation(rig: SharedRig, bone: string) {
+  const rotation = rig.rest?.[bone]?.rotation
+  ensure(
+    Array.isArray(rotation) &&
+      rotation.length === 4 &&
+      rotation.every(Number.isFinite),
+    '模型缺少骨架静止姿态',
+  )
+  const value = new Quaternion().fromArray(rotation)
+  const length = Math.hypot(value.x, value.y, value.z, value.w)
+  ensure(Number.isFinite(length) && length > 1e-10, '模型缺少骨架静止姿态')
+  return value.normalize()
+}
+
+function jointLimits(rig: SharedRig) {
+  ensure(rig?.rest, '模型缺少骨架静止姿态')
+  const limits = new Map<string, JointLimit>()
+  const add = (bone: string | undefined, degrees: number) => {
+    if (!bone || !Object.hasOwn(rig.parents, bone) || limits.has(bone)) return
+    limits.set(bone, {bind: restRotation(rig, bone), degrees})
+  }
+  for (const [id, point] of Object.entries(rig.points)) {
+    add(point.bone, maxJointAngle(id))
+    if (/^(?:arm|leg)[LR](?::elbow)?$/.test(id))
+      add(point.root, maxJointAngle(id.slice(0, 4) + ':root'))
+  }
+  const children = new Map<string, number>()
+  for (const parent of Object.values(rig.parents))
+    if (parent) children.set(parent, (children.get(parent) ?? 0) + 1)
+  for (const [id, point] of Object.entries(rig.points)) {
+    if (!/^arm[LR]$/.test(id)) continue
+    const parent = rig.parents[point.root]
+    if (parent && children.get(parent) === 1)
+      add(parent, maxJointAngle(id + ':clavicle'))
+  }
+  return limits
+}
+
+export function editLimitedPose(
+  raw: unknown,
+  owner: Item,
+  op: Call,
+  limits: boolean,
+) {
+  const rig = owner.entry.rig
+  const base = composePose(raw, rig)
+  const bone = String(op.args[0])
+  if (rig && Object.keys(rig.parents).length)
+    ensure(Object.hasOwn(rig.parents, bone), '无效骨骼')
+  const value = editPose(base ? serializeCustomPose(base) : raw, op)
+  if (!limits) return value
+  ensure(rig?.rest, '模型缺少骨架静止姿态')
+  const entry = jointLimits(rig).get(bone) ?? {
+    bind: restRotation(rig, bone),
+    degrees: maxJointAngle(bone),
+  }
+  const previous = base?.[bone]?.rotation
+  const previousRotation = previous
+    ? new Quaternion().fromArray(previous).normalize()
+    : entry.bind.clone()
+  const next = pose(value)?.[bone]?.rotation
+  ensure(next, '无效姿势')
+  const target = new Object3D()
+  target.quaternion.fromArray(next).normalize()
+  if (previousRotation.equals(target.quaternion)) return value
+  limitJoint(target, entry.bind, entry.degrees)
+  const nextBones = pose(value)!
+  return serializeCustomPose({
+    ...nextBones,
+    [bone]: {
+      ...nextBones[bone],
+      rotation: target.quaternion.toArray() as [number, number, number, number],
+    },
+  })
 }
 
 export function solvePose(
@@ -47,6 +163,7 @@ export function solvePose(
   fullbody = false,
   additional: [string, unknown, unknown?][] = [],
   rotation?: unknown,
+  limits = false,
 ) {
   const rig = owner.entry.rig!
   ensure(
@@ -133,11 +250,19 @@ export function solvePose(
   const primary = constraint([pointId, target, rotation])
   const primaryRotation = 'targetRot' in primary ? primary.targetRot : undefined
   const constraints = [primary, ...additional.map(constraint)]
+  const limited = limits
+    ? [...jointLimits(rig)].flatMap(([name, limit]) => {
+        const bone = joints.get(name)
+        return bone ? [{bone, ...limit, previous: new Quaternion()}] : []
+      })
+    : []
   ensure(solverType, '宿主未加载 IK 求解器')
   const solver = new solverType({backend: 'typescript'})
   try {
     origin.updateMatrixWorld(true)
     for (let frame = 0; frame < 8; frame++) {
+      if (limited.length)
+        for (const entry of limited) entry.previous.copy(entry.bone.quaternion)
       if (fullbody) {
         solver.solve(constraints, {
           iterations: 6,
@@ -147,14 +272,20 @@ export function solvePose(
           rootClamp: 0.06,
           rotGain: 0.5,
         })
-        continue
+      } else {
+        solver.solveLocalPoint(
+          {id: pointId, localRoot: primary.localRoot, bone: primary.effector},
+          primary.target,
+          primaryRotation,
+          rig.scale * size,
+        )
       }
-      solver.solveLocalPoint(
-        {id: pointId, localRoot: primary.localRoot, bone: primary.effector},
-        primary.target,
-        primaryRotation,
-        rig.scale * size,
-      )
+      if (limited.length) {
+        for (const entry of limited)
+          if (!entry.previous.equals(entry.bone.quaternion))
+            limitJoint(entry.bone, entry.bind, entry.degrees)
+        origin.updateMatrixWorld(true)
+      }
     }
     const output = capturePose(origin)
     for (const joint of Object.values(output)) {
@@ -173,7 +304,7 @@ export function mirrorPose(
   direction: MirrorDirection,
 ) {
   ensure(rig?.rest, '模型缺少骨架静止姿态')
-  const previous = pose(raw)
+  const previous = composePose(raw, rig)
   ensure(previous, '需要已有自定义姿势')
   const mirrored = mirrorPoseBones(previous, rig.rest, direction)
   ensure(mirrored, '无法映射骨架左右骨骼')
@@ -181,22 +312,5 @@ export function mirrorPose(
   for (const [name, components] of Object.entries(mirrored))
     next[name] = {...next[name], ...components}
   const value = serializeCustomPose(next)
-  const restore: PoseBones = {}
-  let reversible = true
-  for (const [name, components] of Object.entries(mirrored)) {
-    const before = previous[name]
-    restore[name] = {}
-    if (components.rotation) {
-      if (before?.rotation) restore[name].rotation = before.rotation
-      else reversible = false
-    }
-    if (components.position) {
-      if (before?.position) restore[name].position = before.position
-      else reversible = false
-    }
-  }
-  return {
-    value,
-    restore: reversible ? JSON.stringify(restore) : undefined,
-  }
+  return {value}
 }

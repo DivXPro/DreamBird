@@ -8,6 +8,8 @@ import {readScene} from './domainScene'
 import {createLocalEditBus} from './editBus'
 import {cachedRigFromGltf, sharedRigFromGltf} from './rigCatalog'
 import {serializeCustomPose} from '../poseMode/poseValue'
+import {maxJointAngle} from '../poseMode/jointEditing'
+import {Quaternion} from 'three'
 
 type Graph = Parameters<typeof sharedRigFromGltf>[0]
 
@@ -44,10 +46,32 @@ function completeMixamoGraph(): Graph {
     'RightLeg',
     'RightFoot',
   ]
+  const offsets: Record<string, number[]> = {
+    Hips: [0, 1, 0],
+    Spine: [0, 0.1, 0],
+    Spine1: [0, 0.15, 0],
+    Spine2: [0, 0.2, 0],
+    Neck: [0, 0.15, 0],
+    Head: [0, 0.1, 0],
+    LeftShoulder: [0.05, 0.1, 0],
+    LeftArm: [0.12, 0, 0],
+    LeftForeArm: [0.25, 0, 0],
+    LeftHand: [0.24, 0, 0],
+    RightShoulder: [-0.05, 0.1, 0],
+    RightArm: [-0.12, 0, 0],
+    RightForeArm: [-0.25, 0, 0],
+    RightHand: [-0.24, 0, 0],
+    LeftUpLeg: [-0.1, -0.05, 0],
+    LeftLeg: [0, -0.4, 0],
+    LeftFoot: [0, -0.4, 0],
+    RightUpLeg: [0.1, -0.05, 0],
+    RightLeg: [0, -0.4, 0],
+    RightFoot: [0, -0.4, 0],
+  }
   const nodes: {name: string; children?: number[]; translation?: number[]}[] =
     names.map((name) => ({
       name: 'mixamorig' + name,
-      ...(name === 'Hips' ? {translation: [0, 1, 0]} : {}),
+      translation: offsets[name],
     }))
   const index = (name: string) => names.indexOf(name)
   nodes[index('Hips')].children = [
@@ -73,10 +97,6 @@ function completeMixamoGraph(): Graph {
   nodes[index('LeftLeg')].children = [index('LeftFoot')]
   nodes[index('RightUpLeg')].children = [index('RightLeg')]
   nodes[index('RightLeg')].children = [index('RightFoot')]
-  nodes[index('LeftUpLeg')].translation = [-0.1, -0.05, 0]
-  nodes[index('LeftLeg')].translation = [0, -0.4, 0]
-  nodes[index('RightUpLeg')].translation = [0.1, -0.05, 0]
-  nodes[index('RightLeg')].translation = [0, -0.4, 0]
   return graph(nodes)
 }
 
@@ -101,11 +121,28 @@ function ueGraph(): Graph {
     'calf_r',
     'foot_r',
   ]
+  const offsets: Record<string, number[]> = {
+    pelvis: [0, 1, 0],
+    spine_01: [0, 0.1, 0],
+    spine_03: [0, 0.2, 0],
+    spine_05: [0, 0.2, 0],
+    neck_01: [0, 0.15, 0],
+    head: [0, 0.1, 0],
+    upperarm_l: [0.12, 0.05, 0],
+    lowerarm_l: [0.3, 0, 0],
+    hand_l: [0.3, 0, 0],
+    upperarm_r: [-0.12, 0.05, 0],
+    lowerarm_r: [-0.3, 0, 0],
+    hand_r: [-0.3, 0, 0],
+    thigh_l: [-0.1, -0.05, 0],
+    calf_l: [0, -0.4, 0],
+    foot_l: [0, -0.4, 0],
+    thigh_r: [0.1, -0.05, 0],
+    calf_r: [0, -0.4, 0],
+    foot_r: [0, -0.4, 0],
+  }
   const nodes: {name: string; children?: number[]; translation?: number[]}[] =
-    names.map((name) => ({
-      name,
-      ...(name === 'pelvis' ? {translation: [0, 1, 0]} : {}),
-    }))
+    names.map((name) => ({name, translation: offsets[name]}))
   const index = (name: string) => names.indexOf(name)
   nodes[index('pelvis')].children = [
     index('spine_01'),
@@ -195,6 +232,65 @@ function actorState(rig: ReturnType<typeof sharedRigFromGltf> | undefined) {
     ),
   )
   return state
+}
+
+function rigCatalog(
+  entries: [string, string, ReturnType<typeof sharedRigFromGltf>][],
+) {
+  const models = new Set<string>()
+  const modelRigs = new Map<string, string>()
+  const rigBones = new Map<string, Set<string>>()
+  const rigs = new Map<string, ReturnType<typeof sharedRigFromGltf>>()
+  for (const [model, rigId, rig] of entries) {
+    models.add(model)
+    modelRigs.set(model, rigId)
+    rigBones.set(rigId, new Set(Object.keys(rig.parents)))
+    rigs.set(model, rig)
+    rigs.set(rigId, rig)
+  }
+  return {
+    models,
+    animationCatalog: {
+      modelRigs,
+      rigBones,
+      rigs,
+      clips: new Map<string, {rig: string; durationMs: number}>(),
+    },
+  }
+}
+
+function placedRig(
+  model: string,
+  rigId: string,
+  rig: ReturnType<typeof sharedRigFromGltf>,
+  name = 'MannyMix',
+) {
+  const catalog = rigCatalog([[model, rigId, rig]])
+  const state = applySharedEdits(
+    domainFixture(),
+    [
+      bindEdit('fresh', {
+        operation: 'place_model',
+        args: [model, [0, 0, 0]],
+        options: {name},
+      }),
+    ],
+    catalog,
+  ).state
+  return {catalog, rig, state, name}
+}
+
+function quaternionAngle(
+  rotation: [number, number, number, number],
+  bind: [number, number, number, number],
+) {
+  return (
+    (new Quaternion()
+      .fromArray(bind)
+      .angleTo(new Quaternion().fromArray(rotation)) *
+      180) /
+    Math.PI
+  )
 }
 
 test('mirror_pose mirrors authored rotations and restores them through undo and redo', async () => {
@@ -438,7 +534,16 @@ test('rotation targets and fullbody multi-target IK validate inputs and move the
     invalid({mode: 'fullbody', targets: JSON.stringify([['hand', [0, 0, 0]]])}),
   ).toThrow()
   expect(invalid({mode: 'local', rotation: [0, 0, 0, 0]})).toThrow()
-  expect(invalid({mode: 'local', limits: true})).toThrow()
+  expect(invalid({mode: 'local', limits: 'yes'})).toThrow()
+  expect(() =>
+    applySharedEdits(state, [
+      bindEdit('actor', {
+        operation: 'ik',
+        args: ['hand', [1, 1, 0]],
+        options: {mode: 'local', limits: true},
+      }),
+    ]),
+  ).toThrow(/静止姿态/)
   expect(() =>
     applySharedEdits(state, [
       bindEdit('actor', {
@@ -474,6 +579,325 @@ test('rotation targets and fullbody multi-target IK validate inputs and move the
         options: {mode: 'local'},
       }),
     ]),
+  ).toThrow()
+})
+
+test('newly placed rig models initialize empty poses from rest and undo back to the empty state', async () => {
+  configureSharedIK(FullbodySolver)
+  const {
+    catalog,
+    rig,
+    state: placed,
+    name,
+  } = placedRig('manny', 'human', sharedRigFromGltf(completeMixamoGraph()))
+  const initial = readScene(placed)
+  expect(initial.objects[name].pose).toBeUndefined()
+  expect(initial.items.get('fresh')?.operations).toEqual(
+    expect.arrayContaining(['fk', 'ik', 'mirror_pose']),
+  )
+  const options = {
+    scene: 'rig-empty',
+    actorId: 'alice',
+    state: placed,
+    domainContext: catalog,
+  }
+  const bus = createLocalEditBus(options)
+  const edit = bindEdit('fresh', {
+    operation: 'fk',
+    args: ['mixamorigLeftHand', [0, 0, 1, 0]],
+  })
+  expect(await bus.submit([edit], 0)).toMatchObject({
+    ok: true,
+    receipt: {reversible: true},
+  })
+  const posedState = bus.snapshot().state
+  const posed = pose(readScene(posedState).objects[name].pose)!
+  expect(Object.keys(posed).sort()).toEqual(Object.keys(rig.parents).sort())
+  expect(posed.mixamorigLeftHand.rotation).toEqual([0, 0, 1, 0])
+  expect(posed.mixamorigHips.position).toEqual(rig.rest!.mixamorigHips.position)
+  expect(posed.mixamorigSpine.rotation).toEqual(
+    rig.rest!.mixamorigSpine.rotation,
+  )
+
+  const restored = createLocalEditBus({
+    ...options,
+    state: undefined,
+    restore: JSON.parse(JSON.stringify(bus.record())),
+  })
+  expect(await restored.undo()).toMatchObject({ok: true})
+  expect(
+    readScene(restored.snapshot().state).objects[name].pose,
+  ).toBeUndefined()
+  expect(restored.snapshot().state).toEqual(placed)
+  expect(await restored.redo()).toMatchObject({ok: true})
+  expect(restored.snapshot().state).toEqual(posedState)
+
+  const mirrored = createLocalEditBus({...options, state: placed})
+  expect(
+    await mirrored.submit(
+      [bindEdit('fresh', {operation: 'mirror_pose', args: ['swap']})],
+      0,
+    ),
+  ).toMatchObject({ok: true, receipt: {reversible: true}})
+  const mirroredBones = pose(
+    readScene(mirrored.snapshot().state).objects[name].pose,
+  )!
+  expect(Object.keys(mirroredBones).sort()).toEqual(
+    Object.keys(rig.parents).sort(),
+  )
+  expect(await mirrored.undo()).toMatchObject({ok: true})
+  expect(mirrored.snapshot().state).toEqual(placed)
+})
+
+test('sparse custom poses fill from rest for fk, ik and mirror_pose and undo restores the sparse snapshot', async () => {
+  configureSharedIK(FullbodySolver)
+  const {
+    catalog,
+    rig,
+    state: placed,
+    name,
+  } = placedRig('manny', 'human', sharedRigFromGltf(completeMixamoGraph()))
+  const sparseBones = {
+    mixamorigHips: {position: [0, 1.15, 0] as [number, number, number]},
+    mixamorigLeftArm: {
+      rotation: [0, 0, 0.3826834, 0.9238795] as [
+        number,
+        number,
+        number,
+        number,
+      ],
+    },
+  }
+  const sparse = applySharedEdits(
+    placed,
+    [
+      bindEdit('fresh', {
+        operation: 'pose_preset',
+        args: [JSON.stringify(sparseBones)],
+      }),
+    ],
+    catalog,
+  ).state
+  const options = {
+    scene: 'rig-sparse',
+    actorId: 'alice',
+    state: sparse,
+    domainContext: catalog,
+  }
+  const run = async (edit: ReturnType<typeof bindEdit>) => {
+    const bus = createLocalEditBus(options)
+    const before = bus.snapshot().state
+    expect(await bus.submit([edit], 0)).toMatchObject({
+      ok: true,
+      receipt: {reversible: true},
+    })
+    const afterState = bus.snapshot().state
+    const after = pose(readScene(afterState).objects[name].pose)!
+    expect(Object.keys(after).sort()).toEqual(Object.keys(rig.parents).sort())
+    expect(await bus.undo()).toMatchObject({ok: true})
+    expect(pose(readScene(bus.snapshot().state).objects[name].pose)).toEqual(
+      sparseBones,
+    )
+    expect(bus.snapshot().state).toEqual(before)
+    expect(await bus.redo()).toMatchObject({ok: true})
+    expect(bus.snapshot().state).toEqual(afterState)
+    return after
+  }
+
+  const fk = await run(
+    bindEdit('fresh', {
+      operation: 'fk',
+      args: ['mixamorigLeftHand', [0, 0, 0.3826834, 0.9238795]],
+    }),
+  )
+  expect(fk.mixamorigHips.position).toEqual([0, 1.15, 0])
+  expect(fk.mixamorigLeftArm.rotation).toEqual(
+    sparseBones.mixamorigLeftArm.rotation,
+  )
+  expect(fk.mixamorigSpine.position).toEqual(rig.rest!.mixamorigSpine.position)
+
+  const ik = await run(
+    bindEdit('fresh', {
+      operation: 'ik',
+      args: ['armL', [0.5, 1.4, 0.1]],
+      options: {mode: 'local'},
+    }),
+  )
+  expect(ik.mixamorigHips.position).toEqual([0, 1.15, 0])
+  expect(ik.mixamorigHips.rotation).toEqual(rig.rest!.mixamorigHips.rotation)
+  expect(
+    Object.values(ik).every((bone) =>
+      (bone.rotation ?? []).every(Number.isFinite),
+    ),
+  ).toBe(true)
+
+  const mirrored = await run(
+    bindEdit('fresh', {operation: 'mirror_pose', args: ['leftToRight']}),
+  )
+  expect(mirrored.mixamorigHips.position).toEqual([0, 1.15, 0])
+  expect(mirrored.mixamorigLeftArm.rotation).toEqual(
+    sparseBones.mixamorigLeftArm.rotation,
+  )
+  expect(mirrored.mixamorigRightArm.rotation).not.toEqual(
+    rig.rest!.mixamorigRightArm.rotation,
+  )
+})
+
+test('legacy UE rig placements accept fk, ik and mirror_pose from an empty pose with stable bone IDs', () => {
+  configureSharedIK(FullbodySolver)
+  const rig = sharedRigFromGltf(ueGraph())
+  const {
+    catalog,
+    state: placed,
+    name,
+  } = placedRig('quinn', 'ue', rig, 'QuinnMix')
+  const apply = (edit: ReturnType<typeof bindEdit>) =>
+    applySharedEdits(placed, [edit], catalog)
+  const fk = apply(
+    bindEdit('fresh', {
+      operation: 'fk',
+      args: ['upperarm_l', [0, 0, 0.3826834, 0.9238795]],
+    }),
+  )
+  const posed = pose(readScene(fk.state).objects[name].pose)!
+  expect(Object.keys(posed).sort()).toEqual(Object.keys(rig.parents).sort())
+  expect(posed.upperarm_l.rotation![2]).toBeCloseTo(0.3826834, 5)
+  expect(posed.upperarm_l.rotation![3]).toBeCloseTo(0.9238795, 5)
+  expect(posed.pelvis.position).toEqual(rig.rest!.pelvis.position)
+
+  const ik = apply(
+    bindEdit('fresh', {
+      operation: 'ik',
+      args: ['armL', [0.4, 1.45, 0.1]],
+      options: {mode: 'local'},
+    }),
+  )
+  const solved = pose(readScene(ik.state).objects[name].pose)!
+  expect(Object.keys(solved).sort()).toEqual(Object.keys(rig.parents).sort())
+  expect(solved.hand_l.rotation!.every(Number.isFinite)).toBe(true)
+  expect(solved.pelvis.position).toEqual(rig.rest!.pelvis.position)
+
+  const mirror = apply(
+    bindEdit('fresh', {operation: 'mirror_pose', args: ['swap']}),
+  )
+  const mirroredPose = pose(readScene(mirror.state).objects[name].pose)!
+  expect(Object.keys(mirroredPose).sort()).toEqual(
+    Object.keys(rig.parents).sort(),
+  )
+  expect(mirroredPose.pelvis.position).toEqual(rig.rest!.pelvis.position)
+})
+
+test('fk and ik limits clamp changed joints relative to rest while false and omitted keep full rotations', () => {
+  configureSharedIK(FullbodySolver)
+  const {
+    catalog,
+    rig,
+    state: placed,
+    name,
+  } = placedRig('manny', 'human', sharedRigFromGltf(completeMixamoGraph()))
+  const apply = (edit: ReturnType<typeof bindEdit>) =>
+    applySharedEdits(placed, [edit], catalog)
+  const fk = (options?: Record<string, unknown>) =>
+    pose(
+      readScene(
+        apply(
+          bindEdit('fresh', {
+            operation: 'fk',
+            args: ['mixamorigLeftHand', [0, 0, 1, 0]],
+            options,
+          }),
+        ).state,
+      ).objects[name].pose,
+    )!.mixamorigLeftHand.rotation!
+  const freeFk = fk({limits: false})
+  const defaultFk = fk()
+  const limitedFk = fk({limits: true})
+  expect(freeFk).toEqual(defaultFk)
+  expect(
+    quaternionAngle(freeFk, rig.rest!.mixamorigLeftHand.rotation),
+  ).toBeCloseTo(180, 0)
+  const handLimit = maxJointAngle('armL')
+  expect(
+    quaternionAngle(limitedFk, rig.rest!.mixamorigLeftHand.rotation),
+  ).toBeLessThanOrEqual(handLimit + 0.5)
+  expect(
+    quaternionAngle(limitedFk, rig.rest!.mixamorigLeftHand.rotation),
+  ).toBeGreaterThan(handLimit - 0.5)
+
+  const ikState = domainFixture()
+  const ikView = readScene(ikState)
+  const ikRig = {
+    parents: {Upper: null, Hand: 'Upper'},
+    points: {hand: {root: 'Upper', bone: 'Hand'}},
+    scale: 1,
+    rest: {
+      Upper: {
+        parent: null,
+        position: [0, 0, 0] as [number, number, number],
+        rotation: [0, 0, 0, 1] as [number, number, number, number],
+        parentRotation: [0, 0, 0, 1] as [number, number, number, number],
+      },
+      Hand: {
+        parent: 'Upper',
+        position: [1, 0, 0] as [number, number, number],
+        rotation: [0, 0, 0, 1] as [number, number, number, number],
+        parentRotation: [0, 0, 0, 1] as [number, number, number, number],
+      },
+    },
+  }
+  ikView.objects.Placements.list = JSON.stringify(
+    ikView.entries.map((entry) =>
+      entry.key === 'Actor' ? {...entry, rig: ikRig} : entry,
+    ),
+  )
+  ikView.objects.Actor.pose = serializeCustomPose({
+    Upper: {position: [0, 0, 0], rotation: [0, 0, 0, 1]},
+  })
+  const ik = (limits: boolean) =>
+    pose(
+      readScene(
+        applySharedEdits(ikState, [
+          bindEdit('actor', {
+            operation: 'ik',
+            args: ['hand', [1, 0, 0]],
+            options: {mode: 'local', rotation: [0, 0, 1, 0], limits},
+          }),
+        ]).state,
+      ).objects.Actor.pose,
+    )!.Hand.rotation!
+  const handIkLimit = maxJointAngle('hand')
+  expect(quaternionAngle(ik(false), ikRig.rest.Hand.rotation)).toBeGreaterThan(
+    handIkLimit,
+  )
+  expect(
+    quaternionAngle(ik(true), ikRig.rest.Hand.rotation),
+  ).toBeLessThanOrEqual(handIkLimit + 0.5)
+
+  const fullbody = apply(
+    bindEdit('fresh', {
+      operation: 'ik',
+      args: ['armL', [0.66, 1.55, 0]],
+      options: {
+        mode: 'fullbody',
+        targets: JSON.stringify([['legL', [0.1, 1.0, 0]]]),
+        limits: true,
+      },
+    }),
+  )
+  expect(pose(readScene(fullbody.state).objects[name].pose)).toBeDefined()
+  expect(() =>
+    bindEdit('fresh', {
+      operation: 'fk',
+      args: ['mixamorigLeftHand', [0, 0, 1, 0]],
+      options: {limits: 'yes'},
+    }),
+  ).toThrow()
+  expect(() =>
+    bindEdit('fresh', {
+      operation: 'ik',
+      args: ['armL', [0.66, 1.55, 0]],
+      options: {mode: 'local', limits: 'yes'},
+    }),
   ).toThrow()
 })
 

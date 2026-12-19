@@ -570,6 +570,12 @@ function indexScene(
       }
     } else if (props.animationTracks) continue
     if (hasNative && !skeletalOnly) continue
+    const authoredPose = pose(props.pose)
+    const emptyPose =
+      !authoredPose &&
+      entry.poseRigId &&
+      entry.libraryEntryId &&
+      (props.pose === undefined || props.pose === '')
     if (
       !bound &&
       (!skeletalOnly ||
@@ -577,10 +583,7 @@ function indexScene(
           fields(nativeTracks.trackIdByPropPath) &&
           !Object.hasOwn(nativeTracks.trackIdByPropPath, '["pose"]'))) &&
       (entry.assetId || entry.libraryEntryId) &&
-      (pose(props.pose) ||
-        (entry.poseRigId &&
-          entry.libraryEntryId &&
-          props.pose === undefined)) &&
+      (authoredPose || emptyPose) &&
       !props.poseOverride &&
       !props.poseAdjustments &&
       !props.animation &&
@@ -589,7 +592,7 @@ function indexScene(
       )
     ) {
       item.operations.push('pose_preset')
-      if (pose(props.pose))
+      if (authoredPose || (emptyPose && entry.rig?.rest))
         item.operations.push(
           'fk',
           ...(entry.rig ? ['ik'] : []),

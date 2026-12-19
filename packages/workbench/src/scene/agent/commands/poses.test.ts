@@ -1179,6 +1179,7 @@ describe('poses.session', () => {
     expect(cancel).not.toHaveBeenCalled()
 
     poseSession.enterPoseSession('Foo')
+    registerRig('Foo', {commit, cancel})
     await expect(
       registry.execute('poses.session.cancel', {}, ctx()),
     ).resolves.toEqual({objectId: 'model:Foo'})

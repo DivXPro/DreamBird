@@ -69,6 +69,15 @@ export function applyPosePreset(
   }
 }
 
+export function poseRestore(raw: unknown) {
+  const old = pose(raw)
+  if (!old) return JSON.stringify('') + ',replace=true'
+  const previous = JSON.stringify(old)
+  posePreset(previous)
+  ensure(raw === serializeCustomPose(old), '无法无损还原现有姿势')
+  return JSON.stringify(previous) + ',replace=true'
+}
+
 // A placement records its rig for capability discovery only. Recheck the
 // authoritative model-to-rig mapping even on replay and on history restores.
 export function registeredPreset(
@@ -90,11 +99,7 @@ export function registeredPreset(
   )
   const props = {...owner.props}
   const old = pose(props.pose)
-  const previous = old ? JSON.stringify(old) : ''
-  if (old) {
-    posePreset(previous)
-    ensure(props.pose === serializeCustomPose(old), '无法无损还原现有姿势')
-  }
+  const restore = poseRestore(props.pose)
   const next: PoseBones = replace ? {} : {...old}
   for (const name of [...Object.keys(old ?? {}), ...Object.keys(patch ?? {})])
     ensure(
@@ -111,7 +116,5 @@ export function registeredPreset(
     ensure(replace && old, '没有可撤销的姿势')
     delete props.pose
   }
-  // A sparse first pose may introduce entire bones or just one component.
-  // Restore the exact old snapshot so undo also removes these additions.
-  return {props, restore: JSON.stringify(previous) + ',replace=true'}
+  return {props, restore}
 }

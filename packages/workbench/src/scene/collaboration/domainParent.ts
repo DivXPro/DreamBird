@@ -98,6 +98,6 @@ export function editParent(index: SceneIndex, item: Item, parentUid: string) {
       'transform:' + uid,
     ]),
     writes: ['scene:registry', 'binding:' + item.uid, 'transform:' + item.uid],
-    exclusive: true,
+    exclusive: false,
   }
 }

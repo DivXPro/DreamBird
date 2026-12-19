@@ -14,6 +14,7 @@ import {sampleShotCameraPath} from '../followPath'
 import {collectMaterialSlots} from '../materials/modelMaterials'
 import {createSolidGroup} from '../modeling/mesh'
 import {createSharedAuthority} from './authority'
+import {createLocalEditBus} from './editBus'
 import {
   applySharedEdits,
   configureSharedTextures,
@@ -102,8 +103,7 @@ function commit(
 test('static hierarchy restores the native group world transform, propagates parent motion and rejects cycles', () => {
   const state = stage()
   const parented = apply(state, edit('lamp', 'parent("box")'))
-  expect(parented).toMatchObject({exclusive: true})
-  expect(parented.inverse).toBeUndefined()
+  expect(parented).toMatchObject({exclusive: false, reversibleObjects: true})
   expect(parented.writes).toContain('binding:lamp')
   const index = readScene(JSON.parse(JSON.stringify(parented.state)))
   const lamp = index.items.get('lamp')!
@@ -155,6 +155,28 @@ test('static hierarchy restores the native group world transform, propagates par
       edit('lamp', 'parent("box")'),
     ),
   ).toThrow('剪切')
+})
+
+test('parent edits are reversible through object snapshots', async () => {
+  const state = stage()
+  const original = JSON.parse(JSON.stringify(state))
+  const bus = createLocalEditBus({
+    scene: 'p41-parent',
+    actorId: 'alice',
+    state,
+  })
+  const committed = await bus.submit([edit('lamp', 'parent("box")')], 0)
+  if (!committed.ok) throw new Error(JSON.stringify(committed))
+  expect(committed).toMatchObject({
+    ok: true,
+    receipt: {reversible: true},
+  })
+  const parented = JSON.parse(JSON.stringify(bus.snapshot().state))
+  expect(readScene(parented).items.get('lamp')?.entry.parentUid).toBe('box')
+  expect(await bus.undo()).toMatchObject({ok: true})
+  expect(bus.snapshot().state).toStrictEqual(original)
+  expect(await bus.redo()).toMatchObject({ok: true})
+  expect(bus.snapshot().state).toStrictEqual(parented)
 })
 
 test('path controls, camera lens and static bindings restore the native samplers', () => {
