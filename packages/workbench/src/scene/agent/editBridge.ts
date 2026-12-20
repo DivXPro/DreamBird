@@ -25,6 +25,7 @@ import {
 } from './remoteSpatialBridge'
 import {
   SPATIAL_BRIDGE_LIFECYCLE_COMMAND_NAMES,
+  SPATIAL_BRIDGE_LIFECYCLE_SEMANTICS,
   spatialLifecycleInputSchema,
   spatialLifecycleOutputSchema,
 } from './spatialBridgeProtocol'
@@ -910,7 +911,7 @@ export function editBridgeRegistry(
       name,
       kind: 'mutation',
       undoable: name === 'spatial.commit' ? 'single-step' : 'none',
-      ...(name === 'spatial.commit' ? {completion: 'committed' as const} : {}),
+      completion: SPATIAL_BRIDGE_LIFECYCLE_SEMANTICS[name].completion,
       inputSchema: spatialLifecycleInputSchema(),
       outputSchema: spatialLifecycleOutputSchema(),
       validate: (value) =>

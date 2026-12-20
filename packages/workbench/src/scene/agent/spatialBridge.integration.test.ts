@@ -371,6 +371,7 @@ test('真实 HTTP 双代理完成授权、预检、单次撤销、过期复核�
       expect(described.find((command) => command.name === name)).toMatchObject({
         kind: 'mutation',
         stateDomain: 'transport',
+        completion: 'committed',
         inputSchema: {type: 'object', additionalProperties: false},
         outputSchema: {
           properties: {

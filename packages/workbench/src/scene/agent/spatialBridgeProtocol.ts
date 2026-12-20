@@ -99,11 +99,13 @@ export const SPATIAL_BRIDGE_LIFECYCLE_SEMANTICS = Object.freeze({
     operation: 'cancel' as const,
     status: 'cancelled' as const,
     undoable: 'none' as const,
+    completion: 'committed' as const,
   }),
   'spatial.recover': Object.freeze({
     operation: 'recover' as const,
     status: 'recovered' as const,
     undoable: 'none' as const,
+    completion: 'committed' as const,
   }),
 })
 

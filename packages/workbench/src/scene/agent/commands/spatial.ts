@@ -102,7 +102,7 @@ export function registerSpatialCommands(
       kind: 'mutation',
       stateDomain: 'project',
       undoable: semantics.undoable,
-      ...(name === 'spatial.commit' ? {completion: 'committed' as const} : {}),
+      completion: semantics.completion,
       inputSchema: spatialLifecycleInputSchema(),
       outputSchema: spatialLifecycleOutputSchema(),
       errorCodes: SPATIAL_AGENT_ERROR_CODES,
