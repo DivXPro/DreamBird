@@ -491,6 +491,27 @@ function validPivot(pivot: SelectionPivot, count: number) {
   const groups = new Set(values).size
   return kind === 'individual' && values.every((x) => x >= 0 && x < groups)
 }
+function validEncodedImport(data: string) {
+  if (!data.length || data.length > maxAssetUnits || data.length % 4 !== 0)
+    return false
+  if (assetBytes(data) > maxImportBytes) return false
+  const end =
+    data.length - (data.endsWith('==') ? 2 : data.endsWith('=') ? 1 : 0)
+  for (let i = 0; i < end; i++) {
+    const c = data.charCodeAt(i)
+    if (
+      (c >= 65 && c <= 90) ||
+      (c >= 97 && c <= 122) ||
+      (c >= 48 && c <= 57) ||
+      c === 43 ||
+      c === 47
+    )
+      continue
+    return false
+  }
+  return true
+}
+
 export function validEffect(effect: Effect, resource?: Uint8Array) {
   const coords = (v: number[]) =>
     Array.isArray(v) &&
@@ -648,11 +669,7 @@ export function validEffect(effect: Effect, resource?: Uint8Array) {
             asset.data === 'sha256:' + geometryId(resource)
           : importLength(asset) !== undefined ||
             validRawAsset(asset.data) ||
-            (asset.data.length > 0 &&
-              asset.data.length <= maxAssetUnits &&
-              asset.data.length % 4 === 0 &&
-              assetBytes(asset.data) <= maxImportBytes &&
-              /^[A-Za-z0-9+/]+={0,2}$/.test(asset.data)))
+            validEncodedImport(asset.data))
       )
     }
     case 'mirror':

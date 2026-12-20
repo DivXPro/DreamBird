@@ -12,6 +12,7 @@ import {
   decode,
   encode,
   documentUnits,
+  validEffect,
   maxDocumentUnits,
   type Shape,
 } from './document'
@@ -207,6 +208,18 @@ test('a non-solid OBJ needs repair in the same recipe', () => {
   ).toBe(36)
 })
 
+test.each(['', 'a===', 'A=BC', 'abc', 'ab?=', 'AΩBC', 'AAAA\n==='])(
+  'rejects malformed embedded OBJ encoding %j',
+  (data) => {
+    const shape = appendEffect(box, {
+      kind: 'recipe',
+      code: 'result = base',
+      asset: {format: 'obj', data},
+    })
+    expect(decode(encode(shape))).toBeUndefined()
+  },
+)
+
 test('the document and embedded OBJ have independent inclusive limits', () => {
   const obj = solve(initialSize, box, {format: 'obj'}).artifact!
   const bytes = Buffer.alloc(maxImportBytes, 'x')
@@ -220,6 +233,8 @@ test('the document and embedded OBJ have independent inclusive limits', () => {
     })
   const shape = withAsset(bytes)
   const document = encode(shape)
+  expect(documentUnits(document)).toBeLessThanOrEqual(maxDocumentUnits)
+  expect(validEffect(shape.effects![0]!)).toBe(true)
   const restored = decode(document)
   expect(restored).toBeDefined()
   expect(solve(initialSize, restored).indices).toHaveLength(36)
