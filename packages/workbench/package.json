@@ -51,6 +51,14 @@
       "default": "./dist/scene/assetLibrary/seedAssetsManifest.js"
     },
     "./assets/*": "./assets/*",
+    "./spatial": {
+      "types": "./dist/scene/spatial/index.d.ts",
+      "import": "./dist/spatial.mjs"
+    },
+    "./spatial/node": {
+      "types": "./dist/scene/spatial/node.d.ts",
+      "node": {"import": "./dist/spatial.node.mjs"}
+    },
     "./animation": {
       "types": "./dist/animation.d.ts",
       "default": "./dist/animation.js"
@@ -74,7 +82,7 @@
     "build": "pnpm cli build && pnpm build:scene",
     "clean": "rm -rf ./dist && rm -f tsconfig.tsbuildinfo tsconfig.scene.tsbuildinfo",
     "build:styles": "node devEnv/buildStyles.cjs",
-    "build:scene": "pnpm build:styles && tsc -b tsconfig.scene.json && node devEnv/buildAssets.cjs",
+    "build:scene": "pnpm build:styles && tsc -b tsconfig.scene.json && node devEnv/buildAssets.cjs && node devEnv/buildSpatial.cjs",
     "build:api": "pnpm build && api-extractor run --local --config devEnv/api-extractor.json"
   },
   "sideEffects": true,
