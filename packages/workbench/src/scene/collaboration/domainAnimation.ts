@@ -23,6 +23,12 @@ import type {Item, SceneIndex} from './domainScene'
 import {ensure, identifier, tuple} from './domainPipe'
 import type {SharedEdit} from './shared'
 
+function milliseconds(seconds: number) {
+  const value = seconds * 1000
+  const whole = Math.round(value)
+  return whole / 1000 === seconds ? whole : value
+}
+
 export function animation(raw: unknown) {
   if (typeof raw !== 'string') return
   const result = parseAnimationTracks(raw)
@@ -167,7 +173,7 @@ export function actionInverseEdit(
   }
   if (op.text === 'action_delete') {
     const time = Number(op.args[1])
-    const timeMs = time * 1000
+    const timeMs = milliseconds(time)
     const prior = beforeChannel?.keys.find((key) =>
       sameKeyTime(key.timeMs, timeMs),
     )
@@ -190,7 +196,7 @@ export function actionInverseEdit(
     )
   }
   const time = Number(op.args[1])
-  const timeMs = time * 1000
+  const timeMs = milliseconds(time)
   const afterKey = afterChannel?.keys.find((key) =>
     sameKeyTime(key.timeMs, timeMs),
   )
@@ -325,7 +331,7 @@ function actionEdit(doc: AnimationTracks, id: string, op: Call) {
       kind === 'quaternion',
     '无效动作通道',
   )
-  const timeMs = Number(time) * 1000
+  const timeMs = milliseconds(Number(time))
   const key = existing?.keys.find((item) => sameKeyTime(item.timeMs, timeMs))
   const replaces = op.options.get('replaces')
   if (insert)
@@ -359,7 +365,7 @@ function actionEdit(doc: AnimationTracks, id: string, op: Call) {
   const components = typeof raw === 'string' ? JSON.parse(raw) : undefined
   const updated =
     op.text === 'action_move'
-      ? [...keys, {...key, timeMs: Number(to) * 1000}]
+      ? [...keys, {...key, timeMs: milliseconds(Number(to))}]
       : op.text === 'action_key'
         ? [
             ...keys,
@@ -441,12 +447,12 @@ export function editAnimation(
     )
     const next = {...strip}
     if (text === 'move_strip' && options.has('start'))
-      next.startMs = Number(options.get('start')) * 1000
+      next.startMs = milliseconds(Number(options.get('start')))
     if (text === 'move_strip') {
       if (options.has('source_in'))
-        next.sourceInMs = Number(options.get('source_in')) * 1000
+        next.sourceInMs = milliseconds(Number(options.get('source_in')))
       if (options.has('source_out'))
-        next.sourceOutMs = Number(options.get('source_out')) * 1000
+        next.sourceOutMs = milliseconds(Number(options.get('source_out')))
       if (options.has('repeat')) {
         const count = Number(options.get('repeat'))
         ensure(Number.isSafeInteger(count) && count >= 1, '无效循环次数')
@@ -586,8 +592,8 @@ export function createAction(index: SceneIndex, item: Item, op: Call) {
       identifier(name),
     '无效动作标识',
   )
-  const startMs = Number(start) * 1000
-  const durationMs = Number(duration) * 1000
+  const startMs = milliseconds(Number(start))
+  const durationMs = milliseconds(Number(duration))
   ensure(
     Number.isFinite(startMs + durationMs) &&
       startMs + durationMs <= Number(index.scene.sequence?.length) * 1000,

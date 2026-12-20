@@ -322,61 +322,83 @@ test.each([
   ['redo', 'key'],
   ['undo', 'material'],
   ['redo', 'material'],
-] as const)(
-  '%s preserves another author’s %s on the same object',
-  (kind, field) => {
-    const state = domainFixture()
-    const {objects} = readScene(state)
-    if (field === 'material') {
-      const entries = JSON.parse(String(objects.Placements.list))
-      entries.find(
-        (entry: {key: string}) => entry.key === 'Actor',
-      ).materialSlots = ['body']
-      objects.Placements.list = JSON.stringify(entries)
-      delete objects.Actor
-    } else {
-      objects.Actor.animationTracks = objects.Film.animationTracks
-      delete objects.Film.animationTracks
+  ['undo', 'unrelated'],
+] as const)('%s preserves another author’s edit (%s)', (kind, field) => {
+  const state = domainFixture()
+  const {objects} = readScene(state)
+  if (field === 'material') {
+    const entries = JSON.parse(String(objects.Placements.list))
+    entries.find(
+      (entry: {key: string}) => entry.key === 'Actor',
+    ).materialSlots = ['body']
+    objects.Placements.list = JSON.stringify(entries)
+    delete objects.Actor
+  } else {
+    const doc = JSON.parse(String(objects.Film.animationTracks))
+    if (field === 'unrelated') {
+      const strip = doc.tracks[0].strips[0]
+      strip.sourceDurationMs = strip.sourceOutMs = 2000
+      doc.actions[0].channels[0].keys[1].timeMs = 1001
     }
-    const scene = 'test'
-    const host = createSharedAuthority({
-      scene,
-      state,
-      domainContext,
-      ttl: 100,
-      now: () => 1,
+    objects.Actor.animationTracks = JSON.stringify(doc)
+    delete objects.Film.animationTracks
+  }
+  const scene = 'test'
+  const host = createSharedAuthority({
+    scene,
+    state,
+    domainContext,
+    ttl: 100,
+    now: () => 1,
+  })
+  function run(id: string, intent: SharedIntent) {
+    const actor: SharedActor = {type: 'human', scene, id, session: id}
+    const {revision: base, incarnation} = host.record()
+    const r = host.handle(actor, {kind: 'acquire', base, incarnation, intent})
+    if (!r.ok || !r.lease) return r
+    return host.handle(actor, {
+      kind: 'commit',
+      id: r.lease.id,
+      fence: r.lease.fence,
+      requestId: String(base),
     })
-    function run(id: string, intent: SharedIntent) {
-      const actor: SharedActor = {type: 'human', scene, id, session: id}
-      const {revision: base, incarnation} = host.record()
-      const r = host.handle(actor, {kind: 'acquire', base, incarnation, intent})
-      if (!r.ok || !r.lease) return r
-      return host.handle(actor, {
-        kind: 'commit',
-        id: r.lease.id,
-        fence: r.lease.fence,
-        requestId: String(base),
-      })
-    }
-    expect(run('alice', {kind: 'edit', edits: [track]})).toMatchObject({
-      ok: true,
-    })
-    if (kind === 'redo')
-      expect(run('alice', {kind: 'undo'})).toMatchObject({ok: true})
-    const move = {
+  }
+  expect(run('alice', {kind: 'edit', edits: [track]})).toMatchObject({
+    ok: true,
+  })
+  if (field === 'unrelated') {
+    const shift = {
       uid: 'actor',
       source:
-        field === 'material'
-          ? 'target | material("#ff0000",slot="body")'
-          : 'target | action_move("position",1,0.5,strip="slide",scope="all")',
+        'target | action_move("position",1.001,0.5,strip="slide",scope="all")',
     }
-    expect(run('bob', {kind: 'edit', edits: [move]})).toMatchObject({ok: true})
-    const before = host.record()
-    expect(run('alice', {kind})).toMatchObject({ok: false, code: 'CONFLICT'})
-    expect(host.record().revision).toBe(before.revision)
-    expect(host.record().state).toEqual(before.state)
-  },
-)
+    expect(run('alice', {kind: 'edit', edits: [shift]})).toMatchObject({
+      ok: true,
+    })
+    expect(run('alice', {kind: 'undo'})).toMatchObject({ok: true})
+    const lamp = {uid: 'lamp', source: 'target | position(2,3,4)'}
+    expect(run('bob', {kind: 'edit', edits: [lamp]})).toMatchObject({ok: true})
+    expect(run('alice', {kind: 'undo'})).toMatchObject({ok: true})
+    const restored = readScene(host.record().state).objects
+    expect(restored.Actor.animationTracks).toBe(objects.Actor.animationTracks)
+    expect(restored.Lamp.position).toMatchObject({x: 2, y: 3, z: 4})
+    return
+  }
+  if (kind === 'redo')
+    expect(run('alice', {kind: 'undo'})).toMatchObject({ok: true})
+  const move = {
+    uid: 'actor',
+    source:
+      field === 'material'
+        ? 'target | material("#ff0000",slot="body")'
+        : 'target | action_move("position",1,0.5,strip="slide",scope="all")',
+  }
+  expect(run('bob', {kind: 'edit', edits: [move]})).toMatchObject({ok: true})
+  const before = host.record()
+  expect(run('alice', {kind})).toMatchObject({ok: false, code: 'CONFLICT'})
+  expect(host.record().revision).toBe(before.revision)
+  expect(host.record().state).toEqual(before.state)
+})
 
 test('undo a key deletion before undoing track creation with reordered key properties', async () => {
   const state = domainFixture()
