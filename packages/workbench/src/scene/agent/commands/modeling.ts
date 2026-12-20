@@ -27,6 +27,7 @@ import {
 import {primitiveKinds} from '../../modeling/primitiveModel'
 import {recipes, operationFromFields} from '../../modeling/recipes'
 import {
+  booleanOps,
   maxEffects,
   maxOpenings,
   modifierStack,
@@ -70,6 +71,10 @@ import {assertIdleScene} from './context'
 
 const operations = [
   'append',
+  'duplicateModifier',
+  'boolean',
+  'setBooleanOperand',
+  'freeze',
   'setParam',
   'bindParam',
   'setEnabled',
@@ -340,6 +345,21 @@ const applyProps = {
     items: {
       oneOf: [
         ...topologyOperations,
+        object({op: {enum: ['duplicateModifier']}, id: text, newId: text}),
+        object({
+          op: {enum: ['boolean']},
+          id: text,
+          operand: text,
+          operation: {enum: [...booleanOps]},
+          linked: {type: 'boolean'},
+        }),
+        object({
+          op: {enum: ['setBooleanOperand']},
+          id: text,
+          operand: text,
+          linked: {type: 'boolean'},
+        }),
+        object({op: {enum: ['freeze']}, id: text}),
         object({
           op: {enum: ['append']},
           modifier: {
@@ -962,6 +982,14 @@ export function registerModelingCommands(
                 reads.add(formatSceneObjectId('model', key) + '/' + path)
           }
         : undefined,
+      (input) => {
+        const peer =
+          'operand' in input
+            ? modelKey({objectId: input.operand})
+            : JSON.parse(input.source)[0]
+        reads?.add(formatSceneObjectId('model', peer))
+        return api.cutter(key, peer)
+      },
     )
     const advance = (frame?: Packet) =>
       validateEdit(() => edits.next(frame), current.inputHash)

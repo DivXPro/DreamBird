@@ -999,3 +999,45 @@ test('modeling dimensions coexist with transform curves and validate geometry be
     (scene.tracks.Box as {trackIdByPropPath: object}).trackIdByPropPath,
   ).not.toHaveProperty('["modelingParams","width"]')
 })
+
+test('shared modifier edits resolve cutters on the host and preserve disabled copies', () => {
+  const state = apply(
+    domainFixture(),
+    edit('lamp', 'position(0.35,0.2,0.1)'),
+  ).state
+  const create = {
+    op: 'boolean',
+    id: 'op1',
+    operation: 'difference',
+    operand: 'lamp',
+    linked: false,
+  }
+  const change = {
+    op: 'setBooleanOperand',
+    id: 'op1',
+    operand: 'lamp',
+    linked: true,
+  }
+  const copy = {op: 'duplicateModifier', id: 'op1', newId: 'op2'}
+  const run = (ops: unknown[]) => apply(state, edit('box', batch(ops)))
+  const result = run([create, change, copy, {op: 'freeze', id: 'op1'}])
+  expect(result.reads).toContain('mesh:embedded:lamp')
+  const effects = decode(String(objects(result.state).Box.modelingDocument))!
+    .effects!
+  expect(effects[0]).not.toHaveProperty('source')
+  expect(effects[1]).toMatchObject({
+    id: 'op2',
+    enabled: false,
+    source: '["Lamp","lamp"]',
+  })
+  const linked = run([{...create, linked: true}]).state
+  expect(() =>
+    apply(linked, edit('box', batch([{...create, id: 'op2'}]))),
+  ).toThrow()
+  expect(() =>
+    apply(linked, edit('box', batch([{...change, linked: false}]))),
+  ).not.toThrow()
+  expect(() => run([create, {...change, triangles: []}])).toThrow()
+  expect(() => run([create, {...copy, newId: 'op1'}])).toThrow()
+  expect(() => run([create, {...change, operand: 'box'}])).toThrow()
+})

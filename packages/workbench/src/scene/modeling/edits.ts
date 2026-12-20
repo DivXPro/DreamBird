@@ -15,6 +15,8 @@ import type {Constraint} from './topology'
 import {hashString} from '../assetLibrary/hash'
 import {
   detachShape,
+  booleanOps,
+  type BooleanOp,
   faceEdit,
   dimensions,
   initialSize,
@@ -43,6 +45,10 @@ import {
 } from './document'
 import {type ReferenceFrame, referenceSelection} from './references'
 
+type CutterResolver = (input: {operand: string} | {source: string}) => {
+  source: string
+  triangles: number[]
+}
 type LinkResolver = (id: string) => Pick<Constraint, 'source' | 'bounds'>
 type ConstraintInput = Omit<Constraint, 'source' | 'bounds'> & {
   relativeTo: string
@@ -107,6 +113,16 @@ type Modifier =
   | Exclude<Effect, {kind: 'boolean'}>
 
 export type ModelingOp =
+  | {op: 'duplicateModifier'; id: string; newId: string}
+  | {
+      op: 'boolean'
+      id: string
+      operand: string
+      operation: BooleanOp
+      linked: boolean
+    }
+  | {op: 'setBooleanOperand'; id: string; operand: string; linked: boolean}
+  | {op: 'freeze'; id: string}
   | {op: 'wires'; vertices: number[][]; edges: number[][]}
   | {op: 'bindParam'; id: string; field: string; expression: string | null}
   | {op: 'append'; modifier: Modifier | ConstraintInput}
@@ -415,6 +431,7 @@ function applyOne(
   op: ModelingOp,
   reserved: Set<string>,
   link?: LinkResolver,
+  cutter?: CutterResolver,
 ): Solid {
   const {shape, size} = solid
   if (op.op === 'wires') {
@@ -464,6 +481,41 @@ function applyOne(
 
   const {id} = op
   check(typeof id === 'string', 'id')
+  if (op.op === 'boolean' || op.op === 'setBooleanOperand') {
+    const create = op.op === 'boolean'
+    fields(
+      op,
+      create
+        ? ['op', 'id', 'operand', 'operation', 'linked']
+        : ['op', 'id', 'operand', 'linked'],
+    )
+    check(
+      cutter && typeof op.operand === 'string' && op.operand.trim(),
+      'operand',
+      id,
+    )
+    check(typeof op.linked === 'boolean', 'linked', id)
+    const old = shape.effects?.find((e) => e.id === id)
+    if (create) {
+      check(!reserved.has(id), 'id', id, 'id is already used or reserved')
+      check(booleanOps.includes(op.operation), 'operation', id)
+      reserved.add(id)
+    } else check(old?.kind === 'boolean', 'id', id)
+    const {source, triangles} = cutter({operand: op.operand})
+    const item = create ? {operation: op.operation, enabled: true} : old
+    check(item && 'operation' in item, 'id', id)
+    return {
+      size,
+      shape: put(solid, {
+        kind: 'boolean',
+        id,
+        operation: item.operation,
+        enabled: item.enabled,
+        triangles,
+        ...(op.linked ? {source} : {}),
+      }),
+    }
+  }
   if (op.op === 'bindParam') {
     fields(op, ['op', 'id', 'field', 'expression'])
     const {field, expression} = op
@@ -519,6 +571,30 @@ function applyOne(
   const item = stack.find((m) => m.id === id)
   check(item, 'id', id, 'unknown modifier')
   switch (op.op) {
+    case 'duplicateModifier': {
+      fields(op, ['op', 'id', 'newId'])
+      check(item.kind !== 'rectOpening' && item.kind !== 'chamfer', 'id', id)
+      check(
+        typeof op.newId === 'string' && !reserved.has(op.newId),
+        'newId',
+        id,
+      )
+      reserved.add(op.newId)
+      return {size, shape: put(solid, {...item, id: op.newId, enabled: false})}
+    }
+    case 'freeze': {
+      fields(op, ['op', 'id'])
+      check(
+        cutter && item.kind === 'boolean' && item.source,
+        'id',
+        id,
+        'expected a linked boolean',
+      )
+      const {source, ...rest} = item
+      const result = cutter({source})
+      check(result.source === source, 'source', id, 'tool identity changed')
+      return {size, shape: put(solid, {...rest, triangles: result.triangles})}
+    }
     case 'setParam': {
       const {field, value} = op
       if (item.kind === 'constraint') {
@@ -634,6 +710,7 @@ export function* editSteps(
   input: unknown,
   link?: LinkResolver,
   observeStep?: (shape: Shape) => void,
+  cutter?: CutterResolver,
 ): Generator<Solid, Solid, ReferenceFrame | undefined> {
   check(
     Array.isArray(input) && input.length > 0 && input.length <= maxBatch,
@@ -649,7 +726,7 @@ export function* editSteps(
   let solid = original
   for (const [index, op] of ops.entries()) {
     try {
-      solid = applyOne(solid, op, reserved, link)
+      solid = applyOne(solid, op, reserved, link, cutter)
       if (op.op === 'setParam' && solid.shape.bindings)
         solid = {...solid, shape: withoutBinding(solid.shape, op.id, op.field)}
       solid = resolveBindings(solid)
@@ -737,8 +814,9 @@ export function applyEdits(
   input: unknown,
   frame?: (prefix: Solid) => ReferenceFrame | undefined,
   link?: LinkResolver,
+  cutter?: CutterResolver,
 ): Solid {
-  const edits = editSteps(original, input, link)
+  const edits = editSteps(original, input, link, undefined, cutter)
   let step = edits.next()
   while (!step.done) step = edits.next(frame?.(step.value))
   return step.value

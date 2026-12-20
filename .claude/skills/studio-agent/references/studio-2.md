@@ -1,6 +1,6 @@
 # Workbench 2.0 editing recipes
 
-Follow [setup](../SKILL.md#setup) first. Check the live schema for the commands used below. Run the JavaScript snippets in order in one Node session started with `node --input-type=module` and stdin from the repository root. Choose the steps that match the request. The helper uses only the bundled CLI. Keep the request ID and original arguments for any transport retry.
+For shared scenes, go straight to [Shared scenes](#shared-scenes) and use the collaboration SDK. For the local HTTP bridge, follow [setup](../SKILL.md#setup) first. Check the live schema for the commands used below. Run the JavaScript snippets in order in one Node session started with `node --input-type=module` and stdin from the repository root. Choose the steps that match the request. The helper uses only the bundled CLI. Keep the request ID and original arguments for any transport retry.
 
 ```js
 import {execFileSync} from 'node:child_process'
@@ -63,7 +63,7 @@ console.log(call('modeling.inspect', {objectId}).modifiers)
 call('selection.selectObjects', {mode: 'add', objectIds: [objectId]})
 ```
 
-The base and creation operation remain editable. Use the returned modifier ID. Refresh both revision and input hash after a conflict and re-evaluate the edit. Inspect warnings, stats and paged faces before further changes. Use `modeling.bakeAsset` only for a requested static copy.
+The base and creation operation remain editable. Use the returned modifier ID. Refresh both revision and input hash after a conflict and re-evaluate the edit. Inspect warnings, stats and paged faces before further changes. For a requested static copy, call `modeling.bakeAsset` with `objectId`, `name` and a zero-based `frame`. Run `wait` with the returned `jobId` and read `result.assetId` on success. The original remains editable.
 
 | primitive | size and height | optional input |
 | --- | --- | --- |
@@ -73,6 +73,64 @@ The base and creation operation remain editable. Use the returned modifier ID. R
 | gear | pitch diameter and height | segments 3–128 for teeth |
 | thread | outer diameter and height | segments 1–128 for turns |
 | text3d | extrusion depth and glyph height | text, defaults to TEXT |
+
+## Modifier stacks and Boolean tools
+
+For a through opening, place the cutter through both faces of the wall. Check that the two objects are distinct, ready solids. Use `difference` to cut the target, `union` to combine volumes and `intersection` to keep their overlap. Choose `linked: true` for a tool that should follow later shape and transform changes. Choose `false` for a snapshot. The host captures geometry in target space. Keep the original tool unless its removal is requested and safe.
+
+### Local Agent API
+
+Use the `call` helper above. Read the target and tool IDs from the scene. Use a fresh modifier ID of the form `op1` through `op999999999`. Inspect existing IDs first and respect reserved IDs. The example assumes `op1` is free.
+
+```js
+function editStack(objectId, ops) {
+  const caps = call('modeling.capabilities')
+  if (caps.readOnlyReason || !caps.preflight || ops.some(step => !caps.operations.includes(step.op)))
+    throw new Error(caps.readOnlyReason || 'Unsupported modifier operation')
+  const before = call('modeling.inspect', {objectId})
+  const request = {
+    objectId, expectedRevision: before.revision,
+    expectedInputHash: before.inputHash, ops,
+  }
+  const plan = call('modeling.preflight', request)
+  if (ops.some(step => step.operand && !plan.reads.includes(step.operand)))
+    throw new Error('Check the cutter dependency')
+  call('modeling.apply', request)
+  return call('modeling.inspect', {objectId}).modifiers
+}
+function cutOpening(wallId, toolId) {
+  return editStack(wallId, [
+    {op: 'boolean', id: 'op1', operand: toolId, operation: 'difference', linked: true},
+  ])
+}
+```
+
+Inspect the result after each batch. Verify the modifier order, operation, enabled state and tool linkage. For volume checks request `sectionHeight` in `modeling.inspect` and read `analysis.metrics.volume`. Refresh both objects and reconsider the edit after a conflict. Keep topology operations in a separate batch.
+
+| Task | Entry in `ops` |
+| --- | --- |
+| Replace a tool while preserving the operation and enabled state | `{op:'setBooleanOperand', id:'op1', operand:otherToolId, linked:true}` |
+| Capture the current linked tool and detach it | `{op:'freeze', id:'op1'}` |
+| Change the operation | `{op:'setParam', id:'op1', field:'operation', value:'union'}` |
+| Append a disabled copy with a fresh ID | `{op:'duplicateModifier', id:'op1', newId:'op2'}` |
+| Enable after adjusting the copy | `{op:'setEnabled', id:'op2', enabled:true}` |
+| Move one step earlier or later | `{op:'move', id:'op2', direction:-1}` or `direction:1` |
+| Remove a step | `{op:'remove', id:'op2'}` |
+
+The copy starts disabled and keeps the current parameters and any Boolean link. Parameter bindings stay on the original. Adjust array spacing before enabling a copy to avoid coincident geometry. Base chamfer and rectangular openings are excluded. Inspect the resulting stack before a dependent edit. Use `freeze` only for a linked tool that still exists. Never send triangle buffers, internal source tuples or an `append` modifier of kind `boolean`.
+
+### Shared scenes
+
+Use the collaboration SDK workflow in [the shared scene guide](collaboration.md). Use observed UIDs for both the target and operand. Check `target.operations` for `modeling`. Creating a Boolean also requires `boolean`. Preflight the batch against the observed revision. The example uses the same operation fields as the local API.
+
+```js
+function sharedCut(targetUid, toolUid, id) {
+  const ops = [{op:'boolean', id, operand:toolUid, operation:'difference', linked:true}]
+  return {uid:targetUid, source:'target | modeling(' + JSON.stringify(JSON.stringify(ops)) + ')'}
+}
+```
+
+Hosts that only expose the dedicated `boolean` command can create a cut with `target | boolean("tool-uid","difference",linked=true)`. Check the actual UID and host support first. If a requested edit is unavailable, report it without changing the requested linkage or silently baking the object.
 
 ## Curves and transform strips
 

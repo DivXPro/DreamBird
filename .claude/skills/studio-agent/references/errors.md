@@ -6,7 +6,7 @@ How failures arrive and what to do next. Every failure — domain or transport �
 {"ok": false, "error": {"code": "REVISION_CONFLICT", "message": "...", "retryable": false}}
 ```
 
-Exit code 2 means a local usage problem (`USAGE`, invalid flag, missing env var); exit code 1 is everything else. Decide from `error.code` and `error.retryable` — never blanket-retry every failure.
+Exit code 2 means a local CLI problem: `USAGE` for bad flags or missing arguments, `INVALID_ARGUMENT` for invalid JSON or an unreadable input file, or `UNAUTHORIZED` when `STUDIO_TOKEN` is missing. Exit code 1 includes transport errors and bridge failures, including `INVALID_ARGUMENT` from the bridge. For a bridge failure, the CLI places the original bridge error in `error.details`. Read its diagnostic fields under `error.details.details` when present. Decide from `error.code` and `error.retryable`.
 
 ## Lifecycle: not ready, disposed, no scene
 
@@ -49,7 +49,7 @@ For `PATH_POINT_NOT_FOUND` read `paths.get` again. Match the requested point usi
 
 `INVALID_STATE`
 
-- For a busy editor, inspect `context.inspect` and let the user finish or cancel the active tool. A failed `require_context` reports the expected and actual context in `details.cause`. Read the selection and scene again even if the revision is unchanged. Validate any revised script, then submit a new request ID. If an edit already succeeded, resume from the first unfinished operation.
+- For a busy editor, inspect `context.inspect` and let the user finish or cancel the active tool. For a failed `require_context`, read the error's context guidance, then the selection and scene again even if the revision is unchanged. Validate any revised script, then submit with a new request ID. If an edit already succeeded, resume from the first unfinished operation.
 - A precondition failed (pose session in progress, property already sequenced, path editing state, and so on). Read the relevant state — `objects.get`, `animations.getStatus`, `sequence.getState` — to learn which precondition, then either satisfy it or stop. Retrying the identical call cannot help.
 
 - For a path, inspect `paths.get`. Supply a first position before closing or sampling an empty path. An open path's final point has no outgoing segment. To change an animated camera setting, use `keyframes.set` on the camera property and omit that field from `cameras.bindPath`.
@@ -62,7 +62,7 @@ For `PATH_POINT_NOT_FOUND` read `paths.get` again. Match the requested point usi
 
 `JOB_NOT_CANCELABLE`, `JOB_CANCELLED`
 
-- Poll with `wait` (or `job`) until a terminal state: `succeeded`, `failed`, `cancelled`. `accepted`/`running` are not outcomes.
+- Poll with `wait` (or `job`) until a terminal state: `succeeded`, `failed`, `cancelled`. Keep polling `pending` and `running` jobs. If `wait` times out, resume with the existing job ID.
 - A `failed` job carries a structured `error` in its snapshot — read it (`job <jobId>`) and stop; do not re-issue the same job until the cause is addressed.
 - `JOB_NOT_CANCELABLE` means the job is past the point where cancellation applies — let it finish and read the result.
 
@@ -77,7 +77,7 @@ For `PATH_POINT_NOT_FOUND` read `paths.get` again. Match the requested point usi
 
 `NETWORK_ERROR`, `STORAGE_ERROR`, `RESOURCE_LOAD_FAILED`, `PAYLOAD_TOO_LARGE`
 
-- Honor `retryable`. A `NETWORK_ERROR` marked retryable may be retried — for writes, only with the original requestId (see [workflows.md](workflows.md) recipe 6b); queries are safe to retry directly.
+- Honor `retryable` for delivery faults. A write that times out or loses its transport response is unresolved, even when the CLI reports a generic `NETWORK_ERROR` without the flag. For an unresolved write, resolve delivery against the same session before considering a retry; use the original requestId when retrying the exact message (see [workflows.md](workflows.md) recipe 6b). A definitive domain failure is not a delivery fault.
 - `RESOURCE_LOAD_FAILED` means asset data could not be decoded or loaded (model mount, animation clip). Pick another asset or re-import; the failure is in the data, not in transient state.
 - `PAYLOAD_TOO_LARGE` is a deployer-tuned limit on commands and uploads — compress or split the payload, or ask the deployer to raise the limit. Retrying the same bytes cannot succeed.
 
@@ -90,19 +90,19 @@ For `PATH_POINT_NOT_FOUND` read `paths.get` again. Match the requested point usi
 
 ## Asset operations do not undo
 
-`assets.delete`, `assets.rename`, `assets.importModel`, and `poses.saveCurrent` are `Undoable: none` — they bypass Theatre history. `history.undo` does not roll them back. Confirm before destructive asset operations, and recover from mistakes by re-importing or re-creating, not by undo.
+`assets.delete`, `assets.rename`, `assets.importModel`, `assets.importModels`, `assets.saveModel`, `modeling.bakeAsset`, and `poses.saveCurrent` are `Undoable: none` — they bypass Theatre history. `history.undo` does not roll them back. Confirm before destructive asset operations, and recover from mistakes by re-importing or re-creating, not by undo.
 
 ## Client-side CLI codes
 
 These originate in `scene-api.mjs` itself, never from the bridge:
 
-- `USAGE` (exit 2): malformed invocation — wrong flags, missing positional args, args that are not valid JSON. Fix the command line.
+- `USAGE` (exit 2): wrong flags or missing positional arguments. Fix the command line.
 - `FILE_EXISTS`: **client-side only** — the bridge never emits it. `download` refuses to overwrite an existing local file. Choose another output path, or pass `--force` only when overwriting is deliberate.
 - `CLI_ERROR`: a local filesystem or runtime failure (cannot write output, unexpected exception). Inspect the message; the scene state is untouched.
 
 ## Error details hygiene
 
-The CLI passes the server's error `details` through to stderr verbatim. The bridge never includes HTTP headers in errors, but `details` can carry server-side messages or paths — inspect them before pasting into shared logs or public channels.
+Server diagnostics reach stderr in the CLI error envelope. The bridge never includes HTTP headers in errors, but `details` can carry server-side messages or paths — inspect them before pasting into shared logs or public channels.
 
 ## Maintainer note: running the skill tests
 

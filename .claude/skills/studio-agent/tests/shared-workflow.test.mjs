@@ -7,13 +7,15 @@ import {createServer} from 'node:http'
 import test from 'node:test'
 import {fileURLToPath} from 'node:url'
 
+const hostArgs = ['--conditions=import', '--import', 'tsx']
+
 test('the shared Skill workflow completes against the loopback authority', () => {
   const cwd = fileURLToPath(
     new URL('../../../../examples/playground/', import.meta.url),
   )
   const output = execFileSync(
     process.execPath,
-    ['--import', 'tsx', 'devEnv/skillWorkflow.ts'],
+    [...hostArgs, 'devEnv/skillWorkflow.ts'],
     {
       cwd,
       encoding: 'utf8',
@@ -22,7 +24,7 @@ test('the shared Skill workflow completes against the loopback authority', () =>
   )
   const result = JSON.parse(output)
   assert.equal(result.ok, true)
-  assert.equal(result.revision, 7)
+  assert.equal(result.revision, 8)
   assert.deepEqual(result.operations, ['meshEdit', 'fk', 'move_strip'])
   assert.deepEqual(
     result.conflicts.map(({code}) => code),
@@ -41,13 +43,21 @@ test('the documented Skill terminates with its original request ID when receipt 
   const cwd = fileURLToPath(
     new URL('../../../../examples/playground/', import.meta.url),
   )
-  const skill = await readFile(new URL('../SKILL.md', import.meta.url), 'utf8')
+  const skill = await readFile(
+    new URL('../references/collaboration.md', import.meta.url),
+    'utf8',
+  )
   const source = /\x60\x60\x60js\n([\s\S]*?)\n\x60\x60\x60/.exec(skill)[1]
   const host = fork('devEnv/skillWorkflow.ts', ['boxes'], {
     cwd,
-    execArgv: ['--import', 'tsx'],
+    execArgv: hostArgs,
   })
-  const [endpoint] = await once(host, 'message')
+  const [endpoint] = await Promise.race([
+    once(host, 'message'),
+    once(host, 'exit').then(([code]) => {
+      throw new Error('Collaboration host exited before startup: ' + code)
+    }),
+  ])
   let requestId
   let revision
   const lookups = []

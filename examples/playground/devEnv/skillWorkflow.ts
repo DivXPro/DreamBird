@@ -10,6 +10,7 @@ import {
   configureSharedModeling as configureHost,
 } from '../../../packages/workbench/src/scene/collaboration/protocol'
 import {domainFixture} from '../../../packages/workbench/src/scene/collaboration/domainFixture'
+import {readScene} from '../../../packages/workbench/src/scene/collaboration/domainScene'
 import {once} from 'node:events'
 import {createServer} from 'node:http'
 import type {AddressInfo} from 'node:net'
@@ -70,6 +71,8 @@ async function main() {
     confirmed(await partner.join())
     const initial = confirmed(await agent.observe())
     const teammate = confirmed(await partner.observe())
+    const boundary = await agent.undo()
+    assert.ok(!boundary.ok && boundary.code === 'BOUNDARY')
     const box = target(initial, 'box', 'position')
     const lamp = target(teammate, 'lamp', 'position')
     const move = {uid: box.uid, source: 'target | position(3,1,0)'}
@@ -109,6 +112,9 @@ async function main() {
     assert.deepEqual(target(restored, 'box', 'position').position, [3, 1, 0])
     assert.deepEqual(target(restored, 'lamp', 'position').position, [4, 2, 0])
 
+    const filmTracks = () =>
+      readScene(agent.snapshot()?.state).objects.Film.animationTracks
+    const originalTracks = filmTracks()
     const operations = [
       {
         uid: 'panel',
@@ -142,12 +148,18 @@ async function main() {
       const plan = confirmed(await agent.preflight([edit], seen.revision))
       assert.ok(plan.scope?.writes.includes(resource))
       const change = confirmed(await agent.pipe({...edit, base: seen.revision}))
-      assert.ok(change.receipt?.writes.includes(resource))
+      assert.ok(change.receipt)
+      assert.ok(change.receipt.writes.includes(resource))
+      if (operation === 'move_strip') {
+        assert.equal(change.receipt.reversible, true)
+        assert.notEqual(filmTracks(), originalTracks)
+        const undo = confirmed(await agent.undo())
+        assert.equal(undo.receipt?.linked, change.receipt.requestId)
+        assert.deepEqual(filmTracks(), originalTracks)
+      }
     }
-    const boundary = await agent.undo()
-    assert.ok(!boundary.ok && boundary.code === 'BOUNDARY')
     const done = confirmed(await agent.observe())
-    assert.equal(done.revision, 7)
+    assert.equal(done.revision, 8)
     console.log(
       JSON.stringify({
         ok: true,

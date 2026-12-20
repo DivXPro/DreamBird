@@ -7,7 +7,7 @@ General rules for every recipe:
 - stdout is JSON only; a failure prints `{ok:false,error:{code,message,retryable,...}}` to stderr and exits non-zero. Check the exit code before parsing stdout.
 - Placeholders like `<fileId>` come from earlier command output — never invent IDs. Typed scene IDs carry prefixes: `model:`, `camera:`, `anchor:`, `path:`.
 - `accepted` is not success: job commands return `{jobId}` immediately. Always `wait` to a terminal state and then verify by reading.
-- Mutations that take `expectedRevision` chain revisions: use the `revision` returned by your last read (`scene.getSnapshot`) or write, and re-read on `REVISION_CONFLICT`.
+- For mutations guarded by `expectedRevision`, start from the latest observed revision and update it after a successful write when one is returned. On `REVISION_CONFLICT`, re-read the target or scene and re-evaluate. Only send `expectedRevision` if the input schema lists it.
 - Decide before writing: a static change is `objects.update`; animation over time is `keyframes.set`. Do not write keyframes for a value that never changes over time, and do not use `objects.update` to fake animation.
 
 ## 1. Import a GLB and place the model
@@ -355,7 +355,7 @@ node .claude/skills/studio-agent/scripts/scene-api.mjs call objects.update \
   --request-id 7f3c1a2e-4d5b-4c6a-9e8f-1a2b3c4d5e6f
 ```
 
-The bridge deduplicates by requestId: the retry returns the original result instead of applying the write twice. Never generate a fresh requestId for a retry — that is a new write. If the first attempt got a definitive domain answer (a non-`retryable` error), do not retry at all; handle the error per [errors.md](errors.md).
+The bridge deduplicates writes by requestId and command/argument fingerprint within one bridge process and active scene session. While the entry is cached, a replay returns the original success or failure without executing the command again. The bridge retains up to 1,000 entries by default. Reusing an ID with different arguments returns `INVALID_STATE`. Queries bypass this cache. A new scene session resets it, so inspect current state instead of replaying a write from an earlier session. Never generate a fresh requestId for an unresolved write. For a definitive domain failure, follow [errors.md](errors.md).
 
 ## 7. Animation strips
 

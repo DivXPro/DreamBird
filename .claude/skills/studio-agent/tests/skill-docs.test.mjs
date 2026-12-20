@@ -10,6 +10,7 @@ const skillPath = resolve(skillDir, 'SKILL.md')
 const scriptPath = resolve(skillDir, 'scripts/scene-api.mjs')
 const docPaths = {
   skill: skillPath,
+  collaboration: resolve(skillDir, 'references/collaboration.md'),
   modeling: resolve(skillDir, 'references/modeling.md'),
   workflows: resolve(skillDir, 'references/workflows.md'),
   errors: resolve(skillDir, 'references/errors.md'),
@@ -90,13 +91,20 @@ test('all relative markdown links resolve', () => {
     const content = readDoc(path)
     for (const target of markdownLinks(content)) {
       if (/^(https?:|mailto:)/.test(target)) continue
-      if (target.startsWith('#')) continue
-      const rel = target.split('#')[0]
-      if (rel === '') continue
-      assert.ok(
-        existsSync(resolve(dirname(path), rel)),
-        `${label}: broken relative link — ${target}`,
+      const [rel, anchor] = target.split('#')
+      const file = rel ? resolve(dirname(path), rel) : path
+      assert.ok(existsSync(file), `${label}: broken relative link — ${target}`)
+      if (!anchor || !file.endsWith('.md')) continue
+      const headings = readDoc(file)
+        .replace(/^```[^\n]*\n[\s\S]*?^```/gm, '')
+        .matchAll(/^#+ (.+)$/gm)
+      const ids = Array.from(headings, ([, title]) =>
+        title
+          .toLowerCase()
+          .replace(/[^\p{L}\p{N}_ -]/gu, '')
+          .replaceAll(' ', '-'),
       )
+      assert.ok(ids.includes(anchor), `${label}: missing heading — ${target}`)
     }
   }
 })
@@ -149,7 +157,7 @@ test('every documented scene-api.mjs subcommand exists in --help', () => {
   )
   for (const [label, path] of Object.entries(docPaths)) {
     const content = readDoc(path)
-    const mentionRe = /scene-api\.mjs\s+([a-z][a-z-]*)/g
+    const mentionRe = /scene-api\.mjs[ \t]+([a-z][a-z-]*)/g
     while ((match = mentionRe.exec(content)) !== null) {
       assert.ok(
         valid.has(match[1]),
@@ -263,15 +271,40 @@ test('Workbench 2.0 recipes use registered selection, workspace and animation co
 
 test('multi-object mesh guidance documents guards and advanced operations', () => {
   const guide = readDoc(docPaths.studio2)
-  for (const term of ['modeling.applyMulti', 'expectedInputHash', 'expectedGeneration', 'meshEdit', 'bridge', 'gridFill', 'dissolve', 'bevel', 'separate', 'unequal lengths', 'simple even cycle', 'segments', 'profile', 'meshJoin', 'meshSeparate', 'sourceId', 'individual']) {
+  for (const term of [
+    'modeling.applyMulti',
+    'expectedInputHash',
+    'expectedGeneration',
+    'meshEdit',
+    'bridge',
+    'gridFill',
+    'dissolve',
+    'bevel',
+    'separate',
+    'unequal lengths',
+    'simple even cycle',
+    'segments',
+    'profile',
+    'meshJoin',
+    'meshSeparate',
+    'sourceId',
+    'individual',
+  ]) {
     assert.ok(guide.includes(term), term)
   }
 })
 
-
 test('animation and pose workflows document layering and editing commands', () => {
   const workflows = readDoc(docPaths.workflows)
-  for (const command of ['animationStrips.setTrackBlend', 'animationStrips.setStripBlend', 'actions.duplicateKeyframe', 'actions.setInterpolation', 'poses.session.listFkJoints', 'poses.session.setFkRotation', 'poses.session.mirror']) {
+  for (const command of [
+    'animationStrips.setTrackBlend',
+    'animationStrips.setStripBlend',
+    'actions.duplicateKeyframe',
+    'actions.setInterpolation',
+    'poses.session.listFkJoints',
+    'poses.session.setFkRotation',
+    'poses.session.mirror',
+  ]) {
     assert.ok(workflows.includes(command), `missing workflow for ${command}`)
   }
 })
@@ -280,10 +313,17 @@ test('motion tools have matching Agent and Pipe recipes', () => {
   const reference = readDoc(docPaths.commands)
   const workflows = readDoc(docPaths.workflows)
   for (const [method, step] of Object.entries({
-    status: 'pose_status', autoKey: 'auto_key', pending: 'pending_poses',
-    contacts: 'list_contacts', contact: 'ik_contact', bake: 'bake_motion',
-    align: 'match_motion', trajectory: 'motion_path', pathDisplay: 'display_path',
-    movePoint: 'move_path_key', refine: 'refine_action',
+    status: 'pose_status',
+    autoKey: 'auto_key',
+    pending: 'pending_poses',
+    contacts: 'list_contacts',
+    contact: 'ik_contact',
+    bake: 'bake_motion',
+    align: 'match_motion',
+    trajectory: 'motion_path',
+    pathDisplay: 'display_path',
+    movePoint: 'move_path_key',
+    refine: 'refine_action',
   })) {
     assert.ok(reference.includes('## `motion.' + method + '`'), method)
     assert.ok(workflows.includes('`motion.' + method + '`'), method)

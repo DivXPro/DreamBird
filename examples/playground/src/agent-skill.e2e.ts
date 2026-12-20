@@ -1084,3 +1084,58 @@ test('Skill executes segmented bevel Geometry Pipe and rejects invalid profile',
     ).inputHash,
   ).toBe(view.inputHash)
 })
+
+test('Skill CLI preflights and commits a Boolean cut through the bridge', async ({
+  page,
+}) => {
+  await page.goto('/src/testFixtures/takeover.html?modeling&bridge')
+  await waitSceneConnected()
+  const call = (name: string, args: Record<string, unknown> = {}) =>
+    skillJson(['call', name, JSON.stringify(args)])
+  const schema = await skillJson(['schema'])
+  const folder = path.dirname(SKILL_SCRIPT)
+  const reference = execFileSync(
+    process.execPath,
+    [path.join(folder, 'schema-to-markdown.mjs')],
+    {input: JSON.stringify(schema), encoding: 'utf8'},
+  )
+  expect(
+    await readFile(path.resolve(folder, '../references/commands.md'), 'utf8'),
+  ).toBe(reference)
+  expect((await call('modeling.capabilities')).operations).toContain('boolean')
+  const base = {id: 'box', kind: 'box', size: [1, 1, 1], anchor: 'bottomCenter'}
+  const {objectId} = await call('modeling.create', {
+    base,
+    position: {x: 0, y: 0, z: 0},
+  })
+  const tool = await call('modeling.create', {
+    base,
+    position: {x: 0.5, y: 0, z: 0},
+  })
+  const before = await call('modeling.inspect', {objectId})
+  const request = {
+    objectId,
+    expectedRevision: before.revision,
+    expectedInputHash: before.inputHash,
+    ops: [
+      {
+        op: 'boolean',
+        id: 'op1',
+        operand: tool.objectId,
+        operation: 'difference',
+        linked: true,
+      },
+    ],
+  }
+  expect((await call('modeling.preflight', request)).reads).toContain(
+    tool.objectId,
+  )
+  await call('modeling.apply', request)
+  const result = await call('modeling.inspect', {objectId, sectionHeight: 0.4})
+  expect(result.analysis.metrics.volume).toBeCloseTo(0.5)
+  expect(result.modifiers[0]).toMatchObject({
+    id: 'op1',
+    kind: 'boolean',
+    operation: 'difference',
+  })
+})

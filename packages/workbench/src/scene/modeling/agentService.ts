@@ -579,6 +579,20 @@ export function modelingService(latest: () => ModelingServiceOptions) {
         return geometryError(error)
       }
     },
+    cutter(key: string, otherKey: string) {
+      const {scene} = mounted(key)
+      const target = getSolid(scene, key)
+      const tool = getSolid(scene, otherKey)
+      tool?.controller.refresh()
+      const triangles =
+        target && tool?.controller.isExact() && snapshot(target.mesh, tool.mesh)
+      if (!tool || !triangles)
+        throw new AgentApiError(
+          'INVALID_STATE',
+          'Choose another exact solid as the Boolean operand',
+        )
+      return {source: tool.id, triangles}
+    },
     constraint(key: string, otherKey: string) {
       const {scene} = mounted(key)
       const target = getSolid(scene, key),

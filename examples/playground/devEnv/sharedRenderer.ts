@@ -49,7 +49,7 @@ export function sharedRenderer(
 
 export async function startBrowserTestHost(fixture: BrowserTestFixture) {
   const child = fork(resolve(__dirname, 'skillWorkflow.ts'), [fixture], {
-    execArgv: ['--import', 'tsx'],
+    execArgv: ['--conditions=import', '--import', 'tsx'],
   })
   const [url] = await Promise.race([
     once(child, 'message'),

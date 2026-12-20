@@ -1,171 +1,25 @@
 ---
 name: studio-agent
-description: Use when an agent needs to inspect or operate a DreamBird Workbench scene through the shared collaboration SDK or its HTTP API, including editable mesh topology, Geometry Pipe and scene Pipe scripts, viewport picking and multi-selection, snapping, editable primitives on workplanes, keyframe curves, transform strips, models, procedural low/mid-poly models, assets, poses, gestures, animation strips, timed character path clips, custom Bézier paths, camera Follow Path constraints, timeline views, camera lenses, frame-accurate storyboard timing, pose auto-keying, IK contacts, motion paths, animation baking, strip matching, key refinement, Fullbody IK, manga viewport, camera view, locking a camera to the view, camera navigation, sequence keyframes, and exports.
+description: Use when inspecting or editing DreamBird Workbench scenes via the collaboration SDK, delegated host controls or HTTP bridge. Covers models, Boolean modifiers, scene and geometry scripts, camera paths, poses, animation, keyframes and exports.
 ---
 
 # DreamBird Workbench Agent
 
-## Shared scenes with protocol 4
+## Choose the host interface
 
-Use the collaboration endpoint and delegated credential supplied by the host.
-Keep the credential out of outputs and logs. Each Agent uses its own credential
-and session. Use only the host-approved scene and operation scope. Send shared
-writes through the collaboration SDK.
+Use the interface delegated by the host. Keep credentials out of files, logs and
+output. Stay within the approved scene and operations. Stop if access is denied.
 
-```js
-import {
-  createHeadlessSession,
-  sharedHttp,
-} from '@dreamerbird/workbench/collaboration'
-
-const agent = createHeadlessSession({
-  transport: sharedHttp(
-    process.env.DREAMBIRD_SCENE_URL,
-    process.env.DREAMBIRD_SCENE_TOKEN,
-    process.env.DREAMBIRD_SCENE_CLIENT_ID,
-    3000,
-  ),
-})
-function requireSuccess(result) {
-  if (result.ok) return result
-  const actions = {
-    LOCKED: 'inspect',
-    CONFLICT: 'observe',
-    EXPIRED: 'acquire',
-    UNKNOWN: 'recover',
-    OFFLINE: 'reconnect',
-    DENIED: 'contactHost',
-    DISABLED: 'join',
-    INVALID: 'preflight',
-    BOUNDARY: 'stop',
-  }
-  const failure = {
-    ...result,
-    nextAction: result.nextAction ?? actions[result.code],
-  }
-  throw Object.assign(new Error(result.message), {failure})
-}
-
-try {
-  requireSuccess(await agent.join())
-  const seen = requireSuccess(await agent.observe())
-  const target = seen.targets.find((item) => item.uid === 'box-c')
-  if (!target?.operations.includes('position'))
-    requireSuccess({
-      ok: false,
-      code: 'INVALID',
-      message: 'Target unavailable',
-      nextAction: 'observe',
-    })
-  const edit = {
-    uid: target.uid,
-    source: 'target | position(0.75, 1.8, 0)',
-  }
-  requireSuccess(await agent.preflight([edit], seen.revision))
-  let outcome = await agent.pipe({...edit, base: seen.revision})
-  for (let attempt = 0; attempt < 3 && agent.view().pending; attempt++) {
-    outcome = await agent.recover()
-    if (!outcome.ok && !['UNKNOWN', 'OFFLINE', 'LOCKED'].includes(outcome.code))
-      break
-  }
-  const requestId = agent.view().pending
-  if (requestId)
-    requireSuccess({
-      ok: false,
-      code: 'UNKNOWN',
-      message:
-        'The authority may have committed this request. Ask the host to check the original receipt and inspect the current scene before another write.',
-      details: {requestId},
-      nextAction: 'checkReceipt',
-    })
-  const {receipt} = requireSuccess(outcome)
-  if (!receipt)
-    requireSuccess({
-      ok: false,
-      code: 'UNKNOWN',
-      message: 'Commit receipt missing',
-    })
-  console.log(JSON.stringify(receipt))
-} catch (error) {
-  console.error(
-    JSON.stringify(
-      error.failure ?? {
-        ok: false,
-        code: 'UNKNOWN',
-        message: 'SDK call did not complete',
-        nextAction: 'inspect',
-      },
-    ),
-  )
-  process.exitCode = 1
-} finally {
-  try {
-    if (agent.view().lease && !agent.view().pending) await agent.cancel()
-  } finally {
-    await agent.close()
-  }
-}
-```
-
-- `box-c` is a Playground example. Match the task to a target from `observe()`,
-  verify its `operations`, and use its UID as the `target` binding. Read mesh,
-  rig and animation identifiers from the same observed snapshot.
-- On the Playground fixture, `panel` accepts a topology operation with
-  `source: 'target | meshEdit(' + JSON.stringify(JSON.stringify([{op: 'extrude', face: 9, delta: [0, 0, 1]}])) + ')'`.
-  On `actor`, use `target | fk("mixamorigHead", [0, 0, 0.6, 0.8])`. On `film`,
-  use `target | move_strip("slide", "main", start=2)`. Confirm that the current
-  snapshot contains the required face, joint or strip. Submit each with its own
-  observed `base`. Use `submit(edits, base)` for an atomic batch.
-- Query `inspect()` for leases and `analyze(edits)` for the provisional
-  dependency scope. Assign each Agent a distinct scope and have each Agent
-  observe before writing. Use `pipe()` or `submit()` to manage leases
-  automatically. For manual reservations, use `begin()` before preview and
-  `cancel()` if you abandon it.
-- For images, use a host-supplied `render` adapter and
-  `observe({command: 'object model:Box C', quality: 'standard'})`. Base the edit
-  on that observation's revision. The adapter renders a copy of the authority
-  snapshot.
-- On `LOCKED`, inspect occupancy and wait for release. On `CONFLICT` or
-  `EXPIRED`, observe again and reconsider the intent before submitting. On
-  `UNKNOWN`, keep the session and use `recover()` to resolve the original
-  request, with a bounded attempt count and per-request timeout. On `DENIED` or
-  `DISABLED`, stop writing and return the error to the host. Handle `INVALID` by
-  checking the command and target. Treat `BOUNDARY` as the end of available
-  personal history.
-- To undo a confirmed reversible edit, call `await agent.undo()` and verify the
-  new receipt. The authority checks related edits by other authors. Check
-  `view().pending` and check any outstanding write before exit. Report an
-  unresolved request ID to the host. Release any active preview with `cancel()`,
-  then call `close()`.
-
-Run the [shared workflow](../../../examples/playground/devEnv/skillWorkflow.ts)
-from the repository root to exercise these calls with two distinct accounts, a
-local HTTP host and the modeling kernel. The fixture's FK joint is `Head`. The
-workflow checks lease acquisition and release, disjoint writes, stale-base
-recovery, undo receipts and a history boundary after the domain changes.
-
-```sh
-pnpm --filter @dreamerbird/workbench build
-node --import tsx examples/playground/devEnv/skillWorkflow.ts
-```
-
-Use the SDK's `code`, `details` and `nextAction` to route failures. A new lease
-after expiration uses a newly inspected scene. On a stale edit, review the new
-geometry and dependencies before choosing a revised edit. For uncertain writes,
-the example limits recovery to three attempts, with a three-second timeout for
-each HTTP request. The host may supply `DREAMBIRD_SCENE_CLIENT_ID` and retain
-the association with the delegated identity. After an unresolved exit, the host
-can look up the original request in its audit store, or query
-`receipt(requestId)` with the original client ID and authenticated identity if
-access is still available. Inspect current scene state before considering
-another write.
-
-The [Chromium workflow](../../../examples/playground/src/collaboration.e2e.ts)
-runs image observations against a room with a doorway and interior props. It
-tests `floorplan`, `structure`, `interior` and a custom object angle at three
-quality settings. See the
-[headless collaboration guide](../../../docs/guides/headless-collaboration.md)
-for the host renderer interface.
+- For a shared scene with a protocol 4 endpoint and delegated credential, use
+  the [collaboration SDK](references/collaboration.md). Observe the revision,
+  target UIDs and allowed operations together. Preflight before committing.
+  Resolve uncertain writes with the original session and request ID.
+- For shared browser access or a local delegated capability, follow the P3 or P2
+  instructions below. Keep the host's access restrictions in effect.
+- For an authorized local HTTP bridge, start with [Setup](#setup). Use typed
+  object IDs from the snapshot. Shared UIDs belong to the collaboration SDK.
+- For Boolean tools, modifier stacks and operand changes, use the
+  [recipe for the active interface](references/studio-2.md#modifier-stacks-and-boolean-tools).
 
 ## Shared browser sessions (P3)
 
@@ -208,12 +62,20 @@ with a non-zero exit code.
 
 ## Setup
 
-Require `STUDIO_API_URL` and `STUDIO_TOKEN` from the deployer. The token is read
-from the environment only — never print it, never write it into files or logs.
+Use the deployer's `STUDIO_API_URL` and environment-only `STUDIO_TOKEN`. The CLI
+defaults to `http://127.0.0.1:43110` for a local bridge.
 
-1. Run `health` and confirm the scene is connected.
-2. Run `schema` and read [references/commands.md](references/commands.md) for
-   detailed DTOs.
+```sh
+node .claude/skills/studio-agent/scripts/scene-api.mjs health
+node .claude/skills/studio-agent/scripts/scene-api.mjs schema scene.getSnapshot
+node .claude/skills/studio-agent/scripts/scene-api.mjs call scene.getSnapshot '{}'
+```
+
+1. Confirm `health` reports `scene: "connected"` and retain the `sessionId`.
+2. Use `schema <command>` to check the live contract for each relevant command.
+   Use `schema` for discovery and search [commands.md](references/commands.md)
+   by command name for the bundled version. Follow the live schema on
+   differences.
 3. Run `call scene.getSnapshot '{}'` and use the returned typed IDs (`model:`,
    `camera:`, `anchor:`, `path:` prefixes) — never invent IDs.
 4. If the schema includes `context.inspect`, run `call context.inspect '{}'`
@@ -331,6 +193,11 @@ from the environment only — never print it, never write it into files or logs.
 - Build point chains with `polyline`, create isolated points, or edit a polygon
   by persistent ID. Check `modeling.capabilities().topologyOperations` and
   follow [Editable topology](references/studio-2.md#editable-topology).
+- For Boolean cuts, unions, intersections, replacing or freezing tools, and
+  duplicating, disabling or reordering modifiers, check
+  `modeling.capabilities().operations` and follow
+  [Modifier stacks and Boolean tools](references/studio-2.md#modifier-stacks-and-boolean-tools).
+  Keep cutters live when the user wants later edits to propagate.
 - Create or edit a native parametric model: use `modeling.capabilities`,
   `modeling.create`, `modeling.inspect`, and `modeling.apply`; use
   `modeling.bakeAsset` for a static asset copy. For editable primitives, custom
@@ -358,7 +225,10 @@ from the environment only — never print it, never write it into files or logs.
   [the set grouping workflow](references/workflows.md#1d-decide-when-to-group-set-pieces)
   for criteria, examples, and the fallback when a collection command is
   unavailable.
-- Retry a write after transport failure: reuse the original requestId.
+- For each `call` or `pipe execute` write, save a fresh `--request-id` and the exact arguments before
+  sending it. On uncertain delivery, check the session and follow
+  [safe retries](references/workflows.md#6b-safe-retry-with-the-same-requestid).
+  A changed payload needs a new request ID.
 - Read after writing. A job acceptance or resource loading state is not final
   success.
 

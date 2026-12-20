@@ -5121,3 +5121,103 @@ test('M27 check mesh previews one hole, cancels, repairs and undoes', async ({
   await page.evaluate(() => window.takeoverHost.api.history.undo())
   await expect.poll(inspect).toEqual(before)
 })
+
+test('Agent Boolean operand replacement, freeze and disabled duplication are atomic', async ({
+  page,
+}) => {
+  await open(page)
+  const result = await page.evaluate(async () => {
+    const {modeling, history} = window.takeoverHost.api
+    const create = async (name: string, x: number) =>
+      (
+        await modeling.create({
+          name,
+          position: {x, y: 0, z: 0},
+          base: {
+            id: 'box',
+            kind: 'box',
+            size: [1, 1, 1],
+            anchor: 'bottomCenter',
+          },
+        })
+      ).objectId
+    const objectId = await create('Block', 0),
+      operand = await create('First', 0.5),
+      second = await create('Second', 0.75)
+    const inspect = () => modeling.inspect({objectId, sectionHeight: 0.4})
+    const before = await inspect()
+    const request = {
+      objectId,
+      expectedRevision: before.revision,
+      expectedInputHash: before.inputHash,
+      ops: [
+        {
+          op: 'boolean' as const,
+          operation: 'difference' as const,
+          id: 'op1',
+          operand,
+          linked: true,
+        },
+      ],
+    }
+    const plan = await modeling.preflight(request)
+    const invalid = await modeling
+      .preflight({...request, ops: [{...request.ops[0], operand: objectId}]})
+      .then(
+        () => false,
+        () => true,
+      )
+    const draft = await inspect()
+    await modeling.apply(request)
+    const cut = await inspect()
+    await modeling.apply({
+      objectId,
+      expectedRevision: cut.revision,
+      expectedInputHash: cut.inputHash,
+      ops: [
+        {op: 'setBooleanOperand', id: 'op1', operand: second, linked: true},
+        {op: 'freeze', id: 'op1'},
+        {op: 'duplicateModifier', id: 'op1', newId: 'op2'},
+      ],
+    })
+    const after = await inspect()
+    await history.undo()
+    const undo = await inspect()
+    return {
+      operations: (await modeling.capabilities()).operations,
+      reads: plan.reads,
+      operand,
+      invalid,
+      draft: draft.modifiers,
+      cut: cut.analysis,
+      after: after.analysis,
+      stack: after.modifiers,
+      undo: undo.modifiers,
+    }
+  })
+  expect(result.operations).toEqual(
+    expect.arrayContaining([
+      'boolean',
+      'setBooleanOperand',
+      'duplicateModifier',
+      'freeze',
+    ]),
+  )
+  expect(result.reads).toContain(result.operand)
+  expect(result.invalid).toBe(true)
+  expect(result.draft).toHaveLength(0)
+  expect(result.cut).toMatchObject({metrics: {volume: expect.closeTo(0.5, 5)}})
+  expect(result.after).toMatchObject({
+    metrics: {volume: expect.closeTo(0.75, 5)},
+  })
+  expect(result.stack).toMatchObject([
+    {id: 'op1', enabled: true},
+    {id: 'op2', enabled: false},
+  ])
+  for (const item of result.stack) {
+    expect(item).not.toHaveProperty('source')
+    expect(item).not.toHaveProperty('triangles')
+  }
+  expect(result.undo).toHaveLength(1)
+  expect(result.undo[0]).toHaveProperty('source')
+})

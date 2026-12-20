@@ -145,6 +145,7 @@ export function editSolid(
     !Array.isArray(ops) ||
     ops.some(
       (item) =>
+        (item.op === 'boolean' && !resolver?.canCreateBoolean) ||
         ((item.op === 'setParam' || item.op === 'bindParam') &&
           item.field === 'code' &&
           (item.op !== 'setParam' ||
@@ -165,34 +166,7 @@ export function editSolid(
     )
   )
     throw new Error('修改器依赖需要宿主求值')
-  // Freeze only the selected link, using the live host-side cutter even
-  // when this modifier is currently disabled. Never accept client triangles.
-  if (ops.length === 1 && ops[0]?.op === 'freeze') {
-    const {id} = ops[0]
-    const effect = current.shape.effects?.find((e) => e.id === id)
-    ensure(
-      resolver &&
-        typeof id === 'string' &&
-        Object.keys(ops[0]).length === 2 &&
-        effect?.kind === 'boolean' &&
-        effect.source,
-      '需要关联布尔修改器',
-    )
-    const {source, ...snapshot} = effect
-    const triangles = resolver.triangles(JSON.parse(source)[1])
-    const next = {
-      ...current,
-      shape: {
-        ...current.shape,
-        effects: current.shape.effects?.map((e) =>
-          e === effect ? {...snapshot, triangles} : e,
-        ),
-      },
-    }
-    solve(next)
-    return next
-  }
-  const next = applyEdits(current, ops, solve, resolver?.link)
+  const next = applyEdits(current, ops, solve, resolver?.link, resolver?.cutter)
   solve(next)
   return next
 }
@@ -249,10 +223,17 @@ export function resolveModelingInputs(
     visiting.delete(owner)
     return {...solid, shape: {...solid.shape, effects}}
   }
-  function triangles(id: string) {
-    return booleanTriangles(...inputs(target, id).args)
+  function cutter(input: {operand: string} | {source: string}) {
+    const id = 'operand' in input ? input.operand : JSON.parse(input.source)[1]
+    const {source, args} = inputs(target, id)
+    return {source, triangles: booleanTriangles(...args)}
   }
-  return {link, resolved, triangles}
+  return {
+    link,
+    resolved,
+    cutter,
+    canCreateBoolean: target.operations.includes('boolean'),
+  }
 }
 
 function constraintBounds(
