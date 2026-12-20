@@ -1,3 +1,8 @@
+import {
+  compactHistory,
+  expandHistory,
+  resolveHistorySnapshot,
+} from './historyDocuments'
 import {canonical} from './transactions'
 import {scanAssetHealth} from './assetHealth'
 import {runtimeForward} from './runtimeExtensions'
@@ -102,6 +107,7 @@ export type AuthorityRecord = SharedSnapshot & {
   historyBarrier?: number
   reservedFence: number
   requests: Record<string, {revision: number; signature: string}>
+  historyDocuments?: Record<string, {modelingDocument: string}>
   histories: Record<string, History>
 }
 
@@ -884,7 +890,11 @@ function createAuthority(
         requests: {},
         histories: {},
       }
-  if (restore) validateRecord(data)
+  if (restore) {
+    data = expandHistory(data)
+    validateRecord(data)
+    data = compactHistory(data)
+  }
   if (!fitsSnapshot(snapshot(), geometry))
     throw new Error('Scene exceeds the 128 MiB snapshot limit.')
   geometry.release()
@@ -1082,7 +1092,7 @@ function createAuthority(
         try {
           change = applyObjectSnapshot(
             data.state,
-            step.snapshot,
+            resolveHistorySnapshot(step.snapshot, data.historyDocuments),
             intent.kind === 'undo' ? 'before' : 'after',
             original,
             otherAuthorEdited,
@@ -1498,7 +1508,7 @@ function createAuthority(
       : data.historyBarrier
     const before = data
     return save(
-      {
+      compactHistory({
         ...data,
         revision,
         state: change.state,
@@ -1508,7 +1518,7 @@ function createAuthority(
         histories: {...data.histories, [historyAuthor(actor)]: next},
         audit: [...data.audit, receipt],
         requests: {...data.requests, [key]: {revision, signature}},
-      },
+      }),
       () => {
         if (fence !== undefined) leases.delete(fence)
         try {

@@ -191,7 +191,7 @@ export function packHistorySource(source: string, put: Put): Reference {
   const parts: Part[] = []
   const literal = (end: number) => {
     if (end === offset) return
-    if (end - offset <= 512) {
+    if (end - offset <= 512 && !source.slice(offset, end).includes('raw:')) {
       parts.push(source.slice(offset, end))
       offset = end
       return

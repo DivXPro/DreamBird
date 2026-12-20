@@ -1,3 +1,4 @@
+import {compactHistory, packHistoryDocuments} from './historyDocuments'
 import {scanAssetHealth} from './assetHealth'
 import {maxScriptLength, parseScenePipe} from '../agent/pipe/parser'
 import type {AuthorityRecord} from './authority'
@@ -33,7 +34,7 @@ export function packAuthorityGeometry<T extends AuthorityRecord>(
     put(id, bytes)
     seen.add(id)
   }
-  const result = packGeometry(record, store)
+  const result = packGeometry(packHistoryDocuments(record, store), store)
   const histories = Object.entries(result.histories).map(([id, history]) => {
     const steps = (stack: typeof history.undo) =>
       stack.map((step) => {
@@ -115,7 +116,10 @@ export function restoreAuthorityGeometry<T extends AuthorityRecord>(
       {...history, undo: steps(history.undo), redo: steps(history.redo)},
     ]
   })
-  return {...record, histories: Object.fromEntries(restored)} as T
+  return compactHistory({
+    ...record,
+    histories: Object.fromEntries(restored),
+  } as T)
 }
 
 // Only content-addressed textures and file properties have archive blocks. Other host-defined
