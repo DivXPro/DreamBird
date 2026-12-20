@@ -191,6 +191,7 @@ export function createFullbodyControls({
   let gestureChanged = false
   const touches = new Map<number, TouchDrag>()
   const touchOrigins = new Map<Point, Vector3>()
+  const ignoredPointers = new Set<number>()
   const releaseTouch = (id: number) => {
     const drag = touches.get(id)
     if (!drag) return false
@@ -200,7 +201,10 @@ export function createFullbodyControls({
     return true
   }
   const endTouches = () => {
-    for (const id of touches.keys()) releaseTouch(id)
+    for (const id of touches.keys()) {
+      ignoredPointers.add(id)
+      releaseTouch(id)
+    }
     touchOrigins.clear()
   }
   const startGesture = (point: Point) => {
@@ -253,6 +257,10 @@ export function createFullbodyControls({
             origin.distanceToSquared(point.target.position) >= 1e-12,
         )
         const changed = touchOrigins.size ? moved.length > 0 : gestureChanged
+        if (touchOrigins.size && !changed) {
+          restore()
+          return
+        }
         if (submit) {
           if (changed) {
             const position = point.target.position.clone()
@@ -416,6 +424,7 @@ export function createFullbodyControls({
     return {nearest, distance}
   }
   const pickNearest = (event: PointerEvent) => {
+    ignoredPointers.delete(event.pointerId)
     if (getInteractionSnapshot().busy && !gesture?.active()) {
       event.stopImmediatePropagation()
       return
@@ -431,6 +440,7 @@ export function createFullbodyControls({
       return
     }
     if (touchOrigins.size) {
+      ignoredPointers.add(event.pointerId)
       event.stopImmediatePropagation()
       return
     }
@@ -447,19 +457,24 @@ export function createFullbodyControls({
   }
   const startTouch = (event: PointerEvent, point: Point) => {
     event.stopImmediatePropagation()
+    if (touches.has(event.pointerId)) return
     if (
       (gesture?.active() && !touchOrigins.size) ||
-      touches.has(event.pointerId) ||
       [...touches.values()].some((drag) => drag.point === point)
-    )
+    ) {
+      ignoredPointers.add(event.pointerId)
       return
+    }
     const origin = point.target.getWorldPosition(new Vector3())
     const plane = new Plane().setFromNormalAndCoplanarPoint(
       camera.getWorldDirection(new Vector3()),
       origin,
     )
     const hit = raycaster.ray.intersectPlane(plane, new Vector3())
-    if (!hit || !startGesture(point)) return
+    if (!hit || !startGesture(point)) {
+      ignoredPointers.add(event.pointerId)
+      return
+    }
     if (!touchOrigins.has(point))
       touchOrigins.set(point, point.target.position.clone())
     touches.set(event.pointerId, {point, plane, offset: origin.sub(hit)})
@@ -468,23 +483,32 @@ export function createFullbodyControls({
     dragControl.lock()
     select(point)
   }
+  const isTouchGestureInput = (event: PointerEvent) =>
+    ignoredPointers.has(event.pointerId) ||
+    (touchOrigins.size > 0 && event.composedPath().includes(dom))
   const moveTouch = (event: PointerEvent) => {
     const drag = touches.get(event.pointerId)
-    if (!drag) return
+    if (!drag && !isTouchGestureInput(event)) return
     event.stopImmediatePropagation()
+    if (!drag) return
     setPointerRay(event)
     const hit = raycaster.ray.intersectPlane(drag.plane, world)
     if (hit) drag.point.target.moveTo(hit.add(drag.offset))
   }
   const finishTouch = (event: PointerEvent) => {
-    if (!releaseTouch(event.pointerId)) return
-    event.stopImmediatePropagation()
-    if (!touches.size) gesture?.confirm()
+    const released = releaseTouch(event.pointerId)
+    if (released || isTouchGestureInput(event)) event.stopImmediatePropagation()
+    ignoredPointers.delete(event.pointerId)
+    if (released && !touches.size) gesture?.confirm()
   }
   const cancelTouch = (event: PointerEvent) => {
-    if (!touches.has(event.pointerId)) return
-    event.stopImmediatePropagation()
-    gesture?.cancel()
+    const active = touches.has(event.pointerId)
+    if (active || isTouchGestureInput(event)) event.stopImmediatePropagation()
+    if (event.type === 'pointercancel') {
+      releaseTouch(event.pointerId)
+      ignoredPointers.delete(event.pointerId)
+    }
+    if (active) gesture?.cancel()
   }
   const restorePicking = () => {
     if (restoreGizmo) driver.controls.enabled = true

@@ -1,6 +1,6 @@
 /* @jest-environment jsdom */
 import {Bone, Group, PerspectiveCamera, Quaternion, Scene, Vector3} from 'three'
-import {beginInteraction} from '../interaction'
+import {beginInteraction, getInteractionSnapshot} from '../interaction'
 import {applyPose, capturePose} from '../assetLibrary/pose'
 import {
   deriveHumanoidFacing,
@@ -691,7 +691,7 @@ test('explicit local targets preserve the torso and opposite arm, omitted mode u
   }
 })
 
-test('fullbody touch drag preserves each wrist target until the last pointer lifts', () => {
+test('fullbody touch drag isolates pointers and restores canceled or unchanged gestures', () => {
   const {model} = humanoid()
   const camera = new PerspectiveCamera(45, 1, 0.1, 100)
   camera.position.set(3, 1.3, 2)
@@ -733,11 +733,17 @@ test('fullbody touch drag preserves each wrist target until the last pointer lif
       editing++
     },
   })
-  function pointer(type: string, id: number, x: number, y: number) {
+  function pointer(
+    type: string,
+    id: number,
+    x: number,
+    y: number,
+    pointerType = 'touch',
+  ) {
     const event = new MouseEvent(type, {bubbles: true, clientX: x, clientY: y})
     Object.defineProperties(event, {
       pointerId: {value: id},
-      pointerType: {value: 'touch'},
+      pointerType: {value: pointerType},
     })
     dom.dispatchEvent(event)
   }
@@ -767,9 +773,35 @@ test('fullbody touch drag preserves each wrist target until the last pointer lif
     }
 
     start()
+    const goals = targets.map((target) => target.position.clone())
+    pointer('pointerdown', 4, 0, 0)
+    pointer('pointermove', 4, 200, 100)
+    pointer('pointerup', 4, 200, 100)
+    pointer('pointermove', 1, 300, 140, 'mouse')
+    pointer('pointerup', 1, 300, 140, 'mouse')
+    expect(targets.every((target) => target.isDragging)).toBe(true)
+    expect(targets.map((target) => target.position)).toEqual(goals)
+    pointer('pointerdown', 5, 0, 0)
     pointer('pointercancel', 2, left.x, left.y + 24)
     expect(editing).toBe(0)
     expect(locked).toBe(false)
+    expect(capturePose(model)).toEqual(before)
+
+    targets[0].onPress?.()
+    expect(getInteractionSnapshot().busy).toBe(true)
+    pointer('pointermove', 3, right.x, right.y + 28)
+    pointer('pointerup', 3, right.x, right.y + 28)
+    pointer('pointerup', 5, 200, 100)
+    expect(getInteractionSnapshot().busy).toBe(true)
+    controls.cancelGesture()
+
+    start()
+    pointer('pointermove', 2, left.x, left.y)
+    pointer('pointermove', 3, right.x, right.y)
+    pointer('pointerup', 2, left.x, left.y)
+    pointer('pointerup', 3, right.x, right.y)
+    expect(locked).toBe(false)
+    expect(editing).toBe(0)
     expect(capturePose(model)).toEqual(before)
 
     start()
