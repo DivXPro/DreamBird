@@ -1,13 +1,14 @@
+import {Eyedropper} from '@phosphor-icons/react'
+import {BooleanButtons} from './BooleanButtons'
 import {beginInteraction, invokeOperator} from '../interaction'
 import {ToolApply, ToolCancel} from './ModelToolbar'
 import {ModelPanel} from './ModelPanel'
 import {Button, Checkbox} from '../ui/controls'
-import {Select, SelectItem} from '../ui/select'
 import {confirmOnEnter} from './modalInput'
 import React, {useEffect, useLayoutEffect, useState} from 'react'
 import type {SolidController} from './commands'
 import {booleanDraft} from './sharedModeling'
-import {booleanOps, type BooleanOp} from './document'
+import {type BooleanOp} from './document'
 import {snapshot} from './topology'
 import {useToolPreview} from './useToolPreview'
 import {Raycaster, Vector2, type Object3D} from 'three'
@@ -19,11 +20,13 @@ export function BooleanPick({
   viewport,
   disabled,
   standalone = false,
+  compact,
   onPick,
 }: {
   viewport: Viewport
   disabled: boolean
   standalone?: boolean
+  compact?: boolean
   onPick: (operand: ReturnType<Viewport['operands']>[number]) => void
 }) {
   const t = useT()
@@ -93,14 +96,17 @@ export function BooleanPick({
     }
   }, [active, disabled, standalone, viewport])
   if (standalone) return null
+  const label = t('pg.modeling.pickInViewport')
   return (
     <Button
       type="button"
       disabled={disabled}
+      aria-label={label}
+      title={compact ? label : undefined}
       aria-pressed={active}
       onClick={() => setActive(!active)}
     >
-      {t('pg.modeling.pickInViewport')}
+      {compact ? <Eyedropper size={16} aria-hidden /> : label}
     </Button>
   )
 }
@@ -163,18 +169,11 @@ export function BooleanPreview({
         cancel()
       }}
     >
-      <Select
-        className="cs-ui-input"
+      <BooleanButtons
         value={operation}
-        aria-label={t('pg.modeling.boolean')}
-        onValueChange={(nextValue) => setOperation(nextValue as BooleanOp)}
-      >
-        {booleanOps.map((op) => (
-          <SelectItem key={op} value={op}>
-            {t('pg.modeling.' + op)}
-          </SelectItem>
-        ))}
-      </Select>
+        disabled={false}
+        onChange={setOperation}
+      />
       <label>
         <Checkbox
           checked={linked}

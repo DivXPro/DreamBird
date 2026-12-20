@@ -1,3 +1,4 @@
+import {BooleanButtons} from './BooleanButtons'
 import {ToolOptions, ToolHint} from './ModelToolbar'
 import {ModelCount} from './ModelCount'
 import {Radio} from '@base-ui/react/radio'
@@ -11,7 +12,6 @@ import React, {useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {useT} from '@dreamerbird/workbench/i18n'
 import {
   appendEffect,
-  booleanOps,
   patternKinds,
   profileXZ,
   stackConflict,
@@ -330,13 +330,12 @@ export function ModifierEditor({
       : undefined
   return (
     <fieldset disabled={disabled} className="cs-modifier-fields">
-      {initial ? (
+      {initial && toolbar && (
         <legend>
           {label('parameters')} #{initial.id.slice(2)}
         </legend>
-      ) : (
-        picker
       )}
+      {picker}
       {oriented ? (
         <>
           <div className="cs-modifier-row">
@@ -855,20 +854,11 @@ export function ModifierEditor({
         </div>
       )}
       {draft.kind === 'boolean' && (
-        <Select
-          aria-label={label('boolean')}
-          className="cs-ui-input cs-model-field"
+        <BooleanButtons
           value={draft.operation}
-          onValueChange={(nextValue) =>
-            set({...draft, operation: nextValue as typeof draft.operation})
-          }
-        >
-          {booleanOps.map((k) => (
-            <SelectItem value={k} key={k}>
-              {label(k)}
-            </SelectItem>
-          ))}
-        </Select>
+          disabled={disabled}
+          onChange={(operation) => set({...draft, operation})}
+        />
       )}
       {draft.kind === 'faceDetail' && (
         <>

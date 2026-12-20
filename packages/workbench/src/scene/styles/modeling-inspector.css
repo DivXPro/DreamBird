@@ -117,13 +117,6 @@
   pointer-events: none;
   font-size: 10px;
 }
-.cs-modifier-step {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  padding: 4px 8px;
-  gap: 2px;
-}
 .cs-modifier-step label {
   overflow-wrap: anywhere;
 }
@@ -400,4 +393,126 @@
   overflow-wrap: anywhere;
   white-space: normal;
   height: auto;
+}
+.cs-modifier-stack {
+  border-top: 1px solid var(--cs-theme-border, #303334);
+}
+.cs-model-inspector button.cs-add-modifier {
+  background: transparent;
+  color: var(--cs-theme-secondary-text, #c1c5c7);
+  padding-inline: 4px;
+}
+.cs-modifier-step[data-drop='after'] {
+  box-shadow: 0 2px var(--cs-theme-accent, #a8dcc8);
+}
+.cs-modifier-step[data-drop='before'] {
+  box-shadow: 0 -2px var(--cs-theme-accent, #a8dcc8);
+}
+.cs-step-head {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 4px 8px;
+  gap: 2px;
+}
+.cs-model-inspector .cs-step-head .cs-step-name {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  text-align: left;
+  background: transparent;
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+.cs-step-head:has([aria-checked='false']) .cs-step-name,
+.cs-step-eye[data-disabled] {
+  opacity: 0.55;
+}
+.cs-step-head .cs-step-eye {
+  padding: 2px;
+  background: transparent;
+  color: var(--cs-theme-secondary-text, #c1c5c7);
+}
+.cs-step-eye:focus-visible,
+.cs-step-eye:hover {
+  background: var(--cs-theme-hover-background, #383c3f);
+}
+.cs-step-grip {
+  display: flex;
+  color: var(--cs-theme-secondary-text, #c1c5c7);
+  padding: 3px;
+  cursor: grab;
+}
+.cs-step-grip:not([draggable='true']) {
+  opacity: 0.35;
+  cursor: default;
+}
+.cs-step-body {
+  min-width: 0;
+}
+.cs-modifier-menu .cs-ui-input {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 4px;
+}
+.cs-modifier-menu button.cs-ui-item {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.cs-modifier-menu button.cs-ui-item:is(:hover, :focus-visible) {
+  background: var(--cs-theme-hover-background, #383c3f);
+}
+.cs-modifier-menu button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.cs-boolean-buttons {
+  flex: 1;
+  min-width: 0;
+  container-type: inline-size;
+}
+.cs-boolean-buttons .cs-modifier-axis {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding-block: 3px;
+  white-space: nowrap;
+}
+.cs-boolean-buttons svg {
+  flex: none;
+}
+@container (max-width: 298px) {
+  .cs-boolean-buttons .cs-modifier-axis:lang(en) {
+    flex-direction: column;
+  }
+}
+.cs-boolean-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding-block: 4px;
+}
+.cs-boolean-operand,
+.cs-boolean-link label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cs-boolean-form .cs-boolean-operand > button[aria-pressed] {
+  flex: 0 0 var(--cs-control-height, 26px);
+  padding: 2px;
+}
+.cs-boolean-link .cs-model-hint {
+  padding: 4px 0 0;
+}
+.cs-boolean-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
 }
