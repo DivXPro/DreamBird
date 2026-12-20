@@ -1,6 +1,10 @@
 # DreamBird changelog
 
-## 2.10.0
+## 2.10.1
+
+- Build the Workbench Bridge before the Playground integration and resolve the anchor tests through the TypeScript project graph.
+
+## 2.10.0 (unpublished)
 
 - Preserve per-author undo and redo across transform packing and unpacking, including conflicts on shared animation tracks.
 
