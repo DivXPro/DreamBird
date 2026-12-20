@@ -1,6 +1,10 @@
 # DreamBird changelog
 
-## 2.10.1
+## 2.10.2
+
+- Validate large embedded geometry imports with a bounded, single-pass Base64 scan.
+
+## 2.10.1 (unpublished)
 
 - Build the Workbench Bridge before the Playground integration and resolve the anchor tests through the TypeScript project graph.
 
