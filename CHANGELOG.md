@@ -1,5 +1,9 @@
 # DreamBird changelog
 
+## 2.11.0
+
+- Add collision-free director free roam with WASD movement, Q/E vertical movement, mouse look, temporary Shift acceleration and wheel speed control. The mode isolates editing shortcuts and pointer input, then preserves the current view and restores editing on exit.
+
 ## 2.10.2
 
 - Validate large embedded geometry imports with a bounded, single-pass Base64 scan.
