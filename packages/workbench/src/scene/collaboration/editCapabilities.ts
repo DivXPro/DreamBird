@@ -200,6 +200,8 @@ export function editCapability(operation: EditOperation) {
       operation === 'insert_strip' ||
       operation === 'move_strip' ||
       operation === 'remove_strip' ||
+      operation === 'pack_transform' ||
+      operation === 'unpack_transform' ||
       operation === 'bake_animation' ||
       operation === 'action_key' ||
       operation === 'action_move' ||

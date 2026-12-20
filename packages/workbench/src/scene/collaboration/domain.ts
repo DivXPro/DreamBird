@@ -1264,6 +1264,8 @@ const objectSnapshotEdits = new Set([
   'insert_strip',
   'move_strip',
   'remove_strip',
+  'pack_transform',
+  'unpack_transform',
   'bake_animation',
 ])
 const objectRowEdits = new Set([

@@ -285,6 +285,8 @@ const clipHistoryOperations = new Set([
   'insert_strip',
   'move_strip',
   'remove_strip',
+  'pack_transform',
+  'unpack_transform',
 ])
 
 function isReversibleAnimation(receipt: SharedReceipt | undefined) {
@@ -810,6 +812,14 @@ function applyObjectSnapshot(
     const tracks = {...sequence.tracksByObject}
     for (const [key, change] of Object.entries(snapshot.tracks)) {
       const value = change[side]
+      const previous = change[side === 'before' ? 'after' : 'before']
+      if (otherAuthorEdited)
+        check(
+          canonical(tracks[key] ?? null) === canonical(previous),
+          'CONFLICT',
+          'Sequence tracks changed since this history entry.',
+          {resources: [...original.reads, ...original.writes]},
+        )
       if (value === null) delete tracks[key]
       else tracks[key] = cloneValue(value)
     }
