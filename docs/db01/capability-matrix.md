@@ -1,5 +1,25 @@
 # 功能与证据矩阵
 
+当前集成结果见 [I4 与 I4.R 集成验收](i4-i4r.md)。以下矩阵先列出 I4 集成层能力，再保留独立计算层各阶段结果。
+
+## I4 与 I4.R 验证矩阵
+
+|功能|代码位置|Node.js|浏览器|精确或近似|测试证据|剩余限制|
+|---|---|---|---|---|---|---|
+|六命令冻结契约与版本 DTO|`spatial/dto.ts`、`spatial/commandEngine.ts`|已测|已测，SDK 子路径打包|结构化精确字段与明确错误码|`commandEngine.test`、`contractCoverage`、解包消费验证|兼容变更仅允许可选字段，破坏性变更需升级版本|
+|只读查询与求解命令|`spatial/commandEngine.ts`、`spatial/query.ts` 等|51 项查询、18 项求解已覆盖|经 SDK 子路径可用|沿用 R6 几何与采样精度|`spatialCommands.realStudio`、`spatial.integration`|高级凹形分离仍可能返回 `UNKNOWN`|
+|本地 Agent 与 `WorkbenchApi.spatial`|`agent/runtime/localSpatialHost.ts`、`agent/spatialDto.ts`、`agent/api.ts`|已测|真实 Studio 测试通过|本地原子提交，一次提案一个撤销单元|`spatialCommands.realStudio` 5/5|`begin` 等租约命令返回 `CAPABILITY_UNAVAILABLE`|
+|Scene Pipe 工具|`agent/commands/pipe.ts`、`agent/pipe/runner.ts`|已测|真实 Studio 测试通过|复用同一命令引擎与校验|`spatialCommands.realStudio` 5/5|只暴露 `spatial_query`、`spatial_solve`、`spatial_apply`|
+|远程授权桥接|`agent/remoteSpatialBridge.ts`、`agent/editBridge.ts`|真实 HTTP 已测|可打包|委托、能力开关、版本与租约精确校验|`spatialBridge.integration` 4/4|实时 `verify` 仅在持有实时模型的进程有效|
+|生命周期与恢复|`agent/spatialBridgeProtocol.ts`、`collaboration/spatialBridge.ts`|已测|可打包|`apply`、`commit`、`cancel`、`recover` 均含完成阶段元数据|`contractCoverage`、`spatialBridge.integration`|跨进程恢复依赖权威端幂等请求记录|
+|Headless Session 与 Node Worker 池|`spatial/headless.ts`、`spatial/node.ts`|真实 Worker 与独立打包均已测|浏览器使用外部 Worker|取消、超时和释放返回结构化错误|`headless.test`、解包消费验证|会话不拥有外部线程池或渲染器|
+|组合业务 UID 与嵌套 Group|`spatial/targets.ts`、`spatial/integration.ts`|已测|可打包|精确网格优先，查询为组级保守结果，碰撞保留真实成员|`compositeTargets.test`、`composite.test`、`spatialCommands.realStudio`|组合边界与距离为保守几何结果|
+|外部资产与真实动画姿势|`spatial/headless.ts`、`spatial/snapshot.ts`|Y Bot 与 Mixamo 已测|可打包|绑定姿势不被视为当前动画姿势，摘要保留变化语义|`headless.test`、`dependencies.test`、`dreamLoomSpatial.integration`|外部资产解析函数由宿主提供|
+|DreamLoom HTTP 接入示例|`examples/playground/devEnv/dreamLoomSpatial.integration.ts`|通过，修订 0、1、3|不涉及|真实 HTTP 权威、WASM、播放头与委托|六命令、撤销、过期与恢复均执行|DreamLoom 仓库尚未合入该示例对应的服务端变更|
+|SDK 生产构建与消费者类型|`packages/workbench/package.json`、构建产出的 `spatial.mjs`、`spatial.node.mjs`|独立 `pack` 与解包运行通过|ESM 构建完成|严格类型与 bundler 消费检查通过|`build`、`pack`、`.tmp/i/i4-consumer-verified`|顶层默认导出保持不变，接入方需使用子路径|
+
+## 独立计算层阶段验证矩阵
+
 最新结果见 [I3 协作与持久化收尾](i3-closeout.md)。导入历史、资源引用、实时姿势校验及复测数据以该文为准。
 
 当前集成状态见 [DB-01.I0–I3 接口与验收](i0-i3.md)。以下为独立计算层阶段记录。

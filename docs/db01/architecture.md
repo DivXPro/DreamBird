@@ -1,5 +1,33 @@
 # DB-01 空间计算层
 
+当前集成结果见 [I4 与 I4.R 集成验收](i4-i4r.md)。I4 分支从 `6d7019b8abfe5f2612b4957dd425af3a770e06c3` 建立，并合入本地 main `c118aaf2d24dba247253da2f4a8d9ef492fe96a6`，对应 `@dreamerbird/workbench` `2.13.1`。以下先记录 I4 集成结构，再保留 R6 独立计算层结构。
+
+## I4 与 I4.R 集成结构
+
+集成层保持空间计算只读，并通过既有编辑命令、共享场景总线、权威租约与撤销历史完成受控执行。模块依赖方向为宿主适配、命令引擎、空间计算、只读快照与索引。空间层不反向依赖 Studio UI、Agent 命令注册表或 DreamLoom 服务端代码。
+
+|层级|主要文件|职责|
+|---|---|---|
+|公共契约|`spatial/dto.ts`、`spatial/commandEngine.ts`、`spatial/index.ts`|冻结六命令、51 项查询、18 项求解、DTO、预算检查和提案解析|
+|组合目标与场景捕获|`spatial/targets.ts`、`spatial/integration.ts`|把共享场景描述、外部资产解析与组合业务 UID 转为只读快照|
+|Headless 会话|`spatial/headless.ts`、`spatial/node.ts`|包装共享总线、Node Worker 池、捕获、提案派发、取消和释放|
+|本地 Agent 宿主|`agent/runtime/localSpatialHost.ts`、`agent/spatialDto.ts`、`agent/api.ts`|向 `WorkbenchApi.spatial` 提供六个方法，执行本地预检与原子提交|
+|Scene Pipe|`agent/commands/pipe.ts`、`agent/pipe/runner.ts`|暴露 `spatial_query`、`spatial_solve` 与 `spatial_apply`|
+|远程授权桥接|`agent/remoteSpatialBridge.ts`、`agent/spatialBridgeProtocol.ts`、`agent/editBridge.ts`|把委托 Agent 的空间意图转换为共享编辑事务、租约与恢复请求|
+|共享权威协议|`collaboration/spatialBridge.ts`、`collaboration/protocol.ts`、`collaboration/sharedEditBus.ts`|校验身份、权限、场景修订、资源版本、租约、批次上限与实时守卫|
+
+公开命令为 `spatial.query`、`spatial.solve`、`spatial.apply`、`spatial.commit`、`spatial.cancel` 与 `spatial.recover`。`spatial.query` 与 `spatial.solve` 只返回 JSON 结果或提案。`spatial.apply` 的 `preflight` 在宿主内重新捕获并校验提案，不取得租约，不进入撤销栈和事务审计。`submit` 以一次原子编辑提交提案。`begin`、`commit`、`cancel` 与 `recover` 在具有租约能力的远程或共享权威路径执行；本地宿主返回结构化的 `CAPABILITY_UNAVAILABLE`。
+
+提案以 `cursor` 标识场景、实例与修订，以全量 `dependencies` 记录场景版本、采样时间、节点、对象、层级、变换、资源与外部资产版本。对象位置、旋转和缩放以可写属性补丁表达，并保留可表达时的局部 TRS 与完整世界矩阵。提交前 `assertSpatialProposalFresh` 比较当前捕获，拒绝场景身份变化、修订漂移、源节点变更、资源替换、外部资产修订变更和动画姿势变化。长蒙皮版本使用稳定摘要，避免把大体积骨骼表直接放入传输依赖，同时保留真实姿势变化检测。
+
+组合目标解析优先匹配精确网格 ID。业务 UID 未命中精确网格时，依次解析所属父 Group、嵌套 Group 与实例容器子树。查询和求解返回组级保守结果，碰撞结果保留真实几何成员。共享几何继续复用同一 BVH，实例只维护独立世界矩阵。
+
+Agent、Scene Pipe 与远程桥接共享同一命令契约。权限关闭时返回 `CAPABILITY_UNAVAILABLE`。委托校验失败返回 `FORBIDDEN`。租约、场景、实例或资源冲突返回 `REVISION_CONFLICT`，在空间层内部仍保留 `STALE_SNAPSHOT`、`ABORTED`、`BUDGET_EXCEEDED` 等细分原因。`recover` 只查询同一待提交请求的回执，避免响应丢失后重复写入。
+
+浏览器包通过 `@dreamerbird/workbench/spatial` 导出统一计算与 Headless 会话。Node 包通过 `@dreamerbird/workbench/spatial/node` 导出 `createNodeSpatialPool`，实际执行 `worker_threads` 建树。两者复用 `spatial.mjs` 与 `spatial.node.mjs` 产物。SDK 顶层 `index` 导出、包版本与场景序列化格式保持原状。
+
+## 独立计算层阶段记录（R6）
+
 最新结果见 [I3 协作与持久化收尾](i3-closeout.md)。导入历史、资源引用、实时姿势校验及复测数据以该文为准。
 
 当前集成状态见 [DB-01.I0–I3 接口与验收](i0-i3.md)。以下为独立计算层阶段记录。

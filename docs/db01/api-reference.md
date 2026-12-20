@@ -1,14 +1,134 @@
 # 空间计算接口
 
+最新结果见 [I4 与 I4.R 集成验收](i4-i4r.md)。本节记录当前冻结的 Agent、Scene Pipe、协作桥接与 Headless SDK 接口。R6 独立计算层入口继续保留，作为上述接口的底层实现。
+
 最新结果见 [I3 协作与持久化收尾](i3-closeout.md)。导入历史、资源引用、实时姿势校验及复测数据以该文为准。
 
 当前集成状态见 [DB-01.I0–I3 接口与验收](i0-i3.md)。以下为独立计算层阶段记录。
 
 最新结果见 [R6 独立计算层验收](r6.md)。下文保留此前阶段记录。
 
+## I4 与 I4.R 冻结接口
+
+### 命令与版本
+
+公开空间命令固定为六项。`SPATIAL_SCHEMA_VERSION` 为 `db01.i4/1`，`SPATIAL_API_VERSION` 为 `1`。兼容变更只允许新增可选字段；删除字段、改变字段语义或增加新的已注册命令名需要同步提升版本并更新消费端契约。
+
+|命令|类别|状态域|撤销语义|需要完成阶段|用途|
+|---|---|---|---|---|---|
+|`spatial.query`|query|project|none|无|执行只读几何、碰撞、摄影机、布局空间查询与场景诊断|
+|`spatial.solve`|query|project|none|无|计算落地、吸附、排列、布局与取景提案|
+|`spatial.apply`|mutation|project 或 transport|single-step|`committed`|预检、开始租约或原子提交提案|
+|`spatial.commit`|mutation|project 或 transport|single-step|`committed`|提交已经开始的租约|
+|`spatial.cancel`|mutation|project 或 transport|none|`committed`|取消已经开始的租约|
+|`spatial.recover`|mutation|project 或 transport|none|`committed`|恢复未知提交结果并查询同一请求回执|
+
+`SPATIAL_QUERY_OPERATIONS` 冻结 51 项，包含以下名称及其兼容别名。
+
+```text
+getBounds getWorldBounds getCombinedBounds bounds
+raycast raycastAll raycastBatch
+closestPoint nearestObject nearestObjects
+distanceBetween distanceToSurface
+queryBox querySphere queryRadius
+findObjectsInRegion findObjectsInDirection
+intersects containsPoint containsObject
+checkCollision collision checkCollisions collisions
+findOverlaps overlaps findIntersections intersections
+checkClearance clearance validateTransform
+projectPoint unprojectPoint screenRay
+getScreenBounds screenBounds isInFrustum
+analyzeVisibility visibility analyzeOcclusion occlusion
+findOccluders occluders measureScreenCoverage screenCoverage
+composition diagnostics
+findFreeSpace findPlacementCandidates findAvailableSurface
+cameraTimeline
+```
+
+`SPATIAL_SOLVE_OPERATIONS` 冻结 18 项。
+
+```text
+findGround dropToGround placeOnSurface
+snapToSurface snapToVertex snapToEdge snapToFace alignToNormal
+placeAgainstWall alignObjects distributeObjects spaceObjects arrangeGrid
+solveLayout
+fitCameraToObjects suggestCameraDistance suggestCameraTransform evaluateCameraCandidates
+```
+
+### DTO 与预算
+
+`SpatialQueryRequest` 含 `operation`、可选 `input`、`expectedRevision`、`time` 与 `budget`。`SpatialSolveRequest` 复用同一信封。`SpatialApplyRequest` 含 `proposal`、`expectedRevision` 与可选 `mode`，`mode` 为 `preflight`、`begin` 或 `submit`。
+
+`SpatialCommandResult` 固定返回 `schemaVersion`、`apiVersion`、`command`、`operation`、`status`、`revision`、`snapshot`、`precision`、`result` 以及求解产生的可选 `proposal`。`snapshot` 只包含场景身份、修订、场景版本、时间、对象数、可选 `spatialRevision` 和问题列表，不包含几何数组或 Three.js 对象。
+
+`SpatialProposalDto` 固定包含 `schemaVersion`、`apiVersion`、`kind = "spatial-proposal"`、`status`、`changed`、`operation`、`cursor`、可选 `spatialRevision`、全量 `dependencies`、`objects` 与 `transforms`。`cursor` 由 `scene`、`incarnation` 与 `revision` 组成。`transforms` 每项只有 `uid` 与可写属性补丁，当前允许 `position`、`rotation`、`scale` 的有限数值分量。
+
+预算字段为 `timeoutMs`、`maxTriangles`、`maxCandidates` 与 `maxBytes`。硬上限分别是 `2147483647` 毫秒、`50000000` 三角形、`1000000` 候选和 `4294967296` 字节。像素请求受 `8388608` 总像素上限约束。超限返回 `BUDGET_EXCEEDED`，不会截断后当作完整结果。
+
+### 宿主与消费入口
+
+|入口|导入或调用位置|能力|
+|---|---|---|
+|内部统一入口|`packages/workbench/src/scene/spatial/index.ts`|R6 计算函数、I4 DTO、命令引擎、提案校验与 Headless 会话|
+|浏览器 SDK 子路径|`@dreamerbird/workbench/spatial`|浏览器可用的空间 API 与 Headless 会话|
+|Node SDK 子路径|`@dreamerbird/workbench/spatial/node`|`createNodeSpatialPool` 与 Node Worker 建树|
+|Agent API|`WorkbenchApi.spatial`|`query`、`solve`、`apply`、`commit`、`cancel`、`recover` 六个 Promise 方法|
+|Scene Pipe|`agent/commands/pipe.ts`、`agent/pipe/runner.ts`|`spatial_query`、`spatial_solve`、`spatial_apply` 三个工具|
+|远程授权桥接|`agent/remoteSpatialBridge.ts`、`agent/editBridge.ts`|委托权限、`preflight`、`begin`、`submit`、生命周期命令与恢复|
+|共享权威协议|`collaboration/spatialBridge.ts`、`collaboration/protocol.ts`|空间意图、依赖守卫、租约、资源与场景版本校验|
+
+`SpatialCommandHost` 提供 `capture`、可选 `createIndex`、`camera`、`renderer` 与 `apply`。`createSpatialCommandEngine(host)` 负责解析输入、管理索引生命周期、校验提案和统一返回 DTO。`createHeadlessSpatialSession(options)` 把共享事务总线适配为同一命令引擎。
+
+### Headless Session
+
+`createHeadlessSpatialSession` 接受 `bus`、`describe`、`dispatch`，以及可选的 `resolve`、`readTime`、`spatialRevision`、`pool`、`renderer`、`camera` 与 `onDispose`。返回对象含 `query`、`solve`、`apply`、`capture`、`dispose` 和只读 `disposed`。
+
+外部 `pool` 与 `renderer` 由调用方持有。`dispose()` 取消会话任务、等待已启动任务结束并调用 `onDispose`，不会释放调用方拥有的 Worker 池或渲染器。取消中的只读查询返回 `ABORTED`。释放后的调用返回 `DISPOSED`，迟到任务结果被忽略。
+
+```ts
+import {createNodeSpatialPool} from '@dreamerbird/workbench/spatial/node'
+import {createHeadlessSpatialSession} from '@dreamerbird/workbench/spatial'
+
+const pool = createNodeSpatialPool(2, 32)
+const session = createHeadlessSpatialSession({
+  bus,
+  describe: describeSharedScene,
+  dispatch: dispatchSharedProposal,
+  readTime: () => playhead.seconds,
+  spatialRevision: () => assetAuthority.revision,
+  resolve: resolveExternalAsset,
+  pool,
+})
+
+try {
+  const result = await session.query({
+    operation: 'checkCollision',
+    input: {a: 'actor-root', b: 'chair-root'},
+  })
+  console.log(result.status, result.revision)
+} finally {
+  await session.dispose()
+  await pool.dispose()
+}
+```
+
+`resolve(item, time)` 返回独立内容根 `content`、非空资源修订 `revision` 与动态对象可选已求值局部矩阵 `local`。缺少动态姿势或把绑定姿势作为当前动画姿势会返回结构化错误。长蒙皮资源版本在依赖中使用 `sha256:<64hex>` 压缩，原值与姿势变化语义在 `tests/dependencies.test.ts` 验证。
+
+### 组合对象与成员身份
+
+目标解析支持精确网格 ID、业务 UID 组合对象与实例容器。共享业务 UID 先匹配精确网格，再展开所属父 Group、嵌套 Group 与实例容器子树。`include`、`exclude`、白名单和支撑目标均接受组合 ID。碰撞结果保留真实几何成员 `memberA` 与 `memberB`。
+
+边界、最近点、距离、包含、相交、碰撞与净空查询对组合目标返回保守且可解释的组合结果。共享几何只保留一份底层 BVH，每个实例继续使用独立世界矩阵。
+
+### 受控执行与生命周期
+
+本地宿主支持 `preflight` 与 `submit`。`spatial.apply(mode = "begin")` 及独立 `commit`、`cancel`、`recover` 在本地返回 `CAPABILITY_UNAVAILABLE`，错误详情包含 `fallback = "local-atomic"`。本地提交通过既有静态属性写入路径完成，一次提案形成一个撤销单元。
+
+远程桥接完整支持 `preflight`、`begin`、`commit`、`cancel` 与 `recover`。计算端提交前检查 `readTime`、外部资产 `resolve` 与 `spatialRevision`。权威端校验委托、能力开关、租约、场景与实例身份、修订及批量上限。`DENIED`、`CONFLICT`、`EXPIRED`、`DISABLED` 分别映射为 `FORBIDDEN`、`REVISION_CONFLICT`、`REVISION_CONFLICT` 与 `CAPABILITY_UNAVAILABLE`。跨进程的资源与姿势过期校验依赖单调 `spatialRevision` 和计算端重新求解。
+
 ## R6 内部 API 冻结范围
 
-固定从 scene/spatial 导入 createSpatialSnapshot、createSpatialIndex、createSpatialQuery、createCollisionDetector、createPlacementSolver、createCameraAnalyzer、createLayoutSolver 和 createSpatialDiagnostics。八个入口沿用下表参数与返回类型。tests/r6.test.ts 及 benchmarks/app.mjs 作为消费端契约用例。未新增 SDK 导出。缓存、异步建树、dependencies 和 assertFresh 沿用当前辅助接口。Node 线程池单独从 spatial/node 导入。
+固定从 scene/spatial 导入 createSpatialSnapshot、createSpatialIndex、createSpatialQuery、createCollisionDetector、createPlacementSolver、createCameraAnalyzer、createLayoutSolver 和 createSpatialDiagnostics。八个入口沿用下表参数与返回类型。tests/r6.test.ts 及 benchmarks/app.mjs 作为消费端契约用例。R6 阶段未新增 SDK 导出，I4 已增加 `spatial` 与 `spatial/node` 子路径。缓存、异步建树、dependencies 和 assertFresh 沿用当前辅助接口。Node 线程池单独从 spatial/node 导入。
 
 调用方持有缓存、索引、Worker 池和渲染器。先停止任务再释放资源。保留快照可重建索引。建议按世界矩阵传递，附带依赖，提交前重新取快照并验证版本。保留精度字段、UNKNOWN、null、部分解及结构化错误语义，禁止按无冲突处理不确定结果。后续兼容扩展采用可选参数，破坏性修改需同步迁移消费端及契约测试。
 
