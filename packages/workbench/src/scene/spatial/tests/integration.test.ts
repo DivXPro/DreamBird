@@ -314,3 +314,89 @@ test('同一权威修订下，宿主替换外部资源会使提案失效', () =>
     assertFresh(plan.dependencies, load('chair-v2').snapshot),
   ).toThrow(expect.objectContaining({code: 'STALE_SNAPSHOT'}))
 })
+test('外部引用、播放时间、几何更新和姿势在提交时复核，失效不写历史', async () => {
+  const bus = createLocalEditBus({...settings, state: state()})
+  const mesh = new Mesh(new BoxGeometry())
+  let revision = 'v1',
+    time = 0,
+    available = true
+  const read = () =>
+    captureSharedSpatialSnapshot(describeSpatialScene(bus.snapshot()), {
+      readTime: () => time,
+      resolve: (item) => {
+        if (item.uid !== 'lamp') return
+        if (!available) throw new Error('Asset unavailable')
+        return {content: mesh, revision}
+      },
+    })
+  const input = read()
+  const plan = createSpatialProposal(input, {
+    status: 'placed',
+    dependencies: dependencies(input.snapshot),
+    objectId: 'box',
+    world: new Matrix4().makeTranslation(0, 5, 0),
+  })
+  const initial = bus.record()
+  expect((await dispatchSpatialProposal(bus, plan, 'preflight')).ok).toBe(true)
+  revision = 'v2'
+  expect(await dispatchSpatialProposal(bus, plan, 'submit')).toMatchObject({
+    code: 'CONFLICT',
+  })
+  revision = 'v1'
+  expect((await dispatchSpatialProposal(bus, plan, 'begin')).ok).toBe(true)
+  time = 1
+  expect(await bus.commit()).toMatchObject({code: 'CONFLICT'})
+  time = 0
+  available = false
+  expect(await dispatchSpatialProposal(bus, plan, 'preflight')).toMatchObject({
+    code: 'CONFLICT',
+  })
+  available = true
+  expect(
+    await dispatchSpatialProposal(
+      bus,
+      JSON.parse(JSON.stringify(plan)),
+      'submit',
+    ),
+  ).toMatchObject({code: 'CONFLICT'})
+  mesh.position.x = 3
+  expect(await dispatchSpatialProposal(bus, plan, 'begin')).toMatchObject({
+    code: 'CONFLICT',
+  })
+  mesh.position.x = 0
+  mesh.geometry.attributes.position.needsUpdate = true
+  expect(await dispatchSpatialProposal(bus, plan, 'submit')).toMatchObject({
+    code: 'CONFLICT',
+  })
+  expect(bus.record()).toEqual(initial)
+})
+test('本地异步存储重试前资源变化会使草稿失效', async () => {
+  let revision = 'one',
+    attempts = 0
+  const bus = createLocalEditBus({
+    ...settings,
+    state: state(),
+    spatialRevision: () => revision,
+    persistAsync: async () => {
+      attempts++
+      throw new Error('disk unavailable')
+    },
+  })
+  const input = captureSharedSpatialSnapshot(
+    describeSpatialScene(bus.snapshot()),
+    {spatialRevision: revision},
+  )
+  const plan = createSpatialProposal(input, {
+    status: 'placed',
+    dependencies: dependencies(input.snapshot),
+    objectId: 'box',
+    world: new Matrix4().makeTranslation(0, 5, 0),
+  })
+  expect(await dispatchSpatialProposal(bus, plan, 'submit')).toMatchObject({
+    code: 'OFFLINE',
+  })
+  revision = 'two'
+  expect(await bus.retry()).toMatchObject({code: 'CONFLICT'})
+  expect(attempts).toBe(1)
+  expect(bus.snapshot().revision).toBe(0)
+})

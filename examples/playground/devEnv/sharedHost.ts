@@ -35,6 +35,7 @@ import {
 export {exampleScene}
 
 export function createExampleHost(options: {
+  spatialRevision?: () => string
   state: unknown
   now: () => number
   ttl: number
@@ -226,6 +227,7 @@ export function createExampleHost(options: {
   }
   recovery?.opened(stored?.state ?? state)
   const authority = createSharedAuthority({
+    spatialRevision: options.spatialRevision,
     scene,
     state,
     now,

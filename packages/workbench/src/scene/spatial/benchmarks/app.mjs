@@ -22,6 +22,7 @@ import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
 import {DRACOLoader} from 'three/examples/jsm/loaders/DRACOLoader.js'
 import {
   captureSharedSpatialSnapshot,
+  dependencies,
   assertFresh,
   createLayoutSolver,
   buildSpatialIndex,
@@ -694,6 +695,21 @@ async function assets(renderer) {
         }),
       },
     )
+    const poseDependencies = dependencies(captured.snapshot)
+    assertFresh(poseDependencies, captured.read())
+    mixer.setTime(0.65)
+    let stalePose
+    try {
+      assertFresh(poseDependencies, captured.read())
+    } catch (error) {
+      stalePose = error.code
+    }
+    assert(
+      stalePose === 'STALE_SNAPSHOT',
+      'shared animated pose must expire at unchanged sample label',
+    )
+    mixer.setTime(0.35)
+    assertFresh(poseDependencies, captured.read())
     const sharedIndex = createSpatialIndex(captured.snapshot)
     try {
       const bounds = createSpatialQuery(sharedIndex).getCombinedBounds([

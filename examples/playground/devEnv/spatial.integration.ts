@@ -31,7 +31,10 @@ async function main() {
       ),
     ),
   )
+  let stamp = 'assets-1',
+    time = 0
   const host = createExampleHost({
+    spatialRevision: () => stamp,
     state: exampleScene(),
     now: Date.now,
     ttl: 6000,
@@ -56,6 +59,7 @@ async function main() {
     async function solve() {
       const input = captureSharedSpatialSnapshot(
         describeSpatialScene(a.snapshot()!),
+        {spatialRevision: stamp, readTime: () => time},
       )
       const index = await pool.buildIndex(input.snapshot)
       try {
@@ -69,6 +73,18 @@ async function main() {
         index.dispose()
       }
     }
+    const old = await solve()
+    assert.ok((await dispatchSpatialProposal(a, old, 'begin')).ok)
+    stamp = 'assets-2'
+    const replaced = await a.commit()
+    assert.ok(!replaced.ok && replaced.code === 'CONFLICT')
+    assert.equal(host.authority.record().revision, 0)
+    const animated = await solve()
+    assert.ok((await dispatchSpatialProposal(a, animated, 'begin')).ok)
+    time = 0.35
+    const moved = await a.commit()
+    assert.ok(!moved.ok && moved.code === 'CONFLICT')
+    assert.equal(host.authority.record().revision, 0)
     const plan = await solve()
     for (const mode of ['preflight', 'begin'] as const) {
       const result = await dispatchSpatialProposal(a, plan, mode)

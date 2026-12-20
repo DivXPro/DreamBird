@@ -1,3 +1,4 @@
+import {expiredSpatial, spatialCurrent, type SpatialGuard} from './spatialGuard'
 import {hasRetainedDocument} from './geometryAssets'
 import {encodeImportRequest, importMime} from './importTransport'
 import {geometryCache, geometryMime} from './geometryTransport'
@@ -132,6 +133,7 @@ export function sharedHttp(
 
 export function createSharedClient({transport, pollMs = 1500}: Options) {
   let current: SharedView = Object.freeze({online: false})
+  let guard: SpatialGuard | undefined
   let pending: Commit | undefined
   let pendingIncarnation: string | undefined
   let joining = false
@@ -187,6 +189,7 @@ export function createSharedClient({transport, pollMs = 1500}: Options) {
     for (const listener of listeners) deliver(listener, current)
   }
   function update(delta: Partial<SharedView>) {
+    if ('lease' in delta && !delta.lease && !pending) guard = undefined
     if (!closed) publish({...current, ...delta})
   }
   function freeze<T>(value: T): T {
@@ -499,6 +502,7 @@ export function createSharedClient({transport, pollMs = 1500}: Options) {
   async function acquire(
     intent: SharedIntent | SpatialIntent,
     base: number,
+    check?: SpatialGuard,
   ): Promise<SharedResult> {
     if (acquiring || pending || writing || current.lease) return busy()
     if (!current.snapshot)
@@ -524,8 +528,10 @@ export function createSharedClient({transport, pollMs = 1500}: Options) {
           return {ok: false, ...current.error}
         return failure('EXPIRED', 'Edit cancelled')
       }
-      if (result.ok && result.lease)
+      if (result.ok && result.lease) {
+        guard = check
         update({lease: result.lease, error: undefined, online: true})
+      }
       return report(result)
     } finally {
       acquiring = false
@@ -592,6 +598,7 @@ export function createSharedClient({transport, pollMs = 1500}: Options) {
         return report(
           failure('DISABLED', 'Scene replaced. Join a new session.'),
         )
+      if (!spatialCurrent(guard)) return await finish(expiredSpatial)
       return await finish(await send(pending))
     } finally {
       writing = false
@@ -601,6 +608,10 @@ export function createSharedClient({transport, pollMs = 1500}: Options) {
     const lease = current.lease
     if (pending || writing) return busy()
     if (!lease) return report(failure('EXPIRED', 'Acquire a new lease'))
+    if (!spatialCurrent(guard)) {
+      await cancel()
+      return report(expiredSpatial)
+    }
     writing = true
     try {
       const requestId = crypto.randomUUID()
@@ -632,6 +643,7 @@ export function createSharedClient({transport, pollMs = 1500}: Options) {
     unsubscribe?.()
     const result = send({kind: 'leave'})
     closed = true
+    guard = undefined
     publish({online: false, ...(pending && {pending: pending.requestId})})
     listeners.clear()
     return result
@@ -643,9 +655,12 @@ export function createSharedClient({transport, pollMs = 1500}: Options) {
       edits: SharedEdit[],
       cursor: SharedCursor,
       mode: 'preflight' | 'begin' | 'submit',
+      check?: SpatialGuard,
     ) {
+      if (!spatialCurrent(check)) return expiredSpatial
       const intent: SpatialIntent = {
         kind: 'spatial',
+        spatialRevision: check?.revision,
         edits,
         cursor: {
           scene: cursor.scene,
@@ -661,8 +676,11 @@ export function createSharedClient({transport, pollMs = 1500}: Options) {
           base: cursor.revision,
           incarnation: cursor.incarnation,
         })
-      if (mode === 'begin') return acquire(intent, cursor.revision)
-      if (mode === 'submit') return run(intent, cursor.revision)
+      if (mode === 'begin') return acquire(intent, cursor.revision, check)
+      if (mode === 'submit') {
+        const result = await acquire(intent, cursor.revision, check)
+        return result.ok ? commit() : result
+      }
       return failure('INVALID', 'Unknown spatial operation')
     },
     receipt: (requestId: string) => send({kind: 'receipt', requestId}),

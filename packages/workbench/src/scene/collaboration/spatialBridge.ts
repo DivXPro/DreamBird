@@ -1,3 +1,4 @@
+import type {SpatialGuard} from './spatialGuard'
 import {bindEdit, transformCommands} from '../agent/editCommands'
 import {readScene} from './domainScene'
 import {layout} from './domainTree'
@@ -11,6 +12,7 @@ import type {TransactionBus} from './editBus'
 import type {SharedSnapshot, SharedCursor, SharedResult} from './shared'
 
 export type SpatialProposal = {
+  guard: SpatialGuard
   cursor: SharedCursor
   transforms: readonly {
     uid: string
@@ -87,6 +89,7 @@ export async function dispatchSpatialProposal(
     return {ok: false, code: 'DISABLED', message: '当前总线不支持空间事务'}
   if (
     !proposal?.cursor ||
+    typeof proposal.guard?.live !== 'boolean' ||
     !Array.isArray(proposal.transforms) ||
     !['preflight', 'begin', 'submit'].includes(mode)
   )
@@ -113,5 +116,5 @@ export async function dispatchSpatialProposal(
     transactionSourceUnits(edits) > maxTransactionSourceUnits
   )
     return {ok: false, code: 'INVALID', message: '空间事务超过预算'}
-  return bus.spatial(edits, cursor, mode)
+  return bus.spatial(edits, cursor, mode, proposal.guard)
 }

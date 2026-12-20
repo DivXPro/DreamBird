@@ -10,11 +10,13 @@ import type {
 import {modelingMesh} from './adapters/modeling'
 import {assertFresh, createSpatialSnapshot, dependencies} from './snapshot'
 import {budget, check, scopedBudget} from './types'
-import type {Budget} from './types'
+import type {Budget, SpatialSnapshot} from './types'
 import {validMatrix} from './geometry'
 type Item = SpatialSceneDescription['items'][number]
 export type SpatialCaptureOptions = Budget & {
   time?: number
+  readTime?: () => number
+  spatialRevision?: string
   resolve?: (
     item: Readonly<Item>,
     time: number,
@@ -33,6 +35,7 @@ export function captureSharedSpatialSnapshot(
   options: SpatialCaptureOptions = {},
 ) {
   const {cursor, items} = description
+  const time = options.readTime ? options.readTime() : options.time ?? 0
   check(
     Array.isArray(items) && items.length <= 100000,
     'BUDGET_EXCEEDED',
@@ -43,7 +46,7 @@ export function captureSharedSpatialSnapshot(
       cursor.incarnation &&
       Number.isSafeInteger(cursor.revision) &&
       cursor.revision >= 0 &&
-      Number.isFinite(options.time ?? 0),
+      Number.isFinite(time),
     'INVALID_INPUT',
     '无效快照版本或时间',
   )
@@ -52,7 +55,7 @@ export function captureSharedSpatialSnapshot(
     'INVALID_INPUT',
     '空场景或重复身份',
   )
-  const time = options.time ?? 0
+
   const scope = scopedBudget(options),
     tick = budget(scope)
   const groups = new Map<string, Group>()
@@ -85,7 +88,8 @@ export function captureSharedSpatialSnapshot(
     let content: Object3D
     if (supplied) {
       check(
-        supplied.revision?.length > 0,
+        typeof supplied.revision === 'string' &&
+          supplied.revision.trim().length > 0,
         'INVALID_INPUT',
         '缺少资产版本',
         item.uid,
@@ -171,6 +175,15 @@ export function captureSharedSpatialSnapshot(
           id: JSON.stringify([item.resource, path]),
           geometryRevision: JSON.stringify([
             item.geometryRevision,
+            supplied && [
+              node.geometry.attributes.position &&
+                ('data' in node.geometry.attributes.position
+                  ? node.geometry.attributes.position.data.version
+                  : node.geometry.attributes.position.version),
+              node.geometry.index?.version,
+              node.geometry.drawRange,
+              node.geometry.groups,
+            ],
             supplied?.revision,
           ]),
           materialRevision: JSON.stringify([
@@ -200,7 +213,13 @@ export function captureSharedSpatialSnapshot(
     sceneVersion: String(cursor.revision),
     id: (n) => ids.get(n)!,
     authority: {
-      sceneId: JSON.stringify([cursor.scene, cursor.incarnation]),
+      sceneId: JSON.stringify([
+        cursor.scene,
+        cursor.incarnation,
+        ...(options.spatialRevision === undefined
+          ? []
+          : [options.spatialRevision]),
+      ]),
       resource: (m) => resources.get(m)!,
     },
   })
@@ -210,7 +229,14 @@ export function captureSharedSpatialSnapshot(
     'INVALID_GEOMETRY',
     '对象层级不完整',
   )
+  const read: (() => SpatialSnapshot) | undefined =
+    options.resolve || options.readTime
+      ? (): SpatialSnapshot =>
+          captureSharedSpatialSnapshot(description, options).snapshot
+      : undefined
   return {
+    read,
+    spatialRevision: options.spatialRevision,
     snapshot,
     cursor: Object.freeze({...cursor}),
     items: Object.freeze(
@@ -318,5 +344,18 @@ export function createSpatialProposal(
     if (Object.keys(props).length) transforms.push({uid, props})
   }
   check(transforms.length > 0, 'INVALID_INPUT', '方案未改变变换')
-  return {cursor, transforms, dependencies: dependencies(snapshot)}
+  const {read, spatialRevision} = capture
+  const expected = read ? dependencies(snapshot) : undefined
+  const guard = Object.freeze({
+    live: !!read,
+    revision: spatialRevision,
+    ...(read &&
+      expected && {
+        verify: () => {
+          assertFresh(expected, read())
+          return true
+        },
+      }),
+  })
+  return {cursor, transforms, guard, dependencies: dependencies(snapshot)}
 }

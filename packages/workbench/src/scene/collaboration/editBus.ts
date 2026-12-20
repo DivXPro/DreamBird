@@ -1,3 +1,4 @@
+import {expiredSpatial, spatialCurrent, type SpatialGuard} from './spatialGuard'
 import {createLocalCommandBus} from '../../localCommandBus'
 import {
   createLocalEditAuthority,
@@ -31,6 +32,7 @@ export interface TransactionBus extends EditBus {
     edits: SharedEdit[],
     cursor: SharedCursor,
     mode: 'preflight' | 'begin' | 'submit',
+    guard?: SpatialGuard,
   ): Promise<SharedResult>
   describeEdits: typeof describeEdits
   preflight: EditBus['preview']
@@ -62,16 +64,35 @@ export function createLocalEditBus({
     throw new Error('Use a single persistence adapter')
   let authority = createLocalEditAuthority({...options, state, restore})
   let saving = false
-  let draft: {spatial?: boolean; edits: SharedEdit[]; base: number} | undefined
+  let draft:
+    | {
+        guard?: SpatialGuard
+        spatial?: boolean
+        edits: SharedEdit[]
+        base: number
+      }
+    | undefined
 
   // Keep at most one failed asynchronous save. Retry the identical candidate
   // (including its request ID) without re-evaluating a possibly stale intent.
   let retrySave: (() => Promise<SharedResult>) | undefined
 
+  const spatialChecks = new WeakMap<SharedEdit[], SpatialGuard>()
+  function guardedSubmit(
+    edits: SharedEdit[],
+    base: number,
+    guard?: SpatialGuard,
+  ) {
+    const batch = edits.slice()
+    if (guard) spatialChecks.set(batch, guard)
+    return commands.submit(batch, base)
+  }
   async function execute(
     intent: SharedIntent,
     base: number,
   ): Promise<SharedResult> {
+    const guard =
+      intent.kind === 'edit' ? spatialChecks.get(intent.edits) : undefined
     retrySave = undefined
     if (!options.persistAsync)
       return authority.execute(intent, base, crypto.randomUUID())
@@ -85,6 +106,10 @@ export function createLocalEditBus({
     const persist = options.persistAsync
     async function save(): Promise<SharedResult> {
       if (saving || draft) return busy
+      if (guard && !spatialCurrent(guard, options.spatialRevision)) {
+        retrySave = undefined
+        return expiredSpatial
+      }
       saving = true
       try {
         await persist(candidate.record())
@@ -147,7 +172,12 @@ export function createLocalEditBus({
         ? retrySave()
         : {ok: false, code: 'UNKNOWN', message: 'No pending save.'}
     },
-    async spatial(edits, cursor, mode) {
+    async spatial(edits, cursor, mode, guard) {
+      if (
+        !spatialCurrent(guard, options.spatialRevision) ||
+        (guard?.revision !== undefined && !options.spatialRevision)
+      )
+        return expiredSpatial
       const current = authority.snapshot()
       if (
         current.scene !== cursor.scene ||
@@ -174,7 +204,7 @@ export function createLocalEditBus({
         }
       }
       if (mode === 'preflight') return authority.preview(edits, cursor.revision)
-      if (mode === 'submit') return commands.submit(edits, cursor.revision)
+      if (mode === 'submit') return guardedSubmit(edits, cursor.revision, guard)
       if (mode !== 'begin')
         return {
           ok: false,
@@ -187,6 +217,7 @@ export function createLocalEditBus({
         draft = {
           base: cursor.revision,
           spatial: true,
+          guard,
           edits: edits.map(({uid, source}) => ({uid, source})),
         }
       return result
@@ -224,7 +255,10 @@ export function createLocalEditBus({
             code: 'INVALID',
             message: 'Spatial proposals cannot be replaced.',
           }
-        if (reserved.base !== authority.snapshot().revision)
+        if (
+          !spatialCurrent(reserved.guard, options.spatialRevision) ||
+          reserved.base !== authority.snapshot().revision
+        )
           return {
             ok: false,
             code: 'CONFLICT',
@@ -253,6 +287,8 @@ export function createLocalEditBus({
           }
         }
       }
+      if (reserved.spatial)
+        return guardedSubmit(reserved.edits, reserved.base, reserved.guard)
       return commands.submit(edits ?? reserved.edits, reserved.base)
     },
     async cancel() {

@@ -108,6 +108,7 @@ export type SharedStatus = {
 }
 export type SpatialIntent = {
   kind: 'spatial'
+  spatialRevision?: string
   cursor: SharedCursor
   edits: SharedEdit[]
 }

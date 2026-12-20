@@ -97,6 +97,7 @@ type Reservation = {
   lease: SharedLease
   intent: SharedIntent
   spatialBase?: number
+  spatialRevision?: string
   operations: string[]
   linked?: number
 }
@@ -114,6 +115,7 @@ export type AuthorityRecord = SharedSnapshot & {
 }
 
 type Options = {
+  spatialRevision?: () => string
   scene: string
   state: unknown
   now: () => number
@@ -867,7 +869,17 @@ type PendingSave = {
 }
 
 function createAuthority(
-  {scene, state, now, ttl, domainContext, restore, persist, notify}: Options,
+  {
+    scene,
+    state,
+    now,
+    ttl,
+    domainContext,
+    restore,
+    persist,
+    notify,
+    spatialRevision,
+  }: Options,
   persistAsync?: AsyncSharedAuthorityOptions['persist'],
 ) {
   if (
@@ -1187,6 +1199,20 @@ function createAuthority(
     return {change, history, step, forward, operations}
   }
 
+  function verifySpatialRevision(expected?: string) {
+    if (!spatialRevision && expected === undefined) return
+    let actual
+    try {
+      actual = spatialRevision?.()
+    } catch {
+      throw new Refusal('CONFLICT', 'Spatial resources unavailable.')
+    }
+    check(
+      valid(expected) && actual === expected,
+      'CONFLICT',
+      'Spatial resource revision expired.',
+    )
+  }
   function reserve(
     actor: SharedActor,
     base: number,
@@ -1194,6 +1220,7 @@ function createAuthority(
     preview: boolean,
   ): SharedResult {
     const guarded = input?.kind === 'spatial'
+    if (guarded) verifySpatialRevision(input.spatialRevision)
     if (guarded)
       check(
         input.cursor?.scene === scene &&
@@ -1272,7 +1299,10 @@ function createAuthority(
         lease,
         intent,
         operations,
-        ...(guarded && {spatialBase: base}),
+        ...(guarded && {
+          spatialBase: base,
+          spatialRevision: input.spatialRevision,
+        }),
         linked: step?.revision,
       })
       return {ok: true, lease, reversible}
@@ -1325,6 +1355,7 @@ function createAuthority(
     const pending = owned(actor, request)
     const {lease, intent} = pending
     if (pending.spatialBase !== undefined) {
+      verifySpatialRevision(pending.spatialRevision)
       check(!override, 'INVALID', 'Spatial proposals cannot be replaced.')
       check(
         pending.spatialBase === data.revision,
