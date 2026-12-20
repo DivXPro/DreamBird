@@ -1,5 +1,7 @@
 # DB-01 空间计算层
 
+当前集成状态见 [DB-01.I0–I3 接口与验收](i0-i3.md)。以下为独立计算层阶段记录。
+
 最新结果见 [R6 独立计算层验收](r6.md)。下文保留此前阶段记录。
 
 开发基线为本地 main 的 `16784cded0518b547980a2ce06338ea4ee446329`，包含 `d2a693457`。分支为 `codex/db01-spatial`。源码以 `packages/workbench/src/scene/` 为下列相对路径的起点。统一入口为 [spatial/index.ts](../../packages/workbench/src/scene/spatial/index.ts)。本分支未增加依赖，使用 Three.js 0.187.0 和 three-mesh-bvh 0.8.3。

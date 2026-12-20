@@ -1,5 +1,7 @@
 # P4–P5 之后的接入建议
 
+当前集成状态见 [DB-01.I0–I3 接口与验收](i0-i3.md)。以下为独立计算层阶段记录。
+
 最新结果见 [R6 独立计算层验收](r6.md)。下文保留此前阶段记录。
 
 当前入口为 `packages/workbench/src/scene/spatial/index.ts`，仅供内部引用。以下路径以 `packages/workbench/src/scene` 为起点。没有注册 Agent、Pipe 命令或新增 SDK 顶层出口。
