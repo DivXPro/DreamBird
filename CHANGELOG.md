@@ -1,5 +1,9 @@
 # DreamBird changelog
 
+## 2.13.1
+
+- Complete modeling and modifier translations for the seven non-English studio locales, including Boolean operations, modifier controls, constraints and primitive names.
+
 ## 2.13.0
 
 - Let agents preflight and apply Boolean differences, unions and intersections in local and shared scenes. Agents can replace cutters, freeze linked geometry and duplicate modifiers as disabled copies.
