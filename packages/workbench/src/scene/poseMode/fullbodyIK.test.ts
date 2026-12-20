@@ -690,3 +690,103 @@ test('explicit local targets preserve the torso and opposite arm, omitted mode u
     controls.dispose()
   }
 })
+
+test('fullbody touch drag preserves each wrist target until the last pointer lifts', () => {
+  const {model} = humanoid()
+  const camera = new PerspectiveCamera(45, 1, 0.1, 100)
+  camera.position.set(3, 1.3, 2)
+  camera.lookAt(3, 1.3, -2)
+  camera.updateMatrixWorld()
+  const dom = document.createElement('canvas')
+  const size = 500
+  const rect = {
+    x: 0,
+    y: 0,
+    left: 0,
+    top: 0,
+    right: size,
+    bottom: size,
+    width: size,
+    height: size,
+  }
+  dom.getBoundingClientRect = () => ({...rect, toJSON: () => rect})
+  document.body.append(dom)
+  let editing = 0
+  let locked = false
+  const controls = createFullbodyControls({
+    rig: resolveFullbodyRig(model, new Vector3(0, 0, 1))!,
+    poseRoot: model,
+    scene: new Scene(),
+    camera,
+    dom,
+    scale: 1,
+    dragControl: {
+      lock() {
+        locked = true
+      },
+      unlock() {
+        locked = false
+      },
+    },
+    invalidate() {},
+    onEdit() {
+      editing++
+    },
+  })
+  function pointer(type: string, id: number, x: number, y: number) {
+    const event = new MouseEvent(type, {bubbles: true, clientX: x, clientY: y})
+    Object.defineProperties(event, {
+      pointerId: {value: id},
+      pointerType: {value: 'touch'},
+    })
+    dom.dispatchEvent(event)
+  }
+  try {
+    controls.setEditMode('fullbody')
+    const targets = ['armL', 'armR'].map(
+      (name) => controls.targets.find((target) => target.name === name)!,
+    )
+    const positions = targets.map((target) => target.position.clone())
+    const [left, right] = positions.map((position) => {
+      const p = position.clone().project(camera)
+      return {x: ((p.x + 1) * size) / 2, y: ((1 - p.y) * size) / 2}
+    })
+    const before = capturePose(model)
+    const start = () => {
+      pointer('pointerdown', 2, left.x, left.y)
+      pointer('pointerdown', 3, right.x, right.y)
+      expect(targets.every((target) => target.isDragging)).toBe(true)
+      expect(locked).toBe(true)
+      pointer('pointermove', 2, left.x, left.y + 24)
+      expect(targets[0].position.distanceTo(positions[0])).toBeGreaterThan(0.1)
+      expect(targets[1].position).toEqual(positions[1])
+      pointer('pointermove', 3, right.x, right.y + 16)
+      expect(targets[1].position.distanceTo(positions[1])).toBeGreaterThan(0.05)
+      controls.flush()
+      expect(capturePose(model)).not.toEqual(before)
+    }
+
+    start()
+    pointer('pointercancel', 2, left.x, left.y + 24)
+    expect(editing).toBe(0)
+    expect(locked).toBe(false)
+    expect(capturePose(model)).toEqual(before)
+
+    start()
+    pointer('pointerup', 2, left.x, left.y + 24)
+    expect(targets[0].isDragging).toBe(false)
+    expect(targets[1].isDragging).toBe(true)
+    expect(locked).toBe(true)
+    expect(editing).toBe(0)
+    const leftGoal = targets[0].position.clone()
+    pointer('pointermove', 3, right.x, right.y + 32)
+    expect(targets[0].position).toEqual(leftGoal)
+    pointer('pointerup', 3, right.x, right.y + 32)
+    expect(targets.every((target) => !target.isDragging)).toBe(true)
+    expect(locked).toBe(false)
+    expect(editing).toBe(1)
+  } finally {
+    controls.dispose()
+    dom.remove()
+  }
+})

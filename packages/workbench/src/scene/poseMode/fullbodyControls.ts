@@ -6,6 +6,7 @@ import type {DragControl} from '@dreamerbird/threeik/controls'
 import {
   BoxGeometry,
   Object3D,
+  Plane,
   Quaternion,
   Raycaster,
   Vector2,
@@ -52,8 +53,13 @@ export type SharedPoseControl = {
   begin(
     mode: PoseEditMode,
     point: FullbodyPointSpec,
-  ): ((position: Vector3) => void) | undefined
+  ):
+    | ((position: Vector3, additional?: readonly PosePositionTarget[]) => void)
+    | undefined
 }
+type PosePositionTarget = {point: FullbodyPointSpec; position: Vector3}
+type TouchDrag = {point: Point; plane: Plane; offset: Vector3}
+
 export type FkJoint = {
   jointId: string
   boneName: string
@@ -183,6 +189,20 @@ export function createFullbodyControls({
   let restoreGizmo = false
   let gesture: ReturnType<typeof beginInteraction>
   let gestureChanged = false
+  const touches = new Map<number, TouchDrag>()
+  const touchOrigins = new Map<Point, Vector3>()
+  const releaseTouch = (id: number) => {
+    const drag = touches.get(id)
+    if (!drag) return false
+    touches.delete(id)
+    drag.point.target.endExternalDrag()
+    if (dom.hasPointerCapture?.(id)) dom.releasePointerCapture(id)
+    return true
+  }
+  const endTouches = () => {
+    for (const id of touches.keys()) releaseTouch(id)
+    touchOrigins.clear()
+  }
   const startGesture = (point: Point) => {
     if (gesture?.active()) return true
     if (getInteractionSnapshot().busy) return false
@@ -201,6 +221,7 @@ export function createFullbodyControls({
     const restore = () => {
       gesture?.end()
       gesture = undefined
+      endTouches()
       applyPose(poseRoot, before)
       poseRoot.updateMatrixWorld(true)
       remainingFrames = 0
@@ -227,9 +248,20 @@ export function createFullbodyControls({
       element: dom,
       cancel: restore,
       confirm: () => {
+        const moved = [...touchOrigins].filter(
+          ([point, origin]) =>
+            origin.distanceToSquared(point.target.position) >= 1e-12,
+        )
+        const changed = touchOrigins.size ? moved.length > 0 : gestureChanged
         if (submit) {
-          if (gestureChanged) {
+          if (changed) {
             const position = point.target.position.clone()
+            const additional = moved
+              .filter(([other]) => other !== point)
+              .map(([{spec, target}]) => ({
+                point: spec,
+                position: target.position.clone(),
+              }))
             // Recompute the final IK target from the committed pose, independent of pointer event frequency.
             if (editMode !== 'fk') {
               applyPose(poseRoot, before)
@@ -239,18 +271,19 @@ export function createFullbodyControls({
               recordEdit(point, false)
             }
             flush()
-            submit(position)
+            submit(position, additional)
           }
           restore()
           return
         }
         gesture?.end()
         gesture = undefined
+        endTouches()
         selected?.target.endExternalDrag()
         if (driver.controls.dragging) driver.controls.pointerUp(null)
         dragControl.unlock()
         for (const {target} of points) target.setInteractive(true)
-        if (gestureChanged) onEdit()
+        if (changed) onEdit()
         gestureChanged = false
       },
     })
@@ -354,35 +387,56 @@ export function createFullbodyControls({
   }
   driver.onDragEnd = () => selected?.target.endExternalDrag()
 
+  const setPointerRay = ({clientX, clientY}: PointerEvent) => {
+    const rect = dom.getBoundingClientRect()
+    ndc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      1 - ((clientY - rect.top) / rect.height) * 2,
+    )
+    raycaster.setFromCamera(ndc, camera)
+  }
+  const nearestPoint = (event: PointerEvent) => {
+    let nearest: Point | null = null
+    let distance = Infinity
+    if (event.button !== 0) return {nearest, distance}
+    setPointerRay(event)
+    camera.getWorldPosition(cameraPosition)
+    for (const point of points) {
+      const {target} = point
+      if (!target.ball.visible) continue
+      target.getWorldPosition(world)
+      const next = raycaster.ray.distanceToPoint(world)
+      const tolerance =
+        target.ballRadius + cameraPosition.distanceTo(world) * 0.011
+      if (next <= tolerance && next < distance) {
+        nearest = point
+        distance = next
+      }
+    }
+    return {nearest, distance}
+  }
   const pickNearest = (event: PointerEvent) => {
     if (getInteractionSnapshot().busy && !gesture?.active()) {
       event.stopImmediatePropagation()
       return
     }
+    const {nearest: point, distance} = nearestPoint(event)
+    if (
+      event.pointerType === 'touch' &&
+      editMode === 'fullbody' &&
+      point?.spec.positionEnabled &&
+      controlMode(point) === 'move'
+    ) {
+      startTouch(event, point)
+      return
+    }
+    if (touchOrigins.size) {
+      event.stopImmediatePropagation()
+      return
+    }
     blankPress =
       event.button === 0 ? new Vector2(event.clientX, event.clientY) : null
-    const rect = dom.getBoundingClientRect()
-    ndc.set(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      1 - ((event.clientY - rect.top) / rect.height) * 2,
-    )
-    raycaster.setFromCamera(ndc, camera)
-    camera.getWorldPosition(cameraPosition)
-    let nearest: DragTarget | null = null
-    let distance = Infinity
-    if (event.button === 0) {
-      for (const {target} of points) {
-        if (!target.ball.visible) continue
-        target.getWorldPosition(world)
-        const next = raycaster.ray.distanceToPoint(world)
-        const tolerance =
-          target.ballRadius + cameraPosition.distanceTo(world) * 0.011
-        if (next <= tolerance && next < distance) {
-          nearest = target
-          distance = next
-        }
-      }
-    }
+    const nearest = point?.target ?? null
     restoreGizmo =
       nearest !== null &&
       nearest !== driver.attachedTo &&
@@ -391,12 +445,54 @@ export function createFullbodyControls({
     if (restoreGizmo) driver.controls.enabled = false
     for (const {target} of points) target.setInteractive(target === nearest)
   }
+  const startTouch = (event: PointerEvent, point: Point) => {
+    event.stopImmediatePropagation()
+    if (
+      (gesture?.active() && !touchOrigins.size) ||
+      touches.has(event.pointerId) ||
+      [...touches.values()].some((drag) => drag.point === point)
+    )
+      return
+    const origin = point.target.getWorldPosition(new Vector3())
+    const plane = new Plane().setFromNormalAndCoplanarPoint(
+      camera.getWorldDirection(new Vector3()),
+      origin,
+    )
+    const hit = raycaster.ray.intersectPlane(plane, new Vector3())
+    if (!hit || !startGesture(point)) return
+    if (!touchOrigins.has(point))
+      touchOrigins.set(point, point.target.position.clone())
+    touches.set(event.pointerId, {point, plane, offset: origin.sub(hit)})
+    if (event.isTrusted) dom.setPointerCapture(event.pointerId)
+    point.target.beginExternalDrag()
+    dragControl.lock()
+    select(point)
+  }
+  const moveTouch = (event: PointerEvent) => {
+    const drag = touches.get(event.pointerId)
+    if (!drag) return
+    event.stopImmediatePropagation()
+    setPointerRay(event)
+    const hit = raycaster.ray.intersectPlane(drag.plane, world)
+    if (hit) drag.point.target.moveTo(hit.add(drag.offset))
+  }
+  const finishTouch = (event: PointerEvent) => {
+    if (!releaseTouch(event.pointerId)) return
+    event.stopImmediatePropagation()
+    if (!touches.size) gesture?.confirm()
+  }
+  const cancelTouch = (event: PointerEvent) => {
+    if (!touches.has(event.pointerId)) return
+    event.stopImmediatePropagation()
+    gesture?.cancel()
+  }
   const restorePicking = () => {
     if (restoreGizmo) driver.controls.enabled = true
     restoreGizmo = false
     for (const {target} of points) target.setInteractive(true)
   }
   const onPointerUp = (event: PointerEvent) => {
+    if (touchOrigins.size) return
     gesture?.confirm()
     gesture = undefined
     const press = blankPress
@@ -408,6 +504,7 @@ export function createFullbodyControls({
       select(null)
   }
   const onPointerCancel = () => {
+    if (touchOrigins.size) return
     gesture?.cancel()
     gesture = undefined
     blankPress = null
@@ -416,6 +513,7 @@ export function createFullbodyControls({
     dragControl.unlock()
   }
   const finishGesture = () => {
+    if (touchOrigins.size) return
     gesture?.confirm()
     gesture = undefined
   }
@@ -423,8 +521,15 @@ export function createFullbodyControls({
     gesture?.cancel()
     gesture = undefined
   }
+  const cancelPointerGesture = () => {
+    if (!touchOrigins.size) cancelGesture()
+  }
+  window.addEventListener('pointermove', moveTouch, true)
+  window.addEventListener('pointerup', finishTouch, true)
+  window.addEventListener('pointercancel', cancelTouch, true)
   window.addEventListener('pointerup', finishGesture)
-  window.addEventListener('pointercancel', cancelGesture)
+  window.addEventListener('pointercancel', cancelPointerGesture)
+  dom.addEventListener('lostpointercapture', cancelTouch)
   window.addEventListener('blur', cancelGesture)
   dom.addEventListener('pointerdown', pickNearest, true)
   dom.addEventListener('pointerdown', restorePicking)
@@ -690,8 +795,12 @@ export function createFullbodyControls({
     dispose() {
       gesture?.cancel()
       gesture = undefined
+      window.removeEventListener('pointermove', moveTouch, true)
+      window.removeEventListener('pointerup', finishTouch, true)
+      window.removeEventListener('pointercancel', cancelTouch, true)
       window.removeEventListener('pointerup', finishGesture)
-      window.removeEventListener('pointercancel', cancelGesture)
+      window.removeEventListener('pointercancel', cancelPointerGesture)
+      dom.removeEventListener('lostpointercapture', cancelTouch)
       window.removeEventListener('blur', cancelGesture)
       dom.removeEventListener('pointerdown', pickNearest, true)
       dom.removeEventListener('pointerdown', restorePicking)

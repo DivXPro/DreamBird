@@ -238,16 +238,15 @@ export function PoseModeRig({
         sharedOperation = operation
         const before = point.bone.quaternion.clone().normalize()
         const origin = point.bone.getWorldPosition(new Vector3())
-        return (position) => {
+        return (position, additional = []) => {
           sharedOperation = undefined
           if (!shared.accepts(operation) || covered()) return
           const {quaternion, name} = point.bone
-          if (
+          const changed =
             mode === 'fk'
-              ? before.angleTo(quaternion.clone().normalize()) < 1e-5
-              : origin.distanceToSquared(position) < 1e-12
-          )
-            return
+              ? before.angleTo(quaternion.clone().normalize()) >= 1e-5
+              : origin.distanceToSquared(position) >= 1e-12
+          if (!changed && !additional.length) return
           if (operation === 'pose_key') {
             if (sequence.position !== at) return
             const pose = parsePoseValue(
@@ -275,11 +274,32 @@ export function PoseModeRig({
             )
             return
           }
-          const args =
-            operation === 'fk'
-              ? [name, quaternion.toArray()]
-              : [point.id, position.toArray()]
-          const options = mode === 'fullbody' ? {mode} : undefined
+          if (operation === 'fk') {
+            void shared.submit(
+              [
+                {
+                  object: sheetObject,
+                  operation,
+                  args: [name, quaternion.toArray()],
+                },
+              ],
+              base,
+            )
+            return
+          }
+          const targets = additional.map(({point, position}) => [
+            point.id,
+            position.toArray(),
+          ])
+          if (changed) targets.unshift([point.id, position.toArray()])
+          const [args, ...rest] = targets
+          const options =
+            mode === 'fullbody'
+              ? {
+                  mode,
+                  ...(rest.length ? {targets: JSON.stringify(rest)} : {}),
+                }
+              : undefined
           void shared.submit(
             [{object: sheetObject, operation, args, options}],
             base,
