@@ -1259,6 +1259,11 @@ const objectSnapshotEdits = new Set([
   'align_strips',
   'blend_track',
   'blend_strip',
+  'add_bone_track',
+  'remove_bone_track',
+  'insert_strip',
+  'move_strip',
+  'remove_strip',
   'bake_animation',
 ])
 const objectRowEdits = new Set([

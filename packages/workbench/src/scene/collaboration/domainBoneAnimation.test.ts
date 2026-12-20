@@ -51,7 +51,7 @@ test('trusted animation catalog checks target rig, timing and overlap atomically
     ok: true,
     receipt: {
       reads: expect.arrayContaining(['asset:walk', 'asset:figure']),
-      reversible: false,
+      reversible: true,
     },
   })
   expect(
@@ -251,4 +251,37 @@ test('delegation for adding clips does not authorize track creation or scene-wid
   expect(check()).toMatchObject({ok: false, code: 'DENIED'})
   actor.delegation!.resources = ['*']
   expect(check()).toMatchObject({ok: true, scope: {exclusive: true}})
+})
+
+test('clip timing, track moves and removal keep history across reopen', async () => {
+  const bus = createLocalEditBus({...settings, domainContext})
+  const relocate = bindEdit('actor', {
+    operation: 'move_strip',
+    args: ['step', 'arms'],
+    options: {start: 1, source_in: 0.1, curve: [0.2, 0, 0.8, 1]},
+  })
+  const erase = bindEdit('actor', {operation: 'remove_strip', args: ['step']})
+  const states = [bus.snapshot().state]
+  const batches = [[track, arms], [clip()], [relocate], [erase], [remove]]
+  for (const edits of batches) {
+    expect(await bus.submit(edits, states.length - 1)).toMatchObject({
+      ok: true,
+      receipt: {reversible: true},
+    })
+    states.push(bus.snapshot().state)
+  }
+  const reopened = createLocalEditBus({
+    ...settings,
+    domainContext,
+    state: undefined,
+    restore: JSON.parse(JSON.stringify(bus.record())),
+  })
+  for (const state of states.slice(0, -1).reverse()) {
+    expect(await reopened.undo()).toMatchObject({ok: true})
+    expect(reopened.snapshot().state).toEqual(state)
+  }
+  for (const state of states.slice(1)) {
+    expect(await reopened.redo()).toMatchObject({ok: true})
+    expect(reopened.snapshot().state).toEqual(state)
+  }
 })

@@ -278,11 +278,21 @@ function authorize(
   )
 }
 
-function isReversibleBake(receipt: SharedReceipt | undefined) {
+const clipHistoryOperations = new Set([
+  'add_bone_track',
+  'remove_bone_track',
+  'insert_strip',
+  'move_strip',
+  'remove_strip',
+])
+
+function isReversibleAnimation(receipt: SharedReceipt | undefined) {
   return (
     receipt?.reversible === true &&
-    receipt.operations.length === 1 &&
-    receipt.operations[0] === 'bake_animation'
+    ((receipt.operations.length === 1 &&
+      receipt.operations[0] === 'bake_animation') ||
+      (receipt.operations.length > 0 &&
+        receipt.operations.every((op) => clipHistoryOperations.has(op))))
   )
 }
 
@@ -341,7 +351,7 @@ function validateRecord(data: AuthorityRecord) {
     data.historyBarrier === undefined ||
       (natural(data.historyBarrier) &&
         data.historyBarrier < data.barrier &&
-        isReversibleBake(data.audit[data.barrier - 1])),
+        isReversibleAnimation(data.audit[data.barrier - 1])),
   )
   let lastExclusive: number | undefined
   let lastBoundary: number | undefined
@@ -383,7 +393,7 @@ function validateRecord(data: AuthorityRecord) {
           previous < revision &&
           (lastExclusive === undefined || previous === lastExclusive),
       )
-      lastBoundary = isReversibleBake(receipt)
+      lastBoundary = isReversibleAnimation(receipt)
         ? lastBoundary ?? previous
         : revision
       lastExclusive = revision
@@ -992,7 +1002,9 @@ function createAuthority(
       const original = data.audit[step.revision - 1]
       authorize(actor, original.operations, {
         ...original,
-        exclusive: original.operations.includes('bake_animation'),
+        exclusive:
+          original.previousBarrier !== undefined ||
+          original.operations.includes('bake_animation'),
       })
       check(
         step.revision >= (data.historyBarrier ?? data.barrier),
@@ -1403,7 +1415,7 @@ function createAuthority(
       snapshot,
     )
     const historyBarrier = change.exclusive
-      ? isReversibleBake(receipt)
+      ? isReversibleAnimation(receipt)
         ? data.historyBarrier ?? data.barrier
         : undefined
       : data.historyBarrier

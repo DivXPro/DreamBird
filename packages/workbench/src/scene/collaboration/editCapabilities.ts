@@ -194,6 +194,11 @@ export function editCapability(operation: EditOperation) {
       operation === 'align_strips' ||
       operation === 'blend_track' ||
       operation === 'blend_strip' ||
+      operation === 'add_bone_track' ||
+      operation === 'remove_bone_track' ||
+      operation === 'insert_strip' ||
+      operation === 'move_strip' ||
+      operation === 'remove_strip' ||
       operation === 'bake_animation' ||
       operation === 'action_key' ||
       operation === 'action_move' ||
