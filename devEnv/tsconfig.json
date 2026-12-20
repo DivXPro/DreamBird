@@ -3,12 +3,18 @@
   "compilerOptions": {
     "outDir": "dist",
     "lib": ["ESNext", "DOM"],
-    "rootDir": ".",
+    "rootDir": "..",
     "types": ["node", "jest"],
     "noEmit": true,
-    "target": "es6",
-    "composite": true
+    "resolveJsonModule": true
   },
   "exclude": ["browser-tests", "dist", "node_modules"],
-  "references": [{"path": "../packages/app"}]
+  "references": [
+    {"path": "../packages/app"},
+    {"path": "../packages/workbench/tsconfig.scene.json"},
+    {"path": "../packages/workbench"},
+    {"path": "../packages/core"},
+    {"path": "../packages/dataverse"},
+    {"path": "../packages/r3f"}
+  ]
 }

@@ -13,7 +13,7 @@ import {
 import {createAgentBridgeClient} from '../../../packages/workbench/src/scene/agent/bridgeClient'
 import {AgentCommandRegistry} from '../../../packages/workbench/src/scene/agent/registry'
 import {AgentJobManager} from '../../../packages/workbench/src/scene/agent/jobs'
-import {createWorkbenchBridge} from '../../../packages/workbench-bridge/dist/bridge.js'
+import {createWorkbenchBridge} from '../../../packages/workbench-bridge/src/bridge.js'
 
 void test(
   'HTTP bridge executes delegated edits through the authority',
