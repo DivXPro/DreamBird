@@ -1,5 +1,10 @@
 # DreamBird changelog
 
+## 2.13.0
+
+- Let agents preflight and apply Boolean differences, unions and intersections in local and shared scenes. Agents can replace cutters, freeze linked geometry and duplicate modifiers as disabled copies.
+- Update the studio-agent Skill with separate HTTP and collaboration workflows, modifier examples and guidance on retrying writes within a scene session.
+
 ## 2.12.0
 
 - Search, edit, duplicate and reorder modifiers in the object inspector. Copies start disabled to prevent overlapping geometry.
