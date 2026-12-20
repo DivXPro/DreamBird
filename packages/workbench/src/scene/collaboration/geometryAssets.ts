@@ -39,6 +39,7 @@ const fields = new Set([
   'document',
   'editableSource',
   'modelBytes',
+  'historyBlock',
 ])
 const importFormats = new Set<unknown>(['glb', 'obj', 'stl'])
 const dictionary = [
@@ -356,6 +357,12 @@ function packDocument(
     if (field === 'modelingDocument') invalid()
     return text
   }
+  if (field === 'historyBlock' && /^[\u0100-\u01ff]+$/.test(text))
+    return {
+      $geometry: 1,
+      units: text.length,
+      parts: [rawAssetBlocks(text, 0, text.length, store)],
+    }
   if (field === 'modelBytes' && /^raw:[\u0100-\u01ff]+$/.test(text))
     return {
       $geometry: 1,
@@ -828,7 +835,11 @@ function walk(
       }
     }
     const entry = value[key]
-    const result = walk(entry, key, visit, depth + 1, value, emit)
+    const childField =
+      field === 'historyBlocks' && /^[a-f0-9]{64}$/.test(key)
+        ? 'historyBlock'
+        : key
+    const result = walk(entry, childField, visit, depth + 1, value, emit)
     changed ||= result !== entry
     return [key, result] as const
   })
@@ -864,11 +875,13 @@ export function packGeometry<T>(
     (entry, field, owner) => {
       if (typeof entry !== 'string') return entry
       const key =
-        (field === 'modelBytes'
-          ? '2'
-          : field === 'modelingDocument'
-            ? '1'
-            : '0') + entry
+        (field === 'historyBlock'
+          ? '3'
+          : field === 'modelBytes'
+            ? '2'
+            : field === 'modelingDocument'
+              ? '1'
+              : '0') + entry
       let packed = packedDocuments.get(key)
       if (packed) {
         packedDocuments.delete(key)

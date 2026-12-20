@@ -9,6 +9,7 @@ import {runtimeForward} from './runtimeExtensions'
 import {checkImport, resolveImport} from './importTransport'
 import {readScene} from './domainScene'
 import {
+  type packHistorySource,
   createGeometryRetention,
   geometryId,
   copyGeometrySnapshot,
@@ -107,7 +108,8 @@ export type AuthorityRecord = SharedSnapshot & {
   historyBarrier?: number
   reservedFence: number
   requests: Record<string, {revision: number; signature: string}>
-  historyDocuments?: Record<string, {modelingDocument: string}>
+  historyDocuments?: Record<string, ReturnType<typeof packHistorySource>>
+  historyBlocks?: Record<string, string>
   histories: Record<string, History>
 }
 
@@ -891,8 +893,7 @@ function createAuthority(
         histories: {},
       }
   if (restore) {
-    data = expandHistory(data)
-    validateRecord(data)
+    validateRecord(expandHistory(data))
     data = compactHistory(data)
   }
   if (!fitsSnapshot(snapshot(), geometry))
@@ -1092,7 +1093,7 @@ function createAuthority(
         try {
           change = applyObjectSnapshot(
             data.state,
-            resolveHistorySnapshot(step.snapshot, data.historyDocuments),
+            resolveHistorySnapshot(step.snapshot, data),
             intent.kind === 'undo' ? 'before' : 'after',
             original,
             otherAuthorEdited,
@@ -1507,18 +1508,25 @@ function createAuthority(
         : undefined
       : data.historyBarrier
     const before = data
+    const candidate: AuthorityRecord = {
+      ...data,
+      revision,
+      state: change.state,
+      versions,
+      barrier: change.exclusive ? revision : data.barrier,
+      historyBarrier,
+      histories: {...data.histories, [historyAuthor(actor)]: next},
+      audit: [...data.audit, receipt],
+      requests: {...data.requests, [key]: {revision, signature}},
+    }
+    // Undo and redo move the same step. They never change the retained document set.
+    const changedDocuments =
+      intent.kind === 'edit' &&
+      (snapshot ||
+        history.redo.length ||
+        next.undo.length < history.undo.length)
     return save(
-      compactHistory({
-        ...data,
-        revision,
-        state: change.state,
-        versions,
-        barrier: change.exclusive ? revision : data.barrier,
-        historyBarrier,
-        histories: {...data.histories, [historyAuthor(actor)]: next},
-        audit: [...data.audit, receipt],
-        requests: {...data.requests, [key]: {revision, signature}},
-      }),
+      changedDocuments ? compactHistory(candidate) : candidate,
       () => {
         if (fence !== undefined) leases.delete(fence)
         try {
