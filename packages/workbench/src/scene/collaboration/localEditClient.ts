@@ -122,6 +122,11 @@ export function createLocalEditClient(
     presence: inspect,
     recover: () => run((current) => current.recover()),
     refresh: inspect,
+    spatial: (edits, cursor, mode) => {
+      const batch = edits.map((e) => ({...e})),
+        base = {...cursor}
+      return prepared(batch, (current) => current.spatial!(batch, base, mode))
+    },
     preflight: (edits, base) =>
       prepared(edits, (current) => current.preview(edits, base)),
     begin: (edits, base) =>

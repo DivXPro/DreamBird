@@ -104,13 +104,18 @@ export type SharedStatus = {
   leases: SharedLease[]
   peers: SharedPresence[]
 }
+export type SpatialIntent = {
+  kind: 'spatial'
+  cursor: SharedCursor
+  edits: SharedEdit[]
+}
 export type SharedRequest =
   | {kind: 'snapshot'; since?: SharedCursor; binary?: boolean}
   | {kind: 'inspect'}
   | {kind: 'presence'; selection: string[]; action: string}
   | {
       kind: 'acquire' | 'preflight'
-      intent: SharedIntent
+      intent: SharedIntent | SpatialIntent
       base: number
       incarnation: string
     }

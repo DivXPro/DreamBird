@@ -11,6 +11,7 @@ export function createSharedEditBus(client: SharedClient): TransactionBus {
         ? []
         : availableEdits(status)
     },
+    spatial: client.spatial,
     preflight: client.preflight,
     receipt: client.receipt,
     recover: client.recover,

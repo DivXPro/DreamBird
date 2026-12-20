@@ -34,6 +34,7 @@ import type {
   SharedCode,
   SharedEdit,
   SharedIntent,
+  SpatialIntent,
   SharedLease,
   SharedPresence,
   SharedReceipt,
@@ -89,6 +90,7 @@ type Reservation = {
   owner: Session
   lease: SharedLease
   intent: SharedIntent
+  spatialBase?: number
   operations: string[]
   linked?: number
 }
@@ -1177,11 +1179,31 @@ function createAuthority(
   function reserve(
     actor: SharedActor,
     base: number,
-    input: SharedIntent,
+    input: SharedIntent | SpatialIntent,
     preview: boolean,
   ): SharedResult {
-    const intent = validateIntent(input)
+    const guarded = input?.kind === 'spatial'
+    if (guarded)
+      check(
+        input.cursor?.scene === scene &&
+          input.cursor.incarnation === data.incarnation &&
+          input.cursor.revision === base &&
+          base === data.revision,
+        'CONFLICT',
+        'Spatial snapshot expired. Recompute.',
+      )
+    const intent = validateIntent(
+      guarded ? {kind: 'edit', edits: input.edits} : input,
+    )
     const {change, operations, step} = prepare(actor, intent, base)
+    if (guarded)
+      check(
+        operations.every(
+          (op) => op === 'position' || op === 'rotate' || op === 'scale',
+        ),
+        'INVALID',
+        'Expected spatial transforms.',
+      )
     for (const pending of leases.values()) {
       if (!conflicts(change, pending.lease)) continue
       const {targets, reads, writes, expires} = pending.lease
@@ -1239,6 +1261,7 @@ function createAuthority(
         lease,
         intent,
         operations,
+        ...(guarded && {spatialBase: base}),
         linked: step?.revision,
       })
       return {ok: true, lease, reversible}
@@ -1290,6 +1313,14 @@ function createAuthority(
     }
     const pending = owned(actor, request)
     const {lease, intent} = pending
+    if (pending.spatialBase !== undefined) {
+      check(!override, 'INVALID', 'Spatial proposals cannot be replaced.')
+      check(
+        pending.spatialBase === data.revision,
+        'CONFLICT',
+        'Spatial snapshot expired. Recompute.',
+      )
+    }
     if (override) {
       check(
         intent.kind === 'edit' &&

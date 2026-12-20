@@ -10,6 +10,7 @@ import {matchesTransformEdit, sharedOperation} from './domainPipe'
 import type {
   SharedEdit,
   SharedIntent,
+  SharedCursor,
   SharedResult,
   SharedSnapshot,
 } from './shared'
@@ -26,6 +27,11 @@ export interface EditBus {
 }
 
 export interface TransactionBus extends EditBus {
+  spatial?(
+    edits: SharedEdit[],
+    cursor: SharedCursor,
+    mode: 'preflight' | 'begin' | 'submit',
+  ): Promise<SharedResult>
   describeEdits: typeof describeEdits
   preflight: EditBus['preview']
   receipt(requestId: string): Promise<SharedResult>
@@ -56,7 +62,7 @@ export function createLocalEditBus({
     throw new Error('Use a single persistence adapter')
   let authority = createLocalEditAuthority({...options, state, restore})
   let saving = false
-  let draft: {edits: SharedEdit[]; base: number} | undefined
+  let draft: {spatial?: boolean; edits: SharedEdit[]; base: number} | undefined
 
   // Keep at most one failed asynchronous save. Retry the identical candidate
   // (including its request ID) without re-evaluating a possibly stale intent.
@@ -141,6 +147,50 @@ export function createLocalEditBus({
         ? retrySave()
         : {ok: false, code: 'UNKNOWN', message: 'No pending save.'}
     },
+    async spatial(edits, cursor, mode) {
+      const current = authority.snapshot()
+      if (
+        current.scene !== cursor.scene ||
+        current.incarnation !== cursor.incarnation ||
+        current.revision !== cursor.revision
+      )
+        return {
+          ok: false,
+          code: 'CONFLICT',
+          message: 'Spatial snapshot expired. Recompute.',
+        }
+      try {
+        if (
+          !edits.every((edit) =>
+            ['position', 'rotate', 'scale'].includes(sharedOperation(edit)),
+          )
+        )
+          throw new Error()
+      } catch {
+        return {
+          ok: false,
+          code: 'INVALID',
+          message: 'Expected spatial transforms.',
+        }
+      }
+      if (mode === 'preflight') return authority.preview(edits, cursor.revision)
+      if (mode === 'submit') return commands.submit(edits, cursor.revision)
+      if (mode !== 'begin')
+        return {
+          ok: false,
+          code: 'INVALID',
+          message: 'Unknown spatial operation',
+        }
+      if (draft || saving) return busy
+      const result = authority.preview(edits, cursor.revision)
+      if (result.ok)
+        draft = {
+          base: cursor.revision,
+          spatial: true,
+          edits: edits.map(({uid, source}) => ({uid, source})),
+        }
+      return result
+    },
     async preflight(edits, base) {
       return authority.preview(edits, base)
     },
@@ -167,6 +217,20 @@ export function createLocalEditBus({
         return {ok: false, code: 'EXPIRED', message: 'Begin the edit first.'}
       const reserved = draft
       draft = undefined
+      if (reserved.spatial) {
+        if (edits)
+          return {
+            ok: false,
+            code: 'INVALID',
+            message: 'Spatial proposals cannot be replaced.',
+          }
+        if (reserved.base !== authority.snapshot().revision)
+          return {
+            ok: false,
+            code: 'CONFLICT',
+            message: 'Spatial snapshot expired.',
+          }
+      }
       if (edits) {
         try {
           if (

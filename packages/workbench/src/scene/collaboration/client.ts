@@ -7,6 +7,8 @@ import type {
   SharedEdit,
   SharedFailure,
   SharedIntent,
+  SpatialIntent,
+  SharedCursor,
   SharedLease,
   SharedRequest,
   SharedResult,
@@ -495,7 +497,7 @@ export function createSharedClient({transport, pollMs = 1500}: Options) {
     })
   }
   async function acquire(
-    intent: SharedIntent,
+    intent: SharedIntent | SpatialIntent,
     base: number,
   ): Promise<SharedResult> {
     if (acquiring || pending || writing || current.lease) return busy()
@@ -616,7 +618,7 @@ export function createSharedClient({transport, pollMs = 1500}: Options) {
       writing = false
     }
   }
-  async function run(intent: SharedIntent, base: number) {
+  async function run(intent: SharedIntent | SpatialIntent, base: number) {
     const result = await acquire(intent, base)
     return result.ok ? commit() : result
   }
@@ -637,6 +639,32 @@ export function createSharedClient({transport, pollMs = 1500}: Options) {
   return {
     join,
     preflight,
+    async spatial(
+      edits: SharedEdit[],
+      cursor: SharedCursor,
+      mode: 'preflight' | 'begin' | 'submit',
+    ) {
+      const intent: SpatialIntent = {
+        kind: 'spatial',
+        edits,
+        cursor: {
+          scene: cursor.scene,
+          incarnation: cursor.incarnation,
+          revision: cursor.revision,
+        },
+      }
+      if (!current.snapshot) return failure('OFFLINE', 'Join the scene first')
+      if (mode === 'preflight')
+        return send({
+          kind: 'preflight',
+          intent,
+          base: cursor.revision,
+          incarnation: cursor.incarnation,
+        })
+      if (mode === 'begin') return acquire(intent, cursor.revision)
+      if (mode === 'submit') return run(intent, cursor.revision)
+      return failure('INVALID', 'Unknown spatial operation')
+    },
     receipt: (requestId: string) => send({kind: 'receipt', requestId}),
     refresh: () => refresh(),
     inspect,
