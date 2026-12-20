@@ -1,6 +1,8 @@
 # DreamBird changelog
 
-## 2.10.0-rc.1 (local candidate)
+## 2.10.0
+
+- Preserve per-author undo and redo across transform packing and unpacking, including conflicts on shared animation tracks.
 
 - Keep shared geometry lazy during client freeze, snapshot copy and delta sizing. Reuse unchanged geometry within atomic batches. Encode plain meshes and triangles directly in DBT1.
 - Submit native Studio outline, visibility, ordering, collections, compatible object paste, property keys, graph handles, sequence length, camera paths, animation strips and action drafts through revision-checked shared commands. Hosts explicitly register permitted library models and animation clips.
