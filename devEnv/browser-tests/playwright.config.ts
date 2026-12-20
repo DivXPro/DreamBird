@@ -1,6 +1,6 @@
 import {defineConfig, devices} from '@playwright/test'
 
-const port = 5200
+const port = Number(process.env.DREAMBIRD_BROWSER_TEST_PORT || 5200)
 
 export default defineConfig({
   testDir: './fixtures',
@@ -25,7 +25,13 @@ export default defineConfig({
           executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
           args:
             process.platform === 'darwin'
-              ? []
+              ? process.env.DB01_GPU === 'hardware'
+                ? [
+                    '--enable-gpu',
+                    '--disable-software-rasterizer',
+                    '--use-angle=metal',
+                  ]
+                : []
               : ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
         },
       },

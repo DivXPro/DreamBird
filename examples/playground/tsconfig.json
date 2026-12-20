@@ -19,9 +19,10 @@
     "devEnv/authorityStorage.test.ts",
     "devEnv/textureStorage.integration.ts",
     "devEnv/multiAgent.ts",
+    "devEnv/spatial.integration.ts",
     "devEnv/playwright.config.ts"
   ],
-  "include": ["src/**/*", "vite.config.ts", "devEnv/sceneStateServer*.ts"],
+  "include": ["src/**/*", "vite.config.mts", "devEnv/sceneStateServer*.ts"],
   "exclude": [
     "**/node_modules",
     "**/.*",

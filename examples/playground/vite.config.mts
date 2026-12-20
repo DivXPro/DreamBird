@@ -3,11 +3,15 @@ import {homedir} from 'node:os'
 import {resolve} from 'node:path'
 import {defineConfig, loadEnv} from 'vite'
 import react from '@vitejs/plugin-react-swc'
-import {getAliasesFromTsConfigForRollup} from '../../devEnv/getAliasesFromTsConfig'
+import {createRequire} from 'node:module'
 import {definedGlobals} from '../../packages/core/devEnv/definedGlobals'
 import {createSceneStateServer} from './devEnv/sceneStateServer'
 import {sceneStatePath} from './src/sceneRevisionProtocol'
 import {installSharedHost} from './devEnv/sharedHost'
+
+const {getAliasesFromTsConfigForRollup} = createRequire(import.meta.url)(
+  '../../devEnv/getAliasesFromTsConfig.js',
+) as typeof import('../../devEnv/getAliasesFromTsConfig')
 
 // Playground 使用仓库源码:@dreamerbird/* 别名从
 // tsconfig.base.json 的 paths 派生(getAliasesFromTsConfigForRollup),

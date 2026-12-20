@@ -21,6 +21,7 @@ import {
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
 import {DRACOLoader} from 'three/examples/jsm/loaders/DRACOLoader.js'
 import {
+  captureSharedSpatialSnapshot,
   assertFresh,
   createLayoutSolver,
   buildSpatialIndex,
@@ -667,6 +668,46 @@ async function assets(renderer) {
       secondPose = sample(0.35)
     assert(!first.box.equals(secondPose.box), 'animation pose')
     const {index, box} = secondPose
+    const originalParent = person.scene.parent
+    const captured = captureSharedSpatialSnapshot(
+      {
+        cursor: {scene: 'asset', incarnation: 'a', revision: 3},
+        items: [
+          {
+            uid: 'actor',
+            dynamic: true,
+            operations: [],
+            resource: 'X Bot',
+            geometryRevision: '1',
+            materialRevision: '1',
+            position: [0, 0, 0],
+            visible: true,
+          },
+        ],
+      },
+      {
+        time: 0.35,
+        resolve: () => ({
+          local: new Matrix4(),
+          revision: 'walk',
+          content: person.scene,
+        }),
+      },
+    )
+    const sharedIndex = createSpatialIndex(captured.snapshot)
+    try {
+      const bounds = createSpatialQuery(sharedIndex).getCombinedBounds([
+        'actor',
+      ])
+      assert(
+        bounds.equals(box) &&
+          person.scene.parent === originalParent &&
+          mixer.time === 0.35,
+        'shared pose identity',
+      )
+    } finally {
+      sharedIndex.dispose()
+    }
     assert(
       isolated.objects.every((o) => o.bounds.equals(index.get(o.id).bounds)),
       'isolated pose matches mixer',

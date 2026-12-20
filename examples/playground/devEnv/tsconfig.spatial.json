@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "paths": {
+      "@dreamerbird/threeik": [
+        "../../../packages/workbench/node_modules/@dreamerbird/threeik/dist/index.js"
+      ],
+      "@dreamerbird/threeik/fullbody": [
+        "../../../packages/workbench/node_modules/@dreamerbird/threeik/dist/fullbody/index.js"
+      ],
+      "@dreamerbird/workbench/i18n": [
+        "../../../packages/workbench/src/i18n/core.ts"
+      ]
+    }
+  }
+}
