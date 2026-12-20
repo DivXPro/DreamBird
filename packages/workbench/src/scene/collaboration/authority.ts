@@ -1469,7 +1469,8 @@ function createAuthority(
       }),
     }
     const storedForward = forward.map((edit) => {
-      if (!edit.blobId || edit.upload === undefined) return edit
+      if (edit.upload === undefined) return edit
+      if (!edit.blobId && !change.reversibleObjects) return edit
       const {upload: _upload, ...reference} = edit
       return reference
     })
