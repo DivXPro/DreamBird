@@ -41,7 +41,7 @@ const config: PlaywrightTestConfig = {
   build: {external: ['**/workbench/dist/**/*.mjs']},
   testDir: '../src',
   testMatch:
-    /(?:collaboration|shared-drawing|agent(?:-skill)?|takeover|modeling(?:-frames|-http)?|meshPicking|panelCollapse|timelineMenus|scene-pipe|playground)\.e2e\.ts$/,
+    /(?:collaboration|shared-drawing|agent(?:-skill)?|takeover|modeling(?:-frames|-http)?|meshPicking|panelCollapse|timelineMenus|scene-pipe|freeRoam|playground)\.e2e\.ts$/,
   /* 真实浏览器 + GLB 导入 + 视频录制:单用例上限放宽到 5 分钟 */
   timeout: 300_000,
   expect: {timeout: 15_000},

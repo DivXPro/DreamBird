@@ -557,7 +557,7 @@ export function TopToolbar({
     !solidTools.request &&
     !solidTools.gesture && (
       <SolidModeButtons
-        disabled={shotView}
+        disabled={shotView || context.busy}
         tools={solidTools}
         {...solidActions}
       />
@@ -1080,7 +1080,7 @@ export function TopToolbar({
   )
   return (
     <>
-      <ViewportPanel viewport={viewport} disabled={shotView}>
+      <ViewportPanel viewport={viewport} disabled={shotView || context.busy}>
         {toolbar}
       </ViewportPanel>
       {(viewport || shotView || drawing) && !exporting && !readOnly && (

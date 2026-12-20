@@ -20,12 +20,20 @@ jest.doMock('@react-three/drei', () => ({
   }),
 }))
 
-jest.doMock('@react-three/fiber', () => ({
-  __esModule: true,
-  Canvas: () => null,
-  useThree: (selector: (state: {invalidate: () => void}) => unknown) =>
-    selector({invalidate: () => {}}),
-}))
+jest.doMock('@react-three/fiber', () => {
+  const domElement = document.createElement('canvas')
+  return {
+    __esModule: true,
+    Canvas: () => null,
+    useFrame: () => {},
+    useThree: (
+      selector: (state: {
+        invalidate: () => void
+        gl: {domElement: HTMLCanvasElement}
+      }) => unknown,
+    ) => selector({invalidate: () => {}, gl: {domElement}}),
+  }
+})
 
 jest.doMock('./agent/runtime/directorView', () => ({
   registerDirectorView: () => () => {},
@@ -49,6 +57,10 @@ test('keeps the director camera at a recoverable distance from its target', asyn
           camera={camera}
           target={new Vector3(0, 0.9, 0)}
           enabled
+          roamActive={false}
+          roamSpeed={3}
+          onRoamSpeedChange={() => {}}
+          onRoamExit={() => {}}
         />,
       )
     })

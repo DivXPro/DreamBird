@@ -7,6 +7,7 @@ import {
   CaretDown,
   CirclesFour,
   Crosshair,
+  PersonSimpleWalk,
   Cube,
   Globe,
   Intersect,
@@ -37,8 +38,15 @@ const orientationIcons: Record<ViewportSettings['orientation'], Icon> = {
   local: Cube,
 }
 
+export type ViewportFreeRoamControls = {
+  active: boolean
+  disabled?: boolean
+  onToggle: () => void
+}
+
 export type ViewportPanelProps = {
   canvas: HTMLCanvasElement | null
+  freeRoam?: ViewportFreeRoamControls
 }
 
 export function ViewportPanel({
@@ -189,6 +197,45 @@ export function ViewportPanel({
               <SlidersHorizontal size={16} aria-hidden />
             </Button>
           </Tooltip>
+          {viewport.freeRoam && (
+            <Tooltip
+              content={
+                <>
+                  {t(
+                    viewport.freeRoam.active
+                      ? 'pg.freeRoam.exitHint'
+                      : 'pg.freeRoam.enterHint',
+                  )}
+                  <span>
+                    {t(
+                      viewport.freeRoam.active
+                        ? 'pg.freeRoam.exit'
+                        : 'pg.freeRoam.hint',
+                    )}
+                  </span>
+                </>
+              }
+            >
+              <Button
+                type="button"
+                className="cs-toolbar-button cs-free-roam-toggle"
+                tabIndex={-1}
+                disabled={
+                  !viewport.freeRoam.active &&
+                  (viewport.freeRoam.disabled || disabled)
+                }
+                aria-label={t(
+                  viewport.freeRoam.active
+                    ? 'pg.freeRoam.exit'
+                    : 'pg.freeRoam.enter',
+                )}
+                aria-pressed={viewport.freeRoam.active}
+                onClick={viewport.freeRoam.onToggle}
+              >
+                <PersonSimpleWalk size={16} aria-hidden />
+              </Button>
+            </Tooltip>
+          )}
         </div>,
         enabled && open && (
           <aside className="cs-viewport-panel" aria-label={label('settings')}>

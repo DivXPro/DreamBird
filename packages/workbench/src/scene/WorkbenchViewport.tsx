@@ -156,6 +156,12 @@ import {
   setInteractionContext,
   getInteractionSnapshot,
 } from './interaction'
+import {
+  FREE_ROAM_DEFAULT_SPEED,
+  requestFreeRoamPointerLock,
+  startDirectorFreeRoam,
+  type DirectorFreeRoamSession,
+} from './directorFreeRoam'
 import {viewportChord} from './viewportKeymap'
 import type {PlacementOrigin} from './modeling/ground'
 import {TopToolbar} from './TopToolbar'
@@ -465,20 +471,32 @@ export function MainOrbitControls({
   target,
   enabled,
   selectionBounds,
+  roamActive,
+  roamSpeed,
+  onRoamSpeedChange,
+  onRoamExit,
 }: {
   camera: PerspectiveCameraImpl
   target: Vector3
   enabled: boolean
   selectionBounds?: () => Box3 | undefined
+  roamActive: boolean
+  roamSpeed: number
+  onRoamSpeedChange: (speed: number) => void
+  onRoamExit: () => void
 }) {
   const [controls, setControls] = useState<React.ComponentRef<
     typeof OrbitControls
   > | null>(null)
+  const orbitEnabled = enabled && !roamActive
+  const roamSessionRef = useRef<DirectorFreeRoamSession | null>(null)
+  const roamSpeedRef = useRef(roamSpeed)
+  roamSpeedRef.current = roamSpeed
 
   // Ctrl/Cmd 按住期间把中键从"旋转"临时切换为"缩放"(Blender 的 Ctrl+中键);
   // OrbitControls 只内置了"旋转+修饰键→平移",不支持修饰键切缩放,所以自己换
   useLayoutEffect(() => {
-    if (!controls || !enabled) return
+    if (!controls || !orbitEnabled) return
     const toDolly = (e: KeyboardEvent) => {
       if (e.key === 'Control' || e.key === 'Meta') {
         controls.mouseButtons.MIDDLE = MOUSE.DOLLY
@@ -501,7 +519,7 @@ export function MainOrbitControls({
       window.removeEventListener('keyup', toRotate)
       window.removeEventListener('blur', reset)
     }
-  }, [controls, enabled])
+  }, [controls, orbitEnabled])
 
   // 触控板手势对齐 Blender:双指滑动=旋转视角,捏合=缩放,鼠标滚轮保持缩放。
   // 浏览器里三者都是 wheel 事件,区分方式:
@@ -511,7 +529,7 @@ export function MainOrbitControls({
   // 启发式不是 100% 可靠:触控板快速甩动偶尔会被当成滚轮(变成缩放),可接受。
   useLayoutEffect(() => {
     const element = controls?.domElement
-    if (!controls || !enabled || !element) return
+    if (!controls || !orbitEnabled || !element) return
     const spherical = new Spherical()
     const offset = new Vector3()
     const panOffset = new Vector3()
@@ -574,11 +592,12 @@ export function MainOrbitControls({
     // capture + stopImmediatePropagation:抢在 OrbitControls 自己的 wheel 监听之前拦下
     element.addEventListener('wheel', onWheel, {passive: false, capture: true})
     return () => element.removeEventListener('wheel', onWheel, {capture: true})
-  }, [camera, controls, enabled])
+  }, [camera, controls, orbitEnabled])
 
   const invalidate = useThree((state) => state.invalidate)
+  const canvas = useThree((state) => state.gl.domElement)
   useEffect(() => {
-    if (!controls || !enabled || !selectionBounds) return
+    if (!controls || !orbitEnabled || !selectionBounds) return
     const onKey = (event: KeyboardEvent) => {
       if (event.repeat || grabInProgress()) return
       const chord = viewportChord(event)
@@ -604,7 +623,41 @@ export function MainOrbitControls({
       event.preventDefault()
     }
     return registerShortcuts('viewport', onKey)
-  }, [controls, enabled, selectionBounds, camera, invalidate])
+  }, [controls, orbitEnabled, selectionBounds, camera, invalidate])
+
+  useLayoutEffect(() => {
+    if (!controls || !enabled || !roamActive || !canvas) return
+    const session = startDirectorFreeRoam({
+      camera,
+      canvas,
+      controls,
+      getSpeed: () => roamSpeedRef.current,
+      onSpeedChange: onRoamSpeedChange,
+      onExit: onRoamExit,
+      invalidate,
+    })
+    roamSessionRef.current = session
+    invalidate()
+    return () => {
+      session.stop()
+      if (roamSessionRef.current === session) roamSessionRef.current = null
+    }
+  }, [
+    camera,
+    canvas,
+    controls,
+    enabled,
+    invalidate,
+    onRoamExit,
+    onRoamSpeedChange,
+    roamActive,
+  ])
+
+  useFrame((_, delta) => {
+    if (!roamSessionRef.current?.step(delta)) return
+    invalidate()
+  })
+
   useLayoutEffect(() => {
     if (!controls) return
     const spherical = new Spherical()
@@ -680,7 +733,7 @@ export function MainOrbitControls({
       camera={camera}
       target={target}
       makeDefault // 让 GizmoHelper 能读到 controls.target 并在吸附动画后复位 camera.up
-      enabled={enabled}
+      enabled={orbitEnabled}
       enableDamping={false}
       minDistance={0.1}
       zoomSpeed={0.5} // 默认 1 每步缩放 5%,调低一档,滚轮/捏合/Ctrl+中键共用
@@ -1587,6 +1640,49 @@ export function WorkbenchViewport({
     modelingCanvas.current = canvas
     setViewportCanvas(canvas)
   }, [])
+  const [freeRoam, setFreeRoam] = useState(false)
+  const [freeRoamSpeed, setFreeRoamSpeed] = useState(FREE_ROAM_DEFAULT_SPEED)
+  const freeRoamDesired = useRef(false)
+  const exitFreeRoam = useCallback(() => {
+    freeRoamDesired.current = false
+    setFreeRoam(false)
+    if (
+      viewportCanvas &&
+      document.pointerLockElement === viewportCanvas &&
+      typeof document.exitPointerLock === 'function'
+    ) {
+      document.exitPointerLock()
+    }
+  }, [viewportCanvas])
+  const toggleFreeRoam = useCallback(() => {
+    if (freeRoam) {
+      exitFreeRoam()
+      return
+    }
+    if (
+      !viewportCanvas ||
+      captureOnly ||
+      shotView ||
+      getInteractionSnapshot().busy ||
+      exporting
+    )
+      return
+    setFreeRoam(true)
+    freeRoamDesired.current = true
+    requestFreeRoamPointerLock(viewportCanvas, () => freeRoamDesired.current)
+  }, [captureOnly, exitFreeRoam, exporting, freeRoam, shotView, viewportCanvas])
+  useEffect(
+    () => () => {
+      freeRoamDesired.current = false
+      if (
+        viewportCanvas &&
+        document.pointerLockElement === viewportCanvas &&
+        typeof document.exitPointerLock === 'function'
+      )
+        document.exitPointerLock()
+    },
+    [viewportCanvas],
+  )
   const cursorMarker = useRef<SVGSVGElement>(null)
   const [sketch, setSketch] = useState<boolean | 'free'>(false)
   const pendingMesh = useRef<{key: string; mode: 'face' | 'vertex'} | null>(
@@ -2008,6 +2104,36 @@ export function WorkbenchViewport({
     solidPicker.select('all')
   }, [solidPicker, selectedPlacement, sketch, placing, canUseModeling])
   const editingSolid = !!solidTools?.mode
+  useEffect(() => {
+    if (!freeRoam) return
+    const editingActive =
+      captureOnly ||
+      exporting ||
+      shotView ||
+      editingSolid ||
+      !!editingPath ||
+      drawing ||
+      !!sketch ||
+      !!primitiveCreation ||
+      !!placing ||
+      !!presetDrag ||
+      !!poseSessionKey
+    if (editingActive) exitFreeRoam()
+  }, [
+    captureOnly,
+    drawing,
+    editingPath,
+    editingSolid,
+    exitFreeRoam,
+    exporting,
+    freeRoam,
+    placing,
+    poseSessionKey,
+    presetDrag,
+    primitiveCreation,
+    shotView,
+    sketch,
+  ])
   const selectionBounds = useCallback(() => {
     if (solidTools?.gesture) return
     const bounds = new Box3()
@@ -2602,6 +2728,22 @@ export function WorkbenchViewport({
     toggleShotView,
     userCanEdit,
   ])
+
+  useLayoutEffect(() => {
+    if (!freeRoam || captureOnly) return
+    const owner = beginInteraction({
+      mode: 'object',
+      region: 'viewport',
+      tool: 'free-roam',
+      operators: [],
+      cancel: exitFreeRoam,
+    })
+    if (!owner) {
+      exitFreeRoam()
+      return
+    }
+    return () => owner.end()
+  }, [captureOnly, exitFreeRoam, freeRoam])
 
   useLayoutEffect(() => {
     if (!drawing || captureOnly) return
@@ -3353,7 +3495,11 @@ export function WorkbenchViewport({
   }
   return (
     <SceneI18nRoot>
-      <div ref={sceneRef} className="cs-editor">
+      <div
+        ref={sceneRef}
+        className="cs-editor"
+        data-free-roam={freeRoam || undefined}
+      >
         {collaboration && !captureOnly && (
           <SharedLabels shared={collaboration} />
         )}
@@ -3474,7 +3620,19 @@ export function WorkbenchViewport({
               }
               viewport={
                 showViewportTools || showModelingTools
-                  ? {canvas: viewportCanvas}
+                  ? {
+                      canvas: viewportCanvas,
+                      freeRoam: {
+                        active: freeRoam,
+                        disabled:
+                          captureOnly ||
+                          exporting ||
+                          editingSolid ||
+                          !!editingPath ||
+                          !!poseSessionKey,
+                        onToggle: toggleFreeRoam,
+                      },
+                    }
                   : undefined
               }
               solidTools={showModelingTools ? toolbarTools : undefined}
@@ -4110,7 +4268,7 @@ export function WorkbenchViewport({
                 pickRef={pickRef}
                 solid={solidPicker}
                 multi={solidTools?.multi}
-                enabled={!solidTools?.gesture && canUseModeling}
+                enabled={!solidTools?.gesture && canUseModeling && !freeRoam}
                 onRectChange={showBoxSelectRect}
                 onSelect={applyBoxSelection}
               />
@@ -4121,6 +4279,10 @@ export function WorkbenchViewport({
                 target={director.target}
                 selectionBounds={selectionBounds}
                 enabled={!shotView && !drawing && !sketch}
+                roamActive={freeRoam}
+                roamSpeed={freeRoamSpeed}
+                onRoamSpeedChange={setFreeRoamSpeed}
+                onRoamExit={exitFreeRoam}
               />
             )}
             {!captureOnly && !shotView && isManga && (
@@ -4273,7 +4435,8 @@ export function WorkbenchViewport({
                 !!editingPath ||
                 drawing ||
                 !!presetDrag ||
-                !!poseSessionKey
+                !!poseSessionKey ||
+                freeRoam
               }
               outlineOnly={shotView}
               mode={gizmoMode}
@@ -4301,6 +4464,42 @@ export function WorkbenchViewport({
             hidden
             ref={boxSelectOverlayRef}
           />
+        )}
+        {freeRoam && !captureOnly && (
+          <div
+            className="cs-free-roam-hud"
+            role="region"
+            aria-label={t('pg.freeRoam.active')}
+          >
+            <div className="cs-free-roam-keys">
+              <span>
+                <kbd>W A S D</kbd> {t('pg.freeRoam.move')}
+              </span>
+              <span>
+                <kbd>Q E</kbd> {t('pg.freeRoam.vertical')}
+              </span>
+              <span>
+                <kbd>{t('pg.freeRoam.mouse')}</kbd> {t('pg.freeRoam.look')}
+              </span>
+              <span>
+                <kbd>Shift</kbd> {t('pg.freeRoam.faster')}
+              </span>
+              <span>
+                <kbd>{t('pg.freeRoam.wheel')}</kbd>{' '}
+                {t('pg.freeRoam.speedControl')}
+              </span>
+            </div>
+            <output className="cs-free-roam-speed" aria-live="polite">
+              {t('pg.freeRoam.speed', {speed: freeRoamSpeed.toFixed(1)})}
+            </output>
+            <Button
+              type="button"
+              className="cs-free-roam-exit"
+              onClick={exitFreeRoam}
+            >
+              <kbd>Esc</kbd> {t('pg.freeRoam.exit')}
+            </Button>
+          </div>
         )}
         {/* 首屏遮罩(firstScreenGate 机制):工程就绪 + 首批模型落定前盖住
           全场,避免顶栏/轴向控制器等同步部件先蹦出来的参差开场;落定后
