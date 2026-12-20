@@ -1,5 +1,10 @@
 # DreamBird changelog
 
+## 2.12.0
+
+- Search, edit, duplicate and reorder modifiers in the object inspector. Copies start disabled to prevent overlapping geometry.
+- Choose a Boolean operation with a segmented control and pick the tool object directly in the viewport.
+
 ## 2.11.0
 
 - Add collision-free director free roam with WASD movement, Q/E vertical movement, mouse look, temporary Shift acceleration and wheel speed control. The mode isolates editing shortcuts and pointer input, then preserves the current view and restores editing on exit.
