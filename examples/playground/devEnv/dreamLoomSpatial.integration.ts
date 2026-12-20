@@ -43,6 +43,15 @@ function proposalOf(result: SpatialCommandResult): SpatialProposalDto {
   return result.proposal
 }
 
+function submittedReceiptWrites(result: SpatialCommandResult): string[] {
+  assert.equal(result.status, 'committed')
+  const payload = result.result as {
+    receipt?: {writes?: unknown}
+  }
+  assert.ok(Array.isArray(payload.receipt?.writes))
+  return payload.receipt.writes
+}
+
 function solveRequest(expectedRevision: number): SpatialQueryRequest {
   return {
     operation: 'dropToGround',
@@ -203,7 +212,7 @@ async function main() {
     )
     assert.equal(submitted.status, 'committed')
     assert.equal(submitted.revision, beforeRevision + 1)
-    assert.deepEqual(submitted.result.receipt?.writes, ['transform:box-a'])
+    assert.deepEqual(submittedReceiptWrites(submitted), ['transform:box-a'])
     assert.equal((await clients.owner.refresh()).ok, true, '刷新提交结果')
     const moved = positionOf(clients.owner.view().snapshot!.state, 'box-a')
     assert.deepEqual(moved, [-0.75, 1.5, 0])
