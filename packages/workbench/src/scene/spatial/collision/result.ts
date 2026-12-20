@@ -19,6 +19,8 @@ export type CollisionReason =
 export interface CollisionResult {
   a: string
   b: string
+  memberA?: string
+  memberB?: string
   state: CollisionState
   distance: number
   pointA?: Vector3

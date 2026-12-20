@@ -10,6 +10,12 @@ import {
   SpatialError,
 } from '../types'
 import type {Budget, SpatialIndex, SpatialObject} from '../types'
+import {
+  createSpatialTargetResolver,
+  matchesTargetId,
+  matchesTargetSet,
+} from '../targets'
+import type {SpatialTarget} from '../targets'
 import {collideMeshPair, collideMeshes} from './mesh'
 import {tolerance, unknown} from './result'
 import type {CollisionResult} from './result'
@@ -60,9 +66,10 @@ function conflict(result: CollisionResult, clearance: number) {
 }
 
 function evaluator(options: CollisionOptions) {
-  const exclude = new Set(options.exclude)
+  const exclude = options.exclude ? new Set(options.exclude) : undefined
   const include = options.include ? new Set(options.include) : undefined
-  const whitelist = new Set(options.whitelist?.map(([a, b]) => key(a, b)))
+  const whitelist = options.whitelist ?? []
+  const exactWhitelist = new Set(whitelist.map(([a, b]) => key(a, b)))
   const limit = options.maxPairs ?? defaultMaxPairs
   check(
     Number.isSafeInteger(limit) && limit >= 0,
@@ -83,9 +90,20 @@ function evaluator(options: CollisionOptions) {
   function eligible(object: SpatialObject, explicit = false) {
     return (
       (options.includeHidden || object.visible) &&
-      !exclude.has(object.id) &&
-      (explicit || !include || include.has(object.id))
+      !(exclude && matchesTargetSet(object, exclude)) &&
+      (explicit || !include || matchesTargetSet(object, include))
     )
+  }
+  function whitelisted(a: SpatialObject, b: SpatialObject) {
+    if (exactWhitelist.has(key(a.id, b.id))) return true
+    for (const [first, second] of whitelist) {
+      if (
+        (matchesTargetId(a, first) && matchesTargetId(b, second)) ||
+        (matchesTargetId(a, second) && matchesTargetId(b, first))
+      )
+        return true
+    }
+    return false
   }
   return {
     eligible,
@@ -98,10 +116,7 @@ function evaluator(options: CollisionOptions) {
         a.id === b.id ||
         !eligible(a, sourceId !== undefined) ||
         !eligible(b) ||
-        whitelist.has(key(a.id, b.id)) ||
-        (sourceId !== undefined &&
-          sourceId !== a.id &&
-          whitelist.has(key(sourceId, b.id)))
+        whitelisted(a, b)
       )
         return
       check(!options.signal?.aborted, 'ABORTED', '计算已取消')
@@ -131,9 +146,80 @@ type ScanSource = {
   id: string
   objects: readonly SpatialObject[]
   relocated?: boolean
+  composite?: boolean
+}
+
+type PreferredCollision = {
+  result: CollisionResult
+  a: SpatialObject
+  b: SpatialObject
+}
+
+function stateRank(state: CollisionResult['state']) {
+  return state === 'INTERSECTING'
+    ? 4
+    : state === 'CONTAINED'
+      ? 3
+      : state === 'TOUCHING'
+        ? 2
+        : state === 'UNKNOWN'
+          ? 1
+          : 0
+}
+
+function betterCollision(candidate: CollisionResult, current: CollisionResult) {
+  const rank = stateRank(candidate.state)
+  const prior = stateRank(current.state)
+  if (rank !== prior) return rank > prior
+  if (candidate.state === 'SEPARATED')
+    return candidate.distance < current.distance
+  if (candidate.state === 'UNKNOWN') return false
+  const depth = candidate.depth ?? 0
+  const priorDepth = current.depth ?? 0
+  if (depth !== priorDepth) return depth > priorDepth
+  return candidate.precision === 'exact' && current.precision !== 'exact'
+}
+
+function remapCollision(
+  result: CollisionResult,
+  first: SpatialTarget,
+  second: SpatialTarget,
+  a: SpatialObject,
+  b: SpatialObject,
+): CollisionResult {
+  const renameA = first.composite
+  const renameB = second.composite
+  if (!renameA && !renameB) return result
+  return {
+    ...result,
+    a: renameA ? first.id : result.a,
+    b: renameB ? second.id : result.b,
+    ...(renameA ? {memberA: a.id} : {}),
+    ...(renameB ? {memberB: b.id} : {}),
+  }
 }
 
 export function createCollisionDetector(index: SpatialIndex) {
+  const resolveTarget = createSpatialTargetResolver(index).resolve
+
+  function aggregate(
+    first: SpatialTarget,
+    second: SpatialTarget,
+    options: PairOptions,
+  ): PreferredCollision {
+    const scoped = scopedBudget(options)
+    let best: PreferredCollision | undefined
+    for (const left of first.objects)
+      for (const right of second.objects) {
+        const result = collideMeshes(left, right, scoped)
+        if (!best || betterCollision(result, best.result))
+          best = {result, a: left, b: right}
+        if (result.reason === 'BUDGET_EXCEEDED') return best!
+      }
+    check(best, 'INVALID_GEOMETRY', '对象对没有可查询的几何')
+    return best!
+  }
+
   function scan(
     options: CollisionOptions,
     clearance: number,
@@ -157,15 +243,32 @@ export function createCollisionDetector(index: SpatialIndex) {
         (b) => {
           if (relocated?.has(b.id) || (!source && b.id <= a.id)) return
           const result = evaluate.check(a, b, source?.id)
-          if (result) results.push(result)
+          if (result)
+            results.push(
+              source?.composite && result.a !== source.id
+                ? {...result, a: source.id, memberA: result.a}
+                : result,
+            )
         },
       )
     }
-    return results.sort((a, b) => compareId(a.a, b.a) || compareId(a.b, b.b))
+    return results.sort(
+      (a, b) =>
+        compareId(a.a, b.a) ||
+        compareId(a.b, b.b) ||
+        compareId(a.memberA ?? '', b.memberA ?? '') ||
+        compareId(a.memberB ?? '', b.memberB ?? ''),
+    )
   }
 
   function selected(id: string): ScanSource {
-    return {id, objects: [index.get(id)]}
+    const target = resolveTarget(id)
+    return {
+      id,
+      objects: target.objects,
+      relocated: true,
+      composite: target.composite,
+    }
   }
 
   function checkCollisions(options?: CollisionOptions): CollisionResult[]
@@ -182,8 +285,27 @@ export function createCollisionDetector(index: SpatialIndex) {
     const evaluate = evaluator(options)
     const results: CollisionResult[] = []
     for (const [a, b] of pairsOrOptions as readonly CollisionPair[]) {
-      const result = evaluate.check(index.get(a), index.get(b))
-      if (result) results.push(result)
+      const first = resolveTarget(a)
+      const second = resolveTarget(b)
+      if (first.direct && second.direct) {
+        const result = evaluate.check(first.direct, second.direct)
+        if (result) results.push(result)
+      } else {
+        let best: PreferredCollision | undefined
+        for (const left of first.objects) {
+          for (const right of second.objects) {
+            const result = evaluate.check(left, right)
+            if (result && (!best || betterCollision(result, best.result)))
+              best = {result, a: left, b: right}
+            if (evaluate.exhausted) break
+          }
+          if (evaluate.exhausted) break
+        }
+        if (best)
+          results.push(
+            remapCollision(best.result, first, second, best.a, best.b),
+          )
+      }
       if (evaluate.exhausted) break
     }
     return results
@@ -245,7 +367,15 @@ export function createCollisionDetector(index: SpatialIndex) {
     if (typeof a === 'string' && typeof b === 'string') {
       check(typeof value === 'number', 'INVALID_INPUT', '缺少净空值')
       validateClearance(value)
-      const result = collideMeshes(index.get(a), index.get(b), options)
+      const first = resolveTarget(a)
+      const second = resolveTarget(b)
+      let result: CollisionResult
+      if (first.direct && second.direct)
+        result = collideMeshes(first.direct, second.direct, options)
+      else {
+        const best = aggregate(first, second, options)
+        result = remapCollision(best.result, first, second, best.a, best.b)
+      }
       return conflict(result, value) ? [result] : []
     }
     if (typeof a === 'string' && typeof b === 'number') {
@@ -264,8 +394,14 @@ export function createCollisionDetector(index: SpatialIndex) {
   }
 
   return {
-    checkCollision: (a: string, b: string, options?: PairOptions) =>
-      collideMeshes(index.get(a), index.get(b), options),
+    checkCollision: (a: string, b: string, options?: PairOptions) => {
+      const first = resolveTarget(a)
+      const second = resolveTarget(b)
+      if (first.direct && second.direct)
+        return collideMeshes(first.direct, second.direct, options)
+      const best = aggregate(first, second, options ?? {})
+      return remapCollision(best.result, first, second, best.a, best.b)
+    },
     checkCollisions,
     findOverlaps,
     findIntersections,

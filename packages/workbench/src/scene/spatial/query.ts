@@ -2,6 +2,7 @@ import {meshTopology} from './collision/topology'
 import {treeFor} from './cache'
 import {Box3, DoubleSide, Ray, Sphere, Vector2, Vector3} from 'three'
 import type {BufferAttribute, BufferGeometry} from 'three'
+import {OBB} from 'three/examples/jsm/math/OBB.js'
 import {backing} from './readonly'
 import {boundsOf} from './bounds'
 import {vector} from './geometry'
@@ -10,6 +11,8 @@ import {nearestSurface, meshDistance} from './distance'
 import {containsMeshPoint, pointClassifier} from './collision/solid'
 import {collideMeshes, collideMeshPair} from './collision/mesh'
 import {tolerance, traverseSafely} from './collision/result'
+import {createSpatialTargetResolver, matchesTargetSet} from './targets'
+import type {SpatialTarget} from './targets'
 import {budget, check, scopedBudget, chargeCandidates} from './types'
 import type {Budget, SpatialIndex, SpatialObject} from './types'
 export type QueryOptions = Budget & {
@@ -67,8 +70,8 @@ function filter(options: QueryOptions) {
     excluded = exclude && new Set(exclude)
   return (o: SpatialObject) =>
     (!visibleOnly || o.visible) &&
-    (!included || included.has(o.id)) &&
-    !excluded?.has(o.id) &&
+    (!included || matchesTargetSet(o, included)) &&
+    !(excluded && matchesTargetSet(o, excluded)) &&
     (!types || types.includes(o.type)) &&
     (!ancestor || o.ancestors.includes(ancestor)) &&
     (!region || region.intersectsBox(o.bounds))
@@ -375,8 +378,51 @@ function surface(
     precision: 'triangle' as const,
   }
 }
+
+function boundsOfTarget(
+  target: SpatialTarget,
+  space: 'world' | 'local' = 'world',
+): ReturnType<typeof boundsOf> {
+  if (target.direct) return boundsOf(target.direct, space)
+  const box = new Box3()
+  if (space === 'local') {
+    check(target.node, 'OBJECT_NOT_FOUND', '组合对象缺少变换节点', target.id)
+    const inverse = target.node.world.clone().invert()
+    for (const object of target.objects) {
+      const relative = inverse.clone().multiply(object.world)
+      box.union(object.geometry.boundingBox!.clone().applyMatrix4(relative))
+    }
+  } else {
+    for (const object of target.objects) box.union(object.bounds)
+  }
+  check(!box.isEmpty(), 'INVALID_GEOMETRY', '对象包围盒为空', target.id)
+  const center = box.getCenter(new Vector3())
+  const half = box.getSize(new Vector3()).multiplyScalar(0.5)
+  return {
+    aabb: box,
+    obb: new OBB().fromBox3(box),
+    sphere: new Sphere(center, half.length()),
+    conservative: true,
+  }
+}
+
+function mappedSurface(
+  index: SpatialIndex,
+  target: SpatialTarget,
+  object: SpatialObject,
+  point: Vector3,
+  distance: number,
+  faceIndex: number,
+): ReturnType<typeof surface> & {memberId?: string} {
+  const hit = surface(index, object, point, distance, faceIndex)
+  return object.id === target.id
+    ? hit
+    : {...hit, objectId: target.id, memberId: object.id}
+}
+
 export function createSpatialQuery(index: SpatialIndex) {
   const inverse = new WeakMap<SpatialObject, SpatialObject['world']>()
+  const resolveTarget = createSpatialTargetResolver(index).resolve
   function batch(rays: readonly Ray[], options: QueryOptions) {
     const tick = budget(options),
       accept = filter(options)
@@ -636,9 +682,43 @@ export function createSpatialQuery(index: SpatialIndex) {
     return raycastAll(r, {...options, limit: 1})[0] ?? null
   }
   function closestPoint(id: string, p: Vector3, options: Budget = {}) {
-    const o = index.get(id)
-    const {point, faceIndex, distance} = nearestSurface(o, p, options)
-    return surface(index, o, point, distance, faceIndex)
+    const target = resolveTarget(id)
+    if (target.direct) {
+      const o = target.direct
+      const {point, faceIndex, distance} = nearestSurface(o, p, options)
+      return mappedSurface(index, target, o, point, distance, faceIndex)
+    }
+    const scoped = scopedBudget(options)
+    const tick = budget(scoped)
+    tick(0)
+    let best:
+      | {
+          object: SpatialObject
+          point: Vector3
+          distance: number
+          faceIndex: number
+        }
+      | undefined
+    for (const object of target.objects) {
+      const hit = nearestSurface(object, p, scoped, tick)
+      if (
+        !best ||
+        hit.distance < best.distance ||
+        (hit.distance === best.distance &&
+          (object.id < best.object.id ||
+            (object.id === best.object.id && hit.faceIndex < best.faceIndex)))
+      )
+        best = {object, ...hit}
+    }
+    check(best, 'INVALID_GEOMETRY', '组合对象没有有效表面', id)
+    return mappedSurface(
+      index,
+      target,
+      best!.object,
+      best!.point,
+      best!.distance,
+      best!.faceIndex,
+    )
   }
   function nearestObjects(p: Vector3, options: QueryOptions = {}) {
     vector(p)
@@ -694,23 +774,105 @@ export function createSpatialQuery(index: SpatialIndex) {
       .slice(0, options.limit)
   }
   function getCombinedBounds(ids: readonly string[]) {
-    check(ids.length, 'INVALID_INPUT', '空集合')
+    check(
+      ids.length > 0 && ids.length <= 100000,
+      ids.length > 0 ? 'BUDGET_EXCEEDED' : 'INVALID_INPUT',
+      ids.length > 0 ? '对象数量超限' : '空集合',
+    )
     const box = new Box3()
-    const targets = new Set(ids)
-    const found = new Set<string>()
-    for (const o of index.objects) {
-      for (const key of [...o.ancestors, o.id])
-        if (targets.has(key)) {
-          found.add(key)
-          box.union(o.bounds)
-        }
-    }
-    for (const key of targets) if (!found.has(key)) index.get(key)
+    for (const id of new Set(ids))
+      for (const object of resolveTarget(id).objects) box.union(object.bounds)
     return box
   }
+
+  function containsLeaf(
+    outer: SpatialObject,
+    inner: SpatialObject,
+    options: Budget,
+  ): boolean | null {
+    const scoped = scopedBudget(options)
+    const tick = budget(scoped)
+    tick(0)
+    if (!outer.bounds.intersectsBox(inner.bounds)) return false
+    if (meshTopology(outer, tick, scoped).state !== 'CLOSED') return null
+    if (outer.world.equals(inner.world) && outer.geometry === inner.geometry)
+      return true
+    const result = collideMeshPair(outer, inner, tick, scoped)
+    if (result.state === 'UNKNOWN') return null
+    if (result.state === 'SEPARATED') return false
+    const classify = pointClassifier(
+      outer,
+      tolerance(outer.bounds, inner.bounds),
+      tick,
+      scoped,
+    )
+    const p = inner.geometry.attributes.position,
+      v = new Vector3()
+    let boundaryOnly = true
+    for (let i = 0; i < p.count; i++) {
+      tick(1)
+      const membership = classify(
+        v.fromBufferAttribute(p, i).applyMatrix4(inner.world),
+      )
+      if (membership === 'unknown') return null
+      if (membership === 'outside') return false
+      if (membership === 'inside') boundaryOnly = false
+    }
+    if (result.state === 'INTERSECTING') {
+      if (!boundaryOnly) return false
+      const same = (x: ArrayLike<number>, y: ArrayLike<number>) => {
+        if (x.length !== y.length) return false
+        for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false
+        return true
+      }
+      return outer.world.equals(inner.world) &&
+        same(p.array, outer.geometry.attributes.position.array) &&
+        same(
+          inner.geometry.index?.array ?? [],
+          outer.geometry.index?.array ?? [],
+        )
+        ? true
+        : null
+    }
+    return true
+  }
+
+  function containsTarget(
+    outer: SpatialTarget,
+    inner: SpatialObject,
+    options: Budget,
+  ): boolean | null {
+    if (outer.objects.length === 1)
+      return containsLeaf(outer.objects[0], inner, options)
+    for (const member of outer.objects) {
+      const contained = containsLeaf(member, inner, options)
+      if (contained === true) return true
+    }
+    const position = inner.geometry.attributes.position
+    const vertex = new Vector3()
+    for (let i = 0; i < position.count; i++) {
+      if ((i & 1023) === 0) budget(options)(0)
+      vertex.fromBufferAttribute(position, i).applyMatrix4(inner.world)
+      let covered = false
+      let vertexUnknown = false
+      for (const member of outer.objects) {
+        const contained = containsMeshPoint(member, vertex, options)
+        if (contained === true) {
+          covered = true
+          break
+        }
+        if (contained === null) vertexUnknown = true
+      }
+      if (!covered) {
+        if (!vertexUnknown) return false
+      }
+    }
+    return null
+  }
+
   return {
-    getBounds: (id: string) => boundsOf(index.get(id), 'local'),
-    getWorldBounds: (id: string) => boundsOf(index.get(id)),
+    getBounds: (id: string) => boundsOfTarget(resolveTarget(id), 'local'),
+    getWorldBounds: (id: string) => boundsOfTarget(resolveTarget(id)),
     getCombinedBounds,
     raycast,
     raycastAll,
@@ -722,8 +884,29 @@ export function createSpatialQuery(index: SpatialIndex) {
     nearestObjects,
     nearestObject: (p: Vector3, options: QueryOptions = {}) =>
       nearestObjects(p, {...options, limit: 1})[0] ?? null,
-    distanceBetween: (a: string, b: string, options: Budget = {}) =>
-      meshDistance(index.get(a), index.get(b), options),
+    distanceBetween(a: string, b: string, options: Budget = {}) {
+      const first = resolveTarget(a)
+      const second = resolveTarget(b)
+      if (first.direct && second.direct)
+        return meshDistance(first.direct, second.direct, options)
+      const scoped = scopedBudget(options)
+      const tick = budget(scoped)
+      tick(0)
+      let best: ReturnType<typeof meshDistance> | undefined
+      for (const left of first.objects)
+        for (const right of second.objects) {
+          const result = meshDistance(left, right, scoped, tick)
+          if (!best || result.distance < best.distance) best = result
+          if (best.distance === 0) return best
+        }
+      check(
+        best && Number.isFinite(best.distance),
+        'INVALID_GEOMETRY',
+        '对象对没有有效表面',
+        a,
+      )
+      return best!
+    },
     distanceToSurface: (id: string, p: Vector3, options: Budget = {}) =>
       closestPoint(id, p, options).distance,
     queryBox,
@@ -747,59 +930,53 @@ export function createSpatialQuery(index: SpatialIndex) {
       ].slice(0, options.limit)
     },
     intersects(a: string, b: string, options: Budget = {}) {
-      const {state} = collideMeshes(index.get(a), index.get(b), options)
-      return state === 'UNKNOWN' ? null : state !== 'SEPARATED'
-    },
-    containsPoint: (id: string, p: Vector3, options: Budget = {}) =>
-      containsMeshPoint(index.get(id), vector(p), options),
-    containsObject(a: string, b: string, options: Budget = {}) {
-      options = scopedBudget(options)
-      const outer = index.get(a),
-        inner = index.get(b)
-      const tick = budget(options)
+      const first = resolveTarget(a)
+      const second = resolveTarget(b)
+      if (first.direct && second.direct) {
+        const {state} = collideMeshes(first.direct, second.direct, options)
+        return state === 'UNKNOWN' ? null : state !== 'SEPARATED'
+      }
+      const scoped = scopedBudget(options)
+      const tick = budget(scoped)
       tick(0)
-      if (meshTopology(outer, tick, options).state !== 'CLOSED') return null
-      if (outer.world.equals(inner.world) && outer.geometry === inner.geometry)
-        return true
-      const result = collideMeshPair(outer, inner, tick, options)
-      if (result.state === 'UNKNOWN') return null
-      if (result.state === 'SEPARATED') return false
-      const classify = pointClassifier(
-        outer,
-        tolerance(outer.bounds, inner.bounds),
-        tick,
-        options,
-      )
-      const p = inner.geometry.attributes.position,
-        v = new Vector3()
-      let boundaryOnly = true
-      for (let i = 0; i < p.count; i++) {
-        tick(1)
-        const membership = classify(
-          v.fromBufferAttribute(p, i).applyMatrix4(inner.world),
-        )
-        if (membership === 'unknown') return null
-        if (membership === 'outside') return false
-        if (membership === 'inside') boundaryOnly = false
-      }
-      if (result.state === 'INTERSECTING') {
-        if (!boundaryOnly) return false
-        // 只有顶点贴合不足以判定凹形实体完全重合。
-        const same = (x: ArrayLike<number>, y: ArrayLike<number>) => {
-          if (x.length !== y.length) return false
-          for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false
-          return true
+      let unknown = false
+      for (const left of first.objects)
+        for (const right of second.objects) {
+          const result = collideMeshes(left, right, scoped)
+          if (result.reason === 'BUDGET_EXCEEDED') return null
+          if (result.state === 'UNKNOWN') unknown = true
+          else if (result.state !== 'SEPARATED') return true
         }
-        return outer.world.equals(inner.world) &&
-          same(p.array, outer.geometry.attributes.position.array) &&
-          same(
-            inner.geometry.index?.array ?? [],
-            outer.geometry.index?.array ?? [],
-          )
-          ? true
-          : null
+      return unknown ? null : false
+    },
+    containsPoint(id: string, p: Vector3, options: Budget = {}) {
+      const target = resolveTarget(id)
+      const point = vector(p)
+      if (target.direct) return containsMeshPoint(target.direct, point, options)
+      const scoped = scopedBudget(options)
+      const tick = budget(scoped)
+      tick(0)
+      let unknown = false
+      for (const object of target.objects) {
+        const contained = containsMeshPoint(object, point, scoped)
+        if (contained === true) return true
+        if (contained === null) unknown = true
       }
-      return true
+      return unknown ? null : false
+    },
+    containsObject(a: string, b: string, options: Budget = {}) {
+      const scoped = scopedBudget(options)
+      const outer = resolveTarget(a),
+        inner = resolveTarget(b)
+      const tick = budget(scoped)
+      tick(0)
+      let unknown = false
+      for (const member of inner.objects) {
+        const contained = containsTarget(outer, member, scoped)
+        if (contained === false) return false
+        if (contained === null) unknown = true
+      }
+      return unknown ? null : true
     },
   }
 }
