@@ -82,6 +82,83 @@ test('trusted animation catalog checks target rig, timing and overlap atomically
   ])
 })
 
+test('track and strip blend history restores exact animation state after reopen', async () => {
+  const state = domainFixture()
+  const strip = {assetId: 'walk', sourceInMs: 0, sourceOutMs: 1000}
+  state.sheetsById.Scene.staticOverrides.byObject.Actor.animationTracks =
+    JSON.stringify({
+      version: 2,
+      tracks: [
+        {
+          id: 'base',
+          kind: 'bone',
+          strips: [{...strip, id: 'first', startMs: 0}],
+        },
+        {
+          id: 'overlay',
+          kind: 'bone',
+          strips: [{...strip, id: 'second', startMs: 500}],
+        },
+      ],
+    })
+  const options = {...settings, state}
+  const bus = createLocalEditBus(options)
+  const edits = [
+    bindEdit('actor', {
+      operation: 'blend_track',
+      args: ['overlay'],
+      options: {mode: 'additive', weight: 0.5},
+    }),
+    bindEdit('actor', {
+      operation: 'blend_strip',
+      args: ['second'],
+      options: {
+        mask: 'left_arm',
+        influence: 0.75,
+        fade_in: 0.1,
+        auto_crossfade: true,
+      },
+    }),
+  ]
+  for (const operation of ['blend_track', 'blend_strip'])
+    expect(
+      bus.describeEdits().find((edit) => edit.operation === operation),
+    ).toMatchObject({history: 'conditional'})
+  const move = bindEdit('box', {operation: 'position', args: [1, 0, 0]})
+  expect(await bus.submit([move], 0)).toMatchObject({ok: true})
+  const before = bus.snapshot().state
+  expect(await bus.preview(edits, 1)).toMatchObject({
+    ok: true,
+    reversible: true,
+  })
+  expect(await bus.submit(edits, 1)).toMatchObject({
+    ok: true,
+    receipt: {reversible: true},
+  })
+  const mixed = bus.snapshot().state
+  const actor = readScene(mixed).objects.Actor
+  expect(animation(actor.animationTracks)?.tracks[1]).toMatchObject({
+    blend: 'additive',
+    influence: 0.5,
+    strips: [
+      {mask: 'left_arm', influence: 0.75, blendInMs: 100, autoCrossfade: true},
+    ],
+  })
+  const reopened = createLocalEditBus({
+    ...options,
+    state: undefined,
+    restore: JSON.parse(JSON.stringify(bus.record())),
+  })
+  expect(reopened.snapshot().state).toEqual(mixed)
+  expect(await reopened.undo()).toMatchObject({ok: true})
+  expect(reopened.snapshot().state).toEqual(before)
+  expect(await reopened.undo()).toMatchObject({ok: true})
+  expect(reopened.snapshot().state).toEqual(state)
+  expect(await reopened.redo()).toMatchObject({ok: true})
+  expect(await reopened.redo()).toMatchObject({ok: true})
+  expect(reopened.snapshot().state).toEqual(mixed)
+})
+
 test('empty bone track removal preserves neighbors and versions each deletion', async () => {
   const bus = createLocalEditBus({...settings, domainContext})
   expect(await bus.submit([track, arms], 0)).toMatchObject({ok: true})

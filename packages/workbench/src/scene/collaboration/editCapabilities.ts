@@ -192,6 +192,8 @@ export function editCapability(operation: EditOperation) {
       operation === 'pose_key' ||
       operation === 'pose_preset' ||
       operation === 'align_strips' ||
+      operation === 'blend_track' ||
+      operation === 'blend_strip' ||
       operation === 'bake_animation' ||
       operation === 'action_key' ||
       operation === 'action_move' ||
