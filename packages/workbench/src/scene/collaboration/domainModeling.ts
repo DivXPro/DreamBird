@@ -370,5 +370,5 @@ export function evaluateSnapshot(index: SceneIndex, item: Item) {
     },
   )
   const solid = resolver.resolved(item.solid)
-  kernel.evaluate(solid.size, solid.shape)
+  return kernel.evaluate(solid.size, solid.shape)
 }

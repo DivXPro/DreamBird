@@ -14,8 +14,9 @@ export function check(
   value: unknown,
   code: string,
   detail: string,
+  objectId?: string,
 ): asserts value {
-  if (!value) throw new SpatialError(code, detail)
+  if (!value) throw new SpatialError(code, detail, objectId)
 }
 export type SpatialObject = Readonly<{
   id: string

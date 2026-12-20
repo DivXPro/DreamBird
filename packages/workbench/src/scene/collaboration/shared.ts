@@ -1,3 +1,5 @@
+import type {RuntimeManifest} from './runtimeExtensions'
+
 export type SharedEdit = {
   uid: string
   source: string
@@ -93,7 +95,7 @@ export type SharedStatus = {
     textures?: boolean
     models?: boolean
     animations?: boolean
-    runtimeCatalog?: import('./runtimeExtensions').RuntimeManifest[]
+    runtimeCatalog?: RuntimeManifest[]
     propertyKeys?: string[]
     modeling: boolean
     ik: boolean

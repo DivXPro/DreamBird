@@ -1852,7 +1852,8 @@ function createAuthority(
       }
       return frame ? {ok: true} : result
     })
-    if (transportError) throw transportError
+    if (transportError instanceof Error) throw transportError
+    if (transportError) throw new Error(String(transportError))
     return frame ?? reply
   }
 

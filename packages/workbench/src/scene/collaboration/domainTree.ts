@@ -4,7 +4,7 @@ import type {SharedChange} from './shared'
 import type {SceneFields} from './domainReferences'
 
 const key = 'Workbench / Tree'
-function layout(objects: Record<string, SceneFields>) {
+export function layout(objects: Record<string, SceneFields>) {
   const raw = objects[key]?.layout
   ensure(raw === undefined || typeof raw === 'string', '无效树布局')
   const parsed = JSON.parse(raw || '{}')
