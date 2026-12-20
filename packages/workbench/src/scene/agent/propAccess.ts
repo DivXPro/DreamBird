@@ -220,6 +220,41 @@ export function setStaticProps(
   writePropsInTransaction(sheetObject, props)
 }
 
+export type StaticPropsPatch = {
+  sheetObject: ISheetObject<$IntentionalAny>
+  props: Record<string, unknown>
+}
+
+export function setStaticPropsBatch(
+  patches: readonly StaticPropsPatch[],
+): void {
+  if (!Array.isArray(patches) || !patches.length)
+    throw new AgentApiError('INVALID_ARGUMENT', '批量静态属性不得为空')
+  if (
+    new Set(patches.map(({sheetObject}) => sheetObject)).size !== patches.length
+  )
+    throw new AgentApiError('INVALID_ARGUMENT', '批量静态属性包含重复对象')
+  for (const {sheetObject, props} of patches)
+    assertStaticPropsWritable(sheetObject, props)
+  const studio = getWorkbenchSync()
+  if (!studio) {
+    throw new AgentApiError(
+      'SCENE_UNAVAILABLE',
+      'Workbench 不可用,无法写入静态属性',
+    )
+  }
+  studio.transaction(({set}) => {
+    const write = set as (
+      pointer: Pointer<$IntentionalAny>,
+      value: unknown,
+    ) => void
+    for (const {sheetObject, props} of patches) {
+      for (const [key, value] of Object.entries(props))
+        write((sheetObject.props as $IntentionalAny)[key], value)
+    }
+  })
+}
+
 export function assertStaticPropsWithLeafGuardWritable(
   sheetObject: ISheetObject<$IntentionalAny>,
   props: Record<string, unknown>,

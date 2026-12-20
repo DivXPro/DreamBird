@@ -15,6 +15,7 @@ import type {AgentRuntime} from './runtime'
 import {registerContextCommands} from './commands/context'
 import {registerSceneCommands} from './commands/scene'
 import {registerPipeCommands} from './commands/pipe'
+import {registerSpatialCommands} from './commands/spatial'
 import {registerSeatContactCommands} from './commands/seatContact'
 import {registerOutlineCommands} from './commands/outline'
 import {registerWorkspaceCommands} from './commands/workspace'
@@ -53,6 +54,7 @@ import {registerUiCommands} from './commands/ui'
 import {registerProjectCommands} from './commands/project'
 // Task 13:视频导出任务
 import {registerExportCommands} from './commands/exports'
+import type {SpatialCommandHost} from '../spatial/commandEngine'
 
 /**
  * 注册全部 Agent 命令。每个执行代次一份注册表(命令闭包绑定该代次的
@@ -62,6 +64,7 @@ import {registerExportCommands} from './commands/exports'
 export function registerAllAgentCommands(
   registry: AgentCommandRegistry,
   runtime: AgentRuntime,
+  spatialHost?: SpatialCommandHost,
 ): void {
   // Task 4
   registerContextCommands(registry, runtime)
@@ -106,6 +109,7 @@ export function registerAllAgentCommands(
   // Task 13
   registerExportCommands(registry, runtime)
   registerPipeCommands(registry, runtime)
+  registerSpatialCommands(registry, spatialHost)
 
   const names = registry.describe().commands.map((command) => command.name)
   if (new Set(names).size !== names.length) {

@@ -124,6 +124,38 @@ function makeRegistry() {
         errorCodes: [],
         acceptsExpectedRevision: false,
       },
+      {
+        name: 'spatial.apply',
+        kind: 'mutation' as const,
+        stateDomain: 'project' as const,
+        undoable: 'single-step' as const,
+        completion: 'committed' as const,
+        inputSchema: {},
+        outputSchema: {},
+        errorCodes: [],
+        acceptsExpectedRevision: true,
+      },
+      {
+        name: 'spatial.commit',
+        kind: 'mutation' as const,
+        stateDomain: 'transport' as const,
+        undoable: 'single-step' as const,
+        completion: 'committed' as const,
+        inputSchema: {},
+        outputSchema: {},
+        errorCodes: [],
+        acceptsExpectedRevision: false,
+      },
+      {
+        name: 'edits.submit',
+        kind: 'mutation' as const,
+        stateDomain: 'transport' as const,
+        undoable: 'none' as const,
+        inputSchema: {},
+        outputSchema: {},
+        errorCodes: [],
+        acceptsExpectedRevision: false,
+      },
     ],
   }))
   return {execute, describe}
@@ -255,6 +287,99 @@ describe('bridgeClient 握手与命令执行', () => {
     expect(message.response.ok).toBe(true)
     expect(message.response.result).toEqual({revision: 42, objects: []})
     expect('revision' in message.response).toBe(false)
+    client.close()
+  })
+
+  test('远程空间 mutation 使用结果 revision,不被本地占位 runtime.revision 覆盖', async () => {
+    const registry = makeRegistry()
+    const runtime = makeRuntime()
+    registry.execute.mockResolvedValue({
+      schemaVersion: 'db01.i4/1',
+      apiVersion: 1,
+      command: 'spatial.apply',
+      operation: 'apply',
+      status: 'committed',
+      revision: 77,
+      snapshot: {},
+      precision: null,
+      result: {},
+    })
+    const client = startClient(registry, runtime)
+    const ws = FakeWebSocket.instances[0]
+    ws.serverOpen()
+
+    ws.serverSend({
+      type: 'command',
+      commandId: 'c-spatial-apply',
+      request: {
+        requestId: 'req-spatial-apply',
+        name: 'spatial.apply',
+        args: {},
+      },
+    })
+    await flushAsync()
+
+    expect(runtime.revision).toBe(42)
+    expect(ws.lastSent().response).toMatchObject({
+      ok: true,
+      revision: 77,
+      result: {revision: 77},
+    })
+    client.close()
+  })
+
+  test('transport 类型空间 mutation 仍由结果 revision 驱动', async () => {
+    const registry = makeRegistry()
+    const runtime = makeRuntime()
+    registry.execute.mockResolvedValue({revision: 78, result: {receipt: {}}})
+    const client = startClient(registry, runtime)
+    const ws = FakeWebSocket.instances[0]
+    ws.serverOpen()
+
+    ws.serverSend({
+      type: 'command',
+      commandId: 'c-spatial-commit',
+      request: {
+        requestId: 'req-spatial-commit',
+        name: 'spatial.commit',
+      },
+    })
+    await flushAsync()
+
+    expect(registry.execute).toHaveBeenCalledWith(
+      'spatial.commit',
+      undefined,
+      expect.any(Object),
+    )
+    expect(ws.lastSent().response).toMatchObject({ok: true, revision: 78})
+    client.close()
+  })
+
+  test('edits.* mutation 保留无顶层 revision 的既有响应形状', async () => {
+    const registry = makeRegistry()
+    const runtime = makeRuntime()
+    registry.execute.mockResolvedValue({
+      scope: {reads: [], writes: ['transform:box'], exclusive: false},
+      reversible: true,
+      receipt: {revision: 99, requestId: 'edited'},
+    })
+    const client = startClient(registry, runtime)
+    const ws = FakeWebSocket.instances[0]
+    ws.serverOpen()
+
+    ws.serverSend({
+      type: 'command',
+      commandId: 'c-edits',
+      request: {requestId: 'req-edits', name: 'edits.submit', args: {}},
+    })
+    await flushAsync()
+
+    const response = ws.lastSent().response
+    expect(response).toMatchObject({
+      ok: true,
+      result: {receipt: {revision: 99}},
+    })
+    expect('revision' in response).toBe(false)
     client.close()
   })
 

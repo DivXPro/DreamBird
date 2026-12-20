@@ -32,6 +32,7 @@ import type {AgentRuntime} from './runtime'
 import type {JobSnapshot} from './types'
 import {hydrateCommandArgs, dehydrateJobResult} from './bridgeFiles'
 import type {BridgeFileTransport} from './bridgeFiles'
+import {spatialCommandResultRevision} from './spatialBridgeProtocol'
 import type {WorkbenchAgentBridgeConfig} from '../config'
 
 // ── wire 镜像(字段名与 workbench-bridge/src/types.ts 一字不差) ──
@@ -171,11 +172,16 @@ export function createAgentBridgeClient(
         signal: new AbortController().signal,
       })
       const response: BridgeCommandSuccess = {ok: true, result}
-      // 项目 mutation 携带执行后的当前 revision(命令内部已等过
-      // nextRevision 的 core tick,此刻 runtime.revision 反映本次写入)
+      // A remote mutation can run against an independently authorized shared
+      // session while this browser runtime holds a placeholder revision. Prefer
+      // the revision the command actually returned and only fall back to the
+      // local runtime for legacy project mutations without one.
       const meta = getCommandMeta(request.name)
-      if (meta?.stateDomain === 'project' && meta.kind === 'mutation') {
-        response.revision = runtime.revision
+      if (meta?.kind === 'mutation') {
+        const resultRevision = spatialCommandResultRevision(result)
+        if (resultRevision !== undefined) response.revision = resultRevision
+        else if (meta.stateDomain === 'project')
+          response.revision = runtime.revision
       }
       send({type: 'result', commandId, response})
     } catch (error) {

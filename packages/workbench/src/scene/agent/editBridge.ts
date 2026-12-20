@@ -18,16 +18,49 @@ import {
 import {AGENT_API_ERROR_CODES, AgentApiError} from './errors'
 import {AgentCommandRegistry} from './registry'
 import {maxScriptLength} from './pipe/parser'
+import {
+  createRemoteSpatialBridge,
+  type RemoteSpatialBridge,
+  type RemoteSpatialBridgeOptions,
+} from './remoteSpatialBridge'
+import {
+  SPATIAL_BRIDGE_LIFECYCLE_COMMAND_NAMES,
+  spatialLifecycleInputSchema,
+  spatialLifecycleOutputSchema,
+} from './spatialBridgeProtocol'
+import {
+  SPATIAL_AGENT_ERROR_CODES,
+  spatialApplySchema,
+  spatialQuerySchema,
+  spatialResultSchema,
+  validateSpatialApplyArgs,
+  validateSpatialQueryArgs,
+} from './spatialDto'
 import {requireKnownFields, requireObject, requireString} from './validation'
 import type {JsonSchema} from './types'
 
+export type EditBridgeOptions = {
+  /** Defaults to the authorized remote session; false disables spatial commands. */
+  spatial?: false | RemoteSpatialBridgeOptions
+}
+
 // A host must explicitly supply a separate authenticated Agent session. Never
 // fall back to the workbench user's credentials or its v1 mutation handlers.
-export function editBridgeRegistry(client: SharedClient) {
+export function editBridgeRegistry(
+  client: SharedClient,
+  options: EditBridgeOptions = {},
+) {
   const registry = new AgentCommandRegistry()
   const api = createAgentEditApi(createSharedEditBus(client))
   const session = () => requireDelegation(client)
   const delegated = createDelegatedAgentApi(client)
+  const spatial: RemoteSpatialBridge | undefined =
+    options.spatial === false
+      ? undefined
+      : createRemoteSpatialBridge(
+          client,
+          typeof options.spatial === 'object' ? options.spatial : {},
+        )
   const metadata = {
     stateDomain: 'transport',
     undoable: 'none',
@@ -813,5 +846,83 @@ export function editBridgeRegistry(client: SharedClient) {
       })
     }
   }
+  function requireSpatialHost(): RemoteSpatialBridge {
+    if (spatial === undefined)
+      throw new AgentApiError(
+        'CAPABILITY_UNAVAILABLE',
+        '当前桥接未启用远程空间宿主',
+        {
+          details: {
+            spatialCode: 'CAPABILITY_UNAVAILABLE',
+            fallback: 'none',
+          },
+        },
+      )
+    return spatial
+  }
+  const spatialMetadata = {
+    stateDomain: 'transport',
+    errorCodes: SPATIAL_AGENT_ERROR_CODES,
+  } as const
+  registry.register({
+    ...spatialMetadata,
+    name: 'spatial.query',
+    kind: 'query',
+    undoable: 'none',
+    inputSchema: spatialQuerySchema(),
+    outputSchema: spatialResultSchema,
+    validate: (value) => validateSpatialQueryArgs(value, 'spatial.query'),
+    execute: (args, context) => {
+      const host = requireSpatialHost()
+      return host.query(args, {signal: context.signal})
+    },
+  })
+  registry.register({
+    ...spatialMetadata,
+    name: 'spatial.solve',
+    kind: 'query',
+    undoable: 'none',
+    inputSchema: spatialQuerySchema(),
+    outputSchema: spatialResultSchema,
+    validate: (value) => validateSpatialQueryArgs(value, 'spatial.solve'),
+    execute: (args, context) => {
+      const host = requireSpatialHost()
+      return host.solve(args, {signal: context.signal})
+    },
+  })
+  registry.register({
+    ...spatialMetadata,
+    name: 'spatial.apply',
+    kind: 'mutation',
+    undoable: 'single-step',
+    completion: 'committed',
+    inputSchema: spatialApplySchema(),
+    outputSchema: spatialResultSchema,
+    validate: validateSpatialApplyArgs,
+    execute: (args, context) => {
+      const host = requireSpatialHost()
+      return host.apply(args, {signal: context.signal})
+    },
+  })
+  for (const name of SPATIAL_BRIDGE_LIFECYCLE_COMMAND_NAMES)
+    registry.register({
+      ...spatialMetadata,
+      name,
+      kind: 'mutation',
+      undoable: name === 'spatial.commit' ? 'single-step' : 'none',
+      ...(name === 'spatial.commit' ? {completion: 'committed' as const} : {}),
+      inputSchema: spatialLifecycleInputSchema(),
+      outputSchema: spatialLifecycleOutputSchema(),
+      validate: (value) =>
+        value === undefined ? {} : requireKnownFields(value, {}),
+      execute: (_, context) => {
+        const host = requireSpatialHost()
+        if (name === 'spatial.commit')
+          return host.commit({signal: context.signal})
+        if (name === 'spatial.cancel')
+          return host.cancel({signal: context.signal})
+        return host.recover({signal: context.signal})
+      },
+    })
   return registry
 }

@@ -26,6 +26,12 @@ import {initialSolid} from '../commands/modeling'
 import {validOpening} from '../../modeling/document'
 import {validFeatureQuery} from '../../modeling/featureQuery'
 import type {PipePlan, PipeResult} from '../commands/pipe'
+import {
+  SPATIAL_QUERY_OPERATIONS,
+  SPATIAL_SOLVE_OPERATIONS,
+} from '../../spatial/commandEngine'
+import type {SpatialCommandResult} from '../../spatial/dto'
+import {validateSpatialApplyArgs, validateSpatialQueryArgs} from '../spatialDto'
 import {AgentApiError, asAgentApiError} from '../errors'
 import {parseSceneObjectId} from '../objectIds'
 import type {AgentCommandRegistry} from '../registry'
@@ -109,6 +115,9 @@ export async function runScenePipe<E extends boolean>(
     if (context.signal.aborted)
       throw new AgentApiError('JOB_CANCELLED', 'Pipe 已中止')
     runtime.assertRevision(result.revision)
+  }
+  function recordSpatial(value: SpatialCommandResult) {
+    ;(result.spatial ??= []).push(value)
   }
   async function call<
     D extends Domain,
@@ -202,6 +211,20 @@ export async function runScenePipe<E extends boolean>(
       )
         invalid(op, '需要数值轨道，如 position.x 或相机 fov')
       return prop.split('.')
+    }
+    function jsonObject(
+      value: unknown,
+      label: string,
+    ): Record<string, unknown> {
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(string(value))
+      } catch {
+        invalid(op, label + ' JSON 无效')
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+        invalid(op, label + ' 必须是 JSON 对象')
+      return parsed as Record<string, unknown>
     }
 
     function placement(label: unknown) {
@@ -554,6 +577,93 @@ export async function runScenePipe<E extends boolean>(
           }
           await verify()
           return verify
+        }
+        case 'spatial_query':
+        case 'spatial_solve': {
+          if (args.length < 1 || args.length > 2)
+            invalid(op, text + ' 需要操作名与可选输入 JSON')
+          for (const key of options.keys())
+            if (key !== 'time' && key !== 'budgetJson')
+              invalid(op, '未知参数 ' + key)
+          const operation = string(args[0])
+          const supported: readonly string[] =
+            text === 'spatial_query'
+              ? SPATIAL_QUERY_OPERATIONS
+              : SPATIAL_SOLVE_OPERATIONS
+          if (!supported.includes(operation))
+            invalid(op, text + ' 不支持操作 ' + operation)
+          const input =
+            args[1] === undefined ? {} : jsonObject(args[1], '空间输入')
+          const time = options.has('time')
+            ? number(options.get('time'))
+            : undefined
+          const budget = options.has('budgetJson')
+            ? jsonObject(options.get('budgetJson'), 'budgetJson')
+            : undefined
+          const request = validateSpatialQueryArgs(
+            {
+              operation,
+              input,
+              ...(time === undefined ? {} : {time}),
+              ...(budget === undefined ? {} : {budget}),
+            },
+            text,
+          )
+          const method = text === 'spatial_query' ? 'query' : 'solve'
+          const run = async () => {
+            const value = (await call('spatial', method, {
+              ...request,
+              expectedRevision: result.revision,
+            })) as SpatialCommandResult
+            recordSpatial(value)
+            return value
+          }
+          if (!execute) await run()
+          return execute ? run : async () => {}
+        }
+        case 'spatial_apply': {
+          check(1, ['mode'])
+          const modeValue = options.has('mode')
+            ? string(options.get('mode'))
+            : 'submit'
+          if (modeValue !== 'submit' && modeValue !== 'preflight')
+            invalid(op, 'spatial_apply mode 仅支持 submit 或 preflight')
+          const input = jsonObject(args[0], '空间提案')
+          const isResult =
+            'command' in input &&
+            typeof input.command === 'string' &&
+            input.command.startsWith('spatial.')
+          const status = isResult ? input.status : input.status
+          if (
+            status !== undefined &&
+            status !== 'COMPLETE' &&
+            status !== 'placed'
+          )
+            throw new AgentApiError(
+              'INVALID_STATE',
+              `空间方案状态 ${String(status)} 不可执行`,
+              {details: {status}},
+            )
+          const proposal = isResult ? input.proposal : input
+          if (isResult && !proposal)
+            throw new AgentApiError(
+              'INVALID_STATE',
+              '空间求解结果未包含可执行提案',
+            )
+          const parsed = validateSpatialApplyArgs({
+            proposal,
+            expectedRevision: runtime.revision,
+            mode: modeValue,
+          })
+          return async () => {
+            const value = (await call('spatial', 'apply', {
+              proposal: parsed.proposal,
+              expectedRevision: result.revision,
+              mode: parsed.mode,
+            })) as SpatialCommandResult
+            recordSpatial(value)
+            return value
+          }
         }
         case 'seek': {
           check(1)
@@ -1200,6 +1310,7 @@ export async function runScenePipe<E extends boolean>(
               ? {modelingPlans: result.modelingPlans}
               : {}),
             ...(result.features ? {features: result.features} : {}),
+            ...(result.spatial ? {spatial: result.spatial} : {}),
           }
     ) as E extends true ? PipeResult : PipePlan
   } catch (error) {

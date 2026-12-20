@@ -20,6 +20,7 @@
     "devEnv/textureStorage.integration.ts",
     "devEnv/multiAgent.ts",
     "devEnv/spatial.integration.ts",
+    "devEnv/dreamLoomSpatial.integration.ts",
     "devEnv/spatialHistory.bench.ts",
     "devEnv/playwright.config.ts"
   ],

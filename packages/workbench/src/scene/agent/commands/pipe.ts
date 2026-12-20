@@ -5,6 +5,7 @@ import {runScenePipe} from '../pipe/runner'
 import type {AgentCommandRegistry} from '../registry'
 import type {AgentRuntime} from '../runtime'
 import type {JsonSchema, SceneObjectId} from '../types'
+import type {SpatialCommandResult} from '../../spatial/dto'
 import {requireKnownFields, requireString} from '../validation'
 
 type Script = {script: string}
@@ -16,6 +17,7 @@ export type PipePlan = {
   context?: ContextInspection
   modelingPlans?: Record<string, unknown>[]
   features?: Record<string, unknown>[]
+  spatial?: SpatialCommandResult[]
 }
 export type PipeResult = PipePlan & {
   objects: Record<string, SceneObjectId>
@@ -50,6 +52,7 @@ const plan = {
   assetIds: ids,
   modelingPlans: {type: 'array', items: {type: 'object'}},
   features: {type: 'array', items: {type: 'object'}},
+  spatial: {type: 'array', items: {type: 'object'}},
 }
 function output(
   properties: Record<string, JsonSchema>,
@@ -80,6 +83,7 @@ export function registerPipeCommands(
       'context',
       'modelingPlans',
       'features',
+      'spatial',
     ]),
     validate(value) {
       const args = requireKnownFields(value, {script})
@@ -117,7 +121,7 @@ export function registerPipeCommands(
           },
         },
       },
-      ['context', 'motion', 'features', 'modelingPlans'],
+      ['context', 'motion', 'features', 'modelingPlans', 'spatial'],
     ),
     validate(value) {
       const args = requireKnownFields(value, properties)

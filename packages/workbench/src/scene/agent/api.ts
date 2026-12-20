@@ -59,6 +59,8 @@ import type {UiApi} from './commands/ui'
 import type {ProjectApi} from './commands/project'
 import type {ExportsApi} from './commands/exports'
 import type {JobsApi} from './commands/jobs'
+import type {SpatialApi} from './spatialDto'
+import {createLocalSpatialHost} from './runtime/localSpatialHost'
 
 /** 宿主可见的完整 JS API(spec §7 句柄 + §9 命令面) */
 export type WorkbenchApi = {
@@ -101,22 +103,43 @@ export type WorkbenchApi = {
   readonly project: ProjectApi
   readonly exports: ExportsApi
   readonly jobs: JobsApi
+  readonly spatial: SpatialApi
 }
 
 /** 会话槽:runtime 是当前代次 facade,handler 解绑换代时整体替换 */
 type Session = {
   runtime: AgentRuntime
   registry: AgentCommandRegistry
+  disposeRegistryResources?: () => void
   /** 会话令牌:exposeGlobal 延迟挂载据此识别会话更替 */
   readonly token: object
 }
 
-type RegistryFactory = (runtime: AgentRuntime) => AgentCommandRegistry
+type RegistryBundle = {
+  registry: AgentCommandRegistry
+  dispose?: () => void
+}
+type RegistryFactoryResult = AgentCommandRegistry | RegistryBundle
+type RegistryFactory = (runtime: AgentRuntime) => RegistryFactoryResult
 
-const defaultRegistryFactory: RegistryFactory = (runtime) => {
+const defaultRegistryFactory: RegistryFactory = (runtime): RegistryBundle => {
   const registry = new AgentCommandRegistry(runtime.project)
-  registerAllAgentCommands(registry, runtime)
-  return registry
+  const host = createLocalSpatialHost(runtime)
+  registerAllAgentCommands(registry, runtime, host)
+  return {registry, dispose: () => host.dispose()}
+}
+
+function normalizeRegistryFactoryResult(
+  value: RegistryFactoryResult,
+): RegistryBundle {
+  if (
+    value &&
+    'registry' in value &&
+    typeof (value as RegistryBundle).registry === 'object' &&
+    !('execute' in value)
+  )
+    return value as RegistryBundle
+  return {registry: value as AgentCommandRegistry}
 }
 
 /** 测试隔离口:替换注册表构造(默认 registerAllAgentCommands 全量注册) */
@@ -514,6 +537,14 @@ export function createWorkbenchApi(
       get: (args) => invoke('jobs.get', args),
       cancel: (args) => invoke('jobs.cancel', args),
     },
+    spatial: {
+      query: (args) => invoke('spatial.query', args),
+      solve: (args) => invoke('spatial.solve', args),
+      apply: (args) => invoke('spatial.apply', args),
+      commit: () => invoke('spatial.commit', undefined),
+      cancel: () => invoke('spatial.cancel', undefined),
+      recover: () => invoke('spatial.recover', undefined),
+    },
   }
 
   function unmountGlobal(): void {
@@ -534,7 +565,13 @@ export function createWorkbenchApi(
     if (session) dispose()
     sessionDisposed = false
     const token = {}
-    session = {token, runtime, registry: buildRegistry(runtime)}
+    const built = normalizeRegistryFactoryResult(buildRegistry(runtime))
+    session = {
+      token,
+      runtime,
+      registry: built.registry,
+      disposeRegistryResources: built.dispose,
+    }
     // 激活等待者兑现:ready getter 与在途调用各自重新捕获当前代次
     for (const waiter of [...activationWaiters]) {
       activationWaiters.delete(waiter)
@@ -560,7 +597,11 @@ export function createWorkbenchApi(
     if (captured) {
       // runtime.dispose 连锁收尾:historic 退订、在途任务硬取消、
       // placement/camera/anchor 挂载 waiter 与全部代次 ready 拒绝
-      captured.runtime.dispose()
+      try {
+        captured.disposeRegistryResources?.()
+      } finally {
+        captured.runtime.dispose()
+      }
     }
     for (const waiter of [...activationWaiters]) {
       activationWaiters.delete(waiter)
@@ -585,7 +626,15 @@ export function createWorkbenchApi(
       if (session && session.runtime === generation) {
         try {
           const next = generation.activate()
-          session = {...session, runtime: next, registry: buildRegistry(next)}
+          const built = normalizeRegistryFactoryResult(buildRegistry(next))
+          const previous = session
+          session = {
+            ...session,
+            runtime: next,
+            registry: built.registry,
+            disposeRegistryResources: built.dispose,
+          }
+          previous.disposeRegistryResources?.()
         } catch {
           // 会话已拆解:dispose 已拒绝全部代次,无需换代
         }

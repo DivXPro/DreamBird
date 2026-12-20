@@ -727,6 +727,24 @@ const FACADE_COMMANDS: ReadonlyArray<{
   },
   {path: 'pipe.validate', command: 'pipe.validate', args: {script: 'play()'}},
   {path: 'pipe.execute', command: 'pipe.execute', args: {script: 'play()'}},
+  {
+    path: 'spatial.query',
+    command: 'spatial.query',
+    args: {operation: 'bounds', input: {objectId: 'model:M'}},
+  },
+  {
+    path: 'spatial.solve',
+    command: 'spatial.solve',
+    args: {operation: 'dropToGround', input: {objectId: 'model:M'}},
+  },
+  {
+    path: 'spatial.apply',
+    command: 'spatial.apply',
+    args: {proposal: {}, expectedRevision: 1},
+  },
+  {path: 'spatial.commit', command: 'spatial.commit'},
+  {path: 'spatial.cancel', command: 'spatial.cancel'},
+  {path: 'spatial.recover', command: 'spatial.recover'},
   {path: 'modeling.capabilities', command: 'modeling.capabilities'},
   {
     path: 'modeling.create',
