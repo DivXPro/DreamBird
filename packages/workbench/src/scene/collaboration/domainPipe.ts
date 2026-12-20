@@ -658,7 +658,7 @@ export function validateEdit(edit: SharedEdit): Call {
       ensure(identifier(a), '无效轨道标识')
       break
     case 'insert_strip':
-      check(6, [])
+      check(6, ['sourceInMs', 'curve'])
       ensure(
         identifier(a) &&
           identifier(b) &&

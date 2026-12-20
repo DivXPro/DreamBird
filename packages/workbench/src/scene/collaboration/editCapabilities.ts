@@ -60,7 +60,8 @@ const signatures: Record<EditOperation, string> = {
   blend_strip: 'stripId; ' + stripFields.join(','),
   bake_animation: 'sampledLayersJson',
   remove_strip: 'stripId',
-  insert_strip: 'trackId,stripId,animationId,startMs,sourceOutMs,repeat',
+  insert_strip:
+    'trackId,stripId,animationId,startMs,sourceOutMs,repeat; sourceInMs,curve',
   pack_transform: 'stripId,propertyOrAxisOrStar',
   unpack_transform: 'stripId,allowBake',
   add_bone_track: 'trackId',

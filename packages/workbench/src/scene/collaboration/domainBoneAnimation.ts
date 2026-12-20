@@ -1,3 +1,4 @@
+import {isPlaybackCurve} from '../animationStrips/playbackCurve'
 import {hasBoneMapping} from './boneMapping'
 import {
   addStrip,
@@ -94,13 +95,28 @@ export function editBoneAnimation(
       '动作未登记或骨架不匹配',
     )
     ensure(track && track.kind !== 'object', '需要已有骨骼轨道')
+    const sourceInMs = op.options.has('sourceInMs')
+      ? op.options.get('sourceInMs')
+      : 0
+    const curve = op.options.get('curve')
+    ensure(
+      typeof sourceInMs === 'number' &&
+        Number.isFinite(sourceInMs) &&
+        sourceInMs >= 0 &&
+        sourceInMs < sourceOutMs,
+      '无效片段起点',
+    )
+    ensure(curve === undefined || isPlaybackCurve(curve), '无效播放曲线')
     doc = addStrip(
       {kind: 'tracks', document: doc},
       {
         id,
         assetId,
         startMs,
-        sourceInMs: 0,
+        sourceInMs,
+        ...(curve && (curve[0] !== curve[1] || curve[2] !== curve[3])
+          ? {playbackCurve: curve}
+          : {}),
         sourceOutMs,
         sourceDurationMs: clip.durationMs,
         ...(repeat === 1 ? {} : {repeat}),

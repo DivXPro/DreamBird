@@ -285,3 +285,34 @@ test('clip timing, track moves and removal keep history across reopen', async ()
     expect(reopened.snapshot().state).toEqual(state)
   }
 })
+
+test('insert validates the trimmed interval against its neighbor', async () => {
+  const bus = createLocalEditBus({...settings, domainContext})
+  expect(await bus.submit([track, clip('walk', 400, 500)], 0)).toMatchObject({
+    ok: true,
+  })
+  const insert = (sourceInMs: number, curve: number[]) =>
+    bindEdit('actor', {
+      operation: 'insert_strip',
+      args: ['legs', 'trimmed', 'walk', 0, 1000, 1],
+      options: {sourceInMs, curve},
+    })
+  const curve = [0.25, 0, 0.75, 1]
+  for (const invalid of [
+    insert(499, curve),
+    insert(1000, curve),
+    insert(500, [1, 2, 3, 4]),
+  ]) {
+    expect(await bus.submit([invalid], 1)).toMatchObject({ok: false})
+    expect(bus.snapshot().revision).toBe(1)
+  }
+  expect(await bus.submit([insert(500, curve)], 1)).toMatchObject({ok: true})
+  const doc = animation(
+    readScene(bus.snapshot().state).objects.Actor.animationTracks,
+  )
+  expect(doc?.tracks[0].strips[0]).toMatchObject({
+    id: 'trimmed',
+    sourceInMs: 500,
+    playbackCurve: curve,
+  })
+})
