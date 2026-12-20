@@ -1,3 +1,4 @@
+import {canonical} from './transactions'
 import {scanAssetHealth} from './assetHealth'
 import {runtimeForward} from './runtimeExtensions'
 import {checkImport, resolveImport} from './importTransport'
@@ -710,11 +711,18 @@ function validObjectSnapshot(
   })
 }
 
+function sameAnimationTracks(a: unknown, b: unknown) {
+  if (a === b) return true
+  if (typeof a !== 'string' || typeof b !== 'string') return false
+  return canonical(JSON.parse(a)) === canonical(JSON.parse(b))
+}
+
 function applyObjectSnapshot(
   state: unknown,
   snapshot: ObjectSnapshot,
   side: 'before' | 'after',
   original: {reads: string[]; writes: string[]},
+  otherAuthorEdited: boolean,
 ): SharedChange {
   const project = state as {
     sheetsById?: Record<
@@ -734,6 +742,29 @@ function applyObjectSnapshot(
     const value = change[side]
     const previous = change[side === 'before' ? 'after' : 'before']
     const current = rows[key]
+    if (otherAuthorEdited && (!previous || !value))
+      check(
+        canonical(current ?? null) === canonical(previous),
+        'CONFLICT',
+        'Object properties changed since this history entry.',
+        {resources: [...original.reads, ...original.writes]},
+      )
+    // Disjoint track leases can still modify the same serialized document.
+    if (
+      otherAuthorEdited &&
+      previous &&
+      previous.animationTracks !== value?.animationTracks
+    )
+      check(
+        isRecord(current) &&
+          sameAnimationTracks(
+            current.animationTracks,
+            previous.animationTracks,
+          ),
+        'CONFLICT',
+        'Animation tracks changed since this history entry.',
+        {resources: [...original.reads, ...original.writes]},
+      )
     // Mesh and material leases can cover different properties of one row.
     if (previous && value && isRecord(current)) {
       const restored = {...current}
@@ -1011,9 +1042,11 @@ function createAuthority(
         'BOUNDARY',
         'An exclusive operation changed the scene.',
       )
+      let otherAuthorEdited = false
       for (let i = step.revision; i < data.audit.length; i++) {
         const later = data.audit[i]
         if (receiptAuthor(later) === historyAuthor(actor)) continue
+        otherAuthorEdited = true
         check(
           !conflicts(
             {...original, exclusive: false},
@@ -1040,8 +1073,10 @@ function createAuthority(
             step.snapshot,
             intent.kind === 'undo' ? 'before' : 'after',
             original,
+            otherAuthorEdited,
           )
-        } catch {
+        } catch (error) {
+          if (error instanceof Refusal) throw error
           throw new Refusal(
             'INVALID',
             'Cannot restore the recorded object snapshot.',

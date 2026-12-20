@@ -4,7 +4,7 @@ import {animation} from './domainAnimation'
 import {domainFixture} from './domainFixture'
 import {readScene} from './domainScene'
 import {createLocalEditBus} from './editBus'
-import type {SharedActor} from './shared'
+import type {SharedActor, SharedIntent} from './shared'
 
 const settings = {state: domainFixture(), scene: 'catalog', actorId: 'alice'}
 const domainContext = {
@@ -315,4 +315,84 @@ test('insert validates the trimmed interval against its neighbor', async () => {
     sourceInMs: 500,
     playbackCurve: curve,
   })
+})
+
+test.each([
+  ['undo', 'key'],
+  ['redo', 'key'],
+  ['undo', 'material'],
+  ['redo', 'material'],
+] as const)(
+  '%s preserves another author’s %s on the same object',
+  (kind, field) => {
+    const state = domainFixture()
+    const {objects} = readScene(state)
+    if (field === 'material') {
+      const entries = JSON.parse(String(objects.Placements.list))
+      entries.find(
+        (entry: {key: string}) => entry.key === 'Actor',
+      ).materialSlots = ['body']
+      objects.Placements.list = JSON.stringify(entries)
+      delete objects.Actor
+    } else {
+      objects.Actor.animationTracks = objects.Film.animationTracks
+      delete objects.Film.animationTracks
+    }
+    const scene = 'test'
+    const host = createSharedAuthority({
+      scene,
+      state,
+      domainContext,
+      ttl: 100,
+      now: () => 1,
+    })
+    function run(id: string, intent: SharedIntent) {
+      const actor: SharedActor = {type: 'human', scene, id, session: id}
+      const {revision: base, incarnation} = host.record()
+      const r = host.handle(actor, {kind: 'acquire', base, incarnation, intent})
+      if (!r.ok || !r.lease) return r
+      return host.handle(actor, {
+        kind: 'commit',
+        id: r.lease.id,
+        fence: r.lease.fence,
+        requestId: String(base),
+      })
+    }
+    expect(run('alice', {kind: 'edit', edits: [track]})).toMatchObject({
+      ok: true,
+    })
+    if (kind === 'redo')
+      expect(run('alice', {kind: 'undo'})).toMatchObject({ok: true})
+    const move = {
+      uid: 'actor',
+      source:
+        field === 'material'
+          ? 'target | material("#ff0000",slot="body")'
+          : 'target | action_move("position",1,0.5,strip="slide",scope="all")',
+    }
+    expect(run('bob', {kind: 'edit', edits: [move]})).toMatchObject({ok: true})
+    const before = host.record()
+    expect(run('alice', {kind})).toMatchObject({ok: false, code: 'CONFLICT'})
+    expect(host.record().revision).toBe(before.revision)
+    expect(host.record().state).toEqual(before.state)
+  },
+)
+
+test('undo a key deletion before undoing track creation with reordered key properties', async () => {
+  const state = domainFixture()
+  const {objects} = readScene(state)
+  const doc = JSON.parse(String(objects.Film.animationTracks))
+  doc.actions[0].channels[0].keys[0].interpolation = 'hold'
+  objects.Actor.animationTracks = JSON.stringify(doc)
+  delete objects.Film.animationTracks
+  const bus = createLocalEditBus({...settings, state, domainContext})
+  const erase = {
+    uid: 'actor',
+    source: 'target | action_delete("position",0,strip="slide",scope="all")',
+  }
+  expect(await bus.submit([track], 0)).toMatchObject({ok: true})
+  expect(await bus.submit([erase], 1)).toMatchObject({ok: true})
+  expect(await bus.undo()).toMatchObject({ok: true})
+  expect(await bus.undo()).toMatchObject({ok: true})
+  expect(bus.snapshot().state).toEqual(state)
 })
