@@ -2,7 +2,8 @@ import {inspectorChange} from './inspectorChange'
 import React, {useMemo, useState} from 'react'
 import {Select, SelectItem} from '../ui/select'
 import {useT} from '@dreamerbird/workbench/i18n'
-import {Button, Input, Disclosure} from '../ui/controls'
+import {Button, Input} from '../ui/controls'
+import {PropertyPanelSection} from '../../uiComponents/propertyPanel'
 import type {SolidController} from './commands'
 import type {FaceSelection} from './selection'
 import {queryFeatures} from './featureQuery'
@@ -132,7 +133,11 @@ export function SemanticTools({
   }
 
   return (
-    <Disclosure label={label('title')} className="cs-model-section cs-semantic">
+    <PropertyPanelSection
+      data-property-section="semantic"
+      title={label('title')}
+      className="cs-semantic"
+    >
       {budget && (
         <div className="cs-model-hint">
           {label('budget')}: {budget.documentUnits.toLocaleString()} /{' '}
@@ -285,6 +290,6 @@ export function SemanticTools({
         )}
         {error && <div role="alert">{error}</div>}
       </div>
-    </Disclosure>
+    </PropertyPanelSection>
   )
 }

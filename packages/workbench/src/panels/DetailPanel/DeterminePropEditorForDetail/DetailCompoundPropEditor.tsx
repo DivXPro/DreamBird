@@ -43,6 +43,7 @@ import NextPrevKeyframeCursors, {
   KeyframeControlSlot,
 } from '@dreamerbird/workbench/propEditors/NextPrevKeyframeCursors'
 import {PropertyNumberField} from './PropertyNumberField'
+import {PropertyPanelSection} from '@dreamerbird/workbench/uiComponents/propertyPanel'
 
 const {isPropConfigComposite} = __private.propTypeUtils
 
@@ -130,38 +131,6 @@ const CollapseIcon = styled.button<{$isCollapsed: boolean}>`
   }
   &:focus-visible {
     outline: 1px solid var(--theatre-accent);
-  }
-`
-
-const PropertySection = styled.details`
-  ${sectionStyle};
-
-  &[open] {
-    padding-bottom: 6px;
-  }
-
-  > summary {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    min-height: var(--detail-row-height);
-    padding-inline: 7px 9px;
-    color: var(--theatre-text-primary);
-    font-weight: 600;
-    cursor: pointer;
-  }
-  > summary::-webkit-details-marker {
-    display: none;
-  }
-  &[open] > summary svg {
-    transform: rotate(90deg);
-  }
-  > summary svg {
-    color: var(--theatre-text-muted);
-  }
-  > summary:focus-visible {
-    outline: 1px solid var(--theatre-accent);
-    border-radius: 4px;
   }
 `
 
@@ -443,13 +412,9 @@ function DetailCompoundPropEditor<
   )
   const renderSection = (title: string, entries: typeof allSubs) =>
     entries.length > 0 && (
-      <PropertySection open>
-        <summary>
-          {title}
-          <HiOutlineChevronRight aria-hidden="true" />
-        </summary>
+      <PropertyPanelSection title={title} defaultOpen>
         {entries.map(renderSub)}
-      </PropertySection>
+      </PropertyPanelSection>
     )
   const ordered = [...nonCompositeSubs, ...compositeSubs]
   const transform = isRoot
@@ -536,14 +501,13 @@ function DetailCompoundPropEditor<
           style={{'--depth': visualIndentation} as React.CSSProperties}
         >
           {renderSection(t('workspace.transform'), transform)}
-          {isRoot && section && (
-            <PropertySection open>
-              <summary>
-                {section.title()}
-                <HiOutlineChevronRight aria-hidden="true" />
-              </summary>
+          {isRoot && section && section.layout === 'sections' && (
+            <section.Editor />
+          )}
+          {isRoot && section && section.layout !== 'sections' && (
+            <PropertyPanelSection title={section.title()} defaultOpen>
               <section.Editor />
-            </PropertySection>
+            </PropertyPanelSection>
           )}
           {renderSection(t('workspace.lens'), visibleLens)}
           {renderSection(t('workspace.cameraSensor'), sensor)}

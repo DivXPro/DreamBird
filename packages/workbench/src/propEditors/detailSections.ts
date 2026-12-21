@@ -5,6 +5,7 @@ import {useSyncExternalStore, type ComponentType} from 'react'
 type Section = {
   title: () => string
   Editor: ComponentType
+  layout?: 'grouped' | 'sections'
   canCopy?: () => boolean
   canPaste?: () => boolean
   canPasteShared?: () => boolean

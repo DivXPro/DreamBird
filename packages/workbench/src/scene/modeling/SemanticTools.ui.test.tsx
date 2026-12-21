@@ -38,7 +38,18 @@ test('previews semantic matches and rejects a stale selection', async () => {
       Array.from(host.querySelectorAll('button')).find(
         (b) => b.textContent?.includes(text),
       )!
-    await act(async () => button('Semantic tools').click())
+    const section = host.querySelector(
+      'details[data-property-section="semantic"]',
+    ) as HTMLDetailsElement
+    expect(section.open).toBe(false)
+    await act(async () =>
+      section
+        .querySelector('summary')!
+        .dispatchEvent(
+          new MouseEvent('click', {bubbles: true, cancelable: true}),
+        ),
+    )
+    expect(section.open).toBe(true)
     await act(async () => button('Preview matches').click())
     expect(host.textContent).toContain('box: face-42 (#42)')
     await act(async () => button('Select matches').click())

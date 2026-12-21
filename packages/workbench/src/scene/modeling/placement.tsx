@@ -133,6 +133,7 @@ export function useSolidBinding(
     }
     const unmount = runtime.mount(key, scene, controller, faces, viewport)
     const unregister = registerDetailSection(obj, {
+      layout: 'sections',
       canCopy: controller.isExact,
       canPaste: controller.canPaste,
       // Shared paste has no local write. The authority checks tracks and ownership.

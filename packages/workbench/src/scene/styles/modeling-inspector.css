@@ -3,15 +3,18 @@
   container-type: inline-size;
   color-scheme: var(--cs-color-scheme, dark);
   accent-color: var(--cs-theme-accent, #a8dcc8);
+  display: grid;
+  gap: 8px;
 }
 .cs-model-dimension {
   display: grid;
-  grid-template-columns: minmax(0, 38%) minmax(0, 1fr) 26px;
+  grid-template-columns: 78px minmax(0, 1fr) 26px;
   align-items: center;
+  column-gap: 10px;
   padding-inline: 8px;
   min-height: var(--detail-row-height);
 }
-.cs-model-dimension > span:first-child,
+.cs-model-dimension > .cs-property-field-label,
 .cs-model-hint,
 .cs-model-import small {
   color: var(--cs-theme-secondary-text, #b4b8ba);
@@ -339,6 +342,8 @@
 .cs-modifier-points {
   --point-columns: 3;
   display: grid;
+  max-width: 100%;
+  overflow-x: auto;
   gap: 6px;
 }
 .cs-modifier-points[data-weighted] {
@@ -348,14 +353,16 @@
   display: grid;
   align-items: center;
   gap: 5px;
-  grid-template-columns: 2ch repeat(var(--point-columns), minmax(0, 1fr));
+  grid-template-columns: 2ch repeat(var(--point-columns), minmax(52px, 1fr));
   color: var(--cs-theme-secondary-text, #c1c5c7);
   text-align: center;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 .cs-modifier-points:has(.cs-modifier-action) .cs-modifier-point {
-  grid-template-columns: 2ch repeat(var(--point-columns), minmax(0, 1fr)) 24px;
+  grid-template-columns:
+    2ch repeat(var(--point-columns), minmax(52px, 1fr))
+    24px;
 }
 .cs-modifier-point .cs-modifier-number > span:first-child {
   display: none;
@@ -515,4 +522,1198 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
+}
+
+.cs-model-inspector > .cs-property-section {
+  margin-top: 0;
+}
+
+.cs-model-geometry > .cs-property-section-body {
+  padding-block: 6px 8px;
+}
+
+.cs-property-section[data-property-section='constraints']
+  > .cs-property-section-body {
+  padding: 8px;
+}
+
+.cs-modifier-stack > .cs-property-section-body {
+  padding: 0;
+}
+
+.cs-property-section-tools {
+  padding: 6px 8px;
+}
+
+.cs-property-section-tools .cs-model-import {
+  gap: 8px;
+  padding: 0;
+}
+
+.cs-property-section-tools .cs-model-import small {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cs-property-section-tools .cs-model-import > button {
+  flex: none;
+  min-height: 24px;
+  padding-inline: 8px;
+  font-size: 11px;
+}
+
+.cs-property-section-tools + .cs-property-items,
+.cs-modifier-stack
+  > .cs-property-section-body
+  > .cs-model-section
+  + .cs-property-items {
+  border-top: 1px solid
+    var(--cs-theme-border, var(--theatre-ui-border, #303438));
+}
+
+.cs-modifier-stack > .cs-property-section-body > .cs-model-section {
+  margin-inline: 8px;
+  padding-inline: 0;
+  border-top: 1px solid
+    var(--cs-theme-border, var(--theatre-ui-border, #303438));
+}
+
+.cs-property-items {
+  display: grid;
+  min-width: 0;
+}
+
+.cs-property-item {
+  min-width: 0;
+  background: color-mix(
+    in srgb,
+    var(--cs-theme-surface, var(--theatre-ui-surface, #1b1d20)),
+    var(--cs-theme-raised-surface, var(--theatre-ui-raised, #23262a)) 58%
+  );
+}
+
+.cs-property-item + .cs-property-item {
+  border-top: 1px solid
+    var(--cs-theme-border, var(--theatre-ui-border, #303438));
+}
+
+.cs-step-head {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 6px 6px 5px;
+  gap: 6px;
+  background: transparent;
+}
+
+.cs-property-item[data-expanded] .cs-step-head {
+  background: color-mix(
+    in srgb,
+    var(--cs-theme-surface, var(--theatre-ui-surface, #1b1d20)),
+    var(--cs-theme-raised-surface, var(--theatre-ui-raised, #23262a)) 38%
+  );
+  box-shadow: inset 2px 0 0
+    var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8));
+}
+
+.cs-property-item[data-failed] {
+  box-shadow: inset 2px 0 0 var(--theatre-ui-danger, #e99086);
+}
+
+.cs-step-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 14px;
+  height: 24px;
+  padding: 0;
+  color: var(
+    --cs-theme-muted-text,
+    var(--theatre-ui-muted, var(--theatre-text-muted, #7e858b))
+  );
+  cursor: grab;
+}
+
+.cs-step-grip:not([draggable='true']) {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.cs-step-head .cs-step-eye {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  padding: 0;
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--cs-theme-border, var(--theatre-ui-border, #303438)),
+      currentColor 28%
+    );
+  border-radius: 4px;
+  color: var(
+    --cs-theme-secondary-text,
+    var(--theatre-ui-secondary, var(--theatre-text-secondary, #b1b7bc))
+  );
+  background: var(
+    --cs-theme-input-background,
+    var(--theatre-ui-input, var(--theatre-input-bg, #24272a))
+  );
+}
+
+.cs-step-head .cs-step-eye[aria-checked='true'] {
+  border-color: var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8));
+  color: var(--cs-theme-surface, var(--theatre-ui-surface, #181a1d));
+  background: var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8));
+}
+
+.cs-step-head .cs-step-eye:hover:not(:disabled) {
+  color: var(--cs-theme-text, var(--theatre-ui-text, #e6e8eb));
+  background: var(
+    --cs-theme-hover-background,
+    var(--theatre-ui-hover, var(--theatre-input-bg, #383c3f))
+  );
+}
+
+.cs-step-head .cs-step-eye[aria-checked='true']:hover:not(:disabled) {
+  color: var(--cs-theme-surface, var(--theatre-ui-surface, #181a1d));
+  background: var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8));
+}
+
+.cs-step-head .cs-step-eye svg {
+  width: 12px;
+  height: 12px;
+  color: inherit;
+}
+
+.cs-step-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--cs-theme-border, var(--theatre-ui-border, #303438)),
+      currentColor 22%
+    );
+  border-radius: 5px;
+  color: var(
+    --cs-theme-secondary-text,
+    var(--theatre-ui-secondary, var(--theatre-text-secondary, #b1b7bc))
+  );
+  background: color-mix(
+    in srgb,
+    var(--cs-theme-raised-surface, var(--theatre-ui-raised, #23262a)),
+    var(--cs-theme-text, var(--theatre-ui-text, #e6e8eb)) 5%
+  );
+}
+
+.cs-step-head .cs-step-icon svg {
+  flex: none;
+  color: inherit;
+}
+
+.cs-model-inspector .cs-step-head .cs-step-name {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  gap: 6px;
+  min-width: 0;
+  min-height: 28px;
+  padding: 2px 2px;
+  border: 0;
+  border-radius: 4px;
+  color: var(--cs-theme-text, var(--theatre-ui-text, #e6e8eb));
+  background: transparent;
+  text-align: left;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+
+.cs-model-inspector .cs-step-head button.cs-step-name:hover:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--cs-theme-hover-background, var(--theatre-ui-hover, #383c3f)),
+    60%,
+    transparent
+  );
+}
+
+.cs-step-head .cs-step-name > svg {
+  width: 13px;
+  height: 13px;
+  color: var(--cs-theme-secondary-text, var(--theatre-ui-secondary, #b1b7bc));
+}
+
+.cs-step-copy {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 1px;
+  min-width: 0;
+}
+
+.cs-step-title,
+.cs-step-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cs-step-title {
+  color: var(--cs-theme-text, var(--theatre-ui-text, #e6e8eb));
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.cs-step-summary {
+  color: var(
+    --cs-theme-muted-text,
+    var(--theatre-ui-muted, var(--theatre-text-muted, #7e858b))
+  );
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.cs-step-head:has([aria-checked='false']) .cs-step-name,
+.cs-step-head:has(.cs-step-eye[data-disabled]) .cs-step-name {
+  opacity: 0.58;
+}
+
+.cs-step-head .cs-modifier-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: var(
+    --cs-theme-secondary-text,
+    var(--theatre-ui-secondary, var(--theatre-text-secondary, #b1b7bc))
+  );
+  background: transparent;
+}
+
+.cs-step-head .cs-modifier-action:hover:not(:disabled) {
+  color: var(--cs-theme-text, var(--theatre-ui-text, #e6e8eb));
+  background: var(
+    --cs-theme-hover-background,
+    var(--theatre-ui-hover, var(--theatre-input-bg, #383c3f))
+  );
+}
+
+.cs-step-body {
+  min-width: 0;
+  padding: 10px 12px 12px 48px;
+  border-top: 1px solid
+    color-mix(
+      in srgb,
+      var(--cs-theme-border, var(--theatre-ui-border, #303438)),
+      transparent 45%
+    );
+  background: color-mix(
+    in srgb,
+    var(--cs-theme-surface, var(--theatre-ui-surface, #181a1d)),
+    var(--cs-theme-raised-surface, var(--theatre-ui-raised, #23262a)) 35%
+  );
+}
+
+.cs-step-body > .cs-modifier-fields,
+.cs-step-body > .cs-recipe-editor-shell > .cs-recipe-editor,
+.cs-step-body > .cs-boolean-form {
+  padding: 0;
+}
+
+.cs-step-body > .cs-modifier-fields,
+.cs-step-body > .cs-recipe-editor-shell > .cs-recipe-editor {
+  gap: 7px;
+  margin: 0;
+  font-size: 11px;
+}
+
+.cs-step-body .cs-modifier-fields {
+  min-inline-size: 0;
+}
+
+.cs-step-body .cs-modifier-fields > :is(.cs-modifier-row, .cs-modifier-number) {
+  grid-template-columns: 78px minmax(0, 1fr);
+  gap: 10px;
+  font-size: 11px;
+}
+
+.cs-step-body .cs-modifier-row > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cs-step-body .cs-modifier-value {
+  box-sizing: border-box;
+  min-height: 28px;
+  height: 28px;
+  border: 1px solid var(--cs-theme-border, var(--theatre-ui-border, #3a3e43));
+  border-radius: 5px;
+  background: var(
+    --cs-theme-input-background,
+    var(--theatre-ui-input, var(--theatre-input-bg, #2b2e32))
+  );
+  font-size: 11px;
+}
+
+.cs-step-body .cs-modifier-value input.cs-ui-input {
+  height: 26px;
+  font-size: 11px;
+}
+
+.cs-step-body .cs-modifier-axes {
+  min-height: 28px;
+}
+
+.cs-property-item-error {
+  padding: 0 12px 10px 48px;
+  color: var(--theatre-ui-danger, #e99086);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.cs-property-error {
+  margin: 0 8px 8px;
+  padding: 7px 9px;
+  border: 1px solid
+    color-mix(in srgb, var(--theatre-ui-danger, #e99086) 35%, transparent);
+  border-radius: 5px;
+  color: var(--theatre-ui-danger, #e99086);
+  background: color-mix(
+    in srgb,
+    var(--theatre-ui-danger, #e99086) 10%,
+    transparent
+  );
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.cs-recipe-editor {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cs-recipe-inline {
+  gap: 8px;
+}
+
+.cs-recipe-asset {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  min-height: 20px;
+  padding-inline: 7px;
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8)) 40%,
+      transparent
+    );
+  border-radius: 999px;
+  color: var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8));
+  background: color-mix(
+    in srgb,
+    var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8)) 10%,
+    transparent
+  );
+  font-size: 10px;
+}
+
+.cs-recipe-fields {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.cs-recipe-field {
+  min-height: 28px;
+}
+
+.cs-recipe-field .cs-property-field-control {
+  box-sizing: border-box;
+  height: 28px;
+  padding-inline: 8px;
+  border: 1px solid var(--cs-theme-border, var(--theatre-ui-border, #3a3e43));
+  border-radius: 5px;
+  background: var(
+    --cs-theme-input-background,
+    var(--theatre-ui-input, var(--theatre-input-bg, #2b2e32))
+  );
+}
+
+.cs-recipe-field .cs-property-field-control:focus-within {
+  border-color: var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8));
+  box-shadow: 0 0 0 1px
+    color-mix(
+      in srgb,
+      var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8)) 32%,
+      transparent
+    );
+}
+
+.cs-recipe-field .cs-property-field-control > .cs-recipe-input,
+.cs-recipe-field .cs-property-field-control > [data-slot='select-trigger'] {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  color: var(--cs-theme-text, var(--theatre-ui-text, #e6e8eb));
+  background: transparent;
+  box-shadow: none;
+  outline: 0;
+  font: inherit;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cs-recipe-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(
+    --cs-theme-muted-text,
+    var(--theatre-ui-muted, var(--theatre-text-muted, #7e858b))
+  );
+  font-size: 10.5px;
+  line-height: 15px;
+}
+
+.cs-recipe-note::before {
+  content: 'i';
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-top: 1px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font: 600 8px/1 sans-serif;
+}
+
+.cs-recipe-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 10px;
+  border-top: 1px solid
+    color-mix(
+      in srgb,
+      var(--cs-theme-border, var(--theatre-ui-border, #303438)),
+      transparent 42%
+    );
+}
+
+.cs-recipe-actions .cs-recipe-link {
+  margin-inline-start: auto;
+}
+
+.cs-recipe-advanced-button {
+  border-color: color-mix(
+    in srgb,
+    var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8)) 42%,
+    transparent
+  );
+  color: var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8));
+  background: color-mix(
+    in srgb,
+    var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8)) 12%,
+    transparent
+  );
+}
+
+.cs-recipe-primary {
+  border-color: color-mix(
+    in srgb,
+    var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8)) 58%,
+    transparent
+  );
+  color: var(--cs-theme-surface, var(--theatre-ui-surface, #181a1d));
+  background: var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8));
+  font-weight: 600;
+}
+
+.cs-recipe-primary:hover:not(:disabled),
+.cs-recipe-advanced-button:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.cs-model-inspector button.cs-recipe-link,
+.cs-recipe-link {
+  min-height: 0;
+  padding: 2px 0;
+  border: 0;
+  color: var(
+    --cs-theme-muted-text,
+    var(--theatre-ui-muted, var(--theatre-text-muted, #7e858b))
+  );
+  background: transparent;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.cs-model-inspector button.cs-recipe-link:hover:not(:disabled),
+.cs-recipe-link:hover:not(:disabled) {
+  color: var(
+    --cs-theme-secondary-text,
+    var(--theatre-ui-secondary, var(--theatre-text-secondary, #b1b7bc))
+  );
+  background: transparent;
+}
+
+.cs-recipe-link:disabled {
+  opacity: 0.4;
+}
+
+.cs-recipe-error {
+  padding: 7px 9px;
+  border: 1px solid
+    color-mix(in srgb, var(--theatre-ui-danger, #e99086) 36%, transparent);
+  border-radius: 5px;
+  color: var(--theatre-ui-danger, #e99086);
+  background: color-mix(
+    in srgb,
+    var(--theatre-ui-danger, #e99086) 10%,
+    transparent
+  );
+  font-size: 10.5px;
+  line-height: 15px;
+  overflow-wrap: anywhere;
+}
+
+[data-model-dialog].cs-recipe-dialog {
+  inset-block: 20px;
+  inset-inline-end: 20px;
+  width: min(720px, calc(100vw - 40px));
+  height: auto;
+  max-height: calc(100vh - 40px);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--cs-theme-border, var(--theatre-ui-border, #303438)),
+      var(--cs-theme-text, var(--theatre-ui-text, #e6e8eb)) 12%
+    );
+  border-radius: 12px;
+  color: var(--cs-theme-text, var(--theatre-ui-text, #e6e8eb));
+  background: var(
+    --cs-theme-surface,
+    var(--theatre-ui-surface, var(--theatre-panel-bg, #1c1e21))
+  );
+  box-shadow: 0 22px 56px #0008;
+}
+
+.cs-recipe-sheet {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: min(820px, calc(100vh - 40px));
+  min-height: 0;
+}
+
+.cs-recipe-sheet-header {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 12px;
+  min-height: 64px;
+  padding: 12px 14px 12px 18px;
+  border-bottom: 1px solid
+    var(--cs-theme-border, var(--theatre-ui-border, #303438));
+}
+
+.cs-recipe-sheet-header > div {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cs-recipe-sheet-header h2,
+.cs-recipe-sheet-header p,
+.cs-recipe-sheet-footer p {
+  margin: 0;
+}
+
+.cs-recipe-sheet-header h2 {
+  color: var(--cs-theme-text, var(--theatre-ui-text, #e6e8eb));
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 21px;
+}
+
+.cs-recipe-sheet-header p {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(
+    --cs-theme-muted-text,
+    var(--theatre-ui-muted, var(--theatre-text-muted, #7e858b))
+  );
+  font-size: 11px;
+  line-height: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cs-recipe-dialog .cs-recipe-close {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  color: var(
+    --cs-theme-secondary-text,
+    var(--theatre-ui-secondary, var(--theatre-text-secondary, #b1b7bc))
+  );
+  background: transparent;
+}
+
+.cs-recipe-dialog .cs-recipe-close:hover:not(:disabled) {
+  color: var(--cs-theme-text, var(--theatre-ui-text, #e6e8eb));
+  background: var(
+    --cs-theme-hover-background,
+    var(--theatre-ui-hover, var(--theatre-input-bg, #2b2f33))
+  );
+}
+
+.cs-recipe-tabs {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.cs-recipe-tab-list {
+  display: flex;
+  flex: none;
+  gap: 18px;
+  padding-inline: 18px;
+  border-bottom: 1px solid
+    var(--cs-theme-border, var(--theatre-ui-border, #303438));
+  background: color-mix(
+    in srgb,
+    var(--cs-theme-surface, var(--theatre-ui-surface, #1c1e21)),
+    var(--cs-theme-text, var(--theatre-ui-text, #e6e8eb)) 3%
+  );
+}
+
+.cs-recipe-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 2px;
+  border: 0;
+  color: var(
+    --cs-theme-muted-text,
+    var(--theatre-ui-muted, var(--theatre-text-muted, #7e858b))
+  );
+  background: transparent;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.cs-recipe-tab:hover {
+  color: var(
+    --cs-theme-secondary-text,
+    var(--theatre-ui-secondary, var(--theatre-text-secondary, #b1b7bc))
+  );
+}
+
+.cs-recipe-tab[aria-selected='true'] {
+  color: var(--cs-theme-text, var(--theatre-ui-text, #e6e8eb));
+}
+
+.cs-recipe-tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8));
+}
+
+.cs-recipe-tab:focus-visible {
+  outline: 1px solid var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8));
+  outline-offset: -2px;
+}
+
+.cs-recipe-sheet-content {
+  display: grid;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px 18px 18px;
+}
+
+.cs-recipe-tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+.cs-recipe-tab-panel[hidden] {
+  display: none;
+}
+
+.cs-recipe-tab-panel .cs-recipe-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 18px;
+}
+
+.cs-recipe-template-row {
+  display: grid;
+  grid-template-columns: 78px minmax(150px, 220px) minmax(0, 1fr) auto;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+  min-width: 0;
+}
+
+.cs-recipe-template-row > label {
+  color: var(
+    --cs-theme-secondary-text,
+    var(--theatre-ui-secondary, var(--theatre-text-secondary, #b1b7bc))
+  );
+  font-size: 11px;
+}
+
+.cs-recipe-template-row > span {
+  min-width: 0;
+  overflow: hidden;
+  color: var(
+    --cs-theme-muted-text,
+    var(--theatre-ui-muted, var(--theatre-text-muted, #7e858b))
+  );
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cs-recipe-template-row .cs-ui-input,
+.cs-recipe-template-row [data-slot='select-trigger'] {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 28px;
+  border: 1px solid var(--cs-theme-border, var(--theatre-ui-border, #3a3e43));
+  border-radius: 5px;
+  color: var(--cs-theme-text, var(--theatre-ui-text, #e6e8eb));
+  background: var(
+    --cs-theme-input-background,
+    var(--theatre-ui-input, var(--theatre-input-bg, #2b2e32))
+  );
+  font-size: 11px;
+}
+
+.cs-recipe-template-row .cs-ui-button {
+  min-height: 28px;
+  padding-inline: 10px;
+  border: 1px solid var(--cs-theme-border, var(--theatre-ui-border, #3a3e43));
+  color: var(
+    --cs-theme-secondary-text,
+    var(--theatre-ui-secondary, var(--theatre-text-secondary, #b1b7bc))
+  );
+  background: color-mix(
+    in srgb,
+    var(--cs-theme-raised-surface, var(--theatre-ui-raised, #23262a)),
+    transparent 12%
+  );
+  font-size: 10.5px;
+}
+
+.cs-recipe-code-editor {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 220px;
+  overflow: hidden;
+  border: 1px solid var(--cs-theme-border, var(--theatre-ui-border, #3a3e43));
+  border-radius: 8px;
+  background: color-mix(
+    in srgb,
+    var(--cs-theme-surface, var(--theatre-ui-surface, #1b1d20)),
+    #000000 18%
+  );
+}
+
+.cs-recipe-code-editor:focus-within {
+  border-color: var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8));
+  box-shadow: 0 0 0 1px
+    color-mix(
+      in srgb,
+      var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8)) 28%,
+      transparent
+    );
+}
+
+.cs-recipe-code-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+  gap: 10px;
+  box-sizing: border-box;
+  height: 32px;
+  padding-inline: 10px;
+  border-bottom: 1px solid
+    var(--cs-theme-border, var(--theatre-ui-border, #303438));
+  color: var(
+    --cs-theme-muted-text,
+    var(--theatre-ui-muted, var(--theatre-text-muted, #7e858b))
+  );
+  background: color-mix(
+    in srgb,
+    var(--cs-theme-surface, var(--theatre-ui-surface, #1b1d20)),
+    var(--cs-theme-text, var(--theatre-ui-text, #e6e8eb)) 3%
+  );
+  font-size: 10.5px;
+}
+
+.cs-recipe-code-cursor {
+  flex: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.cs-recipe-code-body {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: 42px minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.cs-recipe-code-gutter,
+.cs-recipe-code-highlight,
+.cs-recipe-code-pane textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-variant-ligatures: none;
+  line-height: 21px;
+  tab-size: 2;
+}
+
+.cs-recipe-code-gutter {
+  overflow: hidden;
+  padding: 14px 10px 14px 0;
+  border-right: 1px solid
+    color-mix(
+      in srgb,
+      var(--cs-theme-border, var(--theatre-ui-border, #303438)),
+      transparent 35%
+    );
+  color: var(
+    --cs-theme-muted-text,
+    var(--theatre-ui-muted, var(--theatre-text-muted, #7e858b))
+  );
+  background: color-mix(
+    in srgb,
+    var(--cs-theme-surface, var(--theatre-ui-surface, #1b1d20)),
+    #000000 10%
+  );
+  text-align: right;
+  user-select: none;
+  pointer-events: none;
+}
+
+.cs-recipe-code-gutter span {
+  display: block;
+  height: 21px;
+}
+
+.cs-recipe-code-pane {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.cs-recipe-code-highlight,
+.cs-recipe-code-pane textarea {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 14px 16px 14px 5px;
+  white-space: pre;
+}
+
+.cs-recipe-code-highlight {
+  overflow: hidden;
+  color: var(--cs-theme-text, var(--theatre-ui-text, #e6e8eb));
+  background: transparent;
+  pointer-events: none;
+}
+
+.cs-recipe-code-highlight code {
+  font: inherit;
+}
+
+.cs-recipe-code-pane textarea {
+  resize: none;
+  overflow: auto;
+  border: 0;
+  outline: 0;
+  color: transparent;
+  background: transparent;
+  caret-color: var(--cs-theme-text, var(--theatre-ui-text, #e6e8eb));
+  -webkit-text-fill-color: transparent;
+  scrollbar-width: thin;
+}
+
+.cs-recipe-code-pane textarea::selection {
+  background: color-mix(
+    in srgb,
+    var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8)) 28%,
+    transparent
+  );
+}
+
+.cs-recipe-code-pane textarea:disabled {
+  cursor: default;
+}
+
+.cs-recipe-token-comment {
+  color: var(
+    --cs-theme-muted-text,
+    var(--theatre-ui-muted, var(--theatre-text-muted, #737b80))
+  );
+  font-style: italic;
+}
+
+.cs-recipe-token-string {
+  color: color-mix(
+    in srgb,
+    #d5a24c 68%,
+    var(--cs-theme-text, var(--theatre-ui-text, #e6e8eb))
+  );
+}
+
+.cs-recipe-token-number {
+  color: color-mix(
+    in srgb,
+    #aa86e8 70%,
+    var(--cs-theme-text, var(--theatre-ui-text, #e6e8eb))
+  );
+}
+
+.cs-recipe-token-keyword {
+  color: color-mix(
+    in srgb,
+    #78afe6 68%,
+    var(--cs-theme-text, var(--theatre-ui-text, #e6e8eb))
+  );
+}
+
+.cs-recipe-token-function {
+  color: color-mix(
+    in srgb,
+    #dfbd73 69%,
+    var(--cs-theme-text, var(--theatre-ui-text, #e6e8eb))
+  );
+}
+
+.cs-recipe-token-property {
+  color: var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8));
+}
+
+.cs-recipe-token-operator {
+  color: var(
+    --cs-theme-secondary-text,
+    var(--theatre-ui-secondary, var(--theatre-text-secondary, #b1b7bc))
+  );
+}
+
+.cs-recipe-diagnostics {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: 34px;
+  padding: 7px 10px;
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8)) 26%,
+      transparent
+    );
+  border-radius: 6px;
+  color: color-mix(
+    in srgb,
+    var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8)) 72%,
+    var(
+      --cs-theme-secondary-text,
+      var(--theatre-ui-secondary, var(--theatre-text-secondary, #b1b7bc))
+    )
+  );
+  background: color-mix(
+    in srgb,
+    var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8)) 8%,
+    transparent
+  );
+  font-size: 10.5px;
+}
+
+.cs-recipe-diagnostics[data-state='invalid'] {
+  border-color: color-mix(
+    in srgb,
+    var(--theatre-ui-danger, #e99086) 34%,
+    transparent
+  );
+  color: var(--theatre-ui-danger, #e99086);
+  background: color-mix(
+    in srgb,
+    var(--theatre-ui-danger, #e99086) 9%,
+    transparent
+  );
+}
+
+.cs-recipe-diagnostics svg {
+  flex: none;
+}
+
+.cs-recipe-diagnostic-detail {
+  min-width: 0;
+  margin-inline-start: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cs-recipe-sheet-footer {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  min-height: 58px;
+  padding: 10px 14px 10px 18px;
+  border-top: 1px solid
+    var(--cs-theme-border, var(--theatre-ui-border, #303438));
+  background: color-mix(
+    in srgb,
+    var(--cs-theme-surface, var(--theatre-ui-surface, #1c1e21)),
+    var(--cs-theme-text, var(--theatre-ui-text, #e6e8eb)) 3%
+  );
+}
+
+.cs-recipe-sheet-footer p {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(
+    --cs-theme-muted-text,
+    var(--theatre-ui-muted, var(--theatre-text-muted, #7e858b))
+  );
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.cs-recipe-dialog .cs-recipe-sheet-footer .cs-ui-button {
+  flex: none;
+  min-height: 30px;
+  padding-inline: 13px;
+  border: 1px solid var(--cs-theme-border, var(--theatre-ui-border, #3a3e43));
+  border-radius: 5px;
+  color: var(
+    --cs-theme-secondary-text,
+    var(--theatre-ui-secondary, var(--theatre-text-secondary, #b1b7bc))
+  );
+  background: color-mix(
+    in srgb,
+    var(--cs-theme-raised-surface, var(--theatre-ui-raised, #23262a)),
+    transparent 8%
+  );
+  font-size: 11px;
+}
+
+.cs-recipe-dialog .cs-recipe-sheet-footer .cs-ui-button.cs-recipe-primary {
+  border-color: var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8));
+  color: var(--cs-theme-surface, var(--theatre-ui-surface, #181a1d));
+  background: var(--cs-theme-accent, var(--theatre-ui-accent, #a8dcc8));
+}
+
+@container (max-width: 280px) {
+  .cs-model-dimension,
+  .cs-step-body
+    .cs-modifier-fields
+    > :is(.cs-modifier-row, .cs-modifier-number) {
+    grid-template-columns: 66px minmax(0, 1fr);
+  }
+
+  .cs-model-dimension > .cs-property-field-trailing {
+    grid-column: 2;
+    justify-self: end;
+  }
+}
+
+@media (max-width: 760px) {
+  [data-model-dialog].cs-recipe-dialog {
+    inset: 12px;
+    width: auto;
+    max-height: calc(100vh - 24px);
+  }
+
+  .cs-recipe-sheet {
+    height: min(820px, calc(100vh - 24px));
+  }
+
+  .cs-recipe-tab-panel .cs-recipe-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cs-recipe-template-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .cs-recipe-template-row > label,
+  .cs-recipe-template-row > span {
+    grid-column: 1 / -1;
+  }
 }

@@ -125,7 +125,17 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
   const [imported, setImported] = useState<RecipeAsset>()
   const asset = request.group === 'recipe' ? request.asset : imported
   const [saving, setSaving] = useState(false)
-  const [failed, fail] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [failureDetail, setFailureDetail] = useState<string>()
+  const fail = (detail?: string) => {
+    setFailed(true)
+    setFailureDetail(detail)
+  }
+  const dismiss = () => {
+    setFailed(false)
+    setFailureDetail(undefined)
+    close()
+  }
   const edit = 'edit' in request ? request.edit : undefined
   const sketch = request.group === 'base' && shape.kind === 'profile'
   const current = () =>
@@ -136,8 +146,11 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
     const live =
       request.group === 'pattern' || (request.group === 'base' && !sketch)
     if (saving || !current() || (!live && !controller.isExact())) return false
+    setFailed(false)
+    setFailureDetail(undefined)
     setSaving(true)
     let ok: boolean
+    let caught: string | undefined
     try {
       ok = await changeModeling(
         controller,
@@ -148,19 +161,23 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
     } catch (error) {
       if (!live) throw error
       ok = false
+      caught = error instanceof Error ? error.message : undefined
     } finally {
       setSaving(false)
     }
     if (ok) {
       source.resume?.()
       close()
-    } else fail(true)
+    } else fail(caught ?? controller.read().detail)
     return ok
   }
   const apply = (next: Shape) => submit({shape: next, size})
-  const run = (next?: Shape) => {
-    if (next) void apply(next)
-    else fail(true)
+  const run = async (next?: Shape) => {
+    if (!next) {
+      fail(controller.read().detail)
+      return false
+    }
+    return apply(next)
   }
   const base = useLiveSolidEdit(controller, revision, submit)
   const displayed = base.sample ?? source
@@ -186,12 +203,12 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
       data-operator-form={request.group}
       aria-label={title}
       aria-busy={saving}
-      onDismiss={saving ? undefined : close}
+      onDismiss={saving ? undefined : dismiss}
       onKeyDown={(e) => e.stopPropagation()}
       onContextMenu={(e) => {
         if (e.defaultPrevented || saving) return
         e.preventDefault()
-        close()
+        dismiss()
       }}
     >
       {request.group === 'base' && (
@@ -294,7 +311,7 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
                 onAsset={async (format, bytes) => {
                   if (!source.shared)
                     return setImported(createImport(format, bytes))
-                  if (!current()) return fail(true)
+                  if (!current()) return fail()
                   setSaving(true)
                   try {
                     if (
@@ -308,7 +325,7 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
                       )
                     )
                       close()
-                    else fail(true)
+                    else fail(controller.read().detail)
                   } finally {
                     setSaving(false)
                   }
@@ -322,17 +339,20 @@ function OperatorForm({request, viewport, controller, close, faces}: Props) {
                 asset={edit?.kind === 'recipe' ? edit.asset : asset}
                 readOnly={!current()}
                 run={run}
-                close={close}
+                close={dismiss}
+                failureDetail={failureDetail}
               />
             )}
           </ToolOptions>
         </>
       )}
-      {failed && <div role="alert">{t('pg.modeling.rejected')}</div>}
+      {failed && (
+        <div role="alert">{failureDetail || t('pg.modeling.rejected')}</div>
+      )}
       {request.group !== 'base' &&
         request.group !== 'pattern' &&
         !(edit && request.group === 'recipe') && (
-          <ToolCancel disabled={saving} onClick={close} />
+          <ToolCancel disabled={saving} onClick={dismiss} />
         )}
     </ModelPanel>
   )

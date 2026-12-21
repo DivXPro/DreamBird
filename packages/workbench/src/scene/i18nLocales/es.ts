@@ -231,6 +231,7 @@ export const camera = {
   'pg.modeling.union': 'Unión',
   'pg.modeling.difference': 'Diferencia',
   'pg.modeling.intersection': 'Intersección',
+  'pg.modeling.geometry': 'Geometría',
   'pg.modeling.stack': 'Modificadores',
   'pg.modeling.replaceSnapshot': 'Reemplazar instantánea de la herramienta…',
   'pg.modeling.addModifier': 'Añadir modificador',
@@ -244,7 +245,7 @@ export const camera = {
     'Restar el volumen de la herramienta del objeto',
   'pg.modeling.hint.union': 'Combinar ambos volúmenes',
   'pg.modeling.hint.intersection': 'Conservar solo la superposición',
-  'pg.modeling.customRecipe': 'Geometría personalizada',
+  'pg.modeling.customRecipe': 'Geometría procedural',
   'pg.modeling.cyl': 'Cilindro',
   'pg.modeling.cone': 'Cono',
   'pg.modeling.sphere': 'Esfera',
@@ -340,6 +341,28 @@ export const camera = {
   'pg.modeling.recipeHint':
     'Z apunta hacia arriba y las distancias están en metros. Asigna la malla final a result.',
   'pg.modeling.recipeNoLoad': 'No se pueden cargar archivos.',
+  'pg.modeling.recipeEditorTitle': 'Editar geometría procedural',
+  'pg.modeling.recipeEditor': 'Editar geometría procedural',
+  'pg.modeling.recipeEditorMode': 'Modo del editor',
+  'pg.modeling.recipeParametersTab': 'Preajuste y parámetros',
+  'pg.modeling.recipeScriptTab': 'Script avanzado',
+  'pg.modeling.recipeTemplate': 'Plantilla de script',
+  'pg.modeling.recipeTemplateHint': 'Sólido cerrado · sin acceso a archivos',
+  'pg.modeling.recipeRestoreTemplate': 'Restaurar plantilla',
+  'pg.modeling.recipeRestoreDefaults': 'Restaurar valores predeterminados',
+  'pg.modeling.recipeManagedHint':
+    'Los scripts se gestionan en el editor avanzado.',
+  'pg.modeling.recipePresetHint':
+    'Los campos de preajuste solo aceptan valores literales validados.',
+  'pg.modeling.recipeValidationPassed': 'Comprobación de entrada superada',
+  'pg.modeling.recipeValidationFailed': 'Comprobación de entrada fallida',
+  'pg.modeling.recipeScriptBudget':
+    'Núcleo geométrico · límite de 8192 caracteres',
+  'pg.modeling.recipeKernelHint':
+    'El núcleo WASM ejecuta los scripts. Al aplicar se actualiza este modificador sin escribir otro estado de la escena.',
+  'pg.modeling.recipeInvalidCode':
+    'Introduce un script acotado que asigne la malla final a result.',
+  'pg.modeling.close': 'Cerrar',
   'pg.modeling.recipeGroup.primitive': 'Primitivas',
   'pg.modeling.recipeGroup.profile': 'Perfiles',
   'pg.modeling.recipeGroup.modify': 'Modificadores',

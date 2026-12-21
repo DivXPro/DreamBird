@@ -230,6 +230,7 @@ export const camera = {
   'pg.modeling.union': 'União',
   'pg.modeling.difference': 'Diferença',
   'pg.modeling.intersection': 'Interseção',
+  'pg.modeling.geometry': 'Geometria',
   'pg.modeling.stack': 'Modificadores',
   'pg.modeling.replaceSnapshot': 'Substituir instantâneo da ferramenta…',
   'pg.modeling.addModifier': 'Adicionar modificador',
@@ -242,7 +243,7 @@ export const camera = {
   'pg.modeling.hint.difference': 'Subtrair o volume da ferramenta do objeto',
   'pg.modeling.hint.union': 'Combinar os dois volumes',
   'pg.modeling.hint.intersection': 'Manter apenas a sobreposição',
-  'pg.modeling.customRecipe': 'Geometria personalizada',
+  'pg.modeling.customRecipe': 'Geometria procedural',
   'pg.modeling.cyl': 'Cilindro',
   'pg.modeling.cone': 'Cone',
   'pg.modeling.sphere': 'Esfera',
@@ -337,6 +338,28 @@ export const camera = {
   'pg.modeling.recipeHint':
     'Z aponta para cima e as distâncias estão em metros. Atribua a malha final a result.',
   'pg.modeling.recipeNoLoad': 'Não é possível carregar arquivos.',
+  'pg.modeling.recipeEditorTitle': 'Editar geometria procedural',
+  'pg.modeling.recipeEditor': 'Editar geometria procedural',
+  'pg.modeling.recipeEditorMode': 'Modo do editor',
+  'pg.modeling.recipeParametersTab': 'Predefinição e parâmetros',
+  'pg.modeling.recipeScriptTab': 'Script avançado',
+  'pg.modeling.recipeTemplate': 'Modelo de script',
+  'pg.modeling.recipeTemplateHint': 'Sólido fechado · sem acesso a arquivos',
+  'pg.modeling.recipeRestoreTemplate': 'Restaurar modelo',
+  'pg.modeling.recipeRestoreDefaults': 'Restaurar padrões',
+  'pg.modeling.recipeManagedHint':
+    'Scripts são gerenciados no editor avançado.',
+  'pg.modeling.recipePresetHint':
+    'Campos de predefinição aceitam apenas valores literais validados.',
+  'pg.modeling.recipeValidationPassed': 'Verificação de entrada aprovada',
+  'pg.modeling.recipeValidationFailed': 'Verificação de entrada falhou',
+  'pg.modeling.recipeScriptBudget':
+    'Kernel de geometria · limite de 8.192 caracteres',
+  'pg.modeling.recipeKernelHint':
+    'O kernel WASM avalia scripts. Aplicar atualiza este modificador sem gravar outro estado da cena.',
+  'pg.modeling.recipeInvalidCode':
+    'Insira um script limitado que atribua a malha final a result.',
+  'pg.modeling.close': 'Fechar',
   'pg.modeling.recipeGroup.primitive': 'Primitivas',
   'pg.modeling.recipeGroup.profile': 'Perfis',
   'pg.modeling.recipeGroup.modify': 'Modificadores',

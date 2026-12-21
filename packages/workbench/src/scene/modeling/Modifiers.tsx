@@ -8,13 +8,21 @@ import {createImport} from './importBytes'
 import {ToolHint} from './ModelToolbar'
 import {Button, Input, Checkbox, Disclosure} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
+import {PropertyPanelSection} from '../../uiComponents/propertyPanel'
 import {
+  ArrowsOutCardinal,
+  Code,
+  Cube,
   Eye,
   EyeSlash,
   CaretDown,
   CaretRight,
   DotsSixVertical,
-  X,
+  Intersect,
+  SquaresFour,
+  Stack,
+  Swatches,
+  type Icon,
 } from '@phosphor-icons/react'
 import {meshReferences, applyMeshStep, type MeshStep} from './meshStep'
 import {operationGroup, quickKinds} from './modifierTools'
@@ -372,9 +380,14 @@ export function Modifiers({
   const [editor, setEditor] = useState<string>()
   const [addingBoolean, setAddingBoolean] = useState(false)
   const [moving, setMoving] = useState<string>()
+  const [stackOpen, setStackOpen] = useState(true)
+  const [error, setError] = useState(false)
+  const [failureDetail, setFailureDetail] = useState<string>()
   const close = () => {
     setEditor(undefined)
     setAddingBoolean(false)
+    setError(false)
+    setFailureDetail(undefined)
   }
   const start = (request: CreateRequest) => {
     close()
@@ -382,14 +395,20 @@ export function Modifiers({
   }
   const editing = shape.effects?.find((e) => e.id === editor)
   const t = useT()
-  const [error, setError] = useState(false)
   const stack = modifierStack(shape)
   const shared = sharedMode ? sharedUiEditing(controller.object) : undefined
   const base = shared?.revision()
   const run = async (next?: Shape) => {
     setError(false)
-    if (!next || !(await apply(next))) setError(true)
-    else close()
+    setFailureDetail(undefined)
+    if (!next || !(await apply(next))) {
+      const current = controller.read()
+      setError(!current.invalid)
+      setFailureDetail(current.detail)
+      return false
+    }
+    close()
+    return true
   }
   const text = (key: string) => t('pg.modeling.' + key)
   const full = readOnly || !hasRoom(shape)
@@ -400,6 +419,9 @@ export function Modifiers({
       run: () => {
         setEditor(undefined)
         setAddingBoolean(true)
+        setStackOpen(true)
+        setError(false)
+        setFailureDetail(undefined)
       },
     })
   for (const initialOp of patternKinds) {
@@ -432,37 +454,48 @@ export function Modifiers({
     for (let i = from; i !== to; i += step)
       next = modifyStack(next, stack[from].id, step)
     if (!stackConflict(next)) void run(next)
-    else setError(true)
+    else {
+      setError(true)
+      setFailureDetail(undefined)
+    }
   }
   return (
     <>
-      <GeometryTools
-        importOnly
-        controller={controller}
-        revision={revision}
-        viewport={viewport}
-        disabled={full}
-        onAsset={async (format, bytes) => {
-          if (!sharedMode)
-            return start({group: 'recipe', asset: createImport(format, bytes)})
-          const ok = await submitGeometry(
-            controller,
-            shared,
-            base,
-            shape,
-            format,
-            bytes,
-          )
-          setError(!ok)
-          if (ok) close()
-        }}
-      />
-      <div className="cs-modifier-stack" style={{paddingBlock: 4}}>
-        <div style={{...row, justifyContent: 'space-between'}}>
-          <strong>
-            {text('stack')} · {stack.length}
-          </strong>
-          <ModifierMenu actions={additions} disabled={full} />
+      <PropertyPanelSection
+        className="cs-modifier-stack"
+        data-property-section="modifiers"
+        title={text('stack')}
+        count={stack.length}
+        open={stackOpen}
+        onOpenChange={setStackOpen}
+        action={<ModifierMenu actions={additions} disabled={full} />}
+      >
+        <div className="cs-property-section-tools">
+          <GeometryTools
+            importOnly
+            controller={controller}
+            revision={revision}
+            viewport={viewport}
+            disabled={full}
+            onAsset={async (format, bytes) => {
+              if (!sharedMode)
+                return start({
+                  group: 'recipe',
+                  asset: createImport(format, bytes),
+                })
+              const ok = await submitGeometry(
+                controller,
+                shared,
+                base,
+                shape,
+                format,
+                bytes,
+              )
+              setError(!ok)
+              setFailureDetail(ok ? undefined : controller.read().detail)
+              if (ok) close()
+            }}
+          />
         </div>
         {addingBoolean && (
           <BooleanTools
@@ -474,320 +507,396 @@ export function Modifiers({
             onCancel={close}
           />
         )}
-        {stack.map((m, i) => {
-          const preset =
-            m.kind === 'operation'
-              ? m.op
-              : m.kind === 'recipe'
-                ? m.asset?.format.toUpperCase() ??
-                  recipes[presetFields(m.code).index]?.name
-                : undefined
-          const kind =
-            m.kind === 'rectOpening'
-              ? 'opening'
-              : m.kind === 'chamfer'
-                ? 'bevel'
-                : m.kind === 'meshEdit'
-                  ? m.op
-                  : m.kind === 'duplicateFaces'
-                    ? 'mesh.duplicate'
-                    : m.kind === 'move'
-                      ? 'translate'
-                      : m.kind
-          const key =
-            preset && operationGroup(preset) === 'surface'
-              ? 'surface.' + preset
-              : preset === 'extrude2d'
-                ? 'extrude'
-                : preset
-          const title =
-            m.kind === 'boolean'
-              ? text('boolean') + ' · ' + text(m.operation)
-              : m.kind === 'recipe' || m.kind === 'operation'
-                ? key
-                  ? text(key).startsWith('pg.modeling.')
-                    ? key
-                    : text(key)
-                  : text('customRecipe')
-                : text(kind)
-          const label =
-            title +
-            (m.kind === 'chamfer' ? '' : ' #' + m.id.replace(/^\D+/, ''))
-          const action = (kind: Parameters<typeof modifyStack>[2]) =>
-            void run(modifyStack(shape, m.id, kind))
-          const conflict = (act: Parameters<typeof modifyStack>[2]) =>
-            stackConflict(modifyStack(shape, m.id, act))
-          const external =
-            m.kind === 'constraint' ||
-            m.kind === 'facePaint' ||
-            (m.kind === 'meshEdit' && m.amount !== undefined)
-          const editable =
-            external ||
-            quickKinds.includes(m.kind) ||
-            m.kind === 'recipe' ||
-            m.kind === 'operation'
-          const expanded = editor === m.id
-          const actions: ModifierAction[] = [
-            {label: text('previewStep'), run: () => inspect(m.id, false)},
-          ]
-          if ('anchors' in m && !(m.kind === 'meshEdit' && m.op === 'knife'))
-            actions.push({
-              label: text('reselect'),
-              run: () => inspect(m.id, true),
-            })
-          if (
-            patternKinds.some((k) => k === m.kind) ||
-            (m.kind === 'operation' && operationGroup(m.op))
-          )
-            actions.push({
-              label: text('dragModifier'),
-              disabled: !m.enabled,
-              run: () => {
-                close()
-                drag(m.id)
-              },
-            })
-          if (m.kind === 'boolean' && m.source)
-            actions.push({
-              label: text('freeze'),
-              run: () => {
-                const body = viewport
-                  .operands(true)
-                  .find((b) => b.id === m.source)
-                const triangles = body
-                  ? body.ready() && snapshot(viewport.mesh, body.mesh)
-                  : m.triangles
-                if (!triangles) {
-                  setError(true)
-                  return
-                }
-                void run({
-                  ...shape,
-                  effects: shape.effects?.map((e) =>
-                    e === m
-                      ? {
-                          kind: 'boolean',
-                          operation: m.operation,
-                          id: m.id,
-                          enabled: m.enabled,
-                          triangles,
-                        }
-                      : e,
-                  ),
-                })
-              },
-            })
-          if (
-            m.kind !== 'rectOpening' &&
-            m.kind !== 'chamfer' &&
-            !full &&
-            !(sharedMode && m.kind === 'boolean')
-          ) {
-            actions.push({
-              label: text('copyModifier'),
-              run: () => {
-                const appended = appendEffect(shape, m)
-                const copy = appended.effects?.at(-1)
-                if (copy) void run(modifyStack(appended, copy.id, 'toggle'))
-              },
-            })
-          }
-          for (const d of [-1, 1] as const)
-            actions.push({
-              label: text(d < 0 ? 'earlier' : 'later'),
-              disabled:
-                !stack[i + d] ||
-                group(stack[i + d]) !== group(m) ||
-                !!conflict(d),
-              run: () => action(d),
-            })
-          const Visible = m.enabled === false ? EyeSlash : Eye
-          const Arrow = expanded ? CaretDown : CaretRight
-          const canMove =
-            !readOnly &&
-            stack.some((other) => other !== m && group(other) === group(m))
-          return (
-            <div
-              key={m.id}
-              className="cs-modifier-step"
-              data-modifier={m.id}
-              data-current={activeId === m.id ? '' : undefined}
-              data-failed={failedStep === m.id ? '' : undefined}
-              onDragOver={(e) => {
-                if (
-                  moving &&
-                  moving !== m.id &&
-                  stack.some((v) => v.id === moving && group(v) === group(m))
-                ) {
-                  e.preventDefault()
-                  e.currentTarget.dataset.drop =
-                    stack.findIndex((item) => item.id === moving) < i
-                      ? 'after'
-                      : 'before'
-                }
-              }}
-              onDragLeave={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node))
-                  delete e.currentTarget.dataset.drop
-              }}
-              onDrop={(e) => {
-                if (!moving) return
-                e.preventDefault()
-                delete e.currentTarget.dataset.drop
-                move(
-                  stack.findIndex((v) => v.id === moving),
-                  i,
+        <div className="cs-property-items">
+          {stack.map((m, i) => {
+            const preset =
+              m.kind === 'operation'
+                ? m.op
+                : m.kind === 'recipe'
+                  ? m.asset?.format.toUpperCase() ??
+                    recipes[presetFields(m.code).index]?.name
+                  : undefined
+            const kind =
+              m.kind === 'rectOpening'
+                ? 'opening'
+                : m.kind === 'chamfer'
+                  ? 'bevel'
+                  : m.kind === 'meshEdit'
+                    ? m.op
+                    : m.kind === 'duplicateFaces'
+                      ? 'mesh.duplicate'
+                      : m.kind === 'move'
+                        ? 'translate'
+                        : m.kind
+            const key =
+              preset && operationGroup(preset) === 'surface'
+                ? 'surface.' + preset
+                : preset === 'extrude2d'
+                  ? 'extrude'
+                  : preset
+            const title =
+              m.kind === 'boolean'
+                ? text('boolean') + ' · ' + text(m.operation)
+                : m.kind === 'recipe' || m.kind === 'operation'
+                  ? text('customRecipe')
+                  : text(kind)
+            const label =
+              title +
+              (m.kind === 'chamfer' ? '' : ' #' + m.id.replace(/^\D+/, ''))
+            const presetLabel = (name: string) => {
+              const translated = text(name)
+              return translated.startsWith('pg.modeling.') ? name : translated
+            }
+            const fieldLabel = (name: string) => {
+              const translated = t('pg.modeling.recipeField.' + name)
+              return translated.startsWith('pg.modeling.') ? name : translated
+            }
+            const parts: string[] = []
+            if (m.kind === 'operation') {
+              parts.push(presetLabel(m.op))
+              for (const [name, value] of Object.entries(m.params).slice(0, 2))
+                parts.push(
+                  `${fieldLabel(name)} ${
+                    Array.isArray(value) ? `[${value.length}]` : String(value)
+                  }`,
                 )
-                setMoving(undefined)
-              }}
-            >
-              {failedStep === m.id && (
-                <strong style={{flexBasis: '100%'}}>
-                  {text('failedStep')} · {label}
-                </strong>
-              )}
-              <div className="cs-step-head">
-                {editable ? (
-                  <Button
-                    className="cs-step-name"
-                    aria-label={text('parameters') + ' ' + label}
-                    aria-expanded={external ? undefined : expanded}
-                    disabled={readOnly || (external && !m.enabled)}
-                    onClick={() => {
-                      setAddingBoolean(false)
-                      if (external) {
-                        close()
-                        drag(m.id)
-                      } else setEditor(expanded ? undefined : m.id)
+            } else if (m.kind === 'recipe') {
+              if (m.asset) parts.push(m.asset.format.toUpperCase())
+              const matched = recipes[presetFields(m.code).index]
+              if (matched) parts.push(presetLabel(matched.name))
+              else if (!m.asset) parts.push(text('recipeCustom'))
+            } else if ('axis' in m) {
+              parts.push(m.axis)
+            }
+            if ('count' in m) parts.push(String(m.count))
+            if (m.kind === 'linearArray') parts.push(`${m.spacing} m`)
+            if (m.kind === 'radialArray')
+              parts.push(`${m.radius} m`, `${m.step}°`)
+            if (m.kind === 'boolean') parts.push(text(m.operation))
+            if (m.kind === 'facePaint') parts.push(text('facePaint'))
+            const summary = parts.length
+              ? parts.join(' · ')
+              : '#' + m.id.replace(/^\D+/, '')
+            const KindIcon: Icon =
+              m.kind === 'recipe' || m.kind === 'operation'
+                ? Code
+                : m.kind === 'boolean'
+                  ? Intersect
+                  : m.kind === 'constraint'
+                    ? ArrowsOutCardinal
+                    : m.kind === 'facePaint'
+                      ? Swatches
+                      : m.kind === 'meshEdit' || m.kind === 'duplicateFaces'
+                        ? SquaresFour
+                        : patternKinds.some((pattern) => pattern === m.kind)
+                          ? Stack
+                          : Cube
+            const action = (kind: Parameters<typeof modifyStack>[2]) =>
+              void run(modifyStack(shape, m.id, kind))
+            const conflict = (act: Parameters<typeof modifyStack>[2]) =>
+              stackConflict(modifyStack(shape, m.id, act))
+            const external =
+              m.kind === 'constraint' ||
+              m.kind === 'facePaint' ||
+              (m.kind === 'meshEdit' && m.amount !== undefined)
+            const editable =
+              external ||
+              quickKinds.includes(m.kind) ||
+              m.kind === 'recipe' ||
+              m.kind === 'operation'
+            const expanded = editor === m.id
+            const actions: ModifierAction[] = [
+              {label: text('previewStep'), run: () => inspect(m.id, false)},
+            ]
+            if ('anchors' in m && !(m.kind === 'meshEdit' && m.op === 'knife'))
+              actions.push({
+                label: text('reselect'),
+                run: () => inspect(m.id, true),
+              })
+            if (
+              patternKinds.some((k) => k === m.kind) ||
+              (m.kind === 'operation' && operationGroup(m.op))
+            )
+              actions.push({
+                label: text('dragModifier'),
+                disabled: !m.enabled,
+                run: () => {
+                  close()
+                  drag(m.id)
+                },
+              })
+            if (m.kind === 'boolean' && m.source)
+              actions.push({
+                label: text('freeze'),
+                run: () => {
+                  const body = viewport
+                    .operands(true)
+                    .find((b) => b.id === m.source)
+                  const triangles = body
+                    ? body.ready() && snapshot(viewport.mesh, body.mesh)
+                    : m.triangles
+                  if (!triangles) {
+                    setError(true)
+                    setFailureDetail(undefined)
+                    return
+                  }
+                  void run({
+                    ...shape,
+                    effects: shape.effects?.map((e) =>
+                      e === m
+                        ? {
+                            kind: 'boolean',
+                            operation: m.operation,
+                            id: m.id,
+                            enabled: m.enabled,
+                            triangles,
+                          }
+                        : e,
+                    ),
+                  })
+                },
+              })
+            if (
+              m.kind !== 'rectOpening' &&
+              m.kind !== 'chamfer' &&
+              !full &&
+              !(sharedMode && m.kind === 'boolean')
+            ) {
+              actions.push({
+                label: text('copyModifier'),
+                run: () => {
+                  const appended = appendEffect(shape, m)
+                  const copy = appended.effects?.at(-1)
+                  if (copy) void run(modifyStack(appended, copy.id, 'toggle'))
+                },
+              })
+            }
+            for (const d of [-1, 1] as const)
+              actions.push({
+                label: text(d < 0 ? 'earlier' : 'later'),
+                disabled:
+                  !stack[i + d] ||
+                  group(stack[i + d]) !== group(m) ||
+                  !!conflict(d),
+                run: () => action(d),
+              })
+            actions.push({
+              label: text('remove'),
+              disabled: readOnly,
+              run: () => action('delete'),
+            })
+            const Visible = m.enabled === false ? EyeSlash : Eye
+            const Arrow = expanded ? CaretDown : CaretRight
+            const canMove =
+              !readOnly &&
+              stack.some((other) => other !== m && group(other) === group(m))
+            return (
+              <article
+                key={m.id}
+                className="cs-property-item cs-modifier-step"
+                data-property-item=""
+                data-expanded={expanded ? '' : undefined}
+                data-modifier={m.id}
+                data-current={activeId === m.id ? '' : undefined}
+                data-failed={failedStep === m.id ? '' : undefined}
+                onDragOver={(e) => {
+                  if (
+                    moving &&
+                    moving !== m.id &&
+                    stack.some((v) => v.id === moving && group(v) === group(m))
+                  ) {
+                    e.preventDefault()
+                    e.currentTarget.dataset.drop =
+                      stack.findIndex((item) => item.id === moving) < i
+                        ? 'after'
+                        : 'before'
+                  }
+                }}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node))
+                    delete e.currentTarget.dataset.drop
+                }}
+                onDrop={(e) => {
+                  if (!moving) return
+                  e.preventDefault()
+                  delete e.currentTarget.dataset.drop
+                  move(
+                    stack.findIndex((v) => v.id === moving),
+                    i,
+                  )
+                  setMoving(undefined)
+                }}
+              >
+                <div className="cs-step-head">
+                  <span
+                    className="cs-step-grip"
+                    draggable={canMove}
+                    title={text('reorder')}
+                    onDragStart={(e) => {
+                      e.dataTransfer.effectAllowed = 'move'
+                      e.dataTransfer.setData('text/plain', m.id)
+                      setMoving(m.id)
                     }}
+                    onDragEnd={() => setMoving(undefined)}
                   >
-                    <Arrow size={13} />
-                    <span>{title}</span>
-                  </Button>
-                ) : (
-                  <span className="cs-step-name">{title}</span>
-                )}
-                <Check.Root
-                  className="cs-modifier-action cs-step-eye"
-                  aria-label={label}
-                  checked={m.enabled !== false}
-                  disabled={readOnly || !!conflict('toggle')}
-                  title={conflict('toggle') ? text('firstOnly') : label}
-                  onCheckedChange={() => action('toggle')}
-                >
-                  <Visible size={16} />
-                </Check.Root>
-                <ModifierMenu
-                  name={label}
-                  actions={actions}
-                  disabled={readOnly}
-                />
-                <Button
-                  className="cs-modifier-action"
-                  title={text('remove')}
-                  aria-label={text('remove') + ' ' + label}
-                  disabled={readOnly}
-                  onClick={() => action('delete')}
-                >
-                  <X size={15} />
-                </Button>
-                <span
-                  className="cs-step-grip"
-                  draggable={canMove}
-                  title={text('reorder')}
-                  onDragStart={(e) => {
-                    e.dataTransfer.effectAllowed = 'move'
-                    e.dataTransfer.setData('text/plain', m.id)
-                    setMoving(m.id)
-                  }}
-                  onDragEnd={() => setMoving(undefined)}
-                >
-                  <DotsSixVertical size={17} />
-                </span>
-              </div>
-              {expanded && (
-                <div className="cs-step-body">
-                  {editing?.kind === 'recipe' ||
-                  editing?.kind === 'operation' ? (
-                    <RecipeEditor
-                      key={editing.id + revision}
-                      shape={shape}
-                      editing={editing}
-                      asset={
-                        editing.kind === 'recipe' ? editing.asset : undefined
-                      }
-                      readOnly={readOnly}
-                      run={run}
-                      close={close}
-                    />
+                    <DotsSixVertical size={17} aria-hidden />
+                  </span>
+                  <Check.Root
+                    className="cs-modifier-action cs-step-eye"
+                    aria-label={label}
+                    checked={m.enabled !== false}
+                    disabled={readOnly || !!conflict('toggle')}
+                    title={conflict('toggle') ? text('firstOnly') : label}
+                    onCheckedChange={() => action('toggle')}
+                  >
+                    <Visible size={16} />
+                  </Check.Root>
+                  <span className="cs-step-icon" aria-hidden>
+                    <KindIcon size={14} />
+                  </span>
+                  {editable ? (
+                    <Button
+                      className="cs-step-name"
+                      aria-label={text('parameters') + ' ' + label}
+                      aria-expanded={external ? undefined : expanded}
+                      disabled={readOnly || (external && !m.enabled)}
+                      onClick={() => {
+                        setAddingBoolean(false)
+                        if (external) {
+                          close()
+                          drag(m.id)
+                        } else {
+                          setError(false)
+                          setFailureDetail(undefined)
+                          setEditor(expanded ? undefined : m.id)
+                        }
+                      }}
+                    >
+                      <span className="cs-step-copy">
+                        <span className="cs-step-title">{title}</span>
+                        <span className="cs-step-summary">{summary}</span>
+                      </span>
+                      <Arrow size={13} />
+                    </Button>
                   ) : (
-                    editing && (
-                      <ModifierEditor
-                        key={editor}
-                        shape={shape}
-                        size={size}
-                        initial={editing}
-                        controller={controller}
-                        revision={revision}
-                        save={apply}
-                        disabled={readOnly}
-                      />
-                    )
+                    <span className="cs-step-name">
+                      <span className="cs-step-copy">
+                        <span className="cs-step-title">{title}</span>
+                        <span className="cs-step-summary">{summary}</span>
+                      </span>
+                    </span>
                   )}
-                  {editing?.kind === 'boolean' && (
-                    <>
-                      {!sharedMode && (
-                        <div style={row}>
-                          <Select
-                            className="cs-ui-input cs-model-field"
-                            disabled={readOnly}
-                            aria-label={text('operand')}
-                            value={editing.source ?? ''}
-                            onValueChange={(id) => {
-                              const tool = viewport
-                                .operands()
-                                .find((item) => item.id === id)
-                              const triangles =
-                                tool && snapshot(viewport.mesh, tool.mesh)
-                              if (!triangles) return setError(true)
-                              void run({
-                                ...shape,
-                                effects: shape.effects?.map((item) =>
-                                  item === editing
-                                    ? {
-                                        ...editing,
-                                        triangles,
-                                        ...(editing.source ? {source: id} : {}),
-                                      }
-                                    : item,
-                                ),
-                              })
-                            }}
-                          >
-                            {!editing.source && (
-                              <SelectItem value="">
-                                {text('replaceSnapshot')}
-                              </SelectItem>
-                            )}
-                            {viewport.operands().map((item) => (
-                              <SelectItem key={item.id} value={item.id}>
-                                {item.key}
-                              </SelectItem>
-                            ))}
-                          </Select>
-                        </div>
-                      )}
-                      <ToolHint>
-                        {text(editing.source ? 'liveHint' : 'snapshot')}
-                      </ToolHint>
-                    </>
-                  )}
+                  <ModifierMenu
+                    name={label}
+                    actions={actions}
+                    disabled={readOnly}
+                  />
                 </div>
-              )}
+                {failedStep === m.id && (
+                  <div className="cs-property-item-error">
+                    {text('failedStep')} · {label}
+                  </div>
+                )}
+                {expanded && (
+                  <div className="cs-step-body">
+                    {editing?.kind === 'recipe' ||
+                    editing?.kind === 'operation' ? (
+                      <RecipeEditor
+                        key={editing.id + revision}
+                        shape={shape}
+                        editing={editing}
+                        asset={
+                          editing.kind === 'recipe' ? editing.asset : undefined
+                        }
+                        variant="item"
+                        readOnly={readOnly}
+                        run={run}
+                        close={close}
+                        failureDetail={failureDetail}
+                      />
+                    ) : (
+                      editing && (
+                        <ModifierEditor
+                          key={editor}
+                          shape={shape}
+                          size={size}
+                          initial={editing}
+                          controller={controller}
+                          revision={revision}
+                          save={apply}
+                          disabled={readOnly}
+                        />
+                      )
+                    )}
+                    {editing?.kind === 'boolean' && (
+                      <>
+                        {!sharedMode && (
+                          <div className="cs-modifier-row">
+                            <span>{text('operand')}</span>
+                            <Select
+                              className="cs-ui-input cs-model-field"
+                              disabled={readOnly}
+                              aria-label={text('operand')}
+                              value={editing.source ?? ''}
+                              onValueChange={(id) => {
+                                const tool = viewport
+                                  .operands()
+                                  .find((item) => item.id === id)
+                                const triangles =
+                                  tool && snapshot(viewport.mesh, tool.mesh)
+                                if (!triangles) {
+                                  setError(true)
+                                  setFailureDetail(undefined)
+                                  return
+                                }
+                                void run({
+                                  ...shape,
+                                  effects: shape.effects?.map((item) =>
+                                    item === editing
+                                      ? {
+                                          ...editing,
+                                          triangles,
+                                          ...(editing.source
+                                            ? {source: id}
+                                            : {}),
+                                        }
+                                      : item,
+                                  ),
+                                })
+                              }}
+                            >
+                              {!editing.source && (
+                                <SelectItem value="">
+                                  {text('replaceSnapshot')}
+                                </SelectItem>
+                              )}
+                              {viewport.operands().map((item) => (
+                                <SelectItem key={item.id} value={item.id}>
+                                  {item.key}
+                                </SelectItem>
+                              ))}
+                            </Select>
+                          </div>
+                        )}
+                        <ToolHint>
+                          {text(editing.source ? 'liveHint' : 'snapshot')}
+                        </ToolHint>
+                      </>
+                    )}
+                  </div>
+                )}
+              </article>
+            )
+          })}
+        </div>
+        {error &&
+          editing?.kind !== 'recipe' &&
+          editing?.kind !== 'operation' && (
+            <div className="cs-property-error" role="alert">
+              {failureDetail || t('pg.modeling.rejected')}
             </div>
-          )
-        })}
-      </div>
+          )}
+      </PropertyPanelSection>
       <ConstraintTools
         controller={controller}
         viewport={viewport}
@@ -795,11 +904,6 @@ export function Modifiers({
         readOnly={readOnly}
         apply={apply}
       />
-      {error && (
-        <div role="alert" style={row}>
-          {t('pg.modeling.rejected')}
-        </div>
-      )}
     </>
   )
 }
@@ -933,19 +1037,23 @@ export function RecipeEditor({
   readOnly,
   run,
   close,
+  variant = 'operator',
+  failureDetail,
 }: {
   shape: Shape
   editing?: Extract<Effect, {kind: 'recipe' | 'operation'}>
   asset?: RecipeAsset
   readOnly: boolean
-  run: (shape: Shape) => void
+  run: (shape: Shape) => Promise<boolean>
   close: () => void
+  variant?: 'item' | 'operator'
+  failureDetail?: string
 }) {
   const t = useT()
   return (
-    <div style={{padding: 8}}>
+    <div className="cs-recipe-editor-shell">
       {asset && (
-        <small>
+        <small className="cs-recipe-asset">
           {t('pg.modeling.recipeImport')} · {asset.format.toUpperCase()}
         </small>
       )}
@@ -954,8 +1062,10 @@ export function RecipeEditor({
         initialOperation={editing?.kind === 'operation' ? editing : undefined}
         cancel={close}
         disabled={readOnly}
-        apply={(value) => {
-          if (readOnly) return
+        variant={variant}
+        failureDetail={failureDetail}
+        apply={async (value) => {
+          if (readOnly) return false
           const updated = asset
             ? {
                 kind: 'recipe' as const,
@@ -966,7 +1076,7 @@ export function RecipeEditor({
                     : value.code,
               }
             : value
-          void run(
+          return run(
             editing?.kind === 'recipe' || editing?.kind === 'operation'
               ? {
                   ...shape,

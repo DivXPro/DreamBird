@@ -237,6 +237,7 @@ export const camera = {
   'pg.modeling.union': 'Union',
   'pg.modeling.difference': 'Différence',
   'pg.modeling.intersection': 'Intersection',
+  'pg.modeling.geometry': 'Géométrie',
   'pg.modeling.stack': 'Modificateurs',
   'pg.modeling.replaceSnapshot': 'Remplacer l’instantané de l’outil…',
   'pg.modeling.addModifier': 'Ajouter un modificateur',
@@ -249,7 +250,7 @@ export const camera = {
   'pg.modeling.hint.difference': 'Soustraire le volume de l’outil de l’objet',
   'pg.modeling.hint.union': 'Unir les deux volumes',
   'pg.modeling.hint.intersection': 'Conserver uniquement le chevauchement',
-  'pg.modeling.customRecipe': 'Géométrie personnalisée',
+  'pg.modeling.customRecipe': 'Géométrie procédurale',
   'pg.modeling.cyl': 'Cylindre',
   'pg.modeling.cone': 'Cône',
   'pg.modeling.sphere': 'Sphère',
@@ -345,6 +346,28 @@ export const camera = {
   'pg.modeling.recipeHint':
     'Z est vertical et les distances sont en mètres. Affectez le maillage final à result.',
   'pg.modeling.recipeNoLoad': 'Le chargement de fichiers est indisponible.',
+  'pg.modeling.recipeEditorTitle': 'Modifier la géométrie procédurale',
+  'pg.modeling.recipeEditor': 'Modifier la géométrie procédurale',
+  'pg.modeling.recipeEditorMode': 'Mode d’édition',
+  'pg.modeling.recipeParametersTab': 'Préréglage et paramètres',
+  'pg.modeling.recipeScriptTab': 'Script avancé',
+  'pg.modeling.recipeTemplate': 'Modèle de script',
+  'pg.modeling.recipeTemplateHint': 'Solide fermé · aucun accès aux fichiers',
+  'pg.modeling.recipeRestoreTemplate': 'Restaurer le modèle',
+  'pg.modeling.recipeRestoreDefaults': 'Restaurer les valeurs par défaut',
+  'pg.modeling.recipeManagedHint':
+    'Les scripts sont gérés dans l’éditeur avancé.',
+  'pg.modeling.recipePresetHint':
+    'Les champs de préréglage acceptent uniquement des valeurs littérales validées.',
+  'pg.modeling.recipeValidationPassed': 'Vérification des entrées réussie',
+  'pg.modeling.recipeValidationFailed': 'Vérification des entrées échouée',
+  'pg.modeling.recipeScriptBudget':
+    'Noyau géométrique · limite de 8 192 caractères',
+  'pg.modeling.recipeKernelHint':
+    'Le noyau WASM évalue les scripts. L’application met à jour ce modificateur sans écrire d’autre état de scène.',
+  'pg.modeling.recipeInvalidCode':
+    'Saisissez un script borné qui affecte le maillage final à result.',
+  'pg.modeling.close': 'Fermer',
   'pg.modeling.recipeGroup.primitive': 'Primitives',
   'pg.modeling.recipeGroup.profile': 'Profils',
   'pg.modeling.recipeGroup.modify': 'Modificateurs',

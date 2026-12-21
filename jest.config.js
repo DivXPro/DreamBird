@@ -7,7 +7,7 @@ module.exports = {
   ],
   moduleNameMapper: {
     // Jest 29.3 lacks package imports. Use Base UI's browser target for client tests.
-    '^#prehydration/slider/thumb$':
+    '^#prehydration/.*$':
       '<rootDir>/packages/workbench/node_modules/@base-ui/react/internals/prehydrationScript.stub.js',
     ...require('./devEnv/getAliasesFromTsConfig').getAliasesFromTsConfigForJest(),
     '\\.(css|svg|png|glb)$': 'identity-obj-proxy',

@@ -471,7 +471,7 @@ test('draw a wall, pick its front, edit the opening, undo, reload and disable it
   await expect(field).toHaveJSProperty('readOnly', false)
   await page.evaluate(() => window.takeoverHost.api.history.undo())
   await expect(field).toHaveValue('1.2 m')
-  const toggle = page.getByRole('checkbox', {name: 'Opening'})
+  const toggle = page.getByRole('checkbox', {name: 'Opening', exact: true})
   await toggle.click()
   await expect(toggle).not.toBeChecked()
   await action(page, 'Remove').click()
@@ -578,7 +578,7 @@ test('draw on the ground, reorder openings, reject an overlap and restore the wa
   await expect(list).toBeEnabled()
   await choose(list, 'opening01')
   await expect(offset).toHaveValue('0 m')
-  const toggle = page.getByRole('checkbox', {name: 'Opening'})
+  const toggle = page.getByRole('checkbox', {name: 'Opening', exact: true})
   await toggle.click()
   await expect(toggle).not.toBeChecked()
   await expect(toggle).toBeEnabled()
@@ -780,7 +780,7 @@ test('split a picked edge, displace a welded vertex and restore the stack', asyn
   await expect(second.getByRole('checkbox')).toBeEnabled()
   await second.getByRole('checkbox').uncheck()
   await expect(second.getByRole('checkbox')).not.toBeChecked()
-  await second.getByRole('button', {name: /Remove/}).click()
+  await modifierCommand(page, 'Remove', 'op2')
   await expect(second).toHaveCount(0)
   await expect(first).toHaveCount(1)
 })
@@ -792,10 +792,17 @@ test('combine two native solids and undo a snapshot boolean', async ({
   await expect(width(page)).toHaveValue('1 m')
   await add(page)
   const stack = page.locator('.cs-modifier-stack')
-  await expect(stack).toContainText('Modifiers · 0')
+  await expect(stack.locator('.cs-property-section-title')).toHaveText(
+    'Modifiers',
+  )
+  await expect(stack.locator('.cs-property-section-count')).toHaveText('0')
   await expect(stack.locator('[data-boolean-tools]')).toHaveCount(0)
+  await stack.locator('summary').click()
+  await expect(stack).not.toHaveAttribute('open', '')
   await addModifier(page, 'Boolean')
-  await expect(stack).toContainText('Modifiers · 0')
+  await expect(stack).toHaveAttribute('open', '')
+  await expect(stack.locator('[data-boolean-tools]')).toBeVisible()
+  await expect(stack.locator('.cs-property-section-count')).toHaveText('0')
   const tools = page.getByRole('combobox', {name: 'Tool solid'})
   const operations = page.getByRole('radiogroup', {name: 'Boolean'})
   const difference = operations.getByRole('radio', {name: 'Difference'})
@@ -808,7 +815,12 @@ test('combine two native solids and undo a snapshot boolean', async ({
   await choose(tools, {index: 1}, 2)
   const op = page.locator('[data-modifier="op1"]')
   await expect(op).toContainText('Union')
-  await expect(stack).toContainText('Modifiers · 1')
+  await expect(stack.locator('.cs-property-section-count')).toHaveText('1')
+  await expect(op).toHaveAttribute('data-property-item', '')
+  await expect(page.locator('[data-property-section="geometry"]')).toBeVisible()
+  await expect(
+    page.locator('[data-property-section="constraints"]'),
+  ).toBeVisible()
   await op.getByRole('button', {name: /Edit parameters/}).click()
   await expect(
     op.getByRole('radio', {name: 'Union', exact: true}),
@@ -1072,7 +1084,10 @@ async function more(page: Page, id = 'op1') {
 }
 async function modifierCommand(page: Page, name: string, id = 'op1') {
   await more(page, id)
-  await action(page, name).click()
+  await page
+    .locator('.cs-modifier-menu')
+    .getByRole('button', {name, exact: true})
+    .click()
 }
 test('modifier search, duplicate, reorder and undo', async ({page}) => {
   await open(page)
@@ -1170,7 +1185,7 @@ test('sweep and loft consume the footprint before array and topology steps', asy
   )
   await expect(page.locator('[data-modifier=op2]')).toHaveCount(0)
   await page.keyboard.press('Escape')
-  await op.getByRole('button', {name: /Remove Path sweep/}).click()
+  await modifierCommand(page, 'Remove')
   await expect(op).toHaveCount(0)
   await startModifier(page, 'loft')
   await action(page, 'Edit parameters Loft #1').click()
@@ -1289,7 +1304,7 @@ test('viewport modifier edits survive reopening mirror, radius and path paramete
     const input = page.locator('input[name=' + field + ']')
     await expect(input).toBeVisible()
     expect(Number(await input.inputValue())).toBeGreaterThan(initial)
-    await action(page, 'Remove ' + label + ' #1').click()
+    await modifierCommand(page, 'Remove')
     await expect(page.locator('[data-modifier=op1]')).toHaveCount(0)
   }
 })
@@ -1312,7 +1327,7 @@ test('curved sweeps edit controls in the viewport and reject a collinear arc wit
   await action(page, 'Edit parameters Bézier sweep #1').click()
   await expect(count).toHaveValue('24')
   await expect(page.locator('input[name=X0]')).not.toHaveValue('0')
-  await action(page, 'Remove Bézier sweep #1').click()
+  await modifierCommand(page, 'Remove')
   await expect(page.locator('[data-modifier=op1]')).toHaveCount(0)
   await startModifier(page, 'arcSweep')
   const edit = action(page, 'Edit parameters Arc sweep #1')
@@ -1413,7 +1428,7 @@ test('shell a wall, reject a collapsed cavity, then fillet a picked edge and reo
   await expect.poll(() => saved(page)).not.toEqual(before)
   await page.evaluate(() => window.takeoverHost.api.history.undo())
   await expect.poll(() => saved(page)).toEqual(before)
-  await action(page, 'Remove Shell #1').click()
+  await modifierCommand(page, 'Remove')
   await expect(page.locator('[data-modifier=op1]')).toHaveCount(0)
   await selectMeshMode(page, '2')
   await page.mouse.click(720, 215)
@@ -1461,7 +1476,7 @@ test('edit a weighted NURBS sweep and extend a composite sweep in the viewport',
   await action(page, 'Edit parameters NURBS sweep #1').click()
   await expect(weight).toHaveValue('1.1')
   await expect(page.locator('input[name=X0]')).not.toHaveValue('0')
-  await action(page, 'Remove NURBS sweep #1').click()
+  await modifierCommand(page, 'Remove')
   await expect(page.locator('[data-modifier=op1]')).toHaveCount(0)
   await startModifier(page, 'compositeSweep')
   await action(page, 'Edit parameters Composite sweep #1').click()
@@ -2387,19 +2402,46 @@ test('M6 advanced modeling saves, rejects invalid scripts, inspects, exports and
   await expect(width(page)).toHaveValue('1 m')
   const initial = await saved(page)
   await addModifier(page, 'Advanced modeling')
-  const editor = page.locator('[data-studio-recipe]')
-  const apply = editor.getByRole('button', {name: 'Apply', exact: true})
-  await editor.locator('textarea').fill('result = nonexistent()')
-  await apply.click()
+  const operator = page.locator('[data-studio-recipe]')
+  await expect(operator.locator('textarea')).toHaveCount(0)
+  await operator
+    .getByRole('button', {name: 'Edit procedural geometry', exact: true})
+    .click()
+  const dialog = page.getByRole('dialog', {name: 'Edit procedural geometry'})
+  await expect(dialog).toBeVisible()
+  await expect(
+    dialog.getByRole('tab', {name: 'Advanced script', exact: true}),
+  ).toHaveAttribute('aria-selected', 'true')
+  await dialog
+    .getByRole('tab', {name: 'Preset and parameters', exact: true})
+    .click()
+  await choose(dialog.getByRole('combobox', {name: 'Preset'}), {
+    label: 'Custom script',
+  })
+  await expect(
+    dialog.getByRole('tab', {name: 'Advanced script', exact: true}),
+  ).toHaveAttribute('aria-selected', 'true')
+  await expect(
+    page.getByRole('dialog', {name: 'Edit procedural geometry'}),
+  ).toHaveCount(1)
+  await dialog
+    .getByRole('textbox', {name: 'Script', exact: true})
+    .fill('result = nonexistent()')
+  await dialog.getByRole('button', {name: 'Apply', exact: true}).click()
   await expect(
     page.getByRole('alert').filter({hasText: 'nonexistent'}),
   ).toBeVisible()
   expect(await saved(page)).toBe(initial)
-  await choose(editor.locator('[data-slot=select-trigger]'), {label: 'cyl'})
-  await editor.getByLabel('Radius', {exact: true}).fill('0.3')
-  await apply.click()
+  await dialog
+    .getByRole('tab', {name: 'Preset and parameters', exact: true})
+    .click()
+  await choose(dialog.getByRole('combobox', {name: 'Preset'}), {label: 'cyl'})
+  await dialog.getByLabel('Radius', {exact: true}).fill('0.3')
+  await dialog.getByRole('button', {name: 'Apply', exact: true}).click()
+  await expect(dialog).toHaveCount(0)
   const first = page.locator('[data-modifier=op1]')
   await expect(first.getByRole('checkbox')).toBeEnabled()
+  await expect(first).toContainText('Procedural geometry')
   const built = await saved(page)
   const created = await page.evaluate(() =>
     window.takeoverHost.api.modeling.inspect({
@@ -2431,10 +2473,37 @@ test('M6 advanced modeling saves, rejects invalid scripts, inspects, exports and
   expect(features.analysis).toMatchObject({metrics: {watertight: true}})
   await page.mouse.click(720, 500)
   await expect(first.getByRole('checkbox')).toBeEnabled()
-  await first.getByRole('button', {name: /Edit parameters/}).click()
-  await expect(editor.getByLabel('Radius', {exact: true})).toHaveValue('0.3')
-  await editor.getByRole('button', {name: 'Cancel', exact: true}).click()
-  await expect(page.locator('[data-geometry-tools]')).toHaveCount(0)
+  const edit = first.getByRole('button', {name: /Edit parameters/})
+  await edit.click()
+  const inline = first.locator('[data-studio-recipe]')
+  await expect(inline.getByLabel('Radius', {exact: true})).toHaveValue('0.3')
+  await expect(inline.locator('textarea')).toHaveCount(0)
+  await inline
+    .getByRole('button', {name: 'Edit procedural geometry', exact: true})
+    .click()
+  const reopened = page.getByRole('dialog', {
+    name: 'Edit procedural geometry',
+  })
+  await expect(
+    reopened.getByRole('textbox', {name: 'Script', exact: true}),
+  ).toHaveValue(/result = cyl/)
+  await reopened
+    .getByRole('textbox', {name: 'Script', exact: true})
+    .fill('result = sphere(0.2)')
+  await reopened.getByRole('button', {name: 'Cancel', exact: true}).click()
+  await expect(reopened).toHaveCount(0)
+  await inline
+    .getByRole('button', {name: 'Edit procedural geometry', exact: true})
+    .click()
+  const restored = page.getByRole('dialog', {
+    name: 'Edit procedural geometry',
+  })
+  await expect(
+    restored.getByRole('textbox', {name: 'Script', exact: true}),
+  ).toHaveValue(/result = cyl/)
+  await restored.getByRole('button', {name: 'Cancel', exact: true}).click()
+  await expect(restored).toHaveCount(0)
+  await edit.click()
   expect(features.analysis.metrics.volume).toBeGreaterThan(0)
   const buffer = await exportModel(page, 'OBJ')
   await page
@@ -2444,7 +2513,9 @@ test('M6 advanced modeling saves, rejects invalid scripts, inspects, exports and
       mimeType: 'model/obj',
       buffer,
     })
-  await apply.click()
+  const importEditor = page.locator('[data-studio-recipe]')
+  await expect(importEditor).toHaveCount(1)
+  await importEditor.getByRole('button', {name: 'Apply', exact: true}).click()
   await expect(
     page.locator('[data-modifier=op2]').getByRole('checkbox'),
   ).toBeEnabled()
@@ -2565,7 +2636,9 @@ test('M13 constraints preserve the gap after resizing the referenced solid', asy
     .filter({has: page.getByText('Target', {exact: true})})
     .click()
   const tools = page.locator('[data-constraint-tools]')
-  await tools.locator('.cs-model-heading').click()
+  await expect(tools).not.toHaveAttribute('open', '')
+  await tools.locator('.cs-property-section-summary').click()
+  await expect(tools).toHaveAttribute('open', '')
   await choose(tools.getByRole('combobox', {name: 'Spatial constraint'}), 'op1')
   await expect(tools.getByRole('combobox', {name: 'Axis'})).toHaveAttribute(
     'data-value',
@@ -2889,7 +2962,9 @@ test('M14 pick boolean operands in the viewport and preview a constraint gap', a
   await page.evaluate(() => window.takeoverHost.api.history.undo())
   await expect.poll(() => saved(page)).toEqual(before)
   const constraint = page.locator('[data-constraint-tools]')
-  await constraint.locator('.cs-model-heading').click()
+  await expect(constraint).not.toHaveAttribute('open', '')
+  await constraint.locator('.cs-property-section-summary').click()
+  await expect(constraint).toHaveAttribute('open', '')
   await constraint.getByRole('button', {name: 'Add constraint'}).click()
   await choose(constraint.getByRole('combobox', {name: 'Reference solid'}), {
     index: 1,
@@ -4353,7 +4428,7 @@ test('grouped creation, nested Escape and the contextual face tools preserve the
   expect(await pattern.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
     true,
   )
-  await action(page, 'Remove Linear array #1').click()
+  await modifierCommand(page, 'Remove')
   await expect(pattern).toHaveCount(0)
   await expect.poll(() => saved(page)).not.toContain('linearArray')
   const before = await saved(page)

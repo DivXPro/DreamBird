@@ -3,6 +3,10 @@ import {registerShortcuts} from '../interaction'
 import {Button, Checkbox} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
 import {
+  PropertyPanelField,
+  PropertyPanelSection,
+} from '../../uiComponents/propertyPanel'
+import {
   Diamond,
   Door,
   SquaresFour,
@@ -233,12 +237,26 @@ export function SolidInspector({
         ? !keyed.ready() || !controller.editable || status !== 'ready'
         : readOnly
     return (
-      <div key={name} className="cs-model-dimension">
-        <span>{label}</span>
+      <PropertyPanelField
+        key={name}
+        className="cs-model-dimension"
+        label={label}
+        htmlFor={name}
+        trailing={
+          dimension ? (
+            <DimensionKeyframe
+              controller={controller}
+              name={dimension}
+              disabled={disabled || (locked && !keyed)}
+            />
+          ) : undefined
+        }
+      >
         <PropertyNumberField>
           <BasicNumberInput
             cancelOnEscape
             aria-label={label}
+            id={name}
             name={name}
             projectId={shared || keyed ? undefined : controller.projectId}
             beginNumericEdit={
@@ -269,14 +287,7 @@ export function SolidInspector({
             }
           />
         </PropertyNumberField>
-        {dimension && (
-          <DimensionKeyframe
-            controller={controller}
-            name={dimension}
-            disabled={disabled || (locked && !keyed)}
-          />
-        )}
-      </div>
+      </PropertyPanelField>
     )
   }
   const cut = cuts.find((c) => c.id === active) ?? cuts[0]
@@ -307,6 +318,27 @@ export function SolidInspector({
         primitiveKinds.some((k) => k === e.op),
     )
   const generated = shape.kind === 'mesh' || !!generator(shape) || !!primitive
+  const pushAvailable =
+    !!picking &&
+    toolsFor(picking).includes('P') &&
+    role !== undefined &&
+    !!picking.point &&
+    !!picking.normal
+  const topologyVisible = !!(
+    picking?.pinned &&
+    picking.anchors &&
+    !shape.editable
+  )
+  const activeDimensions = dimensions.filter((key) =>
+    animatedDimension(shape, key),
+  )
+  const geometryVisible =
+    pushAvailable ||
+    topologyVisible ||
+    !!primitive ||
+    activeDimensions.length > 0 ||
+    !generated ||
+    (!primitive && shape.kind !== 'mesh')
   return (
     <div className="cs-model-inspector">
       <SemanticTools
@@ -314,30 +346,6 @@ export function SolidInspector({
         faces={faces}
         readOnly={readOnly}
       />
-      {picking &&
-        toolsFor(picking).includes('P') &&
-        role !== undefined &&
-        picking.point &&
-        picking.normal && (
-          <div className="cs-model-row">
-            <Button
-              type="button"
-              disabled={readOnly}
-              onClick={() => {
-                setDirect({
-                  face: {point: picking.point!, normal: picking.normal!, role},
-                })
-                faces.stop()
-              }}
-            >
-              <ArrowsOutLineVertical size={16} aria-hidden />
-              {label('push')}
-              {picking.mode === 'face' && (
-                <span aria-hidden>· {faceLabel}</span>
-              )}
-            </Button>
-          </div>
-        )}
       {tool && (!locked || sharedReady) && (
         <ModelTool
           key={tool.group}
@@ -348,13 +356,257 @@ export function SolidInspector({
           close={closeTool}
         />
       )}
-      <TopologyEdit
-        viewport={viewport}
-        shape={shape}
-        apply={apply}
-        readOnly={readOnly}
-        picking={picking}
-      />
+      {geometryVisible && (
+        <PropertyPanelSection
+          className="cs-model-geometry"
+          data-property-section="geometry"
+          title={t('pg.modeling.geometry')}
+          defaultOpen
+        >
+          {pushAvailable && picking && role !== undefined && (
+            <div className="cs-model-row">
+              <Button
+                type="button"
+                disabled={readOnly}
+                onClick={() => {
+                  setDirect({
+                    face: {
+                      point: picking.point!,
+                      normal: picking.normal!,
+                      role,
+                    },
+                  })
+                  faces.stop()
+                }}
+              >
+                <ArrowsOutLineVertical size={16} aria-hidden />
+                {label('push')}
+                {picking.mode === 'face' && (
+                  <span aria-hidden>· {faceLabel}</span>
+                )}
+              </Button>
+            </div>
+          )}
+          <TopologyEdit
+            viewport={viewport}
+            shape={shape}
+            apply={apply}
+            readOnly={readOnly}
+            picking={picking}
+          />
+          {primitive ? (
+            <div className="cs-model-row">
+              <Button
+                type="button"
+                disabled={readOnly}
+                onClick={() => {
+                  faces.stop()
+                  setTool(adjustment(primitive))
+                }}
+              >
+                {
+                  primitiveNames()[
+                    primitiveKinds.findIndex((k) => k === primitive.op)
+                  ]
+                }{' '}
+                · {t('pg.modeling.dragModifier')}
+              </Button>
+            </div>
+          ) : (
+            activeDimensions.map((key) =>
+              field(
+                key,
+                size[key],
+                (value) => ({shape, size: {...size, [key]: value}}),
+                0.001,
+                key,
+              ),
+            )
+          )}
+          {!generated &&
+            field(
+              'bevel',
+              shape.bevel ?? 0,
+              (value) => ({
+                shape: {
+                  ...shape,
+                  bevel: value || undefined,
+                  bevelDisabled: undefined,
+                },
+                size,
+              }),
+              0,
+              undefined,
+              ['bevel', 'width'],
+            )}
+          {primitive || shape.kind === 'mesh' ? null : shape.kind ===
+            'profile' ? (
+            <div className="cs-model-row">
+              <Button
+                type="button"
+                disabled={readOnly}
+                onClick={() => {
+                  faces.stop()
+                  setDraft({
+                    initial: {shape, size},
+                    edit,
+                  })
+                }}
+              >
+                {t('pg.modeling.edit')}
+              </Button>
+            </div>
+          ) : (
+            <>
+              <div className="cs-model-row">
+                <Button
+                  type="button"
+                  disabled={!command('opening.door')}
+                  onClick={command('opening.door')?.run}
+                >
+                  <Door size={16} aria-hidden />
+                  {label('door')}
+                </Button>
+                <Button
+                  type="button"
+                  disabled={!command('opening.window')}
+                  onClick={command('opening.window')?.run}
+                >
+                  <SquaresFour size={16} aria-hidden />
+                  {label('window')}
+                </Button>
+              </div>
+              {cuts.length > 1 && (
+                <div className="cs-model-row">
+                  <Select
+                    className="cs-ui-input"
+                    aria-label={label('opening')}
+                    disabled={status !== 'ready'}
+                    value={cut.id}
+                    onValueChange={(nextValue) => {
+                      faces.stop()
+                      setActive(nextValue)
+                    }}
+                  >
+                    {cuts.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.enabled ? '✓' : '○'} {t('pg.modeling.opening')} #
+                        {c.id.slice(7)}
+                      </SelectItem>
+                    ))}
+                  </Select>
+                  <Button
+                    type="button"
+                    disabled={readOnly || index === 0}
+                    aria-label={t('pg.modeling.up')}
+                    onClick={() => reorder(-1)}
+                  >
+                    <ArrowUp size={15} />
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={readOnly || index === cuts.length - 1}
+                    aria-label={t('pg.modeling.down')}
+                    onClick={() => reorder(1)}
+                  >
+                    <ArrowDown size={15} />
+                  </Button>
+                </div>
+              )}
+              {cut && (
+                <React.Fragment key={cut.id}>
+                  <div className="cs-model-row">
+                    <label
+                      style={{
+                        flex: 1,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 5,
+                      }}
+                    >
+                      <Checkbox
+                        disabled={readOnly}
+                        checked={cut.enabled}
+                        onCheckedChange={() =>
+                          void apply(modifyStack(shape, cut.id, 'toggle'))
+                        }
+                      />
+                      {t('pg.modeling.opening')}
+                    </label>
+                    <Button
+                      type="button"
+                      disabled={readOnly}
+                      onClick={() =>
+                        void apply(modifyStack(shape, cut.id, 'delete'))
+                      }
+                    >
+                      {t('pg.modeling.remove')}
+                    </Button>
+                  </div>
+                  {cut.enabled && (
+                    <div className="cs-model-row">
+                      <Button
+                        type="button"
+                        disabled={readOnly}
+                        onClick={() => {
+                          faces.stop()
+                          setDirect({id: cut.id})
+                        }}
+                      >
+                        {t('pg.modeling.dragOpening')}
+                      </Button>
+                    </div>
+                  )}
+                  {cut.enabled && (
+                    <OpeningHandles
+                      controller={controller}
+                      size={size}
+                      cut={cut}
+                      cuts={cuts}
+                      readOnly={
+                        readOnly ||
+                        !!shape.bindings?.some((b) => b.id === cut.id)
+                      }
+                    />
+                  )}
+                  {field(
+                    'cutWidth',
+                    cut.width,
+                    (v) => withCut({...cut, width: v}),
+                    0.001,
+                    undefined,
+                    [cut.id, 'width'],
+                  )}
+                  {field(
+                    'cutHeight',
+                    cut.height,
+                    (v) => withCut({...cut, height: v}),
+                    0.001,
+                    undefined,
+                    [cut.id, 'height'],
+                  )}
+                  {field(
+                    'centerX',
+                    cut.centerX,
+                    (v) => withCut({...cut, centerX: v}),
+                    -10000,
+                    undefined,
+                    [cut.id, 'centerX'],
+                  )}
+                  {field(
+                    'bottom',
+                    cut.bottom,
+                    (v) => withCut({...cut, bottom: v}),
+                    0,
+                    undefined,
+                    [cut.id, 'bottom'],
+                  )}
+                </React.Fragment>
+              )}
+            </>
+          )}
+        </PropertyPanelSection>
+      )}
       {direct && (!locked || sharedReady) && (
         <DirectEdit
           controller={controller}
@@ -362,217 +614,6 @@ export function SolidInspector({
           viewport={viewport}
           close={() => setDirect(undefined)}
         />
-      )}
-      {primitive ? (
-        <div className="cs-model-row">
-          <Button
-            type="button"
-            disabled={readOnly}
-            onClick={() => {
-              faces.stop()
-              setTool(adjustment(primitive))
-            }}
-          >
-            {
-              primitiveNames()[
-                primitiveKinds.findIndex((k) => k === primitive.op)
-              ]
-            }{' '}
-            · {t('pg.modeling.dragModifier')}
-          </Button>
-        </div>
-      ) : (
-        dimensions
-          .filter((k) => animatedDimension(shape, k))
-          .map((k) =>
-            field(
-              k,
-              size[k],
-              (v) => ({shape, size: {...size, [k]: v}}),
-              0.001,
-              k,
-            ),
-          )
-      )}
-      {!generated &&
-        field(
-          'bevel',
-          shape.bevel ?? 0,
-          (value) => ({
-            shape: {
-              ...shape,
-              bevel: value || undefined,
-              bevelDisabled: undefined,
-            },
-            size,
-          }),
-          0,
-          undefined,
-          ['bevel', 'width'],
-        )}
-      {primitive || shape.kind === 'mesh' ? null : shape.kind === 'profile' ? (
-        <div className="cs-model-row">
-          <Button
-            type="button"
-            disabled={readOnly}
-            onClick={() => {
-              faces.stop()
-              setDraft({
-                initial: {shape, size},
-                edit,
-              })
-            }}
-          >
-            {t('pg.modeling.edit')}
-          </Button>
-        </div>
-      ) : (
-        <>
-          <div className="cs-model-row">
-            <Button
-              type="button"
-              disabled={!command('opening.door')}
-              onClick={command('opening.door')?.run}
-            >
-              <Door size={16} aria-hidden />
-              {label('door')}
-            </Button>
-            <Button
-              type="button"
-              disabled={!command('opening.window')}
-              onClick={command('opening.window')?.run}
-            >
-              <SquaresFour size={16} aria-hidden />
-              {label('window')}
-            </Button>
-          </div>
-          {cuts.length > 1 && (
-            <div className="cs-model-row">
-              <Select
-                className="cs-ui-input"
-                aria-label={label('opening')}
-                disabled={status !== 'ready'}
-                value={cut.id}
-                onValueChange={(nextValue) => {
-                  faces.stop()
-                  setActive(nextValue)
-                }}
-              >
-                {cuts.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {c.enabled ? '✓' : '○'} {t('pg.modeling.opening')} #
-                    {c.id.slice(7)}
-                  </SelectItem>
-                ))}
-              </Select>
-              <Button
-                type="button"
-                disabled={readOnly || index === 0}
-                aria-label={t('pg.modeling.up')}
-                onClick={() => reorder(-1)}
-              >
-                <ArrowUp size={15} />
-              </Button>
-              <Button
-                type="button"
-                disabled={readOnly || index === cuts.length - 1}
-                aria-label={t('pg.modeling.down')}
-                onClick={() => reorder(1)}
-              >
-                <ArrowDown size={15} />
-              </Button>
-            </div>
-          )}
-          {cut && (
-            <React.Fragment key={cut.id}>
-              <div className="cs-model-row">
-                <label
-                  style={{
-                    flex: 1,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 5,
-                  }}
-                >
-                  <Checkbox
-                    disabled={readOnly}
-                    checked={cut.enabled}
-                    onCheckedChange={() =>
-                      void apply(modifyStack(shape, cut.id, 'toggle'))
-                    }
-                  />
-                  {t('pg.modeling.opening')}
-                </label>
-                <Button
-                  type="button"
-                  disabled={readOnly}
-                  onClick={() =>
-                    void apply(modifyStack(shape, cut.id, 'delete'))
-                  }
-                >
-                  {t('pg.modeling.remove')}
-                </Button>
-              </div>
-              {cut.enabled && (
-                <div className="cs-model-row">
-                  <Button
-                    type="button"
-                    disabled={readOnly}
-                    onClick={() => {
-                      faces.stop()
-                      setDirect({id: cut.id})
-                    }}
-                  >
-                    {t('pg.modeling.dragOpening')}
-                  </Button>
-                </div>
-              )}
-              {cut.enabled && (
-                <OpeningHandles
-                  controller={controller}
-                  size={size}
-                  cut={cut}
-                  cuts={cuts}
-                  readOnly={
-                    readOnly || !!shape.bindings?.some((b) => b.id === cut.id)
-                  }
-                />
-              )}
-              {field(
-                'cutWidth',
-                cut.width,
-                (v) => withCut({...cut, width: v}),
-                0.001,
-                undefined,
-                [cut.id, 'width'],
-              )}
-              {field(
-                'cutHeight',
-                cut.height,
-                (v) => withCut({...cut, height: v}),
-                0.001,
-                undefined,
-                [cut.id, 'height'],
-              )}
-              {field(
-                'centerX',
-                cut.centerX,
-                (v) => withCut({...cut, centerX: v}),
-                -10000,
-                undefined,
-                [cut.id, 'centerX'],
-              )}
-              {field(
-                'bottom',
-                cut.bottom,
-                (v) => withCut({...cut, bottom: v}),
-                0,
-                undefined,
-                [cut.id, 'bottom'],
-              )}
-            </React.Fragment>
-          )}
-        </>
       )}
       <Modifiers
         sharedMode={!!shared}

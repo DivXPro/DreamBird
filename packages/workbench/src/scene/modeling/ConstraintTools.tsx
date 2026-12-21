@@ -3,6 +3,7 @@ import {ToolApply, ToolCancel, ToolButton} from './ModelToolbar'
 import {ModelPanel} from './ModelPanel'
 import {Input, Slider, Disclosure} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
+import {PropertyPanelSection} from '../../uiComponents/propertyPanel'
 import {confirmOnEnter} from './modalInput'
 import React, {useEffect, useState} from 'react'
 import type {SolidController} from './commands'
@@ -89,16 +90,8 @@ export function ConstraintTools({
     else if (await apply(next)) edit('')
     else setFailed(true)
   }
-  return (
-    <Disclosure
-      data-constraint-tools
-      defaultOpen={standalone}
-      onOpenChange={() => setTools(viewport.operands())}
-      className="cs-model-section"
-      label={t(
-        standalone ? 'pg.modeling.constraint' : 'pg.modeling.constraints',
-      )}
-    >
+  const content = (
+    <>
       {draft && (
         <ConstraintPreview
           controller={controller}
@@ -234,7 +227,30 @@ export function ConstraintTools({
           {failed && <div role="alert">{t('pg.modeling.linkError')}</div>}
         </fieldset>
       )}
-    </Disclosure>
+    </>
+  )
+  if (standalone)
+    return (
+      <Disclosure
+        data-constraint-tools
+        defaultOpen
+        onOpenChange={() => setTools(viewport.operands())}
+        className="cs-model-section"
+        label={t('pg.modeling.constraint')}
+      >
+        {content}
+      </Disclosure>
+    )
+  return (
+    <PropertyPanelSection
+      data-constraint-tools
+      data-property-section="constraints"
+      title={t('pg.modeling.constraints')}
+      defaultOpen={false}
+      onToggle={() => setTools(viewport.operands())}
+    >
+      {content}
+    </PropertyPanelSection>
   )
 }
 
