@@ -6,6 +6,9 @@
   display: grid;
   gap: 8px;
 }
+.cs-property-section + .cs-model-inspector {
+  margin-top: 8px;
+}
 .cs-model-dimension {
   display: grid;
   grid-template-columns: 78px minmax(0, 1fr) 26px;

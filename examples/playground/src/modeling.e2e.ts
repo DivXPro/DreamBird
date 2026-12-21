@@ -789,6 +789,16 @@ test('combine two native solids and undo a snapshot boolean', async ({
 }) => {
   await open(page)
   await add(page)
+  const gaps = await page
+    .locator('.cs-model-inspector')
+    .evaluate((inspector) => {
+      const rects = [
+        inspector.previousElementSibling!,
+        ...inspector.children,
+      ].map((element) => element.getBoundingClientRect())
+      return rects.slice(1).map((rect, index) => rect.top - rects[index].bottom)
+    })
+  for (const gap of gaps) expect(gap).toBeCloseTo(8, 1)
   await expect(width(page)).toHaveValue('1 m')
   await add(page)
   const stack = page.locator('.cs-modifier-stack')
