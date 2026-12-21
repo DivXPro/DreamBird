@@ -1,5 +1,11 @@
 # DreamBird changelog
 
+## 2.14.0
+
+- Add the DB-01 spatial computation layer with read-only snapshots, shared geometry BVH caching, spatial queries, collision and clearance detection, placement solvers, camera projection and visibility analysis, layout solving and scene diagnostics.
+- Add the frozen `spatial.*` Agent commands, Scene Pipe tools, authorized collaboration bridge and Headless Session, with resource, transform, playback and external asset freshness checks. Export `@dreamerbird/workbench/spatial` and `@dreamerbird/workbench/spatial/node` for browser and Node.js consumers.
+- Add real-asset, Worker, WebGL, collaboration, performance and DreamLoom HTTP integration verification. See the [DB-01 documentation](docs/db01/i4-i4r.md).
+
 ## 2.13.1
 
 - Complete modeling and modifier translations for the seven non-English studio locales, including Boolean operations, modifier controls, constraints and primitive names.

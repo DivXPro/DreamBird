@@ -73,7 +73,7 @@ DreamLoom 侧建议按以下最小范围接入。
 
 1. 在 `apps/server/src/routes/stageProtocol.ts` 增加受鉴权的 `spatial` intent，保持现有编辑事务信封和资源修订字段。提案与回执只传 JSON，不传 Mesh、BVH、函数或宿主对象。
 2. 扩展 `createRemoteStageTransport()` 的空间批次、委托身份、`spatialRevision`、幂等请求标识和重试响应。服务端继续由现有权威事务判定权限、租约与冲突。
-3. 升级客户端 `@dreamerbird/workbench` 至兼容 `2.13.1` 的制品，并通过 `WorkbenchApi.spatial` 提供本地能力，通过 `editBridgeRegistry(client, {spatial})` 向委托 Agent 暴露远程能力。现有 `spatial: false` 用于显式关闭。
+3. 升级客户端 `@dreamerbird/workbench` 至兼容 `2.14.0` 的制品，并通过 `WorkbenchApi.spatial` 提供本地能力，通过 `editBridgeRegistry(client, {spatial})` 向委托 Agent 暴露远程能力。现有 `spatial: false` 用于显式关闭。
 4. 在 DreamLoom 服务端为共享资源实现单调递增的 `spatialRevision`，在舞台客户端提供 `readTime` 与外部动画 `resolve`。跨进程提交前重新求解，不能把缺失的可执行守卫函数当成永远通过。
 5. 接入端优先使用 `preflight` 让用户确认，再使用 `submit` 或 `begin` 加 `commit`。`recover` 只用于已发出可能成功的同一请求。权限不足、能力缺失与过期结果直接反馈，不回退为普通编辑命令。
 

@@ -32,7 +32,7 @@ DreamLoom 仓库尚未在本 Worktree 内修改。示例验证了可复制到 Dr
    - 网络重试与取消分离。取消已完成的提交不会被报告为未写入。
 
 3. DreamLoom 客户端依赖与注册
-   - 将 `@dreamerbird/workbench` 升级到包含 `spatial` 与 `spatial/node` 子路径的构建版本，本分支制品为 `2.13.1`。
+   - 将 `@dreamerbird/workbench` 升级到包含 `spatial` 与 `spatial/node` 子路径的构建版本，本次发布版本为 `2.14.0`。
    - 浏览器本地能力通过 `WorkbenchApi.spatial` 提供。授权 Agent 通过 `editBridgeRegistry(client, {spatial})` 暴露远程命令。
    - 保留 `spatial: false` 作为明确禁用开关。缺少空间能力时返回 `CAPABILITY_UNAVAILABLE`，不改派普通编辑命令。
    - 建议先以 `spatial.query`、`spatial.solve` 和 `spatial.apply` 的 `preflight` 提供只读体验，再开放提交。
