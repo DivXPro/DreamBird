@@ -1,5 +1,11 @@
 # DreamBird changelog
 
+## 2.15.0
+
+- Restructure the modeling property panel into clear sections with consistent spacing, compact modifier summaries, status controls and overflow actions.
+- Move procedural geometry scripts out of modifier cards into a dedicated Base UI editor with templates, input validation and explicit apply and cancel actions.
+- Use shared Base UI controls and typography across the inspector, modifier stack and procedural geometry workflow.
+
 ## 2.14.0
 
 - Add the DB-01 spatial computation layer with read-only snapshots, shared geometry BVH caching, spatial queries, collision and clearance detection, placement solvers, camera projection and visibility analysis, layout solving and scene diagnostics.
