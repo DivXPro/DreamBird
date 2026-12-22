@@ -1,5 +1,9 @@
 # DreamBird changelog
 
+## 2.15.1
+
+- Show the specific reason when model placement fails in shared drafts, distinguishing unavailable or damaged models, object name conflicts and resource conflicts.
+
 ## 2.15.0
 
 - Restructure the modeling property panel into clear sections with consistent spacing, compact modifier summaries, status controls and overflow actions.
