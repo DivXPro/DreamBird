@@ -1,7 +1,9 @@
+import {
+  type InspectorSection,
+  type CreationKind,
+  PropertyPanelSection,
+} from '../../runtime'
 import React, {useMemo, useState} from 'react'
-import type {InspectorSection} from '../../panels/DetailPanel/sharedInspector'
-import type {CreationKind} from '../../panels/SequenceEditorPanel/sharedTimelineEditor'
-import {PropertyPanelSection} from '../../uiComponents/propertyPanel'
 import {Button} from '../ui/controls'
 import type {EditCommand} from '../agent/editCommands'
 import {sequenceProperties} from './domainPipe'

@@ -982,6 +982,12 @@ importers:
       timing-function:
         specifier: ^0.2.3
         version: 0.2.3
+      lodash-es:
+        specifier: 4.17.21
+        version: 4.17.21
+      react-icons:
+        specifier: ^5.7.0
+        version: 5.7.0(react@19.2.8)
     devDependencies:
       '@dreamerbird/app':
         specifier: workspace:*
@@ -1061,9 +1067,6 @@ importers:
       jszip:
         specifier: 3.10.1
         version: 3.10.1
-      lodash-es:
-        specifier: 4.17.21
-        version: 4.17.21
       marked:
         specifier: ^4.1.1
         version: 4.3.0
@@ -1091,9 +1094,6 @@ importers:
       react-hot-toast:
         specifier: 2.4.0
         version: 2.4.0(csstype@3.2.3)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      react-icons:
-        specifier: ^5.7.0
-        version: 5.7.0(react@19.2.8)
       react-merge-refs:
         specifier: 2.0.2
         version: 2.0.2

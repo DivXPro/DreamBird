@@ -20,10 +20,11 @@ import {useVal, usePrism} from '@dreamerbird/react'
 import {val} from '@dreamerbird/dataverse'
 import type {Pointer} from '@dreamerbird/dataverse'
 import {useI18n, useT, translate} from '@dreamerbird/workbench/i18n'
-import {TimelineAddMenu} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Left/TrackMenu'
 import {
   type SequenceEditorPanelLayout,
   TrackMenu,
+  TimelineAddMenu,
+  outlineSelection,
   revealAdditionalSequenceRows,
   useContextMenu,
   useDrag,
@@ -73,7 +74,6 @@ import {
   selectAnimationTrack,
 } from './stripSelection'
 import {__private, getWorkbenchSync} from '@dreamerbird/core'
-import {outlineSelection} from '@dreamerbird/workbench/selectors'
 
 const snapRadiusPx = 8
 

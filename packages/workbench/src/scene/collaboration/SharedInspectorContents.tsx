@@ -1,3 +1,9 @@
+import {
+  type InspectorProps,
+  registerSharedInspector,
+  registerSharedTimelineEditor,
+  type CreationKind,
+} from '../../runtime'
 import {val} from '@dreamerbird/dataverse'
 import {
   animationStripSelectionB,
@@ -5,17 +11,11 @@ import {
   selectAnimationStrip,
 } from '../animationStrips/stripSelection'
 import {animation} from './domainAnimation'
-import type {InspectorProps} from '../../panels/DetailPanel/sharedInspector'
 import {useI18n} from '@dreamerbird/workbench/i18n'
 import React, {useSyncExternalStore} from 'react'
 import styled from 'styled-components'
 import {RuntimePanel} from './RuntimePanel'
 import {SharedProperties} from './SharedProperties'
-import {registerSharedInspector} from '../../panels/DetailPanel/sharedInspector'
-import {
-  registerSharedTimelineEditor,
-  type CreationKind,
-} from '../../panels/SequenceEditorPanel/sharedTimelineEditor'
 import type {SharedWorkbench} from './sharedUi'
 
 const Sections = styled.div`

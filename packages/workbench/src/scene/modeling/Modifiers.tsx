@@ -8,7 +8,7 @@ import {createImport} from './importBytes'
 import {ToolHint} from './ModelToolbar'
 import {Button, Input, Checkbox, Disclosure} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
-import {PropertyPanelSection} from '../../uiComponents/propertyPanel'
+import {PropertyPanelSection} from '../../runtime'
 import {
   ArrowsOutCardinal,
   Code,

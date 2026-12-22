@@ -70,6 +70,9 @@ jobs:
           pnpm cli build
           pnpm --filter @dreamerbird/workbench-bridge run build:ts
 
+      - name: Bundle the packed Workbench as a consumer
+        run: node packages/workbench/devEnv/verifyPackage.mjs
+
       - name: Verify the bundled modeling kernel
         run: node scripts/check-modeling-abi.mjs
 

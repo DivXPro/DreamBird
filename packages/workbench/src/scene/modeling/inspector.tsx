@@ -1,11 +1,17 @@
+import {
+  PropertyPanelField,
+  PropertyPanelSection,
+  useSharedInspector,
+  BasicNumberInput,
+  PropertyNumberField,
+  findPropertyKeyframeAtPosition,
+  togglePropertyKeyframe,
+  capturePropertyEdit,
+} from '../../runtime'
 import {inspectorChange} from './inspectorChange'
 import {registerShortcuts} from '../interaction'
 import {Button, Checkbox} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
-import {
-  PropertyPanelField,
-  PropertyPanelSection,
-} from '../../uiComponents/propertyPanel'
 import {
   Diamond,
   Door,
@@ -21,7 +27,6 @@ import {primitiveKinds} from './primitiveModel'
 import {primitiveNames} from './primitiveLabels'
 import {useModifierInspection} from './ModifierInspection'
 import {Modifiers, TopologyEdit} from './Modifiers'
-import {useSharedInspector} from '../../panels/DetailPanel/sharedInspector'
 import {DirectEdit, type Viewport, type EditTarget} from './DirectEdit'
 import {profileSideStart, bevelStart, patchStart} from './kernel'
 import {OpeningHandles} from './OpeningHandles'
@@ -31,13 +36,6 @@ import {privateAPI} from '@dreamerbird/core'
 import {usePrism} from '@dreamerbird/react'
 import {val} from '@dreamerbird/dataverse'
 import {useT} from '@dreamerbird/workbench/i18n'
-import {
-  BasicNumberInput,
-  PropertyNumberField,
-  findPropertyKeyframeAtPosition,
-  togglePropertyKeyframe,
-  capturePropertyEdit,
-} from '../../runtime'
 import {useProjectReadOnly, useProjectUserEditing} from '../projectUserEditing'
 import {useSharedUiEditing} from '../collaboration/sharedUiEditing'
 import {isPropSequenced} from '../agent/propAccess'

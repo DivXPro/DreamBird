@@ -8,7 +8,10 @@ import type {ITransactionPrivateApi} from './StudioStore/StudioStore'
 import StudioDetailPanelButton from './uiComponents/DetailPanelButton'
 import StudioToolbarIconButton from './uiComponents/toolbar/ToolbarIconButton'
 import StudioToolbarSwitchSelectContainer from './uiComponents/toolbar/ToolbarSwitchSelectContainer'
-export {TrackMenu} from './panels/SequenceEditorPanel/DopeSheet/Left/TrackMenu'
+export {
+  TrackMenu,
+  TimelineAddMenu,
+} from './panels/SequenceEditorPanel/DopeSheet/Left/TrackMenu'
 export {timelineControls} from './panels/SequenceEditorPanel/timelineControls'
 export {
   getProjectUserEditing,
@@ -103,3 +106,22 @@ export {
   treeRegistry,
   parseTreeLayout,
 } from './panels/OutlinePanel/outlineOps/treeLayout'
+
+// Scene modules are emitted separately. Keep editor components and their
+// registries in the same runtime instance as the timeline and inspector.
+export {
+  PropertyPanelField,
+  PropertyPanelSection,
+} from './uiComponents/propertyPanel'
+export {default as ObjectDetails} from './panels/DetailPanel/ObjectDetails'
+export {
+  registerSharedInspector,
+  useSharedInspector,
+  type InspectorProps,
+  type InspectorSection,
+} from './panels/DetailPanel/sharedInspector'
+export {
+  registerSharedTimelineEditor,
+  type CreationKind,
+} from './panels/SequenceEditorPanel/sharedTimelineEditor'
+export {outlineSelection} from './selectors'
