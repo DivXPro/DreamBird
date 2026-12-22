@@ -1,5 +1,10 @@
 # DreamBird changelog
 
+## 2.16.1
+
+- Simplify the scene toolbar and keep export and exit visible on narrow screens. Open More for camera view and command search on smaller screens.
+- Move pivot, orientation and snap target controls into Viewport settings (N). Find motion paths and free roam under Display, and switch editing modes in the selection toolbar.
+
 ## 2.16.0
 
 - Move shared scene operations into the scene tree, main toolbar and property inspector. Use object selectors and parameter controls for edits that previously required IDs or JSON.
