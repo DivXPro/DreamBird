@@ -1,5 +1,11 @@
 # DreamBird changelog
 
+## 2.16.0
+
+- Move shared scene operations into the scene tree, main toolbar and property inspector. Use object selectors and parameter controls for edits that previously required IDs or JSON.
+- Create animation strips and keyframes from the timeline Add menu. Edit the selected strip or keyframes alongside track properties in the timeline sidebar.
+- Rename transform, bone and character path tracks from the timeline or sidebar. Names sync across collaborators and persist after reload.
+
 ## 2.15.1
 
 - Show the specific reason when model placement fails in shared drafts, distinguishing unavailable or damaged models, object name conflicts and resource conflicts.
