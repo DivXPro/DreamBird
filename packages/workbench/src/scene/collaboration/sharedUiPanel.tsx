@@ -7,21 +7,17 @@ import React, {
 import {useFrame, useThree} from '@react-three/fiber'
 import {Vector3} from 'three'
 import {
-  ArrowCounterClockwise,
-  ArrowClockwise,
   Eye,
   EyeSlash,
   LockSimple,
   Robot,
   SignOut,
-  TreeStructure,
   User,
   Users,
 } from '@phosphor-icons/react'
 import {useT} from '@dreamerbird/workbench/i18n'
 import {getGizmoTargets} from '../PlacementManager'
 import {Button} from '../ui/controls'
-import {SharedStructure} from './SharedStructure'
 import type {SharedWorkbench} from './sharedUi'
 
 type Props = {shared: SharedWorkbench; onLeave?: () => void}
@@ -175,7 +171,6 @@ function panelStatus(view: ReturnType<SharedWorkbench['view']>) {
 export function SharedPanel({shared, onLeave}: Props) {
   const t = useT()
   const [open, setOpen] = useState(false)
-  const [structureOpen, setStructureOpen] = useState(false)
   const view = useSyncExternalStore(shared.subscribe, shared.view)
   const {status, visible, revision, drafts} = view
   const peers = peerList(view)
@@ -205,39 +200,6 @@ export function SharedPanel({shared, onLeave}: Props) {
               {t('shared.' + (code === 'OFFLINE' ? 'offline' : code))}
             </span>
           </Button>
-          <Button
-            title={t('shared.visibility')}
-            aria-label={t('shared.visibility')}
-            aria-pressed={visible}
-            onClick={shared.toggle}
-          >
-            {visible ? <Eye size={16} /> : <EyeSlash size={16} />}
-          </Button>
-          <Button
-            aria-expanded={structureOpen}
-            title={t('shared.structure')}
-            aria-label={t('shared.structure')}
-            data-testid="shared-structure-toggle"
-            onClick={() => setStructureOpen(!structureOpen)}
-          >
-            <TreeStructure size={16} />
-          </Button>
-          <Button
-            title={t('shared.undo')}
-            aria-label={t('shared.undo')}
-            disabled={disabled || !canEdit}
-            onClick={() => shared.history(false)}
-          >
-            <ArrowCounterClockwise size={16} />
-          </Button>
-          <Button
-            title={t('shared.redo')}
-            aria-label={t('shared.redo')}
-            disabled={disabled || !canEdit}
-            onClick={() => shared.history(true)}
-          >
-            <ArrowClockwise size={16} />
-          </Button>
           {view.receipt?.reversible === false && !alert && (
             <span data-history-boundary="" role="note">
               {t('shared.BOUNDARY')}
@@ -261,6 +223,7 @@ export function SharedPanel({shared, onLeave}: Props) {
             <Button
               title={t('shared.leave')}
               aria-label={t('shared.leave')}
+              className="cs-toolbar-button"
               data-shared-action="leave"
               disabled={
                 view.editing ||
@@ -270,15 +233,21 @@ export function SharedPanel({shared, onLeave}: Props) {
               }
               onClick={onLeave}
             >
-              <SignOut size={16} />
+              <SignOut size={18} />
             </Button>
           )}
         </div>
-        {structureOpen && (
-          <SharedStructure shared={shared} view={view} disabled={disabled} />
-        )}
         {open && (
           <div className="cs-shared-details">
+            <Button
+              title={t('shared.visibility')}
+              aria-label={t('shared.visibility')}
+              aria-pressed={visible}
+              onClick={shared.toggle}
+            >
+              {visible ? <Eye size={16} /> : <EyeSlash size={16} />}
+              {t('shared.visibility')}
+            </Button>
             {peers.map((peer) => {
               const resource = peer.resources.join(', ')
               const action = ['position', 'rotate', 'scale'].includes(

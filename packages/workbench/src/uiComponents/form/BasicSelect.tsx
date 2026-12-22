@@ -56,6 +56,7 @@ function BasicSelect<TLiteralOptions extends string>({
   options,
   className,
   autoFocus,
+  ariaLabel,
   disabled,
 }: {
   value: TLiteralOptions
@@ -63,6 +64,7 @@ function BasicSelect<TLiteralOptions extends string>({
   options: Record<TLiteralOptions, string>
   className?: string
   autoFocus?: boolean
+  ariaLabel?: string
   disabled?: boolean
 }) {
   const _onChange = useCallback(
@@ -75,6 +77,7 @@ function BasicSelect<TLiteralOptions extends string>({
   return (
     <Container>
       <Select
+        aria-label={ariaLabel}
         className={className}
         value={value}
         onChange={_onChange}

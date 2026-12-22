@@ -14,6 +14,14 @@ type Placement = {
 
 async function ready(page: Page, url: string, actor: string, token: string) {
   await page.setViewportSize({width: 1440, height: 900})
+  await page.addInitScript(() => {
+    const observer = new MutationObserver(() => {
+      if (!document.documentElement) return
+      document.documentElement.lang = 'en'
+      observer.disconnect()
+    })
+    observer.observe(document, {childList: true})
+  })
   await page.route('**/collaboration', async (route) => {
     const response = await route.fetch({
       url,
@@ -30,7 +38,6 @@ async function ready(page: Page, url: string, actor: string, token: string) {
   await page
     .locator('.cs-first-screen')
     .waitFor({state: 'detached', timeout: 15000})
-  await page.getByTestId('shared-structure-toggle').click()
 }
 
 function revision(page: Page) {
@@ -58,12 +65,25 @@ function viewport(page: Page, uid: string) {
   )
 }
 
+function row(page: Page, uid: string) {
+  return page.locator(`#theatre-outline-tree [data-shared-target="${uid}"]`)
+}
+
+function action(page: Page, name: string) {
+  return page.getByRole('menuitem', {name, exact: true})
+}
+
+async function openAction(page: Page, uid: string, name: string) {
+  await row(page, uid).click({button: 'right'})
+  await action(page, name).click()
+}
+
 test('shared structure edits update committed state and rendered objects, and enforce write grants', async ({
   page,
   context,
 }) => {
   const host = fork(resolve(__dirname, 'testFixtures/sharedStructureHost.ts'), {
-    execArgv: ['--import', 'tsx'],
+    execArgv: ['--conditions=import', '--import', 'tsx'],
   })
   const [address] = await Promise.race([
     once(host, 'message'),
@@ -75,12 +95,14 @@ test('shared structure edits update committed state and rendered objects, and en
   const other = await context.newPage()
   try {
     await ready(other, url, 'bob', 'agent-a')
-    await other.getByTestId('shared-structure-target').selectOption('box-a')
-    await expect(other.getByTestId('shared-structure-mesh')).toBeDisabled()
-    await expect(other.getByTestId('shared-structure-name')).toBeDisabled()
-    await expect(
-      other.getByTestId('shared-structure-display_name'),
-    ).toBeDisabled()
+    await expect(other.locator('[data-tool-menu=add]')).toBeDisabled()
+    await row(other, 'box-a').click({button: 'right'})
+    await expect(action(other, 'Rename object key')).toBeDisabled()
+    await expect(action(other, 'Rename')).toBeDisabled()
+    await expect(action(other, 'Set parent')).toBeDisabled()
+    await expect(action(other, 'Duplicate')).toBeDisabled()
+    await expect(action(other, 'Delete')).toBeDisabled()
+    await other.keyboard.press('Escape')
     expect(
       await other.evaluate(() =>
         window.__shared.submitTarget(
@@ -96,19 +118,20 @@ test('shared structure edits update committed state and rendered objects, and en
     expect(await revision(other)).toBe(0)
 
     await ready(page, url, 'alice', 'alice')
-    const target = page.getByTestId('shared-structure-target')
     const value = page.getByTestId('shared-structure-value')
     const confirm = page.getByTestId('shared-structure-confirm')
-    const start = (operation: string) =>
-      page.getByTestId('shared-structure-' + operation).click()
     let current = await revision(page)
     expect(current).toBe(0)
-    const commit = async () => {
-      await confirm.click()
+    const committed = async () => {
       await expect.poll(() => revision(page)).toBe(++current)
     }
+    const commit = async () => {
+      await confirm.click()
+      await committed()
+    }
 
-    await start('mesh')
+    await page.locator('[data-tool-menu=add]').click()
+    await page.locator('[data-command="add.mesh"]').click()
     await value.fill('New editable mesh')
     await commit()
     const mesh = (await placements(page)).find(
@@ -119,22 +142,21 @@ test('shared structure edits update committed state and rendered objects, and en
       .poll(() => viewport(page, mesh.procedural!.uid))
       .toMatchObject({key: mesh.key})
 
-    await target.selectOption('box-a')
-    await start('name')
+    await openAction(page, 'box-a', 'Rename object key')
     await value.fill('Reference box')
     await value.press('Escape')
     await expect(confirm).toHaveCount(0)
     expect(await revision(page)).toBe(current)
     expect(await viewport(page, 'box-a')).toMatchObject({key: 'Box A'})
 
-    await start('name')
+    await openAction(page, 'box-a', 'Rename object key')
     await value.fill('Reference box')
     await commit()
     await expect
       .poll(() => viewport(page, 'box-a'))
       .toMatchObject({key: 'Reference box'})
 
-    await start('duplicate')
+    await openAction(page, 'box-a', 'Duplicate')
     await value.fill('Copy of the reference box')
     await commit()
     const copy = (await placements(page)).find(
@@ -146,8 +168,7 @@ test('shared structure edits update committed state and rendered objects, and en
       .toMatchObject({key: copy.key})
     const beforeParent = (await viewport(page, copyUid))!
 
-    await target.selectOption(copyUid)
-    await start('parent')
+    await openAction(page, copyUid, 'Set parent')
     await value.selectOption('box-b')
     await commit()
     expect(
@@ -161,32 +182,28 @@ test('shared structure edits update committed state and rendered objects, and en
     expect(afterParent.x).toBeCloseTo(beforeParent.x)
     expect(afterParent.y).toBeCloseTo(beforeParent.y)
 
-    await start('display_name')
-    await value.fill('Shared label')
-    await commit()
-    await expect(target.locator('option:checked')).toHaveText(
-      'Shared label (' + copy.key + ')',
-    )
-    await expect(
-      other
-        .getByTestId('shared-structure-target')
-        .locator('option[value="' + copyUid + '"]'),
-    ).toHaveText('Shared label (' + copy.key + ')')
+    await openAction(page, copyUid, 'Rename')
+    const name = row(page, copyUid).getByRole('textbox')
+    await name.fill('Shared label')
+    await name.press('Enter')
+    await committed()
+    await expect(row(page, copyUid)).toContainText('Shared label')
+    await expect(row(other, copyUid)).toContainText('Shared label')
     expect((await viewport(page, copyUid))?.key).toBe(copy.key)
-    await start('display_name')
-    await expect(value).toHaveValue('Shared label')
-    await value.fill('')
-    await commit()
-    await expect(target.locator('option:checked')).toHaveText(copy.key)
-    await start('delete')
-    await commit()
+    await openAction(page, copyUid, 'Rename')
+    await expect(name).toHaveValue('Shared label')
+    await name.fill('')
+    await name.press('Enter')
+    await committed()
+    await expect(row(page, copyUid)).toContainText(copy.key)
+    await openAction(page, copyUid, 'Delete')
+    await committed()
     await expect.poll(() => viewport(page, copyUid)).toBeUndefined()
     expect((await placements(page)).some(({key}) => key === copy.key)).toBe(
       false,
     )
 
-    await target.selectOption('panelcopy')
-    await start('makeIndependent')
+    await openAction(page, 'panelcopy', 'Make mesh independent')
     await commit()
     const final = await placements(page)
     expect(final.find(({key}) => key === 'Panel')?.procedural?.resourceId).toBe(

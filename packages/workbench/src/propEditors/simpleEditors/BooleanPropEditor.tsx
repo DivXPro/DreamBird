@@ -17,6 +17,7 @@ function BooleanPropEditor({
   editingTools,
   value,
   autoFocus,
+  ariaLabel,
   readOnly: readOnlyProp,
 }: ISimplePropEditorReactProps<PropTypeConfig_Boolean>) {
   const readOnly = readOnlyProp ?? editingTools.readOnly ?? false
@@ -30,6 +31,7 @@ function BooleanPropEditor({
 
   return (
     <Input
+      aria-label={ariaLabel}
       checked={value}
       onChange={onChange}
       autoFocus={autoFocus}

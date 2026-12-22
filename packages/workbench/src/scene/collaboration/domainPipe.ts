@@ -1,3 +1,4 @@
+import {validTrackName} from '../animationStrips/trackName'
 import {PRIMITIVE_KINDS} from '../primitives'
 import {
   isActionEditorComponent,
@@ -52,6 +53,7 @@ export const sharedCapabilities = {
   fk: 'exclusive',
   ik: 'exclusive',
   mirror_pose: 'exclusive',
+  rename_track: 'exclusive',
   blend_track: 'exclusive',
   blend_strip: 'exclusive',
   move_strip: 'exclusive',
@@ -705,6 +707,10 @@ export function validateEdit(edit: SharedEdit): Call {
           (!options.has('start') || Number.isFinite(options.get('start'))),
         '无效动画块',
       )
+      break
+    case 'rename_track':
+      check(2, [])
+      ensure((a === '' || identifier(a)) && validTrackName(b), '无效轨道名称')
       break
     case 'blend_track':
     case 'blend_strip':

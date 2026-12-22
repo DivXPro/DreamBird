@@ -1,3 +1,4 @@
+import {validTrackName} from '../animationStrips/trackName'
 import {
   type ProgressKey,
   progressRamp,
@@ -22,6 +23,7 @@ export type CharacterPathClip = {
 
 export type CharacterPathTimeline = {
   version: 2
+  name?: string
   archivedCurve?: ProgressKey[]
   clips: CharacterPathClip[]
 }
@@ -135,6 +137,7 @@ function parseCharacterPathTimelineUncached(
     !isRecord(parsed) ||
     (parsed.version !== 1 && parsed.version !== 2) ||
     !Array.isArray(parsed.clips) ||
+    (parsed.name !== undefined && !validTrackName(parsed.name)) ||
     (parsed.archivedCurve !== undefined &&
       !validCurve(parsed.archivedCurve, true))
   )
@@ -168,7 +171,12 @@ function parseCharacterPathTimelineUncached(
   return {
     kind: clips.length ? 'clips' : 'empty',
     legacy: parsed.version === 1,
-    document: {version: 2, clips, archivedCurve: parsed.archivedCurve},
+    document: {
+      version: 2,
+      ...(parsed.name ? {name: parsed.name} : {}),
+      clips,
+      archivedCurve: parsed.archivedCurve,
+    },
   }
 }
 

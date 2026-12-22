@@ -1,3 +1,5 @@
+import type {EditableCommand} from './modeling/editable'
+import {registerSharedEditors} from './collaboration/SharedInspectorContents'
 import {hasBoneMapping, mappedPose} from './collaboration/boneMapping'
 import {mappingProject} from './collaboration/mappingProject'
 import {poseCommand} from './collaboration/projectModels'
@@ -1291,6 +1293,10 @@ export function WorkbenchViewport({
   )
   useLayoutEffect(registerCharacterPathEditor, [])
   useLayoutEffect(registerCameraLensPropEditors, [])
+  useLayoutEffect(() => {
+    if (!collaboration || captureOnly) return
+    return registerSharedEditors(sheet.address.projectId, collaboration)
+  }, [collaboration, captureOnly, sheet.address.projectId])
   // 「瞄准目标」下拉的动态选项(aimTargetOptions)在 studio 面板渲染时
   // 调用,不在 React 上下文里——把当前 sheet 喂给模块级 optionsSheet,
   // 选项函数经它读 Anchors 注册表
@@ -1697,18 +1703,29 @@ export function WorkbenchViewport({
   )
   useEffect(() => userEditing.onCancel(() => setSketch(false)), [userEditing])
   const [meshUid, setMeshUid] = useState(() => MathUtils.generateUUID())
-  const sharedCreation = useSyncExternalStore(
+  const [emptyMesh, setEmptyMesh] = useState<{name: string; base: number}>()
+  const canCreateMesh = useSyncExternalStore(
     collaboration?.subscribe ?? userEditing.subscribe,
-    () =>
-      !!collaboration?.acceptsTarget(meshUid, 'mesh') && !!modeling?.enabled,
+    () => !captureOnly && !!collaboration?.acceptsTarget(meshUid, 'mesh'),
     () => false,
   )
+  const sharedCreation = canCreateMesh && !!modeling?.enabled
+  const meshReady = useSyncExternalStore(
+    collaboration?.subscribe ?? userEditing.subscribe,
+    () => !!collaboration?.ready(),
+    () => false,
+  )
+  const validMeshName =
+    !!emptyMesh &&
+    !!emptyMesh.name.trim() &&
+    emptyMesh.name.trim() === emptyMesh.name &&
+    !collaboration?.view().targets.some(({key}) => key === emptyMesh.name)
   async function createSolid(
     {shape, size}: Solid,
     origin?: PlacementOrigin,
     active: () => boolean = () => true,
     mode?: 'face' | 'vertex',
-    commands?: import('./modeling/editable').EditableCommand[],
+    commands?: EditableCommand[],
   ) {
     if (collaboration) {
       if (!sharedCreation || boxBusy || !active()) return false
@@ -3503,6 +3520,58 @@ export function WorkbenchViewport({
         {collaboration && !captureOnly && (
           <SharedLabels shared={collaboration} />
         )}
+        {emptyMesh && collaboration && (
+          <ModelDialog
+            className="cs-operator-menu cs-pose-name"
+            focusInput
+            aria-label={t('shared.structure.mesh')}
+            onDismiss={() => setEmptyMesh(undefined)}
+          >
+            <form
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (!validMeshName || !canCreateMesh || !collaboration.ready())
+                  return
+                void collaboration
+                  .submitTarget(
+                    {
+                      uid: meshUid,
+                      operation: 'mesh',
+                      args: [],
+                      options: {name: emptyMesh.name},
+                    },
+                    emptyMesh.base,
+                  )
+                  .then((ok) => {
+                    if (!ok) return
+                    setEmptyMesh(undefined)
+                    setMeshUid(MathUtils.generateUUID())
+                  })
+              }}
+            >
+              <label>
+                {t('shared.structureObjectName')}
+                <Input
+                  data-testid="shared-structure-value"
+                  value={emptyMesh.name}
+                  onChange={(e) =>
+                    setEmptyMesh({...emptyMesh, name: e.target.value})
+                  }
+                />
+              </label>
+              <Button onClick={() => setEmptyMesh(undefined)}>
+                {t('shared.structureCancel')}
+              </Button>
+              <Button
+                data-testid="shared-structure-confirm"
+                type="submit"
+                disabled={!meshReady || !canCreateMesh || !validMeshName}
+              >
+                {t('shared.structureConfirm')}
+              </Button>
+            </form>
+          </ModelDialog>
+        )}
         {posePrompt && (
           <ModelDialog
             className="cs-operator-menu cs-pose-name"
@@ -3713,6 +3782,15 @@ export function WorkbenchViewport({
                 })
               }
               sharedCreation={sharedCreation}
+              onAddEmptyMesh={
+                collaboration && canCreateMesh
+                  ? () =>
+                      setEmptyMesh({
+                        name: '',
+                        base: collaboration.view().revision,
+                      })
+                  : undefined
+              }
               sharedInsert={sharedInsert}
               onSketch={modeling?.enabled ? startSketch : undefined}
               onAddBox={modeling?.enabled ? addBox : undefined}

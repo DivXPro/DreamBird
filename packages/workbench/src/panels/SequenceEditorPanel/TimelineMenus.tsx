@@ -99,16 +99,13 @@ export default function TimelineMenus({
     keyframes: t('workspace.timeline.keyframes'),
     curves: t('workspace.timeline.curves'),
   }
-
   function editorItems(): ContextMenuItem[] {
     return (['timeline', 'keyframes', 'curves'] as const).map((choice) => ({
       type: 'normal',
       label: labels[choice],
       selection: {type: 'radio', checked: choice === mode},
       enabled: choice !== 'curves' || timelineControls(sheet).canShowCurves(),
-      callback: () => {
-        timelineControls(sheet).setMode(choice)
-      },
+      callback: () => timelineControls(sheet).setMode(choice),
     }))
   }
 

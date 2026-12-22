@@ -10,6 +10,7 @@ import {
   isProjectReadOnly,
   useProjectReadOnly,
 } from '@dreamerbird/workbench/projectUserEditing'
+import {useSharedInspector} from './sharedInspector'
 
 const ActionButtonContainer = styled.div`
   display: flex;
@@ -47,10 +48,12 @@ const ActionButton = styled.button`
 const ObjectDetails: React.FC<{
   /** TODO: add support for multiple objects (it would show their common props) */
   objects: [SheetObject]
-}> = ({objects}) => {
+  nativePath: boolean
+}> = ({objects, nativePath}) => {
   const obj = objects[0]
   const {projectId} = obj.address
   const readOnly = useProjectReadOnly(projectId)
+  const SharedInspector = useSharedInspector(projectId)
   const config = useVal(obj.template.configPointer)
   const actions = useVal(obj.template._temp_actionsPointer)
 
@@ -81,6 +84,20 @@ const ObjectDetails: React.FC<{
             )
           })}
       </ActionButtonContainer>
+      {SharedInspector && (
+        <>
+          <SharedInspector
+            section="path"
+            object={obj.publicApi}
+            nativePath={nativePath}
+          />
+          <SharedInspector
+            section="object"
+            object={obj.publicApi}
+            nativePath={nativePath}
+          />
+        </>
+      )}
     </>
   )
 }

@@ -775,6 +775,20 @@ test('reparenting near gimbal lock cannot perturb a distant descendant', () => {
   expect(JSON.stringify(nested.state)).toBe(before)
 })
 
+test('path track rename preserves clips and resets to the default name', () => {
+  const state = stage()
+  const timeline = characterTimeline()
+  readScene(state).objects.Actor.characterPathClips = JSON.stringify(timeline)
+  const named = apply(state, edit('actor', 'rename_track("","沿轨道前进")'))
+  const read = (snapshot: unknown) =>
+    JSON.parse(String(readScene(snapshot).objects.Actor.characterPathClips))
+  expect(read(named.state)).toEqual({...timeline, name: '沿轨道前进'})
+  expect(
+    read(apply(named.state, edit('actor', 'rename_track("","")')).state),
+  ).toEqual(timeline)
+  expect(() => apply(state, edit('actor', 'rename_track("","  ")'))).toThrow()
+})
+
 test('path clip edits reject unreadable tracks and cannot release native rotation', () => {
   const state = stage()
   const index = readScene(state)

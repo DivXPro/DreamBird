@@ -224,10 +224,12 @@ const BaseItem: React.FC<{
   rowProps?: React.HTMLAttributes<HTMLDivElement>
   icon?: React.ReactNode
   objectKey?: string
+  sharedTarget?: string
   hidden?: boolean
   depth: number
   selectionStatus: SelectionStatus
   labelDecoration?: React.ReactNode
+  rowEditor?: React.ReactNode
   children?: React.ReactNode | undefined
   collapsed?: boolean
   setIsCollapsed?: (v: boolean) => void
@@ -241,9 +243,11 @@ const BaseItem: React.FC<{
   rowProps,
   icon,
   objectKey,
+  sharedTarget,
   hidden,
   selectionStatus,
   labelDecoration,
+  rowEditor,
   collapsed = false,
   setIsCollapsed,
   headerRef,
@@ -265,6 +269,7 @@ const BaseItem: React.FC<{
         onClick={select ?? noop}
         {...(!rename && rowProps)}
         data-object-key={objectKey}
+        data-shared-target={sharedTarget}
         data-object-hidden={hidden || undefined}
         data-header
         ref={headerRef}
@@ -298,6 +303,7 @@ const BaseItem: React.FC<{
         </Head_Label>
         {labelDecoration}
       </Header>
+      {rowEditor}
       {canContainChildren && <ChildrenContainer>{children}</ChildrenContainer>}
     </Container>
   )

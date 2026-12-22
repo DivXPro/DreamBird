@@ -1197,15 +1197,21 @@ test('edits repeats and moves a clip from the requested track, then opens the ac
           <I18nProvider>
             <PointerEventsHandler>
               {[firstTrackId, secondTrackId].map((trackId) => (
-                <AnimationStripTrack
-                  key={trackId}
-                  object={actor}
-                  layout={layout}
-                  statuses={new Map()}
-                  trackId={trackId}
-                  trackKind="bone"
-                  onEditAction={onEditAction}
-                />
+                <React.Fragment key={trackId}>
+                  <AnimationStripHeader
+                    object={actor}
+                    rig={null}
+                    trackId={trackId}
+                  />
+                  <AnimationStripTrack
+                    object={actor}
+                    layout={layout}
+                    statuses={new Map()}
+                    trackId={trackId}
+                    trackKind="bone"
+                    onEditAction={onEditAction}
+                  />
+                </React.Fragment>
               ))}
               <StripPropertiesHarness object={actor} />
             </PointerEventsHandler>
@@ -1213,6 +1219,25 @@ test('edits repeats and moves a clip from the requested track, then opens the ac
         </PortalContext.Provider>,
       ),
     )
+    const firstHeader =
+      container.querySelector<HTMLElement>('[data-track-menu]')!
+    await act(async () => firstHeader.click())
+    expect(firstHeader.dataset.active).toBe('true')
+    const trackProperties = () =>
+      container.querySelector<HTMLElement>('[data-animation-track-properties]')!
+    expect(trackProperties().dataset.trackId).toBe(firstTrackId)
+    expect(container.querySelector('[data-studio-strip-properties]')).toBeNull()
+    const weight = trackProperties().querySelector<HTMLInputElement>(
+      '[name=trackInfluence]',
+    )!
+    await act(async () => weight.focus())
+    await setNumber(weight, '0.5')
+    await act(async () => {
+      weight.blur()
+      getCoreTicker().tick()
+    })
+    expect(read()[0].influence).toBe(0.5)
+
     const walk = container.querySelector<HTMLElement>('[aria-label^="walk"]')!
     expect(walk).toBeTruthy()
     await act(async () =>
@@ -1224,6 +1249,9 @@ test('edits repeats and moves a clip from the requested track, then opens the ac
       'form[data-studio-strip-properties]',
     )!
     expect(form).toBeTruthy()
+    expect(firstHeader.dataset.active).toBeUndefined()
+    expect(trackProperties().dataset.trackId).toBe(secondTrackId)
+    expect(form.previousElementSibling).toBe(trackProperties())
     expect(container.querySelector('dialog')).toBeNull()
     expect(
       Array.from(
@@ -1241,7 +1269,8 @@ test('edits repeats and moves a clip from the requested track, then opens the ac
       'Advanced extraction',
     ])
     expect(
-      form.querySelector<HTMLInputElement>('[name=trackInfluence]')?.value,
+      trackProperties().querySelector<HTMLInputElement>('[name=trackInfluence]')
+        ?.value,
     ).toBe('1')
     expect(
       form.querySelector<HTMLInputElement>('[name=stripInfluence]')?.value,
@@ -1271,8 +1300,12 @@ test('edits repeats and moves a clip from the requested track, then opens the ac
         .flatMap((track) => track.strips)
         .find((strip) => strip.assetId === 'walk')!.autoCrossfade ?? false,
     ).toBe(false)
-    expect(form.querySelector('[aria-label="Blend mode"]')).not.toBeNull()
-    expect(form.querySelector('button[aria-pressed="false"]')).not.toBeNull()
+    expect(
+      trackProperties().querySelector('[aria-label="Blend mode"]'),
+    ).not.toBeNull()
+    expect(
+      trackProperties().querySelector('button[aria-pressed="false"]'),
+    ).not.toBeNull()
     const [clipFields, actionFields] = form.querySelectorAll('fieldset')
     expect(
       Array.from(clipFields.querySelectorAll('input'), ({name}) => name),
@@ -1342,6 +1375,15 @@ test('edits repeats and moves a clip from the requested track, then opens the ac
     expect(edit).toBeDefined()
     await act(async () => edit!.click())
     expect(onEditAction).toHaveBeenCalledTimes(2)
+    const firstLane = container.querySelector<HTMLElement>(
+      `[data-strip-track-id="${firstTrackId}"]`,
+    )!
+    const trackPanel = trackProperties()
+    await act(async () => firstLane.click())
+    expect(firstLane.dataset.active).toBe('true')
+    expect(trackProperties()).toBe(trackPanel)
+    expect(container.querySelector('[data-studio-strip-properties]')).toBeNull()
+    expect(movedNode.getAttribute('aria-pressed')).toBe('false')
   } finally {
     await act(async () => root.unmount())
     container.remove()

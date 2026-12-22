@@ -1,4 +1,7 @@
-import {aggregateAddresses, captureSharedSelection} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Right/sharedSelection'
+import {
+  aggregateAddresses,
+  captureSharedSelection,
+} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Right/sharedSelection'
 import React from 'react'
 import useRefAndState from '@dreamerbird/workbench/utils/useRefAndState'
 import usePresence, {
@@ -30,6 +33,7 @@ import type {
 } from '@dreamerbird/workbench/panels/SequenceEditorPanel/layout/tree'
 import type {KeyframeWithTrack} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Right/collectAggregateKeyframes'
 import {isProjectReadOnly} from '@dreamerbird/workbench/projectUserEditing'
+import {selectKeyframes} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Right/DopeSheetSelectionView'
 
 type IAggregateKeyframeDotProps = {
   editorProps: IAggregateKeyframeEditorProps
@@ -139,7 +143,14 @@ export function AggregateKeyframeDot(
         // Need this for the dragging logic to be able to get the keyframe props
         // based on the position.
         {...DopeSnap.includePositionSnapAttrs(cur.position)}
-        onClick={(e) =>
+        onClick={(event) => {
+          if (!event.shiftKey)
+            selectKeyframes(
+              val(props.editorProps.layoutP),
+              aggregateAddresses(cur.keyframes),
+            )
+        }}
+        onDoubleClick={(e) =>
           props.editorProps.viewModel.type !== 'sheet'
             ? inlineEditorPopover.open(e, ref.current!)
             : null

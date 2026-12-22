@@ -30,6 +30,7 @@ import {
   registerSharedUiEditing,
   sharedUiEditing,
   type SharedUiEdit,
+  type SharedTextureAssets,
 } from './sharedUiEditing'
 import type {
   SharedCode,
@@ -91,7 +92,7 @@ function edit(
 export async function connectSharedWorkbench(
   studio: WorkbenchHandle,
   client: SharedClient,
-  textures?: import('./sharedUiEditing').SharedTextureAssets,
+  textures?: SharedTextureAssets,
 ) {
   const api = getWorkbenchSync()
   if (!api || !studio.ready || !client.view().snapshot)
@@ -133,8 +134,8 @@ export async function connectSharedWorkbench(
     targets.find(
       (t) =>
         t.key === obj.address.objectKey &&
-        obj.address.sheetId === 'Scene' &&
-        obj.project === studio.sceneProps.project,
+        obj.project === studio.sceneProps.project &&
+        obj.sheet === studio.sceneProps.project.sheet('Scene'),
     )
   const accepts = (obj: ObjectRef, operation: SharedTransform) =>
     acceptsNative(obj, operation)
@@ -608,7 +609,29 @@ export async function connectSharedWorkbench(
       return () => listeners.delete(listener)
     },
   })
+  function structureParents(uid: string) {
+    const snapshot = client.view().snapshot
+    if (!snapshot || snapshot.revision !== revision) return
+    const index = readScene(snapshot.state)
+    const item = index.items.get(uid)
+    if (!item?.operations.includes('parent')) return
+    const candidates = [...index.items.values()].filter((candidate) => {
+      for (
+        let owner: typeof item | undefined = candidate;
+        owner;
+        owner = index.parents.get(owner)
+      ) {
+        if (owner === item || !owner.operations.includes('parent')) return false
+      }
+      return true
+    })
+    return {
+      current: item.entry.parentUid ?? '',
+      candidates: candidates.map(({uid, key}) => ({uid, key})),
+    }
+  }
   const offOutline = registerOutlineEditing(projectId, {
+    structureParents,
     canUploadFile: !!textures?.uploadFile,
     readPropertyImage: textures ? (id) => textures.read(id) : undefined,
     uploadPropertyAsset: textures
@@ -695,6 +718,8 @@ export async function connectSharedWorkbench(
   })
   presence()
   return {
+    targetForObject: forObject,
+    ready: nativeReady,
     client,
     studio,
     begin,
@@ -737,28 +762,6 @@ export async function connectSharedWorkbench(
     },
     submitTarget(command: EditCommand, base: number) {
       return submitCommands([command], base)
-    },
-    structureParents(uid: string) {
-      const snapshot = client.view().snapshot
-      if (!snapshot || snapshot.revision !== revision) return
-      const index = readScene(snapshot.state)
-      const item = index.items.get(uid)
-      if (!item?.operations.includes('parent')) return
-      const candidates = [...index.items.values()].filter((candidate) => {
-        for (
-          let owner: typeof item | undefined = candidate;
-          owner;
-          owner = index.parents.get(owner)
-        ) {
-          if (owner === item || !owner.operations.includes('parent'))
-            return false
-        }
-        return true
-      })
-      return {
-        current: item.entry.parentUid ?? '',
-        candidates: candidates.map(({uid, key}) => ({uid, key})),
-      }
     },
     setViewport(read: () => Point[]) {
       readPoints = read

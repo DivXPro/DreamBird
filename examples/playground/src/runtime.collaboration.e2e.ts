@@ -51,8 +51,7 @@ test('runtime recordings survive pause, replay, baking and reopening', async ({
       const peer = host ? await open('bob') : undefined
       const panel = page.getByTestId('runtime-panel')
       const show = async () => {
-        await page.getByTestId('shared-structure-toggle').click()
-        await page.getByTestId('shared-structure-target').selectOption('box-a')
+        await page.locator('[data-shared-target="box-a"]').click()
         await panel.locator('summary').click()
       }
       await show()

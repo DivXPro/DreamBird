@@ -1,3 +1,7 @@
+import SelectedKeyframeSidebar, {
+  hasSelectedKeyframes,
+} from './selectedKeyframeSidebar'
+import {timelineCreation} from './sharedTimelineEditor'
 import {usePanelInteraction} from '@dreamerbird/workbench/panels/usePanelInteraction'
 import {outlineSelection, timelineSheet} from '@dreamerbird/workbench/selectors'
 import {usePrism, useVal} from '@dreamerbird/react'
@@ -82,6 +86,11 @@ const ContentBody = styled.div<{
 `
 
 const TimelineArea = styled.div`
+  & .cs-strip-row-header[data-active],
+  & .cs-strip-row-track[data-active] {
+    background-color: rgba(92, 190, 155, 0.12);
+  }
+
   position: relative;
   min-width: 0;
   min-height: 0;
@@ -108,6 +117,101 @@ const EditorTimelineArea = styled(TimelineArea)`
 `
 
 const TimelineSidebar = styled.aside`
+  font-size: var(--cs-label-size, 12px);
+  color: var(--theatre-text-primary);
+  & [data-animation-track-properties],
+  & [data-timeline-create] > header,
+  & .timeline-keyframe-sidebar > strong {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    display: grid;
+    gap: 6px;
+    background: var(--theatre-panel-bg, #202325);
+    padding: 6px 12px;
+    border-bottom: 1px solid var(--theatre-panel-border);
+  }
+  & [data-animation-track-properties] > header,
+  & [data-timeline-create] > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 26px;
+  }
+  && [data-studio-strip-properties] > header,
+  && [data-animation-track-properties] > header {
+    position: static;
+  }
+  && [data-animation-track-properties] > header {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  & .track-options:not([hidden]) {
+    display: grid;
+    gap: 6px;
+  }
+  & .track-toggle {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    font: inherit;
+    color: inherit;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    width: 18px;
+    height: 26px;
+  }
+  & .track-toggle span {
+    width: 12px;
+    font-size: 16px;
+  }
+  & .track-options > label,
+  & .timeline-keyframe-sidebar__fields label {
+    display: grid;
+    grid-template-columns: minmax(0, 38fr) minmax(0, 62fr);
+    gap: 6px;
+    align-items: center;
+  }
+  & .timeline-keyframe-sidebar__frame,
+  & .timeline-keyframe-sidebar__fields {
+    display: grid;
+    gap: 6px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  & .timeline-keyframe-sidebar__frame {
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--theatre-panel-border);
+  }
+  & .timeline-keyframe-sidebar__frame > span {
+    overflow-wrap: anywhere;
+  }
+  & .timeline-keyframe-sidebar :is(button, select, input),
+  & [data-timeline-create] > header button,
+  & [data-animation-track-properties] select {
+    box-sizing: border-box;
+    color: inherit;
+    background: var(--theatre-input-bg, #303132);
+    font: inherit;
+    border: 1px solid var(--theatre-panel-border);
+    height: 26px;
+    min-width: 0;
+    border-radius: 4px;
+    padding: 0 6px;
+  }
+  & .timeline-keyframe-sidebar > button {
+    margin: 8px 12px;
+  }
+  & button {
+    cursor: pointer;
+  }
+  & [data-timeline-create] > header button {
+    width: 26px;
+  }
+  &[hidden] {
+    display: none;
+  }
   min-width: 0;
   min-height: 0;
   overflow: auto;
@@ -254,7 +358,7 @@ const SequenceEditorPanel: React.FC<{
       defaultPosition={defaultPosition}
       minDims={minDims}
       docked="bottom"
-      defaultDockHeight={240}
+      defaultDockHeight={300}
     >
       <Content
         sheet={sheet}
@@ -323,11 +427,15 @@ const Content: React.FC<{
     }
 
     const rows = selectedRows(sheet)
+    const request = timelineCreation(sheet)
+    const Creator = request?.registration.Editor
+    const selectedKeys = hasSelectedKeyframes(sheet)
     const sidebar = rows.map((row) => row.renderSidebar?.()).find(Boolean)
     const tools = rows.find((row) => row.renderToolbar)?.renderToolbar?.()
-    const sidebarWidth = sidebar
-      ? Math.min(312, Math.floor(contentWidth * 0.45))
-      : 0
+    const sidebarWidth =
+      request || selectedKeys || sidebar
+        ? Math.min(312, Math.floor(contentWidth * 0.45))
+        : 0
     const panelSize = prism.memo(
       'panelSize',
       (): PanelDims => {
@@ -372,7 +480,13 @@ const Content: React.FC<{
     // 时间轴常驻,空轨道时就只显示 sheet 行和工具条
     const containerRef = prism.memo(
       'containerRef',
-      preventHorizontalWheelEvents,
+      () => {
+        const wheel = preventHorizontalWheelEvents()
+        return (node: HTMLDivElement | null) => {
+          wheel(node)
+          setContainerNode(node)
+        }
+      },
       [],
     )
 
@@ -382,11 +496,18 @@ const Content: React.FC<{
 
     return (
       <Container
-        ref={(elt) => {
-          containerRef(elt as HTMLDivElement)
-          if (elt !== containerNode) {
-            setContainerNode(elt as HTMLDivElement)
-          }
+        ref={containerRef}
+        onPointerDownCapture={(event) => {
+          if (!(event.target instanceof Element)) return
+          if (event.target.closest('[data-sequence-editor-tracks]'))
+            request?.close()
+          if (
+            !event.target.closest(
+              '.cs-strip-row-track,.cs-strip-row-header,.cs-strip-row-span,[data-strip-track-id]',
+            )
+          )
+            return
+          val(layoutP.selectionAtom).set({current: undefined})
         }}
       >
         <TransportBar
@@ -413,11 +534,44 @@ const Content: React.FC<{
               </EmptyTimelineHint>
             )}
           </TimelineArea>
-          {sidebar && (
-            <TimelineSidebar data-sequence-editor-sidebar="">
-              {sidebar}
-            </TimelineSidebar>
-          )}
+          <TimelineSidebar
+            hidden={!sidebarWidth}
+            data-sequence-editor-sidebar={sidebarWidth ? '' : undefined}
+          >
+            {request && Creator ? (
+              <div
+                key={request.kind + request.object.address.objectKey}
+                data-timeline-create={request.kind}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.stopPropagation()
+                    request.close()
+                  }
+                }}
+              >
+                <header>
+                  <strong>{request.label}</strong>
+                  <button
+                    type="button"
+                    aria-label={t('shared.timeline.close')}
+                    onClick={request.close}
+                  >
+                    ×
+                  </button>
+                </header>
+                <Creator
+                  object={request.object}
+                  kind={request.kind}
+                  close={request.close}
+                />
+              </div>
+            ) : (
+              !selectedKeys && sidebar
+            )}
+            <div hidden={!!request}>
+              <SelectedKeyframeSidebar layoutP={layoutP} />
+            </div>
+          </TimelineSidebar>
         </ContentBody>
       </Container>
     )

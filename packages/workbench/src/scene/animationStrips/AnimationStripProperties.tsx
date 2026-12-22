@@ -25,14 +25,13 @@ import {useProjectReadOnly, useProjectUserEditing} from '../projectUserEditing'
 import {
   inlineObjectActionId,
   AnimationStripOverlapError,
-  stripEndMs,
   parseAnimationTracks,
+  stripEndMs,
 } from './model'
 import type {AnimationStrip} from './model'
 import {
   commitAnimationStripTiming,
   moveAnimationStripToTrack,
-  commitAnimationTrackBlend,
   commitAnimationStripBlend,
 } from './storage'
 import type {AnimationTracksObject} from './storage'
@@ -66,7 +65,6 @@ export function AnimationStripProperties({
   assetDurationMs,
   onClose,
   trackId,
-  trackName,
   tracks = [],
   onEditAction,
   skeletal = false,
@@ -78,7 +76,6 @@ export function AnimationStripProperties({
   assetDurationMs: number
   onClose: () => void
   trackId?: string
-  trackName?: string
   tracks?: readonly {id: string; name: string}[]
   onEditAction?: (strip: AnimationStrip) => void
   skeletal?: boolean
@@ -87,19 +84,16 @@ export function AnimationStripProperties({
   const editing = useProjectUserEditing(object.address?.projectId)
   const readOnly = useProjectReadOnly(editing)
   const moveApi = useSharedUiEditing(object, 'move_strip')
-  const layerApi = useSharedUiEditing(object, 'blend_track')
   const blendApi = useSharedUiEditing(object, 'blend_strip')
   const rootApi = useSharedUiEditing(object, 'root_motion')
   const actionApi = useSharedUiEditing(object, 'action_key')
   const unpackApi = useSharedUiEditing(object, 'unpack_transform')
-  const api =
-    moveApi ?? layerApi ?? blendApi ?? rootApi ?? actionApi ?? unpackApi
+  const api = moveApi ?? blendApi ?? rootApi ?? actionApi ?? unpackApi
   const ready = useSyncExternalStore(
     api?.subscribe ?? editing.subscribe,
     () => !!api?.ready(),
   )
   const move = ready ? moveApi : undefined
-  const layer = ready ? layerApi : undefined
   const blend = ready ? blendApi : undefined
   const root = ready ? rootApi : undefined
   const editAction = !!(ready && actionApi && strip.actionId)
@@ -159,10 +153,6 @@ export function AnimationStripProperties({
       !['__proto__', 'prototype', 'constructor'].includes(name),
   )
   const state = parseAnimationTracks(useVal(object.props.animationTracks))
-  const track =
-    state.kind === 'tracks'
-      ? state.document.tracks.find((entry) => entry.id === trackId)
-      : undefined
   const repeat = strip.repeat ?? 1
   const values = {
     start: strip.startMs / 1000,
@@ -273,31 +263,11 @@ export function AnimationStripProperties({
           {actionFields.map(field)}
         </fieldset>
       </details>
-      {skeletal && track && (
+      {skeletal && (
         <>
           <details open>
             <summary>{t('pg.strips.blending')}</summary>
-            <fieldset
-              className="cs-clip-pair"
-              disabled={readOnly && !layer && !blend}
-            >
-              <ClipNumber
-                projectId={object.address.projectId}
-                name="trackInfluence"
-                label={t('pg.strips.layerWeight')}
-                value={track.influence ?? 1}
-                min={0}
-                max={1}
-                {...numberEdit(layer, 'blend_track', [track.id], 'weight')}
-                onPreview={(influence, preview) =>
-                  commitAnimationTrackBlend(
-                    object,
-                    track.id,
-                    {influence},
-                    preview,
-                  )
-                }
-              />
+            <fieldset className="cs-clip-pair" disabled={readOnly && !blend}>
               <ClipNumber
                 projectId={object.address.projectId}
                 name="stripInfluence"
@@ -345,89 +315,6 @@ export function AnimationStripProperties({
                 }
               />
             </fieldset>
-            <div className="cs-clip-meta cs-strip-blend-controls">
-              <Select
-                name="blendMode"
-                aria-label={t('pg.strips.blendMode')}
-                value={track.blend ?? 'replace'}
-                disabled={readOnly && !layer}
-                onValueChange={(blend) =>
-                  layer
-                    ? void layer.submit(
-                        [
-                          {
-                            object,
-                            operation: 'blend_track',
-                            args: [track.id],
-                            options: {mode: blend},
-                          },
-                        ],
-                        revision!,
-                      )
-                    : !editing.readOnly &&
-                      commitAnimationTrackBlend(object, track.id, {
-                        blend: blend as 'replace' | 'additive',
-                      })
-                }
-              >
-                <SelectItem value="replace">
-                  {t('pg.strips.replace')}
-                </SelectItem>
-                <SelectItem value="additive">
-                  {t('pg.strips.additive')}
-                </SelectItem>
-              </Select>
-              <Button
-                type="button"
-                disabled={readOnly && !layer}
-                aria-pressed={track.mute ?? false}
-                onClick={() =>
-                  layer
-                    ? void layer.submit(
-                        [
-                          {
-                            object,
-                            operation: 'blend_track',
-                            args: [track.id],
-                            options: {mute: !track.mute},
-                          },
-                        ],
-                        revision!,
-                      )
-                    : !editing.readOnly &&
-                      commitAnimationTrackBlend(object, track.id, {
-                        mute: !track.mute,
-                      })
-                }
-              >
-                {t('pg.strips.mute')}
-              </Button>
-              <Button
-                type="button"
-                disabled={readOnly && !layer}
-                aria-pressed={track.solo ?? false}
-                onClick={() =>
-                  layer
-                    ? void layer.submit(
-                        [
-                          {
-                            object,
-                            operation: 'blend_track',
-                            args: [track.id],
-                            options: {solo: !track.solo},
-                          },
-                        ],
-                        revision!,
-                      )
-                    : !editing.readOnly &&
-                      commitAnimationTrackBlend(object, track.id, {
-                        solo: !track.solo,
-                      })
-                }
-              >
-                {t('pg.strips.solo')}
-              </Button>
-            </div>
             <div className="cs-auto-fade">
               {t('pg.strips.autoCrossfade')}
               <Switch
@@ -648,9 +535,6 @@ export function AnimationStripProperties({
         }}
       />
       <div className="cs-clip-meta">
-        {trackName && tracks.length < 2 && (
-          <span title={trackName}>{trackName}</span>
-        )}
         {trackId && tracks.length > 1 && (
           <Select
             name="track"

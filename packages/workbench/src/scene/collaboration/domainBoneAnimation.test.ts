@@ -159,6 +159,31 @@ test('track and strip blend history restores exact animation state after reopen'
   expect(reopened.snapshot().state).toEqual(mixed)
 })
 
+test('bone track names follow track IDs through undo and redo', async () => {
+  const bus = createLocalEditBus({...settings, domainContext})
+  expect(await bus.submit([track, arms], 0)).toMatchObject({ok: true})
+  const before = bus.snapshot().state
+  const rename = bindEdit('actor', {
+    operation: 'rename_track',
+    args: ['arms', '上肢动作'],
+  })
+  expect(await bus.submit([rename], 1)).toMatchObject({
+    ok: true,
+    receipt: {reversible: true},
+  })
+  const named = bus.snapshot().state
+  expect(
+    animation(readScene(named).objects.Actor.animationTracks)?.tracks,
+  ).toEqual([
+    {id: 'legs', kind: 'bone', strips: []},
+    {id: 'arms', kind: 'bone', name: '上肢动作', strips: []},
+  ])
+  expect(await bus.undo()).toMatchObject({ok: true})
+  expect(bus.snapshot().state).toEqual(before)
+  expect(await bus.redo()).toMatchObject({ok: true})
+  expect(bus.snapshot().state).toEqual(named)
+})
+
 test('empty bone track removal preserves neighbors and versions each deletion', async () => {
   const bus = createLocalEditBus({...settings, domainContext})
   expect(await bus.submit([track, arms], 0)).toMatchObject({ok: true})

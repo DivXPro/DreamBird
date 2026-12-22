@@ -1,4 +1,5 @@
 import {expect, test} from '@playwright/test'
+import {openTimelineEditor} from './testFixtures/timelineEditor'
 import {startBrowserTestHost} from '../devEnv/sharedRenderer'
 import type {SharedWorkbench} from '../../../packages/workbench/src/scene/collaboration/sharedUi'
 
@@ -32,7 +33,7 @@ test('marquee drag, paste and deletion each commit both camera tracks once and s
     await page.goto('/?collaboration=alice')
     await page.waitForFunction(() => window.__shared?.viewport().length >= 4)
     await page.locator('.cs-first-screen').waitFor({state: 'detached'})
-    await page.getByTestId('shared-structure-toggle').click()
+
     const before = await page.evaluate(() => {
       const {revision, targets} = window.__shared.view()
       return {revision, targets}
@@ -41,7 +42,8 @@ test('marquee drag, paste and deletion each commit both camera tracks once and s
       page.evaluate(() => window.__shared.view().revision)
     let revision = before.revision
     const committed = async () => expect.poll(currentRevision).toBe(++revision)
-    await page.getByTestId('shared-structure-camera').click()
+    await page.locator('[data-tool-menu="add"]').click()
+    await page.locator('[data-command="add.camera"]').click()
     await committed()
     const camera = await page.evaluate(
       (old) =>
@@ -52,18 +54,17 @@ test('marquee drag, paste and deletion each commit both camera tracks once and s
           )!.uid,
       before.targets.map(({uid}) => uid),
     )
-    await page.getByTestId('shared-structure-target').selectOption(camera)
-    const panel = page.locator('[data-shared-properties="' + camera + '"]')
+    await page.locator('[data-shared-target="' + camera + '"]').click()
     for (const property of ['position.x', 'position.y']) {
-      await panel.getByLabel('Edit properties').selectOption('Camera add key')
+      const panel = await openTimelineEditor(page, 'keyframe')
       await panel.locator('select[name="property"]').selectOption(property)
-      await panel.locator('input[name="key"]').fill('start-' + property)
       await panel.locator('input[name="time"]').fill('1')
       await panel.locator('input[name="value"]').fill('2')
-      await panel.getByRole('button', {name: 'Apply', exact: true}).click()
+      await panel.getByRole('button', {name: 'Create', exact: true}).click()
       await committed()
     }
-    await page.getByTestId('shared-structure-toggle').click()
+
+    await page.keyboard.press('Escape')
     const expand = page.getByTitle('Expand timeline', {exact: true})
     if (await expand.isVisible()) await expand.click()
     const dots = page.locator('[data-shared-keyframe]')

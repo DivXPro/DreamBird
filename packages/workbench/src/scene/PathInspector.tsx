@@ -4,9 +4,10 @@ import {
   type SharedUiEditing,
 } from './collaboration/sharedUiEditing'
 import {editPathPoints} from './collaboration/nativePath'
-import type {ISheet} from '@dreamerbird/core'
+import {privateAPI, type ISheet} from '@dreamerbird/core'
 import {useVal} from '@dreamerbird/react'
 import {DetailPanelPortal} from '../runtime'
+import ObjectDetails from '../panels/DetailPanel/ObjectDetails'
 import {useT} from '@dreamerbird/workbench/i18n'
 import {Check, MapPin, PencilSimple, Plus, Trash} from '@phosphor-icons/react'
 import {usePathPointEntries} from './CameraPath'
@@ -67,6 +68,7 @@ export function PathInspector(props: InspectorProps) {
     readOnly ? path ?? undefined : undefined,
     'path',
   )
+  const object = path && privateAPI(path)
   if (readOnly && !shared) return null
 
   return (
@@ -148,6 +150,7 @@ export function PathInspector(props: InspectorProps) {
             <p>{t('pg.pathEdit.selectHint')}</p>
           ))}
       </div>
+      {!drawing && object && <ObjectDetails objects={[object]} nativePath />}
     </DetailPanelPortal>
   )
 }

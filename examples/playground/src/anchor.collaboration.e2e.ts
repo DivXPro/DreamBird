@@ -89,11 +89,13 @@ test('animated anchor parent control preserves the sampled position across colla
         await expect.poll(() => revision(page)).toBe(i + 1)
       }
       console.log('anchor binding')
-      await page.getByTestId('shared-structure-toggle').click()
-      await page.getByTestId('shared-structure-target').selectOption(target)
+
+      await page.locator('[data-shared-target="' + target + '"]').click()
       const panel = page.locator('[data-shared-properties="' + target + '"]')
-      await panel.getByLabel('Edit properties').selectOption('Anchor parent')
-      await panel.locator('input[name="parent"]').fill('bone:Actor#head')
+      await page.locator('[data-parameter-group=parent] > summary').click()
+      await panel
+        .locator('select[name="parent"]')
+        .selectOption('bone:Actor#head')
       await panel.locator('input[name="at"]').fill('0.5')
       await panel.getByRole('button', {name: 'Apply', exact: true}).click()
       await expect.poll(() => revision(page)).toBe(4)

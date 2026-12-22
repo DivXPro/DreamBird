@@ -36,6 +36,10 @@ import {
 } from './stateOps'
 import {setPendingCollectionRename} from './pendingCollectionRename'
 import {sharedOutline, type RenameAction} from './sharedOutline'
+import type {
+  OutlineStructureDraft,
+  OutlineStructureOperation,
+} from './OutlineStructureEditor'
 import {
   getProjectUserEditing,
   useOutlineEditing,
@@ -58,6 +62,7 @@ export function useOutlineObjectMenu(sheetObject: SheetObject) {
   )
 
   const editor = useOutlineEditing(address)
+  const [structureDraft, setStructureDraft] = useState<OutlineStructureDraft>()
   const [renameAction, setRenameGuard] = useState<RenameAction | null>(null)
   const renameGuard = renameAction?.guard
   const cancelEditing = () => setRenameGuard(null)
@@ -134,26 +139,69 @@ export function useOutlineObjectMenu(sheetObject: SheetObject) {
           label: translate('outline.ctx.rename'),
           enabled: rename.guard(),
           callback: () => {
-            if (rename.guard()) setRenameGuard(rename)
+            if (!rename.guard()) return
+            setStructureDraft(undefined)
+            setRenameGuard(rename)
           },
         },
       ]
-      if (target?.operations.includes('duplicate')) {
-        items.splice(2, 0, {
+      const structureOperations: OutlineStructureOperation[] = [
+        'duplicate',
+        'name',
+        'parent',
+        'makeIndependent',
+      ]
+      for (const operation of structureOperations) {
+        if (!target?.operations.includes(operation)) continue
+        const parents =
+          operation === 'parent' ? editor.structureParents?.(uid) : undefined
+        const guard = () =>
+          (operation !== 'parent' || !!parents) &&
+          actions.allows(uid, operation)
+        items.push({
           type: 'normal',
-          label: translate('shared.structure.duplicate'),
-          enabled: actions.allows(uid, 'duplicate'),
+          label: translate('shared.structure.' + operation),
+          enabled: guard(),
           callback: () => {
-            const prefix = address.objectKey.replaceAll('/', '-').slice(0, 48)
-            let n = 2
-            while (editor.target(prefix + ' ' + n)) n++
-            void actions.submit([
-              {
-                uid,
-                operation: 'duplicate',
-                args: [crypto.randomUUID(), prefix + ' ' + n],
+            if (!guard()) return
+            let value = parents?.current ?? ''
+            if (operation === 'name') value = address.objectKey
+            if (operation === 'duplicate') {
+              const prefix = address.objectKey.replaceAll('/', '-').slice(0, 48)
+              let n = 2
+              while (editor.target(prefix + ' ' + n)) n++
+              value = prefix + ' ' + n
+            }
+            setRenameGuard(null)
+            setStructureDraft({
+              operation,
+              value,
+              candidates: parents?.candidates,
+              guard,
+              valid(input) {
+                if (operation === 'makeIndependent') return true
+                if (operation === 'parent')
+                  return (
+                    !!parents &&
+                    input !== parents.current &&
+                    (input === '' ||
+                      parents.candidates.some(({uid}) => uid === input))
+                  )
+                return (
+                  input.length > 0 &&
+                  input.length <= 64 &&
+                  input.trim() === input &&
+                  !input.includes('/') &&
+                  !editor.target(input)
+                )
               },
-            ])
+              save(input) {
+                const args = []
+                if (operation === 'duplicate') args.push(crypto.randomUUID())
+                if (operation !== 'makeIndependent') args.push(input)
+                void actions.submit([{uid, operation, args}])
+              },
+            })
           },
         })
       }
@@ -284,6 +332,11 @@ export function useOutlineObjectMenu(sheetObject: SheetObject) {
   return {
     targetRef,
     displayName,
+    sharedTarget: editor?.target(address.objectKey)?.uid,
+    structureDraft: editor ? structureDraft : undefined,
+    updateStructureDraft: (value: string) =>
+      setStructureDraft((draft) => draft && {...draft, value}),
+    dismissStructureDraft: () => setStructureDraft(undefined),
     rename: renameGuard
       ? {
           projectId,

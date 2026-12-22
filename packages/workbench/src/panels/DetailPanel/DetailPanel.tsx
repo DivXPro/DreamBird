@@ -22,7 +22,8 @@ import {usePresenceListenersOnRootElement} from '@dreamerbird/workbench/uiCompon
 import {__private} from '@dreamerbird/core'
 import {collapsedTimelineHeight} from '@dreamerbird/workbench/panels/SequenceEditorPanel/TransportBar'
 import ChevronDown from '@dreamerbird/workbench/uiComponents/icons/ChevronDown'
-import {useT} from '@dreamerbird/workbench/i18n'
+import {useI18n, useT} from '@dreamerbird/workbench/i18n'
+import {sharedInspectors} from './sharedInspector'
 const {isSheetObject} = __private.instanceTypes
 
 const panelTop = 52
@@ -49,6 +50,10 @@ const Container = styled.div<{$pin: boolean; $dockTop?: number}>`
   border: 1px solid var(--theatre-panel-border);
   border-radius: min(var(--theatre-panel-radius), 8px);
   box-sizing: border-box;
+
+  &[data-scene-properties]:not(:has([data-runtime-panel])) {
+    display: none;
+  }
 
   display: ${({$pin}) => ($pin ? 'flex' : 'none')};
 
@@ -138,12 +143,14 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
     getWorkbench().ephemeralAtom.pointer.hiddenPanels.details,
   )
   const view = useVal(detailPanelView.prism)
+  const inspectors = useVal(sharedInspectors.prism)
   const [wideCollapsed, setWideCollapsed] = useState(false)
   const collapsed = compactInspector?.collapsed ?? wideCollapsed
   useLayoutEffect(() => {
     if (view) setWideCollapsed(false)
   }, [view])
   const t = useT()
+  const zh = useI18n().language.startsWith('zh')
   const toggleLabel = t(
     collapsed ? 'workspace.inspector.expand' : 'workspace.inspector.collapse',
   )
@@ -173,15 +180,17 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
   return usePrism(() => {
     if (hidden) return null
 
-    const obj = view
-      ? undefined
-      : outlineSelection.getValue().find(isSheetObject)
+    const obj = outlineSelection.getValue().find(isSheetObject)
+    const SceneInspector =
+      inspectors.size === 1 ? [...inspectors.values()][0] : undefined
+    const sceneTitle = zh ? '场景属性' : 'Scene properties'
     const panel =
       view ??
       (obj && {
         title: obj,
         subtitle: `${obj.sheet.address.sheetId}: ${obj.sheet.address.sheetInstanceId}`,
-      })
+      }) ??
+      (SceneInspector ? {title: sceneTitle, subtitle: undefined} : undefined)
     if (panel) {
       const {title, subtitle} = panel
       const shownName =
@@ -197,6 +206,7 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
             )
       return (
         <Container
+          data-scene-properties={!view && !obj ? '' : undefined}
           className="cs-studio-inspector"
           data-testid="DetailPanel-Object"
           $pin={!!view || showDetailsPanel}
@@ -230,17 +240,29 @@ const DetailPanel: React.FC<DetailPanelProps> = ({
             <Heading title={shownName}>{shownName}</Heading>
             <SheetPath title={subtitle}>{subtitle}</SheetPath>
           </Header>
-          <Body id={inspectorContentId} hidden={collapsed} ref={view?.mount}>
-            {obj && <ObjectDetails objects={[obj]} />}
+          <Body id={inspectorContentId} hidden={collapsed}>
+            {view ? (
+              <div ref={view.mount} />
+            ) : obj ? (
+              <ObjectDetails objects={[obj]} nativePath={false} />
+            ) : (
+              SceneInspector && (
+                <SceneInspector
+                  section="scene"
+                  object={undefined}
+                  nativePath={false}
+                />
+              )
+            )}
           </Body>
         </Container>
       )
     }
-    // 无选中物体时不显示面板(项目行选中也不再弹 ProjectDetails 空面板,
-    // 2026-10-16 用户定夺:整块去掉,Export to JSON 入口随之移除)
     return null
   }, [
     view,
+    inspectors,
+    zh,
     showDetailsPanel,
     hidden,
     sequenceDockTop,

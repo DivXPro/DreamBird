@@ -104,7 +104,7 @@ test('locking discards a live property draft while Agent edits and native copy s
 
   try {
     await act(async () => {
-      root.render(<ObjectDetails objects={[obj]} />)
+      root.render(<ObjectDetails nativePath={false} objects={[obj]} />)
     })
 
     const expandPosition = container.querySelector<HTMLButtonElement>(
@@ -222,7 +222,7 @@ test('a focused numeric draft restores its display and commits after an unlock w
 
   try {
     await act(async () => {
-      root.render(<ObjectDetails objects={[obj]} />)
+      root.render(<ObjectDetails nativePath={false} objects={[obj]} />)
     })
 
     const xInput = Array.from(
@@ -680,7 +680,9 @@ test.each<[string, MouseEventInit, number]>([
 
   try {
     await act(async () =>
-      root.render(<ObjectDetails objects={[privateAPI(object)]} />),
+      root.render(
+        <ObjectDetails nativePath={false} objects={[privateAPI(object)]} />,
+      ),
     )
     const input = container.querySelector('input')!
     const dragTarget = input.parentElement!
@@ -723,7 +725,9 @@ test('object action buttons reject user writes as soon as the project locks', as
 
   try {
     await act(async () =>
-      root.render(<ObjectDetails objects={[privateAPI(object)]} />),
+      root.render(
+        <ObjectDetails nativePath={false} objects={[privateAPI(object)]} />,
+      ),
     )
     const button = Array.from(container.querySelectorAll('button')).find(
       (element) => element.textContent === 'Set amount',
@@ -769,7 +773,7 @@ test('a locked string property allows native text selection and history shortcut
 
   function Details() {
     useKeyboardShortcuts()
-    return <ObjectDetails objects={[privateAPI(object)]} />
+    return <ObjectDetails nativePath={false} objects={[privateAPI(object)]} />
   }
 
   try {
@@ -1112,7 +1116,9 @@ test('file input ignores a pending selection or upload from before a lock', asyn
 
   try {
     await act(async () =>
-      root.render(<ObjectDetails objects={[privateAPI(object)]} />),
+      root.render(
+        <ObjectDetails nativePath={false} objects={[privateAPI(object)]} />,
+      ),
     )
     const input =
       container.querySelector<HTMLInputElement>('input[type="file"]')!

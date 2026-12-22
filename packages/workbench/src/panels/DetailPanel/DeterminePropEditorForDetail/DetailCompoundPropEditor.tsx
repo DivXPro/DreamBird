@@ -44,6 +44,10 @@ import NextPrevKeyframeCursors, {
 } from '@dreamerbird/workbench/propEditors/NextPrevKeyframeCursors'
 import {PropertyNumberField} from './PropertyNumberField'
 import {PropertyPanelSection} from '@dreamerbird/workbench/uiComponents/propertyPanel'
+import {
+  useSharedInspector,
+  type InspectorSection,
+} from '@dreamerbird/workbench/panels/DetailPanel/sharedInspector'
 
 const {isPropConfigComposite} = __private.propTypeUtils
 
@@ -376,6 +380,9 @@ function DetailCompoundPropEditor<
   const section = useDetailSection(obj.publicApi)
   const isRoot = visualIndentation === 1
   const isVector = !isRoot && isVectorProp(propConfig)
+  const SharedInspector = useSharedInspector(
+    isRoot ? obj.address.projectId : undefined,
+  )
 
   const allSubs = Object.entries(propConfig.props).filter(
     ([, conf]) => !conf.hidden,
@@ -410,10 +417,23 @@ function DetailCompoundPropEditor<
       vectorLabel={isVector ? label : undefined}
     />
   )
-  const renderSection = (title: string, entries: typeof allSubs) =>
+  const renderSharedSection = (section: InspectorSection) =>
+    SharedInspector && (
+      <SharedInspector
+        section={section}
+        object={obj.publicApi}
+        nativePath={false}
+      />
+    )
+  const renderSection = (
+    title: string,
+    entries: typeof allSubs,
+    extra: React.ReactNode,
+  ) =>
     entries.length > 0 && (
       <PropertyPanelSection title={title} defaultOpen>
         {entries.map(renderSub)}
+        {extra}
       </PropertyPanelSection>
     )
   const ordered = [...nonCompositeSubs, ...compositeSubs]
@@ -500,7 +520,11 @@ function DetailCompoundPropEditor<
           data-root={isRoot}
           style={{'--depth': visualIndentation} as React.CSSProperties}
         >
-          {renderSection(t('workspace.transform'), transform)}
+          {renderSection(
+            t('workspace.transform'),
+            transform,
+            renderSharedSection('transform'),
+          )}
           {isRoot && section && section.layout === 'sections' && (
             <section.Editor />
           )}
@@ -509,13 +533,34 @@ function DetailCompoundPropEditor<
               <section.Editor />
             </PropertyPanelSection>
           )}
-          {renderSection(t('workspace.lens'), visibleLens)}
-          {renderSection(t('workspace.cameraSensor'), sensor)}
+          {renderSharedSection('material')}
+          {renderSection(
+            t('workspace.lens'),
+            SharedInspector ? lens : visibleLens,
+            null,
+          )}
+          {renderSection(t('workspace.cameraSensor'), sensor, null)}
           {renderSection(
             t('workspace.cameraConstraints'),
             constraints.filter(([key]) => visibleConstraints.includes(key)),
+            SharedInspector &&
+              constraints.some(
+                ([key]) => !visibleConstraints.includes(key),
+              ) && (
+                <details data-path-presets="">
+                  <summary>{t('shared.pathDefaults')}</summary>
+                  {constraints
+                    .filter(([key]) => !visibleConstraints.includes(key))
+                    .map(renderSub)}
+                </details>
+              ),
           )}
-          {other.map(renderSub)}
+          {other.map((entry) => (
+            <React.Fragment key={entry[0]}>
+              {renderSub(entry)}
+              {entry[0] === 'parent' && renderSharedSection('parent')}
+            </React.Fragment>
+          ))}
         </PropertyList>
       )}
     </Container>

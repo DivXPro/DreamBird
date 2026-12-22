@@ -1,3 +1,4 @@
+import {validTrackName} from './trackName'
 import {isBoneMask, type BoneMask} from './boneMask'
 import {
   isTransformKeys,
@@ -50,6 +51,7 @@ export type AnimationStrip = AnimationStripBlend & {
 export type AnimationTrack = AnimationTrackBlend & {
   id: string
   kind?: AnimationTrackKind
+  name?: string
   strips: AnimationStrip[]
 }
 
@@ -364,6 +366,7 @@ function isTrack(value: unknown): value is AnimationTrack {
     !isId(value.id) ||
     !Array.isArray(value.strips) ||
     !validTrackBlend(value) ||
+    (value.name !== undefined && !validTrackName(value.name)) ||
     (value.kind === 'object' &&
       (value.influence !== undefined ||
         value.mute !== undefined ||

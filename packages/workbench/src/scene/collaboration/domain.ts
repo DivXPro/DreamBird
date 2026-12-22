@@ -1,3 +1,4 @@
+import {renameTrack} from '../animationStrips/renameTrack'
 import {editRepair, assertQuarantine} from './assetHealth'
 import {editBoneMapping} from './boneMapping'
 import {
@@ -37,7 +38,7 @@ import {
   maxTransactionSourceUnits,
   maxTransactionUploadBytes,
 } from './transactionLimits'
-import type {SharedEdit, SharedChange} from './shared'
+import type {SharedEdit, SharedChange, SharedStatus} from './shared'
 import {
   readScene,
   batchSceneReader,
@@ -135,7 +136,7 @@ export function hasProjectAnimations(
 
 export function sharedRuntimeCapabilities(
   context?: SharedDomainContext,
-  grant?: import('./shared').SharedStatus['access']['grant'],
+  grant?: SharedStatus['access']['grant'],
 ) {
   // Only advertise target names. Property schemas, validators and asset
   // catalogs remain authoritative on the host.
@@ -588,6 +589,37 @@ function applyOne(
   if (sharedCapabilities[text as keyof typeof sharedCapabilities] === 'scene')
     return structure(index, uid, item, op, context)
   ensure(item && item.operations.includes(text), '对象不可编辑或依赖未验证')
+  if (text === 'rename_track') {
+    const [id, name] = args.map(String)
+    const {key, props} = item
+    const field = id ? 'animationTracks' : 'characterPathClips'
+    const raw = props[field]
+    ensure(
+      typeof raw === 'string' && (id || item.operations.includes('path_clip')),
+      '轨道不可编辑',
+    )
+    const {previous, value} = renameTrack(raw, id, name)
+    return {
+      state: update(index, {
+        ...index.objects,
+        [key]: {...props, [field]: value},
+      }),
+      reads: ['object:' + uid],
+      writes: [id ? 'track:' + JSON.stringify([uid, id]) : 'binding:' + uid],
+      exclusive: false,
+      inverse: [
+        {
+          uid,
+          source:
+            'target | rename_track(' +
+            JSON.stringify(id) +
+            ',' +
+            JSON.stringify(previous) +
+            ')',
+        },
+      ],
+    }
+  }
   if (text === 'gesture') return editGesture(index, item, op, context)
   if (text === 'paste_object')
     return pasteObject(index, item, String(args[0]), context)

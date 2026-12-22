@@ -21,6 +21,7 @@ import {primitiveKinds} from './primitiveModel'
 import {primitiveNames} from './primitiveLabels'
 import {useModifierInspection} from './ModifierInspection'
 import {Modifiers, TopologyEdit} from './Modifiers'
+import {useSharedInspector} from '../../panels/DetailPanel/sharedInspector'
 import {DirectEdit, type Viewport, type EditTarget} from './DirectEdit'
 import {profileSideStart, bevelStart, patchStart} from './kernel'
 import {OpeningHandles} from './OpeningHandles'
@@ -151,7 +152,9 @@ export function SolidInspector({
               ? ['+Z', '−Z', '+X', '−X', '+Y', '−Y'][role]
               : ['+X', '−X', '−Y', '+Y'][(role - 6) % 4]
   const locked = useProjectReadOnly(useProjectUserEditing(controller.projectId))
+  const SharedInspector = useSharedInspector(controller.projectId)
   const shared = useSharedUiEditing(controller.object, 'modeling')
+  const sharedBoolean = useSharedUiEditing(controller.object, 'boolean')
   const keyed = useSharedUiEditing(controller.object, 'modeling_key')
   const sharedReady = useSyncExternalStore(
     shared?.subscribe ?? (() => () => {}),
@@ -210,9 +213,30 @@ export function SolidInspector({
   useEffect(() => {
     if (selectedId) setActive(selectedId)
   }, [selectedId])
+  const booleanFallback = SharedInspector &&
+    sharedBoolean &&
+    (!shared ||
+      !controller.editable ||
+      status === 'unsupported' ||
+      status === 'failed') && (
+      <SharedInspector
+        section="modeling"
+        object={privateAPI(controller.object).publicApi}
+        nativePath={false}
+      />
+    )
   if (inspection.panel) return inspection.panel
   if (status === 'unsupported')
-    return <div role="status">{t('pg.modeling.unsupported')}</div>
+    return (
+      <>
+        <div role="status">{t('pg.modeling.unsupported')}</div>
+        {booleanFallback && (
+          <PropertyPanelSection title={t('pg.modeling.stack')} defaultOpen>
+            {booleanFallback}
+          </PropertyPanelSection>
+        )}
+      </>
+    )
   const edit = inspectorChange(controller)
   function field(
     name: string,
@@ -616,6 +640,7 @@ export function SolidInspector({
         />
       )}
       <Modifiers
+        booleanFallback={booleanFallback}
         sharedMode={!!shared}
         create={setTool}
         controller={controller}

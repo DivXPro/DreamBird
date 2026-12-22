@@ -38,6 +38,7 @@ import usePresence, {
 } from '@dreamerbird/workbench/uiComponents/usePresence'
 import {__private} from '@dreamerbird/core'
 import {isProjectReadOnly} from '@dreamerbird/workbench/projectUserEditing'
+import {selectKeyframes} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Right/DopeSheetSelectionView'
 
 function address({leaf, keyframe}: ISingleKeyframeEditorProps) {
   return {
@@ -161,8 +162,8 @@ const SingleKeyframeDot: React.FC<ISingleKeyframeDotProps> = (props) => {
     props.leaf.sheetObject.address.projectId,
   )
   const [isDragging, preview] = useDragForSingleKeyframeDot(node, props, {
-    onClickFromDrag(dragStartEvent) {
-      toggleEditor(dragStartEvent, ref.current!)
+    onClickFromDrag(event) {
+      if (!event.shiftKey) selectKeyframes(val(props.layoutP), [address(props)])
     },
   })
 
@@ -187,6 +188,15 @@ const SingleKeyframeDot: React.FC<ISingleKeyframeDotProps> = (props) => {
         ])}
         style={previewStyle}
         ref={ref}
+        onClick={(event) => {
+          if (
+            !event.shiftKey &&
+            isProjectReadOnly(props.leaf.sheetObject.address.projectId) &&
+            !captureSharedKeyframe(props)
+          )
+            selectKeyframes(val(props.layoutP), [address(props)])
+        }}
+        onDoubleClick={(event) => toggleEditor(event, event.currentTarget)}
         $isInlineEditorPopoverOpen={isInlineEditorPopoverOpen}
         {...presence.attrs}
       />
@@ -359,10 +369,6 @@ function useDragForSingleKeyframeDot(
           })
           .onDragStart(event)
 
-        // this opens the regular inline keyframe editor on click.
-        // in the future, we may want to show an multi-editor, like in the
-        // single tween editor, so that selected keyframes' values can be changed
-        // together
         return (
           handlers && {
             ...handlers,

@@ -65,7 +65,7 @@ export function RuntimePanel({
   }
   if (!target && !records.length) return null
   return (
-    <details data-testid="runtime-panel">
+    <details data-runtime-panel="" data-testid="runtime-panel">
       <summary>
         {zh ? '运行时扩展' : 'Runtime extensions'} ({records.length})
       </summary>

@@ -490,12 +490,15 @@ export function useEditingToolsForSimplePropInDetailsPanel<
     />
   ) : null
 
-  // Dynamic target menus are domain bindings. Submit the selected ID
-  // and sample time only. The authority computes the frozen transform.
+  const cameraFlag = field === 'pathOrient' || field === 'pathTilt'
   const binding =
     field === 'parent'
       ? 'anchor_parent'
-      : field === 'aimTarget' || field === 'pathKey'
+      : field === 'aimTarget' ||
+          field === 'pathKey' ||
+          field === 'sensorFit' ||
+          field === 'pathProgressMode' ||
+          cameraFlag
         ? 'camera'
         : undefined
   if (
@@ -504,7 +507,7 @@ export function useEditingToolsForSimplePropInDetailsPanel<
     readOnly &&
     editor?.ready() &&
     tools.type !== 'Sequenced' &&
-    propConfig.type === 'stringLiteral' &&
+    propConfig.type === (cameraFlag ? 'boolean' : 'stringLiteral') &&
     (!editor.owns || editor.owns(obj.publicApi))
   ) {
     const target = editor.target(obj.address.objectKey)
@@ -523,7 +526,7 @@ export function useEditingToolsForSimplePropInDetailsPanel<
         discardTemporaryValue() {},
         permanentlySetValue(value) {
           if (
-            typeof value !== 'string' ||
+            typeof value !== (cameraFlag ? 'boolean' : 'string') ||
             getOutlineEditing(obj.address.projectId) !== editor ||
             !editor.ready() ||
             editor.revision() !== base ||

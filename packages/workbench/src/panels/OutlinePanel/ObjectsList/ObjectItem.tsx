@@ -2,6 +2,7 @@ import type SheetObject from '@dreamerbird/core/sheetObjects/SheetObject'
 import React from 'react'
 import BaseItem from '@dreamerbird/workbench/panels/OutlinePanel/BaseItem'
 import {useOutlineObjectMenu} from '@dreamerbird/workbench/panels/OutlinePanel/outlineOps/useOutlineObjectMenu'
+import {OutlineStructureEditor} from '@dreamerbird/workbench/panels/OutlinePanel/outlineOps/OutlineStructureEditor'
 
 import {useTreeRow} from './TreeRows'
 import {
@@ -43,12 +44,21 @@ export const ObjectItem: React.FC<{
 }> = ({sheetObject, depth, overrideLabel, ...branch}) => {
   const row = useTreeRow(sheetObject.sheet, [sheetObject])
   const Icon = objectIcon(sheetObject, row.primitive)
-  const {targetRef, displayName, rename} = useOutlineObjectMenu(sheetObject)
+  const {
+    targetRef,
+    displayName,
+    rename,
+    sharedTarget,
+    structureDraft,
+    updateStructureDraft,
+    dismissStructureDraft,
+  } = useOutlineObjectMenu(sheetObject)
 
   return (
     <BaseItem
       {...branch}
       objectKey={sheetObject.address.objectKey}
+      sharedTarget={sharedTarget}
       icon={<Icon size={15} />}
       hidden={row.hidden}
       rowProps={row.drag}
@@ -59,6 +69,15 @@ export const ObjectItem: React.FC<{
       headerRef={targetRef}
       selectionStatus={row.active ? 'selected' : 'not-selected'}
       rename={rename}
+      rowEditor={
+        structureDraft && (
+          <OutlineStructureEditor
+            draft={structureDraft}
+            onChange={updateStructureDraft}
+            onDismiss={dismissStructureDraft}
+          />
+        )
+      }
     />
   )
 }

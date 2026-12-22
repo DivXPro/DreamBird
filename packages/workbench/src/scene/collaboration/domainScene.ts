@@ -340,10 +340,13 @@ function indexScene(
       if (timeline.kind !== 'invalid' && !timeline.legacy) {
         if (paths.size || props.characterPathClips !== undefined)
           item.operations.push('path_clip')
+        if (!doc && timeline.kind === 'clips')
+          item.operations.push('rename_track')
         if (entry.libraryEntryId || entry.assetId)
           item.operations.push('path_orientation')
       }
     }
+    if (!props.locked && doc) item.operations.push('rename_track')
     const bound = bindings.has(key) || bindings.has(uid)
     if (
       !props.locked &&

@@ -9,6 +9,7 @@ function StringLiteralPropEditor<TLiteralOptions extends string>({
   editingTools,
   value,
   autoFocus,
+  ariaLabel,
   readOnly: readOnlyProp,
 }: ISimplePropEditorReactProps<PropTypeConfig_StringLiteral<TLiteralOptions>>) {
   const readOnly = readOnlyProp ?? editingTools.readOnly ?? false
@@ -29,6 +30,7 @@ function StringLiteralPropEditor<TLiteralOptions extends string>({
 
   return propConfig.as === 'menu' ? (
     <BasicSelect
+      ariaLabel={ariaLabel}
       value={value}
       onChange={onChange}
       options={options}

@@ -319,6 +319,7 @@ export function TopToolbar({
   onToggleModelLibrary,
   onAddBox,
   onAddEditableMesh,
+  onAddEmptyMesh,
   sharedCreation = false,
   sharedInsert,
   onCreatePrimitive,
@@ -364,6 +365,7 @@ export function TopToolbar({
   onToggleModelLibrary: () => void
   onAddBox?: () => void
   onAddEditableMesh?: () => void
+  onAddEmptyMesh?: () => void
   sharedCreation?: boolean
   sharedInsert?: readonly string[]
   onCreatePrimitive?: () => void
@@ -419,6 +421,20 @@ export function TopToolbar({
     !!poseSessionKey ||
     exporting
   const meshActions: MenuAction[] = []
+  if (onAddEmptyMesh)
+    meshActions.push({
+      id: 'add.mesh',
+      label: t('shared.structure.mesh'),
+      icon: CubeTransparent,
+      disabled:
+        context.busy ||
+        libraryDisabled ||
+        boxBusy ||
+        !!poseSessionKey ||
+        exporting ||
+        shotView,
+      run: onAddEmptyMesh,
+    })
   if (onAddEditableMesh)
     meshActions.push({
       id: 'add.editableMesh',
@@ -810,7 +826,10 @@ export function TopToolbar({
                   icon={Plus}
                   disabled={
                     context.busy ||
-                    (readOnly && !sharedCreation && !sharedInsert?.length)
+                    (readOnly &&
+                      !sharedCreation &&
+                      !onAddEmptyMesh &&
+                      !sharedInsert?.length)
                   }
                   groups={[
                     readOnly
@@ -929,6 +948,7 @@ export function TopToolbar({
                 ]}
               />
             )}
+            {sharedTools}
             {onCloseScene && (
               <ToolbarBtn
                 onClick={onCloseScene}
@@ -1073,7 +1093,6 @@ export function TopToolbar({
             {selection}
           </ContextBar>
         )}
-        {sharedTools}
         {panel}
       </div>
     </div>

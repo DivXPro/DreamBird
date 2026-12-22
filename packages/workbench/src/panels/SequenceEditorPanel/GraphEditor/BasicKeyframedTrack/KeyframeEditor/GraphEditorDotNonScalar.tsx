@@ -21,6 +21,7 @@ import usePresence, {
   PresenceFlag,
 } from '@dreamerbird/workbench/uiComponents/usePresence'
 import {__private} from '@dreamerbird/core'
+import {selectKeyframes} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Right/DopeSheetSelectionView'
 
 const {keyframeUtils} = __private
 
@@ -93,12 +94,16 @@ const GraphEditorDotNonScalar: React.FC<IProps> = (props) => {
   const isDragging = useDragKeyframe({
     node,
     props,
-    // dragging does not work with also having a click listener
-    onDetectedClick: (event) =>
-      inlineEditorPopover.toggle(
-        event,
-        event.target instanceof Element ? event.target : node!,
-      ),
+    onDetectedClick: (event) => {
+      if (event.shiftKey) return
+      selectKeyframes(val(props.layoutP), [
+        {
+          objectKey: props.sheetObject.address.objectKey,
+          trackId: props.trackId,
+          keyframeId: props.keyframe.id,
+        },
+      ])
+    },
   })
 
   const cyInExtremumSpace = props.extremumSpace.fromValueSpace(curValue)
@@ -107,6 +112,9 @@ const GraphEditorDotNonScalar: React.FC<IProps> = (props) => {
     <>
       <HitZone
         ref={ref}
+        onDoubleClick={(event) =>
+          inlineEditorPopover.toggle(event, event.currentTarget)
+        }
         style={{
           // @ts-ignore
           cx: `calc(var(--unitSpaceToScaledSpaceMultiplier) * ${cur.position} * 1px)`,

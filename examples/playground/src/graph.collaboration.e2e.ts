@@ -1,4 +1,5 @@
 import {expect, test} from '@playwright/test'
+import {openTimelineEditor} from './testFixtures/timelineEditor'
 import {startBrowserTestHost} from '../devEnv/sharedRenderer'
 import type {SharedWorkbench} from '../../../packages/workbench/src/scene/collaboration/sharedUi'
 
@@ -32,7 +33,7 @@ test('shared native easing, numeric graph and handle drags commit atomically and
     await page.goto('/?collaboration=alice')
     await page.waitForFunction(() => window.__shared?.viewport().length >= 4)
     await page.locator('.cs-first-screen').waitFor({state: 'detached'})
-    await page.getByTestId('shared-structure-toggle').click()
+
     const before = await page.evaluate(() => {
       const {revision, targets} = window.__shared.view()
       return {revision, targets}
@@ -41,7 +42,8 @@ test('shared native easing, numeric graph and handle drags commit atomically and
       page.evaluate(() => window.__shared.view().revision)
     let revision = before.revision
     const committed = async () => expect.poll(currentRevision).toBe(++revision)
-    await page.getByTestId('shared-structure-camera').click()
+    await page.locator('[data-tool-menu="add"]').click()
+    await page.locator('[data-command="add.camera"]').click()
     await committed()
     const camera = await page.evaluate(
       (old) =>
@@ -52,18 +54,19 @@ test('shared native easing, numeric graph and handle drags commit atomically and
           )!.uid,
       before.targets.map(({uid}) => uid),
     )
-    await page.getByTestId('shared-structure-target').selectOption(camera)
-    const panel = page.locator('[data-shared-properties="' + camera + '"]')
+    await page.locator('[data-shared-target="' + camera + '"]').click()
+    const ids: Record<string, string> = {}
     for (const time of ['1', '3']) {
-      await panel.getByLabel('Edit properties').selectOption('Camera add key')
+      const panel = await openTimelineEditor(page, 'keyframe')
       await panel.locator('select[name="property"]').selectOption('position.x')
-      await panel.locator('input[name="key"]').fill('key-' + time)
+      ids[time] = await panel.locator('input[name="key"]').inputValue()
       await panel.locator('input[name="time"]').fill(time)
       await panel.locator('input[name="value"]').fill(time)
-      await panel.getByRole('button', {name: 'Apply', exact: true}).click()
+      await panel.getByRole('button', {name: 'Create', exact: true}).click()
       await committed()
     }
-    await page.getByTestId('shared-structure-toggle').click()
+
+    await page.keyboard.press('Escape')
     const expand = page.getByTitle('Expand timeline', {exact: true})
     if (await expand.isVisible()) await expand.click()
     const dots = page.locator('[data-shared-keyframe]')
@@ -95,8 +98,8 @@ test('shared native easing, numeric graph and handle drags commit atomically and
           .sheetsById.Scene.sequence.tracksByObject[key].trackData
         return data['curve-position.x'].keyframes.byId
       }, camera.slice(7))
-    expect((await keys())['key-1'].handles.slice(2)).toEqual([0.455, 0.03])
-    expect((await keys())['key-3'].handles.slice(0, 2)).toEqual([0.515, 0.955])
+    expect((await keys())[ids['1']].handles.slice(2)).toEqual([0.455, 0.03])
+    expect((await keys())[ids['3']].handles.slice(0, 2)).toEqual([0.515, 0.955])
     const bar = page.getByRole('toolbar', {name: /Timeline/i})
     await bar.getByRole('button', {name: /^(Timeline|Keyframes)$/i}).click()
     await page.getByRole('menuitemradio', {name: /Graph Editor/i}).click()
@@ -115,13 +118,13 @@ test('shared native easing, numeric graph and handle drags commit atomically and
       await page.mouse.up()
       await committed()
     }
-    await drag('[data-graph-keyframe="key-1"]', 25, -12)
-    const moved = (await keys())['key-1']
+    await drag(`[data-graph-keyframe="${ids['1']}"]`, 25, -12)
+    const moved = (await keys())[ids['1']]
     expect(moved.position).toBeGreaterThan(1)
     expect(moved.value).toBeGreaterThan(1)
     await drag('[data-graph-handle="left"]', -7, 4)
     const after = await keys()
-    expect(after['key-1'].handles).not.toEqual(moved.handles)
+    expect(after[ids['1']].handles).not.toEqual(moved.handles)
     await page.reload()
     await page.waitForFunction(() => window.__shared?.viewport().length >= 4)
     expect(await keys()).toEqual(after)

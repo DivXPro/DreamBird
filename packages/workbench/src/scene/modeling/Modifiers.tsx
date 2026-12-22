@@ -353,6 +353,7 @@ export async function submitGeometry(
 type CreateRequest = Extract<ToolRequest, {group: 'pattern' | 'recipe'}>
 
 export function Modifiers({
+  booleanFallback,
   controller,
   inspect,
   create,
@@ -367,6 +368,7 @@ export function Modifiers({
   apply,
   sharedMode,
 }: Props & {
+  booleanFallback: React.ReactNode
   controller: SolidController
   inspect: (id: string, reselect: boolean) => void
   create: (request: CreateRequest) => void
@@ -413,7 +415,7 @@ export function Modifiers({
   const text = (key: string) => t('pg.modeling.' + key)
   const full = readOnly || !hasRoom(shape)
   const additions: ModifierAction[] = []
-  if (!sharedMode || shared?.accepts('boolean'))
+  if (!booleanFallback && (!sharedMode || shared?.accepts('boolean')))
     additions.push({
       label: text('boolean'),
       run: () => {
@@ -497,7 +499,8 @@ export function Modifiers({
             }}
           />
         </div>
-        {addingBoolean && (
+        {booleanFallback}
+        {addingBoolean && !booleanFallback && (
           <BooleanTools
             controller={controller}
             viewport={viewport}

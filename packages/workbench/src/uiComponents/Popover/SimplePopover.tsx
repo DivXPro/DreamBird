@@ -28,6 +28,7 @@ const SimplePopover = React.forwardRef<{}, Props>((props, ref) => {
         onPointerOutside={props.onPointerOutside}
         constraints={props.constraints}
         verticalGap={props.verticalGap}
+        verticalPlacement={props.verticalPlacement}
       />,
       portalLayer!,
     )

@@ -1,4 +1,5 @@
 import {expect, test, type Page} from '@playwright/test'
+import {openTimelineEditor} from './testFixtures/timelineEditor'
 import {startBrowserTestHost} from '../devEnv/sharedRenderer'
 import type {SharedWorkbench} from '../../../packages/workbench/src/scene/collaboration/sharedUi'
 
@@ -55,10 +56,10 @@ test('native path and camera creation and deletion propagate in all modes', asyn
     try {
       const page = await open(host ? 'alice' : 'local')
       const peer = mode === 'pair' ? await open('bob') : undefined
-      await page.getByTestId('shared-structure-toggle').click()
-      const target = page.getByTestId('shared-structure-target')
+
       const before = await snapshot(page)
-      await page.getByTestId('shared-structure-camera').click()
+      await page.locator('[data-tool-menu="add"]').click()
+      await page.locator('[data-command="add.camera"]').click()
       await expect
         .poll(async () => (await snapshot(page)).revision)
         .toBe(before.revision + 1)
@@ -66,7 +67,9 @@ test('native path and camera creation and deletion propagate in all modes', asyn
         (uid) => uid.startsWith('camera:') && !before.targets.includes(uid),
       )!
       expect(camera).toBeTruthy()
-      await page.getByTestId('shared-structure-path').click()
+      await page.locator('[data-tool-menu="add"]').click()
+      await page.locator('[data-command="add.path"]').click()
+      await page.getByRole('button', {name: 'New path', exact: true}).click()
       await page.waitForFunction(() => !!window.__shared.view().drawingPath)
       const canvas = page.locator('.cs-editor canvas').first()
       const area = (await canvas.boundingBox())!
@@ -88,30 +91,56 @@ test('native path and camera creation and deletion propagate in all modes', asyn
       )!
       expect(path).toBeTruthy()
       if (peer) await expect.poll(() => snapshot(peer)).toEqual(created)
-      await target.selectOption(camera)
-      const panel = page.locator('[data-shared-properties="' + camera + '"]')
+      await page.locator('[data-shared-target="' + camera + '"]').click()
       let rev = created.revision
+      const ids: Record<string, string> = {}
+      const committed = async () => {
+        await expect
+          .poll(async () => (await snapshot(page)).revision)
+          .toBe(++rev)
+      }
       const change = async (
         action: string,
         key: string,
         fields: Record<string, string>,
       ) => {
-        await panel
-          .getByLabel('Edit properties')
-          .selectOption('Camera ' + action)
-        await panel
-          .locator('select[name="property"]')
-          .selectOption('position.x')
-        await panel.locator('input[name="key"]').fill(key)
-        for (const [name, value] of Object.entries(fields)) {
-          if (name === 'type')
-            await panel.locator('select[name="type"]').selectOption(value)
-          else await panel.locator('input[name="' + name + '"]').fill(value)
+        if (action === 'add key') {
+          const panel = await openTimelineEditor(page, 'keyframe')
+          await panel
+            .locator('select[name=property]')
+            .selectOption('position.x')
+          ids[key] = await panel.locator('input[name=key]').inputValue()
+          for (const [name, value] of Object.entries(fields))
+            await panel.locator('input[name=' + name + ']').fill(value)
+          await panel.getByRole('button', {name: 'Create', exact: true}).click()
+          await committed()
+          return
         }
-        await panel.getByRole('button', {name: 'Apply', exact: true}).click()
-        await expect
-          .poll(async () => (await snapshot(page)).revision)
-          .toBe(++rev)
+        const dot = page.locator('[data-shared-keyframe*="' + ids[key] + '"]')
+        await dot.click({timeout: 10000})
+        const selected = page.locator('[data-selected-keyframes]')
+        await expect(selected).toBeVisible()
+        if (action === 'delete key') {
+          await selected
+            .getByRole('button', {name: 'Delete selected keyframes'})
+            .click()
+          await committed()
+          return
+        }
+        for (const [i, label] of [
+          'Incoming X',
+          'Incoming Y',
+          'Outgoing X',
+          'Outgoing Y',
+        ].entries()) {
+          const input = selected.getByLabel(label, {exact: true})
+          await input.click({timeout: 6000})
+          await input.fill(fields.handles.split(',')[i])
+          await input.press('Enter')
+          await committed()
+        }
+        await selected.locator('select').last().selectOption(fields.type)
+        await committed()
       }
       await change('add key', 'start', {time: '0', value: '1'})
       await change('add key', 'end', {time: '2', value: '5'})
@@ -127,20 +156,28 @@ test('native path and camera creation and deletion propagate in all modes', asyn
             }, camera.slice(7)),
           )
           .toMatchObject({
-            start: {type: 'hold', handles: [0.2, 0.3, 0.7, 0.8], value: 1},
-            end: {position: 2, value: 5},
+            [ids.start]: {
+              type: 'hold',
+              handles: [0.2, 0.3, 0.7, 0.8],
+              value: 1,
+            },
+            [ids.end]: {position: 2, value: 5},
           })
       }
       await change('delete key', 'end', {})
       await change('delete key', 'start', {})
-      await page.getByTestId('shared-structure-camera_delete').click()
-      await page.getByTestId('shared-structure-confirm').click()
+      await page
+        .locator('[data-shared-target="' + camera + '"]')
+        .click({button: 'right'})
+      await page.getByRole('menuitem', {name: 'Delete', exact: true}).click()
       await expect
         .poll(async () => (await snapshot(page)).revision)
         .toBe(rev + 1)
-      await target.selectOption(path)
-      await page.getByTestId('shared-structure-path_delete').click()
-      await page.getByTestId('shared-structure-confirm').click()
+      await page.locator('[data-shared-target="' + path + '"]').click()
+      await page
+        .locator('[data-shared-target="' + path + '"]')
+        .click({button: 'right'})
+      await page.getByRole('menuitem', {name: 'Delete', exact: true}).click()
       await expect
         .poll(async () => (await snapshot(page)).revision)
         .toBe(rev + 2)

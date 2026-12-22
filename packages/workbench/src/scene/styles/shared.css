@@ -1,4 +1,4 @@
-.cs-shared,
+.cs-shared > .cs-shared-details,
 .cs-shared-label {
   position: absolute;
   z-index: 9;
@@ -11,10 +11,7 @@
     0 2px 8px #0003;
 }
 .cs-shared {
-  position: relative;
-  max-width: 100%;
-  box-sizing: border-box;
-  padding: 4px;
+  flex: none;
   pointer-events: auto;
 }
 .cs-shared-tools,
@@ -25,8 +22,7 @@
   gap: 5px;
 }
 .cs-shared-tools {
-  flex-wrap: wrap;
-  justify-content: center;
+  white-space: nowrap;
   gap: 2px;
 }
 .cs-shared-tools [data-slot='button'] {
@@ -43,9 +39,13 @@
   color: #d79043;
 }
 .cs-shared-details {
-  min-width: min(220px, 65vw);
+  top: calc(100% + var(--cs-tool-row-gap));
+  inset-inline-end: 0;
+  box-sizing: border-box;
+  width: min(360px, 100cqw);
+  white-space: normal;
   padding: 7px;
-  max-height: 35vh;
+  max-height: 50vh;
   overflow: auto;
 }
 .cs-shared-details > div,
@@ -83,8 +83,26 @@
   overflow: hidden;
   border-radius: 4px;
 }
-@media (max-width: 640px) {
-  .cs-shared {
-    width: max-content;
+.cs-toolbar-bar:has(.cs-shared) {
+  overflow: visible;
+}
+.cs-shared-tools [data-slot='button'] {
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  border-radius: 4px;
+  height: var(--theatre-studio-tool-size);
+  justify-content: center;
+}
+.cs-shared-tools [data-slot='button']:is(:hover, [aria-expanded='true']) {
+  background: var(--cs-theme-raised-surface, #303234);
+}
+@container studio-tools (max-width: 540px) {
+  .cs-shared-tools [data-slot='button'] {
+    padding-inline: 3px;
+  }
+  .cs-shared[data-shared-status='online'] [role='status'] {
+    position: absolute;
+    clip-path: inset(50%);
   }
 }

@@ -1,4 +1,5 @@
 import type {ISheetObject} from '@dreamerbird/core'
+import {useT} from '@dreamerbird/workbench/i18n'
 import {getAdditionalSequenceRows} from '@dreamerbird/workbench/panels/SequenceEditorPanel/additionalRows'
 import React, {useContext, useRef, useState} from 'react'
 import {ContextMenu} from '@base-ui/react/context-menu'
@@ -9,6 +10,7 @@ import {
   useProjectReadOnly,
   useProjectUserEditingCancel,
 } from '@dreamerbird/workbench/projectUserEditing'
+import {SequenceRowIconButton} from './AnyCompositeRow'
 
 type TrackAction = {
   label: string
@@ -16,6 +18,48 @@ type TrackAction = {
   destructive?: boolean
   navigation?: boolean
   shared?: boolean
+}
+
+export const TimelineCreationMenuActions = React.createContext<TrackAction[]>(
+  [],
+)
+
+export function TimelineAddMenu({
+  projectId,
+  groups,
+}: {
+  projectId: string
+  groups: TrackAction[][]
+}) {
+  const t = useT()
+  const label = t('pg.strips.addMenu')
+  const creation = useContext(TimelineCreationMenuActions)
+  return (
+    <TrackMenu
+      projectId={projectId}
+      label={label}
+      groups={[...groups, creation]}
+      toolbar
+    >
+      <SequenceRowIconButton
+        className="cs-timeline-add"
+        data-timeline-add-menu=""
+        type="button"
+        aria-label={label}
+        title={label}
+      >
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path
+            d="M12 5v14M5 12h14"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
+        </svg>
+        {label}
+      </SequenceRowIconButton>
+    </TrackMenu>
+  )
 }
 
 /** The toolbar and the associated object row share the same actions. */

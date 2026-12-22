@@ -1,3 +1,4 @@
+import {TrackNameField} from '../animationStrips/TrackNameField'
 import {useSharedUiEditing} from '../collaboration/sharedUiEditing'
 import {capturePathClip} from './sharedPathClip'
 import {nanoid} from 'nanoid/non-secure'
@@ -84,6 +85,12 @@ function CharacterPathTrackHeader({
   supportsOrientation: boolean
 }) {
   const t = useT()
+  const timeline = parseCharacterPathTimeline(
+    useVal(object.props.characterPathClips),
+  )
+  const name =
+    (timeline.kind === 'clips' && timeline.document.name) ||
+    t('pg.characterPath.track')
   const expanded = useVal(expansion(object).pointer)
   const editing = useProjectUserEditing(object.address.projectId)
   const addDialog = useUserEditDialog(editing)
@@ -93,7 +100,7 @@ function CharacterPathTrackHeader({
     <>
       <TrackMenu
         projectId={object.address.projectId}
-        label={t('pg.characterPath.track')}
+        label={name}
         groups={[
           [
             {
@@ -116,12 +123,7 @@ function CharacterPathTrackHeader({
           >
             {expanded ? '▾' : '▸'}
           </SequenceRowIconButton>
-          <span
-            className="cs-strip-row-track-name"
-            title={t('pg.characterPath.track')}
-          >
-            {t('pg.characterPath.track')}
-          </span>
+          <TrackNameField inline object={object} name={name} />
         </div>
       </TrackMenu>
       {(addDialog.open || (adding && shared)) && (
@@ -868,7 +870,24 @@ export function CharacterPathClipDialog({
       )}
     </form>
   )
-  if (clip) return <ClipSidebar>{form}</ClipSidebar>
+  if (clip)
+    return (
+      <ClipSidebar>
+        <div data-animation-track-properties="" data-track-kind="path">
+          <header>
+            <TrackNameField
+              inline={false}
+              object={object}
+              name={
+                (timeline.kind === 'clips' && timeline.document.name) ||
+                t('pg.characterPath.track')
+              }
+            />
+          </header>
+        </div>
+        {form}
+      </ClipSidebar>
+    )
   return (
     <AnimationStripDialog
       label={title}

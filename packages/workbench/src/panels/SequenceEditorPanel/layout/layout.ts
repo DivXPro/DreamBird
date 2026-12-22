@@ -165,7 +165,10 @@ export type SequenceEditorPanelLayout = {
     setRange(range: IRange): void
   }
 
-  selectionAtom: Atom<{current?: DopeSheetSelection}>
+  selectionAtom: Atom<{
+    current?: DopeSheetSelection
+    marquee?: {previous?: DopeSheetSelection}
+  }>
 }
 
 // type UnitSpaceProression = number

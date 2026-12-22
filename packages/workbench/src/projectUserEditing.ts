@@ -1,5 +1,5 @@
 import {useLayoutEffect, useRef, useSyncExternalStore} from 'react'
-import type {IScrub, ISheetObject} from '@dreamerbird/core'
+import type {IScrub, ISheet, ISheetObject} from '@dreamerbird/core'
 
 type Listener = () => void
 
@@ -214,13 +214,19 @@ export function useProjectUserEditingCancel(
 
 export type OutlineCommand = {uid: string; operation: string; args: unknown[]}
 export type OutlineEditing = {
+  structureParents?(uid: string):
+    | {
+        current: string
+        candidates: readonly {uid: string; key: string}[]
+      }
+    | undefined
   canUploadFile?: boolean
   readPropertyImage?(id: string): Promise<Blob>
   uploadPropertyAsset?(
     file: File,
     kind: 'image' | 'file',
   ): Promise<string | null>
-  ownsSheet?(sheet: import('@dreamerbird/core').ISheet): boolean
+  ownsSheet?(sheet: ISheet): boolean
   owns?(object: ISheetObject<any>): boolean
   sheetInstanceId: string
   ready(): boolean

@@ -30,11 +30,12 @@ function CameraLensPropEditor({
     [obj],
   )
   const inactive =
-    propConfig.editor === SENSOR_WIDTH_EDITOR
+    !editingTools.sharedProperty &&
+    (propConfig.editor === SENSOR_WIDTH_EDITOR
       ? sensorFit === 'VERTICAL' || sensorFit === 'FOV'
       : propConfig.editor === SENSOR_HEIGHT_EDITOR
         ? sensorFit !== 'VERTICAL'
-        : sensorFit === 'FOV'
+        : sensorFit === 'FOV')
   const nudge = useCallback(
     (params: {deltaX: number; deltaFraction: number; magnitude: number}) =>
       propConfig.nudgeFn({...params, config: propConfig}),
@@ -55,7 +56,10 @@ function CameraLensPropEditor({
       readOnly={inactive || readOnly || editingTools.readOnly}
       disabled={inactive}
       suffix="mm"
-      projectId={obj?.address.projectId}
+      beginNumericEdit={editingTools.beginNumericEdit}
+      projectId={
+        editingTools.beginNumericEdit ? undefined : obj?.address.projectId
+      }
     />
   )
 }

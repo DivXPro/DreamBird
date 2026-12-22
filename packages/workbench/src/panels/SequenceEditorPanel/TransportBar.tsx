@@ -3,6 +3,11 @@ import {usePrism} from '@dreamerbird/react'
 import type {Pointer} from '@dreamerbird/dataverse'
 import type {SequenceEditorPanelLayout} from './layout/layout'
 import TimelineMenus from './TimelineMenus'
+import {
+  TimelineAddMenu,
+  TimelineCreationMenuActions,
+} from './DopeSheet/Left/TrackMenu'
+import {useTimelineCreation} from './sharedTimelineEditor'
 import {timelineFormatter, timelineView} from './timelineView'
 import {val} from '@dreamerbird/dataverse'
 import React, {useState} from 'react'
@@ -191,6 +196,17 @@ const TransportBar: React.FC<{
     | undefined
   >(undefined)
   const projectId = sheet?.address.projectId
+  const {commands} = useTimelineCreation(sheet)
+  const creationActions = commands.map(({label, run, disabled}) => ({
+    label,
+    navigation: true,
+    run: disabled
+      ? undefined
+      : () => {
+          run()
+          if (collapsed) onToggle()
+        },
+  }))
   const editing =
     projectId === undefined ? undefined : getProjectUserEditing(projectId)
   const locked = useProjectReadOnly(projectId)
@@ -313,7 +329,12 @@ const TransportBar: React.FC<{
         ) : (
           <TimelineTitle>{t('workspace.timeline')}</TimelineTitle>
         )}
-        {tools}
+        <TimelineCreationMenuActions.Provider value={creationActions}>
+          {tools ??
+            (projectId !== undefined && creationActions.length > 0 && (
+              <TimelineAddMenu projectId={projectId} groups={[]} />
+            ))}
+        </TimelineCreationMenuActions.Provider>
       </ButtonGroup>
       <ButtonGroup>
         <TransportButton

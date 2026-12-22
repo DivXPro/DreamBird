@@ -1,3 +1,4 @@
+import {expandTimeline, openTimelineEditor} from './testFixtures/timelineEditor'
 import {promisify} from 'node:util'
 import {execFile, execFileSync} from 'node:child_process'
 import {test, expect, type Page, type Request} from '@playwright/test'
@@ -272,12 +273,15 @@ test('Alice, Bob and two agents share native edits, conditional history, observa
     expect(complex[2]).toMatchObject({ok: true})
     await applied(alice, 10)
     await applied(bob, 10)
-    const undo = alice.getByRole('button', {name: 'Undo my edit'})
-    await undo.click()
-    await expect(alice.locator('.cs-shared [role="status"]')).toHaveText(
-      'History boundary',
+    await expect(alice.getByRole('button', {name: 'Undo my edit'})).toHaveCount(
+      0,
     )
-    await expect(undo).toBeEnabled()
+    await alice.keyboard.press('Control+z')
+    await applied(bob, 11)
+    await applied(alice, 11)
+    await alice.keyboard.press('Control+Shift+z')
+    await applied(bob, 12)
+    await applied(alice, 12)
     const record = await snapshot()
     for (const key of ['mesh:panels', 'pose:actor', 'clip:["film","slide"]'])
       expect(record.versions[key]?.revision).toBeGreaterThan(7)
@@ -312,8 +316,8 @@ test('Alice, Bob and two agents share native edits, conditional history, observa
         })
       ).ok,
     ).toBe(true)
-    await applied(bob, 11)
-    await edit(bob, position('box-c', 1, 1.5), 11)
+    await applied(bob, 13)
+    await edit(bob, position('box-c', 1, 1.5), 13)
     const stale = await first.pipe({
       ...position('box-c', 1, 1),
       base: observed.revision,
@@ -323,22 +327,22 @@ test('Alice, Bob and two agents share native edits, conditional history, observa
       command: 'angle 45 25 model:Box C',
       quality: 'high',
     })
-    expect(fresh).toMatchObject({ok: true, revision: 12})
+    expect(fresh).toMatchObject({ok: true, revision: 14})
     if (!fresh.ok || !fresh.image) throw Error('Missing renewed observation')
     expect(Buffer.from(fresh.image).readUInt32BE(16)).toBe(768)
     const layout = await second.refresh()
     expect(layout.ok).toBe(true)
     const floor = await first.observe({command: 'scene', quality: 'draft'})
     if (!floor.ok || !floor.image) throw Error('Missing scene observation')
-    expect(floor.revision).toBe(12)
+    expect(floor.revision).toBe(14)
     expect(Buffer.from(floor.image).readUInt32BE(16)).toBeGreaterThan(256)
     writeFileSync(resolve(folder, 'layout.png'), floor.image)
-    expect((await snapshot()).revision).toBe(12)
+    expect((await snapshot()).revision).toBe(14)
     const leaseRequest = alice.waitForRequest(isAcquire)
     const acquired = await alice.evaluate(
       async (input) => {
         const client = window.__shared.client
-        return client.begin([input], 12)
+        return client.begin([input], 14)
       },
       position('box-a', -2, 2),
     )
@@ -366,7 +370,7 @@ test('Alice, Bob and two agents share native edits, conditional history, observa
         {timeout: 16000},
       )
       .toBe(0)
-    await edit(bob, position('box-a', -2, 1), 12)
+    await edit(bob, position('box-a', -2, 1), 14)
     await alice.context().setOffline(false)
     const sameSession = await alice.evaluate(
       async ({clientKey, request}) => {
@@ -384,24 +388,24 @@ test('Alice, Bob and two agents share native edits, conditional history, observa
       {clientKey: browserSession, request: lateCommit},
     )
     expect(sameSession).toMatchObject({ok: false, code: 'EXPIRED'})
-    await applied(alice, 13)
-    await applied(bob, 13)
+    await applied(alice, 15)
+    await applied(bob, 15)
     const last = await snapshot()
-    expect(last.revision).toBe(13)
+    expect(last.revision).toBe(15)
     expect((await read(alice))[0]).toEqual([-2, 1, 0])
     expect(await read(alice)).toEqual(await read(bob))
     await second.refresh()
     expect(second.view().snapshot).toEqual(last)
     const audit = await (await request.get('/collaboration/audit')).json()
-    expect(audit).toHaveLength(13)
-    expect(new Set(audit.map((row: any) => row.requestId)).size).toBe(13)
+    expect(audit).toHaveLength(15)
+    expect(new Set(audit.map((row: any) => row.requestId)).size).toBe(15)
     expect(audit[4].linked).toBe(audit[3].requestId)
     expect(audit[4].linkedRevision).toBe(4)
     expect(audit[3]).toMatchObject({
       actor: {id: 'alice', type: 'human'},
       revision: 4,
     })
-    expect(audit[10]).toMatchObject({
+    expect(audit[12]).toMatchObject({
       from: 'alice',
       actor: {id: 'agent-a', type: 'agent'},
       writes: ['transform:box-c'],
@@ -936,9 +940,7 @@ test('native previews surface busy, expired and revoked resources', async ({
       await page.mouse.move(point.x, point.y)
       await page.keyboard.press('g')
     }
-    await page
-      .getByRole('button', {name: 'Redo my edit'})
-      .click({timeout: 15000})
+    await page.keyboard.press('Control+Shift+z')
     await expect(status).toHaveText('History boundary')
     expect(await other.begin([position('box-a', -2, 1.5)], 0)).toMatchObject({
       ok: true,
@@ -964,9 +966,9 @@ test('native previews surface busy, expired and revoked resources', async ({
     await expect(status).toHaveText('Editing')
     await host.control('revoke')
     await expect(status).toHaveText('Access denied')
-    await expect(
-      page.getByRole('button', {name: 'Undo my edit'}),
-    ).toBeDisabled()
+    await expect(page.getByRole('button', {name: 'Undo my edit'})).toHaveCount(
+      0,
+    )
     await expect(
       page.getByRole('button', {name: 'Collaborators'}),
     ).toBeEnabled()
@@ -1039,7 +1041,9 @@ test('a lost commit reply remains recoverable after connectivity returns', async
     expect(lookups).toEqual([pending])
     expect(commits).toEqual([pending])
     expect(await observer.observe()).toMatchObject({ok: true, revision: 1})
-    await expect(page.getByRole('button', {name: 'Undo my edit'})).toBeEnabled()
+    await expect(page.getByRole('button', {name: 'Undo my edit'})).toHaveCount(
+      0,
+    )
   } finally {
     await Promise.all([page.close(), observer.close()])
     await host.close()
@@ -1222,9 +1226,11 @@ test('native material controls persist identical local and shared edits', async 
   for (const actor of ['local', 'alice']) {
     await ready(page, actor)
     const version = await page.evaluate(() => window.__shared.view().revision)
-    await page.getByTestId('shared-structure-toggle').click()
-    await page.getByTestId('shared-structure-target').selectOption('box-b')
-    const panel = page.locator('[data-shared-properties="box-b"]')
+
+    await page.locator('[data-shared-target="box-b"]').click()
+    const panel = page.locator(
+      '[data-shared-properties="box-b"][data-property-group="material"]',
+    )
     await panel.locator('input[name="color"]').fill('#5b2299')
     await panel.locator('input[name="roughness"]').fill('0.36')
     await panel.getByRole('button', {name: 'Apply', exact: true}).click()
@@ -1265,9 +1271,10 @@ test('overlapping material drafts require an explicit reload before resubmission
     await Promise.all([ready(a, 'alice'), ready(b, 'bob')])
     const version = await a.evaluate(() => window.__shared.view().revision)
     const open = async (page: Page) => {
-      await page.getByTestId('shared-structure-toggle').click()
-      await page.getByTestId('shared-structure-target').selectOption('box-c')
-      return page.locator('[data-shared-properties="box-c"]')
+      await page.locator('[data-shared-target="box-c"]').click()
+      return page.locator(
+        '[data-shared-properties="box-c"][data-property-group="material"]',
+      )
     }
     const [first, second] = await Promise.all([open(a), open(b)])
     await second.locator('[name="color"]').fill('#889922')
@@ -1292,6 +1299,146 @@ test('overlapping material drafts require an explicit reload before resubmission
   }
 })
 
+test('timeline track names sync from both editors and persist after reload', async ({
+  browser,
+  baseURL,
+}) => {
+  const host = await startBrowserTestHost('joint')
+  const pages: Page[] = []
+  const open = async (actor: string) => {
+    const page = await browser.newPage({
+      baseURL,
+      viewport: {width: 1440, height: 900},
+    })
+    pages.push(page)
+    await page.route('**/collaboration', async (route) => {
+      const response = await route.fetch({
+        url: host.url,
+        headers: {
+          ...route.request().headers(),
+          authorization: 'Bearer ' + actor,
+        },
+      })
+      await route.fulfill({response})
+    })
+    await ready(page, actor, 'zh-CN')
+    return page
+  }
+  try {
+    const page = await open('alice')
+    const peer = await open('bob')
+    const base = await page.evaluate(() => window.__shared.view().revision)
+    const show = async (target: Page) => {
+      await target.locator('[data-shared-target="film"]').click()
+      const expand = target.getByTitle('展开时间轴', {exact: true})
+      if (await expand.isVisible()) await expand.click()
+      await target.locator('.cs-strip-row-span').first().click()
+    }
+    await show(page)
+    await show(peer)
+    const label = '.cs-strip-row-track-name'
+    const field = '[data-track-name=sidebar]'
+    const row = page.locator('[data-track-name=row]')
+    await page.locator(label).first().dblclick()
+    await row.fill('镜头推进')
+    if (process.env.DREAMBIRD_EVIDENCE_DIR)
+      await page.screenshot({path: resolve(evidence, 'track-row.png')})
+    await row.press('Enter')
+    await applied(peer, base + 1)
+    await expect(peer.locator(field)).toHaveValue('镜头推进')
+    await peer.locator(field).fill('取消此次改名')
+    await peer.locator(field).press('Escape')
+    await expect(peer.locator(field)).toHaveValue('镜头推进')
+    await peer.locator(field).fill('开场推进')
+    await peer.locator(field).press('Tab')
+    await applied(page, base + 2)
+    await expect(page.locator(label).first()).toHaveText('开场推进')
+    await expect(page.locator(field)).toHaveValue('开场推进')
+    await page.locator(field).click()
+    if (process.env.DREAMBIRD_EVIDENCE_DIR)
+      await page.screenshot({path: resolve(evidence, 'track-panel.png')})
+    await page.reload()
+    await page.waitForFunction(() => window.__shared?.viewport().length >= 4)
+    await page.locator('.cs-first-screen').waitFor({state: 'detached'})
+    await applied(page, base + 2)
+    await show(page)
+    await expect(page.locator(field)).toHaveValue('开场推进')
+    await page.locator(field).fill('')
+    await page.locator(field).press('Enter')
+    await applied(peer, base + 3)
+    await expect(peer.locator(label).first()).toHaveText('物体变换 1')
+  } finally {
+    await Promise.all(pages.map((page) => page.close()))
+    await host.close()
+  }
+})
+
+test('timeline strip selection moves and creates clips without manual identifiers', async ({
+  browser,
+  baseURL,
+}) => {
+  const host = await startBrowserTestHost('joint')
+  const pages: Page[] = []
+  const open = async (actor: string) => {
+    const page = await browser.newPage({
+      baseURL,
+      viewport: {width: 1440, height: 900},
+    })
+    pages.push(page)
+    await page.route('**/collaboration', async (route) => {
+      const response = await route.fetch({
+        url: host.url,
+        headers: {
+          ...route.request().headers(),
+          authorization: 'Bearer ' + actor,
+        },
+      })
+      await route.fulfill({response})
+    })
+    await ready(page, actor)
+    return page
+  }
+  try {
+    const page = await open('alice')
+    const peer = await open('bob')
+    const base = await page.evaluate(() => window.__shared.view().revision)
+    await page.locator('[data-shared-target="film"]').click()
+    await expandTimeline(page)
+    const clips = page.locator('.cs-strip-row-span')
+    await clips.first().click({timeout: 12000})
+    const start = page.locator(
+      '[data-studio-strip-properties] input[name=start]',
+    )
+    await expect(
+      page.locator('[data-animation-track-properties]'),
+    ).toBeVisible()
+    await start.fill('2', {timeout: 8000})
+    await start.press('Tab')
+    await applied(page, base + 1)
+    const actions = await openTimelineEditor(page, 'action_create')
+    await actions.locator('input[name=start]').fill('5')
+    await actions.getByRole('button', {name: 'Create', exact: true}).click()
+    await applied(page, base + 2)
+    await applied(peer, base + 2)
+    await peer.locator('[data-shared-target="film"]').click()
+    await expandTimeline(peer)
+    await expect(peer.locator('.cs-strip-row-span')).toHaveCount(2)
+    await page.reload()
+    await page.waitForFunction(() => window.__shared?.viewport().length >= 4)
+    await applied(page, base + 2)
+    await page.locator('[data-shared-target="film"]').click()
+    await expandTimeline(page)
+    await expect(clips).toHaveCount(2)
+    await clips.first().click()
+    await expect(start).toHaveValue('2')
+    await clips.last().click()
+    await expect(start).toHaveValue('5')
+  } finally {
+    await Promise.all(pages.map((page) => page.close()))
+    await host.close()
+  }
+})
+
 test('native action keys and linked boolean inputs persist in both modes', async ({
   page,
 }) => {
@@ -1303,27 +1450,36 @@ test('native action keys and linked boolean inputs persist in both modes', async
     await edit(page, position('box-d', 2.25, 0.5), version)
     await edit(page, position('box-c', 1.85, 0.7), version + 1)
     await applied(page, version + 2)
-    await page.getByTestId('shared-structure-toggle').click()
-    const target = page.getByTestId('shared-structure-target')
-    await target.selectOption('film')
-    const panel = page.locator('[data-shared-properties="film"]')
-    await panel.getByLabel('Edit properties').selectOption('Action key')
-    for (const [name, value] of Object.entries({
-      channel: 'position',
-      time: '1',
-      value: '2,0,0',
-      strip: 'slide',
-    }))
-      await panel.locator('input[name="' + name + '"]').fill(value)
+
+    await page.locator('[data-shared-target="film"]').click()
+    await expandTimeline(page)
+    await page.locator('.cs-strip-row-span').first().click({timeout: 10000})
+    const panel = await openTimelineEditor(page, 'action_key')
+    await panel.locator('select[name=channel]').selectOption('position')
+    await panel.locator('input[name=time]').fill('0.5')
+    await panel.getByLabel('X', {exact: true}).fill('2')
     await panel.locator('select[name="scope"]').selectOption('all')
-    await panel.getByRole('button', {name: 'Apply', exact: true}).click()
+    await panel.getByRole('button', {name: 'Create', exact: true}).click()
     await applied(page, version + 3)
-    await target.selectOption('box-d')
-    const solid = page.locator('[data-shared-properties="box-d"]')
-    await solid.getByLabel('Edit properties').selectOption('Boolean')
-    await solid.locator('select[name="operand"]').selectOption('box-c')
-    await solid.locator('select[name="linked"]').selectOption('true')
-    await solid.getByRole('button', {name: 'Apply', exact: true}).click()
+    await page.keyboard.press('Escape')
+    await page.locator('[data-shared-target="box-d"]').click()
+    const fallback = page.locator('[data-property-group="modeling"]')
+    if (await fallback.count()) {
+      await fallback.locator('select[name="operand"]').selectOption('box-c')
+      await fallback.locator('select[name="linked"]').selectOption('true')
+      await fallback.getByRole('button', {name: 'Apply', exact: true}).click()
+    } else {
+      await page
+        .getByRole('button', {name: 'Add modifier', exact: true})
+        .click({timeout: 10000})
+      await page
+        .locator('.cs-modifier-menu')
+        .getByRole('button', {name: 'Boolean', exact: true})
+        .click()
+      await page.getByRole('checkbox', {name: 'Link tool'}).check()
+      await page.getByRole('combobox', {name: 'Tool solid'}).click()
+      await page.getByRole('option', {name: 'Box C', exact: true}).click()
+    }
     await applied(page, version + 4)
     await page.reload()
     await page.waitForFunction(() => window.__shared?.viewport().length >= 4)
@@ -1347,6 +1503,7 @@ test('native action keys and linked boolean inputs persist in both modes', async
     })
     expect(result.actions[0].channels[0].keys[1].value.x).toBe(2)
     expect(result.modifiers[0].kind).toBe('boolean')
+    result.actions[0].channels[0].keys[1].id = 'generated'
     results.push(result)
   }
   expect(results[1]).toEqual(results[0])
@@ -1589,6 +1746,69 @@ test('native OBJ import persists the same resource in local and shared modeling'
   }
 })
 
+test('camera inspector commits lens and follow path settings to a peer', async ({
+  browser,
+  baseURL,
+}) => {
+  const host = await startBrowserTestHost('joint')
+  const pages: Page[] = []
+  const open = async (actor: string) => {
+    const page = await browser.newPage({
+      baseURL,
+      viewport: {width: 1440, height: 900},
+    })
+    pages.push(page)
+    await page.route('**/collaboration', async (route) => {
+      const response = await route.fetch({
+        url: host.url,
+        headers: {
+          ...route.request().headers(),
+          authorization: 'Bearer ' + actor,
+        },
+      })
+      await route.fulfill({response})
+    })
+    await ready(page, actor)
+    return page
+  }
+  try {
+    const page = await open('alice')
+    const peer = await open('bob')
+    await page.locator('[data-shared-target="camera:Shot"]').click()
+    const inspector = page.getByTestId('DetailPanel-Object')
+    const control = (name: string) => inspector.getByLabel(name, {exact: true})
+    await control('Sensor fit').selectOption('HORIZONTAL', {timeout: 10000})
+    await applied(page, 1)
+    await control('Bound path').selectOption('Rail', {timeout: 10000})
+    await applied(page, 2)
+    await control('Path progress source').selectOption('independent', {
+      timeout: 10000,
+    })
+    await applied(page, 3)
+    await control('Follow path tangent').click({timeout: 10000})
+    await applied(page, 4)
+    await control('Follow path tilt').click({timeout: 10000})
+    await applied(peer, 5)
+    await peer.locator('[data-shared-target="camera:Shot"]').click()
+    const remote = peer.getByTestId('DetailPanel-Object')
+    await expect(remote.getByLabel('Sensor fit', {exact: true})).toHaveValue(
+      'HORIZONTAL',
+    )
+    await expect(
+      remote.getByLabel('Path progress source', {exact: true}),
+    ).toHaveValue('independent')
+    await expect(
+      remote.getByLabel('Follow path tangent', {exact: true}),
+    ).toBeChecked()
+    await expect(
+      remote.getByLabel('Follow path tilt', {exact: true}),
+    ).not.toBeChecked()
+  } finally {
+    await Promise.all(pages.map((page) => page.close()))
+    await host.close()
+  }
+})
+
 test('native path and camera controls converge offline, alone and with a peer after reload', async ({
   browser,
   baseURL,
@@ -1633,36 +1853,62 @@ test('native path and camera controls converge offline, alone and with a peer af
     try {
       const page = await open(host ? 'alice' : 'local')
       const peer = mode === 'multi' ? await open('bob') : undefined
-      await page.getByTestId('shared-structure-toggle').click()
-      const target = page.getByTestId('shared-structure-target')
-      await target.selectOption('path:Rail')
-      const rail = page.locator('[data-shared-properties="path:Rail"]')
-      await rail.getByLabel('Edit properties').selectOption('Path point')
-      await rail.locator('input[name="id"]').fill('P3')
-      await rail.locator('input[name="point"]').fill('8,1,2')
-      await rail.getByRole('button', {name: 'Apply', exact: true}).click()
+
+      await page.locator('[data-shared-target="path:Rail"]').click()
+      const rail = page.locator(
+        '[data-shared-properties="path:Rail"][data-property-group="path"]',
+      )
+      await rail.getByRole('button', {name: 'Path point', exact: true}).click()
+      await rail.locator('select[name="id"]').selectOption('P3')
+      for (const [axis, value] of Object.entries({X: '8', Y: '1', Z: '2'}))
+        await rail.getByLabel(axis, {exact: true}).fill(value)
+      const applyPath = rail.getByRole('button', {name: 'Apply', exact: true})
+      await applyPath.click()
       await applied(page, 1)
-      await target.selectOption('camera:Shot')
-      const shot = page.locator('[data-shared-properties="camera:Shot"]')
-      await shot.getByLabel('Edit properties').selectOption('Camera')
-      await shot.locator('select[name="property"]').selectOption('focalLength')
-      await shot.locator('input[name="value"]').fill('35')
-      await shot.getByRole('button', {name: 'Apply', exact: true}).click()
+      await rail.getByRole('button', {name: 'Point timing and tilt'}).click()
+      await rail.locator('select[name="property"]').selectOption('tilt')
+      await rail.locator('select[name="id"]').selectOption('P3')
+      await rail.getByLabel('Tilt (°)', {exact: true}).fill('45')
+      await applyPath.click()
       await applied(page, 2)
+      await rail.getByRole('button', {name: 'Replace all points'}).click()
+      const addPoint = rail.getByRole('button', {
+        name: 'Add point',
+        exact: true,
+      })
+      await addPoint.click()
+      await addPoint.click()
+      await rail.getByRole('button', {name: 'Remove P5', exact: true}).click()
+      for (const [axis, value] of Object.entries({X: '10', Y: '2', Z: '3'}))
+        await rail.getByLabel(`P4 ${axis}`, {exact: true}).fill(value)
+      await applyPath.click()
+      await applied(page, 3)
+      await page.locator('[data-shared-target="camera:Shot"]').click()
+      const focal = page.getByLabel('Focal length', {exact: true})
+      await focal.click({timeout: 10000})
+      await focal.fill('35')
+      await focal.press('Enter')
+      await applied(page, 4)
       const result = await read(page)
-      expect(JSON.parse(result.Rail.points)[2].position).toEqual({
-        x: 8,
-        y: 1,
-        z: 2,
+      const points = JSON.parse(result.Rail.points)
+      expect(points).toHaveLength(4)
+      expect(points[2]).toMatchObject({
+        key: 'P3',
+        position: {x: 8, y: 1, z: 2},
+        tilt: Math.PI / 4,
+      })
+      expect(points[3]).toMatchObject({
+        key: 'P4',
+        position: {x: 10, y: 2, z: 3},
       })
       expect(result.Shot.focalLength).toBe(35)
       if (peer) {
-        await applied(peer, 2)
+        await applied(peer, 4)
         expect(await read(peer)).toEqual(result)
       }
       await page.reload()
       await page.waitForFunction(() => window.__shared?.viewport().length >= 4)
-      await applied(page, 2)
+      await applied(page, 4)
       expect(await read(page)).toEqual(result)
       if (peer && host) {
         const agents = await Promise.all(
@@ -1678,9 +1924,9 @@ test('native path and camera controls converge offline, alone and with a peer af
           }),
         )
         expect(new Set(agents.map((a) => a.pid)).size).toBe(2)
-        expect(agents.map((a) => a.receipt.revision).sort()).toEqual([3, 4])
+        expect(agents.map((a) => a.receipt.revision).sort()).toEqual([5, 6])
         for (const viewer of [page, peer]) {
-          await applied(viewer, 4)
+          await applied(viewer, 6)
           expect(
             await viewer.evaluate(() =>
               ['box-a', 'box-b'].map(
@@ -1743,19 +1989,33 @@ test('native local and fullbody IK agree after reload offline, alone and with a 
       const page = await open(host ? 'alice' : 'local')
       const peer = mode === 'multi' ? await open('bob') : undefined
       const before = await readPose(page)
-      await page.getByTestId('shared-structure-toggle').click()
-      await page.getByTestId('shared-structure-target').selectOption('actor')
-      const panel = page.locator('[data-shared-properties="actor"]')
-      await panel
-        .getByLabel('Edit properties')
-        .selectOption('Inverse kinematics')
+
+      await page.locator('[data-shared-target="actor"]').click()
+      const panel = page.locator(
+        '[data-shared-properties="actor"][data-property-group="transform"]',
+      )
+      await page.locator('[data-parameter-group=transform] > summary').click()
       const poses = []
       for (const solver of ['local', 'fullbody']) {
         await panel.locator('select[name="mode"]').selectOption(solver)
-        await panel.locator('input[name="id"]').fill('armL')
-        await panel
-          .locator('input[name="target"]')
-          .fill(solver === 'local' ? '1.1,1.4,-1.6' : '1.4,1.9,-1.7')
+        await panel.locator('select[name="id"]').selectOption('armL')
+        const coordinates =
+          solver === 'local'
+            ? {X: '1.1', Y: '1.4', Z: '-1.6'}
+            : {X: '1.4', Y: '1.9', Z: '-1.7'}
+        for (const [axis, value] of Object.entries(coordinates))
+          await panel.getByLabel(axis, {exact: true}).fill(value)
+        if (solver === 'fullbody') {
+          await panel
+            .getByText('Additional full body targets', {exact: true})
+            .click()
+          for (const [axis, value] of Object.entries({
+            X: '-0.4',
+            Y: '1.45',
+            Z: '-1.9',
+          }))
+            await panel.getByLabel(`armR ${axis}`, {exact: true}).fill(value)
+        }
         await panel.getByRole('button', {name: 'Apply', exact: true}).click()
         await applied(page, poses.length + 1)
         const pose = await readPose(page)
@@ -1846,10 +2106,11 @@ for (const mode of ['local', 'single', 'multi']) {
       const page = await open(host ? 'alice' : 'local')
       const peer = mode === 'multi' ? await open('bob') : undefined
       const editTexture = async (color?: string) => {
-        await page.getByTestId('shared-structure-toggle').click()
-        await page.getByTestId('shared-structure-target').selectOption('box-a')
-        const panel = page.locator('[data-shared-properties="box-a"]')
-        await panel.getByLabel('Edit properties').selectOption('Texture')
+        await page.locator('[data-shared-target="box-a"]').click()
+        const panel = page.locator(
+          '[data-shared-properties="box-a"][data-property-group="material"]',
+        )
+        await panel.getByRole('button', {name: 'Texture', exact: true}).click()
         if (color) {
           const bytes = await page.evaluate(async (color) => {
             const canvas = document.createElement('canvas')

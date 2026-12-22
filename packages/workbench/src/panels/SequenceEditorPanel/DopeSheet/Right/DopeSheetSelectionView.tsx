@@ -25,6 +25,7 @@ import type {
 } from '@dreamerbird/workbench/panels/SequenceEditorPanel/layout/tree'
 import DopeSnap from '@dreamerbird/workbench/panels/SequenceEditorPanel/RightOverlay/DopeSnap'
 import {collectAggregateKeyframesInPrism} from './collectAggregateKeyframes'
+import type {flatSelectionKeyframeIds} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/selections'
 import {isProjectReadOnly} from '@dreamerbird/workbench/projectUserEditing'
 import type {ILogger, IUtilLogger} from '@dreamerbird/utils/logger'
 import {useLogger} from '@dreamerbird/workbench/uiComponents/useLogger'
@@ -170,7 +171,8 @@ function useCaptureSelection(
 
           const selectionAtom = val(layoutP.selectionAtom)
           const previous = selectionAtom.get()
-          selectionAtom.set({current: undefined})
+          const marquee = {previous: previous.current}
+          selectionAtom.set({marquee})
 
           return {
             onDrag(_dx, _dy, event) {
@@ -197,12 +199,13 @@ function useCaptureSelection(
                 val(layoutP),
                 ref.current,
               )
-              selectionAtom.set({current: selection})
+              selectionAtom.set({current: selection, marquee})
             },
             onDragCancel() {
               selectionAtom.set(previous)
             },
             onDragEnd(_dragHappened) {
+              selectionAtom.set({current: selectionAtom.get().current})
               ref.current = null
             },
           }
@@ -212,6 +215,24 @@ function useCaptureSelection(
   )
 
   return state
+}
+
+export function selectKeyframes(
+  layout: SequenceEditorPanelLayout,
+  keys: ReturnType<typeof flatSelectionKeyframeIds>,
+) {
+  const byObjectKey: DopeSheetSelection['byObjectKey'] = {}
+  for (const {objectKey, trackId, keyframeId} of keys) {
+    mutableSetDeep(
+      byObjectKey,
+      (selection) =>
+        selection[objectKey].byTrackId[trackId].byKeyframeId[keyframeId],
+      true,
+    )
+  }
+  layout.selectionAtom.set({
+    current: utils.createSelection(layout, byObjectKey),
+  })
 }
 
 namespace utils {
@@ -401,7 +422,13 @@ namespace utils {
       bounds,
       selectionByObjectKey,
     )
+    return createSelection(layout, selectionByObjectKey)
+  }
 
+  export function createSelection(
+    layout: SequenceEditorPanelLayout,
+    selectionByObjectKey: DopeSheetSelection['byObjectKey'],
+  ): DopeSheetSelection {
     const sheet = layout.tree.sheet
     return {
       type: 'DopeSheetSelection',

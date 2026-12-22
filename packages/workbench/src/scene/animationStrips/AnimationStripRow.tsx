@@ -1,3 +1,4 @@
+import {TrackNameField} from './TrackNameField'
 import {BakeDialog} from '../animationTools/BakeDialog'
 import {
   sharedUiEditing,
@@ -18,12 +19,12 @@ import {Warning} from '@phosphor-icons/react'
 import {useVal, usePrism} from '@dreamerbird/react'
 import {val} from '@dreamerbird/dataverse'
 import type {Pointer} from '@dreamerbird/dataverse'
-import {useT, translate} from '@dreamerbird/workbench/i18n'
+import {useI18n, useT, translate} from '@dreamerbird/workbench/i18n'
+import {TimelineAddMenu} from '@dreamerbird/workbench/panels/SequenceEditorPanel/DopeSheet/Left/TrackMenu'
 import {
   type SequenceEditorPanelLayout,
   TrackMenu,
   revealAdditionalSequenceRows,
-  SequenceRowIconButton,
   useContextMenu,
   useDrag,
   useRefAndState,
@@ -41,6 +42,7 @@ import {
 } from '../projectUserEditing'
 import {animationStripErrorMessage} from './AnimationStripProperties'
 import {AddAnimationStripDialog} from './AnimationStripDialog'
+import {trackNameFor} from './AnimationStripSidebar'
 import {
   canRemoveEmptyBoneTrack,
   clampStripEditPosition,
@@ -50,7 +52,7 @@ import {
   stripFades,
   validateAnimationStripUpdate,
 } from './model'
-import type {AnimationStrip, AnimationTrack, AnimationTrackKind} from './model'
+import type {AnimationStrip, AnimationTrackKind} from './model'
 import {resolveStripDrag} from './snap'
 import {
   addAnimationTrack,
@@ -66,20 +68,12 @@ import {
   animationObjectAddressKey,
   animationStripSelectionB,
   clearAnimationStripSelection,
+  resolveActiveAnimationTrack,
   selectAnimationStrip,
+  selectAnimationTrack,
 } from './stripSelection'
-import {getWorkbenchSync} from '@dreamerbird/core'
-
-const PlusIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-    <path
-      d="M12 5v14M5 12h14"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-    />
-  </svg>
-)
+import {__private, getWorkbenchSync} from '@dreamerbird/core'
+import {outlineSelection} from '@dreamerbird/workbench/selectors'
 
 const snapRadiusPx = 8
 
@@ -105,6 +99,19 @@ function fadePath(
   return `M 0 ${start} L ${fadeIn * 100} 0 L ${
     (1 - fadeOut) * 100
   } 0 L 100 ${end}`
+}
+
+function visibleAnimationTrack(object: AnimationTracksObject) {
+  const active = resolveActiveAnimationTrack(object)
+  if (!active) return
+  const selection = outlineSelection.getValue()
+  const [target] = selection
+  if (
+    selection.length === 1 &&
+    __private.instanceTypes.isSheetObject(target) &&
+    Object.is(target.publicApi, object)
+  )
+    return active
 }
 
 export function transformMenu(
@@ -174,7 +181,7 @@ export function AddAnimationTrackControl({
   targetModelId?: string
   header?: React.ReactElement
 }) {
-  const t = useT()
+  const {t, language} = useI18n()
   const editing = useProjectUserEditing(object.address?.projectId)
   const readOnly = useProjectReadOnly(editing)
   const state = parseAnimationTracks(useVal(object.props.animationTracks))
@@ -205,7 +212,6 @@ export function AddAnimationTrackControl({
     addAnimationTrack(object, kind)
     revealAdditionalSequenceRows(object)
   }
-  const label = t('pg.strips.addMenu')
   const packApi = useSharedUiEditing(object, 'pack_transform')
   const packRevision = React.useSyncExternalStore(
     packApi?.subscribe ?? editing.subscribe,
@@ -213,68 +219,62 @@ export function AddAnimationTrackControl({
   )
   const conversions = usePrism(
     () => transformMenu(object),
-    [object, label, packApi, packRevision],
+    [object, language, packApi, packRevision],
   )
+  const groups = [
+    [
+      ...(canAddBone
+        ? [
+            {
+              label: t('pg.strips.addClip'),
+              navigation: !!sharedClip,
+              run: unreadable ? undefined : () => setDialog('bone'),
+            },
+          ]
+        : []),
+      ...(canAddPath
+        ? [
+            {
+              label: t('pg.characterPath.addClip'),
+              navigation: !!sharedPath,
+              run: () => setDialog('path'),
+            },
+          ]
+        : []),
+    ],
+    [
+      ...(canAddBone
+        ? [
+            {
+              label: t('pg.strips.addBoneTrack'),
+              navigation: !!sharedTrack,
+              run: unreadable ? undefined : () => addTrack('bone'),
+            },
+          ]
+        : []),
+    ],
+    conversions,
+    [
+      {
+        label: local('烘焙动画…', 'Bake animation…'),
+        navigation: !!sharedBake,
+        run: unreadable ? undefined : () => setDialog('bake'),
+      },
+    ],
+  ]
   return (
     <>
-      <TrackMenu
-        projectId={object.address.projectId}
-        label={header ? object.address.objectKey : label}
-        toolbar={!header}
-        groups={[
-          [
-            ...(canAddBone
-              ? [
-                  {
-                    label: t('pg.strips.addClip'),
-                    navigation: !!sharedClip,
-                    run: unreadable ? undefined : () => setDialog('bone'),
-                  },
-                ]
-              : []),
-            ...(canAddPath
-              ? [
-                  {
-                    label: t('pg.characterPath.addClip'),
-                    navigation: !!sharedPath,
-                    run: () => setDialog('path'),
-                  },
-                ]
-              : []),
-          ],
-          [
-            ...(canAddBone
-              ? [
-                  {
-                    label: t('pg.strips.addBoneTrack'),
-                    navigation: !!sharedTrack,
-                    run: unreadable ? undefined : () => addTrack('bone'),
-                  },
-                ]
-              : []),
-          ],
-          conversions,
-          [
-            {
-              label: local('烘焙动画…', 'Bake animation…'),
-              navigation: !!sharedBake,
-              run: unreadable ? undefined : () => setDialog('bake'),
-            },
-          ],
-        ]}
-      >
-        {header ?? (
-          <SequenceRowIconButton
-            className="cs-timeline-add"
-            type="button"
-            aria-label={label}
-            title={label}
-          >
-            <PlusIcon />
-            {label}
-          </SequenceRowIconButton>
-        )}
-      </TrackMenu>
+      {header ? (
+        <TrackMenu
+          projectId={object.address.projectId}
+          label={object.address.objectKey}
+          groups={groups}
+        >
+          {header}
+        </TrackMenu>
+      ) : (
+        <TimelineAddMenu projectId={object.address.projectId} groups={groups} />
+      )}
       {dialog === 'bake' && (!readOnly || sharedBake) && (
         <BakeDialog
           shared={sharedBake}
@@ -327,17 +327,9 @@ export function AnimationStripToolbar({
   )
 }
 
-function tracksForKind(
-  tracks: readonly AnimationTrack[],
-  kind: AnimationTrackKind,
-  t: ReturnType<typeof useT>,
-) {
-  const label = t(
-    kind === 'object' ? 'pg.strips.objectTrack' : 'pg.strips.boneTrack',
-  )
-  return tracks
-    .filter((track) => (track.kind ?? 'bone') === kind)
-    .map((track, index) => ({id: track.id, name: `${label} ${index + 1}`}))
+function activateTrack(object: AnimationTracksObject, trackId: string) {
+  selectAnimationTrack(object.address, trackId)
+  getWorkbenchSync()?.setSelection([object])
 }
 
 export type TrackPathWarning = {
@@ -371,6 +363,10 @@ export function AnimationStripHeader({
   const editing = useProjectUserEditing(object.address?.projectId)
   const readOnly = useProjectReadOnly(editing)
   const state = parseAnimationTracks(useVal(object.props.animationTracks))
+  const active = usePrism(
+    () => visibleAnimationTrack(object)?.track.id === trackId,
+    [object, trackId],
+  )
   const addDialog = useUserEditDialog(editing)
   const sharedClip = useSharedUiEditing(object, 'insert_strip')
   const sharedRemove = useSharedUiEditing(object, 'remove_bone_track')
@@ -381,13 +377,12 @@ export function AnimationStripHeader({
     )
   const [sharedDialog, setSharedDialog] = useState(false)
   useEffect(() => setSharedDialog(false), [sharedClip, trackId])
-  const trackName =
-    state.kind === 'tracks'
-      ? tracksForKind(state.document.tracks, trackKind, t).find(
-          (track) => track.id === trackId,
-        )?.name
-      : undefined
-  if (!trackName) return null
+  if (state.kind !== 'tracks') return null
+  const track = state.document.tracks.find(
+    (entry) => entry.id === trackId && (entry.kind ?? 'bone') === trackKind,
+  )
+  if (!track) return null
+  const trackName = trackNameFor(state.document.tracks, track, t)
   const warning = [
     ...new Set(pathWarnings.map(({key, vars}) => t(key, vars))),
   ].join('\n')
@@ -427,11 +422,30 @@ export function AnimationStripHeader({
           ],
         ]}
       >
-        <div className="cs-strip-row-header">
+        <div
+          className="cs-strip-row-header"
+          data-active={active || undefined}
+          aria-current={active || undefined}
+          tabIndex={0}
+          onClick={() => activateTrack(object, trackId)}
+          onKeyDown={(event) => {
+            if (
+              event.target === event.currentTarget &&
+              (event.key === 'Enter' || event.key === ' ')
+            ) {
+              event.preventDefault()
+              event.stopPropagation()
+              activateTrack(object, trackId)
+            }
+          }}
+        >
           <div className="cs-strip-row-track-label">
-            <span className="cs-strip-row-track-name" title={trackName}>
-              {trackName}
-            </span>
+            <TrackNameField
+              inline
+              object={object}
+              trackId={trackId}
+              name={trackName}
+            />
             {warning && (
               <Button
                 className="cs-strip-row-warning"
@@ -451,11 +465,13 @@ export function AnimationStripHeader({
                     selection?.kind === 'animation' &&
                     selection.objectAddressKey ===
                       animationObjectAddressKey(object.address)
-                      ? ids.indexOf(selection.stripId)
+                      ? ids.indexOf(selection.stripId ?? '')
                       : -1
                   selectAnimationStrip(
                     object.address,
                     ids[(index + 1) % ids.length],
+                    'animation',
+                    trackId,
                   )
                   getWorkbenchSync()?.setSelection([object])
                 }}
@@ -503,22 +519,13 @@ export function AnimationStripTrack({
   const t = useT()
   const assets = useAnimationEntriesById()
   const state = parseAnimationTracks(useVal(object.props.animationTracks))
-  const selection = useVal(animationStripSelectionB.prism)
+  const active = usePrism(() => visibleAnimationTrack(object), [object])
   const selectionKey = animationObjectAddressKey(object.address)
-  const selected =
-    selection?.kind === 'animation' &&
-    selection.objectAddressKey === selectionKey
-      ? selection.stripId
-      : null
   const tracks = state.kind === 'tracks' ? state.document.tracks : []
   const track = tracks.find(
     (entry) => entry.id === trackId && (entry.kind ?? 'bone') === trackKind,
   )
   const allStrips = tracks.flatMap((entry) => entry.strips)
-  const selectedExists = allStrips.some((strip) => strip.id === selected)
-  useEffect(() => {
-    if (selected && !selectedExists) clearAnimationStripSelection()
-  }, [selected, selectedExists])
   if (!track) return null
   return (
     <div
@@ -526,8 +533,9 @@ export function AnimationStripTrack({
       data-strip-track-id={trackId}
       data-strip-track-kind={trackKind}
       data-strip-object={selectionKey}
+      data-active={active?.track.id === trackId || undefined}
       onClick={(event) => {
-        if (event.target === event.currentTarget) clearAnimationStripSelection()
+        if (event.target === event.currentTarget) activateTrack(object, trackId)
       }}
     >
       {track.strips.map((strip) => {
@@ -548,15 +556,22 @@ export function AnimationStripTrack({
             trackId={trackId}
             trackKind={trackKind}
             strips={allStrips}
-            selected={strip.id === selected}
+            selected={strip.id === active?.strip?.id}
             onSelect={() => {
-              selectAnimationStrip(object.address, strip.id)
+              selectAnimationStrip(
+                object.address,
+                strip.id,
+                'animation',
+                trackId,
+              )
               getWorkbenchSync()?.setSelection([object])
             }}
             onEditAction={onEditAction}
             onRemove={() => {
               removeAnimationStrip(object, strip.id)
-              clearAnimationStripSelection()
+              if (strip.id === active?.strip?.id) {
+                selectAnimationTrack(object.address, trackId)
+              }
             }}
             name={
               strip.baked

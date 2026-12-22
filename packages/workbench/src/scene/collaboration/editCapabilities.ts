@@ -56,6 +56,7 @@ const signatures: Record<EditOperation, string> = {
   fk: 'bone,quaternion; limits',
   ik: 'control,position; mode,targets,rotation,limits',
   mirror_pose: 'direction',
+  rename_track: 'trackIdOrEmptyForPath,name',
   blend_track: 'trackId; mode,' + layerFields.join(','),
   blend_strip: 'stripId; ' + stripFields.join(','),
   bake_animation: 'sampledLayersJson',
@@ -193,6 +194,7 @@ export function editCapability(operation: EditOperation) {
       operation === 'pose_key' ||
       operation === 'pose_preset' ||
       operation === 'align_strips' ||
+      operation === 'rename_track' ||
       operation === 'blend_track' ||
       operation === 'blend_strip' ||
       operation === 'add_bone_track' ||
