@@ -382,7 +382,7 @@ export function Modifiers({
   const [editor, setEditor] = useState<string>()
   const [addingBoolean, setAddingBoolean] = useState(false)
   const [moving, setMoving] = useState<string>()
-  const [stackOpen, setStackOpen] = useState(true)
+  const [stackOpen, setStackOpen] = useState(false)
   const [error, setError] = useState(false)
   const [failureDetail, setFailureDetail] = useState<string>()
   const close = () => {
@@ -392,6 +392,7 @@ export function Modifiers({
     setFailureDetail(undefined)
   }
   const start = (request: CreateRequest) => {
+    setStackOpen(true)
     close()
     create(request)
   }

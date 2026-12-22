@@ -1,7 +1,9 @@
 export const messages = {
   'pg.modeling.semantic.feature': 'Fonction',
   'pg.modeling.semantic.calculate': 'Aperçu de la valeur',
-  'pg.modeling.semantic.title': 'Outils sémantiques',
+  'pg.modeling.semantic.title': 'Filtres et expressions',
+  'pg.modeling.semantic.help':
+    'Recherchez des faces ou des arêtes par objet et rôle, ou liez des dimensions par des expressions.',
   'pg.modeling.semantic.budget': 'Unités du document',
   'pg.modeling.semantic.triangles': 'Triangles',
   'pg.modeling.semantic.import': 'Limite d’importation',
@@ -82,6 +84,7 @@ export const messages = {
   'workspace.curves.add': 'Ajouter à l’éditeur de courbes',
   'workspace.curves.remove': 'Retirer de l’éditeur de courbes',
   'workspace.goToEnd': 'Aller à la fin',
+  'workspace.motionPath': 'Trajectoire de mouvement',
   'workspace.transform': 'Transformation',
   'workspace.lens': 'Objectif',
   'workspace.cameraSensor': 'Caméra',

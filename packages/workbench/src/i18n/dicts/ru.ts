@@ -1,7 +1,9 @@
 export const messages = {
   'pg.modeling.semantic.feature': 'Элемент',
   'pg.modeling.semantic.calculate': 'Просмотр значения',
-  'pg.modeling.semantic.title': 'Семантические инструменты',
+  'pg.modeling.semantic.title': 'Фильтры и выражения',
+  'pg.modeling.semantic.help':
+    'Находите грани и рёбра по объекту и роли или связывайте размеры выражениями.',
   'pg.modeling.semantic.budget': 'Единицы документа',
   'pg.modeling.semantic.triangles': 'Треугольники',
   'pg.modeling.semantic.import': 'Лимит импорта',
@@ -80,6 +82,7 @@ export const messages = {
   'workspace.curves.add': 'Добавить в редактор кривых',
   'workspace.curves.remove': 'Убрать из редактора кривых',
   'workspace.goToEnd': 'Перейти в конец',
+  'workspace.motionPath': 'Траектория движения',
   'workspace.transform': 'Трансформация',
   'workspace.lens': 'Объектив',
   'workspace.cameraSensor': 'Камера',

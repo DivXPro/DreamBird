@@ -9,13 +9,22 @@
 .cs-property-section + .cs-model-inspector {
   margin-top: 8px;
 }
-.cs-model-dimension {
+.cs-property-field.cs-model-dimension {
   display: grid;
-  grid-template-columns: 78px minmax(0, 1fr) 26px;
+  grid-template-columns: minmax(0, 1fr) 26px minmax(0, 54%);
   align-items: center;
-  column-gap: 10px;
-  padding-inline: 8px;
+  column-gap: 4px;
   min-height: var(--detail-row-height);
+}
+.cs-model-dimension > .cs-property-field-control {
+  grid-area: 1 / 3;
+  margin-inline: 2px 6px;
+}
+.cs-model-dimension > .cs-property-field-trailing {
+  grid-area: 1 / 2;
+}
+.cs-model-dimension > .cs-property-field-label {
+  padding-inline-start: 12px;
 }
 .cs-model-dimension > .cs-property-field-label,
 .cs-model-hint,
@@ -53,7 +62,9 @@
   flex: none;
 }
 .cs-model-inspector
-  button:where(:not([data-slot='select-trigger'], .cs-model-heading)),
+  button:where(
+    :not([data-slot='select-trigger'], .cs-model-heading, [data-keyframe-state])
+  ),
 .cs-operator-adjust:not(.cs-gesture) button,
 .cs-model-preview > button,
 .cs-modifier-action {
@@ -79,7 +90,6 @@
   flex: none;
   color: var(--cs-theme-secondary-text, #c1c5c7);
 }
-.cs-model-inspector .cs-dimension-key button,
 .cs-model-inspector button.cs-modifier-action {
   color: var(--cs-theme-secondary-text, #c1c5c7);
   background: transparent;
@@ -91,11 +101,6 @@
 .cs-model-section > .cs-model-heading:hover {
   background: var(--cs-theme-hover-background, #383c3f);
   color: var(--cs-theme-text, #e6e8eb);
-}
-.cs-model-inspector .cs-dimension-key button[aria-pressed='true'] {
-  color: var(--cs-theme-accent, #a8dcc8);
-  background: var(--cs-theme-selected-background, #202c27);
-  border-color: var(--cs-theme-selected-border, #3b5148);
 }
 .cs-model-inspector button[aria-pressed='true'] svg {
   color: inherit;
@@ -407,10 +412,11 @@
 .cs-modifier-stack {
   border-top: 1px solid var(--cs-theme-border, #303334);
 }
-.cs-model-inspector button.cs-add-modifier {
+.cs-model-inspector button:is(.cs-add-modifier, .cs-add-constraint) {
   background: transparent;
   color: var(--cs-theme-secondary-text, #c1c5c7);
-  padding-inline: 4px;
+  width: 24px;
+  padding: 0;
 }
 .cs-modifier-step[data-drop='after'] {
   box-shadow: 0 2px var(--cs-theme-accent, #a8dcc8);
@@ -1683,16 +1689,10 @@
 }
 
 @container (max-width: 280px) {
-  .cs-model-dimension,
   .cs-step-body
     .cs-modifier-fields
     > :is(.cs-modifier-row, .cs-modifier-number) {
     grid-template-columns: 66px minmax(0, 1fr);
-  }
-
-  .cs-model-dimension > .cs-property-field-trailing {
-    grid-column: 2;
-    justify-self: end;
   }
 }
 

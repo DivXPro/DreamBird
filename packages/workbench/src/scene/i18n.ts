@@ -974,7 +974,7 @@ export const zhCN: Messages = {
   'pg.modeling.dragOpening': '在视口拖动开口',
   'pg.modeling.dragHint': '拖动开口或圆点调整，按住 Shift 精调。',
   'pg.modeling.constraint': '空间约束',
-  'pg.modeling.constraintNew': '新增约束',
+  'pg.modeling.constraintNew': '添加约束',
   'pg.modeling.constraintSource': '参照实体',
   'pg.modeling.constraintMode': '对齐方式',
   'pg.modeling.constraintGap': '间距或偏移',

@@ -130,6 +130,12 @@ function select(page: Page) {
     .filter({has: page.getByText(box, {exact: true})})
     .click()
 }
+async function expandGeometry(page: Page) {
+  const geometry = page.locator('.cs-model-geometry')
+  await expect(geometry).toBeVisible()
+  if (!(await geometry.evaluate((section) => section.hasAttribute('open'))))
+    await geometry.locator('summary').click()
+}
 function width(page: Page) {
   return page.locator('input[name=width]')
 }
@@ -235,6 +241,7 @@ test('M23 E10 convert a legacy box, reopen and restore the original stack', asyn
   await command(page, 'modeling', 'mesh.convert')
   await action(page, 'Restore original modifier stack').click()
   await expect.poll(() => saved(page)).toEqual(original)
+  await expandGeometry(page)
   await width(page).fill('2')
   await width(page).press('Enter')
   await expect(width(page)).toHaveValue('2 m')
@@ -293,12 +300,14 @@ test('native box edits, history, serialization, reload and read-only rendering',
       ),
   )
   const original = await frame()
+  await expandGeometry(page)
   await width(page).fill('4')
   await expect.poll(async () => (await frame()) !== original).toBe(true)
   expect(await saved(page)).toEqual(initial)
   await width(page).press('Escape')
   await expect.poll(async () => (await frame()) === original).toBe(true)
   await expect(width(page)).toHaveValue('1 m')
+  await expandGeometry(page)
   await width(page).fill('4')
   await width(page).press('Enter')
   await expect.poll(() => saved(page)).not.toEqual(initial)
@@ -430,6 +439,7 @@ test('draw a wall, pick its front, edit the opening, undo, reload and disable it
     viewport.y + viewport.height * 0.44,
   )
   await expect(meshMode(page, '3')).toHaveAttribute('aria-pressed', 'true')
+  await expandGeometry(page)
   await action(page, 'Add door').click()
   const field = page.locator('input[name=cutWidth]')
   await expect(field).toHaveValue('1 m')
@@ -475,6 +485,7 @@ test('draw a wall, pick its front, edit the opening, undo, reload and disable it
   await toggle.click()
   await expect(toggle).not.toBeChecked()
   await action(page, 'Remove').click()
+  await expandGeometry(page)
   await action(page, 'Add window').click()
   await expect(page.locator('input[name=bottom]')).toHaveValue('0.9 m')
 })
@@ -553,7 +564,9 @@ test('draw on the ground, reorder openings, reject an overlap and restore the wa
     y: 0,
     z: -0.125,
   })
+  await expandGeometry(page)
   await action(page, 'Add door').click()
+  await expandGeometry(page)
   await action(page, 'Add window').click()
   const list = page.getByRole('combobox', {name: 'Opening'})
   await expect(list).toHaveAttribute('data-value', 'opening02')
@@ -642,6 +655,7 @@ test('push a face, move a door in the viewport, cancel a drag and reopen the cha
   await expect(depth).not.toHaveValue('0.65 m')
   await page.evaluate(() => window.takeoverHost.api.history.undo())
   await expect(depth).toHaveValue('0.65 m')
+  await expandGeometry(page)
   await action(page, 'Add door').click()
   async function drag(cancel: boolean) {
     await action(page, 'Drag opening').click()
@@ -807,7 +821,6 @@ test('combine two native solids and undo a snapshot boolean', async ({
   )
   await expect(stack.locator('.cs-property-section-count')).toHaveText('0')
   await expect(stack.locator('[data-boolean-tools]')).toHaveCount(0)
-  await stack.locator('summary').click()
   await expect(stack).not.toHaveAttribute('open', '')
   await addModifier(page, 'Boolean')
   await expect(stack).toHaveAttribute('open', '')
@@ -1703,9 +1716,20 @@ test('dimension keys from the inspector animate the evaluated size and honor rea
   await open(page)
   await add(page)
   await expect(width(page)).toHaveValue('1 m')
+  const geometry = page.locator('.cs-model-geometry')
+  await expect(geometry).not.toHaveAttribute('open', '')
+  await geometry.locator('summary').click()
   const key = action(page, 'Add keyframe for Height')
+  await expect(key).toHaveAttribute('data-keyframe-state', 'unsequenced')
+  const input = page.locator('input[name=height]')
+  expect((await key.boundingBox())!.x).toBeLessThan(
+    (await input.boundingBox())!.x,
+  )
   await key.click()
-  await expect(action(page, 'Remove keyframe for Height')).toBeEnabled()
+  await expect(action(page, 'Remove keyframe for Height')).toHaveAttribute(
+    'data-keyframe-state',
+    'on',
+  )
   await page.evaluate(() =>
     window.takeoverHost.api.sequence.seek({position: 1}),
   )
@@ -1739,6 +1763,7 @@ test('M4 disabled rollout preserves rendered solids and rejects modeling writes'
   await add(page)
   await expect(width(page)).toHaveValue('1 m')
   const beforeEdit = await saved(page)
+  await expandGeometry(page)
   await width(page).fill('4')
   await width(page).press('Enter')
   await expect(width(page)).toHaveValue('4 m')
@@ -1798,6 +1823,7 @@ test('M4 disabled rollout preserves rendered solids and rejects modeling writes'
   await select(page)
   await expect(width(page)).toHaveValue('4 m')
   await expect(width(page)).toHaveJSProperty('readOnly', false)
+  await expandGeometry(page)
   await width(page).fill('5')
   await width(page).press('Enter')
   await expect.poll(() => saved(page)).not.toBe(state)
@@ -1834,6 +1860,7 @@ test('M4 failed kernel network request preserves scene and recovers after reconn
   await page.unroute('**/kernel.wasm')
   await page.getByRole('button', {name: 'Retry', exact: true}).click()
   await expect(width(page)).toHaveValue('1 m')
+  await expandGeometry(page)
   await width(page).fill('2')
   await width(page).press('Enter')
   await expect.poll(() => saved(page)).not.toBe(state)
@@ -1866,6 +1893,7 @@ test('M4 copied solid remains independent and editable after reload', async ({
   await row('Copy solid').click()
   await expect(width(page)).toHaveValue('4 m')
   const copied = await saved(page)
+  await expandGeometry(page)
   await width(page).fill('6')
   await width(page).press('Enter')
   await expect(width(page)).toHaveValue('6 m')
@@ -2973,9 +3001,8 @@ test('M14 pick boolean operands in the viewport and preview a constraint gap', a
   await expect.poll(() => saved(page)).toEqual(before)
   const constraint = page.locator('[data-constraint-tools]')
   await expect(constraint).not.toHaveAttribute('open', '')
-  await constraint.locator('.cs-property-section-summary').click()
-  await expect(constraint).toHaveAttribute('open', '')
   await constraint.getByRole('button', {name: 'Add constraint'}).click()
+  await expect(constraint).toHaveAttribute('open', '')
   await choose(constraint.getByRole('combobox', {name: 'Reference solid'}), {
     index: 1,
   })

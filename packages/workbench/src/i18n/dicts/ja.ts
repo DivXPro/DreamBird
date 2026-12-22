@@ -1,7 +1,9 @@
 export const messages = {
   'pg.modeling.semantic.feature': 'フィーチャー',
   'pg.modeling.semantic.calculate': '値をプレビュー',
-  'pg.modeling.semantic.title': 'セマンティックツール',
+  'pg.modeling.semantic.title': '形状の検索と数式',
+  'pg.modeling.semantic.help':
+    'オブジェクトと役割から面や辺を検索したり、数式で寸法を関連付けたりできます。',
   'pg.modeling.semantic.budget': '文書容量',
   'pg.modeling.semantic.triangles': '三角形',
   'pg.modeling.semantic.import': 'インポート上限',
@@ -80,6 +82,7 @@ export const messages = {
   'workspace.curves.add': 'カーブエディターに追加',
   'workspace.curves.remove': 'カーブエディターから削除',
   'workspace.goToEnd': '末尾へ移動',
+  'workspace.motionPath': 'モーションパス',
   'workspace.transform': 'トランスフォーム',
   'workspace.lens': 'レンズ',
   'workspace.cameraSensor': 'カメラ',

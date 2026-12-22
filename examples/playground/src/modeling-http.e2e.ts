@@ -83,6 +83,7 @@ test('P1 observers follow committed UI edits without sharing view state', async 
   const initial = await snapshot()
   await page.locator('[data-tool-menu=add]').click()
   await page.locator('[data-command="add.box"]').click()
+  await page.locator('.cs-model-geometry > summary').click()
   const width = page.locator('input[name=width]')
   await expect(width).toHaveValue('1 m')
   await expect
@@ -167,6 +168,7 @@ test('P2 coediting respects human edits and persists absolute moves', async ({
   })
   await page.locator('[data-tool-menu=add]').click()
   await page.locator('[data-command="add.box"]').click()
+  await page.locator('.cs-model-geometry > summary').click()
   const width = page.locator('input[name=width]')
   await expect(width).toHaveValue('1 m')
   const observe = () => page.evaluate(() => window.takeoverAgent!.observe())
@@ -291,6 +293,7 @@ test('M4 UI, JS and HTTP produce equivalent native models and reject stale or re
   )
   await page.locator('[data-tool-menu=add]').click()
   await page.locator('[data-command="add.box"]').click()
+  await page.locator('.cs-model-geometry > summary').click()
   const width = page.locator('input[name=width]')
   await expect(width).toHaveValue('1 m')
   const beforeEdit = await page.evaluate(() =>
@@ -1333,6 +1336,7 @@ test('M30 centered door, chamfer and resize agree between inspector and HTTP', a
     await expect.poll(saved).not.toBe(before)
     await expect(input).toHaveJSProperty('readOnly', false)
   }
+  await page.locator('.cs-model-geometry > summary').click()
   await page
     .getByRole('button', {name: 'Add door', exact: true})
     .first()
@@ -1441,10 +1445,11 @@ test('M30 preview a linked opening in Workbench, reload it and change the source
   )
   const button = (name: string) =>
     page.getByRole('button', {name, exact: true}).first()
+  await page.locator('.cs-model-geometry > summary').click()
   await button('Add door').click()
   const width = page.locator('input[name=cutWidth]')
   await expect(width).toHaveValue('1 m')
-  await button('Semantic tools').click()
+  await button('Geometry filters and expressions').click()
   await page.getByLabel('Target ID', {exact: true}).first().click()
   await page.getByRole('option', {name: 'opening01'}).click()
   await page.getByPlaceholder('box.width / 2').fill('box.width / 5')

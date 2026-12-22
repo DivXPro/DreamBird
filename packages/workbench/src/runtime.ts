@@ -92,6 +92,7 @@ export {
 } from './propEditors/propertyKeyframes'
 export {default as BasicNumberInput} from './uiComponents/form/BasicNumberInput'
 export {default as useRefAndState} from './utils/useRefAndState'
+export {CompactKeyframeButton} from './propEditors/NextPrevKeyframeCursors'
 export {PropertyNumberField} from './panels/DetailPanel/DeterminePropEditorForDetail/PropertyNumberField'
 export {registerDetailSection} from './propEditors/detailSections'
 export {

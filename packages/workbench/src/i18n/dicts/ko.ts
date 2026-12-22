@@ -1,7 +1,9 @@
 export const messages = {
   'pg.modeling.semantic.feature': '피처',
   'pg.modeling.semantic.calculate': '값 미리보기',
-  'pg.modeling.semantic.title': '시맨틱 도구',
+  'pg.modeling.semantic.title': '형상 필터 및 수식',
+  'pg.modeling.semantic.help':
+    '객체와 역할로 면이나 모서리를 찾거나 수식으로 치수를 연결합니다.',
   'pg.modeling.semantic.budget': '문서 용량',
   'pg.modeling.semantic.triangles': '삼각형',
   'pg.modeling.semantic.import': '가져오기 제한',
@@ -78,6 +80,7 @@ export const messages = {
   'workspace.curves.add': '곡선 편집기에 추가',
   'workspace.curves.remove': '곡선 편집기에서 제거',
   'workspace.goToEnd': '끝으로 이동',
+  'workspace.motionPath': '동작 경로',
   'workspace.transform': '변환',
   'workspace.lens': '렌즈',
   'workspace.cameraSensor': '카메라',

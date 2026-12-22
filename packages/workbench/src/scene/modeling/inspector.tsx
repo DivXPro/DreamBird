@@ -1,4 +1,5 @@
 import {
+  CompactKeyframeButton,
   PropertyPanelField,
   PropertyPanelSection,
   useSharedInspector,
@@ -13,7 +14,6 @@ import {registerShortcuts} from '../interaction'
 import {Button, Checkbox} from '../ui/controls'
 import {Select, SelectItem} from '../ui/select'
 import {
-  Diamond,
   Door,
   SquaresFour,
   ArrowsOutLineVertical,
@@ -99,16 +99,14 @@ function DimensionKeyframe({
           ≈
         </span>
       )}
-      <Button
-        type="button"
+      <CompactKeyframeButton
+        state={onKey ? 'on' : animated ? 'off' : 'unsequenced'}
         aria-label={action}
         title={action}
         aria-pressed={onKey}
         disabled={disabled}
         onClick={() => togglePropertyKeyframe(internal, pointer)}
-      >
-        <Diamond size={14} weight={onKey ? 'fill' : 'regular'} aria-hidden />
-      </Button>
+      />
     </span>
   )
 }
@@ -229,7 +227,7 @@ export function SolidInspector({
       <>
         <div role="status">{t('pg.modeling.unsupported')}</div>
         {booleanFallback && (
-          <PropertyPanelSection title={t('pg.modeling.stack')} defaultOpen>
+          <PropertyPanelSection title={t('pg.modeling.stack')}>
             {booleanFallback}
           </PropertyPanelSection>
         )}
@@ -363,11 +361,6 @@ export function SolidInspector({
     (!primitive && shape.kind !== 'mesh')
   return (
     <div className="cs-model-inspector">
-      <SemanticTools
-        controller={controller}
-        faces={faces}
-        readOnly={readOnly}
-      />
       {tool && (!locked || sharedReady) && (
         <ModelTool
           key={tool.group}
@@ -383,7 +376,6 @@ export function SolidInspector({
           className="cs-model-geometry"
           data-property-section="geometry"
           title={t('pg.modeling.geometry')}
-          defaultOpen
         >
           {pushAvailable && picking && role !== undefined && (
             <div className="cs-model-row">
@@ -720,6 +712,11 @@ export function SolidInspector({
           {shape.kind === 'box' && cuts.length > 0 && t('pg.modeling.spacing')}
         </div>
       )}
+      <SemanticTools
+        controller={controller}
+        faces={faces}
+        readOnly={readOnly}
+      />
       {status === 'failed' && (
         <div role="alert">
           {t('pg.modeling.failed')}{' '}

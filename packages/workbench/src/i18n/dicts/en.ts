@@ -7,7 +7,9 @@ import type {Messages} from '@dreamerbird/workbench/i18n/core'
 export const en: Messages = {
   'pg.modeling.semantic.feature': 'Feature',
   'pg.modeling.semantic.calculate': 'Preview value',
-  'pg.modeling.semantic.title': 'Semantic tools',
+  'pg.modeling.semantic.title': 'Geometry filters and expressions',
+  'pg.modeling.semantic.help':
+    'Find faces or edges by owner and role, or link dimensions with expressions such as half the wall width for a door.',
   'pg.modeling.semantic.budget': 'Document units',
   'pg.modeling.semantic.triangles': 'Triangles',
   'pg.modeling.semantic.import': 'Import limit',
@@ -86,6 +88,7 @@ export const en: Messages = {
   'workspace.curves.add': 'Show animation curve',
   'workspace.curves.remove': 'Hide animation curve',
   'workspace.goToEnd': 'Go to end',
+  'workspace.motionPath': 'Motion path',
   'workspace.transform': 'Transform',
   'workspace.lens': 'Lens',
   'workspace.cameraSensor': 'Camera',

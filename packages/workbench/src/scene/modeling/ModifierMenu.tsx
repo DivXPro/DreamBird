@@ -40,14 +40,12 @@ export function ModifierMenu({
         disabled={disabled}
         className={name ? 'cs-modifier-action' : 'cs-add-modifier'}
         aria-label={title}
+        title={title}
       >
         {name ? (
           <DotsThree size={18} weight="bold" />
         ) : (
-          <>
-            <Plus size={14} />
-            {title}
-          </>
+          <Plus size={16} aria-hidden />
         )}
       </Popover.Trigger>
       <Popover.Portal>

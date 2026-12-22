@@ -474,7 +474,16 @@ function DetailCompoundPropEditor<
       return true
     })
   }, [pointerToProp, hasPathControls])
-  const grouped = new Set([...transform, ...lens, ...sensor, ...constraints])
+  const characterPath = isRoot
+    ? ordered.filter(([key]) => key.startsWith('characterPath'))
+    : []
+  const grouped = new Set([
+    ...characterPath,
+    ...transform,
+    ...lens,
+    ...sensor,
+    ...constraints,
+  ])
   const other = ordered.filter((entry) => !grouped.has(entry))
   const visibleLens =
     hasCameraSensor && sensorFit !== 'FOV'
@@ -524,6 +533,11 @@ function DetailCompoundPropEditor<
             t('workspace.transform'),
             transform,
             renderSharedSection('transform'),
+          )}
+          {characterPath.length > 0 && (
+            <PropertyPanelSection title={t('workspace.motionPath')} defaultOpen>
+              {characterPath.map(renderSub)}
+            </PropertyPanelSection>
           )}
           {isRoot && section && section.layout === 'sections' && (
             <section.Editor />

@@ -24,7 +24,7 @@ export const pathMessages = {
     'pg.followPath.roll': 'Path roll (°)',
     'pg.followPath.tilt': 'Follow path tilt',
     'pg.characterPath.bind': 'Bind path…',
-    'pg.characterPath.settings': 'Character path settings',
+    'pg.characterPath.settings': 'Motion path settings',
     'pg.characterPath.repair': 'Repair path…',
     'pg.characterPath.missing':
       'The bound path is missing or has no usable curve.',
@@ -47,7 +47,7 @@ export const pathMessages = {
       'The path drives position. Position keys resume when unbound.',
     'pg.characterPath.positionAndRotation':
       'The path drives position and heading. Their keys resume when unbound.',
-    'pg.characterPath.property': 'Character path',
+    'pg.characterPath.property': 'Path',
     'pg.characterPath.progress': 'Path Progress (%)',
     'pg.characterPath.from': 'Start (%)',
     'pg.characterPath.to': 'End (%)',
@@ -122,7 +122,7 @@ export const pathMessages = {
     'pg.followPath.roll': '路径滚转（度）',
     'pg.followPath.tilt': '跟随路径倾斜',
     'pg.characterPath.bind': '绑定路径…',
-    'pg.characterPath.settings': '角色路径设置',
+    'pg.characterPath.settings': '运动路径设置',
     'pg.characterPath.repair': '修复路径…',
     'pg.characterPath.missing': '绑定的路径已丢失或没有可用曲线。',
     'pg.characterPath.empty': '请从路径库添加一条可用的场景路径。',
@@ -143,7 +143,7 @@ export const pathMessages = {
     'pg.characterPath.position': '路径接管位置。解除绑定后恢复位置关键帧。',
     'pg.characterPath.positionAndRotation':
       '路径接管位置和朝向。解除绑定后恢复原有关键帧。',
-    'pg.characterPath.property': '角色路径',
+    'pg.characterPath.property': '路径',
     'pg.characterPath.progress': '路径进度 (%)',
     'pg.characterPath.from': '起始进度 (%)',
     'pg.characterPath.to': '结束进度 (%)',
@@ -218,7 +218,7 @@ export const pathMessages = {
     'pg.followPath.roll': 'パスのロール（度）',
     'pg.followPath.tilt': 'パスの傾きに追従',
     'pg.characterPath.bind': 'パスをバインド…',
-    'pg.characterPath.settings': 'キャラクターのパス設定',
+    'pg.characterPath.settings': 'モーションパス設定',
     'pg.characterPath.repair': 'パスを修復…',
     'pg.characterPath.missing':
       'バインド先のパスが見つからないか、使用可能なカーブがありません。',
@@ -243,7 +243,7 @@ export const pathMessages = {
       'パスが位置を制御します。バインドを解除すると位置のキーフレームが再び有効になります。',
     'pg.characterPath.positionAndRotation':
       'パスが位置と向きを制御します。バインドを解除するとそれぞれのキーフレームが再び有効になります。',
-    'pg.characterPath.property': 'キャラクターのパス',
+    'pg.characterPath.property': 'パス',
     'pg.characterPath.progress': 'パスの進行率 (%)',
     'pg.characterPath.from': '開始 (%)',
     'pg.characterPath.to': '終了 (%)',
@@ -319,7 +319,7 @@ export const pathMessages = {
     'pg.followPath.roll': '경로 롤 (°)',
     'pg.followPath.tilt': '경로 기울기 따르기',
     'pg.characterPath.bind': '경로 연결…',
-    'pg.characterPath.settings': '캐릭터 경로 설정',
+    'pg.characterPath.settings': '동작 경로 설정',
     'pg.characterPath.repair': '경로 복구…',
     'pg.characterPath.missing':
       '연결된 경로가 없거나 사용할 수 있는 곡선이 없습니다.',
@@ -343,7 +343,7 @@ export const pathMessages = {
       '경로가 위치를 제어합니다. 연결을 해제하면 위치 키프레임이 다시 적용됩니다.',
     'pg.characterPath.positionAndRotation':
       '경로가 위치와 방향을 제어합니다. 연결을 해제하면 위치와 방향 키프레임이 다시 적용됩니다.',
-    'pg.characterPath.property': '캐릭터 경로',
+    'pg.characterPath.property': '경로',
     'pg.characterPath.progress': '경로 진행률 (%)',
     'pg.characterPath.from': '시작 (%)',
     'pg.characterPath.to': '종료 (%)',
@@ -419,7 +419,7 @@ export const pathMessages = {
     'pg.followPath.roll': 'Крен (°)',
     'pg.followPath.tilt': 'Следовать наклону пути',
     'pg.characterPath.bind': 'Привязать путь…',
-    'pg.characterPath.settings': 'Настройки пути персонажа',
+    'pg.characterPath.settings': 'Настройки траектории движения',
     'pg.characterPath.repair': 'Восстановить путь…',
     'pg.characterPath.missing':
       'Привязанный путь отсутствует или не содержит пригодной кривой.',
@@ -443,7 +443,7 @@ export const pathMessages = {
       'Путь управляет положением. После отвязки снова действуют ключи положения.',
     'pg.characterPath.positionAndRotation':
       'Путь управляет положением и направлением. После отвязки снова действуют их ключи.',
-    'pg.characterPath.property': 'Путь персонажа',
+    'pg.characterPath.property': 'Путь',
     'pg.characterPath.progress': 'Прогресс вдоль пути (%)',
     'pg.characterPath.from': 'Начало (%)',
     'pg.characterPath.to': 'Конец (%)',
@@ -519,7 +519,7 @@ export const pathMessages = {
     'pg.followPath.roll': 'Rollwinkel (°)',
     'pg.followPath.tilt': 'Pfadneigung folgen',
     'pg.characterPath.bind': 'Pfad binden …',
-    'pg.characterPath.settings': 'Pfad-Einstellungen der Figur',
+    'pg.characterPath.settings': 'Bewegungspfad-Einstellungen',
     'pg.characterPath.repair': 'Pfad reparieren …',
     'pg.characterPath.missing':
       'Der gebundene Pfad fehlt oder enthält keine verwendbare Kurve.',
@@ -544,7 +544,7 @@ export const pathMessages = {
       'Der Pfad steuert die Position. Nach dem Lösen der Bindung gelten wieder die Positions-Keyframes.',
     'pg.characterPath.positionAndRotation':
       'Der Pfad steuert Position und Ausrichtung. Nach dem Lösen der Bindung gelten wieder die jeweiligen Keyframes.',
-    'pg.characterPath.property': 'Figurenpfad',
+    'pg.characterPath.property': 'Pfad',
     'pg.characterPath.progress': 'Pfadfortschritt (%)',
     'pg.characterPath.from': 'Anfang (%)',
     'pg.characterPath.to': 'Ende (%)',
@@ -621,7 +621,7 @@ export const pathMessages = {
     'pg.followPath.roll': 'Alabeo (°)',
     'pg.followPath.tilt': 'Seguir la inclinación',
     'pg.characterPath.bind': 'Vincular trayectoria…',
-    'pg.characterPath.settings': 'Ajustes de trayectoria del personaje',
+    'pg.characterPath.settings': 'Ajustes de trayectoria',
     'pg.characterPath.repair': 'Reparar trayectoria…',
     'pg.characterPath.missing':
       'Falta la trayectoria vinculada o no tiene una curva utilizable.',
@@ -646,7 +646,7 @@ export const pathMessages = {
       'La trayectoria controla la posición. Al desvincularla se vuelven a aplicar los fotogramas clave de posición.',
     'pg.characterPath.positionAndRotation':
       'La trayectoria controla la posición y la orientación. Al desvincularla se vuelven a aplicar sus fotogramas clave.',
-    'pg.characterPath.property': 'Trayectoria del personaje',
+    'pg.characterPath.property': 'Ruta',
     'pg.characterPath.progress': 'Avance en la trayectoria (%)',
     'pg.characterPath.from': 'Inicio (%)',
     'pg.characterPath.to': 'Fin (%)',
@@ -725,7 +725,7 @@ export const pathMessages = {
     'pg.followPath.roll': 'Rolagem (°)',
     'pg.followPath.tilt': 'Seguir inclinação',
     'pg.characterPath.bind': 'Vincular trajetória…',
-    'pg.characterPath.settings': 'Configurações da trajetória do personagem',
+    'pg.characterPath.settings': 'Configurações da trajetória',
     'pg.characterPath.repair': 'Reparar trajetória…',
     'pg.characterPath.missing':
       'A trajetória vinculada está ausente ou não tem uma curva utilizável.',
@@ -750,7 +750,7 @@ export const pathMessages = {
       'A trajetória controla a posição. Ao desvincular, os quadros-chave de posição voltam a ser aplicados.',
     'pg.characterPath.positionAndRotation':
       'A trajetória controla a posição e a orientação. Ao desvincular, os quadros-chave correspondentes voltam a ser aplicados.',
-    'pg.characterPath.property': 'Trajetória do personagem',
+    'pg.characterPath.property': 'Caminho',
     'pg.characterPath.progress': 'Progresso na trajetória (%)',
     'pg.characterPath.from': 'Início (%)',
     'pg.characterPath.to': 'Fim (%)',
@@ -829,7 +829,7 @@ export const pathMessages = {
     'pg.followPath.roll': 'Roulis (°)',
     'pg.followPath.tilt': 'Suivre l’inclinaison',
     'pg.characterPath.bind': 'Lier une trajectoire…',
-    'pg.characterPath.settings': 'Paramètres de trajectoire du personnage',
+    'pg.characterPath.settings': 'Paramètres de trajectoire',
     'pg.characterPath.repair': 'Réparer la trajectoire…',
     'pg.characterPath.missing':
       'La trajectoire liée est introuvable ou ne contient aucune courbe exploitable.',
@@ -854,7 +854,7 @@ export const pathMessages = {
       'La trajectoire contrôle la position. Les images clés de position reprennent le relais après la déliaison.',
     'pg.characterPath.positionAndRotation':
       'La trajectoire contrôle la position et l’orientation. Leurs images clés reprennent le relais après la déliaison.',
-    'pg.characterPath.property': 'Trajectoire du personnage',
+    'pg.characterPath.property': 'Chemin',
     'pg.characterPath.progress': 'Progression sur la trajectoire (%)',
     'pg.characterPath.from': 'Début (%)',
     'pg.characterPath.to': 'Fin (%)',

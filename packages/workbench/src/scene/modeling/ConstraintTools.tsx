@@ -43,7 +43,7 @@ export function ConstraintTools({
   )
   const [axis, setAxis] = useState<Axis>(initial?.axis ?? 'Y')
   const [gap, setGap] = useState(String(initial?.gap ?? 0))
-  const [adding, setAdding] = useState(false)
+  const [open, setOpen] = useState(false)
   const [failed, setFailed] = useState(false)
   const [draft, setDraft] = useState<{shape: Shape; id: string; gap: number}>()
   const constraints =
@@ -102,131 +102,118 @@ export function ConstraintTools({
           }}
         />
       )}
-      {!standalone && !adding && !constraints.length ? (
-        <ToolButton
-          icon={Plus}
-          label={t('pg.modeling.constraintNew')}
-          disabled={readOnly || !hasRoom(shape)}
-          onClick={() => setAdding(true)}
-        />
-      ) : (
-        <fieldset
-          disabled={readOnly}
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'minmax(0,1fr)',
-            gap: 6,
-            border: 0,
-            padding: '6px 0',
-            margin: 0,
-            minWidth: 0,
-          }}
-        >
-          {!standalone && !!constraints.length && (
-            <Select
-              aria-label={t('pg.modeling.constraint')}
-              className="cs-ui-input cs-model-field"
-              value={id}
-              onValueChange={(nextValue) => edit(nextValue)}
-            >
-              <SelectItem value="">{t('pg.modeling.constraintNew')}</SelectItem>
-              {constraints.map((c) => (
-                <SelectItem key={c.id} value={c.id}>
-                  {'#' +
-                    c.id.slice(2) +
-                    ' · ' +
-                    c.axis +
-                    ' · ' +
-                    t('pg.modeling.constraint.' + c.mode)}
-                </SelectItem>
-              ))}
-            </Select>
-          )}
+      <fieldset
+        disabled={readOnly}
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'minmax(0,1fr)',
+          gap: 6,
+          border: 0,
+          padding: '6px 0',
+          margin: 0,
+          minWidth: 0,
+        }}
+      >
+        {!standalone && !!constraints.length && (
           <Select
+            aria-label={t('pg.modeling.constraint')}
             className="cs-ui-input cs-model-field"
-            value={source}
-            onFocus={() => setTools(viewport.operands())}
-            onValueChange={(nextValue) => setSource(nextValue)}
-            aria-label={t('pg.modeling.constraintSource')}
+            value={id}
+            onValueChange={(nextValue) => edit(nextValue)}
           >
-            <SelectItem value="">
-              {t('pg.modeling.constraintSource')}
-            </SelectItem>
-            {tools.map((b) => (
-              <SelectItem key={b.id} value={b.id}>
-                {b.key}
+            <SelectItem value="">{t('pg.modeling.constraintNew')}</SelectItem>
+            {constraints.map((c) => (
+              <SelectItem key={c.id} value={c.id}>
+                {'#' +
+                  c.id.slice(2) +
+                  ' · ' +
+                  c.axis +
+                  ' · ' +
+                  t('pg.modeling.constraint.' + c.mode)}
               </SelectItem>
             ))}
           </Select>
-          {!standalone && (
-            <BooleanPick
-              viewport={viewport}
-              disabled={readOnly}
-              onPick={(item) => {
-                setTools(viewport.operands())
-                setSource(item.id)
-              }}
-            />
-          )}
-          <div
-            style={{display: 'grid', gridTemplateColumns: '54px 1fr', gap: 6}}
+        )}
+        <Select
+          className="cs-ui-input cs-model-field"
+          value={source}
+          onFocus={() => setTools(viewport.operands())}
+          onValueChange={(nextValue) => setSource(nextValue)}
+          aria-label={t('pg.modeling.constraintSource')}
+        >
+          <SelectItem value="">{t('pg.modeling.constraintSource')}</SelectItem>
+          {tools.map((b) => (
+            <SelectItem key={b.id} value={b.id}>
+              {b.key}
+            </SelectItem>
+          ))}
+        </Select>
+        {!standalone && (
+          <BooleanPick
+            viewport={viewport}
+            disabled={readOnly}
+            onPick={(item) => {
+              setTools(viewport.operands())
+              setSource(item.id)
+            }}
+          />
+        )}
+        <div style={{display: 'grid', gridTemplateColumns: '54px 1fr', gap: 6}}>
+          <Select
+            className="cs-ui-input cs-model-field"
+            aria-label={t('pg.modeling.axis')}
+            value={axis}
+            onValueChange={(nextValue) => setAxis(nextValue as Axis)}
           >
-            <Select
-              className="cs-ui-input cs-model-field"
-              aria-label={t('pg.modeling.axis')}
-              value={axis}
-              onValueChange={(nextValue) => setAxis(nextValue as Axis)}
-            >
-              {['X', 'Y', 'Z'].map((v) => (
-                <SelectItem key={v} value={v}>
-                  {v}
-                </SelectItem>
-              ))}
-            </Select>
-            <Select
-              className="cs-ui-input cs-model-field"
-              aria-label={t('pg.modeling.constraintMode')}
-              value={mode}
-              onValueChange={(nextValue) =>
-                setMode(nextValue as Constraint['mode'])
-              }
-            >
-              {constraintModes.map((v) => (
-                <SelectItem key={v} value={v}>
-                  {t('pg.modeling.constraint.' + v)}
-                </SelectItem>
-              ))}
-            </Select>
-          </div>
-          <label>
-            {t('pg.modeling.constraintGap')} (m)
-            <Input
-              className="cs-ui-input cs-model-field"
-              type="number"
-              step="any"
-              value={gap}
-              onChange={(e) => setGap(e.target.value)}
-            />
-          </label>
-          <ToolButton
-            icon={Eye}
-            label={t('pg.modeling.previewStep')}
-            disabled={!source || readOnly || (!id && !hasRoom(shape))}
-            onClick={() => void submit(true)}
-          />
-          <ToolApply
-            onClick={() => void submit(false)}
-            disabled={
-              !source ||
-              !gap.trim() ||
-              !Number.isFinite(+gap) ||
-              Math.abs(+gap) > 10000 ||
-              (!id && !hasRoom(shape))
+            {['X', 'Y', 'Z'].map((v) => (
+              <SelectItem key={v} value={v}>
+                {v}
+              </SelectItem>
+            ))}
+          </Select>
+          <Select
+            className="cs-ui-input cs-model-field"
+            aria-label={t('pg.modeling.constraintMode')}
+            value={mode}
+            onValueChange={(nextValue) =>
+              setMode(nextValue as Constraint['mode'])
             }
+          >
+            {constraintModes.map((v) => (
+              <SelectItem key={v} value={v}>
+                {t('pg.modeling.constraint.' + v)}
+              </SelectItem>
+            ))}
+          </Select>
+        </div>
+        <label>
+          {t('pg.modeling.constraintGap')} (m)
+          <Input
+            className="cs-ui-input cs-model-field"
+            type="number"
+            step="any"
+            value={gap}
+            onChange={(e) => setGap(e.target.value)}
           />
-          {failed && <div role="alert">{t('pg.modeling.linkError')}</div>}
-        </fieldset>
-      )}
+        </label>
+        <ToolButton
+          icon={Eye}
+          label={t('pg.modeling.previewStep')}
+          disabled={!source || readOnly || (!id && !hasRoom(shape))}
+          onClick={() => void submit(true)}
+        />
+        <ToolApply
+          onClick={() => void submit(false)}
+          disabled={
+            !source ||
+            !gap.trim() ||
+            !Number.isFinite(+gap) ||
+            Math.abs(+gap) > 10000 ||
+            (!id && !hasRoom(shape))
+          }
+        />
+        {failed && <div role="alert">{t('pg.modeling.linkError')}</div>}
+      </fieldset>
     </>
   )
   if (standalone)
@@ -246,7 +233,25 @@ export function ConstraintTools({
       data-constraint-tools
       data-property-section="constraints"
       title={t('pg.modeling.constraints')}
-      defaultOpen={false}
+      count={constraints.length}
+      open={open}
+      onOpenChange={setOpen}
+      action={
+        <button
+          type="button"
+          className="cs-add-constraint"
+          aria-label={t('pg.modeling.constraintNew')}
+          title={t('pg.modeling.constraintNew')}
+          disabled={readOnly || !hasRoom(shape) || !!draft}
+          onClick={() => {
+            edit('')
+            setOpen(true)
+            setTools(viewport.operands())
+          }}
+        >
+          <Plus size={16} aria-hidden />
+        </button>
+      }
       onToggle={() => setTools(viewport.operands())}
     >
       {content}

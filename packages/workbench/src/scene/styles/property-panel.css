@@ -122,7 +122,7 @@
   margin-inline-start: auto;
 }
 
-.cs-property-section-action .cs-add-modifier {
+.cs-property-section-action :is(.cs-add-modifier, .cs-add-constraint) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -139,7 +139,8 @@
   line-height: 1;
 }
 
-.cs-property-section-action .cs-add-modifier:hover:not(:disabled) {
+.cs-property-section-action
+  :is(.cs-add-modifier, .cs-add-constraint):hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--property-accent) 64%, transparent);
   color: var(--property-accent);
   background: color-mix(in srgb, var(--property-accent) 18%, transparent);

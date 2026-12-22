@@ -112,6 +112,23 @@ const CurButton = styled.button<{
   }
 `
 
+export function CompactKeyframeButton({
+  state,
+  ...props
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & {
+  state: NearbyKeyframesControls['cur']['type']
+}) {
+  return (
+    <CurButton
+      {...props}
+      type="button"
+      $compact
+      $presence={undefined}
+      data-keyframe-state={state}
+    />
+  )
+}
+
 const pointerEventsNone = css`
   pointer-events: none !important;
 `

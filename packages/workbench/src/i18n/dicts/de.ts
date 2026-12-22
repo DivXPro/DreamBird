@@ -1,7 +1,9 @@
 export const messages = {
   'pg.modeling.semantic.feature': 'Merkmal',
   'pg.modeling.semantic.calculate': 'Wertvorschau',
-  'pg.modeling.semantic.title': 'Semantische Werkzeuge',
+  'pg.modeling.semantic.title': 'Geometriefilter und Ausdrücke',
+  'pg.modeling.semantic.help':
+    'Flächen oder Kanten nach Objekt und Rolle suchen oder Maße mit Ausdrücken verknüpfen.',
   'pg.modeling.semantic.budget': 'Dokumenteinheiten',
   'pg.modeling.semantic.triangles': 'Dreiecke',
   'pg.modeling.semantic.import': 'Importlimit',
@@ -83,6 +85,7 @@ export const messages = {
   'workspace.curves.add': 'Zum Kurveneditor hinzufügen',
   'workspace.curves.remove': 'Aus dem Kurveneditor entfernen',
   'workspace.goToEnd': 'Zum Ende springen',
+  'workspace.motionPath': 'Bewegungspfad',
   'workspace.transform': 'Transformation',
   'workspace.lens': 'Objektiv',
   'workspace.cameraSensor': 'Kamera',

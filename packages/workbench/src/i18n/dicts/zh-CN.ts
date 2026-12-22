@@ -4,7 +4,9 @@ import type {Messages} from '@dreamerbird/workbench/i18n/core'
 export const zhCN: Messages = {
   'pg.modeling.semantic.feature': '特征',
   'pg.modeling.semantic.calculate': '预览数值',
-  'pg.modeling.semantic.title': '语义工具',
+  'pg.modeling.semantic.title': '面与边筛选、参数关联',
+  'pg.modeling.semantic.help':
+    '按所属对象和几何用途查找面或边，或用表达式关联尺寸，例如让门宽始终等于墙宽的一半。',
   'pg.modeling.semantic.budget': '文档容量',
   'pg.modeling.semantic.triangles': '三角面',
   'pg.modeling.semantic.import': '导入上限',
@@ -12,7 +14,7 @@ export const zhCN: Messages = {
   'pg.modeling.semantic.face': '面',
   'pg.modeling.semantic.edge': '边',
   'pg.modeling.semantic.owner': '所属对象 ID',
-  'pg.modeling.semantic.role': '角色',
+  'pg.modeling.semantic.role': '几何用途',
   'pg.modeling.semantic.adjacent': '相邻面',
   'pg.modeling.semantic.preview': '预览匹配',
   'pg.modeling.semantic.select': '选择匹配项',
@@ -80,6 +82,7 @@ export const zhCN: Messages = {
   'workspace.curves.add': '显示动画曲线',
   'workspace.curves.remove': '隐藏动画曲线',
   'workspace.goToEnd': '跳到结尾',
+  'workspace.motionPath': '运动路径',
   'workspace.transform': '对象变换',
   'workspace.lens': '镜头',
   'workspace.cameraSensor': '摄像机',

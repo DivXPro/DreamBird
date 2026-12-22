@@ -138,6 +138,7 @@ export function SemanticTools({
       title={label('title')}
       className="cs-semantic"
     >
+      <div className="cs-model-hint">{label('help')}</div>
       {budget && (
         <div className="cs-model-hint">
           {label('budget')}: {budget.documentUnits.toLocaleString()} /{' '}
