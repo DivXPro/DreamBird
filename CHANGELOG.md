@@ -1,5 +1,10 @@
 # DreamBird changelog
 
+## 2.16.3
+
+- Open Transform and Motion path by default and collapse the modeling sections below them. Align geometry keyframe controls with other properties.
+- Use compact add buttons for modifiers and constraints, and explain geometry filters and expressions in the inspector.
+
 ## 2.16.2
 
 - Fix missing inspector, property panel and timeline imports in the published Workbench. Scene modules now share the bundled editor runtime.
