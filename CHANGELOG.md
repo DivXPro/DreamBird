@@ -1,5 +1,10 @@
 # DreamBird changelog
 
+## 2.16.2
+
+- Fix missing inspector, property panel and timeline imports in the published Workbench. Scene modules now share the bundled editor runtime.
+- Declare lodash-es and react-icons as runtime dependencies and check the packed Workbench entry in isolation before publishing.
+
 ## 2.16.1
 
 - Simplify the scene toolbar and keep export and exit visible on narrow screens. Open More for camera view and command search on smaller screens.
