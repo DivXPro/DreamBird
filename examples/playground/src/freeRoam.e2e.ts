@@ -14,17 +14,14 @@ test('free roam moves the director view, isolates shortcuts and restores editing
   const hud = page.locator('.cs-free-roam-hud')
   await expect(canvas).toBeVisible()
   await expect(page.locator('.cs-first-screen')).toHaveCount(0)
-  await expect(roamToggle).toHaveAttribute(
-    'aria-label',
-    'Free roam director view',
-  )
 
   await page.keyboard.press('n')
   await expect(settingsPanel).toBeVisible()
   await page.keyboard.press('n')
   await expect(settingsPanel).toHaveCount(0)
 
-  await roamToggle.click()
+  await page.locator('[data-tool-menu=display]').click()
+  await page.locator('[data-command="display.roam"]').click()
   await expect(hud).toBeVisible()
   await expect(roamToggle).toHaveAttribute('aria-pressed', 'true')
 
@@ -84,11 +81,8 @@ test('free roam moves the director view, isolates shortcuts and restores editing
   )
   await page.keyboard.press('Escape')
   await expect(hud).toBeHidden()
-  await expect(roamToggle).toHaveAttribute('aria-pressed', 'false')
-  await expect(roamToggle).toHaveAttribute(
-    'aria-label',
-    'Free roam director view',
-  )
+  await expect(roamToggle).toBeHidden()
+
   await expect
     .poll(() =>
       canvas.evaluate((element) => (element as HTMLCanvasElement).toDataURL()),
@@ -121,9 +115,10 @@ test('free roam moves the director view, isolates shortcuts and restores editing
   await page.keyboard.press('n')
   await expect(settingsPanel).toBeVisible()
 
-  await roamToggle.click()
+  await page.locator('[data-tool-menu=display]').click()
+  await page.locator('[data-command="display.roam"]').click()
   await expect(hud).toBeVisible()
   await hud.locator('.cs-free-roam-exit').click()
   await expect(hud).toBeHidden()
-  await expect(roamToggle).toHaveAttribute('aria-pressed', 'false')
+  await expect(roamToggle).toBeHidden()
 })

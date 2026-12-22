@@ -3160,17 +3160,9 @@ test('M15 viewport settings and 3D cursor are accessible without changing the sc
   await expect(page.locator('.cs-viewport-status')).toHaveCount(0)
   await expect(page.locator('.cs-viewport-hud')).toBeHidden()
   await expect(panel).toHaveCount(0)
-  const pivot = strip.getByRole('combobox', {name: 'Pivot'})
-  const orientation = strip.getByRole('combobox', {name: 'Orientation'})
-  const icon = (trigger: Locator) =>
-    trigger.locator('svg').evaluate((el) => el.innerHTML)
-  const medianIcon = await icon(pivot)
-  const globalIcon = await icon(orientation)
-  await expect(orientation).toHaveAttribute('aria-description', 'Global')
-  await orientation.hover()
-  await expect(page.locator('[data-slot=tooltip-content]')).toContainText(
-    'Orientation · Global',
-  )
+  await expect(strip.getByRole('combobox')).toHaveCount(0)
+  const pivot = panel.getByLabel('Pivot')
+  const orientation = panel.getByLabel('Orientation')
   await page.keyboard.press('n')
   await expect(panel).toBeVisible()
   await expect(panel).toContainText('Viewport settings')
@@ -3182,7 +3174,7 @@ test('M15 viewport settings and 3D cursor are accessible without changing the sc
   await expect(snap).toBeChecked()
   await page.keyboard.press('Shift+Tab')
   await expect(snap).not.toBeChecked()
-  const target = strip.locator('.cs-snap-target')
+  const target = panel.getByRole('combobox').nth(2)
   await choose(target, 'vertex', 4)
   await expect(panel.locator('[data-value="vertex"]')).toBeVisible()
   await expect(snap).not.toBeChecked()
@@ -3190,17 +3182,14 @@ test('M15 viewport settings and 3D cursor are accessible without changing the sc
   await expect(snap).toBeChecked()
   await choose(pivot, 'individual', 4)
   await expect(pivot).toHaveAttribute('data-value', 'individual')
-  expect(await icon(pivot)).not.toBe(medianIcon)
   await expect(panel.getByLabel('Pivot')).toHaveAttribute(
     'data-value',
     'individual',
   )
   await choose(panel.getByLabel('Orientation'), 'local')
   await expect(orientation).toHaveAttribute('aria-description', 'Local')
-  expect(await icon(orientation)).not.toBe(globalIcon)
   await choose(panel.getByLabel('Pivot'), 'cursor')
   await expect(pivot).toHaveAttribute('aria-description', 'Cursor')
-  expect(await icon(pivot)).not.toBe(medianIcon)
   const x = panel.getByLabel('Cursor (world) X')
   const z = panel.getByLabel('Cursor (world) Z')
   await expect(x).toHaveValue('0')
@@ -3375,7 +3364,7 @@ test('camera view preserves modeling toolbar buttons and order', async ({
   await add(page)
   await expect(width(page)).toHaveValue('1 m')
   const camera = page.getByRole('button', {name: 'Camera view'})
-  const tools = page.locator('.cs-toolbar-stack button')
+  const tools = page.locator('.cs-toolbar-bar button:visible')
   const layout = () =>
     tools.evaluateAll((nodes) =>
       nodes.map((node) => [
@@ -3384,13 +3373,13 @@ test('camera view preserves modeling toolbar buttons and order', async ({
         Math.round(node.getBoundingClientRect().y),
       ]),
     )
-  const mode = page.locator('[data-tool-menu=mode]')
+  const mode = page.locator('[data-solid-tools] [aria-keyshortcuts=Tab]')
   await expect(mode).toBeEnabled()
   const initial = await layout()
   expect(initial.length).toBeGreaterThan(8)
   await camera.click()
   await expect(camera).toHaveAttribute('aria-pressed', 'true')
-  await expect(mode).toBeDisabled()
+  await expect(mode).toBeHidden()
   await expect.poll(layout).toEqual(initial)
   await camera.click()
   await expect(mode).toBeEnabled()
@@ -3399,18 +3388,17 @@ test('camera view preserves modeling toolbar buttons and order', async ({
 
 test('Toolbar mode follows selection and Tab', async ({page}) => {
   await open(page)
-  const mode = page.locator('[data-tool-menu="mode"]')
-  await expect(mode).toHaveAttribute('aria-label', 'Object mode')
-  await expect(mode).toBeDisabled()
+  const mode = page.locator('[data-solid-tools] [aria-keyshortcuts=Tab]')
+  await expect(page.locator('[data-tool-menu=mode]')).toHaveCount(0)
   await add(page)
   await expect(width(page)).toHaveValue('1 m')
-  await command(page, 'mode', 'mode.edit')
   await expect(mode).toHaveAttribute('aria-label', 'Edit mode')
-  await command(page, 'mode', 'mode.object')
+  await mode.click()
   await expect(mode).toHaveAttribute('aria-label', 'Object mode')
-  await expect(page.locator('[data-tool-menu-content=mode]')).toBeHidden()
-  await page.keyboard.press('Tab')
+  await mode.click()
   await expect(mode).toHaveAttribute('aria-label', 'Edit mode')
+  await page.keyboard.press('Tab')
+  await expect(mode).toHaveAttribute('aria-label', 'Object mode')
 })
 
 test('Tab exposes selection transforms for vertices, edges and faces in the top toolbar', async ({
@@ -4548,7 +4536,7 @@ test('viewport toolbars share one center, control size and settings group across
   await expect(settings).toHaveCount(1)
   for (const w of [1440, 960, 320, 390, 1440]) {
     await page.setViewportSize({width: w, height: 800})
-    await expect(settings.getByRole('combobox')).toHaveCount(3)
+    await expect(settings.getByRole('combobox')).toHaveCount(0)
     await expect
       .poll(() =>
         stack.evaluate((el) => {
@@ -4568,10 +4556,7 @@ test('viewport toolbars share one center, control size and settings group across
             fits: [a, b].every((row) => row.scrollWidth <= row.clientWidth),
             squareButtons: buttons.every((item) => {
               const rect = item.getBoundingClientRect()
-              return (
-                rect.width === (item.matches('.cs-snap-target') ? 20 : 32) &&
-                rect.height === 32
-              )
+              return rect.width === 32 && rect.height === 32
             }),
           }
         }),
@@ -4615,7 +4600,10 @@ test('viewport toolbars share one center, control size and settings group across
       )
     }
   }
-  await expect(settings.getByLabel('Orientation')).toContainText('Local')
+  await expect(settings.locator('.cs-viewport-panel-toggle')).toHaveAttribute(
+    'aria-description',
+    'Median · Local',
+  )
 })
 
 test('editable plate is built, extruded and its top restored through the viewport', async ({

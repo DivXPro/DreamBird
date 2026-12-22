@@ -4,7 +4,6 @@ import {Select, SelectItem} from './ui/select'
 import {Tooltip} from './ui/tooltip'
 import {
   type Icon,
-  CaretDown,
   CirclesFour,
   Crosshair,
   PersonSimpleWalk,
@@ -100,15 +99,12 @@ export function ViewportPanel({
   const summary = [label(settings.pivot), label(settings.orientation)].join(
     ' · ',
   )
-  const snapTarget = (toolbar: boolean) => (
+  const snapTarget = () => (
     <Select
       disabled={disabled}
       aria-label={label('snapTarget')}
       aria-description={label(settings.snapTarget)}
       title={label('snapTarget') + ' · ' + label(settings.snapTarget)}
-      toolbarIcon={toolbar ? CaretDown : undefined}
-      tabIndex={toolbar ? -1 : undefined}
-      className={toolbar ? 'cs-snap-target' : undefined}
       value={settings.snapTarget}
       onValueChange={(nextValue) =>
         patch({
@@ -123,18 +119,16 @@ export function ViewportPanel({
       ))}
     </Select>
   )
-  const selector = (kind: 'pivot' | 'orientation', toolbar: boolean) => {
+  const selector = (kind: 'pivot' | 'orientation') => {
     const icons: Record<string, Icon> =
       kind === 'pivot' ? pivotIcons : orientationIcons
     const current = settings[kind]
     return (
       <Select
         disabled={disabled}
-        tabIndex={toolbar ? -1 : undefined}
         aria-label={label(kind)}
         aria-description={label(current)}
         title={label(kind) + ' · ' + label(current)}
-        toolbarIcon={toolbar ? icons[current] : undefined}
         value={current}
         onValueChange={(value) => {
           if (Object.hasOwn(icons, value)) patch({[kind]: value})
@@ -156,8 +150,6 @@ export function ViewportPanel({
           role="group"
           aria-label={label('settings')}
         >
-          {selector('pivot', true)}
-          {selector('orientation', true)}
           <div className="cs-snap-control">
             <Button
               className="cs-toolbar-button"
@@ -172,7 +164,6 @@ export function ViewportPanel({
             >
               <Magnet size={16} aria-hidden />
             </Button>
-            {snapTarget(true)}
           </div>
           <Tooltip
             content={
@@ -197,7 +188,7 @@ export function ViewportPanel({
               <SlidersHorizontal size={16} aria-hidden />
             </Button>
           </Tooltip>
-          {viewport.freeRoam && (
+          {viewport.freeRoam?.active && (
             <Tooltip
               content={
                 <>
@@ -242,11 +233,11 @@ export function ViewportPanel({
             <h3>{label('settings')}</h3>
             <label>
               {label('pivot')}
-              {selector('pivot', false)}
+              {selector('pivot')}
             </label>
             <label>
               {label('orientation')}
-              {selector('orientation', false)}
+              {selector('orientation')}
             </label>
             <label className="cs-viewport-check">
               <Checkbox
@@ -257,7 +248,7 @@ export function ViewportPanel({
             </label>
             <label>
               {label('snapTarget')}
-              {snapTarget(false)}
+              {snapTarget()}
             </label>
             <label>
               {label('step')}

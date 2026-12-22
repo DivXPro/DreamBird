@@ -62,6 +62,8 @@ import {
   PencilSimple,
   Check,
   ArrowLeft,
+  PersonSimpleWalk,
+  DotsThree,
   PersonSimple,
   Bone,
   Gauge,
@@ -614,10 +616,106 @@ export function TopToolbar({
     })
   }
   const currentMode = objectMode ? modes[0] : modes[1]
+  const showMode =
+    modes.length > 1 &&
+    (!meshToggle ||
+      !!onEnterPath ||
+      !!onEnterPose ||
+      pathEditing ||
+      !!poseSessionKey)
+  const position = React.useRef<HTMLDivElement>(null)
+  const [compact, setCompact] = useState(false)
+  React.useLayoutEffect(() => {
+    if (!position.current || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(([entry]) =>
+      setCompact(entry.contentRect.width < 510),
+    )
+    observer.observe(position.current)
+    return () => observer.disconnect()
+  }, [])
+  const searchDisabled =
+    shotView ||
+    context.busy ||
+    boxBusy ||
+    !!solidTools?.gesture ||
+    !!solidTools?.inspecting ||
+    !!solidTools?.request
+  const cameraDisabled = !hasCamera || viewLocked || context.busy
+  const toggleCamera = () => {
+    if (context.operators.includes('camera.toggleView'))
+      invokeOperator('camera.toggleView')
+    else onToggleShotView()
+  }
+  const extras: MenuAction[] = []
+  if (!poseSessionKey && (context.mode === 'object' || shotView))
+    extras.push({
+      id: 'display.motionPaths',
+      label: zh ? '运动路径' : 'Motion Paths',
+      icon: BezierCurve,
+      hint: zh
+        ? '选择有位置关键帧的模型。单击路径点跳转，拖动修改已打帧的轴，Esc 取消。'
+        : 'Select a model with position keys. Click a point to seek, drag to move keyed axes, or press Esc to cancel.',
+      checked: motionPaths,
+      disabled: editingDisabled || shotView || exporting,
+      run: () => setMotionPathsVisible(!motionPaths),
+    })
+  const roam = viewport?.freeRoam
+  if (roam && !roam.active)
+    extras.push({
+      id: 'display.roam',
+      label: t('pg.freeRoam.enter'),
+      hint: t('pg.freeRoam.enterHint'),
+      icon: PersonSimpleWalk,
+      disabled: roam.disabled || shotView || context.busy,
+      run: roam.onToggle,
+    })
+  if (compact) {
+    extras.push({
+      id: 'display.camera',
+      label: t('pg.toolbar.cameraView'),
+      icon: FrameCorners,
+      disabled: cameraDisabled,
+      run: toggleCamera,
+      chord: 'Numpad 0',
+    })
+    if (onSearch)
+      extras.push({
+        id: 'display.search',
+        label: t('pg.modeling.searchTools'),
+        icon: MagnifyingGlass,
+        disabled: searchDisabled,
+        run: onSearch,
+        chord: 'F3',
+      })
+  }
+  const poseRow =
+    poseSessionKey || onEnterPose || sharedKeyPose || sharedPoseLibrary
+  const modeMenu = showMode && (
+    <ToolMenu
+      name="mode"
+      finalFocus={() => viewport?.canvas ?? true}
+      label={currentMode.label}
+      icon={currentMode.icon ?? Cube}
+      groups={[modes]}
+      disabled={
+        (readOnly && !solidTools?.shared && !onEnterPath && !pathEditing) ||
+        context.busy ||
+        shotView ||
+        exporting ||
+        drawing ||
+        modes.length === 1 ||
+        (pathEditing && !context.operators.includes('path.exit')) ||
+        (!!solidTools?.mode && !meshToggle) ||
+        !!solidTools?.gesture ||
+        !!solidTools?.request
+      }
+    />
+  )
   const toolbar = (settings?: React.ReactNode, panel?: React.ReactNode) => (
-    <div className="cs-toolbar-position">
+    <div ref={position} className="cs-toolbar-position">
       <div
         className="cs-toolbar-stack"
+        data-compact={compact || undefined}
         data-host-actions={headerActions ? '' : undefined}
       >
         <ContextBar row="main" label={t('pg.toolbar.actions')}>
@@ -757,69 +855,23 @@ export function TopToolbar({
                         <Icon size={18} />
                       </ToolbarBtn>
                     ))}
-                    {!poseSessionKey &&
-                      (context.mode === 'object' || shotView) && (
-                        <ToolbarBtn
-                          tip={zh ? '运动路径' : 'Motion Paths'}
-                          hint={
-                            zh
-                              ? '选择有位置关键帧的模型。单击路径点跳转，拖动修改已打帧的轴，Esc 取消。'
-                              : 'Select a model with position keys. Click a point to seek, drag to move keyed axes, or press Esc to cancel.'
-                          }
-                          aria-pressed={motionPaths}
-                          className={motionPaths ? 'selected' : undefined}
-                          disabled={editingDisabled || shotView || exporting}
-                          onClick={() => setMotionPathsVisible(!motionPaths)}
-                        >
-                          <BezierCurve size={18} />
-                        </ToolbarBtn>
-                      )}
                   </div>
                 )
               )}
               {settings}
               <div className="cs-toolbar-group">
-                {onSearch && (
+                {!compact && onSearch && (
                   <ToolbarBtn
                     data-operator="search"
                     aria-keyshortcuts="F3"
                     tip={t('pg.modeling.searchTools')}
                     hint="F3"
-                    disabled={
-                      shotView ||
-                      context.busy ||
-                      boxBusy ||
-                      !!solidTools?.gesture ||
-                      !!solidTools?.inspecting ||
-                      !!solidTools?.request
-                    }
+                    disabled={searchDisabled}
                     onClick={onSearch}
                   >
                     <MagnifyingGlass size={18} />
                   </ToolbarBtn>
                 )}
-                <ToolMenu
-                  name="mode"
-                  finalFocus={() => viewport?.canvas ?? true}
-                  label={currentMode.label}
-                  icon={currentMode.icon ?? Cube}
-                  groups={[modes]}
-                  disabled={
-                    (readOnly &&
-                      !solidTools?.shared &&
-                      !onEnterPath &&
-                      !pathEditing) ||
-                    context.busy ||
-                    shotView ||
-                    exporting ||
-                    drawing ||
-                    modes.length === 1 ||
-                    (pathEditing && !context.operators.includes('path.exit')) ||
-                    (!!solidTools?.mode && !meshToggle) ||
-                    !!solidTools?.gesture ||
-                    !!solidTools?.request
-                  }
-                />
                 <ToolMenu
                   name="add"
                   label={t('pg.toolbar.add')}
@@ -854,8 +906,10 @@ export function TopToolbar({
               <div className="cs-toolbar-group">
                 <ToolMenu
                   name="display"
-                  label={t('pg.toolbar.render')}
-                  icon={Eye}
+                  label={
+                    compact ? (zh ? '更多' : 'More') : t('pg.toolbar.render')
+                  }
+                  icon={compact ? DotsThree : Eye}
                   groups={[
                     [
                       {
@@ -877,29 +931,28 @@ export function TopToolbar({
                         run: onToggleCharacterNames,
                       },
                     ],
+                    extras,
                   ]}
                 />
-                <ToolbarBtn
-                  onClick={() => {
-                    if (context.operators.includes('camera.toggleView'))
-                      invokeOperator('camera.toggleView')
-                    else onToggleShotView()
-                  }}
-                  disabled={!hasCamera || viewLocked || context.busy}
-                  aria-keyshortcuts="Numpad0"
-                  aria-pressed={shotView && hasCamera}
-                  className={shotView && hasCamera ? 'selected' : undefined}
-                  tip={t('pg.toolbar.cameraView')}
-                  hint={
-                    !hasCamera
-                      ? t('pg.toolbar.cameraView.disabled')
-                      : shotView
-                        ? t('pg.toolbar.cameraView.hide')
-                        : t('pg.toolbar.cameraView.show')
-                  }
-                >
-                  <FrameCorners size={18} />
-                </ToolbarBtn>
+                {!compact && (
+                  <ToolbarBtn
+                    onClick={toggleCamera}
+                    disabled={cameraDisabled}
+                    aria-keyshortcuts="Numpad0"
+                    aria-pressed={shotView && hasCamera}
+                    className={shotView && hasCamera ? 'selected' : undefined}
+                    tip={t('pg.toolbar.cameraView')}
+                    hint={
+                      !hasCamera
+                        ? t('pg.toolbar.cameraView.disabled')
+                        : shotView
+                          ? t('pg.toolbar.cameraView.hide')
+                          : t('pg.toolbar.cameraView.show')
+                    }
+                  >
+                    <FrameCorners size={18} />
+                  </ToolbarBtn>
+                )}
               </div>
             </div>
             {headerActions && (
@@ -959,11 +1012,9 @@ export function TopToolbar({
             )}
           </div>
         </ContextBar>
-        {(poseSessionKey ||
-          onEnterPose ||
-          sharedKeyPose ||
-          sharedPoseLibrary) && (
+        {poseRow && (
           <ContextBar row="selection" label={t('pg.posebar.mode')}>
+            {modeMenu}
             <div
               className="cs-toolbar-tray cs-toolbar-pose-modes"
               role="group"
@@ -1088,8 +1139,9 @@ export function TopToolbar({
             </div>
           </ContextBar>
         )}
-        {selection && (
+        {(selection || (!poseRow && showMode)) && (
           <ContextBar row="selection" label={t('pg.toolbar.modeling')}>
+            {!poseRow && modeMenu}
             {selection}
           </ContextBar>
         )}

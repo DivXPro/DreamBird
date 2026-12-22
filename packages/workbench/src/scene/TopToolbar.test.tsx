@@ -257,7 +257,7 @@ it('keeps independent manga and name toggles in one display menu', async () => {
       )!
     const manga = toggle('Manga mode')
     const names = toggle('Show character names')
-    expect(menu.querySelectorAll('[role="menuitemcheckbox"]')).toHaveLength(2)
+    expect(menu.querySelectorAll('[role="menuitemcheckbox"]')).toHaveLength(3)
     expect(manga.getAttribute('aria-checked')).toBe('false')
     expect(names.getAttribute('aria-checked')).toBe('false')
     await act(async () => manga.click())
@@ -311,7 +311,7 @@ describe('变换模式组', () => {
   })
 })
 
-it('keeps one contextual row and hands shortcuts back after each tool', () => {
+it('keeps the main row stable and hands shortcuts back after each tool', () => {
   const viewport = {canvas: null}
   const {el, unmount, rerender} = renderToolbar({viewport})
   const row = el.querySelector('[role=toolbar]')!
@@ -321,7 +321,9 @@ it('keeps one contextual row and hands shortcuts back after each tool', () => {
     act(() => {
       cleanup.push(setInteractionContext({mode, operators, selectionCount}))
     })
-    expect(el.querySelectorAll('[role=toolbar]')).toHaveLength(1)
+    expect(el.querySelectorAll('[role=toolbar]')).toHaveLength(
+      mode === 'path' ? 2 : 1,
+    )
     expect(el.querySelector('[role=toolbar]')).toBe(row)
   }
   try {
