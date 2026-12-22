@@ -61,6 +61,7 @@ type Draft = {
   edits: SharedEdit[]
   requestId?: string
   code?: SharedCode
+  reason?: unknown
 }
 type EditorView = SharedView & {
   revision: number
@@ -169,7 +170,12 @@ export async function connectSharedWorkbench(
       removeDraft(pendingDraft.id)
       issue = undefined
     } else if (pendingDraft && !view.pending && view.error) {
-      saveDraft({...pendingDraft, requestId: undefined, code: view.error.code})
+      saveDraft({
+        ...pendingDraft,
+        requestId: undefined,
+        code: view.error.code,
+        reason: view.error.details?.reason,
+      })
       issue = view.error.code
     }
     const error = view.error?.code
@@ -406,14 +412,24 @@ export async function connectSharedWorkbench(
       if (result.ok) removeDraft(next.id)
       else {
         const requestId = client.view().pending
-        saveDraft({...next, requestId, code: result.code})
+        saveDraft({
+          ...next,
+          requestId,
+          code: result.code,
+          reason: result.details?.reason,
+        })
         issue = requestId ? undefined : result.code
       }
       return result.ok
     } catch {
       if (!closed) {
         const requestId = client.view().pending
-        saveDraft({...next, requestId, code: requestId ? 'UNKNOWN' : 'INVALID'})
+        saveDraft({
+          ...next,
+          requestId,
+          reason: undefined,
+          code: requestId ? 'UNKNOWN' : 'INVALID',
+        })
         issue = requestId ? undefined : 'INVALID'
       }
       return false

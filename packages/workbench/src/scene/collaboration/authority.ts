@@ -16,6 +16,7 @@ import {
 } from './geometryAssets'
 import {encodeGeometryReply, fitsSnapshot} from './geometryTransport'
 import {createSnapshotDeltaCache, validCursor} from './snapshotDelta'
+import {ModelEditError} from './modelReplacement'
 import {StaleTopologyError} from './domainModeling'
 import {matchesTransformEdit} from './domainPipe'
 import {
@@ -1166,6 +1167,8 @@ function createAuthority(
           : domainContext,
       )
     } catch (error) {
+      if (error instanceof ModelEditError && base === data.revision && !step)
+        throw error
       if (error instanceof StaleTopologyError)
         throw new Refusal('CONFLICT', error.message, {base})
       throw new Refusal(
@@ -1728,6 +1731,13 @@ function createAuthority(
         ? copyGeometrySnapshot(result)
         : copy(result)
     } catch (error) {
+      if (error instanceof ModelEditError)
+        return {
+          ok: false,
+          code: 'INVALID',
+          message: error.message,
+          details: {reason: error.reason},
+        }
       if (error instanceof Refusal) {
         const actions = {
           CONFLICT: 'observe',

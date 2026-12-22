@@ -147,6 +147,19 @@ export function SharedLabels({shared}: Props) {
   )
 }
 
+function draftMessage(code: string, reason: unknown) {
+  if (code === 'OFFLINE') return 'shared.offline'
+  if (
+    code === 'INVALID' &&
+    (reason === 'modelUnavailable' ||
+      reason === 'modelDamaged' ||
+      reason === 'objectNameConflict' ||
+      reason === 'resourceConflict')
+  )
+    return 'shared.' + reason
+  return 'shared.' + code
+}
+
 function panelStatus(view: ReturnType<SharedWorkbench['view']>) {
   const error = view.error?.code ?? view.issue
   if (view.pending) return 'pending'
@@ -311,11 +324,7 @@ export function SharedPanel({shared, onLeave}: Props) {
                   {t('shared.draft')} · r{draft.base}
                   {draft.code &&
                     !draft.requestId &&
-                    ' · ' +
-                      t(
-                        'shared.' +
-                          (draft.code === 'OFFLINE' ? 'offline' : draft.code),
-                      )}
+                    ' · ' + t(draftMessage(draft.code, draft.reason))}
                 </strong>
                 {draft.requestId && <code>{draft.requestId}</code>}
                 {draft.edits.map((e) => (

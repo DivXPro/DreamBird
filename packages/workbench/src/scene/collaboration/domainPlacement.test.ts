@@ -33,6 +33,17 @@ test('placement requires a trusted host entry even when a matching model already
   expect(
     bus.describeEdits().find((c) => c.operation === 'place_model'),
   ).toMatchObject({target: 'newUid', permission: 'scene'})
+  for (const [command, reason] of [
+    [edit('seed-model-a61fa9b1cc08f6d6', 'Female'), 'modelUnavailable'],
+    [edit('chair', 'Box'), 'objectNameConflict'],
+    [{...edit(), uid: 'box'}, 'resourceConflict'],
+  ] as const) {
+    expect(await bus.submit([command], 0)).toMatchObject({
+      ok: false,
+      code: 'INVALID',
+      details: {reason},
+    })
+  }
   for (const invalid of [
     edit('https://example.org/file.glb'),
     edit('chair', 'Box'),

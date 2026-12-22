@@ -1893,3 +1893,30 @@ for (const mode of ['local', 'single', 'multi']) {
     }
   })
 }
+
+test('model placement failure preserves each draft reason', async ({page}) => {
+  await ready(page, 'local', 'zh-CN')
+  const results = await page.evaluate(async () => {
+    const shared = window.__shared
+    const revision = shared.view().revision
+    const place = (uid: string, id: string, name: string) =>
+      shared.submitTarget(
+        {
+          uid,
+          operation: 'place_model',
+          args: [id, [5.426697551907132, 0, 17.769936819708924]],
+          options: {name},
+        },
+        revision,
+      )
+    return [
+      await place('missing-model', 'seed-model-missing', 'Female'),
+      await place('reserved-name', 'seed-model-a61fa9b1cc08f6d6', 'Key Light'),
+      shared.view().revision === revision,
+    ]
+  })
+  expect(results).toEqual([false, false, true])
+  await page.locator('[data-shared-action="draft"]').click()
+  await expect(page.getByText(/当前场景未登记该模型/)).toBeVisible()
+  await expect(page.getByText(/对象名称已被占用/)).toBeVisible()
+})

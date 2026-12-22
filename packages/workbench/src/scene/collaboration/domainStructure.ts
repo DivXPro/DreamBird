@@ -1,6 +1,10 @@
 import {rebaseBoneMappings} from './boneMapping'
 import {duplicateSnapshot} from './domainSnapshot'
-import {replacement, compatibleReplacement} from './modelReplacement'
+import {
+  ModelEditError,
+  replacement,
+  compatibleReplacement,
+} from './modelReplacement'
 import {retargetTree} from './domainTree'
 import {Matrix4} from 'three'
 import {
@@ -42,9 +46,16 @@ export function structure(
   const writes = ['scene:registry', 'object:' + uid]
   const reads: string[] = []
   let reimport: [string, string] | undefined
+  function checkResource(
+    valid: boolean,
+    reason: 'objectNameConflict' | 'resourceConflict',
+    message: string,
+  ) {
+    if (!valid) throw new ModelEditError(reason, message)
+  }
   const name = (v: unknown) => {
     const key = String(v)
-    ensure(
+    checkResource(
       key.length > 0 &&
         key.length <= 64 &&
         key.trim() === key &&
@@ -55,17 +66,19 @@ export function structure(
         !['Key Light', 'Placements', 'Cameras', 'Paths', 'Anchors'].includes(
           key,
         ),
+      'objectNameConflict',
       '对象名称冲突',
     )
     return key
   }
   const fresh = (id: string) => {
     const key = 'embedded:' + id
-    ensure(
+    checkResource(
       !index.items.has(id) &&
         ![...index.items.values()].some(
           (other) => other.mesh === key || other.material === key,
         ),
+      'resourceConflict',
       '资源标识冲突',
     )
     return key
@@ -100,8 +113,9 @@ export function structure(
   } else if (op.text === 'place_primitive') {
     const key = name(op.options.get('name'))
     const id = fresh(uid)
-    ensure(
+    checkResource(
       ![...index.items.values()].some((owner) => owner.skeleton === id),
+      'resourceConflict',
       '骨架标识冲突',
     )
     const primitive = String(op.args[0])
@@ -119,8 +133,9 @@ export function structure(
       : undefined
     const key = name(op.options.get('name'))
     const id = fresh(uid)
-    ensure(
+    checkResource(
       ![...index.items.values()].some((owner) => owner.skeleton === id),
+      'resourceConflict',
       '骨架标识冲突',
     )
     const [x, y, z] = op.args[1] as number[]

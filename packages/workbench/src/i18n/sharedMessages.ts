@@ -41,6 +41,14 @@ export const sharedMessages: Record<string, Record<string, string>> = {
     'shared.CONFLICT': 'Scene changed',
     'shared.EXPIRED': 'Lease expired',
     'shared.INVALID': 'Unsupported operation',
+    'shared.modelUnavailable':
+      'Model is not registered in this scene. Check the model catalog.',
+    'shared.modelDamaged':
+      'Project model failed validation. Repair or reimport it.',
+    'shared.objectNameConflict':
+      'Object name already in use. Choose another name.',
+    'shared.resourceConflict':
+      'Object or resource ID already in use. Start a new placement.',
     'shared.BOUNDARY': 'History boundary',
     'shared.UNKNOWN': 'Unconfirmed change',
     'shared.DISABLED': 'Sharing disabled',
@@ -87,6 +95,10 @@ export const sharedMessages: Record<string, Record<string, string>> = {
     'shared.CONFLICT': '资源已变更',
     'shared.EXPIRED': '租约已失效',
     'shared.INVALID': '不支持此操作',
+    'shared.modelUnavailable': '当前场景未登记该模型，请检查模型目录。',
+    'shared.modelDamaged': '项目模型校验失败，请修复或重新导入。',
+    'shared.objectNameConflict': '对象名称已被占用，请更换名称。',
+    'shared.resourceConflict': '对象或资源标识已被占用，请重新放置。',
     'shared.BOUNDARY': '已到撤销边界',
     'shared.UNKNOWN': '提交未确认',
     'shared.DISABLED': '协作已关闭',

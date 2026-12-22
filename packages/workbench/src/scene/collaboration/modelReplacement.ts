@@ -5,19 +5,35 @@ import {ensure, identifier} from './domainPipe'
 import {fields, type Item, type SceneIndex} from './domainScene'
 import type {SharedDomainContext} from './domainTexture'
 
+export class ModelEditError extends Error {
+  constructor(
+    readonly reason:
+      | 'modelUnavailable'
+      | 'modelDamaged'
+      | 'objectNameConflict'
+      | 'resourceConflict',
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
 export function replacement(
   index: SceneIndex,
   id: string,
   context?: SharedDomainContext,
 ) {
   const imported = projectModels(index.project).find((m) => m.entry.id === id)
-  ensure(
-    context?.models?.size &&
-      (imported
-        ? usableAssets(index.project).includes(imported)
-        : context.models.has(id)),
-    'Unknown or damaged model',
-  )
+  if (!context?.models?.size || (!imported && !context.models.has(id)))
+    throw new ModelEditError(
+      'modelUnavailable',
+      'Model is not registered in this scene.',
+    )
+  if (imported && !usableAssets(index.project).includes(imported))
+    throw new ModelEditError(
+      'modelDamaged',
+      'Project model failed asset validation.',
+    )
   return {
     id,
     imported,
